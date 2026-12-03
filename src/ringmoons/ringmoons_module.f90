@@ -375,14 +375,12 @@ module ringmoons
             class(swiftest_parameters),        intent(in)    :: param
         end subroutine ringmoons_io_write_frame_seed
 
-        module subroutine ringmoons_step_restructure_seed(self,cb,ring,param,lconvert)
+        module subroutine ringmoons_step_restructure_seed(self,cb,ring,param)
             implicit none
             class(ringmoons_seed),      intent(inout) :: self
             class(ringmoons_cb),        intent(inout) :: cb
             class(ringmoons_ring),      intent(inout) :: ring
             class(swiftest_parameters), intent(in)    :: param
-            logical, optional,          intent(in)    :: lconvert
-                !! If .true., convert sufficiently large seeds to SyMBA particles. Default is .false.
         end subroutine ringmoons_step_restructure_seed
 
         module subroutine ringmoons_step_ring(self,cb,dt,param,stepfail)
