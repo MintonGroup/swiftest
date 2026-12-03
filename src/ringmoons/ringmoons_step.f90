@@ -588,38 +588,62 @@ contains
         !! Adapted from Andrew Hesselbrock's  RING-MOONS Python scripts
         implicit none
         ! Arguments
-        class(ringmoons_nbody_system), intent(inout) :: self   
+        class(ringmoons_nbody_system), intent(inout) :: self
             !! Ringmoons nbody system object
-        class(swiftest_parameters), intent(inout)    :: param  
+        class(swiftest_parameters), intent(inout)    :: param
             !! Current run configuration parameters
-        real(DP),                   intent(in)       :: t      
+        real(DP),                   intent(in)       :: t
             !! Simulation time
-        real(DP),                   intent(in)       :: dt   
+        real(DP),                   intent(in)       :: dt
+            !! Current stepsize
+        ! Internals
+        real(DP)                            :: dth
+
+        ! Symmetric split around the SyMBA step, similar to Salmon and Canup, 2019 https://doi.org/10.3847/1538-4357/ab2b96
+        ! Ring/seed for dt/2, SyMBA for dt, ring/seed for dt/2, so that the ring, seeds, and n-body system are all at t + dt at
+        ! the end of every step. The order inside each ring/seed half (accrete, seed, ring) is not reversed in the second half
+        ! because the ring step uses the torques computed by the seed step.
+        dth = 0.5_DP * dt
+
+        call ringmoons_step_ring_seed(self, param, dth)
+
+        call symba_step_system(self, param, t, dt)
+
+        call ringmoons_step_ring_seed(self, param, dth)
+
+        self%ring%t = t + dt
+
+        return
+    end subroutine ringmoons_step_system
+
+    subroutine ringmoons_step_ring_seed(self, param, dtstep)
+        !! author: David A. Minton
+        !!
+        !! Advance the ring and seeds (accretion onto the central body, seed evolution, ring evolution, and seed restructuring)
+        !! forward by dtstep, sub-stepping as needed for stability. A failed sub-step is restarted from the saved state with a
+        !! smaller sub-step size.
+        implicit none
+        ! Arguments
+        class(ringmoons_nbody_system), intent(inout) :: self
+            !! Ringmoons nbody system object
+        class(swiftest_parameters),    intent(inout) :: param
+            !! Current run configuration parameters
+        real(DP),                      intent(in)    :: dtstep
+            !! Total time to advance the ring and seeds
         ! Internals
         real(DP),     parameter             :: DTMIN_FAC = 1e-16_DP
         integer(I4B), parameter             :: SUBMAX = 2
         logical                             :: stepfail
-        real(DP)                            :: dtring,dtleft, dth
-        integer(I4B)                        :: i,loop,subcount,loopcount
+        real(DP)                            :: dtring,dtleft
+        integer(I4B)                        :: loop,subcount
         class(ringmoons_nbody_system), allocatable  :: old_system
-
 
         allocate(old_system, mold=self)
 
-        ! Make a leapfrog-like algorithm around the SyMBA step; Similar to Salmon and Canup, 2019 https://doi.org/10.3847/1538-4357/ab2b96
-        ! Accrete material onto the cb, step seed, ring, symba, ring, seed, accrete onto cb
-
-        if (param%lfirstkick) then
-            dth = 0.5_DP * dt
-        else
-            dth = dt
-        end if
-
-        ! Accrete, step seed, step ring for dth = dt/2
         subcount = 0
-        dtleft = dth
+        dtleft = dtstep
         dtring = dtleft
-        
+
         allocate(old_system%ring, source=self%ring)
         allocate(old_system%seed, source=self%seed)
         allocate(old_system%cb,   source=self%cb)
@@ -652,7 +676,7 @@ contains
 
                 call ring%step(cb, dtring, param, stepfail)
                 if (stepfail) then
-                    if (dtring > dth * DTMIN_FAC) then
+                    if (dtring > dtstep * DTMIN_FAC) then
                         dtring = dtring / submax
                         subcount = 0
                         call ringmoons_step_restart(self,old_system)
@@ -666,7 +690,6 @@ contains
                 dtleft = dtleft - dtring
                 ! Scale the change in the ring torques by the step size reduction in order to get the time-averaged Torque
                 if (dtleft <= 0.0_DP) exit
-                loopcount = loop
                 if (subcount == 2 * submax) then
                     dtring = min(dtleft, submax * dtring)
                     subcount = 0
@@ -681,13 +704,8 @@ contains
             end select
         end do
 
-        self%ring%t = t + dth
-
-        ! Step the nbody system like normal with symba for dt
-        call symba_step_system(self, param, t, dt)
-
         return
-    end subroutine ringmoons_step_system
+    end subroutine ringmoons_step_ring_seed
 
     subroutine ringmoons_step_restart(system, old_system)
         implicit none
