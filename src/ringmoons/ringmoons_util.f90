@@ -492,6 +492,59 @@ contains
         return
     end subroutine ringmoons_util_setup_initialize_system
 
+    module subroutine ringmoons_util_compact_seed(self, ring)
+        !! Removes inactive seeds by packing all active seeds into 1:nbody, preserving their order. Every per-seed property is
+        !! moved together so that each slot stays self-consistent. The unused tail (nbody+1:size) is marked INACTIVE and its
+        !! numerical properties zeroed. The tail's ringbin and info are left untouched; callers set ringbin as needed.
+        implicit none
+        ! Arguments
+        class(ringmoons_seed), intent(inout) :: self
+            !! Ringmoons seed object
+        class(ringmoons_ring), intent(in)    :: ring
+            !! Ringmoons ring object, used to reassign the ring bins of the active seeds
+        ! Internals
+        logical, dimension(:), allocatable :: lactive
+        integer(I4B)                       :: n, Nactive
+
+        if (.not. allocated(self%status)) return
+        n = size(self%status)
+        allocate(lactive(n))
+        lactive(:) = self%status(:) == ACTIVE
+        Nactive = count(lactive(:))
+
+        self%id(1:Nactive)      = pack(self%id(:),      lactive(:))
+        self%info(1:Nactive)    = pack(self%info(:),    lactive(:))
+        self%a(1:Nactive)       = pack(self%a(:),       lactive(:))
+        self%mass(1:Nactive)    = pack(self%mass(:),    lactive(:))
+        self%Gmass(1:Nactive)   = pack(self%Gmass(:),   lactive(:))
+        self%mu(1:Nactive)      = pack(self%mu(:),      lactive(:))
+        self%rhill(1:Nactive)   = pack(self%rhill(:),   lactive(:))
+        self%radius(1:Nactive)  = pack(self%radius(:),  lactive(:))
+        self%density(1:Nactive) = pack(self%density(:), lactive(:))
+        self%Torque(1:Nactive)  = pack(self%Torque(:),  lactive(:))
+        self%Ttide(1:Nactive)   = pack(self%Ttide(:),   lactive(:))
+        self%status(1:Nactive)  = ACTIVE
+
+        if (n > Nactive) then
+            self%status(Nactive+1:n)  = INACTIVE
+            self%id(Nactive+1:n)      = 0
+            self%a(Nactive+1:n)       = 0.0_DP
+            self%mass(Nactive+1:n)    = 0.0_DP
+            self%Gmass(Nactive+1:n)   = 0.0_DP
+            self%mu(Nactive+1:n)      = 0.0_DP
+            self%rhill(Nactive+1:n)   = 0.0_DP
+            self%radius(Nactive+1:n)  = 0.0_DP
+            self%density(Nactive+1:n) = 0.0_DP
+            self%Torque(Nactive+1:n)  = 0.0_DP
+            self%Ttide(Nactive+1:n)   = 0.0_DP
+        end if
+
+        self%nbody = Nactive
+        if (Nactive > 0) self%ringbin(1:Nactive) = ring%find_bin(self%a(1:Nactive))
+
+        return
+    end subroutine ringmoons_util_compact_seed
+
     module subroutine ringmoons_util_spawn_seed(self, cb, ring, ring_bin, param)
         implicit none
         ! Arguments

@@ -190,6 +190,8 @@ module ringmoons
             !! Advances the evolution of the seeds by one time step, including accretion and spawning events
         procedure :: spawn       => ringmoons_util_spawn_seed
             !! Spawn new seeds from the ring at the FRL
+        procedure :: compact     => ringmoons_util_compact_seed
+            !! Packs all active seeds into 1:nbody and zeroes the unused tail of the arrays
         procedure :: get_tidal_torque => ringmoons_torque_tidal_seed
             !! Calculates the tidal torque on the seed from the central body
         procedure :: write_frame  => ringmoons_io_write_frame_seed
@@ -543,6 +545,14 @@ module ringmoons
             class(swiftest_parameters), intent(in)    :: param 
                 !! Current run configuration parameters
         end subroutine ringmoons_util_setup_seed
+
+        module subroutine ringmoons_util_compact_seed(self, ring)
+            implicit none
+            class(ringmoons_seed), intent(inout) :: self
+                !! Ringmoons seed object
+            class(ringmoons_ring), intent(in)    :: ring
+                !! Ringmoons ring object, used to reassign the ring bins of the active seeds
+        end subroutine ringmoons_util_compact_seed
 
         module subroutine ringmoons_util_spawn_seed(self, cb, ring, ring_bin, param)
             implicit none

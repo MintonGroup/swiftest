@@ -21,7 +21,7 @@ contains
         logical, optional,          intent(in)    :: lconvert
             !! If .true., convert sufficiently large seeds to SyMBA particles. Default is .false.
 
-        integer(I4B)                        :: i,j,inner_outer_sign,nbin,Nactive,rbin
+        integer(I4B)                        :: i,j,inner_outer_sign,nbin,rbin
         real(DP)                            :: a, delta_mass, mass_left
         logical                             :: open_space,destructo,spawnbin
         real(DP), parameter                 :: NOSPAWN_THRESHOLD_SIGMA = 0.1_DP
@@ -33,7 +33,6 @@ contains
         real(DP)                            :: mass_min,R_min,dt,dtleft
         logical                             :: stepfail
         class(ringmoons_ring), allocatable  :: seedring
-        logical, dimension(:), allocatable  :: lactive
         logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
         logical                             :: lconvert_seeds
 
@@ -113,27 +112,11 @@ contains
                         ring%mass(:) = ring%mass(:) + seedring%mass(:) 
                         ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
                         seed%mass(i) = 0.0_DP
-                        call seedring%dealloc()
+                        deallocate(seedring) ! frees the object itself (and runs its finalizer) so it can be reallocated
                     end if
                 end do
-                allocate(lactive(size(seed%status)))
-                where(seed%status(:) == ACTIVE)
-                    lactive(:) = .true.
-                elsewhere
-                    lactive(:) = .false.
-                end where
-                Nactive = count(lactive(:))
-                seed%a(1:Nactive) = pack(seed%a(:),lactive(:))
-                seed%mass(1:Nactive) = pack(seed%mass(:),lactive(:))
-                seed%status(1:Nactive) = ACTIVE
-                if (size(seed%status) > Nactive) then
-                    seed%status(Nactive+1:size(seed%status)) = INACTIVE
-                    seed%ringbin(Nactive+1:size(seed%status)) = -1
-                    seed%a(Nactive+1:size(seed%status)) = 0.0_DP
-                    seed%mass(Nactive+1:size(seed%status)) = 0.0_DP
-                end if
-                seed%nbody = Nactive
-                seed%ringbin(1:seed%nbody) = ring%find_bin(seed%a(1:seed%nbody))
+                call seed%compact(ring)
+                if (size(seed%status) > seed%nbody) seed%ringbin(seed%nbody+1:size(seed%status)) = -1
             end if
                 
             ! Check to see if we can spawn seeds beyond the FRL
@@ -291,10 +274,8 @@ contains
         real(DP),dimension(0:ring%nbins+1)        :: Er,rscale,rmdot
         real(DP),dimension(self%nbody)            :: Ea, Em,ascale,mscale
         real(DP),dimension(self%nbody)            :: ai,af,mi,mf, dTtide,Ttidef
-        integer(I4B)                              :: Nactive 
         real(DP),dimension(0:ring%nbins+1)        :: Lring_orig,Lring_now
         real(DP),dimension(self%nbody)            :: Lseeds_orig,Lseeds_now,Lres, mdot,adot
-        logical, dimension(:), allocatable        :: lactive
         real(DP)                                  :: Lr0,Ls0,Lp0,Lr1,Ls1,Lp1,Lorig,sarr,maxE
         logical                                   :: chomped,goodstep
         real(DP),parameter                        :: DTMIN_FAC = 1e-16_DP
@@ -495,34 +476,8 @@ contains
                 end if
             end do      
             if (chomped) then
-                allocate(lactive(size(seed%status)))
-                lactive(:) = seed%status(:) == ACTIVE
-                Nactive = count(lactive(:))
-                seed%id(1:Nactive) = pack(seed%id(:),lactive(:))
-                seed%a(1:Nactive) = pack(seed%a(:),lactive(:))
-                seed%mass(1:Nactive) = pack(seed%mass(:),lactive(:))
-                seed%Gmass(1:Nactive) = pack(seed%Gmass(:),lactive(:))
-                seed%mu(1:Nactive) = pack(seed%mu(:),lactive(:))
-                seed%info(1:Nactive) = pack(seed%info(:), lactive(:))
-                seed%status(1:Nactive) = pack(seed%status(:),lactive(:))
-                seed%density(1:Nactive) = pack(seed%density(:),lactive(:))
-                seed%radius(1:Nactive) = pack(seed%radius(:),lactive(:))
-                seed%rhill(1:Nactive) = pack(seed%rhill(:),lactive(:))
-                seed%ringbin(1:Nactive) = ring%find_bin(seed%a(1:Nactive))
-                seed%nbody = Nactive
-                if (size(seed%id) > Nactive) then
-                    seed%status(Nactive+1:size(seed%id)) = INACTIVE
-                    seed%id(Nactive+1:size(seed%id)) = 0
-                    seed%a(Nactive+1:size(seed%id)) = 0.0_DP
-                    seed%mass(Nactive+1:size(seed%id)) = 0.0_DP
-                    seed%Gmass(Nactive+1:size(seed%id)) = 0.0_DP
-                    seed%mu(Nactive+1:size(seed%id)) = 0.0_DP
-                    seed%density(Nactive+1:size(seed%id)) = 0.0_DP
-                    seed%rhill(Nactive+1:size(seed%id)) = 0.0_DP
-                    seed%radius(Nactive+1:size(seed%id)) = 0.0_DP
-                    seed%ringbin(Nactive+1:size(seed%id)) = 0
-                end if
-
+                call seed%compact(ring)
+                if (size(seed%status) > seed%nbody) seed%ringbin(seed%nbody+1:size(seed%status)) = 0
             end if
             stepfail = .false.
         end associate
