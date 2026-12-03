@@ -495,6 +495,34 @@ contains
         return
     end subroutine ringmoons_util_setup_initialize_system
 
+    module subroutine ringmoons_util_assign_ids_seed(self, maxid)
+        !! Gives a permanent id, taken from the nbody system's maxid, to every active seed that still has the temporary id given
+        !! at spawn (id < 0), and names it accordingly. This is called on the live system when a snapshot is taken for output, 
+        !! so that only seeds that survive long enough to be recorded use up an id (output slots are indexed by id).
+        implicit none
+        ! Arguments
+        class(ringmoons_seed), intent(inout) :: self
+            !! Ringmoons seed object
+        integer(I4B),          intent(inout) :: maxid
+            !! Current maximum id of the nbody system. Incremented for each id assigned
+        ! Internals
+        integer(I4B)            :: i
+        character(NAMELEN)      :: newname
+        character(*), parameter :: SEEDFMT = '("Seed",I0.7)'
+
+        do i = 1, self%nbody
+            if ((self%status(i) == ACTIVE) .and. (self%id(i) < 0)) then
+                maxid = maxid + 1
+                self%id(i) = maxid
+                write(newname, SEEDFMT) self%id(i)
+                call self%info(i)%set_value(name=newname)
+            end if
+        end do
+        self%maxid = maxid
+
+        return
+    end subroutine ringmoons_util_assign_ids_seed
+
     module subroutine ringmoons_util_compact_seed(self, ring)
         !! Removes inactive seeds by packing all active seeds into 1:nbody, preserving their order. Every per-seed property is
         !! moved together so that each slot stays self-consistent. The unused tail (nbody+1:size) is marked INACTIVE and its
@@ -602,7 +630,7 @@ contains
             i = seed_bin 
             j = ring_bin
             seed%ringbin(i) = ring_bin
-            seed%id(i) = -1 ! Temporary id. A permanent one is assigned at the end of the step in ringmoons_step_system
+            seed%id(i) = -1 ! Temporary id. A permanent one is assigned by seed%assign_ids when the next output snapshot is taken
             seed%status(i) = ACTIVE
             seed%mass(i) = min(ring%mass(j),ring%m_p(j))
             seed%Gmass(i) = param%GU * seed%mass(i)

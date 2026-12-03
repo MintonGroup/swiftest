@@ -552,9 +552,6 @@ contains
             !! Current stepsize
         ! Internals
         real(DP)                            :: dth
-        integer(I4B)                        :: i
-        character(NAMELEN)                  :: newname
-        character(*), parameter             :: SEEDFMT = '("Seed",I0.7)'
 
         ! Symmetric split around the SyMBA step, similar to Salmon and Canup, 2019 https://doi.org/10.3847/1538-4357/ab2b96
         ! Ring/seed for dt/2, SyMBA for dt, ring/seed for dt/2, so that the ring, seeds, and n-body system are all at t + dt at
@@ -573,21 +570,6 @@ contains
         call ringmoons_step_ring_seed(self, param, dth)
 
         self%ring%t = t + dt
-
-        ! Give any seeds spawned during this step a permanent id from the live nbody system, so that a seed keeps the same id
-        ! for its whole life (in the output and if it is converted to a SyMBA particle) and its id cannot be reused by another 
-        ! body. Seeds that spawned and merged within this step never get an id.
-        associate(seed => self%seed)
-            do i = 1, seed%nbody
-                if (seed%id(i) < 0) then
-                    self%maxid = self%maxid + 1
-                    seed%id(i) = self%maxid
-                    write(newname, SEEDFMT) seed%id(i)
-                    call seed%info(i)%set_value(name=newname)
-                end if
-            end do
-            seed%maxid = self%maxid
-        end associate
 
         ! Convert any sufficiently large seeds to SyMBA particles
         select type(cb => self%cb)

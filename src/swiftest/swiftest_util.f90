@@ -3014,6 +3014,8 @@ contains
       class is (ringmoons_nbody_system)
       select type(nbody_system)
       class is (ringmoons_nbody_system)
+         ! Give permanent ids to any seeds spawned since the last snapshot, on the live system, so the ids persist
+         call nbody_system%seed%assign_ids(nbody_system%maxid)
          allocate(snapshot%ring, source=nbody_system%ring)
          allocate(snapshot%seed, source=nbody_system%seed)
       end select

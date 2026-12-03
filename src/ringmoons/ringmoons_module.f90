@@ -192,6 +192,8 @@ module ringmoons
             !! Spawn new seeds from the ring at the FRL
         procedure :: compact     => ringmoons_util_compact_seed
             !! Packs all active seeds into 1:nbody and zeroes the unused tail of the arrays
+        procedure :: assign_ids  => ringmoons_util_assign_ids_seed
+            !! Gives permanent ids to any active seeds that still have a temporary (negative) id
         procedure :: get_tidal_torque => ringmoons_torque_tidal_seed
             !! Calculates the tidal torque on the seed from the central body
         procedure :: write_frame  => ringmoons_io_write_frame_seed
@@ -543,6 +545,14 @@ module ringmoons
             class(swiftest_parameters), intent(in)    :: param 
                 !! Current run configuration parameters
         end subroutine ringmoons_util_setup_seed
+
+        module subroutine ringmoons_util_assign_ids_seed(self, maxid)
+            implicit none
+            class(ringmoons_seed), intent(inout) :: self
+                !! Ringmoons seed object
+            integer(I4B),          intent(inout) :: maxid
+                !! Current maximum id of the nbody system. Incremented for each id assigned
+        end subroutine ringmoons_util_assign_ids_seed
 
         module subroutine ringmoons_util_compact_seed(self, ring)
             implicit none
