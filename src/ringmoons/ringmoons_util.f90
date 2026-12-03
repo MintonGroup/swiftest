@@ -602,7 +602,7 @@ contains
             i = seed_bin 
             j = ring_bin
             seed%ringbin(i) = ring_bin
-            seed%id(i) = -1 ! Assign a temporary id to the seed and only update it it survives long enough to be recorded
+            seed%id(i) = -1 ! Temporary id. A permanent one is assigned at the end of the step in ringmoons_step_system
             seed%status(i) = ACTIVE
             seed%mass(i) = min(ring%mass(j),ring%m_p(j))
             seed%Gmass(i) = param%GU * seed%mass(i)
