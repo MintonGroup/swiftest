@@ -76,7 +76,7 @@ class TestSwiftestIO(unittest.TestCase):
             "Dysnomia",
             "Pluto",
             "Charon",
-            "Haumea",
+            # Haumea removed: JPL Horizons no longer returns its mass and radius
             "Quaoar",
             "Orcus",
             "Io",
