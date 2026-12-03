@@ -132,7 +132,7 @@ contains
                 ! skip bins that don't have enough mass
                 if (ring%sigma(j) * param%MU2KG/param%DU2M**2 < NOSPAWN_THRESHOLD_SIGMA) cycle
                     
-                ! skip bins that already have a seed -> Should we add mass to these seeds?
+                ! skip bins that already have a seed 
                 if (seed%nbody > 0) then
                     if (any(seed%ringbin(1:seed%nbody) == j)) cycle
                 end if
