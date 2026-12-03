@@ -42,7 +42,10 @@ contains
         associate(cb => self)
             ring%inside = ring%find_bin(cb%radius)
             dGMtot = sum(param%GU*ring%mass(0:ring%inside))
-            if (dGMtot <= epsilon(1.0_DP)*cb%dGM) return
+            if (dGMtot <= epsilon(1.0_DP)*cb%dGM) then
+                call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
+                return
+            end if
             !Add ring mass and angular momentum to planet
             Lring_orig(:) = ring%mass(:) * ring%Iz(:) * ring%nkep(:) 
             Lring = sum(Lring_orig(0:ring%inside))

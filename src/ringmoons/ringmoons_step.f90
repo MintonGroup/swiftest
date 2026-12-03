@@ -287,7 +287,10 @@ contains
         associate(seed => self, Ns => self%nbody)
             ! The first time through we will initialize the laplace coefficients in the torque calculation
             stepfail = .false.
-            if (seed%nbody == 0) return
+            if (seed%nbody == 0) then
+                call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
+                return
+            end if
             dti = dt
             dtleft = dt
             dtmin = DTMIN_FAC * dt
@@ -312,6 +315,7 @@ contains
                 if (loop == LOOPMAX) then
                     stepfail = .true.
                     write(*,*) 'max loop reached in seed_evolve'
+                    call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
                     return
                 end if
 
@@ -541,8 +545,8 @@ contains
             end where
         end associate
         
-        return
         call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
+        return
     end function ringmoons_dMdt_seed
 
     module subroutine ringmoons_step_system(self, param, t, dt)
