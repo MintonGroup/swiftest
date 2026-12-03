@@ -350,6 +350,7 @@ contains
             end if
 
             call netcdf_io_check( nf90_set_fill(nc%id, old_mode, tmp), "ringmoons_io_write_frame_body nf90_set_fill old_mode" )
+            call nc%close()
         end associate
 
         return
