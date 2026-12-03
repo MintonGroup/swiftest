@@ -11,13 +11,15 @@ submodule(ringmoons) s_ringmoons_step
     use swiftest
 contains
 
-    module subroutine ringmoons_step_restructure_seed(self,cb,ring,param)
+    module subroutine ringmoons_step_restructure_seed(self,cb,ring,param,lconvert)
         use, intrinsic :: ieee_exceptions
         implicit none
         class(ringmoons_seed),      intent(inout) :: self
         class(ringmoons_cb),        intent(inout) :: cb
         class(ringmoons_ring),      intent(inout) :: ring
         class(swiftest_parameters), intent(in)    :: param
+        logical, optional,          intent(in)    :: lconvert
+            !! If .true., convert sufficiently large seeds to SyMBA particles. Default is .false.
 
         integer(I4B)                        :: i,j,inner_outer_sign,nbin,Nactive,rbin
         real(DP)                            :: a, delta_mass, mass_left
@@ -33,11 +35,18 @@ contains
         class(ringmoons_ring), allocatable  :: seedring
         logical, dimension(:), allocatable  :: lactive
         logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
+        logical                             :: lconvert_seeds
+
+        if (present(lconvert)) then
+            lconvert_seeds = lconvert
+        else
+            lconvert_seeds = .false.
+        end if
 
         ! Guard against underflow errors when rings surface mass density gets too small
         call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
         call ieee_set_halting_mode(ieee_underflow, .false.)
-        
+
         ! First convert any recently destroyed satellites into ring material
         destructo = .false.
         associate(seed => self)
@@ -146,8 +155,9 @@ contains
                 end where
             end if
 
-            ! Convert any large seeds to Symba particles
-            if (seed%nbody > 0) then
+            ! Convert any large seeds to Symba particles (only when requested, i.e. in the second ring/seed half of the step,
+            ! after the SyMBA step)
+            if (lconvert_seeds .and. (seed%nbody > 0)) then
                 call seed%convert_to_symba_pl(cb, ring, param)
             end if
         end associate
@@ -603,20 +613,22 @@ contains
         ! Ring/seed for dt/2, SyMBA for dt, ring/seed for dt/2, so that the ring, seeds, and n-body system are all at t + dt at
         ! the end of every step. The order inside each ring/seed half (accrete, seed, ring) is not reversed in the second half
         ! because the ring step uses the torques computed by the seed step.
+        ! Seeds are only converted to SyMBA particles in the second half, after the SyMBA step. Bodies added to pl_adds before the
+        ! SyMBA step would be cleared by symba_step_reset_system.
         dth = 0.5_DP * dt
 
-        call ringmoons_step_ring_seed(self, param, dth)
+        call ringmoons_step_ring_seed(self, param, dth, lconvert=.false.)
 
         call symba_step_system(self, param, t, dt)
 
-        call ringmoons_step_ring_seed(self, param, dth)
+        call ringmoons_step_ring_seed(self, param, dth, lconvert=.true.)
 
         self%ring%t = t + dt
 
         return
     end subroutine ringmoons_step_system
 
-    subroutine ringmoons_step_ring_seed(self, param, dtstep)
+    subroutine ringmoons_step_ring_seed(self, param, dtstep, lconvert)
         !! author: David A. Minton
         !!
         !! Advance the ring and seeds (accretion onto the central body, seed evolution, ring evolution, and seed restructuring)
@@ -630,6 +642,8 @@ contains
             !! Current run configuration parameters
         real(DP),                      intent(in)    :: dtstep
             !! Total time to advance the ring and seeds
+        logical,                       intent(in)    :: lconvert
+            !! If .true., seeds may be converted to SyMBA particles during restructuring
         ! Internals
         real(DP),     parameter             :: DTMIN_FAC = 1e-16_DP
         integer(I4B), parameter             :: SUBMAX = 2
@@ -684,7 +698,7 @@ contains
                     end if
                 end if
 
-                call seed%restructure(cb, ring, param) ! Spawn new seed in any available bins outside the FRL 
+                call seed%restructure(cb, ring, param, lconvert) ! Spawn new seed in any available bins outside the FRL
                 subcount = subcount + 1
 
                 dtleft = dtleft - dtring
