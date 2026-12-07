@@ -334,9 +334,15 @@ contains
                     iseed%Ttide(:) = 0.0_DP
                     ! Allow seeds to have negative mass/semimajor axis during intermediate steps, but we'll check at the end to make
                     ! sure that the final result isn't negative
-                    iseed%a(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
-                    iseed%mass(1:Ns) = mi(1:Ns) + matmul(km(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
-                    iring%mass(:)  = mringi(:) + matmul(kr(:,1:rkn-1),rkf45_btab(2:rkn,rkn-1))
+                    if (rkn == 1) then ! The first stage is evaluated at the initial state (the tableau has no column for it)
+                        iseed%a(1:Ns) = ai(1:Ns)
+                        iseed%mass(1:Ns) = mi(1:Ns)
+                        iring%mass(:)  = mringi(:)
+                    else
+                        iseed%a(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
+                        iseed%mass(1:Ns) = mi(1:Ns) + matmul(km(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
+                        iring%mass(:)  = mringi(:) + matmul(kr(:,1:rkn-1),rkf45_btab(2:rkn,rkn-1))
+                    end if
                     iring%sigma(:) = iring%mass(:) / iring%deltaA(:)
                     iring%Gsigma(:) = param%GU * iring%sigma(:)
                     iseed%ringbin(1:Ns) = iring%find_bin(seed%a(1:Ns))

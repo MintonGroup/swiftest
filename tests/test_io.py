@@ -732,7 +732,9 @@ class TestSwiftestIO(unittest.TestCase):
         gmtiny = 0.50 * body_Gmass[1]
         sim.set_parameter(
             collision_model="fraggle",
-            encounter_save="both",
+            # Closest-approach records keep an encounters file in the dask read below without the multi-GB cost of
+            # reading back every encounter substep.
+            encounter_save="closest",
             gmtiny=gmtiny,
             minimum_fragment_gmass=minimum_fragment_gmass,
             nfrag_reduction=nfrag_reduction,
