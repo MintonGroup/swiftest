@@ -417,6 +417,9 @@ class TestSwiftestRestart(unittest.TestCase):
         seed = [974899978, -2041855733, 14415898, 615945619, 1818808148, 462758063, 762516551, 1276432020]
 
         for style in collision_type:
+            # Saving full encounter trajectories is slow and memory hungry for the disruption cases, so check restarts with
+            # trajectory output on one fragmenting collision that stays cheap, and with closest-approach output on the rest.
+            encounter_save = "both" if style == "hitandrun_disrupt" else "closest"
             sim = swiftest.Simulation(simdir=self.simdir, rotation=True, compute_conservation_values=True, seed=seed, clean=True)
             sim.add_solar_system_body("Sun")
             sim.add_body(
@@ -432,7 +435,7 @@ class TestSwiftestRestart(unittest.TestCase):
             minimum_fragment_gmass = 0.01 * body_Gmass[style][1]
             gmtiny = 0.50 * body_Gmass[style][1]
             sim.set_parameter(
-                encounter_save="both",
+                encounter_save=encounter_save,
                 gmtiny=gmtiny,
                 minimum_fragment_gmass=minimum_fragment_gmass,
                 nfrag_reduction=nfrag_reduction[style],
@@ -458,7 +461,7 @@ class TestSwiftestRestart(unittest.TestCase):
 
             # Set fragmentation parameters
             sim_repeat.set_parameter(
-                encounter_save="both",
+                encounter_save=encounter_save,
                 gmtiny=gmtiny,
                 minimum_fragment_gmass=minimum_fragment_gmass,
                 nfrag_reduction=nfrag_reduction[style],

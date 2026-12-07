@@ -37,6 +37,7 @@ dependencies = [
     'matplotlib',
     'astropy>=6',
     'astroquery',
+    'requests',
     'tqdm',
     'cython>=3',
     'pywinpty; platform_system == "Windows"'
@@ -113,80 +114,88 @@ metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"
 write_to = "swiftest/_version.py"
 
 [tool.cibuildwheel]
-test-command = "pytest -vv {package}/tests"
-test-requires = [
-    "pytest>=8.0.0",
-    "numpy>=1.26.4"
-]
-test-environment = { HDF5_USE_FILE_LOCKING="FALSE"}
 skip = "cp314* *i686 *-manylinux_i686 *_ppc64le *_s390x *-musllinux* *-win32"
 build-verbosity = 1
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
+# Wheels must run on any CPU of their architecture. Without MACHINE_CODE_VALUE=generic, SetSwiftestFlags.cmake defaults
+# to -march=native, which ties each wheel to the instruction set of whichever CI host happened to build it.
+config-settings = { "cmake.define.MACHINE_CODE_VALUE" = "generic", "cmake.define.USE_COARRAY" = "OFF" }
+# Every wheel gets a fast, offline smoke test. The full suite runs on one Python version per platform (see overrides).
+test-command = "pytest -v {package}/tests/test_smoke.py"
+test-requires = [
+    "pytest>=8.0.0",
+    "pytest-xdist",
+    "pytest-rerunfailures",
+]
+# Many tests fetch ephemerides from JPL/Horizons. Swiftest retries transient Horizons errors itself; if a network error
+# still escapes, the test is rerun rather than failing the build.
+test-environment = { HDF5_USE_FILE_LOCKING = "FALSE", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
+
+# Full test suite, in parallel. Individual tests peak at up to ~3 GB of memory, so cap the workers at 4 on the 16 GB Linux
+# runners and use 2 on the 7 GB macOS runners.
+[[tool.cibuildwheel.overrides]]
+select = "cp313-*"
+test-command = "pytest -v -n auto --maxprocesses 4 --dist load {package}/tests"
+
+[[tool.cibuildwheel.overrides]]
+select = "cp313-macosx_*"
+test-command = "pytest -v -n 2 --dist load {package}/tests"
 
 [tool.cibuildwheel.macos.environment]
-SKBUILD_CMAKE_ARGS=["-DMACHINE_CODE_VALUE=generic","-DUSE_COARRAY:BOOL=OFF"]
 PREFIX="$(pwd)/build/deps/usr/local"
 SHTOOLS_HOME="${PREFIX}"
 ARCH="$(uname -m)"
 MACOSX_DEPLOYMENT_TARGET="$(buildscripts/get_macosx_deployment_target.sh)"
 HOMEBREW_PREFIX="$(brew --prefix)"
 PATH="${HOMEBREW_PREFIX}/opt/coreutils/libexec/gnubin:${HOMEBREW_PREFIX}/bin:${PREFIX}/bin:${PATH}"
-GFORTRAN_VERSION="$(buildscripts/get_gfortran_version.sh)"
-GFORTRAN_LIB="${HOMEBREW_PREFIDX}/lib/gcc/${GFORTRAN_VERSION}" 
-LD_LIBRARY_PATH="${PREFIX}/lib:${HOMEBREW_PREFIX}/lib:${GFORTRAN_LIB}"
-DYLD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-REPAIR_LIBRARY_PATH="${DYLD_LIBRARY_PATH}"
-LDFLAGS="-Wl,-no_compact_unwind -L${PREFIX}/lib -L${HOMEBREW_PREFIX}/lib -L${HOMEBREW_PREFIX}/lib/gcc/${GFORTRAN_VERSION}" 
+LD_LIBRARY_PATH="${PREFIX}/lib:${HOMEBREW_PREFIX}/lib"
+DYLD_LIBRARY_PATH="${LD_LIBRARY_PATH}"
+LDFLAGS="-Wl,-no_compact_unwind -L${PREFIX}/lib -L${HOMEBREW_PREFIX}/lib -L${HOMEBREW_PREFIX}/opt/gcc/lib/gcc/current"
 CPATH="${PREFIX}/include:${HOMEBREW_PREFIX}/include"
 CPPFLAGS="-isystem ${PREFIX}/include"
 FCFLAGS="-arch ${ARCH}"
 FFLAGS="${FCFLAGS}"
-CFLAGS="${FCFLAGS} -Wno-deprecated-non-prototype -arch ${ARCH}"
+CFLAGS="-arch ${ARCH} -Wno-deprecated-non-prototype"
 CXXFLAGS="${CFLAGS}"
-MPI_HOME="${HOMEBREW_PREFIX}"
-CC="mpicc"
-CXX="mpic++"
-FC="mpifort"
-F77="mpifort"
-F95="mpifort"
-OMPI_FC="$(buildscripts/get_fortran_path.sh)"
+# Plain compilers, not the MPI wrappers: coarrays are disabled, and the wrappers made every wheel bundle Open MPI.
+CC="clang"
+CXX="clang++"
+FC="gfortran"
+F77="gfortran"
+F95="gfortran"
 OMP_NUM_THREADS=1
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.linux.environment]
-SKBUILD_CMAKE_ARGS=["-DMACHINE_CODE_VALUE=generic","-DUSE_COARRAY:BOOL=OFF"]
 PREFIX="$(pwd)/build/deps/usr/local"
 NETCDF_FORTRAN_HOME="/usr"
 NETCDF_FORTRAN_INCLUDE="${NETCDF_FORTRAN_HOME}/lib64/gfortran/modules"
 SHTOOLS_HOME="${PREFIX}"
 CPATH="${PREFIX}/include:${CPATH}"
 LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
-LIBS="-ldl"
 CFLAGS="-Wa,--noexecstack"
 CXXFLAGS="${CFLAGS}"
 LDFLAGS="-L${PREFIX}/lib"
-REPAIR_LIBRARY_PATH="${LD_LIBRARY_PATH}"
 PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig:${PKG_CONFIG_PATH}"
-FC="/opt/rh/gcc-toolset-14/root/usr/bin/gfortran"
-F77="${FC}"
-F95="${FC}"
-CC="/opt/rh/gcc-toolset-14/root/usr/bin/gcc"
-CXX="/opt/rh/gcc-toolset-14/root/usr/bin/g++"
-OMPI_FC="$(buildscripts/get_fortran_path.sh)"
+# The manylinux image puts its current gcc-toolset first on PATH, so plain names track image updates.
+FC="gfortran"
+F77="gfortran"
+F95="gfortran"
+CC="gcc"
+CXX="g++"
 OMP_NUM_THREADS=1
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.macos]
 before-all = [
-    "brew install coreutils gcc fftw vecLibFort opencoarrays open-mpi cmake zlib netcdf-fortran",
+    "brew install coreutils gcc fftw vecLibFort zlib netcdf-fortran",
     "buildscripts/build_shtools.sh"
 ]
 
 [tool.cibuildwheel.linux]
 before-all = [
-    'dnf group install "Development Tools" -y',
-    "dnf install doxygen libxml2-devel libcurl-devel fftw-static openblas-static openmpi-devel netcdf-fortran-devel -y",
+    "dnf install -y fftw-devel openblas-devel netcdf-fortran-devel",
     "buildscripts/build_shtools.sh"
 ]
 

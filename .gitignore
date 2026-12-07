@@ -17,6 +17,7 @@
 !.github/
 !.github/workflows/
 !.github/workflows/*.yml
+!.github/dependabot.yml
 !setup.py
 !swiftest/
 !swiftest/*.py
