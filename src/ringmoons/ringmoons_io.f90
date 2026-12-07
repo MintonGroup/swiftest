@@ -480,7 +480,7 @@ contains
                     rtmp = mod(capm(j)+rtmp, 360.0_DP)
                     call netcdf_io_check( nf90_put_var(nc%id, nc%lam_varid, rtmp, start=[idslot, tslot]), &
                                     "ringmoons_io_write_frame_seed nf90_put_var body lam_varid"  ) 
-                    call netcdf_io_check( nf90_put_var(nc%id, nc%f_varid, capm, start=[idslot, tslot]), &
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%f_varid, capm(j), start=[idslot, tslot]), &
                                     "ringmoons_io_write_frame_seed nf90_put_var body f_varid"  ) 
                 end if
 
