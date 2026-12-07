@@ -8,7 +8,6 @@
 ! If not, see: https://www.gnu.org/licenses. 
 
 submodule (swiftest) s_swiftest_obl
-   use swiftest
    use shgrav
 
 contains

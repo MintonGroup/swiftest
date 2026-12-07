@@ -248,8 +248,9 @@ FILE(WRITE "${TESTFILE}"
 "
 module TestQuadPrecisionReal
   use, intrinsic :: iso_c_binding 
+  use, intrinsic :: iso_fortran_env, only: real128
   integer, parameter :: DP = c_double  
-  integer, parameter :: QP = c_float128
+  integer, parameter :: QP = real128
   interface foo
     module procedure foo_DP
     module procedure foo_QP
