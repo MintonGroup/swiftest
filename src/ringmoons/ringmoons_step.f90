@@ -325,15 +325,18 @@ contains
                     iring%Gsigma(:) = param%GU * iring%sigma(:)
                     iseed%ringbin(1:Ns) = iring%find_bin(iseed%a(1:Ns))
 
-                    call iseed%get_tidal_torque(cb,param) 
-                    mdot(1:Ns) = ringmoons_dMdt_seed(iseed,iring,cb,param)
-                    Tlind(:) = iring%get_lindblad_torque(cb,iseed,param)
+                    iseed%Ttide(1:Ns) = ringmoons_torque_tidal(cb, iseed%a(1:Ns), iseed%mass(1:Ns), iseed%mu(1:Ns))
+                    iseed%Torque(1:Ns) = iseed%Torque(1:Ns) + iseed%Ttide(1:Ns)
+                    mdot(1:Ns) = ringmoons_dMdt(iseed%a(1:Ns), iseed%mass(1:Ns), iseed%density(1:Ns), iseed%ringbin(1:Ns), &
+                                                iring, cb, param)
+                    Tlind(:) = iring%get_lindblad_torque(cb, iseed%a(1:Ns), iseed%mass(1:Ns), iseed%Torque(1:Ns), param)
                     ! Add the correction factor that comes from conservation of angular momentum between the seed and the ring mass 
                     ! that it consumes
                     where(mdot(1:Ns) > VSMALL)
                         iseed%Torque(1:Ns) = iseed%Torque(1:Ns) + mdot(1:Ns) * iring%Iz(iseed%ringbin(1:Ns)) * iring%nkep(iseed%ringbin(1:Ns))
                     end where
-                    adot(:) = ringmoons_dadt_seed(iseed,cb,mdot)
+                    adot(:) = ringmoons_dadt(iseed%a(1:Ns), iseed%mass(1:Ns), iseed%Gmass(1:Ns), iseed%mu(1:Ns), &
+                                             iseed%Torque(1:Ns), mdot(1:Ns))
                     ! Set the RKF45 coefficients for this step
                     ! Eat the ring. Loop over seeds so that two seeds in the same bin both take their mass from it
                     ! (a vector subscript with repeated bins on the left-hand side is not valid Fortran).
@@ -480,41 +483,60 @@ contains
         return
     end subroutine ringmoons_step_seed
 
-    function ringmoons_dadt_seed(seed,cb,mdot) result(adot)
+    function ringmoons_dadt(a,mass,Gmass,mu,Torque,mdot) result(adot)
+        !! Rate of change of semimajor axis of each input body (seed or massive body) from the torque on it and the rate at
+        !! which it accretes ring mass
         use, intrinsic :: ieee_exceptions
         implicit none
         ! Arguments
-        class(ringmoons_seed), intent(in) :: seed
-        class(ringmoons_cb), intent(in) :: cb
+        real(DP), dimension(:), intent(in) :: a
+            !! Semimajor axis of each body
+        real(DP), dimension(:), intent(in) :: mass
+            !! Mass of each body
+        real(DP), dimension(:), intent(in) :: Gmass
+            !! G * mass of each body
+        real(DP), dimension(:), intent(in) :: mu
+            !! G * (central body mass + body mass) for each body
+        real(DP), dimension(:), intent(in) :: Torque
+            !! Total torque on each body
         real(DP), dimension(:), intent(in) :: mdot
-        real(DP), dimension(1:seed%nbody)  :: adot
+            !! Mass accretion rate of each body
+        real(DP), dimension(size(a))       :: adot
         logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
         ! Guard against underflow errors when rings surface mass density gets too small
         call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
         call ieee_set_halting_mode(ieee_underflow, .false.)
-        associate(Ns => seed%nbody)
-            adot(1:Ns) = seed%Torque(1:Ns) / (sqrt(seed%mu(1:Ns) * seed%a(1:Ns))) &
-                        - mdot(1:Ns) * (1._DP  + seed%Gmass(1:Ns) / (2 *seed%mu(1:Ns)))
-            adot = 2 * adot * seed%a(1:Ns) / seed%mass(1:Ns)
+        associate(Ns => size(a))
+            adot(1:Ns) = Torque(1:Ns) / (sqrt(mu(1:Ns) * a(1:Ns))) &
+                        - mdot(1:Ns) * (1._DP  + Gmass(1:Ns) / (2 *mu(1:Ns)))
+            adot = 2 * adot * a(1:Ns) / mass(1:Ns)
         end associate
 
         call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
         return
-    end function ringmoons_dadt_seed
+    end function ringmoons_dadt
 
-    function ringmoons_dMdt_seed(seed,ring,cb,param) result(mdot)
+    function ringmoons_dMdt(a,mass,density,ringbin,ring,cb,param) result(mdot)
+        !! Rate at which each input body (seed or massive body) accretes mass from the ring bin it is in
         use, intrinsic :: ieee_exceptions
         implicit none
-        class(ringmoons_seed),intent(in) :: seed
+        real(DP),     dimension(:), intent(in) :: a
+            !! Semimajor axis of each body
+        real(DP),     dimension(:), intent(in) :: mass
+            !! Mass of each body
+        real(DP),     dimension(:), intent(in) :: density
+            !! Mass density of each body
+        integer(I4B), dimension(:), intent(in) :: ringbin
+            !! Ring bin each body is in
         class(ringmoons_ring), intent(in) :: ring
         class(ringmoons_cb), intent(in) :: cb 
         class(swiftest_parameters), intent(in) :: param
-        real(DP), dimension(1:seed%nbody) :: mdot
+        real(DP), dimension(size(a)) :: mdot
 
         ! Internals
         integer(I4B)                           :: i
-        real(DP), dimension(seed%nbody)        :: C
+        real(DP), dimension(size(a))           :: C
         real(DP),parameter                     :: eff2   = 1e-7_DP ! This term gets the growth rate to match up closely to Andy's
         real(DP),parameter                     :: growth_exp = 4._DP / 3._DP
         real(DP), parameter                    :: SIGLIMIT = 1e-100_DP
@@ -524,11 +546,11 @@ contains
         call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
         call ieee_set_halting_mode(ieee_underflow, .false.)
 
-        associate(Ns => seed%nbody)
+        associate(Ns => size(a))
             ! Executable code
-            where((seed%a(1:Ns) > VSMALL).and.ring%mass(seed%ringbin(1:Ns))/seed%mass(1:Ns) > epsilon(1.0_DP))
-                C(1:Ns) = 12*PI**(2._DP/3._DP)*(3._DP/(4*seed%density(1:Ns)))**(1._DP/3._DP)*sqrt(param%GU)/sqrt(cb%mass)  
-                mdot(1:Ns) = C(1:Ns)*ring%sigma(seed%ringbin(1:Ns))/(eff2*sqrt(seed%a(1:Ns)))*abs(seed%mass(1:Ns))**(growth_exp) 
+            where((a(1:Ns) > VSMALL).and.ring%mass(ringbin(1:Ns))/mass(1:Ns) > epsilon(1.0_DP))
+                C(1:Ns) = 12*PI**(2._DP/3._DP)*(3._DP/(4*density(1:Ns)))**(1._DP/3._DP)*sqrt(param%GU)/sqrt(cb%mass)
+                mdot(1:Ns) = C(1:Ns)*ring%sigma(ringbin(1:Ns))/(eff2*sqrt(a(1:Ns)))*abs(mass(1:Ns))**(growth_exp)
             elsewhere
                 mdot(1:Ns) = 0.0_DP
             end where
@@ -536,7 +558,7 @@ contains
         
         call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
         return
-    end function ringmoons_dMdt_seed
+    end function ringmoons_dMdt
 
     module subroutine ringmoons_step_system(self, param, t, dt)
         !! author: David A. Minton

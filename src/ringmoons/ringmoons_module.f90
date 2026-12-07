@@ -208,8 +208,6 @@ module ringmoons
             !! Packs all active seeds into 1:nbody and zeroes the unused tail of the arrays
         procedure :: assign_ids  => ringmoons_util_assign_ids_seed
             !! Gives permanent ids to any active seeds that still have a temporary (negative) id
-        procedure :: get_tidal_torque => ringmoons_torque_tidal_seed
-            !! Calculates the tidal torque on the seed from the central body
         procedure :: write_frame  => ringmoons_io_write_frame_seed
             !! Writes seed data to file
         procedure :: convert_to_symba_pl => ringmoons_util_convert_to_symba_pl
@@ -429,21 +427,32 @@ module ringmoons
             real(DP),                      intent(in)    :: dt   
         end subroutine ringmoons_step_system
 
-        module function ringmoons_torque_lindblad_ring(self,cb,seed,param) result(Torque)
+        module function ringmoons_torque_lindblad_ring(self,cb,a,mass,Tbody,param) result(Torque)
             implicit none
             class(ringmoons_ring),      intent(inout) :: self
             class(swiftest_cb),         intent(in)    :: cb 
-            class(ringmoons_seed),      intent(inout) :: seed
+            real(DP), dimension(:),     intent(in)    :: a
+                !! Semimajor axis of each body
+            real(DP), dimension(:),     intent(in)    :: mass
+                !! Mass of each body
+            real(DP), dimension(:),     intent(inout) :: Tbody
+                !! Torque on each body. The Lindblad torque from the ring is added to it
             class(swiftest_parameters), intent(in)    :: param
             real(DP),dimension(0:self%nbins+1)        :: Torque
         end function ringmoons_torque_lindblad_ring
 
-        module subroutine ringmoons_torque_tidal_seed(self,cb,param)
+        pure module function ringmoons_torque_tidal(cb,a,mass,mu) result(Ttide)
             implicit none
-            class(ringmoons_seed),      intent(inout) :: self
-            class(swiftest_cb),         intent(in)    :: cb
-            class(swiftest_parameters), intent(in)    :: param
-        end subroutine ringmoons_torque_tidal_seed
+            class(swiftest_cb),     intent(in) :: cb
+            real(DP), dimension(:), intent(in) :: a
+                !! Semimajor axis of each body
+            real(DP), dimension(:), intent(in) :: mass
+                !! Mass of each body
+            real(DP), dimension(:), intent(in) :: mu
+                !! G * (central body mass + body mass) for each body
+            real(DP), dimension(size(a))       :: Ttide
+                !! Tidal torque on each body
+        end function ringmoons_torque_tidal
 
         module subroutine ringmoons_util_accrete_cb(self,ring,seed,param,dt)
             implicit none
