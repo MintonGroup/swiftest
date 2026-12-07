@@ -335,7 +335,11 @@ contains
                     end where
                     adot(:) = ringmoons_dadt_seed(iseed,cb,mdot)
                     ! Set the RKF45 coefficients for this step
-                    kr(iseed%ringbin(1:Ns),rkn) = kr(iseed%ringbin(1:Ns),rkn) - dti * mdot(1:Ns) ! Eat the ring
+                    ! Eat the ring. Loop over seeds so that two seeds in the same bin both take their mass from it
+                    ! (a vector subscript with repeated bins on the left-hand side is not valid Fortran).
+                    do i = 1, Ns
+                        kr(iseed%ringbin(i),rkn) = kr(iseed%ringbin(i),rkn) - dti * mdot(i)
+                    end do
                     km(:,rkn) = dti * mdot(:) ! Grow the seed
                     ka(:,rkn) = dti * adot(:) ! Migrate the seed
                     kT(:,rkn) = dti * iseed%Ttide(:) ! Tidal torque on the seed
