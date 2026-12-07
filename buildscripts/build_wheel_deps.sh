@@ -275,6 +275,9 @@ build_shtools() {
 if [ "${OS}" = "Darwin" ]; then
     : "${MACOSX_DEPLOYMENT_TARGET:?Set MACOSX_DEPLOYMENT_TARGET to the oldest macOS the wheels support}"
     export MACOSX_DEPLOYMENT_TARGET
+    # The pinned gfortran has no built-in SDK path, so it needs SDKROOT (CMake also passes it on as -isysroot).
+    SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+    export SDKROOT
     install_gfortran_macos
 fi
 

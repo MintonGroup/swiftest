@@ -154,6 +154,9 @@ SKBUILD_BUILD_DIR="build/cibw-macos-$(uname -m)"
 # The oldest macOS the wheels install on. buildscripts/build_wheel_deps.sh builds every bundled library for it, and
 # installs a gfortran whose runtime libraries target it too.
 MACOSX_DEPLOYMENT_TARGET="14.0"
+# The pinned gfortran has no built-in SDK path, and CMake 4 no longer passes one by default. Without SDKROOT its links
+# fail with "ld: library 'System' not found".
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 # Where buildscripts/build_wheel_deps.sh installs the pinned dependencies. The build_wheels workflow caches it.
 PREFIX="$(pwd)/build/deps/prefix"
 CMAKE_PREFIX_PATH="${PREFIX}"
