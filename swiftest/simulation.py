@@ -58,7 +58,7 @@ class Simulation:
         clean: bool = False,
         dask: bool = False,
         codename: Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] = "symba",
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba"] = "symba",
         coarray: bool = False,
         verbose: bool = True,
         **kwargs: Any,
@@ -289,7 +289,7 @@ class Simulation:
         if len(kwargs) > 0:
             self.set_parameter(**kwargs)
 
-        if self.integrator == "ringmoons":
+        if self._is_ringmoons_integrator:
             self._ring = SwiftestDataset()
             self.param["RING_FILE"] = self.ring_file.name
 
@@ -689,7 +689,7 @@ class Simulation:
         codename : {"Swiftest", "Swifter", "Swift"}, default "Swiftest"
             Name of the n-body code that will be used.
             Parameter input file equivalent is None
-        integrator : {"symba","rmvs","whm","helio","ringmoons"}, default "symba"
+        integrator : {"symba","rmvs","whm","helio","ringmoons","ringmoons-symba"}, default "symba"
             Name of the n-body integrator that will be used when executing a run.
             Parameter input file equivalent is None
         t0 : float, default 0.0
@@ -1020,7 +1020,7 @@ class Simulation:
     def set_integrator(
         self,
         codename: None | Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba"] | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,
         **kwargs: Any,
@@ -1033,7 +1033,7 @@ class Simulation:
         codename : {"swiftest", "swifter", "swift"}, optional
             The name of the code to use. Case-insensitive valid options are swiftest, swifter, and swift. Currently only swiftest is
             is supported for excuting runs with the run() method.
-        integrator : {"symba","rmvs","whm","helio","ringmoons"}, optional
+        integrator : {"symba","rmvs","whm","helio","ringmoons","ringmoons-symba"}, optional
             Name of the n-body integrator that will be used when executing a run.
         mtiny : float, optional
             The minimum mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
@@ -1140,7 +1140,7 @@ class Simulation:
                 key = valid_var[arg]
                 if key in integrator_dict:
                     if arg == "gmtiny":
-                        if self.integrator == "symba" or self.integrator == "ringmoons":
+                        if self.integrator == "symba" or self._is_ringmoons_integrator:
                             print(f"{arg:<{self._getter_column_width}} {integrator_dict[key]} {self.DU_name}^3 / {self.TU_name}^2 ")
                             print(f"{'mtiny':<{self._getter_column_width}} {integrator_dict[key] / self.GU} {self.MU_name}")
                     else:
@@ -1303,7 +1303,7 @@ class Simulation:
             if collision_model is not None:
                 collision_model = collision_model.upper()
                 fragmentation = collision_model in fragmentation_models
-                if self.codename != "Swiftest" and self.integrator != "symba" and self.integrator != "ringmoons" and fragmentation:
+                if self.codename != "Swiftest" and self.integrator != "symba" and not self._is_ringmoons_integrator and fragmentation:
                     if verbose:
                         warnings.warn(
                             "Fragmentation is only available on Swiftest SyMBA and its Ringmoons variant.",
@@ -1357,7 +1357,7 @@ class Simulation:
                 update_list.append("radiation")
 
             if rotation is not None:
-                if self.integrator == "symba" or self.integrator == "ringmoons":
+                if self.integrator == "symba" or self._is_ringmoons_integrator:
                     if not rotation and verbose:
                         warnings.warn(
                             "Rotation is on by default for SyMBA. This option is ignored",
@@ -1372,12 +1372,12 @@ class Simulation:
                 self.param["ROTATION"] = True
                 update_list.append("rotation")
 
-            if self.integrator == "symba" or self.integrator == "ringmoons":
+            if self.integrator == "symba" or self._is_ringmoons_integrator:
                 self.param["ENERGY"] = True
             else:
                 self.param["ENERGY"] = False
 
-            if self.integrator == "ringmoons":
+            if self._is_ringmoons_integrator:
                 tides = True
 
             if compute_conservation_values is not None:
@@ -3697,7 +3697,7 @@ class Simulation:
                 xr.where(np.isnan(Gmass) | (Gmass == 0.0), TP_TYPE_NAME, PL_TYPE_NAME),
             )
             if (
-                (self.integrator == "symba" or self.integrator == "ringmoons")
+                (self.integrator == "symba" or self._is_ringmoons_integrator)
                 and "GMTINY" in self.param
                 and self.param["GMTINY"] is not None
             ):
@@ -3737,7 +3737,7 @@ class Simulation:
             ds["ntp"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass == 0.0))).count(dim=[count_dim])
             ds["npl"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass > 0.0))).count(dim=[count_dim])
             if (
-                (self.integrator == "symba" or self.integrator == "ringmoons")
+                (self.integrator == "symba" or self._is_ringmoons_integrator)
                 and "GMTINY" in self.param
                 and self.param["GMTINY"] is not None
             ):
@@ -3746,8 +3746,7 @@ class Simulation:
             ds["ntp"] = ds.id.where(ds.id != 0).count(dim=[count_dim])
             ds["npl"] = xr.zeros_like(ds["ntp"])
             if (
-                self.integrator == "symba"
-                or self.integrator == "ringmoons"
+                (self.integrator == "symba" or self._is_ringmoons_integrator)
                 and "GMTINY" in self.param
                 and self.param["GMTINY"] is not None
             ):
@@ -4797,7 +4796,7 @@ class Simulation:
         elif verbose:
             warnings.warn(f"Saving to {codename} not supported", stacklevel=2)
 
-        if self.integrator == "ringmoons" and len(self.ring) > 1:
+        if self._is_ringmoons_integrator and len(self.ring) > 1:
             io.swiftest_xr2infile(
                 ds=self.ring, param=param, in_type=self.param["IN_TYPE"], infile_name=self.ring_file, verbose=verbose
             )
@@ -4827,12 +4826,12 @@ class Simulation:
             shutil.rmtree(self.simdir, ignore_errors=True)
             self.init_cond = SwiftestDataset()
             self.data = SwiftestDataset()
-            if self.integrator == "ringmoons":
+            if self._is_ringmoons_integrator:
                 self.ring = SwiftestDataset()
             return
         else:
             self.init_cond.load()
-            if self.integrator == "ringmoons":
+            if self._is_ringmoons_integrator:
                 self.ring.load()
 
         # Clean out data structure and reset it to initial conditions
@@ -5247,7 +5246,7 @@ class Simulation:
     @property
     def integrator(self) -> str:
         """
-        Literal["symba","rmvs","whm","helio","ringmoons"]: The name of the integrator used in the simulation. Currently supports "symba", "rmvs", "whm", "helio", and "ringmoons".
+        Literal["symba","rmvs","whm","helio","ringmoons","ringmoons-symba"]: The name of the integrator used in the simulation. Currently supports "symba", "rmvs", "whm", "helio", "ringmoons", and "ringmoons-symba".
         """
         return self._integrator
 
@@ -5256,15 +5255,23 @@ class Simulation:
         if not isinstance(value, str):
             raise TypeError("Integrator value must be a string")
 
-        valid_integrator = ["symba", "rmvs", "whm", "helio", "ringmoons"]
-        if value.lower() not in valid_integrator:
+        valid_integrator = ["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba"]
+        value = value.lower().replace("_", "-")
+        if value not in valid_integrator:
             raise ValueError(
                 f"{value} is not a valid integrator. Valid options are ",
                 ",".join(valid_integrator),
             )
 
-        self._integrator = value.lower()
+        self._integrator = value
         return
+
+    @property
+    def _is_ringmoons_integrator(self) -> bool:
+        """
+        bool: True if the integrator is one of the Ringmoons variants ("ringmoons" or "ringmoons-symba"), which carry a ring and seeds.
+        """
+        return self.integrator in ("ringmoons", "ringmoons-symba")
 
     @property
     def codename(self) -> str:

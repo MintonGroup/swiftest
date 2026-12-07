@@ -2628,7 +2628,7 @@ contains
             allocate(collision_list_plpl :: nbody_system%plpl_collision)
             allocate(collision_list_pltp :: nbody_system%pltp_collision)
          end select
-      case (INT_RINGMOONS)
+      case (INT_RINGMOONS, INT_RINGMOONS_SYMBA)
          allocate(ringmoons_nbody_system :: nbody_system)
          select type(nbody_system)
          class is (ringmoons_nbody_system)

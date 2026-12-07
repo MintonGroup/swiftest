@@ -744,8 +744,8 @@ module base
          character(*), parameter :: BAR = '("-----------------------------------------------------")'
          character(*), parameter :: SUCCESS_MSG = '(/, "Normal termination of Swiftest (version ", A, ")")'
          character(*), parameter :: FAIL_MSG    = '(/, "Terminating Swiftest (version ", A, ") due to error!")' 
-         character(*), parameter :: USAGE_MSG = '("Usage: swiftest <whm|helio|rmvs|symba> <paramfile> ' // &
-                                                '[{progress}|classic|quiet]")'
+         character(*), parameter :: USAGE_MSG = '("Usage: swiftest <whm|helio|rmvs|symba|ringmoons|ringmoons-symba> ' // &
+                                                '<paramfile> [{progress}|classic|quiet]")'
          character(*), parameter :: HELP_MSG  = USAGE_MSG
          integer(I4B) :: iu
 
