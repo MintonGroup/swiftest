@@ -323,7 +323,7 @@ contains
                     iring%mass(:)  = mringi(:) + matmul(kr(:,1:rkn-1),rkf45_btab(2:rkn,rkn-1))
                     iring%sigma(:) = iring%mass(:) / iring%deltaA(:)
                     iring%Gsigma(:) = param%GU * iring%sigma(:)
-                    iseed%ringbin(1:Ns) = iring%find_bin(seed%a(1:Ns))
+                    iseed%ringbin(1:Ns) = iring%find_bin(iseed%a(1:Ns))
 
                     call iseed%get_tidal_torque(cb,param) 
                     mdot(1:Ns) = ringmoons_dMdt_seed(iseed,iring,cb,param)
