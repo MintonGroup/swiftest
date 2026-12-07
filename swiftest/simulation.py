@@ -4506,7 +4506,7 @@ class Simulation:
             print("Reading encounter history file as .encounters")
 
         if dask:
-            ds = xr.open_mfdataset(enc_file, engine="h5netcdf", mask_and_scale=False)
+            ds = xr.open_mfdataset(enc_file, engine=io.dask_netcdf_engine(), mask_and_scale=False)
         else:
             with xr.open_dataset(enc_file, mask_and_scale=False) as ds:
                 ds.load()
@@ -4548,7 +4548,7 @@ class Simulation:
             print("Reading collisions history file as .collisions")
 
         if dask:
-            ds = xr.open_mfdataset(col_file, engine="h5netcdf", mask_and_scale=False, combine="nested")
+            ds = xr.open_mfdataset(col_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
         else:
             with xr.open_dataset(col_file, mask_and_scale=False) as ds:
                 ds.load()
@@ -4583,7 +4583,7 @@ class Simulation:
             print("Reading ring history file as .ring")
 
         if dask:
-            ds = xr.open_mfdataset(self.ring_file, engine="h5netcdf", mask_and_scale=False, combine="nested")
+            ds = xr.open_mfdataset(self.ring_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
         else:
             with xr.open_dataset(self.ring_file, mask_and_scale=False) as ds:
                 ds.load()

@@ -28,9 +28,11 @@ dependencies = [
     'numpy',
     'xarray>=2024.10.0',
     'scipy',
-    'h5py>=3.12.1',
+    # h5py (needed by h5netcdf) has no wheels for Python 3.15 yet. Without it, Dask reads fall back to the netcdf4 engine
+    # (swiftest.io.dask_netcdf_engine). Drop these markers once h5py publishes cp315 wheels.
+    'h5py>=3.12.1; python_version < "3.15"',
     'netcdf4',
-    'h5netcdf',
+    'h5netcdf; python_version < "3.15"',
     'dask',
     'distributed',
     'bottleneck',
@@ -114,7 +116,8 @@ metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"
 write_to = "swiftest/_version.py"
 
 [tool.cibuildwheel]
-skip = "cp314* *i686 *-manylinux_i686 *_ppc64le *_s390x *-musllinux* *-win32"
+# Free-threaded builds (cp314t, cp315t, ...) are skipped: the compiled extension is not declared free-threading safe.
+skip = "cp3??t-* *i686 *-manylinux_i686 *_ppc64le *_s390x *-musllinux* *-win32"
 build-verbosity = 1
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
@@ -143,6 +146,11 @@ select = "cp313-macosx_*"
 test-command = "pytest -v -n 2 --dist load {package}/tests"
 
 [tool.cibuildwheel.macos.environment]
+# All Python versions share one CMake build directory, which overrides build-dir in [tool.scikit-build]. The Fortran
+# library does not depend on the Python version, so it is compiled for the first wheel only; later wheels rebuild just
+# the Cython extension. The directory name includes the OS and architecture so that local runs for different platforms
+# do not collide.
+SKBUILD_BUILD_DIR="build/cibw-macos-$(uname -m)"
 PREFIX="$(pwd)/build/deps/usr/local"
 SHTOOLS_HOME="${PREFIX}"
 ARCH="$(uname -m)"
@@ -164,10 +172,12 @@ CXX="clang++"
 FC="gfortran"
 F77="gfortran"
 F95="gfortran"
-OMP_NUM_THREADS=1
+OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.linux.environment]
+# One build directory for all Python versions; see the macOS environment above.
+SKBUILD_BUILD_DIR="build/cibw-linux-$(uname -m)"
 PREFIX="$(pwd)/build/deps/usr/local"
 NETCDF_FORTRAN_HOME="/usr"
 NETCDF_FORTRAN_INCLUDE="${NETCDF_FORTRAN_HOME}/lib64/gfortran/modules"
@@ -184,7 +194,7 @@ F77="gfortran"
 F95="gfortran"
 CC="gcc"
 CXX="g++"
-OMP_NUM_THREADS=1
+OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.macos]
@@ -216,7 +226,7 @@ FC="mpifort"
 F77="mpifort"
 F95="mpifort"
 OMPI_FC="gfortran"
-OMP_NUM_THREADS=1
+OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.windows]

@@ -10,6 +10,7 @@ You should have received a copy of the GNU General Public License along with Swi
 If not, see: https://www.gnu.org/licenses.
 """
 
+import functools
 import os
 import re
 import sys
@@ -22,6 +23,27 @@ import xarray as xr
 
 from .constants import AU2M, GC, JD2S, YR2S, MSun
 from .data import SwiftestDataArray, SwiftestDataset
+
+
+@functools.cache
+def dask_netcdf_engine() -> str:
+    """
+    Return the xarray engine used to read Swiftest netCDF output with Dask.
+
+    h5netcdf is preferred, but it needs h5py, which is not available on every Python version (for instance, h5py may not
+    yet publish wheels for the newest Python). If h5netcdf cannot be imported, fall back to the netCDF4 engine, which
+    reads the same files.
+
+    Returns
+    -------
+    str
+        "h5netcdf" if it can be imported, otherwise "netcdf4".
+    """
+    try:
+        import h5netcdf  # noqa: F401
+    except ImportError:
+        return "netcdf4"
+    return "h5netcdf"
 
 # This defines features that are new in Swiftest and not in Swifter (for conversion between param.in files)
 newfeaturelist = (
@@ -727,7 +749,7 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
         if verbose:
             print("\nCreating Dataset from NetCDF file")
         if dask:
-            with xr.open_mfdataset(param["BIN_OUT"], engine="h5netcdf", mask_and_scale=False) as ds:
+            with xr.open_mfdataset(param["BIN_OUT"], engine=dask_netcdf_engine(), mask_and_scale=False) as ds:
                 ds = process_netcdf_input(ds, param)
         else:
             with xr.open_dataset(param["BIN_OUT"], mask_and_scale=False) as ds:
