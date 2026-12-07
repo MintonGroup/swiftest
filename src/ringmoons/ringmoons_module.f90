@@ -137,6 +137,20 @@ module ringmoons
     contains
         procedure :: convert_to_seed => ringmoons_util_convert_to_ringmoons_seed
             !! Convert a symba particle to a ringmoons seed particle
+        procedure :: setup           => ringmoons_util_setup_pl
+            !! Constructor method - Allocates space for the input number of bodies
+        procedure :: append          => ringmoons_util_append_pl
+            !! Appends elements from one structure to another
+        procedure :: dealloc         => ringmoons_util_dealloc_pl
+            !! Deallocates all allocatable arrays
+        procedure :: fill            => ringmoons_util_fill_pl
+            !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
+        procedure :: resize          => ringmoons_util_resize_pl
+            !! Checks the current size of a Ringmoons massive body against the requested size and resizes it if it is too small
+        procedure :: rearrange       => ringmoons_util_sort_rearrange_pl
+            !! Rearranges the order of array elements of body based on an input index array. Used in sorting methods
+        procedure :: spill           => ringmoons_util_spill_pl
+            !! "Spills" bodies from one object to another depending on the results of a mask (uses the PACK intrinsic)
     end type ringmoons_pl
 
     type, extends(base_object) :: ringmoons_seed
@@ -528,13 +542,67 @@ module ringmoons
 
         module subroutine ringmoons_util_setup_pl(self, n, param)
             implicit none
-            class(ringmoons_pl),     intent(inout) :: self  
+            class(ringmoons_pl),     intent(inout) :: self
                 !! Ringmoons massive body object
-            integer(I4B),               intent(in)    :: n     
-                !! Number of bins to allocate space for
-            class(swiftest_parameters), intent(in)    :: param 
+            integer(I4B),               intent(in)    :: n
+                !! Number of bodies to allocate space for
+            class(swiftest_parameters), intent(in)    :: param
                 !! Current run configuration parameters
         end subroutine ringmoons_util_setup_pl
+
+        module subroutine ringmoons_util_append_pl(self, source, lsource_mask)
+            implicit none
+            class(ringmoons_pl),   intent(inout) :: self
+                !! Ringmoons massive body object
+            class(swiftest_body),  intent(in)    :: source
+                !! Source object to append
+            logical, dimension(:), intent(in)    :: lsource_mask
+                !! Logical mask indicating which elements to append to
+        end subroutine ringmoons_util_append_pl
+
+        module subroutine ringmoons_util_dealloc_pl(self)
+            implicit none
+            class(ringmoons_pl), intent(inout) :: self
+                !! Ringmoons massive body object
+        end subroutine ringmoons_util_dealloc_pl
+
+        module subroutine ringmoons_util_fill_pl(self, inserts, lfill_list)
+            implicit none
+            class(ringmoons_pl),   intent(inout) :: self
+                !! Ringmoons massive body object
+            class(swiftest_body),  intent(in)    :: inserts
+                !! Inserted object
+            logical, dimension(:), intent(in)    :: lfill_list
+                !! Logical array of bodies to merge into the keeps
+        end subroutine ringmoons_util_fill_pl
+
+        module subroutine ringmoons_util_resize_pl(self, nnew)
+            implicit none
+            class(ringmoons_pl), intent(inout) :: self
+                !! Ringmoons massive body object
+            integer(I4B),        intent(in)    :: nnew
+                !! New size needed
+        end subroutine ringmoons_util_resize_pl
+
+        module subroutine ringmoons_util_sort_rearrange_pl(self, ind)
+            implicit none
+            class(ringmoons_pl),        intent(inout) :: self
+                !! Ringmoons massive body object
+            integer(I4B), dimension(:), intent(in)    :: ind
+                !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
+        end subroutine ringmoons_util_sort_rearrange_pl
+
+        module subroutine ringmoons_util_spill_pl(self, discards, lspill_list, ldestructive)
+            implicit none
+            class(ringmoons_pl),   intent(inout) :: self
+                !! Ringmoons massive body object
+            class(swiftest_body),  intent(inout) :: discards
+                !! Discarded object
+            logical, dimension(:), intent(in)    :: lspill_list
+                !! Logical array of bodies to spill into the discards
+            logical,               intent(in)    :: ldestructive
+                !! Logical flag indicating whether or not this operation should alter body by removing the discard list
+        end subroutine ringmoons_util_spill_pl
 
         module subroutine ringmoons_util_setup_seed(self, n, param)
             implicit none

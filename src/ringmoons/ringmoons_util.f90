@@ -667,6 +667,170 @@ contains
         return
     end subroutine ringmoons_util_spawn_seed
 
+    module subroutine ringmoons_util_setup_pl(self, n, param)
+        !! Allocate Ringmoons massive body structure. Calls the SyMBA version for all inherited arrays, then allocates the
+        !! Ringmoons arrays (ring bin and torques)
+        implicit none
+        ! Arguments
+        class(ringmoons_pl),        intent(inout) :: self
+            !! Ringmoons massive body object
+        integer(I4B),               intent(in)    :: n
+            !! Number of bodies to allocate space for
+        class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+
+        call self%symba_pl%setup(n, param)
+        if (n == 0) return
+
+        allocate(self%ringbin(n))
+        allocate(self%Torque(n))
+        allocate(self%Ttide(n))
+
+        self%ringbin(:) = -1
+        self%Torque(:) = 0.0_DP
+        self%Ttide(:) = 0.0_DP
+
+        return
+    end subroutine ringmoons_util_setup_pl
+
+    module subroutine ringmoons_util_append_pl(self, source, lsource_mask)
+        !! Append components from one Ringmoons massive body object to another.
+        !! This method will automatically resize the destination body if it is too small
+        implicit none
+        ! Arguments
+        class(ringmoons_pl),   intent(inout) :: self
+            !! Ringmoons massive body object
+        class(swiftest_body),  intent(in)    :: source
+            !! Source object to append
+        logical, dimension(:), intent(in)    :: lsource_mask
+            !! Logical mask indicating which elements to append to
+
+        select type(source)
+        class is (ringmoons_pl)
+            call util_append(self%ringbin, source%ringbin, lsource_mask=lsource_mask)
+            call util_append(self%Torque,  source%Torque,  lsource_mask=lsource_mask)
+            call util_append(self%Ttide,   source%Ttide,   lsource_mask=lsource_mask)
+            call symba_util_append_pl(self, source, lsource_mask)
+        class default
+            write(*,*) "Invalid object passed to the append method. Source must be of class ringmoons_pl or its descendents!"
+            call base_util_exit(FAILURE)
+        end select
+
+        return
+    end subroutine ringmoons_util_append_pl
+
+    module subroutine ringmoons_util_dealloc_pl(self)
+        !! Deallocates all allocatable arrays
+        implicit none
+        ! Arguments
+        class(ringmoons_pl), intent(inout) :: self
+            !! Ringmoons massive body object
+
+        if (allocated(self%ringbin)) deallocate(self%ringbin)
+        if (allocated(self%Torque))  deallocate(self%Torque)
+        if (allocated(self%Ttide))   deallocate(self%Ttide)
+
+        call self%symba_pl%dealloc()
+
+        return
+    end subroutine ringmoons_util_dealloc_pl
+
+    module subroutine ringmoons_util_fill_pl(self, inserts, lfill_list)
+        !! Insert new Ringmoons massive body structure into an old one.
+        !! This is the inverse of a spill operation.
+        implicit none
+        ! Arguments
+        class(ringmoons_pl),   intent(inout) :: self
+            !! Ringmoons massive body object
+        class(swiftest_body),  intent(in)    :: inserts
+            !! Inserted object
+        logical, dimension(:), intent(in)    :: lfill_list
+            !! Logical array of bodies to merge into the keeps
+
+        associate(keeps => self)
+            select type(inserts)
+            class is (ringmoons_pl)
+                call util_fill(keeps%ringbin, inserts%ringbin, lfill_list)
+                call util_fill(keeps%Torque,  inserts%Torque,  lfill_list)
+                call util_fill(keeps%Ttide,   inserts%Ttide,   lfill_list)
+                call symba_util_fill_pl(keeps, inserts, lfill_list)
+            class default
+                write(*,*) "Invalid object passed to the fill method. Source must be of class ringmoons_pl or its descendents!"
+                call base_util_exit(FAILURE)
+            end select
+        end associate
+
+        return
+    end subroutine ringmoons_util_fill_pl
+
+    module subroutine ringmoons_util_resize_pl(self, nnew)
+        !! Checks the current size of a Ringmoons massive body object against the requested size and resizes it if it is too
+        !! small.
+        implicit none
+        ! Arguments
+        class(ringmoons_pl), intent(inout) :: self
+            !! Ringmoons massive body object
+        integer(I4B),        intent(in)    :: nnew
+            !! New size needed
+
+        call util_resize(self%ringbin, nnew)
+        call util_resize(self%Torque,  nnew)
+        call util_resize(self%Ttide,   nnew)
+
+        call symba_util_resize_pl(self, nnew)
+
+        return
+    end subroutine ringmoons_util_resize_pl
+
+    module subroutine ringmoons_util_sort_rearrange_pl(self, ind)
+        !! Rearrange Ringmoons massive body structure in-place from an index list.
+        !! This is a helper utility used to make polymorphic sorting work on Swiftest structures.
+        implicit none
+        ! Arguments
+        class(ringmoons_pl),        intent(inout) :: self
+            !! Ringmoons massive body object
+        integer(I4B), dimension(:), intent(in)    :: ind
+            !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
+
+        associate(pl => self, npl => self%nbody)
+            call util_sort_rearrange(pl%ringbin, ind, npl)
+            call util_sort_rearrange(pl%Torque,  ind, npl)
+            call util_sort_rearrange(pl%Ttide,   ind, npl)
+            call symba_util_sort_rearrange_pl(pl, ind)
+        end associate
+
+        return
+    end subroutine ringmoons_util_sort_rearrange_pl
+
+    module subroutine ringmoons_util_spill_pl(self, discards, lspill_list, ldestructive)
+        !! Move spilled (discarded) Ringmoons massive body particle structure from active list to discard list
+        implicit none
+        ! Arguments
+        class(ringmoons_pl),   intent(inout) :: self
+            !! Ringmoons massive body object
+        class(swiftest_body),  intent(inout) :: discards
+            !! Discarded object
+        logical, dimension(:), intent(in)    :: lspill_list
+            !! Logical array of bodies to spill into the discards
+        logical,               intent(in)    :: ldestructive
+            !! Logical flag indicating whether or not this operation should alter body by removing the discard list
+
+        associate(keeps => self)
+            select type(discards)
+            class is (ringmoons_pl)
+                call util_spill(keeps%ringbin, discards%ringbin, lspill_list, ldestructive)
+                call util_spill(keeps%Torque,  discards%Torque,  lspill_list, ldestructive)
+                call util_spill(keeps%Ttide,   discards%Ttide,   lspill_list, ldestructive)
+                call symba_util_spill_pl(keeps, discards, lspill_list, ldestructive)
+            class default
+                write(*,*) "Invalid object passed to the spill method. Source must be of class ringmoons_pl or its descendents!"
+                call base_util_exit(FAILURE)
+            end select
+        end associate
+
+        return
+    end subroutine ringmoons_util_spill_pl
+
     module subroutine ringmoons_util_convert_to_symba_pl(seed, cb, ring, param)
         implicit none
         class(ringmoons_seed), intent(inout) :: seed
