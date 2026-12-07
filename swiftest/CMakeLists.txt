@@ -10,8 +10,11 @@
 SET(CORE core)
 
 # Find the Cython executable, but don't look in the cmake root directory (due how cmake and cython are installed on the RCAC system)
-FIND_PROGRAM(CYTHON 
-            NAMES "cython" 
+# NO_CACHE: each wheel build gets Cython from its own temporary build environment, and the cibuildwheel builds share one
+# build directory, so a cached path would point at the previous build's environment, which no longer exists.
+FIND_PROGRAM(CYTHON
+            NAMES "cython"
+            NO_CACHE
             NO_CMAKE_PATH
             NO_CMAKE_ENVIRONMENT_PATH
             NO_CMAKE_SYSTEM_PATH
