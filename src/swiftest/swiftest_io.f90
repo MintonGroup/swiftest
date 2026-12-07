@@ -1870,13 +1870,10 @@ contains
             tpind(:) = pack([(i, i = 1, idmax)], tpmask(:))
          end if
 
-         call netcdf_io_check( nf90_get_var(nc%id, nc%id_varid, itemp), "netcdf_io_read_particle_info_system nf90_getvar id_varid")
-         cb%id = itemp(1)
-         pl%id(:) = pack(itemp, plmask)
-         tp%id(:) = pack(itemp, tpmask)
+         ! Ids are reassigned sequentially in file order; the stored id values are not used
          cb%id = 0
-         pl%id(:) = pack([(i,i=0,idmax-1)],plmask)
-         tp%id(:) = pack([(i,i=0,idmax-1)],tpmask)
+         if (npl > 0) pl%id(:) = pack([(i,i=0,idmax-1)],plmask)
+         if (ntp > 0) tp%id(:) = pack([(i,i=0,idmax-1)],tpmask)
 
          call netcdf_io_check( nf90_get_var(nc%id, nc%name_varid, ctemp, count=[NAMELEN, idmax]), &
                                   "netcdf_io_read_particle_info_system nf90_getvar name_varid"  )
@@ -3136,6 +3133,7 @@ contains
       character(len=*), intent(inout)           :: iomsg      !! Message to pass if iostat /= 0
       ! Internals
       integer(I4B)                   :: nseeds
+      integer(I4B), dimension(:), allocatable :: seed_now
 
       associate(param => self)
          call io_param_writer_one("RESTART", param%lrestart, unit)
@@ -3198,9 +3196,11 @@ contains
          call io_param_writer_one("COLLISION_MODEL",param%collision_model, unit)
          if (param%collision_model == "FRAGGLE" ) then
             call io_param_writer_one("NFRAG_REDUCTION",param%nfrag_reduction, unit)
-            nseeds = size(param%seed)
-            call random_seed(get = param%seed)
-            call io_param_writer_one("SEED", [nseeds, param%seed(:)], unit)
+            ! self is intent(in) here (defined output), so capture the current generator state in a local copy
+            call random_seed(size = nseeds)
+            allocate(seed_now(nseeds))
+            call random_seed(get = seed_now)
+            call io_param_writer_one("SEED", [nseeds, seed_now(:)], unit)
          end if
          if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
             call io_param_writer_one("RING_FILE", param%ring_file, unit)

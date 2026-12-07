@@ -337,7 +337,7 @@ contains
             call self%copy(enc_temp)
             deallocate(enc_temp)
          end if
-      else
+      else if (lmalloc) then
          self%status(nnew+1_I8B:nold) = INACTIVE
       end if
       self%nenc = nnew

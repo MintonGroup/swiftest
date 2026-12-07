@@ -49,11 +49,13 @@ module solver
          real(DP), dimension(n)                :: x
          ! Internals
          real(QP), dimension(:), allocatable :: qx
-         type(ieee_status_type) :: original_fpe_status
+         logical, dimension(size(ieee_all)) :: original_fpe_flag
          logical, dimension(:), allocatable :: fpe_flag 
          real(QP), dimension(:,:), allocatable :: u
 
-         call ieee_get_status(original_fpe_status) ! Save the original floating point exception status
+         ! Save the floating point exception flags. The halting modes changed in ge_wpp and solve_wbs are restored
+         ! by the processor when those procedures return, and the rounding mode is not changed.
+         call ieee_get_flag(ieee_all, original_fpe_flag)
          call ieee_set_flag(ieee_all, .false.) ! Set all flags to quiet
          allocate(fpe_flag(size(ieee_usual)))
 
@@ -67,7 +69,7 @@ module solver
          else
             x = real(qx, kind=DP)
          end if
-         call ieee_set_status(original_fpe_status)
+         call ieee_set_flag(ieee_all, original_fpe_flag)
 
          return
       end function solve_linear_system_dp
@@ -90,11 +92,13 @@ module solver
          ! Result
          real(QP), dimension(n)  :: x
          ! Internals
-         type(ieee_status_type) :: original_fpe_status
+         logical, dimension(size(ieee_all)) :: original_fpe_flag
          logical, dimension(:), allocatable :: fpe_flag 
          real(QP), dimension(:,:), allocatable :: u
 
-         call ieee_get_status(original_fpe_status) ! Save the original floating point exception status
+         ! Save the floating point exception flags. The halting modes changed in ge_wpp and solve_wbs are restored
+         ! by the processor when those procedures return, and the rounding mode is not changed.
+         call ieee_get_flag(ieee_all, original_fpe_flag)
          call ieee_set_flag(ieee_all, .false.) ! Set all flags to quiet
          allocate(fpe_flag(size(ieee_usual)))
 
@@ -104,7 +108,7 @@ module solver
          call ieee_get_flag(ieee_usual, fpe_flag)
          lerr = any(fpe_flag) 
          if (lerr) x = 0.0_DP
-         call ieee_set_status(original_fpe_status) 
+         call ieee_set_flag(ieee_all, original_fpe_flag)
 
          return
       end function solve_linear_system_qp

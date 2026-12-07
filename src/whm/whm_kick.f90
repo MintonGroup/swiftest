@@ -216,11 +216,9 @@ contains
       ah2(:) = 0.0_DP
       ah2o(:) = 0.0_DP
       etaj = cb%Gmass
-#ifdef DOCONLOC
-      do concurrent(i = 2:npl, pl%lmask(i)) shared(pl,cb,ah2,ah2o) local(etaj,fac)
-#else
-      do concurrent(i = 2:npl, pl%lmask(i))
-#endif
+      ! etaj and ah2o carry over from one iteration to the next, so this loop must run in order (not DO CONCURRENT)
+      do i = 2, npl
+         if (.not. pl%lmask(i)) cycle
          etaj = etaj + pl%Gmass(i - 1)
          fac = pl%Gmass(i) * cb%Gmass * pl%ir3j(i) / etaj
          ah2(:) = ah2o(:) + fac * pl%xj(:, i)
