@@ -430,20 +430,20 @@ module ringmoons
         module function ringmoons_torque_lindblad_ring(self,cb,a,mass,Tbody,param) result(Torque)
             implicit none
             class(ringmoons_ring),      intent(inout) :: self
-            class(swiftest_cb),         intent(in)    :: cb 
+            class(ringmoons_cb),        intent(in)    :: cb 
             real(DP), dimension(:),     intent(in)    :: a
                 !! Semimajor axis of each body
             real(DP), dimension(:),     intent(in)    :: mass
                 !! Mass of each body
             real(DP), dimension(:),     intent(inout) :: Tbody
-                !! Torque on each body. The Lindblad torque from the ring is added to it
+                !! Torque on each body. The Lindblad torque from the ring is added to the body and vice versa
             class(swiftest_parameters), intent(in)    :: param
             real(DP),dimension(0:self%nbins+1)        :: Torque
         end function ringmoons_torque_lindblad_ring
 
         pure module function ringmoons_torque_tidal(cb,a,mass,mu) result(Ttide)
             implicit none
-            class(swiftest_cb),     intent(in) :: cb
+            class(ringmoons_cb),    intent(in) :: cb
             real(DP), dimension(:), intent(in) :: a
                 !! Semimajor axis of each body
             real(DP), dimension(:), intent(in) :: mass
@@ -683,7 +683,7 @@ module ringmoons
             implicit none
         ! Arguments
         class(ringmoons_ring),      intent(inout)               :: self
-        class(swiftest_cb),         intent(in)                  :: cb 
+        class(ringmoons_cb),        intent(in)                  :: cb 
         class(swiftest_parameters), intent(in)                  :: param
         real(DP),dimension(0:self%nbins+1), intent(out)         :: Torque
         end subroutine ringmoons_torque_yarkovsky_schach_ring

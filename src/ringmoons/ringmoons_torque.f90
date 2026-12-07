@@ -17,8 +17,8 @@ contains
         !! Calculates the lindblad torques between each ring element and each of the input bodies (seeds or massive bodies),
         !! given as arrays of semimajor axis and mass.
         !! 
-        !! The function returns the torque acting on each ring element, and subtracts the total torque each body exerts on the
-        !! ring from that body's entry in Tbody.
+        !! Returns the Lindblad torque acting on each ring element. Each body receives an equal and opposite torque, which is
+        !! added to its entry in Tbody.
         !! 
         !! References:
         !! Tajeddine, R., Nicholson, P.D., Longaretti, P.-Y., Moutamid, M.E., Burns, J.A., 2017. What Confines the Rings of Saturn? 
@@ -29,13 +29,13 @@ contains
         implicit none
         ! Arguments
         class(ringmoons_ring),      intent(inout) :: self
-        class(swiftest_cb),         intent(in)    :: cb 
+        class(ringmoons_cb),        intent(in)    :: cb 
         real(DP), dimension(:),     intent(in)    :: a
             !! Semimajor axis of each body
         real(DP), dimension(:),     intent(in)    :: mass
             !! Mass of each body
         real(DP), dimension(:),     intent(inout) :: Tbody
-            !! Torque on each body. The Lindblad torque from the ring is added to it
+            !! Torque on each body. The Lindblad torque from the ring is added to the body and vice versa
         class(swiftest_parameters), intent(in)    :: param
         real(DP),dimension(0:self%nbins+1)        :: Torque
         ! Internals
@@ -168,7 +168,7 @@ contains
         !!      https://doi.org/10.1016/j.icarus.2014.01.046
 
         implicit none
-        class(swiftest_cb),     intent(in) :: cb
+        class(ringmoons_cb),    intent(in) :: cb
         real(DP), dimension(:), intent(in) :: a
             !! Semimajor axis of each body
         real(DP), dimension(:), intent(in) :: mass
@@ -181,11 +181,11 @@ contains
         real(DP),dimension(size(a)) :: n
 
         n(:) = sqrt((mu(:)) / a(:)**3)
-        Ttide(:) = sign(1._DP,cb%rot(3) * DEG2RAD - n(:))                  &
-                            * 1.5_DP * a(:) * n(:) * (cb%k2/cb%Q) &
-                            * (mass(:) / cb%mass)                &
-                            * (cb%radius / a(:))**5              &
-                            * (mass(:) * sqrt(cb%Gmass / a(:)))
+        Ttide(:) = sign(1._DP,cb%rot(3) * DEG2RAD - n(:))  &
+                 * 1.5_DP * a(:) * n(:) * (cb%k2/cb%Q)      &
+                 * (mass(:) / cb%mass)                      &
+                 * (cb%radius / a(:))**5                    &
+                 * (mass(:) * sqrt(cb%Gmass / a(:)))
         return
     end function ringmoons_torque_tidal
 
@@ -200,7 +200,7 @@ contains
         implicit none
         ! Arguments
         class(ringmoons_ring),      intent(inout)               :: self
-        class(swiftest_cb),         intent(in)                  :: cb 
+        class(ringmoons_cb),        intent(in)                  :: cb 
         class(swiftest_parameters), intent(in)                  :: param
         real(DP),dimension(0:self%nbins+1), intent(out)         :: Torque
         ! Internals
