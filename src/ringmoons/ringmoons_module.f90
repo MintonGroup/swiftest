@@ -648,14 +648,17 @@ module ringmoons
             class(swiftest_parameters),     intent(in)    :: param
         end subroutine ringmoons_util_spawn_seed
 
-        module subroutine ringmoons_util_convert_to_symba_pl(seed, cb, ring, param)
-        implicit none
-        class(ringmoons_seed), intent(inout) :: seed
-        class(ringmoons_cb),   intent(in)    :: cb
-        class(ringmoons_ring), intent(inout) :: ring
-        class(swiftest_parameters), intent(in) :: param
-
-    end subroutine ringmoons_util_convert_to_symba_pl
+        module subroutine ringmoons_util_convert_to_symba_pl(self, nbody_system, param, t)
+            implicit none
+            class(ringmoons_seed),        intent(inout) :: self
+                !! Ringmoons seed object
+            class(swiftest_nbody_system), intent(inout) :: nbody_system
+                !! Swiftest nbody system object
+            class(swiftest_parameters),   intent(inout) :: param
+                !! Current run configuration parameters
+            real(DP),                     intent(in)    :: t
+                !! Time of the conversion
+        end subroutine ringmoons_util_convert_to_symba_pl
 
     module subroutine ringmoons_util_convert_to_ringmoons_seed(pl,cb,ring,param)
         implicit none

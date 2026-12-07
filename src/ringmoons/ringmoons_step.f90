@@ -597,11 +597,11 @@ contains
 
         self%ring%t = t + dt
 
-        ! Convert any sufficiently large seeds to SyMBA particles
-        select type(cb => self%cb)
-        class is (ringmoons_cb)
-            if (self%seed%nbody > 0) call self%seed%convert_to_symba_pl(cb, self%ring, param)
-        end select
+        ! Convert any sufficiently large seeds to SyMBA particles. Only the ringmoons-symba integrator converts; plain ringmoons
+        ! never does.
+        if ((param%integrator == INT_RINGMOONS_SYMBA) .and. (self%seed%nbody > 0)) then
+            call self%seed%convert_to_symba_pl(self, param, t + dt)
+        end if
 
         return
     end subroutine ringmoons_step_system

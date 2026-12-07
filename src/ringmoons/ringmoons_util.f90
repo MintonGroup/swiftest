@@ -831,17 +831,143 @@ contains
         return
     end subroutine ringmoons_util_spill_pl
 
-    module subroutine ringmoons_util_convert_to_symba_pl(seed, cb, ring, param)
+    module subroutine ringmoons_util_convert_to_symba_pl(self, nbody_system, param, t)
+        !! author: Kaustub P. Anand
+        !!
+        !! Converts seeds into SyMBA massive bodies (ringmoons_pl) once they are massive enough. A seed converts when its
+        !! G * mass is at least param%min_GMfrag and its semimajor axis is outside the rigid Roche limit. The new body starts on
+        !! an equatorial orbit at the seed's semimajor axis with a random eccentricity between 0 and v_esc / v_orb and a random
+        !! node, argument of pericenter and mean anomaly, and the seed is removed. The change in the system energy from the new
+        !! bodies is added to E_untracked.
         implicit none
-        class(ringmoons_seed), intent(inout) :: seed
-        class(ringmoons_cb),   intent(in)    :: cb
-        class(ringmoons_ring), intent(inout) :: ring
-        class(swiftest_parameters), intent(in) :: param
+        ! Arguments
+        class(ringmoons_seed),        intent(inout) :: self
+            !! Ringmoons seed object
+        class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+        class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+        real(DP),                     intent(in)    :: t
+            !! Time of the conversion
+        ! Internals
+        class(swiftest_pl),         allocatable :: plnew
+        logical,      dimension(:), allocatable :: lconvert
+        integer(I4B), dimension(:), allocatable :: iconvert
+        real(DP),     dimension(:), allocatable :: rand_e, rand_capom, rand_omega, rand_m
+        integer(I4B)                            :: i, j, nconvert
+        real(DP)                                :: E_before, vesc, vorb
+        character(*), parameter                 :: SEEDFMT = '("Seed",I0.7)'
+        character(NAMELEN)                      :: newname
 
-        !! Convert a ringmoons seed to a symba particle (ringmoons_pl type) if it gets sufficiently massive
+        ! A non-positive min_GMfrag would convert every seed at once. How to handle it is still open (problem 8), so no seeds
+        ! are converted in that case for now.
+        if (param%min_GMfrag <= 0.0_DP) return
 
-        ! Implementation goes here
+        select type(nbody_system)
+        class is (ringmoons_nbody_system)
+        associate(seed => self, Ns => self%nbody, pl => nbody_system%pl, cb => nbody_system%cb, ring => nbody_system%ring)
+            if (Ns == 0) return
 
+            allocate(lconvert(Ns))
+            lconvert(:) = (seed%status(1:Ns) == ACTIVE) .and. (seed%Gmass(1:Ns) >= param%min_GMfrag) &
+                          .and. (seed%a(1:Ns) > ring%RRL)
+            nconvert = count(lconvert(:))
+            if (nconvert == 0) return
+
+            allocate(iconvert(nconvert))
+            iconvert(:) = pack([(i, i = 1, Ns)], lconvert(:))
+
+            if (param%lenergy) then
+                call nbody_system%get_energy_and_momentum(param)
+                E_before = nbody_system%te
+            end if
+
+            ! Build the new bodies from the seeds
+            allocate(plnew, mold=pl)
+            call plnew%setup(nconvert, param)
+            allocate(plnew%a(nconvert), plnew%e(nconvert), plnew%inc(nconvert), plnew%capom(nconvert), &
+                     plnew%omega(nconvert), plnew%capm(nconvert))
+            allocate(rand_e(nconvert), rand_capom(nconvert), rand_omega(nconvert), rand_m(nconvert))
+            call random_number(rand_e)
+            call random_number(rand_capom)
+            call random_number(rand_omega)
+            call random_number(rand_m)
+
+            do j = 1, nconvert
+                i = iconvert(j)
+                ! A seed still has its temporary id if it was spawned after the last output, so give it a permanent one
+                if (seed%id(i) < 0) then
+                    nbody_system%maxid = nbody_system%maxid + 1
+                    seed%id(i) = nbody_system%maxid
+                    write(newname, SEEDFMT) seed%id(i)
+                    call seed%info(i)%set_value(name=newname)
+                end if
+                plnew%id(j) = seed%id(i)
+                plnew%info(j) = seed%info(i)
+                plnew%status(j) = ACTIVE
+                plnew%mass(j) = seed%mass(i)
+                plnew%Gmass(j) = seed%Gmass(i)
+                plnew%radius(j) = seed%radius(i)
+                plnew%density(j) = seed%density(i)
+
+                ! Equatorial orbit at the seed's semimajor axis. The eccentricity is random between 0 and the body's surface
+                ! escape velocity divided by its orbital velocity; the node, argument of pericenter and mean anomaly are random
+                ! between 0 and 360 degrees. The eccentricity range is derived from Salmon & Canup (2019),
+                ! https://doi.org/10.3847/1538-4357/ab2b96
+                vesc =sqrt(2 * seed%Gmass(i) / seed%radius(i))
+                vorb = sqrt((cb%Gmass + seed%Gmass(i)) / seed%a(i))
+                plnew%a(j) = seed%a(i)
+                plnew%e(j) = anint(rand_e(j) * vesc / vorb * 1.0e6_DP) / 1.0e6_DP ! Rounded to 6 decimal places
+                plnew%inc(j) = 0.0_DP
+                plnew%capom(j) = 2 * PI * rand_capom(j)
+                plnew%omega(j) = 2 * PI * rand_omega(j)
+                plnew%capm(j) = 2 * PI * rand_m(j)
+            end do
+            seed%maxid = nbody_system%maxid
+
+            ! Positions and velocities from the orbital elements. The elements are kept only if pl stores them, so that the
+            ! arrays stay aligned when the bodies are appended.
+            call plnew%el2xv(cb)
+            if (.not. allocated(pl%a)) deallocate(plnew%a, plnew%e, plnew%inc, plnew%capom, plnew%omega, plnew%capm)
+            do j = 1, nconvert
+                call plnew%info(j)%set_value(particle_type=PL_TYPE_NAME, status="ACTIVE", origin_type="Seed conversion", &
+                                             origin_time=t, origin_rh=plnew%rh(:,j), origin_vh=plnew%vh(:,j))
+            end do
+
+            plnew%ldiscard(1:nconvert) = .false.
+            plnew%lcollision(1:nconvert) = .false.
+            if (param%lgr) call plnew%v2pv(param)
+            if (param%lrotation) then
+                plnew%Ip(:,1:nconvert) = 0.4_DP
+                plnew%rot(:,1:nconvert) = 0.0_DP
+            end if
+
+            select type(plnew)
+            class is (ringmoons_pl)
+                plnew%ringbin(1:nconvert) = seed%ringbin(iconvert(:))
+            end select
+
+            ! Remove the converted seeds. Their mass is zeroed first, because restructure turns any inactive seed that still
+            ! has mass into ring material.
+            seed%status(iconvert(:)) = INACTIVE
+            seed%mass(iconvert(:)) = 0.0_DP
+            seed%Gmass(iconvert(:)) = 0.0_DP
+            call seed%compact(ring)
+
+            ! Add the new bodies to the SyMBA system. rearray re-sorts the bodies and rebuilds the pair and encounter lists.
+            call pl%append(plnew, lsource_mask=[(.true., j = 1, nconvert)])
+            call pl%rearray(nbody_system, param)
+            call pl%h2b(cb)
+            param%lfirstkick = .true.
+
+            if (param%lenergy) then
+                call nbody_system%get_energy_and_momentum(param)
+                nbody_system%E_untracked = nbody_system%E_untracked + (nbody_system%te - E_before)
+            end if
+        end associate
+        end select
+
+        return
     end subroutine ringmoons_util_convert_to_symba_pl
 
     module subroutine ringmoons_util_convert_to_ringmoons_seed(pl,cb,ring,param)
