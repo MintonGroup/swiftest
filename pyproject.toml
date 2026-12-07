@@ -28,9 +28,11 @@ dependencies = [
     'numpy',
     'xarray>=2024.10.0',
     'scipy',
-    'h5py>=3.12.1',
+    # h5py (needed by h5netcdf) has no wheels for Python 3.15 yet. Without it, Dask reads fall back to the netcdf4 engine
+    # (swiftest.io.dask_netcdf_engine). Drop these markers once h5py publishes cp315 wheels.
+    'h5py>=3.12.1; python_version < "3.15"',
     'netcdf4',
-    'h5netcdf',
+    'h5netcdf; python_version < "3.15"',
     'dask',
     'distributed',
     'bottleneck',
@@ -114,7 +116,8 @@ metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"
 write_to = "swiftest/_version.py"
 
 [tool.cibuildwheel]
-skip = "cp314* *i686 *-manylinux_i686 *_ppc64le *_s390x *-musllinux* *-win32"
+# Free-threaded builds (cp314t, cp315t, ...) are skipped: the compiled extension is not declared free-threading safe.
+skip = "cp3??t-* *i686 *-manylinux_i686 *_ppc64le *_s390x *-musllinux* *-win32"
 build-verbosity = 1
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
