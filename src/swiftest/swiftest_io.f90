@@ -2948,6 +2948,14 @@ contains
             end if
          end if
 
+         ! Seeds can only become SyMBA bodies when min_GMfrag is positive. Without it, ringmoons-symba adds nothing over
+         ! plain ringmoons, so the run continues as ringmoons.
+         if ((param%integrator == INT_RINGMOONS_SYMBA) .and. (param%min_GMfrag <= 0.0_DP)) then
+            write(*,*) "Warning: MIN_GMFRAG <= 0, so seeds cannot become SyMBA bodies. Switching the integrator from " // &
+                       "ringmoons-symba to ringmoons."
+            param%integrator = INT_RINGMOONS
+         end if
+
          ! Calculate Solar Luminosity, stefan-boltzmann constant, and inv_c2 in system units 
          if (param%lradiation .or. param%lyarkovsky) then
             param%L_SUN_sys = L_SUN / param%MU2KG / param%DU2M**2 * param%TU2S**3

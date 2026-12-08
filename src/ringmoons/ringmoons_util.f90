@@ -859,8 +859,8 @@ contains
         character(*), parameter                 :: SEEDFMT = '("Seed",I0.7)'
         character(NAMELEN)                      :: newname
 
-        ! A non-positive min_GMfrag would convert every seed at once. How to handle it is still open (problem 8), so no seeds
-        ! are converted in that case for now.
+        ! A non-positive min_GMfrag would convert every seed at once. The parameter reader switches ringmoons-symba to plain
+        ! ringmoons in that case, so this check is only a safeguard.
         if (param%min_GMfrag <= 0.0_DP) return
 
         select type(nbody_system)

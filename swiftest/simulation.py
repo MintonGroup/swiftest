@@ -374,6 +374,19 @@ class Simulation:
                 )
             return
 
+        # Seeds can only become SyMBA bodies when MIN_GMFRAG is positive (the Fortran parameter reader makes the same switch)
+        if self.integrator == "ringmoons-symba":
+            min_gmfrag = self.param.get("MIN_GMFRAG", -1.0)
+            if min_gmfrag < 0.0 and self.param.get("COLLISION_MODEL") == "FRAGGLE":
+                min_gmfrag = self.param.get("GMTINY", 0.0)
+            if min_gmfrag <= 0.0:
+                warnings.warn(
+                    "MIN_GMFRAG <= 0, so seeds cannot become SyMBA bodies. Switching the integrator from "
+                    "ringmoons-symba to ringmoons.",
+                    stacklevel=2,
+                )
+                self.integrator = "ringmoons"
+
         # Save initial conditions
         if not self.restart:
             self.clean(verbose=verbose)
