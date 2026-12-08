@@ -30,120 +30,85 @@ provided that initial conditions and configuration files are available in the pa
 Installation
 ------------
 
-For most users, installing swiftest can be done via pip using the
-command
+For most users, installing Swiftest can be done via ``pip``:
 
 .. code-block:: bash
 
    pip install swiftest
 
-This will install the ``swiftest`` Python package, which can be
-incorporated into Python projects using ``import swiftest``. It also
-will install a standalone executable called ``swiftest``, which
-can execute simulations from the command line, provided that initial
-conditions and configuration files are available in the path.
+This installs the ``swiftest`` Python package (imported via ``import swiftest``) along with the standalone ``swiftest`` command-line executable.
+
+Pre-built binary wheels are published for Python 3.11–3.15 on the following platforms:
+
+- **macOS:** macOS 14 (Sonoma) and newer on Apple Silicon (``arm64``)
+- **Linux:** ``manylinux_2_28`` (glibc 2.28+, such as Ubuntu 20.04+, Debian 11+, RHEL/AlmaLinux/Rocky 8+, and Fedora) on ``x86_64`` and ``aarch64``
+- **Windows:** Windows 10/11 and Windows Server 2022+ on ``x86_64`` (``win_amd64``)
+
+On unsupported platforms or architectures, ``pip install swiftest`` builds from the source distribution using the instructions below.
+
+.. note::
+
+   **OpenMP runtime coexistence on Windows:** Windows wheels bundle LLVM's OpenMP runtime (``libomp``) with mangled DLL names inside ``swiftest.libs/`` via ``delvewheel``, and work alongside ``scikit-learn`` out of the box. If a workflow loads Swiftest in the same Python process as another package that ships an unmangled Intel/LLVM OpenMP runtime (such as certain MKL or PyTorch distributions) and triggers an ``OMP: Error #15`` duplicate-initialization abort, set ``KMP_DUPLICATE_LIB_OK=TRUE`` in your environment before starting Python.
 
 
 Building Swiftest from source
 -----------------------------
 
-If you wish to build Swiftest from source, which in some cases can lead to some performance improvements over the pre-built wheels, 
-you can do so by following the instructions below. This will require a Fortran compiler, CMake, and the NetCDF and HDF5 libraries to
-be installed on your system. The instructions below are for building Swiftest on a Linux or MacOS system. Installing on Windows is 
-similar when using the `MSYS2 platform <https://www.msys2.org>`__.
+If you are on a platform without pre-built wheels, or wish to compile Swiftest specifically for your host CPU architecture (which can improve performance over the generic-CPU wheels), you can build from source on Linux, macOS, or Windows.
 
-You can obtain the latest version of Swiftest from the GitHub `repository <https://github.com/MintonGroup/swiftest>`__ , or from
-from a `releases <https://github.com/MintonGroup/swiftest/releases>`__ as a tarball.
+You can obtain the latest version of Swiftest from the GitHub `repository <https://github.com/MintonGroup/swiftest>`__, or as a source tarball from `releases <https://github.com/MintonGroup/swiftest/releases>`__.
 
 Required Dependencies
 ---------------------
 
-Swiftest output files are stored in the NetCDF file format. This takes
-the place of the flat binary output file included in Swifter (and its
-predecessor `Swift <https://www.boulder.swri.edu/~hal/swift.html>`__).
-The NetCDF output format is compatible with Python, Java, and other
-languages that can be used to process and analyze simulation data.
-Details on installing NetCDF and the NetCDF Fortran Library can be found
-on the `Unidata
-website <https://docs.unidata.ucar.edu/netcdf-fortran/current/>`__.
-NetCDF is built on HDF5 and it is necessary to install HDF and HDF5 as
-well. Details on installing HDF and HDF5 can be found on the `HDF Group
-website <https://www.hdfgroup.org/solutions/hdf5>`__.
+Building Swiftest from source requires:
 
-Parallelization in Swiftest is done with OpenMP. Version 3.1.4 or higher
-is necessary to make use of parallelization in Swiftest. If Swiftest is
-only to be run in serial, this package is not necessary. See the `OpenMP
-website <https://www.openmp.org/resources/openmp-compilers-tools/>`__
-for more details and installation instructions.
-
-Central body gravity is modeled using the `SHTOOLS library <https://shtools.github.io/SHTOOLS/>`. 
-It is necessary to build and install SHTOOLS before building Swiftest. Optionally the ``pySHTOOLS`` package may also be installed
-in order to use the tools to compute spherical harmonics coefficients for the central body when generating initial conditions, but is not required.
-
-Swiftest is written in Modern Fortran and must be compiled using an
-appropriate compiler. We recommend the Intel Fortran Compiler Classic
-(ifort) version 19.0 or higher. For details on installing ifort, see the
-`Intel installation
-documentation <https://www.intel.com/content/www/us/en/developer/tools/oneapi/fortran-compiler.html#gs.6xhjgy>`__.
-The GCC/GNU Fortran Compiler (gfortran) version 9 or higher is also
-compatible. For details on installing gfortran, see the `GNU Fortran
-documentation <https://gcc.gnu.org/wiki/GFortran>`__.
-As of the time of writing, the ifx compiler is not supported.
+- **Compilers and build tools:** C, C++, and Modern Fortran compilers (``gfortran`` 12+, LLVM ``flang`` 20+, or Intel Fortran ``ifx``), `CMake <https://cmake.org/>`__ 3.23.1+, and Ninja (recommended) or Make.
+- **BLAS and LAPACK:** Apple's built-in Accelerate framework is used automatically on macOS; OpenBLAS (``openblas`` / ``lapack``) is used on Linux and Windows.
+- **OpenMP:** Provided by your Fortran compiler (e.g., ``libgomp`` with ``gfortran``, ``libomp`` with LLVM ``flang``, or ``libiomp5`` with Intel ``ifx``) for multi-threaded parallelization.
+- **NetCDF-Fortran, NetCDF-C, HDF5, and zlib:** Swiftest stores initial conditions and simulation outputs in `NetCDF <https://docs.unidata.ucar.edu/netcdf-fortran/current/>`__ / `HDF5 <https://www.hdfgroup.org/solutions/hdf5>`__ format. ``netcdf-fortran`` **must** be compiled with the same Fortran compiler used to build Swiftest so that Fortran ``.mod`` files are compatible.
+- **FFTW3 and SHTOOLS:** Central body gravitational harmonics use FFTW3 and the `SHTOOLS library <https://shtools.github.io/SHTOOLS/>`__. If SHTOOLS is not already installed, Swiftest's CMake configuration automatically downloads and builds it from source via ``buildscripts/build_shtools.sh``. Optionally, the ``pyshtools`` Python package (``pip install swiftest[pyshtools]``) may be installed to compute spherical harmonic coefficients when generating initial conditions.
 
 
-Installing Dependencies using the Buildscripts
-----------------------------------------------
+Building Dependencies with ``build_wheel_deps.sh``
+--------------------------------------------------
 
-The Swiftest project contains a set of build scripts that can be used to help build the dependencies required to build Swiftest.
-These scripts are used to build the official Swiftest Python wheels using cibuildwheel. In addition, we have also included a pair of
-scripts that will set environment variables for Linux or MacOS.
+Swiftest provides ``buildscripts/build_wheel_deps.sh``, the same script CI uses to build the official wheels. It downloads, verifies (via SHA-256 checksums), and builds pinned versions of ``zlib``, ``HDF5``, ``netCDF-C``, ``netCDF-Fortran``, ``FFTW3``, and ``SHTOOLS`` into a prefix directory of your choice.
 
-For Linux, ensure that the following dependencies are installed 
+**Prerequisites:**
 
-- doxygen
-- libxml2 (development version)
-- libcurl (development version)
-- fftw (static version)
-- openblas (development version)
-- lapack (development version)
-- cmake
-- ninja-build
-- gfortran
-- graphviz
+- **Linux (Debian/Ubuntu):**
 
-These dependencies can be installed on a RedHat based system by running the following commands from the command line.
+  .. code-block:: bash
+
+     sudo apt-get update
+     sudo apt-get install build-essential gfortran cmake ninja-build curl libopenblas-dev liblapack-dev
+
+- **Linux (RHEL/AlmaLinux/Rocky/Fedora):**
+
+  .. code-block:: bash
+
+     sudo dnf install gcc gcc-c++ gcc-gfortran cmake ninja-build curl openblas-devel
+
+- **macOS:** Install the Xcode Command Line Tools (``xcode-select --install``), ``cmake``, and ``gfortran`` 14.2 from `gfortran-for-macOS <https://github.com/fxcoudert/gfortran-for-macOS>`__ (or set ``FC`` to your preferred ``gfortran`` binary). BLAS and LAPACK are provided by macOS's Accelerate framework.
+
+- **Windows (x64):** Open an **x64 Native Tools Command Prompt for VS** (with MSVC ``cl.exe``, ``cmake``, and ``ninja`` on ``PATH``) and launch Git Bash, with conda-forge's ``flang_win-64`` and ``llvm-openmp-fortran`` installed in ``C:/flang`` (or set ``FC`` and ``FLANG_ROOT``). ``build_wheel_deps.sh`` downloads prebuilt OpenBLAS and compiles the C/Fortran dependency stack with MSVC and LLVM Flang.
+
+**Build the native dependencies:**
 
 .. code-block:: bash
 
-   sudo yum install epel-release 
-   sudo yum install doxygen libxml2-devel libcurl-devel fftw-static openblas-static openmpi-devel lapack-devel cmake ninja-build gcc-gfortran openmpi-devel graphviz
+   export PREFIX="$PWD/build/deps/prefix"
+   # On macOS, specify the minimum macOS version to target (e.g., 14.0 or your current macOS version):
+   # export MACOSX_DEPLOYMENT_TARGET="14.0"
+   ./buildscripts/build_wheel_deps.sh
+   export CMAKE_PREFIX_PATH="$PREFIX"
 
-On a Debian based system, the dependencies can be installed by running the following commands from the command line
+``build_wheel_deps.sh`` records a build signature in ``$PREFIX/.build-signature`` and skips rebuilding if the script, platform, compiler, and deployment target have not changed.
 
-.. code-block:: bash
+.. note::
 
-   sudo apt-get install doxygen libxml2-dev libcurl4-openssl-dev libfftw3-dev libopenblas-dev liblapack-dev cmake ninja-build gfortran libopenmpi-dev graphviz
-
-On a MacOS system, be sure homebrew is installed.
-
-.. code-block:: bash
-   
-   brew install coreutils
-
-The most critical dependency needed by Swiftest is netcdf-fortran. However, netcdf-fortran requires netcdf (which requires HDF5, and so on). netcdf-fortran must be compiled using the same compiler that builds Swiftest in order that the `.mod` files are compatible. On MacOS systems, the version of netcdf-fortran available in Homebrew satisfies this condition, as long as you also use `gfortran` from homebrew. Therefore on MacOS systems, you can simply use the Homebrew versions of things:
-
-.. code-block:: bash
-
-   brew install gfortran netcdf-fortran
-
-However, if you need to build netcdf-fortran (and its chain of dependencies) manually, we provide a comprehensive dependency-building script called `build_dependencies.sh`. We also provide a script that can be used to set environment variables prior to building the dependencies called `set_environment.sh`. Building the dependencies can be done by running the following command from the command line
-
-.. code-block:: bash
-
-   . buildscripts/set_environment.sh
-   buildscripts/build_dependencies.sh
-
-Note that the above scripts will use gfortran to build the dependencies.  If you wish to use the Intel Fortran Compiler, you will need to modify the build scripts to use the Intel Fortran Compiler.
+   **Alternative on Linux (system packages):** On Linux distributions whose package manager ships ``gfortran`` alongside matching ``netcdf-fortran`` modules, you can install the system development packages directly instead of running ``build_wheel_deps.sh`` (for example, ``sudo apt-get install gfortran cmake ninja-build pkg-config libopenblas-dev liblapack-dev libfftw3-dev libhdf5-dev libnetcdf-dev libnetcdff-dev`` on Ubuntu/Debian). CMake will automatically build ``SHTOOLS`` from source when it is not found on the system.
 
 Building the Swiftest Python Package and Executable
 ---------------------------------------------------
@@ -203,12 +168,12 @@ NetCDF libraries, there are two ways to set the path to these libraries.
 1. Create an environment variable called ``NETCDF_FORTRAN_HOME`` that
    contains the path to the location where the libraries are installed
 2. Set the path at the build step using
-   ``-CMAKE_PREFIX_PATH=/path/to/netcdf/``
+   ``-DCMAKE_PREFIX_PATH=/path/to/netcdf/``
 
 CMake allows the user to specify a set of compiler flags to use during
 compilation. We define five sets of compiler flags: release, testing,
 profile, math, and debug. To view and/or edit the flags included in each
-set, see ``swiftest/cmake/Modules/SetFortranFlags.cmake``.
+set, see ``cmake/Modules/SetSwiftestFlags.cmake``.
 
 As a general rule, the release flags are fully optimized and best used
 when running Swiftest with the goal of generating results. This is the
@@ -270,8 +235,7 @@ To see a list of all possible options available to CMake
 
    cmake -B build -S . -LA
 
-The Swiftest executable, called ``swiftest`` as well as the shared library, either ``libswiftest.so`` or ``libswiftest.dylib``, 
-depending on your platform, should now be created in the ``build/bin/`` directory. You can also install the it into your system by running
+The Swiftest executable (``swiftest`` or ``swiftest.exe``) as well as the shared library (``libswiftest.so``, ``libswiftest.dylib``, or ``swiftest.dll``, depending on your platform) should now be created in the ``build/bin/`` directory. You can also install it into your system by running
 
 .. code-block:: bash
 

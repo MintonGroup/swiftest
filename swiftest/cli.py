@@ -1,11 +1,13 @@
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 
 def main_caf():
     package_root = Path(__file__).resolve().parent
-    binary_path = package_root / "swiftest_caf"
+    exe_name = "swiftest_caf.exe" if os.name == "nt" else "swiftest_caf"
+    binary_path = package_root / exe_name
     if binary_path.is_file():
         main("swiftest_caf")
     else:
@@ -25,47 +27,59 @@ def main(binary_name="swiftest"):
     binary_name : str, optional
         The name of the binary to execute. Default is 'swiftest'.
     """
-    # Determine the path to the binary relative to this script
     package_root = Path(__file__).resolve().parent
-    binary_path = package_root / binary_name
+    exe_name = f"{binary_name}.exe" if os.name == "nt" and not binary_name.endswith(".exe") else binary_name
+    binary_path = package_root / exe_name
+    args = [str(binary_path), *sys.argv[1:]]
 
-    # Command-line arguments
-    args = [binary_path] + sys.argv[1:]
-
-    # Check if we're on Windows
     if os.name == "nt":
-        # Use pywinpty on Windows
+        env = os.environ.copy()
+        # Ensure Windows' CreateProcess loader finds DLLs vendored by delvewheel into swiftest.libs/ as well as
+        # swiftest.dll next to swiftest.exe.
+        dll_dirs = [str(package_root)]
+        libs_dir = package_root.parent / "swiftest.libs"
+        if libs_dir.is_dir():
+            dll_dirs.insert(0, str(libs_dir))
+        env["PATH"] = os.pathsep.join([*dll_dirs, env.get("PATH", "")])
+
+        if not sys.stdout.isatty():
+            res = subprocess.run(args, env=env)
+            if res.returncode != 0:
+                sys.exit(res.returncode)
+            return
+
         import threading
 
         from winpty import PtyProcess
 
-        # Create a new pseudo-terminal
-        cmd = f"{' '.join(args)}.exe"
-        proc = PtyProcess.spawn(cmd)
+        proc = PtyProcess.spawn(args, env=env)
 
         def read_output():
             while proc.isalive():
-                data = proc.read()
+                try:
+                    data = proc.read()
+                except EOFError:
+                    break
+                if not data:
+                    break
                 sys.stdout.write(data)
                 sys.stdout.flush()
 
         t = threading.Thread(target=read_output)
         t.start()
 
-        # Wait for the process to finish
         proc.wait()
         t.join()
+        if proc.exitstatus:
+            sys.exit(proc.exitstatus)
     else:
-        # Use pty on POSIX systems
         import pty
         import select
 
         pid, fd = pty.fork()
         if pid == 0:
-            # Child process
-            os.execv(binary_path, args)
+            os.execv(str(binary_path), args)
         else:
-            # Parent process
             try:
                 while True:
                     r, _, _ = select.select([fd], [], [])
@@ -77,7 +91,9 @@ def main(binary_name="swiftest"):
                         sys.stdout.flush()
             except OSError:
                 pass
-            os.waitpid(pid, 0)
+            _, status = os.waitpid(pid, 0)
+            if os.WIFEXITED(status) and os.WEXITSTATUS(status) != 0:
+                sys.exit(os.WEXITSTATUS(status))
 
 
 if __name__ == "__main__":

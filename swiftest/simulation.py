@@ -3271,14 +3271,6 @@ class Simulation:
 
         # check for additional variable inputs
         if self.param["YARKOVSKY_SCHACH"]:
-            albedo = np.array(albedo, dtype=np.float64)
-            emissivity = np.array(emissivity, dtype=np.float64)
-            rot_k = np.array(rot_k, dtype=np.float64)
-            gamma = np.array(gamma, dtype=np.float64)
-            a_pl = np.array(a_pl, dtype=np.float64)
-            obliquity = np.array(obliquity, dtype=np.float64)
-            delta, nbins = input_to_array(None, "f", nbins)  # value will be calculated later
-            Y_21, nbins = input_to_array(None, "f", nbins)  # value will be calculated later
 
             if albedo is None:
                 raise ValueError("Yarkovsky effect modeling requires albedo value for the ring")
@@ -3292,6 +3284,16 @@ class Simulation:
                 raise ValueError("Yarkovsky effect modeling requires planetary semi-major axis value for the ring")
             if obliquity is None:
                 raise ValueError("Yarkovsky effect modeling requires planet obliquity value for the ring")
+
+            albedo = np.array(albedo, dtype=np.float64)
+            emissivity = np.array(emissivity, dtype=np.float64)
+            rot_k = np.array(rot_k, dtype=np.float64)
+            gamma = np.array(gamma, dtype=np.float64)
+            a_pl = np.array(a_pl, dtype=np.float64)
+            obliquity = np.array(obliquity, dtype=np.float64)
+            delta, nbins = input_to_array(None, "f", nbins)  # value will be calculated later
+            Y_21, nbins = input_to_array(None, "f", nbins)  # value will be calculated later
+
             if Y_21 is None:
                 Y_21 = self.calc_Yarkovsky_direction_matrix_Y_21(nbins, r, albedo, emissivity, gamma)
                 Y_21, nbins = input_to_array(Y_21, "f", nbins)
@@ -3363,10 +3365,21 @@ class Simulation:
         return Y_21
 
     def calc_planet_shadow_width(self, r, obliquity):
-        # Calculate the width of the planetary shadow at each radius for a given obliquity
-
+        # Calculate the angular width of the planetary shadow at each radius for a given obliquity
+        # average the sin(delta/2) over a revolution of the planet around the Sun
+        
         radius = self.data.isel(name=0, time=0).radius.values
         r = np.array(r)
+
+        # calculate the maximum delta vs r (at equinoxes; obliquity = 0)
+        max_delta = 2.0 * np.arctan2(np.repeat(radius, len(r)), np.sqrt(r**2 - radius**2))
+
+        if obliquity == 0.0:
+            max_delta[np.isnan(max_delta)] = 0.0
+            return np.rad2deg(max_delta)
+
+        # Calculate mininum delta vs r (at the highest angular tilt; perihelion and aphelion)
+        # angular tilt = pi/2 - obliquity = 90 deg - obliquity
 
         tan_delta_over_2_y = np.sqrt(radius**2 - (r * np.cos(np.pi / 2 - obliquity)) ** 2)  # numerator
         idx = np.where(np.isnan(tan_delta_over_2_y))
@@ -3376,9 +3389,31 @@ class Simulation:
         idx = np.where(np.isnan(tan_delta_over_2_x))
         tan_delta_over_2_x[idx] = 0.0
 
-        delta_over_2 = np.arctan2(
+        min_delta = 2.0 * np.arctan2(
             tan_delta_over_2_y, tan_delta_over_2_x
-        )  # should not happend but CHECK if it ever returns a negative value
+        )  # should not happen but CHECK if it ever returns a negative value
+
+        # average sin(delta/2) over a revolution of the planet around the Sun
+        # ensure correct units, (max_delta - min_delta) should be in radians
+        sin_delta_over_2_avg = 2.0 * (np.cos(min_delta / 2) - np.cos(max_delta / 2)) / (max_delta - min_delta)
+
+        # scale the <sin(delta/2)> for distance ranges where the shadow is not present at higher angular tilts
+        f_threshold = np.arccos(np.arcsin(radius / r) / obliquity)
+
+        # analytically scaling is (pi/2 - f_threshold) / (pi/2). 
+        # Tests of averaged cumulative torque vs averaged torque over 1 orbit shows that an additional factor of pi/2 is needed to match the cumulative torque.
+        # a factor of 3/2 shows similar agreement but pi/2 is exact.
+        # => final scaling = (pi/2 - f_threshold) / (pi/2) * (pi/2) = (pi/2 - f_threshold)
+        # Unsure why this empirical factor is pi / 2. Likely a factor arising from the integration variable change.
+
+        scaling = (np.pi / 2.0 - f_threshold) #/ (np.pi / 2) * (np.pi / 2) 
+        scaling[np.isnan(scaling)] = 1.0
+        sin_delta_over_2_avg = scaling * sin_delta_over_2_avg 
+
+        delta_over_2 = np.arcsin(sin_delta_over_2_avg)
+        delta_over_2 = np.where(r == radius, np.pi / 2.0, delta_over_2)
+        delta_over_2[np.isnan(delta_over_2)] = 0.0
+        
         return np.rad2deg(2.0 * delta_over_2)
 
     def _vec2xr(
@@ -4471,12 +4506,14 @@ class Simulation:
             print("Reading encounter history file as .encounters")
 
         if dask:
-            ds = xr.open_dataset(enc_file, engine="h5netcdf", mask_and_scale=False, chunks={"time": "auto"})
+            ds = xr.open_dataset(enc_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, chunks={"time": "auto"})
+            enc_close = ds._close
+            self.encounters = io.process_netcdf_input(ds, self.param)
         else:
+            enc_close = None
             with xr.open_dataset(enc_file, mask_and_scale=False) as ds:
                 ds.load()
-        self.encounters = io.process_netcdf_input(ds, self.param)
-        ds.close()
+                self.encounters = io.process_netcdf_input(ds, self.param)
 
         # Remove any overlapping time values
         tgood, tid = np.unique(self.encounters.time, return_index=True)
@@ -4484,6 +4521,8 @@ class Simulation:
         # Remove any NaN values
         tgood = self.encounters.time.where(~np.isnan(self.encounters.time), drop=True).values
         self.encounters = self.encounters.sel(time=tgood)
+        if enc_close is not None:
+            self.encounters.set_close(enc_close)
 
         return
 
@@ -4513,13 +4552,12 @@ class Simulation:
             print("Reading collisions history file as .collisions")
 
         if dask:
-            ds = xr.open_mfdataset(col_file, engine="h5netcdf", mask_and_scale=False, combine="nested")
+            ds = xr.open_mfdataset(col_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
+            self.collisions = io.process_netcdf_input(ds, self.param)
         else:
             with xr.open_dataset(col_file, mask_and_scale=False) as ds:
                 ds.load()
-
-        self.collisions = io.process_netcdf_input(ds, self.param)
-        ds.close()
+                self.collisions = io.process_netcdf_input(ds, self.param)
 
         return
 
@@ -4548,13 +4586,12 @@ class Simulation:
             print("Reading ring history file as .ring")
 
         if dask:
-            ds = xr.open_mfdataset(self.ring_file, engine="h5netcdf", mask_and_scale=False, combine="nested")
+            ds = xr.open_mfdataset(self.ring_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
+            self.ring = io.process_netcdf_input(ds, self.param)
         else:
             with xr.open_dataset(self.ring_file, mask_and_scale=False) as ds:
                 ds.load()
-
-        self.ring = io.process_netcdf_input(ds, self.param)
-        ds.close()
+                self.ring = io.process_netcdf_input(ds, self.param)
 
         return
 
@@ -4769,7 +4806,9 @@ class Simulation:
             if len(self.data) == 0:
                 self.data = self.init_cond.copy(deep=True)
             else:
+                old_init_cond = self.init_cond
                 self.init_cond = self.data.isel(time=[framenum]).copy(deep=True)
+                old_init_cond.close()
             self._scrub_init_cond()
 
         if codename == "Swiftest":
@@ -4803,6 +4842,19 @@ class Simulation:
             )
         return
 
+    def close(self) -> None:
+        """Close any open NetCDF file handles held by xarray datasets on this Simulation."""
+        for attr in ("data", "init_cond", "encounters", "collisions", "ring"):
+            ds = getattr(self, attr, None)
+            if ds is not None and hasattr(ds, "close"):
+                ds.close()
+
+    def __enter__(self) -> Simulation:
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+
     def clean(self, deep: bool = False, **kwargs) -> None:
         """
         Cleans up simulation directory by deleting old files (dump, logs, and output files).
@@ -4819,9 +4871,14 @@ class Simulation:
         None
         """
         verbose = kwargs.pop("verbose", self.verbose)
+        if getattr(self, "encounters", None) is not None:
+            self.encounters.close()
+        if getattr(self, "collisions", None) is not None:
+            self.collisions.close()
         self.encounters = SwiftestDataset()
         self.collisions = SwiftestDataset()
         if deep:
+            self.close()
             if verbose and self.simdir.exists():
                 print(f"Removing simulation directory {self.simdir}")
             shutil.rmtree(self.simdir, ignore_errors=True)
@@ -4832,15 +4889,19 @@ class Simulation:
             return
         else:
             self.init_cond.load()
+            self.init_cond.close()
             if self.integrator == "ringmoons":
                 self.ring.load()
+                self.ring.close()
 
         # Clean out data structure and reset it to initial conditions
+        old_data = self.data
         if "time" in self.data:
             self.data = self.data.isel(time=[0])
         else:
             self.data = self.init_cond.copy(deep=True)
         self.data.load()
+        old_data.close()
 
         if verbose:
             print(f"Cleaning up simulation directory {self.simdir} of old output files.")

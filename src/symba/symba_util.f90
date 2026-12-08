@@ -352,9 +352,10 @@ contains
       class(swiftest_parameters), intent(in) :: param 
          !! Current run configuration parameter
 
-      ! Call allocation method for parent class. 
-      call self%helio_pl%setup(n, param) 
-      if (n == 0) return
+      ! Call allocation method for parent class (helio_pl inherits swiftest_util_setup_pl; pass polymorphic self so dealloc
+      ! dispatches to symba_util_dealloc_pl).
+      call swiftest_util_setup_pl(self, n, param) 
+      if (n < 0) return
 
       allocate(self%levelg(n))
       allocate(self%levelm(n))
@@ -380,9 +381,10 @@ contains
       class(swiftest_parameters), intent(in) :: param 
          !! Current run configuration parameter
 
-      !> Call allocation method for parent class. 
-      call self%helio_tp%setup(n, param) 
-      if (n == 0) return
+      !> Call allocation method for parent class (helio_tp inherits swiftest_util_setup_tp; pass polymorphic self so dealloc
+      !> dispatches to symba_util_dealloc_tp).
+      call swiftest_util_setup_tp(self, n, param) 
+      if (n < 0) return
 
       allocate(self%levelg(n))
       allocate(self%levelm(n))

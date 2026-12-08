@@ -501,16 +501,6 @@ module ringmoons
                 !! Current run configuration parameters
         end subroutine ringmoons_util_setup_ring
 
-        module subroutine ringmoons_util_setup_pl(self, n, param)
-            implicit none
-            class(ringmoons_pl),     intent(inout) :: self  
-                !! Ringmoons massive body object
-            integer(I4B),               intent(in)    :: n     
-                !! Number of bins to allocate space for
-            class(swiftest_parameters), intent(in)    :: param 
-                !! Current run configuration parameters
-        end subroutine ringmoons_util_setup_pl
-
         module subroutine ringmoons_util_setup_seed(self, n, param)
             implicit none
             class(ringmoons_seed),     intent(inout) :: self  

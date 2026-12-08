@@ -63,7 +63,12 @@ contains
       ! Internals
       real(DP)                                    :: dth
       
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         nbody_system%cb%aobl = 0.0_DP
+         nbody_system%cb%aoblbeg = 0.0_DP
+         nbody_system%cb%aoblend = 0.0_DP
+         return
+      end if
 
       associate(pl => self, cb => nbody_system%cb)
          dth = 0.5_DP * dt

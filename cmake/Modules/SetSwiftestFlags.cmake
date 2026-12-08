@@ -92,6 +92,15 @@ IF (COMPILER_OPTIONS STREQUAL "GNU")
     SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
         Fortran "-fPIC"
         )
+ELSEIF (COMPILER_OPTIONS STREQUAL "LLVMFlang")
+    SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
+        Fortran "-ffree-form"
+        )
+    IF (NOT WINOPT)
+        SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
+            Fortran "-fPIC"
+            )
+    ENDIF ()
 ELSEIF (COMPILER_OPTIONS STREQUAL "Intel")
     # Disables right margin wrapping in list-directed output
     IF (WINOPT)
@@ -206,10 +215,10 @@ IF (USE_SIMD)
             SET(MARCH_VALUE "native" CACHE STRING "value passed to -march=")
             SET(MTUNE_VALUE "native" CACHE STRING "value passed to -mtune=")
         ELSEIF (MACHINE_CODE_VALUE STREQUAL "generic")
-            IF (CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "amd64")
+            IF (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
                 SET(MARCH_VALUE "x86-64" CACHE STRING "value passed to -march=")
                 SET(MTUNE_VALUE "generic" CACHE STRING "value passed to -mtune=")
-            ELSEIF (CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+            ELSEIF (CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
                 SET(MARCH_VALUE "armv8-a" CACHE STRING "value passed to -march=")
                 SET(MTUNE_VALUE "generic" CACHE STRING "value passed to -mtune=")
             ENDIF ()
@@ -229,6 +238,26 @@ IF (USE_SIMD)
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
                 Fortran "-mtune=${MTUNE_VALUE}" 
             )
+        ENDIF ()
+    ELSEIF (COMPILER_OPTIONS STREQUAL "LLVMFlang")
+        IF (NOT USE_OPENMP)
+            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
+                Fortran "-fopenmp-simd"
+            )
+        ENDIF ()
+        SET(MACHINE_CODE_VALUE "native" CACHE STRING "Tells the compiler which processor features it may target, including which instruction sets and optimizations it may generate.")
+        IF (MACHINE_CODE_VALUE STREQUAL "generic")
+            IF (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+                SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
+                    Fortran "-march=x86-64"
+                )
+            ENDIF ()
+        ELSEIF (MACHINE_CODE_VALUE STREQUAL "Host" OR MACHINE_CODE_VALUE STREQUAL "native")
+            IF (NOT APPLE)
+                SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
+                    Fortran "-march=native"
+                )
+            ENDIF ()
         ENDIF ()
     ENDIF ()
 ENDIF (USE_SIMD)    
@@ -458,6 +487,28 @@ IF (CMAKE_BUILD_TYPE STREQUAL "DEBUG" OR CMAKE_BUILD_TYPE STREQUAL "TESTING" )
         SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
             C "-fstack-check" # GNU 
         )
+    ELSEIF (COMPILER_OPTIONS STREQUAL "LLVMFlang")
+        IF (WINOPT)
+            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
+                Fortran "-O0"
+            )
+            SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
+                C "/Od" "-O0"
+            )
+        ELSE ()
+            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
+                Fortran REQUIRED "-O0"
+            )
+            SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
+                C REQUIRED "-O0"
+            )
+            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
+                Fortran "-g"
+            )
+            SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
+                C "-Wall"
+            )
+        ENDIF ()
     ENDIF ()
 ENDIF ()
 
@@ -467,7 +518,7 @@ ENDIF ()
 
 IF (CMAKE_BUILD_TYPE STREQUAL "TESTING" )
     # Optimizations
-    IF (WINOPT)
+    IF (WINOPT AND COMPILER_OPTIONS STREQUAL "Intel")
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_TESTING "${CMAKE_Fortran_FLAGS_DEBUG}"
             Fortran REQUIRED "/O3" # Intel Windows
         )
@@ -562,6 +613,13 @@ IF (CMAKE_BUILD_TYPE STREQUAL "RELEASE" OR CMAKE_BUILD_TYPE STREQUAL "PROFILE")
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
             Fortran "-finline-functions" # GNU
         )
+    ELSEIF(COMPILER_OPTIONS STREQUAL "LLVMFlang")
+        SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
+            Fortran REQUIRED "-O3"
+        )
+        SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
+            Fortran "-funroll-loops"
+        )
     ENDIF ()
 ENDIF ()
  
@@ -627,6 +685,13 @@ ELSEIF (COMPILER_OPTIONS STREQUAL "GNU")
     SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
         Fortran "-ffast-math"    # GNU
     )
+ELSEIF (COMPILER_OPTIONS STREQUAL "LLVMFlang")
+    SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
+        Fortran "-fno-fast-math"
+    )
+    SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
+        Fortran "-ffast-math"
+    )
 ENDIF ()
 
 # Debug mode always uses strict math
@@ -649,10 +714,10 @@ IF (CMAKE_BUILD_TYPE STREQUAL "PROFILE")
                 Fortran "-O2 -pg -qopt-report=5 -traceback -p -g3" # Intel
             )
         ENDIF ()
-    ELSEIF (COMPILER_OPTIONS STREQUAL "GNU")
+    ELSEIF (COMPILER_OPTIONS STREQUAL "GNU" OR COMPILER_OPTIONS STREQUAL "LLVMFlang")
     # Enables the optimization reports to be generated
     SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_PROFILE "${CMAKE_Fortran_FLAGS_RELEASE}"
-        Fortran "-O2 -g -pg -fbacktrace"          # GNU
+        Fortran "-O2 -g -pg -fbacktrace" "-O2 -g"
         )
     ENDIF ()
 ENDIF ()

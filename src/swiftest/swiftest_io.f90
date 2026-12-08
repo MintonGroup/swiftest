@@ -632,7 +632,7 @@ contains
       character(STRMAX) :: errmsg
 
       open(unit=LUN, file=trim(adjustl(file)), status = 'OLD', position = 'APPEND', form = 'FORMATTED', err = 667, iomsg = errmsg)
-      write(LUN, *) trim(adjustl(message)) 
+      write(LUN, '(A)', err = 667, iomsg = errmsg) " " // trim(adjustl(message)) 
       close(LUN)
 
       return
@@ -657,7 +657,7 @@ contains
       inquire(file=trim(adjustl(file)), exist=fileExists)
       if (.not.param%lrestart .or. .not.fileExists) then
          open(unit=LUN, file=file, status="REPLACE", err = 667, iomsg = errmsg)
-         write(LUN, *, err = 667, iomsg = errmsg) trim(adjustl(header))
+         write(LUN, '(A)', err = 667, iomsg = errmsg) " " // trim(adjustl(header))
       end if
       close(LUN)
 
@@ -1868,13 +1868,10 @@ contains
             tpind(:) = pack([(i, i = 1, idmax)], tpmask(:))
          end if
 
-         call netcdf_io_check( nf90_get_var(nc%id, nc%id_varid, itemp), "netcdf_io_read_particle_info_system nf90_getvar id_varid")
-         cb%id = itemp(1)
-         pl%id(:) = pack(itemp, plmask)
-         tp%id(:) = pack(itemp, tpmask)
+         ! Ids are reassigned sequentially in file order; the stored id values are not used
          cb%id = 0
-         pl%id(:) = pack([(i,i=0,idmax-1)],plmask)
-         tp%id(:) = pack([(i,i=0,idmax-1)],tpmask)
+         if (npl > 0) pl%id(:) = pack([(i,i=0,idmax-1)],plmask)
+         if (ntp > 0) tp%id(:) = pack([(i,i=0,idmax-1)],tpmask)
 
          call netcdf_io_check( nf90_get_var(nc%id, nc%name_varid, ctemp, count=[NAMELEN, idmax]), &
                                   "netcdf_io_read_particle_info_system nf90_getvar name_varid"  )
@@ -3131,6 +3128,7 @@ contains
       character(len=*), intent(inout)           :: iomsg      !! Message to pass if iostat /= 0
       ! Internals
       integer(I4B)                   :: nseeds
+      integer(I4B), dimension(:), allocatable :: seed_now
 
       associate(param => self)
          call io_param_writer_one("RESTART", param%lrestart, unit)
@@ -3193,9 +3191,11 @@ contains
          call io_param_writer_one("COLLISION_MODEL",param%collision_model, unit)
          if (param%collision_model == "FRAGGLE" ) then
             call io_param_writer_one("NFRAG_REDUCTION",param%nfrag_reduction, unit)
-            nseeds = size(param%seed)
-            call random_seed(get = param%seed)
-            call io_param_writer_one("SEED", [nseeds, param%seed(:)], unit)
+            ! self is intent(in) here (defined output), so capture the current generator state in a local copy
+            call random_seed(size = nseeds)
+            allocate(seed_now(nseeds))
+            call random_seed(get = seed_now)
+            call io_param_writer_one("SEED", [nseeds, seed_now(:)], unit)
          end if
          if (param%integrator == INT_RINGMOONS) call io_param_writer_one("RING_FILE", param%ring_file, unit)
 
@@ -3222,8 +3222,8 @@ contains
       character(len=NAMELEN) :: param_name_fixed_width !! Parameter label converted to fixed-width string
       character(len=STRMAX)  :: iomsg             !! Message to pass if iostat /= 0
 
-      write(param_name_fixed_width, *) param_name
-      write(unit, *, err = 667, iomsg = iomsg) adjustl(param_name_fixed_width) // " " // trim(adjustl(param_value)) 
+      param_name_fixed_width = adjustl(param_name)
+      write(unit, '(A)', err = 667, iomsg = iomsg) " " // param_name_fixed_width // " " // trim(adjustl(param_value)) 
 
       return
       667 continue
@@ -3272,7 +3272,7 @@ contains
       do i = 1, narr
          write(arr_val, Rfmt) param_value(i)
          if (i == 1) then
-            write(param_value_string, *) arr_val
+            param_value_string = adjustl(arr_val)
          else
             param_value_string = trim(adjustl(param_value_string)) // " " // arr_val
          end if
@@ -3346,7 +3346,7 @@ contains
       do i = 1, narr
          write(arr_val, Ifmt) param_value(i)
          if (i == 1) then
-            write(param_value_string, *) trim(adjustl(arr_val))
+            param_value_string = trim(adjustl(arr_val))
          else
             param_value_string = trim(adjustl(param_value_string)) // " " // trim(adjustl(arr_val))
          end if
@@ -3552,16 +3552,10 @@ contains
          if (allocated(self%pl%aobl)) deallocate(self%pl%aobl)
          if (allocated(self%tp%aobl)) deallocate(self%tp%aobl)
       else
-         if (self%pl%nbody > 0) then
-            if (.not. allocated(self%pl%aobl)) allocate(self%pl%aobl(NDIM,self%pl%nbody))
-            self%pl%aobl(:,:) = 0.0_DP
-         end if
-         if (self%tp%nbody > 0) then
-            if (.not. allocated(self%tp%aobl)) allocate(self%tp%aobl(NDIM,self%tp%nbody))
-            self%tp%aobl(:,:) = 0.0_DP
-         end if
-      
-      
+         if (.not. allocated(self%pl%aobl)) allocate(self%pl%aobl(NDIM,self%pl%nbody))
+         self%pl%aobl(:,:) = 0.0_DP
+         if (.not. allocated(self%tp%aobl)) allocate(self%tp%aobl(NDIM,self%tp%nbody))
+         self%tp%aobl(:,:) = 0.0_DP
       end if
 
       return

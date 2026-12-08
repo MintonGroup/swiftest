@@ -38,10 +38,10 @@ ENDIF()
 IF(DEFINED ENV{FC})
     SET(CMAKE_Fortran_COMPILER $ENV{FC} CACHE STRING "Fortran compiler")
     MESSAGE(STATUS "Using Fortran compiler defined by FC: ${CMAKE_Fortran_COMPILER}")
-ELSE()
+ELSEIF(NOT CMAKE_Fortran_COMPILER)
     # If FC is not set, search for the Fortran compilers in the specified order.
     FIND_PROGRAM(Fortran_COMPILER
-               NAMES gfortran gfortran-16 ngfortran-15 gfortran-14 gfortran-13 gfortran-12 ifort mpiifort
+               NAMES gfortran gfortran-16 gfortran-15 gfortran-14 gfortran-13 gfortran-12 ifx ifort flang flang-new mpiifort
                DOC "Fortran compiler")
 
     # If a compiler is found, set it as the Fortran compiler.
@@ -55,8 +55,9 @@ MESSAGE(STATUS "Using Fortran compiler: ${CMAKE_Fortran_COMPILER}")
 
 IF(DEFINED ENV{CC})
     SET(CMAKE_C_COMPILER $ENV{CC} CACHE STRING "C compiler")
-ELSE()
-    # If CC is not set, search for the C compilers in the specified order.
+ELSEIF(NOT CMAKE_C_COMPILER AND (APPLE OR UNIX))
+    # If CC is not set, search for the C compilers in the specified order on Unix/macOS.
+    # On Windows, let PROJECT(...) detect MSVC cl.exe automatically.
     IF (APPLE)
         FIND_PROGRAM(C_COMPILER
                NAMES clang gcc
@@ -78,8 +79,9 @@ MESSAGE(STATUS "Using C compiler: ${CMAKE_C_COMPILER}")
 
 IF(DEFINED ENV{CXX})
     SET(CMAKE_CXX_COMPILER $ENV{CXX} CACHE STRING "C++ compiler")
-ELSE()
-    # If CXX is not set, search for the C++ compilers in the specified order.
+ELSEIF(NOT CMAKE_CXX_COMPILER AND (APPLE OR UNIX))
+    # If CXX is not set, search for the C++ compilers in the specified order on Unix/macOS.
+    # On Windows, let PROJECT(...) detect MSVC cl.exe automatically.
     IF (APPLE)
         FIND_PROGRAM(CXX_COMPILER
                NAMES clang++ g++
@@ -99,10 +101,6 @@ ENDIF()
 MESSAGE(STATUS "Using C++ compiler: ${CMAKE_CXX_COMPILER}")
 
 PROJECT(${PROJECT_NAME} LANGUAGES C CXX Fortran VERSION ${VERSION})
-# Use the old method to get Python packages, as that's what scikit-build uses
-IF (${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.27")
-    CMAKE_POLICY(SET CMP0148 OLD)
-ENDIF ()
 
 # The following section is modified from Numpy f2py documentation
 IF(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
@@ -159,8 +157,12 @@ ELSE ()
 ENDIF ()
 
 IF (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    SET(INSTALL_LIBDIR ${INSTALL_BINDIR})
-    SET(CMAKE_INSTALL_RPATH "$ORIGIN")
+    # Export all Fortran module symbols and bind(C) entrypoints from swiftest.dll so CMake generates swiftest.lib
+    # for swiftest.exe and swiftest.core without requiring compiler-specific DLLEXPORT directives in Fortran sources.
+    SET(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    IF (NOT CIBUILDWHEEL)
+        SET(INSTALL_LIBDIR ${INSTALL_BINDIR})
+    ENDIF()
 ENDIF()
 
 MESSAGE(STATUS "INSTALL_BINDIR: ${INSTALL_BINDIR}")
@@ -182,17 +184,19 @@ IF (CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
     SET(COMPILER_OPTIONS "Intel" CACHE STRING "Compiler identified as Intel")
 ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     SET(COMPILER_OPTIONS "GNU" CACHE STRING "Compiler identified as gfortran")
+ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "LLVMFlang" OR CMAKE_Fortran_COMPILER_ID STREQUAL "Flang")
+    SET(COMPILER_OPTIONS "LLVMFlang" CACHE STRING "Compiler identified as LLVM Flang")
 ELSE ()
     MESSAGE(FATAL_ERROR "Compiler ${CMAKE_Fortran_COMPILER_ID} not recognized!") 
 ENDIF ()
 
-IF (COMPILER_OPTIONS STREQUAL "GNU")
+IF (COMPILER_OPTIONS STREQUAL "GNU" OR COMPILER_OPTIONS STREQUAL "LLVMFlang")
     IF (APPLE)
         SET(BLA_VENDOR "Apple" CACHE STRING "BLAS vendor")
     ELSE ()
         SET(BLA_VENDOR "OpenBLAS" CACHE STRING "BLAS vendor")
     ENDIF ()
-ELSEIF (COMPILER_OPTIONS STREQUAL "INTEL")
+ELSEIF (COMPILER_OPTIONS STREQUAL "Intel")
     SET(BLA_VENDOR "Intel10_64lp" CACHE STRING "BLAS vendor")
 ENDIF()
 SET(BLA_STATIC OFF)

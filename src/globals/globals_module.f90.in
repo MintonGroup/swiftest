@@ -14,7 +14,7 @@ module globals
    !! Basic parameters, definitions, and global type definitions used throughout the Swiftest project
    !! Adapted from David E. Kaufmann's Swifter routine: globals.f90 and module_swifter.f90
    use, intrinsic :: iso_c_binding  ! Use the intrinsic kind definitions
-   use, intrinsic :: iso_fortran_env, only: OUTPUT_UNIT
+   use, intrinsic :: iso_fortran_env, only: OUTPUT_UNIT, real128
    implicit none
    public
 
@@ -26,7 +26,7 @@ module globals
    integer, parameter :: SP = c_float  !! Symbolic name for kind types of single-precision reals
    integer, parameter :: DP = c_double  !! Symbolic name for kind types of double-precision reals
 #ifdef QUADPREC
-   integer, parameter :: QP = c_float128 !! Symbolic name for kind types of quad-precision reals
+   integer, parameter :: QP = real128 !! Symbolic name for kind types of quad-precision reals
 #else
    integer, parameter :: QP = c_double !! No support for quad precision. Defining QP as the same as DP
 #endif
@@ -75,8 +75,9 @@ module globals
    character(*), parameter :: SEED_TYPE_NAME = "Ringmoons Seed"
 
    ! OpenMP Parameters
-   integer(I4B)            :: nthreads = 1 !! Number of OpenMP threads
-   integer(I4B), parameter :: NTHERSHOLD = 1000 !! Threshold value for OpenMP loop parallelization
+   integer(I4B)            :: nthreads = 1            !! Number of OpenMP threads
+   integer(I8B), parameter :: NTHRESHOLD = 2500_I8B   !! Characteristic interaction-pair work unit W0 for OpenMP thread scaling
+   integer(I8B), parameter :: NPL_TP_OMP_MIN = 8_I8B  !! Minimum npl before pl-tp interactions contribute net OpenMP speedup
 
    integer(I4B), parameter :: SUCCESS =  0 !! Symbolic name for function return/flag code for success
    integer(I4B), parameter :: FAILURE = -1 !! Symbolic name for function return/flag code for failure

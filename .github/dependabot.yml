@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Keep GitHub Actions current. Each action gets its own pull request, so a cibuildwheel bump (which also moves the
+  # manylinux image and the bundled toolchain) is built and tested on its own before it is merged.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

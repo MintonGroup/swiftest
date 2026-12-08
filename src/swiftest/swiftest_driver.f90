@@ -32,6 +32,7 @@ contains
       type(swiftest_parameters)                 :: param             !! Run configuration parameters
       class(swiftest_storage),      allocatable :: system_history    !! Stores the system history between output dumps
       type(walltimer)                           :: integration_timer !! Object used for computing elapsed wall time
+      !$ integer(I4B)                           :: max_threads_caller, nthreads_new
       !> Read in the user-defined parameters file and the initial conditions of the nbody_system
       param%integrator = trim(adjustl(integrator))
       param%display_style = trim(adjustl(display_style))
@@ -128,12 +129,11 @@ contains
          call system_history%take_snapshot(param,nbody_system)
          call nbody_system%dump(param, system_history)
 
-         !> Define the maximum number of threads
-         nthreads = 1            ! In the *serial* case
-         ! TODO: This needs a better algorithm for determining when to use OMP
-         !$ if ((param%integrator == INT_RINGMOONS) .or. (nbody_system%pl%nbody > 100)) then
-         !$    nthreads = omp_get_max_threads() ! In the *parallel* case
-         !$ end if
+         !> Define the optimal number of OpenMP threads from system interaction count, capped at caller's max threads
+         nthreads = 1
+         !$ max_threads_caller = omp_get_max_threads()
+         !$ nthreads = swiftest_util_get_omp_threads(nbody_system, param, max_threads_caller)
+         !$ call omp_set_num_threads(nthreads)
 #ifdef COARRAY
          if (this_image() == 1 .or. param%log_output) then
 #endif 
@@ -160,6 +160,11 @@ contains
 
             !> Evaluate any discards or collisional outcomes
             call nbody_system%discard(param)
+            !$ nthreads_new = swiftest_util_get_omp_threads(nbody_system, param, max_threads_caller)
+            !$ if (nthreads_new /= nthreads) then
+            !$    nthreads = nthreads_new
+            !$    call omp_set_num_threads(nthreads)
+            !$ end if
 
             !> If the loop counter is at the output cadence value, append the data file with a single frame
             if (istep_out > 0) then
@@ -206,6 +211,7 @@ contains
          call nbody_system%dump(param, system_history)
          call nbody_system%display_run_information(param, integration_timer, phase="last")
       end associate
+      !$ call omp_set_num_threads(max_threads_caller)
    return
    end subroutine swiftest_driver
 

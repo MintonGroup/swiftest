@@ -8,7 +8,6 @@
 ! If not, see: https://www.gnu.org/licenses. 
 
 submodule (swiftest) s_swiftest_obl
-   use swiftest
    use shgrav
 
 contains
@@ -227,7 +226,10 @@ contains
       integer(I4B) :: i, npl
       real(DP), dimension(NDIM) :: cbrot_rad
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         nbody_system%cb%aobl = 0.0_DP
+         return
+      end if
 
       associate(pl => self, cb => nbody_system%cb)
          npl = self%nbody
@@ -276,7 +278,9 @@ contains
             cbrot_rad = cb%rot * DEG2RAD
             call swiftest_obl_acc(ntp, cb%Gmass, cb%j2rp2, cb%j4rp4, tp%rh, tp%lmask, tp%aobl, cbrot_rad)
          end if
-         if (nbody_system%lbeg) then
+         if (nbody_system%pl%nbody == 0) then
+            aoblcb = 0.0_DP
+         else if (nbody_system%lbeg) then
             aoblcb = cb%aoblbeg
          else
             aoblcb = cb%aoblend
@@ -314,6 +318,7 @@ contains
       real(DP), dimension(self%pl%nbody) :: oblpot_arr
 
       associate(nbody_system => self, pl => self%pl, cb => self%cb)
+         nbody_system%oblpot = 0.0_DP
          npl = self%pl%nbody
          if (npl == 0) return
          if (.not. any(pl%lmask(1:npl))) return

@@ -1,71 +1,334 @@
 name: build_swiftest
 
+# Builds and tests the wheels and the sdist. Runs on pull requests, on pushes to main and a weekly schedule (which
+# populate and refresh the dependency cache on main so every PR starts with a cache hit), on demand, and as the build
+# stage of deploy_wheels.yml.
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
+  schedule:
+    # Monday 06:00 UTC: keeps main's dependency cache active past GitHub Actions' 7-day eviction window.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+# A new push to a pull request cancels that pull request's runs still in progress. Release builds are never cancelled.
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build_mac_linux_wheels:
+  build_wheels:
     name: Build wheels on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     strategy:
+      # Let every platform finish, so one failure doesn't hide the state of the others.
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]  
+        # Linux wheels are built inside manylinux containers, so the runner's Ubuntu version does not matter.
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+        with:
+          # setuptools_scm needs the tags to compute the version.
+          fetch-depth: 0
 
-      - name: Build wheels
-        uses: pypa/cibuildwheel@v3.4.1
+      # buildscripts/build_wheel_deps.sh builds the pinned native dependencies into build/deps/prefix. It takes several
+      # minutes, so the result is cached. The key covers everything that changes the result: the script (versions,
+      # options and the macOS gfortran), this workflow (the cibuildwheel version, which pins the manylinux image and so
+      # the Linux compiler) and pyproject.toml (the cibuildwheel environment, including the macOS deployment target).
+      - name: Restore the dependency cache
+        id: deps-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: build/deps/prefix
+          key: wheel-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('buildscripts/build_wheel_deps.sh', 'buildscripts/shtools/CMakeLists.txt', '.github/workflows/build_wheels.yml', 'pyproject.toml') }}
+          restore-keys: |
+            wheel-deps-${{ runner.os }}-${{ runner.arch }}-
+
+      # Linux wheels are built in a container, where the dependencies live in /opt/swiftest-deps (PREFIX in
+      # pyproject.toml). Mounting the cached directory there lets the container use it and write back to it.
+      - name: Mount the dependency cache in the Linux container
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p build/deps/prefix
+          echo "CIBW_CONTAINER_ENGINE=docker; create_args: --volume ${GITHUB_WORKSPACE}/build/deps/prefix:/opt/swiftest-deps" >> "$GITHUB_ENV"
+
+      # CPython extensions and C libraries on Windows must be built with MSVC; configure its x64 toolchain on PATH.
+      - name: Configure MSVC developer environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build and test wheels
+        uses: pypa/cibuildwheel@v4.3.5
+
+      # Saved as soon as the dependencies are complete, even if a wheel fails to build or test afterwards.
+      - name: Save the dependency cache
+        if: always() && steps.deps-cache.outputs.cache-hit != 'true' && hashFiles('build/deps/prefix/.build-signature') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: build/deps/prefix
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v7
         with:
           name: cibw-wheels-${{ matrix.os }}-${{ strategy.job-index }}
           path: ./wheelhouse/*.whl
-          retention-days: 1
+          retention-days: 7
 
-  # build_windows_wheels:
-  #   name: Build wheels on ${{ matrix.os }}
-  #   runs-on: ${{ matrix.os }}
-  #   strategy:
-  #     matrix:
-  #       os: [windows-latest]
-  #   defaults:
-  #     run:
-  #       shell: msys2 {0}
-  #   steps:
-  #     - uses: msys2/setup-msys2@v2
-  #       with:
-  #         msystem: UCRT64
-  #         update: true
-  #         path-type: inherit
-  #         install: >-
-  #           mingw-w64-ucrt-x86_64-toolchain
-  #           mingw-w64-ucrt-x86_64-gcc-fortran 
-  #           mingw-w64-ucrt-x86_64-cmake
-  #           mingw-w64-ucrt-x86_64-ninja
-  #           mingw-w64-ucrt-x86_64-msmpi
-  #           mingw-w64-ucrt-x86_64-netcdf-fortran
-  #           mingw-w64-ucrt-x86_64-openblas
-  #           mingw-w64-ucrt-x86_64-fftw
-      
-  #     - uses: actions/checkout@v6
+      # macOS wheels are built on macos-latest with MACOSX_DEPLOYMENT_TARGET=14.0. Rather than waiting on a separate
+      # older hosted macOS runner pool, verify directly on every Mach-O binary inside every built wheel that
+      # LC_BUILD_VERSION minos <= 14.0 and every dynamic library load command is relocatable or a system library.
+      - name: Audit macOS wheel deployment target and linkage
+        if: runner.os == 'macOS'
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import glob, os, re, subprocess, tempfile, zipfile
 
-  #     - name: Get history and tags for SCM versioning to work
-  #       run: |
-  #         git fetch --prune --unshallow
-  #         git fetch --depth=1 origin +refs/tags/*:refs/tags/*          
+          MAX_MINOS = (14, 0)
+          ALLOWED_LOAD_PREFIXES = ("@loader_path/", "@rpath/", "/usr/lib/", "/System/Library/")
 
-  #     - name: Build shtools 
-  #       run: ./buildscripts/build_shtools.sh
+          wheels = sorted(glob.glob("wheelhouse/*.whl"))
+          if not wheels:
+              raise RuntimeError("No macOS wheels found in wheelhouse/")
 
-  #     - name: Build wheels
-  #       run: pipx run cibuildwheel 
+          for whl in wheels:
+              checked = 0
+              with tempfile.TemporaryDirectory() as d:
+                  with zipfile.ZipFile(whl) as zf:
+                      zf.extractall(d)
+                  for root, _, files in os.walk(d):
+                      for fname in sorted(files):
+                          p = os.path.join(root, fname)
+                          rel = os.path.relpath(p, d)
+                          ft = subprocess.check_output(["file", "-b", p], text=True)
+                          if "Mach-O" not in ft:
+                              continue
+                          checked += 1
+                          vt = subprocess.check_output(["vtool", "-show-build", p], text=True)
+                          versions = []
+                          for blk in re.split(r"Load command \d+", vt)[1:]:
+                              if "LC_BUILD_VERSION" in blk:
+                                  m = re.search(r"^\s*minos\s+(\d+)\.(\d+)", blk, flags=re.M)
+                                  if m:
+                                      versions.append((int(m.group(1)), int(m.group(2))))
+                              elif "LC_VERSION_MIN_MACOSX" in blk:
+                                  m = re.search(r"^\s*version\s+(\d+)\.(\d+)", blk, flags=re.M)
+                                  if m:
+                                      versions.append((int(m.group(1)), int(m.group(2))))
+                          if not versions:
+                              raise RuntimeError(f"{os.path.basename(whl)}:{rel}: missing deployment target load command:\n{vt}")
+                          for ver in versions:
+                              if ver > MAX_MINOS:
+                                  raise RuntimeError(
+                                      f"{os.path.basename(whl)}:{rel}: minos {ver[0]}.{ver[1]} exceeds {MAX_MINOS[0]}.{MAX_MINOS[1]}"
+                                  )
 
-  #     - uses: actions/upload-artifact@v7
-  #       with:
-  #         name: cibw-wheels-${{ matrix.os }}-${{ strategy.job-index }}
-  #         path: ./wheelhouse/*.whl
-  #         retention-days: 1
+                          ot = subprocess.check_output(["otool", "-l", p], text=True)
+                          for blk in re.split(r"Load command \d+", ot)[1:]:
+                              if any(cmd in blk for cmd in ("LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB")):
+                                  m = re.search(r"^\s*name\s+(\S+)\s+\(offset", blk, flags=re.M)
+                                  if m and not m.group(1).startswith(ALLOWED_LOAD_PREFIXES):
+                                      raise RuntimeError(f"{os.path.basename(whl)}:{rel}: non-relocatable load dylib {m.group(1)}")
+              if checked == 0:
+                  raise RuntimeError(f"{os.path.basename(whl)}: found 0 Mach-O binaries")
+              print(f"Mach-O audit OK: {os.path.basename(whl)} ({checked} binaries, all minos <= 14.0 and relocatable)")
+          PY
+
+      - name: Set up Python 3.13 for wheel benchmark and coexistence checks
+        if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Benchmark cp313 x86_64 wheel and test Windows OpenMP coexistence
+        if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
+        shell: bash
+        env:
+          HDF5_USE_FILE_LOCKING: "FALSE"
+          OMP_NUM_THREADS: "4"
+        run: |
+          shopt -s nullglob
+          wheels=(wheelhouse/swiftest-*-cp313-cp313-*.whl)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            echo "Expected one cp313 wheel in wheelhouse/, found: ${wheels[*]:-none}" >&2
+            ls -la wheelhouse >&2
+            exit 1
+          fi
+          WHEEL="$(python -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve())' "${wheels[0]}")"
+          echo "Inspecting ${WHEEL}"
+          # Run outside $GITHUB_WORKSPACE so ./swiftest in the checkout never shadows the installed wheel.
+          cd "$RUNNER_TEMP"
+          python -m venv "$RUNNER_TEMP/bench-venv"
+          if [ -x "$RUNNER_TEMP/bench-venv/Scripts/python.exe" ]; then
+            VPY="$RUNNER_TEMP/bench-venv/Scripts/python.exe"
+            VBIN="$RUNNER_TEMP/bench-venv/Scripts"
+          else
+            VPY="$RUNNER_TEMP/bench-venv/bin/python"
+            VBIN="$RUNNER_TEMP/bench-venv/bin"
+          fi
+          "$VPY" -m pip install --upgrade pip
+          "$VPY" -m pip install "${WHEEL}" scikit-learn
+
+          "$VPY" - "${WHEEL}" "${RUNNER_OS}" "${VBIN}" <<'PY'
+          import contextlib, os, pathlib, re, subprocess, sys, tempfile, textwrap, time, zipfile
+          import numpy as np
+
+          wheel_path, runner_os, vbin = sys.argv[1], sys.argv[2], sys.argv[3]
+          size_mib = os.path.getsize(wheel_path) / (1024 * 1024)
+          with zipfile.ZipFile(wheel_path) as zf:
+              binaries = [n for n in zf.namelist() if n.endswith((".dll", ".pyd", ".so", ".dylib", ".exe"))]
+          print(f"Wheel size: {size_mib:.2f} MiB; bundled binaries ({len(binaries)}): {binaries}")
+
+          # Gate 5: test importing and running OpenMP routines with scikit-learn in both import orders (without KMP_DUPLICATE_LIB_OK).
+          sklearn_block = textwrap.dedent("""\
+              from sklearn.cluster import KMeans
+              rng = np.random.default_rng(42)
+              X = rng.normal(size=(2000, 16))
+              KMeans(n_clusters=8, n_init=4, random_state=0).fit(X)
+          """)
+          swiftest_block = textwrap.dedent("""\
+              import swiftest
+              with tempfile.TemporaryDirectory() as d:
+                  with swiftest.Simulation(simdir=d, integrator="symba", tstart=0.0, tstop=0.02, dt=0.01, tstep_out=0.02, init_cond_format="XV", output_format="XV", verbose=False) as sim:
+                      sim.add_solar_system_body("Sun")
+                      r = np.linspace(1.0, 40.0, 250)
+                      sim.add_body(name=[f"P{i:04d}" for i in range(250)], rh=np.column_stack([r, np.zeros(250), np.zeros(250)]), vh=np.column_stack([np.zeros(250), 6.28 / np.sqrt(r), np.zeros(250)]), Gmass=np.full(250, 1e-8), radius=np.full(250, 1e-6))
+                      sim.run()
+                  log_txt = (pathlib.Path(d) / "swiftest.log").read_text()
+                  m = re.search(r"Number of threads\\s*=\\s*(\\d+)", log_txt)
+                  assert m and int(m.group(1)) >= 2, f"Expected multi-threaded OpenMP run, got log: {log_txt}"
+          """)
+          env = os.environ.copy()
+          env.pop("KMP_DUPLICATE_LIB_OK", None)
+          env["OMP_NUM_THREADS"] = "4"
+          env["HDF5_USE_FILE_LOCKING"] = "FALSE"
+          for label, b1, b2 in [("sklearn_then_swiftest", sklearn_block, swiftest_block), ("swiftest_then_sklearn", swiftest_block, sklearn_block)]:
+              code = "import pathlib, re, tempfile, numpy as np\n" + b1 + "\n" + b2 + "\nprint('COEXIST_OK')\n"
+              res = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+              if res.returncode != 0:
+                  raise RuntimeError(f"{label} failed (rc={res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+              print(f"OpenMP coexistence ({label}): OK")
+
+          # Verify installed CLI executable works in a clean environment (outside cibuildwheel PATH).
+          import swiftest
+          with tempfile.TemporaryDirectory() as d:
+              with swiftest.Simulation(simdir=d, integrator="whm", tstart=0.0, tstop=0.1, dt=0.05, tstep_out=0.1, init_cond_format="XV", output_format="XV", verbose=False) as sim:
+                  sim.add_solar_system_body("Sun")
+                  sim.add_body(name=["P1"], rh=[[1.0, 0.0, 0.0]], vh=[[0.0, 6.28, 0.0]], Gmass=[1e-6], radius=[1e-5])
+                  sim.save()
+              cli_exe = str(pathlib.Path(vbin) / ("swiftest.exe" if os.name == "nt" else "swiftest"))
+              res = subprocess.run([cli_exe, "whm", "param.in", "quiet"], cwd=d, env=env, capture_output=True, text=True)
+              if res.returncode != 0 or not (pathlib.Path(d) / "data.nc").is_file():
+                  raise RuntimeError(f"CLI check failed (rc={res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+              print("Standalone CLI check: OK")
+
+          # Gate 4: benchmark 1-thread WHM (4 pl + 200 tp, 1000 steps) and 4-thread SyMBA (350 pl, 20 steps).
+          rng = np.random.default_rng(123)
+          whm_times = []
+          for _ in range(3):
+              with tempfile.TemporaryDirectory() as d:
+                  with swiftest.Simulation(simdir=d, integrator="whm", tstart=0.0, tstop=50.0, dt=0.05, tstep_out=50.0, init_cond_format="XV", output_format="XV", verbose=False) as sim:
+                      sim.add_solar_system_body("Sun")
+                      r_pl = np.array([5.2, 9.5, 19.2, 30.1])
+                      sim.add_body(name=["J", "S", "U", "N"], rh=np.column_stack([r_pl, np.zeros(4), np.zeros(4)]), vh=np.column_stack([np.zeros(4), 6.283185 / np.sqrt(r_pl), np.zeros(4)]), Gmass=[9.5e-4, 2.8e-4, 4.4e-5, 5.1e-5], radius=[5e-4, 4e-4, 2e-4, 2e-4])
+                      r_tp = rng.uniform(2.0, 4.0, 200)
+                      sim.add_body(name=[f"TP{i:03d}" for i in range(200)], rh=np.column_stack([r_tp, np.zeros(200), np.zeros(200)]), vh=np.column_stack([np.zeros(200), 6.283185 / np.sqrt(r_tp), np.zeros(200)]))
+                      sim.save()
+                  t0 = time.perf_counter()
+                  with contextlib.chdir(d):
+                      swiftest.core.driver("whm", "param.in", "quiet")
+                  whm_times.append(time.perf_counter() - t0)
+
+          symba_times = []
+          for _ in range(3):
+              with tempfile.TemporaryDirectory() as d:
+                  with swiftest.Simulation(simdir=d, integrator="symba", tstart=0.0, tstop=0.2, dt=0.01, tstep_out=0.2, init_cond_format="XV", output_format="XV", verbose=False) as sim:
+                      sim.add_solar_system_body("Sun")
+                      r = np.linspace(1.0, 40.0, 350)
+                      sim.add_body(name=[f"P{i:04d}" for i in range(350)], rh=np.column_stack([r, np.zeros(350), np.zeros(350)]), vh=np.column_stack([np.zeros(350), 6.283185 / np.sqrt(r), np.zeros(350)]), Gmass=np.full(350, 1e-8), radius=np.full(350, 1e-6))
+                      sim.save()
+                  t0 = time.perf_counter()
+                  with contextlib.chdir(d):
+                      swiftest.core.driver("symba", "param.in", "quiet")
+                  symba_times.append(time.perf_counter() - t0)
+
+          print(f"BENCHMARK ({runner_os}): WHM_1T={np.median(whm_times):.4f}s, SYMBA_OMP={np.median(symba_times):.4f}s")
+          PY
+
+  build_sdist:
+    name: Build source distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Build sdist
+        run: pipx run build --sdist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cibw-sdist
+          path: dist/*.tar.gz
+          retention-days: 7
+
+  # Verifies that `pip install` from the sdist works on Linux using system libraries, including the FindSHTOOLS.cmake
+  # fallback that builds SHTOOLS from source via buildscripts/build_shtools.sh when SHTOOLS is not pre-installed.
+  test_source_install:
+    name: Build and smoke test from sdist
+    needs: [build_sdist]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gfortran \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libopenblas-dev \
+            liblapack-dev \
+            libfftw3-dev \
+            libhdf5-dev \
+            libnetcdf-dev \
+            libnetcdff-dev
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: cibw-sdist
+          path: sdist
+
+      - name: Install from sdist and run smoke tests
+        env:
+          HDF5_USE_FILE_LOCKING: "FALSE"
+          OMP_NUM_THREADS: "1"
+        run: |
+          shopt -s nullglob
+          sdists=(sdist/swiftest-*.tar.gz)
+          if [ "${#sdists[@]}" -ne 1 ]; then
+            echo "Expected one sdist archive in sdist/, found: ${sdists[*]:-none}" >&2
+            ls -la sdist >&2
+            exit 1
+          fi
+          python -m pip install --no-binary swiftest -v "${sdists[0]}" pytest
+          cp "$GITHUB_WORKSPACE/tests/test_smoke.py" "$RUNNER_TEMP/test_smoke.py"
+          cd "$RUNNER_TEMP"
+          python -m pytest -v test_smoke.py

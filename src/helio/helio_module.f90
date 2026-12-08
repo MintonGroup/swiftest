@@ -29,11 +29,13 @@ module helio
 
    !> Helio central body particle class
    type, extends(swiftest_cb) :: helio_cb
-      real(DP), dimension(NDIM)  :: ptbeg 
+      real(DP), dimension(NDIM)  :: ptbeg = 0.0_DP
          !! negative barycentric velocity of the central body at the beginning of time step
-      real(DP), dimension(NDIM)  :: ptend 
+      real(DP), dimension(NDIM)  :: ptend = 0.0_DP
          !! negative barycentric velocity of the central body at the end of time step
    contains
+      procedure :: dealloc => helio_util_dealloc_cb
+         !! Deallocates all allocatables and resets all values to defaults
    end type helio_cb
 
 
@@ -255,6 +257,12 @@ module helio
          !! Current run configuration parameters
       
       end subroutine helio_kick_yarkovsky_getacch_pl
+
+      module subroutine helio_util_dealloc_cb(self)
+         implicit none
+         class(helio_cb), intent(inout) :: self
+            !! Helio central body object
+      end subroutine helio_util_dealloc_cb
 
       module subroutine helio_util_setup_initialize_system(self, system_history, param)
          implicit none

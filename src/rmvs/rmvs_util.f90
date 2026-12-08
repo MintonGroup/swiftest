@@ -310,7 +310,7 @@ contains
       !> Call allocation method for parent class
       associate(pl => self)
          call whm_util_setup_pl(pl, n, param) 
-         if (n == 0) return
+         if (n < 0) return
 
          allocate(pl%outer(0:NTENC))
          allocate(pl%inner(0:NTPHENC))
@@ -441,7 +441,7 @@ contains
 
       !> Call allocation method for parent class. 
       call self%whm_tp%setup(n, param) 
-      if (n <= 0) return
+      if (n < 0) return
 
       if (allocated(self%lperi)) deallocate(self%lperi); allocate(self%lperi(n))
       if (allocated(self%plperP)) deallocate(self%plperP); allocate(self%plperP(n))
