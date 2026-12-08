@@ -149,10 +149,15 @@ ENDIF()
 #####################################################
 # Add the needed libraries 
 #####################################################
+# Compile portable C fenv helpers in an isolated OBJECT library so Fortran-specific flags and preprocessors are not
+# applied to C sources (especially important when C=MSVC and Fortran=Flang/ifx on Windows).
+ADD_LIBRARY(swiftest_fenv_compat OBJECT ${SRC}/misc/fenv_compat.c)
+SET_PROPERTY(TARGET swiftest_fenv_compat PROPERTY POSITION_INDEPENDENT_CODE ON)
+
 # Create a library from the source files, except the driver
-ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src})
+ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src} $<TARGET_OBJECTS:swiftest_fenv_compat>)
 IF (USE_COARRAY)
-    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES})
+    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES} $<TARGET_OBJECTS:swiftest_fenv_compat>)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY_CAF} PUBLIC -DCOARRAY)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE_CAF} PUBLIC -DCOARRAY)
     SET_PROPERTY(TARGET ${SWIFTEST_LIBRARY_CAF} PROPERTY Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/mod_caf)
@@ -269,12 +274,16 @@ end module TestQuadPrecisionReal
 
 program test
    use TestQuadPrecisionReal
-   real(QP) :: x = 1.0_QP
+   real(QP) :: v(2) = [1.0_QP, 1.0_QP]
+   real(QP) :: x
+   x = norm2(v)
    call foo(x)
 end program test
 
 ")
-TRY_COMPILE(QUADPREC ${CMAKE_BINARY_DIR} ${TESTFILE} COMPILE_DEFINITIONS "${CMAKE_Fortran_FLAGS}" OUTPUT_VARIABLE OUTPUT)
+IF (NOT DEFINED QUADPREC)
+    TRY_COMPILE(QUADPREC ${CMAKE_BINARY_DIR} ${TESTFILE} COMPILE_DEFINITIONS "${CMAKE_Fortran_FLAGS}" OUTPUT_VARIABLE OUTPUT)
+ENDIF ()
 IF (QUADPREC)
     MESSAGE(STATUS "Quad precision real is supported")
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY} PRIVATE -DQUADPREC)

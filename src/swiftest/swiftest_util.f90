@@ -1991,13 +1991,42 @@ contains
          tp%lmask(1:ntp) = .true.
 
          if (allocated(nbody_system%pltp_encounter)) then
-            ! Index values may have changed, so re-index the encounter list
+            ! Index values may have changed, so re-index the encounter list and drop any encounters with discarded bodies
             nenc = nbody_system%pltp_encounter%nenc
-            do k = 1_I8B, nenc
-               nbody_system%pltp_encounter%index1(k) = findloc(pl%id(1:npl), nbody_system%pltp_encounter%id1(k), dim=1)
-               nbody_system%pltp_encounter%index2(k) = findloc(tp%id(1:ntp), nbody_system%pltp_encounter%id2(k), dim=1)
-            end do
-
+            if (nenc > 0_I8B) then
+               do k = 1_I8B, nenc
+                  nbody_system%pltp_encounter%index1(k) = findloc(pl%id(1:npl), nbody_system%pltp_encounter%id1(k), dim=1)
+                  nbody_system%pltp_encounter%index2(k) = findloc(tp%id(1:ntp), nbody_system%pltp_encounter%id2(k), dim=1)
+               end do
+               if (any(nbody_system%pltp_encounter%index1(1:nenc) == 0) .or. &
+                   any(nbody_system%pltp_encounter%index2(1:nenc) == 0)) then
+                  if (allocated(lmask)) deallocate(lmask)
+                  allocate(lmask(nenc))
+                  lmask(:) = (nbody_system%pltp_encounter%index1(1:nenc) /= 0) .and. &
+                             (nbody_system%pltp_encounter%index2(1:nenc) /= 0)
+                  associate(enc => nbody_system%pltp_encounter, nkeep => int(count(lmask(:)), kind=I8B))
+                     if (nkeep > 0_I8B) then
+                        enc%index1(1:nkeep) = pack(enc%index1(1:nenc), lmask(:))
+                        enc%index2(1:nkeep) = pack(enc%index2(1:nenc), lmask(:))
+                        enc%id1(1:nkeep) = pack(enc%id1(1:nenc), lmask(:))
+                        enc%id2(1:nkeep) = pack(enc%id2(1:nenc), lmask(:))
+                        enc%lvdotr(1:nkeep) = pack(enc%lvdotr(1:nenc), lmask(:))
+                        enc%lclosest(1:nkeep) = pack(enc%lclosest(1:nenc), lmask(:))
+                        enc%status(1:nkeep) = pack(enc%status(1:nenc), lmask(:))
+                        enc%tcollision(1:nkeep) = pack(enc%tcollision(1:nenc), lmask(:))
+                        enc%level(1:nkeep) = pack(enc%level(1:nenc), lmask(:))
+                        do i = 1, NDIM
+                           enc%r1(i, 1:nkeep) = pack(enc%r1(i, 1:nenc), lmask(:))
+                           enc%r2(i, 1:nkeep) = pack(enc%r2(i, 1:nenc), lmask(:))
+                           enc%v1(i, 1:nkeep) = pack(enc%v1(i, 1:nenc), lmask(:))
+                           enc%v2(i, 1:nkeep) = pack(enc%v2(i, 1:nenc), lmask(:))
+                        end do
+                     end if
+                     enc%nenc = nkeep
+                  end associate
+                  deallocate(lmask)
+               end if
+            end if
          end if
 
       end associate

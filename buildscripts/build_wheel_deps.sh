@@ -259,7 +259,11 @@ build_shtools() {
     fetch "${SHTOOLS_URL}" "${SHTOOLS_SHA256}" "SHTOOLS-${SHTOOLS_VERSION}.tar.gz"
     unpack "SHTOOLS-${SHTOOLS_VERSION}.tar.gz" "SHTOOLS-${SHTOOLS_VERSION}"
     log "Building SHTOOLS ${SHTOOLS_VERSION}"
-    local flags="-fPIC -O3 -std=gnu -ffast-math"
+    local flags="-fPIC -O3 -ffast-math"
+    case "$(basename "${FC}")" in
+        *flang*) ;;
+        *)       flags="${flags} -std=gnu" ;;
+    esac
     # SHTOOLS's Makefile builds the serial and OpenMP static libraries. Only the libraries, modules and header are
     # installed; its install target would also copy about 40 MB of examples and data files.
     make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" fortran

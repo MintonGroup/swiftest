@@ -62,18 +62,21 @@ FC_BASENAME="$(basename "${FC}")"
 case "${FC_BASENAME}" in
     ifx* | ifort* | mpiifort*)
         flags="-fPIC -m64 -fpp -free -O3 -Tf ${FFLAGS:-}"
+        omp_flags="-qopenmp"
         ;;
-    flang*)
+    *flang*)
         flags="-fPIC -O3 -ffast-math ${FFLAGS:-}"
+        omp_flags="-fopenmp"
         ;;
     *)
         flags="-fPIC -O3 -std=gnu -ffast-math ${FFLAGS:-}"
+        omp_flags="-fopenmp"
         ;;
 esac
 
 printf '==> Building SHTOOLS %s with FC=%s\n' "${SHTOOLS_VERSION}" "${FC}"
 make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" fortran
-make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" fortran-mp
+make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" OPENMPFLAGS="${omp_flags}" fortran-mp
 
 mkdir -p "${PREFIX}/lib" "${PREFIX}/include"
 cp lib/libSHTOOLS.a lib/libSHTOOLS-mp.a "${PREFIX}/lib/"

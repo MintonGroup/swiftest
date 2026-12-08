@@ -1358,18 +1358,6 @@ module swiftest
             !! Error code: returns 0 if the read is successful
       end function swiftest_io_read_frame_body
 
-      module function swiftest_io_read_frame_system(self, iu, param) result(ierr)
-         implicit none
-         class(swiftest_nbody_system),intent(inout) :: self  
-            !! Swiftest nbody_system object
-         integer(I4B),                     intent(inout) :: iu    
-            !! Unit number for the output file to read frame from
-         class(swiftest_parameters),       intent(inout) :: param 
-            !! Current run configuration parameters 
-         integer(I4B)                               :: ierr  
-            !! Error code: returns 0 if the read is successful
-      end function swiftest_io_read_frame_system
-
       module subroutine swiftest_io_set_display_param(self, display_style)
          implicit none
          class(swiftest_parameters), intent(inout) :: self            
@@ -2230,16 +2218,6 @@ module swiftest
             !! Current run configuration parameters
       end subroutine swiftest_util_peri_body
 
-      module subroutine swiftest_util_peri_tp(self, nbody_system, param) 
-         implicit none
-         class(swiftest_tp),                intent(inout) :: self   
-            !! Swiftest test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
-            !! Swiftest nbody system object
-         class(swiftest_parameters),        intent(in)    :: param  
-            !! Current run configuration parameters
-      end subroutine swiftest_util_peri_tp
-
       module subroutine swiftest_util_rearray_pl(self, nbody_system, param)
          implicit none
          class(swiftest_pl),           intent(inout) :: self   
@@ -2327,17 +2305,6 @@ module swiftest
          integer(I4B),       intent(in)    :: nnew 
             !! New size neded
       end subroutine swiftest_util_resize_pl
-
-      module subroutine swiftest_util_resize_storage(storage, nold, nnew)
-         use base, only : base_storage
-         implicit none
-         class(base_storage), allocatable, intent(inout) :: storage 
-            !! Original storage object
-         integer(I4B),                        intent(in)    :: nold    
-            !! Old size
-         integer(I4B),                        intent(in)    :: nnew    
-            !! New size
-      end subroutine swiftest_util_resize_storage 
 
       module subroutine swiftest_util_resize_tp(self, nnew)
          implicit none
@@ -2460,15 +2427,6 @@ module swiftest
          class(swiftest_cb), intent(inout) :: cb   
             !! Swiftest central body object
       end subroutine swiftest_util_set_rhill_approximate
-
-      module subroutine swiftest_util_snapshot_save(storage, snapshot)
-         use base, only : base_storage
-         implicit none
-         class(base_storage), allocatable, intent(inout) :: storage  
-            !! Storage ncounter storage object
-         class(*),                         intent(in)    :: snapshot 
-            !! Object to snapshot
-      end subroutine swiftest_util_snapshot_save
 
       module subroutine swiftest_util_snapshot_system(self, param, nbody_system, t, arg)
          implicit none

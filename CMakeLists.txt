@@ -38,10 +38,10 @@ ENDIF()
 IF(DEFINED ENV{FC})
     SET(CMAKE_Fortran_COMPILER $ENV{FC} CACHE STRING "Fortran compiler")
     MESSAGE(STATUS "Using Fortran compiler defined by FC: ${CMAKE_Fortran_COMPILER}")
-ELSE()
+ELSEIF(NOT CMAKE_Fortran_COMPILER)
     # If FC is not set, search for the Fortran compilers in the specified order.
     FIND_PROGRAM(Fortran_COMPILER
-               NAMES gfortran gfortran-16 gfortran-15 gfortran-14 gfortran-13 gfortran-12 ifort mpiifort
+               NAMES gfortran gfortran-16 gfortran-15 gfortran-14 gfortran-13 gfortran-12 ifx ifort flang flang-new mpiifort
                DOC "Fortran compiler")
 
     # If a compiler is found, set it as the Fortran compiler.
@@ -55,7 +55,7 @@ MESSAGE(STATUS "Using Fortran compiler: ${CMAKE_Fortran_COMPILER}")
 
 IF(DEFINED ENV{CC})
     SET(CMAKE_C_COMPILER $ENV{CC} CACHE STRING "C compiler")
-ELSE()
+ELSEIF(NOT CMAKE_C_COMPILER)
     # If CC is not set, search for the C compilers in the specified order.
     IF (APPLE)
         FIND_PROGRAM(C_COMPILER
@@ -78,7 +78,7 @@ MESSAGE(STATUS "Using C compiler: ${CMAKE_C_COMPILER}")
 
 IF(DEFINED ENV{CXX})
     SET(CMAKE_CXX_COMPILER $ENV{CXX} CACHE STRING "C++ compiler")
-ELSE()
+ELSEIF(NOT CMAKE_CXX_COMPILER)
     # If CXX is not set, search for the C++ compilers in the specified order.
     IF (APPLE)
         FIND_PROGRAM(CXX_COMPILER
@@ -178,11 +178,13 @@ IF (CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
     SET(COMPILER_OPTIONS "Intel" CACHE STRING "Compiler identified as Intel")
 ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     SET(COMPILER_OPTIONS "GNU" CACHE STRING "Compiler identified as gfortran")
+ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "LLVMFlang" OR CMAKE_Fortran_COMPILER_ID STREQUAL "Flang")
+    SET(COMPILER_OPTIONS "LLVMFlang" CACHE STRING "Compiler identified as LLVM Flang")
 ELSE ()
     MESSAGE(FATAL_ERROR "Compiler ${CMAKE_Fortran_COMPILER_ID} not recognized!") 
 ENDIF ()
 
-IF (COMPILER_OPTIONS STREQUAL "GNU")
+IF (COMPILER_OPTIONS STREQUAL "GNU" OR COMPILER_OPTIONS STREQUAL "LLVMFlang")
     IF (APPLE)
         SET(BLA_VENDOR "Apple" CACHE STRING "BLAS vendor")
     ELSE ()
