@@ -107,8 +107,35 @@ IF(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
     MESSAGE(FATAL_ERROR "In-source builds not allowed. Please make a new directory (called a build directory) and run CMake from there.\n")
 ENDIF()
 
-# Ensure scikit-build modules
-FIND_PACKAGE(Python COMPONENTS Interpreter Development.Module NumPy REQUIRED)
+# Query whether the active Python interpreter is a free-threaded build (Py_GIL_DISABLED=1).
+# Do not cache PY_GIL_DISABLED so shared SKBUILD_BUILD_DIR builds switch cleanly between
+# Stable ABI (cp311-abi3) and free-threaded (cp314t, cp315t) interpreters.
+IF(Python_EXECUTABLE)
+    EXECUTE_PROCESS(
+        COMMAND "${Python_EXECUTABLE}" -c "import sysconfig; print(1 if sysconfig.get_config_var('Py_GIL_DISABLED') else 0)"
+        OUTPUT_VARIABLE PY_GIL_DISABLED
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+ENDIF()
+
+IF(NOT PY_GIL_DISABLED AND NOT "${SKBUILD_SABI_VERSION}" STREQUAL "")
+    UNSET(Python_LIBRARY CACHE)
+    UNSET(Python3_LIBRARY CACHE)
+    UNSET(PYTHON_LIBRARY CACHE)
+    UNSET(Python_FIND_ABI CACHE)
+    UNSET(Python3_FIND_ABI CACHE)
+    FIND_PACKAGE(Python COMPONENTS Interpreter Development.SABIModule REQUIRED)
+ELSE()
+    UNSET(Python_SABI_LIBRARY CACHE)
+    UNSET(Python3_SABI_LIBRARY CACHE)
+    FIND_PACKAGE(Python COMPONENTS Interpreter Development.Module REQUIRED)
+ENDIF()
+
+EXECUTE_PROCESS(
+    COMMAND "${Python_EXECUTABLE}" -c "import sysconfig; print(1 if sysconfig.get_config_var('Py_GIL_DISABLED') else 0)"
+    OUTPUT_VARIABLE PY_GIL_DISABLED
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+)
 
 # Set some options the user may choose
 OPTION(USE_COARRAY "Use Coarray Fortran for parallelization of test particles" OFF)

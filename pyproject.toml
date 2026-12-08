@@ -59,10 +59,9 @@ swiftest_caf = "swiftest.cli:main_caf"
 
 [build-system]
 requires = [
-    "scikit-build-core>=0.8.2",
-    "cython>=3.0.8",
-    "numpy>=1.26.4",
-    "setuptools>=64", 
+    "scikit-build-core>=1.0",
+    "cython>=3.1.0",
+    "setuptools>=64",
     "setuptools_scm>=8",
 ]
 build-backend = "scikit_build_core.build"
@@ -70,6 +69,9 @@ build-backend = "scikit_build_core.build"
 [tool.scikit-build]
 cmake.version = ">=3.23.1"
 ninja.version = ">=1.11.1"
+# Build a single cp311-abi3 Stable ABI wheel per platform for standard GIL-enabled CPython >= 3.11.
+# Free-threaded builds (cp314t, cp315t) automatically ignore classic abi3 in scikit-build-core and build native cp3XXt wheels.
+wheel.py-api = "cp311"
 sdist.include = [
     "src/globals/globals_module.f90.in",
     "src/**/*.f90",
@@ -122,8 +124,8 @@ metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"
 write_to = "swiftest/_version.py"
 
 [tool.cibuildwheel]
-# Free-threaded builds (cp314t, cp315t, ...) are skipped: the compiled extension is not declared free-threading safe.
-skip = "cp3??t-* *i686 *-manylinux_i686 *_ppc64le *_s390x *-musllinux* *-win32"
+# Build cp311-abi3 plus free-threaded (cp314t, cp315t) wheels; skip 32-bit, non-target Linux archs/musl, and Intel/universal2 macOS.
+skip = "*-macosx_x86_64 *-macosx_universal2 *i686 *-manylinux_i686 *_ppc64le *_s390x *-musllinux* *-win32 *-win_arm64"
 build-verbosity = 1
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
@@ -154,6 +156,14 @@ test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
 [[tool.cibuildwheel.overrides]]
 select = "cp313-win_*"
 test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
+
+# astropy/pyerfa (and psutil on 3.15t) do not yet publish free-threaded wheels on PyPI (only classic abi3 wheels).
+# Install all free-threaded binary-wheel runtime dependencies upfront and install the built swiftest wheel with PIP_NO_DEPS=1
+# so smoke + free-threading tests run against pure free-threaded binaries without compiling third-party sdists.
+[[tool.cibuildwheel.overrides]]
+select = "cp3??t-*"
+before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'xarray>=2024.10.0', 'scipy', 'netcdf4', 'dask', 'bottleneck', 'matplotlib', 'requests', 'tqdm', 'cython>=3', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['h5py>=3.12.1', 'h5netcdf'] if sys.version_info < (3, 15) else []) + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env)" """
+test-environment = { PIP_NO_DEPS = "1", HDF5_USE_FILE_LOCKING = "FALSE", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
 
 [tool.cibuildwheel.macos.environment]
 # All Python versions share one CMake build directory, which overrides build-dir in [tool.scikit-build]. The Fortran

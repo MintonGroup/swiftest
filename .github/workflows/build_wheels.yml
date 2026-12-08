@@ -99,6 +99,11 @@ jobs:
           wheels = sorted(glob.glob("wheelhouse/*.whl"))
           if not wheels:
               raise RuntimeError("No macOS wheels found in wheelhouse/")
+          for whl in wheels:
+              if "x86_64" in whl or "universal2" in whl:
+                  raise RuntimeError(f"Unexpected Intel/universal2 macOS wheel built: {whl}")
+          if not any("cp311-abi3" in w for w in wheels) or not any("t-macosx" in w for w in wheels):
+              raise RuntimeError(f"Expected both cp311-abi3 and free-threaded macOS wheels, got: {wheels}")
 
           for whl in wheels:
               checked = 0
@@ -149,7 +154,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Benchmark cp313 x86_64 wheel and test Windows OpenMP coexistence
+      - name: Benchmark cp311-abi3 x86_64 wheel and test Windows OpenMP coexistence
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
         shell: bash
         env:
@@ -157,12 +162,19 @@ jobs:
           OMP_NUM_THREADS: "4"
         run: |
           shopt -s nullglob
-          wheels=(wheelhouse/swiftest-*-cp313-cp313-*.whl)
+          wheels=(wheelhouse/swiftest-*-cp311-abi3-*.whl)
           if [ "${#wheels[@]}" -ne 1 ]; then
-            echo "Expected one cp313 wheel in wheelhouse/, found: ${wheels[*]:-none}" >&2
+            echo "Expected one cp311-abi3 wheel in wheelhouse/, found: ${wheels[*]:-none}" >&2
             ls -la wheelhouse >&2
             exit 1
           fi
+          ft_wheels=(wheelhouse/swiftest-*-cp3*t-*.whl)
+          if [ "${#ft_wheels[@]}" -lt 2 ]; then
+            echo "Expected free-threaded wheels (cp314t, cp315t) in wheelhouse/, found: ${ft_wheels[*]:-none}" >&2
+            ls -la wheelhouse >&2
+            exit 1
+          fi
+          echo "Verified wheelhouse contents: ${wheels[*]} ${ft_wheels[*]}"
           WHEEL="$(python -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve())' "${wheels[0]}")"
           echo "Inspecting ${WHEEL}"
           # Run outside $GITHUB_WORKSPACE so ./swiftest in the checkout never shadows the installed wheel.
