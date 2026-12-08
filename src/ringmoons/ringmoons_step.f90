@@ -225,7 +225,9 @@ contains
     module subroutine ringmoons_step_seed(self, cb, ring, dt, param, stepfail)
         !! author: David A. Minton
         !!
-        !! Step the seed forward in time and handle any accretion events that occur during the step.
+        !! Step the seed forward in time and handle any accretion events that occur during the step. The seeds' semimajor axes
+        !! and masses are integrated together with the ring by ringmoons_step_rkf45; this routine then updates the seeds, the
+        !! ring and the central body, and merges seeds that are inside each other's feeding zones.
         use, intrinsic :: ieee_exceptions
         implicit none
         ! Arguments
@@ -236,196 +238,31 @@ contains
         class(swiftest_parameters), intent(in)    :: param
         logical,                    intent(out)   :: stepfail
         ! Internals
-        !Runge-Kutta-Fehlberg parameters
-        integer(I4B),parameter                      :: rkfo = 6
-        real(DP),dimension(6,5),parameter           :: rkf45_btab = reshape( & ! Butcher tableau for Runge-Kutta-Fehlberg method
-            [         1./4.,       1./4.,          0.,            0.,           0.,           0.,&
-                        3./8.,      3./32.,      9./32.,            0.,           0.,           0.,&
-                    12./13., 1932./2197., -7200./2197.,  7296./2197.,           0.,           0.,&
-                        1.,   439./216.,          -8.,   3680./513.,   -845./4104.,          0.,&
-                        1./2.,     -8./27.,           2., -3544./2565.,   1859./4104.,    -11./40.], shape(rkf45_btab))
-        real(DP),dimension(6),parameter           :: rkf5_coeff =  [ 16./135., 0., 6656./12825., 28561./56430., -9./50., 2./55. ]
-        real(DP),dimension(6),parameter           :: rkf4_coeff =  [ 25./216., 0., 1408./2565. ,  2197./4104. , -1./5. ,     0. ]
-        integer(I4B)                              :: i, j, iRRL, nfz, ilo,ihi, rkn,rbin, loop, nloops, Ns
-        real(DP)                                  :: dadt, sigavg, sigsum, Li, Lj, Ls,dti,dtleft,dtmin
-        real(DP)                                  :: impact_b
-        class(ringmoons_ring), allocatable        :: iring
-        class(ringmoons_seed), allocatable        :: iseed
-        real(DP)                                  :: da,mleft,dm,mdisk
-        real(DP),dimension(0:ring%nbins+1)        :: dTorque_ring,mringi,mringf,Torquei,Torquef
-        real(DP),dimension(0:ring%nbins+1)        :: Tlind,Tring
-        real(DP),dimension(0:ring%nbins+1,rkfo)   :: kr,kL
-        real(DP),dimension(self%nbody,rkfo)       :: ka,km,kT
-        real(DP),dimension(0:ring%nbins+1)        :: Er,rscale,rmdot
-        real(DP),dimension(self%nbody)            :: Ea, Em,ascale,mscale
-        real(DP),dimension(self%nbody)            :: ai,af,mi,mf, dTtide,Ttidef
-        real(DP),dimension(0:ring%nbins+1)        :: Lring_orig,Lring_now
-        real(DP),dimension(self%nbody)            :: Lseeds_orig,Lseeds_now,Lres, mdot,adot
-        real(DP)                                  :: Lr0,Ls0,Lp0,Lr1,Ls1,Lp1,Lorig,sarr,maxE
-        logical                                   :: chomped,goodstep
-        real(DP),parameter                        :: DTMIN_FAC = 1e-16_DP
-        integer(I4B)                              :: Nnegative_seed,Nnegative_ring,Nbig_error
+        integer(I4B)                              :: i, j, Ns
+        real(DP)                                  :: Li, Lj, impact_b
+        real(DP),dimension(0:ring%nbins+1)        :: dTorque_ring,mringf,Torquei
+        real(DP),dimension(self%nbody)            :: af, mf, dTtide
+        logical                                   :: chomped
         logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
         ! Guard against underflow errors when rings surface mass density gets too small
         call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
         call ieee_set_halting_mode(ieee_underflow, .false.)
         associate(seed => self, Ns => self%nbody)
-            ! The first time through we will initialize the laplace coefficients in the torque calculation
             stepfail = .false.
             if (seed%nbody == 0) then
                 call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
                 return
             end if
-            dti = dt
-            dtleft = dt
-            dtmin = DTMIN_FAC * dt
-
-            ! Save initial state of the seed
-            allocate(iring, source=ring)
-            allocate(iseed, source=self)
-            ai(1:Ns) = seed%a(1:Ns)
-            mi(1:Ns) = seed%mass(1:Ns)
-            mringi(:) = ring%mass(:)
 
             Torquei(:) = ring%Torque(:)
-            dTorque_ring(:) = 0.0_DP
-            dTtide(:) = 0.0_DP
-
-            Nnegative_seed = 0
-            Nnegative_ring = 0
-            Nbig_error = 0
-
-            steploop: do loop = 1, LOOPMAX 
-                nloops = loop
-                if (loop == LOOPMAX) then
-                    stepfail = .true.
-                    write(*,*) 'max loop reached in seed_evolve'
-                    call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
-                    return
-                end if
-
-                stepfail = .false.
-
-                ka(:,:) = 0._DP
-                km(:,:) = 0._DP
-                kr(:,:) = 0._DP
-                kT(:,:) = 0.0_DP
-                kL(:,:) = 0.0_DP
-                goodstep = .true.
-
-                do rkn = 1,rkfo ! Runge-Kutta steps 
-                    iseed%Torque(:) = 0.0_DP
-                    iseed%Ttide(:) = 0.0_DP
-                    ! Allow seeds to have negative mass/semimajor axis during intermediate steps, but we'll check at the end to make
-                    ! sure that the final result isn't negative
-                    if (rkn == 1) then ! The first stage is evaluated at the initial state (the tableau has no column for it)
-                        iseed%a(1:Ns) = ai(1:Ns)
-                        iseed%mass(1:Ns) = mi(1:Ns)
-                        iring%mass(:)  = mringi(:)
-                    else
-                        iseed%a(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
-                        iseed%mass(1:Ns) = mi(1:Ns) + matmul(km(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
-                        iring%mass(:)  = mringi(:) + matmul(kr(:,1:rkn-1),rkf45_btab(2:rkn,rkn-1))
-                    end if
-                    iring%sigma(:) = iring%mass(:) / iring%deltaA(:)
-                    iring%Gsigma(:) = param%GU * iring%sigma(:)
-                    iseed%ringbin(1:Ns) = iring%find_bin(iseed%a(1:Ns))
-
-                    iseed%Ttide(1:Ns) = ringmoons_torque_tidal(cb, iseed%a(1:Ns), iseed%mass(1:Ns), iseed%mu(1:Ns))
-                    iseed%Torque(1:Ns) = iseed%Torque(1:Ns) + iseed%Ttide(1:Ns)
-                    mdot(1:Ns) = ringmoons_dMdt(iseed%a(1:Ns), iseed%mass(1:Ns), iseed%density(1:Ns), iseed%ringbin(1:Ns), &
-                                                iring, cb, param)
-                    Tlind(:) = iring%get_lindblad_torque(cb, iseed%a(1:Ns), iseed%mass(1:Ns), iseed%Torque(1:Ns), param)
-                    ! Add the correction factor that comes from conservation of angular momentum between the seed and the ring mass 
-                    ! that it consumes
-                    where(mdot(1:Ns) > VSMALL)
-                        iseed%Torque(1:Ns) = iseed%Torque(1:Ns) + mdot(1:Ns) * iring%Iz(iseed%ringbin(1:Ns)) * iring%nkep(iseed%ringbin(1:Ns))
-                    end where
-                    adot(:) = ringmoons_dadt(iseed%a(1:Ns), iseed%mass(1:Ns), iseed%Gmass(1:Ns), iseed%mu(1:Ns), &
-                                             iseed%Torque(1:Ns), mdot(1:Ns))
-                    ! Set the RKF45 coefficients for this step
-                    ! Eat the ring. Loop over seeds so that two seeds in the same bin both take their mass from it
-                    ! (a vector subscript with repeated bins on the left-hand side is not valid Fortran).
-                    do i = 1, Ns
-                        kr(iseed%ringbin(i),rkn) = kr(iseed%ringbin(i),rkn) - dti * mdot(i)
-                    end do
-                    km(:,rkn) = dti * mdot(:) ! Grow the seed
-                    ka(:,rkn) = dti * adot(:) ! Migrate the seed
-                    kT(:,rkn) = dti * iseed%Ttide(:) ! Tidal torque on the seed
-                    kL(:,rkn) = kL(:,rkn) + dti * Tlind(:) ! Lindblad torque on the ring
-                end do
-               
-                ! Allow ring mass to go negative, as it will get filled in by sigma_solver
-                mringf(:) = mringi(:) + matmul(kr(:,1:rkfo), rkf5_coeff(1:rkfo))
-                af(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns,1:rkfo), rkf5_coeff(1:rkfo))
-
-                !Don't let seed semimajor axes go negative
-                if (any(af(1:Ns) < 0.0_DP)) then
-                    Nnegative_seed = Nnegative_seed + 1 
-                    dti = 0.5_DP * dti
-                    cycle steploop
-                end if
-
-                mf(1:Ns) = mi(1:Ns) + matmul(km(1:Ns,1:rkfo), rkf5_coeff(1:rkfo))
-
-                ! Don't let final masses go netative.
-                if (any(mf(1:Ns) < 0.0_DP)) then
-                    Nnegative_seed = Nnegative_seed + 1 
-                    dti = 0.5_DP * dti
-                    cycle steploop
-                end if
-
-                ! use the initial value and derivative for error scaling
-                ascale(1:Ns) = abs(ai(1:Ns)) + abs(ka(1:Ns,1)) 
-
-                Ea(1:Ns) = abs(matmul(ka(1:Ns,:), (rkf5_coeff(:) - rkf4_coeff(:))))
-                maxE = maxval(Ea(1:Ns) / ascale(1:Ns)) / iseed%rkf_tol
-
-                if ((maxE > 1.0_DP).and.(dti > dtmin)) then
-                    ! seed a error too high
-                    dti = 0.9_DP * dti / maxE**(0.25_DP)
-                    goodstep =.false.
-                    Nbig_error = Nbig_error + 1
-                    cycle steploop
-                end if
-
-                mscale(1:Ns) = abs(mi(1:Ns)) + abs(km(1:Ns,1)) 
-                Em(1:Ns) = abs(matmul(km(1:Ns,:), (rkf5_coeff(:) - rkf4_coeff(:))))
-                maxE = max(maxE, maxval(Em(1:Ns) / mscale(1:Ns)) / iseed%rkf_tol)
-
-                if (maxE > 1.0_DP) then
-                    if (dti > dtmin) then
-                        ! seed m error too high
-                        dti = 0.9_DP * dti / maxE**(0.25_DP)
-                        goodstep =.false.
-                        Nbig_error = Nbig_error + 1
-                        cycle steploop
-                    else
-                        ! already at minimum step size
-                        sarr = 1.0_DP
-                    end if
-                else if (maxE < 2e-4_DP) then
-                    ! error very low
-                    sarr = 5._DP
-                else
-                    ! adjust step size based on error estimate
-                    sarr = max(0.90_DP / maxE**(0.25_DP),1._DP)
-                end if
-
-                ! save final state of seed and ring and average of torques
-                Torquef(:) = matmul(kL(:,1:rkfo), rkf5_coeff(1:rkfo))
-                Ttidef(1:Ns) = matmul(kT(1:Ns,1:rkfo), rkf5_coeff(1:rkfo))
-                ai(1:Ns) = af(1:Ns)
-                mi(1:Ns) = mf(1:Ns)
-                mringi(:) = mringf(:)
-                dTtide(1:Ns) = dTtide(1:Ns) + Ttidef(1:Ns)
-                dTorque_ring(:) = dTorque_ring(:) + Torquef(:)
-
-                dtleft = dtleft - dti
-            
-                if (dtleft <= 0.0_DP) exit steploop
-                dti = min(sarr * dti, dtleft)
-            end do steploop
+            af(1:Ns) = seed%a(1:Ns)
+            mf(1:Ns) = seed%mass(1:Ns)
+            call ringmoons_step_rkf45(af, mf, seed%Gmass(1:Ns), seed%mu(1:Ns), seed%density(1:Ns), seed%rkf_tol, ring, cb, &
+                                      dt, param, dTtide, dTorque_ring, mringf, stepfail)
+            if (stepfail) then
+                call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
+                return
+            end if
 
             seed%a(1:Ns) = af(1:Ns)
             seed%mass(1:Ns) = mf(1:Ns)
@@ -488,6 +325,237 @@ contains
 
         return
     end subroutine ringmoons_step_seed
+
+    subroutine ringmoons_step_rkf45(abody, mbody, Gmass, mu, density, rkf_tol, ring, cb, dt, param, dTtide, dTorque_ring, mringf, &
+                                    stepfail)
+        !! author: David A. Minton
+        !!
+        !! Integrates the semimajor axes and masses of a set of bodies (seeds or SyMBA massive bodies) together with the ring
+        !! mass over dt, using an adaptive Runge-Kutta-Fehlberg 4(5) method. Each body feels the tidal torque from the central
+        !! body, accretes ring mass, and exchanges Lindblad torques with the ring. The ring loses the mass the bodies accrete.
+        !! The input ring is not changed: its new mass is returned in mringf, and the ring torque in dTorque_ring.
+        use, intrinsic :: ieee_exceptions
+        implicit none
+        ! Arguments
+        real(DP), dimension(:),        intent(inout) :: abody
+            !! Semimajor axis of each body. Initial values on input, final values on output (unchanged if stepfail)
+        real(DP), dimension(:),        intent(inout) :: mbody
+            !! Mass of each body. Initial values on input, final values on output (unchanged if stepfail)
+        real(DP), dimension(:),        intent(in)    :: Gmass
+            !! G * mass of each body (held fixed over the step)
+        real(DP), dimension(:),        intent(in)    :: mu
+            !! G * (central body mass + body mass) for each body (held fixed over the step)
+        real(DP), dimension(:),        intent(in)    :: density
+            !! Mass density of each body
+        real(DP),                      intent(in)    :: rkf_tol
+            !! Error tolerance for the Runge-Kutta-Fehlberg integrator
+        class(ringmoons_ring),         intent(in)    :: ring
+            !! Ringmoons ring object at the start of the step
+        class(ringmoons_cb),           intent(in)    :: cb
+            !! Ringmoons central body object
+        real(DP),                      intent(in)    :: dt
+            !! Time to integrate over
+        class(swiftest_parameters),    intent(in)    :: param
+            !! Current run configuration parameters
+        real(DP), dimension(:),        intent(out)   :: dTtide
+            !! Tidal angular momentum given to each body over dt
+        real(DP), dimension(0:),       intent(out)   :: dTorque_ring
+            !! Lindblad torque on each ring bin, integrated over dt
+        real(DP), dimension(0:),       intent(out)   :: mringf
+            !! Mass of each ring bin at the end of dt
+        logical,                       intent(out)   :: stepfail
+            !! Set to .true. if the integration did not finish
+        ! Internals
+        !Runge-Kutta-Fehlberg parameters
+        integer(I4B),parameter                      :: rkfo = 6
+        real(DP),dimension(6,5),parameter           :: rkf45_btab = reshape( & ! Butcher tableau for Runge-Kutta-Fehlberg method
+            [         1./4.,       1./4.,          0.,            0.,           0.,           0.,&
+                        3./8.,      3./32.,      9./32.,            0.,           0.,           0.,&
+                    12./13., 1932./2197., -7200./2197.,  7296./2197.,           0.,           0.,&
+                        1.,   439./216.,          -8.,   3680./513.,   -845./4104.,          0.,&
+                        1./2.,     -8./27.,           2., -3544./2565.,   1859./4104.,    -11./40.], shape(rkf45_btab))
+        real(DP),dimension(6),parameter           :: rkf5_coeff =  [ 16./135., 0., 6656./12825., 28561./56430., -9./50., 2./55. ]
+        real(DP),dimension(6),parameter           :: rkf4_coeff =  [ 25./216., 0., 1408./2565. ,  2197./4104. , -1./5. ,     0. ]
+        integer(I4B)                              :: i, rkn, loop, nloops, Ns
+        real(DP)                                  :: dti,dtleft,dtmin,sarr,maxE
+        class(ringmoons_ring), allocatable        :: iring
+        real(DP),dimension(0:ring%nbins+1)        :: mringi,Torquef,Tlind
+        real(DP),dimension(0:ring%nbins+1,rkfo)   :: kr,kL
+        real(DP),dimension(size(abody),rkfo)          :: ka,km,kT
+        real(DP),dimension(size(abody))               :: Ea, Em,ascale,mscale
+        real(DP),dimension(size(abody))               :: ai,af,mi,mf,Ttidef
+        real(DP),dimension(size(abody))               :: Torque, Ttide, mdot, adot
+        real(DP),dimension(size(abody))               :: a, mass ! Values at each Runge-Kutta stage
+        integer(I4B),dimension(size(abody))           :: ringbin
+        logical                                   :: goodstep
+        real(DP),parameter                        :: DTMIN_FAC = 1e-16_DP
+        integer(I4B)                              :: Nnegative_seed,Nbig_error
+        logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
+
+        ! Guard against underflow errors when rings surface mass density gets too small
+        call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+        call ieee_set_halting_mode(ieee_underflow, .false.)
+
+        Ns = size(abody)
+        stepfail = .false.
+        dTtide(:) = 0.0_DP
+        dTorque_ring(:) = 0.0_DP
+        mringf(:) = ring%mass(:)
+        if (Ns == 0) then
+            call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
+            return
+        end if
+        dti = dt
+        dtleft = dt
+        dtmin = DTMIN_FAC * dt
+
+        ! Save the initial state of the bodies and the ring
+        allocate(iring, source=ring)
+        ai(1:Ns) = abody(1:Ns)
+        mi(1:Ns) = mbody(1:Ns)
+        mringi(:) = ring%mass(:)
+
+        Nnegative_seed = 0
+        Nbig_error = 0
+
+            steploop: do loop = 1, LOOPMAX 
+                nloops = loop
+                if (loop == LOOPMAX) then
+                    stepfail = .true.
+                    write(*,*) 'max loop reached in seed_evolve'
+                    call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
+                    return
+                end if
+
+                stepfail = .false.
+
+                ka(:,:) = 0._DP
+                km(:,:) = 0._DP
+                kr(:,:) = 0._DP
+                kT(:,:) = 0.0_DP
+                kL(:,:) = 0.0_DP
+                goodstep = .true.
+
+                do rkn = 1,rkfo ! Runge-Kutta steps 
+                    Torque(:) = 0.0_DP
+                    Ttide(:) = 0.0_DP
+                    ! Allow seeds to have negative mass/semimajor axis during intermediate steps, but we'll check at the end to make
+                    ! sure that the final result isn't negative
+                    if (rkn == 1) then ! The first stage is evaluated at the initial state (the tableau has no column for it)
+                        a(1:Ns) = ai(1:Ns)
+                        mass(1:Ns) = mi(1:Ns)
+                        iring%mass(:)  = mringi(:)
+                    else
+                        a(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
+                        mass(1:Ns) = mi(1:Ns) + matmul(km(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
+                        iring%mass(:)  = mringi(:) + matmul(kr(:,1:rkn-1),rkf45_btab(2:rkn,rkn-1))
+                    end if
+                    iring%sigma(:) = iring%mass(:) / iring%deltaA(:)
+                    iring%Gsigma(:) = param%GU * iring%sigma(:)
+                    ringbin(1:Ns) = iring%find_bin(a(1:Ns))
+
+                    Ttide(1:Ns) = ringmoons_torque_tidal(cb, a(1:Ns), mass(1:Ns), mu(1:Ns))
+                    Torque(1:Ns) = Torque(1:Ns) + Ttide(1:Ns)
+                    mdot(1:Ns) = ringmoons_dMdt(a(1:Ns), mass(1:Ns), density(1:Ns), ringbin(1:Ns), &
+                                                iring, cb, param)
+                    Tlind(:) = iring%get_lindblad_torque(cb, a(1:Ns), mass(1:Ns), Torque(1:Ns), param)
+                    ! Add the correction factor that comes from conservation of angular momentum between the seed and the ring mass 
+                    ! that it consumes
+                    where(mdot(1:Ns) > VSMALL)
+                        Torque(1:Ns) = Torque(1:Ns) + mdot(1:Ns) * iring%Iz(ringbin(1:Ns)) * iring%nkep(ringbin(1:Ns))
+                    end where
+                    adot(:) = ringmoons_dadt(a(1:Ns), mass(1:Ns), Gmass(1:Ns), mu(1:Ns), &
+                                             Torque(1:Ns), mdot(1:Ns))
+                    ! Set the RKF45 coefficients for this step
+                    ! Eat the ring. Loop over seeds so that two seeds in the same bin both take their mass from it
+                    ! (a vector subscript with repeated bins on the left-hand side is not valid Fortran).
+                    do i = 1, Ns
+                        kr(ringbin(i),rkn) = kr(ringbin(i),rkn) - dti * mdot(i)
+                    end do
+                    km(:,rkn) = dti * mdot(:) ! Grow the seed
+                    ka(:,rkn) = dti * adot(:) ! Migrate the seed
+                    kT(:,rkn) = dti * Ttide(:) ! Tidal torque on the seed
+                    kL(:,rkn) = kL(:,rkn) + dti * Tlind(:) ! Lindblad torque on the ring
+                end do
+               
+                ! Allow ring mass to go negative, as it will get filled in by sigma_solver
+                mringf(:) = mringi(:) + matmul(kr(:,1:rkfo), rkf5_coeff(1:rkfo))
+                af(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns,1:rkfo), rkf5_coeff(1:rkfo))
+
+                !Don't let seed semimajor axes go negative
+                if (any(af(1:Ns) < 0.0_DP)) then
+                    Nnegative_seed = Nnegative_seed + 1 
+                    dti = 0.5_DP * dti
+                    cycle steploop
+                end if
+
+                mf(1:Ns) = mi(1:Ns) + matmul(km(1:Ns,1:rkfo), rkf5_coeff(1:rkfo))
+
+                ! Don't let final masses go netative.
+                if (any(mf(1:Ns) < 0.0_DP)) then
+                    Nnegative_seed = Nnegative_seed + 1 
+                    dti = 0.5_DP * dti
+                    cycle steploop
+                end if
+
+                ! use the initial value and derivative for error scaling
+                ascale(1:Ns) = abs(ai(1:Ns)) + abs(ka(1:Ns,1)) 
+
+                Ea(1:Ns) = abs(matmul(ka(1:Ns,:), (rkf5_coeff(:) - rkf4_coeff(:))))
+                maxE = maxval(Ea(1:Ns) / ascale(1:Ns)) / rkf_tol
+
+                if ((maxE > 1.0_DP).and.(dti > dtmin)) then
+                    ! seed a error too high
+                    dti = 0.9_DP * dti / maxE**(0.25_DP)
+                    goodstep =.false.
+                    Nbig_error = Nbig_error + 1
+                    cycle steploop
+                end if
+
+                mscale(1:Ns) = abs(mi(1:Ns)) + abs(km(1:Ns,1)) 
+                Em(1:Ns) = abs(matmul(km(1:Ns,:), (rkf5_coeff(:) - rkf4_coeff(:))))
+                maxE = max(maxE, maxval(Em(1:Ns) / mscale(1:Ns)) / rkf_tol)
+
+                if (maxE > 1.0_DP) then
+                    if (dti > dtmin) then
+                        ! seed m error too high
+                        dti = 0.9_DP * dti / maxE**(0.25_DP)
+                        goodstep =.false.
+                        Nbig_error = Nbig_error + 1
+                        cycle steploop
+                    else
+                        ! already at minimum step size
+                        sarr = 1.0_DP
+                    end if
+                else if (maxE < 2e-4_DP) then
+                    ! error very low
+                    sarr = 5._DP
+                else
+                    ! adjust step size based on error estimate
+                    sarr = max(0.90_DP / maxE**(0.25_DP),1._DP)
+                end if
+
+                ! save final state of seed and ring and average of torques
+                Torquef(:) = matmul(kL(:,1:rkfo), rkf5_coeff(1:rkfo))
+                Ttidef(1:Ns) = matmul(kT(1:Ns,1:rkfo), rkf5_coeff(1:rkfo))
+                ai(1:Ns) = af(1:Ns)
+                mi(1:Ns) = mf(1:Ns)
+                mringi(:) = mringf(:)
+                dTtide(1:Ns) = dTtide(1:Ns) + Ttidef(1:Ns)
+                dTorque_ring(:) = dTorque_ring(:) + Torquef(:)
+
+                dtleft = dtleft - dti
+            
+                if (dtleft <= 0.0_DP) exit steploop
+                dti = min(sarr * dti, dtleft)
+            end do steploop
+
+        abody(1:Ns) = af(1:Ns)
+        mbody(1:Ns) = mf(1:Ns)
+
+        call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
+        return
+    end subroutine ringmoons_step_rkf45
 
     function ringmoons_dadt(a,mass,Gmass,mu,Torque,mdot) result(adot)
         !! Rate of change of semimajor axis of each input body (seed or massive body) from the torque on it and the rate at
@@ -595,11 +663,11 @@ contains
         ! symba_step_reset_system.
         dth = 0.5_DP * dt
 
-        call ringmoons_step_ring_seed(self, param, dth)
+        call ringmoons_step_ring_and_particles(self, param, dth)
 
         call symba_step_system(self, param, t, dt)
 
-        call ringmoons_step_ring_seed(self, param, dth)
+        call ringmoons_step_ring_and_particles(self, param, dth)
 
         self%ring%t = t + dt
 
@@ -612,7 +680,7 @@ contains
         return
     end subroutine ringmoons_step_system
 
-    subroutine ringmoons_step_ring_seed(self, param, dtstep)
+    subroutine ringmoons_step_ring_and_particles(self, param, dtstep)
         !! author: David A. Minton
         !!
         !! Advance the ring and seeds (accretion onto the central body, seed evolution, ring evolution, and seed restructuring)
@@ -634,42 +702,15 @@ contains
         integer(I4B)                        :: loop,subcount
         class(ringmoons_nbody_system), allocatable  :: old_system
         logical                             :: lbodies
-        integer(I4B)                        :: i, npl
-        real(DP), dimension(:), allocatable :: apl, mpl, apl0, mpl0, apl_save, mpl_save
-        logical,  dimension(:), allocatable :: lkick
-        real(DP), dimension(NDIM)           :: vh
-        real(DP)                            :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, E_before
+        real(DP), dimension(:), allocatable :: apl, mpl, apl_save, mpl_save
+        real(DP)                            :: E_before
 
         allocate(old_system, mold=self)
 
         ! Under ringmoons-symba, the SyMBA bodies feel the ring and the central body through the same Ringmoons torques and
-        ! accretion as the seeds. Each body's osculating semimajor axis and mass are copied into 1D work arrays for this
-        ! half-step. pl itself is changed only once, after the half-step succeeds, so a failed sub-step never has to restore it.
+        ! accretion as the seeds. pl%ring_step works on 1D copies of their semimajor axes and masses (apl, mpl), and pl itself
+        ! is changed only once, by pl%ring_kick after the half-step succeeds, so a failed sub-step never has to restore it.
         lbodies = (param%integrator == INT_RINGMOONS_SYMBA) .and. (self%pl%nbody > 0)
-        if (lbodies) then
-            npl = self%pl%nbody
-            allocate(apl(npl), mpl(npl), apl0(npl), mpl0(npl), apl_save(npl), mpl_save(npl), lkick(npl))
-            associate(pl => self%pl)
-                do i = 1, npl
-                    if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
-                        call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
-                    else
-                        vh(:) = pl%vh(:,i)
-                    end if
-                    call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
-                                              apl0(i), e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
-                end do
-                mpl0(1:npl) = pl%mass(1:npl)
-            end associate
-            apl(:) = apl0(:)
-            mpl(:) = mpl0(:)
-            apl_save(:) = apl(:)
-            mpl_save(:) = mpl(:)
-            select type(pl => self%pl)
-            class is (ringmoons_pl)
-                pl%ringbin(1:npl) = self%ring%find_bin(apl(1:npl))
-            end select
-        end if
 
         subcount = 0
         dtleft = dtstep
@@ -702,11 +743,23 @@ contains
                     dtring = dtring / SUBMAX
                     subcount = 0
                     call ringmoons_step_restart(self,old_system)
-                    if (lbodies) then
-                        apl(:) = apl_save(:)
-                        mpl(:) = mpl_save(:)
-                    end if
+                    if (lbodies) call ringmoons_step_restore_pl(apl, mpl, apl_save, mpl_save)
                     cycle
+                end if
+
+                ! After the seeds, the SyMBA bodies interact with the ring as the seeds left it
+                if (lbodies) then
+                    select type(pl => self%pl)
+                    class is (ringmoons_pl)
+                        call pl%ring_step(cb, ring, dtring, param, apl, mpl, stepfail)
+                    end select
+                    if (stepfail) then
+                        dtring = dtring / SUBMAX
+                        subcount = 0
+                        call ringmoons_step_restart(self,old_system)
+                        call ringmoons_step_restore_pl(apl, mpl, apl_save, mpl_save)
+                        cycle
+                    end if
                 end if
 
                 call ring%step(cb, dtring, param, stepfail)
@@ -715,10 +768,7 @@ contains
                         dtring = dtring / submax
                         subcount = 0
                         call ringmoons_step_restart(self,old_system)
-                        if (lbodies) then
-                            apl(:) = apl_save(:)
-                            mpl(:) = mpl_save(:)
-                        end if
+                        if (lbodies) call ringmoons_step_restore_pl(apl, mpl, apl_save, mpl_save)
                         cycle
                     end if
                 end if
@@ -740,58 +790,179 @@ contains
                 allocate(old_system%seed, source=self%seed)
                 allocate(old_system%cb,   source=self%cb)
                 if (lbodies) then
-                    apl_save(:) = apl(:)
-                    mpl_save(:) = mpl(:)
+                    apl_save = apl
+                    mpl_save = mpl
                 end if
             end associate
             end select
         end do
 
-        ! Kick the SyMBA bodies: set each body's semimajor axis and mass to the values from the 1D integration and keep its
-        ! other orbital elements, so the bodies change the same way seeds do. Only bodies whose a or mass changed are kicked.
-        ! The energy change goes into E_untracked.
-        if (lbodies) then
-            lkick(:) = (apl(:) /= apl0(:)) .or. (mpl(:) /= mpl0(:))
-            if (any(lkick(:))) then
-                if (param%lenergy) then
-                    call self%get_energy_and_momentum(param)
-                    E_before = self%te
-                end if
-                associate(pl => self%pl, cb => self%cb)
-                    do i = 1, npl
-                        if (.not. lkick(i)) cycle
-                        if (param%lgr) then
-                            call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
-                        else
-                            vh(:) = pl%vh(:,i)
-                        end if
-                        call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
-                                                  a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
-                        if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle ! Unbound bodies are not kicked
-                        pl%mass(i) = mpl(i)
-                        pl%Gmass(i) = param%GU * mpl(i)
-                        pl%mu(i) = cb%Gmass + pl%Gmass(i)
-                        pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
-                        call swiftest_orbel_el2xv(pl%mu(i), apl(i), e, inc, capom, omega, capm, &
-                                                  pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3))
-                        if (param%lgr) then
-                            call swiftest_gr_vel2pseudovel(param, pl%mu(i), pl%rh(:,i), vh(:), pl%vh(:,i))
-                        else
-                            pl%vh(:,i) = vh(:)
-                        end if
-                    end do
-                    call pl%set_rhill(cb)
-                end associate
-                param%lfirstkick = .true.
-                if (param%lenergy) then
-                    call self%get_energy_and_momentum(param)
-                    self%E_untracked = self%E_untracked + (self%te - E_before)
-                end if
+        ! Kick the SyMBA bodies with the semimajor axis and mass changes from the half-step. The energy change goes into
+        ! E_untracked.
+        if (lbodies .and. allocated(apl)) then
+            if (param%lenergy) then
+                call self%get_energy_and_momentum(param)
+                E_before = self%te
+            end if
+            select type(pl => self%pl)
+            class is (ringmoons_pl)
+                call pl%ring_kick(self%cb, param, apl, mpl)
+            end select
+            if (param%lenergy) then
+                call self%get_energy_and_momentum(param)
+                self%E_untracked = self%E_untracked + (self%te - E_before)
             end if
         end if
 
         return
-    end subroutine ringmoons_step_ring_seed
+    end subroutine ringmoons_step_ring_and_particles
+
+    module subroutine ringmoons_step_ring_pl(self, cb, ring, dt, param, apl, mpl, stepfail)
+        !! author: Kaustub P. Anand
+        !!
+        !! Advances the SyMBA bodies' 1D semimajor axes and masses (apl, mpl) by dt through the same interactions as the seeds:
+        !! the tidal torque from the central body, accretion of ring mass, and Lindblad torques with the ring. The ring loses the
+        !! mass the bodies accrete and feels the opposite Lindblad torque, and the central body's spin takes the opposite tidal
+        !! torque. The bodies' orbits are not changed here; pl%ring_kick applies apl and mpl to them at the end of the half-step.
+        !! On the first call of a half-step (apl not allocated), apl and mpl are set from the bodies' osculating semimajor axes
+        !! and masses. Their Gmass and mu are held fixed over the half-step (problem 15).
+        implicit none
+        ! Arguments
+        class(ringmoons_pl),                 intent(inout) :: self
+            !! Ringmoons massive body object
+        class(ringmoons_cb),                 intent(inout) :: cb
+            !! Ringmoons central body object
+        class(ringmoons_ring),               intent(inout) :: ring
+            !! Ringmoons ring object
+        real(DP),                            intent(in)    :: dt
+            !! Time to advance the bodies and the ring
+        class(swiftest_parameters),          intent(in)    :: param
+            !! Current run configuration parameters
+        real(DP), dimension(:), allocatable, intent(inout) :: apl
+            !! 1D semimajor axis of each body for the current half-step. Set from the bodies' orbits if not allocated
+        real(DP), dimension(:), allocatable, intent(inout) :: mpl
+            !! 1D mass of each body for the current half-step. Set from the bodies' masses if not allocated
+        logical,                             intent(out)   :: stepfail
+            !! Set to .true. if the integration did not finish
+        ! Internals
+        integer(I4B)                         :: i
+        real(DP), dimension(NDIM)            :: vh
+        real(DP)                             :: e, inc, capom, omega, capm, varpi, lam, f, cape, capf
+        real(DP), dimension(self%nbody)      :: dTtide
+        real(DP), dimension(0:ring%nbins+1)  :: dTorque_ring, mringf
+
+        stepfail = .false.
+        associate(pl => self, npl => self%nbody)
+            if (npl == 0) return
+
+            ! First call of the half-step: copy each body's osculating semimajor axis and mass
+            if (.not. allocated(apl)) then
+                allocate(apl(npl), mpl(npl))
+                do i = 1, npl
+                    if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
+                        call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+                    else
+                        vh(:) = pl%vh(:,i)
+                    end if
+                    call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+                                              apl(i), e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+                end do
+                mpl(1:npl) = pl%mass(1:npl)
+                pl%ringbin(1:npl) = ring%find_bin(apl(1:npl))
+            end if
+
+            call ringmoons_step_rkf45(apl, mpl, pl%Gmass(1:npl), pl%mu(1:npl), pl%density(1:npl), pl%rkf_tol, ring, cb, dt, &
+                                      param, dTtide, dTorque_ring, mringf, stepfail)
+            if (stepfail) return
+
+            ring%mass(:) = mringf(:)
+            ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
+            call ring%update(cb,param)
+            cb%dL(3) = cb%dL(3) - sum(dTtide(1:npl))
+            ring%Torque(:) = ring%Torque(:) + dTorque_ring(:) / dt
+            cb%rot(3) = (cb%L0(3) + cb%dL(3)) / (cb%Ip(3) * cb%mass * cb%radius**2) * RAD2DEG
+            pl%ringbin(1:npl) = ring%find_bin(apl(1:npl))
+        end associate
+
+        return
+    end subroutine ringmoons_step_ring_pl
+
+    module subroutine ringmoons_step_kick_pl(self, cb, param, apl, mpl)
+        !! author: Kaustub P. Anand
+        !!
+        !! Applies the 1D semimajor axis and mass changes from pl%ring_step to the SyMBA bodies. Each body's mass, Gmass, mu and
+        !! radius are updated, and its semimajor axis is set to apl while its other orbital elements are kept, so the bodies
+        !! change the same way seeds do. Only bodies whose semimajor axis or mass changed are kicked, and unbound bodies are
+        !! skipped. Sets lfirstkick so that SyMBA rebuilds the barycentric velocities at the start of its next step.
+        implicit none
+        ! Arguments
+        class(ringmoons_pl),        intent(inout) :: self
+            !! Ringmoons massive body object
+        class(swiftest_cb),         intent(inout) :: cb
+            !! Swiftest central body object
+        class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+        real(DP), dimension(:),     intent(in)    :: apl
+            !! 1D semimajor axis of each body from ring_step
+        real(DP), dimension(:),     intent(in)    :: mpl
+            !! 1D mass of each body from ring_step
+        ! Internals
+        integer(I4B)              :: i
+        logical                   :: lkicked
+        real(DP), dimension(NDIM) :: vh
+        real(DP)                  :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf
+
+        lkicked = .false.
+        associate(pl => self, npl => self%nbody)
+            do i = 1, npl
+                if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
+                    call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+                else
+                    vh(:) = pl%vh(:,i)
+                end if
+                call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+                                          a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+                if ((apl(i) == a) .and. (mpl(i) == pl%mass(i))) cycle ! Nothing changed
+                if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle ! Unbound bodies are not kicked
+                pl%mass(i) = mpl(i)
+                pl%Gmass(i) = param%GU * mpl(i)
+                pl%mu(i) = cb%Gmass + pl%Gmass(i)
+                pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
+                call swiftest_orbel_el2xv(pl%mu(i), apl(i), e, inc, capom, omega, capm, &
+                                          pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3))
+                if (param%lgr) then
+                    call swiftest_gr_vel2pseudovel(param, pl%mu(i), pl%rh(:,i), vh(:), pl%vh(:,i))
+                else
+                    pl%vh(:,i) = vh(:)
+                end if
+                lkicked = .true.
+            end do
+            if (lkicked) then
+                call pl%set_rhill(cb)
+                param%lfirstkick = .true.
+            end if
+        end associate
+
+        return
+    end subroutine ringmoons_step_kick_pl
+
+    subroutine ringmoons_step_restore_pl(apl, mpl, apl_save, mpl_save)
+        !! Restores the SyMBA bodies' 1D semimajor axes and masses after a failed ring/seed sub-step. If nothing was saved
+        !! yet (the first sub-step of the half-step failed), they are deallocated so that pl%ring_step sets them up again.
+        implicit none
+        real(DP), dimension(:), allocatable, intent(inout) :: apl, mpl
+        real(DP), dimension(:), allocatable, intent(in)    :: apl_save, mpl_save
+
+        if (allocated(apl_save)) then
+            apl(:) = apl_save(:)
+            mpl(:) = mpl_save(:)
+        else
+            if (allocated(apl)) deallocate(apl)
+            if (allocated(mpl)) deallocate(mpl)
+        end if
+
+        return
+    end subroutine ringmoons_step_restore_pl
 
     subroutine ringmoons_step_restart(system, old_system)
         implicit none

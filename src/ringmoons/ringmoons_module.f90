@@ -151,6 +151,10 @@ module ringmoons
             !! Rearranges the order of array elements of body based on an input index array. Used in sorting methods
         procedure :: spill           => ringmoons_util_spill_pl
             !! "Spills" bodies from one object to another depending on the results of a mask (uses the PACK intrinsic)
+        procedure :: ring_step       => ringmoons_step_ring_pl
+            !! Advances the bodies' 1D semimajor axes and masses through their interaction with the ring and central body
+        procedure :: ring_kick       => ringmoons_step_kick_pl
+            !! Applies the 1D semimajor axis and mass changes from ring_step to the bodies' orbits
     end type ringmoons_pl
 
     type, extends(base_object) :: ringmoons_seed
@@ -415,6 +419,40 @@ module ringmoons
             class(swiftest_parameters), intent(in)    :: param
             logical,                    intent(out)   :: stepfail
         end subroutine ringmoons_step_seed
+
+        module subroutine ringmoons_step_ring_pl(self, cb, ring, dt, param, apl, mpl, stepfail)
+            implicit none
+            class(ringmoons_pl),                 intent(inout) :: self
+                !! Ringmoons massive body object
+            class(ringmoons_cb),                 intent(inout) :: cb
+                !! Ringmoons central body object
+            class(ringmoons_ring),               intent(inout) :: ring
+                !! Ringmoons ring object
+            real(DP),                            intent(in)    :: dt
+                !! Time to advance the bodies and the ring
+            class(swiftest_parameters),          intent(in)    :: param
+                !! Current run configuration parameters
+            real(DP), dimension(:), allocatable, intent(inout) :: apl
+                !! 1D semimajor axis of each body for the current half-step. Set from the bodies' orbits if not allocated
+            real(DP), dimension(:), allocatable, intent(inout) :: mpl
+                !! 1D mass of each body for the current half-step. Set from the bodies' masses if not allocated
+            logical,                             intent(out)   :: stepfail
+                !! Set to .true. if the integration did not finish
+        end subroutine ringmoons_step_ring_pl
+
+        module subroutine ringmoons_step_kick_pl(self, cb, param, apl, mpl)
+            implicit none
+            class(ringmoons_pl),        intent(inout) :: self
+                !! Ringmoons massive body object
+            class(swiftest_cb),         intent(inout) :: cb
+                !! Swiftest central body object
+            class(swiftest_parameters), intent(inout) :: param
+                !! Current run configuration parameters
+            real(DP), dimension(:),     intent(in)    :: apl
+                !! 1D semimajor axis of each body from ring_step
+            real(DP), dimension(:),     intent(in)    :: mpl
+                !! 1D mass of each body from ring_step
+        end subroutine ringmoons_step_kick_pl
 
         module subroutine ringmoons_step_system(self, param, t, dt)
             implicit none
