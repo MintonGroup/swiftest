@@ -1,0 +1,112 @@
+name: flang_linux
+
+# Non-blocking Linux LLVM Flang build and full test suite inside the official manylinux_2_28 container under an 8 GB
+# memory cap. Catches non-standard Fortran constructs early and serves as the Linux pre-check for Windows Flang (Phase 5a).
+on:
+  schedule:
+    # Weekly Monday 07:00 UTC
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/flang_linux.yml"
+      - "CMakeLists.txt"
+      - "src/CMakeLists.txt"
+      - "cmake/**"
+      - "buildscripts/**"
+      - "src/misc/fenv_compat.c"
+      - "tests/test_regression.py"
+      - "tests/fixtures/gfortran_regression_reference.npz"
+
+concurrency:
+  group: flang-linux-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  flang_manylinux:
+    name: Build and test with LLVM Flang (8 GB cap)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 90
+    container:
+      image: quay.io/pypa/manylinux_2_28_x86_64:latest
+      options: --memory=8g --memory-swap=8g
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Configure git safe.directory inside container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install LLVM Flang toolchain via micromamba
+        run: |
+          curl -fsSL --retry 5 https://micro.mamba.pm/api/micromamba/linux-64/latest \
+            | tar -xj -C /usr/local/bin --strip-components=1 bin/micromamba
+          micromamba create -y -p /opt/flang -c conda-forge --override-channels \
+            "flang_linux-64>=19" \
+            "clang_linux-64>=19" \
+            "clangxx_linux-64>=19" \
+            llvm-openmp \
+            openblas \
+            cmake \
+            ninja \
+            pkg-config
+          eval "$(micromamba shell hook -s bash)"
+          micromamba activate /opt/flang
+          echo "FC=${FC}"
+          "${FC}" --version
+          "${CC}" --version
+
+      - name: Restore Flang dependency cache
+        id: flang-deps-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: build/flang-deps/prefix
+          key: flang-deps-Linux-X64-${{ hashFiles('buildscripts/build_wheel_deps.sh', '.github/workflows/flang_linux.yml') }}
+
+      - name: Build native dependencies with LLVM Flang
+        run: |
+          eval "$(micromamba shell hook -s bash)"
+          micromamba activate /opt/flang
+          export PREFIX="${GITHUB_WORKSPACE}/build/flang-deps/prefix"
+          export LD_LIBRARY_PATH="${PREFIX}/lib:/opt/flang/lib:${LD_LIBRARY_PATH:-}"
+          mkdir -p "${PREFIX}"
+          buildscripts/build_wheel_deps.sh
+
+      - name: Save Flang dependency cache
+        if: always() && steps.flang-deps-cache.outputs.cache-hit != 'true' && hashFiles('build/flang-deps/prefix/.build-signature') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: build/flang-deps/prefix
+          key: ${{ steps.flang-deps-cache.outputs.cache-primary-key }}
+
+      - name: Build Swiftest with LLVM Flang and run full test suite
+        env:
+          HDF5_USE_FILE_LOCKING: "FALSE"
+          OMP_NUM_THREADS: "1"
+        run: |
+          eval "$(micromamba shell hook -s bash)"
+          micromamba activate /opt/flang
+          export PREFIX="${GITHUB_WORKSPACE}/build/flang-deps/prefix"
+          export CMAKE_PREFIX_PATH="${PREFIX};/opt/flang"
+          export HDF5_ROOT="${PREFIX}"
+          export NETCDF_FORTRAN_HOME="${PREFIX}"
+          export FFTW3_HOME="${PREFIX}"
+          export SHTOOLS_HOME="${PREFIX}"
+          export LD_LIBRARY_PATH="${PREFIX}/lib:/opt/flang/lib:${LD_LIBRARY_PATH:-}"
+
+          PYBIN="/opt/python/cp313-cp313/bin"
+          "${PYBIN}/python" -m pip install --upgrade pip
+          "${PYBIN}/python" -m pip install pytest pytest-xdist pytest-rerunfailures
+          "${PYBIN}/python" -m pip install -v . \
+            --config-settings=cmake.define.MACHINE_CODE_VALUE=generic \
+            --config-settings=cmake.define.USE_COARRAY=OFF \
+            --config-settings="cmake.define.CMAKE_INSTALL_RPATH=${PREFIX}/lib;/opt/flang/lib"
+
+          cp -r "${GITHUB_WORKSPACE}/tests" /tmp/swiftest_tests
+          cd /tmp
+          "${PYBIN}/python" -m pytest -v -n 2 --dist worksteal -m "not live_horizons" /tmp/swiftest_tests

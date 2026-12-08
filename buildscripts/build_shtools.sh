@@ -63,7 +63,7 @@ case "${FC_BASENAME}" in
     ifx* | ifort* | mpiifort*)
         flags="-fPIC -m64 -fpp -free -O3 -Tf ${FFLAGS:-}"
         ;;
-    flang*)
+    *flang*)
         flags="-fPIC -O3 -ffast-math ${FFLAGS:-}"
         ;;
     *)

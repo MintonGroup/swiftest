@@ -3,6 +3,8 @@
 # whitelist only the files that ever need to be tracked
 !*.f90
 !CMakeLists.txt
+!cmake/
+!cmake/Modules/
 !*.cmake
 !COPYING
 !LICENSE
@@ -29,6 +31,7 @@ swiftest/_version.py
 !tests/*.py
 !tests/fixtures/
 !tests/fixtures/*.json.gz
+!tests/fixtures/*.npz
 !.zenodo.json
 !CITATION.cff
 !requirements.txt
@@ -56,6 +59,7 @@ swiftest/_version.py
 !src/walltime/
 !src/whm/
 !src/**/*.f90
+!src/**/*.c
 !src/user/
 !src/dust/
 src/globals/globals_module.f90
