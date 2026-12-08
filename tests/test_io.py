@@ -20,6 +20,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import pytest
 from astroquery.jplhorizons import Horizons
 from numpy.random import default_rng
 
@@ -210,6 +211,18 @@ class TestSwiftestIO(unittest.TestCase):
                     else:
                         self.assertTrue(np.allclose(test_prop[k], v), msg=f"Error in {name} {k}: {test_prop[k]} != {v}")
         return
+
+    @pytest.mark.live_horizons
+    def test_live_horizons_query(self):
+        """
+        Queries the live JPL/Horizons service for a single body to verify end-to-end network and API compatibility.
+        """
+        body = swiftest.init_cond.get_solar_system_body(name="Mars", verbose=False)
+        self.assertIsNotNone(body)
+        self.assertTrue(np.isclose(body["mass"], 6.416908921385015e23))
+        self.assertTrue(np.isclose(body["radius"], 3389920.0))
+        self.assertTrue(np.all(np.isfinite(body["rh"])))
+        self.assertTrue(np.all(np.isfinite(body["vh"])))
 
     def test_xv2el2xv(self):
         """

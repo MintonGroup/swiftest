@@ -29,7 +29,7 @@ dependencies = [
     'xarray>=2024.10.0',
     'scipy',
     # h5py (needed by h5netcdf) has no wheels for Python 3.15 yet. Without it, Dask reads fall back to the netcdf4 engine
-    # (swiftest.io.dask_netcdf_engine). Drop these markers once h5py publishes cp315 wheels.
+    # (swiftest.io.dask_netcdf_engine). Drop these markers once h5py publishes cp315 wheels (see #112).
     'h5py>=3.12.1; python_version < "3.15"',
     'netcdf4',
     'h5netcdf; python_version < "3.15"',
@@ -72,6 +72,7 @@ cmake.version = ">=3.23.1"
 ninja.version = ">=1.11.1"
 sdist.include = [
     "src/globals/globals_module.f90.in",
+    "src/**/*.f90",
     "swiftest/*.py",
     "swiftest/*.pyx",
     "swiftest/*.h",
@@ -105,9 +106,11 @@ sdist.include = [
     "docs/fortran_docs.md",
     "docs/getting-started-guide/*.rst",
     "docs/user-guide/*.rst",
+    "tests/*.py",
+    "tests/fixtures/*.json.gz",
     ".env"
     ]
-sdist.exclude = [".github"]
+sdist.exclude = [".github", "src/globals/globals_module.f90"]
 build-dir = "build/{wheel_tag}"
 build.verbose = true
 metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"
@@ -139,11 +142,11 @@ test-environment = { HDF5_USE_FILE_LOCKING = "FALSE", OMP_NUM_THREADS = "1", PYT
 # runners and use 2 on the 7 GB macOS runners.
 [[tool.cibuildwheel.overrides]]
 select = "cp313-*"
-test-command = "pytest -v -n auto --maxprocesses 4 --dist load {package}/tests"
+test-command = "pytest -v -n auto --maxprocesses 4 --dist worksteal {package}/tests"
 
 [[tool.cibuildwheel.overrides]]
 select = "cp313-macosx_*"
-test-command = "pytest -v -n 2 --dist load {package}/tests"
+test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
 
 [tool.cibuildwheel.macos.environment]
 # All Python versions share one CMake build directory, which overrides build-dir in [tool.scikit-build]. The Fortran
@@ -209,29 +212,14 @@ before-all = [
     "buildscripts/build_wheel_deps.sh",
 ]
 
-[tool.cibuildwheel.windows.environment]
-PREFIX="./build/deps/usr/local"
-SHTOOLS_HOME="${PREFIX}"
-CFLAGS="-fPIC -DMS_WIN64"
-FCFLAGS="${CFLAGS}"
-FFLAGS="${FCFLAGS}"
-CXXFLAGS="${CFLAGS}"
-LDFLAGS="-L${PREFIX}/lib"
-CPPFLAGS="-I${PREFIX}/include"
-LIBS="-ldl" 
-LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
-CC="mpicc"
-CXX="mpic++"
-FC="mpifort"
-F77="mpifort"
-F95="mpifort"
-OMPI_FC="gfortran"
-OMP_NUM_THREADS="1"
-HDF5_USE_FILE_LOCKING="FALSE"
-
 [tool.cibuildwheel.windows]
 before-build = "pip install delvewheel"
 repair-wheel-command = "delvewheel repair --ignore-existing -w {dest_dir} {wheel}"
+
+[tool.pytest.ini_options]
+markers = [
+    "live_horizons: test queries the live JPL/Horizons service over the network",
+]
 
 
 [tool.ruff]

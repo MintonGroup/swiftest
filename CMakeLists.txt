@@ -41,7 +41,7 @@ IF(DEFINED ENV{FC})
 ELSE()
     # If FC is not set, search for the Fortran compilers in the specified order.
     FIND_PROGRAM(Fortran_COMPILER
-               NAMES gfortran gfortran-16 ngfortran-15 gfortran-14 gfortran-13 gfortran-12 ifort mpiifort
+               NAMES gfortran gfortran-16 gfortran-15 gfortran-14 gfortran-13 gfortran-12 ifort mpiifort
                DOC "Fortran compiler")
 
     # If a compiler is found, set it as the Fortran compiler.
@@ -99,10 +99,6 @@ ENDIF()
 MESSAGE(STATUS "Using C++ compiler: ${CMAKE_CXX_COMPILER}")
 
 PROJECT(${PROJECT_NAME} LANGUAGES C CXX Fortran VERSION ${VERSION})
-# Use the old method to get Python packages, as that's what scikit-build uses
-IF (${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.27")
-    CMAKE_POLICY(SET CMP0148 OLD)
-ENDIF ()
 
 # The following section is modified from Numpy f2py documentation
 IF(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
@@ -192,7 +188,7 @@ IF (COMPILER_OPTIONS STREQUAL "GNU")
     ELSE ()
         SET(BLA_VENDOR "OpenBLAS" CACHE STRING "BLAS vendor")
     ENDIF ()
-ELSEIF (COMPILER_OPTIONS STREQUAL "INTEL")
+ELSEIF (COMPILER_OPTIONS STREQUAL "Intel")
     SET(BLA_VENDOR "Intel10_64lp" CACHE STRING "BLAS vendor")
 ENDIF()
 SET(BLA_STATIC OFF)
