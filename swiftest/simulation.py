@@ -2768,7 +2768,7 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=t)
-                except e:
+                except Exception as e:
                     raise ValueError(f"{val} cannot be converted to a numpy array") from e
 
             if n is None:
@@ -2784,7 +2784,7 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=np.float64)
-                except e:
+                except Exception as e:
                     raise ValueError(f"{val} cannot be converted to a numpy array") from e
                 if n is None:
                     ndims = len(val.shape)
@@ -2818,7 +2818,7 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=np.float64)
-                except e:
+                except Exception as e:
                     raise ValueError(f"{val} cannot be converted to a numpy array") from e
                 ndims = len(val.shape)
                 if ndims != 3 or val.shape[0] != 2 or val.shape[1] != val.shape[2]:
@@ -3191,7 +3191,7 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=t)
-                except e:
+                except Exception as e:
                     raise ValueError(f"{val} cannot be converted to a numpy array") from e
 
             if n is None:
