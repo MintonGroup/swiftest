@@ -65,6 +65,22 @@ IF (DEFINED OpenMP_Fortran_FLAGS)
     SET (OpenMP_Fortran_FLAG_CANDIDATES)
 ENDIF (DEFINED OpenMP_Fortran_FLAGS)
 
+IF (WIN32 AND COMPILER_OPTIONS STREQUAL "LLVMFlang")
+    FIND_LIBRARY(OpenMP_Fortran_LIBRARY
+        NAMES libomp omp libiomp5md
+        HINTS
+            ENV FLANG_ROOT
+            ENV CONDA_PREFIX
+            ${CMAKE_Fortran_IMPLICIT_LINK_DIRECTORIES}
+        PATH_SUFFIXES
+            Library/lib
+            lib
+    )
+    IF (OpenMP_Fortran_LIBRARY)
+        SET(OpenMP_Fortran_LIBRARIES "${OpenMP_Fortran_LIBRARY}" CACHE FILEPATH "OpenMP Fortran import library")
+    ENDIF ()
+ENDIF ()
+
 # check fortran compiler. also determine number of processors
 FOREACH (FLAG ${OpenMP_Fortran_FLAG_CANDIDATES})
     SET (SAFE_CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS}")
@@ -80,9 +96,14 @@ end program TestOpenMP
 ")
     SET (MACRO_CHECK_FUNCTION_DEFINITIONS
          "-DOpenMP_FLAG_DETECTED ${CMAKE_REQUIRED_FLAGS}")
+    SET (_OMP_TRY_RUN_LIBS)
+    IF (OpenMP_Fortran_LIBRARIES)
+        SET (_OMP_TRY_RUN_LIBS LINK_LIBRARIES ${OpenMP_Fortran_LIBRARIES})
+    ENDIF ()
     TRY_RUN (OpenMP_RUN_FAILED OpenMP_FLAG_DETECTED ${CMAKE_BINARY_DIR}
         ${CMAKE_BINARY_DIR}${CMAKE_FILES_DIRECTORY}/CMakeTmp/testFortranOpenMP.f90
         COMPILE_DEFINITIONS ${CMAKE_REQUIRED_DEFINITIONS}
+        ${_OMP_TRY_RUN_LIBS}
         CMAKE_FLAGS -DCOMPILE_DEFINITIONS:STRING=${MACRO_CHECK_FUNCTION_DEFINITIONS}
         COMPILE_OUTPUT_VARIABLE OUTPUT
         RUN_OUTPUT_VARIABLE OMP_NUM_PROCS_INTERNAL)

@@ -67,6 +67,8 @@ src/globals/globals_module.f90
 !environments/*.yml
 !buildscripts/
 !buildscripts/*.sh
+!buildscripts/shtools/
+!buildscripts/shtools/CMakeLists.txt
 !environments/
 !environments/swiftest-dev.yml
 !examples/

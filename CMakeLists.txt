@@ -55,8 +55,9 @@ MESSAGE(STATUS "Using Fortran compiler: ${CMAKE_Fortran_COMPILER}")
 
 IF(DEFINED ENV{CC})
     SET(CMAKE_C_COMPILER $ENV{CC} CACHE STRING "C compiler")
-ELSEIF(NOT CMAKE_C_COMPILER)
-    # If CC is not set, search for the C compilers in the specified order.
+ELSEIF(NOT CMAKE_C_COMPILER AND (APPLE OR UNIX))
+    # If CC is not set, search for the C compilers in the specified order on Unix/macOS.
+    # On Windows, let PROJECT(...) detect MSVC cl.exe automatically.
     IF (APPLE)
         FIND_PROGRAM(C_COMPILER
                NAMES clang gcc
@@ -78,8 +79,9 @@ MESSAGE(STATUS "Using C compiler: ${CMAKE_C_COMPILER}")
 
 IF(DEFINED ENV{CXX})
     SET(CMAKE_CXX_COMPILER $ENV{CXX} CACHE STRING "C++ compiler")
-ELSEIF(NOT CMAKE_CXX_COMPILER)
-    # If CXX is not set, search for the C++ compilers in the specified order.
+ELSEIF(NOT CMAKE_CXX_COMPILER AND (APPLE OR UNIX))
+    # If CXX is not set, search for the C++ compilers in the specified order on Unix/macOS.
+    # On Windows, let PROJECT(...) detect MSVC cl.exe automatically.
     IF (APPLE)
         FIND_PROGRAM(CXX_COMPILER
                NAMES clang++ g++
@@ -155,8 +157,12 @@ ELSE ()
 ENDIF ()
 
 IF (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    SET(INSTALL_LIBDIR ${INSTALL_BINDIR})
-    SET(CMAKE_INSTALL_RPATH "$ORIGIN")
+    # Export all Fortran module symbols and bind(C) entrypoints from swiftest.dll so CMake generates swiftest.lib
+    # for swiftest.exe and swiftest.core without requiring compiler-specific DLLEXPORT directives in Fortran sources.
+    SET(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    IF (NOT CIBUILDWHEEL)
+        SET(INSTALL_LIBDIR ${INSTALL_BINDIR})
+    ENDIF()
 ENDIF()
 
 MESSAGE(STATUS "INSTALL_BINDIR: ${INSTALL_BINDIR}")

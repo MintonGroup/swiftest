@@ -3726,7 +3726,7 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine: util_version.f90
       implicit none
       write(*, 200) VERSION
-      200 format(/, "************* Swiftest: Version ", f3.1, " *************",/,  &
+      200 format(/, "************* Swiftest: Version ", a, " *************",/,    &
             "Based off of Swifter:",/,                                             &
             "Authors:",/,                                                          &
             "    The Purdue University Swiftest Development team ",/,              &

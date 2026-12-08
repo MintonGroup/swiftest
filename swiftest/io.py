@@ -30,17 +30,21 @@ def dask_netcdf_engine() -> str:
     """
     Return the xarray engine used to read Swiftest netCDF output with Dask.
 
-    h5netcdf is preferred, but it needs h5py, which is not available on every Python version (for instance, h5py may not
-    yet publish wheels for the newest Python). If h5netcdf cannot be imported, fall back to the netCDF4 engine, which
-    reads the same files.
+    On Windows, PyPI wheels for ``netCDF4`` and ``h5py`` ship unmangled ``hdf5.dll`` binaries that may target different
+    HDF5 ABI versions (for example HDF5 1.14 vs 2.0) in the same process; because Swiftest already uses ``netCDF4`` for
+    standard NetCDF I/O, use ``netcdf4`` consistently on Windows. Elsewhere, ``h5netcdf`` is preferred when ``h5py`` is
+    importable, falling back to ``netcdf4`` when ``h5py`` is unavailable (for example on newest Python versions).
 
     Returns
     -------
     str
-        "h5netcdf" if it can be imported, otherwise "netcdf4".
+        "h5netcdf" if supported and importable, otherwise "netcdf4".
     """
+    if os.name == "nt":
+        return "netcdf4"
     try:
         import h5netcdf  # noqa: F401
+        import h5py  # noqa: F401
     except ImportError:
         return "netcdf4"
     return "h5netcdf"
@@ -714,6 +718,7 @@ def process_netcdf_input(ds: xr.Dataset, param: dict) -> SwiftestDataset:
     -------
     ds : SwiftestDataset
     """
+    close = ds._close
     if not isinstance(ds, SwiftestDataset):
         ds = SwiftestDataset(ds)
 
@@ -724,6 +729,9 @@ def process_netcdf_input(ds: xr.Dataset, param: dict) -> SwiftestDataset:
 
     if "name" in ds.dims:
         ds = fix_name_and_id(ds)
+
+    if close is not None:
+        ds.set_close(close)
 
     return ds
 
@@ -749,10 +757,11 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
         if verbose:
             print("\nCreating Dataset from NetCDF file")
         if dask:
-            with xr.open_mfdataset(param["BIN_OUT"], engine=dask_netcdf_engine(), mask_and_scale=False) as ds:
-                ds = process_netcdf_input(ds, param)
+            ds = xr.open_mfdataset(param["BIN_OUT"], engine=dask_netcdf_engine(), mask_and_scale=False)
+            ds = process_netcdf_input(ds, param)
         else:
             with xr.open_dataset(param["BIN_OUT"], mask_and_scale=False) as ds:
+                ds.load()
                 ds = process_netcdf_input(ds, param)
     else:
         print(f"Error encountered. OUT_TYPE {param['OUT_TYPE']} not recognized.")
@@ -1725,14 +1734,13 @@ def swift2swiftest(
         if cbname == "":
             cbname = "cb.swiftest.in"
 
-    with tempfile.NamedTemporaryFile() as pltmp:
-        pltmpname = pltmp.name
-        with tempfile.NamedTemporaryFile() as tptmp:
-            tptmpname = tptmp.name
+    with tempfile.TemporaryDirectory() as tmpdir:
+        pltmpname = str(Path(tmpdir) / "pl.tmp")
+        tptmpname = str(Path(tmpdir) / "tp.tmp")
 
-            swifter_param = swift2swifter(swift_param, pltmpname, tptmpname, conversion_questions)
-            swiftest_param = swifter2swiftest(swifter_param, plname, tpname, cbname, conversion_questions)
-            swiftest_param["! VERSION"] = "Swiftest parameter file converted from Swift"
+        swifter_param = swift2swifter(swift_param, pltmpname, tptmpname, conversion_questions)
+        swiftest_param = swifter2swiftest(swifter_param, plname, tpname, cbname, conversion_questions)
+        swiftest_param["! VERSION"] = "Swiftest parameter file converted from Swift"
     return swiftest_param
 
 

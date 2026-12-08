@@ -756,8 +756,10 @@ class TestSwiftestIO(unittest.TestCase):
 
         # read in the data with dask and then save a new set of initial conditions
         try:
-            sim_read = swiftest.Simulation(simdir=self.simdir, read_param=True, read_data=True, read_collisions=True, dask=True)
-            sim_read.save()
+            with swiftest.Simulation(
+                simdir=self.simdir, read_param=True, read_data=True, read_collisions=True, dask=True
+            ) as sim_read:
+                sim_read.save()
         except Exception as e:
             self.fail(f"Failed to read in data with dask: {e}")
 
@@ -865,9 +867,10 @@ class TestSwiftestIO(unittest.TestCase):
             sim.clean()
             sim.save()
             with chdir(sim.simdir):
-                res = subprocess.run(["swiftest", "symba", "param.in", "quiet"], capture_output=True).stdout.decode()
-            if "error" in res:
-                raise SimulationError("Error in simulation")
+                proc = subprocess.run(["swiftest", "symba", "param.in", "quiet"], capture_output=True)
+                res = proc.stdout.decode()
+            if proc.returncode != 0 or "error" in res or "Usage:" in res:
+                raise SimulationError(f"Error in simulation (rc={proc.returncode}): {res}")
 
         try:
             _run_simulation("XV", "EL")

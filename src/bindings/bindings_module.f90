@@ -330,11 +330,11 @@ module bindings_module
 
       function bindings_laplace_coefficient(alpha, s, j, n) result(ans) bind(c, name="bindings_laplace_coefficient")
          implicit none
-         real(c_double),value,     intent(in)  :: alpha
-         real(c_double),value,     intent(in)  :: s
-         integer(c_int64_t),value, intent(in)  :: j
-         integer(c_int64_t),value, intent(in)  :: n
-         real(c_double)                        :: ans
+         real(c_double),value,  intent(in) :: alpha
+         real(c_double),value,  intent(in) :: s
+         integer(c_int),value,  intent(in) :: j
+         integer(c_int),value,  intent(in) :: n
+         real(c_double)                    :: ans
 
          real(DP) :: falpha,fs,fans
          integer(I4B) :: fj,fn
