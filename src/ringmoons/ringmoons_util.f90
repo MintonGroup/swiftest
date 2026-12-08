@@ -882,8 +882,9 @@ contains
         !!
         !! Converts seeds into SyMBA massive bodies (ringmoons_pl) once they are massive enough. A seed converts when its
         !! G * mass is at least param%min_GMfrag and its semimajor axis is outside the rigid Roche limit. The new body starts on
-        !! an equatorial orbit at the seed's semimajor axis with a random eccentricity between 0 and v_esc / v_orb and a random
-        !! node, argument of pericenter and mean anomaly, and the seed is removed. The change in the system energy from the new
+        !! an equatorial orbit with a random eccentricity e between 0 and v_esc / v_orb and a random node, argument of
+        !! pericenter and mean anomaly, and the seed is removed. Its semimajor axis is the seed's a / (1 - e**2), so the
+        !! seed's radius becomes the semi-latus rectum and the body keeps the seed's z angular momentum. The change in the system energy from the new
         !! bodies is added to E_untracked.
         implicit none
         ! Arguments
@@ -962,8 +963,9 @@ contains
                 ! https://doi.org/10.3847/1538-4357/ab2b96
                 vesc =sqrt(2 * seed%Gmass(i) / seed%radius(i))
                 vorb = sqrt((cb%Gmass + seed%Gmass(i)) / seed%a(i))
-                plnew%a(j) = seed%a(i)
                 plnew%e(j) = anint(rand_e(j) * vesc / vorb * 1.0e6_DP) / 1.0e6_DP ! Rounded to 6 decimal places
+                ! The seed's circular radius becomes the semi-latus rectum, so the body keeps the seed's z angular momentum
+                plnew%a(j) = seed%a(i) / (1.0_DP - plnew%e(j)**2)
                 plnew%inc(j) = 0.0_DP
                 plnew%capom(j) = 360.0_DP * rand_capom(j) ! Swiftest orbital element angles are in degrees
                 plnew%omega(j) = 360.0_DP * rand_omega(j)
