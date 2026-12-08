@@ -1023,7 +1023,8 @@ contains
         !! or its osculating semimajor axis is inside the rigid Roche limit. The seed is placed at a = h_z**2 / mu, which keeps
         !! the body's z angular momentum, and keeps the body's id, name, mass, radius and density. Unbound and retrograde bodies,
         !! and bodies whose seed orbit would be inside the central body, are left to SyMBA's own discard checks. A seed inside
-        !! the rigid Roche limit is turned into ring material by seed%restructure on its next step. The change in the system
+        !! the rigid Roche limit is turned into ring material by seed%restructure in ringmoons_step_system, right after this
+        !! conversion. The change in the system
         !! energy is added to E_untracked. The body's x and y angular momentum and its spin are not carried over (problem 22).
         implicit none
         ! Arguments

@@ -685,6 +685,16 @@ contains
             class is (ringmoons_pl)
                 if (pl%nbody > 0) call pl%convert_to_seed(self, param, t + dt)
             end select
+            ! A body that became a seed inside the rigid Roche limit is turned into ring material now, as seed%restructure
+            ! does at the end of every sub-step, so that no seed is left inside the rigid Roche limit at the end of the step
+            associate(seed => self%seed, ring => self%ring)
+                if (any((seed%status(1:seed%nbody) == ACTIVE) .and. (seed%a(1:seed%nbody) <= ring%RRL))) then
+                    select type(cb => self%cb)
+                    class is (ringmoons_cb)
+                        call seed%restructure(cb, ring, param)
+                    end select
+                end if
+            end associate
             if (self%seed%nbody > 0) call self%seed%convert_to_symba_pl(self, param, t + dt)
         end if
 
