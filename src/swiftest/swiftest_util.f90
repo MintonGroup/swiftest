@@ -258,7 +258,11 @@ contains
       real(DP)      :: Gmtot
       real(DP), dimension(NDIM) :: xtmp, vtmp
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         cb%rb(:) = 0.0_DP
+         cb%vb(:) = 0.0_DP
+         return
+      end if
       associate(pl => self, npl => self%nbody)
          Gmtot = cb%Gmass
          xtmp(:) = 0.0_DP
@@ -397,7 +401,10 @@ contains
       ! Internals
       integer(I4B)              :: i, npl
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         cb%vb(:) = 0.0_DP
+         return
+      end if
 
       associate(pl => self)
          npl = self%nbody
@@ -463,7 +470,10 @@ contains
       integer(I4B)  :: i, npl
       real(DP)      :: Gmtot
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         cb%vb(:) = 0.0_DP
+         return
+      end if
 
       associate(pl => self)
          npl = self%nbody
@@ -532,7 +542,10 @@ contains
       real(DP)      :: Gmtot
       real(DP), dimension(NDIM) :: xtmp
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         cb%rb(:) = 0.0_DP
+         return
+      end if
       associate(pl => self, npl => self%nbody)
          Gmtot = cb%Gmass
          xtmp(:) = 0.0_DP

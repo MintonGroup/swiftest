@@ -23,9 +23,10 @@ contains
          !! Current run configuration parameters
       ! Internals
       logical :: lpl_check, ltp_check
-      logical :: ldiscard_pl = .false. 
-      logical :: ldiscard_tp = .false.
+      logical :: ldiscard_pl, ldiscard_tp
 
+      ldiscard_pl = .false.
+      ldiscard_tp = .false.
       lpl_check = allocated(self%pl_discards) .and. self%pl%nbody > 0
       ltp_check = allocated(self%tp_discards) .and. self%tp%nbody > 0
 

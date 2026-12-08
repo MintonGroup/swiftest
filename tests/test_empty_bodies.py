@@ -144,6 +144,65 @@ class TestEmptyBodies(unittest.TestCase):
         self.assertTrue(np.isfinite(p_a))
         np.testing.assert_allclose(p_a, 1.0, rtol=1e-4)
 
+    def test_spill_all_massive_bodies_with_tp(self):
+        """Discard every massive body mid-run while test particles continue around an oblate central body."""
+        for integrator in ("whm", "rmvs", "helio", "symba"):
+            with tempfile.TemporaryDirectory() as simdir:
+                sim = swiftest.Simulation(
+                    simdir=simdir,
+                    integrator=integrator,
+                    tstart=0.0,
+                    tstop=1.5,
+                    dt=0.005,
+                    tstep_out=0.5,
+                    dump_cadence=0,
+                    rmax=3.0,
+                    compute_conservation_values=True,
+                    verbose=False,
+                )
+                sim.add_solar_system_body("Sun")
+                sim.modify_body(name="Sun", j2rp2=1e-4)
+                # Escaping massive body starts near 2.8 AU moving rapidly outward past rmax=3.0 AU within ~0.02 yr,
+                # initially giving cb%ptbeg / cb%ptend / cb%aoblbeg / cb%aoblend / oblpot nonzero values before npl -> 0.
+                sim.add_body(
+                    name="EscPlanet",
+                    rh=[2.8, 0.0, 0.0],
+                    vh=[15.0, 0.0, 0.0],
+                    Gmass=0.5,
+                    radius=1e-4,
+                )
+                sim.add_body(
+                    name="BoundTP",
+                    a=1.0,
+                    e=0.02,
+                    inc=5.0,
+                    capom=10.0,
+                    omega=20.0,
+                    capm=30.0,
+                )
+                sim.run()
+
+                rh_pl_final = sim.data.sel(name="EscPlanet").isel(time=-1).rh.values
+                self.assertTrue(
+                    np.all(np.isnan(rh_pl_final)),
+                    msg=f"EscPlanet should be discarded for {integrator}",
+                )
+
+                tp_a = sim.data.sel(name="BoundTP").a.values
+                self.assertTrue(
+                    np.all(np.isfinite(tp_a)),
+                    msg=f"Non-finite test particle semimajor axis after npl->0 for {integrator}",
+                )
+                # Compare post-escape semimajor axis (t=0.5, 1.0, 1.5) to confirm no phantom cb drift/oblateness kick
+                np.testing.assert_allclose(tp_a[1:], tp_a[1], rtol=2e-4, err_msg=f"Orbital drift after npl->0 for {integrator}")
+                if "PE" in sim.data:
+                    self.assertAlmostEqual(
+                        float(sim.data.PE.isel(time=-1).values),
+                        0.0,
+                        places=12,
+                        msg=f"Stale PE/oblpot after npl->0 for {integrator}",
+                    )
+
     def test_symba_collision_with_no_test_particles(self):
         """Run a SyMBA disruptive collision with zero test particles (exercises pl_adds/pl_discards/fragments with ntp=0)."""
         sim = swiftest.Simulation(

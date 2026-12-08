@@ -60,7 +60,17 @@ contains
       ! Internals 
       real(DP) :: dth   !! Half step size 
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         select type(cb => nbody_system%cb)
+         class is (helio_cb)
+            cb%ptbeg = 0.0_DP
+            cb%ptend = 0.0_DP
+            cb%aobl = 0.0_DP
+            cb%aoblbeg = 0.0_DP
+            cb%aoblend = 0.0_DP
+         end select
+         return
+      end if
 
       associate(pl => self)
          select type(cb => nbody_system%cb)
