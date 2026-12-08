@@ -274,7 +274,9 @@ end module TestQuadPrecisionReal
 
 program test
    use TestQuadPrecisionReal
-   real(QP) :: x = 1.0_QP
+   real(QP) :: v(2) = [1.0_QP, 1.0_QP]
+   real(QP) :: x
+   x = norm2(v)
    call foo(x)
 end program test
 

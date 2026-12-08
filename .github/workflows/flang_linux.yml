@@ -4,21 +4,24 @@ name: flang_linux
 # memory cap. Catches non-standard Fortran constructs early and serves as the Linux pre-check for Windows Flang (Phase 5a).
 on:
   schedule:
-    # Weekly Monday 07:00 UTC
+    # Weekly Monday 07:00 UTC: keeps main's Flang dependency cache active past GitHub Actions' 7-day eviction window.
     - cron: "0 7 * * 1"
   workflow_dispatch:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
     paths:
       - ".github/workflows/flang_linux.yml"
       - "CMakeLists.txt"
-      - "src/CMakeLists.txt"
+      - "pyproject.toml"
       - "cmake/**"
       - "buildscripts/**"
-      - "src/misc/fenv_compat.c"
-      - "tests/test_regression.py"
-      - "tests/fixtures/gfortran_regression_reference.npz"
+      - "src/**"
+      - "swiftest/**"
+      - "tests/**"
 
 concurrency:
   group: flang-linux-${{ github.event_name }}-${{ github.ref }}
@@ -33,6 +36,9 @@ jobs:
     container:
       image: quay.io/pypa/manylinux_2_28_x86_64:latest
       options: --memory=8g --memory-swap=8g
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - uses: actions/checkout@v7
@@ -52,14 +58,70 @@ jobs:
             "clangxx_linux-64>=19" \
             llvm-openmp \
             openblas \
-            cmake \
+            "cmake>=3.24,<4" \
             ninja \
             pkg-config
+
+          cat > /opt/flang/activate-swiftest.sh <<'EOF'
+          # Populate HOST/BUILD before conda activation so activate-flang_linux-64.sh resolves
+          # x86_64-conda-linux-gnu-flang even without gcc_linux-64 installed.
+          export HOST="x86_64-conda-linux-gnu"
+          export BUILD="x86_64-conda-linux-gnu"
           eval "$(micromamba shell hook -s bash)"
           micromamba activate /opt/flang
+
+          # Clear conda-forge packaging flags that restrict CMake find_package() to /opt/flang
+          # (which would hide /opt/python and $PREFIX) or pass gfortran/packaging flags into builds.
+          unset CMAKE_ARGS CMAKE_PREFIX_PATH CPPFLAGS CFLAGS CXXFLAGS FFLAGS FORTRANFLAGS \
+                DEBUG_CFLAGS DEBUG_CXXFLAGS DEBUG_FFLAGS DEBUG_FORTRANFLAGS
+
+          if [ ! -x "${FC:-}" ]; then
+            if [ -x /opt/flang/bin/x86_64-conda-linux-gnu-flang ]; then
+              export FC="/opt/flang/bin/x86_64-conda-linux-gnu-flang"
+            else
+              export FC="/opt/flang/bin/flang"
+            fi
+          fi
+          if [ ! -x "${CC:-}" ]; then
+            if [ -x /opt/flang/bin/x86_64-conda-linux-gnu-clang ]; then
+              export CC="/opt/flang/bin/x86_64-conda-linux-gnu-clang"
+            else
+              export CC="/opt/flang/bin/clang"
+            fi
+          fi
+          if [ ! -x "${CXX:-}" ]; then
+            if [ -x /opt/flang/bin/x86_64-conda-linux-gnu-clang++ ]; then
+              export CXX="/opt/flang/bin/x86_64-conda-linux-gnu-clang++"
+            else
+              export CXX="/opt/flang/bin/clang++"
+            fi
+          fi
+
+          export CMAKE_POLICY_VERSION_MINIMUM="3.5"
+          export OPENMPFLAGS="-fopenmp"
+          export LDFLAGS="-L/opt/flang/lib -Wl,-rpath,/opt/flang/lib"
+          export LD_LIBRARY_PATH="/opt/flang/lib:${LD_LIBRARY_PATH:-}"
+          EOF
+
+          source /opt/flang/activate-swiftest.sh
           echo "FC=${FC}"
+          echo "CC=${CC}"
+          echo "CXX=${CXX}"
           "${FC}" --version
           "${CC}" --version
+          cmake --version
+
+          # Verify Fortran + OpenMP compilation, linking, and runtime execution up front.
+          cat > /tmp/smoke_flang_omp.f90 <<'EOF'
+          program smoke_flang_omp
+            use omp_lib
+            implicit none
+            print *, "Flang OpenMP smoke test ok, max_threads =", omp_get_max_threads()
+          end program smoke_flang_omp
+          EOF
+          "${FC}" -O3 -fopenmp /tmp/smoke_flang_omp.f90 ${LDFLAGS} -o /tmp/smoke_flang_omp
+          /tmp/smoke_flang_omp
+          rm -f /tmp/smoke_flang_omp.f90 /tmp/smoke_flang_omp
 
       - name: Restore Flang dependency cache
         id: flang-deps-cache
@@ -70,10 +132,9 @@ jobs:
 
       - name: Build native dependencies with LLVM Flang
         run: |
-          eval "$(micromamba shell hook -s bash)"
-          micromamba activate /opt/flang
+          source /opt/flang/activate-swiftest.sh
           export PREFIX="${GITHUB_WORKSPACE}/build/flang-deps/prefix"
-          export LD_LIBRARY_PATH="${PREFIX}/lib:/opt/flang/lib:${LD_LIBRARY_PATH:-}"
+          export LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
           mkdir -p "${PREFIX}"
           buildscripts/build_wheel_deps.sh
 
@@ -89,23 +150,21 @@ jobs:
           HDF5_USE_FILE_LOCKING: "FALSE"
           OMP_NUM_THREADS: "1"
         run: |
-          eval "$(micromamba shell hook -s bash)"
-          micromamba activate /opt/flang
+          source /opt/flang/activate-swiftest.sh
           export PREFIX="${GITHUB_WORKSPACE}/build/flang-deps/prefix"
           export CMAKE_PREFIX_PATH="${PREFIX};/opt/flang"
           export HDF5_ROOT="${PREFIX}"
           export NETCDF_FORTRAN_HOME="${PREFIX}"
           export FFTW3_HOME="${PREFIX}"
           export SHTOOLS_HOME="${PREFIX}"
-          export LD_LIBRARY_PATH="${PREFIX}/lib:/opt/flang/lib:${LD_LIBRARY_PATH:-}"
+          export LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
 
           PYBIN="/opt/python/cp313-cp313/bin"
           "${PYBIN}/python" -m pip install --upgrade pip
           "${PYBIN}/python" -m pip install pytest pytest-xdist pytest-rerunfailures
           "${PYBIN}/python" -m pip install -v . \
             --config-settings=cmake.define.MACHINE_CODE_VALUE=generic \
-            --config-settings=cmake.define.USE_COARRAY=OFF \
-            --config-settings="cmake.define.CMAKE_INSTALL_RPATH=${PREFIX}/lib;/opt/flang/lib"
+            --config-settings=cmake.define.USE_COARRAY=OFF
 
           cp -r "${GITHUB_WORKSPACE}/tests" /tmp/swiftest_tests
           cd /tmp
