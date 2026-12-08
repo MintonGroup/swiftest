@@ -1,10 +1,18 @@
 name: build_swiftest
 
-# Builds and tests the wheels and the sdist. Runs on pull requests, on demand, and as the build stage of deploy_wheels.yml.
+# Builds and tests the wheels and the sdist. Runs on pull requests, on pushes to main and a weekly schedule (which
+# populate and refresh the dependency cache on main so every PR starts with a cache hit), on demand, and as the build
+# stage of deploy_wheels.yml.
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
+  schedule:
+    # Monday 06:00 UTC: keeps main's dependency cache active past GitHub Actions' 7-day eviction window.
+    - cron: "0 6 * * 1"
   workflow_dispatch:
   workflow_call:
 
@@ -123,3 +131,54 @@ jobs:
           name: cibw-sdist
           path: dist/*.tar.gz
           retention-days: 7
+
+  # Verifies that `pip install` from the sdist works on Linux using system libraries, including the FindSHTOOLS.cmake
+  # fallback that builds SHTOOLS from source via buildscripts/build_shtools.sh when SHTOOLS is not pre-installed.
+  test_source_install:
+    name: Build and smoke test from sdist
+    needs: [build_sdist]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gfortran \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libopenblas-dev \
+            liblapack-dev \
+            libfftw3-dev \
+            libhdf5-dev \
+            libnetcdf-dev \
+            libnetcdff-dev
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: cibw-sdist
+          path: sdist
+
+      - name: Install from sdist and run smoke tests
+        env:
+          HDF5_USE_FILE_LOCKING: "FALSE"
+          OMP_NUM_THREADS: "1"
+        run: |
+          shopt -s nullglob
+          sdists=(sdist/swiftest-*.tar.gz)
+          if [ "${#sdists[@]}" -ne 1 ]; then
+            echo "Expected one sdist archive in sdist/, found: ${sdists[*]:-none}" >&2
+            ls -la sdist >&2
+            exit 1
+          fi
+          python -m pip install --no-binary swiftest -v "${sdists[0]}" pytest
+          cp "$GITHUB_WORKSPACE/tests/test_smoke.py" "$RUNNER_TEMP/test_smoke.py"
+          cd "$RUNNER_TEMP"
+          python -m pytest -v test_smoke.py

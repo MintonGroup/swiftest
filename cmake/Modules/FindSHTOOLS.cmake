@@ -20,12 +20,19 @@ IF (NOT SHTOOLS_INCLUDE_DIR)
   MESSAGE(STATUS "SHTOOLS include directory not found. Building from source.")
   IF (NOT MSVC)
     SET(OLD_PREFIX "$ENV{PREFIX}")
+    SET(OLD_FC "$ENV{FC}")
     SET(ENV{PREFIX} "${CMAKE_BINARY_DIR}")
+    SET(ENV{FC} "${CMAKE_Fortran_COMPILER}")
     EXECUTE_PROCESS(
-      COMMAND "${CMAKE_SOURCE_DIR}/buildscripts/build_shtools.sh"
+      COMMAND bash "${CMAKE_SOURCE_DIR}/buildscripts/build_shtools.sh"
+      RESULT_VARIABLE _SHTOOLS_BUILD_RESULT
     )
+    SET(ENV{FC} "${OLD_FC}")
     SET(ENV{SHTOOLS_HOME} "$ENV{PREFIX}")
     SET(ENV{PREFIX} "${OLD_PREFIX}")
+    IF (NOT _SHTOOLS_BUILD_RESULT EQUAL 0)
+      MESSAGE(FATAL_ERROR "Failed to build SHTOOLS from source (exit code ${_SHTOOLS_BUILD_RESULT}).")
+    ENDIF()
   ENDIF()
 
   FIND_PATH(SHTOOLS_INCLUDE_DIR

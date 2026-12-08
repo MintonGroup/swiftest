@@ -26,7 +26,9 @@
 !swiftest/CMakeLists.txt
 swiftest/_version.py
 !tests/
-!tests/*.py 
+!tests/*.py
+!tests/fixtures/
+!tests/fixtures/*.json.gz
 !.zenodo.json
 !CITATION.cff
 !requirements.txt
