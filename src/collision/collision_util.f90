@@ -487,7 +487,6 @@ contains
       if (n < 0) return
 
       self%nbody = n
-      if (n == 0) return
 
       if(allocated(self%info)) deallocate(self%info); allocate(swiftest_particle_info :: self%info(n))
       if (allocated(self%id)) deallocate(self%id); allocate(self%id(n))
