@@ -215,10 +215,10 @@ IF (USE_SIMD)
             SET(MARCH_VALUE "native" CACHE STRING "value passed to -march=")
             SET(MTUNE_VALUE "native" CACHE STRING "value passed to -mtune=")
         ELSEIF (MACHINE_CODE_VALUE STREQUAL "generic")
-            IF (CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "amd64")
+            IF (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
                 SET(MARCH_VALUE "x86-64" CACHE STRING "value passed to -march=")
                 SET(MTUNE_VALUE "generic" CACHE STRING "value passed to -mtune=")
-            ELSEIF (CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+            ELSEIF (CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64|aarch64)$")
                 SET(MARCH_VALUE "armv8-a" CACHE STRING "value passed to -march=")
                 SET(MTUNE_VALUE "generic" CACHE STRING "value passed to -mtune=")
             ENDIF ()
@@ -244,6 +244,20 @@ IF (USE_SIMD)
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
                 Fortran "-fopenmp-simd"
             )
+        ENDIF ()
+        SET(MACHINE_CODE_VALUE "native" CACHE STRING "Tells the compiler which processor features it may target, including which instruction sets and optimizations it may generate.")
+        IF (MACHINE_CODE_VALUE STREQUAL "generic")
+            IF (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+                SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
+                    Fortran "-march=x86-64"
+                )
+            ENDIF ()
+        ELSEIF (MACHINE_CODE_VALUE STREQUAL "Host" OR MACHINE_CODE_VALUE STREQUAL "native")
+            IF (NOT APPLE)
+                SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
+                    Fortran "-march=native"
+                )
+            ENDIF ()
         ENDIF ()
     ENDIF ()
 ENDIF (USE_SIMD)    
@@ -504,7 +518,7 @@ ENDIF ()
 
 IF (CMAKE_BUILD_TYPE STREQUAL "TESTING" )
     # Optimizations
-    IF (WINOPT)
+    IF (WINOPT AND COMPILER_OPTIONS STREQUAL "Intel")
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_TESTING "${CMAKE_Fortran_FLAGS_DEBUG}"
             Fortran REQUIRED "/O3" # Intel Windows
         )

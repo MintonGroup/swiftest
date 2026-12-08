@@ -31,7 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         # Linux wheels are built inside manylinux containers, so the runner's Ubuntu version does not matter.
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
 
     steps:
       - uses: actions/checkout@v7
@@ -58,6 +58,13 @@ jobs:
           mkdir -p build/deps/prefix
           echo "CIBW_CONTAINER_ENGINE=docker; create_args: --volume ${GITHUB_WORKSPACE}/build/deps/prefix:/opt/swiftest-deps" >> "$GITHUB_ENV"
 
+      # CPython extensions and C libraries on Windows must be built with MSVC; configure its x64 toolchain on PATH.
+      - name: Configure MSVC developer environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Build and test wheels
         uses: pypa/cibuildwheel@v4.3.5
 
@@ -74,6 +81,117 @@ jobs:
           name: cibw-wheels-${{ matrix.os }}-${{ strategy.job-index }}
           path: ./wheelhouse/*.whl
           retention-days: 7
+
+      - name: Benchmark cp313 x86_64 wheel and test Windows OpenMP coexistence
+        if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          wheels=(wheelhouse/swiftest-*-cp313-cp313-*.whl)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            echo "Expected one cp313 wheel in wheelhouse/, found: ${wheels[*]:-none}" >&2
+            ls -la wheelhouse >&2
+            exit 1
+          fi
+          WHEEL="${wheels[0]}"
+          echo "Inspecting ${WHEEL}"
+          python3 -m venv "$RUNNER_TEMP/bench-venv" 2>/dev/null || python -m venv "$RUNNER_TEMP/bench-venv"
+          if [ -x "$RUNNER_TEMP/bench-venv/Scripts/python.exe" ]; then
+            VPY="$RUNNER_TEMP/bench-venv/Scripts/python.exe"
+            VBIN="$RUNNER_TEMP/bench-venv/Scripts"
+          else
+            VPY="$RUNNER_TEMP/bench-venv/bin/python"
+            VBIN="$RUNNER_TEMP/bench-venv/bin"
+          fi
+          "$VPY" -m pip install --upgrade pip
+          "$VPY" -m pip install "${WHEEL}" scikit-learn
+
+          "$VPY" - "${WHEEL}" "${RUNNER_OS}" "${VBIN}" <<'PY'
+          import os, pathlib, re, subprocess, sys, tempfile, textwrap, time, zipfile
+          import numpy as np
+
+          wheel_path, runner_os, vbin = sys.argv[1], sys.argv[2], sys.argv[3]
+          size_mib = os.path.getsize(wheel_path) / (1024 * 1024)
+          with zipfile.ZipFile(wheel_path) as zf:
+              binaries = [n for n in zf.namelist() if n.endswith((".dll", ".pyd", ".so", ".dylib", ".exe"))]
+          print(f"Wheel size: {size_mib:.2f} MiB; bundled binaries ({len(binaries)}): {binaries}")
+
+          # Gate 5: test importing and running OpenMP routines with scikit-learn in both import orders (without KMP_DUPLICATE_LIB_OK).
+          sklearn_block = textwrap.dedent("""\
+              from sklearn.cluster import KMeans
+              rng = np.random.default_rng(42)
+              X = rng.normal(size=(2000, 16))
+              KMeans(n_clusters=8, n_init=4, random_state=0).fit(X)
+          """)
+          swiftest_block = textwrap.dedent("""\
+              import swiftest
+              with tempfile.TemporaryDirectory() as d:
+                  sim = swiftest.Simulation(simdir=d, integrator="symba", tstart=0.0, tstop=0.02, dt=0.01, tstep_out=0.02, init_cond_format="XV", output_format="XV", verbose=False)
+                  sim.add_solar_system_body("Sun")
+                  r = np.linspace(1.0, 40.0, 250)
+                  sim.add_body(name=[f"P{i:04d}" for i in range(250)], rh=np.column_stack([r, np.zeros(250), np.zeros(250)]), vh=np.column_stack([np.zeros(250), 6.28 / np.sqrt(r), np.zeros(250)]), Gmass=np.full(250, 1e-8), radius=np.full(250, 1e-6))
+                  sim.run()
+                  log_txt = (pathlib.Path(d) / "swiftest.log").read_text()
+                  m = re.search(r"Number of threads\\s*=\\s*(\\d+)", log_txt)
+                  assert m and int(m.group(1)) >= 2, f"Expected multi-threaded OpenMP run, got log: {log_txt}"
+          """)
+          env = os.environ.copy()
+          env.pop("KMP_DUPLICATE_LIB_OK", None)
+          env["OMP_NUM_THREADS"] = "4"
+          env["HDF5_USE_FILE_LOCKING"] = "FALSE"
+          for label, b1, b2 in [("sklearn_then_swiftest", sklearn_block, swiftest_block), ("swiftest_then_sklearn", swiftest_block, sklearn_block)]:
+              code = "import pathlib, re, tempfile, numpy as np\n" + b1 + "\n" + b2 + "\nprint('COEXIST_OK')\n"
+              res = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+              if res.returncode != 0:
+                  raise RuntimeError(f"{label} failed (rc={res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+              print(f"OpenMP coexistence ({label}): OK")
+
+          # Verify installed CLI executable works in a clean environment (outside cibuildwheel PATH).
+          import swiftest
+          with tempfile.TemporaryDirectory() as d:
+              sim = swiftest.Simulation(simdir=d, integrator="whm", tstart=0.0, tstop=0.1, dt=0.05, tstep_out=0.1, init_cond_format="XV", output_format="XV", verbose=False)
+              sim.add_solar_system_body("Sun")
+              sim.add_body(name=["P1"], rh=[[1.0, 0.0, 0.0]], vh=[[0.0, 6.28, 0.0]], Gmass=[1e-6], radius=[1e-5])
+              sim.save()
+              cli_exe = str(pathlib.Path(vbin) / ("swiftest.exe" if os.name == "nt" else "swiftest"))
+              res = subprocess.run([cli_exe, "whm", "param.in", "quiet"], cwd=d, env=env, capture_output=True, text=True)
+              if res.returncode != 0:
+                  raise RuntimeError(f"CLI check failed (rc={res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+              print("Standalone CLI check: OK")
+
+          # Gate 4: benchmark 1-thread WHM (4 pl + 200 tp, 1000 steps) and 4-thread SyMBA (250 pl, 20 steps).
+          os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
+          rng = np.random.default_rng(123)
+          whm_times = []
+          for _ in range(3):
+              with tempfile.TemporaryDirectory() as d:
+                  os.environ["OMP_NUM_THREADS"] = "1"
+                  sim = swiftest.Simulation(simdir=d, integrator="whm", tstart=0.0, tstop=50.0, dt=0.05, tstep_out=50.0, init_cond_format="XV", output_format="XV", verbose=False)
+                  sim.add_solar_system_body("Sun")
+                  r_pl = np.array([5.2, 9.5, 19.2, 30.1])
+                  sim.add_body(name=["J", "S", "U", "N"], rh=np.column_stack([r_pl, np.zeros(4), np.zeros(4)]), vh=np.column_stack([np.zeros(4), 6.283185 / np.sqrt(r_pl), np.zeros(4)]), Gmass=[9.5e-4, 2.8e-4, 4.4e-5, 5.1e-5])
+                  r_tp = rng.uniform(2.0, 4.0, 200)
+                  sim.add_body(name=[f"TP{i:03d}" for i in range(200)], rh=np.column_stack([r_tp, np.zeros(200), np.zeros(200)]), vh=np.column_stack([np.zeros(200), 6.283185 / np.sqrt(r_tp), np.zeros(200)]))
+                  sim.save()
+                  t0 = time.perf_counter()
+                  swiftest.core.driver("whm", str(pathlib.Path(d) / "param.in"), "quiet")
+                  whm_times.append(time.perf_counter() - t0)
+
+          symba_times = []
+          for _ in range(3):
+              with tempfile.TemporaryDirectory() as d:
+                  os.environ["OMP_NUM_THREADS"] = "4"
+                  sim = swiftest.Simulation(simdir=d, integrator="symba", tstart=0.0, tstop=0.2, dt=0.01, tstep_out=0.2, init_cond_format="XV", output_format="XV", verbose=False)
+                  sim.add_solar_system_body("Sun")
+                  r = np.linspace(1.0, 40.0, 250)
+                  sim.add_body(name=[f"P{i:04d}" for i in range(250)], rh=np.column_stack([r, np.zeros(250), np.zeros(250)]), vh=np.column_stack([np.zeros(250), 6.283185 / np.sqrt(r), np.zeros(250)]), Gmass=np.full(250, 1e-8), radius=np.full(250, 1e-6))
+                  sim.save()
+                  t0 = time.perf_counter()
+                  swiftest.core.driver("symba", str(pathlib.Path(d) / "param.in"), "quiet")
+                  symba_times.append(time.perf_counter() - t0)
+
+          print(f"BENCHMARK ({runner_os}): WHM_1T={np.median(whm_times):.4f}s, SYMBA_OMP={np.median(symba_times):.4f}s")
+          PY
 
   # macOS wheels are built on macos-latest (macOS 26) with MACOSX_DEPLOYMENT_TARGET=14.0. GitHub retired its macos-14
   # runners in November 2026, so macos-15 is the oldest hosted macOS available to verify that the wheels install and run

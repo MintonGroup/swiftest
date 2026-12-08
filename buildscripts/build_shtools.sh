@@ -23,8 +23,9 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 PREFIX="${PREFIX:-${ROOT_DIR}/build/deps/prefix}"
 WORK_DIR="${SWIFTEST_DEPS_WORK_DIR:-${PREFIX}/_shtools_work}"
-NPROC="$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)"
+NPROC="$(nproc 2> /dev/null || getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)"
 FC="${FC:-gfortran}"
+OS="$(uname -s)"
 
 die() {
     printf 'build_shtools.sh: %s\n' "$*" >&2
@@ -75,9 +76,24 @@ case "${FC_BASENAME}" in
 esac
 
 printf '==> Building SHTOOLS %s with FC=%s\n' "${SHTOOLS_VERSION}" "${FC}"
-make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" fortran
-make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" OPENMPFLAGS="${omp_flags}" fortran-mp
-
-mkdir -p "${PREFIX}/lib" "${PREFIX}/include"
-cp lib/libSHTOOLS.a lib/libSHTOOLS-mp.a "${PREFIX}/lib/"
-cp include/*.mod include/*.h "${PREFIX}/include/"
+case "${OS}" in
+    MINGW* | MSYS* | CYGWIN*)
+        PREFIX_CMAKE="$(cygpath -m "${PREFIX}")"
+        FC_CMAKE="$(cygpath -m "${FC}" 2> /dev/null || echo "${FC}")"
+        cp "${SCRIPT_DIR}/shtools/CMakeLists.txt" ./CMakeLists.txt
+        cmake -G Ninja -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${PREFIX_CMAKE}" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_Fortran_COMPILER="${FC_CMAKE}"
+        cmake --build build --config Release --parallel "${NPROC}"
+        cmake --install build --config Release
+        ;;
+    *)
+        make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" fortran
+        make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" OPENMPFLAGS="${omp_flags}" fortran-mp
+        mkdir -p "${PREFIX}/lib" "${PREFIX}/include"
+        cp lib/libSHTOOLS.a lib/libSHTOOLS-mp.a "${PREFIX}/lib/"
+        cp include/*.mod include/*.h "${PREFIX}/include/"
+        ;;
+esac

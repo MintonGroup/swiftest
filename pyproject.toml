@@ -78,6 +78,7 @@ sdist.include = [
     "swiftest/*.pyx",
     "swiftest/*.h",
     "buildscripts/*.sh",
+    "buildscripts/shtools/CMakeLists.txt",
     "cmake/Modules/*.cmake",
     "examples/Basic/Basic_Simulation/*.py",
     "examples/Basic/escape_from_the_solar_system/*.py",
@@ -150,6 +151,10 @@ test-command = "pytest -v -n auto --maxprocesses 4 --dist worksteal {package}/te
 select = "cp313-macosx_*"
 test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
 
+[[tool.cibuildwheel.overrides]]
+select = "cp313-win_*"
+test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
+
 [tool.cibuildwheel.macos.environment]
 # All Python versions share one CMake build directory, which overrides build-dir in [tool.scikit-build]. The Fortran
 # library does not depend on the Python version, so it is compiled for the first wheel only; later wheels rebuild just
@@ -214,9 +219,29 @@ before-all = [
     "buildscripts/build_wheel_deps.sh",
 ]
 
+[tool.cibuildwheel.windows.environment]
+# One shared CMake build directory across Python versions; Fortran is compiled once on the first wheel.
+SKBUILD_BUILD_DIR="build/cibw-windows-AMD64"
+CMAKE_GENERATOR="Ninja"
+PREFIX='$(python -c "import pathlib; print(pathlib.Path.cwd().as_posix())")/build/deps/prefix'
+FLANG_ROOT="C:/flang"
+CMAKE_PREFIX_PATH="${PREFIX}"
+HDF5_ROOT="${PREFIX}"
+NETCDF_FORTRAN_HOME="${PREFIX}"
+FFTW3_HOME="${PREFIX}"
+SHTOOLS_HOME="${PREFIX}"
+FC="C:/flang/Library/bin/flang.exe"
+F77="${FC}"
+F95="${FC}"
+FFLAGS="-D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll"
+PATH='C:/flang/Library/bin;${PREFIX}/bin;$PATH'
+OMP_NUM_THREADS="1"
+HDF5_USE_FILE_LOCKING="FALSE"
+
 [tool.cibuildwheel.windows]
+before-all = "bash buildscripts/build_wheel_deps.sh"
 before-build = "pip install delvewheel"
-repair-wheel-command = "delvewheel repair --ignore-existing -w {dest_dir} {wheel}"
+repair-wheel-command = 'delvewheel repair --ignore-existing --analyze-existing-exes --add-path "%PREFIX%/bin;C:/flang/Library/bin" -w {dest_dir} {wheel}'
 
 [tool.pytest.ini_options]
 markers = [

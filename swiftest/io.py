@@ -1725,14 +1725,13 @@ def swift2swiftest(
         if cbname == "":
             cbname = "cb.swiftest.in"
 
-    with tempfile.NamedTemporaryFile() as pltmp:
-        pltmpname = pltmp.name
-        with tempfile.NamedTemporaryFile() as tptmp:
-            tptmpname = tptmp.name
+    with tempfile.TemporaryDirectory() as tmpdir:
+        pltmpname = str(Path(tmpdir) / "pl.tmp")
+        tptmpname = str(Path(tmpdir) / "tp.tmp")
 
-            swifter_param = swift2swifter(swift_param, pltmpname, tptmpname, conversion_questions)
-            swiftest_param = swifter2swiftest(swifter_param, plname, tpname, cbname, conversion_questions)
-            swiftest_param["! VERSION"] = "Swiftest parameter file converted from Swift"
+        swifter_param = swift2swifter(swift_param, pltmpname, tptmpname, conversion_questions)
+        swiftest_param = swifter2swiftest(swifter_param, plname, tpname, cbname, conversion_questions)
+        swiftest_param["! VERSION"] = "Swiftest parameter file converted from Swift"
     return swiftest_param
 
 
