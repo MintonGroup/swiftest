@@ -236,7 +236,7 @@ FC="C:/flang/Library/bin/flang.exe"
 F77="${FC}"
 F95="${FC}"
 FFLAGS="-D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll"
-PATH='${PREFIX}/bin;C:/flang/Library/bin;$PATH'
+PATH='C:/flang/Library/bin;$PATH'
 OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 

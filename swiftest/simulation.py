@@ -4507,11 +4507,13 @@ class Simulation:
 
         if dask:
             ds = xr.open_mfdataset(enc_file, engine=io.dask_netcdf_engine(), mask_and_scale=False)
+            enc_close = ds._close
+            self.encounters = io.process_netcdf_input(ds, self.param)
         else:
+            enc_close = None
             with xr.open_dataset(enc_file, mask_and_scale=False) as ds:
                 ds.load()
-        self.encounters = io.process_netcdf_input(ds, self.param)
-        ds.close()
+                self.encounters = io.process_netcdf_input(ds, self.param)
 
         # Remove any overlapping time values
         tgood, tid = np.unique(self.encounters.time, return_index=True)
@@ -4519,6 +4521,8 @@ class Simulation:
         # Remove any NaN values
         tgood = self.encounters.time.where(~np.isnan(self.encounters.time), drop=True).values
         self.encounters = self.encounters.sel(time=tgood)
+        if enc_close is not None:
+            self.encounters.set_close(enc_close)
 
         return
 
@@ -4549,12 +4553,11 @@ class Simulation:
 
         if dask:
             ds = xr.open_mfdataset(col_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
+            self.collisions = io.process_netcdf_input(ds, self.param)
         else:
             with xr.open_dataset(col_file, mask_and_scale=False) as ds:
                 ds.load()
-
-        self.collisions = io.process_netcdf_input(ds, self.param)
-        ds.close()
+                self.collisions = io.process_netcdf_input(ds, self.param)
 
         return
 
@@ -4584,12 +4587,11 @@ class Simulation:
 
         if dask:
             ds = xr.open_mfdataset(self.ring_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
+            self.ring = io.process_netcdf_input(ds, self.param)
         else:
             with xr.open_dataset(self.ring_file, mask_and_scale=False) as ds:
                 ds.load()
-
-        self.ring = io.process_netcdf_input(ds, self.param)
-        ds.close()
+                self.ring = io.process_netcdf_input(ds, self.param)
 
         return
 
@@ -4804,7 +4806,9 @@ class Simulation:
             if len(self.data) == 0:
                 self.data = self.init_cond.copy(deep=True)
             else:
+                old_init_cond = self.init_cond
                 self.init_cond = self.data.isel(time=[framenum]).copy(deep=True)
+                old_init_cond.close()
             self._scrub_init_cond()
 
         if codename == "Swiftest":
@@ -4838,6 +4842,19 @@ class Simulation:
             )
         return
 
+    def close(self) -> None:
+        """Close any open NetCDF file handles held by xarray datasets on this Simulation."""
+        for attr in ("data", "init_cond", "encounters", "collisions", "ring"):
+            ds = getattr(self, attr, None)
+            if ds is not None and hasattr(ds, "close"):
+                ds.close()
+
+    def __enter__(self) -> Simulation:
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+
     def clean(self, deep: bool = False, **kwargs) -> None:
         """
         Cleans up simulation directory by deleting old files (dump, logs, and output files).
@@ -4854,9 +4871,14 @@ class Simulation:
         None
         """
         verbose = kwargs.pop("verbose", self.verbose)
+        if getattr(self, "encounters", None) is not None:
+            self.encounters.close()
+        if getattr(self, "collisions", None) is not None:
+            self.collisions.close()
         self.encounters = SwiftestDataset()
         self.collisions = SwiftestDataset()
         if deep:
+            self.close()
             if verbose and self.simdir.exists():
                 print(f"Removing simulation directory {self.simdir}")
             shutil.rmtree(self.simdir, ignore_errors=True)
@@ -4867,15 +4889,19 @@ class Simulation:
             return
         else:
             self.init_cond.load()
+            self.init_cond.close()
             if self.integrator == "ringmoons":
                 self.ring.load()
+                self.ring.close()
 
         # Clean out data structure and reset it to initial conditions
+        old_data = self.data
         if "time" in self.data:
             self.data = self.data.isel(time=[0])
         else:
             self.data = self.init_cond.copy(deep=True)
         self.data.load()
+        old_data.close()
 
         if verbose:
             print(f"Cleaning up simulation directory {self.simdir} of old output files.")

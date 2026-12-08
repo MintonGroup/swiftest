@@ -42,14 +42,19 @@ Pre-built binary wheels are published for Python 3.11–3.15 on the following pl
 
 - **macOS:** macOS 14 (Sonoma) and newer on Apple Silicon (``arm64``)
 - **Linux:** ``manylinux_2_28`` (glibc 2.28+, such as Ubuntu 20.04+, Debian 11+, RHEL/AlmaLinux/Rocky 8+, and Fedora) on ``x86_64`` and ``aarch64``
+- **Windows:** Windows 10/11 and Windows Server 2022+ on ``x86_64`` (``win_amd64``)
 
-*(Windows pre-built wheels are planned for an upcoming release.)* On unsupported platforms or architectures, ``pip install swiftest`` builds from the source distribution using the instructions below.
+On unsupported platforms or architectures, ``pip install swiftest`` builds from the source distribution using the instructions below.
+
+.. note::
+
+   **OpenMP runtime coexistence on Windows:** Windows wheels bundle LLVM's OpenMP runtime (``libomp``) with mangled DLL names inside ``swiftest.libs/`` via ``delvewheel``, and work alongside ``scikit-learn`` out of the box. If a workflow loads Swiftest in the same Python process as another package that ships an unmangled Intel/LLVM OpenMP runtime (such as certain MKL or PyTorch distributions) and triggers an ``OMP: Error #15`` duplicate-initialization abort, set ``KMP_DUPLICATE_LIB_OK=TRUE`` in your environment before starting Python.
 
 
 Building Swiftest from source
 -----------------------------
 
-If you are on a platform without pre-built wheels, or wish to compile Swiftest specifically for your host CPU architecture (which can improve performance over the generic-CPU wheels), you can build from source on Linux or macOS.
+If you are on a platform without pre-built wheels, or wish to compile Swiftest specifically for your host CPU architecture (which can improve performance over the generic-CPU wheels), you can build from source on Linux, macOS, or Windows.
 
 You can obtain the latest version of Swiftest from the GitHub `repository <https://github.com/MintonGroup/swiftest>`__, or as a source tarball from `releases <https://github.com/MintonGroup/swiftest/releases>`__.
 
@@ -58,9 +63,9 @@ Required Dependencies
 
 Building Swiftest from source requires:
 
-- **Compilers and build tools:** C, C++, and Modern Fortran compilers (``gfortran`` 12+ or Intel Fortran), `CMake <https://cmake.org/>`__ 3.23.1+, and Ninja (recommended) or Make.
-- **BLAS and LAPACK:** Apple's built-in Accelerate framework is used automatically on macOS; OpenBLAS (``openblas`` / ``lapack``) is used on Linux.
-- **OpenMP:** Provided by your Fortran compiler (e.g., ``libgomp`` with ``gfortran``) for multi-threaded parallelization.
+- **Compilers and build tools:** C, C++, and Modern Fortran compilers (``gfortran`` 12+, LLVM ``flang`` 20+, or Intel Fortran ``ifx``), `CMake <https://cmake.org/>`__ 3.23.1+, and Ninja (recommended) or Make.
+- **BLAS and LAPACK:** Apple's built-in Accelerate framework is used automatically on macOS; OpenBLAS (``openblas`` / ``lapack``) is used on Linux and Windows.
+- **OpenMP:** Provided by your Fortran compiler (e.g., ``libgomp`` with ``gfortran``, ``libomp`` with LLVM ``flang``, or ``libiomp5`` with Intel ``ifx``) for multi-threaded parallelization.
 - **NetCDF-Fortran, NetCDF-C, HDF5, and zlib:** Swiftest stores initial conditions and simulation outputs in `NetCDF <https://docs.unidata.ucar.edu/netcdf-fortran/current/>`__ / `HDF5 <https://www.hdfgroup.org/solutions/hdf5>`__ format. ``netcdf-fortran`` **must** be compiled with the same Fortran compiler used to build Swiftest so that Fortran ``.mod`` files are compatible.
 - **FFTW3 and SHTOOLS:** Central body gravitational harmonics use FFTW3 and the `SHTOOLS library <https://shtools.github.io/SHTOOLS/>`__. If SHTOOLS is not already installed, Swiftest's CMake configuration automatically downloads and builds it from source via ``buildscripts/build_shtools.sh``. Optionally, the ``pyshtools`` Python package (``pip install swiftest[pyshtools]``) may be installed to compute spherical harmonic coefficients when generating initial conditions.
 
@@ -86,6 +91,8 @@ Swiftest provides ``buildscripts/build_wheel_deps.sh``, the same script CI uses 
      sudo dnf install gcc gcc-c++ gcc-gfortran cmake ninja-build curl openblas-devel
 
 - **macOS:** Install the Xcode Command Line Tools (``xcode-select --install``), ``cmake``, and ``gfortran`` 14.2 from `gfortran-for-macOS <https://github.com/fxcoudert/gfortran-for-macOS>`__ (or set ``FC`` to your preferred ``gfortran`` binary). BLAS and LAPACK are provided by macOS's Accelerate framework.
+
+- **Windows (x64):** Open an **x64 Native Tools Command Prompt for VS** (with MSVC ``cl.exe``, ``cmake``, and ``ninja`` on ``PATH``) and launch Git Bash, with conda-forge's ``flang_win-64`` and ``llvm-openmp-fortran`` installed in ``C:/flang`` (or set ``FC`` and ``FLANG_ROOT``). ``build_wheel_deps.sh`` downloads prebuilt OpenBLAS and compiles the C/Fortran dependency stack with MSVC and LLVM Flang.
 
 **Build the native dependencies:**
 
@@ -228,8 +235,7 @@ To see a list of all possible options available to CMake
 
    cmake -B build -S . -LA
 
-The Swiftest executable, called ``swiftest`` as well as the shared library, either ``libswiftest.so`` or ``libswiftest.dylib``, 
-depending on your platform, should now be created in the ``build/bin/`` directory. You can also install the it into your system by running
+The Swiftest executable (``swiftest`` or ``swiftest.exe``) as well as the shared library (``libswiftest.so``, ``libswiftest.dylib``, or ``swiftest.dll``, depending on your platform) should now be created in the ``build/bin/`` directory. You can also install it into your system by running
 
 .. code-block:: bash
 
