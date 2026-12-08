@@ -50,8 +50,10 @@ jobs:
 
       - name: Install LLVM Flang toolchain via micromamba
         run: |
-          curl -fsSL --retry 5 https://micro.mamba.pm/api/micromamba/linux-64/latest \
-            | tar -xj -C /usr/local/bin --strip-components=1 bin/micromamba
+          curl -fsSL --retry 5 -o /usr/local/bin/micromamba \
+            https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-linux-64
+          echo "701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd  /usr/local/bin/micromamba" | sha256sum -c -
+          chmod +x /usr/local/bin/micromamba
           micromamba create -y -p /opt/flang -c conda-forge --override-channels \
             "flang_linux-64>=19" \
             "clang_linux-64>=19" \
