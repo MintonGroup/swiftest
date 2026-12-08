@@ -15,6 +15,7 @@ import functools
 import gzip
 import json
 import os
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlencode
@@ -28,8 +29,14 @@ _ORIG_BASEQUERY_REQUEST = BaseQuery._request
 
 
 def _canonical_key(method: str, url: str, params: dict | None) -> str:
-    items = sorted((str(k), str(v)) for k, v in (params or {}).items())
-    return f"{method.upper()} {url}?{urlencode(items)}"
+    normalized = []
+    for k, v in (params or {}).items():
+        ks, vs = str(k), str(v)
+        if ks in {"START_TIME", "STOP_TIME"}:
+            vs = re.sub(r"(T\d{2}:\d{2}:\d{2})\.\d+", r"\1", vs)
+        normalized.append((ks, vs))
+    normalized.sort()
+    return f"{method.upper()} {url}?{urlencode(normalized)}"
 
 
 @functools.lru_cache(maxsize=1)
