@@ -75,8 +75,9 @@ module globals
    character(*), parameter :: SEED_TYPE_NAME = "Ringmoons Seed"
 
    ! OpenMP Parameters
-   integer(I4B)            :: nthreads = 1 !! Number of OpenMP threads
-   integer(I4B), parameter :: NTHERSHOLD = 1000 !! Threshold value for OpenMP loop parallelization
+   integer(I4B)            :: nthreads = 1            !! Number of OpenMP threads
+   integer(I8B), parameter :: NTHRESHOLD = 2500_I8B   !! Characteristic interaction-pair work unit W0 for OpenMP thread scaling
+   integer(I8B), parameter :: NPL_TP_OMP_MIN = 8_I8B  !! Minimum npl before pl-tp interactions contribute net OpenMP speedup
 
    integer(I4B), parameter :: SUCCESS =  0 !! Symbolic name for function return/flag code for success
    integer(I4B), parameter :: FAILURE = -1 !! Symbolic name for function return/flag code for failure

@@ -2278,6 +2278,18 @@ module swiftest
             !! Index array of bodies to reset
       end subroutine swiftest_util_reset_kinship_pl
 
+      pure module function swiftest_util_get_omp_threads(nbody_system, param, max_threads) result(nt)
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in) :: param
+            !! Current run configuration parameters
+         integer(I4B),                 intent(in) :: max_threads
+            !! Caller's maximum available OpenMP threads
+         integer(I4B)                             :: nt
+            !! Optimal OpenMP thread count in [1, max_threads]
+      end function swiftest_util_get_omp_threads
+
    end interface
 
 
