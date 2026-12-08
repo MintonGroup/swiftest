@@ -368,7 +368,7 @@ contains
         ! Internals
         integer(I4B) :: i, j, idslot, old_mode, tmp
         integer(I4B), dimension(:), allocatable   :: ind
-        real(DP), dimension(:), allocatable       :: mu,a, e, inc, capom, omega, capm
+        real(DP), dimension(:), allocatable       :: mu,a, e, inc, capom, omega, capm, f
         real(DP), dimension(:,:), allocatable     :: rh, vh, pvh
         real(DP) :: rtmp
         character(len=NAMELEN) :: charstring
@@ -385,7 +385,7 @@ contains
             if (n == 0) return
             ! Seeds have no true orbital elements, but we can fill in the blanks so that we have something to use if we want to 
             ! convert between cartesian and orbital element
-            allocate(a(n),e(n),inc(n),capom(n),omega(n),capm(n),mu(n))
+            allocate(a(n),e(n),inc(n),capom(n),omega(n),capm(n),f(n),mu(n))
             allocate(rh(NDIM,n),vh(NDIM,n))
             a(1:n) = self%a(1:n)
             mu(1:n) = self%mu(1:n)
@@ -397,6 +397,8 @@ contains
             capom(:) = capom(:) * 360.0_DP
             omega(:) = omega(:) * 360.0_DP
             capm(:) = capm(:) * 360.0_DP
+            ! Seeds are circular (e = 0), so the true anomaly equals the mean anomaly
+            f(:) = capm(:)
 #ifdef DOCONLOC
             do concurrent (i = 1:n) shared(mu, a, e, inc, capom, omega, capm, rh, vh)
 #else
@@ -480,12 +482,12 @@ contains
                     rtmp = mod(capm(j)+rtmp, 360.0_DP)
                     call netcdf_io_check( nf90_put_var(nc%id, nc%lam_varid, rtmp, start=[idslot, tslot]), &
                                     "ringmoons_io_write_frame_seed nf90_put_var body lam_varid"  ) 
-                    call netcdf_io_check( nf90_put_var(nc%id, nc%f_varid, capm(j), start=[idslot, tslot]), &
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%f_varid, f(j), start=[idslot, tslot]), &
                                     "ringmoons_io_write_frame_seed nf90_put_var body f_varid"  ) 
                 end if
 
             end do
-            deallocate(mu,a,e,inc,capom,omega,capm)
+            deallocate(mu,a,e,inc,capom,omega,capm,f)
             deallocate(rh,vh)
             if (param%lgr) deallocate(pvh)
 
