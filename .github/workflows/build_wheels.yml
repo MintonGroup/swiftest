@@ -49,6 +49,8 @@ jobs:
         with:
           path: build/deps/prefix
           key: wheel-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('buildscripts/build_wheel_deps.sh', '.github/workflows/build_wheels.yml', 'pyproject.toml') }}
+          restore-keys: |
+            wheel-deps-${{ runner.os }}-${{ runner.arch }}-
 
       # Linux wheels are built in a container, where the dependencies live in /opt/swiftest-deps (PREFIX in
       # pyproject.toml). Mounting the cached directory there lets the container use it and write back to it.
@@ -82,6 +84,12 @@ jobs:
           path: ./wheelhouse/*.whl
           retention-days: 7
 
+      - name: Set up Python 3.13 for wheel benchmark and coexistence checks
+        if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
       - name: Benchmark cp313 x86_64 wheel and test Windows OpenMP coexistence
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
         shell: bash
@@ -95,7 +103,7 @@ jobs:
           fi
           WHEEL="${wheels[0]}"
           echo "Inspecting ${WHEEL}"
-          python3 -m venv "$RUNNER_TEMP/bench-venv" 2>/dev/null || python -m venv "$RUNNER_TEMP/bench-venv"
+          python -m venv "$RUNNER_TEMP/bench-venv"
           if [ -x "$RUNNER_TEMP/bench-venv/Scripts/python.exe" ]; then
             VPY="$RUNNER_TEMP/bench-venv/Scripts/python.exe"
             VBIN="$RUNNER_TEMP/bench-venv/Scripts"

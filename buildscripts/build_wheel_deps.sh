@@ -110,7 +110,10 @@ if [ "${IS_WINDOWS}" -eq 1 ]; then
     FC_POSIX="$(cygpath -u "${FC}")"
     FC_CMAKE="$(cygpath -m "${FC}")"
     export PATH="${PREFIX_POSIX}/bin:${FLANG_ROOT_POSIX}/Library/bin:${PATH}"
-    export FFLAGS="-D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll ${FFLAGS:-}"
+    case " ${FFLAGS:-} " in
+        *" -fms-runtime-lib=dll "*) ;;
+        *) export FFLAGS="-D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll ${FFLAGS:-}" ;;
+    esac
 else
     CC="${CC:-cc}"
     FC="${FC:-gfortran}"
@@ -192,6 +195,11 @@ cmake_build() {
         "$@"
     cmake --build build --config Release --parallel "${NPROC}"
     cmake --install build --config Release
+    if [ "${IS_WINDOWS}" -eq 1 ]; then
+        # MSVC builds of HDF5 / netCDF-C export raw "/utf-8" in INTERFACE_COMPILE_OPTIONS, which leaks to downstream
+        # Fortran targets (netcdff, swiftest) where GNU-style flang.exe treats "/utf-8" as an input filename.
+        find "${PREFIX_POSIX}" -name '*.cmake' -exec sed -i -E 's|([";])/utf-8([";])|\1$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>\2|g' {} +
+    fi
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
