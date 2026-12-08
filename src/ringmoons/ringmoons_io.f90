@@ -368,7 +368,7 @@ contains
         ! Internals
         integer(I4B) :: i, j, idslot, old_mode, tmp
         integer(I4B), dimension(:), allocatable   :: ind
-        real(DP), dimension(:), allocatable       :: mu,a, e, inc, capom, omega, capm, f
+        real(DP), dimension(:), allocatable       :: mu,a, e, inc, capom, omega, capm, f, cape
         real(DP), dimension(:,:), allocatable     :: rh, vh, pvh
         real(DP) :: rtmp
         character(len=NAMELEN) :: charstring
@@ -382,10 +382,14 @@ contains
             call netcdf_io_check( nf90_put_var(nc%id, nc%nseed_varid, n, start=[tslot]), &
                                     "ringmoons_io_write_frame_seed nf90_put_var nseed_varid"  )
 
-            if (n == 0) return
+            if (n == 0) then
+                call netcdf_io_check( nf90_set_fill(nc%id, old_mode, tmp), &
+                                      "ringmoons_io_write_frame_seed nf90_set_fill old_mode" )
+                return
+            end if
             ! Seeds have no true orbital elements, but we can fill in the blanks so that we have something to use if we want to 
             ! convert between cartesian and orbital element
-            allocate(a(n),e(n),inc(n),capom(n),omega(n),capm(n),f(n),mu(n))
+            allocate(a(n),e(n),inc(n),capom(n),omega(n),capm(n),f(n),cape(n),mu(n))
             allocate(rh(NDIM,n),vh(NDIM,n))
             a(1:n) = self%a(1:n)
             mu(1:n) = self%mu(1:n)
@@ -397,8 +401,9 @@ contains
             capom(:) = capom(:) * 360.0_DP
             omega(:) = omega(:) * 360.0_DP
             capm(:) = capm(:) * 360.0_DP
-            ! Seeds are circular (e = 0), so the true anomaly equals the mean anomaly
+            ! Seeds are circular (e = 0), so the true and eccentric anomalies equal the mean anomaly
             f(:) = capm(:)
+            cape(:) = capm(:)
 #ifdef DOCONLOC
             do concurrent (i = 1:n) shared(mu, a, e, inc, capom, omega, capm, rh, vh)
 #else
@@ -484,14 +489,45 @@ contains
                                     "ringmoons_io_write_frame_seed nf90_put_var body lam_varid"  ) 
                     call netcdf_io_check( nf90_put_var(nc%id, nc%f_varid, f(j), start=[idslot, tslot]), &
                                     "ringmoons_io_write_frame_seed nf90_put_var body f_varid"  ) 
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%cape_varid, cape(j), start=[idslot, tslot]), &
+                                    "ringmoons_io_write_frame_seed nf90_put_var body cape_varid"  ) 
+                end if
+
+                ! Seeds have no spin, tides or Yarkovsky properties. The file is written without fill values, so write 0 for
+                ! them, as Swiftest does for test particles, instead of leaving whatever was in the file.
+                if (param%lrotation) then
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%Ip_varid, [0.0_DP,0.0_DP,0.0_DP], start=[1,idslot, tslot], &
+                                                        count=[NDIM,1,1]), &
+                                    "ringmoons_io_write_frame_seed nf90_put_var body Ip_varid"  )
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%rot_varid, [0.0_DP,0.0_DP,0.0_DP], start=[1,idslot, tslot], &
+                                                        count=[NDIM,1,1]), &
+                                    "ringmoons_io_write_frame_seed nf90_put_var body rot_varid"  )
+                end if
+                if (param%lyarkovsky) then
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%albedo_varid, 0.0_DP, start=[idslot, tslot]), &
+                                    "ringmoons_io_write_frame_seed nf90_put_var body albedo_varid"  )
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%emissivity_varid, 0.0_DP, start=[idslot, tslot]), &
+                                    "ringmoons_io_write_frame_seed nf90_put_var body emissivity_varid"  )
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%rot_k_varid, 0.0_DP, start=[idslot, tslot]), &
+                                    "ringmoons_io_write_frame_seed nf90_put_var body rot_k_varid"  )
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%gamma_varid, 0.0_DP, start=[idslot, tslot]), &
+                                    "ringmoons_io_write_frame_seed nf90_put_var body gamma_varid"  )
+                end if
+                if (param%ltides) then
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%k2_varid, 0.0_DP, start=[idslot, tslot]), &
+                                    "ringmoons_io_write_frame_seed nf90_put_var body k2_varid"  )
+                    call netcdf_io_check( nf90_put_var(nc%id, nc%Q_varid, 0.0_DP, start=[idslot, tslot]), &
+                                    "ringmoons_io_write_frame_seed nf90_put_var body Q_varid"  )
                 end if
 
             end do
-            deallocate(mu,a,e,inc,capom,omega,capm,f)
+            deallocate(mu,a,e,inc,capom,omega,capm,f,cape)
             deallocate(rh,vh)
             if (param%lgr) deallocate(pvh)
 
         end associate
+
+        call netcdf_io_check( nf90_set_fill(nc%id, old_mode, tmp), "ringmoons_io_write_frame_seed nf90_set_fill old_mode" )
 
         return
     end subroutine ringmoons_io_write_frame_seed
