@@ -167,7 +167,7 @@ contains
 
       !> Call allocation method for parent class
       call swiftest_util_setup_pl(self, n, param) 
-      if (n == 0) return
+      if (n < 0) return
 
       allocate(self%eta(n))
       allocate(self%muj(n))

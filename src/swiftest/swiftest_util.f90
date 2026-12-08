@@ -2070,6 +2070,8 @@ contains
       ! Internals
       integer(I4B) :: i, j
 
+      if (size(idx) == 0) return
+
       self%kin(idx(:))%parent = idx(:)
       self%kin(idx(:))%nchild = 0
       do j = 1, size(idx(:))
@@ -2084,8 +2086,8 @@ contains
    module subroutine swiftest_util_resize_arr_info(arr, nnew)
       !! author: David A. Minton
       !!
-      !! Resizes an array component of type character string. Array will only be resized if has previously been allocated. 
-      !! Passing nnew = 0 will deallocate.
+      !! Resizes an array component of particle info type. If nnew == 0, reallocates an allocated array to size 0 and leaves an
+      !! unallocated array unallocated.
       implicit none
       ! Arguments
       type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: arr  !! Array to resize
@@ -2096,11 +2098,7 @@ contains
       integer(I4B) :: nold !! Old size
 
       if (nnew < 0) return
-
-      if (nnew == 0) then
-         if (allocated(arr)) deallocate(arr)
-         return
-      end if
+      if (nnew == 0 .and. .not. allocated(arr)) return
       
       if (allocated(arr)) then
          nold = size(arr)
@@ -2111,10 +2109,12 @@ contains
       if (nnew == nold) return
       
       allocate(tmp(nnew))
-      if (nnew > nold) then
-         call swiftest_util_copy_particle_info_arr(arr(1:nold), tmp(1:nold))
-      else
-         call swiftest_util_copy_particle_info_arr(arr(1:nnew), tmp(1:nnew))
+      if (nold > 0 .and. nnew > 0) then
+         if (nnew > nold) then
+            call swiftest_util_copy_particle_info_arr(arr(1:nold), tmp(1:nold))
+         else
+            call swiftest_util_copy_particle_info_arr(arr(1:nnew), tmp(1:nnew))
+         end if
       end if
 
       call move_alloc(tmp, arr)
@@ -2126,8 +2126,8 @@ contains
    module subroutine swiftest_util_resize_arr_kin(arr, nnew)
       !! author: David A. Minton
       !!
-      !! Resizes an array component of type character string. Array will only be resized if has previously been allocated. 
-      !! Passing nnew = 0 will deallocate.
+      !! Resizes an array component of kinship type. If nnew == 0, reallocates an allocated array to size 0 and leaves an
+      !! unallocated array unallocated.
       implicit none
       ! Arguments
       type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: arr  !! Array to resize
@@ -2138,11 +2138,7 @@ contains
       integer(I4B) :: nold !! Old size
 
       if (nnew < 0) return
-
-      if (nnew == 0) then
-         if (allocated(arr)) deallocate(arr)
-         return
-      end if
+      if (nnew == 0 .and. .not. allocated(arr)) return
       
       if (allocated(arr)) then
          nold = size(arr)
@@ -2150,11 +2146,15 @@ contains
          nold = 0
       end if
 
+      if (nnew == nold) return
+
       allocate(tmp(nnew))
-      if (nnew > nold) then
-         tmp(1:nold) = arr(1:nold)
-      else
-         tmp(1:nnew) = arr(1:nnew)
+      if (nold > 0 .and. nnew > 0) then
+         if (nnew > nold) then
+            tmp(1:nold) = arr(1:nold)
+         else
+            tmp(1:nnew) = arr(1:nnew)
+         end if
       end if
       call move_alloc(tmp, arr)
 
@@ -2804,7 +2804,6 @@ contains
       call self%dealloc()
 
       self%nbody = n
-      if (n == 0) return
 
       allocate(swiftest_particle_info :: self%info(n))
       allocate(self%id(n))
@@ -2893,7 +2892,7 @@ contains
       !! Call allocation method for parent class
       !! The parent class here is the abstract swiftest_body class, so we can't use the type-bound procedure
       call swiftest_util_setup_body(self, n, param)
-      if (n == 0) return
+      if (n < 0) return
 
       allocate(self%mass(n))
       allocate(self%Gmass(n))
@@ -2960,7 +2959,7 @@ contains
       !! Call allocation method for parent class
       !! The parent class here is the abstract swiftest_body class, so we can't use the type-bound procedure
       call swiftest_util_setup_body(self, n, param)
-      if (n == 0) return
+      if (n < 0) return
 
       allocate(self%nplenc(n))
 
@@ -3422,16 +3421,14 @@ contains
       idx(:) = pack([(i, i = 1, nlist)], lspill_list)
       call swiftest_util_copy_particle_info_arr(keeps, discards, idx)
       if (ldestructive) then
+         allocate(tmp(nkeep))
          if (nkeep > 0) then
             deallocate(idx)
             allocate(idx(nkeep))
-            allocate(tmp(nkeep))
             idx(:) = pack([(i, i = 1, nlist)], .not. lspill_list)
             call swiftest_util_copy_particle_info_arr(keeps, tmp, idx)
-            call move_alloc(tmp, keeps)
-         else
-            deallocate(keeps)
          end if
+         call move_alloc(tmp, keeps)
       end if
 
       return
@@ -3471,13 +3468,9 @@ contains
 
       discards(:) = pack(keeps(1:nlist), lspill_list(1:nlist))
       if (ldestructive) then
-         if (nkeep > 0) then
-            allocate(tmp(nkeep))
-            tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
-            call move_alloc(tmp, keeps)
-         else
-            deallocate(keeps)
-         end if
+         allocate(tmp(nkeep))
+         if (nkeep > 0) tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
+         call move_alloc(tmp, keeps)
       end if
 
       return

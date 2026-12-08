@@ -415,7 +415,6 @@ contains
         call self%dealloc()
 
         self%nbody = n
-        if (n == 0) return
 
         allocate(self%id(n))
         allocate(swiftest_particle_info :: self%info(n))
