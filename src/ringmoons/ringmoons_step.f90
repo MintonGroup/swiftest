@@ -847,6 +847,11 @@ contains
         !! torque. The bodies' orbits are not changed here; pl%ring_kick applies apl and mpl to them at the end of the half-step.
         !! On the first call of a half-step (apl not allocated), apl and mpl are set from the bodies' osculating semimajor axes
         !! and masses. Their Gmass and mu are held fixed over the half-step (problem 15).
+        !! Only bound, prograde bodies whose semimajor axis is outside the central body interact with the ring, since the
+        !! ring physics treats every body like a seed on a circular, prograde, equatorial orbit. Prograde bodies outside the
+        !! ring still feel the tidal and Lindblad torques. Unbound and retrograde bodies are left to SyMBA: their apl and mpl
+        !! are not changed, so pl%ring_kick leaves them as they are, and their ringbin is set to -1. The bodies' orbits only
+        !! change in pl%ring_kick at the end of the half-step, so the same bodies are chosen in every sub-step and retry.
         implicit none
         ! Arguments
         class(ringmoons_pl),                 intent(inout) :: self
@@ -866,43 +871,59 @@ contains
         logical,                             intent(out)   :: stepfail
             !! Set to .true. if the integration did not finish
         ! Internals
-        integer(I4B)                         :: i
+        integer(I4B)                         :: i, nring
+        logical                              :: linit
+        logical,      dimension(self%nbody)  :: lring
+        integer(I4B), dimension(:), allocatable :: iring
+        real(DP),     dimension(:), allocatable :: aring, mring, dTtide
         real(DP), dimension(NDIM)            :: vh
-        real(DP)                             :: e, inc, capom, omega, capm, varpi, lam, f, cape, capf
-        real(DP), dimension(self%nbody)      :: dTtide
+        real(DP)                             :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, hz
         real(DP), dimension(0:ring%nbins+1)  :: dTorque_ring, mringf
 
         stepfail = .false.
         associate(pl => self, npl => self%nbody)
             if (npl == 0) return
 
-            ! First call of the half-step: copy each body's osculating semimajor axis and mass
-            if (.not. allocated(apl)) then
-                allocate(apl(npl), mpl(npl))
-                do i = 1, npl
-                    if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
-                        call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
-                    else
-                        vh(:) = pl%vh(:,i)
-                    end if
-                    call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
-                                              apl(i), e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
-                end do
-                mpl(1:npl) = pl%mass(1:npl)
-                pl%ringbin(1:npl) = ring%find_bin(apl(1:npl))
-            end if
+            ! Choose the bodies that interact with the ring. On the first call of the half-step, also copy each body's
+            ! osculating semimajor axis and mass.
+            linit = .not. allocated(apl)
+            if (linit) allocate(apl(npl), mpl(npl))
+            do i = 1, npl
+                if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
+                    call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+                else
+                    vh(:) = pl%vh(:,i)
+                end if
+                call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+                                          a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+                if (linit) apl(i) = a
+                hz = pl%rh(1,i) * vh(2) - pl%rh(2,i) * vh(1)
+                lring(i) = (e < 1.0_DP) .and. (a > cb%radius) .and. (hz > 0.0_DP)
+            end do
+            if (linit) mpl(1:npl) = pl%mass(1:npl)
+            where (.not. lring(1:npl)) pl%ringbin(1:npl) = -1
+            nring = count(lring(1:npl))
+            if (nring == 0) return
 
-            call ringmoons_step_rkf45(apl, mpl, pl%Gmass(1:npl), pl%mu(1:npl), pl%density(1:npl), pl%rkf_tol, ring, cb, dt, &
-                                      param, dTtide, dTorque_ring, mringf, stepfail)
+            allocate(iring(nring), aring(nring), mring(nring), dTtide(nring))
+            iring(:) = pack([(i, i = 1, npl)], lring(1:npl))
+            aring(:) = apl(iring(:))
+            mring(:) = mpl(iring(:))
+            pl%ringbin(iring(:)) = ring%find_bin(aring(:))
+
+            call ringmoons_step_rkf45(aring, mring, pl%Gmass(iring(:)), pl%mu(iring(:)), pl%density(iring(:)), pl%rkf_tol, &
+                                      ring, cb, dt, param, dTtide, dTorque_ring, mringf, stepfail)
             if (stepfail) return
+            apl(iring(:)) = aring(:)
+            mpl(iring(:)) = mring(:)
 
             ring%mass(:) = mringf(:)
             ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
             call ring%update(cb,param)
-            cb%dL(3) = cb%dL(3) - sum(dTtide(1:npl))
+            cb%dL(3) = cb%dL(3) - sum(dTtide(:))
             ring%Torque(:) = ring%Torque(:) + dTorque_ring(:) / dt
             cb%rot(3) = (cb%L0(3) + cb%dL(3)) / (cb%Ip(3) * cb%mass * cb%radius**2) * RAD2DEG
-            pl%ringbin(1:npl) = ring%find_bin(apl(1:npl))
+            pl%ringbin(iring(:)) = ring%find_bin(apl(iring(:)))
         end associate
 
         return
