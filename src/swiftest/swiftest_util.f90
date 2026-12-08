@@ -3719,4 +3719,69 @@ contains
       return
    end subroutine swiftest_util_version
 
+
+   pure module function swiftest_util_get_omp_threads(nbody_system, param, max_threads) result(nt)
+      !! author: David A. Minton
+      !!
+      !! Computes the optimal OpenMP thread count from the effective number of parallelized pair interactions:
+      !!   nplpl = nplm * npl - nplm * (nplm + 1) / 2
+      !!   W     = nplpl + max(0, npl - NPL_TP_OMP_MIN) * ntp
+      !!   nt    = min(max_threads, max_iters, max(1, floor(sqrt(W / NTHRESHOLD))))
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in) :: param
+         !! Current run configuration parameters
+      integer(I4B),                 intent(in) :: max_threads
+         !! Caller's maximum available OpenMP threads
+      integer(I4B)                             :: nt
+         !! Optimal OpenMP thread count in [1, max_threads]
+      ! Internals
+      integer(I8B) :: npl, nplm, ntp, nplpl, work, max_iters, tp_iters
+
+      if (max_threads <= 1) then
+         nt = 1
+         return
+      end if
+
+      npl = 0_I8B
+      nplm = 0_I8B
+      ntp = 0_I8B
+      if (allocated(nbody_system%pl)) then
+         npl = int(nbody_system%pl%nbody, kind=I8B)
+         if (param%lmtiny_pl) then
+            nplm = int(nbody_system%pl%nplm, kind=I8B)
+         else
+            nplm = npl
+         end if
+      end if
+      if (allocated(nbody_system%tp)) then
+         ntp = int(nbody_system%tp%nbody, kind=I8B)
+      end if
+
+      nplpl = nplm * npl - nplm * (nplm + 1_I8B) / 2_I8B
+      work = nplpl + max(0_I8B, npl - NPL_TP_OMP_MIN) * ntp
+
+      if (work <= 0_I8B) then
+         nt = 1
+         return
+      end if
+
+      if (npl > NPL_TP_OMP_MIN) then
+         tp_iters = ntp
+      else
+         tp_iters = 0_I8B
+      end if
+      if (param%lflatten_interactions) then
+         max_iters = max(nplpl, tp_iters)
+      else
+         max_iters = max(nplm, tp_iters)
+      end if
+
+      nt = int(sqrt(real(work, kind=DP) / real(NTHRESHOLD, kind=DP)), kind=I4B)
+      nt = min(nt, int(min(int(huge(1_I4B), kind=I8B), max_iters), kind=I4B))
+      nt = max(1, min(max_threads, nt))
+   end function swiftest_util_get_omp_threads
+
 end submodule s_swiftest_util
