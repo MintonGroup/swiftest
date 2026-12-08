@@ -11,7 +11,24 @@ submodule(helio) s_helio_util
    use swiftest
 contains
 
-      module subroutine helio_util_setup_initialize_system(self, system_history, param)
+   module subroutine helio_util_dealloc_cb(self)
+      !! author: David A. Minton
+      !!
+      !! Finalize the Helio central body object - deallocates all allocatables and resets values to defaults.
+      implicit none
+      ! Arguments
+      class(helio_cb), intent(inout) :: self
+         !! Helio central body object
+
+      call swiftest_util_dealloc_cb(self)
+      self%ptbeg = 0.0_DP
+      self%ptend = 0.0_DP
+
+      return
+   end subroutine helio_util_dealloc_cb
+
+
+   module subroutine helio_util_setup_initialize_system(self, system_history, param)
       !! author: David A. Minton
       !!
       !! Initialize a Helio nbody system from files, converting all heliocentric quantities to barycentric.

@@ -34,7 +34,17 @@ contains
       integer(I4B)                                :: i
       real(DP), dimension(NDIM)                   :: ah0
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         if (param%lnon_spherical_cb) then
+            nbody_system%cb%aobl = 0.0_DP
+            if (lbeg) then
+               nbody_system%cb%aoblbeg = 0.0_DP
+            else
+               nbody_system%cb%aoblend = 0.0_DP
+            end if
+         end if
+         return
+      end if
 
       associate(cb => nbody_system%cb, pl => self, npl => self%nbody)
          call pl%set_ir3()

@@ -60,7 +60,17 @@ contains
       real(DP), dimension(NDIM,self%nbody) :: ah_enc
       integer(I4B), dimension(:,:), allocatable :: k_plpl_enc
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         if (param%lnon_spherical_cb) then
+            nbody_system%cb%aobl = 0.0_DP
+            if (lbeg) then
+               nbody_system%cb%aoblbeg = 0.0_DP
+            else
+               nbody_system%cb%aoblend = 0.0_DP
+            end if
+         end if
+         return
+      end if
       select type(nbody_system)
       class is (symba_nbody_system)
          associate(pl => self, npl => self%nbody, nplm => self%nplm, plpl_encounter => nbody_system%plpl_encounter, &
