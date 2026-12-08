@@ -151,44 +151,46 @@ test-command = "pytest -v -n 2 --dist load {package}/tests"
 # the Cython extension. The directory name includes the OS and architecture so that local runs for different platforms
 # do not collide.
 SKBUILD_BUILD_DIR="build/cibw-macos-$(uname -m)"
-PREFIX="$(pwd)/build/deps/usr/local"
+# The oldest macOS the wheels install on. buildscripts/build_wheel_deps.sh builds every bundled library for it, and
+# installs a gfortran whose runtime libraries target it too.
+MACOSX_DEPLOYMENT_TARGET="14.0"
+# The pinned gfortran has no built-in SDK path, and CMake 4 no longer passes one by default. Without SDKROOT its links
+# fail with "ld: library 'System' not found".
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+# Where buildscripts/build_wheel_deps.sh installs the pinned dependencies. The build_wheels workflow caches it.
+PREFIX="$(pwd)/build/deps/prefix"
+CMAKE_PREFIX_PATH="${PREFIX}"
+HDF5_ROOT="${PREFIX}"
+NETCDF_FORTRAN_HOME="${PREFIX}"
+FFTW3_HOME="${PREFIX}"
 SHTOOLS_HOME="${PREFIX}"
-ARCH="$(uname -m)"
-MACOSX_DEPLOYMENT_TARGET="$(buildscripts/get_macosx_deployment_target.sh)"
-HOMEBREW_PREFIX="$(brew --prefix)"
-PATH="${HOMEBREW_PREFIX}/opt/coreutils/libexec/gnubin:${HOMEBREW_PREFIX}/bin:${PREFIX}/bin:${PATH}"
-LD_LIBRARY_PATH="${PREFIX}/lib:${HOMEBREW_PREFIX}/lib"
-DYLD_LIBRARY_PATH="${LD_LIBRARY_PATH}"
-LDFLAGS="-Wl,-no_compact_unwind -L${PREFIX}/lib -L${HOMEBREW_PREFIX}/lib -L${HOMEBREW_PREFIX}/opt/gcc/lib/gcc/current"
-CPATH="${PREFIX}/include:${HOMEBREW_PREFIX}/include"
-CPPFLAGS="-isystem ${PREFIX}/include"
-FCFLAGS="-arch ${ARCH}"
-FFLAGS="${FCFLAGS}"
-CFLAGS="-arch ${ARCH} -Wno-deprecated-non-prototype"
-CXXFLAGS="${CFLAGS}"
+LDFLAGS="-Wl,-no_compact_unwind"
+CFLAGS="-Wno-deprecated-non-prototype"
 # Plain compilers, not the MPI wrappers: coarrays are disabled, and the wrappers made every wheel bundle Open MPI.
 CC="clang"
 CXX="clang++"
-FC="gfortran"
-F77="gfortran"
-F95="gfortran"
+FC="/usr/local/gfortran/bin/gfortran"
+F77="${FC}"
+F95="${FC}"
 OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.linux.environment]
 # One build directory for all Python versions; see the macOS environment above.
 SKBUILD_BUILD_DIR="build/cibw-linux-$(uname -m)"
-PREFIX="$(pwd)/build/deps/usr/local"
-NETCDF_FORTRAN_HOME="/usr"
-NETCDF_FORTRAN_INCLUDE="${NETCDF_FORTRAN_HOME}/lib64/gfortran/modules"
+# Where buildscripts/build_wheel_deps.sh installs the pinned dependencies. It is outside /project, so the build_wheels
+# workflow can mount its dependency cache here (see CIBW_CONTAINER_ENGINE there).
+PREFIX="/opt/swiftest-deps"
+CMAKE_PREFIX_PATH="${PREFIX}"
+HDF5_ROOT="${PREFIX}"
+NETCDF_FORTRAN_HOME="${PREFIX}"
+FFTW3_HOME="${PREFIX}"
 SHTOOLS_HOME="${PREFIX}"
-CPATH="${PREFIX}/include:${CPATH}"
 LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
 CFLAGS="-Wa,--noexecstack"
 CXXFLAGS="${CFLAGS}"
-LDFLAGS="-L${PREFIX}/lib"
-PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig:${PKG_CONFIG_PATH}"
-# The manylinux image puts its current gcc-toolset first on PATH, so plain names track image updates.
+# gfortran comes from the manylinux image's gcc-toolset. cibuildwheel pins the image, so the compiler only changes when
+# cibuildwheel is updated.
 FC="gfortran"
 F77="gfortran"
 F95="gfortran"
@@ -198,15 +200,13 @@ OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.macos]
-before-all = [
-    "brew install coreutils gcc fftw vecLibFort zlib netcdf-fortran",
-    "buildscripts/build_shtools.sh"
-]
+before-all = "buildscripts/build_wheel_deps.sh"
 
 [tool.cibuildwheel.linux]
+# BLAS and LAPACK (for SHTOOLS) come from the image's AlmaLinux 8 repository, which only gets bug-fix updates.
 before-all = [
-    "dnf install -y fftw-devel openblas-devel netcdf-fortran-devel",
-    "buildscripts/build_shtools.sh"
+    "dnf install -y openblas-devel",
+    "buildscripts/build_wheel_deps.sh",
 ]
 
 [tool.cibuildwheel.windows.environment]

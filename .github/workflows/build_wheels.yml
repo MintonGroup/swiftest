@@ -31,8 +31,35 @@ jobs:
           # setuptools_scm needs the tags to compute the version.
           fetch-depth: 0
 
+      # buildscripts/build_wheel_deps.sh builds the pinned native dependencies into build/deps/prefix. It takes several
+      # minutes, so the result is cached. The key covers everything that changes the result: the script (versions,
+      # options and the macOS gfortran), this workflow (the cibuildwheel version, which pins the manylinux image and so
+      # the Linux compiler) and pyproject.toml (the cibuildwheel environment, including the macOS deployment target).
+      - name: Restore the dependency cache
+        id: deps-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: build/deps/prefix
+          key: wheel-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('buildscripts/build_wheel_deps.sh', '.github/workflows/build_wheels.yml', 'pyproject.toml') }}
+
+      # Linux wheels are built in a container, where the dependencies live in /opt/swiftest-deps (PREFIX in
+      # pyproject.toml). Mounting the cached directory there lets the container use it and write back to it.
+      - name: Mount the dependency cache in the Linux container
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p build/deps/prefix
+          echo "CIBW_CONTAINER_ENGINE=docker; create_args: --volume ${GITHUB_WORKSPACE}/build/deps/prefix:/opt/swiftest-deps" >> "$GITHUB_ENV"
+
       - name: Build and test wheels
         uses: pypa/cibuildwheel@v4.3.5
+
+      # Saved as soon as the dependencies are complete, even if a wheel fails to build or test afterwards.
+      - name: Save the dependency cache
+        if: always() && steps.deps-cache.outputs.cache-hit != 'true' && hashFiles('build/deps/prefix/.build-signature') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: build/deps/prefix
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v7
         with:
