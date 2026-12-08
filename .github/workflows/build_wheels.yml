@@ -67,6 +67,45 @@ jobs:
           path: ./wheelhouse/*.whl
           retention-days: 7
 
+  # macOS wheels are built on macos-latest (macOS 26) with MACOSX_DEPLOYMENT_TARGET=14.0. GitHub retired its macos-14
+  # runners in November 2026, so macos-15 is the oldest hosted macOS available to verify that the wheels install and run
+  # on an older macOS than the build host.
+  test_macos_compat:
+    name: Smoke test wheel on macos-15
+    needs: [build_wheels]
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cibw-wheels-macos-*
+          path: wheelhouse
+          merge-multiple: true
+
+      - name: Install wheel and run smoke tests
+        env:
+          HDF5_USE_FILE_LOCKING: "FALSE"
+          OMP_NUM_THREADS: "1"
+        run: |
+          sw_vers
+          shopt -s nullglob
+          wheels=(wheelhouse/swiftest-*-cp313-cp313-macosx_14_0_arm64.whl)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            echo "Expected one cp313 macosx_14_0_arm64 wheel in wheelhouse/, found: ${wheels[*]:-none}" >&2
+            ls -la wheelhouse >&2
+            exit 1
+          fi
+          python -m pip install "${wheels[0]}" pytest
+          cp "$GITHUB_WORKSPACE/tests/test_smoke.py" "$RUNNER_TEMP/test_smoke.py"
+          cd "$RUNNER_TEMP"
+          python -m pytest -v test_smoke.py
+
   build_sdist:
     name: Build source distribution
     runs-on: ubuntu-latest
