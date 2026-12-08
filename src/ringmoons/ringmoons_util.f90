@@ -576,6 +576,52 @@ contains
         return
     end subroutine ringmoons_util_compact_seed
 
+    module subroutine ringmoons_util_append_seed(self, source, lsource_mask)
+        !! author: Kaustub P. Anand
+        !!
+        !! Appends the seeds of source selected by lsource_mask to the end of this seed object. Only this object's seeds in
+        !! 1:nbody are kept, so any inactive tail left by compact is dropped, and the arrays end up sized to the new nbody.
+        implicit none
+        ! Arguments
+        class(ringmoons_seed), intent(inout) :: self
+            !! Ringmoons seed object to append to
+        class(ringmoons_seed), intent(in)    :: source
+            !! Ringmoons seed object to append from
+        logical, dimension(:), intent(in)    :: lsource_mask
+            !! Which of the source's seeds (1:source%nbody) to append
+        ! Internals
+        integer(I4B) :: n, ns, nadd
+
+        n = self%nbody
+        ns = source%nbody
+        if (ns == 0) return
+        nadd = count(lsource_mask(1:ns))
+        if (nadd == 0) return
+
+        if (n == 0) then ! Start from empty arrays so that the concatenations below work
+            call self%dealloc()
+            allocate(self%id(0), self%info(0), self%status(0), self%a(0), self%mass(0), self%Gmass(0), self%mu(0), &
+                     self%rhill(0), self%radius(0), self%density(0), self%ringbin(0), self%Torque(0), self%Ttide(0))
+        end if
+
+        self%id      = [self%id(1:n),      pack(source%id(1:ns),      lsource_mask(1:ns))]
+        self%info    = [self%info(1:n),    pack(source%info(1:ns),    lsource_mask(1:ns))]
+        self%status  = [self%status(1:n),  pack(source%status(1:ns),  lsource_mask(1:ns))]
+        self%a       = [self%a(1:n),       pack(source%a(1:ns),       lsource_mask(1:ns))]
+        self%mass    = [self%mass(1:n),    pack(source%mass(1:ns),    lsource_mask(1:ns))]
+        self%Gmass   = [self%Gmass(1:n),   pack(source%Gmass(1:ns),   lsource_mask(1:ns))]
+        self%mu      = [self%mu(1:n),      pack(source%mu(1:ns),      lsource_mask(1:ns))]
+        self%rhill   = [self%rhill(1:n),   pack(source%rhill(1:ns),   lsource_mask(1:ns))]
+        self%radius  = [self%radius(1:n),  pack(source%radius(1:ns),  lsource_mask(1:ns))]
+        self%density = [self%density(1:n), pack(source%density(1:ns), lsource_mask(1:ns))]
+        self%ringbin = [self%ringbin(1:n), pack(source%ringbin(1:ns), lsource_mask(1:ns))]
+        self%Torque  = [self%Torque(1:n),  pack(source%Torque(1:ns),  lsource_mask(1:ns))]
+        self%Ttide   = [self%Ttide(1:n),   pack(source%Ttide(1:ns),   lsource_mask(1:ns))]
+        self%nbody = n + nadd
+
+        return
+    end subroutine ringmoons_util_append_seed
+
     module subroutine ringmoons_util_spawn_seed(self, cb, ring, ring_bin, param)
         implicit none
         ! Arguments
@@ -970,17 +1016,113 @@ contains
         return
     end subroutine ringmoons_util_convert_to_symba_pl
 
-    module subroutine ringmoons_util_convert_to_ringmoons_seed(pl,cb,ring,param)
+    module subroutine ringmoons_util_convert_to_ringmoons_seed(self, nbody_system, param, t)
+        !! author: Kaustub P. Anand
+        !!
+        !! Converts SyMBA massive bodies back into Ringmoons seeds. A body converts when its G * mass is below param%min_GMfrag
+        !! or its osculating semimajor axis is inside the rigid Roche limit. The seed is placed at a = h_z**2 / mu, which keeps
+        !! the body's z angular momentum, and keeps the body's id, name, mass, radius and density. Unbound and retrograde bodies,
+        !! and bodies whose seed orbit would be inside the central body, are left to SyMBA's own discard checks. A seed inside
+        !! the rigid Roche limit is turned into ring material by seed%restructure on its next step. The change in the system
+        !! energy is added to E_untracked. The body's x and y angular momentum and its spin are not carried over (problem 22).
         implicit none
-        class(ringmoons_pl), intent(inout) :: pl
-        class(ringmoons_cb),   intent(in)    :: cb
-        class(ringmoons_ring), intent(inout) :: ring
-        class(swiftest_parameters), intent(in) :: param
+        ! Arguments
+        class(ringmoons_pl),          intent(inout) :: self
+            !! Ringmoons massive body object
+        class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+        class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+        real(DP),                     intent(in)    :: t
+            !! Time of the conversion
+        ! Internals
+        type(ringmoons_seed)                    :: seednew
+        logical,      dimension(:), allocatable :: lconvert
+        integer(I4B), dimension(:), allocatable :: iconvert
+        real(DP),     dimension(:), allocatable :: aseed
+        real(DP),     dimension(NDIM)           :: vh
+        real(DP)                                :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, hz, E_before
+        integer(I4B)                            :: i, j, nconvert
 
-        !! Convert a symba particle to a ringmoons seed particle if the symba particle is too small
+        select type(nbody_system)
+        class is (ringmoons_nbody_system)
+        associate(pl => self, npl => self%nbody, cb => nbody_system%cb, ring => nbody_system%ring, seed => nbody_system%seed)
+            if (npl == 0) return
 
-        ! Implementation goes here
+            allocate(lconvert(npl), aseed(npl))
+            lconvert(:) = .false.
+            aseed(:) = 0.0_DP
+            do i = 1, npl
+                if (pl%status(i) /= ACTIVE) cycle
+                if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
+                    call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+                else
+                    vh(:) = pl%vh(:,i)
+                end if
+                call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+                                          a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+                if ((pl%Gmass(i) >= param%min_GMfrag) .and. (a >= ring%RRL)) cycle ! Stays a SyMBA body
+                if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle ! Unbound bodies are left to SyMBA's discard checks
+                hz = pl%rh(1,i) * vh(2) - pl%rh(2,i) * vh(1)
+                if (hz <= 0.0_DP) cycle ! Retrograde bodies are left to SyMBA's discard checks
+                aseed(i) = hz**2 / pl%mu(i)
+                if (aseed(i) <= cb%radius) cycle ! The seed orbit would be inside the central body
+                lconvert(i) = .true.
+            end do
+            nconvert = count(lconvert(:))
+            if (nconvert == 0) return
 
+            allocate(iconvert(nconvert))
+            iconvert(:) = pack([(i, i = 1, npl)], lconvert(:))
+
+            if (param%lenergy) then
+                call nbody_system%get_energy_and_momentum(param)
+                E_before = nbody_system%te
+            end if
+
+            ! Build the new seeds from the bodies. Each seed keeps the body's id and name, so its history in the output
+            ! continues as a seed.
+            call seednew%setup(nconvert, param)
+            do j = 1, nconvert
+                i = iconvert(j)
+                if (param%lgr) then
+                    call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+                else
+                    vh(:) = pl%vh(:,i)
+                end if
+                seednew%id(j) = pl%id(i)
+                seednew%info(j) = pl%info(i)
+                call seednew%info(j)%set_value(particle_type=SEED_TYPE_NAME, status="ACTIVE", origin_type="Body conversion", &
+                                               origin_time=t, origin_rh=pl%rh(:,i), origin_vh=vh(:))
+                seednew%status(j) = ACTIVE
+                seednew%a(j) = aseed(i)
+                seednew%mass(j) = pl%mass(i)
+                seednew%Gmass(j) = pl%Gmass(i)
+                seednew%mu(j) = cb%Gmass + pl%Gmass(i)
+                seednew%radius(j) = pl%radius(i)
+                seednew%density(j) = pl%density(i)
+                seednew%rhill(j) = seednew%a(j) * (seednew%mass(j) / cb%mass / 3)**THIRD
+                seednew%ringbin(j) = ring%find_bin(seednew%a(j))
+                seednew%Torque(j) = pl%Torque(i)
+                seednew%Ttide(j) = pl%Ttide(i)
+            end do
+            call seed%append(seednew, [(.true., j = 1, nconvert)])
+
+            ! Remove the converted bodies from the SyMBA system. rearray re-sorts the bodies and rebuilds the pair and encounter
+            ! lists.
+            pl%ldiscard(iconvert(:)) = .true.
+            call pl%rearray(nbody_system, param)
+            call pl%h2b(cb)
+            param%lfirstkick = .true.
+
+            if (param%lenergy) then
+                call nbody_system%get_energy_and_momentum(param)
+                nbody_system%E_untracked = nbody_system%E_untracked + (nbody_system%te - E_before)
+            end if
+        end associate
+        end select
+
+        return
     end subroutine ringmoons_util_convert_to_ringmoons_seed
 
     module subroutine ringmoons_util_velocity_dispersion_ring(self,cb,param)

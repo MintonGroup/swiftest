@@ -289,6 +289,12 @@ contains
                         impact_b =  0.5_DP*(seed%a(i)+seed%a(j)) * ((seed%mass(i)+seed%mass(j)) / (3 * cb%mass))**THIRD
                         impact_b = impact_b * seed%feeding_zone_factor 
                         if (abs(seed%a(i) - seed%a(j)) < impact_b) then
+                            ! The merged seed keeps the id and info of the heavier seed, so that a seed made from a SyMBA
+                            ! body keeps its history when it absorbs smaller seeds
+                            if (seed%mass(j) > seed%mass(i)) then
+                                seed%id(i) = seed%id(j)
+                                seed%info(i) = seed%info(j)
+                            end if
                             ! conserve both mass and angular momentum
                             Li = seed%mass(i) * sqrt(seed%mu(i) * seed%a(i))
                             Lj = seed%mass(j) * sqrt(seed%mu(j) * seed%a(j))
@@ -657,10 +663,10 @@ contains
         ! Ring/seed for dt/2, SyMBA for dt, ring/seed for dt/2, so that the ring, seeds, and n-body system are all at t + dt at
         ! the end of every step. The order inside each ring/seed half (accrete, seed, ring) is not reversed in the second half
         ! because the ring step uses the torques computed by the seed step.
-        ! Seeds are converted to SyMBA particles only once per step, after the second ring/seed half, when the ring, seeds, and
-        ! n-body system are all synchronized at t + dt. Converting inside the sub-step loop would skip the remainder of the
-        ! converted seed's evolution for that step, and bodies added to pl_adds before the SyMBA step would be cleared by
-        ! symba_step_reset_system.
+        ! Seeds and SyMBA particles are converted into each other only once per step, after the second ring/seed half, when
+        ! the ring, seeds, and n-body system are all synchronized at t + dt. Converting inside the sub-step loop would skip
+        ! the remainder of the converted object's evolution for that step, and bodies added to pl_adds before the SyMBA step
+        ! would be cleared by symba_step_reset_system.
         dth = 0.5_DP * dt
 
         call ringmoons_step_ring_and_particles(self, param, dth)
@@ -671,10 +677,15 @@ contains
 
         self%ring%t = t + dt
 
-        ! Convert any sufficiently large seeds to SyMBA particles. Only the ringmoons-symba integrator converts; plain ringmoons
-        ! never does.
-        if ((param%integrator == INT_RINGMOONS_SYMBA) .and. (self%seed%nbody > 0)) then
-            call self%seed%convert_to_symba_pl(self, param, t + dt)
+        ! Convert SyMBA particles that are too small or inside the rigid Roche limit to seeds, then any sufficiently large
+        ! seeds to SyMBA particles. Neither conversion can undo the other in the same step. Only the ringmoons-symba
+        ! integrator converts; plain ringmoons never does.
+        if (param%integrator == INT_RINGMOONS_SYMBA) then
+            select type(pl => self%pl)
+            class is (ringmoons_pl)
+                if (pl%nbody > 0) call pl%convert_to_seed(self, param, t + dt)
+            end select
+            if (self%seed%nbody > 0) call self%seed%convert_to_symba_pl(self, param, t + dt)
         end if
 
         return

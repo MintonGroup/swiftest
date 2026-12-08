@@ -136,7 +136,7 @@ module ringmoons
             !! Current maximum id of the system, set automatically from the nbody_system object
     contains
         procedure :: convert_to_seed => ringmoons_util_convert_to_ringmoons_seed
-            !! Convert a symba particle to a ringmoons seed particle
+            !! Converts SyMBA bodies that are too small or inside the rigid Roche limit into Ringmoons seeds
         procedure :: setup           => ringmoons_util_setup_pl
             !! Constructor method - Allocates space for the input number of bodies
         procedure :: append          => ringmoons_util_append_pl
@@ -210,6 +210,8 @@ module ringmoons
             !! Spawn new seeds from the ring at the FRL
         procedure :: compact     => ringmoons_util_compact_seed
             !! Packs all active seeds into 1:nbody and zeroes the unused tail of the arrays
+        procedure :: append      => ringmoons_util_append_seed
+            !! Appends seeds from another seed object to the end of this one
         procedure :: assign_ids  => ringmoons_util_assign_ids_seed
             !! Gives permanent ids to any active seeds that still have a temporary (negative) id
         procedure :: write_frame  => ringmoons_io_write_frame_seed
@@ -677,6 +679,16 @@ module ringmoons
                 !! Ringmoons ring object, used to reassign the ring bins of the active seeds
         end subroutine ringmoons_util_compact_seed
 
+        module subroutine ringmoons_util_append_seed(self, source, lsource_mask)
+            implicit none
+            class(ringmoons_seed),  intent(inout) :: self
+                !! Ringmoons seed object to append to
+            class(ringmoons_seed),  intent(in)    :: source
+                !! Ringmoons seed object to append from
+            logical, dimension(:),  intent(in)    :: lsource_mask
+                !! Which of the source's seeds (1:source%nbody) to append
+        end subroutine ringmoons_util_append_seed
+
         module subroutine ringmoons_util_spawn_seed(self, cb, ring, ring_bin, param)
             implicit none
             class(ringmoons_seed),          intent(inout) :: self
@@ -698,14 +710,17 @@ module ringmoons
                 !! Time of the conversion
         end subroutine ringmoons_util_convert_to_symba_pl
 
-    module subroutine ringmoons_util_convert_to_ringmoons_seed(pl,cb,ring,param)
-        implicit none
-        class(ringmoons_pl), intent(inout) :: pl
-        class(ringmoons_cb),   intent(in)    :: cb
-        class(ringmoons_ring), intent(inout) :: ring
-        class(swiftest_parameters), intent(in) :: param
-
-    end subroutine ringmoons_util_convert_to_ringmoons_seed
+        module subroutine ringmoons_util_convert_to_ringmoons_seed(self, nbody_system, param, t)
+            implicit none
+            class(ringmoons_pl),          intent(inout) :: self
+                !! Ringmoons massive body object
+            class(swiftest_nbody_system), intent(inout) :: nbody_system
+                !! Swiftest nbody system object
+            class(swiftest_parameters),   intent(inout) :: param
+                !! Current run configuration parameters
+            real(DP),                     intent(in)    :: t
+                !! Time of the conversion
+        end subroutine ringmoons_util_convert_to_ringmoons_seed
 
         module subroutine ringmoons_util_velocity_dispersion_ring(self,cb,param)
             implicit none
