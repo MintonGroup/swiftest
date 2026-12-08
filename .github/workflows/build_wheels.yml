@@ -48,7 +48,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: build/deps/prefix
-          key: wheel-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('buildscripts/build_wheel_deps.sh', '.github/workflows/build_wheels.yml', 'pyproject.toml') }}
+          key: wheel-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('buildscripts/build_wheel_deps.sh', 'buildscripts/shtools/CMakeLists.txt', '.github/workflows/build_wheels.yml', 'pyproject.toml') }}
           restore-keys: |
             wheel-deps-${{ runner.os }}-${{ runner.arch }}-
 
