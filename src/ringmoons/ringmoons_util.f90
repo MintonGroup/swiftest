@@ -418,7 +418,6 @@ contains
         call self%dealloc()
 
         self%nbody = n
-        if (n == 0) return
 
         allocate(self%id(n))
         allocate(swiftest_particle_info :: self%info(n))
@@ -725,8 +724,9 @@ contains
         class(swiftest_parameters), intent(in)    :: param
             !! Current run configuration parameters
 
-        call self%symba_pl%setup(n, param)
-        if (n == 0) return
+        ! Call allocation method for parent class (pass polymorphic self so dealloc dispatches to ringmoons_util_dealloc_pl).
+        call symba_util_setup_pl(self, n, param)
+        if (n < 0) return
 
         allocate(self%ringbin(n))
         allocate(self%Torque(n))

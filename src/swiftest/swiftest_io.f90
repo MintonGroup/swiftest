@@ -634,7 +634,7 @@ contains
       character(STRMAX) :: errmsg
 
       open(unit=LUN, file=trim(adjustl(file)), status = 'OLD', position = 'APPEND', form = 'FORMATTED', err = 667, iomsg = errmsg)
-      write(LUN, *) trim(adjustl(message)) 
+      write(LUN, '(A)', err = 667, iomsg = errmsg) " " // trim(adjustl(message)) 
       close(LUN)
 
       return
@@ -659,7 +659,7 @@ contains
       inquire(file=trim(adjustl(file)), exist=fileExists)
       if (.not.param%lrestart .or. .not.fileExists) then
          open(unit=LUN, file=file, status="REPLACE", err = 667, iomsg = errmsg)
-         write(LUN, *, err = 667, iomsg = errmsg) trim(adjustl(header))
+         write(LUN, '(A)', err = 667, iomsg = errmsg) " " // trim(adjustl(header))
       end if
       close(LUN)
 
@@ -3236,8 +3236,8 @@ contains
       character(len=NAMELEN) :: param_name_fixed_width !! Parameter label converted to fixed-width string
       character(len=STRMAX)  :: iomsg             !! Message to pass if iostat /= 0
 
-      write(param_name_fixed_width, *) param_name
-      write(unit, *, err = 667, iomsg = iomsg) adjustl(param_name_fixed_width) // " " // trim(adjustl(param_value)) 
+      param_name_fixed_width = adjustl(param_name)
+      write(unit, '(A)', err = 667, iomsg = iomsg) " " // param_name_fixed_width // " " // trim(adjustl(param_value)) 
 
       return
       667 continue
@@ -3286,7 +3286,7 @@ contains
       do i = 1, narr
          write(arr_val, Rfmt) param_value(i)
          if (i == 1) then
-            write(param_value_string, *) arr_val
+            param_value_string = adjustl(arr_val)
          else
             param_value_string = trim(adjustl(param_value_string)) // " " // arr_val
          end if
@@ -3360,7 +3360,7 @@ contains
       do i = 1, narr
          write(arr_val, Ifmt) param_value(i)
          if (i == 1) then
-            write(param_value_string, *) trim(adjustl(arr_val))
+            param_value_string = trim(adjustl(arr_val))
          else
             param_value_string = trim(adjustl(param_value_string)) // " " // trim(adjustl(arr_val))
          end if
@@ -3566,16 +3566,10 @@ contains
          if (allocated(self%pl%aobl)) deallocate(self%pl%aobl)
          if (allocated(self%tp%aobl)) deallocate(self%tp%aobl)
       else
-         if (self%pl%nbody > 0) then
-            if (.not. allocated(self%pl%aobl)) allocate(self%pl%aobl(NDIM,self%pl%nbody))
-            self%pl%aobl(:,:) = 0.0_DP
-         end if
-         if (self%tp%nbody > 0) then
-            if (.not. allocated(self%tp%aobl)) allocate(self%tp%aobl(NDIM,self%tp%nbody))
-            self%tp%aobl(:,:) = 0.0_DP
-         end if
-      
-      
+         if (.not. allocated(self%pl%aobl)) allocate(self%pl%aobl(NDIM,self%pl%nbody))
+         self%pl%aobl(:,:) = 0.0_DP
+         if (.not. allocated(self%tp%aobl)) allocate(self%tp%aobl(NDIM,self%tp%nbody))
+         self%tp%aobl(:,:) = 0.0_DP
       end if
 
       return

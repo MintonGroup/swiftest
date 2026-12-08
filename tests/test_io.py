@@ -20,6 +20,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import pytest
 from astroquery.jplhorizons import Horizons
 from numpy.random import default_rng
 
@@ -76,7 +77,7 @@ class TestSwiftestIO(unittest.TestCase):
             "Dysnomia",
             "Pluto",
             "Charon",
-            "Haumea",
+            # Haumea removed: JPL Horizons no longer returns its mass and radius
             "Quaoar",
             "Orcus",
             "Io",
@@ -210,6 +211,18 @@ class TestSwiftestIO(unittest.TestCase):
                     else:
                         self.assertTrue(np.allclose(test_prop[k], v), msg=f"Error in {name} {k}: {test_prop[k]} != {v}")
         return
+
+    @pytest.mark.live_horizons
+    def test_live_horizons_query(self):
+        """
+        Queries the live JPL/Horizons service for a single body to verify end-to-end network and API compatibility.
+        """
+        body = swiftest.init_cond.get_solar_system_body(name="Mars", verbose=False)
+        self.assertIsNotNone(body)
+        self.assertTrue(np.isclose(body["mass"], 6.416908921385015e23))
+        self.assertTrue(np.isclose(body["radius"], 3389920.0))
+        self.assertTrue(np.all(np.isfinite(body["rh"])))
+        self.assertTrue(np.all(np.isfinite(body["vh"])))
 
     def test_xv2el2xv(self):
         """
@@ -732,7 +745,9 @@ class TestSwiftestIO(unittest.TestCase):
         gmtiny = 0.50 * body_Gmass[1]
         sim.set_parameter(
             collision_model="fraggle",
-            encounter_save="both",
+            # Closest-approach records keep an encounters file in the dask read below without the multi-GB cost of
+            # reading back every encounter substep.
+            encounter_save="closest",
             gmtiny=gmtiny,
             minimum_fragment_gmass=minimum_fragment_gmass,
             nfrag_reduction=nfrag_reduction,
@@ -741,8 +756,10 @@ class TestSwiftestIO(unittest.TestCase):
 
         # read in the data with dask and then save a new set of initial conditions
         try:
-            sim_read = swiftest.Simulation(simdir=self.simdir, read_param=True, read_data=True, read_collisions=True, dask=True)
-            sim_read.save()
+            with swiftest.Simulation(
+                simdir=self.simdir, read_param=True, read_data=True, read_collisions=True, dask=True
+            ) as sim_read:
+                sim_read.save()
         except Exception as e:
             self.fail(f"Failed to read in data with dask: {e}")
 
@@ -850,9 +867,10 @@ class TestSwiftestIO(unittest.TestCase):
             sim.clean()
             sim.save()
             with chdir(sim.simdir):
-                res = subprocess.run(["swiftest", "symba", "param.in", "quiet"], capture_output=True).stdout.decode()
-            if "error" in res:
-                raise SimulationError("Error in simulation")
+                proc = subprocess.run(["swiftest", "symba", "param.in", "quiet"], capture_output=True)
+                res = proc.stdout.decode()
+            if proc.returncode != 0 or "error" in res or "Usage:" in res:
+                raise SimulationError(f"Error in simulation (rc={proc.returncode}): {res}")
 
         try:
             _run_simulation("XV", "EL")

@@ -35,6 +35,17 @@ contains
       return
    end function operator_mag_dp
 
+#ifdef QUADPREC
+   pure module function operator_mag_qp(A) result(B)
+      implicit none
+      real(QP), dimension(:), intent(in) :: A
+      real(QP)                           :: B
+      call ieee_set_halting_mode(ieee_underflow, .false.)
+      B = norm2(A(:))
+      return
+   end function operator_mag_qp
+#endif
+
    pure module function operator_mag_el_sp(A) result(B)
       implicit none
       real(SP), dimension(:,:), intent(in) :: A

@@ -192,7 +192,9 @@ class TestFraggle(unittest.TestCase):
                 gmtiny = 0.50 * body_Gmass[style][1]
                 sim.set_parameter(
                     collision_model="fraggle",
-                    encounter_save="both",
+                    # Closest-approach records exercise encounter output without writing and reading back every
+                    # encounter substep, which makes this test several times slower and uses ~2 GB of memory.
+                    encounter_save="closest",
                     gmtiny=gmtiny,
                     minimum_fragment_gmass=minimum_fragment_gmass,
                     nfrag_reduction=nfrag_reduction[style],
@@ -274,7 +276,9 @@ class TestFraggle(unittest.TestCase):
                 gmtiny = 0.50 * body_Gmass[1]
                 sim.set_parameter(
                     collision_model="fraggle",
-                    encounter_save="both",
+                    # Closest-approach records exercise encounter output without writing and reading back every
+                    # encounter substep, which makes this test several times slower and uses ~2 GB of memory.
+                    encounter_save="closest",
                     gmtiny=gmtiny,
                     minimum_fragment_gmass=minimum_fragment_gmass,
                     nfrag_reduction=nfrag_reduction,

@@ -258,7 +258,11 @@ contains
       real(DP)      :: Gmtot
       real(DP), dimension(NDIM) :: xtmp, vtmp
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         cb%rb(:) = 0.0_DP
+         cb%vb(:) = 0.0_DP
+         return
+      end if
       associate(pl => self, npl => self%nbody)
          Gmtot = cb%Gmass
          xtmp(:) = 0.0_DP
@@ -397,7 +401,10 @@ contains
       ! Internals
       integer(I4B)              :: i, npl
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         cb%vb(:) = 0.0_DP
+         return
+      end if
 
       associate(pl => self)
          npl = self%nbody
@@ -463,7 +470,10 @@ contains
       integer(I4B)  :: i, npl
       real(DP)      :: Gmtot
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         cb%vb(:) = 0.0_DP
+         return
+      end if
 
       associate(pl => self)
          npl = self%nbody
@@ -532,7 +542,10 @@ contains
       real(DP)      :: Gmtot
       real(DP), dimension(NDIM) :: xtmp
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         cb%rb(:) = 0.0_DP
+         return
+      end if
       associate(pl => self, npl => self%nbody)
          Gmtot = cb%Gmass
          xtmp(:) = 0.0_DP
@@ -1991,13 +2004,42 @@ contains
          tp%lmask(1:ntp) = .true.
 
          if (allocated(nbody_system%pltp_encounter)) then
-            ! Index values may have changed, so re-index the encounter list
+            ! Index values may have changed, so re-index the encounter list and drop any encounters with discarded bodies
             nenc = nbody_system%pltp_encounter%nenc
-            do k = 1_I8B, nenc
-               nbody_system%pltp_encounter%index1(k) = findloc(pl%id(1:npl), nbody_system%pltp_encounter%id1(k), dim=1)
-               nbody_system%pltp_encounter%index2(k) = findloc(tp%id(1:ntp), nbody_system%pltp_encounter%id2(k), dim=1)
-            end do
-
+            if (nenc > 0_I8B) then
+               do k = 1_I8B, nenc
+                  nbody_system%pltp_encounter%index1(k) = findloc(pl%id(1:npl), nbody_system%pltp_encounter%id1(k), dim=1)
+                  nbody_system%pltp_encounter%index2(k) = findloc(tp%id(1:ntp), nbody_system%pltp_encounter%id2(k), dim=1)
+               end do
+               if (any(nbody_system%pltp_encounter%index1(1:nenc) == 0) .or. &
+                   any(nbody_system%pltp_encounter%index2(1:nenc) == 0)) then
+                  if (allocated(lmask)) deallocate(lmask)
+                  allocate(lmask(nenc))
+                  lmask(:) = (nbody_system%pltp_encounter%index1(1:nenc) /= 0) .and. &
+                             (nbody_system%pltp_encounter%index2(1:nenc) /= 0)
+                  associate(enc => nbody_system%pltp_encounter, nkeep => int(count(lmask(:)), kind=I8B))
+                     if (nkeep > 0_I8B) then
+                        enc%index1(1:nkeep) = pack(enc%index1(1:nenc), lmask(:))
+                        enc%index2(1:nkeep) = pack(enc%index2(1:nenc), lmask(:))
+                        enc%id1(1:nkeep) = pack(enc%id1(1:nenc), lmask(:))
+                        enc%id2(1:nkeep) = pack(enc%id2(1:nenc), lmask(:))
+                        enc%lvdotr(1:nkeep) = pack(enc%lvdotr(1:nenc), lmask(:))
+                        enc%lclosest(1:nkeep) = pack(enc%lclosest(1:nenc), lmask(:))
+                        enc%status(1:nkeep) = pack(enc%status(1:nenc), lmask(:))
+                        enc%tcollision(1:nkeep) = pack(enc%tcollision(1:nenc), lmask(:))
+                        enc%level(1:nkeep) = pack(enc%level(1:nenc), lmask(:))
+                        do i = 1, NDIM
+                           enc%r1(i, 1:nkeep) = pack(enc%r1(i, 1:nenc), lmask(:))
+                           enc%r2(i, 1:nkeep) = pack(enc%r2(i, 1:nenc), lmask(:))
+                           enc%v1(i, 1:nkeep) = pack(enc%v1(i, 1:nenc), lmask(:))
+                           enc%v2(i, 1:nkeep) = pack(enc%v2(i, 1:nenc), lmask(:))
+                        end do
+                     end if
+                     enc%nenc = nkeep
+                  end associate
+                  deallocate(lmask)
+               end if
+            end if
          end if
 
       end associate
@@ -2070,6 +2112,8 @@ contains
       ! Internals
       integer(I4B) :: i, j
 
+      if (size(idx) == 0) return
+
       self%kin(idx(:))%parent = idx(:)
       self%kin(idx(:))%nchild = 0
       do j = 1, size(idx(:))
@@ -2084,8 +2128,8 @@ contains
    module subroutine swiftest_util_resize_arr_info(arr, nnew)
       !! author: David A. Minton
       !!
-      !! Resizes an array component of type character string. Array will only be resized if has previously been allocated. 
-      !! Passing nnew = 0 will deallocate.
+      !! Resizes an array component of particle info type. If nnew == 0, reallocates an allocated array to size 0 and leaves an
+      !! unallocated array unallocated.
       implicit none
       ! Arguments
       type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: arr  !! Array to resize
@@ -2096,11 +2140,7 @@ contains
       integer(I4B) :: nold !! Old size
 
       if (nnew < 0) return
-
-      if (nnew == 0) then
-         if (allocated(arr)) deallocate(arr)
-         return
-      end if
+      if (nnew == 0 .and. .not. allocated(arr)) return
       
       if (allocated(arr)) then
          nold = size(arr)
@@ -2111,10 +2151,12 @@ contains
       if (nnew == nold) return
       
       allocate(tmp(nnew))
-      if (nnew > nold) then
-         call swiftest_util_copy_particle_info_arr(arr(1:nold), tmp(1:nold))
-      else
-         call swiftest_util_copy_particle_info_arr(arr(1:nnew), tmp(1:nnew))
+      if (nold > 0 .and. nnew > 0) then
+         if (nnew > nold) then
+            call swiftest_util_copy_particle_info_arr(arr(1:nold), tmp(1:nold))
+         else
+            call swiftest_util_copy_particle_info_arr(arr(1:nnew), tmp(1:nnew))
+         end if
       end if
 
       call move_alloc(tmp, arr)
@@ -2126,8 +2168,8 @@ contains
    module subroutine swiftest_util_resize_arr_kin(arr, nnew)
       !! author: David A. Minton
       !!
-      !! Resizes an array component of type character string. Array will only be resized if has previously been allocated. 
-      !! Passing nnew = 0 will deallocate.
+      !! Resizes an array component of kinship type. If nnew == 0, reallocates an allocated array to size 0 and leaves an
+      !! unallocated array unallocated.
       implicit none
       ! Arguments
       type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: arr  !! Array to resize
@@ -2138,11 +2180,7 @@ contains
       integer(I4B) :: nold !! Old size
 
       if (nnew < 0) return
-
-      if (nnew == 0) then
-         if (allocated(arr)) deallocate(arr)
-         return
-      end if
+      if (nnew == 0 .and. .not. allocated(arr)) return
       
       if (allocated(arr)) then
          nold = size(arr)
@@ -2150,11 +2188,15 @@ contains
          nold = 0
       end if
 
+      if (nnew == nold) return
+
       allocate(tmp(nnew))
-      if (nnew > nold) then
-         tmp(1:nold) = arr(1:nold)
-      else
-         tmp(1:nnew) = arr(1:nnew)
+      if (nold > 0 .and. nnew > 0) then
+         if (nnew > nold) then
+            tmp(1:nold) = arr(1:nold)
+         else
+            tmp(1:nnew) = arr(1:nnew)
+         end if
       end if
       call move_alloc(tmp, arr)
 
@@ -2804,7 +2846,6 @@ contains
       call self%dealloc()
 
       self%nbody = n
-      if (n == 0) return
 
       allocate(swiftest_particle_info :: self%info(n))
       allocate(self%id(n))
@@ -2893,7 +2934,7 @@ contains
       !! Call allocation method for parent class
       !! The parent class here is the abstract swiftest_body class, so we can't use the type-bound procedure
       call swiftest_util_setup_body(self, n, param)
-      if (n == 0) return
+      if (n < 0) return
 
       allocate(self%mass(n))
       allocate(self%Gmass(n))
@@ -2960,7 +3001,7 @@ contains
       !! Call allocation method for parent class
       !! The parent class here is the abstract swiftest_body class, so we can't use the type-bound procedure
       call swiftest_util_setup_body(self, n, param)
-      if (n == 0) return
+      if (n < 0) return
 
       allocate(self%nplenc(n))
 
@@ -3424,16 +3465,14 @@ contains
       idx(:) = pack([(i, i = 1, nlist)], lspill_list)
       call swiftest_util_copy_particle_info_arr(keeps, discards, idx)
       if (ldestructive) then
+         allocate(tmp(nkeep))
          if (nkeep > 0) then
             deallocate(idx)
             allocate(idx(nkeep))
-            allocate(tmp(nkeep))
             idx(:) = pack([(i, i = 1, nlist)], .not. lspill_list)
             call swiftest_util_copy_particle_info_arr(keeps, tmp, idx)
-            call move_alloc(tmp, keeps)
-         else
-            deallocate(keeps)
          end if
+         call move_alloc(tmp, keeps)
       end if
 
       return
@@ -3473,13 +3512,9 @@ contains
 
       discards(:) = pack(keeps(1:nlist), lspill_list(1:nlist))
       if (ldestructive) then
-         if (nkeep > 0) then
-            allocate(tmp(nkeep))
-            tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
-            call move_alloc(tmp, keeps)
-         else
-            deallocate(keeps)
-         end if
+         allocate(tmp(nkeep))
+         if (nkeep > 0) tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
+         call move_alloc(tmp, keeps)
       end if
 
       return
@@ -3706,7 +3741,7 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine: util_version.f90
       implicit none
       write(*, 200) VERSION
-      200 format(/, "************* Swiftest: Version ", f3.1, " *************",/,  &
+      200 format(/, "************* Swiftest: Version ", a, " *************",/,    &
             "Based off of Swifter:",/,                                             &
             "Authors:",/,                                                          &
             "    The Purdue University Swiftest Development team ",/,              &
@@ -3727,5 +3762,70 @@ contains
 
       return
    end subroutine swiftest_util_version
+
+
+   pure module function swiftest_util_get_omp_threads(nbody_system, param, max_threads) result(nt)
+      !! author: David A. Minton
+      !!
+      !! Computes the optimal OpenMP thread count from the effective number of parallelized pair interactions:
+      !!   nplpl = nplm * npl - nplm * (nplm + 1) / 2
+      !!   W     = nplpl + max(0, npl - NPL_TP_OMP_MIN) * ntp
+      !!   nt    = min(max_threads, max_iters, max(1, floor(sqrt(W / NTHRESHOLD))))
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in) :: param
+         !! Current run configuration parameters
+      integer(I4B),                 intent(in) :: max_threads
+         !! Caller's maximum available OpenMP threads
+      integer(I4B)                             :: nt
+         !! Optimal OpenMP thread count in [1, max_threads]
+      ! Internals
+      integer(I8B) :: npl, nplm, ntp, nplpl, work, max_iters, tp_iters
+
+      if (max_threads <= 1) then
+         nt = 1
+         return
+      end if
+
+      npl = 0_I8B
+      nplm = 0_I8B
+      ntp = 0_I8B
+      if (allocated(nbody_system%pl)) then
+         npl = int(nbody_system%pl%nbody, kind=I8B)
+         if (param%lmtiny_pl) then
+            nplm = int(nbody_system%pl%nplm, kind=I8B)
+         else
+            nplm = npl
+         end if
+      end if
+      if (allocated(nbody_system%tp)) then
+         ntp = int(nbody_system%tp%nbody, kind=I8B)
+      end if
+
+      nplpl = nplm * npl - nplm * (nplm + 1_I8B) / 2_I8B
+      work = nplpl + max(0_I8B, npl - NPL_TP_OMP_MIN) * ntp
+
+      if (work <= 0_I8B) then
+         nt = 1
+         return
+      end if
+
+      if (npl > NPL_TP_OMP_MIN) then
+         tp_iters = ntp
+      else
+         tp_iters = 0_I8B
+      end if
+      if (param%lflatten_interactions) then
+         max_iters = max(nplpl, tp_iters)
+      else
+         max_iters = max(nplm, tp_iters)
+      end if
+
+      nt = int(sqrt(real(work, kind=DP) / real(NTHRESHOLD, kind=DP)), kind=I4B)
+      nt = min(nt, int(min(int(huge(1_I4B), kind=I8B), max_iters), kind=I4B))
+      nt = max(1, min(max_threads, nt))
+   end function swiftest_util_get_omp_threads
 
 end submodule s_swiftest_util

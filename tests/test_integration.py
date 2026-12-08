@@ -168,13 +168,13 @@ class TestSwiftestIntegration(unittest.TestCase):
 
         # Get the start and end date of the simulation so we can compare with the real solar system.
         start_date = sim.ephemeris_date
-        tstop_d = float(sim.param["TSTOP"] * sim.TU2S / swiftest.JD2S)
+        tstop_d = round(float(sim.param["TSTOP"] * sim.TU2S / swiftest.JD2S), 6)
 
         stop_date = (datetime.datetime.fromisoformat(start_date) + datetime.timedelta(days=tstop_d)).isoformat()
 
         # Get the ephemerides of Mercury for the same timeframe as the simulation.
         obj = Horizons(id="1", location="@sun", epochs={"start": start_date, "stop": stop_date, "step": f"{tstep_out}y"})
-        el = obj.elements()
+        el = swiftest.init_cond._horizons_request(obj.elements)  # retries transient Horizons errors
         t = (el["datetime_jd"] - el["datetime_jd"][0]) / 365.25
         varpi_obs = el["w"] + el["Omega"]
         dvarpi_obs = np.diff(varpi_obs) / np.diff(t)

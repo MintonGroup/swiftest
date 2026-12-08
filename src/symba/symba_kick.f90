@@ -60,7 +60,17 @@ contains
       real(DP), dimension(NDIM,self%nbody) :: ah_enc
       integer(I4B), dimension(:,:), allocatable :: k_plpl_enc
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         if (param%lnon_spherical_cb) then
+            nbody_system%cb%aobl = 0.0_DP
+            if (lbeg) then
+               nbody_system%cb%aoblbeg = 0.0_DP
+            else
+               nbody_system%cb%aoblend = 0.0_DP
+            end if
+         end if
+         return
+      end if
       select type(nbody_system)
       class is (symba_nbody_system)
          associate(pl => self, npl => self%nbody, nplm => self%nplm, plpl_encounter => nbody_system%plpl_encounter, &
@@ -118,8 +128,10 @@ contains
             call helio_kick_getacch_tp(tp, nbody_system, param, t, lbeg)
             ! Remove accelerations from encountering pairs
             do k = 1, npltpenc
+               if (pltp_encounter%status(k) /= ACTIVE) cycle
                i = pltp_encounter%index1(k)
                j = pltp_encounter%index2(k)
+               if (i <= 0 .or. j <= 0) cycle
                if (tp%lmask(j)) then
                   if (lbeg) then
                      dx(:) = tp%rh(:,j) - pl%rbeg(:,i)
@@ -182,10 +194,17 @@ contains
             end if
 
             do k = 1, nenc
-               i = self%index1(k)
-               j = self%index2(k)
-               lgoodlevel(k) = (pl%levelg(i) >= irm1) .and. (pl%levelg(j) >= irm1)
-               lgoodlevel(k) = (self%status(k) == ACTIVE) .and. lgoodlevel(k)
+               if (self%status(k) == ACTIVE) then
+                  i = self%index1(k)
+                  j = self%index2(k)
+                  if (i > 0 .and. j > 0) then
+                     lgoodlevel(k) = (pl%levelg(i) >= irm1) .and. (pl%levelg(j) >= irm1)
+                  else
+                     lgoodlevel(k) = .false.
+                  end if
+               else
+                  lgoodlevel(k) = .false.
+               end if
             end do
             ngood = count(lgoodlevel(:))
             if (ngood > 0_I8B) then
@@ -299,10 +318,17 @@ contains
             end if
 
             do k = 1, nenc
-               i = self%index1(k)
-               j = self%index2(k)
-               lgoodlevel(k) = (pl%levelg(i) >= irm1) .and. (tp%levelg(j) >= irm1)
-               lgoodlevel(k) = (self%status(k) == ACTIVE) .and. lgoodlevel(k)
+               if (self%status(k) == ACTIVE) then
+                  i = self%index1(k)
+                  j = self%index2(k)
+                  if (i > 0 .and. j > 0) then
+                     lgoodlevel(k) = (pl%levelg(i) >= irm1) .and. (tp%levelg(j) >= irm1)
+                  else
+                     lgoodlevel(k) = .false.
+                  end if
+               else
+                  lgoodlevel(k) = .false.
+               end if
             end do
 
             ngood = count(lgoodlevel(:))

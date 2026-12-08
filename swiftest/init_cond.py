@@ -13,17 +13,67 @@ If not, see: https://www.gnu.org/licenses.
 from __future__ import annotations
 
 import datetime
+import random
+import time
 import warnings
+from collections.abc import Callable
 from typing import Any, Union
 
 import astropy.units as u
 import numpy as np
+import requests
 from astropy.coordinates import SkyCoord
 from astroquery.jplhorizons import Horizons, HorizonsClass
 
 import swiftest
 
 from . import constants
+
+# HTTP status codes from JPL/Horizons that indicate a temporary condition worth retrying. Horizons answers concurrent
+# requests from the same client with 503 Service Temporarily Unavailable.
+_HORIZONS_TRANSIENT_STATUS = {429, 500, 502, 503, 504}
+_HORIZONS_MAX_ATTEMPTS = 6
+
+
+def _is_transient_horizons_error(err: Exception) -> bool:
+    """
+    Return True if an exception raised by a JPL/Horizons query is a temporary network or service condition.
+    """
+    if isinstance(err, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+        return True
+    if isinstance(err, requests.exceptions.HTTPError):
+        return err.response is not None and err.response.status_code in _HORIZONS_TRANSIENT_STATUS
+    return False
+
+
+def _horizons_request(method: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """
+    Call a JPL/Horizons query method, retrying transient failures with exponential backoff.
+
+    Errors that are not transient are raised immediately. Transient errors are raised once the retries are exhausted, so
+    that a network or service outage is not mistaken for a body that does not exist in Horizons.
+    """
+    for attempt in range(1, _HORIZONS_MAX_ATTEMPTS + 1):
+        try:
+            return method(*args, **kwargs)
+        except Exception as err:
+            if attempt == _HORIZONS_MAX_ATTEMPTS or not _is_transient_horizons_error(err):
+                raise
+            time.sleep(min(30.0, 2.0**attempt) * random.uniform(0.5, 1.5))  # noqa: S311
+    return None  # unreachable
+
+
+def _horizons_vectors_text(jpl: HorizonsClass) -> str:
+    """
+    Return the raw text of a Horizons vectors query, which carries the body's physical parameters.
+
+    ``vectors_async`` returns and caches whatever the server sends, including error pages. Calling ``vectors`` first
+    raises on HTTP errors, discards any bad cached response, and caches a good one that ``vectors_async`` then reuses.
+    """
+    jpl.vectors()
+    response = jpl.vectors_async()
+    response.raise_for_status()
+    return response.text
 
 
 def get_solar_system_body_mass_rotation(
@@ -154,8 +204,9 @@ def get_solar_system_body_mass_rotation(
         return rotrate
 
     def get_rotpole(jpl):
-        RA = jpl.ephemerides()["NPole_RA"][0]
-        DEC = jpl.ephemerides()["NPole_DEC"][0]
+        ephemerides = _horizons_request(jpl.ephemerides)
+        RA = ephemerides["NPole_RA"][0]
+        DEC = ephemerides["NPole_DEC"][0]
 
         if np.ma.is_masked(RA) or np.ma.is_masked(DEC):
             return np.array([0.0, 0.0, 1.0])
@@ -181,7 +232,7 @@ def get_solar_system_body_mass_rotation(
         if jpl is None:
             jpl, _, namelist = horizons_query(id=i, ephemerides_start_date=ephemerides_start_date, verbose=verbose, **kwargs)
         namelist = [jpl.table["targetname"][0]]
-        raw_response = jpl.vectors_async().text
+        raw_response = _horizons_request(_horizons_vectors_text, jpl)
         Rpl = get_radius(raw_response)
         if Rpl is not None:
             Rpl *= 1e3
@@ -288,10 +339,12 @@ def horizons_query(
             epochs={"start": ephemerides_start_date, "stop": ephemerides_end_date, "step": ephemerides_step},
             **kwargs,
         )
-        _ = jpl.ephemerides()
+        _ = _horizons_request(jpl.ephemerides)
         altid = [id]
         altname = [jpl.table["targetname"][0]]
     except Exception as e:
+        if _is_transient_horizons_error(e):
+            raise
         altid, altname = get_altid(str(e))
         if altid is not None and len(altid) > 0:  # Return the first matching id
             id = altid[0]
@@ -300,7 +353,7 @@ def horizons_query(
                 location="@sun",
                 epochs={"start": ephemerides_start_date, "stop": ephemerides_end_date, "step": ephemerides_step},
             )
-            _ = jpl.ephemerides()
+            _ = _horizons_request(jpl.ephemerides)
         else:
             if verbose:
                 warnings.warn(f"Could not find {id} in the JPL/Horizons system", stacklevel=2)
@@ -460,12 +513,13 @@ def get_solar_system_body(
         if central_body_name != "Sun":
             jplcb, altidcb, _ = horizons_query(central_body_name, ephemerides_start_date, verbose=verbose, **kwargs)
             GMcb = get_solar_system_body_mass_rotation(altidcb, jplcb)["Gmass"]
-            cbrx = jplcb.vectors()["x"][0] * DCONV
-            cbry = jplcb.vectors()["y"][0] * DCONV
-            cbrz = jplcb.vectors()["z"][0] * DCONV
-            cbvx = jplcb.vectors()["vx"][0] * VCONV
-            cbvy = jplcb.vectors()["vy"][0] * VCONV
-            cbvz = jplcb.vectors()["vz"][0] * VCONV
+            cbvectors = _horizons_request(jplcb.vectors)
+            cbrx = cbvectors["x"][0] * DCONV
+            cbry = cbvectors["y"][0] * DCONV
+            cbrz = cbvectors["z"][0] * DCONV
+            cbvx = cbvectors["vx"][0] * VCONV
+            cbvy = cbvectors["vy"][0] * VCONV
+            cbvz = cbvectors["vz"][0] * VCONV
             cbrh = np.array([cbrx, cbry, cbrz])
             cbvh = np.array([cbvx, cbvy, cbvz])
         else:
@@ -473,12 +527,13 @@ def get_solar_system_body(
             cbrh = np.zeros(3)
             cbvh = np.zeros(3)
 
-        rx = jpl.vectors()["x"][0] * DCONV
-        ry = jpl.vectors()["y"][0] * DCONV
-        rz = jpl.vectors()["z"][0] * DCONV
-        vx = jpl.vectors()["vx"][0] * VCONV
-        vy = jpl.vectors()["vy"][0] * VCONV
-        vz = jpl.vectors()["vz"][0] * VCONV
+        vectors = _horizons_request(jpl.vectors)
+        rx = vectors["x"][0] * DCONV
+        ry = vectors["y"][0] * DCONV
+        rz = vectors["z"][0] * DCONV
+        vx = vectors["vx"][0] * VCONV
+        vy = vectors["vy"][0] * VCONV
+        vz = vectors["vz"][0] * VCONV
 
         rh = np.array([rx, ry, rz]) - cbrh
         vh = np.array([vx, vy, vz]) - cbvh
@@ -498,7 +553,7 @@ def get_solar_system_body(
             Gmass += Gmass_charon
 
         if Gmass is not None:
-            rhill = jpl.elements()["a"][0] * DCONV * (Gmass / (3 * GMcb)) ** (1.0 / 3.0)
+            rhill = _horizons_request(jpl.elements)["a"][0] * DCONV * (Gmass / (3 * GMcb)) ** (1.0 / 3.0)
             mass = Gmass / swiftest.GC
 
     if name in planetIpz:

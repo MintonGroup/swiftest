@@ -928,7 +928,8 @@ module base
       subroutine base_util_resize_arr_char_string(arr, nnew)
          !! author: David A. Minton 
          !! 
-         !! Resizes an array component of type character string. nnew = 0 will deallocate. 
+         !! Resizes an array component of type character string. If nnew == 0, reallocates an allocated array to size 0 and leaves
+         !! an unallocated array unallocated.
          implicit none
          ! Arguments
          character(len=STRMAX), dimension(:), allocatable, intent(inout) :: arr  
@@ -942,11 +943,7 @@ module base
             !! Old size 
    
          if (nnew < 0) return
-   
-         if (nnew == 0) then
-            if (allocated(arr)) deallocate(arr)
-            return
-         end if
+         if (nnew == 0 .and. .not. allocated(arr)) return
          
          if (allocated(arr)) then
             nold = size(arr)
@@ -976,7 +973,8 @@ module base
       subroutine base_util_resize_arr_DP(arr, nnew)
          !! author: David A. Minton 
          !! 
-         !! Resizes an array component of double precision type. Passing nnew = 0 will deallocate. 
+         !! Resizes an array component of double precision type. If nnew == 0, reallocates an allocated array to size 0 and leaves
+         !! an unallocated array unallocated.
          implicit none
          ! Arguments
          real(DP), dimension(:), allocatable, intent(inout) :: arr  
@@ -991,11 +989,7 @@ module base
          real(DP), parameter :: init_val = 0.0_DP
    
          if (nnew < 0) return
-   
-         if (nnew == 0) then
-            if (allocated(arr)) deallocate(arr)
-            return
-         end if
+         if (nnew == 0 .and. .not. allocated(arr)) return
          
          if (allocated(arr)) then
             nold = size(arr)
@@ -1025,7 +1019,8 @@ module base
       subroutine base_util_resize_arr_DPvec(arr, nnew)
          !! author: David A. Minton 
          !! 
-         !! Resizes an array component of double precision vectors of size (NDIM, n). Passing nnew = 0 will deallocate. 
+         !! Resizes an array component of double precision vectors of size (NDIM, n). If nnew == 0, reallocates an allocated array
+         !! to size (NDIM, 0) and leaves an unallocated array unallocated.
          implicit none
          ! Arguments
          real(DP), dimension(:,:), allocatable, intent(inout) :: arr  
@@ -1041,11 +1036,7 @@ module base
          integer(I4B) :: i
    
          if (nnew < 0) return
-   
-         if (nnew == 0) then
-            if (allocated(arr)) deallocate(arr)
-            return
-         end if
+         if (nnew == 0 .and. .not. allocated(arr)) return
          
          if (allocated(arr)) then
             nold = size(arr, dim=2)
@@ -1081,7 +1072,8 @@ module base
       subroutine base_util_resize_arr_I4B(arr, nnew)
          !! author: David A. Minton 
          !! 
-         !! Resizes an array component of integer type. Passing nnew = 0 will deallocate. 
+         !! Resizes an array component of integer type. If nnew == 0, reallocates an allocated array to size 0 and leaves an
+         !! unallocated array unallocated.
          implicit none
          ! Arguments
          integer(I4B), dimension(:), allocatable, intent(inout) :: arr  
@@ -1096,11 +1088,7 @@ module base
          integer(I4B), parameter :: init_val = -1
    
          if (nnew < 0) return
-   
-         if (nnew == 0) then
-            if (allocated(arr)) deallocate(arr)
-            return
-         end if
+         if (nnew == 0 .and. .not. allocated(arr)) return
          
          if (allocated(arr)) then
             nold = size(arr)
@@ -1130,7 +1118,8 @@ module base
       subroutine base_util_resize_arr_logical(arr, nnew)
          !! author: David A. Minton 
          !! 
-         !! Resizes an array component of logical type. Passing nnew = 0 will deallocate. 
+         !! Resizes an array component of logical type. If nnew == 0, reallocates an allocated array to size 0 and leaves an
+         !! unallocated array unallocated.
          implicit none
          ! Arguments
          logical, dimension(:), allocatable, intent(inout) :: arr  
@@ -1145,11 +1134,7 @@ module base
          logical, parameter :: init_val = .false.
  
          if (nnew < 0) return
-   
-         if (nnew == 0) then
-            if (allocated(arr)) deallocate(arr)
-            return
-         end if
+         if (nnew == 0 .and. .not. allocated(arr)) return
          
          if (allocated(arr)) then
             nold = size(arr)
@@ -1295,13 +1280,9 @@ module base
 
          discards(:) = pack(keeps(1:nlist), lspill_list(1:nlist))
          if (ldestructive) then
-            if (nkeep > 0) then
-               allocate(tmp(nkeep))
-               tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
-               call move_alloc(tmp, keeps)
-            else
-               deallocate(keeps)
-            end if
+            allocate(tmp(nkeep))
+            if (nkeep > 0) tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
+            call move_alloc(tmp, keeps)
          end if
 
          return
@@ -1343,13 +1324,9 @@ module base
 
          discards(:) = pack(keeps(1:nlist), lspill_list(1:nlist))
          if (ldestructive) then
-            if (nkeep > 0) then
-               allocate(tmp(nkeep))
-               tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
-               call move_alloc(tmp, keeps)
-            else
-               deallocate(keeps)
-            end if
+            allocate(tmp(nkeep))
+            if (nkeep > 0) tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
+            call move_alloc(tmp, keeps)
          end if
 
          return
@@ -1393,15 +1370,13 @@ module base
             discards(i,:) = pack(keeps(i,1:nlist), lspill_list(1:nlist))
          end do
          if (ldestructive) then
+            allocate(tmp(NDIM, nkeep))
             if (nkeep > 0) then
-               allocate(tmp(NDIM, nkeep))
                do i = 1, NDIM
                   tmp(i, :) = pack(keeps(i, 1:nlist), .not. lspill_list(1:nlist))
                end do
-               call move_alloc(tmp, keeps)
-            else
-               deallocate(keeps)
             end if
+            call move_alloc(tmp, keeps)
          end if
 
          return
@@ -1443,13 +1418,9 @@ module base
 
          discards(:) = pack(keeps(1:nlist), lspill_list(1:nlist))
          if (ldestructive) then
-            if (nkeep > 0) then
-               allocate(tmp(nkeep))
-               tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
-               call move_alloc(tmp, keeps)
-            else
-               deallocate(keeps)
-            end if
+            allocate(tmp(nkeep))
+            if (nkeep > 0) tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
+            call move_alloc(tmp, keeps)
          end if
 
          return
@@ -1491,13 +1462,9 @@ module base
 
          discards(:) = pack(keeps(1:nlist), lspill_list(1:nlist))
          if (ldestructive) then
-            if (nkeep > 0) then
-               allocate(tmp(nkeep))
-               tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
-               call move_alloc(tmp, keeps)
-            else
-               deallocate(keeps)
-            end if
+            allocate(tmp(nkeep))
+            if (nkeep > 0) tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
+            call move_alloc(tmp, keeps)
          end if
 
          return
@@ -1541,13 +1508,9 @@ module base
 
          discards(:) = pack(keeps(1:nlist), lspill_list(1:nlist))
          if (ldestructive) then
-            if (nkeep > 0) then
-               allocate(tmp(nkeep))
-               tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
-               call move_alloc(tmp, keeps)
-            else
-               deallocate(keeps)
-            end if
+            allocate(tmp(nkeep))
+            if (nkeep > 0) tmp(:) = pack(keeps(1:nlist), .not. lspill_list(1:nlist))
+            call move_alloc(tmp, keeps)
          end if
 
          return

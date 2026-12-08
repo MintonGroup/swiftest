@@ -161,7 +161,14 @@ contains
       real(DP), dimension(NDIM) :: pt     
          !! negative barycentric velocity of the central body
 
-      if (self%nbody == 0) return
+      if (self%nbody == 0) then
+         if (lbeg) then
+            cb%ptbeg = 0.0_DP
+         else
+            cb%ptend = 0.0_DP
+         end if
+         return
+      end if
 
       associate(pl => self, npl => self%nbody)
          if (npl == 0) return

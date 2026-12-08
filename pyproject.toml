@@ -28,15 +28,18 @@ dependencies = [
     'numpy',
     'xarray>=2024.10.0',
     'scipy',
-    'h5py>=3.12.1',
+    # h5py (needed by h5netcdf) has no wheels for Python 3.15 yet. Without it, Dask reads fall back to the netcdf4 engine
+    # (swiftest.io.dask_netcdf_engine). Drop these markers once h5py publishes cp315 wheels (see #112).
+    'h5py>=3.12.1; python_version < "3.15"',
     'netcdf4',
-    'h5netcdf',
+    'h5netcdf; python_version < "3.15"',
     'dask',
     'distributed',
     'bottleneck',
     'matplotlib',
     'astropy>=6',
     'astroquery',
+    'requests',
     'tqdm',
     'cython>=3',
     'pywinpty; platform_system == "Windows"'
@@ -69,10 +72,13 @@ cmake.version = ">=3.23.1"
 ninja.version = ">=1.11.1"
 sdist.include = [
     "src/globals/globals_module.f90.in",
+    "src/**/*.f90",
+    "src/**/*.c",
     "swiftest/*.py",
     "swiftest/*.pyx",
     "swiftest/*.h",
     "buildscripts/*.sh",
+    "buildscripts/shtools/CMakeLists.txt",
     "cmake/Modules/*.cmake",
     "examples/Basic/Basic_Simulation/*.py",
     "examples/Basic/escape_from_the_solar_system/*.py",
@@ -102,9 +108,12 @@ sdist.include = [
     "docs/fortran_docs.md",
     "docs/getting-started-guide/*.rst",
     "docs/user-guide/*.rst",
+    "tests/*.py",
+    "tests/fixtures/*.json.gz",
+    "tests/fixtures/*.npz",
     ".env"
     ]
-sdist.exclude = [".github"]
+sdist.exclude = [".github", "src/globals/globals_module.f90"]
 build-dir = "build/{wheel_tag}"
 build.verbose = true
 metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"
@@ -113,106 +122,133 @@ metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"
 write_to = "swiftest/_version.py"
 
 [tool.cibuildwheel]
-test-command = "pytest -vv {package}/tests"
-test-requires = [
-    "pytest>=8.0.0",
-    "numpy>=1.26.4"
-]
-test-environment = { HDF5_USE_FILE_LOCKING="FALSE"}
-skip = "cp314* *i686 *-manylinux_i686 *_ppc64le *_s390x *-musllinux* *-win32"
+# Free-threaded builds (cp314t, cp315t, ...) are skipped: the compiled extension is not declared free-threading safe.
+skip = "cp3??t-* *i686 *-manylinux_i686 *_ppc64le *_s390x *-musllinux* *-win32"
 build-verbosity = 1
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
+# Wheels must run on any CPU of their architecture. Without MACHINE_CODE_VALUE=generic, SetSwiftestFlags.cmake defaults
+# to -march=native, which ties each wheel to the instruction set of whichever CI host happened to build it.
+config-settings = { "cmake.define.MACHINE_CODE_VALUE" = "generic", "cmake.define.USE_COARRAY" = "OFF" }
+# Every wheel gets a fast, offline smoke test. The full suite runs on one Python version per platform (see overrides).
+test-command = "pytest -v {package}/tests/test_smoke.py"
+test-requires = [
+    "pytest>=8.0.0",
+    "pytest-xdist",
+    "pytest-rerunfailures",
+]
+# Many tests fetch ephemerides from JPL/Horizons. Swiftest retries transient Horizons errors itself; if a network error
+# still escapes, the test is rerun rather than failing the build.
+test-environment = { HDF5_USE_FILE_LOCKING = "FALSE", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
+
+# Full test suite, in parallel. Individual tests peak at up to ~3 GB of memory, so cap the workers at 4 on the 16 GB Linux
+# runners and use 2 on the 7 GB macOS runners.
+[[tool.cibuildwheel.overrides]]
+select = "cp313-*"
+test-command = "pytest -v -n auto --maxprocesses 4 --dist worksteal {package}/tests"
+
+[[tool.cibuildwheel.overrides]]
+select = "cp313-macosx_*"
+test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
+
+[[tool.cibuildwheel.overrides]]
+select = "cp313-win_*"
+test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
 
 [tool.cibuildwheel.macos.environment]
-SKBUILD_CMAKE_ARGS=["-DMACHINE_CODE_VALUE=generic","-DUSE_COARRAY:BOOL=OFF"]
-PREFIX="$(pwd)/build/deps/usr/local"
+# All Python versions share one CMake build directory, which overrides build-dir in [tool.scikit-build]. The Fortran
+# library does not depend on the Python version, so it is compiled for the first wheel only; later wheels rebuild just
+# the Cython extension. The directory name includes the OS and architecture so that local runs for different platforms
+# do not collide.
+SKBUILD_BUILD_DIR="build/cibw-macos-$(uname -m)"
+# The oldest macOS the wheels install on. buildscripts/build_wheel_deps.sh builds every bundled library for it, and
+# installs a gfortran whose runtime libraries target it too.
+MACOSX_DEPLOYMENT_TARGET="14.0"
+# The pinned gfortran has no built-in SDK path, and CMake 4 no longer passes one by default. Without SDKROOT its links
+# fail with "ld: library 'System' not found".
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+# Where buildscripts/build_wheel_deps.sh installs the pinned dependencies. The build_wheels workflow caches it.
+PREFIX="$(pwd)/build/deps/prefix"
+CMAKE_PREFIX_PATH="${PREFIX}"
+HDF5_ROOT="${PREFIX}"
+NETCDF_FORTRAN_HOME="${PREFIX}"
+FFTW3_HOME="${PREFIX}"
 SHTOOLS_HOME="${PREFIX}"
-ARCH="$(uname -m)"
-MACOSX_DEPLOYMENT_TARGET="$(buildscripts/get_macosx_deployment_target.sh)"
-HOMEBREW_PREFIX="$(brew --prefix)"
-PATH="${HOMEBREW_PREFIX}/opt/coreutils/libexec/gnubin:${HOMEBREW_PREFIX}/bin:${PREFIX}/bin:${PATH}"
-GFORTRAN_VERSION="$(buildscripts/get_gfortran_version.sh)"
-GFORTRAN_LIB="${HOMEBREW_PREFIDX}/lib/gcc/${GFORTRAN_VERSION}" 
-LD_LIBRARY_PATH="${PREFIX}/lib:${HOMEBREW_PREFIX}/lib:${GFORTRAN_LIB}"
-DYLD_LIBRARY_PATH="${LD_LIBRARY_PATH}:${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-REPAIR_LIBRARY_PATH="${DYLD_LIBRARY_PATH}"
-LDFLAGS="-Wl,-no_compact_unwind -L${PREFIX}/lib -L${HOMEBREW_PREFIX}/lib -L${HOMEBREW_PREFIX}/lib/gcc/${GFORTRAN_VERSION}" 
-CPATH="${PREFIX}/include:${HOMEBREW_PREFIX}/include"
-CPPFLAGS="-isystem ${PREFIX}/include"
-FCFLAGS="-arch ${ARCH}"
-FFLAGS="${FCFLAGS}"
-CFLAGS="${FCFLAGS} -Wno-deprecated-non-prototype -arch ${ARCH}"
-CXXFLAGS="${CFLAGS}"
-MPI_HOME="${HOMEBREW_PREFIX}"
-CC="mpicc"
-CXX="mpic++"
-FC="mpifort"
-F77="mpifort"
-F95="mpifort"
-OMPI_FC="$(buildscripts/get_fortran_path.sh)"
-OMP_NUM_THREADS=1
+LDFLAGS="-Wl,-no_compact_unwind"
+CFLAGS="-Wno-deprecated-non-prototype"
+# Plain compilers, not the MPI wrappers: coarrays are disabled, and the wrappers made every wheel bundle Open MPI.
+CC="clang"
+CXX="clang++"
+FC="/usr/local/gfortran/bin/gfortran"
+F77="${FC}"
+F95="${FC}"
+OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.linux.environment]
-SKBUILD_CMAKE_ARGS=["-DMACHINE_CODE_VALUE=generic","-DUSE_COARRAY:BOOL=OFF"]
-PREFIX="$(pwd)/build/deps/usr/local"
-NETCDF_FORTRAN_HOME="/usr"
-NETCDF_FORTRAN_INCLUDE="${NETCDF_FORTRAN_HOME}/lib64/gfortran/modules"
+# One build directory for all Python versions; see the macOS environment above.
+SKBUILD_BUILD_DIR="build/cibw-linux-$(uname -m)"
+# Where buildscripts/build_wheel_deps.sh installs the pinned dependencies. It is outside /project, so the build_wheels
+# workflow can mount its dependency cache here (see CIBW_CONTAINER_ENGINE there).
+PREFIX="/opt/swiftest-deps"
+CMAKE_PREFIX_PATH="${PREFIX}"
+HDF5_ROOT="${PREFIX}"
+NETCDF_FORTRAN_HOME="${PREFIX}"
+FFTW3_HOME="${PREFIX}"
 SHTOOLS_HOME="${PREFIX}"
-CPATH="${PREFIX}/include:${CPATH}"
 LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
-LIBS="-ldl"
 CFLAGS="-Wa,--noexecstack"
 CXXFLAGS="${CFLAGS}"
-LDFLAGS="-L${PREFIX}/lib"
-REPAIR_LIBRARY_PATH="${LD_LIBRARY_PATH}"
-PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig:${PKG_CONFIG_PATH}"
-FC="/opt/rh/gcc-toolset-14/root/usr/bin/gfortran"
-F77="${FC}"
-F95="${FC}"
-CC="/opt/rh/gcc-toolset-14/root/usr/bin/gcc"
-CXX="/opt/rh/gcc-toolset-14/root/usr/bin/g++"
-OMPI_FC="$(buildscripts/get_fortran_path.sh)"
-OMP_NUM_THREADS=1
+# gfortran comes from the manylinux image's gcc-toolset. cibuildwheel pins the image, so the compiler only changes when
+# cibuildwheel is updated.
+FC="gfortran"
+F77="gfortran"
+F95="gfortran"
+CC="gcc"
+CXX="g++"
+OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.macos]
-before-all = [
-    "brew install coreutils gcc fftw vecLibFort opencoarrays open-mpi cmake zlib netcdf-fortran",
-    "buildscripts/build_shtools.sh"
-]
+before-all = "buildscripts/build_wheel_deps.sh"
 
 [tool.cibuildwheel.linux]
+# BLAS and LAPACK (for SHTOOLS) come from the image's AlmaLinux 8 repository, which only gets bug-fix updates.
 before-all = [
-    'dnf group install "Development Tools" -y',
-    "dnf install doxygen libxml2-devel libcurl-devel fftw-static openblas-static openmpi-devel netcdf-fortran-devel -y",
-    "buildscripts/build_shtools.sh"
+    "dnf install -y openblas-devel",
+    "buildscripts/build_wheel_deps.sh",
 ]
 
 [tool.cibuildwheel.windows.environment]
-PREFIX="./build/deps/usr/local"
+# One shared CMake build directory across Python versions; Fortran is compiled once on the first wheel.
+SKBUILD_BUILD_DIR="build/cibw-windows-AMD64"
+CMAKE_GENERATOR="Ninja"
+PREFIX='$(python -c "import pathlib; print(pathlib.Path.cwd().as_posix())")/build/deps/prefix'
+FLANG_ROOT="C:/flang"
+CMAKE_PREFIX_PATH="${PREFIX}"
+HDF5_ROOT="${PREFIX}"
+NETCDF_FORTRAN_HOME="${PREFIX}"
+FFTW3_HOME="${PREFIX}"
 SHTOOLS_HOME="${PREFIX}"
-CFLAGS="-fPIC -DMS_WIN64"
-FCFLAGS="${CFLAGS}"
-FFLAGS="${FCFLAGS}"
-CXXFLAGS="${CFLAGS}"
-LDFLAGS="-L${PREFIX}/lib"
-CPPFLAGS="-I${PREFIX}/include"
-LIBS="-ldl" 
-LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
-CC="mpicc"
-CXX="mpic++"
-FC="mpifort"
-F77="mpifort"
-F95="mpifort"
-OMPI_FC="gfortran"
-OMP_NUM_THREADS=1
+CC="cl.exe"
+CXX="cl.exe"
+FC="C:/flang/Library/bin/flang.exe"
+F77="${FC}"
+F95="${FC}"
+FFLAGS="-D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll"
+PATH='C:/flang/Library/bin;$PATH'
+OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 
 [tool.cibuildwheel.windows]
+before-all = "bash buildscripts/build_wheel_deps.sh"
 before-build = "pip install delvewheel"
-repair-wheel-command = "delvewheel repair --ignore-existing -w {dest_dir} {wheel}"
+repair-wheel-command = 'delvewheel repair --ignore-existing --analyze-existing-exes --add-path "%PREFIX%/bin;C:/flang/Library/bin" -w {dest_dir} {wheel}'
+
+[tool.pytest.ini_options]
+markers = [
+    "live_horizons: test queries the live JPL/Horizons service over the network",
+]
 
 
 [tool.ruff]

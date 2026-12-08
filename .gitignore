@@ -3,6 +3,8 @@
 # whitelist only the files that ever need to be tracked
 !*.f90
 !CMakeLists.txt
+!cmake/
+!cmake/Modules/
 !*.cmake
 !COPYING
 !LICENSE
@@ -17,6 +19,7 @@
 !.github/
 !.github/workflows/
 !.github/workflows/*.yml
+!.github/dependabot.yml
 !setup.py
 !swiftest/
 !swiftest/*.py
@@ -25,7 +28,10 @@
 !swiftest/CMakeLists.txt
 swiftest/_version.py
 !tests/
-!tests/*.py 
+!tests/*.py
+!tests/fixtures/
+!tests/fixtures/*.json.gz
+!tests/fixtures/*.npz
 !.zenodo.json
 !CITATION.cff
 !requirements.txt
@@ -53,6 +59,7 @@ swiftest/_version.py
 !src/walltime/
 !src/whm/
 !src/**/*.f90
+!src/**/*.c
 !src/user/
 !src/dust/
 src/globals/globals_module.f90
@@ -60,6 +67,8 @@ src/globals/globals_module.f90
 !environments/*.yml
 !buildscripts/
 !buildscripts/*.sh
+!buildscripts/shtools/
+!buildscripts/shtools/CMakeLists.txt
 !environments/
 !environments/swiftest-dev.yml
 !examples/
