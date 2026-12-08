@@ -111,12 +111,45 @@ jobs:
           "${CC}" --version
           cmake --version
 
+          # conda-forge builds llvm-openmp on Linux without flang to avoid a bootstrap cycle, so omp_lib.mod
+          # is not pre-packaged on linux-64 yet (unlike llvm-openmp-fortran on win-64). Compile omp_lib.F90
+          # from the matching LLVM release tag directly into Flang's intrinsic module directory, and align the
+          # x86_64-conda-linux-gnu target-triple resource subdirectories with x86_64-unknown-linux-gnu.
+          RES_DIR="$("${FC}" -print-resource-dir)"
+          if [ -d "${RES_DIR}/lib/x86_64-unknown-linux-gnu" ] && [ ! -e "${RES_DIR}/lib/x86_64-conda-linux-gnu" ]; then
+            ln -s x86_64-unknown-linux-gnu "${RES_DIR}/lib/x86_64-conda-linux-gnu"
+          fi
+          if [ -d "${RES_DIR}/finclude/flang/x86_64-unknown-linux-gnu" ] && [ ! -e "${RES_DIR}/finclude/flang/x86_64-conda-linux-gnu" ]; then
+            ln -s x86_64-unknown-linux-gnu "${RES_DIR}/finclude/flang/x86_64-conda-linux-gnu"
+          fi
+          FLANG_VER="$("${FC}" --version | head -1 | sed -E 's/.*flang version ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          INTRINSIC_MOD_DIR="$(dirname "$(find /opt/flang -name '__fortran_builtins.mod' | head -1)")"
+          echo "Building omp_lib.mod for LLVM ${FLANG_VER} into ${INTRINSIC_MOD_DIR}"
+          curl -fsSL --retry 5 \
+            "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-${FLANG_VER}/openmp/module/omp_lib.F90.var" \
+            | sed -e 's/@LIBOMP_OMP_YEAR_MONTH@/201611/g' \
+                  -e 's/@LIBOMP_VERSION_MAJOR@/5/g' \
+                  -e 's/@LIBOMP_VERSION_MINOR@/0/g' \
+                  -e 's/@LIBOMP_VERSION_BUILD@/20140926/g' \
+                  -e 's/@LIBOMP_BUILD_DATE@/No_Timestamp/g' \
+            > /tmp/omp_lib.F90
+          (cd "${INTRINSIC_MOD_DIR}" && "${FC}" -c /tmp/omp_lib.F90 -o /tmp/omp_lib.o)
+          rm -f /tmp/omp_lib.F90 /tmp/omp_lib.o
+
           # Verify Fortran + OpenMP compilation, linking, and runtime execution up front.
           cat > /tmp/smoke_flang_omp.f90 <<'EOF'
           program smoke_flang_omp
             use omp_lib
             implicit none
-            print *, "Flang OpenMP smoke test ok, max_threads =", omp_get_max_threads()
+            integer :: i, s
+            s = 0
+            !$omp parallel do reduction(+:s)
+            do i = 1, 10
+              s = s + i
+            end do
+            !$omp end parallel do
+            if (s /= 55) stop 1
+            print *, "Flang OpenMP smoke test ok, max_threads =", omp_get_max_threads(), "sum =", s
           end program smoke_flang_omp
           EOF
           "${FC}" -O3 -fopenmp /tmp/smoke_flang_omp.f90 ${LDFLAGS} -o /tmp/smoke_flang_omp
