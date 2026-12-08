@@ -163,6 +163,8 @@ jobs:
         with:
           path: build/flang-deps/prefix
           key: flang-deps-Linux-X64-${{ hashFiles('buildscripts/build_wheel_deps.sh', '.github/workflows/flang_linux.yml') }}
+          restore-keys: |
+            flang-deps-Linux-X64-
 
       - name: Build native dependencies with LLVM Flang
         run: |
@@ -194,6 +196,7 @@ jobs:
           export LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
 
           PYBIN="/opt/python/cp313-cp313/bin"
+          export PATH="${PYBIN}:${PATH}"
           "${PYBIN}/python" -m pip install --upgrade pip
           "${PYBIN}/python" -m pip install pytest pytest-xdist pytest-rerunfailures
           "${PYBIN}/python" -m pip install -v . \

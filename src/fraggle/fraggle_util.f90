@@ -143,8 +143,13 @@ contains
             nfrag = iMrem - 1 
             Mslr = impactors%mass_dist(iMslr)
             nfragmax = ceiling(NFRAGMAX_UNSCALED / param%nfrag_reduction)
-            Mrat = max((mremaining + Mslr) / min_mfrag, 1.0_DP)
-            nfrag = max(ceiling(nfragmax * (log(Mrat) + 1.0_DP)), NFRAGMIN)
+            if (min_mfrag > tiny(1.0_DP)) then
+               Mrat = max((mremaining + Mslr) / min_mfrag, 1.0_DP)
+               nfrag = max(ceiling(nfragmax * (log(Mrat) + 1.0_DP)), NFRAGMIN)
+            else
+               Mrat = 1.0_DP
+               nfrag = NFRAGMIN
+            end if
 
             call self%setup_fragments(nfrag)
 
