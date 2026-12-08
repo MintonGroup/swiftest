@@ -919,9 +919,9 @@ contains
                 plnew%a(j) = seed%a(i)
                 plnew%e(j) = anint(rand_e(j) * vesc / vorb * 1.0e6_DP) / 1.0e6_DP ! Rounded to 6 decimal places
                 plnew%inc(j) = 0.0_DP
-                plnew%capom(j) = 2 * PI * rand_capom(j)
-                plnew%omega(j) = 2 * PI * rand_omega(j)
-                plnew%capm(j) = 2 * PI * rand_m(j)
+                plnew%capom(j) = 360.0_DP * rand_capom(j) ! Swiftest orbital element angles are in degrees
+                plnew%omega(j) = 360.0_DP * rand_omega(j)
+                plnew%capm(j) = 360.0_DP * rand_m(j)
             end do
             seed%maxid = nbody_system%maxid
 

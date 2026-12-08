@@ -633,8 +633,43 @@ contains
         real(DP)                            :: dtring,dtleft
         integer(I4B)                        :: loop,subcount
         class(ringmoons_nbody_system), allocatable  :: old_system
+        logical                             :: lbodies
+        integer(I4B)                        :: i, npl
+        real(DP), dimension(:), allocatable :: apl, mpl, apl0, mpl0, apl_save, mpl_save
+        logical,  dimension(:), allocatable :: lkick
+        real(DP), dimension(NDIM)           :: vh
+        real(DP)                            :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, E_before
 
         allocate(old_system, mold=self)
+
+        ! Under ringmoons-symba, the SyMBA bodies feel the ring and the central body through the same Ringmoons torques and
+        ! accretion as the seeds. Each body's osculating semimajor axis and mass are copied into 1D work arrays for this
+        ! half-step. pl itself is changed only once, after the half-step succeeds, so a failed sub-step never has to restore it.
+        lbodies = (param%integrator == INT_RINGMOONS_SYMBA) .and. (self%pl%nbody > 0)
+        if (lbodies) then
+            npl = self%pl%nbody
+            allocate(apl(npl), mpl(npl), apl0(npl), mpl0(npl), apl_save(npl), mpl_save(npl), lkick(npl))
+            associate(pl => self%pl)
+                do i = 1, npl
+                    if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
+                        call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+                    else
+                        vh(:) = pl%vh(:,i)
+                    end if
+                    call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+                                              apl0(i), e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+                end do
+                mpl0(1:npl) = pl%mass(1:npl)
+            end associate
+            apl(:) = apl0(:)
+            mpl(:) = mpl0(:)
+            apl_save(:) = apl(:)
+            mpl_save(:) = mpl(:)
+            select type(pl => self%pl)
+            class is (ringmoons_pl)
+                pl%ringbin(1:npl) = self%ring%find_bin(apl(1:npl))
+            end select
+        end if
 
         subcount = 0
         dtleft = dtstep
@@ -667,6 +702,10 @@ contains
                     dtring = dtring / SUBMAX
                     subcount = 0
                     call ringmoons_step_restart(self,old_system)
+                    if (lbodies) then
+                        apl(:) = apl_save(:)
+                        mpl(:) = mpl_save(:)
+                    end if
                     cycle
                 end if
 
@@ -676,6 +715,10 @@ contains
                         dtring = dtring / submax
                         subcount = 0
                         call ringmoons_step_restart(self,old_system)
+                        if (lbodies) then
+                            apl(:) = apl_save(:)
+                            mpl(:) = mpl_save(:)
+                        end if
                         cycle
                     end if
                 end if
@@ -696,9 +739,56 @@ contains
                 allocate(old_system%ring, source=self%ring)
                 allocate(old_system%seed, source=self%seed)
                 allocate(old_system%cb,   source=self%cb)
+                if (lbodies) then
+                    apl_save(:) = apl(:)
+                    mpl_save(:) = mpl(:)
+                end if
             end associate
             end select
         end do
+
+        ! Kick the SyMBA bodies: set each body's semimajor axis and mass to the values from the 1D integration and keep its
+        ! other orbital elements, so the bodies change the same way seeds do. Only bodies whose a or mass changed are kicked.
+        ! The energy change goes into E_untracked.
+        if (lbodies) then
+            lkick(:) = (apl(:) /= apl0(:)) .or. (mpl(:) /= mpl0(:))
+            if (any(lkick(:))) then
+                if (param%lenergy) then
+                    call self%get_energy_and_momentum(param)
+                    E_before = self%te
+                end if
+                associate(pl => self%pl, cb => self%cb)
+                    do i = 1, npl
+                        if (.not. lkick(i)) cycle
+                        if (param%lgr) then
+                            call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+                        else
+                            vh(:) = pl%vh(:,i)
+                        end if
+                        call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+                                                  a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+                        if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle ! Unbound bodies are not kicked
+                        pl%mass(i) = mpl(i)
+                        pl%Gmass(i) = param%GU * mpl(i)
+                        pl%mu(i) = cb%Gmass + pl%Gmass(i)
+                        pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
+                        call swiftest_orbel_el2xv(pl%mu(i), apl(i), e, inc, capom, omega, capm, &
+                                                  pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3))
+                        if (param%lgr) then
+                            call swiftest_gr_vel2pseudovel(param, pl%mu(i), pl%rh(:,i), vh(:), pl%vh(:,i))
+                        else
+                            pl%vh(:,i) = vh(:)
+                        end if
+                    end do
+                    call pl%set_rhill(cb)
+                end associate
+                param%lfirstkick = .true.
+                if (param%lenergy) then
+                    call self%get_energy_and_momentum(param)
+                    self%E_untracked = self%E_untracked + (self%te - E_before)
+                end if
+            end if
+        end if
 
         return
     end subroutine ringmoons_step_ring_seed
