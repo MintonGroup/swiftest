@@ -230,11 +230,13 @@ HDF5_ROOT="${PREFIX}"
 NETCDF_FORTRAN_HOME="${PREFIX}"
 FFTW3_HOME="${PREFIX}"
 SHTOOLS_HOME="${PREFIX}"
+CC="cl.exe"
+CXX="cl.exe"
 FC="C:/flang/Library/bin/flang.exe"
 F77="${FC}"
 F95="${FC}"
 FFLAGS="-D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll"
-PATH='C:/flang/Library/bin;${PREFIX}/bin;$PATH'
+PATH='${PREFIX}/bin;C:/flang/Library/bin;$PATH'
 OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
 

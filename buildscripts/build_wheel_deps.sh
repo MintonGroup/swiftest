@@ -98,7 +98,8 @@ WORK_DIR="${SWIFTEST_DEPS_WORK_DIR:-${ROOT_DIR}/build/deps/work}"
 NPROC="$(nproc 2> /dev/null || getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)"
 
 if [ "${IS_WINDOWS}" -eq 1 ]; then
-    CC="${CC:-cl}"
+    export CC="${CC:-cl.exe}"
+    export CXX="${CXX:-cl.exe}"
     FLANG_ROOT="${FLANG_ROOT:-C:/flang}"
     FC="${FC:-${FLANG_ROOT}/Library/bin/flang.exe}"
     PREFIX_POSIX="$(cygpath -u "${PREFIX}")"
@@ -108,7 +109,7 @@ if [ "${IS_WINDOWS}" -eq 1 ]; then
     FLANG_ROOT_CMAKE="$(cygpath -m "${FLANG_ROOT}")"
     FC_POSIX="$(cygpath -u "${FC}")"
     FC_CMAKE="$(cygpath -m "${FC}")"
-    export PATH="${FLANG_ROOT_POSIX}/Library/bin:${PREFIX_POSIX}/bin:${PATH}"
+    export PATH="${PREFIX_POSIX}/bin:${FLANG_ROOT_POSIX}/Library/bin:${PATH}"
     export FFLAGS="-D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll ${FFLAGS:-}"
 else
     CC="${CC:-cc}"
@@ -164,8 +165,9 @@ unpack() {
 cmake_build() {
     local extra_args=()
     if [ "${IS_WINDOWS}" -eq 1 ]; then
-        # Force single-config Ninja so MSVC builds Release (/MD) rather than defaulting to Visual Studio's Debug config.
-        extra_args+=(-G Ninja -DCMAKE_INSTALL_BINDIR=bin)
+        # Force single-config Ninja and MSVC cl.exe (C:/flang/Library/bin also contains clang.exe, which CMake's Ninja
+        # generator would otherwise pick ahead of cl.exe).
+        extra_args+=(-G Ninja -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_C_COMPILER="${CC}" -DCMAKE_CXX_COMPILER="${CXX}")
     elif [ "${OS}" = "Darwin" ]; then
         # Absolute install names, so delocate can find each library's dependencies when it repairs the wheel. (HDF5
         # uses @rpath names regardless, with an rpath to its own directory.) Homebrew's prefixes are ignored, so that
