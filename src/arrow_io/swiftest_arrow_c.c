@@ -9,6 +9,10 @@
  * If not, see: https://www.gnu.org/licenses.
  */
 
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #ifndef _FILE_OFFSET_BITS
 #define _FILE_OFFSET_BITS 64
 #endif
@@ -113,7 +117,7 @@ static int make_single_dir(const char* path) {
   }
 #else
   struct stat st;
-  if (stat(path, &st) == 0 && (st.st_mode & S_IFDIR)) {
+  if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
     return 0;
   }
 #endif
