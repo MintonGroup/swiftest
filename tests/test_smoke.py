@@ -16,7 +16,14 @@ dependencies) without contacting JPL/Horizons, so they are suitable for checking
 suite is run on one Python version per platform.
 """
 
+import concurrent.futures
+import os
+import pathlib
+import subprocess
+import sys
+import sysconfig
 import tempfile
+import threading
 import unittest
 
 import numpy as np
@@ -34,12 +41,119 @@ class TestSmoke(unittest.TestCase):
 
     def test_compiled_extension_loads(self):
         """
-        The compiled extension module should import and expose its entry points.
+        The compiled extension module should import, expose its entry points, and declare Py_MOD_GIL_NOT_USED on free-threaded Python.
         """
         from swiftest import core
 
-        for name in ("driver", "el2xv", "xv2el"):
+        for name in ("driver", "el2xv", "xv2el", "laplace_coefficient"):
             self.assertTrue(hasattr(core, name), msg=f"swiftest.core is missing {name}")
+
+        if (
+            sysconfig.get_config_var("Py_GIL_DISABLED")
+            and hasattr(sys, "_is_gil_enabled")
+            and os.environ.get("PYTHON_GIL") != "1"
+            and sys._xoptions.get("gil") != "1"
+        ):
+            # Verify in a clean subprocess without PYTHON_GIL overrides (and without third-party cftime)
+            # that swiftest.core itself declares Py_MOD_GIL_NOT_USED and keeps the GIL disabled on import.
+            core_path = str(pathlib.Path(core.__file__).resolve())
+            check_code = (
+                "import importlib.util, os, pathlib, sys; "
+                f"p = pathlib.Path({core_path!r}); "
+                "libs = p.parent.parent / 'swiftest.libs'; "
+                "os.add_dll_directory(str(libs)) if hasattr(os, 'add_dll_directory') and libs.is_dir() else None; "
+                "spec = importlib.util.spec_from_file_location('swiftest.core', str(p)); "
+                "mod = importlib.util.module_from_spec(spec); "
+                "spec.loader.exec_module(mod); "
+                "assert hasattr(mod, 'el2xv') and hasattr(mod, 'laplace_coefficient'); "
+                "assert sys._is_gil_enabled() is False, 'swiftest.core re-enabled the GIL'"
+            )
+            env = {k: v for k, v in os.environ.items() if k != "PYTHON_GIL"}
+            subprocess.run([sys.executable, "-c", check_code], env=env, check=True)
+
+    def test_empty_and_readonly_orbel_arrays(self):
+        """
+        el2xv and xv2el should handle empty (0-body) and read-only arrays cleanly without mutating flags.
+        """
+        from swiftest import core
+
+        rh0, vh0 = core.el2xv([], [], [], [], [], [], [])
+        self.assertEqual(rh0.shape, (0, 3))
+        self.assertEqual(vh0.shape, (0, 3))
+
+        els0 = core.xv2el(np.empty(0), np.empty((0, 3)), np.empty((0, 3)))
+        self.assertEqual(len(els0), 11)
+        for arr in els0:
+            self.assertEqual(arr.shape, (0,))
+
+        mu = np.array([1.0, 1.0], dtype=np.float64)
+        a = np.array([1.0, 2.5], dtype=np.float64)
+        e = np.array([0.05, 0.15], dtype=np.float64)
+        inc = np.array([2.0, 10.0], dtype=np.float64)
+        capom = np.array([15.0, 45.0], dtype=np.float64)
+        omega = np.array([30.0, 90.0], dtype=np.float64)
+        capm = np.array([60.0, 120.0], dtype=np.float64)
+        for arr in (mu, a, e, inc, capom, omega, capm):
+            arr.flags.writeable = False
+
+        rh, vh = core.el2xv(mu, a, e, inc, capom, omega, capm)
+        self.assertFalse(mu.flags.writeable)
+        rh.flags.writeable = False
+        vh.flags.writeable = False
+        els = core.xv2el(mu, rh, vh)
+        np.testing.assert_allclose(els[0], a, rtol=1e-12)
+        np.testing.assert_allclose(els[1], e, rtol=1e-12)
+        np.testing.assert_allclose(els[2], inc, rtol=1e-12)
+
+        # Central body at origin should yield NaN orbital elements
+        els_cb = core.xv2el(np.array([1.0]), np.zeros((1, 3)), np.zeros((1, 3)))
+        for arr in els_cb:
+            self.assertTrue(np.isnan(arr[0]))
+
+    def test_multithreaded_core_concurrency(self):
+        """
+        Concurrent calls to el2xv, xv2el, and laplace_coefficient across threads should be race-free and deterministic.
+        """
+        from swiftest import core
+
+        nworkers = 8
+        nbody = 128
+        rng = np.random.default_rng(42)
+        mu = np.ones(nbody, dtype=np.float64)
+        mu.flags.writeable = False
+        a_ref = rng.uniform(0.5, 30.0, size=nbody)
+        e_ref = rng.uniform(0.01, 0.4, size=nbody)
+        inc_ref = rng.uniform(0.5, 30.0, size=nbody)
+        capom_ref = rng.uniform(0.0, 360.0, size=nbody)
+        omega_ref = rng.uniform(0.0, 360.0, size=nbody)
+        capm_ref = rng.uniform(0.0, 360.0, size=nbody)
+        for arr in (a_ref, e_ref, inc_ref, capom_ref, omega_ref, capm_ref):
+            arr.flags.writeable = False
+
+        rh_expected, vh_expected = core.el2xv(mu, a_ref, e_ref, inc_ref, capom_ref, omega_ref, capm_ref)
+        els_expected = core.xv2el(mu, rh_expected, vh_expected)
+        b_expected = core.laplace_coefficient(0.55, 0.5, 2, 1)
+
+        barrier = threading.Barrier(nworkers)
+
+        def worker(tid: int) -> None:
+            barrier.wait()
+            for _ in range(8):
+                rh, vh = core.el2xv(mu, a_ref, e_ref, inc_ref, capom_ref, omega_ref, capm_ref)
+                els = core.xv2el(mu, rh, vh)
+                b_val = core.laplace_coefficient(0.55, 0.5, 2, 1)
+                np.testing.assert_allclose(rh, rh_expected, rtol=1e-14, atol=1e-14)
+                np.testing.assert_allclose(vh, vh_expected, rtol=1e-14, atol=1e-14)
+                np.testing.assert_allclose(els[0], els_expected[0], rtol=1e-13, atol=1e-13)
+                self.assertEqual(b_val, b_expected)
+
+        if sysconfig.get_config_var("Py_GIL_DISABLED") and os.environ.get("PYTHON_GIL") == "0":
+            self.assertFalse(sys._is_gil_enabled())
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=nworkers) as pool:
+            futures = [pool.submit(worker, i) for i in range(nworkers)]
+            for fut in futures:
+                fut.result()
 
     def test_offline_whm_integration(self):
         """
