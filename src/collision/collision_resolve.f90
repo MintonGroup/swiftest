@@ -389,11 +389,11 @@ contains
       integer(I4B),             intent(in)    :: status       
          !! Status flag to assign to adds
       ! Internals
-      integer(I4B) :: i, ibiggest, ismallest, iother, nimpactors, nfrag
+      integer(I4B) :: i, ibiggest, ismallest, irunner, iother, idx_imp, iparent, nimpactors, nfrag
       logical, dimension(:), allocatable  :: lmask
       class(swiftest_pl), allocatable :: plnew, plsub
       character(*), parameter :: FRAGFMT = '("Newbody",I0.7)'
-      character(len=NAMELEN) :: newname, origin_type
+      character(len=NAMELEN) :: newname
       real(DP) :: volume
   
       select type(nbody_system)
@@ -437,6 +437,12 @@ contains
                plnew%k2 = pl%k2(ibiggest)
                plnew%tlag = pl%tlag(ibiggest)
             end if
+            if (param%lyarkovsky) then
+               plnew%albedo = pl%albedo(ibiggest)
+               plnew%emissivity = pl%emissivity(ibiggest)
+               plnew%rot_k = pl%rot_k(ibiggest)
+               plnew%gamma = pl%gamma(ibiggest)
+            end if
 
 #ifdef DOCONLOC
             do concurrent(i = 1:nfrag) shared(plnew,fragments) local(volume)
@@ -451,49 +457,82 @@ contains
             case(SUPERCATASTROPHIC)
                plnew%status(1:nfrag) = NEW_PARTICLE
                do i = 1, nfrag
+                  if (fragments%origin_body(i) == 1) then
+                     iparent = pl%id(ibiggest)
+                  else
+                     iparent = pl%id(ismallest)
+                  end if
                   write(newname, FRAGFMT) fragments%id(i)
                   call plnew%info(i)%set_value(origin_type="Supercatastrophic", origin_time=t, name=newname, &
                                                 origin_rh=plnew%rh(:,i), origin_vh=plnew%vh(:,i), &
-                                                collision_id=collider%maxid_collision)
+                                                collision_id=collider%maxid_collision, parent_id=iparent)
                end do
                do i = 1, nimpactors
-                  if (impactors%id(i) == ibiggest) then
+                  idx_imp = impactors%id(i)
+                  if (idx_imp == ibiggest) then
                      iother = ismallest
                   else
                      iother = ibiggest
                   end if
-                  call pl%info(impactors%id(i))%set_value(status="Supercatastrophic", discard_time=t, &
-                                                            discard_rh=pl%rh(:,i), discard_vh=pl%vh(:,i), &
-                                                            discard_body_id=iother)
+                  call pl%info(idx_imp)%set_value(status="Supercatastrophic", discard_time=t, &
+                                                  discard_rh=pl%rh(:,idx_imp), discard_vh=pl%vh(:,idx_imp), &
+                                                  discard_body_id=pl%id(iother), &
+                                                  discard_collision_id=collider%maxid_collision)
                end do
-            case(DISRUPTED,HIT_AND_RUN_DISRUPT)
-               if (status == DISRUPTED) then
-                  write(origin_type,*) "Disruption"
-               else if (status == HIT_AND_RUN_DISRUPT) then
-                  write(origin_type,*) "Hit and run fragmentation"
-               end if
+            case(DISRUPTED)
                call plnew%info(1)%copy(pl%info(ibiggest))
                do i = 2, nfrag
                   write(newname, FRAGFMT) fragments%id(i)
-                  call plnew%info(i)%set_value(origin_type=origin_type, origin_time=t, name=newname, &
+                  call plnew%info(i)%set_value(origin_type="Disruption", origin_time=t, name=newname, &
                                                 origin_rh=plnew%rh(:,i), origin_vh=plnew%vh(:,i), &
-                                                collision_id=collider%maxid_collision)
+                                                collision_id=collider%maxid_collision, parent_id=pl%id(ibiggest))
                end do
                do i = 1, nimpactors
-                  if (impactors%id(i) == ibiggest) cycle
-                  iother = ibiggest
-                  call pl%info(impactors%id(i))%set_value(status=origin_type, discard_time=t, &
-                                                            discard_rh=pl%rh(:,i), discard_vh=pl%vh(:,i), &
-                                                            discard_body_id=iother)
-               end do 
+                  idx_imp = impactors%id(i)
+                  if (idx_imp == ibiggest) cycle
+                  call pl%info(idx_imp)%set_value(status="Disruption", discard_time=t, &
+                                                  discard_rh=pl%rh(:,idx_imp), discard_vh=pl%vh(:,idx_imp), &
+                                                  discard_body_id=pl%id(ibiggest), &
+                                                  discard_collision_id=collider%maxid_collision)
+               end do
+            case(HIT_AND_RUN_DISRUPT)
+               irunner = impactors%id(maxloc(pl%Gmass(impactors%id(:)), dim=1, mask=(impactors%id(:) /= ibiggest)))
+               if (param%ltides .and. nfrag >= 2) then
+                  plnew%Q(2:nfrag) = pl%Q(irunner)
+                  plnew%k2(2:nfrag) = pl%k2(irunner)
+                  plnew%tlag(2:nfrag) = pl%tlag(irunner)
+               end if
+               if (param%lyarkovsky .and. nfrag >= 2) then
+                  plnew%albedo(2:nfrag) = pl%albedo(irunner)
+                  plnew%emissivity(2:nfrag) = pl%emissivity(irunner)
+                  plnew%rot_k(2:nfrag) = pl%rot_k(irunner)
+                  plnew%gamma(2:nfrag) = pl%gamma(irunner)
+               end if
+               call plnew%info(1)%copy(pl%info(ibiggest))
+               if (nfrag >= 2) call plnew%info(2)%copy(pl%info(irunner))
+               do i = 3, nfrag
+                  write(newname, FRAGFMT) fragments%id(i)
+                  call plnew%info(i)%set_value(origin_type="Hit and run fragmentation", origin_time=t, name=newname, &
+                                                origin_rh=plnew%rh(:,i), origin_vh=plnew%vh(:,i), &
+                                                collision_id=collider%maxid_collision, parent_id=pl%id(irunner))
+               end do
+               do i = 1, nimpactors
+                  idx_imp = impactors%id(i)
+                  if (idx_imp == ibiggest .or. idx_imp == irunner) cycle
+                  call pl%info(idx_imp)%set_value(status="Hit and run fragmentation", discard_time=t, &
+                                                  discard_rh=pl%rh(:,idx_imp), discard_vh=pl%vh(:,idx_imp), &
+                                                  discard_body_id=pl%id(ibiggest), &
+                                                  discard_collision_id=collider%maxid_collision)
+               end do
             case(MERGED)
                call plnew%info(1)%copy(pl%info(ibiggest))
                do i = 1, nimpactors
-                  if (impactors%id(i) == ibiggest) cycle
+                  idx_imp = impactors%id(i)
+                  if (idx_imp == ibiggest) cycle
 
-                  iother = ibiggest
-                  call pl%info(impactors%id(i))%set_value(status="MERGED", discard_time=t, discard_rh=pl%rh(:,i), &
-                                                            discard_vh=pl%vh(:,i), discard_body_id=iother)
+                  call pl%info(idx_imp)%set_value(status="MERGED", discard_time=t, discard_rh=pl%rh(:,idx_imp), &
+                                                  discard_vh=pl%vh(:,idx_imp), discard_body_id=pl%id(ibiggest), &
+                                                  discard_collision_id=collider%maxid_collision)
                end do 
             end select
 

@@ -252,7 +252,8 @@ contains
                      write(idstri, *) pl%id(i)
                      write(idstrj, *) tp%id(j)
                      write(timestr, *) t
-                     call tp%info(j)%set_value(status="DISCARDED_PLR", discard_time=t, discard_rh=tp%rh(:,j), discard_vh=tp%vh(:,j))
+                     call tp%info(j)%set_value(status="DISCARDED_PLR", discard_time=t, discard_rh=tp%rh(:,j), &
+                                               discard_vh=tp%vh(:,j), discard_body_id=pl%id(i))
                      write(message, *) "Particle " // trim(adjustl(tp%info(j)%name)) // " ("  // trim(adjustl(idstrj)) // ")" &
                            //  " collided with massive body " // trim(adjustl(pl%info(i)%name)) // " (" // trim(adjustl(idstri)) &
                            // ")" //  " at t = " // trim(adjustl(timestr))

@@ -1,0 +1,140 @@
+.. currentmodule:: swiftest
+
+.. _arrow-data-model:
+
+###############################################
+Swiftest v2 Arrow & Scikit-HEP Data Model Guide
+###############################################
+
+Swiftest v2 replaces dense multi-unlimited NetCDF4/HDF5 arrays with a normalized **Apache Arrow IPC Stream**
+(``.arrows``) dataset directory written directly from Fortran 2008 via vendored ``nanoarrow`` + ``nanoarrow_ipc``
+and exposed in Python as zero-copy **Scikit-HEP** ``Awkward Array`` + ``Vector`` objects.
+
+This design eliminates dense NaN padding for Lagrangian simulations where bodies are frequently created and
+destroyed (such as ``SyMBA + Fraggle`` collisional fragmentation runs), supports OS ``mmap`` zero-copy loading,
+enables lock-free per-image Coarray output, and guarantees bitwise-exact ``RESTART = T`` continuations.
+
+On-Disk Layout (``data.swiftest/`` & ``init_cond.swiftest/``)
+=============================================================
+
+By default, Swiftest writes initial conditions into ``simdir/init_cond.swiftest/`` and simulation output into
+``simdir/data.swiftest/`` using ``IN_TYPE = "ARROW"``, ``OUT_TYPE = "ARROW"``, and ``OUT_FORM = "XV"``.
+
+Each dataset directory is self-contained and consists of self-framing Arrow IPC stream files:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 68
+
+   * - File
+     - Contents
+   * - ``metadata.json``
+     - Schema version, unit conversion factors, and parameter snapshot.
+   * - ``frames.arrows``
+     - One row per output frame: ``time``, ``npl``, ``ntp``, row offsets, central-body state (``cb_*``), and system energy/angular momentum.
+   * - ``bodies.arrows``
+     - Persistent body registry (one row per unique body ID ever present): ``id``, ``name``, ``particle_type``, collisional genealogy (``parent_id``, ``origin_collision_id``, ``discard_collision_id``, ``discard_body_id``), origin/discard kinematics, and static physical parameters (``albedo``, ``emissivity``, ``rot_k``, ``gamma``, ``k2``, ``Q``).
+   * - ``pl_states.arrows``
+     - Active massive-body states concatenated across frames (``id``, ``rh``, ``vh``, optional ``gr_pseudo_vh``, ``Gmass``, ``radius``, ``rhill``, ``rot``, ``Ip``).
+   * - ``tp_states.arrows``
+     - Active test-particle states concatenated across frames (or lock-free Coarray shards ``tp_frames.part_000k.arrows``, ``tp_states.part_000k.arrows``, and ``bodies_tp.part_000k.arrows``).
+   * - ``collisions.arrows`` & ``collision_bodies.arrows``
+     - Jagged ``before`` and ``after`` collision participant states, regime, ``Qloss``, and pre/post energy and angular momentum.
+   * - ``closest_encounters.arrows``
+     - Flat pairwise closest-approach records (``time``, ``iloop``, ``id1``, ``id2``, ``r1``, ``v1``, ``r2``, ``v2``, ``d_min``) when ``ENCOUNTER_SAVE`` includes ``CLOSEST``.
+   * - ``encounter_frames.arrows`` & ``encounter_{pl,tp}_states.arrows``
+     - Ragged active-only substep encounter snapshots when ``ENCOUNTER_SAVE`` includes ``TRAJECTORY`` or ``BOTH``.
+   * - ``ring_states.arrows`` & ``seed_states.arrows``
+     - Ringmoons radial bin evolution (``FixedSizeList[nbins]``) and seed body states.
+
+Streams are uncompressed by default (``OUT_COMPRESSION = "NONE"``) so Python maps them directly with OS ``mmap``.
+Optional ``ZSTD`` compression is supported in Fortran via vendored ``zstd``.
+
+Primary Python API (Awkward Array + Vector)
+===========================================
+
+After running or opening a simulation, access the zero-copy v2 views directly on :class:`Simulation`:
+
+.. code-block:: python
+
+   import swiftest
+
+   sim = swiftest.Simulation(simdir="simdata")
+   sim.add_solar_system_body(["Sun", "Earth", "Mars"])
+   sim.run(tstop=10.0, dt=0.01, tstep_out=0.1)
+
+   # 1. Jagged frame-by-frame trajectory data (Awkward Array)
+   frames = sim.frames
+   pl = frames.pl              # ragged (nframes, var * SwiftestBodyState)
+   tp = frames.tp              # ragged (nframes, var * SwiftestBodyState)
+
+   # 2. 3D Vector kinematics (powered by Scikit-HEP `vector`)
+   r_mag = pl.rh.mag           # heliocentric distance |r|
+   v_mag = pl.vh.mag           # speed |v|
+   h_vec = pl.h                # specific angular momentum r x v
+
+   # 3. Lazy vectorized orbital elements (computed on demand via compiled core.xv2el)
+   el = pl.xv2el()
+   a, e, inc = el.a, el.e, el.inc
+
+   # 4. Persistent body registry & genealogy
+   bodies = sim.bodies
+
+   # 5. Jagged collision tree & split encounter logs
+   ctree = sim.collision_tree          # .before and .after jagged participant lists
+   closest = sim.encounter_log.closest # flat pairwise closest approaches
+   enc_traj = sim.encounter_log.trajectory
+
+   # 6. Ringmoons 2D (time, ringbin) dataset
+   ring = sim.ring
+
+Zero-Copy Trajectory & Collisional Lineage Queries
+==================================================
+
+Use :meth:`Simulation.trajectory` to extract the full time-ordered history of a single body without
+materializing a dense ``(name, time)`` grid, optionally splicing in encounter-substep snapshots:
+
+.. code-block:: python
+
+   earth_traj = sim.trajectory("Earth", include_encounters=True)
+
+For ``SyMBA + Fraggle`` fragmentation runs, Swiftest preserves survivor IDs for both the target and
+Hit-and-Run Disruption runner largest remnant and tracks every fragment's ``parent_id``, ``origin_collision_id``,
+and ``discard_collision_id`` in ``sim.bodies``. Use :meth:`Simulation.follow_lineage` to traverse ancestors
+and descendants:
+
+.. code-block:: python
+
+   lineage = sim.follow_lineage("Target")
+   print(lineage.descendant_ids)
+   print(lineage.collisions)
+
+Archiving & Ecosystem Exports
+=============================
+
+Export a live ``data.swiftest/`` directory to compressed Apache Parquet or CERN ROOT ``RNTuple`` files
+(requires ``pip install "swiftest[hep]"`` for ``uproot``):
+
+.. code-block:: python
+
+   # Compressed Apache Parquet directory (ZSTD by default)
+   sim.to_parquet("archive.parquet", compression="zstd")
+
+   # CERN ROOT RNTuple (requires optional `uproot>=5.7`)
+   sim.to_root("archive.root")
+
+Legacy Xarray & NetCDF4 Compatibility
+=====================================
+
+To interoperate with existing Xarray workflows, call :meth:`Simulation.to_xarray` explicitly:
+
+.. code-block:: python
+
+   ds_data = sim.to_xarray("data")
+   ds_coll = sim.to_xarray("collisions")
+   ds_enc = sim.to_xarray("encounters")
+
+During the Phase 2 transition window, ``sim.data``, ``sim.collisions``, and ``sim.encounters`` remain
+available as deprecated convenience properties that delegate to :meth:`Simulation.to_xarray`, and
+``NETCDF_DOUBLE`` / ``NETCDF_FLOAT`` remain available as deprecated file types (now with bounded HDF5
+chunking and ``deflate_level=1`` compression from Issue ``#105``). Both will be removed in a future release.

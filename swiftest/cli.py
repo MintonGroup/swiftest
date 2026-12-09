@@ -4,10 +4,23 @@ import sys
 from pathlib import Path
 
 
+def _resolve_binary_path(binary_name: str) -> Path:
+    exe_name = f"{binary_name}.exe" if os.name == "nt" and not binary_name.endswith(".exe") else binary_name
+    # Prefer the directory containing the compiled extension (same directory in wheel installs,
+    # and the active environment's installed binaries in editable installs).
+    try:
+        from swiftest import core as _core
+
+        core_bin = Path(_core.__file__).resolve().parent / exe_name
+        if core_bin.is_file():
+            return core_bin
+    except Exception:
+        pass
+    return Path(__file__).resolve().parent / exe_name
+
+
 def main_caf():
-    package_root = Path(__file__).resolve().parent
-    exe_name = "swiftest_caf.exe" if os.name == "nt" else "swiftest_caf"
-    binary_path = package_root / exe_name
+    binary_path = _resolve_binary_path("swiftest_caf")
     if binary_path.is_file():
         main("swiftest_caf")
     else:
@@ -27,9 +40,8 @@ def main(binary_name="swiftest"):
     binary_name : str, optional
         The name of the binary to execute. Default is 'swiftest'.
     """
-    package_root = Path(__file__).resolve().parent
-    exe_name = f"{binary_name}.exe" if os.name == "nt" and not binary_name.endswith(".exe") else binary_name
-    binary_path = package_root / exe_name
+    binary_path = _resolve_binary_path(binary_name)
+    package_root = binary_path.parent
     args = [str(binary_path), *sys.argv[1:]]
 
     if os.name == "nt":

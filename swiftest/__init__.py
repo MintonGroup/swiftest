@@ -12,6 +12,7 @@ If not, see: https://www.gnu.org/licenses.
 
 from . import core
 from ._version import version as __version__
+from .arrow_data import HAS_ARROW_STACK, SwiftestArrowStore, SwiftestEncounterLog, SwiftestLineage
 from .constants import *
 from .data import SwiftestDataArray, SwiftestDataset
 from .init_cond import get_solar_system_body, get_solar_system_body_mass_rotation

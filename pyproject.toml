@@ -26,6 +26,9 @@ classifiers=[
 keywords=['astronomy','astrophysics', 'planetary', 'n-body',  'integrator', 'symplectic', 'wisdom-holman', 'symba']
 dependencies = [
     'numpy',
+    'pyarrow>=16.0.0; python_version < "3.15"',
+    'awkward>=2.6.0; python_version < "3.15"',
+    'vector>=1.4.0; python_version < "3.15"',
     'xarray>=2024.10.0',
     'scipy',
     # h5py (needed by h5netcdf) has no wheels for Python 3.15 yet. Without it, Dask reads fall back to the netcdf4 engine
@@ -163,7 +166,7 @@ test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
 
 [[tool.cibuildwheel.overrides]]
 select = "cp313-win_*"
-test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
+test-command = "pytest -v -n 4 --dist worksteal {package}/tests"
 
 # astropy/pyerfa (and psutil on 3.15t) do not yet publish free-threaded wheels on PyPI (only classic abi3 wheels), and
 # third-party cftime._cftime has not yet set Py_MOD_GIL_NOT_USED. Install all free-threaded binary-wheel runtime
@@ -203,6 +206,7 @@ F77="${FC}"
 F95="${FC}"
 OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
+PIP_DISABLE_PIP_VERSION_CHECK="1"
 
 [tool.cibuildwheel.linux.environment]
 # One build directory for all Python versions; see the macOS environment above.
@@ -227,6 +231,7 @@ CC="gcc"
 CXX="g++"
 OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
+PIP_DISABLE_PIP_VERSION_CHECK="1"
 
 [tool.cibuildwheel.macos]
 before-all = "buildscripts/build_wheel_deps.sh"
@@ -258,6 +263,7 @@ FFLAGS="-D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll"
 PATH='C:/flang/Library/bin;$PATH'
 OMP_NUM_THREADS="1"
 HDF5_USE_FILE_LOCKING="FALSE"
+PIP_DISABLE_PIP_VERSION_CHECK="1"
 
 [tool.cibuildwheel.windows]
 before-all = "bash buildscripts/build_wheel_deps.sh"

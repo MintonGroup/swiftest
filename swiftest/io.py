@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 
+from .arrow_data import SwiftestArrowStore, is_arrow_dataset_dir, is_arrow_type, write_arrow_init_cond
 from .constants import AU2M, GC, JD2S, YR2S, MSun
 from .data import SwiftestDataArray, SwiftestDataset
 
@@ -753,7 +754,12 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
     -------
     SwiftestDataset
     """
-    if (param["OUT_TYPE"] == "NETCDF_DOUBLE") or (param["OUT_TYPE"] == "NETCDF_FLOAT"):
+    if is_arrow_type(param.get("OUT_TYPE")) or is_arrow_dataset_dir(param["BIN_OUT"]):
+        if verbose:
+            print("\nCreating Dataset from Arrow IPC dataset")
+        with SwiftestArrowStore(param["BIN_OUT"]) as store:
+            ds = store.to_xarray(kind="data")
+    elif (param["OUT_TYPE"] == "NETCDF_DOUBLE") or (param["OUT_TYPE"] == "NETCDF_FLOAT"):
         if verbose:
             print("\nCreating Dataset from NetCDF file")
         if dask:
@@ -1071,7 +1077,7 @@ def _build_netcdf_encoding(ds: xr.Dataset, unlimited_dims: list[str]) -> dict[st
 def swiftest_xr2infile(
     ds: SwiftestDataset,
     param: dict,
-    in_type: str = "NETCDF_DOUBLE",
+    in_type: str = "ARROW",
     infile_name: os.PathLike = None,
     framenum: int = -1,
     verbose: bool = True,
@@ -1085,8 +1091,9 @@ def swiftest_xr2infile(
         Dataset containing Swiftest n-body data in XV format
     param : dict
         Swiftest input parameters. This method uses the names of the cb, pl, and tp files from the input
-    in_type : str, default="NETCDF_DOUBLE"
-        Type of input file to write. Options are "NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"
+    in_type : str, default="ARROW"
+        Type of input file to write. Options are "ARROW", "ARROW_DOUBLE", "ARROW_FLOAT",
+        "NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"
     infile_name : PathLike, default=None
         Name of the input file to write. If not passed, the default is to use the name from the input parameters
     framenum : int (default=-1)
@@ -1101,6 +1108,12 @@ def swiftest_xr2infile(
     param_tmp = param.copy()
     param_tmp["OUT_FORM"] = param["IN_FORM"]
     frame = select_active_from_frame(ds, param_tmp, framenum)
+
+    if is_arrow_type(in_type):
+        if infile_name is None:
+            infile_name = param.get("NC_IN", "init_cond.swiftest")
+        write_arrow_init_cond(frame, param, infile_name, in_type=in_type, verbose=verbose)
+        return frame
 
     if in_type == "NETCDF_DOUBLE" or in_type == "NETCDF_FLOAT":
         # Convert strings back to byte form and save the NetCDF file
@@ -1844,9 +1857,9 @@ def swiftest2swifter_param(swiftest_param, J2=0.0, J4=0.0):
     swifter_param["J4"] = J4
     if swifter_param["OUT_STAT"] == "REPLACE":
         swifter_param["OUT_STAT"] = "UNKNOWN"
-    if swifter_param["OUT_TYPE"] == "NETCDF_DOUBLE":
+    if swifter_param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
         swifter_param["OUT_TYPE"] = "REAL8"
-    elif swifter_param["OUT_TYPE"] == "NETCDF_FLOAT":
+    elif swifter_param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
         swifter_param["OUT_TYPE"] = "REAL4"
     if swifter_param["OUT_FORM"] == "XVEL":
         swifter_param["OUT_FORM"] = "XV"

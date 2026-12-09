@@ -39,6 +39,21 @@ jobs:
           # setuptools_scm needs the tags to compute the version.
           fetch-depth: 0
 
+      # Exclude build, cache, and temp directories from Windows Defender real-time AV scanning, which otherwise
+      # severely slows down the 7x pip installs, wheel builds, and pytest file I/O on Windows runners.
+      - name: Exclude build and temp directories from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath @(
+            $env:GITHUB_WORKSPACE,
+            $env:RUNNER_TEMP,
+            $env:LOCALAPPDATA,
+            $env:TEMP,
+            'C:\flang',
+            'C:\hostedtoolcache'
+          ) -ErrorAction SilentlyContinue
+
       # buildscripts/build_wheel_deps.sh builds the pinned native dependencies into build/deps/prefix. It takes several
       # minutes, so the result is cached. The key covers everything that changes the result: the script (versions,
       # options and the macOS gfortran), this workflow (the cibuildwheel version, which pins the manylinux image and so
@@ -51,6 +66,14 @@ jobs:
           key: wheel-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('buildscripts/build_wheel_deps.sh', 'buildscripts/shtools/CMakeLists.txt', '.github/workflows/build_wheels.yml', 'pyproject.toml') }}
           restore-keys: |
             wheel-deps-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Restore Windows LLVM Flang cache
+        id: flang-cache
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v6
+        with:
+          path: C:/flang
+          key: flang-win-${{ runner.arch }}-${{ hashFiles('buildscripts/build_wheel_deps.sh') }}
 
       # Linux wheels are built in a container, where the dependencies live in /opt/swiftest-deps (PREFIX in
       # pyproject.toml). Mounting the cached directory there lets the container use it and write back to it.
@@ -77,6 +100,13 @@ jobs:
         with:
           path: build/deps/prefix
           key: ${{ steps.deps-cache.outputs.cache-primary-key }}
+
+      - name: Save Windows LLVM Flang cache
+        if: runner.os == 'Windows' && steps.flang-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: C:/flang
+          key: ${{ steps.flang-cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v7
         with:
@@ -239,7 +269,8 @@ jobs:
                   sim.save()
               cli_exe = str(pathlib.Path(vbin) / ("swiftest.exe" if os.name == "nt" else "swiftest"))
               res = subprocess.run([cli_exe, "whm", "param.in", "quiet"], cwd=d, env=env, capture_output=True, text=True)
-              if res.returncode != 0 or not (pathlib.Path(d) / "data.nc").is_file():
+              expected_out = (pathlib.Path(d) / "data.swiftest" / "frames.arrows") if swiftest.HAS_ARROW_STACK else (pathlib.Path(d) / "data.nc")
+              if res.returncode != 0 or not expected_out.is_file():
                   raise RuntimeError(f"CLI check failed (rc={res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
               print("Standalone CLI check: OK")
 

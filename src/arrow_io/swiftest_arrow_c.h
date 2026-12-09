@@ -67,9 +67,11 @@ int32_t swiftest_arrow_batch_set_utf8_fixed(void* writer_handle, int32_t col_idx
 int32_t swiftest_arrow_batch_write(void* writer_handle);
 int32_t swiftest_arrow_writer_close(void* writer_handle);
 
-/* Stream truncation helper (for RESTART from an earlier checkpoint batch) */
+/* Stream truncation helpers (for RESTART from an earlier checkpoint batch or row) */
 int32_t swiftest_arrow_stream_truncate_batches(const char* filepath,
                                                int64_t keep_nbatches);
+int32_t swiftest_arrow_stream_truncate_rows(const char* filepath,
+                                            int64_t keep_nrows);
 
 /* Random-access RecordBatch stream reader API */
 int32_t swiftest_arrow_reader_open(const char* filepath, void** out_reader_handle,

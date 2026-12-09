@@ -25,6 +25,15 @@ import numpy.typing as npt
 import xarray as xr
 
 from . import constants, init_cond, io, tool
+from .arrow_data import (
+    HAS_ARROW_STACK,
+    SwiftestArrowStore,
+    SwiftestEncounterLog,
+    SwiftestLineage,
+    is_arrow_dataset_dir,
+    is_arrow_type,
+    write_arrow_init_cond,
+)
 from .data import SwiftestDataset
 
 FloatLike = float | int | np.number
@@ -134,6 +143,7 @@ class Simulation:
         self._init_cond = SwiftestDataset()
         self._encounters = SwiftestDataset()
         self._collisions = SwiftestDataset()
+        self._arrow_store: SwiftestArrowStore | None = None
         self._MU_name = "MU"
         self._DU_name = "DU"
         self._TU_name = "TU"
@@ -204,17 +214,21 @@ class Simulation:
         self.DU2M = constants.AU2M
         self.TU_name = "YR"
         self.TU2S = constants.YR2S
+        default_file_type = "ARROW" if HAS_ARROW_STACK else "NETCDF_DOUBLE"
+        default_in_file = "init_cond.swiftest" if HAS_ARROW_STACK else "init_cond.nc"
+        default_out_file = "data.swiftest" if HAS_ARROW_STACK else "data.nc"
+        default_out_form = "XV" if HAS_ARROW_STACK else "XVEL"
         self.param = {
             "T0": 0.0,
             "TSTART": 0.0,
             "ISTEP_OUT": 1,
             "DUMP_CADENCE": 1,
-            "IN_TYPE": "NETCDF_DOUBLE",
-            "NC_IN": "init_cond.nc",
+            "IN_TYPE": default_file_type,
+            "NC_IN": default_in_file,
             "IN_FORM": "XV",
-            "OUT_TYPE": "NETCDF_DOUBLE",
-            "BIN_OUT": "data.nc",
-            "OUT_FORM": "XVEL",
+            "OUT_TYPE": default_file_type,
+            "BIN_OUT": default_out_file,
+            "OUT_FORM": default_out_form,
             "OUT_STAT": "REPLACE",
             "MU2KG": self.MU2KG,
             "DU2M": self.DU2M,
@@ -390,6 +404,9 @@ class Simulation:
             print(
                 f"Running a {self.codename} {self.integrator} run from tstart={self.param['TSTART']} {self.TU_name} to tstop={self.param['TSTOP']} {self.TU_name}"
             )
+
+        # Release any open Arrow memory-mapped file handles before Fortran writes or truncates data.swiftest/
+        self._close_arrow_store()
 
         self._run_swiftest_driver(verbose=verbose)
         if verbose:
@@ -1597,7 +1614,7 @@ class Simulation:
                 init_cond_file_type = self.param["IN_TYPE"]
             else:
                 if self.codename.title() == "Swiftest":
-                    init_cond_file_type = "NETCDF_DOUBLE"
+                    init_cond_file_type = "ARROW" if HAS_ARROW_STACK else "NETCDF_DOUBLE"
                 else:
                     init_cond_file_type = "ASCII"
 
@@ -1627,11 +1644,18 @@ class Simulation:
         else:
             self.param["IN_FORM"] = init_cond_format
 
-        valid_types = {"NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"}
+        valid_types = {"NETCDF_DOUBLE", "NETCDF_FLOAT", "ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}
         if init_cond_file_type not in valid_types:
             if verbose:
                 warnings.warn(f"{init_cond_file_type} is not a valid input type", stacklevel=2)
         else:
+            if HAS_ARROW_STACK and init_cond_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+                warnings.warn(
+                    f"init_cond_file_type='{init_cond_file_type}' is deprecated in favor of the Swiftest v2 "
+                    "Arrow IPC format ('ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT') and will be removed in a future release.",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
             self.param["IN_TYPE"] = init_cond_file_type
 
         if init_cond_file_type == "ASCII":
@@ -1655,13 +1679,13 @@ class Simulation:
         else:
             if init_cond_file_name is None:
                 # No file names passed, so we will just use the default.
-                self.param["NC_IN"] = "init_cond.nc"
+                self.param["NC_IN"] = "init_cond.swiftest" if is_arrow_type(init_cond_file_type) else "init_cond.nc"
             elif type(init_cond_file_name) is dict:
-                # Oops, accidentally passed a dictionary instead of the expected single string or path-like for NetCDF
+                # Oops, accidentally passed a dictionary instead of the expected single string or path-like for NetCDF/Arrow
                 # input type.
                 if verbose:
                     warnings.warn(
-                        "Only a single input file is used for NetCDF files",
+                        "Only a single input file or dataset directory is used for NetCDF/Arrow files",
                         stacklevel=2,
                     )
             else:
@@ -1803,17 +1827,18 @@ class Simulation:
             return {}
 
         if self.codename == "Swiftest":
+            default_out = "ARROW" if HAS_ARROW_STACK else "NETCDF_DOUBLE"
             if output_file_type is None:
                 output_file_type = self.param.pop("OUT_TYPE", None)
                 if output_file_type is None:
-                    output_file_type = "NETCDF_DOUBLE"
-            elif output_file_type not in ["NETCDF_DOUBLE", "NETCDF_FLOAT"]:
+                    output_file_type = default_out
+            elif output_file_type not in ["NETCDF_DOUBLE", "NETCDF_FLOAT", "ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"]:
                 if verbose:
                     warnings.warn(
-                        f"{output_file_type} is not compatible with Swiftest. Setting to NETCDF_DOUBLE",
+                        f"{output_file_type} is not compatible with Swiftest. Setting to {default_out}",
                         stacklevel=2,
                     )
-                output_file_type = "NETCDF_DOUBLE"
+                output_file_type = default_out
         elif self.codename == "Swifter":
             if output_file_type is None:
                 output_file_type = self.param.pop("OUT_TYPE", None)
@@ -1839,9 +1864,18 @@ class Simulation:
                     )
                 output_file_type = "REAL4"
 
+        if HAS_ARROW_STACK and output_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+            warnings.warn(
+                f"output_file_type='{output_file_type}' is deprecated in favor of the Swiftest v2 "
+                "Arrow IPC format ('ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT') and will be removed in a future release.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self.param["OUT_TYPE"] = output_file_type
         if output_file_name is None:
-            if output_file_type in ["NETCDF_DOUBLE", "NETCDF_FLOAT"]:
+            if is_arrow_type(output_file_type):
+                self.param["BIN_OUT"] = "data.swiftest"
+            elif output_file_type in ["NETCDF_DOUBLE", "NETCDF_FLOAT"]:
                 self.param["BIN_OUT"] = "data.nc"
             else:
                 self.param["BIN_OUT"] = "bin.dat"
@@ -3321,9 +3355,9 @@ class Simulation:
 
         if not isinstance(dsnew, SwiftestDataset):
             dsnew = SwiftestDataset(dsnew)
-        if self.param["OUT_TYPE"] == "NETCDF_DOUBLE":
+        if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
-        elif self.param["OUT_TYPE"] == "NETCDF_FLOAT":
+        elif self.param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
             dsnew = io.fix_types(dsnew, ftype=np.float32)
 
         self.ring = dsnew
@@ -4130,10 +4164,10 @@ class Simulation:
         self.data = self.data.sortby("id")
         self.data = io.reorder_dims(self.data)
 
-        if self.param["OUT_TYPE"] == "NETCDF_DOUBLE":
+        if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
             self.data = io.fix_types(self.data, ftype=np.float64)
-        elif self.param["OUT_TYPE"] == "NETCDF_FLOAT":
+        elif self.param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
             dsnew = io.fix_types(dsnew, ftype=np.float32)
             self.data = io.fix_types(self.data, ftype=np.float32)
 
@@ -4253,7 +4287,12 @@ class Simulation:
             init_cond_file_type = self.param["IN_TYPE"]
         if init_cond_format is None:
             init_cond_format = self.param["IN_FORM"]
-        if "NETCDF" in init_cond_file_type:
+        if is_arrow_type(init_cond_file_type) or is_arrow_dataset_dir(init_cond_file):
+            with SwiftestArrowStore(init_cond_file) as store:
+                self.init_cond = store.to_xarray(kind="data")
+                if self.integrator == "ringmoons" and store.ring is not None:
+                    self.ring = store.ring
+        elif "NETCDF" in init_cond_file_type:
             param_tmp = self.param.copy()
             param_tmp["BIN_OUT"] = init_cond_file
             param_tmp["IN_TYPE"] = init_cond_file_type
@@ -4435,7 +4474,34 @@ class Simulation:
         param_tmp["BIN_OUT"] = self.simdir / self.param["BIN_OUT"]
         datafilefound = param_tmp["BIN_OUT"].exists()
         if self.codename == "Swiftest":
+            is_arrow_out = datafilefound and (
+                is_arrow_type(self.param.get("OUT_TYPE")) or is_arrow_dataset_dir(param_tmp["BIN_OUT"])
+            )
+            if is_arrow_out:
+                self._close_arrow_store()
+                self._arrow_store = SwiftestArrowStore(param_tmp["BIN_OUT"])
+                self._data = SwiftestDataset()
+                self._collisions = SwiftestDataset()
+                self._encounters = SwiftestDataset()
+                if read_init_cond:
+                    try:
+                        self.read_init_cond(dask=dask, verbose=verbose)
+                    except Exception as e:
+                        if verbose:
+                            warnings.warn(
+                                f"{e} No initial conditions file found. Generating from the first time step of the output file.",
+                                stacklevel=2,
+                            )
+                        self.init_cond = self.data.isel(time=[0]).copy(deep=True)
+                        self._scrub_init_cond()
+                if self._arrow_store.ring is not None:
+                    self._ring = self._arrow_store.ring
+                if verbose:
+                    print("Finished reading Swiftest dataset files.")
+                return
+
             if datafilefound:
+                self._close_arrow_store()
                 self.data = io.swiftest2xr(param_tmp, verbose=verbose, dask=dask)
                 if verbose:
                     print("Swiftest simulation data stored as xarray Dataset .data")
@@ -4803,23 +4869,40 @@ class Simulation:
             self.simdir.mkdir(parents=True, exist_ok=True)
 
         if not self.restart:
-            if len(self.data) == 0:
+            if len(self._data) == 0 and self._arrow_store is None:
                 self.data = self.init_cond.copy(deep=True)
             else:
+                data_src = self._data if len(self._data) > 0 else self._arrow_store.to_xarray(kind="data")
                 old_init_cond = self.init_cond
-                self.init_cond = self.data.isel(time=[framenum]).copy(deep=True)
+                self.init_cond = data_src.isel(time=[framenum]).copy(deep=True)
                 old_init_cond.close()
             self._scrub_init_cond()
 
         if codename == "Swiftest":
             infile_name = Path(self.simdir) / param["NC_IN"]
-            io.swiftest_xr2infile(
-                ds=self.init_cond,
-                param=param,
-                in_type=self.param["IN_TYPE"],
-                infile_name=infile_name,
-                verbose=verbose,
-            )
+            if is_arrow_type(self.param["IN_TYPE"]):
+                ring_to_write = self.ring if (self.integrator == "ringmoons" and len(self.ring) > 1) else None
+                param_tmp = param.copy()
+                param_tmp["OUT_FORM"] = param["IN_FORM"]
+                frame = io.select_active_from_frame(self.init_cond, param_tmp, framenum=0)
+                write_arrow_init_cond(
+                    ds=frame,
+                    param=param,
+                    outdir=infile_name,
+                    in_type=self.param["IN_TYPE"],
+                    ring_ds=ring_to_write,
+                    verbose=verbose,
+                )
+                if self.integrator == "ringmoons":
+                    param["RING_FILE"] = str(param["NC_IN"])
+            else:
+                io.swiftest_xr2infile(
+                    ds=self.init_cond,
+                    param=param,
+                    in_type=self.param["IN_TYPE"],
+                    infile_name=infile_name,
+                    verbose=verbose,
+                )
             self.write_param(param_file=param_file, verbose=verbose, **kwargs)
         elif codename == "Swifter":
             swifter_param = io.swiftest2swifter_param(param)
@@ -4836,15 +4919,100 @@ class Simulation:
         elif verbose:
             warnings.warn(f"Saving to {codename} not supported", stacklevel=2)
 
-        if self.integrator == "ringmoons" and len(self.ring) > 1:
+        if self.integrator == "ringmoons" and len(self.ring) > 1 and not is_arrow_type(self.param["IN_TYPE"]):
             io.swiftest_xr2infile(
                 ds=self.ring, param=param, in_type=self.param["IN_TYPE"], infile_name=self.ring_file, verbose=verbose
             )
         return
 
+    def _close_arrow_store(self) -> None:
+        """Close the active Arrow IPC store and release any open memory maps."""
+        if getattr(self, "_arrow_store", None) is not None:
+            self._arrow_store.close()
+            self._arrow_store = None
+
+    def _require_arrow_store(self) -> SwiftestArrowStore:
+        """Return the attached Arrow IPC store, lazily opening ``BIN_OUT`` if present on disk."""
+        if self._arrow_store is None:
+            binpath = self.simdir / self.param["BIN_OUT"]
+            if is_arrow_dataset_dir(binpath):
+                self._arrow_store = SwiftestArrowStore(binpath)
+            else:
+                raise RuntimeError(
+                    f"No Swiftest Arrow IPC dataset is attached (expected an Arrow dataset directory at {binpath}). "
+                    "Run a simulation with output_file_type='ARROW' or open an existing data.swiftest/ directory."
+                )
+        return self._arrow_store
+
+    def trajectory(
+        self,
+        body: int | str,
+        *,
+        include_encounters: bool = False,
+        compute_elements: bool = False,
+    ) -> Any:
+        """
+        Extract the time-ordered trajectory of a single body (by ``id`` or ``name``) directly from Arrow IPC streams.
+        """
+        return self._require_arrow_store().trajectory(
+            body, include_encounters=include_encounters, compute_elements=compute_elements
+        )
+
+    def follow_lineage(
+        self,
+        body: int | str,
+        direction: Literal["ancestors", "descendants", "both"] = "both",
+    ) -> SwiftestLineage:
+        """
+        Traverse the collisional genealogy (ancestors and/or descendants) of ``body`` from ``bodies.arrows``.
+        """
+        return self._require_arrow_store().follow_lineage(body, direction=direction)
+
+    def to_parquet(
+        self,
+        output_dir: os.PathLike | str,
+        *,
+        compression: str = "zstd",
+        compression_level: int | None = 3,
+    ) -> Path:
+        """
+        Export the attached Arrow IPC dataset to compressed Apache Parquet files.
+        """
+        return self._require_arrow_store().to_parquet(
+            output_dir, compression=compression, compression_level=compression_level
+        )
+
+    def to_root(self, output_path: os.PathLike | str) -> Path:
+        """
+        Export the attached Arrow IPC dataset to a CERN ROOT RNTuple file (requires ``swiftest[hep]``).
+        """
+        return self._require_arrow_store().to_root(output_path)
+
+    def to_xarray(
+        self,
+        kind: Literal["data", "collisions", "encounters", "ring"] = "data",
+        *,
+        compute_elements: bool = True,
+    ) -> SwiftestDataset:
+        """
+        Convert the simulation dataset to a dense legacy :class:`SwiftestDataset` (Xarray) view.
+        """
+        if self._arrow_store is not None:
+            return self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements)
+        if kind == "data":
+            return self._data
+        if kind == "collisions":
+            return self._collisions
+        if kind == "encounters":
+            return self._encounters
+        if kind == "ring":
+            return self._ring
+        raise ValueError(f"Unknown dataset kind {kind!r}; expected 'data', 'collisions', 'encounters', or 'ring'.")
+
     def close(self) -> None:
-        """Close any open NetCDF file handles held by xarray datasets on this Simulation."""
-        for attr in ("data", "init_cond", "encounters", "collisions", "ring"):
+        """Close any open Arrow IPC memory maps and NetCDF file handles on this Simulation."""
+        self._close_arrow_store()
+        for attr in ("_data", "_init_cond", "_encounters", "_collisions", "_ring"):
             ds = getattr(self, attr, None)
             if ds is not None and hasattr(ds, "close"):
                 ds.close()
@@ -4871,10 +5039,11 @@ class Simulation:
         None
         """
         verbose = kwargs.pop("verbose", self.verbose)
-        if getattr(self, "encounters", None) is not None:
-            self.encounters.close()
-        if getattr(self, "collisions", None) is not None:
-            self.collisions.close()
+        self._close_arrow_store()
+        if getattr(self, "_encounters", None) is not None:
+            self._encounters.close()
+        if getattr(self, "_collisions", None) is not None:
+            self._collisions.close()
         self.encounters = SwiftestDataset()
         self.collisions = SwiftestDataset()
         if deep:
@@ -4918,10 +5087,15 @@ class Simulation:
         glob_files = [self.simdir.glob("**/param.*.in")]
 
         for f in old_files:
-            if f.exists():
+            if f.is_dir():
+                shutil.rmtree(f, ignore_errors=True)
+            elif f.exists():
                 f.unlink()
         if deep and self.ring_file.exists():
-            self.ring_file.unlink()
+            if self.ring_file.is_dir():
+                shutil.rmtree(self.ring_file, ignore_errors=True)
+            else:
+                self.ring_file.unlink()
 
         for g in glob_files:
             for f in g:
@@ -5030,10 +5204,50 @@ class Simulation:
         return
 
     @property
+    def frames(self) -> Any:
+        """
+        Ragged Awkward Array of simulation output frames (``nframes * SwiftestFrame``) backed by Arrow IPC.
+        """
+        return self._require_arrow_store().frames
+
+    @property
+    def bodies(self) -> Any:
+        """
+        Persistent body genealogy & static-property registry Awkward Array (``nbodies * SwiftestBodyRegistry``).
+        """
+        return self._require_arrow_store().bodies
+
+    @property
+    def collision_tree(self) -> Any:
+        """
+        Jagged Awkward Array of collision events with zero-copy ``before`` and ``after`` participant arrays.
+        """
+        return self._require_arrow_store().collision_tree
+
+    @property
+    def encounter_log(self) -> SwiftestEncounterLog:
+        """
+        Split encounter logs (:class:`SwiftestEncounterLog`) with ``.closest`` and ``.trajectory`` views.
+        """
+        return self._require_arrow_store().encounter_log
+
+    @property
     def data(self) -> SwiftestDataset:
         """
         SwiftestDataset: A dataset containing the simulation data.
+
+        .. deprecated::
+            When backed by a Swiftest v2 Arrow IPC dataset, prefer ``sim.frames`` and ``sim.bodies``
+            (or call ``sim.to_xarray("data")`` explicitly).
         """
+        if len(self._data) == 0 and self._arrow_store is not None:
+            warnings.warn(
+                "Simulation.data on an Arrow-backed dataset is deprecated; use sim.frames / sim.bodies "
+                "or call sim.to_xarray('data') explicitly.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            self._data = self._arrow_store.to_xarray(kind="data")
         return self._data
 
     @data.setter
@@ -5067,7 +5281,19 @@ class Simulation:
     def encounters(self) -> SwiftestDataset:
         """
         SwiftestDataset: A dataset containing the encounter history.
+
+        .. deprecated::
+            When backed by a Swiftest v2 Arrow IPC dataset, prefer ``sim.encounter_log``
+            (or call ``sim.to_xarray("encounters")`` explicitly).
         """
+        if len(self._encounters) == 0 and self._arrow_store is not None:
+            warnings.warn(
+                "Simulation.encounters on an Arrow-backed dataset is deprecated; use sim.encounter_log "
+                "or call sim.to_xarray('encounters') explicitly.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            self._encounters = self._arrow_store.to_xarray(kind="encounters")
         return self._encounters
 
     @encounters.setter
@@ -5084,7 +5310,19 @@ class Simulation:
     def collisions(self) -> SwiftestDataset:
         """
         SwiftestDataset: A dataset containing the collision history.
+
+        .. deprecated::
+            When backed by a Swiftest v2 Arrow IPC dataset, prefer ``sim.collision_tree``
+            (or call ``sim.to_xarray("collisions")`` explicitly).
         """
+        if len(self._collisions) == 0 and self._arrow_store is not None:
+            warnings.warn(
+                "Simulation.collisions on an Arrow-backed dataset is deprecated; use sim.collision_tree "
+                "or call sim.to_xarray('collisions') explicitly.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            self._collisions = self._arrow_store.to_xarray(kind="collisions")
         return self._collisions
 
     @collisions.setter

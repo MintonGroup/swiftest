@@ -7,6 +7,10 @@ as published by the Free Software Foundation, either version 3 of the License, o
 """
 
 import gc
+import json
+import os
+import shutil
+from contextlib import chdir
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +21,37 @@ pa_ipc = pytest.importorskip("pyarrow.ipc")
 ak = pytest.importorskip("awkward")
 vector = pytest.importorskip("vector")
 
-from swiftest.core import _arrow_io_selftest  # noqa: E402
+import swiftest  # noqa: E402
+from swiftest.core import _arrow_io_selftest, driver  # noqa: E402
+
+
+def _read_arrow_table(path: Path) -> pa.Table:
+    """Read an Arrow IPC stream safely on all OSes (OSFile avoids lingering mmap locks on Windows)."""
+    with pa.OSFile(str(path), "rb") as src:
+        return pa_ipc.open_stream(src).read_all()
+
+
+def _patch_param_file(param_path: Path, updates: dict[str, str]) -> None:
+    """Update or append key-value pairs in a Swiftest param.in file."""
+    lines = param_path.read_text().splitlines()
+    seen: set[str] = set()
+    out_lines: list[str] = []
+    upper_updates = {k.upper(): str(v) for k, v in updates.items()}
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("!"):
+            out_lines.append(line)
+            continue
+        key = stripped.split()[0].upper()
+        if key in upper_updates:
+            out_lines.append(f"{key:<32} {upper_updates[key]}")
+            seen.add(key)
+        else:
+            out_lines.append(line)
+    for key, val in upper_updates.items():
+        if key not in seen:
+            out_lines.append(f"{key:<32} {val}")
+    param_path.write_text("\n".join(out_lines) + "\n")
 
 
 def _to_vec3(regular_xyz: ak.Array) -> ak.Array:
@@ -124,3 +158,446 @@ def test_fortran_arrow_ipc_bidirectional_roundtrip(tmp_path: Path):
         writer.write_batch(py_batch)
 
     assert _arrow_io_selftest(str(tmp_path), 4) == 0
+
+
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba"])
+@pytest.mark.parametrize("out_type", ["ARROW", "ARROW_FLOAT"])
+def test_fortran_arrow_matches_netcdf_across_integrators(tmp_path: Path, integrator: str, out_type: str):
+    """Verify WHM, RMVS, HELIO, and SyMBA produce identical trajectories in Arrow IPC and NetCDF4."""
+    nc_dir = tmp_path / f"nc_{integrator}_{out_type}"
+    ar_dir = tmp_path / f"ar_{integrator}_{out_type}"
+
+    common_kwargs = dict(
+        integrator=integrator,
+        t0=0.0,
+        tstop=2.0,
+        dt=0.05,
+        istep_out=4,
+        dump_cadence=3,
+        general_relativity=True,
+        compute_conservation_values=(integrator == "symba"),
+        rotation=(integrator == "symba"),
+    )
+
+    sim_nc = swiftest.Simulation(
+        simdir=nc_dir,
+        init_cond_file_type="NETCDF_DOUBLE",
+        output_file_type="NETCDF_DOUBLE",
+        **common_kwargs,
+    )
+    sim_nc.clean()
+    sim_nc.add_solar_system_body("Sun")
+    sim_nc.add_body(
+        name=["Planet1", "Planet2"],
+        a=[1.0, 2.2],
+        e=[0.05, 0.08],
+        inc=[1.0, 2.5],
+        capom=[10.0, 40.0],
+        omega=[20.0, 80.0],
+        capm=[30.0, 120.0],
+        mass=[3e-6, 1e-4],
+        radius=[4e-5, 2e-4],
+        rot=[[0.0, 0.0, 100.0], [0.0, 0.0, 50.0]],
+        Ip=[[0.4, 0.4, 0.4], [0.4, 0.4, 0.4]],
+    )
+    sim_nc.add_body(
+        name=["TP1", "TP2"],
+        a=[1.5, 3.0],
+        e=[0.1, 0.05],
+        inc=[3.0, 1.5],
+        capom=[15.0, 60.0],
+        omega=[45.0, 90.0],
+        capm=[0.0, 180.0],
+    )
+    sim_nc.save()
+    shutil.copytree(nc_dir, ar_dir)
+
+    # Run NetCDF reference
+    sim_nc.run(verbose=False)
+
+    # Patch param.in in ar_dir to write Arrow dataset directory
+    _patch_param_file(
+        ar_dir / "param.in",
+        {
+            "OUT_TYPE": out_type,
+            "OUT_FORM": "XVEL",
+            "BIN_OUT": "data.swiftest",
+        },
+    )
+    with chdir(ar_dir):
+        driver(integrator, "param.in", "QUIET")
+
+    ds_dir = ar_dir / "data.swiftest"
+    assert (ds_dir / "metadata.json").exists()
+    meta = json.loads((ds_dir / "metadata.json").read_text())
+    assert meta["format_version"] == 2
+    assert meta["out_type"] == out_type
+
+    frames_tbl = _read_arrow_table(ds_dir / "frames.arrows")
+    pl_tbl = _read_arrow_table(ds_dir / "pl_states.arrows")
+    tp_tbl = _read_arrow_table(ds_dir / "tp_states.arrows")
+    bodies_tbl = _read_arrow_table(ds_dir / "bodies.arrows")
+
+    times_nc = sim_nc.data["time"].values
+    times_ar = frames_tbl["time"].to_numpy()
+    rtol = 1e-6 if out_type == "ARROW_FLOAT" else 1e-13
+    atol = 1e-6 if out_type == "ARROW_FLOAT" else 1e-14
+    np.testing.assert_allclose(times_ar, times_nc, rtol=rtol, atol=atol)
+
+    nframes = len(times_ar)
+    assert frames_tbl["npl"].to_pylist() == [2] * nframes
+    assert frames_tbl["ntp"].to_pylist() == [2] * nframes
+    assert pl_tbl.num_rows == 2 * nframes
+    assert tp_tbl.num_rows == 2 * nframes
+    assert bodies_tbl.num_rows == 5  # Sun + 2 pl + 2 tp
+
+    # Check CSR offsets + final frame Cartesian coordinates match NetCDF
+    pl_ak = ak.unflatten(ak.from_arrow(pl_tbl), frames_tbl["npl"].to_numpy())
+    tp_ak = ak.unflatten(ak.from_arrow(tp_tbl), frames_tbl["ntp"].to_numpy())
+    rh_nc_pl1 = sim_nc.data["rh"].sel(name="Planet1").isel(time=-1).values
+    rh_ar_pl1 = ak.to_numpy(pl_ak[-1, 0]["rh"])
+    np.testing.assert_allclose(rh_ar_pl1, rh_nc_pl1, rtol=rtol, atol=atol)
+
+    rh_nc_tp2 = sim_nc.data["rh"].sel(name="TP2").isel(time=-1).values
+    rh_ar_tp2 = ak.to_numpy(tp_ak[-1, 1]["rh"])
+    np.testing.assert_allclose(rh_ar_tp2, rh_nc_tp2, rtol=rtol, atol=atol)
+
+    if out_type == "ARROW":
+        # Verify param.restart.in switched IN_TYPE to ARROW
+        restart_txt = (ar_dir / "param.restart.in").read_text()
+        assert "IN_TYPE" in restart_txt and "ARROW" in restart_txt
+
+
+def test_fortran_arrow_bitwise_exact_restart_and_midbatch_rewind(tmp_path: Path):
+    """
+    Verify bitwise-exact RESTART = T under SyMBA + GR = T with DUMP_CADENCE > 1:
+    1. End-of-run restart (t=0..2 -> t=2..4) matches continuous t=0..4 run bit-for-bit.
+    2. Mid-batch rewind restart (restarting at t=1.2 inside a 4-frame RecordBatch)
+       truncates trailing rows cleanly with zero duplicate timestamps and bit-identical states.
+    """
+    full_dir = tmp_path / "full"
+    part_dir = tmp_path / "part"
+
+    sim = swiftest.Simulation(
+        simdir=full_dir,
+        integrator="symba",
+        t0=0.0,
+        tstop=4.0,
+        dt=0.05,
+        istep_out=4,
+        dump_cadence=4,
+        general_relativity=True,
+        rotation=True,
+        compute_conservation_values=True,
+    )
+    sim.clean()
+    sim.add_solar_system_body("Sun")
+    sim.add_body(
+        name=["P1", "P2"],
+        a=[1.0, 1.8],
+        e=[0.05, 0.10],
+        inc=[1.0, 3.0],
+        capom=[10.0, 50.0],
+        omega=[20.0, 70.0],
+        capm=[30.0, 110.0],
+        mass=[3e-6, 5e-5],
+        radius=[4e-5, 1e-4],
+        rot=[[0.0, 0.0, 100.0], [0.0, 0.0, -80.0]],
+        Ip=[[0.4, 0.4, 0.4], [0.4, 0.4, 0.4]],
+    )
+    sim.add_body(name=["T1"], a=[1.35], e=[0.07], inc=[2.0], capom=[0.0], omega=[30.0], capm=[45.0])
+    sim.save()
+
+    shutil.copytree(full_dir, part_dir)
+
+    # 1. Continuous reference run t = 0..4
+    _patch_param_file(
+        full_dir / "param.in",
+        {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"},
+    )
+    with chdir(full_dir):
+        driver("symba", "param.in", "QUIET")
+
+    # 2. Split run: t = 0..2, then RESTART from param.restart.in to t = 4
+    _patch_param_file(
+        part_dir / "param.in",
+        {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest", "TSTOP": "2.0"},
+    )
+    with chdir(part_dir):
+        driver("symba", "param.in", "QUIET")
+
+    _patch_param_file(part_dir / "param.restart.in", {"TSTOP": "4.0"})
+    with chdir(part_dir):
+        driver("symba", "param.restart.in", "QUIET")
+
+    # Compare full vs end-of-run restart bit-for-bit
+    full_fr = _read_arrow_table(full_dir / "data.swiftest" / "frames.arrows")
+    part_fr = _read_arrow_table(part_dir / "data.swiftest" / "frames.arrows")
+    full_pl = _read_arrow_table(full_dir / "data.swiftest" / "pl_states.arrows")
+    part_pl = _read_arrow_table(part_dir / "data.swiftest" / "pl_states.arrows")
+    full_tp = _read_arrow_table(full_dir / "data.swiftest" / "tp_states.arrows")
+    part_tp = _read_arrow_table(part_dir / "data.swiftest" / "tp_states.arrows")
+
+    assert np.array_equal(part_fr["time"].to_numpy(), full_fr["time"].to_numpy())
+    assert len(np.unique(part_fr["time"].to_numpy())) == full_fr.num_rows
+    assert np.array_equal(part_fr["frame_id"].to_numpy(), np.arange(full_fr.num_rows, dtype=np.int64))
+    assert np.array_equal(part_fr["TE"].to_numpy(), full_fr["TE"].to_numpy())
+    assert np.array_equal(ak.to_numpy(ak.from_arrow(part_fr["L_orbit"])), ak.to_numpy(ak.from_arrow(full_fr["L_orbit"])))
+    assert np.array_equal(ak.to_numpy(ak.from_arrow(part_pl["rh"])), ak.to_numpy(ak.from_arrow(full_pl["rh"])))
+    assert np.array_equal(ak.to_numpy(ak.from_arrow(part_pl["gr_pseudo_vh"])), ak.to_numpy(ak.from_arrow(full_pl["gr_pseudo_vh"])))
+    assert np.array_equal(ak.to_numpy(ak.from_arrow(part_tp["rh"])), ak.to_numpy(ak.from_arrow(full_tp["rh"])))
+    assert np.array_equal(ak.to_numpy(ak.from_arrow(part_tp["gr_pseudo_vh"])), ak.to_numpy(ak.from_arrow(full_tp["gr_pseudo_vh"])))
+
+    # 3. Mid-batch rewind restart: rewind part_dir to t = 1.2 (strictly inside a 4-frame RecordBatch!) and re-run to t = 4.0
+    _patch_param_file(part_dir / "param.restart.in", {"TSTART": "1.2", "TSTOP": "4.0"})
+    with chdir(part_dir):
+        driver("symba", "param.restart.in", "QUIET")
+
+    rewind_fr = _read_arrow_table(part_dir / "data.swiftest" / "frames.arrows")
+    rewind_pl = _read_arrow_table(part_dir / "data.swiftest" / "pl_states.arrows")
+    rewind_tp = _read_arrow_table(part_dir / "data.swiftest" / "tp_states.arrows")
+
+    assert np.array_equal(rewind_fr["time"].to_numpy(), full_fr["time"].to_numpy())
+    assert len(np.unique(rewind_fr["time"].to_numpy())) == full_fr.num_rows
+    assert np.array_equal(rewind_fr["frame_id"].to_numpy(), np.arange(full_fr.num_rows, dtype=np.int64))
+    assert np.array_equal(rewind_fr["TE"].to_numpy(), full_fr["TE"].to_numpy())
+    assert np.array_equal(ak.to_numpy(ak.from_arrow(rewind_pl["rh"])), ak.to_numpy(ak.from_arrow(full_pl["rh"])))
+    assert np.array_equal(ak.to_numpy(ak.from_arrow(rewind_tp["rh"])), ak.to_numpy(ak.from_arrow(full_tp["rh"])))
+
+
+@pytest.mark.parametrize("regime", ["disruption_headon", "supercatastrophic_headon", "hitandrun_disrupt"])
+def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Path, regime: str):
+    """
+    Verify D6 (persistent survivor IDs, parent_id, origin_collision_id, discard_collision_id)
+    and D7 (closest_encounters.arrows + encounter_frames/pl/tp_states.arrows) in SyMBA + Fraggle.
+    """
+    simdir = tmp_path / regime
+    density = 3000.0 * swiftest.AU2M**3 / swiftest.MSun
+    gu = swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3
+
+    cfg = {
+        "disruption_headon": dict(
+            rh=[[1.0, -5.0e-5, 0.0], [1.0, 5.0e-5, 0.0]],
+            vh=[[0.0, 6.280005, 0.0], [0.0, 3.90, 0.0]],
+            rot=[[0.0, 0.0, 1.0e5], [0.0, 0.0, -5.0e5]],
+            Gmass=[1e-7, 1e-9],
+            radius=None,
+            tstop=2.0e-3,
+            min_frag_gm=5e-11,
+        ),
+        "supercatastrophic_headon": dict(
+            rh=[[1.0, -5.0e-5, 0.0], [1.0, 5.0e-5, 0.0]],
+            vh=[[0.0, 6.28, 0.0], [0.0, 4.28, 0.0]],
+            rot=[[0.0, 0.0, 1.0e5], [0.0, 0.0, -5.0e5]],
+            Gmass=[1e-7, 1e-8],
+            radius=None,
+            tstop=2.0e-3,
+            min_frag_gm=2e-10,
+        ),
+        "hitandrun_disrupt": dict(
+            rh=[[1.0, -4.2e-5, 0.0], [1.0, 4.2e-5, 0.0]],
+            vh=[[0.0, 6.28, 0.0], [-1.45, -6.28, 0.0]],
+            rot=[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0e5]],
+            Gmass=[1e-7, 7e-10],
+            radius=[7e-6, 3.25e-6],
+            tstop=2.0e-4,
+            min_frag_gm=1e-11,
+        ),
+    }[regime]
+
+    radii = cfg["radius"] or [((gm / gu) / (4.0 / 3.0 * np.pi * density)) ** (1.0 / 3.0) for gm in cfg["Gmass"]]
+    dt = cfg["tstop"] / 4.0
+
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="symba",
+        t0=0.0,
+        tstop=cfg["tstop"],
+        dt=dt,
+        istep_out=1,
+        dump_cadence=1,
+        collision_model="fraggle",
+        nfrag_reduction=10.0,
+        minimum_fragment_gmass=0.01 * cfg["Gmass"][1],
+        gmtiny=0.50 * cfg["Gmass"][1],
+        encounter_save="BOTH",
+        rotation=True,
+        compute_conservation_values=True,
+    )
+    sim.clean()
+    sim.add_solar_system_body("Sun")
+    sim.add_body(
+        name=["Target", "Projectile"],
+        rh=cfg["rh"],
+        vh=cfg["vh"],
+        Gmass=cfg["Gmass"],
+        radius=radii,
+        rot=cfg["rot"],
+        Ip=[[0.4, 0.4, 0.4], [0.4, 0.4, 0.4]],
+    )
+    sim.save()
+
+    _patch_param_file(
+        simdir / "param.in",
+        {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"},
+    )
+    with chdir(simdir):
+        driver("symba", "param.in", "QUIET")
+
+    ds_dir = simdir / "data.swiftest"
+    frames_tbl = _read_arrow_table(ds_dir / "frames.arrows")
+    pl_tbl = _read_arrow_table(ds_dir / "pl_states.arrows")
+    bodies_tbl = _read_arrow_table(ds_dir / "bodies.arrows")
+    coll_tbl = _read_arrow_table(ds_dir / "collisions.arrows")
+    cbody_tbl = _read_arrow_table(ds_dir / "collision_bodies.arrows")
+    closest_tbl = _read_arrow_table(ds_dir / "closest_encounters.arrows")
+    ef_tbl = _read_arrow_table(ds_dir / "encounter_frames.arrows")
+    epl_tbl = _read_arrow_table(ds_dir / "encounter_pl_states.arrows")
+
+    # Collisions & ragged collision_bodies CSR invariants
+    assert coll_tbl.num_rows >= 1
+    assert cbody_tbl.num_rows > 0
+    for row_i in range(coll_tbl.num_rows):
+        b_off = coll_tbl["before_offset"][row_i].as_py()
+        n_b = coll_tbl["n_before"][row_i].as_py()
+        a_off = coll_tbl["after_offset"][row_i].as_py()
+        n_a = coll_tbl["n_after"][row_i].as_py()
+        assert a_off == b_off + n_b
+        assert n_b >= 1 and n_a >= 1
+        assert a_off + n_a <= cbody_tbl.num_rows
+
+    # Bodies genealogy registry invariants (D6)
+    bodies_by_id = {bodies_tbl["id"][i].as_py(): i for i in range(bodies_tbl.num_rows)}
+    assert 0 in bodies_by_id and 1 in bodies_by_id and 2 in bodies_by_id
+    assert bodies_tbl["name"][bodies_by_id[1]].as_py() == "Target"
+    assert bodies_tbl["name"][bodies_by_id[2]].as_py() == "Projectile"
+
+    new_ids = [bid for bid in bodies_by_id if bid >= 3]
+    assert len(new_ids) >= 5
+    for bid in new_ids:
+        idx = bodies_by_id[bid]
+        orig_cid = bodies_tbl["origin_collision_id"][idx].as_py()
+        parent_id = bodies_tbl["parent_id"][idx].as_py()
+        assert orig_cid >= 1
+        assert parent_id in bodies_by_id and parent_id != bid
+        if orig_cid == 1:
+            assert parent_id in (1, 2)
+
+    if regime == "hitandrun_disrupt":
+        # D6: BOTH Target (id=1) AND Projectile/runner largest remnant (id=2) retain their original IDs
+        # in the primary Hit-and-Run collision output!
+        a0_off = coll_tbl["after_offset"][0].as_py()
+        n0_aft = coll_tbl["n_after"][0].as_py()
+        after0_ids = set(cbody_tbl["id"][a0_off : a0_off + n0_aft].to_pylist())
+        assert 1 in after0_ids
+        assert 2 in after0_ids
+        # Fragments spawned from the disrupted runner carry parent_id == 2
+        runner_children = [bid for bid in new_ids if bodies_tbl["parent_id"][bodies_by_id[bid]].as_py() == 2]
+        assert len(runner_children) >= 5
+    else:
+        # Target survives (id=1) and Projectile (id=2) records discard_collision_id > 0
+        p2_idx = bodies_by_id[2]
+        assert bodies_tbl["discard_collision_id"][p2_idx].as_py() >= 1
+        assert bodies_tbl["discard_body_id"][p2_idx].as_py() == 1
+
+    # D7: Encounter split invariants
+    assert ef_tbl.num_rows >= 1
+    assert epl_tbl.num_rows == int(np.sum(ef_tbl["npl"].to_numpy()))
+    if closest_tbl.num_rows > 0:
+        r1 = ak.to_numpy(ak.from_arrow(closest_tbl["r1"]))
+        r2 = ak.to_numpy(ak.from_arrow(closest_tbl["r2"]))
+        dmin = closest_tbl["d_min"].to_numpy()
+        np.testing.assert_allclose(dmin, np.linalg.norm(r2 - r1, axis=1), rtol=1e-12, atol=1e-15)
+
+
+def test_fortran_arrow_ringmoons_and_restart(tmp_path: Path):
+    """Verify D9 Ringmoons ring_states.arrows (FixedSizeList[nbins]) + seed_states.arrows + Arrow RESTART."""
+    full_dir = tmp_path / "rm_full"
+    part_dir = tmp_path / "rm_part"
+
+    # Offline Mars physical parameters (no JPL/Horizons network query required)
+    m_cb = 6.4171e23
+    r_cb = 3.3895e6
+
+    sim = swiftest.Simulation(
+        simdir=full_dir,
+        integrator="ringmoons",
+        MU2KG=m_cb,
+        DU2M=r_cb,
+        TU="yr",
+        tstop=400.0,
+        dt=20.0,
+        istep_out=5,
+        dump_cadence=2,
+        yarkovsky_schach=True,
+    )
+    sim.clean()
+    sim.add_body(
+        name="Mars",
+        mass=1.0,
+        radius=1.0,
+        rh=[0.0, 0.0, 0.0],
+        vh=[0.0, 0.0, 0.0],
+        rot=[0.0, 0.0, 360.0 * 365.25 / 1.025957],
+        Ip=[0.366, 0.366, 0.366],
+        k2=0.164,
+        Q=99.5,
+        j2rp2=1.9555e-3,
+        j4rp4=-1.5e-5,
+    )
+
+    r_p = 0.25 * sim.M2DU
+    rho_p = 1500.0 * sim.KG2MU / sim.M2DU**3
+    m_p = 4.0 / 3.0 * np.pi * r_p**3 * rho_p
+    thermal_inertia_scaled = 1500.0 * (sim.TU2S ** 2.5) / sim.MU2KG
+
+    sim.add_ring(
+        r_p=r_p,
+        m_p=m_p,
+        mass_distribution={
+            "type": "powerlaw",
+            "sigma0": (1.05e5 * 2 / 115.7181) * sim.KG2MU / sim.M2DU**2,
+            "alpha": -8.0,
+            "nbins": 64,
+            "r_outer": 8.0,
+        },
+        albedo=0.07,
+        emissivity=0.9,
+        gamma=thermal_inertia_scaled,
+        rot_k=0.25,
+        a_pl=67248.67,
+        obliquity=25.0,
+    )
+    sim.save()
+    shutil.copytree(full_dir, part_dir)
+
+    # Full Arrow Ringmoons run (t = 0..400)
+    _patch_param_file(
+        full_dir / "param.in",
+        {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"},
+    )
+    with chdir(full_dir):
+        driver("ringmoons", "param.in", "QUIET")
+
+    # Split Arrow Ringmoons run (t = 0..200 -> Arrow RESTART to t = 400)
+    _patch_param_file(
+        part_dir / "param.in",
+        {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest", "TSTOP": "200.0"},
+    )
+    with chdir(part_dir):
+        driver("ringmoons", "param.in", "QUIET")
+
+    _patch_param_file(part_dir / "param.restart.in", {"TSTOP": "400.0"})
+    with chdir(part_dir):
+        driver("ringmoons", "param.restart.in", "QUIET")
+
+    full_ring = _read_arrow_table(full_dir / "data.swiftest" / "ring_states.arrows")
+    part_ring = _read_arrow_table(part_dir / "data.swiftest" / "ring_states.arrows")
+    assert full_ring.num_rows == 5  # t = 0, 100, 200, 300, 400
+    assert part_ring.num_rows == full_ring.num_rows
+    assert np.array_equal(part_ring["time"].to_numpy(), full_ring["time"].to_numpy())
+
+    sig_full = ak.to_numpy(ak.from_arrow(full_ring["sigma"]))
+    sig_part = ak.to_numpy(ak.from_arrow(part_ring["sigma"]))
+    assert sig_full.shape == (5, 64)
+    np.testing.assert_allclose(sig_part, sig_full, rtol=1e-12, atol=1e-18)

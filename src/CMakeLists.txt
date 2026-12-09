@@ -74,6 +74,7 @@ SET(FAST_MATH_FILES
             ${SRC}/shgrav/shgrav_module.f90
             # ${SRC}/dust/dust_module.f90
             ${SRC}/ringmoons/ringmoons_module.f90
+            ${SRC}/swiftest/swiftest_arrow_store.f90
             ${SRC}/collision/collision_check.f90  
             ${SRC}/collision/collision_regime.f90   
             ${SRC}/collision/collision_resolve.f90  

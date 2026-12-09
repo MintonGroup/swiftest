@@ -1,0 +1,2220 @@
+"""
+Copyright 2026 - The Minton Group at Purdue University.
+
+This file is part of Swiftest.
+Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+You should have received a copy of the GNU General Public License along with Swiftest.
+If not, see: https://www.gnu.org/licenses.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+from collections import deque
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+import xarray as xr
+
+from . import core
+from .constants import CB_TYPE_NAME, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
+from .data import SwiftestDataset
+
+try:
+    import awkward as ak
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.ipc as pa_ipc
+    import vector
+
+    HAS_ARROW_STACK = True
+except ImportError:  # pragma: no cover - optional on Python 3.15t until wheels land
+    ak = None  # type: ignore[assignment]
+    pa = None  # type: ignore[assignment]
+    pc = None  # type: ignore[assignment]
+    pa_ipc = None  # type: ignore[assignment]
+    vector = None  # type: ignore[assignment]
+    HAS_ARROW_STACK = False
+
+
+ARROW_TYPES = frozenset({"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"})
+
+_VECTOR3_COLUMNS = frozenset(
+    {
+        "rh",
+        "vh",
+        "gr_pseudo_vh",
+        "rot",
+        "Ip",
+        "cb_rb",
+        "cb_vb",
+        "cb_Ip",
+        "cb_rot",
+        "cb_L0",
+        "cb_dL",
+        "L_orbit",
+        "L_rot",
+        "L_escape",
+        "L_orbit_before",
+        "L_orbit_after",
+        "L_rot_before",
+        "L_rot_after",
+        "r1",
+        "v1",
+        "r2",
+        "v2",
+        "Ip1",
+        "rot1",
+        "Ip2",
+        "rot2",
+        "origin_rh",
+        "origin_vh",
+        "discard_rh",
+        "discard_vh",
+    }
+)
+
+_BEHAVIORS_REGISTERED = False
+
+
+def is_arrow_type(type_str: str | None) -> bool:
+    """Return True if ``type_str`` selects Swiftest v2 Arrow IPC storage."""
+    if not type_str:
+        return False
+    return str(type_str).strip().upper() in ARROW_TYPES
+
+
+def is_arrow_dataset_dir(path: os.PathLike | str) -> bool:
+    """Return True if ``path`` is an existing Swiftest v2 Arrow dataset directory."""
+    p = Path(path)
+    return p.is_dir() and ((p / "frames.arrows").is_file() or (p / "metadata.json").is_file())
+
+
+def _require_arrow_stack() -> None:
+    if not HAS_ARROW_STACK:
+        raise ImportError(
+            "Swiftest Arrow/Awkward support requires 'pyarrow', 'awkward', and 'vector'. "
+            "Install them with: pip install 'swiftest[arrow]'"
+        )
+
+
+def _unwrap_unmasked(layout: Any) -> Any:
+    """Strip zero-copy UnmaskedArray wrappers so Awkward types are clean non-optional."""
+    while isinstance(layout, ak.contents.UnmaskedArray):
+        layout = layout.content
+    return layout
+
+
+def _arrow_col_to_layout(col: Any, *, as_vector3d: bool = False) -> Any:
+    """Convert a PyArrow Array/ChunkedArray to an Awkward layout (zero-copy when contiguous)."""
+    arr = ak.from_arrow(col)
+    layout = _unwrap_unmasked(arr.layout)
+    if as_vector3d:
+        if len(arr) == 0:
+            empty = ak.from_numpy(np.empty(0, dtype=np.float64)).layout
+            return ak.contents.RecordArray(
+                [empty, empty, empty],
+                ["x", "y", "z"],
+                parameters={"__record__": "Vector3D"},
+            )
+        arr_clean = ak.Array(layout)
+        x = _unwrap_unmasked(arr_clean[:, 0].layout)
+        y = _unwrap_unmasked(arr_clean[:, 1].layout)
+        z = _unwrap_unmasked(arr_clean[:, 2].layout)
+        return ak.contents.RecordArray(
+            [x, y, z],
+            ["x", "y", "z"],
+            parameters={"__record__": "Vector3D"},
+        )
+    return layout
+
+
+def _vector3d_to_numpy(vec: Any) -> np.ndarray:
+    """Materialize a 1D Vector3D Awkward array into a contiguous ``(N, 3)`` float64 NumPy array."""
+    n = len(vec)
+    if n == 0:
+        return np.empty((0, 3), dtype=np.float64)
+    if isinstance(vec, ak.Array) and "x" in vec.fields:
+        out = np.empty((n, 3), dtype=np.float64)
+        out[:, 0] = np.asarray(vec["x"], dtype=np.float64)
+        out[:, 1] = np.asarray(vec["y"], dtype=np.float64)
+        out[:, 2] = np.asarray(vec["z"], dtype=np.float64)
+        return out
+    return np.ascontiguousarray(ak.to_numpy(vec), dtype=np.float64)
+
+
+def _compute_xv2el_flat(mu: np.ndarray, rh: np.ndarray, vh: np.ndarray) -> Any:
+    """Call compiled Fortran/Cython ``core.xv2el`` and return an Awkward record array."""
+    a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf = core.xv2el(mu, rh, vh)
+    cape_combined = np.where(e < 1.0, cape, np.where(e > 1.0, capf, np.nan))
+    fields = {
+        "a": a,
+        "e": e,
+        "inc": inc,
+        "capom": capom,
+        "omega": omega,
+        "capm": capm,
+        "varpi": varpi,
+        "lam": lam,
+        "f": f,
+        "cape": cape_combined,
+        "capf": capf,
+    }
+    return ak.zip(fields, depth_limit=1)
+
+
+def _compute_el2xv_flat(
+    mu: np.ndarray,
+    a: np.ndarray,
+    e: np.ndarray,
+    inc: np.ndarray,
+    capom: np.ndarray,
+    omega: np.ndarray,
+    capm: np.ndarray,
+) -> Any:
+    """Call compiled Fortran/Cython ``core.el2xv`` and return ``{rh: Vector3D, vh: Vector3D}``."""
+    rh, vh = core.el2xv(mu, a, e, inc, capom, omega, capm)
+    rh_v = ak.zip({"x": rh[:, 0], "y": rh[:, 1], "z": rh[:, 2]}, with_name="Vector3D", depth_limit=1)
+    vh_v = ak.zip({"x": vh[:, 0], "y": vh[:, 1], "z": vh[:, 2]}, with_name="Vector3D", depth_limit=1)
+    return ak.zip({"rh": rh_v, "vh": vh_v}, depth_limit=1)
+
+
+def _resolve_cb_gmass_for_state(state: Any, cb_Gmass: Any) -> Any:
+    if cb_Gmass is not None:
+        return cb_Gmass
+    if hasattr(state, "fields") and "cb_Gmass" in state.fields:
+        return state["cb_Gmass"]
+    params = ak.parameters(state)
+    if "cb_Gmass" in params:
+        return float(params["cb_Gmass"])
+    layout = getattr(state, "layout", None)
+    while layout is not None:
+        lparams = getattr(layout, "parameters", None) or {}
+        if "cb_Gmass" in lparams:
+            return float(lparams["cb_Gmass"])
+        layout = getattr(layout, "content", None)
+    raise ValueError(
+        "Central body gravitational parameter `cb_Gmass` is required to convert between XV and orbital elements "
+        "(pass `cb_Gmass=...` or call `frames.pl_elements()` / `frames.tp_elements()`)."
+    )
+
+
+def _ensure_behaviors_registered() -> None:
+    """Register Scikit-HEP ``vector`` and custom Swiftest Awkward behaviors once."""
+    global _BEHAVIORS_REGISTERED
+    _require_arrow_stack()
+    if _BEHAVIORS_REGISTERED:
+        return
+
+    vector.register_awkward()
+
+    class SwiftestBodyStateRecord(ak.Record):
+        """Scalar Awkward Record for a single Swiftest body state."""
+
+        @property
+        def r(self) -> float:
+            """Heliocentric distance magnitude ``|rh|``."""
+            return float(self["rh"].mag)
+
+        @property
+        def v(self) -> float:
+            """Heliocentric speed magnitude ``|vh|``."""
+            return float(self["vh"].mag)
+
+        @property
+        def h(self) -> Any:
+            """Specific orbital angular momentum vector ``rh x vh``."""
+            return self["rh"].cross(self["vh"])
+
+        def xv2el(self, cb_Gmass: float | None = None) -> Any:
+            """Convert this body's Cartesian ``(rh, vh)`` state to orbital elements via Fortran/Cython."""
+            gm_cb = float(_resolve_cb_gmass_for_state(self, cb_Gmass))
+            gm_body = float(self["Gmass"]) if "Gmass" in self.fields else 0.0
+            mu = np.array([gm_cb + gm_body], dtype=np.float64)
+            rh = np.array([[float(self["rh"].x), float(self["rh"].y), float(self["rh"].z)]], dtype=np.float64)
+            vh = np.array([[float(self["vh"].x), float(self["vh"].y), float(self["vh"].z)]], dtype=np.float64)
+            return _compute_xv2el_flat(mu, rh, vh)[0]
+
+        def el2xv(self, cb_Gmass: float | None = None) -> Any:
+            """Convert this body's orbital elements to Cartesian ``(rh, vh)`` via Fortran/Cython."""
+            gm_cb = float(_resolve_cb_gmass_for_state(self, cb_Gmass))
+            gm_body = float(self["Gmass"]) if "Gmass" in self.fields else 0.0
+            mu = np.array([gm_cb + gm_body], dtype=np.float64)
+            return _compute_el2xv_flat(
+                mu,
+                np.array([float(self["a"])], dtype=np.float64),
+                np.array([float(self["e"])], dtype=np.float64),
+                np.array([float(self["inc"])], dtype=np.float64),
+                np.array([float(self["capom"])], dtype=np.float64),
+                np.array([float(self["omega"])], dtype=np.float64),
+                np.array([float(self["capm"])], dtype=np.float64),
+            )[0]
+
+    class SwiftestBodyStateArray(ak.Array):
+        """1D flat or 2D ragged Awkward Array of Swiftest body states."""
+
+        @property
+        def r(self) -> Any:
+            """Heliocentric distance magnitude ``|rh|``."""
+            return self["rh"].mag
+
+        @property
+        def v(self) -> Any:
+            """Heliocentric speed magnitude ``|vh|``."""
+            return self["vh"].mag
+
+        @property
+        def h(self) -> Any:
+            """Specific orbital angular momentum vector ``rh x vh``."""
+            return self["rh"].cross(self["vh"])
+
+        def xv2el(self, cb_Gmass: float | np.ndarray | ak.Array | None = None) -> Any:
+            """
+            Convert Cartesian ``(rh, vh)`` to osculating orbital elements using compiled ``swiftest.core.xv2el``.
+
+            Preserves flat or jagged ``(nframes * var * ...)`` Awkward array structure.
+            """
+            gm_cb = _resolve_cb_gmass_for_state(self, cb_Gmass)
+            if self.ndim == 2:
+                counts = ak.to_numpy(ak.num(self, axis=1))
+                flat = ak.flatten(self, axis=1)
+                if np.ndim(gm_cb) == 0:
+                    gm_cb_flat = np.full(len(flat), float(gm_cb), dtype=np.float64)
+                else:
+                    gm_cb_arr = np.asarray(gm_cb, dtype=np.float64)
+                    if len(gm_cb_arr) == len(counts):
+                        gm_cb_flat = np.repeat(gm_cb_arr, counts)
+                    else:
+                        gm_cb_flat = gm_cb_arr
+                gm_body = np.asarray(flat["Gmass"], dtype=np.float64) if "Gmass" in flat.fields else np.zeros(len(flat))
+                mu = gm_cb_flat + gm_body
+                rh = _vector3d_to_numpy(flat["rh"])
+                vh = _vector3d_to_numpy(flat["vh"])
+                el_flat = _compute_xv2el_flat(mu, rh, vh)
+                return ak.unflatten(el_flat, counts)
+
+            n = len(self)
+            gm_cb_arr = np.full(n, float(gm_cb), dtype=np.float64) if np.ndim(gm_cb) == 0 else np.asarray(gm_cb, dtype=np.float64)
+            gm_body = np.asarray(self["Gmass"], dtype=np.float64) if "Gmass" in self.fields else np.zeros(n)
+            mu = gm_cb_arr + gm_body
+            rh = _vector3d_to_numpy(self["rh"])
+            vh = _vector3d_to_numpy(self["vh"])
+            return _compute_xv2el_flat(mu, rh, vh)
+
+        def el2xv(self, cb_Gmass: float | np.ndarray | ak.Array | None = None) -> Any:
+            """
+            Convert orbital elements ``(a, e, inc, capom, omega, capm)`` to ``{rh: Vector3D, vh: Vector3D}``.
+
+            Preserves flat or jagged Awkward array structure.
+            """
+            gm_cb = _resolve_cb_gmass_for_state(self, cb_Gmass)
+            if self.ndim == 2:
+                counts = ak.to_numpy(ak.num(self, axis=1))
+                flat = ak.flatten(self, axis=1)
+                if np.ndim(gm_cb) == 0:
+                    gm_cb_flat = np.full(len(flat), float(gm_cb), dtype=np.float64)
+                else:
+                    gm_cb_arr = np.asarray(gm_cb, dtype=np.float64)
+                    gm_cb_flat = np.repeat(gm_cb_arr, counts) if len(gm_cb_arr) == len(counts) else gm_cb_arr
+                gm_body = np.asarray(flat["Gmass"], dtype=np.float64) if "Gmass" in flat.fields else np.zeros(len(flat))
+                xv_flat = _compute_el2xv_flat(
+                    gm_cb_flat + gm_body,
+                    np.asarray(flat["a"], dtype=np.float64),
+                    np.asarray(flat["e"], dtype=np.float64),
+                    np.asarray(flat["inc"], dtype=np.float64),
+                    np.asarray(flat["capom"], dtype=np.float64),
+                    np.asarray(flat["omega"], dtype=np.float64),
+                    np.asarray(flat["capm"], dtype=np.float64),
+                )
+                return ak.unflatten(xv_flat, counts)
+
+            n = len(self)
+            gm_cb_arr = np.full(n, float(gm_cb), dtype=np.float64) if np.ndim(gm_cb) == 0 else np.asarray(gm_cb, dtype=np.float64)
+            gm_body = np.asarray(self["Gmass"], dtype=np.float64) if "Gmass" in self.fields else np.zeros(n)
+            return _compute_el2xv_flat(
+                gm_cb_arr + gm_body,
+                np.asarray(self["a"], dtype=np.float64),
+                np.asarray(self["e"], dtype=np.float64),
+                np.asarray(self["inc"], dtype=np.float64),
+                np.asarray(self["capom"], dtype=np.float64),
+                np.asarray(self["omega"], dtype=np.float64),
+                np.asarray(self["capm"], dtype=np.float64),
+            )
+
+    class SwiftestFrameRecord(ak.Record):
+        """Scalar Awkward Record representing a single simulation output frame."""
+
+        def pl_elements(self) -> Any:
+            """Compute osculating orbital elements for all active massive bodies in this frame."""
+            return self["pl"].xv2el(cb_Gmass=float(self["cb"]["Gmass"]))
+
+        def tp_elements(self) -> Any:
+            """Compute osculating orbital elements for all active test particles in this frame."""
+            return self["tp"].xv2el(cb_Gmass=float(self["cb"]["Gmass"]))
+
+    class SwiftestFrameArray(ak.Array):
+        """Awkward Array of Swiftest output frames."""
+
+        def pl_elements(self) -> Any:
+            """Compute osculating orbital elements for all active massive bodies across all frames."""
+            return self["pl"].xv2el(cb_Gmass=ak.to_numpy(self["cb"]["Gmass"]))
+
+        def tp_elements(self) -> Any:
+            """Compute osculating orbital elements for all active test particles across all frames."""
+            return self["tp"].xv2el(cb_Gmass=ak.to_numpy(self["cb"]["Gmass"]))
+
+    class SwiftestBodyRegistryArray(ak.Array):
+        """Awkward Array representing the persistent body genealogy and static-property registry."""
+
+        def by_id(self, body_id: int) -> Any:
+            """Return the body record with matching integer ``id``."""
+            ids = ak.to_numpy(self["id"])
+            matches = np.flatnonzero(ids == int(body_id))
+            if len(matches) == 0:
+                raise KeyError(f"Body id {body_id} not found in bodies registry")
+            return self[int(matches[0])]
+
+        def by_name(self, name: str) -> Any:
+            """Return the body record matching ``name``."""
+            names = [str(n).strip() for n in ak.to_list(self["name"])]
+            target = name.strip()
+            matches = [i for i, n in enumerate(names) if n == target]
+            if len(matches) == 0:
+                raise KeyError(f"Body name {name!r} not found in bodies registry")
+            if len(matches) == 1:
+                return self[matches[0]]
+            return self[matches]
+
+    ak.behavior["SwiftestBodyState"] = SwiftestBodyStateRecord
+    ak.behavior["*", "SwiftestBodyState"] = SwiftestBodyStateArray
+    ak.behavior["SwiftestFrame"] = SwiftestFrameRecord
+    ak.behavior["*", "SwiftestFrame"] = SwiftestFrameArray
+    ak.behavior["*", "SwiftestBodyRegistry"] = SwiftestBodyRegistryArray
+
+    _BEHAVIORS_REGISTERED = True
+
+
+@dataclass
+class SwiftestEncounterLog:
+    """
+    Container for Swiftest v2 split encounter logs (D7).
+
+    Attributes
+    ----------
+    closest : ak.Array
+        Flat pairwise closest-approach records (``closest_encounters.arrows``).
+    trajectory : ak.Array
+        Ragged active-only encounter substep snapshots (``encounter_frames.arrows`` +
+        ``encounter_{pl,tp}_states.arrows``).
+    """
+
+    closest: Any
+    trajectory: Any
+
+    def __repr__(self) -> str:
+        return f"SwiftestEncounterLog(closest={len(self.closest)} pairs, trajectory={len(self.trajectory)} frames)"
+
+
+@dataclass
+class SwiftestLineage:
+    """
+    Collisional genealogy result returned by :meth:`SwiftestArrowStore.follow_lineage`.
+
+    Attributes
+    ----------
+    root_id : int
+        Queried body ID.
+    body : ak.Record
+        Registry record of the queried body.
+    ancestor_ids : list[int]
+        Chain of ancestor IDs walking upward through ``parent_id``.
+    descendant_ids : list[int]
+        All descendant body IDs reachable downward from ``root_id``.
+    all_ids : list[int]
+        Sorted list of ``[root_id] + ancestor_ids + descendant_ids`` (deduplicated).
+    bodies : ak.Array
+        Filtered slice of ``sim.bodies`` containing ``all_ids``.
+    collisions : ak.Array
+        Filtered slice of ``sim.collision_tree`` for all collisions involving any body in ``all_ids``.
+    """
+
+    root_id: int
+    body: Any
+    ancestor_ids: list[int]
+    descendant_ids: list[int]
+    all_ids: list[int]
+    bodies: Any
+    collisions: Any
+
+    def __repr__(self) -> str:
+        return (
+            f"SwiftestLineage(root_id={self.root_id}, ancestors={len(self.ancestor_ids)}, "
+            f"descendants={len(self.descendant_ids)}, collisions={len(self.collisions)})"
+        )
+
+
+def _table_to_record_layout(
+    table: Any,
+    *,
+    record_name: str | None = None,
+    extra_params: dict[str, Any] | None = None,
+    drop_cols: set[str] | None = None,
+    rename_cols: dict[str, str] | None = None,
+) -> Any:
+    """Build an Awkward ``RecordArray`` layout from a PyArrow Table with Vector3D promotion."""
+    contents = []
+    fields = []
+    drop = drop_cols or set()
+    rename = rename_cols or {}
+    for col_name in table.schema.names:
+        if col_name in drop:
+            continue
+        is_vec = col_name in _VECTOR3_COLUMNS
+        contents.append(_arrow_col_to_layout(table[col_name], as_vector3d=is_vec))
+        fields.append(rename.get(col_name, col_name))
+
+    params: dict[str, Any] = {}
+    if record_name is not None:
+        params["__record__"] = record_name
+    if extra_params:
+        params.update(extra_params)
+
+    return ak.contents.RecordArray(contents, fields, length=table.num_rows, parameters=params or None)
+
+
+class SwiftestArrowStore:
+    """
+    Zero-copy Arrow IPC + Scikit-HEP Awkward/Vector reader for Swiftest v2 dataset directories.
+
+    On POSIX (Linux/macOS), ``.arrows`` streams are opened via ``pyarrow.memory_map`` so buffers
+    remain OS page-cache backed with near-zero initial RSS. On Windows, ``pyarrow.OSFile`` is used
+    and closed immediately to avoid ``ERROR_USER_MAPPED_FILE`` locking during subsequent runs or cleanup.
+    """
+
+    def __init__(self, dataset_dir: os.PathLike | str, *, use_mmap: bool | None = None) -> None:
+        _ensure_behaviors_registered()
+        self.dataset_dir = Path(dataset_dir)
+        if use_mmap is None:
+            self.use_mmap = sys.platform != "win32"
+        else:
+            self.use_mmap = bool(use_mmap)
+
+        self._mmaps: list[Any] = []
+        self._tables: dict[str, Any] = {}
+        self._metadata: dict[str, Any] | None = None
+        self._frames_cache: Any = None
+        self._bodies_cache: Any = None
+        self._collision_tree_cache: Any = None
+        self._encounter_log_cache: SwiftestEncounterLog | None = None
+        self._ring_cache: SwiftestDataset | None = None
+        self._ring_loaded = False
+        self._clm_cache: np.ndarray | None = None
+        self._clm_loaded = False
+
+    def close(self) -> None:
+        """Release all open memory-mapped file handles and cached views."""
+        self._frames_cache = None
+        self._bodies_cache = None
+        self._collision_tree_cache = None
+        self._encounter_log_cache = None
+        self._ring_cache = None
+        self._ring_loaded = False
+        self._clm_cache = None
+        self._clm_loaded = False
+        self._tables.clear()
+        for mm in self._mmaps:
+            try:
+                mm.close()
+            except Exception:  # noqa: S110
+                pass
+        self._mmaps.clear()
+
+    def __enter__(self) -> SwiftestArrowStore:
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        self.close()
+
+    def _read_stream_table(self, filename: str) -> Any | None:
+        """Read an ``.arrows`` IPC stream from ``dataset_dir`` (cached)."""
+        if filename in self._tables:
+            return self._tables[filename]
+
+        fpath = self.dataset_dir / filename
+        if not fpath.is_file():
+            return None
+
+        if self.use_mmap:
+            mm = pa.memory_map(str(fpath), "r")
+            self._mmaps.append(mm)
+            reader = pa_ipc.open_stream(mm)
+            table = reader.read_all()
+        else:
+            with pa.OSFile(str(fpath), "rb") as fh:
+                reader = pa_ipc.open_stream(fh)
+                table = reader.read_all()
+
+        self._tables[filename] = table
+        return table
+
+    def _discover_shards(self, prefix: str) -> list[str]:
+        """Discover sorted Coarray shard filenames matching ``<prefix>.part_XXXX.arrows``."""
+        if not self.dataset_dir.is_dir():
+            return []
+        return sorted(p.name for p in self.dataset_dir.glob(f"{prefix}.part_*.arrows"))
+
+    @property
+    def metadata(self) -> dict[str, Any]:
+        """Parsed ``metadata.json`` dictionary for this Arrow dataset."""
+        if self._metadata is None:
+            meta_path = self.dataset_dir / "metadata.json"
+            if meta_path.is_file():
+                with meta_path.open("r", encoding="utf-8") as fh:
+                    self._metadata = json.load(fh)
+            else:
+                self._metadata = {}
+        return self._metadata
+
+    def _get_cb_gmass_param(self, frames_tbl: Any | None) -> dict[str, Any]:
+        if frames_tbl is not None and frames_tbl.num_rows > 0 and "cb_Gmass" in frames_tbl.schema.names:
+            gm0 = float(frames_tbl["cb_Gmass"][0].as_py())
+            return {"cb_Gmass": gm0}
+        return {}
+
+    def _build_tp_jagged_layout(self, frames_tbl: Any, cb_param: dict[str, Any]) -> Any:
+        """Build ragged ``nframes * var * SwiftestBodyState`` layout for single-stream or Coarray shards."""
+        nframes = frames_tbl.num_rows
+        tp_tbl = self._read_stream_table("tp_states.arrows")
+        shard_frame_names = self._discover_shards("tp_frames")
+
+        if tp_tbl is not None and len(shard_frame_names) == 0:
+            tp_rec = _table_to_record_layout(tp_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
+            if nframes == 0:
+                offs = np.array([0], dtype=np.int64)
+            else:
+                tp_off = frames_tbl["tp_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                ntp = frames_tbl["ntp"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                offs = np.empty(nframes + 1, dtype=np.int64)
+                offs[:-1] = tp_off
+                offs[-1] = tp_off[-1] + ntp[-1]
+            return ak.contents.ListOffsetArray(ak.index.Index64(offs), tp_rec)
+
+        if len(shard_frame_names) > 0:
+            # Merge lock-free per-image Coarray shards per frame sorted by id
+            shard_frames = [self._read_stream_table(name) for name in shard_frame_names]
+            shard_states = [
+                self._read_stream_table(name.replace("tp_frames", "tp_states")) for name in shard_frame_names
+            ]
+            valid_pairs = [(sf, ss) for sf, ss in zip(shard_frames, shard_states, strict=True) if sf is not None and ss is not None]
+            if not valid_pairs:
+                empty_schema = pa.schema([("id", pa.int32()), ("status", pa.int32())])
+                empty_rec = _table_to_record_layout(
+                    pa.Table.from_pydict({"id": [], "status": []}, schema=empty_schema),
+                    record_name="SwiftestBodyState",
+                    extra_params=cb_param,
+                )
+                return ak.contents.ListOffsetArray(ak.index.Index64(np.zeros(nframes + 1, dtype=np.int64)), empty_rec)
+
+            # Concatenate all state tables once, then index per frame across shards
+            state_schema = valid_pairs[0][1].schema
+            base_offsets = []
+            running = 0
+            all_state_tables = []
+            for _sf, ss in valid_pairs:
+                base_offsets.append(running)
+                running += ss.num_rows
+                all_state_tables.append(ss)
+            merged_states = pa.concat_tables(all_state_tables) if running > 0 else pa.Table.from_pydict(
+                {f.name: [] for f in state_schema}, schema=state_schema
+            )
+            all_ids = merged_states["id"].to_numpy(zero_copy_only=False) if running > 0 else np.empty(0, dtype=np.int32)
+
+            frame_indices: list[np.ndarray] = []
+            offs = np.zeros(nframes + 1, dtype=np.int64)
+            shard_ntps = [sf["ntp"].to_numpy(zero_copy_only=False) for sf, _ in valid_pairs]
+            shard_offs = [sf["tp_offset"].to_numpy(zero_copy_only=False) for sf, _ in valid_pairs]
+            for f_i in range(nframes):
+                chunks = []
+                for s_i, (ntps, soffs) in enumerate(zip(shard_ntps, shard_offs, strict=True)):
+                    if f_i < len(ntps) and ntps[f_i] > 0:
+                        start = base_offsets[s_i] + int(soffs[f_i])
+                        chunks.append(np.arange(start, start + int(ntps[f_i]), dtype=np.int64))
+                if chunks:
+                    idx = np.concatenate(chunks)
+                    order = np.argsort(all_ids[idx], kind="mergesort")
+                    idx = idx[order]
+                    frame_indices.append(idx)
+                    offs[f_i + 1] = offs[f_i] + len(idx)
+                else:
+                    offs[f_i + 1] = offs[f_i]
+
+            if offs[-1] > 0:
+                gather_idx = pa.array(np.concatenate(frame_indices), type=pa.int64())
+                reordered = merged_states.take(gather_idx)
+            else:
+                reordered = merged_states.slice(0, 0)
+            tp_rec = _table_to_record_layout(reordered, record_name="SwiftestBodyState", extra_params=cb_param)
+            return ak.contents.ListOffsetArray(ak.index.Index64(offs), tp_rec)
+
+        # No test-particle stream present
+        empty_tbl = pa.Table.from_pydict({"id": pa.array([], type=pa.int32()), "status": pa.array([], type=pa.int32())})
+        empty_rec = _table_to_record_layout(empty_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
+        return ak.contents.ListOffsetArray(ak.index.Index64(np.zeros(nframes + 1, dtype=np.int64)), empty_rec)
+
+    @property
+    def frames(self) -> Any:
+        """
+        Ragged Awkward Array of simulation output frames (``nframes * SwiftestFrame``).
+
+        Each frame exposes ``time``, ``frame_id``, ``npl``, ``ntp``, central body record ``cb``,
+        optional conservation fields (``TE``, ``KE_orbit``, ``L_orbit``, ...), and ragged active
+        particle arrays ``pl`` and ``tp`` (plus ``seed`` for Ringmoons).
+        """
+        if self._frames_cache is not None:
+            return self._frames_cache
+
+        frames_tbl = self._read_stream_table("frames.arrows")
+        if frames_tbl is None:
+            raise FileNotFoundError(f"Arrow frames stream not found in {self.dataset_dir}")
+
+        nframes = frames_tbl.num_rows
+        cb_param = self._get_cb_gmass_param(frames_tbl)
+
+        # Build central body sub-record from cb_* columns
+        cb_contents = []
+        cb_fields = []
+        top_contents = []
+        top_fields = []
+        offset_cols = {"pl_offset", "tp_offset", "seed_offset"}
+
+        for col_name in frames_tbl.schema.names:
+            if col_name in offset_cols:
+                continue
+            is_vec = col_name in _VECTOR3_COLUMNS
+            layout = _arrow_col_to_layout(frames_tbl[col_name], as_vector3d=is_vec)
+            if col_name.startswith("cb_"):
+                cb_contents.append(layout)
+                cb_fields.append(col_name[3:])
+            else:
+                top_contents.append(layout)
+                top_fields.append(col_name)
+
+        cb_layout = ak.contents.RecordArray(cb_contents, cb_fields, length=nframes)
+        top_contents.append(cb_layout)
+        top_fields.append("cb")
+
+        # Build zero-copy ragged pl ListOffsetArray
+        pl_tbl = self._read_stream_table("pl_states.arrows")
+        if pl_tbl is not None:
+            pl_rec = _table_to_record_layout(pl_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
+            if nframes == 0:
+                pl_offs = np.array([0], dtype=np.int64)
+            else:
+                pl_off = frames_tbl["pl_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                npl = frames_tbl["npl"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                pl_offs = np.empty(nframes + 1, dtype=np.int64)
+                pl_offs[:-1] = pl_off
+                pl_offs[-1] = pl_off[-1] + npl[-1]
+            pl_layout = ak.contents.ListOffsetArray(ak.index.Index64(pl_offs), pl_rec)
+        else:
+            empty_pl = pa.Table.from_pydict({"id": pa.array([], type=pa.int32())})
+            pl_rec = _table_to_record_layout(empty_pl, record_name="SwiftestBodyState", extra_params=cb_param)
+            pl_layout = ak.contents.ListOffsetArray(ak.index.Index64(np.zeros(nframes + 1, dtype=np.int64)), pl_rec)
+
+        top_contents.append(pl_layout)
+        top_fields.append("pl")
+
+        # Build ragged tp ListOffsetArray (single stream or Coarray shards)
+        tp_layout = self._build_tp_jagged_layout(frames_tbl, cb_param)
+        top_contents.append(tp_layout)
+        top_fields.append("tp")
+
+        # Optional Ringmoons seeds
+        if "nseed" in frames_tbl.schema.names and "seed_offset" in frames_tbl.schema.names:
+            seed_tbl = self._read_stream_table("seed_states.arrows")
+            if seed_tbl is not None:
+                seed_rec = _table_to_record_layout(seed_tbl)
+                if nframes == 0:
+                    s_offs = np.array([0], dtype=np.int64)
+                else:
+                    s_off = frames_tbl["seed_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                    ns = frames_tbl["nseed"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                    s_offs = np.empty(nframes + 1, dtype=np.int64)
+                    s_offs[:-1] = s_off
+                    s_offs[-1] = s_off[-1] + ns[-1]
+                top_contents.append(ak.contents.ListOffsetArray(ak.index.Index64(s_offs), seed_rec))
+                top_fields.append("seed")
+
+        frame_layout = ak.contents.RecordArray(
+            top_contents,
+            top_fields,
+            length=nframes,
+            parameters={"__record__": "SwiftestFrame"},
+        )
+        self._frames_cache = ak.Array(frame_layout)
+        return self._frames_cache
+
+    @property
+    def bodies(self) -> Any:
+        """
+        Persistent body registry Awkward Array (``nbodies * SwiftestBodyRegistry``).
+
+        Stores one row per unique body ever present in the simulation, including identity,
+        collisional genealogy (``parent_id``, ``origin_collision_id``, ``discard_collision_id``,
+        ``discard_body_id``), origin/discard kinematics, and static physical parameters.
+        """
+        if self._bodies_cache is not None:
+            return self._bodies_cache
+
+        tables = []
+        base_tbl = self._read_stream_table("bodies.arrows")
+        if base_tbl is not None:
+            tables.append(base_tbl)
+        for shard_name in self._discover_shards("bodies_tp"):
+            st = self._read_stream_table(shard_name)
+            if st is not None and st.num_rows > 0:
+                tables.append(st)
+
+        if not tables:
+            empty_tbl = pa.Table.from_pydict(
+                {
+                    "id": pa.array([], type=pa.int32()),
+                    "name": pa.array([], type=pa.string()),
+                    "particle_type": pa.array([], type=pa.string()),
+                }
+            )
+            merged = empty_tbl
+        elif len(tables) == 1:
+            merged = tables[0]
+        else:
+            # Deduplicate by id across bodies.arrows and Coarray bodies_tp shards
+            combined = pa.concat_tables(tables)
+            ids_np = combined["id"].to_numpy(zero_copy_only=False)
+            _, unique_idx = np.unique(ids_np, return_index=True)
+            merged = combined.take(pa.array(unique_idx, type=pa.int64()))
+
+        layout = _table_to_record_layout(merged, record_name="SwiftestBodyRegistry")
+        self._bodies_cache = ak.Array(layout)
+        return self._bodies_cache
+
+    @property
+    def collision_tree(self) -> Any:
+        """
+        Jagged Awkward Array of collision events (``ncollisions * ...``) with zero-copy
+        ``before`` and ``after`` participant arrays.
+        """
+        if self._collision_tree_cache is not None:
+            return self._collision_tree_cache
+
+        coll_tbl = self._read_stream_table("collisions.arrows")
+        cbody_tbl = self._read_stream_table("collision_bodies.arrows")
+        frames_tbl = self._read_stream_table("frames.arrows")
+        cb_param = self._get_cb_gmass_param(frames_tbl)
+
+        if coll_tbl is None:
+            empty_coll = pa.Table.from_pydict(
+                {
+                    "collision_id": pa.array([], type=pa.int32()),
+                    "time": pa.array([], type=pa.float64()),
+                    "regime": pa.array([], type=pa.string()),
+                    "Qloss": pa.array([], type=pa.float64()),
+                }
+            )
+            empty_cb = pa.Table.from_pydict({"id": pa.array([], type=pa.int32())})
+            cbody_layout = _table_to_record_layout(empty_cb, record_name="SwiftestBodyState", extra_params=cb_param)
+            zero_idx = ak.index.Index64(np.empty(0, dtype=np.int64))
+            contents = [_arrow_col_to_layout(empty_coll[c]) for c in empty_coll.schema.names]
+            contents.append(ak.contents.ListArray(zero_idx, zero_idx, cbody_layout))
+            contents.append(ak.contents.ListArray(zero_idx, zero_idx, cbody_layout))
+            self._collision_tree_cache = ak.Array(
+                ak.contents.RecordArray(contents, [*empty_coll.schema.names, "before", "after"], length=0)
+            )
+            return self._collision_tree_cache
+
+        nev = coll_tbl.num_rows
+        if cbody_tbl is None:
+            cbody_tbl = pa.Table.from_pydict({"id": pa.array([], type=pa.int32())})
+
+        cbody_layout = _table_to_record_layout(cbody_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
+        b_off = coll_tbl["before_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+        n_b = coll_tbl["n_before"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+        a_off = coll_tbl["after_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+        n_a = coll_tbl["n_after"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+
+        before_layout = ak.contents.ListArray(ak.index.Index64(b_off), ak.index.Index64(b_off + n_b), cbody_layout)
+        after_layout = ak.contents.ListArray(ak.index.Index64(a_off), ak.index.Index64(a_off + n_a), cbody_layout)
+
+        skip = {"before_offset", "after_offset"}
+        contents = []
+        fields = []
+        for col_name in coll_tbl.schema.names:
+            if col_name in skip:
+                continue
+            contents.append(_arrow_col_to_layout(coll_tbl[col_name], as_vector3d=(col_name in _VECTOR3_COLUMNS)))
+            fields.append(col_name)
+        contents.extend([before_layout, after_layout])
+        fields.extend(["before", "after"])
+
+        self._collision_tree_cache = ak.Array(ak.contents.RecordArray(contents, fields, length=nev))
+        return self._collision_tree_cache
+
+    @property
+    def encounter_log(self) -> SwiftestEncounterLog:
+        """
+        Split encounter logs (:class:`SwiftestEncounterLog`) exposing flat pairwise ``.closest``
+        records and ragged active-only substep ``.trajectory`` snapshots.
+        """
+        if self._encounter_log_cache is not None:
+            return self._encounter_log_cache
+
+        frames_tbl = self._read_stream_table("frames.arrows")
+        cb_param = self._get_cb_gmass_param(frames_tbl)
+
+        # 1. Flat pairwise closest approaches
+        closest_tbl = self._read_stream_table("closest_encounters.arrows")
+        if closest_tbl is None:
+            closest_tbl = pa.Table.from_pydict(
+                {
+                    "time": pa.array([], type=pa.float64()),
+                    "iloop": pa.array([], type=pa.int64()),
+                    "id1": pa.array([], type=pa.int32()),
+                    "id2": pa.array([], type=pa.int32()),
+                    "d_min": pa.array([], type=pa.float64()),
+                }
+            )
+        closest_arr = ak.Array(_table_to_record_layout(closest_tbl))
+
+        # 2. Ragged active-only encounter trajectory snapshots
+        ef_tbl = self._read_stream_table("encounter_frames.arrows")
+        if ef_tbl is None:
+            empty_ef = pa.Table.from_pydict(
+                {
+                    "enc_frame_id": pa.array([], type=pa.int64()),
+                    "time": pa.array([], type=pa.float64()),
+                    "iloop": pa.array([], type=pa.int64()),
+                    "irec": pa.array([], type=pa.int32()),
+                    "npl": pa.array([], type=pa.int32()),
+                    "ntp": pa.array([], type=pa.int32()),
+                }
+            )
+            empty_state = _table_to_record_layout(
+                pa.Table.from_pydict({"id": pa.array([], type=pa.int32())}),
+                record_name="SwiftestBodyState",
+                extra_params=cb_param,
+            )
+            z = ak.index.Index64(np.array([0], dtype=np.int64))
+            ef_contents = [_arrow_col_to_layout(empty_ef[c]) for c in empty_ef.schema.names]
+            ef_contents.append(ak.contents.ListOffsetArray(z, empty_state))
+            ef_contents.append(ak.contents.ListOffsetArray(z, empty_state))
+            traj_arr = ak.Array(ak.contents.RecordArray(ef_contents, [*empty_ef.schema.names, "pl", "tp"], length=0))
+        else:
+            nef = ef_tbl.num_rows
+            epl_tbl = self._read_stream_table("encounter_pl_states.arrows")
+            etp_tbl = self._read_stream_table("encounter_tp_states.arrows")
+
+            if epl_tbl is None:
+                epl_tbl = pa.Table.from_pydict({"id": pa.array([], type=pa.int32())})
+            if etp_tbl is None:
+                etp_tbl = pa.Table.from_pydict({"id": pa.array([], type=pa.int32())})
+
+            epl_rec = _table_to_record_layout(epl_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
+            etp_rec = _table_to_record_layout(etp_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
+
+            if nef == 0:
+                pl_offs = np.array([0], dtype=np.int64)
+                tp_offs = np.array([0], dtype=np.int64)
+            else:
+                pl_o = ef_tbl["pl_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                npl = ef_tbl["npl"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                pl_offs = np.empty(nef + 1, dtype=np.int64)
+                pl_offs[:-1] = pl_o
+                pl_offs[-1] = pl_o[-1] + npl[-1]
+
+                tp_o = ef_tbl["tp_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                ntp = ef_tbl["ntp"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+                tp_offs = np.empty(nef + 1, dtype=np.int64)
+                tp_offs[:-1] = tp_o
+                tp_offs[-1] = tp_o[-1] + ntp[-1]
+
+            ef_contents = []
+            ef_fields = []
+            for col_name in ef_tbl.schema.names:
+                if col_name in {"pl_offset", "tp_offset"}:
+                    continue
+                ef_contents.append(_arrow_col_to_layout(ef_tbl[col_name]))
+                ef_fields.append(col_name)
+            ef_contents.append(ak.contents.ListOffsetArray(ak.index.Index64(pl_offs), epl_rec))
+            ef_contents.append(ak.contents.ListOffsetArray(ak.index.Index64(tp_offs), etp_rec))
+            ef_fields.extend(["pl", "tp"])
+            traj_arr = ak.Array(ak.contents.RecordArray(ef_contents, ef_fields, length=nef))
+
+        self._encounter_log_cache = SwiftestEncounterLog(closest=closest_arr, trajectory=traj_arr)
+        return self._encounter_log_cache
+
+    @property
+    def ring(self) -> SwiftestDataset | None:
+        """
+        2D ``(time, ringbin)`` :class:`SwiftestDataset` for Ringmoons simulations (D9),
+        or ``None`` if ``ring_states.arrows`` is not present.
+        """
+        if self._ring_loaded:
+            return self._ring_cache
+        self._ring_loaded = True
+
+        ring_tbl = self._read_stream_table("ring_states.arrows")
+        if ring_tbl is None or ring_tbl.num_rows == 0:
+            self._ring_cache = None
+            return None
+
+        times = ring_tbl["time"].to_numpy(zero_copy_only=False)
+        r_2d = np.asarray(ak.to_numpy(ak.from_arrow(ring_tbl["r"])))
+        nbins = r_2d.shape[1]
+
+        data_vars: dict[str, Any] = {}
+        scalar_cols = {"r_inner", "r_outer", "albedo", "emissivity", "rot_k", "gamma", "a_pl", "obliquity"}
+        rename_map = {"Q_toomre": "Q"}
+        for col_name in ring_tbl.schema.names:
+            if col_name in {"frame_id", "time"}:
+                continue
+            out_name = rename_map.get(col_name, col_name)
+            if col_name in scalar_cols:
+                data_vars[out_name] = ("time", ring_tbl[col_name].to_numpy(zero_copy_only=False))
+            else:
+                mat = np.asarray(ak.to_numpy(ak.from_arrow(ring_tbl[col_name])))
+                data_vars[out_name] = (("time", "ringbin"), mat)
+
+        ds = xr.Dataset(
+            data_vars=data_vars,
+            coords={"time": times, "ringbin": np.arange(nbins, dtype=np.int64)},
+        )
+        self._ring_cache = SwiftestDataset(ds)
+        return self._ring_cache
+
+    @property
+    def c_lm(self) -> np.ndarray | None:
+        """Central body spherical harmonics array ``(2, l_max, m_max)`` if ``c_lm.arrows`` exists."""
+        if self._clm_loaded:
+            return self._clm_cache
+        self._clm_loaded = True
+        tbl = self._read_stream_table("c_lm.arrows")
+        if tbl is None or tbl.num_rows == 0:
+            return None
+        sign_idx = tbl["sign_idx"].to_numpy(zero_copy_only=False)
+        l_arr = tbl["l"].to_numpy(zero_copy_only=False)
+        m_arr = tbl["m"].to_numpy(zero_copy_only=False)
+        vals = tbl["c_lm"].to_numpy(zero_copy_only=False)
+        l_max = int(np.max(l_arr)) + 1
+        m_max = int(np.max(m_arr)) + 1
+        out = np.zeros((2, l_max, m_max), dtype=np.float64)
+        out[sign_idx - 1, l_arr, m_arr] = vals
+        self._clm_cache = out
+        return out
+
+    # ------------------------------------------------------------------
+    # Fast zero-copy trajectory & genealogy queries
+    # ------------------------------------------------------------------
+
+    def resolve_body_id(self, body: int | str) -> int:
+        """Resolve an integer ID or string name to a body's canonical integer ``id``."""
+        if isinstance(body, (int, np.integer)):
+            return int(body)
+        bodies = self.bodies
+        rec = bodies.by_name(str(body))
+        if isinstance(rec, ak.Record):
+            return int(rec["id"])
+        return int(rec[0]["id"])
+
+    def _query_state_stream(
+        self,
+        state_tbl: Any,
+        frame_times: np.ndarray,
+        frame_offsets: np.ndarray,
+        frame_counts: np.ndarray,
+        target_id: int,
+        cb_Gmass_per_frame: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, Any, np.ndarray | None]:
+        """Filter a flat state Arrow table by ``id == target_id`` using Arrow compute kernels."""
+        if state_tbl is None or state_tbl.num_rows == 0 or len(frame_times) == 0:
+            return np.empty(0, dtype=np.float64), None, None
+
+        mask = pc.equal(state_tbl["id"], pa.scalar(int(target_id), type=pa.int32()))
+        mask_np = mask.to_numpy(zero_copy_only=False)
+        row_idx = np.flatnonzero(mask_np)
+        if len(row_idx) == 0:
+            return np.empty(0, dtype=np.float64), None, None
+
+        # Map each matched flat row back to its frame index via offsets + counts
+        valid = frame_counts > 0
+        v_times = frame_times[valid]
+        v_offs = frame_offsets[valid]
+        f_idx = np.searchsorted(v_offs, row_idx, side="right") - 1
+        matched_times = v_times[f_idx]
+        matched_cb_gm = cb_Gmass_per_frame[valid][f_idx] if cb_Gmass_per_frame is not None else None
+        filtered_tbl = state_tbl.take(pa.array(row_idx, type=pa.int64()))
+        return matched_times, filtered_tbl, matched_cb_gm
+
+    def trajectory(
+        self,
+        body: int | str,
+        *,
+        include_encounters: bool = False,
+        compute_elements: bool = False,
+    ) -> Any:
+        """
+        Extract the full time-ordered trajectory of a single body (by integer ``id`` or ``name``)
+        using PyArrow columnar filtering without materializing other bodies.
+
+        Parameters
+        ----------
+        body : int or str
+            Body integer ``id`` or string ``name``.
+        include_encounters : bool, default False
+            If True, merge and time-sort high-cadence substep states from ``encounter_frames.arrows``.
+        compute_elements : bool, default False
+            If True, attach osculating orbital elements (``a, e, inc, ...``) computed via ``core.xv2el``.
+
+        Returns
+        -------
+        traj : ak.Array
+            1D ``SwiftestBodyState`` Awkward Array sorted by ascending ``time``.
+        """
+        target_id = self.resolve_body_id(body)
+        frames_tbl = self._read_stream_table("frames.arrows")
+        if frames_tbl is None or frames_tbl.num_rows == 0:
+            raise FileNotFoundError(f"Arrow frames stream not found or empty in {self.dataset_dir}")
+
+        f_times = frames_tbl["time"].to_numpy(zero_copy_only=False)
+        cb_gm_frames = frames_tbl["cb_Gmass"].to_numpy(zero_copy_only=False)
+        cb_param = self._get_cb_gmass_param(frames_tbl)
+
+        # Central body special case
+        if "cb_id" in frames_tbl.schema.names and int(frames_tbl["cb_id"][0].as_py()) == target_id:
+            contents = [
+                _arrow_col_to_layout(frames_tbl["time"]),
+                _arrow_col_to_layout(frames_tbl["cb_id"]),
+                _arrow_col_to_layout(frames_tbl["cb_Gmass"]),
+                _arrow_col_to_layout(frames_tbl["cb_mass"]),
+                _arrow_col_to_layout(frames_tbl["cb_radius"]),
+                _arrow_col_to_layout(frames_tbl["cb_rb"], as_vector3d=True),
+                _arrow_col_to_layout(frames_tbl["cb_vb"], as_vector3d=True),
+            ]
+            fields = ["time", "id", "Gmass", "mass", "radius", "rb", "vb"]
+            if "cb_rot" in frames_tbl.schema.names:
+                contents.append(_arrow_col_to_layout(frames_tbl["cb_rot"], as_vector3d=True))
+                fields.append("rot")
+            if "cb_Ip" in frames_tbl.schema.names:
+                contents.append(_arrow_col_to_layout(frames_tbl["cb_Ip"], as_vector3d=True))
+                fields.append("Ip")
+            return ak.Array(ak.contents.RecordArray(contents, fields, length=frames_tbl.num_rows))
+
+        # Check massive bodies first, then test particles (including Coarray shards)
+        pl_tbl = self._read_stream_table("pl_states.arrows")
+        times, matched_tbl, matched_cb_gm = self._query_state_stream(
+            pl_tbl,
+            f_times,
+            frames_tbl["pl_offset"].to_numpy(zero_copy_only=False),
+            frames_tbl["npl"].to_numpy(zero_copy_only=False),
+            target_id,
+            cb_Gmass_per_frame=cb_gm_frames,
+        )
+        is_pl = matched_tbl is not None
+
+        if matched_tbl is None:
+            tp_tbl = self._read_stream_table("tp_states.arrows")
+            shard_frame_names = self._discover_shards("tp_frames")
+            if tp_tbl is not None and len(shard_frame_names) == 0:
+                times, matched_tbl, matched_cb_gm = self._query_state_stream(
+                    tp_tbl,
+                    f_times,
+                    frames_tbl["tp_offset"].to_numpy(zero_copy_only=False),
+                    frames_tbl["ntp"].to_numpy(zero_copy_only=False),
+                    target_id,
+                    cb_Gmass_per_frame=cb_gm_frames,
+                )
+            elif len(shard_frame_names) > 0:
+                for sf_name in shard_frame_names:
+                    sf_tbl = self._read_stream_table(sf_name)
+                    ss_tbl = self._read_stream_table(sf_name.replace("tp_frames", "tp_states"))
+                    if sf_tbl is None or ss_tbl is None:
+                        continue
+                    times, matched_tbl, matched_cb_gm = self._query_state_stream(
+                        ss_tbl,
+                        sf_tbl["time"].to_numpy(zero_copy_only=False),
+                        sf_tbl["tp_offset"].to_numpy(zero_copy_only=False),
+                        sf_tbl["ntp"].to_numpy(zero_copy_only=False),
+                        target_id,
+                        cb_Gmass_per_frame=cb_gm_frames[: sf_tbl.num_rows],
+                    )
+                    if matched_tbl is not None:
+                        break
+
+        if matched_tbl is None:
+            empty_rec = ak.contents.RecordArray(
+                [ak.from_numpy(np.empty(0, dtype=np.float64)).layout, ak.from_numpy(np.empty(0, dtype=np.int32)).layout],
+                ["time", "id"],
+                length=0,
+                parameters={"__record__": "SwiftestBodyState", **cb_param},
+            )
+            return ak.Array(empty_rec)
+
+        sources = np.full(len(times), "frame", dtype=object)
+
+        # Optional high-cadence encounter trajectory merge
+        if include_encounters:
+            ef_tbl = self._read_stream_table("encounter_frames.arrows")
+            if ef_tbl is not None and ef_tbl.num_rows > 0:
+                enc_state_tbl = self._read_stream_table(
+                    "encounter_pl_states.arrows" if is_pl else "encounter_tp_states.arrows"
+                )
+                enc_off_col = "pl_offset" if is_pl else "tp_offset"
+                enc_cnt_col = "npl" if is_pl else "ntp"
+                e_times, e_tbl, _ = self._query_state_stream(
+                    enc_state_tbl,
+                    ef_tbl["time"].to_numpy(zero_copy_only=False),
+                    ef_tbl[enc_off_col].to_numpy(zero_copy_only=False),
+                    ef_tbl[enc_cnt_col].to_numpy(zero_copy_only=False),
+                    target_id,
+                )
+                if e_tbl is not None and e_tbl.num_rows > 0:
+                    # Align common columns across main and encounter state streams
+                    common_cols = [c for c in matched_tbl.schema.names if c in e_tbl.schema.names]
+                    matched_tbl = pa.concat_tables([matched_tbl.select(common_cols), e_tbl.select(common_cols)])
+                    times = np.concatenate([times, e_times])
+                    sources = np.concatenate([sources, np.full(len(e_times), "encounter", dtype=object)])
+                    if matched_cb_gm is not None:
+                        e_cb_gm = np.interp(e_times, f_times, cb_gm_frames)
+                        matched_cb_gm = np.concatenate([matched_cb_gm, e_cb_gm])
+                    order = np.argsort(times, kind="mergesort")
+                    times = times[order]
+                    sources = sources[order]
+                    if matched_cb_gm is not None:
+                        matched_cb_gm = matched_cb_gm[order]
+                    matched_tbl = matched_tbl.take(pa.array(order, type=pa.int64()))
+
+        # Assemble SwiftestBodyState Awkward Array
+        contents = [ak.from_numpy(times).layout]
+        fields = ["time"]
+        if include_encounters:
+            contents.append(ak.Array(sources.tolist()).layout)
+            fields.append("source")
+        for col_name in matched_tbl.schema.names:
+            contents.append(_arrow_col_to_layout(matched_tbl[col_name], as_vector3d=(col_name in _VECTOR3_COLUMNS)))
+            fields.append(col_name)
+        if matched_cb_gm is not None:
+            contents.append(ak.from_numpy(matched_cb_gm).layout)
+            fields.append("cb_Gmass")
+
+        traj = ak.Array(
+            ak.contents.RecordArray(
+                contents,
+                fields,
+                length=len(times),
+                parameters={"__record__": "SwiftestBodyState", **cb_param},
+            )
+        )
+
+        if compute_elements and "rh" in traj.fields and "vh" in traj.fields and "a" not in traj.fields:
+            el = traj.xv2el()
+            for el_field in el.fields:
+                traj = ak.with_field(traj, el[el_field], el_field)
+            traj = ak.with_parameter(traj, "__record__", "SwiftestBodyState")
+
+        return traj
+
+    def follow_lineage(
+        self,
+        body: int | str,
+        direction: Literal["ancestors", "descendants", "both"] = "both",
+    ) -> SwiftestLineage:
+        """
+        Recursively traverse the collisional genealogy of ``body`` via ``bodies.arrows`` and ``collisions.arrows``.
+
+        Parameters
+        ----------
+        body : int or str
+            Body integer ``id`` or string ``name``.
+        direction : {"ancestors", "descendants", "both"}, default "both"
+            Which direction(s) of the family tree to traverse.
+
+        Returns
+        -------
+        lineage : SwiftestLineage
+            Structured genealogy object with ancestor/descendant IDs, filtered ``bodies``, and ``collisions``.
+        """
+        root_id = self.resolve_body_id(body)
+        bodies = self.bodies
+        ids_np = ak.to_numpy(bodies["id"])
+        parents_np = ak.to_numpy(bodies["parent_id"]) if "parent_id" in bodies.fields else np.full(len(ids_np), -1, dtype=np.int32)
+        orig_cid_np = (
+            ak.to_numpy(bodies["origin_collision_id"])
+            if "origin_collision_id" in bodies.fields
+            else np.zeros(len(ids_np), dtype=np.int32)
+        )
+        disc_cid_np = (
+            ak.to_numpy(bodies["discard_collision_id"])
+            if "discard_collision_id" in bodies.fields
+            else np.zeros(len(ids_np), dtype=np.int32)
+        )
+
+        id_to_idx = {int(bid): idx for idx, bid in enumerate(ids_np)}
+        parent_map = {int(bid): int(pid) for bid, pid in zip(ids_np, parents_np, strict=True)}
+        children_map: dict[int, list[int]] = {}
+        for bid, pid in parent_map.items():
+            if pid >= 0 and pid != bid:
+                children_map.setdefault(pid, []).append(bid)
+
+        ancestors: list[int] = []
+        if direction in {"ancestors", "both"}:
+            cur = parent_map.get(root_id, -1)
+            seen = {root_id}
+            while cur >= 0 and cur not in seen and cur in id_to_idx:
+                ancestors.append(cur)
+                seen.add(cur)
+                cur = parent_map.get(cur, -1)
+
+        descendants: list[int] = []
+        if direction in {"descendants", "both"}:
+            q: deque[int] = deque(sorted(children_map.get(root_id, [])))
+            seen_d = {root_id}
+            while q:
+                nxt = q.popleft()
+                if nxt in seen_d:
+                    continue
+                seen_d.add(nxt)
+                descendants.append(nxt)
+                for ch in sorted(children_map.get(nxt, [])):
+                    if ch not in seen_d:
+                        q.append(ch)
+
+        all_ids = sorted({root_id, *ancestors, *descendants})
+        keep_indices = [id_to_idx[bid] for bid in all_ids if bid in id_to_idx]
+        sub_bodies = bodies[keep_indices]
+
+        # Gather all collisions referencing any body in the lineage
+        relevant_cids: set[int] = set()
+        for idx in keep_indices:
+            if orig_cid_np[idx] > 0:
+                relevant_cids.add(int(orig_cid_np[idx]))
+            if disc_cid_np[idx] > 0:
+                relevant_cids.add(int(disc_cid_np[idx]))
+
+        ctree = self.collision_tree
+        if len(ctree) > 0:
+            cids_np = ak.to_numpy(ctree["collision_id"])
+            # Also include collisions where any lineage body appears in before/after (e.g., surviving target/runner)
+            all_id_set = set(all_ids)
+            c_keep = []
+            for ci, cid in enumerate(cids_np):
+                if int(cid) in relevant_cids:
+                    c_keep.append(ci)
+                    continue
+                bef_ids = set(ak.to_list(ctree["before"][ci]["id"]))
+                aft_ids = set(ak.to_list(ctree["after"][ci]["id"]))
+                if (bef_ids | aft_ids) & all_id_set:
+                    c_keep.append(ci)
+            sub_collisions = ctree[c_keep]
+        else:
+            sub_collisions = ctree
+
+        return SwiftestLineage(
+            root_id=root_id,
+            body=bodies[id_to_idx[root_id]],
+            ancestor_ids=ancestors,
+            descendant_ids=descendants,
+            all_ids=all_ids,
+            bodies=sub_bodies,
+            collisions=sub_collisions,
+        )
+
+    # ------------------------------------------------------------------
+    # Exports: Parquet (archival), ROOT RNTuple (HEP), Xarray (legacy bridge)
+    # ------------------------------------------------------------------
+
+    def to_parquet(
+        self,
+        output_dir: os.PathLike | str,
+        *,
+        compression: str = "zstd",
+        compression_level: int | None = 3,
+    ) -> Path:
+        """
+        Export all Arrow IPC streams in this dataset to compressed Apache Parquet files (D3/D10).
+
+        Parameters
+        ----------
+        output_dir : path-like or str
+            Destination directory where ``*.parquet`` files and ``metadata.json`` will be written.
+        compression : str, default "zstd"
+            Parquet compression codec (e.g., ``"zstd"``, ``"snappy"``, ``"gzip"``, ``"none"``).
+        compression_level : int or None, default 3
+            Compression level passed to ``pyarrow.parquet.write_table``.
+
+        Returns
+        -------
+        out_path : Path
+            Path to the created Parquet dataset directory.
+        """
+        import pyarrow.parquet as pq
+
+        out_path = Path(output_dir)
+        out_path.mkdir(parents=True, exist_ok=True)
+
+        meta_src = self.dataset_dir / "metadata.json"
+        if meta_src.is_file():
+            shutil.copy2(meta_src, out_path / "metadata.json")
+
+        for arrow_file in sorted(self.dataset_dir.glob("*.arrows")):
+            tbl = self._read_stream_table(arrow_file.name)
+            if tbl is None:
+                continue
+            pq_path = out_path / f"{arrow_file.stem}.parquet"
+            pq_kwargs: dict[str, Any] = {"compression": compression}
+            if compression_level is not None and compression.lower() not in {"none", "uncompressed", "snappy"}:
+                pq_kwargs["compression_level"] = compression_level
+            pq.write_table(tbl, str(pq_path), **pq_kwargs)
+
+        return out_path
+
+    def to_root(self, output_path: os.PathLike | str) -> Path:
+        """
+        Export this dataset to a CERN ROOT file using ``uproot`` RNTuple (D3/D11).
+
+        Requires the optional ``swiftest[hep]`` extra (``uproot>=5.7.0``).
+        """
+        try:
+            import uproot
+        except ImportError as exc:
+            raise ImportError(
+                "Exporting to ROOT requires 'uproot>=5.7.0'. Install optional HEP extras with: pip install 'swiftest[hep]'"
+            ) from exc
+
+        out_path = Path(output_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+
+        def _write_obj(root_file: Any, name: str, arr: Any) -> None:
+            if len(arr) == 0:
+                return
+            if hasattr(root_file, "mkrntuple"):
+                root_file.mkrntuple(name, arr)
+            else:
+                root_file[name] = {f: arr[f] for f in arr.fields}
+
+        with uproot.recreate(str(out_path)) as root_file:
+            _write_obj(root_file, "frames", self.frames)
+            _write_obj(root_file, "bodies", self.bodies)
+            if len(self.collision_tree) > 0:
+                _write_obj(root_file, "collisions", self.collision_tree)
+            enc = self.encounter_log
+            if len(enc.closest) > 0:
+                _write_obj(root_file, "closest_encounters", enc.closest)
+            if len(enc.trajectory) > 0:
+                _write_obj(root_file, "encounter_trajectories", enc.trajectory)
+
+        return out_path
+
+    def to_xarray(
+        self,
+        kind: Literal["data", "collisions", "encounters", "ring"] = "data",
+        *,
+        compute_elements: bool = True,
+    ) -> SwiftestDataset:
+        """
+        Materialize a dense legacy :class:`SwiftestDataset` (Xarray) view from this Arrow dataset (D4/D5).
+
+        Parameters
+        ----------
+        kind : {"data", "collisions", "encounters", "ring"}, default "data"
+            Which dataset view to construct.
+        compute_elements : bool, default True
+            For ``kind="data"``, lazily compute missing orbital elements (``a, e, inc, ...``) via ``core.xv2el``.
+        """
+        if kind == "ring":
+            ring_ds = self.ring
+            return ring_ds if ring_ds is not None else SwiftestDataset()
+
+        if kind == "collisions":
+            return self._collisions_to_xarray()
+
+        if kind == "encounters":
+            return self._encounters_to_xarray()
+
+        return self._frames_to_xarray(compute_elements=compute_elements)
+
+    def _frames_to_xarray(self, *, compute_elements: bool = True) -> SwiftestDataset:
+        frames_tbl = self._read_stream_table("frames.arrows")
+        if frames_tbl is None or frames_tbl.num_rows == 0:
+            return SwiftestDataset()
+
+        frames = self.frames
+        bodies = self.bodies
+        nt = len(frames)
+        times = np.asarray(frames["time"], dtype=np.float64)
+
+        # Build unified body ID index ordered ascending (cb id=0 first)
+        if len(bodies) > 0:
+            all_ids = np.asarray(bodies["id"], dtype=np.int64)
+            order = np.argsort(all_ids, kind="mergesort")
+            all_ids = all_ids[order]
+            bodies_sorted = bodies[order]
+            names_arr = np.asarray([str(s).strip() for s in ak.to_list(bodies_sorted["name"])], dtype=str)
+            ptypes_arr = np.asarray([str(s).strip() for s in ak.to_list(bodies_sorted["particle_type"])], dtype=str)
+        else:
+            cb_id = int(frames["cb"]["id"][0])
+            pl_ids = np.unique(ak.to_numpy(ak.flatten(frames["pl"]["id"]))) if ak.sum(frames["npl"]) > 0 else np.empty(0, dtype=np.int64)
+            tp_ids = np.unique(ak.to_numpy(ak.flatten(frames["tp"]["id"]))) if ak.sum(frames["ntp"]) > 0 else np.empty(0, dtype=np.int64)
+            all_ids = np.unique(np.concatenate([[cb_id], pl_ids, tp_ids])).astype(np.int64)
+            bodies_sorted = None
+            names_arr = np.asarray([f"Body{i}" for i in all_ids], dtype=str)
+            ptypes_arr = np.asarray([CB_TYPE_NAME if i == cb_id else PL_TYPE_NAME for i in all_ids], dtype=str)
+
+        nb = len(all_ids)
+        id_to_slot = {int(bid): slot for slot, bid in enumerate(all_ids)}
+        space_coords = np.asarray(["x", "y", "z"], dtype=str)
+
+        # Allocate dense (name, time[, space]) arrays matching legacy SwiftestDataset conventions
+        rh = np.full((nb, nt, 3), np.nan, dtype=np.float64)
+        vh = np.full((nb, nt, 3), np.nan, dtype=np.float64)
+        Gmass = np.full((nb, nt), np.nan, dtype=np.float64)
+        mass = np.full((nb, nt), np.nan, dtype=np.float64)
+        radius = np.full((nb, nt), np.nan, dtype=np.float64)
+        rhill = np.full((nb, nt), np.nan, dtype=np.float64)
+        status = np.full((nb, nt), np.nan, dtype=np.float64)
+
+        has_gr = "gr_pseudo_vh" in frames["pl"].fields or "gr_pseudo_vh" in frames["tp"].fields
+        gr_pseudo_vh = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_gr else None
+        has_rot = "rot" in frames["cb"].fields or "rot" in frames["pl"].fields
+        rot = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
+        Ip = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
+
+        # Fill central body across all frames
+        cb = frames["cb"]
+        cb_id0 = int(cb["id"][0])
+        cb_slot = id_to_slot.get(cb_id0, 0)
+        Gmass[cb_slot, :] = np.asarray(cb["Gmass"], dtype=np.float64)
+        mass[cb_slot, :] = np.asarray(cb["mass"], dtype=np.float64)
+        radius[cb_slot, :] = np.asarray(cb["radius"], dtype=np.float64)
+        status[cb_slot, :] = 0.0
+        if has_rot and "rot" in cb.fields:
+            rot[cb_slot, :, :] = _vector3d_to_numpy(cb["rot"])
+        if has_rot and "Ip" in cb.fields:
+            Ip[cb_slot, :, :] = _vector3d_to_numpy(cb["Ip"])
+
+        # Fill massive bodies (vectorized scatter over flat pl_states!)
+        npl_counts = np.asarray(frames["npl"], dtype=np.int64)
+        if int(np.sum(npl_counts)) > 0:
+            pl_flat = ak.flatten(frames["pl"], axis=1)
+            pl_t_idx = np.repeat(np.arange(nt, dtype=np.int64), npl_counts)
+            pl_ids_flat = np.asarray(pl_flat["id"], dtype=np.int64)
+            pl_slots = np.array([id_to_slot[int(bid)] for bid in pl_ids_flat], dtype=np.int64)
+
+            if "rh" in pl_flat.fields:
+                rh[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["rh"])
+            if "vh" in pl_flat.fields:
+                vh[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["vh"])
+            if gr_pseudo_vh is not None and "gr_pseudo_vh" in pl_flat.fields:
+                gr_pseudo_vh[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["gr_pseudo_vh"])
+            Gmass[pl_slots, pl_t_idx] = np.asarray(pl_flat["Gmass"], dtype=np.float64)
+            if "mass" in pl_flat.fields:
+                mass[pl_slots, pl_t_idx] = np.asarray(pl_flat["mass"], dtype=np.float64)
+            if "radius" in pl_flat.fields:
+                radius[pl_slots, pl_t_idx] = np.asarray(pl_flat["radius"], dtype=np.float64)
+            if "rhill" in pl_flat.fields:
+                rhill[pl_slots, pl_t_idx] = np.asarray(pl_flat["rhill"], dtype=np.float64)
+            if "status" in pl_flat.fields:
+                status[pl_slots, pl_t_idx] = np.asarray(pl_flat["status"], dtype=np.float64)
+            if rot is not None and "rot" in pl_flat.fields:
+                rot[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["rot"])
+            if Ip is not None and "Ip" in pl_flat.fields:
+                Ip[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["Ip"])
+
+        # Fill test particles (vectorized scatter over flat tp_states!)
+        ntp_counts = np.asarray(ak.num(frames["tp"], axis=1), dtype=np.int64)
+        if int(np.sum(ntp_counts)) > 0:
+            tp_flat = ak.flatten(frames["tp"], axis=1)
+            tp_t_idx = np.repeat(np.arange(nt, dtype=np.int64), ntp_counts)
+            tp_ids_flat = np.asarray(tp_flat["id"], dtype=np.int64)
+            tp_slots = np.array([id_to_slot[int(bid)] for bid in tp_ids_flat], dtype=np.int64)
+
+            if "rh" in tp_flat.fields:
+                rh[tp_slots, tp_t_idx, :] = _vector3d_to_numpy(tp_flat["rh"])
+            if "vh" in tp_flat.fields:
+                vh[tp_slots, tp_t_idx, :] = _vector3d_to_numpy(tp_flat["vh"])
+            if gr_pseudo_vh is not None and "gr_pseudo_vh" in tp_flat.fields:
+                gr_pseudo_vh[tp_slots, tp_t_idx, :] = _vector3d_to_numpy(tp_flat["gr_pseudo_vh"])
+            if "status" in tp_flat.fields:
+                status[tp_slots, tp_t_idx] = np.asarray(tp_flat["status"], dtype=np.float64)
+
+        data_vars: dict[str, Any] = {
+            "id": ("name", all_ids),
+            "particle_type": ("name", ptypes_arr),
+            "rh": (("name", "time", "space"), rh),
+            "vh": (("name", "time", "space"), vh),
+            "Gmass": (("name", "time"), Gmass),
+            "mass": (("name", "time"), mass),
+            "radius": (("name", "time"), radius),
+            "rhill": (("name", "time"), rhill),
+            "status": (("name", "time"), status),
+            "npl": ("time", npl_counts),
+            "ntp": ("time", ntp_counts),
+            "j2rp2": ("time", np.asarray(cb["j2rp2"], dtype=np.float64)),
+            "j4rp4": ("time", np.asarray(cb["j4rp4"], dtype=np.float64)),
+        }
+        if gr_pseudo_vh is not None:
+            data_vars["gr_pseudo_vh"] = (("name", "time", "space"), gr_pseudo_vh)
+        if rot is not None:
+            data_vars["rot"] = (("name", "time", "space"), rot)
+        if Ip is not None:
+            data_vars["Ip"] = (("name", "time", "space"), Ip)
+
+        # Orbital elements: use stored columns if present, else compute lazily via core.xv2el
+        el_names = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape")
+        if compute_elements:
+            el_arrays = {k: np.full((nb, nt), np.nan, dtype=np.float64) for k in el_names}
+            if int(np.sum(npl_counts)) > 0:
+                if "a" in frames["pl"].fields:
+                    pl_flat = ak.flatten(frames["pl"], axis=1)
+                    for k in el_names:
+                        if k in pl_flat.fields:
+                            el_arrays[k][pl_slots, pl_t_idx] = np.asarray(pl_flat[k], dtype=np.float64)
+                else:
+                    pl_el = ak.flatten(frames.pl_elements(), axis=1)
+                    for k in el_names:
+                        el_arrays[k][pl_slots, pl_t_idx] = np.asarray(pl_el[k], dtype=np.float64)
+            if int(np.sum(ntp_counts)) > 0:
+                if "a" in frames["tp"].fields:
+                    tp_flat = ak.flatten(frames["tp"], axis=1)
+                    for k in el_names:
+                        if k in tp_flat.fields:
+                            el_arrays[k][tp_slots, tp_t_idx] = np.asarray(tp_flat[k], dtype=np.float64)
+                else:
+                    tp_el = ak.flatten(frames.tp_elements(), axis=1)
+                    for k in el_names:
+                        el_arrays[k][tp_slots, tp_t_idx] = np.asarray(tp_el[k], dtype=np.float64)
+            for k in el_names:
+                data_vars[k] = (("name", "time"), el_arrays[k])
+
+        # Frame-level conservation & bookkeeping variables
+        for col in ("KE_orbit", "KE_rot", "PE", "BE", "TE", "E_collisions", "E_untracked", "GMescape", "nplm", "nseed"):
+            if col in frames.fields:
+                data_vars[col] = ("time", np.asarray(frames[col]))
+        for col in ("L_orbit", "L_rot", "L_escape"):
+            if col in frames.fields:
+                data_vars[col] = (("time", "space"), _vector3d_to_numpy(frames[col]))
+
+        # Body genealogy & static parameters from bodies.arrows
+        if bodies_sorted is not None:
+            for col in (
+                "parent_id",
+                "origin_collision_id",
+                "origin_type",
+                "origin_time",
+                "discard_collision_id",
+                "discard_body_id",
+                "discard_time",
+                "albedo",
+                "emissivity",
+                "rot_k",
+                "gamma",
+                "k2",
+                "Q",
+            ):
+                if col in bodies_sorted.fields:
+                    vals = bodies_sorted[col]
+                    if col in {"origin_type"}:
+                        data_vars[col] = ("name", np.asarray([str(s).strip() for s in ak.to_list(vals)], dtype=str))
+                    else:
+                        data_vars[col] = ("name", np.asarray(vals))
+            for col in ("origin_rh", "origin_vh", "discard_rh", "discard_vh"):
+                if col in bodies_sorted.fields:
+                    data_vars[col] = (("name", "space"), _vector3d_to_numpy(bodies_sorted[col]))
+
+        # Optional central body c_lm
+        coords: dict[str, Any] = {"name": names_arr, "time": times, "space": space_coords}
+        clm = self.c_lm
+        if clm is not None:
+            data_vars["c_lm"] = (("sign", "l", "m"), clm)
+            coords["sign"] = np.array([1, -1], dtype=np.int64)
+            coords["l"] = np.arange(clm.shape[1], dtype=np.int64)
+            coords["m"] = np.arange(clm.shape[2], dtype=np.int64)
+
+        ds = xr.Dataset(data_vars=data_vars, coords=coords)
+        return SwiftestDataset(ds)
+
+    def _collisions_to_xarray(self) -> SwiftestDataset:
+        ctree = self.collision_tree
+        if len(ctree) == 0:
+            return SwiftestDataset()
+
+        nev = len(ctree)
+        cids = np.asarray(ctree["collision_id"], dtype=np.int64)
+        max_b = max(int(ak.max(ak.num(ctree["before"]))), int(ak.max(ak.num(ctree["after"]))), 1)
+        stages = np.asarray(["before", "after"], dtype=str)
+        space = np.asarray(["x", "y", "z"], dtype=str)
+
+        c_id = np.full((nev, 2, max_b), -1, dtype=np.int64)
+        c_name = np.full((nev, 2, max_b), "", dtype=object)
+        c_ptype = np.full((nev, 2, max_b), "", dtype=object)
+        c_Gmass = np.full((nev, 2, max_b), np.nan, dtype=np.float64)
+        c_rad = np.full((nev, 2, max_b), np.nan, dtype=np.float64)
+        c_rh = np.full((nev, 2, max_b, 3), np.nan, dtype=np.float64)
+        c_vh = np.full((nev, 2, max_b, 3), np.nan, dtype=np.float64)
+
+        has_rot = "rot" in ctree["before"].fields or "rot" in ctree["after"].fields
+        has_ip = "Ip" in ctree["before"].fields or "Ip" in ctree["after"].fields
+        c_rot = np.full((nev, 2, max_b, 3), np.nan, dtype=np.float64) if has_rot else None
+        c_Ip = np.full((nev, 2, max_b, 3), np.nan, dtype=np.float64) if has_ip else None
+
+        for ev_i in range(nev):
+            for st_i, key in enumerate(("before", "after")):
+                grp = ctree[key][ev_i]
+                nb = len(grp)
+                if nb == 0:
+                    continue
+                c_id[ev_i, st_i, :nb] = np.asarray(grp["id"], dtype=np.int64)
+                c_name[ev_i, st_i, :nb] = [str(s).strip() for s in ak.to_list(grp["name"])]
+                if "particle_type" in grp.fields:
+                    c_ptype[ev_i, st_i, :nb] = [str(s).strip() for s in ak.to_list(grp["particle_type"])]
+                c_Gmass[ev_i, st_i, :nb] = np.asarray(grp["Gmass"], dtype=np.float64)
+                c_rad[ev_i, st_i, :nb] = np.asarray(grp["radius"], dtype=np.float64)
+                c_rh[ev_i, st_i, :nb, :] = _vector3d_to_numpy(grp["rh"])
+                c_vh[ev_i, st_i, :nb, :] = _vector3d_to_numpy(grp["vh"])
+                if c_rot is not None and "rot" in grp.fields:
+                    c_rot[ev_i, st_i, :nb, :] = _vector3d_to_numpy(grp["rot"])
+                if c_Ip is not None and "Ip" in grp.fields:
+                    c_Ip[ev_i, st_i, :nb, :] = _vector3d_to_numpy(grp["Ip"])
+
+        data_vars: dict[str, Any] = {
+            "time": ("collision_id", np.asarray(ctree["time"], dtype=np.float64)),
+            "regime": ("collision_id", np.asarray([str(s).strip() for s in ak.to_list(ctree["regime"])], dtype=str)),
+            "Qloss": ("collision_id", np.asarray(ctree["Qloss"], dtype=np.float64)),
+            "id": (("collision_id", "stage", "collision_body"), c_id),
+            "name": (("collision_id", "stage", "collision_body"), c_name.astype(str)),
+            "particle_type": (("collision_id", "stage", "collision_body"), c_ptype.astype(str)),
+            "Gmass": (("collision_id", "stage", "collision_body"), c_Gmass),
+            "radius": (("collision_id", "stage", "collision_body"), c_rad),
+            "rh": (("collision_id", "stage", "collision_body", "space"), c_rh),
+            "vh": (("collision_id", "stage", "collision_body", "space"), c_vh),
+        }
+        if c_Ip is not None:
+            data_vars["Ip"] = (("collision_id", "stage", "collision_body", "space"), c_Ip)
+        if c_rot is not None:
+            data_vars["rot"] = (("collision_id", "stage", "collision_body", "space"), c_rot)
+
+        # Energy and angular momentum conservation fields along (collision_id, stage[, space])
+        for scol in ("KE_orbit", "KE_rot", "PE", "BE", "TE"):
+            bkey, akey = f"{scol}_before", f"{scol}_after"
+            if bkey in ctree.fields and akey in ctree.fields:
+                stacked = np.stack(
+                    [np.asarray(ctree[bkey], dtype=np.float64), np.asarray(ctree[akey], dtype=np.float64)],
+                    axis=1,
+                )
+                data_vars[scol] = (("collision_id", "stage"), stacked)
+        for vcol in ("L_orbit", "L_rot"):
+            bkey, akey = f"{vcol}_before", f"{vcol}_after"
+            if bkey in ctree.fields and akey in ctree.fields:
+                stacked = np.stack(
+                    [_vector3d_to_numpy(ctree[bkey]), _vector3d_to_numpy(ctree[akey])],
+                    axis=1,
+                )
+                data_vars[vcol] = (("collision_id", "stage", "space"), stacked)
+
+        ds = xr.Dataset(
+            data_vars=data_vars,
+            coords={
+                "collision_id": cids,
+                "stage": stages,
+                "collision_body": np.arange(1, max_b + 1, dtype=np.int64),
+                "space": space,
+            },
+        )
+        return SwiftestDataset(ds)
+
+    def _encounters_to_xarray(self) -> SwiftestDataset:
+        enc = self.encounter_log
+        traj = enc.trajectory
+        if len(traj) == 0:
+            if len(enc.closest) == 0:
+                return SwiftestDataset()
+            c = enc.closest
+            ds = xr.Dataset(
+                data_vars={
+                    "time": ("encounter", np.asarray(c["time"], dtype=np.float64)),
+                    "iloop": ("encounter", np.asarray(c["iloop"], dtype=np.int64)),
+                    "id1": ("encounter", np.asarray(c["id1"], dtype=np.int64)),
+                    "id2": ("encounter", np.asarray(c["id2"], dtype=np.int64)),
+                    "d_min": ("encounter", np.asarray(c["d_min"], dtype=np.float64)),
+                    "r1": (("encounter", "space"), _vector3d_to_numpy(c["r1"])),
+                    "v1": (("encounter", "space"), _vector3d_to_numpy(c["v1"])),
+                    "r2": (("encounter", "space"), _vector3d_to_numpy(c["r2"])),
+                    "v2": (("encounter", "space"), _vector3d_to_numpy(c["v2"])),
+                },
+                coords={"encounter": np.arange(len(c), dtype=np.int64), "space": np.asarray(["x", "y", "z"], dtype=str)},
+            )
+            return SwiftestDataset(ds)
+
+        nt = len(traj)
+        times = np.asarray(traj["time"], dtype=np.float64)
+        pl_ids = ak.to_numpy(ak.flatten(traj["pl"]["id"])) if ak.sum(traj["npl"]) > 0 else np.empty(0, dtype=np.int64)
+        tp_ids = ak.to_numpy(ak.flatten(traj["tp"]["id"])) if ak.sum(traj["ntp"]) > 0 else np.empty(0, dtype=np.int64)
+        all_ids = np.unique(np.concatenate([pl_ids, tp_ids])).astype(np.int64)
+        nb = len(all_ids)
+        id_to_slot = {int(bid): i for i, bid in enumerate(all_ids)}
+
+        # Map body IDs to names from bodies.arrows if available
+        id_to_name: dict[int, str] = {}
+        if len(self.bodies) > 0:
+            for bid, nm in zip(ak.to_list(self.bodies["id"]), ak.to_list(self.bodies["name"]), strict=True):
+                id_to_name[int(bid)] = str(nm).strip()
+        names = np.asarray([id_to_name.get(int(bid), f"Body{bid}") for bid in all_ids], dtype=str)
+
+        rh = np.full((nb, nt, 3), np.nan, dtype=np.float64)
+        vh = np.full((nb, nt, 3), np.nan, dtype=np.float64)
+        Gmass = np.full((nb, nt), np.nan, dtype=np.float64)
+        if len(pl_ids) > 0:
+            pl_f = ak.flatten(traj["pl"], axis=1)
+            pl_t = np.repeat(np.arange(nt, dtype=np.int64), np.asarray(traj["npl"], dtype=np.int64))
+            pl_s = np.array([id_to_slot[int(bid)] for bid in pl_ids], dtype=np.int64)
+            rh[pl_s, pl_t, :] = _vector3d_to_numpy(pl_f["rh"])
+            vh[pl_s, pl_t, :] = _vector3d_to_numpy(pl_f["vh"])
+            Gmass[pl_s, pl_t] = np.asarray(pl_f["Gmass"], dtype=np.float64)
+        if len(tp_ids) > 0:
+            tp_f = ak.flatten(traj["tp"], axis=1)
+            tp_t = np.repeat(np.arange(nt, dtype=np.int64), np.asarray(traj["ntp"], dtype=np.int64))
+            tp_s = np.array([id_to_slot[int(bid)] for bid in tp_ids], dtype=np.int64)
+            rh[tp_s, tp_t, :] = _vector3d_to_numpy(tp_f["rh"])
+            vh[tp_s, tp_t, :] = _vector3d_to_numpy(tp_f["vh"])
+
+        ds = xr.Dataset(
+            data_vars={
+                "id": ("name", all_ids),
+                "rh": (("name", "time", "space"), rh),
+                "vh": (("name", "time", "space"), vh),
+                "Gmass": (("name", "time"), Gmass),
+            },
+            coords={"name": names, "time": times, "space": np.asarray(["x", "y", "z"], dtype=str)},
+        )
+        return SwiftestDataset(ds)
+
+
+# =============================================================================
+# Arrow Initial-Condition Writer (init_cond.swiftest/)
+# =============================================================================
+
+
+def _pa_fixed_list_array(values_2d: np.ndarray, float_type: Any) -> Any:
+    """Create a ``pa.FixedSizeListArray`` of width ``values_2d.shape[1]`` from a 2D array."""
+    arr = np.ascontiguousarray(values_2d, dtype=np.float32 if float_type == pa.float32() else np.float64)
+    width = arr.shape[1]
+    flat = pa.array(arr.ravel(), type=float_type)
+    return pa.FixedSizeListArray.from_arrays(flat, width)
+
+
+def _write_arrow_stream(filepath: Path, table: Any) -> None:
+    """Write a PyArrow Table as an uncompressed Arrow IPC Stream (``.arrows``)."""
+    with pa.OSFile(str(filepath), "wb") as sink, pa_ipc.new_stream(sink, table.schema) as writer:
+        if table.num_rows > 0:
+            writer.write_table(table)
+
+
+def _extract_1d_body_var(ds: xr.Dataset, name: str, default: float = 0.0) -> np.ndarray:
+    n = ds.sizes["name"]
+    if name not in ds:
+        return np.full(n, default, dtype=np.float64)
+    val = ds[name]
+    if "time" in val.dims:
+        val = val.isel(time=0)
+    arr = np.asarray(val.values, dtype=np.float64)
+    return np.where(np.isnan(arr), default, arr)
+
+
+def _extract_vec3_body_var(ds: xr.Dataset, name: str, default: float = 0.0) -> np.ndarray:
+    n = ds.sizes["name"]
+    if name not in ds:
+        return np.full((n, 3), default, dtype=np.float64)
+    val = ds[name]
+    if "time" in val.dims:
+        val = val.isel(time=0)
+    if val.dims == ("space", "name"):
+        val = val.transpose("name", "space")
+    arr = np.asarray(val.values, dtype=np.float64)
+    return np.where(np.isnan(arr), default, arr)
+
+
+def _extract_str_body_var(ds: xr.Dataset, name: str, default: str = "") -> list[str]:
+    n = ds.sizes["name"]
+    if name not in ds and name not in ds.coords:
+        return [default] * n
+    val = ds[name]
+    if "time" in val.dims:
+        val = val.isel(time=0)
+    out = []
+    for item in val.values:
+        if isinstance(item, bytes):
+            s = item.decode("utf-8", errors="replace").strip()
+        else:
+            s = str(item).strip()
+        out.append(s if s and s.lower() != "nan" else default)
+    return out
+
+
+def write_arrow_init_cond(
+    ds: SwiftestDataset,
+    param: dict[str, Any],
+    outdir: os.PathLike | str,
+    *,
+    in_type: str = "ARROW",
+    ring_ds: SwiftestDataset | None = None,
+    verbose: bool = True,
+) -> Path:
+    """
+    Write a Swiftest v2 Arrow IPC initial-condition dataset directory (``init_cond.swiftest/``)
+    readable directly by the Fortran engine (``IN_TYPE = ARROW | ARROW_DOUBLE | ARROW_FLOAT``).
+    """
+    _require_arrow_stack()
+    out_path = Path(outdir)
+    if out_path.exists():
+        if out_path.is_dir():
+            shutil.rmtree(out_path)
+        else:
+            out_path.unlink()
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    if verbose:
+        print(f"Writing initial conditions to Arrow dataset {out_path}")
+
+    is_float32 = str(in_type).strip().upper() == "ARROW_FLOAT"
+    ftype = pa.float32() if is_float32 else pa.float64()
+    np_ftype = np.float32 if is_float32 else np.float64
+    v3_type = pa.list_(ftype, 3)
+
+    in_form = str(param.get("IN_FORM", "XV")).strip().upper()
+    lxv = in_form in {"XV", "XVEL"}
+    lel = in_form in {"EL", "XVEL"}
+    lclose = bool(param.get("CHK_CLOSE", False))
+    lrot = bool(param.get("ROTATION", False))
+    lgr = bool(param.get("GR", False))
+    lyark = bool(param.get("YARKOVSKY", False))
+    ltides = bool(param.get("TIDES", False))
+    lyark_schach = bool(param.get("YARKOVSKY_SCHACH", False))
+    gu = float(param.get("GU", 1.0))
+
+    # Handle single-frame selection
+    frame = ds.isel(time=[0]) if "time" in ds.dims and ds.sizes["time"] > 1 else ds
+    t0 = float(frame["time"].values[0]) if "time" in frame.coords and frame.sizes.get("time", 0) > 0 else float(param.get("T0", 0.0))
+
+    # If caller passed a Ringmoons ring dataset directly into swiftest_xr2infile
+    if "ringbin" in frame.dims:
+        _write_ring_init_arrow(out_path, frame, ftype, np_ftype, lyark_schach, t0)
+        return out_path
+
+    names = _extract_str_body_var(frame, "name", default="UNNAMED")
+    ptypes = _extract_str_body_var(frame, "particle_type", default="")
+    ids = _extract_1d_body_var(frame, "id", default=0.0).astype(np.int32)
+    gm_raw = frame["Gmass"].isel(time=0).values if "Gmass" in frame and "time" in frame["Gmass"].dims else (
+        frame["Gmass"].values if "Gmass" in frame else np.full(len(ids), np.nan)
+    )
+    gm_raw = np.asarray(gm_raw, dtype=np.float64)
+
+    # Identify CB, PL, TP indices
+    cb_indices = [i for i, pt in enumerate(ptypes) if pt == CB_TYPE_NAME]
+    if not cb_indices:
+        cb_indices = [0]
+    cb_idx = cb_indices[0]
+
+    pl_indices = []
+    tp_indices = []
+    for i in range(len(ids)):
+        if i == cb_idx:
+            continue
+        pt = ptypes[i]
+        if pt == TP_TYPE_NAME or (pt == "" and np.isnan(gm_raw[i])):
+            tp_indices.append(i)
+        elif pt != SEED_TYPE_NAME:
+            pl_indices.append(i)
+
+    # Extract arrays for all bodies
+    gmass_all = _extract_1d_body_var(frame, "Gmass", default=0.0)
+    mass_all = _extract_1d_body_var(frame, "mass", default=0.0)
+    if "mass" not in frame or np.all(mass_all == 0.0):
+        mass_all = gmass_all / gu if gu > 0 else gmass_all
+    rad_all = _extract_1d_body_var(frame, "radius", default=0.0)
+    rhill_all = _extract_1d_body_var(frame, "rhill", default=0.0)
+    rh_all = _extract_vec3_body_var(frame, "rh", default=0.0)
+    vh_all = _extract_vec3_body_var(frame, "vh", default=0.0)
+    rot_all = _extract_vec3_body_var(frame, "rot", default=0.0)
+    Ip_all = _extract_vec3_body_var(frame, "Ip", default=0.0)
+    has_pvh = lgr and ("gr_pseudo_vh" in frame)
+    pvh_all = _extract_vec3_body_var(frame, "gr_pseudo_vh", default=0.0) if has_pvh else None
+
+    el_cols = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape")
+    el_all = {c: _extract_1d_body_var(frame, c, default=0.0) for c in el_cols} if lel else {}
+
+    # 1. Write metadata.json
+    has_clm = "c_lm" in frame
+    meta = {
+        "format_version": 2,
+        "format": "swiftest-arrow-ipc",
+        "integrator": str(param.get("INTEGRATOR", "")),
+        "in_type": str(in_type),
+        "in_form": in_form,
+        "MU2KG": float(param.get("MU2KG", 1.0)),
+        "DU2M": float(param.get("DU2M", 1.0)),
+        "TU2S": float(param.get("TU2S", 1.0)),
+        "GU": gu,
+        "t0": t0,
+        "dt": float(param.get("DT", 0.0)),
+        "lclose": lclose,
+        "lenergy": bool(param.get("ENERGY", False)),
+        "lgr": lgr,
+        "lrotation": lrot,
+        "ltides": ltides,
+        "lyarkovsky": lyark,
+        "lyarkovsky_schach": lyark_schach,
+        "lc_lm_exists": has_clm,
+    }
+    with (out_path / "metadata.json").open("w", encoding="utf-8") as fh:
+        json.dump(meta, fh, indent=2)
+
+    # 2. Write frames.arrows (1 row)
+    j2 = float(frame["j2rp2"].isel(time=0).values) if "j2rp2" in frame and "time" in frame["j2rp2"].dims else float(frame["j2rp2"].values) if "j2rp2" in frame else 0.0
+    j4 = float(frame["j4rp4"].isel(time=0).values) if "j4rp4" in frame and "time" in frame["j4rp4"].dims else float(frame["j4rp4"].values) if "j4rp4" in frame else 0.0
+    if np.isnan(j2):
+        j2 = 0.0
+    if np.isnan(j4):
+        j4 = 0.0
+
+    is_ringmoons = ring_ds is not None and "ringbin" in ring_ds.dims
+    f_cols: list[tuple[str, Any]] = [
+        ("frame_id", pa.array([0], type=pa.int64())),
+        ("time", pa.array([np_ftype(t0)], type=ftype)),
+        ("npl", pa.array([len(pl_indices)], type=pa.int32())),
+        ("ntp", pa.array([len(tp_indices)], type=pa.int32())),
+        ("pl_offset", pa.array([0], type=pa.int64())),
+        ("tp_offset", pa.array([0], type=pa.int64())),
+    ]
+    if is_ringmoons:
+        f_cols.append(("nseed", pa.array([0], type=pa.int32())))
+        f_cols.append(("seed_offset", pa.array([0], type=pa.int64())))
+    f_cols.extend(
+        [
+            ("cb_id", pa.array([int(ids[cb_idx])], type=pa.int32())),
+            ("cb_Gmass", pa.array([np_ftype(gmass_all[cb_idx])], type=ftype)),
+            ("cb_mass", pa.array([np_ftype(mass_all[cb_idx])], type=ftype)),
+            ("cb_radius", pa.array([np_ftype(rad_all[cb_idx])], type=ftype)),
+            ("cb_rb", _pa_fixed_list_array(np.zeros((1, 3), dtype=np.float64), ftype)),
+            ("cb_vb", _pa_fixed_list_array(np.zeros((1, 3), dtype=np.float64), ftype)),
+            ("cb_j2rp2", pa.array([np_ftype(j2)], type=ftype)),
+            ("cb_j4rp4", pa.array([np_ftype(j4)], type=ftype)),
+        ]
+    )
+    if lrot:
+        f_cols.extend(
+            [
+                ("cb_Ip", _pa_fixed_list_array(Ip_all[cb_idx : cb_idx + 1, :], ftype)),
+                ("cb_rot", _pa_fixed_list_array(rot_all[cb_idx : cb_idx + 1, :], ftype)),
+                ("cb_rotphase", pa.array([np_ftype(0.0)], type=ftype)),
+            ]
+        )
+    frames_tbl = pa.table({k: v for k, v in f_cols})
+    _write_arrow_stream(out_path / "frames.arrows", frames_tbl)
+
+    # 3. Write pl_states.arrows
+    pl_idx_arr = np.array(pl_indices, dtype=np.int64)
+    npl = len(pl_idx_arr)
+    pl_cols: list[tuple[str, Any]] = [
+        ("id", pa.array(ids[pl_idx_arr], type=pa.int32())),
+        ("status", pa.array(np.zeros(npl, dtype=np.int32), type=pa.int32())),
+        ("Gmass", pa.array(gmass_all[pl_idx_arr].astype(np_ftype), type=ftype)),
+        ("mass", pa.array(mass_all[pl_idx_arr].astype(np_ftype), type=ftype)),
+        ("rhill", pa.array(rhill_all[pl_idx_arr].astype(np_ftype), type=ftype)),
+    ]
+    if lclose:
+        pl_cols.append(("radius", pa.array(rad_all[pl_idx_arr].astype(np_ftype), type=ftype)))
+    if lxv:
+        pl_cols.append(("rh", _pa_fixed_list_array(rh_all[pl_idx_arr], ftype)))
+        pl_cols.append(("vh", _pa_fixed_list_array(vh_all[pl_idx_arr], ftype)))
+        if has_pvh and pvh_all is not None:
+            pl_cols.append(("gr_pseudo_vh", _pa_fixed_list_array(pvh_all[pl_idx_arr], ftype)))
+    if lel:
+        for c in el_cols:
+            pl_cols.append((c, pa.array(el_all[c][pl_idx_arr].astype(np_ftype), type=ftype)))
+    if lrot:
+        pl_cols.append(("Ip", _pa_fixed_list_array(Ip_all[pl_idx_arr], ftype)))
+        pl_cols.append(("rot", _pa_fixed_list_array(rot_all[pl_idx_arr], ftype)))
+    _write_arrow_stream(out_path / "pl_states.arrows", pa.table({k: v for k, v in pl_cols}))
+
+    # 4. Write tp_states.arrows
+    tp_idx_arr = np.array(tp_indices, dtype=np.int64)
+    ntp = len(tp_idx_arr)
+    tp_cols: list[tuple[str, Any]] = [
+        ("id", pa.array(ids[tp_idx_arr], type=pa.int32())),
+        ("status", pa.array(np.zeros(ntp, dtype=np.int32), type=pa.int32())),
+    ]
+    if lxv:
+        tp_cols.append(("rh", _pa_fixed_list_array(rh_all[tp_idx_arr], ftype)))
+        tp_cols.append(("vh", _pa_fixed_list_array(vh_all[tp_idx_arr], ftype)))
+        if has_pvh and pvh_all is not None:
+            tp_cols.append(("gr_pseudo_vh", _pa_fixed_list_array(pvh_all[tp_idx_arr], ftype)))
+    if lel:
+        for c in el_cols:
+            tp_cols.append((c, pa.array(el_all[c][tp_idx_arr].astype(np_ftype), type=ftype)))
+    _write_arrow_stream(out_path / "tp_states.arrows", pa.table({k: v for k, v in tp_cols}))
+
+    # 5. Write bodies.arrows (names, particle types, genealogy defaults, static parameters)
+    nb = len(ids)
+    resolved_ptypes = []
+    gmtiny = float(param.get("GMTINY", 0.0))
+    for i in range(nb):
+        if ptypes[i]:
+            resolved_ptypes.append(ptypes[i])
+        elif i == cb_idx:
+            resolved_ptypes.append(CB_TYPE_NAME)
+        elif i in tp_indices:
+            resolved_ptypes.append(TP_TYPE_NAME)
+        elif gmtiny > 0.0 and gmass_all[i] < gmtiny:
+            resolved_ptypes.append(PL_TINY_TYPE_NAME)
+        else:
+            resolved_ptypes.append(PL_TYPE_NAME)
+
+    origin_types = _extract_str_body_var(frame, "origin_type", default="Initial conditions")
+    origin_times = _extract_1d_body_var(frame, "origin_time", default=t0)
+    b_cols: list[tuple[str, Any]] = [
+        ("id", pa.array(ids, type=pa.int32())),
+        ("name", pa.array(names, type=pa.string())),
+        ("particle_type", pa.array(resolved_ptypes, type=pa.string())),
+        ("status", pa.array(["ACTIVE"] * nb, type=pa.string())),
+        ("parent_id", pa.array(np.full(nb, -1, dtype=np.int32), type=pa.int32())),
+        ("origin_collision_id", pa.array(np.zeros(nb, dtype=np.int32), type=pa.int32())),
+        ("origin_type", pa.array(origin_types, type=pa.string())),
+        ("origin_time", pa.array(origin_times.astype(np_ftype), type=ftype)),
+        ("origin_rh", _pa_fixed_list_array(rh_all, ftype)),
+        ("origin_vh", _pa_fixed_list_array(vh_all, ftype)),
+        ("discard_collision_id", pa.array(np.zeros(nb, dtype=np.int32), type=pa.int32())),
+        ("discard_body_id", pa.array(np.full(nb, -1, dtype=np.int32), type=pa.int32())),
+        ("discard_time", pa.array(np.full(nb, np.finfo(np_ftype).max, dtype=np_ftype), type=ftype)),
+        ("discard_rh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
+        ("discard_vh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
+    ]
+    if lyark:
+        b_cols.extend(
+            [
+                ("albedo", pa.array(_extract_1d_body_var(frame, "albedo", 0.0).astype(np_ftype), type=ftype)),
+                ("emissivity", pa.array(_extract_1d_body_var(frame, "emissivity", 0.0).astype(np_ftype), type=ftype)),
+                ("rot_k", pa.array(_extract_1d_body_var(frame, "rot_k", 0.0).astype(np_ftype), type=ftype)),
+                ("gamma", pa.array(_extract_1d_body_var(frame, "gamma", 0.0).astype(np_ftype), type=ftype)),
+            ]
+        )
+    if ltides or ("k2" in frame and "Q" in frame):
+        b_cols.extend(
+            [
+                ("k2", pa.array(_extract_1d_body_var(frame, "k2", 0.0).astype(np_ftype), type=ftype)),
+                ("Q", pa.array(_extract_1d_body_var(frame, "Q", 0.0).astype(np_ftype), type=ftype)),
+            ]
+        )
+    _write_arrow_stream(out_path / "bodies.arrows", pa.table({k: v for k, v in b_cols}))
+
+    # 6. Write optional c_lm.arrows
+    if has_clm:
+        clm_da = frame["c_lm"]
+        if "time" in clm_da.dims:
+            clm_da = clm_da.isel(time=0)
+        clm_vals = np.asarray(clm_da.transpose("sign", "l", "m").values, dtype=np.float64)
+        nsign, l_max, m_max = clm_vals.shape
+        sign_list, l_list, m_list, v_list = [], [], [], []
+        for s_i in range(nsign):
+            for l_i in range(l_max):
+                for m_i in range(m_max):
+                    sign_list.append(s_i + 1)
+                    l_list.append(l_i)
+                    m_list.append(m_i)
+                    v_list.append(float(clm_vals[s_i, l_i, m_i]))
+        clm_tbl = pa.table(
+            {
+                "sign_idx": pa.array(sign_list, type=pa.int32()),
+                "l": pa.array(l_list, type=pa.int32()),
+                "m": pa.array(m_list, type=pa.int32()),
+                "c_lm": pa.array(v_list, type=pa.float64()),
+            }
+        )
+        _write_arrow_stream(out_path / "c_lm.arrows", clm_tbl)
+
+    # 7. Write optional Ringmoons ring_states.arrows & empty seed_states.arrows
+    if is_ringmoons and ring_ds is not None:
+        _write_ring_init_arrow(out_path, ring_ds, ftype, np_ftype, lyark_schach, t0)
+
+    return out_path
+
+
+def _write_ring_init_arrow(
+    out_path: Path,
+    ring_ds: xr.Dataset,
+    ftype: Any,
+    np_ftype: Any,
+    lyark_schach: bool,
+    t0: float,
+) -> None:
+    """Write ``ring_states.arrows`` and empty ``seed_states.arrows`` into ``out_path``."""
+    rf = ring_ds.isel(time=0) if "time" in ring_ds.dims else ring_ds
+    nbins = rf.sizes["ringbin"]
+
+    def _r1d(name: str, default: float = 0.0) -> np.ndarray:
+        if name not in rf:
+            return np.full((1, nbins), default, dtype=np.float64)
+        arr = np.asarray(rf[name].values, dtype=np.float64).reshape(1, nbins)
+        return np.where(np.isnan(arr), default, arr)
+
+    def _rscalar(name: str, default: float = 0.0) -> float:
+        if name not in rf:
+            return default
+        val = float(np.asarray(rf[name].values).ravel()[0])
+        return default if np.isnan(val) else val
+
+    r_cols: list[tuple[str, Any]] = [
+        ("frame_id", pa.array([0], type=pa.int64())),
+        ("time", pa.array([np_ftype(t0)], type=ftype)),
+        ("r_inner", pa.array([np_ftype(_rscalar("r_inner", 0.0))], type=ftype)),
+        ("r_outer", pa.array([np_ftype(_rscalar("r_outer", 0.0))], type=ftype)),
+        ("r", _pa_fixed_list_array(_r1d("r"), ftype)),
+        ("sigma", _pa_fixed_list_array(_r1d("sigma"), ftype)),
+        ("r_p", _pa_fixed_list_array(_r1d("r_p"), ftype)),
+        ("m_p", _pa_fixed_list_array(_r1d("m_p"), ftype)),
+        ("tau", _pa_fixed_list_array(_r1d("tau"), ftype)),
+        ("nu", _pa_fixed_list_array(_r1d("nu"), ftype)),
+        ("Q_toomre", _pa_fixed_list_array(_r1d("Q"), ftype)),
+        ("vrel_p", _pa_fixed_list_array(_r1d("vrel_p"), ftype)),
+    ]
+    if lyark_schach:
+        r_cols.extend(
+            [
+                ("albedo", pa.array([np_ftype(_rscalar("albedo"))], type=ftype)),
+                ("emissivity", pa.array([np_ftype(_rscalar("emissivity"))], type=ftype)),
+                ("rot_k", pa.array([np_ftype(_rscalar("rot_k"))], type=ftype)),
+                ("gamma", pa.array([np_ftype(_rscalar("gamma"))], type=ftype)),
+                ("a_pl", pa.array([np_ftype(_rscalar("a_pl"))], type=ftype)),
+                ("obliquity", pa.array([np_ftype(_rscalar("obliquity"))], type=ftype)),
+                ("Y_21", _pa_fixed_list_array(_r1d("Y_21"), ftype)),
+                ("delta", _pa_fixed_list_array(_r1d("delta"), ftype)),
+            ]
+        )
+    _write_arrow_stream(out_path / "ring_states.arrows", pa.table({k: v for k, v in r_cols}))
+
+    seed_tbl = pa.table(
+        {
+            "id": pa.array([], type=pa.int32()),
+            "status": pa.array([], type=pa.int32()),
+            "a": pa.array([], type=ftype),
+            "mass": pa.array([], type=ftype),
+            "Gmass": pa.array([], type=ftype),
+            "radius": pa.array([], type=ftype),
+            "rhill": pa.array([], type=ftype),
+        }
+    )
+    _write_arrow_stream(out_path / "seed_states.arrows", seed_tbl)

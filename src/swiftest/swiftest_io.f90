@@ -11,6 +11,7 @@ submodule (swiftest) s_swiftest_io
    use symba
    use ringmoons
    use netcdf
+   use swiftest_arrow_store
 contains
 
    module subroutine swiftest_io_compact_output(self, param, timer)
@@ -390,15 +391,22 @@ contains
       character(len=:), allocatable :: param_file_name
       character(len=STRMAX) :: time_text
    
+      if (swiftest_arrow_is_arrow_type(param%out_type)) then
+         call swiftest_arrow_prepare_restart(self, system_history, param)
+      end if
+
       ! Dump the encounter history if necessary
-      if (param%lenc_save_trajectory &
-         .or. param%lenc_save_closest &
+      if ((param%lenc_save_trajectory .or. param%lenc_save_closest) &
          .and. allocated(self%encounter_history)) &
             call self%encounter_history%dump(param)
       if (allocated(self%collision_history)) call self%collision_history%dump(param)
 
       ! Dump the nbody_system history to file
-      call system_history%dump(param)
+      if (swiftest_arrow_is_arrow_type(param%out_type)) then
+         call swiftest_arrow_dump_storage(system_history, param, nbody_system_live=self)
+      else
+         call system_history%dump(param)
+      end if
 
 #ifdef COARRAY
       if (this_image() == 1) then
@@ -406,7 +414,12 @@ contains
          allocate(param_restart, source=param)
          param_restart%in_form  = "XV"
          param_restart%out_stat = 'APPEND'
-         param_restart%in_type = "NETCDF_DOUBLE"
+         if (swiftest_arrow_is_arrow_type(param%out_type)) then
+            param_restart%in_type = "ARROW"
+            if (param%integrator == INT_RINGMOONS) param_restart%ring_file = param%outfile
+         else
+            param_restart%in_type = "NETCDF_DOUBLE"
+         end if
          param_restart%nc_in = param%outfile
          param_restart%lrestart = .true.
          param_restart%tstart = self%t
@@ -440,6 +453,10 @@ contains
 #endif
 
       if (self%iframe == 0) return
+      if (swiftest_arrow_is_arrow_type(param%out_type)) then
+         call swiftest_arrow_dump_storage(self, param)
+         return
+      end if
       call self%make_index_map()
       associate(nc => self%nc)
 #ifdef COARRAY
@@ -702,6 +719,11 @@ contains
       real(DP), dimension(1)                    :: rtemp
       real(DP), dimension(NDIM)                 :: rot0, Ip0, L
       real(DP) :: mass0
+
+      if (swiftest_arrow_is_arrow_type(param%out_type)) then
+         call swiftest_arrow_get_t0_values_system(self, param%outfile, param)
+         return
+      end if
 
       associate (cb => self%cb)
          call nc%open(param, readonly=.true.)
@@ -2801,7 +2823,8 @@ contains
             iostat = -1
             return
          end if
-         if ((param%in_type /= "ASCII") .and. (param%in_type /= "NETCDF_FLOAT") .and. (param%in_type /= "NETCDF_DOUBLE"))  then
+         if ((param%in_type /= "ASCII") .and. (param%in_type /= "NETCDF_FLOAT") .and. (param%in_type /= "NETCDF_DOUBLE") &
+             .and. (.not. swiftest_arrow_is_arrow_type(param%in_type))) then
             write(iomsg,*) 'Invalid input file type:',trim(adjustl(param%in_type))
             iostat = -1
             return
@@ -2838,7 +2861,8 @@ contains
          end if
          param%lrestart = (param%out_stat == "APPEND")
          if (param%outfile /= "") then
-            if ((param%out_type /= "NETCDF_FLOAT") .and. (param%out_type /= "NETCDF_DOUBLE")) then
+            if ((param%out_type /= "NETCDF_FLOAT") .and. (param%out_type /= "NETCDF_DOUBLE") &
+                .and. (.not. swiftest_arrow_is_arrow_type(param%out_type))) then
                write(iomsg,*) 'Invalid out_type: ',trim(adjustl(param%out_type))
                iostat = -1
                return
@@ -3535,6 +3559,15 @@ contains
          self%L_escape(:) = param%L_escape(:)
          self%E_collisions = param%E_collisions
          self%E_untracked = param%E_untracked
+      else if (swiftest_arrow_is_arrow_type(param%in_type)) then
+         allocate(tmp_param, source=param)
+         tmp_param%out_form = param%in_form
+         if (.not. param%lrestart) then
+            tmp_param%lenergy = .false.
+         end if
+         ierr = swiftest_arrow_read_frame_system(self, param%nc_in, tmp_param)
+         deallocate(tmp_param)
+         if (ierr /= 0) call base_util_exit(FAILURE, param%display_unit)
       else
          allocate(tmp_param, source=param)
          nc%file_name = param%nc_in

@@ -1334,3 +1334,190 @@ void swiftest_arrow_reader_close(void* reader_handle) {
   free(r->cols);
   free(r);
 }
+
+int32_t swiftest_arrow_stream_truncate_rows(const char* filepath,
+                                            int64_t keep_nrows) {
+  if (filepath == NULL || keep_nrows < 0) {
+    set_error("swiftest_arrow_stream_truncate_rows: invalid arguments");
+    return -1;
+  }
+  if (keep_nrows == 0) {
+    return swiftest_arrow_stream_truncate_batches(filepath, 0);
+  }
+
+  void* rh = NULL;
+  int64_t nbatches = 0;
+  int32_t ncols = 0;
+  if (swiftest_arrow_reader_open(filepath, &rh, &nbatches, &ncols) != 0) {
+    return -1;
+  }
+
+  int64_t cum_rows = 0;
+  for (int64_t b = 0; b < nbatches; b++) {
+    int64_t bnrows = 0;
+    if (swiftest_arrow_reader_read_batch(rh, b, &bnrows) != 0) {
+      swiftest_arrow_reader_close(rh);
+      return -1;
+    }
+    if (cum_rows + bnrows < keep_nrows) {
+      cum_rows += bnrows;
+      continue;
+    }
+    if (cum_rows + bnrows == keep_nrows) {
+      swiftest_arrow_reader_close(rh);
+      return swiftest_arrow_stream_truncate_batches(filepath, b + 1);
+    }
+
+    /* Straddling batch: slice batch b to prefix [0, r_keep) using an ArrowArray-backed view */
+    int64_t r_keep = keep_nrows - cum_rows;
+    struct SwiftestReaderHandle* r = (struct SwiftestReaderHandle*)rh;
+    int64_t cut_offset = r->blocks[b].offset;
+    struct ArrowArrayView* src_view = r->current_view;
+
+    struct ArrowError err;
+    ArrowErrorInit(&err);
+    struct ArrowArray enc_arr;
+    enc_arr.release = NULL;
+    struct ArrowArrayView enc_view;
+    ArrowArrayViewInitFromType(&enc_view, NANOARROW_TYPE_UNINITIALIZED);
+
+    if (ArrowArrayInitFromSchema(&enc_arr, &r->schema, &err) != NANOARROW_OK ||
+        ArrowArrayViewInitFromSchema(&enc_view, &r->schema, &err) != NANOARROW_OK ||
+        ArrowArrayViewSetArray(&enc_view, &enc_arr, &err) != NANOARROW_OK) {
+      ArrowArrayViewReset(&enc_view);
+      if (enc_arr.release != NULL) ArrowArrayRelease(&enc_arr);
+      swiftest_arrow_reader_close(rh);
+      set_error("swiftest_arrow_stream_truncate_rows: view init failed: %s", err.message);
+      return -1;
+    }
+
+    enc_view.length = r_keep;
+    enc_view.null_count = 0;
+
+    for (int32_t c = 0; c < r->ncols; c++) {
+      struct ArrowArrayView* sv = src_view->children[c];
+      struct ArrowArrayView* dv = enc_view.children[c];
+      dv->length = r_keep;
+      dv->null_count = 0;
+      dv->buffer_views[0].data.data = NULL;
+      dv->buffer_views[0].size_bytes = 0;
+
+      int32_t ctype = r->cols[c].col_type;
+      int32_t lsize = r->cols[c].list_size;
+      switch (ctype) {
+        case SWIFTEST_ARROW_INT32:
+          dv->buffer_views[1].data.data = sv->buffer_views[1].data.data;
+          dv->buffer_views[1].size_bytes = r_keep * (int64_t)sizeof(int32_t);
+          break;
+        case SWIFTEST_ARROW_INT64:
+          dv->buffer_views[1].data.data = sv->buffer_views[1].data.data;
+          dv->buffer_views[1].size_bytes = r_keep * (int64_t)sizeof(int64_t);
+          break;
+        case SWIFTEST_ARROW_UINT8:
+          dv->buffer_views[1].data.data = sv->buffer_views[1].data.data;
+          dv->buffer_views[1].size_bytes = r_keep;
+          break;
+        case SWIFTEST_ARROW_FLOAT32:
+          dv->buffer_views[1].data.data = sv->buffer_views[1].data.data;
+          dv->buffer_views[1].size_bytes = r_keep * (int64_t)sizeof(float);
+          break;
+        case SWIFTEST_ARROW_FLOAT64:
+          dv->buffer_views[1].data.data = sv->buffer_views[1].data.data;
+          dv->buffer_views[1].size_bytes = r_keep * (int64_t)sizeof(double);
+          break;
+        case SWIFTEST_ARROW_FIXED_LIST_F32: {
+          int64_t ne = r_keep * (int64_t)lsize;
+          dv->children[0]->length = ne;
+          dv->children[0]->null_count = 0;
+          dv->children[0]->buffer_views[0].data.data = NULL;
+          dv->children[0]->buffer_views[0].size_bytes = 0;
+          dv->children[0]->buffer_views[1].data.data = sv->children[0]->buffer_views[1].data.data;
+          dv->children[0]->buffer_views[1].size_bytes = ne * (int64_t)sizeof(float);
+          break;
+        }
+        case SWIFTEST_ARROW_FIXED_LIST_F64: {
+          int64_t ne = r_keep * (int64_t)lsize;
+          dv->children[0]->length = ne;
+          dv->children[0]->null_count = 0;
+          dv->children[0]->buffer_views[0].data.data = NULL;
+          dv->children[0]->buffer_views[0].size_bytes = 0;
+          dv->children[0]->buffer_views[1].data.data = sv->children[0]->buffer_views[1].data.data;
+          dv->children[0]->buffer_views[1].size_bytes = ne * (int64_t)sizeof(double);
+          break;
+        }
+        case SWIFTEST_ARROW_UTF8: {
+          int32_t end_off = sv->buffer_views[1].data.as_int32[r_keep];
+          dv->buffer_views[1].data.data = sv->buffer_views[1].data.data;
+          dv->buffer_views[1].size_bytes = (r_keep + 1) * (int64_t)sizeof(int32_t);
+          dv->buffer_views[2].data.data = sv->buffer_views[2].data.data;
+          dv->buffer_views[2].size_bytes = (int64_t)end_off;
+          break;
+        }
+        default:
+          ArrowArrayViewReset(&enc_view);
+          if (enc_arr.release != NULL) ArrowArrayRelease(&enc_arr);
+          swiftest_arrow_reader_close(rh);
+          set_error("swiftest_arrow_stream_truncate_rows: unsupported column type %d", ctype);
+          return -1;
+      }
+    }
+
+    struct ArrowIpcEncoder enc;
+    if (ArrowIpcEncoderInit(&enc) != NANOARROW_OK) {
+      ArrowArrayViewReset(&enc_view);
+      if (enc_arr.release != NULL) ArrowArrayRelease(&enc_arr);
+      swiftest_arrow_reader_close(rh);
+      set_error("swiftest_arrow_stream_truncate_rows: encoder init failed");
+      return -1;
+    }
+    struct ArrowBuffer msg_buf;
+    struct ArrowBuffer body_buf;
+    ArrowBufferInit(&msg_buf);
+    ArrowBufferInit(&body_buf);
+
+    if (ArrowIpcEncoderEncodeSimpleRecordBatch(&enc, &enc_view, &body_buf, &err) != NANOARROW_OK ||
+        ArrowIpcEncoderFinalizeBuffer(&enc, 1, &msg_buf) != NANOARROW_OK) {
+      ArrowBufferReset(&msg_buf);
+      ArrowBufferReset(&body_buf);
+      ArrowIpcEncoderReset(&enc);
+      ArrowArrayViewReset(&enc_view);
+      if (enc_arr.release != NULL) ArrowArrayRelease(&enc_arr);
+      swiftest_arrow_reader_close(rh);
+      set_error("swiftest_arrow_stream_truncate_rows: slice encode failed: %s", err.message);
+      return -1;
+    }
+
+    ArrowArrayViewReset(&enc_view);
+    if (enc_arr.release != NULL) ArrowArrayRelease(&enc_arr);
+    swiftest_arrow_reader_close(rh);
+
+    FILE* fp = fopen(filepath, "r+b");
+    if (fp == NULL) {
+      ArrowBufferReset(&msg_buf);
+      ArrowBufferReset(&body_buf);
+      ArrowIpcEncoderReset(&enc);
+      set_error("swiftest_arrow_stream_truncate_rows: cannot reopen '%s'", filepath);
+      return -1;
+    }
+    int64_t new_end = cut_offset + msg_buf.size_bytes + body_buf.size_bytes + 8;
+    int write_err = (seek64(fp, cut_offset, SEEK_SET) != 0 ||
+                     write_all_bytes(fp, msg_buf.data, msg_buf.size_bytes) != 0 ||
+                     write_all_bytes(fp, body_buf.data, body_buf.size_bytes) != 0 ||
+                     write_all_bytes(fp, kArrowEosBytes, 8) != 0 ||
+                     fflush(fp) != 0 ||
+                     truncate64(fp, new_end) != 0);
+    fclose(fp);
+    ArrowBufferReset(&msg_buf);
+    ArrowBufferReset(&body_buf);
+    ArrowIpcEncoderReset(&enc);
+    if (write_err) {
+      set_error("swiftest_arrow_stream_truncate_rows: write/truncate failed on '%s'", filepath);
+      return -1;
+    }
+    return 0;
+  }
+
+  /* File already contains <= keep_nrows rows */
+  swiftest_arrow_reader_close(rh);
+  return swiftest_arrow_stream_truncate_batches(filepath, nbatches);
+}

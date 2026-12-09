@@ -223,7 +223,7 @@ contains
       integer(I4B)                            :: status       
          !! Status flag assigned to this outcome
       ! Internals
-      integer(I4B)                            :: i, ibiggest, jtarg, jproj
+      integer(I4B)                            :: i, ibiggest, irunner, jtarg, jproj
       logical                                 :: lpure 
       character(len=STRMAX) :: message
 
@@ -271,9 +271,13 @@ contains
             call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Generating " // trim(adjustl(message)) // " fragments")
 
             ibiggest = impactors%id(maxloc(pl%Gmass(impactors%id(:)), dim=1))
+            irunner  = impactors%id(maxloc(pl%Gmass(impactors%id(:)), dim=1, mask=(impactors%id(:) /= ibiggest)))
             self%fragments%id(1) = pl%id(ibiggest)
-            self%fragments%id(2:nfrag) = [(i, i = maxid + 1, maxid + nfrag - 1)]
-            maxid = self%fragments%id(nfrag)
+            self%fragments%id(2) = pl%id(irunner)
+            if (nfrag > 2) then
+               self%fragments%id(3:nfrag) = [(i, i = maxid + 1, maxid + nfrag - 2)]
+               maxid = self%fragments%id(nfrag)
+            end if
             status = HIT_AND_RUN_DISRUPT
             call collision_resolve_mergeaddsub(nbody_system, param, t, status)
          end associate

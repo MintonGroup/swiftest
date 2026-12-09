@@ -363,6 +363,7 @@ contains
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
       ! Internals
+      integer(I4B) :: i
       real(DP) :: E_orbit_before, E_orbit_after
       logical, dimension(:), allocatable :: ldiscard
    
@@ -401,6 +402,9 @@ contains
                end if
                call pl%save_discard(ldiscard,nbody_system,collider%before)
                call collision_history%take_snapshot(param,nbody_system, t, "before") 
+               do i = 1, pl%nbody
+                  if (ldiscard(i)) call pl%info(i)%set_value(discard_collision_id=collider%collision_id)
+               end do
 
                call symba_discard_nonplpl_conservation(self, nbody_system, param)
 
