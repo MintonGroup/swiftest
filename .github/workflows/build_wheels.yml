@@ -239,7 +239,8 @@ jobs:
                   sim.save()
               cli_exe = str(pathlib.Path(vbin) / ("swiftest.exe" if os.name == "nt" else "swiftest"))
               res = subprocess.run([cli_exe, "whm", "param.in", "quiet"], cwd=d, env=env, capture_output=True, text=True)
-              if res.returncode != 0 or not (pathlib.Path(d) / "data.nc").is_file():
+              expected_out = (pathlib.Path(d) / "data.swiftest" / "frames.arrows") if swiftest.HAS_ARROW_STACK else (pathlib.Path(d) / "data.nc")
+              if res.returncode != 0 or not expected_out.is_file():
                   raise RuntimeError(f"CLI check failed (rc={res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
               print("Standalone CLI check: OK")
 

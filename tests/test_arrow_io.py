@@ -179,7 +179,12 @@ def test_fortran_arrow_matches_netcdf_across_integrators(tmp_path: Path, integra
         rotation=(integrator == "symba"),
     )
 
-    sim_nc = swiftest.Simulation(simdir=nc_dir, **common_kwargs)
+    sim_nc = swiftest.Simulation(
+        simdir=nc_dir,
+        init_cond_file_type="NETCDF_DOUBLE",
+        output_file_type="NETCDF_DOUBLE",
+        **common_kwargs,
+    )
     sim_nc.clean()
     sim_nc.add_solar_system_body("Sun")
     sim_nc.add_body(
@@ -208,7 +213,7 @@ def test_fortran_arrow_matches_netcdf_across_integrators(tmp_path: Path, integra
     shutil.copytree(nc_dir, ar_dir)
 
     # Run NetCDF reference
-    sim_nc.run(display_style="QUIET")
+    sim_nc.run(verbose=False)
 
     # Patch param.in in ar_dir to write Arrow dataset directory
     _patch_param_file(
@@ -378,6 +383,7 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
             Gmass=[1e-7, 1e-9],
             radius=None,
             tstop=2.0e-3,
+            min_frag_gm=5e-11,
         ),
         "supercatastrophic_headon": dict(
             rh=[[1.0, -5.0e-5, 0.0], [1.0, 5.0e-5, 0.0]],
@@ -386,6 +392,7 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
             Gmass=[1e-7, 1e-8],
             radius=None,
             tstop=2.0e-3,
+            min_frag_gm=2e-10,
         ),
         "hitandrun_disrupt": dict(
             rh=[[1.0, -4.2e-5, 0.0], [1.0, 4.2e-5, 0.0]],
@@ -394,6 +401,7 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
             Gmass=[1e-7, 7e-10],
             radius=[7e-6, 3.25e-6],
             tstop=2.0e-4,
+            min_frag_gm=1e-11,
         ),
     }[regime]
 
@@ -407,10 +415,10 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
         tstop=cfg["tstop"],
         dt=dt,
         istep_out=4,
-        dump_cadence=2,
+        dump_cadence=1,
         collision_model="fraggle",
         nfrag_reduction=10.0,
-        minimum_fragment_gmass=1e-11,
+        minimum_fragment_gmass=cfg["min_frag_gm"],
         gmtiny=1e-12,
         encounter_save="BOTH",
         rotation=True,

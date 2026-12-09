@@ -3365,7 +3365,7 @@ contains
 
       fpath = join_path(dataset_dir, "frames.arrows")
       call reader%open(fpath, nbatches, ncols, "arrow_get_t0_values")
-      if (nbatches <= 0_I8B) then
+      if (nbatches <= 0_I8B .or. .not. reader%has_col("KE_orbit")) then
          call reader%close()
          return
       end if
