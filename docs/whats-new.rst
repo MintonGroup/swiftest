@@ -18,9 +18,10 @@ New Features
   - Changed default I/O parameters to ``IN_TYPE = "ARROW"``, ``NC_IN = "init_cond.swiftest"``, ``OUT_TYPE = "ARROW"``, ``BIN_OUT = "data.swiftest"``, and ``OUT_FORM = "XV"``. See :doc:`user-guide/arrow-data-model`.
   - Added legacy NetCDF4-to-Arrow migration tooling (``swiftest.migrate_simulation``, ``sim.migrate()``, ``swiftest.detect_legacy_simulation``, ``swiftest.find_legacy_simulations``, and the ``swiftest-migrate`` CLI) with streaming conversion, readback verification, ``param*.in`` updates for ``RESTART = T``, recursive directory-tree cleanup, and optional legacy ``.nc`` removal.
 
-Deprecations
-~~~~~~~~~~~~
-- Deprecated ``NETCDF_DOUBLE`` and ``NETCDF_FLOAT`` file types and legacy ``sim.data``, ``sim.collisions``, and ``sim.encounters`` Xarray properties on Arrow-backed datasets; they remain supported during the transition period and will be removed in a future release.
+Breaking Changes & Deprecations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+- **Retired NetCDF4 / HDF5 I/O:** Removed ``src/netcdf_io/``, ``FindNETCDF_Fortran.cmake``, and the ``zlib``, ``HDF5``, ``netCDF-C``, and ``netCDF-Fortran`` native library builds from CMake, ``buildscripts/build_wheel_deps.sh``, and CI, and dropped ``netcdf4``, ``h5py``, ``h5netcdf``, ``dask``, and ``distributed`` from core Python dependencies (:issue:`125`). Install ``pip install "swiftest[legacy]"`` and run ``swiftest-migrate`` to convert legacy ``.nc`` runs to Swiftest v2 Arrow IPC.
+- Deprecated legacy ``sim.data``, ``sim.collisions``, and ``sim.encounters`` Xarray properties on Arrow-backed datasets; use ``sim.frames``, ``sim.bodies``, ``sim.collision_tree``, ``sim.encounter_log``, or call ``sim.to_xarray(...)`` explicitly.
 
 Bug Fixes
 ~~~~~~~~~

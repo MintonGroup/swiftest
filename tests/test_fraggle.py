@@ -318,5 +318,4 @@ class TestFraggle(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
     unittest.main()

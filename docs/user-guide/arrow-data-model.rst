@@ -134,10 +134,9 @@ To interoperate with existing Xarray workflows, call :meth:`Simulation.to_xarray
    ds_coll = sim.to_xarray("collisions")
    ds_enc = sim.to_xarray("encounters")
 
-During the Phase 2 transition window, ``sim.data``, ``sim.collisions``, and ``sim.encounters`` remain
-available as deprecated convenience properties that delegate to :meth:`Simulation.to_xarray`, and
-``NETCDF_DOUBLE`` / ``NETCDF_FLOAT`` remain available as deprecated file types (now with bounded HDF5
-chunking and ``deflate_level=1`` compression from Issue ``#105``). Both will be removed in a future release.
+``sim.data``, ``sim.collisions``, and ``sim.encounters`` remain available as deprecated convenience
+properties that delegate to :meth:`Simulation.to_xarray`. Native NetCDF4/HDF5 I/O
+(``NETCDF_DOUBLE`` / ``NETCDF_FLOAT``) has been retired from Fortran and core builds.
 
 Migrating Legacy NetCDF4 Simulations
 ====================================
@@ -145,6 +144,7 @@ Migrating Legacy NetCDF4 Simulations
 Swiftest provides both a Python API and a standalone ``swiftest-migrate`` CLI tool to convert existing
 NetCDF4 simulation directories (``data.nc``, ``init_cond.nc``, ``collisions.nc``, ``encounters.nc``,
 ``ring.nc``) into Swiftest v2 Arrow IPC datasets (``data.swiftest/``, ``init_cond.swiftest/``).
+Install the optional ``legacy`` extra (``pip install "swiftest[legacy]"``) when migrating old ``.nc`` files.
 
 Migration streams frames in bounded batches (keeping memory low even on large pre-``#105`` bloated files),
 reconstructs collisional genealogy from ``collisions.nc`` when present, updates ``param*.in`` files so

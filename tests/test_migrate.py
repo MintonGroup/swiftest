@@ -13,6 +13,7 @@ If not, see: https://www.gnu.org/licenses.
 from __future__ import annotations
 
 from contextlib import chdir
+import importlib.util
 from pathlib import Path
 import shutil
 import warnings
@@ -21,71 +22,159 @@ import numpy as np
 import pytest
 
 import swiftest
+from swiftest import io as sw_io
 from swiftest.arrow_data import HAS_ARROW_STACK
+
+HAS_NETCDF4 = importlib.util.find_spec("netCDF4") is not None
 
 pytestmark = pytest.mark.skipif(not HAS_ARROW_STACK, reason="Arrow/Awkward stack not installed")
 
 
-def _make_legacy_symba_run(
-    simdir: Path,
-    *,
-    tstop: float = 2.0,
-    file_type: str = "NETCDF_DOUBLE",
-    general_relativity: bool = True,
-) -> swiftest.Simulation:
+def _write_xr_to_legacy_nc(ds, path: Path) -> None:
+    """Write an xarray SwiftestDataset in legacy Fortran-style NetCDF4 layout for migration tests."""
+    frame = sw_io._unclean_string_values(ds.copy(deep=True))
+    frame = sw_io.reorder_dims(frame)
+    path.unlink(missing_ok=True)
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        sim = swiftest.Simulation(
-            simdir=simdir,
-            integrator="symba",
-            init_cond_file_type=file_type,
-            output_file_type=file_type,
-            output_format="XVEL",
-            t0=0.0,
-            tstop=tstop,
-            dt=0.05,
-            istep_out=4,
-            dump_cadence=2,
-            general_relativity=general_relativity,
-            rotation=True,
-            compute_conservation_values=True,
-            verbose=False,
-        )
-        sim.clean()
-        sim.add_solar_system_body("Sun", verbose=False)
-        sim.add_body(
-            name=["P1", "P2"],
-            a=[1.0, 2.0],
-            e=[0.05, 0.08],
-            inc=[1.0, 2.5],
-            capom=[10.0, 40.0],
-            omega=[20.0, 70.0],
-            capm=[30.0, 120.0],
-            mass=[3e-6, 5e-5],
-            radius=[4e-5, 1e-4],
-            rot=[[0.0, 0.0, 100.0], [0.0, 0.0, -50.0]],
-            Ip=[[0.4, 0.4, 0.4], [0.4, 0.4, 0.4]],
-            verbose=False,
-        )
-        sim.add_body(
-            name=["TP1"],
-            a=[1.4],
-            e=[0.07],
-            inc=[2.0],
-            capom=[0.0],
-            omega=[30.0],
-            capm=[60.0],
-            verbose=False,
-        )
-        sim.run(verbose=False)
-    return sim
+        warnings.simplefilter("ignore")
+        frame.to_netcdf(path=path, engine="netcdf4")
+        frame.close()
 
 
+def _rewrite_param_to_legacy_nc(param_path: Path, *, ring: bool = False) -> None:
+    if not param_path.is_file():
+        return
+    lines = []
+    for line in param_path.read_text(encoding="utf-8").splitlines(keepends=True):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("!"):
+            lines.append(line)
+            continue
+        parts = stripped.split()
+        key = parts[0].upper()
+        if key == "IN_TYPE":
+            lines.append("IN_TYPE                          NETCDF_DOUBLE\n")
+        elif key == "OUT_TYPE":
+            lines.append("OUT_TYPE                         NETCDF_DOUBLE\n")
+        elif key == "NC_IN":
+            val = "data.nc" if "data.swiftest" in line else "init_cond.nc"
+            lines.append(f"NC_IN                            {val}\n")
+        elif key == "BIN_OUT":
+            lines.append("BIN_OUT                          data.nc\n")
+        elif key == "RING_FILE" and ring:
+            lines.append("RING_FILE                        ring.nc\n")
+        else:
+            lines.append(line)
+    param_path.write_text("".join(lines), encoding="utf-8")
+
+
+def _convert_run_to_legacy_nc_fixture(sim: swiftest.Simulation, *, has_ring: bool = False) -> None:
+    """Materialize a completed Arrow simulation as a legacy NetCDF4 directory for testing swiftest-migrate."""
+    simdir = Path(sim.simdir)
+    ds_data = sim.to_xarray("data")
+    ds_ic = ds_data.isel(time=[0]).copy(deep=True)
+    _write_xr_to_legacy_nc(ds_data, simdir / "data.nc")
+    _write_xr_to_legacy_nc(ds_ic, simdir / "init_cond.nc")
+
+    if len(sim.collision_tree) > 0:
+        _write_xr_to_legacy_nc(sim.to_xarray("collisions"), simdir / "collisions.nc")
+    if len(sim.encounter_log.trajectory) > 0:
+        _write_xr_to_legacy_nc(sim.to_xarray("encounters"), simdir / "encounters.nc")
+    if has_ring and sim.ring is not None:
+        _write_xr_to_legacy_nc(sim.ring, simdir / "ring.nc")
+
+    sim.close()
+
+    for dname in ("data.swiftest", "init_cond.swiftest"):
+        dpath = simdir / dname
+        if dpath.exists():
+            shutil.rmtree(dpath)
+
+    for pfile in simdir.glob("param*.in"):
+        _rewrite_param_to_legacy_nc(pfile, ring=has_ring)
+
+
+def _make_legacy_symba_fixture(simdir: Path, *, tstop: float = 2.0, general_relativity: bool = True) -> None:
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="symba",
+        output_format="XVEL",
+        t0=0.0,
+        tstop=tstop,
+        dt=0.05,
+        istep_out=4,
+        dump_cadence=2,
+        general_relativity=general_relativity,
+        rotation=True,
+        compute_conservation_values=True,
+        verbose=False,
+    )
+    sim.clean()
+    sim.add_solar_system_body("Sun", verbose=False)
+    sim.add_body(
+        name=["P1", "P2"],
+        a=[1.0, 2.0],
+        e=[0.05, 0.08],
+        inc=[1.0, 2.5],
+        capom=[10.0, 40.0],
+        omega=[20.0, 70.0],
+        capm=[30.0, 120.0],
+        mass=[3e-6, 5e-5],
+        radius=[4e-5, 1e-4],
+        rot=[[0.0, 0.0, 100.0], [0.0, 0.0, -50.0]],
+        Ip=[[0.4, 0.4, 0.4], [0.4, 0.4, 0.4]],
+        verbose=False,
+    )
+    sim.add_body(
+        name=["TP1"],
+        a=[1.4],
+        e=[0.07],
+        inc=[2.0],
+        capom=[0.0],
+        omega=[30.0],
+        capm=[60.0],
+        verbose=False,
+    )
+    sim.run(verbose=False)
+    _convert_run_to_legacy_nc_fixture(sim)
+
+
+def test_detect_legacy_simulation_and_missing_netcdf4_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Detection works without netCDF4; migration raises an actionable ImportError when netCDF4 is missing."""
+    simdir = tmp_path / "legacy_stub"
+    simdir.mkdir()
+    (simdir / "data.nc").write_bytes(b"CDF\x02dummy")
+    (simdir / "param.in").write_text("IN_TYPE NETCDF_DOUBLE\nOUT_TYPE NETCDF_DOUBLE\nBIN_OUT data.nc\n", encoding="utf-8")
+
+    info = swiftest.detect_legacy_simulation(simdir)
+    assert info.is_legacy
+    assert not info.already_migrated
+    assert info.data_nc == simdir / "data.nc"
+    assert info.legacy_bytes > 0
+
+    dry = swiftest.migrate_simulation(simdir, dry_run=True, verbose=False)
+    assert dry.dry_run
+    assert not dry.migrated
+
+    import builtins
+
+    real_import = builtins.__import__
+
+    def _block_netcdf4(name, *args, **kwargs):
+        if name == "netCDF4":
+            raise ImportError("No module named 'netCDF4'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _block_netcdf4)
+    with pytest.raises(ImportError, match=r"swiftest\[legacy\]"):
+        swiftest.migrate_simulation(simdir, verbose=False)
+
+
+@pytest.mark.skipif(not HAS_NETCDF4, reason="Optional swiftest[legacy] (netCDF4) not installed")
 def test_detect_dry_run_and_deprecation_hint(tmp_path: Path):
     """Detect legacy NetCDF4 runs, emit migration guidance on load, and support safe dry-run."""
     simdir = tmp_path / "legacy_run"
-    sim = _make_legacy_symba_run(simdir, tstop=1.0)
-    sim.close()
+    _make_legacy_symba_fixture(simdir, tstop=1.0)
 
     info = swiftest.detect_legacy_simulation(simdir)
     assert info.is_legacy
@@ -94,12 +183,10 @@ def test_detect_dry_run_and_deprecation_hint(tmp_path: Path):
     assert info.init_cond_nc == simdir / "init_cond.nc"
     assert info.legacy_bytes > 0
 
-    # Opening a legacy run emits a DeprecationWarning mentioning swiftest-migrate / sim.migrate()
     with pytest.warns(DeprecationWarning, match="swiftest-migrate"):
         sim_open = swiftest.Simulation(simdir=simdir, read_data=True, verbose=False)
     assert sim_open.is_legacy_format
 
-    # Dry run leaves filesystem completely untouched
     dry = sim_open.migrate(dry_run=True, remove_legacy=True, verbose=False)
     assert dry.dry_run
     assert not dry.migrated
@@ -109,23 +196,69 @@ def test_detect_dry_run_and_deprecation_hint(tmp_path: Path):
     sim_open.close()
 
 
+@pytest.mark.skipif(not HAS_NETCDF4, reason="Optional swiftest[legacy] (netCDF4) not installed")
 def test_migrate_symba_gr_and_fortran_restart(tmp_path: Path):
     """
     Migrate a legacy NetCDF4 SyMBA+GR simulation in place with remove_legacy=True,
     verify Awkward/Vector API parity, and continue the migrated run via Fortran RESTART = T.
     """
-    full_dir = tmp_path / "full_nc"
+    full_dir = tmp_path / "full_ref"
     part_dir = tmp_path / "part_migrate"
 
-    # Reference unbroken t=0..4 NetCDF4 run
-    sim_full = _make_legacy_symba_run(full_dir, tstop=4.0)
-    ref_t = sim_full.data["time"].values.copy()
-    ref_rh_p1 = sim_full.data["rh"].sel(name="P1").isel(time=-1).values.copy()
-    ref_rh_tp1 = sim_full.data["rh"].sel(name="TP1").isel(time=-1).values.copy()
+    # Reference unbroken t=0..4 Arrow run
+    sim_full = swiftest.Simulation(
+        simdir=full_dir,
+        integrator="symba",
+        output_format="XVEL",
+        t0=0.0,
+        tstop=4.0,
+        dt=0.05,
+        istep_out=4,
+        dump_cadence=2,
+        general_relativity=True,
+        rotation=True,
+        compute_conservation_values=True,
+        verbose=False,
+    )
+    sim_full.clean()
+    sim_full.add_solar_system_body("Sun", verbose=False)
+    sim_full.add_body(
+        name=["P1", "P2"],
+        a=[1.0, 2.0],
+        e=[0.05, 0.08],
+        inc=[1.0, 2.5],
+        capom=[10.0, 40.0],
+        omega=[20.0, 70.0],
+        capm=[30.0, 120.0],
+        mass=[3e-6, 5e-5],
+        radius=[4e-5, 1e-4],
+        rot=[[0.0, 0.0, 100.0], [0.0, 0.0, -50.0]],
+        Ip=[[0.4, 0.4, 0.4], [0.4, 0.4, 0.4]],
+        verbose=False,
+    )
+    sim_full.add_body(
+        name=["TP1"],
+        a=[1.4],
+        e=[0.07],
+        inc=[2.0],
+        capom=[0.0],
+        omega=[30.0],
+        capm=[60.0],
+        verbose=False,
+    )
+    sim_full.run(verbose=False)
+    ref_t = np.asarray(sim_full.frames["time"], dtype=np.float64)
+    p1_ref_traj = sim_full.trajectory("P1")
+    tp1_ref_traj = sim_full.trajectory("TP1")
+    ref_rh_p1 = np.array([float(p1_ref_traj["rh"].x[-1]), float(p1_ref_traj["rh"].y[-1]), float(p1_ref_traj["rh"].z[-1])])
+    ref_rh_tp1 = np.array([float(tp1_ref_traj["rh"].x[-1]), float(tp1_ref_traj["rh"].y[-1]), float(tp1_ref_traj["rh"].z[-1])])
     sim_full.close()
 
-    # Legacy t=0..2 NetCDF4 run to be migrated and then restarted under Arrow v2
-    sim_part = _make_legacy_symba_run(part_dir, tstop=2.0)
+    # Legacy t=0..2 NetCDF4 fixture to be migrated and then restarted under Arrow v2
+    _make_legacy_symba_fixture(part_dir, tstop=2.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        sim_part = swiftest.Simulation(simdir=part_dir, read_data=True, verbose=False)
     report = sim_part.migrate(remove_legacy=True, verbose=False)
 
     assert report.migrated
@@ -140,19 +273,17 @@ def test_migrate_symba_gr_and_fortran_restart(tmp_path: Path):
     assert (part_dir / "init_cond.swiftest" / "frames.arrows").exists()
     assert not sim_part.is_legacy_format
 
-    # Immediately usable with Swiftest v2 Awkward + Vector API
     assert len(sim_part.frames) == 11
     assert len(sim_part.bodies) == 4
     el = sim_part.frames.pl.xv2el()
     assert len(el) == 11
 
-    # Verify param.restart.in now points NC_IN and BIN_OUT to data.swiftest with ARROW
     restart_txt = (part_dir / "param.restart.in").read_text(encoding="utf-8")
     assert "ARROW" in restart_txt
     assert "data.swiftest" in restart_txt
     sim_part.close()
 
-    # Continue the migrated simulation to t=4.0 via Fortran RESTART = T!
+    # Continue the migrated simulation to t=4.0 via Fortran RESTART = T
     updated_restart = restart_txt.replace("2.0000000000000000E+00", "4.0000000000000000E+00")
     if "4.0" not in updated_restart:
         lines = []
@@ -178,6 +309,7 @@ def test_migrate_symba_gr_and_fortran_restart(tmp_path: Path):
         np.testing.assert_allclose(tp1_end, ref_rh_tp1, rtol=1e-10, atol=1e-12)
 
 
+@pytest.mark.skipif(not HAS_NETCDF4, reason="Optional swiftest[legacy] (netCDF4) not installed")
 def test_migrate_fraggle_collisions_encounters_and_lineage(tmp_path: Path):
     """
     Migrate a legacy NetCDF4 SyMBA + Fraggle simulation with collisions.nc and encounters.nc,
@@ -189,35 +321,31 @@ def test_migrate_fraggle_collisions_encounters_and_lineage(tmp_path: Path):
     body_gmass = [1e-7, 1e-8]
     body_radius = [((gm / gu) / (4.0 / 3.0 * np.pi * density)) ** (1.0 / 3.0) for gm in body_gmass]
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        sim = swiftest.Simulation(
-            simdir=simdir,
-            integrator="symba",
-            init_cond_file_type="NETCDF_DOUBLE",
-            output_file_type="NETCDF_DOUBLE",
-            rotation=True,
-            init_cond_format="XV",
-            compute_conservation_values=True,
-            collision_model="fraggle",
-            encounter_save="both",
-            gmtiny=0.50 * body_gmass[1],
-            minimum_fragment_gmass=2e-10,
-            nfrag_reduction=10.0,
-            verbose=False,
-        )
-        sim.add_solar_system_body("Sun", verbose=False)
-        sim.add_body(
-            name=["Target", "Projectile"],
-            Gmass=body_gmass,
-            radius=body_radius,
-            rh=[np.array([1.0, -5.0e-05, 0.0]), np.array([1.0, 5.0e-05, 0.0])],
-            vh=[np.array([0.0, 6.28, 0.0]), np.array([0.05, 4.28, 0.0])],
-            rot=[np.array([0.0, 0.0, 1.0e5]), np.array([0.0, 0.0, -1.0e4])],
-            verbose=False,
-        )
-        sim.run(dt=5.0e-4, tstop=2.0e-3, istep_out=1, dump_cadence=0, verbose=False)
-        sim.close()
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="symba",
+        rotation=True,
+        init_cond_format="XV",
+        compute_conservation_values=True,
+        collision_model="fraggle",
+        encounter_save="both",
+        gmtiny=0.50 * body_gmass[1],
+        minimum_fragment_gmass=2e-10,
+        nfrag_reduction=10.0,
+        verbose=False,
+    )
+    sim.add_solar_system_body("Sun", verbose=False)
+    sim.add_body(
+        name=["Target", "Projectile"],
+        Gmass=body_gmass,
+        radius=body_radius,
+        rh=[np.array([1.0, -5.0e-05, 0.0]), np.array([1.0, 5.0e-05, 0.0])],
+        vh=[np.array([0.0, 6.28, 0.0]), np.array([0.05, 4.28, 0.0])],
+        rot=[np.array([0.0, 0.0, 1.0e5]), np.array([0.0, 0.0, -1.0e4])],
+        verbose=False,
+    )
+    sim.run(dt=5.0e-4, tstop=2.0e-3, istep_out=1, dump_cadence=0, verbose=False)
+    _convert_run_to_legacy_nc_fixture(sim)
 
     assert (simdir / "data.nc").exists()
     assert (simdir / "collisions.nc").exists()
@@ -236,82 +364,77 @@ def test_migrate_fraggle_collisions_encounters_and_lineage(tmp_path: Path):
     assert report.parquet_dir == simdir / "data.parquet"
     assert (simdir / "data.parquet" / "frames.parquet").exists()
 
-    # All legacy .nc files removed after verification
     for fname in ("data.nc", "init_cond.nc", "collisions.nc", "encounters.nc"):
         assert not (simdir / fname).exists()
 
     with swiftest.Simulation(simdir=simdir, read_data=True, verbose=False) as sim_v2:
         assert len(sim_v2.collision_tree) == report.n_collisions
         assert len(sim_v2.encounter_log.trajectory) == report.n_encounter_frames
-        # Verify reconstructed collisional lineage works on migrated legacy Fraggle data
         lin = sim_v2.follow_lineage("Target")
         assert len(lin.descendant_ids) >= 1
         assert len(lin.collisions) >= 1
 
 
+@pytest.mark.skipif(not HAS_NETCDF4, reason="Optional swiftest[legacy] (netCDF4) not installed")
 def test_migrate_ringmoons_and_float32_precision(tmp_path: Path):
     """Migrate a legacy NETCDF_DOUBLE Ringmoons run (including ring.nc) and verify float32 downcast option."""
     simdir = tmp_path / "ring_legacy"
     m_cb = 6.4171e23
     r_cb = 3.3895e6
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        sim = swiftest.Simulation(
-            simdir=simdir,
-            integrator="ringmoons",
-            init_cond_file_type="NETCDF_DOUBLE",
-            output_file_type="NETCDF_DOUBLE",
-            MU2KG=m_cb,
-            DU2M=r_cb,
-            TU="yr",
-            tstop=200.0,
-            dt=20.0,
-            istep_out=5,
-            dump_cadence=1,
-            yarkovsky_schach=True,
-            verbose=False,
-        )
-        sim.clean()
-        sim.add_body(
-            name="Mars",
-            mass=1.0,
-            radius=1.0,
-            rh=[0.0, 0.0, 0.0],
-            vh=[0.0, 0.0, 0.0],
-            rot=[0.0, 0.0, 360.0 * 365.25 / 1.025957],
-            Ip=[0.366, 0.366, 0.366],
-            k2=0.164,
-            Q=99.5,
-            j2rp2=1.9555e-3,
-            j4rp4=-1.5e-5,
-            verbose=False,
-        )
-        r_p = 0.25 * sim.M2DU
-        rho_p = 1500.0 * sim.KG2MU / sim.M2DU**3
-        m_p = 4.0 / 3.0 * np.pi * r_p**3 * rho_p
-        thermal_inertia_scaled = 1500.0 * (sim.TU2S**2.5) / sim.MU2KG
-        sim.add_ring(
-            r_p=r_p,
-            m_p=m_p,
-            mass_distribution={
-                "type": "powerlaw",
-                "sigma0": (1.05e5 * 2 / 115.7181) * sim.KG2MU / sim.M2DU**2,
-                "alpha": -8.0,
-                "nbins": 32,
-                "r_outer": 8.0,
-            },
-            albedo=0.07,
-            emissivity=0.9,
-            gamma=thermal_inertia_scaled,
-            rot_k=0.25,
-            a_pl=67248.67,
-            obliquity=25.0,
-            verbose=False,
-        )
-        sim.run(verbose=False)
-        sigma_ref = sim.ring["sigma"].values.copy()
-        sim.close()
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="ringmoons",
+        MU2KG=m_cb,
+        DU2M=r_cb,
+        TU="yr",
+        tstop=200.0,
+        dt=20.0,
+        istep_out=5,
+        dump_cadence=1,
+        yarkovsky_schach=True,
+        verbose=False,
+    )
+    sim.clean()
+    sim.add_body(
+        name="Mars",
+        mass=1.0,
+        radius=1.0,
+        rh=[0.0, 0.0, 0.0],
+        vh=[0.0, 0.0, 0.0],
+        rot=[0.0, 0.0, 360.0 * 365.25 / 1.025957],
+        Ip=[0.366, 0.366, 0.366],
+        k2=0.164,
+        Q=99.5,
+        j2rp2=1.9555e-3,
+        j4rp4=-1.5e-5,
+        verbose=False,
+    )
+    r_p = 0.25 * sim.M2DU
+    rho_p = 1500.0 * sim.KG2MU / sim.M2DU**3
+    m_p = 4.0 / 3.0 * np.pi * r_p**3 * rho_p
+    thermal_inertia_scaled = 1500.0 * (sim.TU2S**2.5) / sim.MU2KG
+    sim.add_ring(
+        r_p=r_p,
+        m_p=m_p,
+        mass_distribution={
+            "type": "powerlaw",
+            "sigma0": (1.05e5 * 2 / 115.7181) * sim.KG2MU / sim.M2DU**2,
+            "alpha": -8.0,
+            "nbins": 32,
+            "r_outer": 8.0,
+        },
+        albedo=0.07,
+        emissivity=0.9,
+        gamma=thermal_inertia_scaled,
+        rot_k=0.25,
+        a_pl=67248.67,
+        obliquity=25.0,
+        verbose=False,
+    )
+    sim.run(verbose=False)
+    sigma_ref = sim.ring["sigma"].values.copy()
+    _convert_run_to_legacy_nc_fixture(sim, has_ring=True)
 
     assert (simdir / "ring.nc").exists()
     report = swiftest.migrate_simulation(simdir, precision="float", remove_legacy=True, verbose=False)
@@ -328,6 +451,7 @@ def test_migrate_ringmoons_and_float32_precision(tmp_path: Path):
         np.testing.assert_allclose(sim_v2.ring["sigma"].values, sigma_ref, rtol=1e-5, atol=1e-7)
 
 
+@pytest.mark.skipif(not HAS_NETCDF4, reason="Optional swiftest[legacy] (netCDF4) not installed")
 def test_cli_recursive_migration_and_out_dir(tmp_path: Path):
     """Test swiftest-migrate CLI for --out-dir copy mode and --recursive batch cleanup."""
     from swiftest.migrate import main as migrate_main
@@ -338,11 +462,9 @@ def test_cli_recursive_migration_and_out_dir(tmp_path: Path):
     run_v2 = tree / "already_v2"
     copy_out = tmp_path / "copied_v2"
 
-    sim_a = _make_legacy_symba_run(run_a, tstop=0.5)
-    sim_a.close()
+    _make_legacy_symba_fixture(run_a, tstop=0.5)
     shutil.copytree(run_a, run_b)
 
-    # Create an already-v2 Arrow run in the same tree
     with swiftest.Simulation(
         simdir=run_v2, integrator="whm", tstop=0.5, dt=0.05, istep_out=5, dump_cadence=1, verbose=False
     ) as sv2:
@@ -350,24 +472,20 @@ def test_cli_recursive_migration_and_out_dir(tmp_path: Path):
         sv2.add_body(name="P1", a=1.0, e=0.01, inc=0.0, capom=0.0, omega=0.0, capm=0.0, Gmass=1e-6, radius=1e-5, verbose=False)
         sv2.run(verbose=False)
 
-    # 1. Test --out-dir migration leaves source .nc files intact even when --remove-legacy is passed
     rc = migrate_main([str(run_a), "--out-dir", str(copy_out), "--remove-legacy", "--quiet"])
     assert rc == 0
     assert (run_a / "data.nc").exists()
     assert (copy_out / "data.swiftest" / "frames.arrows").exists()
     assert (copy_out / "param.in").exists()
 
-    # 2. Test --recursive discovery finds both legacy runs and ignores already_v2
     discovered = swiftest.find_legacy_simulations(tree)
     discovered_dirs = {info.simdir.resolve() for info in discovered}
     assert discovered_dirs == {run_a.resolve(), run_b.resolve()}
 
-    # 3. Test --recursive --dry-run does not modify anything
     assert migrate_main(["--recursive", "--dry-run", "--quiet", str(tree)]) == 0
     assert not (run_a / "data.swiftest").exists()
     assert not (run_b / "data.swiftest").exists()
 
-    # 4. Test --recursive --remove-legacy migrates and cleans both legacy runs
     assert migrate_main(["--recursive", "--remove-legacy", "--quiet", str(tree)]) == 0
     assert (run_a / "data.swiftest" / "frames.arrows").exists()
     assert (run_b / "data.swiftest" / "frames.arrows").exists()

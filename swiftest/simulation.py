@@ -215,10 +215,10 @@ class Simulation:
         self.DU2M = constants.AU2M
         self.TU_name = "YR"
         self.TU2S = constants.YR2S
-        default_file_type = "ARROW" if HAS_ARROW_STACK else "NETCDF_DOUBLE"
-        default_in_file = "init_cond.swiftest" if HAS_ARROW_STACK else "init_cond.nc"
-        default_out_file = "data.swiftest" if HAS_ARROW_STACK else "data.nc"
-        default_out_form = "XV" if HAS_ARROW_STACK else "XVEL"
+        default_file_type = "ARROW"
+        default_in_file = "init_cond.swiftest"
+        default_out_file = "data.swiftest"
+        default_out_form = "XV"
         self.param = {
             "T0": 0.0,
             "TSTART": 0.0,
@@ -344,9 +344,6 @@ class Simulation:
                 display_style = "progress"
             else:
                 display_style = "quiet"
-
-        # Prevent NetCDF file locking
-        os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
 
         # Set up signal handling to catch termination signals
         try:
@@ -1615,7 +1612,7 @@ class Simulation:
                 init_cond_file_type = self.param["IN_TYPE"]
             else:
                 if self.codename.title() == "Swiftest":
-                    init_cond_file_type = "ARROW" if HAS_ARROW_STACK else "NETCDF_DOUBLE"
+                    init_cond_file_type = "ARROW"
                 else:
                     init_cond_file_type = "ASCII"
 
@@ -1645,18 +1642,18 @@ class Simulation:
         else:
             self.param["IN_FORM"] = init_cond_format
 
-        valid_types = {"NETCDF_DOUBLE", "NETCDF_FLOAT", "ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}
-        if init_cond_file_type not in valid_types:
+        valid_types = {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}
+        if init_cond_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+            if not getattr(self, "_reading_legacy_param", False):
+                raise ValueError(
+                    f"init_cond_file_type='{init_cond_file_type}' has been retired in Swiftest v2. "
+                    "Use 'ARROW', 'ARROW_DOUBLE', 'ARROW_FLOAT', or 'ASCII' (or run `swiftest-migrate` to convert legacy .nc runs)."
+                )
+            self.param["IN_TYPE"] = init_cond_file_type
+        elif init_cond_file_type not in valid_types:
             if verbose:
                 warnings.warn(f"{init_cond_file_type} is not a valid input type", stacklevel=2)
         else:
-            if HAS_ARROW_STACK and init_cond_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
-                warnings.warn(
-                    f"init_cond_file_type='{init_cond_file_type}' is deprecated in favor of the Swiftest v2 "
-                    "Arrow IPC format ('ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT') and will be removed in a future release.",
-                    DeprecationWarning,
-                    stacklevel=2,
-                )
             self.param["IN_TYPE"] = init_cond_file_type
 
         if init_cond_file_type == "ASCII":
@@ -1828,12 +1825,18 @@ class Simulation:
             return {}
 
         if self.codename == "Swiftest":
-            default_out = "ARROW" if HAS_ARROW_STACK else "NETCDF_DOUBLE"
+            default_out = "ARROW"
             if output_file_type is None:
                 output_file_type = self.param.pop("OUT_TYPE", None)
                 if output_file_type is None:
                     output_file_type = default_out
-            elif output_file_type not in ["NETCDF_DOUBLE", "NETCDF_FLOAT", "ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"]:
+            elif output_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+                if not getattr(self, "_reading_legacy_param", False):
+                    raise ValueError(
+                        f"output_file_type='{output_file_type}' has been retired in Swiftest v2. "
+                        "Use 'ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT' (or run `swiftest-migrate` to convert legacy .nc runs)."
+                    )
+            elif output_file_type not in ["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"]:
                 if verbose:
                     warnings.warn(
                         f"{output_file_type} is not compatible with Swiftest. Setting to {default_out}",
@@ -1865,13 +1868,6 @@ class Simulation:
                     )
                 output_file_type = "REAL4"
 
-        if HAS_ARROW_STACK and output_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
-            warnings.warn(
-                f"output_file_type='{output_file_type}' is deprecated in favor of the Swiftest v2 "
-                "Arrow IPC format ('ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT') and will be removed in a future release.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
         self.param["OUT_TYPE"] = output_file_type
         if output_file_name is None:
             if is_arrow_type(output_file_type):
@@ -4220,7 +4216,11 @@ class Simulation:
 
         # Set all the Simulation parameters based on values retrieved from the parameter file
         kwargs = {self._param_to_argument[key]: value for key, value in self.param.items() if key in self._param_to_argument}
-        self.set_parameter(**kwargs)
+        self._reading_legacy_param = True
+        try:
+            self.set_parameter(**kwargs)
+        finally:
+            self._reading_legacy_param = False
 
         return
 
@@ -4580,15 +4580,10 @@ class Simulation:
         if verbose:
             print("Reading encounter history file as .encounters")
 
-        if dask:
-            ds = xr.open_mfdataset(enc_file, engine=io.dask_netcdf_engine(), mask_and_scale=False)
-            enc_close = ds._close
+        io._require_legacy_netcdf4(f"Reading legacy encounter file '{enc_file}'")
+        with xr.open_dataset(enc_file, engine="netcdf4", mask_and_scale=False) as ds:
+            ds.load()
             self.encounters = io.process_netcdf_input(ds, self.param)
-        else:
-            enc_close = None
-            with xr.open_dataset(enc_file, mask_and_scale=False) as ds:
-                ds.load()
-                self.encounters = io.process_netcdf_input(ds, self.param)
 
         # Remove any overlapping time values
         tgood, tid = np.unique(self.encounters.time, return_index=True)
@@ -4596,8 +4591,6 @@ class Simulation:
         # Remove any NaN values
         tgood = self.encounters.time.where(~np.isnan(self.encounters.time), drop=True).values
         self.encounters = self.encounters.sel(time=tgood)
-        if enc_close is not None:
-            self.encounters.set_close(enc_close)
 
         return
 
@@ -4626,13 +4619,10 @@ class Simulation:
         if verbose:
             print("Reading collisions history file as .collisions")
 
-        if dask:
-            ds = xr.open_mfdataset(col_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
+        io._require_legacy_netcdf4(f"Reading legacy collision file '{col_file}'")
+        with xr.open_dataset(col_file, engine="netcdf4", mask_and_scale=False) as ds:
+            ds.load()
             self.collisions = io.process_netcdf_input(ds, self.param)
-        else:
-            with xr.open_dataset(col_file, mask_and_scale=False) as ds:
-                ds.load()
-                self.collisions = io.process_netcdf_input(ds, self.param)
 
         return
 
@@ -4660,13 +4650,10 @@ class Simulation:
         if verbose:
             print("Reading ring history file as .ring")
 
-        if dask:
-            ds = xr.open_mfdataset(self.ring_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
+        io._require_legacy_netcdf4(f"Reading legacy ring file '{self.ring_file}'")
+        with xr.open_dataset(self.ring_file, engine="netcdf4", mask_and_scale=False) as ds:
+            ds.load()
             self.ring = io.process_netcdf_input(ds, self.param)
-        else:
-            with xr.open_dataset(self.ring_file, mask_and_scale=False) as ds:
-                ds.load()
-                self.ring = io.process_netcdf_input(ds, self.param)
 
         return
 
@@ -4888,7 +4875,7 @@ class Simulation:
             self._scrub_init_cond()
 
         if codename == "Swiftest":
-            infile_name = Path(self.simdir) / param["NC_IN"]
+            infile_name = Path(self.simdir) / param.get("NC_IN", "init_cond.swiftest")
             if is_arrow_type(self.param["IN_TYPE"]):
                 ring_to_write = self.ring if (self.integrator == "ringmoons" and len(self.ring) > 1) else None
                 param_tmp = param.copy()

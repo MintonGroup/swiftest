@@ -5,13 +5,12 @@ channels:
   - defaults
 
 dependencies:
-  - python>=3.10
+  - python>=3.11
+  - pyarrow>=16.0.0
+  - awkward>=2.6.0
+  - vector>=1.4.0
   - xarray>=2024.10.0
   - scipy
-  - h5py
-  - h5netcdf
-  - dask
-  - distributed
   - bottleneck
   - matplotlib
   - astropy>=6

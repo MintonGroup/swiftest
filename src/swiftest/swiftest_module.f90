@@ -45,7 +45,6 @@ module swiftest
    use collision
    use walltime
    use io_progress_bar
-   use netcdf_io
    use solver
    use laplace_coefficients
    !use advisor_annotate
@@ -53,22 +52,7 @@ module swiftest
    implicit none
    public
 
-   type, extends(netcdf_parameters) :: swiftest_netcdf_parameters
-   contains
-      procedure :: initialize => swiftest_io_netcdf_initialize_output 
-         !! Initialize a set of parameters used to identify a NetCDF output object
-      procedure :: get_valid_masks => swiftest_io_netcdf_get_valid_masks   
-         !! Gets logical masks indicating which bodies are valid pl and tp type at the current time
-      procedure :: open            => swiftest_io_netcdf_open 
-         !! Opens a NetCDF file and does the variable inquiries to activate variable ids
-      procedure :: flush           => swiftest_io_netcdf_flush 
-         !! Flushes a NetCDF file by closing it then opening it again
-   end type swiftest_netcdf_parameters
-
-
    type, extends(base_storage) :: swiftest_storage
-      class(swiftest_netcdf_parameters), allocatable :: nc 
-         !! NetCDF object attached to this storage object
       integer(I8B) :: arrow_frame_count = 0_I8B
          !! Cumulative number of frames written to frames.arrows
       integer(I8B) :: arrow_pl_offset = 0_I8B
@@ -256,10 +240,6 @@ module swiftest
          !! I/O routine for writing out a single frame of time-series data for the central body
       procedure :: read_in         => swiftest_io_read_in_body              
          !! Read in body initial conditions from an ascii file
-      procedure :: write_frame     => swiftest_io_netcdf_write_frame_body   
-         !! I/O routine for writing out a single frame of time-series data for all bodies in the nbody_system in NetCDF format  
-      procedure :: write_info      => swiftest_io_netcdf_write_info_body    
-         !! Dump contents of particle information metadata to file
       procedure :: el2xv           => swiftest_orbel_el2xv_vec              
          !! Convert orbital elements to position and velocity vectors
       procedure :: xv2el           => swiftest_orbel_xv2el_vec              
@@ -364,10 +344,6 @@ module swiftest
          !! Deallocates all allocatables and resets all values to defaults 
       procedure :: read_in      => swiftest_io_read_in_cb            
          !! Read in central body initial conditions from an ASCII file
-      procedure :: write_frame  => swiftest_io_netcdf_write_frame_cb 
-         !! I/O routine for writing out a single frame of time-series data for all bodies in the system in NetCDF format  
-      procedure :: write_info   => swiftest_io_netcdf_write_info_cb  
-         !! Dump contents of particle information metadata to file
    end type swiftest_cb
 
 
@@ -671,20 +647,10 @@ module swiftest
          !! Displays helpful information about the run
       procedure :: dump                    => swiftest_io_dump_system                              
          !! Dump the state of the nbody_system to a file
-      procedure :: get_t0_values           => swiftest_io_netcdf_get_t0_values_system              
-         !! Validates the dump file to check whether the dump file initial conditions duplicate the last frame of the netcdf output.
-      procedure :: read_frame              => swiftest_io_netcdf_read_frame_system                 
-         !! Read in a frame of input data from file
-      procedure :: read_hdr                => swiftest_io_netcdf_read_hdr_system                   
-         !! Read a header for an output frame in NetCDF format
-      procedure :: write_hdr               => swiftest_io_netcdf_write_hdr_system                  
-         !! Write a header for an output frame in NetCDF format
-      procedure :: read_particle_info      => swiftest_io_netcdf_read_particle_info_system         
-         !! Read in particle metadata from file
+      procedure :: get_t0_values           => swiftest_io_get_t0_values_system                     
+         !! Reads initial (t0) conservation reference values on restart
       procedure :: read_in                 => swiftest_io_read_in_system                           
          !! Reads the initial conditions for an nbody system
-      procedure :: write_frame             => swiftest_io_netcdf_write_frame_system                
-         !! Write a frame of input data from file
       procedure :: obl_pot                 => swiftest_obl_pot_system                              
          !! Compute the contribution to the total gravitational potential due solely to the oblateness of the central body
       procedure :: dealloc                 => swiftest_util_dealloc_system                         
@@ -695,8 +661,6 @@ module swiftest
          !! Returns an array of all id values in use in the nbody_system
       procedure :: rescale                 => swiftest_util_rescale_system                         
          !! Rescales the nbody_system into a new set of units
-      procedure :: initialize_output_file  => swiftest_io_initialize_output_file_system                  
-         !! Write a frame of input data from file
       procedure :: initialize              => swiftest_util_setup_initialize_system                
          !! Initialize the nbody_system from input files
       procedure :: init_particle_info      => swiftest_util_setup_initialize_particle_info_system  
@@ -1081,151 +1045,13 @@ module swiftest
             !! Header to print at top of log file
       end subroutine swiftest_io_log_start
 
-      module subroutine swiftest_io_netcdf_flush(self, param)
+      module subroutine swiftest_io_get_t0_values_system(self, param)
          implicit none
-         class(swiftest_netcdf_parameters), intent(inout) :: self  
-            !! Parameters used to identify a particular NetCDF dataset
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters 
-      end subroutine swiftest_io_netcdf_flush
-
-      module subroutine swiftest_io_netcdf_get_t0_values_system(self, nc, param) 
-         implicit none
-         class(swiftest_nbody_system),      intent(inout) :: self  
+         class(swiftest_nbody_system),      intent(inout) :: self
             !! Swiftest nbody system object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc     
-            !! Parameters used to identify a particular NetCDF dataset
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters 
-      end subroutine swiftest_io_netcdf_get_t0_values_system
-
-      module subroutine swiftest_io_netcdf_get_valid_masks(self, plmask, tpmask, plmmask, Gmtiny)
-         implicit none
-         class(swiftest_netcdf_parameters),  intent(inout)          :: self    
-            !! Parameters used to identify a particular NetCDF dataset
-         logical, dimension(:), allocatable, intent(out)            :: plmask  
-            !! Logical mask indicating which bodies are massive bodies
-         logical, dimension(:), allocatable, intent(out)            :: tpmask  
-            !! Logical mask indicating which bodies are test particles
-         logical, dimension(:), allocatable, intent(out), optional  :: plmmask 
-            !! Logical mask indicating which bodies are fully interacting massive bodies
-         real(DP),                           intent(in),  optional  :: Gmtiny  
-            !! The cutoff G*mass between semi-interacting and fully interacting massive bodies
-      end subroutine swiftest_io_netcdf_get_valid_masks
-
-      module subroutine swiftest_io_netcdf_initialize_output(self, param)
-         implicit none
-         class(swiftest_netcdf_parameters), intent(inout) :: self  
-            !! Parameters used to for writing a NetCDF dataset to file
-         class(swiftest_parameters),        intent(in)    :: param 
-            !! Current run configuration parameters 
-      end subroutine swiftest_io_netcdf_initialize_output
-
-      module subroutine swiftest_io_netcdf_open(self, param, readonly)
-         implicit none
-         class(swiftest_netcdf_parameters), intent(inout) :: self     
-            !! Parameters used to identify a particular NetCDF dataset
-         class(swiftest_parameters),        intent(inout) :: param    
+         class(swiftest_parameters),        intent(inout) :: param
             !! Current run configuration parameters
-         logical, optional,                 intent(in)    :: readonly 
-            !! Logical flag indicating that this should be open read only
-      end subroutine swiftest_io_netcdf_open
-
-      module function swiftest_io_netcdf_read_frame_system(self, nc, param) result(ierr)
-         implicit none
-         class(swiftest_nbody_system),      intent(inout) :: self  
-            !! Swiftest nbody_system object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc    
-            !! Parameters used to for reading a NetCDF dataset to file
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters 
-         integer(I4B)                                     :: ierr  
-            !! Error code: returns 0 if the read is successful
-      end function swiftest_io_netcdf_read_frame_system
-
-      module subroutine swiftest_io_netcdf_read_hdr_system(self, nc, param) 
-         implicit none
-         class(swiftest_nbody_system),      intent(inout) :: self  
-            !! Swiftest nbody system object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc    
-            !! Parameters used to for reading a NetCDF dataset to file
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters
-      end subroutine swiftest_io_netcdf_read_hdr_system
-
-      module subroutine swiftest_io_netcdf_read_particle_info_system(self, nc, param, plmask, tpmask)
-         implicit none
-         class(swiftest_nbody_system),      intent(inout) :: self   
-            !! Swiftest nbody system object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc     
-            !! Parameters used to identify a particular NetCDF dataset
-         class(swiftest_parameters),        intent(inout) :: param  
-            !! Current run configuration parameters
-         logical, dimension(:),             intent(in)    :: plmask 
-            !! Logical array indicating which index values belong to massive bodies
-         logical, dimension(:),             intent(in)    :: tpmask 
-            !! Logical array indicating which index values belong to test particles
-      end subroutine swiftest_io_netcdf_read_particle_info_system
-
-      module subroutine swiftest_io_netcdf_write_frame_body(self, nc, param)
-         implicit none
-         class(swiftest_body),              intent(in)    :: self  
-            !! Swiftest base object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc    
-            !! Parameters used to for writing a NetCDF dataset to file
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters 
-      end subroutine swiftest_io_netcdf_write_frame_body
-
-      module subroutine swiftest_io_netcdf_write_frame_cb(self, nc, param)
-         implicit none
-         class(swiftest_cb),                intent(inout)    :: self  
-            !! Swiftest base object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc    
-            !! Parameters used to for writing a NetCDF dataset to file
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters 
-      end subroutine swiftest_io_netcdf_write_frame_cb
-
-      module subroutine swiftest_io_netcdf_write_frame_system(self, nc, param)
-         implicit none
-         class(swiftest_nbody_system),      intent(inout) :: self  
-            !! Swiftest nbody_system object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc    
-            !! Parameters used to for writing a NetCDF dataset to file
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters 
-      end subroutine swiftest_io_netcdf_write_frame_system
-
-      module subroutine swiftest_io_netcdf_write_hdr_system(self, nc, param) 
-         implicit none
-         class(swiftest_nbody_system),      intent(in)    :: self  
-            !! Swiftest nbody system object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc    
-            !! Parameters used to for writing a NetCDF dataset to file
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters
-      end subroutine swiftest_io_netcdf_write_hdr_system
-
-      module subroutine swiftest_io_netcdf_write_info_body(self, nc, param)
-         implicit none
-         class(swiftest_body),              intent(in)    :: self  
-            !! Swiftest particle object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc    
-            !! Parameters used to identify a particular NetCDF dataset
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters
-      end subroutine swiftest_io_netcdf_write_info_body
-
-      module subroutine swiftest_io_netcdf_write_info_cb(self, nc, param)
-         implicit none
-         class(swiftest_cb),                intent(in)    :: self  
-            !! Swiftest particle object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc    
-            !! Parameters used to identify a particular NetCDF dataset
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters
-      end subroutine swiftest_io_netcdf_write_info_cb
+      end subroutine swiftest_io_get_t0_values_system
 
       module subroutine swiftest_io_remove_nul_char(string)
          implicit none
@@ -1378,11 +1204,9 @@ module swiftest
             !! Parameter input file name (i.e. param.in)
       end subroutine swiftest_io_read_in_param
 
-      module subroutine swiftest_io_read_in_system(self, nc, param)
+      module subroutine swiftest_io_read_in_system(self, param)
          implicit none
          class(swiftest_nbody_system),      intent(inout) :: self
-         class(swiftest_netcdf_parameters), intent(inout) :: nc     
-            !! Parameters used to identify a particular NetCDF dataset
          class(swiftest_parameters),        intent(inout) :: param
       end subroutine swiftest_io_read_in_system
 
@@ -1411,16 +1235,6 @@ module swiftest
          character(*), intent(inout) :: string 
             !! String to make upper case
       end subroutine swiftest_io_toupper
-
-      module subroutine swiftest_io_initialize_output_file_system(self, nc, param)
-         implicit none
-         class(swiftest_nbody_system),      intent(inout) :: self   
-            !! Swiftest nbody_system object
-         class(swiftest_netcdf_parameters), intent(inout) :: nc     
-            !! Parameters used to identify a particular NetCDF dataset
-         class(swiftest_parameters),        intent(inout) :: param 
-            !! Current run configuration parameters 
-      end subroutine swiftest_io_initialize_output_file_system
 
       module subroutine swiftest_kick_getacch_int_pl(self, param)
          implicit none

@@ -161,11 +161,10 @@ def test_fortran_arrow_ipc_bidirectional_roundtrip(tmp_path: Path):
 
 
 @pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba"])
-@pytest.mark.parametrize("out_type", ["ARROW", "ARROW_FLOAT"])
-def test_fortran_arrow_matches_netcdf_across_integrators(tmp_path: Path, integrator: str, out_type: str):
-    """Verify WHM, RMVS, HELIO, and SyMBA produce identical trajectories in Arrow IPC and NetCDF4."""
-    nc_dir = tmp_path / f"nc_{integrator}_{out_type}"
-    ar_dir = tmp_path / f"ar_{integrator}_{out_type}"
+def test_fortran_arrow_integrators_and_precision_parity(tmp_path: Path, integrator: str):
+    """Verify WHM, RMVS, HELIO, and SyMBA produce consistent Arrow IPC outputs in float64 (ARROW) and float32 (ARROW_FLOAT)."""
+    f64_dir = tmp_path / f"f64_{integrator}"
+    f32_dir = tmp_path / f"f32_{integrator}"
 
     common_kwargs = dict(
         integrator=integrator,
@@ -179,15 +178,16 @@ def test_fortran_arrow_matches_netcdf_across_integrators(tmp_path: Path, integra
         rotation=(integrator == "symba"),
     )
 
-    sim_nc = swiftest.Simulation(
-        simdir=nc_dir,
-        init_cond_file_type="NETCDF_DOUBLE",
-        output_file_type="NETCDF_DOUBLE",
+    sim_f64 = swiftest.Simulation(
+        simdir=f64_dir,
+        init_cond_file_type="ARROW",
+        output_file_type="ARROW",
+        output_format="XVEL",
         **common_kwargs,
     )
-    sim_nc.clean()
-    sim_nc.add_solar_system_body("Sun")
-    sim_nc.add_body(
+    sim_f64.clean()
+    sim_f64.add_solar_system_body("Sun")
+    sim_f64.add_body(
         name=["Planet1", "Planet2"],
         a=[1.0, 2.2],
         e=[0.05, 0.08],
@@ -200,7 +200,7 @@ def test_fortran_arrow_matches_netcdf_across_integrators(tmp_path: Path, integra
         rot=[[0.0, 0.0, 100.0], [0.0, 0.0, 50.0]],
         Ip=[[0.4, 0.4, 0.4], [0.4, 0.4, 0.4]],
     )
-    sim_nc.add_body(
+    sim_f64.add_body(
         name=["TP1", "TP2"],
         a=[1.5, 3.0],
         e=[0.1, 0.05],
@@ -209,63 +209,69 @@ def test_fortran_arrow_matches_netcdf_across_integrators(tmp_path: Path, integra
         omega=[45.0, 90.0],
         capm=[0.0, 180.0],
     )
-    sim_nc.save()
-    shutil.copytree(nc_dir, ar_dir)
+    sim_f64.save()
+    shutil.copytree(f64_dir, f32_dir)
 
-    # Run NetCDF reference
-    sim_nc.run(verbose=False)
+    sim_f64.run(verbose=False)
 
-    # Patch param.in in ar_dir to write Arrow dataset directory
     _patch_param_file(
-        ar_dir / "param.in",
+        f32_dir / "param.in",
         {
-            "OUT_TYPE": out_type,
+            "OUT_TYPE": "ARROW_FLOAT",
             "OUT_FORM": "XVEL",
             "BIN_OUT": "data.swiftest",
         },
     )
-    with chdir(ar_dir):
+    with chdir(f32_dir):
         driver(integrator, "param.in", "QUIET")
 
-    ds_dir = ar_dir / "data.swiftest"
-    assert (ds_dir / "metadata.json").exists()
-    meta = json.loads((ds_dir / "metadata.json").read_text())
-    assert meta["format_version"] == 2
-    assert meta["out_type"] == out_type
+    for ds_parent, expected_out_type in ((f64_dir, "ARROW"), (f32_dir, "ARROW_FLOAT")):
+        ds_dir = ds_parent / "data.swiftest"
+        assert (ds_dir / "metadata.json").exists()
+        meta = json.loads((ds_dir / "metadata.json").read_text())
+        assert meta["format_version"] == 2
+        assert meta["out_type"] == expected_out_type
 
-    frames_tbl = _read_arrow_table(ds_dir / "frames.arrows")
-    pl_tbl = _read_arrow_table(ds_dir / "pl_states.arrows")
-    tp_tbl = _read_arrow_table(ds_dir / "tp_states.arrows")
-    bodies_tbl = _read_arrow_table(ds_dir / "bodies.arrows")
+    f64_frames = _read_arrow_table(f64_dir / "data.swiftest" / "frames.arrows")
+    f64_pl = _read_arrow_table(f64_dir / "data.swiftest" / "pl_states.arrows")
+    f64_tp = _read_arrow_table(f64_dir / "data.swiftest" / "tp_states.arrows")
+    f64_bodies = _read_arrow_table(f64_dir / "data.swiftest" / "bodies.arrows")
 
-    times_nc = sim_nc.data["time"].values
-    times_ar = frames_tbl["time"].to_numpy()
-    rtol = 1e-6 if out_type == "ARROW_FLOAT" else 1e-13
-    atol = 1e-6 if out_type == "ARROW_FLOAT" else 1e-14
-    np.testing.assert_allclose(times_ar, times_nc, rtol=rtol, atol=atol)
+    f32_frames = _read_arrow_table(f32_dir / "data.swiftest" / "frames.arrows")
+    f32_pl = _read_arrow_table(f32_dir / "data.swiftest" / "pl_states.arrows")
+    f32_tp = _read_arrow_table(f32_dir / "data.swiftest" / "tp_states.arrows")
+    f32_bodies = _read_arrow_table(f32_dir / "data.swiftest" / "bodies.arrows")
 
-    nframes = len(times_ar)
-    assert frames_tbl["npl"].to_pylist() == [2] * nframes
-    assert frames_tbl["ntp"].to_pylist() == [2] * nframes
-    assert pl_tbl.num_rows == 2 * nframes
-    assert tp_tbl.num_rows == 2 * nframes
-    assert bodies_tbl.num_rows == 5  # Sun + 2 pl + 2 tp
+    times_f64 = f64_frames["time"].to_numpy()
+    times_f32 = f32_frames["time"].to_numpy()
+    np.testing.assert_allclose(times_f32, times_f64, rtol=1e-6, atol=1e-6)
 
-    # Check CSR offsets + final frame Cartesian coordinates match NetCDF
-    pl_ak = ak.unflatten(ak.from_arrow(pl_tbl), frames_tbl["npl"].to_numpy())
-    tp_ak = ak.unflatten(ak.from_arrow(tp_tbl), frames_tbl["ntp"].to_numpy())
-    rh_nc_pl1 = sim_nc.data["rh"].sel(name="Planet1").isel(time=-1).values
-    rh_ar_pl1 = ak.to_numpy(pl_ak[-1, 0]["rh"])
-    np.testing.assert_allclose(rh_ar_pl1, rh_nc_pl1, rtol=rtol, atol=atol)
+    nframes = len(times_f64)
+    assert nframes == 11
+    assert f64_frames["npl"].to_pylist() == [2] * nframes
+    assert f64_frames["ntp"].to_pylist() == [2] * nframes
+    assert f64_pl.num_rows == 2 * nframes
+    assert f64_tp.num_rows == 2 * nframes
+    assert f64_bodies.num_rows == 5  # Sun + 2 pl + 2 tp
+    assert f32_bodies.num_rows == 5
 
-    rh_nc_tp2 = sim_nc.data["rh"].sel(name="TP2").isel(time=-1).values
-    rh_ar_tp2 = ak.to_numpy(tp_ak[-1, 1]["rh"])
-    np.testing.assert_allclose(rh_ar_tp2, rh_nc_tp2, rtol=rtol, atol=atol)
+    pl64 = ak.unflatten(ak.from_arrow(f64_pl), f64_frames["npl"].to_numpy())
+    tp64 = ak.unflatten(ak.from_arrow(f64_tp), f64_frames["ntp"].to_numpy())
+    pl32 = ak.unflatten(ak.from_arrow(f32_pl), f32_frames["npl"].to_numpy())
+    tp32 = ak.unflatten(ak.from_arrow(f32_tp), f32_frames["ntp"].to_numpy())
 
-    if out_type == "ARROW":
-        # Verify param.restart.in switched IN_TYPE to ARROW
-        restart_txt = (ar_dir / "param.restart.in").read_text()
-        assert "IN_TYPE" in restart_txt and "ARROW" in restart_txt
+    np.testing.assert_allclose(ak.to_numpy(pl32[-1, 0]["rh"]), ak.to_numpy(pl64[-1, 0]["rh"]), rtol=1e-6, atol=1e-6)
+    np.testing.assert_allclose(ak.to_numpy(tp32[-1, 1]["rh"]), ak.to_numpy(tp64[-1, 1]["rh"]), rtol=1e-6, atol=1e-6)
+
+    if integrator == "symba":
+        te = f64_frames["TE"].to_numpy()
+        assert np.all(np.isfinite(te))
+        assert abs((te[-1] - te[0]) / te[0]) < 1e-4
+
+    # Verify param.restart.in uses ARROW
+    restart_txt = (f64_dir / "param.restart.in").read_text()
+    assert "IN_TYPE" in restart_txt and "ARROW" in restart_txt
+    sim_f64.close()
 
 
 def test_fortran_arrow_bitwise_exact_restart_and_midbatch_rewind(tmp_path: Path):

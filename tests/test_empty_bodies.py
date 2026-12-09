@@ -125,9 +125,7 @@ class TestEmptyBodies(unittest.TestCase):
             rh_final = sim.data.sel(name=esc_name).isel(time=-1).rh.values
             self.assertTrue(np.all(np.isnan(rh_final)), msg=f"{esc_name} should be inactive at final step")
 
-        # Release cached NetCDF handles before restarting in-place on data.nc
-        for key in list(xr.backends.file_manager.FILE_CACHE):
-            xr.backends.file_manager.FILE_CACHE.pop(key).close()
+        sim.close()
 
         # Restart from the saved output where all test particles are inactive (ntp == 0) and integrate further
         sim_restart = swiftest.Simulation(

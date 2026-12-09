@@ -482,16 +482,14 @@ contains
         class is (ringmoons_cb)
         associate(nbody_system => self, ring=>self%ring, seed=>self%seed)
             call symba_util_setup_initialize_system(nbody_system, system_history, param)
-            if (swiftest_arrow_is_arrow_type(param%in_type)) then
-                call swiftest_arrow_read_ring_and_seed(ring, seed, self%t, param%nc_in, param, self%body_registry)
-            else
-                ring%nc%file_name = param%ring_file
-                call ring%read_frame(self%t,param)
-                call seed%read_frame(self%t,system_history%nc,param)
+            if (.not. swiftest_arrow_is_arrow_type(param%in_type)) then
+                write(*,*) trim(adjustl(param%in_type)), " is not supported for RINGMOONS (use ARROW)"
+                call base_util_exit(FAILURE, param%display_unit)
             end if
+            call swiftest_arrow_read_ring_and_seed(ring, seed, self%t, param%nc_in, param, self%body_registry)
             call ring%reset(seed,cb,param)
             if (param%lrestart) call ring%update(cb, param)
-            if (swiftest_arrow_is_arrow_type(param%out_type) .and. .not. param%lrestart) then
+            if (.not. param%lrestart) then
                 call swiftest_arrow_initialize_ring_output(ring, param)
             end if
         end associate

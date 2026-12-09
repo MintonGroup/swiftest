@@ -45,6 +45,17 @@ _NF90_FILL_INT_THRESHOLD = -2147483640  # NetCDF-C NF90_FILL_INT == -2147483647
 _SKIP_WALK_DIRS = {".git", "__pycache__", "data.swiftest", "init_cond.swiftest", ".venv", "node_modules"}
 
 
+def _import_netcdf4() -> Any:
+    try:
+        import netCDF4
+    except ImportError as exc:
+        raise ImportError(
+            "Migrating legacy NetCDF4 (.nc) simulations requires the optional 'legacy' extra "
+            '(NetCDF4 has been retired from Swiftest core). Install it with: pip install "swiftest[legacy]".'
+        ) from exc
+    return netCDF4
+
+
 def _format_bytes(nbytes: int) -> str:
     value = float(nbytes)
     for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -354,7 +365,7 @@ def _infer_target_arrow_type(
     if up == "NETCDF_DOUBLE":
         return "ARROW"
     if nc_path is not None and nc_path.is_file():
-        import netCDF4
+        netCDF4 = _import_netcdf4()
 
         with netCDF4.Dataset(nc_path, "r") as nc:
             for probe in ("rh", "Gmass", "time"):
@@ -413,7 +424,7 @@ def _migrate_collisions_nc(
     Returns ``(n_collisions, origin_cid_by_id, parent_by_id, discard_cid_by_id)`` so legacy
     collisional genealogy can be populated in ``bodies.arrows``.
     """
-    import netCDF4
+    netCDF4 = _import_netcdf4()
 
     origin_cid_by_id: dict[int, int] = {}
     parent_by_id: dict[int, int] = {}
@@ -728,7 +739,7 @@ def _migrate_encounters_nc(
     batch_frames: int = 128,
 ) -> int:
     """Stream ``encounters.nc`` into ``encounter_frames.arrows`` + ``encounter_{pl,tp}_states.arrows``."""
-    import netCDF4
+    netCDF4 = _import_netcdf4()
 
     v3_type = pa.list_(ftype, 3)
 
@@ -912,7 +923,7 @@ def _migrate_ring_nc(
     batch_frames: int = 128,
 ) -> int:
     """Stream ``ring.nc`` into ``ring_states.arrows`` (``FixedSizeList[nbins]``)."""
-    import netCDF4
+    netCDF4 = _import_netcdf4()
 
     with netCDF4.Dataset(ring_nc, "r") as nc:
         nc.set_auto_mask(False)
@@ -1020,7 +1031,7 @@ def _migrate_data_nc(
     batch_frames: int = 128,
 ) -> dict[str, int]:
     """Stream a legacy ``data.nc`` (plus optional companion ``.nc`` files) into a Swiftest v2 Arrow dataset directory."""
-    import netCDF4
+    netCDF4 = _import_netcdf4()
 
     is_f32 = out_type == "ARROW_FLOAT"
     ftype = pa.float32() if is_f32 else pa.float64()
@@ -1762,7 +1773,7 @@ def _verify_migrated_dataset(
     out_type: str,
 ) -> None:
     """Verify migrated Arrow datasets match the source NetCDF4 files on frame counts, timestamps, and sample kinematics."""
-    import netCDF4
+    netCDF4 = _import_netcdf4()
 
     rtol = 1e-5 if out_type == "ARROW_FLOAT" else 1e-11
     atol = 1e-6 if out_type == "ARROW_FLOAT" else 1e-13

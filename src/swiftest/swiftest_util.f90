@@ -827,7 +827,6 @@ contains
       ! Arguments
       class(swiftest_storage), intent(inout) :: self !! Swiftest storage object
 
-      if (allocated(self%nc)) deallocate(self%nc)
       self%arrow_frame_count = 0_I8B
       self%arrow_pl_offset = 0_I8B
       self%arrow_tp_offset = 0_I8B
@@ -2944,10 +2943,9 @@ contains
       end if
       allocate(swiftest_storage :: system_history)
       call system_history%setup(param%dump_cadence)
-      allocate(swiftest_netcdf_parameters :: system_history%nc)
 
-      associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp, nc => system_history%nc)
-         call nbody_system%read_in(nc, param)
+      associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp)
+         call nbody_system%read_in(param)
          call nbody_system%validate_ids(param)
          call nbody_system%set_msys()
          call pl%set_mu(cb) 
@@ -2972,46 +2970,11 @@ contains
          allocate(collision_basic :: nbody_system%collider)
          call nbody_system%collider%setup(nbody_system, param)
 
-         if (swiftest_arrow_is_arrow_type(param%out_type)) then
-            if (param%lenc_save_trajectory .or. param%lenc_save_closest) then
-               allocate(nbody_system%encounter_history, source=encounter_history)
-            end if
-            allocate(nbody_system%collision_history, source=collision_history)
-            call swiftest_arrow_initialize_output(nbody_system, system_history, param)
-         else
-            ! Write initial conditions to NetCDF file
-            nc%file_name = param%outfile
-            call nbody_system%initialize_output_file(nc, param)
-            call nc%close()
-
-            if (param%lenc_save_trajectory .or. param%lenc_save_closest) then
-               allocate(encounter_netcdf_parameters :: encounter_history%nc)
-               select type(nc => encounter_history%nc)
-               class is (encounter_netcdf_parameters)
-                  nc%file_name = ENCOUNTER_OUTFILE
-                  if (.not.param%lrestart) then
-                     call nc%initialize(param)
-                     call nc%close()
-                  end if
-               end select
-               allocate(nbody_system%encounter_history, source=encounter_history)
-            end if
-
-            allocate(collision_netcdf_parameters :: collision_history%nc)
-            select type(nc => collision_history%nc)
-            class is (collision_netcdf_parameters)
-               nc%file_name = COLLISION_OUTFILE
-               if (param%lrestart) then
-                  call nc%open(param) ! This will find the nc%max_idslot variable
-               else
-                  call nc%initialize(param)
-               end if
-               call nc%close()
-               nbody_system%collider%maxid_collision = nc%max_idslot
-            end select
-
-            allocate(nbody_system%collision_history, source=collision_history)
+         if (param%lenc_save_trajectory .or. param%lenc_save_closest) then
+            allocate(nbody_system%encounter_history, source=encounter_history)
          end if
+         allocate(nbody_system%collision_history, source=collision_history)
+         call swiftest_arrow_initialize_output(nbody_system, system_history, param)
 
       end associate
 

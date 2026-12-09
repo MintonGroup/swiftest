@@ -29,7 +29,7 @@ ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     MESSAGE(STATUS "Using GNU compiler. Searching for OpenCoarrays library")
     IF (NOT OpenCoarrays_DIR)
         IF (DEFINED ENV{OpenCoarrays_DIR}) 
-            SET(OpenCoarrays_DIR "$ENV{OpenCoarrays_DIR}" CACHE PATH "Location of provided netCDF-FortranConfig.cmake file")
+            SET(OpenCoarrays_DIR "$ENV{OpenCoarrays_DIR}" CACHE PATH "Location of provided OpenCoarraysConfig.cmake file")
         ENDIF()
     ENDIF()
     FIND_PATH(COARRAY_INCLUDE_DIR 
