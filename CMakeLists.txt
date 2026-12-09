@@ -192,6 +192,11 @@ IF (CMAKE_SYSTEM_NAME STREQUAL "Windows")
     ENDIF()
 ENDIF()
 
+IF (APPLE)
+    # Reserve Mach-O header padding so install_name_tool / delocate can rewrite @rpath load commands cleanly.
+    ADD_LINK_OPTIONS(-Wl,-headerpad_max_install_names)
+ENDIF()
+
 MESSAGE(STATUS "INSTALL_BINDIR: ${INSTALL_BINDIR}")
 MESSAGE(STATUS "INSTALL_LIBDIR: ${INSTALL_LIBDIR}")
 MESSAGE(STATUS "INSTALL_INCLUDEDIR: ${INSTALL_INCLUDEDIR}")
