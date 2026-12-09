@@ -86,7 +86,12 @@ static int truncate64(FILE* fp, int64_t new_size) {
     return -1;
   }
 #if defined(_WIN32)
-  return (_chsize_s(_fileno(fp), new_size) == 0) ? 0 : -1;
+  errno_t err = _chsize_s(_fileno(fp), new_size);
+  if (err != 0) {
+    errno = (int)err;
+    return -1;
+  }
+  return 0;
 #else
   return ftruncate(fileno(fp), (off_t)new_size);
 #endif
@@ -101,10 +106,17 @@ static int make_single_dir(const char* path) {
   if (rc == 0 || errno == EEXIST) {
     return 0;
   }
+#if defined(_WIN32)
+  struct _stat64 st;
+  if (_stat64(path, &st) == 0 && (st.st_mode & _S_IFDIR)) {
+    return 0;
+  }
+#else
   struct stat st;
   if (stat(path, &st) == 0 && (st.st_mode & S_IFDIR)) {
     return 0;
   }
+#endif
   return -1;
 }
 
@@ -120,9 +132,21 @@ int32_t swiftest_arrow_mkdir_p(const char* dirpath) {
     return -1;
   }
   memcpy(tmp, dirpath, len + 1);
+  while (len > 1 && (tmp[len - 1] == '/' || tmp[len - 1] == '\\')) {
+#if defined(_WIN32)
+    if (len == 3 && tmp[1] == ':') {
+      break;
+    }
+#endif
+    tmp[len - 1] = '\0';
+    len--;
+  }
 
   for (size_t i = 1; i < len; i++) {
     if (tmp[i] == '/' || tmp[i] == '\\') {
+      if (tmp[i - 1] == '/' || tmp[i - 1] == '\\') {
+        continue;
+      }
 #if defined(_WIN32)
       if (i == 2 && tmp[1] == ':') {
         continue;
@@ -292,6 +316,7 @@ struct SwiftestBatchBlock {
 static int scan_ipc_stream(FILE* fp, struct ArrowSchema* schema_out,
                            struct SwiftestBatchBlock** blocks_out,
                            int64_t* nbatches_out, int64_t* valid_end_offset_out,
+                           int64_t* file_size_out, int* has_clean_eos_out,
                            int64_t max_batches_to_keep) {
   if (seek64(fp, 0, SEEK_END) != 0) {
     set_error("scan_ipc_stream: seek to end failed");
@@ -330,6 +355,7 @@ static int scan_ipc_stream(FILE* fp, struct ArrowSchema* schema_out,
   }
 
   int has_schema = 0;
+  int has_clean_eos = 0;
   int64_t valid_end = 0;
 
   while (valid_end + 8 <= file_size) {
@@ -350,6 +376,7 @@ static int scan_ipc_stream(FILE* fp, struct ArrowSchema* schema_out,
     ArrowErrorCode rc = ArrowIpcDecoderPeekHeader(&decoder, prefix_view, &prefix_size, &err);
     if (rc == ENODATA) {
       /* Clean 8-byte EOS marker reached */
+      has_clean_eos = 1;
       break;
     }
     if (rc != NANOARROW_OK && rc != ESPIPE) {
@@ -465,6 +492,13 @@ static int scan_ipc_stream(FILE* fp, struct ArrowSchema* schema_out,
   if (valid_end_offset_out != NULL) {
     *valid_end_offset_out = valid_end;
   }
+  if (file_size_out != NULL) {
+    *file_size_out = file_size;
+  }
+  if (has_clean_eos_out != NULL) {
+    *has_clean_eos_out = has_clean_eos;
+  }
+  clearerr(fp);
   return 0;
 }
 
@@ -555,17 +589,33 @@ int32_t swiftest_arrow_writer_open(const char* filepath, void* schema_handle,
       need_new_file = 1;
     } else {
       int64_t valid_end = 0;
-      if (scan_ipc_stream(probe, NULL, NULL, NULL, &valid_end, -1) != 0) {
+      int64_t file_size = 0;
+      int has_clean_eos = 0;
+      if (scan_ipc_stream(probe, NULL, NULL, NULL, &valid_end, &file_size, &has_clean_eos,
+                          -1) != 0) {
         fclose(probe);
         goto fail;
       }
-      /* Strip trailing EOS (or any torn bytes past last complete batch) and write fresh EOS */
-      if (truncate64(probe, valid_end) != 0 || seek64(probe, valid_end, SEEK_SET) != 0 ||
-          write_all_bytes(probe, kArrowEosBytes, 8) != 0 || fflush(probe) != 0 ||
-          seek64(probe, valid_end, SEEK_SET) != 0) {
-        fclose(probe);
-        set_error("swiftest_arrow_writer_open: failed positioning append stream '%s'", filepath);
-        goto fail;
+      if (has_clean_eos && file_size == valid_end + 8) {
+        /* Stream already ends cleanly with 8-byte EOS: seek to overwrite EOS on next batch
+         * without shrinking the file (avoids Windows ERROR_USER_MAPPED_FILE when mmap is open). */
+        if (seek64(probe, valid_end, SEEK_SET) != 0) {
+          set_error("swiftest_arrow_writer_open: seek failed on '%s' (errno=%d)", filepath,
+                    errno);
+          fclose(probe);
+          goto fail;
+        }
+      } else {
+        /* Heal torn trailing bytes: write clean EOS at valid_end and truncate to valid_end + 8 */
+        if (seek64(probe, valid_end, SEEK_SET) != 0 ||
+            write_all_bytes(probe, kArrowEosBytes, 8) != 0 || fflush(probe) != 0 ||
+            truncate64(probe, valid_end + 8) != 0 ||
+            seek64(probe, valid_end, SEEK_SET) != 0) {
+          set_error("swiftest_arrow_writer_open: failed healing append stream '%s' (errno=%d)",
+                    filepath, errno);
+          fclose(probe);
+          goto fail;
+        }
       }
       w->fp = probe;
     }
@@ -588,7 +638,8 @@ int32_t swiftest_arrow_writer_open(const char* filepath, void* schema_handle,
     if (write_all_bytes(w->fp, w->msg_buf.data, w->msg_buf.size_bytes) != 0 ||
         write_all_bytes(w->fp, kArrowEosBytes, 8) != 0 || fflush(w->fp) != 0 ||
         seek64(w->fp, after_schema, SEEK_SET) != 0) {
-      set_error("swiftest_arrow_writer_open: failed writing schema to '%s'", filepath);
+      set_error("swiftest_arrow_writer_open: failed writing schema to '%s' (errno=%d)",
+                filepath, errno);
       goto fail;
     }
   }
@@ -597,6 +648,10 @@ int32_t swiftest_arrow_writer_open(const char* filepath, void* schema_handle,
   return 0;
 
 fail:
+  if (w->fp != NULL) {
+    fclose(w->fp);
+    w->fp = NULL;
+  }
   swiftest_arrow_writer_close(w);
   return -1;
 }
@@ -888,15 +943,22 @@ int32_t swiftest_arrow_stream_truncate_batches(const char* filepath,
     return -1;
   }
   int64_t valid_end = 0;
-  if (scan_ipc_stream(fp, NULL, NULL, NULL, &valid_end, keep_nbatches) != 0) {
+  int64_t file_size = 0;
+  int has_clean_eos = 0;
+  if (scan_ipc_stream(fp, NULL, NULL, NULL, &valid_end, &file_size, &has_clean_eos,
+                      keep_nbatches) != 0) {
     fclose(fp);
     return -1;
   }
-  if (truncate64(fp, valid_end) != 0 || seek64(fp, valid_end, SEEK_SET) != 0 ||
-      write_all_bytes(fp, kArrowEosBytes, 8) != 0 || fflush(fp) != 0) {
-    fclose(fp);
-    set_error("swiftest_arrow_stream_truncate_batches: truncate failed on '%s'", filepath);
-    return -1;
+  if (!(has_clean_eos && file_size == valid_end + 8)) {
+    if (seek64(fp, valid_end, SEEK_SET) != 0 ||
+        write_all_bytes(fp, kArrowEosBytes, 8) != 0 || fflush(fp) != 0 ||
+        truncate64(fp, valid_end + 8) != 0) {
+      set_error("swiftest_arrow_stream_truncate_batches: truncate failed on '%s' (errno=%d)",
+                filepath, errno);
+      fclose(fp);
+      return -1;
+    }
   }
   fclose(fp);
   return 0;
@@ -995,7 +1057,7 @@ int32_t swiftest_arrow_reader_open(const char* filepath, void** out_reader_handl
     return -1;
   }
 
-  if (scan_ipc_stream(r->fp, &r->schema, &r->blocks, &r->nbatches, NULL, -1) != 0) {
+  if (scan_ipc_stream(r->fp, &r->schema, &r->blocks, &r->nbatches, NULL, NULL, NULL, -1) != 0) {
     swiftest_arrow_reader_close(r);
     return -1;
   }

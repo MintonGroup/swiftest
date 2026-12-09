@@ -27,8 +27,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/misc/lambda_function_module.f90
             ${SRC}/misc/solver_module.f90
             ${SRC}/misc/laplace_coefficient_module.f90
-            ${SRC}/netcdf_io/netcdf_io_implementations.f90
-            ${SRC}/arrow_io/arrow_io_implementations.f90  
+            ${SRC}/netcdf_io/netcdf_io_implementations.f90  
             ${SRC}/operator/operator_module.f90
             ${SRC}/operator/operator_cross.f90
             ${SRC}/operator/operator_mag.f90

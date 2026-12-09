@@ -6,6 +6,7 @@ Swiftest is free software: you can redistribute it and/or modify it under the te
 as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 """
 
+import gc
 from pathlib import Path
 
 import numpy as np
@@ -33,9 +34,10 @@ def test_fortran_arrow_ipc_bidirectional_roundtrip(tmp_path: Path):
     End-to-end verification of Milestone 2.1 (Issue #125):
     1. Fortran writes ragged multi-frame Arrow IPC streams (frames.arrows, pl_states.arrows, 0-row tp_states.arrows).
     2. Python memory-maps the streams with zero copy via PyArrow into Scikit-HEP Awkward Array + Vector3D,
-       unflattens active particles per frame (0% NaNs), and computes vectorized 3D cross products (r x v).
-    3. Fortran reopens pl_states.arrows in APPEND mode, writes 2 additional batches, truncates the trailing batch,
-       and seeks directly in O(1) to Batch 2 to verify bitwise-exact RESTART readback.
+       unflattens active particles per frame (0% NaNs), computes vectorized 3D cross products (r x v),
+       and verifies live non-shrinking Fortran APPEND works even while OS mmap views remain open.
+    3. After releasing mmap views (required by Windows NT before file truncation), Fortran heals a torn tail,
+       writes a transient 3rd batch, truncates to 2 batches, and O(1)-seeks Batch 2 for bitwise-exact RESTART readback.
     4. Python writes py_init_cond.arrows via pyarrow.ipc and Fortran reads it back alongside float32 round-trip checks.
     """
     # Step 1: Fortran creates data.swiftest/*.arrows and writes Batch 1
@@ -70,26 +72,33 @@ def test_fortran_arrow_ipc_bidirectional_roundtrip(tmp_path: Path):
         assert np.isclose(float(h_vec[0, 0].z), 6.28, atol=1e-12)
         assert np.isclose(float(h_vec[1, 0].z), 6.28, atol=1e-12)
 
+        # Live non-shrinking Fortran APPEND succeeds even while OS mmap views remain open
+        assert _arrow_io_selftest(str(tmp_path), 2) == 0
+
     # Verify 0-row test-particle batch reads cleanly
     with pa.memory_map(str(tp_path), "r") as mmap_tp:
         tp_tbl = pa_ipc.open_stream(mmap_tp).read_all()
         assert tp_tbl.num_rows == 0
 
+    # Release zero-copy mmap buffer references before truncating pl_states.arrows (Windows NT MmCanFileBeTruncated)
+    del frames_tbl, pl_tbl, frames_ak, pl_flat, pl_by_frame, rh_vec, vh_vec, h_vec, tp_tbl
+    gc.collect()
+
     # Simulate an interrupted/torn trailing write before reopening in APPEND mode
     with pl_path.open("ab") as torn:
         torn.write(b"\xff\xff\xff\xff\x90\x00\x00\x00partial_torn_flatbuffer_bytes")
 
-    # Step 3: Fortran APPEND heals torn tail, writes Batches 2 & 3, truncates to 2 batches, and O(1)-seeks Batch 2
-    rc_append = _arrow_io_selftest(str(tmp_path), 2)
-    assert rc_append == 0, f"Fortran append/truncate/seek selftest failed with code {rc_append}"
+    # Step 3: Fortran APPEND heals torn tail, writes transient Batch 3, truncates to 2 batches, and O(1)-seeks Batch 2
+    assert _arrow_io_selftest(str(tmp_path), 3) == 0
 
     with pa.memory_map(str(pl_path), "r") as mmap_pl2:
-        reader = pa_ipc.open_stream(mmap_pl2)
-        batches = list(reader)
+        batches = list(pa_ipc.open_stream(mmap_pl2))
         assert len(batches) == 2
         assert batches[0].num_rows == 5
         assert batches[1].num_rows == 2
         assert batches[1]["name"].to_pylist() == ["Target", "Newbody0000004"]
+        del batches
+    gc.collect()
 
     # Step 4: Python -> Fortran IPC stream readback + Fortran float32 downcast/upcast round-trip
     py_schema = pa.schema(
@@ -114,5 +123,4 @@ def test_fortran_arrow_ipc_bidirectional_roundtrip(tmp_path: Path):
     with pa.OSFile(str(py_ic_path), "wb") as sink, pa_ipc.new_stream(sink, py_schema) as writer:
         writer.write_batch(py_batch)
 
-    rc_py2f = _arrow_io_selftest(str(tmp_path), 3)
-    assert rc_py2f == 0, f"Python->Fortran IPC readback / float32 selftest failed with code {rc_py2f}"
+    assert _arrow_io_selftest(str(tmp_path), 4) == 0
