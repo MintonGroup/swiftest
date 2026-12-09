@@ -1,46 +1,56 @@
-# cython: language_level=3, c_string_type=unicode, c_string_encoding=ascii
+# cython: language_level=3, freethreading_compatible=True
 cimport cython
-cimport numpy as cnp
 import numpy as np
-import warnings
+import threading
 import traceback
+import warnings
 
-# Define this macro to use the NumPy C API version compatible with the build system's numpy version
-cnp.import_array()
+# swiftest_driver mutates process-wide Fortran module state, OpenMP thread counts,
+# fixed Fortran I/O unit numbers, CWD-relative paths, and non-threadsafe HDF5/NetCDF4 state.
+_driver_lock = threading.Lock()
 
 cdef extern from "core.h":
-    void bindings_c_driver(char* integrator, char* param_file_name, char* display_style) nogil
-    void bindings_orbel_el2xv(int nbody, double *mu, double *a, double *e, double *inc, double *capom, double *omega, double *capm, double *rx, double *ry, double *rz, double *vx, double *vy, double *vz) nogil
-    void bindings_orbel_xv2el(int nbody, double *mu, double *rx, double *ry, double *rz, double *vx, double *vy, double *vz, double *a, double *e, double *inc, double *capom, double *omega, double *capm, double *varpi, double *lam, double *f, double *cape, double *capf) nogil
+    void bindings_c_driver(const char* integrator, const char* param_file_name, const char* display_style) nogil
+    void bindings_orbel_el2xv(
+        int nbody,
+        const double *mu, const double *a, const double *e, const double *inc,
+        const double *capom, const double *omega, const double *capm,
+        double *rx, double *ry, double *rz, double *vx, double *vy, double *vz,
+    ) nogil
+    void bindings_orbel_xv2el(
+        int nbody,
+        const double *mu,
+        const double *rx, const double *ry, const double *rz,
+        const double *vx, const double *vy, const double *vz,
+        double *a, double *e, double *inc, double *capom, double *omega, double *capm,
+        double *varpi, double *lam, double *f, double *cape, double *capf,
+    ) nogil
     double bindings_laplace_coefficient(double alpha, double s, int j, int n) nogil
 
+
 def driver(integrator, param_file_name, display_style):
-    b_integrator = bytes(integrator,'ascii') + b'\x00'
-    b_param_file_name = bytes(param_file_name,'ascii') + b'\x00'
-    b_display_style = bytes(display_style,'ascii') + b'\x00'
+    b_integrator = bytes(integrator, "ascii") + b"\x00"
+    b_param_file_name = bytes(param_file_name, "ascii") + b"\x00"
+    b_display_style = bytes(display_style, "ascii") + b"\x00"
 
     cdef:
-        char* c_integrator = b_integrator 
-        char* c_param_file_name = b_param_file_name 
-        char* c_display_style = b_display_style 
+        const char* c_integrator = b_integrator
+        const char* c_param_file_name = b_param_file_name
+        const char* c_display_style = b_display_style
 
     try:
-        with nogil:
-            bindings_c_driver(c_integrator, c_param_file_name, c_display_style)
-    except Exception as e:  
+        with _driver_lock:
+            with nogil:
+                bindings_c_driver(c_integrator, c_param_file_name, c_display_style)
+    except Exception as e:
         traceback_details = traceback.format_exc()
         warning_message = f"An unexpected error occurred in bindings_c_driver: {e}\n{traceback_details}"
         warnings.warn(warning_message, RuntimeWarning)
 
     return
 
-def el2xv(cnp.ndarray[cnp.float64_t, ndim=1] mu,
-          cnp.ndarray[cnp.float64_t, ndim=1] a,
-          cnp.ndarray[cnp.float64_t, ndim=1] e,
-          cnp.ndarray[cnp.float64_t, ndim=1] inc,
-          cnp.ndarray[cnp.float64_t, ndim=1] capom,
-          cnp.ndarray[cnp.float64_t, ndim=1] omega,
-          cnp.ndarray[cnp.float64_t, ndim=1] capm):
+
+def el2xv(mu, a, e, inc, capom, omega, capm):
     """
     Convert orbital elements to state vectors
 
@@ -66,38 +76,33 @@ def el2xv(cnp.ndarray[cnp.float64_t, ndim=1] mu,
     rh : (N,3) array of floats
         position vector
     vh : (N,3) array of floats
-    """ 
-    if not (mu.size == a.size == e.size == inc.size == capom.size == omega.size == capm.size):
+    """
+    mu_arr = np.ascontiguousarray(mu, dtype=np.float64)
+    a_arr = np.ascontiguousarray(a, dtype=np.float64)
+    e_arr = np.ascontiguousarray(e, dtype=np.float64)
+    inc_arr = np.ascontiguousarray(inc, dtype=np.float64)
+    capom_arr = np.ascontiguousarray(capom, dtype=np.float64)
+    omega_arr = np.ascontiguousarray(omega, dtype=np.float64)
+    capm_arr = np.ascontiguousarray(capm, dtype=np.float64)
+
+    if not (mu_arr.ndim == a_arr.ndim == e_arr.ndim == inc_arr.ndim == capom_arr.ndim == omega_arr.ndim == capm_arr.ndim == 1):
+        raise ValueError("All input arrays must be 1-dimensional")
+    if not (mu_arr.size == a_arr.size == e_arr.size == inc_arr.size == capom_arr.size == omega_arr.size == capm_arr.size):
         raise ValueError("All input arrays must have the same length")
 
-    cdef int nbody = mu.size
+    cdef Py_ssize_t nbody_sz = mu_arr.size
+    if nbody_sz == 0:
+        return np.empty((0, 3), dtype=np.float64), np.empty((0, 3), dtype=np.float64)
+    cdef int nbody = <int>nbody_sz
 
-    # Ensure memory-contiguous numpy arrays
-    mu = np.ascontiguousarray(mu, dtype=np.float64)
-    mu.flags.writeable = True  
-    a = np.ascontiguousarray(a, dtype=np.float64)
-    a.flags.writeable = True
-    e = np.ascontiguousarray(e, dtype=np.float64)
-    e.flags.writeable = True
-    inc_rad = np.ascontiguousarray(inc, dtype=np.float64)
-    inc_rad.flags.writeable = True
-    capom_rad = np.ascontiguousarray(capom, dtype=np.float64)
-    capom_rad.flags.writeable = True
-    omega_rad = np.ascontiguousarray(omega, dtype=np.float64)
-    omega_rad.flags.writeable = True
-    capm_rad = np.ascontiguousarray(capm, dtype=np.float64)
-    capm_rad.flags.writeable = True
+    cdef const double[::1] mu_v = mu_arr
+    cdef const double[::1] a_v = a_arr
+    cdef const double[::1] e_v = e_arr
+    cdef const double[::1] inc_v = inc_arr
+    cdef const double[::1] capom_v = capom_arr
+    cdef const double[::1] omega_v = omega_arr
+    cdef const double[::1] capm_v = capm_arr
 
-    # Make memory view of the numpy arrays and convert angular quantities to radians
-    cdef cnp.float64_t[::1] mu_v = mu
-    cdef cnp.float64_t[::1] a_v = a
-    cdef cnp.float64_t[::1] e_v = e
-    cdef cnp.float64_t[::1] inc_v = inc_rad
-    cdef cnp.float64_t[::1] capom_v = capom_rad
-    cdef cnp.float64_t[::1] omega_v = omega_rad
-    cdef cnp.float64_t[::1] capm_v = capm_rad
-
-    # Create arrays for outputs
     _rx = np.empty(nbody, dtype=np.float64)
     _ry = np.empty(nbody, dtype=np.float64)
     _rz = np.empty(nbody, dtype=np.float64)
@@ -105,26 +110,28 @@ def el2xv(cnp.ndarray[cnp.float64_t, ndim=1] mu,
     _vy = np.empty(nbody, dtype=np.float64)
     _vz = np.empty(nbody, dtype=np.float64)
 
-    cdef cnp.float64_t[::1] rx = _rx 
-    cdef cnp.float64_t[::1] ry = _ry
-    cdef cnp.float64_t[::1] rz = _rz
-    cdef cnp.float64_t[::1] vx = _vx
-    cdef cnp.float64_t[::1] vy = _vy
-    cdef cnp.float64_t[::1] vz = _vz
+    cdef double[::1] rx = _rx
+    cdef double[::1] ry = _ry
+    cdef double[::1] rz = _rz
+    cdef double[::1] vx = _vx
+    cdef double[::1] vy = _vy
+    cdef double[::1] vz = _vz
 
-    with cython.boundscheck(False):
+    with cython.boundscheck(False), cython.wraparound(False):
         with nogil:
-            bindings_orbel_el2xv(nbody, &mu_v[0], &a_v[0], &e_v[0], &inc_v[0], &capom_v[0], &omega_v[0], &capm_v[0], &rx[0], &ry[0], &rz[0], &vx[0], &vy[0], &vz[0])
+            bindings_orbel_el2xv(
+                nbody,
+                &mu_v[0], &a_v[0], &e_v[0], &inc_v[0], &capom_v[0], &omega_v[0], &capm_v[0],
+                &rx[0], &ry[0], &rz[0], &vx[0], &vy[0], &vz[0],
+            )
 
-    cdef cnp.ndarray[cnp.float64_t, ndim=2] rh = np.stack((rx, ry, rz), axis=1)
-    cdef cnp.ndarray[cnp.float64_t, ndim=2] vh = np.stack((vx, vy, vz), axis=1)
+    rh = np.stack((_rx, _ry, _rz), axis=1)
+    vh = np.stack((_vx, _vy, _vz), axis=1)
 
     return rh, vh
 
 
-def xv2el(cnp.ndarray[cnp.float64_t, ndim=1] mu,
-          cnp.ndarray[cnp.float64_t, ndim=2] rh,
-          cnp.ndarray[cnp.float64_t, ndim=2] vh):
+def xv2el(mu, rh, vh):
     """
     Convert state vectors to orbital elements
 
@@ -160,30 +167,36 @@ def xv2el(cnp.ndarray[cnp.float64_t, ndim=1] mu,
         Eccentric anomaly (degrees)
     capf : (N,) array of floats
         Eccentric true anomaly (degrees)
-    """ 
+    """
+    mu_arr = np.ascontiguousarray(mu, dtype=np.float64)
+    rh_arr = np.asarray(rh, dtype=np.float64)
+    vh_arr = np.asarray(vh, dtype=np.float64)
 
-    # Ensure the input arrays are compatible
-    if not (mu.size == rh.shape[0] == vh.shape[0]):
+    if mu_arr.ndim != 1 or rh_arr.ndim != 2 or vh_arr.ndim != 2 or rh_arr.shape[1] != 3 or vh_arr.shape[1] != 3:
+        raise ValueError("mu, rh, and vh must have compatible dimensions.")
+    if not (mu_arr.shape[0] == rh_arr.shape[0] == vh_arr.shape[0]):
         raise ValueError("mu, rh, and vh must have compatible dimensions.")
 
-    cdef int nbody = mu.size
+    cdef Py_ssize_t nbody_sz = mu_arr.shape[0]
+    if nbody_sz == 0:
+        return tuple(np.empty(0, dtype=np.float64) for _ in range(11))
+    cdef int nbody = <int>nbody_sz
 
-    # Ensure memory-contiguous numpy arrays
-    mu = np.ascontiguousarray(mu, dtype=np.float64)
-    mu.flags.writeable = True  
-    rh.flags.writeable = True  
-    vh.flags.writeable = True  
+    rx_arr = np.ascontiguousarray(rh_arr[:, 0], dtype=np.float64)
+    ry_arr = np.ascontiguousarray(rh_arr[:, 1], dtype=np.float64)
+    rz_arr = np.ascontiguousarray(rh_arr[:, 2], dtype=np.float64)
+    vx_arr = np.ascontiguousarray(vh_arr[:, 0], dtype=np.float64)
+    vy_arr = np.ascontiguousarray(vh_arr[:, 1], dtype=np.float64)
+    vz_arr = np.ascontiguousarray(vh_arr[:, 2], dtype=np.float64)
 
-    # Make memory view of the numpy arrays
-    cdef cnp.float64_t[::1] mu_v = mu
-    cdef cnp.float64_t[::1] rx_v = np.ascontiguousarray(rh[:, 0], dtype=np.float64)
-    cdef cnp.float64_t[::1] ry_v = np.ascontiguousarray(rh[:, 1], dtype=np.float64)
-    cdef cnp.float64_t[::1] rz_v = np.ascontiguousarray(rh[:, 2], dtype=np.float64)
-    cdef cnp.float64_t[::1] vx_v = np.ascontiguousarray(vh[:, 0], dtype=np.float64)
-    cdef cnp.float64_t[::1] vy_v = np.ascontiguousarray(vh[:, 1], dtype=np.float64)
-    cdef cnp.float64_t[::1] vz_v = np.ascontiguousarray(vh[:, 2], dtype=np.float64)
- 
-    # Create arrays for outputs
+    cdef const double[::1] mu_v = mu_arr
+    cdef const double[::1] rx_v = rx_arr
+    cdef const double[::1] ry_v = ry_arr
+    cdef const double[::1] rz_v = rz_arr
+    cdef const double[::1] vx_v = vx_arr
+    cdef const double[::1] vy_v = vy_arr
+    cdef const double[::1] vz_v = vz_arr
+
     _a = np.empty(nbody, dtype=np.float64)
     _e = np.empty(nbody, dtype=np.float64)
     _inc = np.empty(nbody, dtype=np.float64)
@@ -196,54 +209,43 @@ def xv2el(cnp.ndarray[cnp.float64_t, ndim=1] mu,
     _cape = np.empty(nbody, dtype=np.float64)
     _capf = np.empty(nbody, dtype=np.float64)
 
-    cdef cnp.float64_t[::1] a = _a
-    cdef cnp.float64_t[::1] e = _e
-    cdef cnp.float64_t[::1] inc = _inc
-    cdef cnp.float64_t[::1] capom = _capom
-    cdef cnp.float64_t[::1] omega = _omega
-    cdef cnp.float64_t[::1] capm = _capm
-    cdef cnp.float64_t[::1] varpi = _varpi
-    cdef cnp.float64_t[::1] lam = _lam
-    cdef cnp.float64_t[::1] f = _f
-    cdef cnp.float64_t[::1] cape = _cape
-    cdef cnp.float64_t[::1] capf = _capf
+    cdef double[::1] a = _a
+    cdef double[::1] e = _e
+    cdef double[::1] inc = _inc
+    cdef double[::1] capom = _capom
+    cdef double[::1] omega = _omega
+    cdef double[::1] capm = _capm
+    cdef double[::1] varpi = _varpi
+    cdef double[::1] lam = _lam
+    cdef double[::1] f = _f
+    cdef double[::1] cape = _cape
+    cdef double[::1] capf = _capf
 
-    with cython.boundscheck(False):
+    cdef int i
+    cdef double nan_val = float("nan")
+    with cython.boundscheck(False), cython.wraparound(False):
         with nogil:
-            bindings_orbel_xv2el(nbody, &mu_v[0], 
-                                &rx_v[0], &ry_v[0], &rz_v[0], 
-                                &vx_v[0], &vy_v[0], &vz_v[0], 
-                                &a[0], &e[0], &inc[0], &capom[0], &omega[0], &capm[0], &varpi[0], &lam[0], &f[0], &cape[0], &capf[0])
+            bindings_orbel_xv2el(
+                nbody, &mu_v[0],
+                &rx_v[0], &ry_v[0], &rz_v[0],
+                &vx_v[0], &vy_v[0], &vz_v[0],
+                &a[0], &e[0], &inc[0], &capom[0], &omega[0], &capm[0], &varpi[0], &lam[0], &f[0], &cape[0], &capf[0],
+            )
+            for i in range(nbody):
+                if rx_v[i] == 0.0 and ry_v[i] == 0.0 and rz_v[i] == 0.0 and vx_v[i] == 0.0 and vy_v[i] == 0.0 and vz_v[i] == 0.0:
+                    a[i] = nan_val
+                    e[i] = nan_val
+                    inc[i] = nan_val
+                    capom[i] = nan_val
+                    omega[i] = nan_val
+                    capm[i] = nan_val
+                    varpi[i] = nan_val
+                    lam[i] = nan_val
+                    f[i] = nan_val
+                    cape[i] = nan_val
+                    capf[i] = nan_val
 
-    # Convert angular quantities to degrees 
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] a_np = np.asarray(a)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] e_np = np.asarray(e)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] inc_np = np.asarray(inc)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] capom_np = np.asarray(capom)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] omega_np = np.asarray(omega)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] capm_np = np.asarray(capm)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] varpi_np = np.asarray(varpi)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] lam_np = np.asarray(lam)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] f_np = np.asarray(f)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] cape_np = np.asarray(cape)
-    cdef cnp.ndarray[cnp.float64_t, ndim=1] capf_np = np.asarray(capf)
-
-    for i in range(nbody):
-        if (rx_v[i] == 0.0 and ry_v[i] == 0.0 and rz_v[i] == 0.0 and vx_v[i] == 0.0 and vy_v[i] == 0.0 and vz_v[i] == 0.0):
-            a_np[i] = np.nan
-            e_np[i] = np.nan
-            inc_np[i] = np.nan
-            capom_np[i] = np.nan
-            omega_np[i] = np.nan
-            capm_np[i] = np.nan
-            varpi_np[i] = np.nan
-            lam_np[i] = np.nan
-            f_np[i] = np.nan
-            cape_np[i] = np.nan
-            capf_np[i] = np.nan
-
-
-    return a_np, e_np, inc_np, capom_np, omega_np, capm_np, varpi_np, lam_np, f_np, cape_np, capf_np
+    return _a, _e, _inc, _capom, _omega, _capm, _varpi, _lam, _f, _cape, _capf
 
 
 def laplace_coefficient(double alpha, double s, int j, int n):
@@ -267,5 +269,6 @@ def laplace_coefficient(double alpha, double s, int j, int n):
         The value of the Laplace coefficient or its derivative as specified by the input parameters
     """
     cdef double ans
-    ans = bindings_laplace_coefficient(alpha,s,j,n)
+    with nogil:
+        ans = bindings_laplace_coefficient(alpha, s, j, n)
     return ans

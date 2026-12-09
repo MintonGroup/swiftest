@@ -1,4 +1,4 @@
-scikit-build-core>=0.8.2
+scikit-build-core>=1.0
 numpy
 xarray>=2024.10.0
 scipy
@@ -12,7 +12,7 @@ matplotlib
 astropy>=6
 astroquery
 tqdm
-cython>=3
+cython>=3.1.0
 ipykernel
 sphinx
 sphinx-book-theme >= 0.3.0
