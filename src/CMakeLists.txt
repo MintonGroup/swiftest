@@ -14,6 +14,7 @@ CONFIGURE_FILE(${GLOBAL_MODULE_IN} ${GLOBAL_MODULE_OUT})
 
 # Add the source files
 SET(STRICT_MATH_FILES
+            ${SRC}/arrow_io/arrow_io_module.f90
             ${SRC}/collision/collision_generate.f90
             ${SRC}/collision/collision_io.f90     
             ${SRC}/collision/collision_util.f90
@@ -36,6 +37,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/rmvs/rmvs_step.f90
             ${SRC}/shgrav/shgrav_accel.f90
             ${SRC}/shgrav/shgrav_pot.f90
+            ${SRC}/swiftest/swiftest_arrow_store.f90
             ${SRC}/swiftest/swiftest_drift.f90    
             ${SRC}/swiftest/swiftest_gr.f90       
             ${SRC}/swiftest/swiftest_io.f90         
@@ -60,7 +62,6 @@ SET(STRICT_MATH_FILES
 SET(FAST_MATH_FILES
             ${SRC}/globals/globals_module.f90
             ${SRC}/base/base_module.f90
-            ${SRC}/arrow_io/arrow_io_module.f90
             ${SRC}/netcdf_io/netcdf_io_module.f90
             ${SRC}/misc/io_progress_bar_module.f90
             ${SRC}/encounter/encounter_module.f90
@@ -74,7 +75,6 @@ SET(FAST_MATH_FILES
             ${SRC}/shgrav/shgrav_module.f90
             # ${SRC}/dust/dust_module.f90
             ${SRC}/ringmoons/ringmoons_module.f90
-            ${SRC}/swiftest/swiftest_arrow_store.f90
             ${SRC}/collision/collision_check.f90  
             ${SRC}/collision/collision_regime.f90   
             ${SRC}/collision/collision_resolve.f90  
@@ -154,7 +154,11 @@ ENDIF()
 # Compile portable C fenv helpers in an isolated OBJECT library so Fortran-specific flags and preprocessors are not
 # applied to C sources (especially important when C=MSVC and Fortran=Flang/ifx on Windows).
 ADD_LIBRARY(swiftest_fenv_compat OBJECT ${SRC}/misc/fenv_compat.c)
-SET_PROPERTY(TARGET swiftest_fenv_compat PROPERTY POSITION_INDEPENDENT_CODE ON)
+SET_TARGET_PROPERTIES(swiftest_fenv_compat PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+)
 
 ADD_LIBRARY(swiftest_arrow_c OBJECT
     ${SRC}/arrow_io/swiftest_arrow_c.c
@@ -163,7 +167,11 @@ ADD_LIBRARY(swiftest_arrow_c OBJECT
     ${SRC}/arrow_io/vendor/flatcc.c
 )
 TARGET_INCLUDE_DIRECTORIES(swiftest_arrow_c PRIVATE ${SRC}/arrow_io ${SRC}/arrow_io/vendor)
-SET_PROPERTY(TARGET swiftest_arrow_c PROPERTY POSITION_INDEPENDENT_CODE ON)
+SET_TARGET_PROPERTIES(swiftest_arrow_c PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+)
 IF (MSVC)
     TARGET_COMPILE_DEFINITIONS(swiftest_arrow_c PRIVATE _CRT_SECURE_NO_WARNINGS)
 ENDIF ()
