@@ -138,6 +138,8 @@ To interoperate with existing Xarray workflows, call :meth:`Simulation.to_xarray
 properties that delegate to :meth:`Simulation.to_xarray`. Native NetCDF4/HDF5 I/O
 (``NETCDF_DOUBLE`` / ``NETCDF_FLOAT``) has been retired from Fortran and core builds.
 
+.. _migrating-legacy-netcdf:
+
 Migrating Legacy NetCDF4 Simulations
 ====================================
 
@@ -155,6 +157,9 @@ verification succeeds.
 From the command line:
 
 .. code-block:: bash
+
+   # Install optional NetCDF4 reader support for legacy migration
+   pip install "swiftest[legacy]"
 
    # Preview what would be migrated and estimate legacy disk usage (no files modified)
    swiftest-migrate path/to/simdir --dry-run
