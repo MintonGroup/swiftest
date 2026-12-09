@@ -117,7 +117,7 @@ static int make_single_dir(const char* path) {
   }
 #else
   struct stat st;
-  if (stat(path, &st) == 0 && (st.st_mode & S_IFDIR)) {
+  if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
     return 0;
   }
 #endif
