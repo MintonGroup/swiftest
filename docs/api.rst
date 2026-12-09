@@ -114,6 +114,18 @@ Tools for fixing differences between NetCDF-Fortran and xarray data structures
     io.reorder_dims
     io.fix_types
 
+Legacy NetCDF4 Migration Tools
+------------------------------
+
+.. autosummary::
+    :toctree: generated/
+
+    migrate.detect_legacy_simulation
+    migrate.find_legacy_simulations
+    migrate.migrate_simulation
+    migrate.LegacySimulationInfo
+    migrate.MigrationReport
+
 
 Tools
 =====

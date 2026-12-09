@@ -16,5 +16,12 @@ from .arrow_data import HAS_ARROW_STACK, SwiftestArrowStore, SwiftestEncounterLo
 from .constants import *
 from .data import SwiftestDataArray, SwiftestDataset
 from .init_cond import get_solar_system_body, get_solar_system_body_mass_rotation
+from .migrate import (
+    LegacySimulationInfo,
+    MigrationReport,
+    detect_legacy_simulation,
+    find_legacy_simulations,
+    migrate_simulation,
+)
 from .shgrav import clm_from_ellipsoid, clm_from_relief
 from .simulation import Simulation
