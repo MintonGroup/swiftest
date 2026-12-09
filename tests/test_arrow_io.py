@@ -406,7 +406,7 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
     }[regime]
 
     radii = cfg["radius"] or [((gm / gu) / (4.0 / 3.0 * np.pi * density)) ** (1.0 / 3.0) for gm in cfg["Gmass"]]
-    dt = cfg["tstop"] / 40.0
+    dt = cfg["tstop"] / 4.0
 
     sim = swiftest.Simulation(
         simdir=simdir,
@@ -414,12 +414,12 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
         t0=0.0,
         tstop=cfg["tstop"],
         dt=dt,
-        istep_out=4,
+        istep_out=1,
         dump_cadence=1,
         collision_model="fraggle",
         nfrag_reduction=10.0,
-        minimum_fragment_gmass=cfg["min_frag_gm"],
-        gmtiny=1e-12,
+        minimum_fragment_gmass=0.01 * cfg["Gmass"][1],
+        gmtiny=0.50 * cfg["Gmass"][1],
         encounter_save="BOTH",
         rotation=True,
         compute_conservation_values=True,

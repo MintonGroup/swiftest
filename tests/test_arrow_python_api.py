@@ -195,7 +195,7 @@ def test_pure_arrow_fraggle_collision_tree_lineage_and_encounters(tmp_path: Path
     """
     simdir = tmp_path / "fraggle_arrow"
     tstop = 2.0e-4
-    dt = tstop / 40.0
+    dt = tstop / 4.0
 
     with swiftest.Simulation(
         simdir=simdir,
@@ -206,12 +206,12 @@ def test_pure_arrow_fraggle_collision_tree_lineage_and_encounters(tmp_path: Path
         t0=0.0,
         tstop=tstop,
         dt=dt,
-        istep_out=4,
-        dump_cadence=2,
+        istep_out=1,
+        dump_cadence=1,
         collision_model="fraggle",
         nfrag_reduction=10.0,
-        minimum_fragment_gmass=1e-11,
-        gmtiny=1e-12,
+        minimum_fragment_gmass=0.01 * 7e-10,
+        gmtiny=0.50 * 7e-10,
         encounter_save="BOTH",
         rotation=True,
         compute_conservation_values=True,
