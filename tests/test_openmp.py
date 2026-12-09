@@ -25,7 +25,6 @@ def _parse_logged_threads(simdir: str) -> int | None:
 class TestOpenMPThreads(unittest.TestCase):
     def _run_python_snippet(self, code: str, omp_num_threads: str | None) -> str:
         env = os.environ.copy()
-        env["HDF5_USE_FILE_LOCKING"] = "FALSE"
         env["OMP_DYNAMIC"] = "FALSE"
         if omp_num_threads is None:
             env.pop("OMP_NUM_THREADS", None)

@@ -66,14 +66,15 @@ Building Swiftest from source requires:
 - **Compilers and build tools:** C, C++, and Modern Fortran compilers (``gfortran`` 12+, LLVM ``flang`` 20+, or Intel Fortran ``ifx``), `CMake <https://cmake.org/>`__ 3.23.1+, and Ninja (recommended) or Make.
 - **BLAS and LAPACK:** Apple's built-in Accelerate framework is used automatically on macOS; OpenBLAS (``openblas`` / ``lapack``) is used on Linux and Windows.
 - **OpenMP:** Provided by your Fortran compiler (e.g., ``libgomp`` with ``gfortran``, ``libomp`` with LLVM ``flang``, or ``libiomp5`` with Intel ``ifx``) for multi-threaded parallelization.
-- **NetCDF-Fortran, NetCDF-C, HDF5, and zlib:** Swiftest stores initial conditions and simulation outputs in `NetCDF <https://docs.unidata.ucar.edu/netcdf-fortran/current/>`__ / `HDF5 <https://www.hdfgroup.org/solutions/hdf5>`__ format. ``netcdf-fortran`` **must** be compiled with the same Fortran compiler used to build Swiftest so that Fortran ``.mod`` files are compatible.
 - **FFTW3 and SHTOOLS:** Central body gravitational harmonics use FFTW3 and the `SHTOOLS library <https://shtools.github.io/SHTOOLS/>`__. If SHTOOLS is not already installed, Swiftest's CMake configuration automatically downloads and builds it from source via ``buildscripts/build_shtools.sh``. Optionally, the ``pyshtools`` Python package (``pip install swiftest[pyshtools]``) may be installed to compute spherical harmonic coefficients when generating initial conditions.
+
+Swiftest's Apache Arrow IPC storage engine (vendored C99 ``nanoarrow`` + ``nanoarrow_ipc``) is built directly into the Fortran/C library with no external HDF5 or NetCDF dependencies.
 
 
 Building Dependencies with ``build_wheel_deps.sh``
 --------------------------------------------------
 
-Swiftest provides ``buildscripts/build_wheel_deps.sh``, the same script CI uses to build the official wheels. It downloads, verifies (via SHA-256 checksums), and builds pinned versions of ``zlib``, ``HDF5``, ``netCDF-C``, ``netCDF-Fortran``, ``FFTW3``, and ``SHTOOLS`` into a prefix directory of your choice.
+Swiftest provides ``buildscripts/build_wheel_deps.sh``, the same script CI uses to build the official wheels. It downloads, verifies (via SHA-256 checksums), and builds pinned versions of ``FFTW3`` and ``SHTOOLS`` (plus prebuilt ``OpenBLAS`` on Windows) into a prefix directory of your choice.
 
 **Prerequisites:**
 
@@ -108,7 +109,7 @@ Swiftest provides ``buildscripts/build_wheel_deps.sh``, the same script CI uses 
 
 .. note::
 
-   **Alternative on Linux (system packages):** On Linux distributions whose package manager ships ``gfortran`` alongside matching ``netcdf-fortran`` modules, you can install the system development packages directly instead of running ``build_wheel_deps.sh`` (for example, ``sudo apt-get install gfortran cmake ninja-build pkg-config libopenblas-dev liblapack-dev libfftw3-dev libhdf5-dev libnetcdf-dev libnetcdff-dev`` on Ubuntu/Debian). CMake will automatically build ``SHTOOLS`` from source when it is not found on the system.
+   **Alternative on Linux (system packages):** You can install the system development packages directly instead of running ``build_wheel_deps.sh`` (for example, ``sudo apt-get install gfortran cmake ninja-build pkg-config libopenblas-dev liblapack-dev libfftw3-dev`` on Ubuntu/Debian). CMake will automatically build ``SHTOOLS`` from source when it is not found on the system.
 
 Building the Swiftest Python Package and Executable
 ---------------------------------------------------
@@ -158,17 +159,7 @@ only the files that have been edited, instead of requiring the developer
 to re-compile the entire Swiftest program. Please visit the CMake
 website for more information on how to install CMake.
 
-As mentioned in the **System Requirements** section, Swiftest requires
-the NetCDF and NetCDF Fortran libraries to be installed prior to
-compilation. If the libraries are installed in the standard library
-location on your machine, CMake should be able to find the libraries
-without specifying the path. However, if CMake struggles to find the
-NetCDF libraries, there are two ways to set the path to these libraries.
-
-1. Create an environment variable called ``NETCDF_FORTRAN_HOME`` that
-   contains the path to the location where the libraries are installed
-2. Set the path at the build step using
-   ``-DCMAKE_PREFIX_PATH=/path/to/netcdf/``
+If ``FFTW3`` or ``SHTOOLS`` are installed in a non-standard prefix, pass ``-DCMAKE_PREFIX_PATH=/path/to/prefix`` (or set ``FFTW3_HOME`` / ``SHTOOLS_HOME``) when configuring CMake.
 
 CMake allows the user to specify a set of compiler flags to use during
 compilation. We define five sets of compiler flags: release, testing,

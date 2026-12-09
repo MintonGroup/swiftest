@@ -118,7 +118,7 @@ contains
 
          if (param%lenergy) then
             if (param%lrestart) then
-               call nbody_system%get_t0_values(system_history%nc, param)
+               call nbody_system%get_t0_values(param)
             else
                call nbody_system%conservation_report(param, lterminal=.false.) ! This will save the initial values of energy and 
                                                                                ! momentum

@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
 # Builds the native libraries bundled in the Swiftest wheels from pinned, checksummed sources and installs them into
-# $PREFIX: zlib, HDF5, netCDF-C, netCDF-Fortran, FFTW and SHTOOLS (plus prebuilt OpenBLAS on Windows). cibuildwheel runs
-# this script as before-all (see pyproject.toml), and the build_wheels workflow caches $PREFIX between runs.
-#
-# netCDF-C is built without remote-data access (DAP, byte-range, S3, NCZarr), HDF4 or the optional compression filters
-# (szip, bzip2, blosc, zstd), so the wheels do not bundle curl, OpenSSL or Kerberos. Swiftest only reads and writes local
-# files, compressed with zlib.
+# $PREFIX: FFTW and SHTOOLS (plus prebuilt OpenBLAS on Windows). cibuildwheel runs this script as before-all (see
+# pyproject.toml), and the build_wheels workflow caches $PREFIX between runs.
 #
 # On macOS the wheels target $MACOSX_DEPLOYMENT_TARGET (set in pyproject.toml). Homebrew's libraries and gfortran
 # runtime are built for the runner's own macOS version, so they are not used: in CI this script installs the pinned
 # gfortran below, whose runtime libraries target macOS 14.
 #
-# On Windows the C libraries are built with MSVC through CMake + Ninja, while Fortran libraries (netCDF-Fortran and
-# SHTOOLS) are built with conda-forge's pinned LLVM Flang targeting the dynamic MSVC runtime (-fms-runtime-lib=dll).
+# On Windows the C libraries are built with MSVC through CMake + Ninja, while SHTOOLS is built with conda-forge's
+# pinned LLVM Flang targeting the dynamic MSVC runtime (-fms-runtime-lib=dll).
 #
 # A finished build writes $PREFIX/.build-signature: a hash of this script, the platform, the Fortran compiler and the
 # deployment target. When the signature matches, the script exits without rebuilding. Otherwise it empties $PREFIX and
@@ -33,22 +29,6 @@ set -euo pipefail
 # ---------------------------------------------------------------------------------------------------------------------
 # Pinned sources. To update one, change its version and URL and replace the SHA-256 with the published checksum.
 # ---------------------------------------------------------------------------------------------------------------------
-ZLIB_VERSION="1.3.1"
-ZLIB_URL="https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz"
-ZLIB_SHA256="9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"
-
-HDF5_VERSION="1.14.6"
-HDF5_URL="https://github.com/HDFGroup/hdf5/releases/download/hdf5_${HDF5_VERSION}/hdf5-${HDF5_VERSION}.tar.gz"
-HDF5_SHA256="e4defbac30f50d64e1556374aa49e574417c9e72c6b1de7a4ff88c4b1bea6e9b"
-
-NETCDF_C_VERSION="4.9.3"
-NETCDF_C_URL="https://github.com/Unidata/netcdf-c/archive/refs/tags/v${NETCDF_C_VERSION}.tar.gz"
-NETCDF_C_SHA256="990f46d49525d6ab5dc4249f8684c6deeaf54de6fec63a187e9fb382cc0ffdff"
-
-NETCDF_FORTRAN_VERSION="4.6.2"
-NETCDF_FORTRAN_URL="https://github.com/Unidata/netcdf-fortran/archive/refs/tags/v${NETCDF_FORTRAN_VERSION}.tar.gz"
-NETCDF_FORTRAN_SHA256="44cc7b5626b0b054a8503b8fe7c1b0ac4e0a79a69dad792c212454906a9224ca"
-
 FFTW_VERSION="3.3.10"
 FFTW_URL="https://www.fftw.org/fftw-${FFTW_VERSION}.tar.gz"
 FFTW_SHA256="56c932549852cddcfafdab3820b0200c7742675be92179e59e6215b340e26467"
@@ -172,9 +152,8 @@ cmake_build() {
         # generator would otherwise pick ahead of cl.exe).
         extra_args+=(-G Ninja -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_C_COMPILER="${CC}" -DCMAKE_CXX_COMPILER="${CXX}")
     elif [ "${OS}" = "Darwin" ]; then
-        # Absolute install names, so delocate can find each library's dependencies when it repairs the wheel. (HDF5
-        # uses @rpath names regardless, with an rpath to its own directory.) Homebrew's prefixes are ignored, so that
-        # nothing installed on the runner gets linked in.
+        # Absolute install names, so delocate can find each library's dependencies when it repairs the wheel.
+        # Homebrew's prefixes are ignored, so that nothing installed on the runner gets linked in.
         extra_args+=(
             -DCMAKE_INSTALL_NAME_DIR="${PREFIX_CMAKE}/lib"
             -DCMAKE_INSTALL_RPATH="${PREFIX_CMAKE}/lib"
@@ -195,11 +174,6 @@ cmake_build() {
         "$@"
     cmake --build build --config Release --parallel "${NPROC}"
     cmake --install build --config Release
-    if [ "${IS_WINDOWS}" -eq 1 ]; then
-        # MSVC builds of HDF5 / netCDF-C export raw "/utf-8" in INTERFACE_COMPILE_OPTIONS, which leaks to downstream
-        # Fortran targets (netcdff, swiftest) where GNU-style flang.exe treats "/utf-8" as an input filename.
-        find "${PREFIX_POSIX}" -name '*.cmake' -exec sed -i -E 's|([";])/utf-8([";])|\1$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>\2|g' {} +
-    fi
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -262,80 +236,6 @@ install_openblas_windows() {
     # CMake's FindBLAS (BLA_VENDOR=OpenBLAS) searches for openblas.lib when CMAKE_FIND_LIBRARY_PREFIXES is empty on MSVC.
     cp "${extract_dir}/lib/libopenblas.lib" "${PREFIX_POSIX}/lib/openblas.lib"
     cp "${extract_dir}"/include/*.h "${PREFIX_POSIX}/include/"
-}
-
-build_zlib() {
-    fetch "${ZLIB_URL}" "${ZLIB_SHA256}" "zlib-${ZLIB_VERSION}.tar.gz"
-    unpack "zlib-${ZLIB_VERSION}.tar.gz" "zlib-${ZLIB_VERSION}"
-    log "Building zlib ${ZLIB_VERSION}"
-    cmake_build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DZLIB_BUILD_EXAMPLES=OFF
-    # zlib's CMake build installs a static library too. Remove it so nothing links zlib statically by accident.
-    rm -f "${PREFIX_POSIX}"/lib/libz.a "${PREFIX_POSIX}"/lib/zlibstatic.lib "${PREFIX_POSIX}"/lib/zs.lib
-}
-
-build_hdf5() {
-    fetch "${HDF5_URL}" "${HDF5_SHA256}" "hdf5-${HDF5_VERSION}.tar.gz"
-    unpack "hdf5-${HDF5_VERSION}.tar.gz" "hdf5-${HDF5_VERSION}"
-    log "Building HDF5 ${HDF5_VERSION}"
-    cmake_build \
-        -DBUILD_STATIC_LIBS=OFF \
-        -DHDF5_ALLOW_EXTERNAL_SUPPORT=NO \
-        -DHDF5_ENABLE_Z_LIB_SUPPORT=ON \
-        -DZLIB_USE_EXTERNAL=OFF \
-        -DHDF5_ENABLE_SZIP_SUPPORT=OFF \
-        -DHDF5_ENABLE_PLUGIN_SUPPORT=OFF \
-        -DHDF5_ENABLE_PARALLEL=OFF \
-        -DHDF5_ENABLE_THREADSAFE=OFF \
-        -DHDF5_BUILD_HL_LIB=ON \
-        -DHDF5_BUILD_CPP_LIB=OFF \
-        -DHDF5_BUILD_FORTRAN=OFF \
-        -DHDF5_BUILD_JAVA=OFF \
-        -DHDF5_BUILD_TOOLS=OFF \
-        -DHDF5_BUILD_UTILS=OFF \
-        -DHDF5_BUILD_EXAMPLES=OFF \
-        -DHDF5_BUILD_DOC=OFF \
-        -DHDF5_ENABLE_ALL_WARNINGS=OFF \
-        -DHDF5_TEST_SERIAL=OFF \
-        -DHDF5_TEST_PARALLEL=OFF \
-        -DHDF5_TEST_SWMR=OFF
-}
-
-build_netcdf_c() {
-    fetch "${NETCDF_C_URL}" "${NETCDF_C_SHA256}" "netcdf-c-${NETCDF_C_VERSION}.tar.gz"
-    unpack "netcdf-c-${NETCDF_C_VERSION}.tar.gz" "netcdf-c-${NETCDF_C_VERSION}"
-    log "Building netCDF-C ${NETCDF_C_VERSION}"
-    cmake_build \
-        -DHDF5_ROOT="${PREFIX_CMAKE}" \
-        -DNETCDF_ENABLE_HDF5=ON \
-        -DNETCDF_ENABLE_HDF4=OFF \
-        -DNETCDF_ENABLE_DAP=OFF \
-        -DNETCDF_ENABLE_BYTERANGE=OFF \
-        -DNETCDF_ENABLE_S3=OFF \
-        -DNETCDF_ENABLE_NCZARR=OFF \
-        -DNETCDF_ENABLE_LIBXML2=OFF \
-        -DNETCDF_ENABLE_PLUGINS=OFF \
-        -DNETCDF_ENABLE_FILTER_SZIP=OFF \
-        -DNETCDF_ENABLE_FILTER_BZ2=OFF \
-        -DNETCDF_ENABLE_FILTER_BLOSC=OFF \
-        -DNETCDF_ENABLE_FILTER_ZSTD=OFF \
-        -DNETCDF_ENABLE_FILTER_TESTING=OFF \
-        -DNETCDF_ENABLE_PARALLEL4=OFF \
-        -DNETCDF_BUILD_UTILITIES=OFF \
-        -DNETCDF_ENABLE_TESTS=OFF \
-        -DNETCDF_ENABLE_EXAMPLES=OFF \
-        -DNETCDF_ENABLE_DOXYGEN=OFF
-}
-
-build_netcdf_fortran() {
-    fetch "${NETCDF_FORTRAN_URL}" "${NETCDF_FORTRAN_SHA256}" "netcdf-fortran-${NETCDF_FORTRAN_VERSION}.tar.gz"
-    unpack "netcdf-fortran-${NETCDF_FORTRAN_VERSION}.tar.gz" "netcdf-fortran-${NETCDF_FORTRAN_VERSION}"
-    log "Building netCDF-Fortran ${NETCDF_FORTRAN_VERSION}"
-    cmake_build \
-        -DCMAKE_Fortran_COMPILER="${FC_CMAKE}" \
-        -DnetCDF_DIR="${PREFIX_CMAKE}/lib/cmake/netCDF" \
-        -DENABLE_TESTS=OFF \
-        -DBUILD_EXAMPLES=OFF \
-        -DENABLE_DOXYGEN=OFF
 }
 
 build_fftw() {
@@ -441,10 +341,6 @@ log "Building dependencies into ${PREFIX_CMAKE} with CC=${CC}, FC=${FC_CMAKE} ($
 if [ "${IS_WINDOWS}" -eq 1 ]; then
     install_openblas_windows
 fi
-build_zlib
-build_hdf5
-build_netcdf_c
-build_netcdf_fortran
 build_fftw
 build_shtools
 

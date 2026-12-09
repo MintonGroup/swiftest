@@ -17,6 +17,7 @@ import sys
 import tempfile
 import warnings
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import xarray as xr
@@ -26,29 +27,22 @@ from .constants import AU2M, GC, JD2S, YR2S, MSun
 from .data import SwiftestDataArray, SwiftestDataset
 
 
-@functools.cache
-def dask_netcdf_engine() -> str:
-    """
-    Return the xarray engine used to read Swiftest netCDF output with Dask.
-
-    On Windows, PyPI wheels for ``netCDF4`` and ``h5py`` ship unmangled ``hdf5.dll`` binaries that may target different
-    HDF5 ABI versions (for example HDF5 1.14 vs 2.0) in the same process; because Swiftest already uses ``netCDF4`` for
-    standard NetCDF I/O, use ``netcdf4`` consistently on Windows. Elsewhere, ``h5netcdf`` is preferred when ``h5py`` is
-    importable, falling back to ``netcdf4`` when ``h5py`` is unavailable (for example on newest Python versions).
-
-    Returns
-    -------
-    str
-        "h5netcdf" if supported and importable, otherwise "netcdf4".
-    """
-    if os.name == "nt":
-        return "netcdf4"
+def _require_legacy_netcdf4(context: str = "Reading legacy NetCDF4 (.nc) files") -> Any:
+    """Import optional ``netCDF4`` for legacy migration/reading or raise an actionable error."""
     try:
-        import h5netcdf  # noqa: F401
-        import h5py  # noqa: F401
-    except ImportError:
-        return "netcdf4"
-    return "h5netcdf"
+        import netCDF4
+    except ImportError as exc:
+        raise ImportError(
+            f"{context} requires the optional 'legacy' extra (NetCDF4 has been retired from Swiftest core). "
+            'Install it with: pip install "swiftest[legacy]" and run `swiftest-migrate <simdir>` to convert to Arrow IPC.'
+        ) from exc
+    return netCDF4
+
+
+def dask_netcdf_engine() -> str:
+    """Return the xarray engine used to read legacy NetCDF4 files (requires ``swiftest[legacy]``)."""
+    _require_legacy_netcdf4("Reading legacy NetCDF4 files")
+    return "netcdf4"
 
 # This defines features that are new in Swiftest and not in Swifter (for conversion between param.in files)
 newfeaturelist = (
@@ -760,15 +754,12 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
         with SwiftestArrowStore(param["BIN_OUT"]) as store:
             ds = store.to_xarray(kind="data")
     elif (param["OUT_TYPE"] == "NETCDF_DOUBLE") or (param["OUT_TYPE"] == "NETCDF_FLOAT"):
+        _require_legacy_netcdf4(f"Reading legacy NetCDF4 output '{param['BIN_OUT']}'")
         if verbose:
-            print("\nCreating Dataset from NetCDF file")
-        if dask:
-            ds = xr.open_mfdataset(param["BIN_OUT"], engine=dask_netcdf_engine(), mask_and_scale=False)
+            print("\nCreating Dataset from legacy NetCDF4 file")
+        with xr.open_dataset(param["BIN_OUT"], engine="netcdf4", mask_and_scale=False) as ds:
+            ds.load()
             ds = process_netcdf_input(ds, param)
-        else:
-            with xr.open_dataset(param["BIN_OUT"], mask_and_scale=False) as ds:
-                ds.load()
-                ds = process_netcdf_input(ds, param)
     else:
         print(f"Error encountered. OUT_TYPE {param['OUT_TYPE']} not recognized.")
         return None
@@ -1013,67 +1004,6 @@ def select_active_from_frame(ds: SwiftestDataset, param: dict, framenum: int = -
     return frame
 
 
-def _build_netcdf_encoding(ds: xr.Dataset, unlimited_dims: list[str]) -> dict[str, dict]:
-    """
-    Build per-variable NetCDF4 encoding dictionaries with bounded HDF5 chunk sizes and
-    lightweight deflate compression, matching Fortran's ``netcdf_io_configure_var_storage``.
-    """
-    unlim_set = set(unlimited_dims)
-    encoding: dict[str, dict] = {}
-
-    for var_name, var in ds.variables.items():
-        var.encoding.pop("chunksizes", None)
-        var.encoding.pop("preferred_chunks", None)
-
-        dims = list(var.dims)
-        is_bytes = var.dtype.kind == "S" and var.dtype.itemsize > 0
-        if (len(dims) == 0 and not is_bytes) or var.dtype.kind in ("U", "O"):
-            continue
-
-        has_unlim = any(d in unlim_set for d in dims)
-        total_fixed_elems = var.dtype.itemsize if is_bytes else 1
-        for d in dims:
-            if d not in unlim_set:
-                total_fixed_elems *= max(ds.sizes[d], 1)
-
-        if not has_unlim and total_fixed_elems <= 256:
-            continue
-
-        has_body_like = any(d in ("name", "id", "collision_body", "ringbin") for d in dims)
-        has_time_like = any(d in ("time", "collision_id") for d in dims)
-
-        chunks: list[int] = []
-        for d in dims:
-            dim_len = ds.sizes[d]
-            if d == "time":
-                target = 64 if has_body_like else 1024
-            elif d == "collision_id":
-                target = 64 if has_body_like else (1024 if len(dims) == 1 and not is_bytes else 256)
-            elif d in ("name", "id"):
-                target = 128 if has_time_like else 256
-            elif d == "collision_body":
-                target = 64 if has_time_like else 256
-            else:
-                target = min(max(dim_len, 1), 256)
-
-            if d not in unlim_set and dim_len > 0:
-                chunks.append(min(target, dim_len))
-            else:
-                chunks.append(target)
-
-        if is_bytes:
-            chunks.append(var.dtype.itemsize)
-
-        encoding[var_name] = {
-            "chunksizes": tuple(chunks),
-            "zlib": True,
-            "complevel": 1,
-            "shuffle": not is_bytes,
-        }
-
-    return encoding
-
-
 def swiftest_xr2infile(
     ds: SwiftestDataset,
     param: dict,
@@ -1092,8 +1022,7 @@ def swiftest_xr2infile(
     param : dict
         Swiftest input parameters. This method uses the names of the cb, pl, and tp files from the input
     in_type : str, default="ARROW"
-        Type of input file to write. Options are "ARROW", "ARROW_DOUBLE", "ARROW_FLOAT",
-        "NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"
+        Type of input file to write. Options are "ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", or "ASCII".
     infile_name : PathLike, default=None
         Name of the input file to write. If not passed, the default is to use the name from the input parameters
     framenum : int (default=-1)
@@ -1115,35 +1044,11 @@ def swiftest_xr2infile(
         write_arrow_init_cond(frame, param, infile_name, in_type=in_type, verbose=verbose)
         return frame
 
-    if in_type == "NETCDF_DOUBLE" or in_type == "NETCDF_FLOAT":
-        # Convert strings back to byte form and save the NetCDF file
-        # Note: xarray will call the character array dimension string32. The Fortran code
-        # will rename this after reading
-
-        if infile_name is None:
-            infile_name = param["NC_IN"]
-        frame = _unclean_string_values(frame)
-        if verbose:
-            print(f"Writing initial conditions to file {infile_name}")
-        frame = reorder_dims(frame)
-
-        idx = ds.indexes
-        if "ringbin" in idx:
-            unlimited_dims = ["time"]
-        elif "id" in idx:
-            unlimited_dims = ["time", "id"]
-        elif "name" in idx:
-            unlimited_dims = ["time", "name"]
-        else:
-            unlimited_dims = []
-        encoding = _build_netcdf_encoding(frame, unlimited_dims)
-        Path(infile_name).unlink(missing_ok=True)
-        # This suppresses this warning: RuntimeWarning: numpy.ndarray size changed, may indicate binary incompatibility. Expected 16 from C header, got 96 from PyObject
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            frame.to_netcdf(path=infile_name, unlimited_dims=unlimited_dims, encoding=encoding)
-            frame.close()
-        return frame
+    if in_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+        raise ValueError(
+            f"NetCDF4 input writing (in_type='{in_type}') has been retired in Swiftest v2. "
+            "Use 'ARROW', 'ARROW_DOUBLE', 'ARROW_FLOAT', or 'ASCII' instead."
+        )
 
     # All other file types need seperate files for each of the inputs
     cb = frame.isel(name=0)

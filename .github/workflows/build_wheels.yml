@@ -188,7 +188,6 @@ jobs:
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
         shell: bash
         env:
-          HDF5_USE_FILE_LOCKING: "FALSE"
           OMP_NUM_THREADS: "4"
         run: |
           shopt -s nullglob
@@ -252,7 +251,6 @@ jobs:
           env = os.environ.copy()
           env.pop("KMP_DUPLICATE_LIB_OK", None)
           env["OMP_NUM_THREADS"] = "4"
-          env["HDF5_USE_FILE_LOCKING"] = "FALSE"
           for label, b1, b2 in [("sklearn_then_swiftest", sklearn_block, swiftest_block), ("swiftest_then_sklearn", swiftest_block, sklearn_block)]:
               code = "import pathlib, re, tempfile, numpy as np\n" + b1 + "\n" + b2 + "\nprint('COEXIST_OK')\n"
               res = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
@@ -269,7 +267,7 @@ jobs:
                   sim.save()
               cli_exe = str(pathlib.Path(vbin) / ("swiftest.exe" if os.name == "nt" else "swiftest"))
               res = subprocess.run([cli_exe, "whm", "param.in", "quiet"], cwd=d, env=env, capture_output=True, text=True)
-              expected_out = (pathlib.Path(d) / "data.swiftest" / "frames.arrows") if swiftest.HAS_ARROW_STACK else (pathlib.Path(d) / "data.nc")
+              expected_out = pathlib.Path(d) / "data.swiftest" / "frames.arrows"
               if res.returncode != 0 or not expected_out.is_file():
                   raise RuntimeError(f"CLI check failed (rc={res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
               print("Standalone CLI check: OK")
@@ -345,10 +343,7 @@ jobs:
             pkg-config \
             libopenblas-dev \
             liblapack-dev \
-            libfftw3-dev \
-            libhdf5-dev \
-            libnetcdf-dev \
-            libnetcdff-dev
+            libfftw3-dev
 
       - uses: actions/setup-python@v7
         with:
@@ -361,7 +356,6 @@ jobs:
 
       - name: Install from sdist and run smoke tests
         env:
-          HDF5_USE_FILE_LOCKING: "FALSE"
           OMP_NUM_THREADS: "1"
         run: |
           shopt -s nullglob

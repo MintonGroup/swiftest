@@ -28,7 +28,6 @@ SET(STRICT_MATH_FILES
             ${SRC}/misc/lambda_function_module.f90
             ${SRC}/misc/solver_module.f90
             ${SRC}/misc/laplace_coefficient_module.f90
-            ${SRC}/netcdf_io/netcdf_io_implementations.f90  
             ${SRC}/operator/operator_module.f90
             ${SRC}/operator/operator_cross.f90
             ${SRC}/operator/operator_mag.f90
@@ -62,7 +61,6 @@ SET(STRICT_MATH_FILES
 SET(FAST_MATH_FILES
             ${SRC}/globals/globals_module.f90
             ${SRC}/base/base_module.f90
-            ${SRC}/netcdf_io/netcdf_io_module.f90
             ${SRC}/misc/io_progress_bar_module.f90
             ${SRC}/encounter/encounter_module.f90
             ${SRC}/collision/collision_module.f90
@@ -94,7 +92,6 @@ SET(FAST_MATH_FILES
             ${SRC}/walltime/walltime_implementations.f90
             ${SRC}/whm/whm_util.f90
             ${SRC}/ringmoons/ringmoons_util.f90
-            ${SRC}/ringmoons/ringmoons_io.f90
 )
 
 SET(COARRAY_FILES
@@ -183,13 +180,6 @@ IF (USE_COARRAY)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY_CAF} PUBLIC -DCOARRAY)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE_CAF} PUBLIC -DCOARRAY)
     SET_PROPERTY(TARGET ${SWIFTEST_LIBRARY_CAF} PROPERTY Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/mod_caf)
-ENDIF()
-
-TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY} PUBLIC netCDF::netcdff)
-TARGET_LINK_LIBRARIES(${SWIFTEST_EXE} PUBLIC netCDF::netcdff)
-IF (USE_COARRAY)
-    TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY_CAF} PUBLIC netCDF::netcdff)
-    TARGET_LINK_LIBRARIES(${SWIFTEST_EXE_CAF} PUBLIC netCDF::netcdff)
 ENDIF()
 
 IF(USE_OPENMP OR USE_SIMD)

@@ -55,7 +55,7 @@ module base
       character(STRMAX) :: intpfile             = TP_INFILE       
          !! Name of input file for test particles  
       character(STRMAX) :: nc_in                = NC_INFILE       
-         !! Name of system input file for NetCDF input  
+         !! Name of system input file or directory for binary/Arrow IPC input  
       character(STRMAX) :: in_type              = "ARROW" 
          !! Data representation type of input data files  
       character(STRMAX) :: in_form              = "XV"            

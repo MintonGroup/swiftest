@@ -7,7 +7,7 @@ import traceback
 import warnings
 
 # swiftest_driver mutates process-wide Fortran module state, OpenMP thread counts,
-# fixed Fortran I/O unit numbers, CWD-relative paths, and non-threadsafe HDF5/NetCDF4 state.
+# fixed Fortran I/O unit numbers and CWD-relative paths.
 _driver_lock = threading.Lock()
 
 cdef extern from "core.h":

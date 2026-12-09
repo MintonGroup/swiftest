@@ -237,19 +237,6 @@ IF (USE_COARRAY)
     FIND_PACKAGE(Coarray_Fortran REQUIRED)
 ENDIF()
 
-SET(HDF5_USE_STATIC_LIBRARIES OFF CACHE BOOL "Use static libraries for HDF5")
-FIND_PACKAGE(HDF5 COMPONENTS C HL CONFIG)
-IF (NOT HDF5_FOUND)
-    MESSAGE(STATUS "Could not find HDF5 using the CONFIG option. Trying to find it using the MODULE option")
-    FIND_PACKAGE(HDF5 COMPONENTS C HL MODULE)
-ENDIF ()
-IF (NOT HDF5_FOUND)
-    MESSAGE(STATUS "Could not find HDF5 using the MODULE option. Trying to find it using the REQUIRED option")
-    FIND_PACKAGE(HDF5 COMPONENTS C HL REQUIRED)
-ENDIF ()
-    
-FIND_PACKAGE(NETCDF_Fortran REQUIRED)
-
 MESSAGE(STATUS "CMAKE_SYSTEM_PROCESSOR: " ${CMAKE_SYSTEM_PROCESSOR})
 #####################################
 # Tell how to install this executable

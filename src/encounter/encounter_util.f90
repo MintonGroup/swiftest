@@ -167,7 +167,6 @@ contains
       class(encounter_storage), intent(inout) :: self 
          !! Swiftest storage object
 
-      if (allocated(self%nc)) deallocate(self%nc)
       self%arrow_enc_frame_count = 0_I8B
       self%arrow_enc_pl_offset   = 0_I8B
       self%arrow_enc_tp_offset   = 0_I8B
