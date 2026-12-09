@@ -18,6 +18,8 @@ suite is run on one Python version per platform.
 
 import concurrent.futures
 import os
+import pathlib
+import subprocess
 import sys
 import sysconfig
 import tempfile
@@ -39,7 +41,7 @@ class TestSmoke(unittest.TestCase):
 
     def test_compiled_extension_loads(self):
         """
-        The compiled extension module should import, expose its entry points, and keep the GIL disabled on free-threaded Python.
+        The compiled extension module should import, expose its entry points, and declare Py_MOD_GIL_NOT_USED on free-threaded Python.
         """
         from swiftest import core
 
@@ -52,7 +54,22 @@ class TestSmoke(unittest.TestCase):
             and os.environ.get("PYTHON_GIL") != "1"
             and sys._xoptions.get("gil") != "1"
         ):
-            self.assertFalse(sys._is_gil_enabled(), msg="Importing swiftest re-enabled the GIL on a free-threaded build")
+            # Verify in a clean subprocess without PYTHON_GIL overrides (and without third-party cftime)
+            # that swiftest.core itself declares Py_MOD_GIL_NOT_USED and keeps the GIL disabled on import.
+            core_path = str(pathlib.Path(core.__file__).resolve())
+            check_code = (
+                "import importlib.util, os, pathlib, sys; "
+                f"p = pathlib.Path({core_path!r}); "
+                "libs = p.parent.parent / 'swiftest.libs'; "
+                "os.add_dll_directory(str(libs)) if hasattr(os, 'add_dll_directory') and libs.is_dir() else None; "
+                "spec = importlib.util.spec_from_file_location('swiftest.core', str(p)); "
+                "mod = importlib.util.module_from_spec(spec); "
+                "spec.loader.exec_module(mod); "
+                "assert hasattr(mod, 'el2xv') and hasattr(mod, 'laplace_coefficient'); "
+                "assert sys._is_gil_enabled() is False, 'swiftest.core re-enabled the GIL'"
+            )
+            env = {k: v for k, v in os.environ.items() if k != "PYTHON_GIL"}
+            subprocess.run([sys.executable, "-c", check_code], env=env, check=True)
 
     def test_empty_and_readonly_orbel_arrays(self):
         """
@@ -129,6 +146,9 @@ class TestSmoke(unittest.TestCase):
                 np.testing.assert_allclose(vh, vh_expected, rtol=1e-14, atol=1e-14)
                 np.testing.assert_allclose(els[0], els_expected[0], rtol=1e-13, atol=1e-13)
                 self.assertEqual(b_val, b_expected)
+
+        if sysconfig.get_config_var("Py_GIL_DISABLED") and os.environ.get("PYTHON_GIL") == "0":
+            self.assertFalse(sys._is_gil_enabled())
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=nworkers) as pool:
             futures = [pool.submit(worker, i) for i in range(nworkers)]

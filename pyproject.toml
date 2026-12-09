@@ -157,13 +157,14 @@ test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
 select = "cp313-win_*"
 test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
 
-# astropy/pyerfa (and psutil on 3.15t) do not yet publish free-threaded wheels on PyPI (only classic abi3 wheels).
-# Install all free-threaded binary-wheel runtime dependencies upfront and install the built swiftest wheel with PIP_NO_DEPS=1
-# so smoke + free-threading tests run against pure free-threaded binaries without compiling third-party sdists.
+# astropy/pyerfa (and psutil on 3.15t) do not yet publish free-threaded wheels on PyPI (only classic abi3 wheels), and
+# third-party cftime._cftime has not yet set Py_MOD_GIL_NOT_USED. Install all free-threaded binary-wheel runtime
+# dependencies upfront, install the built swiftest wheel with PIP_NO_DEPS=1, and set PYTHON_GIL=0 for the pytest runner
+# (while test_compiled_extension_loads verifies swiftest.core in a subprocess with PYTHON_GIL unset).
 [[tool.cibuildwheel.overrides]]
 select = "cp3??t-*"
 before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'xarray>=2024.10.0', 'scipy', 'netcdf4', 'dask', 'bottleneck', 'matplotlib', 'requests', 'tqdm', 'cython>=3', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['h5py>=3.12.1', 'h5netcdf'] if sys.version_info < (3, 15) else []) + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env)" """
-test-environment = { PIP_NO_DEPS = "1", HDF5_USE_FILE_LOCKING = "FALSE", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
+test-environment = { PIP_NO_DEPS = "1", PYTHON_GIL = "0", HDF5_USE_FILE_LOCKING = "FALSE", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
 
 [tool.cibuildwheel.macos.environment]
 # All Python versions share one CMake build directory, which overrides build-dir in [tool.scikit-build]. The Fortran
