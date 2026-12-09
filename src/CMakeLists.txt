@@ -60,6 +60,7 @@ SET(STRICT_MATH_FILES
 SET(FAST_MATH_FILES
             ${SRC}/globals/globals_module.f90
             ${SRC}/base/base_module.f90
+            ${SRC}/arrow_io/arrow_io_module.f90
             ${SRC}/netcdf_io/netcdf_io_module.f90
             ${SRC}/misc/io_progress_bar_module.f90
             ${SRC}/encounter/encounter_module.f90
@@ -154,10 +155,22 @@ ENDIF()
 ADD_LIBRARY(swiftest_fenv_compat OBJECT ${SRC}/misc/fenv_compat.c)
 SET_PROPERTY(TARGET swiftest_fenv_compat PROPERTY POSITION_INDEPENDENT_CODE ON)
 
+ADD_LIBRARY(swiftest_arrow_c OBJECT
+    ${SRC}/arrow_io/swiftest_arrow_c.c
+    ${SRC}/arrow_io/vendor/nanoarrow.c
+    ${SRC}/arrow_io/vendor/nanoarrow_ipc.c
+    ${SRC}/arrow_io/vendor/flatcc.c
+)
+TARGET_INCLUDE_DIRECTORIES(swiftest_arrow_c PRIVATE ${SRC}/arrow_io ${SRC}/arrow_io/vendor)
+SET_PROPERTY(TARGET swiftest_arrow_c PROPERTY POSITION_INDEPENDENT_CODE ON)
+IF (MSVC)
+    TARGET_COMPILE_DEFINITIONS(swiftest_arrow_c PRIVATE _CRT_SECURE_NO_WARNINGS)
+ENDIF ()
+
 # Create a library from the source files, except the driver
-ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src} $<TARGET_OBJECTS:swiftest_fenv_compat>)
+ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c>)
 IF (USE_COARRAY)
-    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES} $<TARGET_OBJECTS:swiftest_fenv_compat>)
+    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c>)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY_CAF} PUBLIC -DCOARRAY)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE_CAF} PUBLIC -DCOARRAY)
     SET_PROPERTY(TARGET ${SWIFTEST_LIBRARY_CAF} PROPERTY Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/mod_caf)

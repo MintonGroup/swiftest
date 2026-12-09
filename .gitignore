@@ -37,6 +37,10 @@ swiftest/_version.py
 !requirements.txt
 !pyproject.toml
 !src/
+!src/arrow_io/
+!src/arrow_io/vendor/
+!src/arrow_io/vendor/flatcc/
+!src/arrow_io/vendor/flatcc/portable/
 !src/base/
 !src/bindings/
 !src/coarray/
@@ -60,6 +64,8 @@ swiftest/_version.py
 !src/whm/
 !src/**/*.f90
 !src/**/*.c
+!src/**/*.h
+!src/arrow_io/vendor/*.txt
 !src/user/
 !src/dust/
 src/globals/globals_module.f90

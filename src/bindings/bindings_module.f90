@@ -1,6 +1,7 @@
 module bindings_module
    use iso_c_binding, only : c_char, c_null_char, c_int, c_double, c_int64_t
-   use swiftest 
+   use swiftest
+   use arrow_io 
    implicit none
    contains
 
@@ -338,5 +339,284 @@ module bindings_module
 
          return
    end function bindings_laplace_coefficient
+
+      function bindings_arrow_io_selftest(c_dirpath, mode) result(rc) bind(c, name="bindings_arrow_io_selftest")
+         !! Exercises Fortran arrow_io stream creation, zero-copy scalar/vector/UTF8 batch writing,
+         !! incremental append, batch truncation, O(1) random-access batch seeking, Python->Fortran
+         !! IPC readback, and float32 precision conversion.
+         implicit none
+         character(kind=c_char), dimension(*), intent(in) :: c_dirpath
+         integer(c_int), value, intent(in) :: mode
+         integer(c_int) :: rc
+
+         character(len=:), allocatable :: dirpath, ds_dir, frames_file, pl_file, tp_file, py_file, f32_file
+         type(arrow_schema) :: sch_frames, sch_pl, sch_tp, sch_f32
+         type(arrow_writer) :: wr_frames, wr_pl, wr_tp, wr_f32
+         type(arrow_reader) :: rd
+         integer(I8B) :: nbatches, nrows
+         integer(I4B) :: ncols, col_type, list_size, ierr
+         real(DP), dimension(:), allocatable :: gmass_arr
+         integer(I4B), dimension(:), allocatable :: id_arr
+         real(DP), dimension(:,:), allocatable :: rh_arr, vh_arr
+         character(len=NAMELEN), dimension(:), allocatable :: name_arr
+         real(DP), parameter :: TOL_DP = 1.0e-14_DP, TOL_SP = 1.0e-6_DP
+
+         rc = 0_c_int
+         ierr = 0_I4B
+         call bindings_c2f_string(c_dirpath, dirpath)
+         ds_dir = dirpath // "/data.swiftest"
+         frames_file = ds_dir // "/frames.arrows"
+         pl_file = ds_dir // "/pl_states.arrows"
+         tp_file = ds_dir // "/tp_states.arrows"
+         py_file = dirpath // "/py_init_cond.arrows"
+         f32_file = ds_dir // "/float32_states.arrows"
+
+         if (mode == 1_c_int) then
+            call arrow_io_mkdir_p(ds_dir, "selftest mkdir", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 101_c_int; return; end if
+
+            ! 1. Write frames.arrows Batch 1 (2 frames: npl=[2, 3], pl_offset=[0, 2])
+            call sch_frames%init(4_I4B, "selftest sch_frames", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 102_c_int; return; end if
+            call sch_frames%set_col(1_I4B, "frame_id",  ARROW_INT64, iostat=ierr)
+            call sch_frames%set_col(2_I4B, "time",      ARROW_FLOAT64, iostat=ierr)
+            call sch_frames%set_col(3_I4B, "npl",       ARROW_INT32, iostat=ierr)
+            call sch_frames%set_col(4_I4B, "pl_offset", ARROW_INT64, iostat=ierr)
+
+            call wr_frames%open(frames_file, sch_frames, append=.false., call_identifier="selftest wr_frames", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 103_c_int; return; end if
+            call wr_frames%begin_batch(2_I8B, iostat=ierr)
+            call wr_frames%set_col(1_I4B, [0_I8B, 1_I8B], iostat=ierr)
+            call wr_frames%set_col(2_I4B, [0.0_DP, 0.5_DP], iostat=ierr)
+            call wr_frames%set_col(3_I4B, [2_I4B, 3_I4B], iostat=ierr)
+            call wr_frames%set_col(4_I4B, [0_I8B, 2_I8B], iostat=ierr)
+            call wr_frames%write_batch("selftest wr_frames batch1", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 104_c_int; return; end if
+            call wr_frames%close(iostat=ierr)
+            call sch_frames%destroy()
+
+            ! 2. Write pl_states.arrows Batch 1 (5 active observations across the 2 frames)
+            call sch_pl%init(5_I4B, "selftest sch_pl", iostat=ierr)
+            call sch_pl%set_col(1_I4B, "id",    ARROW_INT32, iostat=ierr)
+            call sch_pl%set_col(2_I4B, "name",  ARROW_UTF8, iostat=ierr)
+            call sch_pl%set_col(3_I4B, "Gmass", ARROW_FLOAT64, iostat=ierr)
+            call sch_pl%set_col(4_I4B, "rh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
+            call sch_pl%set_col(5_I4B, "vh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
+
+            allocate(id_arr(5), name_arr(5), gmass_arr(5), rh_arr(3, 5), vh_arr(3, 5))
+            id_arr = [1_I4B, 2_I4B, 1_I4B, 3_I4B, 4_I4B]
+            name_arr(1) = "Target"
+            name_arr(2) = "Projectile"
+            name_arr(3) = "Target"
+            name_arr(4) = "Newbody0000003"
+            name_arr(5) = "Newbody0000004"
+            gmass_arr = [1.0e-7_DP, 1.0e-8_DP, 9.5e-8_DP, 8.0e-9_DP, 7.0e-9_DP]
+            rh_arr = reshape([1.0_DP, 0.0_DP, 0.0_DP, &
+                              1.0_DP, 1.0e-4_DP, 0.0_DP, &
+                              0.0_DP, 1.0_DP, 0.0_DP, &
+                              0.0_DP, 1.001_DP, 1.0e-3_DP, &
+                              0.0_DP, 0.999_DP, -1.0e-3_DP], [3, 5])
+            vh_arr = reshape([0.0_DP, 6.28_DP, 0.0_DP, &
+                              0.05_DP, 4.28_DP, 0.0_DP, &
+                              -6.28_DP, 0.0_DP, 0.0_DP, &
+                              -6.20_DP, 0.10_DP, 0.02_DP, &
+                              -6.35_DP, -0.10_DP, -0.02_DP], [3, 5])
+
+            call wr_pl%open(pl_file, sch_pl, append=.false., call_identifier="selftest wr_pl", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 105_c_int; return; end if
+            call wr_pl%begin_batch(5_I8B, iostat=ierr)
+            call wr_pl%set_col(1_I4B, id_arr, iostat=ierr)
+            call wr_pl%set_col(2_I4B, name_arr, iostat=ierr)
+            call wr_pl%set_col(3_I4B, gmass_arr, iostat=ierr)
+            call wr_pl%set_col(4_I4B, rh_arr, iostat=ierr)
+            call wr_pl%set_col(5_I4B, vh_arr, iostat=ierr)
+            call wr_pl%write_batch("selftest wr_pl batch1", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 106_c_int; return; end if
+            call wr_pl%close(iostat=ierr)
+            call sch_pl%destroy()
+
+            ! 3. Write empty (0-row) tp_states.arrows batch to verify zero-particle edge case
+            call sch_tp%init(2_I4B, "selftest sch_tp", iostat=ierr)
+            call sch_tp%set_col(1_I4B, "id", ARROW_INT32, iostat=ierr)
+            call sch_tp%set_col(2_I4B, "rh", ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
+            deallocate(id_arr, rh_arr)
+            allocate(id_arr(0), rh_arr(3, 0))
+            call wr_tp%open(tp_file, sch_tp, append=.false., iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 107_c_int; return; end if
+            call wr_tp%begin_batch(0_I8B, iostat=ierr)
+            call wr_tp%set_col(1_I4B, id_arr, iostat=ierr)
+            call wr_tp%set_col(2_I4B, rh_arr, iostat=ierr)
+            call wr_tp%write_batch("selftest wr_tp empty", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 108_c_int; return; end if
+            call wr_tp%close(iostat=ierr)
+            call sch_tp%destroy()
+
+         else if (mode == 2_c_int) then
+            ! Clean non-shrinking APPEND of Batch 2 while readers may still hold OS mmap views
+            call sch_pl%init(5_I4B, iostat=ierr)
+            call sch_pl%set_col(1_I4B, "id",    ARROW_INT32, iostat=ierr)
+            call sch_pl%set_col(2_I4B, "name",  ARROW_UTF8, iostat=ierr)
+            call sch_pl%set_col(3_I4B, "Gmass", ARROW_FLOAT64, iostat=ierr)
+            call sch_pl%set_col(4_I4B, "rh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
+            call sch_pl%set_col(5_I4B, "vh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
+
+            call wr_pl%open(pl_file, sch_pl, append=.true., call_identifier="selftest clean append", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 201_c_int; return; end if
+            allocate(id_arr(2), name_arr(2), gmass_arr(2), rh_arr(3, 2), vh_arr(3, 2))
+            id_arr = [1_I4B, 4_I4B]
+            name_arr(1) = "Target"
+            name_arr(2) = "Newbody0000004"
+            gmass_arr = [1.03e-7_DP, 7.0e-9_DP]
+            rh_arr = reshape([-1.0_DP, 0.0_DP, 0.0_DP, -0.99_DP, 0.02_DP, 0.01_DP], [3, 2])
+            vh_arr = reshape([0.0_DP, -6.28_DP, 0.0_DP, -0.1_DP, -6.30_DP, 0.05_DP], [3, 2])
+
+            call wr_pl%begin_batch(2_I8B, iostat=ierr)
+            call wr_pl%set_col(1_I4B, id_arr, iostat=ierr)
+            call wr_pl%set_col(2_I4B, name_arr, iostat=ierr)
+            call wr_pl%set_col(3_I4B, gmass_arr, iostat=ierr)
+            call wr_pl%set_col(4_I4B, rh_arr, iostat=ierr)
+            call wr_pl%set_col(5_I4B, vh_arr, iostat=ierr)
+            call wr_pl%write_batch("selftest batch2", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 202_c_int; return; end if
+            call wr_pl%close(iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 203_c_int; return; end if
+            call sch_pl%destroy()
+
+         else if (mode == 3_c_int) then
+            ! Heal torn trailing bytes on APPEND, write transient Batch 3, truncate back to 2 batches, and O(1)-seek Batch 2
+            call sch_pl%init(5_I4B, iostat=ierr)
+            call sch_pl%set_col(1_I4B, "id",    ARROW_INT32, iostat=ierr)
+            call sch_pl%set_col(2_I4B, "name",  ARROW_UTF8, iostat=ierr)
+            call sch_pl%set_col(3_I4B, "Gmass", ARROW_FLOAT64, iostat=ierr)
+            call sch_pl%set_col(4_I4B, "rh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
+            call sch_pl%set_col(5_I4B, "vh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
+
+            call wr_pl%open(pl_file, sch_pl, append=.true., call_identifier="selftest heal append", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 301_c_int; return; end if
+
+            allocate(id_arr(2), name_arr(2), gmass_arr(2), rh_arr(3, 2), vh_arr(3, 2))
+            ! Write a 3rd batch that will be truncated away (simulating RESTART from frame 2)
+            call wr_pl%begin_batch(1_I8B, iostat=ierr)
+            call wr_pl%set_col(1_I4B, [99_I4B], iostat=ierr)
+            name_arr(1) = "TransientFuture"
+            call wr_pl%set_col(2_I4B, name_arr(1:1), iostat=ierr)
+            call wr_pl%set_col(3_I4B, [9.9e-5_DP], iostat=ierr)
+            call wr_pl%set_col(4_I4B, reshape([9.0_DP, 9.0_DP, 9.0_DP], [3, 1]), iostat=ierr)
+            call wr_pl%set_col(5_I4B, reshape([9.0_DP, 9.0_DP, 9.0_DP], [3, 1]), iostat=ierr)
+            call wr_pl%write_batch("selftest batch3", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 302_c_int; return; end if
+            call wr_pl%close(iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 303_c_int; return; end if
+            call sch_pl%destroy()
+
+            ! Truncate to keep only the first 2 batches
+            call arrow_io_truncate_batches(pl_file, 2_I8B, "selftest truncate", iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 304_c_int; return; end if
+
+            ! Open reader and seek directly to Batch 2 without reading Batch 1
+            call rd%open(pl_file, nbatches=nbatches, ncols=ncols, iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 305_c_int; return; end if
+            if (nbatches /= 2_I8B .or. ncols /= 5_I4B) then
+               rc = 10_c_int
+               call rd%close()
+               return
+            end if
+            if (.not. rd%has_col("rh", col_type, list_size)) then
+               rc = 11_c_int
+               call rd%close()
+               return
+            end if
+            if (col_type /= ARROW_FIXED_LIST_F64 .or. list_size /= 3_I4B) then
+               rc = 12_c_int
+               call rd%close()
+               return
+            end if
+
+            call rd%read_batch(2_I8B, nrows=nrows, iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 306_c_int; call rd%close(); return; end if
+            if (nrows /= 2_I8B) then
+               rc = 13_c_int
+               call rd%close()
+               return
+            end if
+
+            id_arr = 0
+            name_arr = ""
+            gmass_arr = 0.0_DP
+            rh_arr = 0.0_DP
+            vh_arr = 0.0_DP
+            call rd%get_col("id", id_arr, iostat=ierr)
+            call rd%get_col("name", name_arr, iostat=ierr)
+            call rd%get_col("Gmass", gmass_arr, iostat=ierr)
+            call rd%get_col("rh", rh_arr, iostat=ierr)
+            call rd%get_col("vh", vh_arr, iostat=ierr)
+            call rd%close()
+            if (ierr /= 0_I4B) then; rc = 307_c_int; return; end if
+
+            if (any(id_arr /= [1_I4B, 4_I4B])) rc = 14_c_int
+            if (trim(name_arr(1)) /= "Target" .or. trim(name_arr(2)) /= "Newbody0000004") rc = 15_c_int
+            if (maxval(abs(gmass_arr - [1.03e-7_DP, 7.0e-9_DP])) > TOL_DP) rc = 16_c_int
+            if (maxval(abs(rh_arr - reshape([-1.0_DP, 0.0_DP, 0.0_DP, -0.99_DP, 0.02_DP, 0.01_DP], [3, 2]))) > TOL_DP) rc = 17_c_int
+            if (maxval(abs(vh_arr - reshape([0.0_DP, -6.28_DP, 0.0_DP, -0.1_DP, -6.30_DP, 0.05_DP], [3, 2]))) > TOL_DP) rc = 18_c_int
+
+         else if (mode == 4_c_int) then
+            ! 1. Read py_init_cond.arrows written by Python pyarrow.ipc
+            call rd%open(py_file, nbatches=nbatches, ncols=ncols, iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 401_c_int; return; end if
+            if (nbatches /= 1_I8B) then
+               rc = 20_c_int
+               call rd%close()
+               return
+            end if
+            call rd%read_batch(1_I8B, nrows=nrows, iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 402_c_int; call rd%close(); return; end if
+            if (nrows /= 3_I8B) then
+               rc = 21_c_int
+               call rd%close()
+               return
+            end if
+            allocate(id_arr(3), name_arr(3), gmass_arr(3), rh_arr(3, 3))
+            call rd%get_col("id", id_arr, iostat=ierr)
+            call rd%get_col("name", name_arr, iostat=ierr)
+            call rd%get_col("Gmass", gmass_arr, iostat=ierr)
+            call rd%get_col("rh", rh_arr, iostat=ierr)
+            call rd%close()
+            if (ierr /= 0_I4B) then; rc = 403_c_int; return; end if
+
+            if (any(id_arr /= [0_I4B, 1_I4B, 2_I4B])) rc = 22_c_int
+            if (trim(name_arr(1)) /= "Sun" .or. trim(name_arr(2)) /= "Earth" .or. trim(name_arr(3)) /= "Mars") rc = 23_c_int
+            if (abs(gmass_arr(1) - 39.4784176_DP) > TOL_DP) rc = 24_c_int
+            if (abs(rh_arr(1, 2) - 1.0_DP) > TOL_DP .or. abs(rh_arr(2, 3) - 1.524_DP) > TOL_DP) rc = 25_c_int
+
+            ! 2. Verify ARROW_FLOAT32 / ARROW_FIXED_LIST_F32 downcast & upcast round-trip
+            call sch_f32%init(2_I4B, iostat=ierr)
+            call sch_f32%set_col(1_I4B, "Gmass", ARROW_FLOAT32, iostat=ierr)
+            call sch_f32%set_col(2_I4B, "rh",    ARROW_FIXED_LIST_F32, list_size=3_I4B, iostat=ierr)
+            call wr_f32%open(f32_file, sch_f32, append=.false., iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 404_c_int; return; end if
+            call wr_f32%begin_batch(3_I8B, iostat=ierr)
+            call wr_f32%set_col(1_I4B, gmass_arr, iostat=ierr)
+            call wr_f32%set_col(2_I4B, rh_arr, iostat=ierr)
+            call wr_f32%write_batch(iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 405_c_int; return; end if
+            call wr_f32%close(iostat=ierr)
+            call sch_f32%destroy()
+
+            gmass_arr = 0.0_DP
+            rh_arr = 0.0_DP
+            call rd%open(f32_file, iostat=ierr)
+            if (ierr /= 0_I4B) then; rc = 406_c_int; return; end if
+            call rd%read_batch(1_I8B, nrows=nrows, iostat=ierr)
+            call rd%get_col("Gmass", gmass_arr, iostat=ierr)
+            call rd%get_col("rh", rh_arr, iostat=ierr)
+            call rd%close()
+            if (ierr /= 0_I4B) then; rc = 407_c_int; return; end if
+
+            if (abs(gmass_arr(1) - 39.4784176_DP) > 1.0e-5_DP) rc = 26_c_int
+            if (abs(rh_arr(2, 3) - 1.524_DP) > TOL_SP) rc = 27_c_int
+         end if
+
+         return
+      end function bindings_arrow_io_selftest
 
 end module bindings_module 

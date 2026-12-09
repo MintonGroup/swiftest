@@ -1,5 +1,6 @@
 # cython: language_level=3, freethreading_compatible=True
 cimport cython
+import os
 import numpy as np
 import threading
 import traceback
@@ -26,6 +27,8 @@ cdef extern from "core.h":
         double *varpi, double *lam, double *f, double *cape, double *capf,
     ) nogil
     double bindings_laplace_coefficient(double alpha, double s, int j, int n) nogil
+    int bindings_arrow_io_selftest(const char *dirpath, int mode) nogil
+    void swiftest_arrow_last_error(char *out_buf, int buf_len) nogil
 
 
 def driver(integrator, param_file_name, display_style):
@@ -272,3 +275,19 @@ def laplace_coefficient(double alpha, double s, int j, int n):
     with nogil:
         ans = bindings_laplace_coefficient(alpha, s, j, n)
     return ans
+
+
+def _arrow_io_selftest(dirpath: str, int mode) -> int:
+    """Internal Cython bridge for testing Fortran arrow_io bidirectional IPC round-trips."""
+    b_dirpath = os.fsencode(dirpath) + b"\x00"
+    cdef const char* c_dirpath = b_dirpath
+    cdef int rc
+    cdef char err_buf[512]
+    with nogil:
+        rc = bindings_arrow_io_selftest(c_dirpath, mode)
+        if rc != 0:
+            swiftest_arrow_last_error(err_buf, 512)
+    if rc != 0:
+        err_msg = err_buf[:512].decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"bindings_arrow_io_selftest(mode={mode}) failed with rc={rc}: {err_msg}")
+    return rc
