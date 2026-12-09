@@ -261,7 +261,8 @@ class TestSwiftestIO(unittest.TestCase):
         print("\ntest_gen_ic")
         # Files that are expected to be generated:
         simdir_path = Path(self.simdir)
-        file_list = [simdir_path, simdir_path / "param.in", simdir_path / "init_cond.nc"]
+        expected_ic = simdir_path / ("init_cond.swiftest" if swiftest.HAS_ARROW_STACK else "init_cond.nc")
+        file_list = [simdir_path, simdir_path / "param.in", expected_ic]
 
         sim = swiftest.Simulation(simdir=self.simdir)
 
@@ -929,6 +930,8 @@ class TestSwiftestIO(unittest.TestCase):
         sim = swiftest.Simulation(
             simdir=self.simdir,
             rotation=True,
+            init_cond_file_type="NETCDF_DOUBLE",
+            output_file_type="NETCDF_DOUBLE",
             init_cond_format="XV",
             compute_conservation_values=True,
             verbose=False,

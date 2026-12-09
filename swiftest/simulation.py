@@ -26,6 +26,7 @@ import xarray as xr
 
 from . import constants, init_cond, io, tool
 from .arrow_data import (
+    HAS_ARROW_STACK,
     SwiftestArrowStore,
     SwiftestEncounterLog,
     SwiftestLineage,
@@ -213,17 +214,21 @@ class Simulation:
         self.DU2M = constants.AU2M
         self.TU_name = "YR"
         self.TU2S = constants.YR2S
+        default_file_type = "ARROW" if HAS_ARROW_STACK else "NETCDF_DOUBLE"
+        default_in_file = "init_cond.swiftest" if HAS_ARROW_STACK else "init_cond.nc"
+        default_out_file = "data.swiftest" if HAS_ARROW_STACK else "data.nc"
+        default_out_form = "XV" if HAS_ARROW_STACK else "XVEL"
         self.param = {
             "T0": 0.0,
             "TSTART": 0.0,
             "ISTEP_OUT": 1,
             "DUMP_CADENCE": 1,
-            "IN_TYPE": "NETCDF_DOUBLE",
-            "NC_IN": "init_cond.nc",
+            "IN_TYPE": default_file_type,
+            "NC_IN": default_in_file,
             "IN_FORM": "XV",
-            "OUT_TYPE": "NETCDF_DOUBLE",
-            "BIN_OUT": "data.nc",
-            "OUT_FORM": "XVEL",
+            "OUT_TYPE": default_file_type,
+            "BIN_OUT": default_out_file,
+            "OUT_FORM": default_out_form,
             "OUT_STAT": "REPLACE",
             "MU2KG": self.MU2KG,
             "DU2M": self.DU2M,
@@ -1609,7 +1614,7 @@ class Simulation:
                 init_cond_file_type = self.param["IN_TYPE"]
             else:
                 if self.codename.title() == "Swiftest":
-                    init_cond_file_type = "NETCDF_DOUBLE"
+                    init_cond_file_type = "ARROW" if HAS_ARROW_STACK else "NETCDF_DOUBLE"
                 else:
                     init_cond_file_type = "ASCII"
 
@@ -1644,6 +1649,13 @@ class Simulation:
             if verbose:
                 warnings.warn(f"{init_cond_file_type} is not a valid input type", stacklevel=2)
         else:
+            if HAS_ARROW_STACK and init_cond_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+                warnings.warn(
+                    f"init_cond_file_type='{init_cond_file_type}' is deprecated in favor of the Swiftest v2 "
+                    "Arrow IPC format ('ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT') and will be removed in a future release.",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
             self.param["IN_TYPE"] = init_cond_file_type
 
         if init_cond_file_type == "ASCII":
@@ -1815,17 +1827,18 @@ class Simulation:
             return {}
 
         if self.codename == "Swiftest":
+            default_out = "ARROW" if HAS_ARROW_STACK else "NETCDF_DOUBLE"
             if output_file_type is None:
                 output_file_type = self.param.pop("OUT_TYPE", None)
                 if output_file_type is None:
-                    output_file_type = "NETCDF_DOUBLE"
+                    output_file_type = default_out
             elif output_file_type not in ["NETCDF_DOUBLE", "NETCDF_FLOAT", "ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"]:
                 if verbose:
                     warnings.warn(
-                        f"{output_file_type} is not compatible with Swiftest. Setting to NETCDF_DOUBLE",
+                        f"{output_file_type} is not compatible with Swiftest. Setting to {default_out}",
                         stacklevel=2,
                     )
-                output_file_type = "NETCDF_DOUBLE"
+                output_file_type = default_out
         elif self.codename == "Swifter":
             if output_file_type is None:
                 output_file_type = self.param.pop("OUT_TYPE", None)
@@ -1851,6 +1864,13 @@ class Simulation:
                     )
                 output_file_type = "REAL4"
 
+        if HAS_ARROW_STACK and output_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+            warnings.warn(
+                f"output_file_type='{output_file_type}' is deprecated in favor of the Swiftest v2 "
+                "Arrow IPC format ('ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT') and will be removed in a future release.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self.param["OUT_TYPE"] = output_file_type
         if output_file_name is None:
             if is_arrow_type(output_file_type):
@@ -3335,9 +3355,9 @@ class Simulation:
 
         if not isinstance(dsnew, SwiftestDataset):
             dsnew = SwiftestDataset(dsnew)
-        if self.param["OUT_TYPE"] == "NETCDF_DOUBLE":
+        if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
-        elif self.param["OUT_TYPE"] == "NETCDF_FLOAT":
+        elif self.param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
             dsnew = io.fix_types(dsnew, ftype=np.float32)
 
         self.ring = dsnew
@@ -4144,10 +4164,10 @@ class Simulation:
         self.data = self.data.sortby("id")
         self.data = io.reorder_dims(self.data)
 
-        if self.param["OUT_TYPE"] == "NETCDF_DOUBLE":
+        if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
             self.data = io.fix_types(self.data, ftype=np.float64)
-        elif self.param["OUT_TYPE"] == "NETCDF_FLOAT":
+        elif self.param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
             dsnew = io.fix_types(dsnew, ftype=np.float32)
             self.data = io.fix_types(self.data, ftype=np.float32)
 
@@ -4849,11 +4869,12 @@ class Simulation:
             self.simdir.mkdir(parents=True, exist_ok=True)
 
         if not self.restart:
-            if len(self.data) == 0:
+            if len(self._data) == 0 and self._arrow_store is None:
                 self.data = self.init_cond.copy(deep=True)
             else:
+                data_src = self._data if len(self._data) > 0 else self._arrow_store.to_xarray(kind="data")
                 old_init_cond = self.init_cond
-                self.init_cond = self.data.isel(time=[framenum]).copy(deep=True)
+                self.init_cond = data_src.isel(time=[framenum]).copy(deep=True)
                 old_init_cond.close()
             self._scrub_init_cond()
 
@@ -5215,9 +5236,17 @@ class Simulation:
         """
         SwiftestDataset: A dataset containing the simulation data.
 
-        When backed by a Swiftest v2 Arrow IPC dataset, lazily converts via :meth:`to_xarray`.
+        .. deprecated::
+            When backed by a Swiftest v2 Arrow IPC dataset, prefer ``sim.frames`` and ``sim.bodies``
+            (or call ``sim.to_xarray("data")`` explicitly).
         """
         if len(self._data) == 0 and self._arrow_store is not None:
+            warnings.warn(
+                "Simulation.data on an Arrow-backed dataset is deprecated; use sim.frames / sim.bodies "
+                "or call sim.to_xarray('data') explicitly.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
             self._data = self._arrow_store.to_xarray(kind="data")
         return self._data
 
@@ -5253,9 +5282,17 @@ class Simulation:
         """
         SwiftestDataset: A dataset containing the encounter history.
 
-        When backed by a Swiftest v2 Arrow IPC dataset, lazily converts via :meth:`to_xarray`.
+        .. deprecated::
+            When backed by a Swiftest v2 Arrow IPC dataset, prefer ``sim.encounter_log``
+            (or call ``sim.to_xarray("encounters")`` explicitly).
         """
         if len(self._encounters) == 0 and self._arrow_store is not None:
+            warnings.warn(
+                "Simulation.encounters on an Arrow-backed dataset is deprecated; use sim.encounter_log "
+                "or call sim.to_xarray('encounters') explicitly.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
             self._encounters = self._arrow_store.to_xarray(kind="encounters")
         return self._encounters
 
@@ -5274,9 +5311,17 @@ class Simulation:
         """
         SwiftestDataset: A dataset containing the collision history.
 
-        When backed by a Swiftest v2 Arrow IPC dataset, lazily converts via :meth:`to_xarray`.
+        .. deprecated::
+            When backed by a Swiftest v2 Arrow IPC dataset, prefer ``sim.collision_tree``
+            (or call ``sim.to_xarray("collisions")`` explicitly).
         """
         if len(self._collisions) == 0 and self._arrow_store is not None:
+            warnings.warn(
+                "Simulation.collisions on an Arrow-backed dataset is deprecated; use sim.collision_tree "
+                "or call sim.to_xarray('collisions') explicitly.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
             self._collisions = self._arrow_store.to_xarray(kind="collisions")
         return self._collisions
 

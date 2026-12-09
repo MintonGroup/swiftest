@@ -21,6 +21,29 @@ The Simulation class is the main class for the Swiftest project.
 Data Representation
 ===================
 
+SwiftestArrowStore
+------------------
+
+.. autoclass:: swiftest.arrow_data.SwiftestArrowStore
+    :members:
+    :undoc-members:
+    :no-index-entry:
+
+SwiftestEncounterLog
+--------------------
+
+.. autoclass:: swiftest.arrow_data.SwiftestEncounterLog
+    :members:
+    :undoc-members:
+    :no-index-entry:
+
+SwiftestLineage
+---------------
+
+.. autoclass:: swiftest.arrow_data.SwiftestLineage
+    :members:
+    :undoc-members:
+    :no-index-entry:
 
 SwiftestDataset
 ---------------

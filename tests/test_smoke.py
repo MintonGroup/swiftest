@@ -202,6 +202,12 @@ class TestSmoke(unittest.TestCase):
         dE = np.abs((E[-1] - E[0]) / E[0])
         self.assertLess(dE, 1e-8, msg=f"Energy not conserved: relative error {dE}")
 
+        if swiftest.HAS_ARROW_STACK:
+            self.assertGreater(len(sim.frames), 1)
+            self.assertEqual(len(sim.bodies), 4)
+            el = sim.frames.pl.xv2el()
+            self.assertEqual(len(el), len(sim.frames))
+
 
 if __name__ == "__main__":
     unittest.main()

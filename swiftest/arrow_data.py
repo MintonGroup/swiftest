@@ -1464,20 +1464,20 @@ class SwiftestArrowStore:
             order = np.argsort(all_ids, kind="mergesort")
             all_ids = all_ids[order]
             bodies_sorted = bodies[order]
-            names_arr = np.array([str(s).strip() for s in ak.to_list(bodies_sorted["name"])], dtype=object)
-            ptypes_arr = np.array([str(s).strip() for s in ak.to_list(bodies_sorted["particle_type"])], dtype=object)
+            names_arr = np.asarray([str(s).strip() for s in ak.to_list(bodies_sorted["name"])], dtype=str)
+            ptypes_arr = np.asarray([str(s).strip() for s in ak.to_list(bodies_sorted["particle_type"])], dtype=str)
         else:
             cb_id = int(frames["cb"]["id"][0])
             pl_ids = np.unique(ak.to_numpy(ak.flatten(frames["pl"]["id"]))) if ak.sum(frames["npl"]) > 0 else np.empty(0, dtype=np.int64)
             tp_ids = np.unique(ak.to_numpy(ak.flatten(frames["tp"]["id"]))) if ak.sum(frames["ntp"]) > 0 else np.empty(0, dtype=np.int64)
             all_ids = np.unique(np.concatenate([[cb_id], pl_ids, tp_ids])).astype(np.int64)
             bodies_sorted = None
-            names_arr = np.array([f"Body{i}" for i in all_ids], dtype=object)
-            ptypes_arr = np.array([CB_TYPE_NAME if i == cb_id else PL_TYPE_NAME for i in all_ids], dtype=object)
+            names_arr = np.asarray([f"Body{i}" for i in all_ids], dtype=str)
+            ptypes_arr = np.asarray([CB_TYPE_NAME if i == cb_id else PL_TYPE_NAME for i in all_ids], dtype=str)
 
         nb = len(all_ids)
         id_to_slot = {int(bid): slot for slot, bid in enumerate(all_ids)}
-        space_coords = np.array(["x", "y", "z"], dtype=object)
+        space_coords = np.asarray(["x", "y", "z"], dtype=str)
 
         # Allocate dense (name, time[, space]) arrays matching legacy SwiftestDataset conventions
         rh = np.full((nb, nt, 3), np.nan, dtype=np.float64)
@@ -1629,7 +1629,7 @@ class SwiftestArrowStore:
                 if col in bodies_sorted.fields:
                     vals = bodies_sorted[col]
                     if col in {"origin_type"}:
-                        data_vars[col] = ("name", np.array([str(s).strip() for s in ak.to_list(vals)], dtype=object))
+                        data_vars[col] = ("name", np.asarray([str(s).strip() for s in ak.to_list(vals)], dtype=str))
                     else:
                         data_vars[col] = ("name", np.asarray(vals))
             for col in ("origin_rh", "origin_vh", "discard_rh", "discard_vh"):
@@ -1656,15 +1656,21 @@ class SwiftestArrowStore:
         nev = len(ctree)
         cids = np.asarray(ctree["collision_id"], dtype=np.int64)
         max_b = max(int(ak.max(ak.num(ctree["before"]))), int(ak.max(ak.num(ctree["after"]))), 1)
-        stages = np.array(["before", "after"], dtype=object)
-        space = np.array(["x", "y", "z"], dtype=object)
+        stages = np.asarray(["before", "after"], dtype=str)
+        space = np.asarray(["x", "y", "z"], dtype=str)
 
         c_id = np.full((nev, 2, max_b), -1, dtype=np.int64)
         c_name = np.full((nev, 2, max_b), "", dtype=object)
+        c_ptype = np.full((nev, 2, max_b), "", dtype=object)
         c_Gmass = np.full((nev, 2, max_b), np.nan, dtype=np.float64)
         c_rad = np.full((nev, 2, max_b), np.nan, dtype=np.float64)
         c_rh = np.full((nev, 2, max_b, 3), np.nan, dtype=np.float64)
         c_vh = np.full((nev, 2, max_b, 3), np.nan, dtype=np.float64)
+
+        has_rot = "rot" in ctree["before"].fields or "rot" in ctree["after"].fields
+        has_ip = "Ip" in ctree["before"].fields or "Ip" in ctree["after"].fields
+        c_rot = np.full((nev, 2, max_b, 3), np.nan, dtype=np.float64) if has_rot else None
+        c_Ip = np.full((nev, 2, max_b, 3), np.nan, dtype=np.float64) if has_ip else None
 
         for ev_i in range(nev):
             for st_i, key in enumerate(("before", "after")):
@@ -1674,28 +1680,58 @@ class SwiftestArrowStore:
                     continue
                 c_id[ev_i, st_i, :nb] = np.asarray(grp["id"], dtype=np.int64)
                 c_name[ev_i, st_i, :nb] = [str(s).strip() for s in ak.to_list(grp["name"])]
+                if "particle_type" in grp.fields:
+                    c_ptype[ev_i, st_i, :nb] = [str(s).strip() for s in ak.to_list(grp["particle_type"])]
                 c_Gmass[ev_i, st_i, :nb] = np.asarray(grp["Gmass"], dtype=np.float64)
                 c_rad[ev_i, st_i, :nb] = np.asarray(grp["radius"], dtype=np.float64)
                 c_rh[ev_i, st_i, :nb, :] = _vector3d_to_numpy(grp["rh"])
                 c_vh[ev_i, st_i, :nb, :] = _vector3d_to_numpy(grp["vh"])
+                if c_rot is not None and "rot" in grp.fields:
+                    c_rot[ev_i, st_i, :nb, :] = _vector3d_to_numpy(grp["rot"])
+                if c_Ip is not None and "Ip" in grp.fields:
+                    c_Ip[ev_i, st_i, :nb, :] = _vector3d_to_numpy(grp["Ip"])
 
         data_vars: dict[str, Any] = {
             "time": ("collision_id", np.asarray(ctree["time"], dtype=np.float64)),
-            "regime": ("collision_id", np.array([str(s).strip() for s in ak.to_list(ctree["regime"])], dtype=object)),
+            "regime": ("collision_id", np.asarray([str(s).strip() for s in ak.to_list(ctree["regime"])], dtype=str)),
             "Qloss": ("collision_id", np.asarray(ctree["Qloss"], dtype=np.float64)),
             "id": (("collision_id", "stage", "collision_body"), c_id),
-            "name": (("collision_id", "stage", "collision_body"), c_name),
+            "name": (("collision_id", "stage", "collision_body"), c_name.astype(str)),
+            "particle_type": (("collision_id", "stage", "collision_body"), c_ptype.astype(str)),
             "Gmass": (("collision_id", "stage", "collision_body"), c_Gmass),
             "radius": (("collision_id", "stage", "collision_body"), c_rad),
             "rh": (("collision_id", "stage", "collision_body", "space"), c_rh),
             "vh": (("collision_id", "stage", "collision_body", "space"), c_vh),
         }
+        if c_Ip is not None:
+            data_vars["Ip"] = (("collision_id", "stage", "collision_body", "space"), c_Ip)
+        if c_rot is not None:
+            data_vars["rot"] = (("collision_id", "stage", "collision_body", "space"), c_rot)
+
+        # Energy and angular momentum conservation fields along (collision_id, stage[, space])
+        for scol in ("KE_orbit", "KE_rot", "PE", "BE", "TE"):
+            bkey, akey = f"{scol}_before", f"{scol}_after"
+            if bkey in ctree.fields and akey in ctree.fields:
+                stacked = np.stack(
+                    [np.asarray(ctree[bkey], dtype=np.float64), np.asarray(ctree[akey], dtype=np.float64)],
+                    axis=1,
+                )
+                data_vars[scol] = (("collision_id", "stage"), stacked)
+        for vcol in ("L_orbit", "L_rot"):
+            bkey, akey = f"{vcol}_before", f"{vcol}_after"
+            if bkey in ctree.fields and akey in ctree.fields:
+                stacked = np.stack(
+                    [_vector3d_to_numpy(ctree[bkey]), _vector3d_to_numpy(ctree[akey])],
+                    axis=1,
+                )
+                data_vars[vcol] = (("collision_id", "stage", "space"), stacked)
+
         ds = xr.Dataset(
             data_vars=data_vars,
             coords={
                 "collision_id": cids,
                 "stage": stages,
-                "collision_body": np.arange(max_b, dtype=np.int64),
+                "collision_body": np.arange(1, max_b + 1, dtype=np.int64),
                 "space": space,
             },
         )
@@ -1720,7 +1756,7 @@ class SwiftestArrowStore:
                     "r2": (("encounter", "space"), _vector3d_to_numpy(c["r2"])),
                     "v2": (("encounter", "space"), _vector3d_to_numpy(c["v2"])),
                 },
-                coords={"encounter": np.arange(len(c), dtype=np.int64), "space": np.array(["x", "y", "z"], dtype=object)},
+                coords={"encounter": np.arange(len(c), dtype=np.int64), "space": np.asarray(["x", "y", "z"], dtype=str)},
             )
             return SwiftestDataset(ds)
 
@@ -1737,7 +1773,7 @@ class SwiftestArrowStore:
         if len(self.bodies) > 0:
             for bid, nm in zip(ak.to_list(self.bodies["id"]), ak.to_list(self.bodies["name"]), strict=True):
                 id_to_name[int(bid)] = str(nm).strip()
-        names = np.array([id_to_name.get(int(bid), f"Body{bid}") for bid in all_ids], dtype=object)
+        names = np.asarray([id_to_name.get(int(bid), f"Body{bid}") for bid in all_ids], dtype=str)
 
         rh = np.full((nb, nt, 3), np.nan, dtype=np.float64)
         vh = np.full((nb, nt, 3), np.nan, dtype=np.float64)
@@ -1763,7 +1799,7 @@ class SwiftestArrowStore:
                 "vh": (("name", "time", "space"), vh),
                 "Gmass": (("name", "time"), Gmass),
             },
-            coords={"name": names, "time": times, "space": np.array(["x", "y", "z"], dtype=object)},
+            coords={"name": names, "time": times, "space": np.asarray(["x", "y", "z"], dtype=str)},
         )
         return SwiftestDataset(ds)
 

@@ -1077,7 +1077,7 @@ def _build_netcdf_encoding(ds: xr.Dataset, unlimited_dims: list[str]) -> dict[st
 def swiftest_xr2infile(
     ds: SwiftestDataset,
     param: dict,
-    in_type: str = "NETCDF_DOUBLE",
+    in_type: str = "ARROW",
     infile_name: os.PathLike = None,
     framenum: int = -1,
     verbose: bool = True,
@@ -1091,8 +1091,9 @@ def swiftest_xr2infile(
         Dataset containing Swiftest n-body data in XV format
     param : dict
         Swiftest input parameters. This method uses the names of the cb, pl, and tp files from the input
-    in_type : str, default="NETCDF_DOUBLE"
-        Type of input file to write. Options are "NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"
+    in_type : str, default="ARROW"
+        Type of input file to write. Options are "ARROW", "ARROW_DOUBLE", "ARROW_FLOAT",
+        "NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"
     infile_name : PathLike, default=None
         Name of the input file to write. If not passed, the default is to use the name from the input parameters
     framenum : int (default=-1)
@@ -1856,9 +1857,9 @@ def swiftest2swifter_param(swiftest_param, J2=0.0, J4=0.0):
     swifter_param["J4"] = J4
     if swifter_param["OUT_STAT"] == "REPLACE":
         swifter_param["OUT_STAT"] = "UNKNOWN"
-    if swifter_param["OUT_TYPE"] == "NETCDF_DOUBLE":
+    if swifter_param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
         swifter_param["OUT_TYPE"] = "REAL8"
-    elif swifter_param["OUT_TYPE"] == "NETCDF_FLOAT":
+    elif swifter_param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
         swifter_param["OUT_TYPE"] = "REAL4"
     if swifter_param["OUT_FORM"] == "XVEL":
         swifter_param["OUT_FORM"] = "XV"
