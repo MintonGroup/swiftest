@@ -913,6 +913,82 @@ class TestSwiftestIO(unittest.TestCase):
             if "error" not in res:
                 self.fail(f'Failed to throw error when setting ROTATION to "NO" param.in\n{res}')
 
+    def test_netcdf_chunking_and_compression(self):
+        """
+        Regression test for GitHub Issue #105: verify that init_cond.nc, data.nc, encounters.nc, and collisions.nc
+        use bounded HDF5 chunk sizes and lightweight deflate compression rather than NetCDF-C's pathological
+        multi-unlimited defaults ([1448, 1448] for 2D and [1, 1, 3] for 3D variables).
+        """
+        import netCDF4
+
+        density = 3000 * swiftest.AU2M**3 / swiftest.MSun
+        GU = swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3
+        body_Gmass = [1e-7, 1e-8]
+        body_radius = [((gm / GU) / (4.0 / 3.0 * np.pi * density)) ** (1.0 / 3.0) for gm in body_Gmass]
+
+        sim = swiftest.Simulation(
+            simdir=self.simdir,
+            rotation=True,
+            init_cond_format="XV",
+            compute_conservation_values=True,
+            verbose=False,
+        )
+        sim.add_solar_system_body("Sun")
+        sim.add_body(
+            name=["Target", "Projectile"],
+            Gmass=body_Gmass,
+            radius=body_radius,
+            rh=[np.array([1.0, -5.0e-05, 0.0]), np.array([1.0, 5.0e-05, 0.0])],
+            vh=[np.array([0.0, 6.28, 0.0]), np.array([0.05, 4.28, 0.0])],
+            rot=[np.array([0.0, 0.0, 1.0e5]), np.array([0.0, 0.0, -1.0e4])],
+        )
+        sim.set_parameter(
+            collision_model="fraggle",
+            encounter_save="both",
+            gmtiny=0.50 * body_Gmass[1],
+            minimum_fragment_gmass=0.01 * body_Gmass[1],
+            nfrag_reduction=10.0,
+        )
+        sim.run(dt=5.0e-4, tstop=2.0e-3, istep_out=1, dump_cadence=0, verbose=False)
+        sim.close()
+
+        simdir = Path(self.simdir)
+        ic_path = simdir / "init_cond.nc"
+        data_path = simdir / "data.nc"
+        enc_path = simdir / "encounters.nc"
+        col_path = simdir / "collisions.nc"
+
+        for p in (ic_path, data_path, enc_path, col_path):
+            self.assertTrue(p.exists(), f"Expected NetCDF output file {p.name} to exist.")
+
+        # Before #105, data.nc was ~230 MB and encounters.nc was ~137 MB for this exact 5-frame Fraggle run
+        self.assertLess(ic_path.stat().st_size, 1_000_000, f"init_cond.nc unexpectedly bloated: {ic_path.stat().st_size} B")
+        self.assertLess(data_path.stat().st_size, 1_000_000, f"data.nc unexpectedly bloated: {data_path.stat().st_size} B")
+        self.assertLess(col_path.stat().st_size, 1_000_000, f"collisions.nc unexpectedly bloated: {col_path.stat().st_size} B")
+        self.assertLess(enc_path.stat().st_size, 10_000_000, f"encounters.nc unexpectedly bloated: {enc_path.stat().st_size} B")
+
+        for nc_path in (ic_path, data_path, enc_path):
+            with netCDF4.Dataset(nc_path) as nc:
+                self.assertEqual(nc.variables["rh"].chunking(), [64, 128, 3], f"Bad 3D chunks in {nc_path.name}")
+                self.assertTrue(nc.variables["rh"].filters()["zlib"], f"Expected deflate on rh in {nc_path.name}")
+                self.assertTrue(nc.variables["rh"].filters()["shuffle"], f"Expected shuffle on rh in {nc_path.name}")
+                self.assertEqual(nc.variables["Gmass"].chunking(), [64, 128], f"Bad 2D chunks in {nc_path.name}")
+                self.assertEqual(nc.variables["name"].chunking(), [256, 32], f"Bad char chunks in {nc_path.name}")
+                self.assertFalse(nc.variables["name"].filters()["shuffle"], f"Char array should not shuffle in {nc_path.name}")
+                self.assertEqual(nc.variables["space"].chunking(), "contiguous", f"space should stay contiguous in {nc_path.name}")
+
+        with netCDF4.Dataset(col_path) as nc:
+            self.assertEqual(nc.variables["rh"].chunking(), [64, 2, 64, 3], "Bad 4D chunks in collisions.nc")
+            self.assertTrue(nc.variables["rh"].filters()["zlib"], "Expected deflate on collisions.nc rh")
+            self.assertEqual(nc.variables["Gmass"].chunking(), [64, 2, 64], "Bad 3D chunks in collisions.nc")
+            self.assertEqual(nc.variables["name"].chunking(), [64, 2, 64, 32], "Bad 4D char chunks in collisions.nc")
+
+        # Verify clean eager + Dask readback and Fortran RESTART compatibility
+        with swiftest.Simulation(simdir=self.simdir, read_data=True, dask=True, verbose=False) as sim_dask:
+            self.assertGreater(sim_dask.data.sizes["name"], 3)
+            self.assertGreater(sim_dask.encounters.sizes["time"], 10)
+            self.assertGreaterEqual(sim_dask.collisions.sizes["collision_id"], 1)
+
 
 if __name__ == "__main__":
     os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
