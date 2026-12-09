@@ -35,6 +35,7 @@ from .arrow_data import (
     write_arrow_init_cond,
 )
 from .data import SwiftestDataset
+from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
 
 FloatLike = float | int | np.number
 
@@ -4502,6 +4503,14 @@ class Simulation:
 
             if datafilefound:
                 self._close_arrow_store()
+                if HAS_ARROW_STACK and str(self.param.get("OUT_TYPE", "")).upper() in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+                    warnings.warn(
+                        f"Legacy NetCDF4 output detected in '{self.simdir}' ({param_tmp['BIN_OUT'].name}). "
+                        "Call sim.migrate(), swiftest.migrate_simulation(simdir), or run "
+                        f"`swiftest-migrate {self.simdir}` to convert to the Swiftest v2 Arrow IPC format.",
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
                 self.data = io.swiftest2xr(param_tmp, verbose=verbose, dask=dask)
                 if verbose:
                     print("Swiftest simulation data stored as xarray Dataset .data")
@@ -5008,6 +5017,63 @@ class Simulation:
         if kind == "ring":
             return self._ring
         raise ValueError(f"Unknown dataset kind {kind!r}; expected 'data', 'collisions', 'encounters', or 'ring'.")
+
+    @property
+    def is_legacy_format(self) -> bool:
+        """
+        True if ``simdir`` contains legacy NetCDF4 files (e.g. ``data.nc`` / ``init_cond.nc``)
+        and is not currently backed by a Swiftest v2 Arrow IPC store.
+        """
+        if self._arrow_store is not None:
+            return False
+        info = detect_legacy_simulation(self.simdir, param_file=Path(self.param_file).name)
+        return info.is_legacy
+
+    def migrate(
+        self,
+        *,
+        output_dir: os.PathLike | str | None = None,
+        output_format: Literal["XV", "XVEL"] = "XV",
+        precision: Literal["preserve", "double", "float"] = "preserve",
+        update_params: bool = True,
+        verify: bool = True,
+        remove_legacy: bool = False,
+        overwrite: bool = False,
+        dry_run: bool = False,
+        to_parquet: bool = False,
+        batch_frames: int = 128,
+        verbose: bool | None = None,
+    ) -> MigrationReport:
+        """
+        Migrate this simulation's legacy NetCDF4 files to the Swiftest v2 Arrow IPC format.
+
+        Closes open NetCDF handles, delegates to :func:`swiftest.migrate_simulation`, and
+        reloads the migrated Arrow dataset in place (when ``output_dir is None`` and
+        ``dry_run=False``) so ``sim.frames``, ``sim.bodies``, ``sim.collision_tree``, and
+        ``sim.encounter_log`` are immediately available.
+        """
+        if verbose is None:
+            verbose = self.verbose
+        self.close()
+        report = migrate_simulation(
+            self.simdir,
+            output_dir=output_dir,
+            param_file=Path(self.param_file).name,
+            output_format=output_format,
+            precision=precision,
+            update_params=update_params,
+            verify=verify,
+            remove_legacy=remove_legacy,
+            overwrite=overwrite,
+            dry_run=dry_run,
+            to_parquet=to_parquet,
+            batch_frames=batch_frames,
+            verbose=verbose,
+        )
+        if report.migrated and output_dir is None and update_params:
+            self.read_param(verbose=verbose)
+            self.read_output_file(verbose=verbose)
+        return report
 
     def close(self) -> None:
         """Close any open Arrow IPC memory maps and NetCDF file handles on this Simulation."""

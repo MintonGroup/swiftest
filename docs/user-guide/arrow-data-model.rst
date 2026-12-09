@@ -138,3 +138,54 @@ During the Phase 2 transition window, ``sim.data``, ``sim.collisions``, and ``si
 available as deprecated convenience properties that delegate to :meth:`Simulation.to_xarray`, and
 ``NETCDF_DOUBLE`` / ``NETCDF_FLOAT`` remain available as deprecated file types (now with bounded HDF5
 chunking and ``deflate_level=1`` compression from Issue ``#105``). Both will be removed in a future release.
+
+Migrating Legacy NetCDF4 Simulations
+====================================
+
+Swiftest provides both a Python API and a standalone ``swiftest-migrate`` CLI tool to convert existing
+NetCDF4 simulation directories (``data.nc``, ``init_cond.nc``, ``collisions.nc``, ``encounters.nc``,
+``ring.nc``) into Swiftest v2 Arrow IPC datasets (``data.swiftest/``, ``init_cond.swiftest/``).
+
+Migration streams frames in bounded batches (keeping memory low even on large pre-``#105`` bloated files),
+reconstructs collisional genealogy from ``collisions.nc`` when present, updates ``param*.in`` files so
+Fortran ``RESTART = T`` works directly on the migrated run, verifies frame counts, timestamps, and sample
+kinematics against the original NetCDF4 files, and optionally removes the legacy ``.nc`` files once
+verification succeeds.
+
+From the command line:
+
+.. code-block:: bash
+
+   # Preview what would be migrated and estimate legacy disk usage (no files modified)
+   swiftest-migrate path/to/simdir --dry-run
+
+   # Migrate a single simulation in place (keeps original .nc files)
+   swiftest-migrate path/to/simdir
+
+   # Migrate and remove verified legacy .nc files to reclaim disk space
+   swiftest-migrate path/to/simdir --remove-legacy
+
+   # Recursively migrate and clean up an entire directory tree of old simulations
+   swiftest-migrate path/to/runs --recursive --remove-legacy
+
+   # Migrate into a separate copy without touching the source directory
+   swiftest-migrate path/to/simdir --out-dir path/to/simdir_v2
+
+From Python:
+
+.. code-block:: python
+
+   import swiftest
+
+   # Detect and migrate an existing simulation directory
+   info = swiftest.detect_legacy_simulation("old_sim")
+   if info.is_legacy:
+       report = swiftest.migrate_simulation("old_sim", remove_legacy=True)
+       print(report.summary())
+
+   # Or migrate directly on an opened Simulation instance (reloads Arrow store in place)
+   sim = swiftest.Simulation(simdir="old_sim", read_data=True)
+   if sim.is_legacy_format:
+       sim.migrate(remove_legacy=True)
+   frames = sim.frames
+

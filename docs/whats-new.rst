@@ -16,6 +16,7 @@ New Features
   - Added persistent survivor IDs and collisional genealogy tracking (``parent_id``, ``origin_collision_id``, ``discard_collision_id``, ``discard_body_id``), zero-copy ``sim.trajectory()`` and ``sim.follow_lineage()``, and explicit ``sim.to_parquet()``, ``sim.to_root()``, and ``sim.to_xarray()`` exports.
   - Added lock-free per-image Coarray test-particle shards (``tp_states.part_000k.arrows``), optional ``ZSTD`` stream compression, and bitwise-exact ``RESTART = T`` with row-exact in-place stream truncation.
   - Changed default I/O parameters to ``IN_TYPE = "ARROW"``, ``NC_IN = "init_cond.swiftest"``, ``OUT_TYPE = "ARROW"``, ``BIN_OUT = "data.swiftest"``, and ``OUT_FORM = "XV"``. See :doc:`user-guide/arrow-data-model`.
+  - Added legacy NetCDF4-to-Arrow migration tooling (``swiftest.migrate_simulation``, ``sim.migrate()``, ``swiftest.detect_legacy_simulation``, ``swiftest.find_legacy_simulations``, and the ``swiftest-migrate`` CLI) with streaming conversion, readback verification, ``param*.in`` updates for ``RESTART = T``, recursive directory-tree cleanup, and optional legacy ``.nc`` removal.
 
 Deprecations
 ~~~~~~~~~~~~

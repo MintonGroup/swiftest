@@ -62,6 +62,7 @@ changelog = 'https://swiftest.readthedocs.io/en/latest/whats-new.html'
 [project.scripts]
 swiftest = "swiftest.cli:main"
 swiftest_caf = "swiftest.cli:main_caf"
+swiftest-migrate = "swiftest.migrate:main"
 
 [build-system]
 requires = [
