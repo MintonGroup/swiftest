@@ -1050,79 +1050,92 @@ def swiftest_xr2infile(
             "Use 'ARROW', 'ARROW_DOUBLE', 'ARROW_FLOAT', or 'ASCII' instead."
         )
 
-    # All other file types need seperate files for each of the inputs
+    # All other file types (ASCII) need separate files for cb, pl, and tp
+    if "time" in frame.dims:
+        frame = frame.isel(time=0)
+    outdir = Path(infile_name).parent if infile_name is not None else Path(".")
+
+    def _scalar(var: xr.DataArray, default: float = 0.0) -> float:
+        val = float(np.asarray(var.values).reshape(-1)[0])
+        return default if np.isnan(val) else val
+
+    def _vec3(var: xr.DataArray, default: float = 0.0) -> tuple[float, float, float]:
+        arr = np.asarray(var.values, dtype=np.float64).reshape(-1)
+        vals = [default if np.isnan(v) else float(v) for v in arr[:3]]
+        while len(vals) < 3:
+            vals.append(default)
+        return vals[0], vals[1], vals[2]
+
     cb = frame.isel(name=0)
-    pl = frame.where(frame["name"] != cb.name)
-    pl = pl.where(np.invert(np.isnan(pl["Gmass"])), drop=True).drop_vars(["j2rp2", "j2rp2"], errors="ignore")
+    pl = frame.where(frame["name"] != cb["name"], drop=True)
+    pl = pl.where(np.invert(np.isnan(pl["Gmass"])), drop=True).drop_vars(["j2rp2", "j4rp4"], errors="ignore")
     tp = frame.where(np.isnan(frame["Gmass"]), drop=True).drop_vars(["Gmass", "radius", "j2rp2", "j4rp4"], errors="ignore")
 
-    GMSun = np.double(cb["Gmass"])
+    GMSun = _scalar(cb["Gmass"])
     if param["CHK_CLOSE"]:
-        RSun = np.double(cb["radius"])
+        RSun = _scalar(cb["radius"])
     else:
-        RSun = param["CHK_RMIN"]
-    J2 = np.double(cb["j2rp2"])
-    J4 = np.double(cb["j4rp4"])
-    cbname = cb["name"].values[0]
+        RSun = float(param["CHK_RMIN"])
+    J2 = _scalar(cb["j2rp2"]) if "j2rp2" in cb else 0.0
+    J4 = _scalar(cb["j4rp4"]) if "j4rp4" in cb else 0.0
+    cbname = str(np.asarray(cb["name"].values).reshape(-1)[0])
     if param["ROTATION"]:
-        Ip1cb = np.double(cb["Ip"].values[0])
-        Ip2cb = np.double(cb["Ip"].values[1])
-        Ip3cb = np.double(cb["Ip"].values[2])
-        rotxcb = np.double(cb["rot"].values[0])
-        rotycb = np.double(cb["rot"].values[1])
-        rotzcb = np.double(cb["rot"].values[2])
+        Ip1cb, Ip2cb, Ip3cb = _vec3(cb["Ip"]) if "Ip" in cb else (0.0, 0.0, 0.0)
+        rotxcb, rotycb, rotzcb = _vec3(cb["rot"]) if "rot" in cb else (0.0, 0.0, 0.0)
 
     if in_type == "ASCII":
         # Swiftest Central body file
-        cbfile = Path.open(param["CB_IN"], "w")
-        print(cbname, file=cbfile)
-        print(GMSun, file=cbfile)
-        print(RSun, file=cbfile)
-        print(J2, file=cbfile)
-        print(J4, file=cbfile)
-        if param["ROTATION"]:
-            print(Ip1cb, Ip2cb, Ip3cb, file=cbfile)
-            print(rotxcb, rotycb, rotzcb, file=cbfile)
-        cbfile.close()
-
-        plfile = Path.open(param["PL_IN"], "w")
-        print(pl.id.count().values, file=plfile)
-        for i in pl.id:
-            pli = pl.sel(id=i)
-            if param["RHILL_PRESENT"]:
-                print(pli["name"].values[0], pli["Gmass"].values[0], pli["rhill"].values[0], file=plfile)
-            else:
-                print(pli["name"].values[0], pli["Gmass"].values[0], file=plfile)
-            if param["CHK_CLOSE"]:
-                print(pli["radius"].values[0], file=plfile)
-            if param["IN_FORM"] == "XV":
-                print(pli["rh"].values[0, 0], pli["rh"].values[0, 1], pli["rh"].values[0, 2], file=plfile)
-                print(pli["vh"].values[0, 0], pli["vh"].values[0, 1], pli["vh"].values[0, 2], file=plfile)
-            elif param["IN_FORM"] == "EL":
-                print(pli["a"].values[0], pli["e"].values[0], pli["inc"].values[0], file=plfile)
-                print(pli["capom"].values[0], pli["omega"].values[0], pli["capm"].values[0], file=plfile)
-            else:
-                print(f"{param['IN_FORM']} is not a valid input format type.")
+        with Path.open(outdir / param["CB_IN"], "w") as cbfile:
+            print(cbname, file=cbfile)
+            print(GMSun, file=cbfile)
+            print(RSun, file=cbfile)
+            print(J2, file=cbfile)
+            print(J4, file=cbfile)
             if param["ROTATION"]:
-                print(pli["Ip"].values[0, 0], pli["Ip"].values[0, 1], pli["Ip"].values[0, 2], file=plfile)
-                print(pli["rot"].values[0, 0], pli["rot"].values[0, 1], pli["rot"].values[0, 2], file=plfile)
-        plfile.close()
+                print(Ip1cb, Ip2cb, Ip3cb, file=cbfile)
+                print(rotxcb, rotycb, rotzcb, file=cbfile)
+
+        with Path.open(outdir / param["PL_IN"], "w") as plfile:
+            pl_names = list(pl["name"].values) if "name" in pl.dims else []
+            print(len(pl_names), file=plfile)
+            for bname in pl_names:
+                pli = pl.sel(name=bname)
+                if param["RHILL_PRESENT"]:
+                    print(str(bname), _scalar(pli["Gmass"]), _scalar(pli["rhill"]), file=plfile)
+                else:
+                    print(str(bname), _scalar(pli["Gmass"]), file=plfile)
+                if param["CHK_CLOSE"]:
+                    print(_scalar(pli["radius"]), file=plfile)
+                if param["IN_FORM"] == "XV":
+                    print(*_vec3(pli["rh"]), file=plfile)
+                    print(*_vec3(pli["vh"]), file=plfile)
+                elif param["IN_FORM"] == "EL":
+                    print(_scalar(pli["a"]), _scalar(pli["e"]), _scalar(pli["inc"]), file=plfile)
+                    print(_scalar(pli["capom"]), _scalar(pli["omega"]), _scalar(pli["capm"]), file=plfile)
+                else:
+                    print(f"{param['IN_FORM']} is not a valid input format type.")
+                if param["ROTATION"]:
+                    print(*(_vec3(pli["Ip"]) if "Ip" in pli else (0.0, 0.0, 0.0)), file=plfile)
+                    print(*(_vec3(pli["rot"]) if "rot" in pli else (0.0, 0.0, 0.0)), file=plfile)
+                if param.get("TIDES", False):
+                    print(_scalar(pli["k2"]) if "k2" in pli else 0.0, file=plfile)
+                    print(_scalar(pli["Q"]) if "Q" in pli else 0.0, file=plfile)
 
         # TP file
-        tpfile = Path.open(param["TP_IN"], "w")
-        print(tp.id.count().values, file=tpfile)
-        for i in tp.id:
-            tpi = tp.sel(id=i)
-            print(tpi["name"].values[0], file=tpfile)
-            if param["IN_FORM"] == "XV":
-                print(tpi["rh"].values[0, 0], tpi["rh"].values[0, 1], tpi["rh"].values[0, 2], file=tpfile)
-                print(tpi["vh"].values[0, 0], tpi["vh"].values[0, 1], tpi["vh"].values[0, 2], file=tpfile)
-            elif param["IN_FORM"] == "EL":
-                print(tpi["a"].values[0], tpi["e"].values[0], tpi["inc"].values[0], file=tpfile)
-                print(tpi["capom"].values[0], tpi["omega"].values[0], tpi["capm"].values[0], file=tpfile)
-            else:
-                print(f"{param['IN_FORM']} is not a valid input format type.")
-        tpfile.close()
+        with Path.open(outdir / param["TP_IN"], "w") as tpfile:
+            tp_names = list(tp["name"].values) if "name" in tp.dims else []
+            print(len(tp_names), file=tpfile)
+            for bname in tp_names:
+                tpi = tp.sel(name=bname)
+                print(str(bname), file=tpfile)
+                if param["IN_FORM"] == "XV":
+                    print(*_vec3(tpi["rh"]), file=tpfile)
+                    print(*_vec3(tpi["vh"]), file=tpfile)
+                elif param["IN_FORM"] == "EL":
+                    print(_scalar(tpi["a"]), _scalar(tpi["e"]), _scalar(tpi["inc"]), file=tpfile)
+                    print(_scalar(tpi["capom"]), _scalar(tpi["omega"]), _scalar(tpi["capm"]), file=tpfile)
+                else:
+                    print(f"{param['IN_FORM']} is not a valid input format type.")
     else:
         print(f"{in_type} is an unknown file type")
     return

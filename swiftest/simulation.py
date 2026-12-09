@@ -4875,7 +4875,7 @@ class Simulation:
             self._scrub_init_cond()
 
         if codename == "Swiftest":
-            infile_name = Path(self.simdir) / param["NC_IN"]
+            infile_name = Path(self.simdir) / param.get("NC_IN", "init_cond.swiftest")
             if is_arrow_type(self.param["IN_TYPE"]):
                 ring_to_write = self.ring if (self.integrator == "ringmoons" and len(self.ring) > 1) else None
                 param_tmp = param.copy()
