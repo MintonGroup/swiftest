@@ -207,6 +207,7 @@ contains
                   call body%save_discard(ldiscard,nbody_system,collider%before)
                   ! The base class doesn't do a before/after comparison, so we just save the before snapshot
                   call collision_history%take_snapshot(param,nbody_system, t, "particle") 
+                  call body%info(i)%set_value(discard_collision_id=collider%collision_id)
                   deallocate(ldiscard)
                end if
             end if
@@ -281,6 +282,7 @@ contains
                         call body%save_discard(ldiscard,nbody_system,collider%before)
                         deallocate(ldiscard)
                         call collision_history%take_snapshot(param,nbody_system, t, "particle") 
+                        call body%info(i)%set_value(discard_collision_id=collider%collision_id)
                      end if
                   end if
                end if
@@ -356,6 +358,7 @@ contains
                      call tp%save_discard(ldiscard_tp,nbody_system,collider%before)
                      call pl%save_discard(ldiscard_pl,nbody_system,collider%before)
                      call collision_history%take_snapshot(param,nbody_system, t, "before") 
+                     call tp%info(i)%set_value(discard_collision_id=collider%collision_id)
                      call pl%save_discard(ldiscard_pl,nbody_system,collider%after)
                      call collision_history%take_snapshot(param,nbody_system, t, "after") 
                      deallocate(ldiscard_tp, ldiscard_pl)

@@ -78,8 +78,12 @@ module encounter
          !! Test particle data structure
       real(DP)                        :: t     
          !! Simulation time when snapshot was taken
-      integer(I8B)                    :: iloop 
+      integer(I8B)                    :: iloop = 0_I8B
          !! Loop number at time of snapshot
+      integer(I4B)                    :: irec = 0_I4B
+         !! Recursion level at time of snapshot
+      character(len=16)               :: kind = "trajectory"
+         !! Snapshot kind ("trajectory" or "closest")
    contains
       procedure :: write_frame => encounter_io_netcdf_write_frame_snapshot 
          !! Writes a frame of encounter data to file 
@@ -106,6 +110,12 @@ module encounter
    type, extends(base_storage) :: encounter_storage
       class(encounter_netcdf_parameters), allocatable :: nc             
          !! NetCDF object attached to this storage object
+      integer(I8B) :: arrow_enc_frame_count = 0_I8B
+         !! Cumulative number of frames written to encounter_frames.arrows
+      integer(I8B) :: arrow_enc_pl_offset   = 0_I8B
+         !! Cumulative number of rows written to encounter_pl_states.arrows
+      integer(I8B) :: arrow_enc_tp_offset   = 0_I8B
+         !! Cumulative number of rows written to encounter_tp_states.arrows
    contains
       procedure :: dump             => encounter_io_netcdf_dump        
          !! Dumps contents of encounter history to file

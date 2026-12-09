@@ -379,6 +379,8 @@ module collision
 
    !> A class that that is used to store simulation history data between file output
    type, extends(encounter_storage) :: collision_storage
+      integer(I8B) :: arrow_coll_body_offset = 0_I8B
+         !! Cumulative number of rows written to collision_bodies.arrows
    contains
          !! Dumps contents of encounter history to file
       procedure :: dump           => collision_io_netcdf_dump 

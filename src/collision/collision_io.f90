@@ -9,6 +9,7 @@
 
 submodule(collision) s_collision_io
    use swiftest
+   use swiftest_arrow_store
 
 contains
 
@@ -93,6 +94,14 @@ contains
       class(base_parameters), intent(inout)    :: param  !! Current run configuration parameters 
       ! Internals
       integer(I4B) :: i
+
+      select type(param)
+      class is (swiftest_parameters)
+         if (swiftest_arrow_is_arrow_type(param%out_type)) then
+            call swiftest_arrow_dump_collisions(self, param)
+            return
+         end if
+      end select
 
       select type(nc => self%nc)
       class is (collision_netcdf_parameters)
