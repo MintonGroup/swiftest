@@ -17,17 +17,17 @@ import random
 import time
 import warnings
 from collections.abc import Callable
-from typing import Any, Union
+from typing import TYPE_CHECKING, Any
 
-import astropy.units as u
 import numpy as np
 import requests
-from astropy.coordinates import SkyCoord
-from astroquery.jplhorizons import Horizons, HorizonsClass
 
 import swiftest
 
 from . import constants
+
+if TYPE_CHECKING:
+    from astroquery.jplhorizons import HorizonsClass
 
 # HTTP status codes from JPL/Horizons that indicate a temporary condition worth retrying. Horizons answers concurrent
 # requests from the same client with 503 Service Temporarily Unavailable.
@@ -204,6 +204,9 @@ def get_solar_system_body_mass_rotation(
         return rotrate
 
     def get_rotpole(jpl):
+        import astropy.units as u
+        from astropy.coordinates import SkyCoord
+
         ephemerides = _horizons_request(jpl.ephemerides)
         RA = ephemerides["NPole_RA"][0]
         DEC = ephemerides["NPole_DEC"][0]
@@ -326,6 +329,8 @@ def horizons_query(
             return None, None
 
     # Horizons date time internal variables
+    from astroquery.jplhorizons import Horizons
+
     tstart = datetime.date.fromisoformat(ephemerides_start_date)
     tstep = datetime.timedelta(days=1)
     tend = tstart + tstep
@@ -486,9 +491,10 @@ def get_solar_system_body(
         if verbose:
             print("Creating the Sun as a central body")
         # Central body value vectors
-        rotpoleSun = SkyCoord(ra=286.13 * u.degree, dec=63.87 * u.degree).cartesian
-        rot = (360.0 / 25.05) / constants.JD2S * rotpoleSun
-        rot = np.array([rot.x.value, rot.y.value, rot.z.value])
+        ra_rad = np.deg2rad(286.13)
+        dec_rad = np.deg2rad(63.87)
+        rotpole_sun = np.array([np.cos(dec_rad) * np.cos(ra_rad), np.cos(dec_rad) * np.sin(ra_rad), np.sin(dec_rad)])
+        rot = (360.0 / 25.05) / constants.JD2S * rotpole_sun
         Gmass = swiftest.GMSun
         mass = Gmass / swiftest.GC
         Rpl = swiftest.RSun

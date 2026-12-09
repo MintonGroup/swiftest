@@ -50,7 +50,16 @@ ENDIF(BT STREQUAL "RELEASE")
 # If the compiler flags have already been set, return now
 #########################################################
 
-IF(CMAKE_Fortran_FLAGS_RELEASE AND CMAKE_Fortran_FLAGS_TESTING AND CMAKE_Fortran_FLAGS_DEBUG AND CMAKE_Fortran_FLAGS_PROFILE )
+IF(USE_SIMD AND NOT DEFINED MACHINE_CODE_VALUE)
+    IF(COMPILER_OPTIONS STREQUAL "Intel")
+        SET(MACHINE_CODE_VALUE "Host" CACHE STRING "Tells the compiler which processor features it may target, including which instruction sets and optimizations it may generate.")
+    ELSE()
+        SET(MACHINE_CODE_VALUE "native" CACHE STRING "Tells the compiler which processor features it may target, including which instruction sets and optimizations it may generate.")
+    ENDIF()
+ENDIF()
+
+SET(_SWIFTEST_FLAGS_SIGNATURE "${CMAKE_BUILD_TYPE};${COMPILER_OPTIONS};${MACHINE_CODE_VALUE};${USE_OPENMP};${USE_SIMD}")
+IF("${_SWIFTEST_FLAGS_CONFIGURED}" STREQUAL "${_SWIFTEST_FLAGS_SIGNATURE}")
     RETURN ()
 ENDIF()
 
@@ -721,3 +730,6 @@ IF (CMAKE_BUILD_TYPE STREQUAL "PROFILE")
         )
     ENDIF ()
 ENDIF ()
+
+SET(_SWIFTEST_FLAGS_SIGNATURE "${CMAKE_BUILD_TYPE};${COMPILER_OPTIONS};${MACHINE_CODE_VALUE};${USE_OPENMP};${USE_SIMD}")
+SET(_SWIFTEST_FLAGS_CONFIGURED "${_SWIFTEST_FLAGS_SIGNATURE}" CACHE INTERNAL "Configured Swiftest compiler flag signature")

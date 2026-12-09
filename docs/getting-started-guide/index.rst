@@ -38,13 +38,13 @@ For most users, installing Swiftest can be done via ``pip``:
 
 This installs the ``swiftest`` Python package (imported via ``import swiftest``) along with the standalone ``swiftest`` command-line executable.
 
-Pre-built binary wheels are published for Python 3.11–3.15 on the following platforms:
+Pre-built binary wheels are published for Python 3.11+ (via a single ``cp311-abi3`` Stable ABI wheel per platform for standard GIL-enabled CPython) as well as free-threaded CPython builds (``cp314t``, ``cp315t``) on the following platforms:
 
 - **macOS:** macOS 14 (Sonoma) and newer on Apple Silicon (``arm64``)
 - **Linux:** ``manylinux_2_28`` (glibc 2.28+, such as Ubuntu 20.04+, Debian 11+, RHEL/AlmaLinux/Rocky 8+, and Fedora) on ``x86_64`` and ``aarch64``
 - **Windows:** Windows 10/11 and Windows Server 2022+ on ``x86_64`` (``win_amd64``)
 
-On unsupported platforms or architectures, ``pip install swiftest`` builds from the source distribution using the instructions below.
+On unsupported platforms or architectures (such as Intel ``x86_64`` macOS), ``pip install swiftest`` builds from the source distribution using the instructions below.
 
 .. note::
 
@@ -123,7 +123,7 @@ Or, alternatively, if you wish to install an editable version, be sure that you 
 
 .. code-block:: bash
 
-   pip install scikit-build-core cython numpy setuptools setuptools_scm
+   pip install "scikit-build-core>=1.0" "cython>=3.1.0" setuptools setuptools_scm
 
 Then build and install the editable version:
 

@@ -12,6 +12,7 @@ SET(CORE core)
 # Find the Cython executable, but don't look in the cmake root directory (due how cmake and cython are installed on the RCAC system)
 # NO_CACHE: each wheel build gets Cython from its own temporary build environment, and the cibuildwheel builds share one
 # build directory, so a cached path would point at the previous build's environment, which no longer exists.
+UNSET(CYTHON CACHE)
 FIND_PROGRAM(CYTHON
             NAMES "cython"
             NO_CACHE
@@ -37,14 +38,19 @@ ADD_CUSTOM_COMMAND(
     VERBATIM
     COMMAND "${CYTHON}" ${CYTHON_ARGS} )
 
-PYTHON_ADD_LIBRARY(${CORE} MODULE "${CMAKE_CURRENT_BINARY_DIR}/${CORE}.c" WITH_SOABI)
-
-EXECUTE_PROCESS(
-  COMMAND "${Python_EXECUTABLE}"
-  -c "import numpy; print(numpy.get_include())"
-  OUTPUT_VARIABLE NUMPY_INCLUDE_DIR
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-)
+IF(NOT PY_GIL_DISABLED AND NOT "${SKBUILD_SABI_VERSION}" STREQUAL "")
+    MESSAGE(STATUS "Building ${CORE} targeting Python Stable ABI ${SKBUILD_SABI_VERSION}")
+    PYTHON_ADD_LIBRARY(${CORE} MODULE "${CMAKE_CURRENT_BINARY_DIR}/${CORE}.c" USE_SABI ${SKBUILD_SABI_VERSION} WITH_SOABI)
+ELSE()
+    IF(PY_GIL_DISABLED)
+        MESSAGE(STATUS "Building ${CORE} for free-threaded Python (Py_GIL_DISABLED=1)")
+    ENDIF()
+    PYTHON_ADD_LIBRARY(${CORE} MODULE "${CMAKE_CURRENT_BINARY_DIR}/${CORE}.c" WITH_SOABI)
+    IF(WIN32 AND PY_GIL_DISABLED)
+        # Windows pyconfig.h is shared between GIL and free-threaded builds and gates python3XXt.lib on Py_GIL_DISABLED.
+        TARGET_COMPILE_DEFINITIONS(${CORE} PRIVATE Py_GIL_DISABLED=1)
+    ENDIF()
+ENDIF()
 
 TARGET_LINK_LIBRARIES(${CORE} PUBLIC ${SWIFTEST_LIBRARY} netCDF::netcdff)
 
@@ -54,7 +60,7 @@ ELSE()
     TARGET_LINK_LIBRARIES(${CORE} PUBLIC SHTOOLS::serial)
 ENDIF ()
 
-TARGET_INCLUDE_DIRECTORIES(${CORE} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${NUMPY_INCLUDE_DIR})
+TARGET_INCLUDE_DIRECTORIES(${CORE} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Define the install locations
 INSTALL(TARGETS ${CORE}
