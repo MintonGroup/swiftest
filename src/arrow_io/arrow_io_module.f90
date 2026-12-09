@@ -24,7 +24,8 @@ module arrow_io
              ARROW_FIXED_LIST_F32, ARROW_FIXED_LIST_F64, ARROW_UTF8
    public :: ARROW_MODE_REPLACE, ARROW_MODE_APPEND
    public :: arrow_schema, arrow_writer, arrow_reader
-   public :: arrow_io_check, arrow_io_last_error, arrow_io_mkdir_p, arrow_io_truncate_batches
+   public :: arrow_io_check, arrow_io_last_error, arrow_io_mkdir_p, &
+             arrow_io_truncate_batches, arrow_io_truncate_rows
 
    ! Column type tags (must match enum SwiftestArrowColType in swiftest_arrow_c.h)
    integer(I4B), parameter :: ARROW_INT32          = 1_I4B
@@ -202,6 +203,14 @@ module arrow_io
          integer(c_int32_t) :: rc
       end function c_arrow_stream_truncate_batches
 
+      function c_arrow_stream_truncate_rows(filepath, keep_nrows) &
+            bind(C, name="swiftest_arrow_stream_truncate_rows") result(rc)
+         import :: c_char, c_int64_t, c_int32_t
+         character(kind=c_char), dimension(*), intent(in) :: filepath
+         integer(c_int64_t), value :: keep_nrows
+         integer(c_int32_t) :: rc
+      end function c_arrow_stream_truncate_rows
+
       function c_arrow_reader_open(filepath, out_reader, out_nbatches, out_ncols) &
             bind(C, name="swiftest_arrow_reader_open") result(rc)
          import :: c_char, c_ptr, c_int64_t, c_int32_t
@@ -359,6 +368,19 @@ contains
       rc = c_arrow_stream_truncate_batches(to_c_str(filepath), int(keep_nbatches, c_int64_t))
       call arrow_io_check(rc, call_identifier, iostat)
    end subroutine arrow_io_truncate_batches
+
+
+   subroutine arrow_io_truncate_rows(filepath, keep_nrows, call_identifier, iostat)
+      implicit none
+      character(len=*), intent(in) :: filepath
+      integer(I8B), intent(in) :: keep_nrows
+      character(len=*), intent(in), optional :: call_identifier
+      integer(I4B), intent(out), optional :: iostat
+      integer(I4B) :: rc
+
+      rc = c_arrow_stream_truncate_rows(to_c_str(filepath), int(keep_nrows, c_int64_t))
+      call arrow_io_check(rc, call_identifier, iostat)
+   end subroutine arrow_io_truncate_rows
 
 
    subroutine arrow_io_schema_init(self, ncols, call_identifier, iostat)

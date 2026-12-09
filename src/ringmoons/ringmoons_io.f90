@@ -60,9 +60,9 @@ contains
             sfill = ieee_value(sfill, IEEE_QUIET_NAN)
 
             select case (param%out_type)
-            case("NETCDF_FLOAT")
+            case("NETCDF_FLOAT", "ARROW_FLOAT")
                 nc%out_type = NF90_FLOAT
-            case("NETCDF_DOUBLE")
+            case("NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE")
                 nc%out_type = NF90_DOUBLE
             case default
                 write(*,*) trim(adjustl(param%out_type)), " is an invalid OUT_TYPE"
@@ -109,15 +109,17 @@ contains
             call netcdf_io_check( nf90_inq_varid(nc%id, nc%r_outer_varname, nc%r_outer_varid), &
                                     "ringmoons_io_netcdf_open nf90_inq_varid r_outer_varid" )
 
-            ! The following variables are not required for initial conditions, so we must create them if they don't exist yet
-            call nc%add_new_var(nc%tau_varname, nc%out_type, [nc%ringbin_dimid, nc%time_dimid], nc%tau_varid, &
-                                 "ringmoons_io_netcdf_open add_new_var tau_varid")
-            call nc%add_new_var(nc%nu_varname, nc%out_type, [nc%ringbin_dimid, nc%time_dimid], nc%nu_varid, &
-                                 "ringmoons_io_netcdf_open add_new_var nu_varid")
-            call nc%add_new_var(nc%toomre_varname, nc%out_type, [nc%ringbin_dimid, nc%time_dimid], nc%toomre_varid, &
-                                 "ringmoons_io_netcdf_open add_new_var toomre_varid")
-            call nc%add_new_var(nc%vrel_p_varname, nc%out_type, [nc%ringbin_dimid, nc%time_dimid], nc%vrel_p_varid, &
-                                 "ringmoons_io_netcdf_open add_new_var vrel_p_varid")
+            if (mode == NF90_WRITE) then
+                ! The following variables are not required for initial conditions, so we must create them if they don't exist yet
+                call nc%add_new_var(nc%tau_varname, nc%out_type, [nc%ringbin_dimid, nc%time_dimid], nc%tau_varid, &
+                                     "ringmoons_io_netcdf_open add_new_var tau_varid")
+                call nc%add_new_var(nc%nu_varname, nc%out_type, [nc%ringbin_dimid, nc%time_dimid], nc%nu_varid, &
+                                     "ringmoons_io_netcdf_open add_new_var nu_varid")
+                call nc%add_new_var(nc%toomre_varname, nc%out_type, [nc%ringbin_dimid, nc%time_dimid], nc%toomre_varid, &
+                                     "ringmoons_io_netcdf_open add_new_var toomre_varid")
+                call nc%add_new_var(nc%vrel_p_varname, nc%out_type, [nc%ringbin_dimid, nc%time_dimid], nc%vrel_p_varid, &
+                                     "ringmoons_io_netcdf_open add_new_var vrel_p_varid")
+            end if
 
             ! Add in the variables required by the yarkovsky-schach
             if (param%lyarkovsky_schach) then

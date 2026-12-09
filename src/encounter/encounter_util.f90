@@ -168,6 +168,9 @@ contains
          !! Swiftest storage object
 
       if (allocated(self%nc)) deallocate(self%nc)
+      self%arrow_enc_frame_count = 0_I8B
+      self%arrow_enc_pl_offset   = 0_I8B
+      self%arrow_enc_tp_offset   = 0_I8B
 
       call base_util_dealloc_storage(self)
 
@@ -537,6 +540,11 @@ contains
                   select case(arg)
                   case("trajectory")
                      snapshot%t = t
+                     snapshot%kind = "trajectory"
+                     select type(nbody_system)
+                     class is (symba_nbody_system)
+                        snapshot%irec = nbody_system%irec
+                     end select
 
                      npl_snap = npl
                      ntp_snap = ntp
@@ -615,6 +623,7 @@ contains
                      self%nid = self%nid + ntp_snap + npl_snap
                      call self%save(snapshot)
                   case("closest")
+                     snapshot%kind = "closest"
                      associate(plpl_encounter => nbody_system%plpl_encounter, pltp_encounter => nbody_system%pltp_encounter)
                         if (plpl_encounter%nenc > 0) then
                            if (any(plpl_encounter%lclosest(:))) then
@@ -695,7 +704,41 @@ contains
 
                         if (pltp_encounter%nenc > 0) then
                            if (any(pltp_encounter%lclosest(:))) then
+                              call pl_snap%setup(1, param)
+                              call tp_snap%setup(1, param)
                               do k = 1_I8B, pltp_encounter%nenc
+                                 if (pltp_encounter%lclosest(k)) then
+                                    pii = pltp_encounter%index1(k)
+                                    pjj = pltp_encounter%index2(k)
+                                    pl_snap%id(1) = pl%id(pii)
+                                    pl_snap%info(1) = pl%info(pii)
+                                    pl_snap%Gmass(1) = pl%Gmass(pii)
+                                    if (param%lclose) pl_snap%radius(1) = pl%radius(pii)
+                                    if (param%lrotation) then
+                                       pl_snap%Ip(:,1) = pl%Ip(:,pii)
+                                       pl_snap%rot(:,1) = pl%rot(:,pii)
+                                    end if
+                                    tp_snap%id(1) = tp%id(pjj)
+                                    tp_snap%info(1) = tp%info(pjj)
+                                    Gmtot = pl_snap%Gmass(1)
+
+                                    rrel(:) = pltp_encounter%r2(:,k) - pltp_encounter%r1(:,k)
+                                    vrel(:) = pltp_encounter%v2(:,k) - pltp_encounter%v1(:,k)
+                                    call swiftest_orbel_xv2aqt(Gmtot, rrel(1), rrel(2), rrel(3), &
+                                                                      vrel(1), vrel(2), vrel(3), &
+                                                               a, q, capm, tperi)
+                                    snapshot%t = t + tperi
+                                    if ((snapshot%t < max(pl_snap%info(1)%origin_time, tp_snap%info(1)%origin_time)) .or. &
+                                        (snapshot%t > min(pl_snap%info(1)%discard_time, tp_snap%info(1)%discard_time))) cycle
+
+                                    call swiftest_drift_one(Gmtot, rrel(1), rrel(2), rrel(3), &
+                                                                   vrel(1), vrel(2), vrel(3), tperi, iflag)
+                                    pl_snap%rh(:,1) = pltp_encounter%r1(:,k) + pltp_encounter%v1(:,k) * tperi
+                                    pl_snap%vh(:,1) = pltp_encounter%v1(:,k)
+                                    tp_snap%rh(:,1) = pl_snap%rh(:,1) + rrel(:)
+                                    tp_snap%vh(:,1) = pl_snap%vh(:,1) + vrel(:)
+                                    call self%save(snapshot)
+                                 end if
                               end do
                               pltp_encounter%lclosest(:) = .false.
                            end if
