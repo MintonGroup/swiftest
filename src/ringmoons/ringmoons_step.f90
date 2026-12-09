@@ -268,6 +268,12 @@ contains
             seed%mass(1:Ns) = mf(1:Ns)
             seed%Gmass(1:Ns) = param%GU * seed%mass(1:Ns)
             seed%mu(1:Ns) = cb%Gmass + seed%Gmass(1:Ns)
+            ! Keep each seed's radius in step with its mass. seed%convert_to_symba_pl uses it for the new body's radius and
+            ! escape velocity, and a seed that only grew by accretion would otherwise keep the ring particle radius it
+            ! spawned with
+            where ((seed%status(1:Ns) == ACTIVE) .and. (seed%density(1:Ns) > 0.0_DP))
+                seed%radius(1:Ns) = (3 * seed%mass(1:Ns) / (4 * PI * seed%density(1:Ns)))**THIRD
+            end where
             ring%mass(:) = mringf(:)
             ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
             call ring%reset(seed,cb,param)
