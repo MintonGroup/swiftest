@@ -216,9 +216,9 @@ class Simulation:
         self.TU_name = "YR"
         self.TU2S = constants.YR2S
         default_file_type = "ARROW"
-        default_in_file = "init_cond.swiftest" if HAS_ARROW_STACK else "init_cond.nc"
-        default_out_file = "data.swiftest" if HAS_ARROW_STACK else "data.nc"
-        default_out_form = "XV" if HAS_ARROW_STACK else "XVEL"
+        default_in_file = "init_cond.swiftest"
+        default_out_file = "data.swiftest"
+        default_out_form = "XV"
         self.param = {
             "T0": 0.0,
             "TSTART": 0.0,

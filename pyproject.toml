@@ -26,9 +26,9 @@ classifiers=[
 keywords=['astronomy','astrophysics', 'planetary', 'n-body',  'integrator', 'symplectic', 'wisdom-holman', 'symba']
 dependencies = [
     'numpy',
-    'pyarrow>=16.0.0; python_version < "3.15"',
-    'awkward>=2.6.0; python_version < "3.15"',
-    'vector>=1.4.0; python_version < "3.15"',
+    'pyarrow>=16.0.0',
+    'awkward>=2.6.0',
+    'vector>=1.4.0',
     'xarray>=2024.10.0',
     'scipy',
     'bottleneck',
@@ -141,9 +141,9 @@ test-requires = [
     "pytest>=8.0.0",
     "pytest-xdist",
     "pytest-rerunfailures",
-    "pyarrow; python_version < '3.15'",
-    "awkward; python_version < '3.15'",
-    "vector; python_version < '3.15'",
+    "pyarrow>=16.0.0",
+    "awkward>=2.6.0",
+    "vector>=1.4.0",
 ]
 # Many tests fetch ephemerides from JPL/Horizons. Swiftest retries transient Horizons errors itself; if a network error
 # still escapes, the test is rerun rather than failing the build.
@@ -169,7 +169,7 @@ test-command = "pytest -v -n 4 --dist worksteal {package}/tests"
 # in a subprocess with PYTHON_GIL unset).
 [[tool.cibuildwheel.overrides]]
 select = "cp3??t-*"
-before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'xarray>=2024.10.0', 'scipy', 'bottleneck', 'matplotlib', 'requests', 'tqdm', 'cython>=3', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env); subprocess.run([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', 'pyarrow>=16.0.0', 'awkward>=2.6.0', 'vector>=1.4.0'], env=env, check=False)" """
+before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'pyarrow>=16.0.0', 'awkward>=2.6.0', 'vector>=1.4.0', 'xarray>=2024.10.0', 'scipy', 'bottleneck', 'matplotlib', 'requests', 'tqdm', 'cython>=3', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env)" """
 test-environment = { PIP_NO_DEPS = "1", PYTHON_GIL = "0", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
 
 [tool.cibuildwheel.macos.environment]
