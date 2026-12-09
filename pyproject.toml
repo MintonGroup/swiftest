@@ -26,6 +26,9 @@ classifiers=[
 keywords=['astronomy','astrophysics', 'planetary', 'n-body',  'integrator', 'symplectic', 'wisdom-holman', 'symba']
 dependencies = [
     'numpy',
+    'pyarrow>=16.0.0; python_version < "3.15"',
+    'awkward>=2.6.0; python_version < "3.15"',
+    'vector>=1.4.0; python_version < "3.15"',
     'xarray>=2024.10.0',
     'scipy',
     # h5py (needed by h5netcdf) has no wheels for Python 3.15 yet. Without it, Dask reads fall back to the netcdf4 engine
