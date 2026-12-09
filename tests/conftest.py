@@ -13,19 +13,29 @@ from __future__ import annotations
 
 import functools
 import gzip
+import importlib.util
 import json
 import os
 import re
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 import pytest
 import requests
-from astroquery.query import AstroQuery, BaseQuery
+
+if TYPE_CHECKING:
+    from astroquery.query import AstroQuery, BaseQuery
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "horizons_responses.json.gz"
-_ORIG_BASEQUERY_REQUEST = BaseQuery._request
+
+
+@functools.lru_cache(maxsize=1)
+def _get_astroquery() -> tuple[type[AstroQuery], type[BaseQuery], object]:
+    from astroquery.query import AstroQuery, BaseQuery
+
+    return AstroQuery, BaseQuery, BaseQuery._request
 
 
 def _canonical_key(method: str, url: str, params: dict | None) -> str:
@@ -70,6 +80,12 @@ def _build_response(url: str, params: dict | None, entry: dict[str, object]) -> 
 
 @pytest.fixture(autouse=True)
 def _replay_horizons_responses(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if importlib.util.find_spec("astroquery") is None or (
+        request.node.cls is not None and request.node.cls.__name__ == "TestSmoke"
+    ):
+        return
+
+    AstroQuery, BaseQuery, orig_basequery_request = _get_astroquery()
     record_mode = os.environ.get("SWIFTEST_RECORD_HORIZONS") == "1"
 
     if request.node.get_closest_marker("live_horizons") is not None and not record_mode:
@@ -77,7 +93,7 @@ def _replay_horizons_responses(request: pytest.FixtureRequest, monkeypatch: pyte
         def _live_request(self: BaseQuery, method: str, url: str, *args: object, **kwargs: object) -> object:
             if "horizons" in url:
                 kwargs["cache"] = False
-            return _ORIG_BASEQUERY_REQUEST(self, method, url, *args, **kwargs)
+            return orig_basequery_request(self, method, url, *args, **kwargs)
 
         monkeypatch.setattr(BaseQuery, "_request", _live_request)
         return
@@ -103,7 +119,7 @@ def _replay_horizons_responses(request: pytest.FixtureRequest, monkeypatch: pyte
         return_response_on_save: bool = False,
     ) -> object:
         if "horizons" not in url or save:
-            return _ORIG_BASEQUERY_REQUEST(
+            return orig_basequery_request(
                 self,
                 method,
                 url,
@@ -143,7 +159,7 @@ def _replay_horizons_responses(request: pytest.FixtureRequest, monkeypatch: pyte
         # Record live response with retry on transient 5xx/429 rate-limiting
         resp = None
         for attempt in range(1, 7):
-            resp = _ORIG_BASEQUERY_REQUEST(
+            resp = orig_basequery_request(
                 self,
                 method,
                 url,
