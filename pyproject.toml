@@ -46,7 +46,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-pyshtools = ["pyshtools>=4.13.1"] 
+pyshtools = ["pyshtools>=4.13.1"]
+arrow = ["pyarrow>=16.0.0", "awkward>=2.6.0", "vector>=1.4.0"]
+hep = ["pyarrow>=16.0.0", "awkward>=2.6.0", "vector>=1.4.0", "uproot>=5.7.0", "hist>=2.7.0", "dask-awkward>=2024.1.0"]
+analytics = ["pyarrow>=16.0.0", "polars>=1.0.0", "duckdb>=1.0.0"] 
 
 [project.urls]
 repository = 'https://github.com/MintonGroup/swiftest'
@@ -76,6 +79,8 @@ sdist.include = [
     "src/globals/globals_module.f90.in",
     "src/**/*.f90",
     "src/**/*.c",
+    "src/**/*.h",
+    "src/arrow_io/vendor/*.txt",
     "swiftest/*.py",
     "swiftest/*.pyx",
     "swiftest/*.h",
@@ -138,6 +143,9 @@ test-requires = [
     "pytest>=8.0.0",
     "pytest-xdist",
     "pytest-rerunfailures",
+    "pyarrow; python_version < '3.15'",
+    "awkward; python_version < '3.15'",
+    "vector; python_version < '3.15'",
 ]
 # Many tests fetch ephemerides from JPL/Horizons. Swiftest retries transient Horizons errors itself; if a network error
 # still escapes, the test is rerun rather than failing the build.
