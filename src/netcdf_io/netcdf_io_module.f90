@@ -332,6 +332,8 @@ module netcdf_io
          !! Gets the valid id numbers currently stored in this dataset
       procedure :: add_new_var => netcdf_io_add_new_var
          !! Adds a new variable to an existing open dataset by combining inq_varid, redef, def_var, and def_var_fill commands in one
+      procedure :: configure_var_storage => netcdf_io_configure_var_storage
+         !! Configures bounded HDF5 chunking and lightweight deflate compression on a NetCDF4 variable in define mode
       procedure :: sync        => netcdf_io_sync        
          !! Syncrhonize the disk and memory buffer of the NetCDF file (e.g. commit the frame files stored in memory to disk) 
    end type netcdf_parameters
@@ -346,6 +348,13 @@ module netcdf_io
          integer, intent(out) :: varid
          character(len=*), intent(in) :: call_identifier
       end subroutine netcdf_io_add_new_var
+
+      module subroutine netcdf_io_configure_var_storage(self, varid, call_identifier)
+         implicit none
+         class(netcdf_parameters), intent(inout) :: self
+         integer(I4B), intent(in) :: varid
+         character(len=*), intent(in) :: call_identifier
+      end subroutine netcdf_io_configure_var_storage
 
       module subroutine netcdf_io_check(status, call_identifier)
          implicit none

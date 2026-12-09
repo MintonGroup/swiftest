@@ -1007,6 +1007,67 @@ def select_active_from_frame(ds: SwiftestDataset, param: dict, framenum: int = -
     return frame
 
 
+def _build_netcdf_encoding(ds: xr.Dataset, unlimited_dims: list[str]) -> dict[str, dict]:
+    """
+    Build per-variable NetCDF4 encoding dictionaries with bounded HDF5 chunk sizes and
+    lightweight deflate compression, matching Fortran's ``netcdf_io_configure_var_storage``.
+    """
+    unlim_set = set(unlimited_dims)
+    encoding: dict[str, dict] = {}
+
+    for var_name, var in ds.variables.items():
+        var.encoding.pop("chunksizes", None)
+        var.encoding.pop("preferred_chunks", None)
+
+        dims = list(var.dims)
+        is_bytes = var.dtype.kind == "S" and var.dtype.itemsize > 0
+        if (len(dims) == 0 and not is_bytes) or var.dtype.kind in ("U", "O"):
+            continue
+
+        has_unlim = any(d in unlim_set for d in dims)
+        total_fixed_elems = var.dtype.itemsize if is_bytes else 1
+        for d in dims:
+            if d not in unlim_set:
+                total_fixed_elems *= max(ds.sizes[d], 1)
+
+        if not has_unlim and total_fixed_elems <= 256:
+            continue
+
+        has_body_like = any(d in ("name", "id", "collision_body", "ringbin") for d in dims)
+        has_time_like = any(d in ("time", "collision_id") for d in dims)
+
+        chunks: list[int] = []
+        for d in dims:
+            dim_len = ds.sizes[d]
+            if d == "time":
+                target = 64 if has_body_like else 1024
+            elif d == "collision_id":
+                target = 64 if has_body_like else (1024 if len(dims) == 1 and not is_bytes else 256)
+            elif d in ("name", "id"):
+                target = 128 if has_time_like else 256
+            elif d == "collision_body":
+                target = 64 if has_time_like else 256
+            else:
+                target = min(max(dim_len, 1), 256)
+
+            if d not in unlim_set and dim_len > 0:
+                chunks.append(min(target, dim_len))
+            else:
+                chunks.append(target)
+
+        if is_bytes:
+            chunks.append(var.dtype.itemsize)
+
+        encoding[var_name] = {
+            "chunksizes": tuple(chunks),
+            "zlib": True,
+            "complevel": 1,
+            "shuffle": not is_bytes,
+        }
+
+    return encoding
+
+
 def swiftest_xr2infile(
     ds: SwiftestDataset,
     param: dict,
@@ -1060,11 +1121,14 @@ def swiftest_xr2infile(
             unlimited_dims = ["time", "id"]
         elif "name" in idx:
             unlimited_dims = ["time", "name"]
+        else:
+            unlimited_dims = []
+        encoding = _build_netcdf_encoding(frame, unlimited_dims)
         Path(infile_name).unlink(missing_ok=True)
         # This suppresses this warning: RuntimeWarning: numpy.ndarray size changed, may indicate binary incompatibility. Expected 16 from C header, got 96 from PyObject
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            frame.to_netcdf(path=infile_name, unlimited_dims=unlimited_dims)
+            frame.to_netcdf(path=infile_name, unlimited_dims=unlimited_dims, encoding=encoding)
             frame.close()
         return frame
 

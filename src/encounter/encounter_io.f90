@@ -145,6 +145,7 @@ contains
          call netcdf_io_check( nf90_inquire(nc%id, nVariables=nvar), &
                               "encounter_io_netcdf_initialize_output nf90_inquire nVariables" )
          do varid = 1, nvar
+            call nc%configure_var_storage(varid, "encounter_io_netcdf_initialize_output")
             call netcdf_io_check( nf90_inquire_variable(nc%id, varid, xtype=vartype, ndims=ndims), &
                                  "encounter_io_netcdf_initialize_output nf90_inquire_variable"  )
             select case(vartype)
