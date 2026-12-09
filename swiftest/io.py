@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 
+from .arrow_data import SwiftestArrowStore, is_arrow_dataset_dir, is_arrow_type, write_arrow_init_cond
 from .constants import AU2M, GC, JD2S, YR2S, MSun
 from .data import SwiftestDataArray, SwiftestDataset
 
@@ -753,7 +754,12 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
     -------
     SwiftestDataset
     """
-    if (param["OUT_TYPE"] == "NETCDF_DOUBLE") or (param["OUT_TYPE"] == "NETCDF_FLOAT"):
+    if is_arrow_type(param.get("OUT_TYPE")) or is_arrow_dataset_dir(param["BIN_OUT"]):
+        if verbose:
+            print("\nCreating Dataset from Arrow IPC dataset")
+        with SwiftestArrowStore(param["BIN_OUT"]) as store:
+            ds = store.to_xarray(kind="data")
+    elif (param["OUT_TYPE"] == "NETCDF_DOUBLE") or (param["OUT_TYPE"] == "NETCDF_FLOAT"):
         if verbose:
             print("\nCreating Dataset from NetCDF file")
         if dask:
@@ -1101,6 +1107,12 @@ def swiftest_xr2infile(
     param_tmp = param.copy()
     param_tmp["OUT_FORM"] = param["IN_FORM"]
     frame = select_active_from_frame(ds, param_tmp, framenum)
+
+    if is_arrow_type(in_type):
+        if infile_name is None:
+            infile_name = param.get("NC_IN", "init_cond.swiftest")
+        write_arrow_init_cond(frame, param, infile_name, in_type=in_type, verbose=verbose)
+        return frame
 
     if in_type == "NETCDF_DOUBLE" or in_type == "NETCDF_FLOAT":
         # Convert strings back to byte form and save the NetCDF file
