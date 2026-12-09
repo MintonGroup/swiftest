@@ -39,7 +39,8 @@ contains
                write(errmsg,*) trim(adjustl(call_identifier)), "nf90_redef"
                call netcdf_io_check( nf90_redef(nc%id), errmsg)
                write(errmsg,*) trim(adjustl(call_identifier)), "nf90_def_var"
-               call netcdf_io_check( nf90_def_var(nc%id, name, nc%out_type, dimids, varid), errmsg)
+               call netcdf_io_check( nf90_def_var(nc%id, name, xtype, dimids, varid), errmsg)
+               call nc%configure_var_storage(varid, call_identifier)
                write(errmsg,*) trim(adjustl(call_identifier)), "nf90_def_var_fill"
                select case(xtype)
                case(NF90_FLOAT) 
@@ -58,6 +59,130 @@ contains
       end associate
       return
    end subroutine netcdf_io_add_new_var
+
+
+   module subroutine netcdf_io_configure_var_storage(self, varid, call_identifier)
+      !! author: David A. Minton
+      !!
+      !! Configures bounded HDF5 chunk sizes and lightweight shuffle + deflate_level=1 compression
+      !! for a NetCDF-4 variable while the dataset is in define mode. Prevents NetCDF-C's default
+      !! multi-unlimited chunking heuristics ([1448, 1448] for 2D and [3, 1, 1] for 3D variables)
+      !! from bloating small files or creating millions of 24-byte B-tree chunks.
+      implicit none
+      class(netcdf_parameters), intent(inout) :: self
+      integer(I4B),             intent(in)    :: varid
+      character(len=*),         intent(in)    :: call_identifier
+
+      integer(I4B), parameter :: CHUNK_1D_SERIES = 1024
+      integer(I4B), parameter :: CHUNK_1D_BODY   = 256
+      integer(I4B), parameter :: CHUNK_2D_BODY   = 128
+      integer(I4B), parameter :: CHUNK_2D_TIME   = 64
+      integer(I4B), parameter :: CHUNK_COLL      = 64
+      integer(I4B), parameter :: DEFLATE_LVL     = 1
+
+      integer(I4B) :: vartype, ndims, d, first_unlim_dimid, ishuffle, target_chunk
+      integer(I8B) :: total_fixed_elems
+      integer(I4B), dimension(:), allocatable :: dimids, dimlens, chunksizes
+      character(len=STRMAX), dimension(:), allocatable :: dimnames
+      logical, dimension(:), allocatable :: lunlim
+      logical :: has_body_like, has_time_like
+      character(len=STRMAX) :: errmsg, dname
+
+      write(errmsg,*) trim(adjustl(call_identifier)), " nf90_inquire_variable"
+      call netcdf_io_check( nf90_inquire_variable(self%id, varid, xtype=vartype, ndims=ndims), errmsg )
+      if (ndims <= 0) return
+
+      allocate(dimids(ndims), dimlens(ndims), chunksizes(ndims), dimnames(ndims), lunlim(ndims))
+      call netcdf_io_check( nf90_inquire_variable(self%id, varid, dimids=dimids), errmsg )
+
+      write(errmsg,*) trim(adjustl(call_identifier)), " nf90_inquire unlimitedDimId"
+      call netcdf_io_check( nf90_inquire(self%id, unlimitedDimId=first_unlim_dimid), errmsg )
+
+      has_body_like = .false.
+      has_time_like = .false.
+      total_fixed_elems = 1_I8B
+
+      do d = 1, ndims
+         write(errmsg,*) trim(adjustl(call_identifier)), " nf90_inquire_dimension"
+         call netcdf_io_check( nf90_inquire_dimension(self%id, dimids(d), name=dimnames(d), len=dimlens(d)), errmsg )
+         dname = trim(adjustl(dimnames(d)))
+
+         if (first_unlim_dimid == -1) then
+            lunlim(d) = .false.
+         else
+            lunlim(d) = (dimids(d) == first_unlim_dimid) &
+               .or. (dimlens(d) == 0) &
+               .or. (dname == "time") &
+               .or. (dname == "name") &
+               .or. (dname == "id") &
+               .or. (dname == "collision_id") &
+               .or. (dname == "collision_body")
+         end if
+
+         if (dname == "name" .or. dname == "id" .or. dname == "collision_body" .or. dname == "ringbin") then
+            has_body_like = .true.
+         end if
+         if (dname == "time" .or. dname == "collision_id") then
+            has_time_like = .true.
+         end if
+
+         if (.not. lunlim(d)) then
+            total_fixed_elems = total_fixed_elems * max(int(dimlens(d), kind=I8B), 1_I8B)
+         end if
+      end do
+
+      ! Leave tiny fixed-size coordinate/harmonic arrays (e.g. space(3), stage(32,2), c_lm) contiguous
+      if ((.not. any(lunlim(:))) .and. (total_fixed_elems <= int(CHUNK_1D_BODY, kind=I8B))) return
+
+      do d = 1, ndims
+         dname = trim(adjustl(dimnames(d)))
+         select case (dname)
+         case ("time")
+            if (has_body_like) then
+               target_chunk = CHUNK_2D_TIME
+            else
+               target_chunk = CHUNK_1D_SERIES
+            end if
+         case ("collision_id")
+            if (has_body_like) then
+               target_chunk = CHUNK_COLL
+            else if (ndims == 1) then
+               target_chunk = CHUNK_1D_SERIES
+            else
+               target_chunk = CHUNK_1D_BODY
+            end if
+         case ("name", "id")
+            if (has_time_like) then
+               target_chunk = CHUNK_2D_BODY
+            else
+               target_chunk = CHUNK_1D_BODY
+            end if
+         case ("collision_body")
+            if (has_time_like) then
+               target_chunk = CHUNK_COLL
+            else
+               target_chunk = CHUNK_1D_BODY
+            end if
+         case default
+            target_chunk = min(max(dimlens(d), 1), CHUNK_1D_BODY)
+         end select
+
+         if ((.not. lunlim(d)) .and. (dimlens(d) > 0)) then
+            chunksizes(d) = min(target_chunk, dimlens(d))
+         else
+            chunksizes(d) = target_chunk
+         end if
+      end do
+
+      write(errmsg,*) trim(adjustl(call_identifier)), " nf90_def_var_chunking"
+      call netcdf_io_check( nf90_def_var_chunking(self%id, varid, NF90_CHUNKED, chunksizes), errmsg )
+
+      ishuffle = merge(1, 0, vartype /= NF90_CHAR)
+      write(errmsg,*) trim(adjustl(call_identifier)), " nf90_def_var_deflate"
+      call netcdf_io_check( nf90_def_var_deflate(self%id, varid, shuffle=ishuffle, deflate=1, deflate_level=DEFLATE_LVL), errmsg )
+
+      return
+   end subroutine netcdf_io_configure_var_storage
 
    module subroutine netcdf_io_check(status, call_identifier)
       !! author: Carlisle A. Wishard, Dana Singh, and David A. Minton

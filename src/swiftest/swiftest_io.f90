@@ -1056,9 +1056,10 @@ contains
                                   "netcdf_io_initialize_output nf90_def_var GMescape_varid"  )
          end if
 
-         ! Set fill mode to NaN for all variables
+         ! Configure bounded chunking + deflate and set fill mode to NaN for all variables
          call netcdf_io_check( nf90_inquire(nc%id, nVariables=nvar), "netcdf_io_initialize_output nf90_inquire nVariables" )
          do varid = 1, nvar
+            call nc%configure_var_storage(varid, "swiftest_io_netcdf_initialize_output")
             call netcdf_io_check( nf90_inquire_variable(nc%id, varid, xtype=vartype, ndims=ndims), &
                                   "netcdf_io_initialize_output nf90_inquire_variable"  )
             select case(vartype)
