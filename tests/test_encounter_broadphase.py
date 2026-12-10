@@ -13,6 +13,8 @@ If not, see: https://www.gnu.org/licenses.
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -689,70 +691,81 @@ class TestEncounterBroadphase(unittest.TestCase):
             _assert_runs_identical(self, sim_tri, sim_sas, "SyMBA + Fraggle dynamic npl")
 
     def test_openmp_parallel_broadphase_parity(self):
-        """Multi-threaded OpenMP SORTSWEEP matches TRIANGULAR bit-for-bit on large pl-pl (N=220) and pl-tp (8x2500)."""
-        rng = np.random.default_rng(13909)
-        npl = 220  # exceeds OpenMP parallel thresholds (>= 128 and >= 512 guarded, and multi-thread scaling)
-        a_pl = rng.uniform(0.5, 5.0, npl)
-        e_pl = rng.uniform(0.01, 0.25, npl)
-        inc_pl = rng.uniform(0.0, 5.0, npl)
-        capom_pl = rng.uniform(0.0, 360.0, npl)
-        omega_pl = rng.uniform(0.0, 360.0, npl)
-        capm_pl = rng.uniform(0.0, 360.0, npl)
+        """Multi-threaded OpenMP SORTSWEEP matches TRIANGULAR bit-for-bit on large pl-pl (N=220) and pl-tp (220x2500)."""
+        code = """
+import tempfile
+import awkward as ak
+import numpy as np
+import swiftest
 
-        ntp = 2500  # exceeds OpenMP guard threshold (>= 2048)
-        a_tp = np.concatenate([rng.uniform(0.45, 5.5, 1500), rng.uniform(10.0, 20.0, 1000)])
-        e_tp = rng.uniform(0.01, 0.20, ntp)
-        inc_tp = rng.uniform(0.0, 5.0, ntp)
-        capom_tp = rng.uniform(0.0, 360.0, ntp)
-        omega_tp = rng.uniform(0.0, 360.0, ntp)
-        capm_tp = rng.uniform(0.0, 360.0, ntp)
+def vec3(v):
+    return np.column_stack([
+        np.asarray(ak.to_numpy(v.x), dtype=np.float64),
+        np.asarray(ak.to_numpy(v.y), dtype=np.float64),
+        np.asarray(ak.to_numpy(v.z), dtype=np.float64),
+    ])
 
-        def setup(simdir: str, loops: str):
-            sim = swiftest.Simulation(
-                simdir=simdir,
-                integrator="symba",
-                encounter_check_loops=loops,
-                encounter_save="CLOSEST",
-                seed=777,
-                verbose=False,
-            )
-            sim.add_solar_system_body("Sun")
-            sim.add_body(
-                name=[f"PL{i:03d}" for i in range(npl)],
-                a=a_pl,
-                e=e_pl,
-                inc=inc_pl,
-                capom=capom_pl,
-                omega=omega_pl,
-                capm=capm_pl,
-                mass=np.full(npl, 1e-6),
-                radius=np.full(npl, 2e-4),
-            )
-            sim.add_body(
-                name=[f"TP{i:04d}" for i in range(ntp)],
-                a=a_tp,
-                e=e_tp,
-                inc=inc_tp,
-                capom=capom_tp,
-                omega=omega_tp,
-                capm=capm_tp,
-            )
-            return sim
+rng = np.random.default_rng(13909)
+npl = 220
+a_pl = rng.uniform(0.5, 5.0, npl)
+e_pl = rng.uniform(0.01, 0.25, npl)
+inc_pl = rng.uniform(0.0, 5.0, npl)
+capom_pl = rng.uniform(0.0, 360.0, npl)
+omega_pl = rng.uniform(0.0, 360.0, npl)
+capm_pl = rng.uniform(0.0, 360.0, npl)
 
-        old_omp = os.environ.get("OMP_NUM_THREADS")
-        os.environ["OMP_NUM_THREADS"] = "4"
-        try:
-            self._run_pair(
-                setup,
-                {"tstart": 0.0, "tstop": 0.05, "dt": 0.01, "tstep_out": 0.05, "dump_cadence": 0},
-                label="OpenMP multi-thread pl-pl + pl-tp",
-                min_encounters=1,
+ntp = 2500
+a_tp = np.concatenate([rng.uniform(0.45, 5.5, 1500), rng.uniform(10.0, 20.0, 1000)])
+e_tp = rng.uniform(0.01, 0.20, ntp)
+inc_tp = rng.uniform(0.0, 5.0, ntp)
+capom_tp = rng.uniform(0.0, 360.0, ntp)
+omega_tp = rng.uniform(0.0, 360.0, ntp)
+capm_tp = rng.uniform(0.0, 360.0, ntp)
+
+def run_mode(d, loops):
+    sim = swiftest.Simulation(
+        simdir=d, integrator="symba", encounter_check_loops=loops,
+        encounter_save="CLOSEST", seed=777, verbose=False,
+    )
+    sim.add_solar_system_body("Sun")
+    sim.add_body(
+        name=[f"PL{i:03d}" for i in range(npl)],
+        a=a_pl, e=e_pl, inc=inc_pl, capom=capom_pl, omega=omega_pl, capm=capm_pl,
+        mass=np.full(npl, 1e-6), radius=np.full(npl, 2e-4),
+    )
+    sim.add_body(
+        name=[f"TP{i:04d}" for i in range(ntp)],
+        a=a_tp, e=e_tp, inc=inc_tp, capom=capom_tp, omega=omega_tp, capm=capm_tp,
+    )
+    sim.run(tstart=0.0, tstop=0.05, dt=0.01, tstep_out=0.05, dump_cadence=0)
+    return sim
+
+with tempfile.TemporaryDirectory() as d_tri, tempfile.TemporaryDirectory() as d_sas:
+    s_tri = run_mode(d_tri, "TRIANGULAR")
+    s_sas = run_mode(d_sas, "SORTSWEEP")
+    assert len(s_tri.encounter_log.closest) >= 1
+    assert len(s_sas.encounter_log.closest) == len(s_tri.encounter_log.closest)
+    for col in ("id1", "id2", "time", "d_min"):
+        np.testing.assert_array_equal(
+            np.asarray(ak.to_numpy(s_sas.encounter_log.closest[col])),
+            np.asarray(ak.to_numpy(s_tri.encounter_log.closest[col])),
+        )
+    f_tri, f_sas = s_tri.frames[-1], s_sas.frames[-1]
+    for btype in ("pl", "tp"):
+        id_tri = np.asarray(ak.to_numpy(getattr(f_tri, btype).id))
+        id_sas = np.asarray(ak.to_numpy(getattr(f_sas, btype).id))
+        np.testing.assert_array_equal(id_sas, id_tri)
+        ot, os_ = np.argsort(id_tri), np.argsort(id_sas)
+        for vec in ("rh", "vh"):
+            np.testing.assert_array_equal(
+                vec3(getattr(getattr(f_sas, btype), vec))[os_],
+                vec3(getattr(getattr(f_tri, btype), vec))[ot],
             )
-        finally:
-            if old_omp is None:
-                os.environ.pop("OMP_NUM_THREADS", None)
-            else:
-                os.environ["OMP_NUM_THREADS"] = old_omp
+"""
+        env = os.environ.copy()
+        env["OMP_NUM_THREADS"] = "4"
+        res = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, msg=f"OpenMP subprocess failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
 
 
 if __name__ == "__main__":

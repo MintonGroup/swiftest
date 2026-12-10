@@ -199,7 +199,7 @@ module encounter
 
 
    interface
-      module subroutine encounter_check_all_plpl(param, npl, r, v, renc, dt, nenc, index1, index2, lvdotr, GMcb)
+      module subroutine encounter_check_all_plpl(param, npl, r, v, renc, dt, nenc, index1, index2, lvdotr)
          use base, only: base_parameters
          implicit none
          class(base_parameters),                  intent(inout) :: param  
@@ -222,8 +222,6 @@ module encounter
             !! List of indices for body 2 in each encounter
          integer(I8B),                            intent(out)   :: nenc   
             !! Total number of encounters
-         real(DP),                      optional, intent(in)    :: GMcb
-            !! Optional central body G*mass (used by orbital-element broad-phase)
       end subroutine encounter_check_all_plpl
 
       module subroutine encounter_check_all_plplm(param, nplm, nplt, rplm, vplm, rplt, vplt, rencm, renct, dt, &

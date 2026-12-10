@@ -21,7 +21,7 @@ submodule (encounter) s_encounter_check
 
 contains
 
-   module subroutine encounter_check_all_plpl(param, npl, r, v, renc, dt, nenc, index1, index2, lvdotr, GMcb)
+   module subroutine encounter_check_all_plpl(param, npl, r, v, renc, dt, nenc, index1, index2, lvdotr)
       !! author: David A. Minton
       !!
       !! Check for encounters between massive bodies. Choose between the standard triangular or the orbital-motion
@@ -48,8 +48,6 @@ contains
          !! List of indices for body 2 in each encounter
       logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
-      real(DP),                      optional, intent(in)    :: GMcb
-         !! Optional central body G*mass
 
       nenc = 0_I8B
       if (npl <= 1) return
@@ -124,7 +122,7 @@ contains
       if (present(GMcb)) gm_use = GMcb
 
       ! Start with the plm-plm group
-      call encounter_check_all_plpl(param, nplm, rplm, vplm, rencm, dt, nenc, index1, index2, lvdotr, GMcb=gm_use)
+      call encounter_check_all_plpl(param, nplm, rplm, vplm, rencm, dt, nenc, index1, index2, lvdotr)
 
       if (nplt <= 0) return
 
@@ -756,7 +754,7 @@ contains
 
       ! Step 1: Compute exact step-safe radial intervals and 3D step AABBs
       !$omp parallel do default(private) shared(r, v, renc, rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax) &
-      !$omp firstprivate(npl, dt) if (npl >= 512) schedule(static)
+      !$omp firstprivate(npl, dt) schedule(static)
       do i = 1, npl
          call compute_step_radial_aabb_one(r(1,i), r(2,i), r(3,i), v(1,i), v(2,i), v(3,i), renc(i), dt, &
                                            rmin(i), rmax(i), xmin(i), xmax(i), ymin(i), ymax(i), zmin(i), zmax(i))
@@ -796,7 +794,7 @@ contains
       end do
 
       ! Step 4: Strictly-forward sweep (zero duplicates) with inline 3D step-AABB rejection
-      !$omp parallel do default(private) schedule(guided) if (npl >= 128) &
+      !$omp parallel do default(private) schedule(guided) &
       !$omp shared(rmins, rmaxs, xmins, xmaxs, ymins, ymaxs, zmins, zmaxs, xs, ys, zs, vxs, vys, vzs, rencs, cache, buckets) &
       !$omp firstprivate(npl, dt)
       do i = 1, npl - 1
@@ -894,7 +892,7 @@ contains
       ! Note: cached skins do not depend on dt because check_radial_guard_one validates the exact
       ! current-step segment r(s) = r + s*v over [0, dt] on every call (avoiding rebuilds on RMVS substeps).
       lfull_rebuild = (.not. cache%linitialized) .or. (cache%n1 /= n1) .or. (cache%n2 /= n2) .or. &
-                      (GMcb /= cache%gmcb) .or. (iloop < cache%last_iloop)
+                      (abs(GMcb - cache%gmcb) > 0.0_DP) .or. (iloop < cache%last_iloop)
 
       if (lfull_rebuild) then
          call cache%dealloc()
@@ -913,7 +911,7 @@ contains
          end do
 
          !$omp parallel do default(private) shared(r2, v2, renc2, cache) &
-         !$omp firstprivate(n2, dt, GMcb, lhas_renc2) if (n2 >= 2048) schedule(static)
+         !$omp firstprivate(n2, dt, GMcb, lhas_renc2) schedule(static)
          do j = 1, n2
             if (lhas_renc2) then
                r2_renc = renc2(j)
@@ -939,7 +937,7 @@ contains
 
          any_p2_changed = .false.
          !$omp parallel do default(private) shared(r2, v2, renc2, cache, ltripped) &
-         !$omp firstprivate(n2, dt, lhas_renc2) reduction(.or.:any_p2_changed) if (n2 >= 2048) schedule(static)
+         !$omp firstprivate(n2, dt, lhas_renc2) reduction(.or.:any_p2_changed) schedule(static)
          do j = 1, n2
             if (lhas_renc2) then
                r2_renc = renc2(j)
@@ -985,7 +983,7 @@ contains
       ! Tier 2: Narrow-phase on crossing bodies only
       if (cache%luse_csr) then
          ! Path A: Per-planet CSR scan with early-exit inline 3D step-AABB check
-         !$omp parallel do default(private) schedule(dynamic, 1) if ((cache%cand_total >= 4096_I8B) .and. (n1 >= 2)) &
+         !$omp parallel do default(private) schedule(dynamic, 1) &
          !$omp shared(r1, v1, r2, v2, renc1, renc2, p_xmin, p_xmax, p_ymin, p_ymax, p_zmin, p_zmax, cache, buckets) &
          !$omp firstprivate(n1, dt, lhas_renc2)
          do i = 1, n1
@@ -1043,7 +1041,7 @@ contains
          ! Uses persistent cache scratch buffers (zero per-step heap allocations) and inline early-exit 3D AABB
          !$omp parallel do default(private) &
          !$omp shared(r2, v2, renc2, cache) &
-         !$omp firstprivate(m, dt, lhas_renc2) if (m >= 1024) schedule(static)
+         !$omp firstprivate(m, dt, lhas_renc2) schedule(static)
          do k = 1, m
             j = cache%cross_idx2(k)
             if (lhas_renc2) then
@@ -1077,7 +1075,7 @@ contains
             cache%rmax_prefix(k) = max(cache%rmax_prefix(k - 1), cache%rmax_s(k))
          end do
 
-         !$omp parallel do default(private) schedule(guided) if (n1 >= 8) &
+         !$omp parallel do default(private) schedule(guided) &
          !$omp shared(r1, v1, r2, v2, renc1, renc2, p_rmin, p_rmax, p_xmin, p_xmax, p_ymin, p_ymax, p_zmin, p_zmax, &
          !$omp        cache, buckets) &
          !$omp firstprivate(n1, m, dt, lhas_renc2)
