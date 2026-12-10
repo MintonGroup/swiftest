@@ -55,8 +55,8 @@ module base
       character(STRMAX) :: intpfile             = TP_INFILE       
          !! Name of input file for test particles  
       character(STRMAX) :: nc_in                = NC_INFILE       
-         !! Name of system input file for NetCDF input  
-      character(STRMAX) :: in_type              = "NETCDF_DOUBLE" 
+         !! Name of system input file or directory for binary/Arrow IPC input  
+      character(STRMAX) :: in_type              = "ARROW" 
          !! Data representation type of input data files  
       character(STRMAX) :: in_form              = "XV"            
          !! Format of input data files ("EL" or ["XV"])  
@@ -70,9 +70,9 @@ module base
          !! Whether to employ time stretching or not  
       character(STRMAX) :: outfile              = BIN_OUTFILE     
          !! Name of output binary file  
-      character(STRMAX) :: out_type             = "NETCDF_DOUBLE" 
+      character(STRMAX) :: out_type             = "ARROW" 
          !! Binary format of output file  
-      character(STRMAX) :: out_form             = "XVEL"          
+      character(STRMAX) :: out_form             = "XV"          
          !! Data to write to output file  
       character(STRMAX) :: out_stat             = 'NEW'           
          !! Open status for output binary file  

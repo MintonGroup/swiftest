@@ -185,14 +185,11 @@ jobs:
 
       - name: Build Swiftest with LLVM Flang and run full test suite
         env:
-          HDF5_USE_FILE_LOCKING: "FALSE"
           OMP_NUM_THREADS: "1"
         run: |
           source /opt/flang/activate-swiftest.sh
           export PREFIX="${GITHUB_WORKSPACE}/build/flang-deps/prefix"
           export CMAKE_PREFIX_PATH="${PREFIX};/opt/flang"
-          export HDF5_ROOT="${PREFIX}"
-          export NETCDF_FORTRAN_HOME="${PREFIX}"
           export FFTW3_HOME="${PREFIX}"
           export SHTOOLS_HOME="${PREFIX}"
           export LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"

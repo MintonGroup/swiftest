@@ -13,11 +13,9 @@ module encounter
    !! Definition of classes and methods used to determine close encounters
    use globals
    use base
-   use netcdf_io
    implicit none
    public
 
-   character(len=*), parameter :: ENCOUNTER_OUTFILE = 'encounters.nc'  !! Name of NetCDF output file for encounter information
    real(DP), parameter :: RSWEEP_FACTOR = 1.1_DP
 
    type, abstract :: encounter_list
@@ -78,11 +76,13 @@ module encounter
          !! Test particle data structure
       real(DP)                        :: t     
          !! Simulation time when snapshot was taken
-      integer(I8B)                    :: iloop 
+      integer(I8B)                    :: iloop = 0_I8B
          !! Loop number at time of snapshot
+      integer(I4B)                    :: irec = 0_I4B
+         !! Recursion level at time of snapshot
+      character(len=16)               :: kind = "trajectory"
+         !! Snapshot kind ("trajectory" or "closest")
    contains
-      procedure :: write_frame => encounter_io_netcdf_write_frame_snapshot 
-         !! Writes a frame of encounter data to file 
       procedure :: dealloc     => encounter_util_dealloc_snapshot          
          !! Deallocates all allocatables
       procedure :: get_idvals  => encounter_util_get_idvalues_snapshot     
@@ -90,24 +90,17 @@ module encounter
       final     ::                encounter_final_snapshot
    end type encounter_snapshot
 
-   !> NetCDF dimension and variable names for the enounter save object
-   type, extends(netcdf_parameters) :: encounter_netcdf_parameters
-   contains
-      procedure :: initialize => encounter_io_netcdf_initialize_output 
-         !! Initialize a set of parameters used to identify a NetCDF output object
-      procedure :: open       => encounter_io_netcdf_open              
-         !! Open an encounter NetCDF file
-      final     ::               encounter_final_netcdf_parameters     
-         !! Finalizer will close the NetCDF file
-   end type encounter_netcdf_parameters
-
 
    !> A class that that is used to store simulation history data between file output
    type, extends(base_storage) :: encounter_storage
-      class(encounter_netcdf_parameters), allocatable :: nc             
-         !! NetCDF object attached to this storage object
+      integer(I8B) :: arrow_enc_frame_count = 0_I8B
+         !! Cumulative number of frames written to encounter_frames.arrows
+      integer(I8B) :: arrow_enc_pl_offset   = 0_I8B
+         !! Cumulative number of rows written to encounter_pl_states.arrows
+      integer(I8B) :: arrow_enc_tp_offset   = 0_I8B
+         !! Cumulative number of rows written to encounter_tp_states.arrows
    contains
-      procedure :: dump             => encounter_io_netcdf_dump        
+      procedure :: dump             => encounter_io_dump        
          !! Dumps contents of encounter history to file
       procedure :: dealloc          => encounter_util_dealloc_storage  
          !! Deallocates all allocatables
@@ -341,40 +334,13 @@ module encounter
             !! Logical array indicating which pairs are approaching
       end subroutine encounter_check_sweep_aabb_single_list
 
-      module subroutine encounter_io_netcdf_dump(self, param)
+      module subroutine encounter_io_dump(self, param)
          implicit none
          class(encounter_storage), intent(inout)        :: self   
             !! Encounter storage object
          class(base_parameters),   intent(inout)        :: param  
             !! Current run configuration parameters 
-      end subroutine encounter_io_netcdf_dump
-
-      module subroutine encounter_io_netcdf_initialize_output(self, param)
-         implicit none
-         class(encounter_netcdf_parameters), intent(inout) :: self    
-            !! Parameters used to identify a particular NetCDF dataset
-         class(base_parameters),             intent(in)    :: param   
-      end subroutine encounter_io_netcdf_initialize_output
-
-      module subroutine encounter_io_netcdf_open(self, param, readonly)
-         implicit none
-         class(encounter_netcdf_parameters), intent(inout) :: self     
-            !! Parameters used to identify a particular NetCDF dataset
-         class(base_parameters),             intent(in)    :: param    
-            !! Current run configuration parameters
-         logical, optional,                  intent(in)    :: readonly 
-            !! Logical flag indicating that this should be open read only
-      end subroutine encounter_io_netcdf_open
-
-      module subroutine encounter_io_netcdf_write_frame_snapshot(self, history, param)
-         implicit none
-         class(encounter_snapshot), intent(in)    :: self    
-            !! Swiftest encounter structure
-         class(encounter_storage),  intent(inout) :: history 
-            !! Encounter storage object
-         class(base_parameters),    intent(inout) :: param   
-            !! Current run configuration parameters
-      end subroutine encounter_io_netcdf_write_frame_snapshot
+      end subroutine encounter_io_dump
 
       module subroutine encounter_util_setup_aabb(self, n, n_last)
          implicit none
@@ -528,20 +494,6 @@ module encounter
 
          return
       end subroutine encounter_final_bounding_box
-
-
-      subroutine encounter_final_netcdf_parameters(self)
-         !! author: David A. Minton
-         !!
-         !! Finalize the NetCDF by closing the file
-         implicit none
-         ! Arguments
-         type(encounter_netcdf_parameters), intent(inout) :: self
-
-         call self%close()
-
-         return
-      end subroutine encounter_final_netcdf_parameters
 
 
       subroutine encounter_final_snapshot(self)

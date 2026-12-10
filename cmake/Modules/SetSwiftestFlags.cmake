@@ -713,14 +713,15 @@ SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
 #####################
 IF (CMAKE_BUILD_TYPE STREQUAL "PROFILE")
     IF (COMPILER_OPTIONS STREQUAL "Intel")
-    # Enables the optimization reports to be generated
+    # Omit -qopt-report=5 (/Qopt-report:5): Intel ifort 19.1.3 (fortcom) hits a heap-corruption ICE
+    # on quad-precision norm2 in operator_mag.f90 when -qopenmp and -qopt-report >= 3 are combined.
         IF (WINOPT)
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_PROFILE "${CMAKE_Fortran_FLAGS_RELEASE}"
-                Fortran "/O2 /Qopt-report:5 /traceback /Z7"    # Intel Windows
+                Fortran "/O2 /traceback /Z7"    # Intel Windows
             )
         ELSE ()
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_PROFILE "${CMAKE_Fortran_FLAGS_RELEASE}"
-                Fortran "-O2 -pg -qopt-report=5 -traceback -p -g3" # Intel
+                Fortran "-O2 -pg -traceback -p -g3" # Intel
             )
         ENDIF ()
     ELSEIF (COMPILER_OPTIONS STREQUAL "GNU" OR COMPILER_OPTIONS STREQUAL "LLVMFlang")

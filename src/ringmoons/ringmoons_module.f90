@@ -19,98 +19,6 @@ module ringmoons
     integer(I4B), parameter        :: LOOPMAX = 2147483646 
     integer(I4B),public,parameter  :: N_DISK_FACTOR = 10000 
 
-    !> NetCDF dimension and variable names for the ringmoons objects
-    type, extends(netcdf_parameters) :: ringmoons_netcdf_parameters
-        character(NAMELEN) :: ringbin_dimname = "ringbin"
-            !! name of the ring bin dimension
-        integer(I4B) :: ringbin_dimid
-            !! ID for the ring bin dimension
-        integer(I4B) :: ringbin_varid
-            !! ID for the ring bin variable
-        integer(I4B) :: nbins
-            !! Number of elements in the ring bins
-        character(NAMELEN) :: r_varname = "r"
-            !! name of the radial distance of bin center variable
-        integer(I4B) :: r_varid
-            !! ID for the radial distance of bin center variable
-        character(NAMELEN) :: sigma_varname = "sigma"
-            !! name of the surface mass density of ring bin variable
-        integer(I4B) :: sigma_varid
-            !! ID for the surface mass density of ring bin variable
-        character(NAMELEN) :: r_p_varname = "r_p"
-            !! name of the ring particle radius per bin variable
-        integer(I4B) :: r_p_varid
-            !! ID for the ring particle radius per bin variable
-        character(NAMELEN) :: m_p_varname = "m_p"
-            !! name of the ring particle mass per bin variable
-        integer(I4B) :: m_p_varid
-            !! ID for the ring particle mass per bin variable
-        character(NAMELEN) :: r_outer_varname = "r_outer"
-            !! name of the outside radius of ring variable
-        integer(I4B) :: r_outer_varid
-            !! ID for the outside radius of ring variable
-        character(NAMELEN) :: r_inner_varname = "r_inner"
-            !! name of the inside radius of ring variable
-        integer(I4B) :: r_inner_varid
-            !! ID for the inside radius of ring variable
-        character(NAMELEN) :: tau_varname = "tau"
-            !! name of the ring optical depth variable
-        integer(I4B) :: tau_varid
-            !! ID for the ring optical depth variable
-        character(NAMELEN) :: nu_varname = "nu"
-            !! name of the viscosity of the ring bin variable
-        integer(I4B) :: nu_varid
-            !! ID for the viscosity of the ring bin variable
-        character(NAMELEN) :: toomre_varname = "Q_toomre"
-            !! name of the Toomre parameter of the ring bin variable
-        integer(I4B) :: toomre_varid
-            !! ID for the Toomre parameter of the ring bin variable
-        character(NAMELEN) :: vrel_p_varname = "vrel_p"
-            !! name of the ring particle relative velocity per bin variable
-        integer(I4B) :: vrel_p_varid
-            !! ID for the ring particle relative velocity per bin variable
-        !! already defined in netcdf_io_module
-        ! character(NAMELEN) :: albedo_varname = "albedo"
-        !     !! name of the albedo variable
-        ! integer(I4B) :: albedo_varid 
-        !     !! ID for the albedo variable
-        ! character(NAMELEN) :: emissivity_varname = "emissivity"
-        !     !! name of the emissivity variable
-        ! integer(I4B) :: emissivity_varid 
-        !     !! ID for the emissivity variable
-        ! character(NAMELEN) :: rot_k_varname = "rot_k"
-        !     !! name of the rotational constant k for yarkovsky effects
-        ! integer(I4B) :: rot_k_varid
-        !     !! ID for the rotational constant k for yarkovsky effects
-        ! character(NAMELEN) :: gamma_varname = "gamma"
-        !     !! name of the thermal inertia parameter for yarkovsky effects
-        ! integer(I4B) :: gamma_varid
-        !     !! ID for the thermal inertia parameter for yarkovsky effects
-        character(NAMELEN) :: Y_21_varname = "Y_21"
-            !! name of the Y_21 yarkovsky directional variable
-        integer(I4B) :: Y_21_varid
-            !! ID for the Y_21 yarkovsky directional variable
-        character(NAMELEN) :: delta_varname = "delta"
-            !! name of the planetary shadow with variable
-        integer(I4B) :: delta_varid
-            !! ID for the planetary shadow width variable
-        character(NAMELEN) :: obliquity_varname = "obliquity"
-            !! name of the obliquity variable
-        integer(I4B) :: obliquity_varid
-            !! ID for the obliquity variable
-        character(NAMELEN) :: a_pl_varname = "a_pl"
-            !! name of the planet's semi-major axis from the sun variable
-        integer(I4B) :: a_pl_varid
-            !! ID for the planet's semi-major axis from the sun variable
-    contains
-        procedure :: open       => ringmoons_io_netcdf_open
-            !! Open a Ringmoons NetCDF file
-        procedure :: flush      => ringmoons_io_netcdf_flush
-            !! Flushes a NetCDF file by closing it then opening it again
-        final     ::               ringmoons_final_netcdf_parameters 
-            !! Finalizer will close the NetCDF file
-    end type ringmoons_netcdf_parameters 
-
     !> Ringmoons central body particle class
     type, extends(symba_cb) :: ringmoons_cb
     contains
@@ -199,8 +107,6 @@ module ringmoons
             !! Sets up a new seed system from an input file
         procedure :: dealloc     => ringmoons_util_dealloc_seed
             !! Deallocates all allocatable arrays
-        procedure :: read_frame  => ringmoons_io_read_frame_seed
-            !! Read seed data from file
         procedure :: restructure => ringmoons_step_restructure_seed
             !! Restructures the seed system by merging seeds that are within each other's feeding zones and reassigning ring bins 
             !! based on current semimajor axes
@@ -214,8 +120,6 @@ module ringmoons
             !! Appends seeds from another seed object to the end of this one
         procedure :: assign_ids  => ringmoons_util_assign_ids_seed
             !! Gives permanent ids to any active seeds that still have a temporary (negative) id
-        procedure :: write_frame  => ringmoons_io_write_frame_seed
-            !! Writes seed data to file
         procedure :: convert_to_symba_pl => ringmoons_util_convert_to_symba_pl
             !! Convert a ringmoons seed to a Symba particle
         final     ::                ringmoons_final_seed
@@ -300,8 +204,6 @@ module ringmoons
 
         real(DP)                        :: t = -1.0_DP            
             !! Integration current time (set internally from the nbody_system)
-        type(ringmoons_netcdf_parameters) :: nc
-            !! NetCDF file object associated with this ring stucture
     contains
         procedure :: setup                   => ringmoons_util_setup_ring
             !! Sets up a new ring system from an input file
@@ -322,10 +224,6 @@ module ringmoons
             !! Calculates the lindblad torques between each ring element and an input body.
         procedure :: dealloc                 => ringmoons_util_dealloc_ring
             !! Deallocates allocatable arrays
-        procedure :: read_frame              => ringmoons_io_read_frame_ring
-            !! Read in ring data from file
-        procedure :: write_frame             => ringmoons_io_write_frame_ring
-            !! Writes ring data to file
         procedure :: yark_schach_torque      => ringmoons_torque_yarkovsky_schach_ring
             !! Calculates the torque from the Yarkovsky-Schach effect on the ring
         final     ::                            ringmoons_final_ring
@@ -349,52 +247,6 @@ module ringmoons
     end type ringmoons_nbody_system
 
     interface
-        module subroutine ringmoons_io_netcdf_flush(self, param)
-            implicit none
-            class(ringmoons_netcdf_parameters), intent(inout) :: self 
-                !! Parameters used to identify a particular NetCDF dataset
-            class(swiftest_parameters),         intent(inout) :: param 
-                !! Current run configuration parameters 
-        end subroutine ringmoons_io_netcdf_flush
-
-        module subroutine ringmoons_io_netcdf_open(self, param, readonly)
-            implicit none
-            class(ringmoons_netcdf_parameters), intent(inout) :: self     
-                !! Parameters used to identify a particular NetCDF dataset
-            class(swiftest_parameters),         intent(in)    :: param    
-                !! Current run configuration parameters
-            logical, optional,                  intent(in)    :: readonly 
-                !! Logical flag indicating that this should be open read only
-        end subroutine ringmoons_io_netcdf_open
-
-        module subroutine ringmoons_io_read_frame_ring(self, t, param) 
-            implicit none
-            class(ringmoons_ring), intent(inout) :: self
-            real(DP), intent(in)                  :: t  
-            class(swiftest_parameters), intent(in) :: param
-        end subroutine ringmoons_io_read_frame_ring
-
-        module subroutine ringmoons_io_read_frame_seed(self, t, nc, param) 
-            implicit none
-            class(ringmoons_seed),             intent(inout) :: self
-            real(DP),                          intent(in)    :: t  
-            class(swiftest_netcdf_parameters), intent(inout) :: nc
-            class(swiftest_parameters),        intent(inout) :: param
-        end subroutine ringmoons_io_read_frame_seed
-
-        module subroutine ringmoons_io_write_frame_ring(self, param) 
-            implicit none
-            class(ringmoons_ring),      intent(inout) :: self
-            class(swiftest_parameters), intent(in) :: param
-        end subroutine ringmoons_io_write_frame_ring
-
-        module subroutine ringmoons_io_write_frame_seed(self, nc, param) 
-            implicit none
-            class(ringmoons_seed),             intent(inout) :: self
-            class(swiftest_netcdf_parameters), intent(inout) :: nc
-            class(swiftest_parameters),        intent(in)    :: param
-        end subroutine ringmoons_io_write_frame_seed
-
         module subroutine ringmoons_step_restructure_seed(self,cb,ring,param)
             implicit none
             class(ringmoons_seed),      intent(inout) :: self
@@ -783,18 +635,5 @@ module ringmoons
             call self%dealloc()
             return
         end subroutine ringmoons_final_seed
-
-        subroutine ringmoons_final_netcdf_parameters(self)
-            !! author: David A. Minton
-            !!
-            !! Finalize the NetCDF by closing the file
-            implicit none
-            ! Arguments
-            type(ringmoons_netcdf_parameters), intent(inout) :: self
-
-            call self%close()
-
-            return
-        end subroutine ringmoons_final_netcdf_parameters
 
 end module ringmoons

@@ -617,7 +617,7 @@ contains
                                           a, peri, capm, tperi)
                         r2 = dot_product(xpc(:, i), xpc(:, i))
                         if ((abs(tperi) > FACQDT * dt) .or. (r2 > rhill2)) peri = sqrt(r2)
-                        ! TODO: write NetCDF encounter output writer
+                        ! TODO: write Arrow IPC encounter output writer for RMVS
                         if (tp%lperi(i)) then
                            if (peri < tp%peri(i)) then
                               tp%peri(i) = peri

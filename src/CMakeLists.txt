@@ -14,6 +14,7 @@ CONFIGURE_FILE(${GLOBAL_MODULE_IN} ${GLOBAL_MODULE_OUT})
 
 # Add the source files
 SET(STRICT_MATH_FILES
+            ${SRC}/arrow_io/arrow_io_module.f90
             ${SRC}/collision/collision_generate.f90
             ${SRC}/collision/collision_io.f90     
             ${SRC}/collision/collision_util.f90
@@ -27,7 +28,6 @@ SET(STRICT_MATH_FILES
             ${SRC}/misc/lambda_function_module.f90
             ${SRC}/misc/solver_module.f90
             ${SRC}/misc/laplace_coefficient_module.f90
-            ${SRC}/netcdf_io/netcdf_io_implementations.f90  
             ${SRC}/operator/operator_module.f90
             ${SRC}/operator/operator_cross.f90
             ${SRC}/operator/operator_mag.f90
@@ -36,6 +36,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/rmvs/rmvs_step.f90
             ${SRC}/shgrav/shgrav_accel.f90
             ${SRC}/shgrav/shgrav_pot.f90
+            ${SRC}/swiftest/swiftest_arrow_store.f90
             ${SRC}/swiftest/swiftest_drift.f90    
             ${SRC}/swiftest/swiftest_gr.f90       
             ${SRC}/swiftest/swiftest_io.f90         
@@ -60,7 +61,6 @@ SET(STRICT_MATH_FILES
 SET(FAST_MATH_FILES
             ${SRC}/globals/globals_module.f90
             ${SRC}/base/base_module.f90
-            ${SRC}/netcdf_io/netcdf_io_module.f90
             ${SRC}/misc/io_progress_bar_module.f90
             ${SRC}/encounter/encounter_module.f90
             ${SRC}/collision/collision_module.f90
@@ -92,7 +92,6 @@ SET(FAST_MATH_FILES
             ${SRC}/walltime/walltime_implementations.f90
             ${SRC}/whm/whm_util.f90
             ${SRC}/ringmoons/ringmoons_util.f90
-            ${SRC}/ringmoons/ringmoons_io.f90
 )
 
 SET(COARRAY_FILES
@@ -152,22 +151,35 @@ ENDIF()
 # Compile portable C fenv helpers in an isolated OBJECT library so Fortran-specific flags and preprocessors are not
 # applied to C sources (especially important when C=MSVC and Fortran=Flang/ifx on Windows).
 ADD_LIBRARY(swiftest_fenv_compat OBJECT ${SRC}/misc/fenv_compat.c)
-SET_PROPERTY(TARGET swiftest_fenv_compat PROPERTY POSITION_INDEPENDENT_CODE ON)
+SET_TARGET_PROPERTIES(swiftest_fenv_compat PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+)
+
+ADD_LIBRARY(swiftest_arrow_c OBJECT
+    ${SRC}/arrow_io/swiftest_arrow_c.c
+    ${SRC}/arrow_io/vendor/nanoarrow.c
+    ${SRC}/arrow_io/vendor/nanoarrow_ipc.c
+    ${SRC}/arrow_io/vendor/flatcc.c
+)
+TARGET_INCLUDE_DIRECTORIES(swiftest_arrow_c PRIVATE ${SRC}/arrow_io ${SRC}/arrow_io/vendor)
+SET_TARGET_PROPERTIES(swiftest_arrow_c PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+)
+IF (MSVC)
+    TARGET_COMPILE_DEFINITIONS(swiftest_arrow_c PRIVATE _CRT_SECURE_NO_WARNINGS)
+ENDIF ()
 
 # Create a library from the source files, except the driver
-ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src} $<TARGET_OBJECTS:swiftest_fenv_compat>)
+ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c>)
 IF (USE_COARRAY)
-    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES} $<TARGET_OBJECTS:swiftest_fenv_compat>)
+    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c>)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY_CAF} PUBLIC -DCOARRAY)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE_CAF} PUBLIC -DCOARRAY)
     SET_PROPERTY(TARGET ${SWIFTEST_LIBRARY_CAF} PROPERTY Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/mod_caf)
-ENDIF()
-
-TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY} PUBLIC netCDF::netcdff)
-TARGET_LINK_LIBRARIES(${SWIFTEST_EXE} PUBLIC netCDF::netcdff)
-IF (USE_COARRAY)
-    TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY_CAF} PUBLIC netCDF::netcdff)
-    TARGET_LINK_LIBRARIES(${SWIFTEST_EXE_CAF} PUBLIC netCDF::netcdff)
 ENDIF()
 
 IF(USE_OPENMP OR USE_SIMD)

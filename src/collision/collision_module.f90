@@ -17,7 +17,6 @@ module collision
    implicit none
    public
 
-   character(len=*), parameter :: COLLISION_OUTFILE = 'collisions.nc'  !! Name of NetCDF output file for collision information
 #ifdef COARRAY
    character(len=STRMAX) :: COLLISION_LOG_OUT !! Name of log file for collision diagnostic information (each co-image gets its own)
 #else
@@ -328,48 +327,12 @@ module collision
    end type collision_bounce
 
 
-   !! NetCDF dimension and variable names for the enounter save object
-   type, extends(encounter_netcdf_parameters) :: collision_netcdf_parameters
-      integer(I4B)       :: stage_dimid  
-         !! ID for the stage dimension 
-      integer(I4B)       :: stage_varid  
-         !! ID for the stage variable  
-      character(NAMELEN) :: stage_dimname = "stage"             
-         !! name of the stage dimension (before/after)
-      character(len=6), dimension(2) :: stage_coords = ["before", "after "] 
-         !! The stage coordinate labels
-      integer(I4B)       :: collision_id_dimid                 
-         !! ID for the collision event dimension 
-      character(NAMELEN) :: collision_body_dimname = "collision_body"
-         !! name of the collision body dimension 
-      integer(I4B) :: collision_body_dimid
-         !! Netcdf ID for the collision body dimension
-      integer(I4B) :: collision_body_varid
-         !! Netcdf ID for the collision body variable
-      character(NAMELEN) :: Qloss_varname  = "Qloss"   
-         !! name of the energy loss variable
-      integer(I4B)       :: Qloss_varid                
-         !! ID for the energy loss variable 
-      character(NAMELEN) :: regime_varname = "regime"  
-         !! name of the collision regime variable
-      integer(I4B)       :: regime_varid               
-         !! ID for the collision regime variable
-   contains
-         !! Initialize a set of parameters used to identify a NetCDF output object
-      procedure :: initialize => collision_io_netcdf_initialize_output 
-         !! Opens an old file
-      procedure :: open       => collision_io_netcdf_open              
-   end type collision_netcdf_parameters
-
-
    type, extends(encounter_snapshot)  :: collision_snapshot
       !! Indicates that this snapshot contains at least one collision 
       logical                             :: lcollision 
       class(collision_basic), allocatable :: collider  
          !! Collider object at this snapshot
    contains
-      procedure :: write_frame => collision_io_netcdf_write_frame_snapshot 
-         !! Writes a frame of encounter data to file 
       procedure :: dealloc     => collision_util_dealloc_snapshot          
          !! Deallocates all allocatables
       procedure :: get_idvals  => collision_util_get_idvalues_snapshot     
@@ -379,9 +342,11 @@ module collision
 
    !> A class that that is used to store simulation history data between file output
    type, extends(encounter_storage) :: collision_storage
+      integer(I8B) :: arrow_coll_body_offset = 0_I8B
+         !! Cumulative number of rows written to collision_bodies.arrows
    contains
          !! Dumps contents of encounter history to file
-      procedure :: dump           => collision_io_netcdf_dump 
+      procedure :: dump           => collision_io_dump 
          !! Take a minimal snapshot of the nbody_system through an encounter
       procedure :: take_snapshot  => collision_util_take_snapshot  
          !! Maps body id values to storage index values so we don't have to use unlimited dimensions for id
@@ -455,41 +420,13 @@ module collision
             !! Collision system object
       end subroutine collision_io_log_regime
 
-      module subroutine collision_io_netcdf_dump(self, param)
+      module subroutine collision_io_dump(self, param)
          implicit none
          class(collision_storage), intent(inout) :: self  
             !! Collision storage object
          class(base_parameters),   intent(inout) :: param 
             !! Current run configuration parameters 
-      end subroutine collision_io_netcdf_dump
-
-      module subroutine collision_io_netcdf_initialize_output(self, param)
-         implicit none
-         class(collision_netcdf_parameters), intent(inout) :: self  
-            !! Parameters used to identify a particular NetCDF dataset
-         class(base_parameters),   intent(in)    :: param 
-            !! Current run configuration parameters   
-      end subroutine collision_io_netcdf_initialize_output
-
-      module subroutine collision_io_netcdf_open(self, param, readonly)
-         implicit none
-         class(collision_netcdf_parameters), intent(inout) :: self     
-            !! Parameters used to identify a particular NetCDF dataset
-         class(base_parameters),             intent(in)    :: param    
-            !! Current run configuration parameters
-         logical, optional,                  intent(in)    :: readonly 
-            !! Logical flag indicating that this should be open read only
-      end subroutine collision_io_netcdf_open
-
-      module subroutine collision_io_netcdf_write_frame_snapshot(self, history, param)
-         implicit none
-         class(collision_snapshot),   intent(in)    :: self  
-            !! Swiftest encounter structure
-         class(encounter_storage), intent(inout) :: history 
-            !! Collision history object
-         class(base_parameters),      intent(inout) :: param   
-            !! Current run configuration parameters
-      end subroutine collision_io_netcdf_write_frame_snapshot
+      end subroutine collision_io_dump
 
       module subroutine collision_regime_collider(self, nbody_system, param)
          implicit none 

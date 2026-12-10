@@ -159,20 +159,80 @@ class TestSmoke(unittest.TestCase):
         """
         Integrate a single planet on a circular orbit with WHM and check that the orbit is preserved.
         """
+        if not swiftest.HAS_ARROW_STACK:
+            # Exercise the Fortran driver with ASCII inputs -> Arrow IPC output even when pyarrow/awkward
+            # binary wheels are not yet published for a pre-release free-threaded Python (e.g. cp315t).
+            sim = swiftest.Simulation(
+                simdir=self.simdir,
+                integrator="whm",
+                init_cond_file_type="ASCII",
+                tstop=10.0,
+                dt=0.01,
+                tstep_out=1.0,
+                dump_cadence=0,
+                verbose=False,
+            )
+            sim.add_solar_system_body("Sun")
+            sim.add_body(name="Planet", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, Gmass=1e-7, radius=1e-5)
+            sim.save()
+            from contextlib import chdir
+
+            with chdir(self.simdir):
+                swiftest.core.driver("whm", "param.in", "quiet")
+            frames_path = pathlib.Path(self.simdir) / "data.swiftest" / "frames.arrows"
+            self.assertTrue(frames_path.is_file() and frames_path.stat().st_size > 0)
+            return
+
         sim = swiftest.Simulation(simdir=self.simdir, integrator="whm", tstop=10.0, dt=0.01, tstep_out=1.0, dump_cadence=0)
         sim.add_solar_system_body("Sun")
         sim.add_body(name="Planet", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, Gmass=1e-7, radius=1e-5)
         sim.run()
 
-        a = sim.data.sel(name="Planet").a.values
+        traj = sim.trajectory("Planet", compute_elements=True)
+        a = np.asarray(traj.a)
         self.assertGreater(a.size, 1, msg="No output frames were written")
         self.assertTrue(np.all(np.isfinite(a)), msg=f"Non-finite semimajor axis: {a}")
         np.testing.assert_allclose(a, 1.0, rtol=1e-6)
+        sim.close()
 
     def test_offline_symba_integration(self):
         """
         Integrate two massive bodies and a test particle with SyMBA and check that energy is conserved.
         """
+        if not swiftest.HAS_ARROW_STACK:
+            sim = swiftest.Simulation(
+                simdir=self.simdir,
+                integrator="symba",
+                init_cond_file_type="ASCII",
+                tstop=10.0,
+                dt=0.01,
+                tstep_out=1.0,
+                dump_cadence=0,
+                compute_conservation_values=True,
+                verbose=False,
+            )
+            sim.add_solar_system_body("Sun")
+            sim.add_body(
+                name=["Inner", "Outer"],
+                a=[1.0, 2.0],
+                e=[0.01, 0.02],
+                inc=[0.0, 1.0],
+                capom=[0.0, 30.0],
+                omega=[0.0, 60.0],
+                capm=[0.0, 180.0],
+                Gmass=[1e-7, 2e-7],
+                radius=[1e-5, 1e-5],
+            )
+            sim.add_body(name="TestParticle", a=1.5, e=0.05, inc=2.0, capom=10.0, omega=20.0, capm=90.0)
+            sim.save()
+            from contextlib import chdir
+
+            with chdir(self.simdir):
+                swiftest.core.driver("symba", "param.in", "quiet")
+            frames_path = pathlib.Path(self.simdir) / "data.swiftest" / "frames.arrows"
+            self.assertTrue(frames_path.is_file() and frames_path.stat().st_size > 0)
+            return
+
         sim = swiftest.Simulation(
             simdir=self.simdir,
             integrator="symba",
@@ -197,10 +257,16 @@ class TestSmoke(unittest.TestCase):
         sim.add_body(name="TestParticle", a=1.5, e=0.05, inc=2.0, capom=10.0, omega=20.0, capm=90.0)
         sim.run()
 
-        E = sim.data.TE.values
+        E = np.asarray(sim.frames.TE)
         self.assertTrue(np.all(np.isfinite(E)), msg=f"Non-finite total energy: {E}")
         dE = np.abs((E[-1] - E[0]) / E[0])
         self.assertLess(dE, 1e-8, msg=f"Energy not conserved: relative error {dE}")
+
+        self.assertGreater(len(sim.frames), 1)
+        self.assertEqual(len(sim.bodies), 4)
+        el = sim.frames.pl.xv2el()
+        self.assertEqual(len(el), len(sim.frames))
+        sim.close()
 
 
 if __name__ == "__main__":

@@ -311,6 +311,8 @@ contains
          !! Stores the system history between output dumps
       class(swiftest_parameters), intent(inout) :: param 
          !! Current run configuration parameters 
+      ! Internals
+      integer(I4B) :: prev_maxid_collision
 
       ! Call parent method
       associate(nbody_system => self)
@@ -320,7 +322,11 @@ contains
          call nbody_system%plpl_collision%setup(0_I8B)
          call nbody_system%pltp_collision%setup(0_I8B)
 
-         if (allocated(nbody_system%collider)) deallocate(nbody_system%collider)
+         prev_maxid_collision = 0_I4B
+         if (allocated(nbody_system%collider)) then
+            prev_maxid_collision = nbody_system%collider%maxid_collision
+            deallocate(nbody_system%collider)
+         end if
          select case(param%collision_model)
          case("MERGE")
             allocate(collision_basic :: nbody_system%collider)
@@ -330,6 +336,7 @@ contains
             allocate(collision_fraggle :: nbody_system%collider)
          end select
          call nbody_system%collider%setup(nbody_system, param)
+         nbody_system%collider%maxid_collision = prev_maxid_collision
 
       end associate
 

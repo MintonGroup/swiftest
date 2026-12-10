@@ -209,7 +209,6 @@ def collect_all_cases() -> dict[str, np.ndarray]:
 class TestCrossCompilerRegression(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
         if os.environ.get("SWIFTEST_REGENERATE_REGRESSION") == "1":
             FIXTURE_PATH.parent.mkdir(parents=True, exist_ok=True)
             np.savez_compressed(FIXTURE_PATH, **collect_all_cases())

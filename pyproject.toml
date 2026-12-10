@@ -26,15 +26,11 @@ classifiers=[
 keywords=['astronomy','astrophysics', 'planetary', 'n-body',  'integrator', 'symplectic', 'wisdom-holman', 'symba']
 dependencies = [
     'numpy',
+    'pyarrow>=16.0.0',
+    'awkward>=2.6.0',
+    'vector>=1.4.0',
     'xarray>=2024.10.0',
     'scipy',
-    # h5py (needed by h5netcdf) has no wheels for Python 3.15 yet. Without it, Dask reads fall back to the netcdf4 engine
-    # (swiftest.io.dask_netcdf_engine). Drop these markers once h5py publishes cp315 wheels (see #112).
-    'h5py>=3.12.1; python_version < "3.15"',
-    'netcdf4',
-    'h5netcdf; python_version < "3.15"',
-    'dask',
-    'distributed',
     'bottleneck',
     'matplotlib',
     'astropy>=6',
@@ -46,7 +42,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-pyshtools = ["pyshtools>=4.13.1"] 
+pyshtools = ["pyshtools>=4.13.1"]
+arrow = ["pyarrow>=16.0.0", "awkward>=2.6.0", "vector>=1.4.0"]
+hep = ["pyarrow>=16.0.0", "awkward>=2.6.0", "vector>=1.4.0", "uproot>=5.7.0", "hist>=2.7.0", "dask-awkward>=2024.1.0"]
+analytics = ["pyarrow>=16.0.0", "polars>=1.0.0", "duckdb>=1.0.0"]
+legacy = ["netcdf4"]
 
 [project.urls]
 repository = 'https://github.com/MintonGroup/swiftest'
@@ -56,6 +56,7 @@ changelog = 'https://swiftest.readthedocs.io/en/latest/whats-new.html'
 [project.scripts]
 swiftest = "swiftest.cli:main"
 swiftest_caf = "swiftest.cli:main_caf"
+swiftest-migrate = "swiftest.migrate:main"
 
 [build-system]
 requires = [
@@ -76,6 +77,8 @@ sdist.include = [
     "src/globals/globals_module.f90.in",
     "src/**/*.f90",
     "src/**/*.c",
+    "src/**/*.h",
+    "src/arrow_io/vendor/*.txt",
     "swiftest/*.py",
     "swiftest/*.pyx",
     "swiftest/*.h",
@@ -138,10 +141,13 @@ test-requires = [
     "pytest>=8.0.0",
     "pytest-xdist",
     "pytest-rerunfailures",
+    "pyarrow>=16.0.0",
+    "awkward>=2.6.0",
+    "vector>=1.4.0",
 ]
 # Many tests fetch ephemerides from JPL/Horizons. Swiftest retries transient Horizons errors itself; if a network error
 # still escapes, the test is rerun rather than failing the build.
-test-environment = { HDF5_USE_FILE_LOCKING = "FALSE", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
+test-environment = { OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
 
 # Full test suite, in parallel. Individual tests peak at up to ~3 GB of memory, so cap the workers at 4 on the 16 GB Linux
 # runners and use 2 on the 7 GB macOS runners.
@@ -155,16 +161,16 @@ test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
 
 [[tool.cibuildwheel.overrides]]
 select = "cp313-win_*"
-test-command = "pytest -v -n 2 --dist worksteal {package}/tests"
+test-command = "pytest -v -n 4 --dist worksteal {package}/tests"
 
-# astropy/pyerfa (and psutil on 3.15t) do not yet publish free-threaded wheels on PyPI (only classic abi3 wheels), and
-# third-party cftime._cftime has not yet set Py_MOD_GIL_NOT_USED. Install all free-threaded binary-wheel runtime
-# dependencies upfront, install the built swiftest wheel with PIP_NO_DEPS=1, and set PYTHON_GIL=0 for the pytest runner
-# (while test_compiled_extension_loads verifies swiftest.core in a subprocess with PYTHON_GIL unset).
+# astropy/pyerfa (and some scientific wheels on 3.14t/3.15t) do not yet publish free-threaded binary wheels on PyPI.
+# Install available free-threaded binary-wheel runtime dependencies upfront, install the built swiftest wheel with
+# PIP_NO_DEPS=1, and set PYTHON_GIL=0 for the pytest runner (while test_compiled_extension_loads verifies swiftest.core
+# in a subprocess with PYTHON_GIL unset).
 [[tool.cibuildwheel.overrides]]
 select = "cp3??t-*"
-before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'xarray>=2024.10.0', 'scipy', 'netcdf4', 'dask', 'bottleneck', 'matplotlib', 'requests', 'tqdm', 'cython>=3', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['h5py>=3.12.1', 'h5netcdf'] if sys.version_info < (3, 15) else []) + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env)" """
-test-environment = { PIP_NO_DEPS = "1", PYTHON_GIL = "0", HDF5_USE_FILE_LOCKING = "FALSE", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
+before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'pyarrow>=16.0.0', 'awkward>=2.6.0', 'vector>=1.4.0', 'xarray>=2024.10.0', 'scipy', 'bottleneck', 'matplotlib', 'requests', 'tqdm', 'cython>=3', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env)" """
+test-environment = { PIP_NO_DEPS = "1", PYTHON_GIL = "0", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
 
 [tool.cibuildwheel.macos.environment]
 # All Python versions share one CMake build directory, which overrides build-dir in [tool.scikit-build]. The Fortran
@@ -181,8 +187,6 @@ SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 # Where buildscripts/build_wheel_deps.sh installs the pinned dependencies. The build_wheels workflow caches it.
 PREFIX="$(pwd)/build/deps/prefix"
 CMAKE_PREFIX_PATH="${PREFIX}"
-HDF5_ROOT="${PREFIX}"
-NETCDF_FORTRAN_HOME="${PREFIX}"
 FFTW3_HOME="${PREFIX}"
 SHTOOLS_HOME="${PREFIX}"
 LDFLAGS="-Wl,-no_compact_unwind"
@@ -194,7 +198,7 @@ FC="/usr/local/gfortran/bin/gfortran"
 F77="${FC}"
 F95="${FC}"
 OMP_NUM_THREADS="1"
-HDF5_USE_FILE_LOCKING="FALSE"
+PIP_DISABLE_PIP_VERSION_CHECK="1"
 
 [tool.cibuildwheel.linux.environment]
 # One build directory for all Python versions; see the macOS environment above.
@@ -203,8 +207,6 @@ SKBUILD_BUILD_DIR="build/cibw-linux-$(uname -m)"
 # workflow can mount its dependency cache here (see CIBW_CONTAINER_ENGINE there).
 PREFIX="/opt/swiftest-deps"
 CMAKE_PREFIX_PATH="${PREFIX}"
-HDF5_ROOT="${PREFIX}"
-NETCDF_FORTRAN_HOME="${PREFIX}"
 FFTW3_HOME="${PREFIX}"
 SHTOOLS_HOME="${PREFIX}"
 LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
@@ -218,7 +220,7 @@ F95="gfortran"
 CC="gcc"
 CXX="g++"
 OMP_NUM_THREADS="1"
-HDF5_USE_FILE_LOCKING="FALSE"
+PIP_DISABLE_PIP_VERSION_CHECK="1"
 
 [tool.cibuildwheel.macos]
 before-all = "buildscripts/build_wheel_deps.sh"
@@ -237,8 +239,6 @@ CMAKE_GENERATOR="Ninja"
 PREFIX='$(python -c "import pathlib; print(pathlib.Path.cwd().as_posix())")/build/deps/prefix'
 FLANG_ROOT="C:/flang"
 CMAKE_PREFIX_PATH="${PREFIX}"
-HDF5_ROOT="${PREFIX}"
-NETCDF_FORTRAN_HOME="${PREFIX}"
 FFTW3_HOME="${PREFIX}"
 SHTOOLS_HOME="${PREFIX}"
 CC="cl.exe"
@@ -249,7 +249,7 @@ F95="${FC}"
 FFLAGS="-D_CRT_SECURE_NO_WARNINGS -fms-runtime-lib=dll"
 PATH='C:/flang/Library/bin;$PATH'
 OMP_NUM_THREADS="1"
-HDF5_USE_FILE_LOCKING="FALSE"
+PIP_DISABLE_PIP_VERSION_CHECK="1"
 
 [tool.cibuildwheel.windows]
 before-all = "bash buildscripts/build_wheel_deps.sh"
