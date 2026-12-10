@@ -38,11 +38,8 @@ contains
       param%display_style = trim(adjustl(display_style))
       call param%read_in(param_file_name)
 #ifdef COARRAY  
-      if (.not. param%lcoarray) then
-         if (this_image() /= 1) return ! Single image mode
-      else
-         sync all
-      end if
+      if (param%lcoarray) sync all
+      if (param%lcoarray .or. (this_image() == 1)) then
 #endif
 
       associate(t0       => param%t0, &
@@ -207,6 +204,10 @@ contains
          call nbody_system%display_run_information(param, integration_timer, phase="last")
       end associate
       !$ call omp_set_num_threads(max_threads_caller)
+#ifdef COARRAY
+      end if ! param%lcoarray .or. this_image() == 1
+      sync all
+#endif
    return
    end subroutine swiftest_driver
 

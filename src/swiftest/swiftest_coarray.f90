@@ -167,6 +167,77 @@ contains
     end subroutine swiftest_coarray_coclone_param 
 
 
+    subroutine pack_info_array(info_arr, n, c_buf, r_buf, i_buf)
+        !! Pack an array of swiftest_particle_info into intrinsic integer/real buffers
+        !! so Coarray transfers never pass derived types across MPI/OpenCoarrays.
+        implicit none
+        type(swiftest_particle_info), dimension(:), intent(in) :: info_arr
+        integer(I4B), intent(in) :: n
+        integer(I4B), dimension(:), allocatable, intent(out) :: c_buf, i_buf
+        real(DP), dimension(:), allocatable, intent(out) :: r_buf
+        integer(I4B) :: k, j, cbase, rbase, ibase
+
+        allocate(c_buf(4 * NAMELEN * n))
+        allocate(r_buf(14 * n))
+        allocate(i_buf(4 * n))
+        do k = 1, n
+            cbase = 4 * NAMELEN * (k - 1)
+            do j = 1, NAMELEN
+                c_buf(cbase + j)               = iachar(info_arr(k)%name(j:j))
+                c_buf(cbase + NAMELEN + j)     = iachar(info_arr(k)%particle_type(j:j))
+                c_buf(cbase + 2 * NAMELEN + j) = iachar(info_arr(k)%origin_type(j:j))
+                c_buf(cbase + 3 * NAMELEN + j) = iachar(info_arr(k)%status(j:j))
+            end do
+            rbase = 14 * (k - 1)
+            r_buf(rbase + 1)      = info_arr(k)%origin_time
+            r_buf(rbase + 2)      = info_arr(k)%discard_time
+            r_buf(rbase + 3:rbase + 5)   = info_arr(k)%origin_rh(1:NDIM)
+            r_buf(rbase + 6:rbase + 8)   = info_arr(k)%origin_vh(1:NDIM)
+            r_buf(rbase + 9:rbase + 11)  = info_arr(k)%discard_rh(1:NDIM)
+            r_buf(rbase + 12:rbase + 14) = info_arr(k)%discard_vh(1:NDIM)
+            ibase = 4 * (k - 1)
+            i_buf(ibase + 1) = info_arr(k)%parent_id
+            i_buf(ibase + 2) = info_arr(k)%collision_id
+            i_buf(ibase + 3) = info_arr(k)%discard_body_id
+            i_buf(ibase + 4) = info_arr(k)%discard_collision_id
+        end do
+    end subroutine pack_info_array
+
+
+    subroutine unpack_info_array(c_buf, r_buf, i_buf, n, info_arr)
+        !! Unpack intrinsic integer/real buffers back into an array of swiftest_particle_info.
+        implicit none
+        integer(I4B), dimension(:), intent(in) :: c_buf, i_buf
+        real(DP), dimension(:), intent(in) :: r_buf
+        integer(I4B), intent(in) :: n
+        type(swiftest_particle_info), dimension(:), allocatable, intent(out) :: info_arr
+        integer(I4B) :: k, j, cbase, rbase, ibase
+
+        allocate(info_arr(n))
+        do k = 1, n
+            cbase = 4 * NAMELEN * (k - 1)
+            do j = 1, NAMELEN
+                info_arr(k)%name(j:j)          = achar(c_buf(cbase + j))
+                info_arr(k)%particle_type(j:j) = achar(c_buf(cbase + NAMELEN + j))
+                info_arr(k)%origin_type(j:j)   = achar(c_buf(cbase + 2 * NAMELEN + j))
+                info_arr(k)%status(j:j)        = achar(c_buf(cbase + 3 * NAMELEN + j))
+            end do
+            rbase = 14 * (k - 1)
+            info_arr(k)%origin_time        = r_buf(rbase + 1)
+            info_arr(k)%discard_time       = r_buf(rbase + 2)
+            info_arr(k)%origin_rh(1:NDIM)  = r_buf(rbase + 3:rbase + 5)
+            info_arr(k)%origin_vh(1:NDIM)  = r_buf(rbase + 6:rbase + 8)
+            info_arr(k)%discard_rh(1:NDIM) = r_buf(rbase + 9:rbase + 11)
+            info_arr(k)%discard_vh(1:NDIM) = r_buf(rbase + 12:rbase + 14)
+            ibase = 4 * (k - 1)
+            info_arr(k)%parent_id            = i_buf(ibase + 1)
+            info_arr(k)%collision_id         = i_buf(ibase + 2)
+            info_arr(k)%discard_body_id      = i_buf(ibase + 3)
+            info_arr(k)%discard_collision_id = i_buf(ibase + 4)
+        end do
+    end subroutine unpack_info_array
+
+
     module subroutine swiftest_coarray_component_clone_info(var,src_img)
         !! author: David A. Minton
         !!
@@ -187,7 +258,20 @@ contains
            si = 1
         end if
 
-        call co_broadcast(var, si)
+        call co_broadcast(var%name, si)
+        call co_broadcast(var%particle_type, si)
+        call co_broadcast(var%origin_type, si)
+        call co_broadcast(var%status, si)
+        call co_broadcast(var%origin_time, si)
+        call co_broadcast(var%discard_time, si)
+        call co_broadcast(var%origin_rh, si)
+        call co_broadcast(var%origin_vh, si)
+        call co_broadcast(var%discard_rh, si)
+        call co_broadcast(var%discard_vh, si)
+        call co_broadcast(var%parent_id, si)
+        call co_broadcast(var%collision_id, si)
+        call co_broadcast(var%discard_body_id, si)
+        call co_broadcast(var%discard_collision_id, si)
 
         return
     end subroutine swiftest_coarray_component_clone_info
@@ -205,6 +289,8 @@ contains
         integer(I4B), intent(in), optional :: src_img
             !! Source image to clone from
         ! Internals
+        integer(I4B), dimension(:), allocatable :: c_buf, i_buf
+        real(DP), dimension(:), allocatable :: r_buf
         integer(I4B) :: si, n
         logical :: isalloc
 
@@ -228,11 +314,31 @@ contains
            return
         end if
 
+        if (n == 0) then
+           if (this_image() /= si) then
+              if (allocated(var)) deallocate(var)
+              allocate(var(0))
+           end if
+           return
+        end if
+
+        if (this_image() == si) then
+           call pack_info_array(var, n, c_buf, r_buf, i_buf)
+        else
+           allocate(c_buf(4 * NAMELEN * n))
+           allocate(r_buf(14 * n))
+           allocate(i_buf(4 * n))
+        end if
+        call co_broadcast(c_buf, si)
+        call co_broadcast(r_buf, si)
+        call co_broadcast(i_buf, si)
+
         if (this_image() /= si) then
            if (allocated(var)) deallocate(var)
-           allocate(var(n))
+           call unpack_info_array(c_buf, r_buf, i_buf, n, var)
         end if
-        if (n > 0) call co_broadcast(var, si)
+
+        deallocate(c_buf, r_buf, i_buf)
 
         return
     end subroutine swiftest_coarray_component_clone_info_arr1D
@@ -250,10 +356,9 @@ contains
         integer(I4B), intent(in), optional :: dest_img
             !! Destination image to collect to
         ! Internals
-        type(swiftest_particle_info), dimension(:), codimension[:], allocatable :: tmp
-        integer(I4B), dimension(:), allocatable :: counts
-        type(swiftest_particle_info), dimension(:), allocatable :: gathered
-        integer(I4B) :: img, di, nimg, nmax, ntot, pos
+        integer(I4B), dimension(:), allocatable :: counts, c_buf, i_buf
+        real(DP), dimension(:), allocatable :: r_buf
+        integer(I4B) :: di, nimg, ntot
 
         if (present(dest_img)) then
            di = dest_img
@@ -282,29 +387,23 @@ contains
            return
         end if
 
-        nmax = maxval(counts)
-        allocate(tmp(nmax)[*])
         nimg = counts(this_image())
-        if (nimg > 0) tmp(1:nimg) = var(1:nimg)
-        sync all
+        if (nimg > 0) then
+           call pack_info_array(var, nimg, c_buf, r_buf, i_buf)
+        else
+           allocate(c_buf(0), r_buf(0), i_buf(0))
+        end if
+
+        call cocollect(c_buf, di)
+        call cocollect(r_buf, di)
+        call cocollect(i_buf, di)
 
         if (this_image() == di) then
-           allocate(gathered(ntot))
-           pos = 1
-           do img = 1, num_images()
-              nimg = counts(img)
-              if (nimg > 0) then
-                 gathered(pos:pos + nimg - 1) = tmp(1:nimg)[img]
-                 pos = pos + nimg
-              end if
-           end do
-           call move_alloc(gathered, var)
+           if (allocated(var)) deallocate(var)
+           call unpack_info_array(c_buf, r_buf, i_buf, ntot, var)
         else
            if (allocated(var)) deallocate(var)
         end if
-
-        sync all
-        deallocate(tmp)
 
         return
     end subroutine swiftest_coarray_component_collect_info_arr1D
