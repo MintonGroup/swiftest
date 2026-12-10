@@ -960,7 +960,7 @@ contains
          end if
          if ((param%in_type /= "ASCII") .and. (.not. swiftest_arrow_is_arrow_type(param%in_type))) then
             if (param%in_type == "NETCDF_FLOAT" .or. param%in_type == "NETCDF_DOUBLE") then
-               write(iomsg,*) 'NetCDF4 input has been retired in Swiftest v2; run swiftest-migrate to convert legacy .nc runs to ARROW.'
+               write(iomsg,*) 'NetCDF4 input has been retired in Swiftest; run swiftest-migrate to convert legacy .nc runs to ARROW.'
             else
                write(iomsg,*) 'Invalid input file type:',trim(adjustl(param%in_type))
             end if
@@ -1001,7 +1001,7 @@ contains
          if (param%outfile /= "") then
             if (.not. swiftest_arrow_is_arrow_type(param%out_type)) then
                if (param%out_type == "NETCDF_FLOAT" .or. param%out_type == "NETCDF_DOUBLE") then
-                  write(iomsg,*) 'NetCDF4 output has been retired in Swiftest v2; use OUT_TYPE = ARROW, ARROW_DOUBLE, or ARROW_FLOAT.'
+                  write(iomsg,*) 'NetCDF4 output has been retired in Swiftest; use OUT_TYPE = ARROW, ARROW_DOUBLE, or ARROW_FLOAT.'
                else
                   write(iomsg,*) 'Invalid out_type: ',trim(adjustl(param%out_type))
                end if

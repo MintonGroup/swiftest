@@ -86,14 +86,14 @@ _BEHAVIORS_REGISTERED = False
 
 
 def is_arrow_type(type_str: str | None) -> bool:
-    """Return True if ``type_str`` selects Swiftest v2 Arrow IPC storage."""
+    """Return True if ``type_str`` selects Swiftest Arrow IPC storage."""
     if not type_str:
         return False
     return str(type_str).strip().upper() in ARROW_TYPES
 
 
 def is_arrow_dataset_dir(path: os.PathLike | str) -> bool:
-    """Return True if ``path`` is an existing Swiftest v2 Arrow dataset directory."""
+    """Return True if ``path`` is an existing Swiftest Arrow dataset directory."""
     p = Path(path)
     return p.is_dir() and ((p / "frames.arrows").is_file() or (p / "metadata.json").is_file())
 
@@ -405,7 +405,7 @@ def _ensure_behaviors_registered() -> None:
 @dataclass
 class SwiftestEncounterLog:
     """
-    Container for Swiftest v2 split encounter logs (D7).
+    Container for Swiftest split encounter logs (D7).
 
     Attributes
     ----------
@@ -492,7 +492,7 @@ def _table_to_record_layout(
 
 class SwiftestArrowStore:
     """
-    Zero-copy Arrow IPC + Scikit-HEP Awkward/Vector reader for Swiftest v2 dataset directories.
+    Zero-copy Arrow IPC + Scikit-HEP Awkward/Vector reader for Swiftest dataset directories.
 
     On POSIX (Linux/macOS), ``.arrows`` streams are opened via ``pyarrow.memory_map`` so buffers
     remain OS page-cache backed with near-zero initial RSS. On Windows, ``pyarrow.OSFile`` is used
@@ -610,9 +610,7 @@ class SwiftestArrowStore:
         if len(shard_frame_names) > 0:
             # Merge lock-free per-image Coarray shards per frame sorted by id
             shard_frames = [self._read_stream_table(name) for name in shard_frame_names]
-            shard_states = [
-                self._read_stream_table(name.replace("tp_frames", "tp_states")) for name in shard_frame_names
-            ]
+            shard_states = [self._read_stream_table(name.replace("tp_frames", "tp_states")) for name in shard_frame_names]
             valid_pairs = [(sf, ss) for sf, ss in zip(shard_frames, shard_states, strict=True) if sf is not None and ss is not None]
             if not valid_pairs:
                 empty_schema = pa.schema([("id", pa.int32()), ("status", pa.int32())])
@@ -632,8 +630,10 @@ class SwiftestArrowStore:
                 base_offsets.append(running)
                 running += ss.num_rows
                 all_state_tables.append(ss)
-            merged_states = pa.concat_tables(all_state_tables) if running > 0 else pa.Table.from_pydict(
-                {f.name: [] for f in state_schema}, schema=state_schema
+            merged_states = (
+                pa.concat_tables(all_state_tables)
+                if running > 0
+                else pa.Table.from_pydict({f.name: [] for f in state_schema}, schema=state_schema)
             )
             all_ids = merged_states["id"].to_numpy(zero_copy_only=False) if running > 0 else np.empty(0, dtype=np.int32)
 
@@ -1171,9 +1171,7 @@ class SwiftestArrowStore:
         if include_encounters:
             ef_tbl = self._read_stream_table("encounter_frames.arrows")
             if ef_tbl is not None and ef_tbl.num_rows > 0:
-                enc_state_tbl = self._read_stream_table(
-                    "encounter_pl_states.arrows" if is_pl else "encounter_tp_states.arrows"
-                )
+                enc_state_tbl = self._read_stream_table("encounter_pl_states.arrows" if is_pl else "encounter_tp_states.arrows")
                 enc_off_col = "pl_offset" if is_pl else "tp_offset"
                 enc_cnt_col = "npl" if is_pl else "ntp"
                 e_times, e_tbl, _ = self._query_state_stream(
@@ -1393,7 +1391,7 @@ class SwiftestArrowStore:
             import uproot
         except ImportError as exc:
             raise ImportError(
-                'Exporting to ROOT requires \'uproot>=5.7.0\'. Install optional HEP extras with: python -m pip install "swiftest[hep]"'
+                "Exporting to ROOT requires 'uproot>=5.7.0'. Install optional HEP extras with: python -m pip install \"swiftest[hep]\""
             ) from exc
 
         out_path = Path(output_path)
@@ -1468,8 +1466,12 @@ class SwiftestArrowStore:
             ptypes_arr = np.asarray([str(s).strip() for s in ak.to_list(bodies_sorted["particle_type"])], dtype=str)
         else:
             cb_id = int(frames["cb"]["id"][0])
-            pl_ids = np.unique(ak.to_numpy(ak.flatten(frames["pl"]["id"]))) if ak.sum(frames["npl"]) > 0 else np.empty(0, dtype=np.int64)
-            tp_ids = np.unique(ak.to_numpy(ak.flatten(frames["tp"]["id"]))) if ak.sum(frames["ntp"]) > 0 else np.empty(0, dtype=np.int64)
+            pl_ids = (
+                np.unique(ak.to_numpy(ak.flatten(frames["pl"]["id"]))) if ak.sum(frames["npl"]) > 0 else np.empty(0, dtype=np.int64)
+            )
+            tp_ids = (
+                np.unique(ak.to_numpy(ak.flatten(frames["tp"]["id"]))) if ak.sum(frames["ntp"]) > 0 else np.empty(0, dtype=np.int64)
+            )
             all_ids = np.unique(np.concatenate([[cb_id], pl_ids, tp_ids])).astype(np.int64)
             bodies_sorted = None
             names_arr = np.asarray([f"Body{i}" for i in all_ids], dtype=str)
@@ -1875,7 +1877,7 @@ def write_arrow_init_cond(
     verbose: bool = True,
 ) -> Path:
     """
-    Write a Swiftest v2 Arrow IPC initial-condition dataset directory (``init_cond.swiftest/``)
+    Write a Swiftest Arrow IPC initial-condition dataset directory (``init_cond.swiftest/``)
     readable directly by the Fortran engine (``IN_TYPE = ARROW | ARROW_DOUBLE | ARROW_FLOAT``).
     """
     _require_arrow_stack()
@@ -1908,7 +1910,9 @@ def write_arrow_init_cond(
 
     # Handle single-frame selection
     frame = ds.isel(time=[0]) if "time" in ds.dims and ds.sizes["time"] > 1 else ds
-    t0 = float(frame["time"].values[0]) if "time" in frame.coords and frame.sizes.get("time", 0) > 0 else float(param.get("T0", 0.0))
+    t0 = (
+        float(frame["time"].values[0]) if "time" in frame.coords and frame.sizes.get("time", 0) > 0 else float(param.get("T0", 0.0))
+    )
 
     # If caller passed a Ringmoons ring dataset directly into swiftest_xr2infile
     if "ringbin" in frame.dims:
@@ -1918,8 +1922,10 @@ def write_arrow_init_cond(
     names = _extract_str_body_var(frame, "name", default="UNNAMED")
     ptypes = _extract_str_body_var(frame, "particle_type", default="")
     ids = _extract_1d_body_var(frame, "id", default=0.0).astype(np.int32)
-    gm_raw = frame["Gmass"].isel(time=0).values if "Gmass" in frame and "time" in frame["Gmass"].dims else (
-        frame["Gmass"].values if "Gmass" in frame else np.full(len(ids), np.nan)
+    gm_raw = (
+        frame["Gmass"].isel(time=0).values
+        if "Gmass" in frame and "time" in frame["Gmass"].dims
+        else (frame["Gmass"].values if "Gmass" in frame else np.full(len(ids), np.nan))
     )
     gm_raw = np.asarray(gm_raw, dtype=np.float64)
 
@@ -1984,8 +1990,20 @@ def write_arrow_init_cond(
         json.dump(meta, fh, indent=2)
 
     # 2. Write frames.arrows (1 row)
-    j2 = float(frame["j2rp2"].isel(time=0).values) if "j2rp2" in frame and "time" in frame["j2rp2"].dims else float(frame["j2rp2"].values) if "j2rp2" in frame else 0.0
-    j4 = float(frame["j4rp4"].isel(time=0).values) if "j4rp4" in frame and "time" in frame["j4rp4"].dims else float(frame["j4rp4"].values) if "j4rp4" in frame else 0.0
+    j2 = (
+        float(frame["j2rp2"].isel(time=0).values)
+        if "j2rp2" in frame and "time" in frame["j2rp2"].dims
+        else float(frame["j2rp2"].values)
+        if "j2rp2" in frame
+        else 0.0
+    )
+    j4 = (
+        float(frame["j4rp4"].isel(time=0).values)
+        if "j4rp4" in frame and "time" in frame["j4rp4"].dims
+        else float(frame["j4rp4"].values)
+        if "j4rp4" in frame
+        else 0.0
+    )
     if np.isnan(j2):
         j2 = 0.0
     if np.isnan(j4):

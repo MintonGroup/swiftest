@@ -2,11 +2,11 @@
 
 .. _arrow-data-model:
 
-###############################################
-Swiftest v2 Arrow & Scikit-HEP Data Model Guide
-###############################################
+############################################
+Swiftest Arrow & Scikit-HEP Data Model Guide
+############################################
 
-Swiftest v2 replaces dense multi-unlimited NetCDF4/HDF5 arrays with a normalized **Apache Arrow IPC Stream**
+Swiftest v2026.12.1 replaces dense multi-unlimited NetCDF4/HDF5 arrays with a normalized **Apache Arrow IPC Stream**
 (``.arrows``) dataset directory written directly from Fortran 2008 via vendored ``nanoarrow`` + ``nanoarrow_ipc``
 and exposed in Python as zero-copy **Scikit-HEP** ``Awkward Array`` + ``Vector`` objects.
 
@@ -145,7 +145,7 @@ Migrating Legacy NetCDF4 Simulations
 
 Swiftest provides both a Python API and a standalone ``swiftest-migrate`` CLI tool to convert existing
 NetCDF4 simulation directories (``data.nc``, ``init_cond.nc``, ``collisions.nc``, ``encounters.nc``,
-``ring.nc``) into Swiftest v2 Arrow IPC datasets (``data.swiftest/``, ``init_cond.swiftest/``).
+``ring.nc``) into Swiftest Arrow IPC datasets (``data.swiftest/``, ``init_cond.swiftest/``).
 Install the optional ``legacy`` extra (``python -m pip install "swiftest[legacy]"``) when migrating old ``.nc`` files.
 
 Migration streams frames in bounded batches (keeping memory low even on large pre-``#105`` bloated files),

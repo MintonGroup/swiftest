@@ -1646,7 +1646,7 @@ class Simulation:
         if init_cond_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
             if not getattr(self, "_reading_legacy_param", False):
                 raise ValueError(
-                    f"init_cond_file_type='{init_cond_file_type}' has been retired in Swiftest v2. "
+                    f"init_cond_file_type='{init_cond_file_type}' has been retired in Swiftest. "
                     "Use 'ARROW', 'ARROW_DOUBLE', 'ARROW_FLOAT', or 'ASCII' (or run `swiftest-migrate` to convert legacy .nc runs)."
                 )
             self.param["IN_TYPE"] = init_cond_file_type
@@ -1833,7 +1833,7 @@ class Simulation:
             elif output_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
                 if not getattr(self, "_reading_legacy_param", False):
                     raise ValueError(
-                        f"output_file_type='{output_file_type}' has been retired in Swiftest v2. "
+                        f"output_file_type='{output_file_type}' has been retired in Swiftest. "
                         "Use 'ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT' (or run `swiftest-migrate` to convert legacy .nc runs)."
                     )
             elif output_file_type not in ["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"]:
@@ -3302,7 +3302,6 @@ class Simulation:
 
         # check for additional variable inputs
         if self.param["YARKOVSKY_SCHACH"]:
-
             if albedo is None:
                 raise ValueError("Yarkovsky effect modeling requires albedo value for the ring")
             if emissivity is None:
@@ -3398,7 +3397,7 @@ class Simulation:
     def calc_planet_shadow_width(self, r, obliquity):
         # Calculate the angular width of the planetary shadow at each radius for a given obliquity
         # average the sin(delta/2) over a revolution of the planet around the Sun
-        
+
         radius = self.data.isel(name=0, time=0).radius.values
         r = np.array(r)
 
@@ -3431,20 +3430,20 @@ class Simulation:
         # scale the <sin(delta/2)> for distance ranges where the shadow is not present at higher angular tilts
         f_threshold = np.arccos(np.arcsin(radius / r) / obliquity)
 
-        # analytically scaling is (pi/2 - f_threshold) / (pi/2). 
+        # analytically scaling is (pi/2 - f_threshold) / (pi/2).
         # Tests of averaged cumulative torque vs averaged torque over 1 orbit shows that an additional factor of pi/2 is needed to match the cumulative torque.
         # a factor of 3/2 shows similar agreement but pi/2 is exact.
         # => final scaling = (pi/2 - f_threshold) / (pi/2) * (pi/2) = (pi/2 - f_threshold)
         # Unsure why this empirical factor is pi / 2. Likely a factor arising from the integration variable change.
 
-        scaling = (np.pi / 2.0 - f_threshold) #/ (np.pi / 2) * (np.pi / 2) 
+        scaling = np.pi / 2.0 - f_threshold  # / (np.pi / 2) * (np.pi / 2)
         scaling[np.isnan(scaling)] = 1.0
-        sin_delta_over_2_avg = scaling * sin_delta_over_2_avg 
+        sin_delta_over_2_avg = scaling * sin_delta_over_2_avg
 
         delta_over_2 = np.arcsin(sin_delta_over_2_avg)
         delta_over_2 = np.where(r == radius, np.pi / 2.0, delta_over_2)
         delta_over_2[np.isnan(delta_over_2)] = 0.0
-        
+
         return np.rad2deg(2.0 * delta_over_2)
 
     def _vec2xr(
@@ -4507,7 +4506,7 @@ class Simulation:
                     warnings.warn(
                         f"Legacy NetCDF4 output detected in '{self.simdir}' ({param_tmp['BIN_OUT'].name}). "
                         "Call sim.migrate(), swiftest.migrate_simulation(simdir), or run "
-                        f"`swiftest-migrate {self.simdir}` to convert to the Swiftest v2 Arrow IPC format.",
+                        f"`swiftest-migrate {self.simdir}` to convert to the Swiftest Arrow IPC format.",
                         DeprecationWarning,
                         stacklevel=2,
                     )
@@ -4974,9 +4973,7 @@ class Simulation:
         """
         Export the attached Arrow IPC dataset to compressed Apache Parquet files.
         """
-        return self._require_arrow_store().to_parquet(
-            output_dir, compression=compression, compression_level=compression_level
-        )
+        return self._require_arrow_store().to_parquet(output_dir, compression=compression, compression_level=compression_level)
 
     def to_root(self, output_path: os.PathLike | str) -> Path:
         """
@@ -5009,7 +5006,7 @@ class Simulation:
     def is_legacy_format(self) -> bool:
         """
         True if ``simdir`` contains legacy NetCDF4 files (e.g. ``data.nc`` / ``init_cond.nc``)
-        and is not currently backed by a Swiftest v2 Arrow IPC store.
+        and is not currently backed by a Swiftest Arrow IPC store.
         """
         if self._arrow_store is not None:
             return False
@@ -5032,7 +5029,7 @@ class Simulation:
         verbose: bool | None = None,
     ) -> MigrationReport:
         """
-        Migrate this simulation's legacy NetCDF4 files to the Swiftest v2 Arrow IPC format.
+        Migrate this simulation's legacy NetCDF4 files to the Swiftest Arrow IPC format.
 
         Closes open NetCDF handles, delegates to :func:`swiftest.migrate_simulation`, and
         reloads the migrated Arrow dataset in place (when ``output_dir is None`` and
@@ -5290,7 +5287,7 @@ class Simulation:
         SwiftestDataset: A dataset containing the simulation data.
 
         .. deprecated::
-            When backed by a Swiftest v2 Arrow IPC dataset, prefer ``sim.frames`` and ``sim.bodies``
+            When backed by a Swiftest Arrow IPC dataset, prefer ``sim.frames`` and ``sim.bodies``
             (or call ``sim.to_xarray("data")`` explicitly).
         """
         if len(self._data) == 0 and self._arrow_store is not None:
@@ -5336,7 +5333,7 @@ class Simulation:
         SwiftestDataset: A dataset containing the encounter history.
 
         .. deprecated::
-            When backed by a Swiftest v2 Arrow IPC dataset, prefer ``sim.encounter_log``
+            When backed by a Swiftest Arrow IPC dataset, prefer ``sim.encounter_log``
             (or call ``sim.to_xarray("encounters")`` explicitly).
         """
         if len(self._encounters) == 0 and self._arrow_store is not None:
@@ -5365,7 +5362,7 @@ class Simulation:
         SwiftestDataset: A dataset containing the collision history.
 
         .. deprecated::
-            When backed by a Swiftest v2 Arrow IPC dataset, prefer ``sim.collision_tree``
+            When backed by a Swiftest Arrow IPC dataset, prefer ``sim.collision_tree``
             (or call ``sim.to_xarray("collisions")`` explicitly).
         """
         if len(self._collisions) == 0 and self._arrow_store is not None:

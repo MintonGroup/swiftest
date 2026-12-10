@@ -44,6 +44,7 @@ def dask_netcdf_engine() -> str:
     _require_legacy_netcdf4("Reading legacy NetCDF4 files")
     return "netcdf4"
 
+
 # This defines features that are new in Swiftest and not in Swifter (for conversion between param.in files)
 newfeaturelist = (
     "RESTART",
@@ -1046,14 +1047,14 @@ def swiftest_xr2infile(
 
     if in_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
         raise ValueError(
-            f"NetCDF4 input writing (in_type='{in_type}') has been retired in Swiftest v2. "
+            f"NetCDF4 input writing (in_type='{in_type}') has been retired in Swiftest. "
             "Use 'ARROW', 'ARROW_DOUBLE', 'ARROW_FLOAT', or 'ASCII' instead."
         )
 
     # All other file types (ASCII) need separate files for cb, pl, and tp
     if "time" in frame.dims:
         frame = frame.isel(time=0)
-    outdir = Path(infile_name).parent if infile_name is not None else Path(".")
+    outdir = Path(infile_name).parent if infile_name is not None else Path()
 
     def _scalar(var: xr.DataArray, default: float = 0.0) -> float:
         val = float(np.asarray(var.values).reshape(-1)[0])

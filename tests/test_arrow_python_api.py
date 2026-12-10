@@ -1,5 +1,5 @@
 """
-End-to-end tests for Milestone 2.3: Swiftest v2 Python Scikit-HEP (Awkward Array + Vector)
+End-to-end tests for Milestone 2.3: Swiftest Python Scikit-HEP (Awkward Array + Vector)
 API, zero-copy Arrow IPC reader, Arrow initial-condition writer, trajectory & lineage queries,
 Parquet/ROOT exports, Coarray shard merging, and legacy Xarray transition layer.
 """
@@ -403,12 +403,8 @@ def test_coarray_shard_transparent_merge(tmp_path: Path):
             {
                 "id": pa.array([10, 30, 10, 30], type=pa.int32()),
                 "status": pa.array([0, 0, 0, 0], type=pa.int32()),
-                "rh": _pa_fixed_list_array(
-                    np.array([[1.5, 0.0, 0.0], [3.5, 0.0, 0.0], [1.6, 0.1, 0.0], [3.4, 0.2, 0.0]]), ftype
-                ),
-                "vh": _pa_fixed_list_array(
-                    np.array([[0.0, 5.0, 0.0], [0.0, 3.0, 0.0], [0.0, 5.0, 0.0], [0.0, 3.0, 0.0]]), ftype
-                ),
+                "rh": _pa_fixed_list_array(np.array([[1.5, 0.0, 0.0], [3.5, 0.0, 0.0], [1.6, 0.1, 0.0], [3.4, 0.2, 0.0]]), ftype),
+                "vh": _pa_fixed_list_array(np.array([[0.0, 5.0, 0.0], [0.0, 3.0, 0.0], [0.0, 5.0, 0.0], [0.0, 3.0, 0.0]]), ftype),
             }
         ),
     )
@@ -448,7 +444,9 @@ def test_coarray_shard_transparent_merge(tmp_path: Path):
         )
 
     _write_arrow_stream(ds_dir / "bodies.arrows", _mk_bodies([(0, "Sun", "Central Body"), (1, "P1", "Massive Body")]))
-    _write_arrow_stream(ds_dir / "bodies_tp.part_0001.arrows", _mk_bodies([(10, "TP10", "Test Particle"), (30, "TP30", "Test Particle")]))
+    _write_arrow_stream(
+        ds_dir / "bodies_tp.part_0001.arrows", _mk_bodies([(10, "TP10", "Test Particle"), (30, "TP30", "Test Particle")])
+    )
     _write_arrow_stream(ds_dir / "bodies_tp.part_0002.arrows", _mk_bodies([(20, "TP20", "Test Particle")]))
 
     with SwiftestArrowStore(ds_dir) as store:
@@ -549,4 +547,3 @@ def test_pure_arrow_python_restart_and_float32_and_clm(tmp_path: Path):
         assert len(sim32.frames) == 3
         el32 = sim32.frames.pl.xv2el()
         np.testing.assert_allclose(ak.to_numpy(el32.a[:, 0]), 1.0, rtol=1e-3)
-

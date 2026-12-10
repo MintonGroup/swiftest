@@ -11,7 +11,7 @@ module swiftest_arrow_store
    !! author: The Purdue Swiftest Team - David A. Minton
    !!
    !! Normalized Apache Arrow IPC dataset writer, body genealogy registry persistence,
-   !! encounter/collision stream writers, and bitwise-exact RESTART reader for Swiftest v2.
+   !! encounter/collision stream writers, and bitwise-exact RESTART reader for Swiftest.
    !! Consolidated in a single submodule-free module to avoid gfortran 13/14 `.smod` ICEs.
    use, intrinsic :: iso_fortran_env, only: ERROR_UNIT
    use, intrinsic :: ieee_arithmetic, only: ieee_value, IEEE_QUIET_NAN
@@ -57,7 +57,7 @@ contains
 
 
    pure function swiftest_arrow_is_arrow_type(type_str) result(lis_arrow)
-      !! Returns .true. when IN_TYPE or OUT_TYPE selects Swiftest v2 Arrow IPC storage.
+      !! Returns .true. when IN_TYPE or OUT_TYPE selects Swiftest Arrow IPC storage.
       implicit none
       character(len=*), intent(in) :: type_str
       logical :: lis_arrow
