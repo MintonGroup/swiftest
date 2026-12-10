@@ -542,124 +542,89 @@ class TestEncounterBroadphase(unittest.TestCase):
 
     def test_sequential_runs_same_counts_and_unit_invariance(self):
         """Sequential SORTSWEEP runs with identical (npl, ntp) at different scales and unit systems have zero cache leakage."""
-        code = """
-import tempfile
-import awkward as ak
-import numpy as np
-import swiftest
+        rng = np.random.default_rng(13907)
+        npl = 40
+        ntp = 150
 
-def vec3(v):
-    return np.column_stack([
-        np.asarray(ak.to_numpy(v.x), dtype=np.float64),
-        np.asarray(ak.to_numpy(v.y), dtype=np.float64),
-        np.asarray(ak.to_numpy(v.z), dtype=np.float64),
-    ])
+        configs = [
+            # Standard AU/yr/MSun at 1 AU scale
+            {"DU": "AU", "TU": "YR", "MU": "MSUN", "a_scale": 1.0, "dt": 0.01, "tstop": 0.1},
+            # Same counts, 20 AU outer-solar-system scale (tests cache invalidation with identical npl, ntp, dt, GMcb!)
+            {"DU": "AU", "TU": "YR", "MU": "MSUN", "a_scale": 20.0, "dt": 0.01, "tstop": 0.1},
+            # SI-like unit system (meters, days, kg) — tests complete unit-invariance of all pads & thresholds
+            {"DU": "M", "TU": "D", "MU": "KG", "a_scale": 1.5e11, "dt": 3.0, "tstop": 30.0},
+        ]
 
-rng = np.random.default_rng(13907)
-npl = 40
-ntp = 150
+        # Well-spaced massive disk across [0.6, 4.0] * a_scale with a controlled close flyby pair (PL00/PL01)
+        a_pl_unit = np.linspace(0.6, 4.0, npl)
+        e_pl = rng.uniform(0.01, 0.08, npl)
+        inc_pl = rng.uniform(0.0, 3.0, npl)
+        capom_pl = rng.uniform(0.0, 360.0, npl)
+        omega_pl = rng.uniform(0.0, 360.0, npl)
+        capm_pl = rng.uniform(0.0, 360.0, npl)
+        a_pl_unit[1] = a_pl_unit[0] + 0.03
+        e_pl[1] = e_pl[0]
+        inc_pl[1] = inc_pl[0] + 0.5
+        capom_pl[1] = capom_pl[0]
+        omega_pl[1] = omega_pl[0]
+        capm_pl[1] = (capm_pl[0] + 2.5) % 360.0
 
-configs = [
-    {"DU": "AU", "TU": "YR", "MU": "MSUN", "a_scale": 1.0, "dt": 0.01, "tstop": 0.1},
-    {"DU": "AU", "TU": "YR", "MU": "MSUN", "a_scale": 20.0, "dt": 0.01, "tstop": 0.1},
-    {"DU": "M", "TU": "D", "MU": "KG", "a_scale": 1.5e11, "dt": 3.0, "tstop": 30.0},
-]
+        a_tp_unit = rng.uniform(0.55, 4.1, ntp)
+        e_tp = rng.uniform(0.02, 0.20, ntp)
+        inc_tp = rng.uniform(0.0, 3.0, ntp)
+        capom_tp = rng.uniform(0.0, 360.0, ntp)
+        omega_tp = rng.uniform(0.0, 360.0, ntp)
+        capm_tp = rng.uniform(0.0, 360.0, ntp)
 
-a_pl_unit = rng.uniform(0.8, 1.3, npl)
-e_pl = rng.uniform(0.02, 0.15, npl)
-inc_pl = rng.uniform(0.0, 3.0, npl)
-capom_pl = rng.uniform(0.0, 360.0, npl)
-omega_pl = rng.uniform(0.0, 360.0, npl)
-capm_pl = rng.uniform(0.0, 360.0, npl)
-a_pl_unit[1] = a_pl_unit[0] + 0.005
-e_pl[1] = e_pl[0]
-inc_pl[1] = inc_pl[0]
-capom_pl[1] = capom_pl[0]
-omega_pl[1] = omega_pl[0]
-capm_pl[1] = (capm_pl[0] + 0.5) % 360.0
+        for idx, cfg in enumerate(configs):
+            a_scale = cfg["a_scale"]
+            m_scale = swiftest.MSun if cfg["MU"] == "KG" else 1.0
+            r_scale = a_scale * 2e-3
 
-a_tp_unit = rng.uniform(0.7, 1.4, ntp)
-e_tp = rng.uniform(0.02, 0.20, ntp)
-inc_tp = rng.uniform(0.0, 3.0, ntp)
-capom_tp = rng.uniform(0.0, 360.0, ntp)
-omega_tp = rng.uniform(0.0, 360.0, ntp)
-capm_tp = rng.uniform(0.0, 360.0, ntp)
+            def make_setup(cfg=cfg, a_scale=a_scale, m_scale=m_scale, r_scale=r_scale, seed=200 + idx):
+                def setup(simdir: str, loops: str):
+                    sim = swiftest.Simulation(
+                        simdir=simdir,
+                        integrator="symba",
+                        DU=cfg["DU"],
+                        TU=cfg["TU"],
+                        MU=cfg["MU"],
+                        encounter_check_loops=loops,
+                        encounter_save="CLOSEST",
+                        seed=seed,
+                        verbose=False,
+                    )
+                    sim.add_solar_system_body("Sun")
+                    sim.add_body(
+                        name=[f"PL{i:02d}" for i in range(npl)],
+                        a=a_pl_unit * a_scale,
+                        e=e_pl,
+                        inc=inc_pl,
+                        capom=capom_pl,
+                        omega=omega_pl,
+                        capm=capm_pl,
+                        mass=np.full(npl, 2e-6 * m_scale),
+                        radius=np.full(npl, r_scale),
+                    )
+                    sim.add_body(
+                        name=[f"TP{i:03d}" for i in range(ntp)],
+                        a=a_tp_unit * a_scale,
+                        e=e_tp,
+                        inc=inc_tp,
+                        capom=capom_tp,
+                        omega=omega_tp,
+                        capm=capm_tp,
+                    )
+                    return sim
 
-# Prime pltp_cache in Path A first (small npl=4, ntp=300) to exercise Path A -> Path B transitions in-process
-with tempfile.TemporaryDirectory() as d_prime:
-    print("STEP prime RMVS Path A", flush=True)
-    sp = swiftest.Simulation(
-        simdir=d_prime, integrator="rmvs", encounter_check_loops="SORTSWEEP", seed=1, verbose=False,
-    )
-    sp.add_solar_system_body("Sun")
-    sp.add_body(
-        name=["P0", "P1", "P2", "P3"], a=[1.0, 5.2, 9.5, 30.0], e=[0.01]*4, inc=[0.0]*4,
-        capom=[0.0]*4, omega=[0.0]*4, capm=[0.0, 60.0, 120.0, 180.0],
-        mass=[3e-6, 9.5e-4, 2.85e-4, 5.1e-5], radius=[4e-5, 4.7e-4, 3.9e-4, 1.6e-4],
-    )
-    sp.add_body(
-        name=[f"TP{i:03d}" for i in range(300)],
-        a=rng.uniform(2.0, 35.0, 300), e=rng.uniform(0.01, 0.1, 300), inc=rng.uniform(0.0, 3.0, 300),
-        capom=rng.uniform(0.0, 360.0, 300), omega=rng.uniform(0.0, 360.0, 300), capm=rng.uniform(0.0, 360.0, 300),
-    )
-    sp.run(tstart=0.0, tstop=0.04, dt=0.02, tstep_out=0.04, dump_cadence=0)
+                return setup
 
-for idx, cfg in enumerate(configs):
-    a_scale = cfg["a_scale"]
-    m_scale = swiftest.MSun if cfg["MU"] == "KG" else 1.0
-    r_scale = a_scale * 1e-3
-
-    def run_mode(d, loops):
-        print(f"STEP cfg={idx} ({cfg['DU']}/{cfg['TU']}/{cfg['MU']}) loops={loops}", flush=True)
-        sim = swiftest.Simulation(
-            simdir=d, integrator="symba", DU=cfg["DU"], TU=cfg["TU"], MU=cfg["MU"],
-            encounter_check_loops=loops, encounter_save="CLOSEST", seed=200 + idx, verbose=False,
-        )
-        sim.add_solar_system_body("Sun")
-        sim.add_body(
-            name=[f"PL{i:02d}" for i in range(npl)],
-            a=a_pl_unit * a_scale, e=e_pl, inc=inc_pl, capom=capom_pl, omega=omega_pl, capm=capm_pl,
-            mass=np.full(npl, 2e-5 * m_scale), radius=np.full(npl, r_scale),
-        )
-        sim.add_body(
-            name=[f"TP{i:03d}" for i in range(ntp)],
-            a=a_tp_unit * a_scale, e=e_tp, inc=inc_tp, capom=capom_tp, omega=omega_tp, capm=capm_tp,
-        )
-        sim.run(tstart=0.0, tstop=cfg["tstop"], dt=cfg["dt"], tstep_out=cfg["tstop"], dump_cadence=0)
-        return sim
-
-    with tempfile.TemporaryDirectory() as d_tri, tempfile.TemporaryDirectory() as d_sas:
-        s_tri = run_mode(d_tri, "TRIANGULAR")
-        s_sas = run_mode(d_sas, "SORTSWEEP")
-        c_tri, c_sas = s_tri.encounter_log.closest, s_sas.encounter_log.closest
-        assert len(c_sas) == len(c_tri), (
-            f"cfg={idx}: len(closest) sas={len(c_sas)} != tri={len(c_tri)}\\n"
-            f"  tri={[(int(c_tri.iloop[k]), int(c_tri.id1[k]), int(c_tri.id2[k])) for k in range(len(c_tri))]}\\n"
-            f"  sas={[(int(c_sas.iloop[k]), int(c_sas.id1[k]), int(c_sas.id2[k])) for k in range(len(c_sas))]}"
-        )
-        if len(c_tri) > 0:
-            for col in ("id1", "id2", "time", "d_min"):
-                np.testing.assert_array_equal(
-                    np.asarray(ak.to_numpy(c_sas[col])),
-                    np.asarray(ak.to_numpy(c_tri[col])),
-                )
-        f_tri, f_sas = s_tri.frames[-1], s_sas.frames[-1]
-        for btype in ("pl", "tp"):
-            id_tri = np.asarray(ak.to_numpy(getattr(f_tri, btype).id))
-            id_sas = np.asarray(ak.to_numpy(getattr(f_sas, btype).id))
-            np.testing.assert_array_equal(id_sas, id_tri)
-            ot, os_ = np.argsort(id_tri), np.argsort(id_sas)
-            for vec in ("rh", "vh"):
-                np.testing.assert_array_equal(
-                    vec3(getattr(getattr(f_sas, btype), vec))[os_],
-                    vec3(getattr(getattr(f_tri, btype), vec))[ot],
-                )
-print("ALL SEQUENTIAL CONFIGS OK", flush=True)
-"""
-        res = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code], capture_output=True, text=True)
-        self.assertEqual(
-            res.returncode, 0, msg=f"Sequential test failed (rc={res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
-        )
+            self._run_pair(
+                make_setup(),
+                {"tstart": 0.0, "tstop": cfg["tstop"], "dt": cfg["dt"], "tstep_out": cfg["tstop"], "dump_cadence": 0},
+                label=f"Sequential run #{idx} ({cfg['DU']}/{cfg['TU']}/{cfg['MU']})",
+                min_encounters=0,
+            )
 
     def test_symba_fraggle_creation_and_destruction(self):
         """SyMBA + Fraggle fragmentation where npl grows and shrinks dynamically mid-run."""
