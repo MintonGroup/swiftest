@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import shutil
 import sys
 from collections import deque
@@ -29,6 +30,23 @@ from . import core
 from .constants import CB_TYPE_NAME, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
 from .data import SwiftestDataset
 
+#: Oldest pyarrow that Swiftest's Arrow stack works with. Awkward >= 2.10 needs pyarrow >= 17 for its Arrow
+#: conversions but does not declare it (pyarrow is optional for Awkward): with an older pyarrow it silently disables
+#: them and the first Arrow read fails with an opaque "'NoneType' object has no attribute 'lib'".
+MIN_PYARROW_VERSION = (17, 0, 0)
+
+#: Why the Arrow stack is unavailable (``None`` when it is available). Reported by ``_require_arrow_stack``.
+ARROW_STACK_IMPORT_ERROR: BaseException | None = None
+
+
+def _version_tuple(version: str) -> tuple[int, int, int]:
+    """Leading ``major.minor.patch`` of a version string as integers (missing parts are 0; suffixes ignored)."""
+    m = re.match(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?", version.strip())
+    if m is None:
+        return (0, 0, 0)
+    return tuple(int(g) if g else 0 for g in m.groups())
+
+
 try:
     import awkward as ak
     import pyarrow as pa
@@ -36,8 +54,15 @@ try:
     import pyarrow.ipc as pa_ipc
     import vector
 
+    if _version_tuple(pa.__version__) < MIN_PYARROW_VERSION:
+        raise ImportError(
+            f"pyarrow {pa.__version__} is too old: Swiftest needs pyarrow >= "
+            f"{'.'.join(map(str, MIN_PYARROW_VERSION))} (awkward {ak.__version__} disables its Arrow support with "
+            "older versions)"
+        )
     HAS_ARROW_STACK = True
-except ImportError:  # pragma: no cover
+except Exception as exc:  # pragma: no cover - broken installs raise more than ImportError (e.g. NumPy ABI errors)
+    ARROW_STACK_IMPORT_ERROR = exc
     ak = None
     pa = None
     pc = None
@@ -101,10 +126,13 @@ def is_arrow_dataset_dir(path: os.PathLike | str) -> bool:
 
 def _require_arrow_stack() -> None:
     if not HAS_ARROW_STACK:
+        err = ARROW_STACK_IMPORT_ERROR
+        cause = f" Import failed with {type(err).__name__}: {err}." if err is not None else ""
         raise ImportError(
-            "Swiftest Arrow/Awkward support requires 'pyarrow', 'awkward', and 'vector'. "
-            'Install them with: python -m pip install "swiftest[arrow]"'
-        )
+            "Swiftest Arrow/Awkward support requires 'pyarrow' (>= "
+            f"{'.'.join(map(str, MIN_PYARROW_VERSION))}), 'awkward', and 'vector'.{cause} "
+            'Install or repair them with: python -m pip install "swiftest[arrow]"'
+        ) from err
 
 
 def _unwrap_unmasked(layout: Any) -> Any:
