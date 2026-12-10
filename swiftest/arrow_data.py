@@ -44,7 +44,17 @@ def _version_tuple(version: str) -> tuple[int, int, int]:
     m = re.match(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?", version.strip())
     if m is None:
         return (0, 0, 0)
-    return tuple(int(g) if g else 0 for g in m.groups())
+    major, minor, patch = (int(g) if g else 0 for g in m.groups())
+    return (major, minor, patch)
+
+
+def _check_pyarrow_version(pyarrow_version: str, awkward_version: str) -> None:
+    if _version_tuple(pyarrow_version) < MIN_PYARROW_VERSION:
+        raise ImportError(
+            f"pyarrow {pyarrow_version} is too old: Swiftest needs pyarrow >= "
+            f"{'.'.join(map(str, MIN_PYARROW_VERSION))} (awkward {awkward_version} disables its Arrow support with "
+            "older versions)"
+        )
 
 
 try:
@@ -54,12 +64,7 @@ try:
     import pyarrow.ipc as pa_ipc
     import vector
 
-    if _version_tuple(pa.__version__) < MIN_PYARROW_VERSION:
-        raise ImportError(
-            f"pyarrow {pa.__version__} is too old: Swiftest needs pyarrow >= "
-            f"{'.'.join(map(str, MIN_PYARROW_VERSION))} (awkward {ak.__version__} disables its Arrow support with "
-            "older versions)"
-        )
+    _check_pyarrow_version(pa.__version__, ak.__version__)
     HAS_ARROW_STACK = True
 except Exception as exc:  # pragma: no cover - broken installs raise more than ImportError (e.g. NumPy ABI errors)
     ARROW_STACK_IMPORT_ERROR = exc

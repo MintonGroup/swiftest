@@ -1185,9 +1185,7 @@ def swift2swifter(
 
     if swifter_param["CHK_QMIN"] > 0.0:
         swifter_param["CHK_QMIN_COORD"] = str(cq.get("CHK_QMIN_COORD", "HELIO")).upper()
-        swifter_param["CHK_QMIN_RANGE"] = str(
-            cq.get("CHK_QMIN_RANGE", f"{swifter_param['CHK_RMIN']} {swifter_param['CHK_EJECT']}")
-        )
+        swifter_param["CHK_QMIN_RANGE"] = str(cq.get("CHK_QMIN_RANGE", f"{swifter_param['CHK_RMIN']} {swifter_param['CHK_EJECT']}"))
     if cq.get("ENC_OUT"):
         swifter_param["ENC_OUT"] = str(cq["ENC_OUT"])
     if "GMTINY" in swift_param:
@@ -1350,8 +1348,6 @@ def _legacy_inputs_to_swiftest(
         )
 
     return swiftest_param
-
-
 
 
 def swifter2swiftest(

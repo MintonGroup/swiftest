@@ -12,6 +12,7 @@ If not, see: https://www.gnu.org/licenses.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import struct
@@ -269,10 +270,8 @@ def _read_swift_start_file(start_path: Path) -> tuple[str | None, str | None, st
         except ValueError:
             tp_name = third
             if len(lines) >= 4:
-                try:
+                with contextlib.suppress(ValueError):
                     mtiny = _fortran_float(lines[3].split()[0])
-                except ValueError:
-                    pass
     return param_name, pl_name, tp_name, mtiny
 
 
@@ -480,10 +479,8 @@ def read_swift_param(
         if param["L5"] == "T" or param["L6"] == "T":
             param["BINARY_OUTPUTFILE"] = _next_data_line(fh).split()[0]
 
-        try:
+        with contextlib.suppress(EOFError):
             param["STATUS_FLAG_FOR_OPEN_STATEMENTS"] = _next_data_line(fh).split()[0].upper()
-        except EOFError:
-            pass
 
     return param
 
@@ -550,7 +547,9 @@ def read_swifter_param(param_file_name: os.PathLike | str, verbose: bool = True)
             elif key in int_keys:
                 param[key] = int(_fortran_float(fields[1]))
             elif key in param:
-                param[key] = fields[1].upper() if key in {"IN_TYPE", "OUT_TYPE", "OUT_FORM", "OUT_STAT", "CHK_QMIN_COORD"} else fields[1]
+                param[key] = (
+                    fields[1].upper() if key in {"IN_TYPE", "OUT_TYPE", "OUT_FORM", "OUT_STAT", "CHK_QMIN_COORD"} else fields[1]
+                )
 
     if "MTINY" in param and "GMTINY" not in param:
         param["GMTINY"] = param.pop("MTINY")
@@ -1224,7 +1223,6 @@ def write_legacy_frames_to_arrow(
     is_float32 = out_type.upper() == "ARROW_FLOAT"
     ftype = pa.float32() if is_float32 else pa.float64()
     np_ftype = np.float32 if is_float32 else np.float64
-    v3_type = pa.list_(ftype, 3)
 
     mu2kg = float(param.get("MU2KG", constants.MSun))
     du2m = float(param.get("DU2M", constants.AU2M))
@@ -1540,9 +1538,7 @@ def build_swiftest_param_from_legacy(
 
     Returns ``(swiftest_param, resolved_integrator, unit_label)``.
     """
-    mu2kg, du2m, tu2s, unit_label = resolve_unit_scales(
-        cb_gmass, units=units, MU2KG=MU2KG, DU2M=DU2M, TU2S=TU2S
-    )
+    mu2kg, du2m, tu2s, unit_label = resolve_unit_scales(cb_gmass, units=units, MU2KG=MU2KG, DU2M=DU2M, TU2S=TU2S)
 
     if codename == "Swift":
         dt = float(legacy_param["DT"])

@@ -493,7 +493,8 @@ class Simulation:
         verbose: bool = True,
     ) -> None:
         """Load parameters, initial conditions, and optional binary outputs from a Swift or Swifter directory."""
-        assert self.codename in {"Swift", "Swifter"}
+        if self.codename not in {"Swift", "Swifter"}:
+            raise ValueError(f"Legacy loading needs codename 'Swift' or 'Swifter', not {self.codename!r}")
         eff_code: Literal["Swift", "Swifter"] = self.codename  # type: ignore[assignment]
         pfile = self.simdir / self.param_file
         if not pfile.is_file():

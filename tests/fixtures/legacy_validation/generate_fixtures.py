@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""
+r"""
 Copyright 2026 - David Minton.
 
 This file is part of Swiftest.

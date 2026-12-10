@@ -128,7 +128,7 @@ class TestLegacyReaders:
     def test_read_swift_param_relative_start_file(self):
         """A start file given relative to the working directory must resolve (it used to be joined onto simdir)."""
         sdir = FIXTURE_ROOT / "symba_massive_semi" / "swift"
-        cwd = os.getcwd()
+        cwd = Path.cwd()
         try:
             os.chdir(sdir.parent.parent)
             rel = Path("symba_massive_semi") / "swift"
@@ -385,7 +385,7 @@ class TestLegacySimulationIntegration:
                     assert (sp["CB_IN"], sp["PL_IN"], sp["TP_IN"]) == ("cb.in", "pl.in", "tp.in")
                     assert all((out / f).is_file() for f in ("cb.in", "pl.in", "tp.in"))
                 io.write_labeled_param(sp, out / "param.in")
-                cwd = os.getcwd()
+                cwd = Path.cwd()
                 try:
                     os.chdir(out)
                     driver(sc["integrator"], "param.in", "quiet")
