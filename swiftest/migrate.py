@@ -600,7 +600,7 @@ def _migrate_collisions_nc(
                     b_rad.append(rad_val)
                     b_rh.append(rh_val)
                     b_vh.append(vh_val)
-                    if has_rot:
+                    if has_rot and row_Ip is not None and row_rot is not None:
                         ip_val = np.where(np.isfinite(row_Ip[j]), row_Ip[j], 0.0)
                         rot_val = np.where(np.isfinite(row_rot[j]), row_rot[j], 0.0)
                         b_Ip.append(ip_val)
@@ -693,7 +693,7 @@ def _migrate_collisions_nc(
             c_cols.append((f"{k}_before", _pa_fixed_list_array(np.vstack(e_L[f"{k}_before"]), ftype)))
             c_cols.append((f"{k}_after", _pa_fixed_list_array(np.vstack(e_L[f"{k}_after"]), ftype)))
 
-    c_tbl = pa.table({k: v for k, v in c_cols})
+    c_tbl = pa.table(dict(c_cols))
     with pa.OSFile(str(out_dir / "collisions.arrows"), "wb") as sink, pa_ipc.new_stream(sink, c_tbl.schema) as writer:
         writer.write_table(c_tbl)
 
@@ -712,7 +712,7 @@ def _migrate_collisions_nc(
     if has_rot:
         cb_cols.append(("Ip", _pa_fixed_list_array(np.vstack(b_Ip) if nb_tot else np.zeros((0, 3), dtype=np.float64), ftype)))
         cb_cols.append(("rot", _pa_fixed_list_array(np.vstack(b_rot) if nb_tot else np.zeros((0, 3), dtype=np.float64), ftype)))
-    cb_tbl = pa.table({k: v for k, v in cb_cols})
+    cb_tbl = pa.table(dict(cb_cols))
     with pa.OSFile(str(out_dir / "collision_bodies.arrows"), "wb") as sink, pa_ipc.new_stream(sink, cb_tbl.schema) as writer:
         if nb_tot > 0:
             writer.write_table(cb_tbl)
@@ -1406,13 +1406,13 @@ def _migrate_data_nc(
                     pl_offs = np.empty(nb_t, dtype=np.int64)
                     tp_offs = np.empty(nb_t, dtype=np.int64)
                     seed_offs = np.empty(nb_t, dtype=np.int64)
-                    for k in range(nb_t):
-                        pl_offs[k] = pl_offset
-                        tp_offs[k] = tp_offset
-                        seed_offs[k] = seed_offset
-                        pl_offset += int(npl_arr[k])
-                        tp_offset += int(ntp_arr[k])
-                        seed_offset += int(nseed_arr[k])
+                    for fi in range(nb_t):
+                        pl_offs[fi] = pl_offset
+                        tp_offs[fi] = tp_offset
+                        seed_offs[fi] = seed_offset
+                        pl_offset += int(npl_arr[fi])
+                        tp_offset += int(ntp_arr[fi])
+                        seed_offset += int(nseed_arr[fi])
 
                     # Central body per-frame columns
                     cb_gm_b = np.nan_to_num(gm_full[:, cb_pos], nan=cb_gm0)
@@ -1431,17 +1431,17 @@ def _migrate_data_nc(
                     cb_rb_b = np.zeros((nb_t, 3), dtype=np.float64)
                     cb_vb_b = np.zeros((nb_t, 3), dtype=np.float64)
                     if rh_full is not None and vh_full is not None:
-                        for k in range(nb_t):
-                            pl_k = np.nonzero(pl_mask[k])[0]
+                        for fi in range(nb_t):
+                            pl_k = np.nonzero(pl_mask[fi])[0]
                             if len(pl_k) > 0:
-                                m_pl = np.nan_to_num(mass_full[k, pl_k], nan=0.0)
-                                m_tot = cb_mass_b[k] + float(np.sum(m_pl))
+                                m_pl = np.nan_to_num(mass_full[fi, pl_k], nan=0.0)
+                                m_tot = cb_mass_b[fi] + float(np.sum(m_pl))
                                 if m_tot > 0.0:
-                                    cb_rb_b[k] = (
-                                        -np.sum(m_pl[:, None] * np.nan_to_num(rh_full[k, pl_k, :], nan=0.0), axis=0) / m_tot
+                                    cb_rb_b[fi] = (
+                                        -np.sum(m_pl[:, None] * np.nan_to_num(rh_full[fi, pl_k, :], nan=0.0), axis=0) / m_tot
                                     )
-                                    cb_vb_b[k] = (
-                                        -np.sum(m_pl[:, None] * np.nan_to_num(vh_full[k, pl_k, :], nan=0.0), axis=0) / m_tot
+                                    cb_vb_b[fi] = (
+                                        -np.sum(m_pl[:, None] * np.nan_to_num(vh_full[fi, pl_k, :], nan=0.0), axis=0) / m_tot
                                     )
 
                     fr_arrs: list[Any] = [
@@ -1720,7 +1720,7 @@ def _migrate_data_nc(
             for col in ("k2", "Q"):
                 b_cols.append((col, pa.array(_body_1d_float(col, 0.0).astype(np_ftype), type=ftype)))
 
-        b_tbl = pa.table({k: v for k, v in b_cols})
+        b_tbl = pa.table(dict(b_cols))
         with pa.OSFile(str(out_dir / "bodies.arrows"), "wb") as sink, pa_ipc.new_stream(sink, b_tbl.schema) as writer:
             writer.write_table(b_tbl)
 

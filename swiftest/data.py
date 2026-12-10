@@ -287,34 +287,29 @@ class SwiftestDataset(xr.Dataset):
             if "Gmass" not in self:
                 raise ValueError("Dataset must have a 'Gmass' variable for the central body")
             if "particle_type" in self.variables:
-                GMcb = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
+                gmcb_da: xr.DataArray = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
             else:
-                GMcb = self["Gmass"].where(self["id"] == 0, drop=True)
-            if GMcb.size != 1:
+                gmcb_da = self["Gmass"].where(self["id"] == 0, drop=True)
+            if gmcb_da.size != 1:
                 raise ValueError("Dataset must have a single central body")
-
-        if isinstance(GMcb, xr.DataArray):
-            if "id" in GMcb.dims:
-                GMcb = GMcb.isel(id=0)
-            elif "name" in GMcb.dims:
-                GMcb = GMcb.isel(name=0)
-
-        if isinstance(GMcb, xr.DataArray):
-            if "id" in GMcb.dims:
-                GMcb = GMcb.isel(id=0)
-            elif "name" in GMcb.dims:
-                GMcb = GMcb.isel(name=0)
+        elif isinstance(GMcb, xr.DataArray):
+            gmcb_da = GMcb
         else:
-            GMcb = xr.DataArray(data=GMcb)
+            gmcb_da = xr.DataArray(data=GMcb)
+
+        if "id" in gmcb_da.dims:
+            gmcb_da = gmcb_da.isel(id=0)
+        elif "name" in gmcb_da.dims:
+            gmcb_da = gmcb_da.isel(name=0)
 
         for dim in self.a.dims:
-            if dim not in GMcb.dims:
-                GMcb = GMcb.expand_dims(dim={dim: self[dim]})
+            if dim not in gmcb_da.dims:
+                gmcb_da = gmcb_da.expand_dims(dim={dim: self[dim]})
 
         if "Gmass" in self:
-            mu = xr.where(self["Gmass"] > 0.0, GMcb + self["Gmass"], GMcb)
+            mu = xr.where(self["Gmass"] > 0.0, gmcb_da + self["Gmass"], gmcb_da)
         else:
-            mu = GMcb
+            mu = gmcb_da
 
         # Prepare the orbital elements for the function call
         a = self["a"].astype(np.float64)
@@ -394,28 +389,29 @@ class SwiftestDataset(xr.Dataset):
             if "Gmass" not in self:
                 raise ValueError("Dataset must have a 'Gmass' variable for the central body")
             if "particle_type" in self.variables:
-                GMcb = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
+                gmcb_da: xr.DataArray = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
             else:
-                GMcb = self["Gmass"].where(self["id"] == 0, drop=True)
-            if GMcb.isel(time=0).size != 1:
+                gmcb_da = self["Gmass"].where(self["id"] == 0, drop=True)
+            if gmcb_da.isel(time=0).size != 1:
                 raise ValueError("Dataset must have a single central body")
-
-        if isinstance(GMcb, xr.DataArray):
-            if "id" in GMcb.dims:
-                GMcb = GMcb.isel(id=0)
-            elif "name" in GMcb.dims:
-                GMcb = GMcb.isel(name=0)
+        elif isinstance(GMcb, xr.DataArray):
+            gmcb_da = GMcb
         else:
-            GMcb = xr.DataArray(data=GMcb)
+            gmcb_da = xr.DataArray(data=GMcb)
+
+        if "id" in gmcb_da.dims:
+            gmcb_da = gmcb_da.isel(id=0)
+        elif "name" in gmcb_da.dims:
+            gmcb_da = gmcb_da.isel(name=0)
 
         for dim in self.rh.dims:
-            if dim not in GMcb.dims and dim not in ["space"]:
-                GMcb = GMcb.expand_dims(dim={dim: self[dim]})
+            if dim not in gmcb_da.dims and dim not in ["space"]:
+                gmcb_da = gmcb_da.expand_dims(dim={dim: self[dim]})
 
         if "Gmass" in self:
-            mu = xr.where(self["Gmass"] > 0.0, GMcb + self["Gmass"], GMcb)
+            mu = xr.where(self["Gmass"] > 0.0, gmcb_da + self["Gmass"], gmcb_da)
         else:
-            mu = GMcb
+            mu = gmcb_da
 
         # Prepare the cartesian state vectorsfor the function call
         rh = self["rh"].astype(np.float64)

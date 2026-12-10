@@ -12,11 +12,11 @@ If not, see: https://www.gnu.org/licenses.
 
 from __future__ import annotations
 
-from contextlib import chdir
 import importlib.util
-from pathlib import Path
 import shutil
 import warnings
+from contextlib import chdir
+from pathlib import Path
 
 import numpy as np
 import pytest

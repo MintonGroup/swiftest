@@ -3415,7 +3415,8 @@ contains
          cb%dR = cb%radius - cb%R0
 
          if (param%lrotation) then
-            if (reader%has_col("cb_rot") .and. reader%has_col("cb_Ip")) then
+            if ((.not. reader%has_col("cb_L0") .or. .not. reader%has_col("cb_dL")) .and. &
+                reader%has_col("cb_rot") .and. reader%has_col("cb_Ip")) then
                call reader%get_col("cb_rot", v_buf, "arrow_get_t0 cb_rot"); rot0(:) = v_buf(:, f_row)
                call reader%get_col("cb_Ip",  v_buf, "arrow_get_t0 cb_Ip");  Ip0(:)  = v_buf(:, f_row)
                cb%L0(:) = Ip0(3) * mass0 * cb%R0**2 * rot0(:) * DEG2RAD

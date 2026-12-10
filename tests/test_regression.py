@@ -71,7 +71,7 @@ def run_whm_case(simdir: str) -> dict[str, np.ndarray]:
         capm=rng.uniform(0.0, 360.0, ntp),
     )
     sim.run()
-    final = sim.data.isel(time=-1)
+    final = sim.to_xarray("data").isel(time=-1)
     return {
         "whm_rh": np.asarray(final.rh.values, dtype=np.float64),
         "whm_vh": np.asarray(final.vh.values, dtype=np.float64),
@@ -118,7 +118,8 @@ def _run_encounter_case(simdir: str, integrator: str, prefix: str) -> dict[str, 
         capm=[1.5, 2.5, 3.5],
     )
     sim.run()
-    final = sim.data.isel(time=-1)
+    ds = sim.to_xarray("data")
+    final = ds.isel(time=-1)
     out = {
         f"{prefix}_rh": np.asarray(final.rh.values, dtype=np.float64),
         f"{prefix}_vh": np.asarray(final.vh.values, dtype=np.float64),
@@ -126,8 +127,8 @@ def _run_encounter_case(simdir: str, integrator: str, prefix: str) -> dict[str, 
         f"{prefix}_e": np.asarray(final.e.values, dtype=np.float64),
         f"{prefix}_inc": np.asarray(final.inc.values, dtype=np.float64),
     }
-    if "TE" in sim.data:
-        out[f"{prefix}_te"] = np.asarray(sim.data.TE.values, dtype=np.float64)
+    if "TE" in ds:
+        out[f"{prefix}_te"] = np.asarray(ds.TE.values, dtype=np.float64)
     return out
 
 
@@ -185,7 +186,7 @@ def run_ringmoons_case(simdir: str) -> dict[str, np.ndarray]:
         },
     )
     sim.run()
-    moon_final = sim.data.sel(name="Shepherd").isel(time=-1)
+    moon_final = sim.to_xarray("data").sel(name="Shepherd").isel(time=-1)
     ring_final = sim.ring.isel(time=-1)
     return {
         "ringmoons_moon_rh": np.asarray(moon_final.rh.values, dtype=np.float64),
@@ -199,10 +200,11 @@ def run_ringmoons_case(simdir: str) -> dict[str, np.ndarray]:
 def collect_all_cases() -> dict[str, np.ndarray]:
     outputs: dict[str, np.ndarray] = {}
     with tempfile.TemporaryDirectory() as d:
-        outputs.update(run_whm_case(os.path.join(d, "whm")))
-        outputs.update(_run_encounter_case(os.path.join(d, "rmvs"), "rmvs", "rmvs"))
-        outputs.update(_run_encounter_case(os.path.join(d, "symba"), "symba", "symba"))
-        outputs.update(run_ringmoons_case(os.path.join(d, "ringmoons")))
+        base = pathlib.Path(d)
+        outputs.update(run_whm_case(str(base / "whm")))
+        outputs.update(_run_encounter_case(str(base / "rmvs"), "rmvs", "rmvs"))
+        outputs.update(_run_encounter_case(str(base / "symba"), "symba", "symba"))
+        outputs.update(run_ringmoons_case(str(base / "ringmoons")))
     return outputs
 
 
