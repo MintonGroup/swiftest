@@ -28,7 +28,7 @@ on Ubuntu:
 Input
 ------
 param.in    : ASCII Swiftest parameter input file.
-data.nc     : A NetCDF file containing the simulation output.
+data.swiftest/ : An Apache Arrow IPC dataset directory containing the simulation output.
 
 Output
 ------
@@ -168,9 +168,10 @@ class AnimatedScatter:
         return self.artists
 
 
-sim = swiftest.Simulation(read_data=True, read_collisions=False, dask=True)
+sim = swiftest.Simulation(read_data=True, read_collisions=False)
+ds = sim.to_xarray("data")
 for plot_style in valid_plot_styles:
     animation_file = f"Chambers2013-{plot_style}.mp4"
     print("Making animation")
-    anim = AnimatedScatter(sim.data, sim.param)
+    anim = AnimatedScatter(ds, sim.param)
     print("Animation finished")

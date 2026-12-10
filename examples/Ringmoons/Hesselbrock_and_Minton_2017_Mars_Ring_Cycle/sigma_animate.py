@@ -72,14 +72,12 @@ class AnimatedScatter:
     def data_stream(self, frame=0):
         while True:
             ring = self.sim.ring.isel(time=frame)
-            seeds = self.sim.data.isel(time=frame)
-            seeds = seeds.where(seeds.particle_type=="Ringmoons Seed",drop=True)
-            seeds = seeds.where(~np.isnan(seeds.a),drop=True)
+            seeds = self.sim.frames[frame].seed
             t = ring.time.data[()]
             r = ring.r.data
             sigma = ring.sigma.data * self.sim.MU2KG / self.sim.DU2M**2
-            aseed = seeds.a.data
-            mseed = seeds.mass.data * self.sim.MU2KG
+            aseed = np.asarray(seeds.a)
+            mseed = np.asarray(seeds.mass) * self.sim.MU2KG
             yield t, r, sigma, aseed, mseed
 
     def update(self, frame):
