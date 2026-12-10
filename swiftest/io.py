@@ -34,7 +34,7 @@ def _require_legacy_netcdf4(context: str = "Reading legacy NetCDF4 (.nc) files")
     except ImportError as exc:
         raise ImportError(
             f"{context} requires the optional 'legacy' extra (NetCDF4 has been retired from Swiftest core). "
-            'Install it with: pip install "swiftest[legacy]" and run `swiftest-migrate <simdir>` to convert to Arrow IPC.'
+            'Install it with: python -m pip install "swiftest[legacy]" and run `swiftest-migrate <simdir>` to convert to Arrow IPC.'
         ) from exc
     return netCDF4
 

@@ -113,7 +113,7 @@ Archiving & Ecosystem Exports
 =============================
 
 Export a live ``data.swiftest/`` directory to compressed Apache Parquet or CERN ROOT ``RNTuple`` files
-(requires ``pip install "swiftest[hep]"`` for ``uproot``):
+(requires ``python -m pip install "swiftest[hep]"`` for ``uproot``):
 
 .. code-block:: python
 
@@ -146,7 +146,7 @@ Migrating Legacy NetCDF4 Simulations
 Swiftest provides both a Python API and a standalone ``swiftest-migrate`` CLI tool to convert existing
 NetCDF4 simulation directories (``data.nc``, ``init_cond.nc``, ``collisions.nc``, ``encounters.nc``,
 ``ring.nc``) into Swiftest v2 Arrow IPC datasets (``data.swiftest/``, ``init_cond.swiftest/``).
-Install the optional ``legacy`` extra (``pip install "swiftest[legacy]"``) when migrating old ``.nc`` files.
+Install the optional ``legacy`` extra (``python -m pip install "swiftest[legacy]"``) when migrating old ``.nc`` files.
 
 Migration streams frames in bounded batches (keeping memory low even on large pre-``#105`` bloated files),
 reconstructs collisional genealogy from ``collisions.nc`` when present, updates ``param*.in`` files so
@@ -159,7 +159,7 @@ From the command line:
 .. code-block:: bash
 
    # Install optional NetCDF4 reader support for legacy migration
-   pip install "swiftest[legacy]"
+   python -m pip install "swiftest[legacy]"
 
    # Preview what would be migrated and estimate legacy disk usage (no files modified)
    swiftest-migrate path/to/simdir --dry-run

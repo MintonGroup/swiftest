@@ -28,7 +28,7 @@ Swiftest is a software packaged designed to model the long-term dynamical dynami
 
    .. code-block:: bash
 
-      pip install "swiftest[legacy]"
+      python -m pip install "swiftest[legacy]"
 
       # Preview what will be converted (no files modified)
       swiftest-migrate path/to/simdir --dry-run
