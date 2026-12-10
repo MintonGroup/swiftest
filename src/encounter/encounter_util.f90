@@ -107,6 +107,7 @@ contains
 
       self%linitialized = .false.
       self%luse_csr = .true.
+      self%lperm_valid = .false.
       self%n1 = 0
       self%n2 = 0
       self%ncross = 0

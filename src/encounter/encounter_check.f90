@@ -311,14 +311,15 @@ contains
 
 
    subroutine collapse_buckets(buckets, nbuckets, nenc, index1, index2, lvdotr)
-      !! Collapse an array of per-body encounter buckets into flat canonically-sorted output arrays.
+      !! Collapse an array of per-body encounter buckets into flat canonically-sorted output arrays,
+      !! and explicitly deallocate bucket components for portability across Fortran compilers.
       implicit none
-      type(enc_bucket), dimension(:),              intent(in)  :: buckets
-      integer(I4B),                                intent(in)  :: nbuckets
-      integer(I8B),                                intent(out) :: nenc
-      integer(I4B),     dimension(:), allocatable, intent(out) :: index1
-      integer(I4B),     dimension(:), allocatable, intent(out) :: index2
-      logical,          dimension(:), allocatable, intent(out) :: lvdotr
+      type(enc_bucket), dimension(:),              intent(inout) :: buckets
+      integer(I4B),                                intent(in)    :: nbuckets
+      integer(I8B),                                intent(out)   :: nenc
+      integer(I4B),     dimension(:), allocatable, intent(out)   :: index1
+      integer(I4B),     dimension(:), allocatable, intent(out)   :: index2
+      logical,          dimension(:), allocatable, intent(out)   :: lvdotr
       ! Internals
       integer(I4B) :: i
       integer(I8B) :: j0, j1, ni
@@ -327,21 +328,29 @@ contains
       do i = 1, nbuckets
          nenc = nenc + int(buckets(i)%n, kind=I8B)
       end do
-      if (nenc == 0_I8B) return
+      if (nenc > 0_I8B) then
+         allocate(index1(nenc), index2(nenc), lvdotr(nenc))
+         j0 = 1_I8B
+         do i = 1, nbuckets
+            ni = int(buckets(i)%n, kind=I8B)
+            if (ni == 0_I8B) cycle
+            j1 = j0 + ni - 1_I8B
+            index1(j0:j1) = buckets(i)%idx1(1:buckets(i)%n)
+            index2(j0:j1) = buckets(i)%idx2(1:buckets(i)%n)
+            lvdotr(j0:j1) = buckets(i)%lvdotr(1:buckets(i)%n)
+            j0 = j1 + 1_I8B
+         end do
 
-      allocate(index1(nenc), index2(nenc), lvdotr(nenc))
-      j0 = 1_I8B
-      do i = 1, nbuckets
-         ni = int(buckets(i)%n, kind=I8B)
-         if (ni == 0_I8B) cycle
-         j1 = j0 + ni - 1_I8B
-         index1(j0:j1) = buckets(i)%idx1(1:buckets(i)%n)
-         index2(j0:j1) = buckets(i)%idx2(1:buckets(i)%n)
-         lvdotr(j0:j1) = buckets(i)%lvdotr(1:buckets(i)%n)
-         j0 = j1 + 1_I8B
+         call sort_pairs_canonical(nenc, index1, index2, lvdotr)
+      end if
+
+      do i = 1, size(buckets)
+         if (allocated(buckets(i)%idx1))   deallocate(buckets(i)%idx1)
+         if (allocated(buckets(i)%idx2))   deallocate(buckets(i)%idx2)
+         if (allocated(buckets(i)%lvdotr)) deallocate(buckets(i)%lvdotr)
+         buckets(i)%n = 0
+         buckets(i)%cap = 0
       end do
-
-      call sort_pairs_canonical(nenc, index1, index2, lvdotr)
 
       return
    end subroutine collapse_buckets
@@ -661,6 +670,7 @@ contains
       cache%luse_csr = (cand_total <= 6_I8B * int(ncross, kind=I8B) + 256_I8B) .and. (cand_total <= 200000_I8B)
 
       if (cache%luse_csr) then
+         cache%lperm_valid = .false.
          if (allocated(cache%cand_offset)) then
             if (size(cache%cand_offset) /= n1 + 1) deallocate(cache%cand_offset)
          end if
@@ -690,10 +700,11 @@ contains
             end do
          end do
       else
-         if (.not. lsame_cross) then
+         if ((.not. lsame_cross) .or. (.not. cache%lperm_valid)) then
             if (allocated(cache%perm_cross)) deallocate(cache%perm_cross)
             allocate(cache%perm_cross(ncross))
             cache%perm_cross(:) = [(k, k = 1, ncross)]
+            cache%lperm_valid = .false.
          end if
          if (allocated(cache%rmin_c)) then
             if (size(cache%rmin_c) /= ncross) then
@@ -747,10 +758,16 @@ contains
       real(DP), dimension(npl) :: rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax
       real(DP), dimension(npl) :: rmins, rmaxs, xmins, xmaxs, ymins, ymaxs, zmins, zmaxs
       real(DP), dimension(npl) :: xs, ys, zs, vxs, vys, vzs, rencs
-      type(enc_bucket), dimension(npl) :: buckets
+      type(enc_bucket), dimension(:), allocatable :: buckets
 
       nenc = 0_I8B
       if (npl <= 1) return
+
+      allocate(buckets(npl - 1))
+      do i = 1, npl - 1
+         buckets(i)%n = 0
+         buckets(i)%cap = 0
+      end do
 
       ! Step 1: Compute exact step-safe radial intervals and 3D step AABBs
       !$omp parallel do default(private) shared(r, v, renc, rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax) &
@@ -827,6 +844,7 @@ contains
       !$omp end parallel do
 
       call collapse_buckets(buckets, npl - 1, nenc, index1, index2, lvdotr)
+      deallocate(buckets)
 
       return
    end subroutine encounter_check_all_sort_and_sweep_plpl
@@ -883,7 +901,7 @@ contains
       real(DP)     :: x0, y0, z0, x1, y1, z1, pad_j
       logical,          dimension(n2) :: ltripped
       real(DP),         dimension(n1) :: p_rmin, p_rmax, p_xmin, p_xmax, p_ymin, p_ymax, p_zmin, p_zmax
-      type(enc_bucket), dimension(n1) :: buckets
+      type(enc_bucket), dimension(:), allocatable :: buckets
 
       nenc = 0_I8B
       if ((n1 <= 0) .or. (n2 <= 0)) return
@@ -980,6 +998,12 @@ contains
                                            p_rmin(i), p_rmax(i), p_xmin(i), p_xmax(i), p_ymin(i), p_ymax(i), p_zmin(i), p_zmax(i))
       end do
 
+      allocate(buckets(n1))
+      do i = 1, n1
+         buckets(i)%n = 0
+         buckets(i)%cap = 0
+      end do
+
       ! Tier 2: Narrow-phase on crossing bodies only
       if (cache%luse_csr) then
          ! Path A: Per-planet CSR scan with early-exit inline 3D step-AABB check
@@ -1054,11 +1078,12 @@ contains
          end do
          !$omp end parallel do
 
-         if ((.not. allocated(cache%perm_cross)) .or. (size(cache%perm_cross) /= m)) then
+         if ((.not. cache%lperm_valid) .or. (.not. allocated(cache%perm_cross)) .or. (size(cache%perm_cross) /= m)) then
             if (allocated(cache%perm_cross)) deallocate(cache%perm_cross)
             allocate(cache%perm_cross(m))
             cache%perm_cross(:) = [(k, k = 1, m)]
             call util_sort(cache%rmin_c, cache%perm_cross)
+            cache%lperm_valid = .true.
          else
             call sort_perm_adaptive(cache%rmin_c, cache%perm_cross, m)
          end if
@@ -1161,6 +1186,7 @@ contains
       end if
 
       call collapse_buckets(buckets, n1, nenc, index1, index2, lvdotr)
+      deallocate(buckets)
 
       return
    end subroutine encounter_check_all_sort_and_sweep_double

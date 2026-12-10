@@ -141,6 +141,8 @@ module encounter
          !! Indicates whether the cache has been initialized
       logical                                 :: luse_csr = .true.
          !! Indicates whether Tier 2 uses per-planet CSR (Path A) or sorted radial binary search (Path B)
+      logical                                 :: lperm_valid = .false.
+         !! Indicates whether perm_cross holds a previously sorted radial permutation
       integer(I4B)                            :: n1 = 0
          !! Cached number of group-1 bodies (planets / fully interacting embryos)
       integer(I4B)                            :: n2 = 0

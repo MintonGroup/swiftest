@@ -631,12 +631,17 @@ for idx, cfg in enumerate(configs):
     with tempfile.TemporaryDirectory() as d_tri, tempfile.TemporaryDirectory() as d_sas:
         s_tri = run_mode(d_tri, "TRIANGULAR")
         s_sas = run_mode(d_sas, "SORTSWEEP")
-        assert len(s_sas.encounter_log.closest) == len(s_tri.encounter_log.closest)
-        if len(s_tri.encounter_log.closest) > 0:
+        c_tri, c_sas = s_tri.encounter_log.closest, s_sas.encounter_log.closest
+        assert len(c_sas) == len(c_tri), (
+            f"cfg={idx}: len(closest) sas={len(c_sas)} != tri={len(c_tri)}\\n"
+            f"  tri={[(int(c_tri.iloop[k]), int(c_tri.id1[k]), int(c_tri.id2[k])) for k in range(len(c_tri))]}\\n"
+            f"  sas={[(int(c_sas.iloop[k]), int(c_sas.id1[k]), int(c_sas.id2[k])) for k in range(len(c_sas))]}"
+        )
+        if len(c_tri) > 0:
             for col in ("id1", "id2", "time", "d_min"):
                 np.testing.assert_array_equal(
-                    np.asarray(ak.to_numpy(s_sas.encounter_log.closest[col])),
-                    np.asarray(ak.to_numpy(s_tri.encounter_log.closest[col])),
+                    np.asarray(ak.to_numpy(c_sas[col])),
+                    np.asarray(ak.to_numpy(c_tri[col])),
                 )
         f_tri, f_sas = s_tri.frames[-1], s_sas.frames[-1]
         for btype in ("pl", "tp"):
