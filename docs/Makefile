@@ -4,7 +4,8 @@
 # You can set these variables from the command line.
 SPHINXOPTS      =
 SPHINXBUILD     = sphinx-build
-SPHINXATUOBUILD = sphinx-autobuild
+SPHINXAUTOBUILD = sphinx-autobuild
+PYTHON          = python
 PAPER           =
 BUILDDIR        = _build
 FORTRANDIR      = _static/fortran_docs
@@ -19,9 +20,12 @@ I18NSPHINXOPTS  = $(PAPEROPT_$(PAPER)) $(SPHINXOPTS) .
 .PHONY: help
 help:
 	@echo "Please use \`make <target>' where <target> is one of"
-	@echo "  html       to make standalone HTML files"
-	@echo "  rtdhtml    Build html using same settings used on ReadtheDocs"
-	@echo "  fortran-doc to make Fortran documentation with FORD"
+	@echo "  html            to make standalone HTML files (reuses up-to-date pre-rendered gallery outputs)"
+	@echo "  prerender       run new/changed gallery examples and save outputs to _prerendered/ (optional: EXAMPLE=1.1)"
+	@echo "  prerender-force force re-run of gallery examples and update _prerendered/ (optional: EXAMPLE=1.1)"
+	@echo "  check-prerender verify that _prerendered/ is complete and matches examples/ (fast, no Sphinx build)"
+	@echo "  rtdhtml         Build html using same settings used on Read the Docs"
+	@echo "  fortran-doc     to make Fortran documentation with FORD"
 	@echo "  livehtml   Make standalone HTML files and rebuild the documentation when a change is detected. Also includes a livereload enabled web server"
 	@echo "  dirhtml    to make HTML files named index.html in directories"
 	@echo "  singlehtml to make a single large HTML file"
@@ -55,27 +59,46 @@ clean:
 	rm -rf $(FORTRANDIR)
 	rm -rf generated/*
 	rm -rf auto_gallery/
+	rm -rf auto_examples/
+	rm -rf simdata
+	rm -f sg_execution_times.rst
 
 .PHONY: fortran-doc
 fortran-doc:
 	ford fortran_docs.md
 
 .PHONY: html
-html: 
+html:
 	$(SPHINXBUILD) -b html $(ALLSPHINXOPTS) $(BUILDDIR)/html
 	@echo
 	@echo "Build finished. The HTML pages are in $(BUILDDIR)/html."
 
+.PHONY: prerender
+prerender:
+	SWIFTEST_PRERENDER=1 SWIFTEST_PRERENDER_FILTER="$(EXAMPLE)" $(SPHINXBUILD) -b html $(ALLSPHINXOPTS) $(BUILDDIR)/html
+	@echo
+	@echo "Pre-render finished. Updated gallery outputs are in _prerendered/ and HTML pages are in $(BUILDDIR)/html."
+
+.PHONY: prerender-force
+prerender-force:
+	SWIFTEST_PRERENDER=1 SWIFTEST_PRERENDER_FORCE=1 SWIFTEST_PRERENDER_FILTER="$(EXAMPLE)" $(SPHINXBUILD) -b html $(ALLSPHINXOPTS) $(BUILDDIR)/html
+	@echo
+	@echo "Forced pre-render finished. Updated gallery outputs are in _prerendered/ and HTML pages are in $(BUILDDIR)/html."
+
+.PHONY: check-prerender
+check-prerender:
+	$(PYTHON) _exts/gallery_prerender.py --check
+	@echo "Pre-rendered gallery cache is up-to-date."
+
 .PHONY: rtdhtml
-rtdhtml: 
-	$(SPHINXBUILD) -T -E -W --keep-going -b html -d $(BUILDDIR)/doctrees -D language=en . $(BUILDDIR)/html
+rtdhtml:
+	READTHEDOCS=True $(SPHINXBUILD) -T -E --keep-going -b html -d $(BUILDDIR)/doctrees -D language=en . $(BUILDDIR)/html
 	@echo
 	@echo "Build finished. The HTML pages are in $(BUILDDIR)/html."
 
 .PHONY: livehtml
 livehtml:
-	# @echo "$(SPHINXATUOBUILD) -b html $(ALLSPHINXOPTS) $(BUILDDIR)/html"
-	$(SPHINXATUOBUILD) -b html $(ALLSPHINXOPTS) $(BUILDDIR)/html
+	$(SPHINXAUTOBUILD) -b html $(ALLSPHINXOPTS) $(BUILDDIR)/html
 
 .PHONY: dirhtml
 dirhtml:

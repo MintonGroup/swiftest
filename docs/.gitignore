@@ -22,3 +22,11 @@ _static/fortran_docs/*/**
 !getting-started-guide/*.rst
 !user-guide/
 !user-guide/*.rst
+!_exts/
+!_exts/*.py
+!_prerendered/
+!_prerendered/**
+**/.DS_Store
+auto_examples/
+auto_examples/**/*
+sg_execution_times.rst

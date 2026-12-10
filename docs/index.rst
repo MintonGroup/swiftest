@@ -63,6 +63,14 @@ Swiftest is a software packaged designed to model the long-term dynamical dynami
         The user guide provides in-depth information on the
         key concepts of Swiftest with useful background information and explanation.
 
+    .. grid-item-card::  Example gallery
+        :img-top: _static/index_gallery.svg
+        :link: auto_examples/index
+        :link-type: doc
+
+        Explore complete, runnable example scripts covering Solar System dynamics,
+        SyMBA + Fraggle fragmentation, non-Keplerian forces, and Ringmoons.
+
     .. grid-item-card::  API reference
         :img-top: _static/index_api_reference.svg
         :link: api
@@ -88,6 +96,7 @@ Swiftest is a software packaged designed to model the long-term dynamical dynami
 
    Getting Started <getting-started-guide/index>
    User Guide <user-guide/index>
+   Example Gallery <auto_examples/index>
    API Reference <api>
 
 .. toctree::

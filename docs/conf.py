@@ -5,6 +5,10 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
+
 # Disable import of swiftest.core so that we don't have to build the Fortran code when building the docs
 import swiftest
 
@@ -18,6 +22,8 @@ release = version
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
+
+sys.path.insert(0, str(Path("_exts").resolve()))
 
 extensions = [
     "sphinx.ext.autodoc",
@@ -35,6 +41,8 @@ extensions = [
     "sphinx_copybutton",
     "sphinx_design",
     "sphinx_inline_tabs",
+    "sphinx_gallery.gen_gallery",
+    "gallery_prerender",
 ]
 
 extlinks = {
@@ -47,16 +55,24 @@ extlinks = {
 # Sometimes the savefig directory doesn't exist and needs to be created
 # https://github.com/ipython/ipython/issues/8733
 # becomes obsolete when we can pin ipython>=5.2; see ci/requirements/doc.yml
-ipython_savefig_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_build", "html", "_static")
-if not os.path.exists(ipython_savefig_dir):
-    os.makedirs(ipython_savefig_dir)
+_ipython_savefig_path = Path(__file__).resolve().parent / "_build" / "html" / "_static"
+_ipython_savefig_path.mkdir(parents=True, exist_ok=True)
+ipython_savefig_dir = str(_ipython_savefig_path)
 
 
 templates_path = ["_templates"]
 
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "**.ipynb_checkpoints"]
+exclude_patterns = [
+    "_build",
+    "_prerendered",
+    "auto_examples/*.ipynb",
+    "auto_examples/**/*.ipynb",
+    "Thumbs.db",
+    ".DS_Store",
+    "**.ipynb_checkpoints",
+]
 
 
 # The name of the Pygments (syntax highlighting) style to use.
@@ -89,6 +105,16 @@ intersphinx_mapping = {
     "python": ("https://docs.python.org/3/", None),
     "numpy": ("https://numpy.org/doc/stable", None),
     "xarray": ("https://docs.xarray.dev/en/stable/", None),
+}
+
+sphinx_gallery_conf = {
+    "examples_dirs": "../examples",
+    "gallery_dirs": "auto_examples",
+    "filename_pattern": r"\.py",
+    "image_scrapers": ("matplotlib",),
+    "within_subsection_order": "gallery_sort.example_number",
+    "remove_config_comments": True,
+    "parallel": False,
 }
 
 templates_path = ["_templates"]
@@ -150,6 +176,6 @@ ogp_custom_meta_tags = [
 
 
 def html_page_context(app, pagename, templatename, context, doctree):
-    # Disable edit button for docstring generated pages
-    if "generated" in pagename:
+    # Disable edit button for docstring and auto-generated gallery pages
+    if "generated" in pagename or "auto_examples" in pagename:
         context["theme_use_edit_page_button"] = False
