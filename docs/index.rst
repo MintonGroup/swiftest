@@ -16,13 +16,13 @@ Swiftest is a software packaged designed to model the long-term dynamical dynami
 
 .. important::
 
-   **Upgrading from Swiftest v1 (NetCDF4)?**
+   **Upgrading from Swiftest prior to v2026.12.1 (NetCDF4)?**
 
-   Swiftest v2 replaced NetCDF4/HDF5 (``data.nc``, ``init_cond.nc``, ``collisions.nc``, ``encounters.nc``,
+   Swiftest v2026.12.1 replaced NetCDF4/HDF5 (``data.nc``, ``init_cond.nc``, ``collisions.nc``, ``encounters.nc``,
    ``ring.nc``) with a normalized Apache Arrow IPC dataset format (``data.swiftest/`` and ``init_cond.swiftest/``)
    and zero-copy Awkward Array + Vector analysis tools (see :doc:`user-guide/arrow-data-model`).
 
-   To convert existing NetCDF4 simulations to Swiftest v2 (including updating ``param*.in`` for ``RESTART = T``
+   To convert existing NetCDF4 simulations to Swiftest v2026.12.1+ (including updating ``param*.in`` for ``RESTART = T``
    and optionally reclaiming disk space by removing verified legacy ``.nc`` files), install the optional
    ``legacy`` extra and run ``swiftest-migrate``:
 
