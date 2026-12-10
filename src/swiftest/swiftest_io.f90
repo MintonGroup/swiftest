@@ -1154,9 +1154,9 @@ contains
          case default
             write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLPL: -> ",trim(adjustl(param%encounter_check_plpl))
             write(*,*) "Must be one of the following: TRIANGULAR or SORTSWEEP"
-            write(*,*) "Using default value of TRIANGULAR"
-            param%encounter_check_plpl = "TRIANGULAR"
-            param%lencounter_sas_plpl = .false.
+            write(*,*) "Using default value of SORTSWEEP"
+            param%encounter_check_plpl = "SORTSWEEP"
+            param%lencounter_sas_plpl = .true.
          end select
 
          select case(trim(adjustl(param%encounter_check_pltp)))
@@ -1167,9 +1167,9 @@ contains
          case default
             write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLTP: -> ",trim(adjustl(param%encounter_check_pltp))
             write(*,*) "Must be one of the following: TRIANGULAR or SORTSWEEP"
-            write(*,*) "Using default value of TRIANGULAR"
-            param%encounter_check_pltp = "TRIANGULAR"
-            param%lencounter_sas_pltp = .false.
+            write(*,*) "Using default value of SORTSWEEP"
+            param%encounter_check_pltp = "SORTSWEEP"
+            param%lencounter_sas_pltp = .true.
          end select
 
          if (param%lcoarray) then

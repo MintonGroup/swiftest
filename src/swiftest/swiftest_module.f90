@@ -1410,20 +1410,28 @@ module swiftest
             !! Barycentric acceleration of central body (only needed if input bodies are massive)
       end subroutine swiftest_obl_acc
 
-      module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system)
+      module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system, lreflex)
          implicit none
          class(swiftest_pl), intent(inout) :: self 
             !! Swiftest massive body object
          class(swiftest_nbody_system), intent(inout) :: nbody_system 
             !! Swiftest nbody system object
+         logical, intent(in), optional :: lreflex
+            !! Subtract the central body's reflex acceleration (default .true.). Use .true. when kicking heliocentric
+            !! velocities (WHM, RMVS) and .false. when kicking barycentric velocities (helio, SyMBA), where the
+            !! central body's reaction is carried implicitly by the barycentric momenta.
       end subroutine swiftest_non_spherical_cb_acc_pl
 
-      module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system)
+      module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, lreflex)
          implicit none
          class(swiftest_tp), intent(inout) :: self  
             !! Swiftest test particle object
          class(swiftest_nbody_system), intent(inout) :: nbody_system 
             !! Swiftest nbody system object
+         logical, intent(in), optional :: lreflex
+            !! Subtract the central body's reflex acceleration (default .true.). Use .true. when kicking heliocentric
+            !! velocities (WHM, RMVS) and .false. when kicking barycentric velocities (helio, SyMBA), where the
+            !! central body's reaction is carried implicitly by the barycentric momenta.
       end subroutine swiftest_non_spherical_cb_acc_tp
 
       module subroutine swiftest_obl_pot_system(self)

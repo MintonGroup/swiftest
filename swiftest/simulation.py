@@ -16,6 +16,7 @@ import contextlib
 import datetime
 import os
 import shutil
+import tempfile
 import warnings
 from pathlib import Path
 from typing import Any, Literal, Union
@@ -24,7 +25,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import constants, init_cond, io, tool
+from . import constants, init_cond, io, legacy, tool
 from .arrow_data import (
     HAS_ARROW_STACK,
     SwiftestArrowStore,
@@ -68,7 +69,7 @@ class Simulation:
         clean: bool = False,
         dask: bool = False,
         codename: Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] = "symba",
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
         coarray: bool = False,
         verbose: bool = True,
         **kwargs: Any,
@@ -124,6 +125,14 @@ class Simulation:
             be ignored.
         dask : bool, default False
             If true, will use Dask to lazily load data (useful for very large datasets).
+        codename : {"Swiftest", "Swifter", "Swift"}, default "Swiftest"
+            Format of the simulation in `simdir`. When `read_param` is True and `simdir` holds a Swift or Swifter run,
+            the legacy format is detected automatically: its inputs (and, with `read_data`, its binary output) are
+            loaded without modifying `simdir`, ready for inspection or for :meth:`~swiftest.Simulation.convert`.
+            See also :meth:`~swiftest.Simulation.from_legacy`.
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons"}, optional
+            The integrator to use. Defaults to "symba" for new simulations; for an existing or legacy simulation it
+            defaults to the integrator recorded in (or inferred from) its files.
         coarray : bool, default False
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
             In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators can use
@@ -145,6 +154,9 @@ class Simulation:
         self._encounters = SwiftestDataset()
         self._collisions = SwiftestDataset()
         self._arrow_store: SwiftestArrowStore | None = None
+        self._legacy_tempdir: tempfile.TemporaryDirectory[str] | None = None
+        self._legacy_param: dict[str, Any] | None = None
+        self._legacy_init_frame: legacy.LegacyFrame | None = None
         self._MU_name = "MU"
         self._DU_name = "DU"
         self._TU_name = "TU"
@@ -251,7 +263,7 @@ class Simulation:
             "BIG_DISCARD": False,
             "RHILL_PRESENT": False,
             "INTERACTION_LOOPS": "TRIANGULAR",
-            "ENCOUNTER_CHECK": "TRIANGULAR",
+            "ENCOUNTER_CHECK": "SORTSWEEP",
             "RESTART": False,
             "ENCOUNTER_SAVE": "NONE",
             "TIDES": False,
@@ -260,6 +272,11 @@ class Simulation:
         }
 
         self.codename = codename
+        self._codename_explicit = codename != "Swiftest"
+        # None means "not specified": SyMBA for new simulations, or whatever a legacy or existing run used
+        self._integrator_explicit = integrator is not None
+        if integrator is None:
+            integrator = "symba"
         self.integrator = integrator
         self.simdir = simdir
 
@@ -278,7 +295,23 @@ class Simulation:
         if clean and not read_param:
             self.clean(deep=True)
 
-        self.param_file = param_file
+        # Auto-detect legacy Swift or Swifter directories BEFORE param_file setter attempts to parse param.in
+        legacy_start_file = kwargs.pop("start_file", None)
+        legacy_units = kwargs.pop("units", None)
+        legacy_cb_name = kwargs.pop("cb_name", "Central Body")
+        legacy_cb_radius = kwargs.pop("cb_radius", None)
+        legacy_info: legacy.LegacyCodeInfo | None = None
+        if read_param and self.simdir.is_dir():
+            legacy_info = legacy.detect_legacy_code(self.simdir, param_file=param_file, start_file=legacy_start_file)
+            if not self._codename_explicit and legacy_info.codename in {"Swift", "Swifter"}:
+                self.codename = legacy_info.codename
+                if legacy_info.param_file is not None:
+                    param_file = legacy_info.param_file.name
+
+        if self.codename in {"Swift", "Swifter"}:
+            self._param_file = param_file
+        else:
+            self.param_file = param_file
 
         # Parameters are set in reverse priority order. First the defaults, then values from a pre-existing input file,
         # then using the arguments passed via **kwargs.
@@ -296,7 +329,22 @@ class Simulation:
         # If the file doesn't exist, flag it for now so we know to create it
 
         if read_param:
-            self.read_param(**kwargs)
+            if self.codename in {"Swift", "Swifter"}:
+                self._load_legacy_directory(
+                    legacy_info=legacy_info,
+                    read_data=read_data,
+                    units=legacy_units,
+                    cb_name=legacy_cb_name,
+                    cb_radius=legacy_cb_radius,
+                    integrator_override=integrator if self._integrator_explicit else None,
+                    gmtiny_override=kwargs.get("gmtiny"),
+                    MU2KG_override=kwargs.get("MU2KG"),
+                    DU2M_override=kwargs.get("DU2M"),
+                    TU2S_override=kwargs.get("TU2S"),
+                    verbose=verbose,
+                )
+            else:
+                self.read_param(**kwargs)
 
         # -----------------------------------------------------------------
         # Highest Priority: Values from arguments passed to Simulation()
@@ -308,25 +356,202 @@ class Simulation:
             self._ring = SwiftestDataset()
             self.param["RING_FILE"] = self.ring_file.name
 
-        # Read in an old simulation file if requested
-        if read_init_cond:
-            icpath = self.simdir / self.param["NC_IN"]
-            if icpath.exists():
-                self.read_init_cond(dask=dask)
+        # Read in an old simulation file if requested (legacy Swift/Swifter already loaded above)
+        if self.codename == "Swiftest":
+            if read_init_cond:
+                icpath = self.simdir / self.param["NC_IN"]
+                if icpath.exists():
+                    self.read_init_cond(dask=dask)
+
+            if read_data:
+                binpath = self.simdir / self.param["BIN_OUT"]
+                if binpath.exists():
+                    self.read_output_file(
+                        dask=dask,
+                        read_collisions=read_collisions,
+                        read_encounters=read_encounters,
+                    )
+            else:
+                if read_encounters:
+                    self.read_encounter_file(dask=dask, verbose=verbose)
+                if read_collisions:
+                    self.read_collision_file(dask=dask, verbose=verbose)
+        return
+
+    @classmethod
+    def from_legacy(
+        cls,
+        source_dir: os.PathLike | str,
+        output_dir: os.PathLike | str | None = None,
+        *,
+        codename: Literal["Swift", "Swifter"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
+        param_file: os.PathLike | str = "param.in",
+        start_file: os.PathLike | str | None = None,
+        gmtiny: float | None = None,
+        units: str | None = None,
+        MU2KG: float | None = None,
+        DU2M: float | None = None,
+        TU2S: float | None = None,
+        cb_name: str = "Central Body",
+        cb_radius: float | None = None,
+        convert_output: bool = True,
+        out_param_file: str = "param.in",
+        verbose: bool = True,
+        **kwargs: Any,
+    ) -> Simulation:
+        """
+        Convert a legacy Swift or Swifter simulation directory into a modern Swiftest Arrow IPC
+        simulation and return a ready-to-use :class:`Simulation` instance.
+
+        Parameters
+        ----------
+        source_dir : path-like or str
+            Directory containing legacy Swift or Swifter input (and optionally output) files.
+        output_dir : path-like or str, optional
+            Destination directory for converted Swiftest files. Defaults to ``source_dir``
+            (preserving the original legacy ``param.in`` by writing ``param.swiftest.in``).
+        codename : {"Swift", "Swifter"}, optional
+            Legacy code format; auto-detected when omitted.
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons"}, optional
+            Target Swiftest integrator; inferred from legacy flags when omitted.
+        param_file : path-like or str, default "param.in"
+            Legacy parameter filename inside ``source_dir``.
+        start_file : path-like or str, optional
+            Optional Swift start file (``start.in`` / ``swift.in``).
+        gmtiny : float, optional
+            Smallest self-gravitating ``G * mass`` for SyMBA runs.
+        units : str, optional
+            Unit system preset (``"MSun-AU-yr"``, ``"MSun-AU-day"``, ``"SI"``, ``"CGS"``).
+            Auto-inferred from central body ``G * M`` when omitted.
+        MU2KG, DU2M, TU2S : float, optional
+            Explicit SI unit scale overrides.
+        cb_name : str, default "Central Body"
+            Central body name.
+        cb_radius : float, optional
+            Central body physical radius in simulation distance units.
+        convert_output : bool, default True
+            Migrate existing legacy binary outputs (``bin.dat`` / ``mass.bin.dat``) into
+            ``data.swiftest`` (Arrow IPC) when present.
+        out_param_file : str, default "param.in"
+            Name of the converted Swiftest parameter file written into ``output_dir``.
+        verbose : bool, default True
+            Print conversion progress messages.
+        **kwargs : Any
+            Additional keyword arguments forwarded to :class:`Simulation`.
+
+        Returns
+        -------
+        Simulation
+            Native Swiftest ``Simulation`` pointing at ``output_dir`` with converted initial
+            conditions (and migrated output frames when present) loaded.
+        """
+        result = legacy.convert_legacy_simulation(
+            source_dir=source_dir,
+            output_dir=output_dir,
+            codename=codename,
+            integrator=integrator,
+            param_file=param_file,
+            start_file=start_file,
+            gmtiny=gmtiny,
+            units=units,
+            MU2KG=MU2KG,
+            DU2M=DU2M,
+            TU2S=TU2S,
+            cb_name=cb_name,
+            cb_radius=cb_radius,
+            convert_output=convert_output,
+            out_param_file=out_param_file,
+            verbose=verbose,
+        )
+        has_data = result.data_dir is not None and result.data_dir.is_dir()
+        return cls(
+            simdir=result.output_dir,
+            param_file=result.param_file.name,
+            codename="Swiftest",
+            integrator=result.integrator,  # type: ignore[arg-type]
+            read_param=True,
+            read_init_cond=True,
+            read_data=has_data,
+            verbose=verbose,
+            **kwargs,
+        )
+
+    def _load_legacy_directory(
+        self,
+        *,
+        legacy_info: legacy.LegacyCodeInfo | None = None,
+        read_data: bool = False,
+        units: str | None = None,
+        cb_name: str = "Central Body",
+        cb_radius: float | None = None,
+        integrator_override: str | None = None,
+        gmtiny_override: float | None = None,
+        MU2KG_override: float | None = None,
+        DU2M_override: float | None = None,
+        TU2S_override: float | None = None,
+        verbose: bool = True,
+    ) -> None:
+        """Load parameters, initial conditions, and optional binary outputs from a Swift or Swifter directory."""
+        assert self.codename in {"Swift", "Swifter"}
+        eff_code: Literal["Swift", "Swifter"] = self.codename  # type: ignore[assignment]
+        pfile = self.simdir / self.param_file
+        if not pfile.is_file():
+            raise FileNotFoundError(f"Legacy parameter file {pfile} not found.")
+
+        start_file = legacy_info.start_file if legacy_info is not None else None
+        if eff_code == "Swift":
+            leg_param = legacy.read_swift_param(pfile, startfile=start_file, simdir=self.simdir, verbose=verbose)
+        else:
+            leg_param = legacy.read_swifter_param(pfile, verbose=verbose)
+
+        self._legacy_param = leg_param
+        init_frame, detected_rhill = legacy.load_legacy_initial_conditions(
+            self.simdir,
+            codename=eff_code,
+            legacy_param=leg_param,
+            cb_radius=cb_radius,
+        )
+        self._legacy_init_frame = init_frame
+
+        sw_param, eff_integrator, _ = legacy.build_swiftest_param_from_legacy(
+            eff_code,
+            leg_param,
+            cb_gmass=init_frame.cb_gmass,
+            integrator=integrator_override,
+            gmtiny=gmtiny_override,
+            units=units,
+            MU2KG=MU2KG_override,
+            DU2M=DU2M_override,
+            TU2S=TU2S_override,
+            rhill_present=detected_rhill,
+        )
+        self.integrator = eff_integrator
+        self.param = sw_param
+        self.MU2KG = sw_param["MU2KG"]
+        self.DU2M = sw_param["DU2M"]
+        self.TU2S = sw_param["TU2S"]
+
+        # Stage Arrow IPC init_cond (and migrated output if requested) in a private scratch directory
+        # so the source legacy directory is never modified until convert() is explicitly called.
+        if self._legacy_tempdir is not None:
+            self._legacy_tempdir.cleanup()
+        self._legacy_tempdir = tempfile.TemporaryDirectory(prefix="swiftest_legacy_")
+        stage_dir = Path(self._legacy_tempdir.name)
+        ic_dir = legacy.write_legacy_frames_to_arrow(
+            stage_dir / "init_cond.swiftest",
+            [init_frame],
+            param={**sw_param, "INTEGRATOR": eff_integrator},
+            migrated_from=eff_code.lower(),
+            cb_name=cb_name,
+            out_type="ARROW_DOUBLE",
+            out_form="XV",
+        )
+        with SwiftestArrowStore(ic_dir) as ic_store:
+            self.init_cond = ic_store.to_xarray(kind="data")
 
         if read_data:
-            binpath = self.simdir / self.param["BIN_OUT"]
-            if binpath.exists():
-                self.read_output_file(
-                    dask=dask,
-                    read_collisions=read_collisions,
-                    read_encounters=read_encounters,
-                )
-        else:
-            if read_encounters:
-                self.read_encounter_file(dask=dask, verbose=verbose)
-            if read_collisions:
-                self.read_collision_file(dask=dask, verbose=verbose)
+            self.read_output_file(verbose=verbose)
         return
 
     def _run_swiftest_driver(self, **kwargs: Any) -> None:
@@ -924,7 +1149,7 @@ class Simulation:
             * "FLAT" - Body-body interation pairs are flattened into a 1-D array.
 
             Parameter input file equivalent is `INTERACTION_LOOPS`
-        encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "TRIANGULAR"
+        encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "SORTSWEEP"
             Specifies which algorithm to use for checking whether bodies are in a close encounter state.
 
             * "TRIANGULAR" - Brute-force upper-triangular double-loops testing every pair.
@@ -1034,7 +1259,7 @@ class Simulation:
 
     def set_integrator(
         self,
-        codename: None | Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
+        codename: None | Literal["Swiftest", "Swifter", "Swift"] = None,
         integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,
@@ -1073,11 +1298,10 @@ class Simulation:
             self.codename = codename
             self.param["! VERSION"] = f"{self.codename} input file"
             update_list.append("codename")
-
-        if self.codename == "Swifter":
-            J2 = self.param.pop("J2", 0.0)
-            J4 = self.param.pop("J4", 0.0)
-            self.param = io.swiftest2swifter_param(self.param, J2, J4)
+            if self.codename == "Swifter":
+                J2 = self.param.pop("J2", 0.0)
+                J4 = self.param.pop("J4", 0.0)
+                self.param = io.swiftest2swifter_param(self.param, J2, J4)
 
         if integrator is not None:
             self.integrator = integrator
@@ -1245,7 +1469,7 @@ class Simulation:
             * "TRIANGULAR" : Upper-triangular double-loops .
             * "FLAT" : Body-body interation pairs are flattened into a 1-D array.
 
-        encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "TRIANGULAR"
+        encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "SORTSWEEP"
             Specifies which algorithm to use for checking whether bodies are in a close encounter state.
 
             * "TRIANGULAR" : Brute-force upper-triangular double-loops testing every pair.
@@ -1422,11 +1646,11 @@ class Simulation:
                     update_list.append("interaction_loops")
 
             if encounter_check_loops is not None:
-                valid_vals = ["TRIANGULAR", "SORTSWEEP"]
+                valid_vals = ["SORTSWEEP", "TRIANGULAR"]
                 encounter_check_loops = encounter_check_loops.upper()
                 if encounter_check_loops not in valid_vals:
                     if verbose:
-                        msg = f"{encounter_check_loops} is not a valid option for interaction loops."
+                        msg = f"{encounter_check_loops} is not a valid option for encounter check loops."
                         msg += f"\nMust be one of {valid_vals}"
                         warnings.warn(msg, stacklevel=2)
                     if "ENCOUNTER_CHECK" not in self.param:
@@ -4330,6 +4554,8 @@ class Simulation:
 
         # Set all the Simulation parameters based on values retrieved from the parameter file
         kwargs = {self._param_to_argument[key]: value for key, value in self.param.items() if key in self._param_to_argument}
+        if "restart" in kwargs and isinstance(kwargs["restart"], str):
+            kwargs["restart"] = kwargs["restart"].strip().upper() == "APPEND"
         self._reading_legacy_param = True
         try:
             self.set_parameter(**kwargs)
@@ -4483,78 +4709,84 @@ class Simulation:
 
     def convert(
         self,
-        param_file: str,
+        param_file: str = "param.in",
         newcodename: str = "Swiftest",
         plname: str = "pl.swiftest.in",
         tpname: str = "tp.swiftest.in",
         cbname: str = "cb.swiftest.in",
         conversion_questions: dict | None = None,
         dask: bool = False,
+        output_dir: os.PathLike | str | None = None,
+        convert_output: bool = True,
         **kwargs: Any,
-    ) -> SwiftestDataset:
+    ) -> dict[str, Any]:
         """
-        Converts simulation input files from one format to another (Swift, Swifter, or Swiftest).
+        Converts simulation input files (and optionally binary outputs) from Swift or Swifter into Swiftest.
 
-        Parameters
-        ----------
-        param_file : string
-            File name of the input parameter file
-        newcodename : string
-            Name of the desired format (Swift/Swifter/Swiftest)
-        plname : string
-            File name of the massive body input file
-        tpname : string
-            File name of the test particle input file
-        cbname : string
-            File name of the central body input file
-        conversion_questions : dictronary
-            Dictionary of additional parameters required to convert between formats
-        dask : bool, default False
-            Use Dask to lazily load data (useful for very large datasets)
-
-        Returns
-        -------
-        oldparam : Dict
-            The old parameter configuration.
+        When converting to ``"Swiftest"``, migrates inputs into Arrow IPC (``init_cond.swiftest``),
+        migrates any existing binary output into ``data.swiftest`` when ``convert_output=True``,
+        writes the Swiftest ``param.in``, and switches this ``Simulation`` instance to ``codename="Swiftest"``
+        so it is immediately ready to inspect or run.
         """
+        verbose = kwargs.pop("verbose", self.verbose)
         if conversion_questions is None:
             conversion_questions = {}
-        oldparam = self.param
+        oldparam = self.param.copy()
         if self.codename == newcodename:
             warnings.warn(
                 f"This parameter configuration is already in {newcodename} format",
                 stacklevel=2,
             )
             return oldparam
-        if newcodename != "Swift" and newcodename != "Swifter" and newcodename != "Swiftest":
+        if newcodename not in {"Swift", "Swifter", "Swiftest"}:
             warnings.warn(
                 f'{newcodename} is an invalid code type. Valid options are "Swiftest", "Swifter", or "Swift".',
                 stacklevel=2,
             )
             return oldparam
-        goodconversion = True
-        if self.codename == "Swifter":
-            if newcodename == "Swiftest":
-                self.param = io.swifter2swiftest(self.param, plname, tpname, cbname, conversion_questions)
-            else:
-                goodconversion = False
-        elif self.codename == "Swift":
-            if newcodename == "Swifter":
-                self.param = io.swift2swifter(self.param, plname, tpname, conversion_questions)
-            elif newcodename == "Swiftest":
-                self.param = io.swift2swiftest(self.param, plname, tpname, cbname, conversion_questions)
-            else:
-                goodconversion = False
-        else:
-            goodconversion = False
 
-        if goodconversion:
-            self.write_param(param_file)
-        else:
-            warnings.warn(
-                f"Conversion from {self.codename} to {newcodename} is not supported.",
-                stacklevel=2,
+        if self.codename in {"Swift", "Swifter"} and newcodename == "Swiftest":
+            result = legacy.convert_legacy_simulation(
+                source_dir=self.simdir,
+                output_dir=output_dir if output_dir is not None else self.simdir,
+                codename=self.codename,  # type: ignore[arg-type]
+                integrator=kwargs.pop("integrator", self.integrator),
+                param_file=self.param_file,
+                gmtiny=kwargs.pop("gmtiny", self.param.get("GMTINY")),
+                units=kwargs.pop("units", conversion_questions.get("UNITS")),
+                MU2KG=kwargs.pop("MU2KG", conversion_questions.get("MU2KG")),
+                DU2M=kwargs.pop("DU2M", conversion_questions.get("DU2M")),
+                TU2S=kwargs.pop("TU2S", conversion_questions.get("TU2S")),
+                cb_name=kwargs.pop("cb_name", conversion_questions.get("CNAME", "Central Body")),
+                cb_radius=kwargs.pop("cb_radius", conversion_questions.get("CBRAD")),
+                convert_output=convert_output,
+                out_param_file=param_file,
+                verbose=verbose,
             )
+            self.codename = "Swiftest"
+            self.integrator = result.integrator
+            self.simdir = result.output_dir
+            self.param_file = result.param_file.name
+            self.param = result.param
+            self.MU2KG = result.param["MU2KG"]
+            self.DU2M = result.param["DU2M"]
+            self.TU2S = result.param["TU2S"]
+            self.read_init_cond(dask=dask, verbose=verbose)
+            if result.data_dir is not None and result.data_dir.is_dir():
+                self.read_output_file(dask=dask, verbose=verbose)
+            return oldparam
+
+        if self.codename == "Swift" and newcodename == "Swifter":
+            leg_param = self._legacy_param if self._legacy_param is not None else self.param
+            self.param = io.swift2swifter(leg_param, plname, tpname, conversion_questions, simdir=self.simdir)
+            self.codename = "Swifter"
+            self.write_param(codename="Swifter", param_file=param_file, verbose=verbose)
+            return oldparam
+
+        warnings.warn(
+            f"Conversion from {self.codename} to {newcodename} is not supported.",
+            stacklevel=2,
+        )
         return oldparam
 
     def read_output_file(
@@ -4595,6 +4827,10 @@ class Simulation:
             if is_arrow_out:
                 self._close_arrow_store()
                 self._arrow_store = SwiftestArrowStore(param_tmp["BIN_OUT"])
+                if not getattr(self, "_integrator_explicit", True):
+                    meta_integ = str(self._arrow_store.metadata.get("integrator", "")).strip().lower()
+                    if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons"}:
+                        self.integrator = meta_integ
                 self._data = SwiftestDataset()
                 self._collisions = SwiftestDataset()
                 self._encounters = SwiftestDataset()
@@ -4653,16 +4889,49 @@ class Simulation:
             if verbose:
                 print("Finished reading Swiftest dataset files.")
 
-        elif self.codename == "Swifter":
-            if datafilefound:
-                self.data = io.swifter2xr(param_tmp, verbose=verbose)
+        elif self.codename in {"Swifter", "Swift"}:
+            leg_param = self._legacy_param
+            init_frame = self._legacy_init_frame
+            if leg_param is None or init_frame is None:
+                pfile = self.simdir / self.param_file
+                if self.codename == "Swift":
+                    leg_param = legacy.read_swift_param(pfile, simdir=self.simdir, verbose=verbose)
+                else:
+                    leg_param = legacy.read_swifter_param(pfile, verbose=verbose)
+                init_frame, _ = legacy.load_legacy_initial_conditions(
+                    self.simdir,
+                    codename=self.codename,  # type: ignore[arg-type]
+                    legacy_param=leg_param,
+                )
+                self._legacy_param = leg_param
+                self._legacy_init_frame = init_frame
+
+            out_frames = legacy.load_legacy_output_frames(
+                self.simdir,
+                codename=self.codename,  # type: ignore[arg-type]
+                legacy_param=leg_param,
+                init_frame=init_frame,
+            )
+            if out_frames:
+                if self._legacy_tempdir is None:
+                    self._legacy_tempdir = tempfile.TemporaryDirectory(prefix="swiftest_legacy_")
+                stage_data_dir = Path(self._legacy_tempdir.name) / "data.swiftest"
+                legacy.write_legacy_frames_to_arrow(
+                    stage_data_dir,
+                    out_frames,
+                    param={**self.param, "INTEGRATOR": self.integrator},
+                    migrated_from=self.codename.lower(),
+                    out_type="ARROW_DOUBLE",
+                    out_form="XV",
+                )
+                self._close_arrow_store()
+                self._arrow_store = SwiftestArrowStore(stage_data_dir)
+                self._data = SwiftestDataset()
                 if verbose:
-                    print("Swifter simulation data stored as SwiftestDataset .data")
+                    print(f"Loaded {len(out_frames)} {self.codename} output frames into Swiftest Arrow IPC store.")
             elif verbose:
-                print(f"Output file {param_tmp['BIN_OUT']} not found.")
-        elif self.codename == "Swift":
-            if verbose:
-                warnings.warn("Reading Swift simulation data is not implemented yet", stacklevel=2)
+                bin_key = "BINARY_OUTPUTFILE" if self.codename == "Swift" else "BIN_OUT"
+                print(f"Output file {self.simdir / str(leg_param.get(bin_key, 'bin.dat'))} not found.")
         else:
             if verbose:
                 warnings.warn(
