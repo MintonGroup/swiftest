@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from pathlib import Path
 
 import numpy as np
@@ -25,22 +26,6 @@ from astroquery.jplhorizons import Horizons
 from numpy.random import default_rng
 
 import swiftest
-
-# if python version is >=3.11 use contextlib.chdir, otherwise we need to define it manually
-if sys.version_info >= (3, 11):
-    from contextlib import chdir
-else:
-    from contextlib import contextmanager
-
-    @contextmanager
-    def chdir(path):
-        oldpwd = Path.cwd()
-        os.chdir(str(path))
-        try:
-            yield
-        finally:
-            os.chdir(str(oldpwd))
-
 
 rng = default_rng(seed=123)
 
@@ -781,10 +766,14 @@ class TestSwiftestIO(unittest.TestCase):
         sim2.run(tstart=tstart, **run_args)
 
         # Now check if the final states of the two simulations are approximately the same:
-        s1 = sim.data.isel(name=1, time=np.arange(50, 101))
-        s2 = sim2.data.isel(name=1)
-        self.assertTrue(np.allclose(s1.rh.values, s2.rh.values, rtol=1e-12), msg=f"Error in rh: {s1.rh.values - s2.rh.values}")
-        self.assertTrue(np.allclose(s1.vh.values, s2.vh.values, rtol=1e-12), msg=f"Error in vh: {s1.vh.values - s2.vh.values}")
+        s1 = sim.trajectory(1)
+        s2 = sim2.trajectory(1)
+        rh1 = np.column_stack([np.asarray(s1.rh.x)[50:101], np.asarray(s1.rh.y)[50:101], np.asarray(s1.rh.z)[50:101]])
+        rh2 = np.column_stack([np.asarray(s2.rh.x), np.asarray(s2.rh.y), np.asarray(s2.rh.z)])
+        vh1 = np.column_stack([np.asarray(s1.vh.x)[50:101], np.asarray(s1.vh.y)[50:101], np.asarray(s1.vh.z)[50:101]])
+        vh2 = np.column_stack([np.asarray(s2.vh.x), np.asarray(s2.vh.y), np.asarray(s2.vh.z)])
+        self.assertTrue(np.allclose(rh1, rh2, rtol=1e-12), msg=f"Error in rh: {rh1 - rh2}")
+        self.assertTrue(np.allclose(vh1, vh2, rtol=1e-12), msg=f"Error in vh: {vh1 - vh2}")
 
         tmpdir2.cleanup()
         return

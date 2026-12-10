@@ -57,23 +57,22 @@ class TestCollisions(unittest.TestCase):
             sim.run(**runargs, mtiny=mtiny, integrator="symba")
 
             # Check that the collision actually happened
-            self.assertEqual(sim.collisions.collision_id.size, 1)
+            ctree = sim.collision_tree
+            self.assertEqual(len(ctree), 1)
 
             # Check that angular momentum is conserved
-            ds = sim.collisions.sel(collision_id=1)
-            ds["Ltot"] = ds.L_orbit + ds.L_rot
-            ds["Ltot_mag"] = ds.Ltot.magnitude()
-            dLtot = ds.Ltot_mag.diff("stage").values[0]
+            ev = ctree[0]
+            dLtot = float((ev.L_orbit_after + ev.L_rot_after).mag - (ev.L_orbit_before + ev.L_rot_before).mag)
             self.assertLess(dLtot, 1e-6, msg=f"Angular momentum not conserved: {dLtot}")
 
             # Check that energy was lost
-            dEtot = ds.TE.diff("stage").values[0]
+            dEtot = float(ev.TE_after - ev.TE_before)
             self.assertLess(dEtot, 0, msg=f"Energy not lost: {dEtot}")
 
         # Test that massive bodies can be discarded in RMVS
         sim.run(**runargs, integrator="rmvs")
         # Check that the collision actually happened
-        self.assertEqual(sim.collisions.collision_id.size, 1, msg="Collision not detected in RMVS")
+        self.assertEqual(len(sim.collision_tree), 1, msg="Collision not detected in RMVS")
 
         # Test that test particles are discarded in RMVS and SyMBA
         sim = swiftest.Simulation(simdir=self.simdir)
@@ -82,11 +81,12 @@ class TestCollisions(unittest.TestCase):
         for integrator in ["rmvs", "symba", "whm", "helio"]:
             sim.clean()
             sim.run(**runargs, integrator=integrator)
-            self.assertEqual(sim.collisions.collision_id.size, 1, msg=f"Collision not detected in {integrator}")
+            ctree = sim.collision_tree
+            self.assertEqual(len(ctree), 1, msg=f"Collision not detected in {integrator}")
             self.assertEqual(
-                sim.collisions.sel(collision_id=1).regime.values,
+                str(ctree[0].regime),
                 "Central Body Impact",
-                msg=f"{integrator}: Wrong regime: {sim.collisions.sel(collision_id=1).regime.values}",
+                msg=f"{integrator}: Wrong regime: {ctree[0].regime}",
             )
 
         return
@@ -120,22 +120,21 @@ class TestCollisions(unittest.TestCase):
             sim.run(**runargs, mtiny=mtiny, integrator="symba")
 
             # Check that the escape event was recorded
-            self.assertEqual(sim.collisions.collision_id.size, 1)
+            ctree = sim.collision_tree
+            self.assertEqual(len(ctree), 1)
             self.assertEqual(
-                sim.collisions.sel(collision_id=1).regime.values,
+                str(ctree[0].regime),
                 "Ejected",
-                msg=f"mtiny/M: {mtiny / M}: Wrong regime: {sim.collisions.sel(collision_id=1).regime.values}",
+                msg=f"mtiny/M: {mtiny / M}: Wrong regime: {ctree[0].regime}",
             )
 
             # Check that angular momentum is conserved
-            ds = sim.collisions.sel(collision_id=1)
-            ds["Ltot"] = ds.L_orbit + ds.L_rot
-            ds["Ltot_mag"] = ds.Ltot.magnitude()
-            dLtot = ds.Ltot_mag.diff("stage").values[0]
+            ev = ctree[0]
+            dLtot = float((ev.L_orbit_after + ev.L_rot_after).mag - (ev.L_orbit_before + ev.L_rot_before).mag)
             self.assertLess(dLtot, 1e-6, msg=f"Mtiny/M: {mtiny / M} Angular momentum not conserved: {dLtot}")
 
             # Check that energy was lost
-            dEtot = ds.TE.diff("stage").values[0]
+            dEtot = float(ev.TE_after - ev.TE_before)
             self.assertLessEqual(dEtot, 0, msg=f"Energy not lost: {dEtot}")
 
         # Test that massive bodies can be discarded in all integrators
@@ -143,7 +142,7 @@ class TestCollisions(unittest.TestCase):
             sim.clean()
             sim.run(**runargs, integrator=integrator)
             # Check that the collision actually happened
-            self.assertEqual(sim.collisions.collision_id.size, 1, msg=f"Collision not detected in {integrator}")
+            self.assertEqual(len(sim.collision_tree), 1, msg=f"Collision not detected in {integrator}")
 
         # Test that test particles are discarded in all integrators
         sim = swiftest.Simulation(simdir=self.simdir)
@@ -154,11 +153,12 @@ class TestCollisions(unittest.TestCase):
             sim.clean()
             sim.run(**runargs, integrator=integrator)
             # Check that the collision actually happened
-            self.assertEqual(sim.collisions.collision_id.size, 1, msg=f"Collision not detected in {integrator}")
+            ctree = sim.collision_tree
+            self.assertEqual(len(ctree), 1, msg=f"Collision not detected in {integrator}")
             self.assertEqual(
-                sim.collisions.sel(collision_id=1).regime.values,
+                str(ctree[0].regime),
                 "Ejected",
-                msg=f"{integrator}: Wrong regime: {sim.collisions.sel(collision_id=1).regime.values}",
+                msg=f"{integrator}: Wrong regime: {ctree[0].regime}",
             )
 
         return
@@ -187,24 +187,23 @@ class TestCollisions(unittest.TestCase):
             sim.run(**runargs, gmtiny=gmtiny, integrator="symba")
 
             # Check that the collision actually happened
-            self.assertEqual(sim.collisions.collision_id.size, 1)
+            ctree = sim.collision_tree
+            self.assertEqual(len(ctree), 1)
 
             # Check that the collision was a merge
             self.assertEqual(
-                sim.collisions.sel(collision_id=1).regime.values,
+                str(ctree[0].regime),
                 "Merge",
-                msg=f"Wrong regime: {sim.collisions.sel(collision_id=1).regime.values}",
+                msg=f"Wrong regime: {ctree[0].regime}",
             )
 
             # Check that angular momentum is conserved
-            ds = sim.collisions.sel(collision_id=1)
-            ds["Ltot"] = ds.L_orbit + ds.L_rot
-            ds["Ltot_mag"] = ds.Ltot.magnitude()
-            dLtot = ds.Ltot_mag.diff("stage").values[0]
+            ev = ctree[0]
+            dLtot = float((ev.L_orbit_after + ev.L_rot_after).mag - (ev.L_orbit_before + ev.L_rot_before).mag)
             self.assertAlmostEqual(dLtot, 0, places=8, msg=f"Angular momentum not conserved: {dLtot}")
 
             # Check that energy was lost
-            dEtot = ds.TE.diff("stage").values[0]
+            dEtot = float(ev.TE_after - ev.TE_before)
             self.assertLess(dEtot, 0, msg=f"Energy not lost: {dEtot}")
 
     def test_multi_collision(self):
@@ -224,7 +223,7 @@ class TestCollisions(unittest.TestCase):
         except Exception as e:
             self.fail(f"Multiple collisions not handled correctly: {e}")
 
-        self.assertEqual(sim.collisions.collision_id.size, 2)
+        self.assertEqual(len(sim.collision_tree), 2)
 
     def test_multi_pltp_collision(self):
         """
@@ -259,7 +258,7 @@ class TestCollisions(unittest.TestCase):
         except Exception as e:
             self.fail(f"Multiple pl-tp collisions not handled correctly: {e}")
 
-        self.assertEqual(sim.collisions.collision_id.size, ncoll)
+        self.assertEqual(len(sim.collision_tree), ncoll)
 
 
 if __name__ == "__main__":

@@ -450,14 +450,14 @@ def read_swift_param(param_file_name: os.PathLike, startfile: os.PathLike = "swi
     try:
         with Path.open(param_file_name) as f:
             line = f.readline().split()
-            for i, l in enumerate(line):
-                line[i] = l
+            for i, tok in enumerate(line):
+                line[i] = tok
             param["T0"] = _real2float(line[0])
             param["TSTOP"] = _real2float(line[1])
             param["DT"] = _real2float(line[2])
             line = f.readline().split()
-            for i, l in enumerate(line):
-                line[i] = l
+            for i, tok in enumerate(line):
+                line[i] = tok
             param["DTOUT"] = _real2float(line[0])
             param["DTDUMP"] = _real2float(line[1])
             line = f.readline().split()
@@ -469,8 +469,8 @@ def read_swift_param(param_file_name: os.PathLike, startfile: os.PathLike = "swi
             param["L6"] = line[5].upper()
             if param["L2"] == "T":
                 line = f.readline().split()
-                for i, l in enumerate(line):
-                    line[i] = l
+                for i, tok in enumerate(line):
+                    line[i] = tok
                 param["RMIN"] = _real2float(line[0])
                 param["RMAX"] = _real2float(line[1])
                 param["RMAXU"] = _real2float(line[2])
@@ -843,7 +843,7 @@ def _char_converter(da: SwiftestDataArray) -> SwiftestDataArray:
     """
     if da.dtype == np.dtype(object):
         da = da.astype("<U1")
-    elif type(da.values[0]) != np.str_:
+    elif not isinstance(da.values[0], np.str_):
         da = _xstrip_nonstr(da)
     return da
 
@@ -1175,10 +1175,6 @@ def swifter_xr2infile(ds: SwiftestDataset, param: dict, simdir: os.PathLike = os
     )
 
     GMSun = np.double(cb["Gmass"])
-    if param["CHK_CLOSE"]:
-        RSun = np.double(cb["radius"])
-    else:
-        RSun = param["CHK_RMIN"]
     param["J2"] = np.double(cb["j2rp2"])
     param["J4"] = np.double(cb["j4rp4"])
 
@@ -1216,7 +1212,9 @@ def swifter_xr2infile(ds: SwiftestDataset, param: dict, simdir: os.PathLike = os
     return
 
 
-def swift2swifter(swift_param: dict, plname: os.PathLike = "", tpname: os.PathLike = "", conversion_questions: dict = {}) -> dict:
+def swift2swifter(
+    swift_param: dict, plname: os.PathLike = "", tpname: os.PathLike = "", conversion_questions: dict | None = None
+) -> dict:
     """
     Converts from a Swift run to a Swifter run.
 
@@ -1235,6 +1233,8 @@ def swift2swifter(swift_param: dict, plname: os.PathLike = "", tpname: os.PathLi
     -------
     swifter_param : A set of input files for a new Swifter run
     """
+    if conversion_questions is None:
+        conversion_questions = {}
     swifter_param = {}
     intxt = conversion_questions.get("RHILL")
     if not intxt:
@@ -1439,7 +1439,7 @@ def swifter2swiftest(
     plname: os.PathLike = "",
     tpname: os.PathLike = "",
     cbname: os.PathLike = "",
-    conversion_questions: dict = {},
+    conversion_questions: dict | None = None,
 ) -> dict:
     """
     Converts from a Swifter run to a Swiftest run.
@@ -1461,6 +1461,8 @@ def swifter2swiftest(
     -------
     swiftest_param : A set of input files for a new Swiftest run
     """
+    if conversion_questions is None:
+        conversion_questions = {}
     swiftest_param = swifter_param.copy()
     # Pull additional feature status from the conversion_questions dictionary
 
@@ -1492,7 +1494,7 @@ def swifter2swiftest(
             GMcb = _real2float(i_list[1])  # Store central body GM for later
             line = plold.readline()  # Ignore the two zero vector lines
             line = plold.readline()
-            for n in range(1, npl):  # Loop over planets
+            for _ in range(1, npl):  # Loop over planets
                 line = plold.readline()
                 i_list = [i for i in re.split("  +|\t", line) if i.strip()]
                 idnum = int(i_list[0])
@@ -1546,7 +1548,7 @@ def swifter2swiftest(
             i_list = [i for i in re.split("  +|\t", line) if i.strip()]
             ntp = int(i_list[0])
             print(ntp, file=tpnew)
-            for n in range(0, ntp):  # Loop over test particles
+            for _ in range(0, ntp):  # Loop over test particles
                 line = tpold.readline()
                 i_list = [i for i in re.split("  +|\t", line) if i.strip()]
                 name = int(i_list[0])
@@ -1693,7 +1695,11 @@ def swifter2swiftest(
 
 
 def swift2swiftest(
-    swift_param: dict, plname: os.PathLike = "", tpname: os.PathLike = "", cbname: os.PathLike = "", conversion_questions: dict = {}
+    swift_param: dict,
+    plname: os.PathLike = "",
+    tpname: os.PathLike = "",
+    cbname: os.PathLike = "",
+    conversion_questions: dict | None = None,
 ) -> dict:
     """
     Converts from a Swift run to a Swiftest run.
@@ -1715,6 +1721,8 @@ def swift2swiftest(
     -------
     swiftest_param : A set of input files for a new Swiftest run
     """
+    if conversion_questions is None:
+        conversion_questions = {}
     if plname == "":
         plname = input("PL_IN: Name of new planet input file: [pl.swiftest.in]> ")
         if plname == "":
@@ -1769,7 +1777,7 @@ def swiftest2swifter_param(swiftest_param, J2=0.0, J4=0.0):
     #     if GR:
     #        swifter_param['C'] =  swiftest.einsteinC * np.longdouble(TU2S) / np.longdouble(DU2M)
     for key in newfeaturelist:
-        tmp = swifter_param.pop(key, None)
+        swifter_param.pop(key, None)
     if "ISTEP_DUMP" not in swifter_param:
         swifter_param["ISTEP_DUMP"] = swifter_param["ISTEP_OUT"]
     swifter_param["J2"] = J2
