@@ -330,7 +330,6 @@ with tempfile.TemporaryDirectory() as d:
             proc = subprocess.run([sys.executable, "-c", script, str(path)], env=env, capture_output=True, text=True)
             assert proc.returncode == 0, f"OMP_NUM_THREADS={nth} failed:\n{proc.stdout}\n{proc.stderr}"
 
-        d1 = np.load(out_1t)
-        d4 = np.load(out_4t)
-        np.testing.assert_allclose(d4["pl"], d1["pl"], rtol=1e-13, atol=1e-13)
-        np.testing.assert_allclose(d4["tp"], d1["tp"], rtol=1e-13, atol=1e-13)
+        with np.load(out_1t) as d1, np.load(out_4t) as d4:
+            np.testing.assert_allclose(d4["pl"], d1["pl"], rtol=1e-13, atol=1e-13)
+            np.testing.assert_allclose(d4["tp"], d1["tp"], rtol=1e-13, atol=1e-13)
