@@ -697,17 +697,7 @@ contains
       integer(I4B)                   :: nseeds, nseeds_from_file
       logical                        :: seed_set = .false.      !! Is the random seed set in the input file?
       real(DP)                       :: tratio, y
-#ifdef COARRAY
-      type(swiftest_parameters), codimension[:], allocatable :: param
-
-      select type(self)
-      type is (swiftest_parameters)
-         allocate(param[*], source = self)
-      end select
-
-#else
-      associate(param => self) 
-#endif
+      associate(param => self)
          ! Parse the file line by line, extracting tokens then matching them up with known parameters if possible
          call random_seed(size = nseeds)
          if (allocated(param%seed)) deallocate(param%seed)
@@ -1218,14 +1208,12 @@ contains
          iostat = 0
 #ifdef COARRAY
       end if ! this_image() == 1
-#else
-      end associate
 #endif
+      end associate
       select type(self)
       type is (swiftest_parameters)
 #ifdef COARRAY
-         call coclone(param)
-         self = param
+         call coclone(self)
 #endif
          call self%set_display(self%display_style)
 
@@ -1875,8 +1863,14 @@ contains
          if (self%lcoarray) then
             write(SWIFTEST_LOG_FILE,'("swiftest_coimage",I0.4,".log")') this_image()
          else
+            if (this_image() /= 1) then
+               self%display_unit = OUTPUT_UNIT
+               self%log_output = .false.
+               self%display_style = display_style
+               return
+            end if
             write(SWIFTEST_LOG_FILE,'("swiftest.log")')
-         end if 
+         end if
 #endif
          inquire(file=SWIFTEST_LOG_FILE, exist=fileExists)
          if (self%lrestart.and.fileExists) then

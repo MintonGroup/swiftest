@@ -464,10 +464,10 @@ module whm
    subroutine whm_coarray_coclone_tp(tp)
       !! author: David A. Minton
       !!
-      !! Broadcasts the image 1 object to all other images in a coarray 
+      !! Broadcasts the image 1 object to all other images
       implicit none
       ! Arguments
-      type(whm_tp),intent(inout),codimension[*]  :: tp  !! WHM tp object
+      type(whm_tp), intent(inout) :: tp  !! WHM tp object
 
       call co_broadcast(tp%lfirst,1)
       call co_broadcast(tp%nbody,1)
@@ -487,6 +487,7 @@ module whm
       call coclone(tp%aobl)
       call coclone(tp%agr)
       call coclone(tp%atide)
+      call coclone(tp%ir3h)
       call coclone(tp%isperi)
       call coclone(tp%peri)
       call coclone(tp%atp)
@@ -508,7 +509,7 @@ module whm
       !! Collects all object array components from all images and combines them into the image 1 object
       implicit none
       ! Arguments
-      type(whm_tp),intent(inout),codimension[*]  :: tp  !! Swiftest body object
+      type(whm_tp), intent(inout) :: tp  !! Swiftest body object
 
       call co_sum(tp%npltp,1)
       call cocollect(tp%nplenc)

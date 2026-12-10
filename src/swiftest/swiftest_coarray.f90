@@ -24,8 +24,7 @@ contains
         class(swiftest_parameters),   intent(inout) :: param       
              !! Current run configuration parameters 
         ! Internals
-        integer(I4B), codimension[*], save :: ntp, nsum, ndiff
-        integer(I4B) :: img, nimg, navg
+        integer(I4B) :: img, nimg, navg, ntp, nsum, ndiff
         character(len=NAMELEN) :: ntp_str, nsum_str, ndiff_str, navg_str, nimg_str
 
         if (.not.param%lcoarray) return
@@ -33,7 +32,9 @@ contains
         nimg = num_images()
         ntp = self%tp%nbody
         sync all
-        write(param%display_unit,*) "Checking whether test particles need to be reblanced."
+        if (this_image() == 1 .or. param%log_output) then
+            write(param%display_unit,*) "Checking whether test particles need to be rebalanced."
+        end if
         nsum = ntp
         ndiff = ntp
         call co_sum(nsum)
@@ -48,16 +49,22 @@ contains
         write(nimg_str,*) nimg
 
         if (ndiff >= nimg) then
-            write(param%display_unit,*) trim(adjustl(ndiff_str)) // ">=" // trim(adjustl(nimg_str)) // ": Rebalancing"
-            flush(param%display_unit)
+            if (this_image() == 1 .or. param%log_output) then
+                write(param%display_unit,*) trim(adjustl(ndiff_str)) // ">=" // trim(adjustl(nimg_str)) // ": Rebalancing"
+                flush(param%display_unit)
+            end if
             call self%coarray_collect(param)
             call self%coarray_distribute(param)
             sync all
-            write(param%display_unit,*) "Rebalancing complete"
+            if (this_image() == 1 .or. param%log_output) then
+                write(param%display_unit,*) "Rebalancing complete"
+            end if
         else
-            write(param%display_unit,*) trim(adjustl(ndiff_str)) // "<" // trim(adjustl(nimg_str)) // ": No rebalancing needed"
+            if (this_image() == 1 .or. param%log_output) then
+                write(param%display_unit,*) trim(adjustl(ndiff_str)) // "<" // trim(adjustl(nimg_str)) // ": No rebalancing needed"
+            end if
         end if
-        flush(param%display_unit)
+        if (this_image() == 1 .or. param%log_output) flush(param%display_unit)
         return
     end subroutine swiftest_coarray_balance_system
 
@@ -65,10 +72,10 @@ contains
     module subroutine swiftest_coarray_coclone_param(param)
         !! author: David A. Minton 
         !! 
-        !! Broadcasts the image 1 parameter to all other images in a parameter coarray 
+        !! Broadcasts the image 1 parameter to all other images
         implicit none
         ! Arguments
-        type(swiftest_parameters),intent(inout),codimension[*]  :: param  
+        type(swiftest_parameters), intent(inout) :: param
             !! Collection of parameters 
 
 
@@ -145,8 +152,14 @@ contains
         call co_broadcast(param%display_unit,1)
         call co_broadcast(param%log_output ,1)
         call co_broadcast(param%lgr,1)
+        call co_broadcast(param%lradiation,1)
         call co_broadcast(param%lyarkovsky,1)
+        call co_broadcast(param%lyarkovsky_schach,1)
         call co_broadcast(param%lyorp,1)
+        call co_broadcast(param%L_SUN_sys,1)
+        call co_broadcast(param%sigma_sys,1)
+        call co_broadcast(param%yark_radius_threshold_sys,1)
+        call co_broadcast(param%ring_file,1)
         call coclone(param%seed)
         call co_broadcast(param%lcoarray,1)
 
@@ -157,88 +170,70 @@ contains
     module subroutine swiftest_coarray_component_clone_info(var,src_img)
         !! author: David A. Minton
         !!
-        !! Copies a component of a coarray derived type from the specified source image to the current local one. 
-        !! The default source image is 1
-        !! swiftest_particle_info scalar version
+        !! Broadcasts a scalar swiftest_particle_info from the specified source image to all images.
+        !! The default source image is 1.
         implicit none
         ! Arguments
         type(swiftest_particle_info), intent(inout) :: var
             !! Variable to be cloned
-        integer(I4B), intent(in),optional :: src_img
+        integer(I4B), intent(in), optional :: src_img
             !! Source image to clone from
         ! Internals
-        type(swiftest_particle_info),allocatable :: tmp[:]
-        integer(I4B) :: img, si
-    
-        allocate(tmp[*])
+        integer(I4B) :: si
+
         if (present(src_img)) then
            si = src_img
         else
            si = 1
         end if
-   
-        if (this_image() == si) then
-           do img = 1, num_images()
-             tmp[img] = var 
-           end do
-           sync images(*)
-        else
-           sync images(si)
-           var = tmp[si]
-        end if
 
-        deallocate(tmp)
-    
+        call co_broadcast(var, si)
+
         return
     end subroutine swiftest_coarray_component_clone_info
 
-    
+
     module subroutine swiftest_coarray_component_clone_info_arr1D(var,src_img)
         !! author: David A. Minton
         !!
-        !! Copies a component of a coarray derived type from the specified source image to the current local one. 
-        !! The default source image is 1
-        !! swiftest_particle_info 1D allocatable array version
+        !! Broadcasts a 1D allocatable array of swiftest_particle_info from the specified source image to all images.
+        !! The default source image is 1.
         implicit none
         ! Arguments
         type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: var
             !! Variable to be cloned
-        integer(I4B), intent(in),optional :: src_img
+        integer(I4B), intent(in), optional :: src_img
             !! Source image to clone from
         ! Internals
-        type(swiftest_particle_info), dimension(:), codimension[:], allocatable :: tmp
-        integer(I4B) :: img, si
-        integer(I4B), allocatable :: n[:]
-        logical, allocatable :: isalloc[:]
-    
-        allocate(isalloc[*])
-        allocate(n[*])
-    
+        integer(I4B) :: si, n
+        logical :: isalloc
+
         if (present(src_img)) then
            si = src_img
         else
            si = 1
         end if
-    
+
         isalloc = allocated(var)
-        if (isalloc) n = size(var)
-        sync all 
-        if (.not. isalloc[si]) return
-    
-        allocate(tmp(n[si])[*])
-        if (this_image() == si) then
-           do img = 1, num_images()
-             tmp(:)[img] = var 
-           end do
-           sync images(*)
+        if (isalloc) then
+           n = size(var)
         else
-           sync images(si)
-           if (allocated(var)) deallocate(var)
-           allocate(var, source=tmp)
+           n = 0
+        end if
+        call co_broadcast(isalloc, si)
+        call co_broadcast(n, si)
+
+        if (.not. isalloc) then
+           if (this_image() /= si .and. allocated(var)) deallocate(var)
+           return
         end if
 
-        deallocate(isalloc,n,tmp)
-    
+        if (this_image() /= si) then
+           if (allocated(var)) deallocate(var)
+           allocate(var(n))
+        end if
+        if (n > 0) call co_broadcast(var, si)
+
         return
     end subroutine swiftest_coarray_component_clone_info_arr1D
 
@@ -246,63 +241,71 @@ contains
     module subroutine swiftest_coarray_component_collect_info_arr1D(var,dest_img)
         !! author: David A. Minton
         !!
-        !! Collects components of a coarray derived type from all images and combines them into destination image component. 
-        !! The default destination image is 1
-        !! swiftest_particle_info 1D allocatable array version
+        !! Collects a 1D allocatable array of swiftest_particle_info from all images into destination image.
+        !! The default destination image is 1.
         implicit none
         ! Arguments
         type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: var
             !! Variable to be collected
-        integer(I4B), intent(in),optional :: dest_img
+        integer(I4B), intent(in), optional :: dest_img
             !! Destination image to collect to
         ! Internals
         type(swiftest_particle_info), dimension(:), codimension[:], allocatable :: tmp
-        integer(I4B) :: i,img, ti, di, ntot, istart, iend, nmax
-        integer(I4B), allocatable :: n[:]
-        logical, allocatable :: isalloc[:]
-        type(swiftest_particle_info), dimension(:), allocatable :: vari1
-  
-        allocate(isalloc[*])
-        allocate(n[*])
-  
+        integer(I4B), dimension(:), allocatable :: counts
+        type(swiftest_particle_info), dimension(:), allocatable :: gathered
+        integer(I4B) :: img, di, nimg, nmax, ntot, pos
+
         if (present(dest_img)) then
            di = dest_img
         else
            di = 1
         end if
-  
-        isalloc = allocated(var)
-        if (isalloc) then
-           n = size(var)
+
+        allocate(counts(num_images()))
+        counts = 0
+        if (allocated(var)) then
+           counts(this_image()) = size(var)
         else
-           n = 0
+           counts(this_image()) = -1
         end if
-        sync all
-        nmax = 0
-        do img = 1, num_images()
-           if (n[img] > nmax) nmax = n[img]
-        end do
-  
+        call co_sum(counts)
+
+        if (all(counts < 0)) return
+
+        ntot = sum(counts, mask=(counts > 0))
+        if (ntot == 0) then
+           if (this_image() == di) then
+              if (.not. allocated(var)) allocate(var(0))
+           else
+              if (allocated(var)) deallocate(var)
+           end if
+           return
+        end if
+
+        nmax = maxval(counts)
         allocate(tmp(nmax)[*])
-        if (isalloc) tmp(1:n) = var(1:n)
-  
+        nimg = counts(this_image())
+        if (nimg > 0) tmp(1:nimg) = var(1:nimg)
+        sync all
+
         if (this_image() == di) then
+           allocate(gathered(ntot))
+           pos = 1
            do img = 1, num_images()
-              if (img /= di) then
-                if (allocated(vari1)) deallocate(vari1)
-                allocate(vari1, source=tmp(1:n[img])[img])
-                call util_append(var, vari1)
-                 n = n + n[img]
+              nimg = counts(img)
+              if (nimg > 0) then
+                 gathered(pos:pos + nimg - 1) = tmp(1:nimg)[img]
+                 pos = pos + nimg
               end if
            end do
-           sync images(*)
+           call move_alloc(gathered, var)
         else
-           sync images(di)
            if (allocated(var)) deallocate(var)
         end if
 
-        deallocate(isalloc,n,tmp)
-  
+        sync all
+        deallocate(tmp)
+
         return
     end subroutine swiftest_coarray_component_collect_info_arr1D
 
@@ -312,6 +315,7 @@ contains
         !!
         !! Collects all the test particles from other images into the image #1 test particle system
         use whm, only: whm_tp, cocollect
+        use helio, only: helio_tp, cocollect
         use rmvs, only: rmvs_tp, cocollect
         implicit none
         ! Arguments
@@ -320,9 +324,6 @@ contains
         class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
         ! Internals
-        integer(I4B) :: i,j
-        type(whm_tp), allocatable, codimension[:] :: whm_cotp
-        type(rmvs_tp), allocatable, codimension[:] :: rmvs_cotp
         character(len=NAMELEN) :: image_num_char
 
         if (.not.param%lcoarray) return
@@ -334,22 +335,12 @@ contains
         end if
 
         select type(tp => self%tp)
-        class is (rmvs_tp)
-            allocate(rmvs_cotp[*], source=tp)
-            call cocollect(rmvs_cotp)
-            if (this_image() == 1) then
-                deallocate(self%tp)
-                allocate(self%tp, source=rmvs_cotp)
-            end if
-            deallocate(rmvs_cotp)
-        class is (whm_tp)
-            allocate(whm_cotp[*], source=tp)
-            call cocollect(whm_cotp)
-            if (this_image() == 1) then
-                deallocate(self%tp)
-                allocate(self%tp, source=whm_cotp)
-            end if
-            deallocate(whm_cotp)
+        type is (rmvs_tp)
+            call cocollect(tp)
+        type is (helio_tp)
+            call cocollect(tp)
+        type is (whm_tp)
+            call cocollect(tp)
         end select
 
         return
@@ -361,6 +352,7 @@ contains
         !!
         !! Distributes test particles from image #1 out to all images.
         use whm, only: whm_tp, coclone
+        use helio, only: helio_tp, coclone
         use rmvs, only: rmvs_tp, coclone
         implicit none
         ! Arguments
@@ -369,21 +361,16 @@ contains
         class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
         ! Internals
-        integer(I4B) :: istart, iend, ntot, num_per_image, nremaining, i
+        integer(I4B) :: istart, iend, ntot, num_per_image, nremaining
         logical, dimension(:), allocatable :: lspill_list
-        integer(I4B), codimension[:], allocatable  :: ntp
         character(len=NAMELEN) :: image_num_char, ntp_num_char
-        type(whm_tp), allocatable, codimension[:] :: whm_cotp
-        type(rmvs_tp), allocatable, codimension[:] :: rmvs_cotp
         class(swiftest_tp), allocatable :: tmp
 
         if (.not.param%lcoarray) return
         associate(nbody_system => self)
 
-            allocate(ntp[*])
-            ntp = nbody_system%tp%nbody
-            sync all
-            ntot = ntp[1]
+            ntot = nbody_system%tp%nbody
+            call co_broadcast(ntot, 1)
             if (ntot == 0) return
 
             write(image_num_char,*) num_images()
@@ -415,34 +402,27 @@ contains
             end if
 
             select type(tp => nbody_system%tp)
-            class is (rmvs_tp)
-                allocate(rmvs_cotp[*], source=tp)
-                call coclone(rmvs_cotp)
-                if (this_image() /= 1) then
-                    deallocate(nbody_system%tp)
-                    allocate(nbody_system%tp, source=rmvs_cotp)
-                end if
-                deallocate(rmvs_cotp)
+            type is (rmvs_tp)
+                call coclone(tp)
                 allocate(tmp, mold=tp)
-            class is (whm_tp) 
-                allocate(whm_cotp[*], source=tp)
-                call coclone(whm_cotp)
-                if (this_image() /= 1) then
-                    deallocate(nbody_system%tp)
-                    allocate(nbody_system%tp, source=whm_cotp)
-                end if
-                deallocate(whm_cotp)
+            type is (helio_tp)
+                call coclone(tp)
+                allocate(tmp, mold=tp)
+            type is (whm_tp)
+                call coclone(tp)
                 allocate(tmp, mold=tp)
             end select
 
             call nbody_system%tp%spill(tmp, lspill_list(:), ldestructive=.true.)
 
-            write(image_num_char,*) this_image()
-            write(ntp_num_char,*) nbody_system%tp%nbody
-            write(param%display_unit,*) "Image " // trim(adjustl(image_num_char)) // " ntp: " // trim(adjustl(ntp_num_char))
-            if (param%log_output) flush(param%display_unit)
+            if (param%log_output) then
+                write(image_num_char,*) this_image()
+                write(ntp_num_char,*) nbody_system%tp%nbody
+                write(param%display_unit,*) "Image " // trim(adjustl(image_num_char)) // " ntp: " // trim(adjustl(ntp_num_char))
+                flush(param%display_unit)
+            end if
 
-            deallocate(ntp, lspill_list, tmp)
+            deallocate(lspill_list, tmp)
             if (param%log_output) flush(param%display_unit)
             sync all
         end associate
