@@ -50,6 +50,7 @@ jobs:
             gcc \
             g++ \
             libcoarrays-openmpi-dev \
+            libopenmpi-dev \
             openmpi-bin \
             libfftw3-dev \
             libopenblas-dev \

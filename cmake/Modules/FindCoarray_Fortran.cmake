@@ -11,7 +11,7 @@ INCLUDE(FindPackageHandleStandardArgs)
 SET(COARRAY_USES_SHMEM FALSE)
 
 IF (CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
-    FIND_PACKAGE(MPI)
+    FIND_PACKAGE(MPI COMPONENTS Fortran)
     # Create a dummy target for Intel compiler
     MESSAGE(STATUS "Using Intel compiler. No external libraries needed")
     IF (NOT TARGET OpenCoarrays::caf_mpi)
@@ -58,7 +58,7 @@ ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     ENDIF()
 
     IF (NOT COARRAY_USES_SHMEM)
-        FIND_PACKAGE(MPI)
+        FIND_PACKAGE(MPI COMPONENTS Fortran)
         MESSAGE(STATUS "Using GNU compiler. Searching for OpenCoarrays library")
         IF (NOT OpenCoarrays_DIR)
             IF (DEFINED ENV{OpenCoarrays_DIR})
