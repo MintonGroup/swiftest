@@ -56,9 +56,9 @@ contains
       logical,                      intent(in)    :: lbeg   
          !! Logical flag that determines whether or not this is the beginning or end of the step
       ! Internals
-      integer(I8B)              :: nplplenc
-      real(DP), dimension(NDIM,self%nbody) :: ah_enc
-      integer(I4B), dimension(:,:), allocatable :: k_plpl_enc
+      integer(I4B) :: i, j
+      integer(I8B) :: k
+      real(DP)     :: rx, ry, rz, rji2, rlim, rlim2, irij3, faci, facj
 
       if (self%nbody == 0) then
          if (param%lnon_spherical_cb) then
@@ -73,19 +73,32 @@ contains
       end if
       select type(nbody_system)
       class is (symba_nbody_system)
-         associate(pl => self, npl => self%nbody, nplm => self%nplm, plpl_encounter => nbody_system%plpl_encounter, &
-                   radius => self%radius)
+         associate(pl => self, npl => self%nbody, plpl_encounter => nbody_system%plpl_encounter)
             ! Apply kicks to all bodies (including those in the encounter list)
             call helio_kick_getacch_pl(pl, nbody_system, param, t, lbeg)
-            if (plpl_encounter%nenc > 0) then 
-               ! Remove kicks from bodies involved currently in the encounter list, as these are dealt with separately.
-               ah_enc(:,:) = 0.0_DP
-               nplplenc = int(plpl_encounter%nenc, kind=I8B)
-               allocate(k_plpl_enc(2,nplplenc))
-               k_plpl_enc(1,1:nplplenc) = plpl_encounter%index1(1:nplplenc)
-               k_plpl_enc(2,1:nplplenc) = plpl_encounter%index2(1:nplplenc)
-               call swiftest_kick_getacch_int_all(npl, nplplenc, k_plpl_enc, pl%rh, pl%Gmass, pl%radius, ah_enc)
-               pl%ah(:,1:npl) = pl%ah(:,1:npl) - ah_enc(:,1:npl)
+            if (plpl_encounter%nenc > 0_I8B) then
+               ! Directly remove kicks for pairs in the encounter list without allocating O(npl) workspace.
+               do k = 1_I8B, plpl_encounter%nenc
+                  i = plpl_encounter%index1(k)
+                  j = plpl_encounter%index2(k)
+                  rx = pl%rh(1, j) - pl%rh(1, i)
+                  ry = pl%rh(2, j) - pl%rh(2, i)
+                  rz = pl%rh(3, j) - pl%rh(3, i)
+                  rji2 = rx * rx + ry * ry + rz * rz
+                  rlim = pl%radius(i) + pl%radius(j)
+                  rlim2 = rlim * rlim
+                  if (rji2 > rlim2) then
+                     irij3 = 1.0_DP / (rji2 * sqrt(rji2))
+                     faci = pl%Gmass(i) * irij3
+                     facj = pl%Gmass(j) * irij3
+                     pl%ah(1, i) = pl%ah(1, i) - facj * rx
+                     pl%ah(2, i) = pl%ah(2, i) - facj * ry
+                     pl%ah(3, i) = pl%ah(3, i) - facj * rz
+                     pl%ah(1, j) = pl%ah(1, j) + faci * rx
+                     pl%ah(2, j) = pl%ah(2, j) + faci * ry
+                     pl%ah(3, j) = pl%ah(3, j) + faci * rz
+                  end if
+               end do
             end if
 
          end associate
@@ -239,7 +252,7 @@ contains
                      ris = sqrt(ri)
                      r = sqrt(r2)
                      rr = (ris - r) / (ris * (1.0_DP - RSHELL))
-                     fac = (r2**(-1.5_DP)) * (1.0_DP - 3 * (rr**2) + 2 * (rr**3))
+                     fac = (1.0_DP / (r2 * r)) * (1.0_DP - 3.0_DP * (rr * rr) + 2.0_DP * (rr * rr * rr))
                   else
                      ir3 = 1.0_DP / (r2 * sqrt(r2))
                      fac = ir3
@@ -363,7 +376,7 @@ contains
                      ris = sqrt(ri)
                      r = sqrt(r2)
                      rr = (ris - r) / (ris * (1.0_DP - RSHELL))
-                     fac = (r2**(-1.5_DP)) * (1.0_DP - 3 * (rr**2) + 2 * (rr**3))
+                     fac = (1.0_DP / (r2 * r)) * (1.0_DP - 3.0_DP * (rr * rr) + 2.0_DP * (rr * rr * rr))
                   else
                      ir3 = 1.0_DP / (r2 * sqrt(r2))
                      fac = ir3
