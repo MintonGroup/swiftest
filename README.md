@@ -20,7 +20,7 @@ This will install the `swiftest` Python package, which can be incorporated into 
 Swiftest v2 replaces NetCDF4/HDF5 (`.nc`) output with normalized Apache Arrow IPC datasets (`data.swiftest/`). To convert existing NetCDF4 simulation directories (and update `param*.in` for `RESTART = T`), install the optional `legacy` extra and run `swiftest-migrate`:
 
 ```bash
-pip install "swiftest[legacy]"
+python -m pip install "swiftest[legacy]"
 swiftest-migrate path/to/simdir --dry-run           # preview without modifying files
 swiftest-migrate path/to/simdir --remove-legacy     # convert, verify, and remove old .nc files
 swiftest-migrate path/to/runs --recursive --remove-legacy

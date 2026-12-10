@@ -51,7 +51,7 @@ def _import_netcdf4() -> Any:
     except ImportError as exc:
         raise ImportError(
             "Migrating legacy NetCDF4 (.nc) simulations requires the optional 'legacy' extra "
-            '(NetCDF4 has been retired from Swiftest core). Install it with: pip install "swiftest[legacy]".'
+            '(NetCDF4 has been retired from Swiftest core). Install it with: python -m pip install "swiftest[legacy]".'
         ) from exc
     return netCDF4
 

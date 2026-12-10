@@ -66,7 +66,7 @@ Building Swiftest from source requires:
 - **Compilers and build tools:** C, C++, and Modern Fortran compilers (``gfortran`` 12+, LLVM ``flang`` 20+, or Intel Fortran ``ifx``), `CMake <https://cmake.org/>`__ 3.23.1+, and Ninja (recommended) or Make.
 - **BLAS and LAPACK:** Apple's built-in Accelerate framework is used automatically on macOS; OpenBLAS (``openblas`` / ``lapack``) is used on Linux and Windows.
 - **OpenMP:** Provided by your Fortran compiler (e.g., ``libgomp`` with ``gfortran``, ``libomp`` with LLVM ``flang``, or ``libiomp5`` with Intel ``ifx``) for multi-threaded parallelization.
-- **FFTW3 and SHTOOLS:** Central body gravitational harmonics use FFTW3 and the `SHTOOLS library <https://shtools.github.io/SHTOOLS/>`__. If SHTOOLS is not already installed, Swiftest's CMake configuration automatically downloads and builds it from source via ``buildscripts/build_shtools.sh``. Optionally, the ``pyshtools`` Python package (``pip install swiftest[pyshtools]``) may be installed to compute spherical harmonic coefficients when generating initial conditions.
+- **FFTW3 and SHTOOLS:** Central body gravitational harmonics use FFTW3 and the `SHTOOLS library <https://shtools.github.io/SHTOOLS/>`__. If SHTOOLS is not already installed, Swiftest's CMake configuration automatically downloads and builds it from source via ``buildscripts/build_shtools.sh``. Optionally, the ``pyshtools`` Python package (``python -m pip install "swiftest[pyshtools]"``) may be installed to compute spherical harmonic coefficients when generating initial conditions.
 
 Swiftest's Apache Arrow IPC storage engine (vendored C99 ``nanoarrow`` + ``nanoarrow_ipc``) is built directly into the Fortran/C library with no external HDF5 or NetCDF dependencies.
 

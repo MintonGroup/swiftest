@@ -102,7 +102,7 @@ def _require_arrow_stack() -> None:
     if not HAS_ARROW_STACK:
         raise ImportError(
             "Swiftest Arrow/Awkward support requires 'pyarrow', 'awkward', and 'vector'. "
-            "Install them with: pip install 'swiftest[arrow]'"
+            'Install them with: python -m pip install "swiftest[arrow]"'
         )
 
 
@@ -1393,7 +1393,7 @@ class SwiftestArrowStore:
             import uproot
         except ImportError as exc:
             raise ImportError(
-                "Exporting to ROOT requires 'uproot>=5.7.0'. Install optional HEP extras with: pip install 'swiftest[hep]'"
+                'Exporting to ROOT requires \'uproot>=5.7.0\'. Install optional HEP extras with: python -m pip install "swiftest[hep]"'
             ) from exc
 
         out_path = Path(output_path)
