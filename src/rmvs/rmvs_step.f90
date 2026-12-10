@@ -518,6 +518,7 @@ contains
                            tpenci%vh(j, 1:nenci) = pack(tp%vh(j, 1:ntp), encmask(1:ntp)) - pl%inner(0)%v(j, i)
                         end do
                         tpenci%lperi(1:nenci) = pack(tp%lperi(1:ntp), encmask(1:ntp)) 
+                        tpenci%peri(1:nenci) = pack(tp%peri(1:ntp), encmask(1:ntp)) 
                         tpenci%plperP(1:nenci) = pack(tp%plperP(1:ntp), encmask(1:ntp)) 
                         ! Make sure that the test particles get the planetocentric value of mu 
                         allocate(cbenci%inner(0:NTPHENC))
@@ -685,6 +686,7 @@ contains
                            tp%vh(j, tpind(1:nenci)) = tpenci%vh(j,1:nenci) + pl%inner(NTPHENC)%v(j, i)
                         end do
                         tp%lperi(tpind(1:nenci)) = tpenci%lperi(1:nenci)
+                        tp%peri(tpind(1:nenci)) = tpenci%peri(1:nenci)
                         tp%plperP(tpind(1:nenci)) = tpenci%plperP(1:nenci)
                         deallocate(pl%planetocentric(i)%tp)
                         deallocate(cbenci%inner)

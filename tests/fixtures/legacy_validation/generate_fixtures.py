@@ -128,9 +128,13 @@ def build_swift(
     src_copy = build_dir / "swift"
     if src_copy.exists():
         shutil.rmtree(src_copy)
+    # symlinks=True: Swift's main/swift.inc and tools/swift.inc are symlinks to ../swift.inc. Copied as regular files
+    # they would keep the unpatched values, so a patched NTPMAX would size the drivers' arrays differently from the
+    # library's (and the drivers then overrun them).
     shutil.copytree(
         swift_src,
         src_copy,
+        symlinks=True,
         ignore=shutil.ignore_patterns(".git", "example", "*.o", "*.a", "*.mod", "*_CPP.f", "*.i", "*__genmod.f90"),
     )
 
