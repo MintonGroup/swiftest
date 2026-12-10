@@ -57,7 +57,7 @@ Swifter's SyMBA driver reads MTINY from standard input, and Swift's from `start.
 ## Measured agreement
 
 Over every output frame, the maximum absolute difference in heliocentric position and velocity (simulation units,
-AU and AU/yr) is:
+AU and AU/yr), with Swiftest built on the same macOS arm64 machine as the fixtures, is:
 
 | scenario | vs Swifter (all frames, REAL8) | vs Swift (final state, `dump_*.dat`) |
 |---|---|---|
@@ -71,8 +71,13 @@ AU and AU/yr) is:
 | `symba_tp_encounter` | 4e-15 | — |
 | `symba_oblate` | 2e-14 (patched Swifter) | 4e-16 |
 
-The tests use 1e-12 throughout, except 1e-10 for the Swift RMVS comparison. In that run the encountering test
+The tests use 1e-11 throughout, except 1e-10 for the Swift RMVS comparison. In that run the encountering test
 particle is so sensitive that a 1-ulp change in its initial position moves its final position by about 1e-13.
+
+The 1e-11 allows for the build platform. On x86_64 (Linux gfortran and LLVM Flang, Windows), Swiftest's test particle
+velocities differ from these arm64 fixtures by up to 1.2e-12 in `symba_tp_encounter` and `whm_solar_system`, the same
+values on all three toolchains. That is consistent with arm64 compilers fusing multiply-adds by default where
+generic x86_64 builds do not; test particles in long or encounter-heavy runs amplify the last-bit differences.
 Swift's `bin.dat` stores REAL*4 orbital elements, so frame-by-frame comparisons against it use a relative
 tolerance of 2e-5.
 
