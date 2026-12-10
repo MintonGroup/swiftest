@@ -733,6 +733,9 @@ class SwiftestArrowStore:
 
         # Build ragged tp ListOffsetArray (single stream or Coarray shards)
         tp_layout = self._build_tp_jagged_layout(frames_tbl, cb_param)
+        if "ntp" in top_fields and len(self._discover_shards("tp_frames")) > 0:
+            total_ntp = np.diff(tp_layout.offsets.data).astype(np.int32)
+            top_contents[top_fields.index("ntp")] = ak.from_numpy(total_ntp).layout
         top_contents.append(tp_layout)
         top_fields.append("tp")
 
@@ -794,10 +797,22 @@ class SwiftestArrowStore:
         elif len(tables) == 1:
             merged = tables[0]
         else:
-            # Deduplicate by id across bodies.arrows and Coarray bodies_tp shards
+            # Deduplicate by id across bodies.arrows and Coarray bodies_tp shards.
+            # When a test particle was rebalanced or discarded on a non-1 image, prefer
+            # the entry with a finite discard_time over a stale Active copy on image 1.
             combined = pa.concat_tables(tables)
             ids_np = combined["id"].to_numpy(zero_copy_only=False)
-            _, unique_idx = np.unique(ids_np, return_index=True)
+            if "discard_time" in combined.schema.names and len(ids_np) > 0:
+                dt_np = combined["discard_time"].to_numpy(zero_copy_only=False)
+                has_discard = np.isfinite(dt_np) & (dt_np < 1e300)
+                order = np.lexsort((~has_discard, ids_np))
+                sorted_ids = ids_np[order]
+                first_mask = np.empty(len(sorted_ids), dtype=bool)
+                first_mask[0] = True
+                first_mask[1:] = sorted_ids[1:] != sorted_ids[:-1]
+                unique_idx = order[first_mask]
+            else:
+                _, unique_idx = np.unique(ids_np, return_index=True)
             merged = combined.take(pa.array(unique_idx, type=pa.int64()))
 
         layout = _table_to_record_layout(merged, record_name="SwiftestBodyRegistry")
@@ -1139,12 +1154,17 @@ class SwiftestArrowStore:
                     cb_Gmass_per_frame=cb_gm_frames,
                 )
             elif len(shard_frame_names) > 0:
+                # A test particle may migrate across Coarray images during load rebalancing,
+                # so query all shards and merge/sort its trajectory segments by ascending time.
+                shard_times_list: list[np.ndarray] = []
+                shard_tbl_list: list[Any] = []
+                shard_cb_gm_list: list[np.ndarray] = []
                 for sf_name in shard_frame_names:
                     sf_tbl = self._read_stream_table(sf_name)
                     ss_tbl = self._read_stream_table(sf_name.replace("tp_frames", "tp_states"))
                     if sf_tbl is None or ss_tbl is None:
                         continue
-                    times, matched_tbl, matched_cb_gm = self._query_state_stream(
+                    s_times, s_matched_tbl, s_cb_gm = self._query_state_stream(
                         ss_tbl,
                         sf_tbl["time"].to_numpy(zero_copy_only=False),
                         sf_tbl["tp_offset"].to_numpy(zero_copy_only=False),
@@ -1152,8 +1172,21 @@ class SwiftestArrowStore:
                         target_id,
                         cb_Gmass_per_frame=cb_gm_frames[: sf_tbl.num_rows],
                     )
-                    if matched_tbl is not None:
-                        break
+                    if s_matched_tbl is not None and s_matched_tbl.num_rows > 0:
+                        shard_times_list.append(s_times)
+                        shard_tbl_list.append(s_matched_tbl)
+                        if s_cb_gm is not None:
+                            shard_cb_gm_list.append(s_cb_gm)
+                if shard_tbl_list:
+                    times = np.concatenate(shard_times_list)
+                    matched_tbl = pa.concat_tables(shard_tbl_list) if len(shard_tbl_list) > 1 else shard_tbl_list[0]
+                    matched_cb_gm = np.concatenate(shard_cb_gm_list) if len(shard_cb_gm_list) == len(shard_tbl_list) else None
+                    if len(shard_tbl_list) > 1:
+                        order = np.argsort(times, kind="mergesort")
+                        times = times[order]
+                        matched_tbl = matched_tbl.take(pa.array(order, type=pa.int64()))
+                        if matched_cb_gm is not None:
+                            matched_cb_gm = matched_cb_gm[order]
 
         if matched_tbl is None:
             empty_rec = ak.contents.RecordArray(
