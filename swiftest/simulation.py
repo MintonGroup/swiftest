@@ -925,13 +925,13 @@ class Simulation:
 
             Parameter input file equivalent is `INTERACTION_LOOPS`
         encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "TRIANGULAR"
-            *Swiftest Experimental feature*
-            Specifies which algorithm to use for checking whether bodies are in a close encounter state or not.
+            Specifies which algorithm to use for checking whether bodies are in a close encounter state.
 
-            * "TRIANGULAR" - Upper-triangular double-loops.
-            * "SORTSWEEP" - A Sort-Sweep algorithm is used to reduce the population of potential close encounter bodies.
-              This algorithm is still in development, and does not necessarily speed up the encounter checking.
-              Use with caution.
+            * "TRIANGULAR" - Brute-force upper-triangular double-loops testing every pair.
+            * "SORTSWEEP" - Orbital-motion broad-phase that combines exact step-safe radial Sort & Sweep
+              (with inline 3D step-AABB filtering) for massive-body pairs and a two-tier Opik [q, Q]
+              Verlet-skin separation + radial sweep for planet-planetesimal and planet-test-particle pairs.
+              Produces results bit-for-bit identical to "TRIANGULAR" with zero false negatives.
 
             Parameter input file equivalent is `ENCOUNTER_CHECK`
         dask : bool, default False
@@ -1246,13 +1246,13 @@ class Simulation:
             * "FLAT" : Body-body interation pairs are flattened into a 1-D array.
 
         encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "TRIANGULAR"
-            *Swiftest Experimental feature*
-            Specifies which algorithm to use for checking whether bodies are in a close encounter state or not.
+            Specifies which algorithm to use for checking whether bodies are in a close encounter state.
 
-            * "TRIANGULAR" : Upper-triangular double-loops.
-            * "SORTSWEEP" : A Sort-Sweep algorithm is used to reduce the population of potential close encounter bodies.
-              This algorithm is still in development, and does not necessarily speed up the encounter checking.
-              Use with caution.
+            * "TRIANGULAR" : Brute-force upper-triangular double-loops testing every pair.
+            * "SORTSWEEP" : Orbital-motion broad-phase combining exact step-safe radial Sort & Sweep
+              (with inline 3D step-AABB filtering) for massive-body pairs and a two-tier Opik [q, Q]
+              Verlet-skin separation + radial sweep for planet-planetesimal and planet-test-particle pairs.
+              Produces results bit-for-bit identical to "TRIANGULAR" with zero false negatives.
 
         coarray : bool, default False
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
