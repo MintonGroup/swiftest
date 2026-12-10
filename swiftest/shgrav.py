@@ -85,10 +85,10 @@ if PYSHTOOLS_AVAILABLE:
         # Return reference radius EQUALS the radius of the Central Body
         print("Ensure that the Central Body radius equals the reference radius.")
 
-        if lref_radius == True and ref_radius is None:
+        if lref_radius and ref_radius is None:
             ref_radius = shape_SH.expand(normalization="4pi").coeffs[0, 0, 0]
             return clm, ref_radius
-        elif lref_radius == True and ref_radius is not None:
+        elif lref_radius and ref_radius is not None:
             clm_class = clm_class.change_ref(r0=ref_radius)
             clm = clm_class.to_array(normalization="4pi")
             return clm, ref_radius
@@ -143,10 +143,10 @@ if PYSHTOOLS_AVAILABLE:
 
         print("Ensure that the Central Body radius equals the reference radius.")
 
-        if lref_radius == True and ref_radius is None:
+        if lref_radius and ref_radius is None:
             ref_radius = shape_SH.expand(normalization="4pi").coeffs[0, 0, 0]
             return clm, ref_radius
-        elif lref_radius == True and ref_radius is not None:
+        elif lref_radius and ref_radius is not None:
             clm_class = clm_class.change_ref(r0=ref_radius)
             clm = clm_class.to_array(normalization="4pi")
             return clm, ref_radius
@@ -155,8 +155,8 @@ if PYSHTOOLS_AVAILABLE:
 
 else:
 
-    def clm_from_ellipsoid(*args, **kwargs):
+    def clm_from_ellipsoid(mass, density, a, b=None, c=None, lmax=6, lref_radius=False, ref_radius=None):
         raise NotImplementedError("Sph_Harmonics is not available because pyshtools is not installed.")
 
-    def clm_from_relief(*args, **kwargs):
+    def clm_from_relief(mass, density, grid, lmax=6, lref_radius=False, ref_radius=None):
         raise NotImplementedError("Sph_Harmonics is not available because pyshtools is not installed.")

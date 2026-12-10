@@ -263,7 +263,7 @@ markers = [
 
 
 [tool.ruff]
-target-version = 'py310'
+target-version = 'py311'
 
 exclude = [
     "migrations",
@@ -311,15 +311,21 @@ ignore = [
     "D106",
     "D107",
     "D200",
+    "D205",
+    "D400",
     "D401",
     "E402",
     "E501",
     "F401",
     "TRY003",  # Avoid specifying messages outside exception class; overly strict, especially for ValueError
     "SIM108", # Don't suggest if else block instead of expression, as it can reduce readability
-    "N802", # Allow uppercase functions 
-    "N803", # Allow uppercase arguments 
+    "N802", # Allow uppercase functions
+    "N803", # Allow uppercase arguments
     "N806", # Allow uppercase variable names
+    "N816", # Allow physics constant names like einsteinC, body_Gmass
+    "S603", # Subprocess invocation of bundled swiftest CLI
+    "S606", # os.execv of bundled swiftest CLI
+    "S607", # Partial executable path for CLI tests
 ]
 
 [tool.ruff.lint.flake8-bugbear]
@@ -333,6 +339,9 @@ extend-immutable-calls = [
 convention = "numpy"
 
 [tool.ruff.lint.per-file-ignores]
+"swiftest/__init__.py" = [
+    "F403",  # Intentional re-export of swiftest.constants
+]
 "tests/*.py" = [
     "D100",
     "D101",
@@ -353,3 +362,12 @@ staticmethod-decorators = [
     "pydantic.validator",
     "pydantic.root_validator",
 ]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["swiftest.io", "swiftest.simulation"]
+ignore_errors = true

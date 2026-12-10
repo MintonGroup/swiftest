@@ -10,6 +10,8 @@ You should have received a copy of the GNU General Public License along with Swi
 If not, see: https://www.gnu.org/licenses.
 """
 
+from pathlib import Path
+
 import numpy as np
 
 
@@ -87,7 +89,7 @@ def follow_swift(ds, ifol=None, nskp=None):
 
     tslice = slice(None, None, nskp)
     try:
-        with open("follow.out", "w") as f:
+        with Path("follow.out").open("w") as f:
             print("# 1 2 3  4    5     6    7    8    9   10", file=f)
             print("# t,a,e,inc,capom,omega,capm,peri,apo,obar", file=f)
             for t in fol.isel(time=tslice).time:
