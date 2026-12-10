@@ -73,8 +73,14 @@ ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
                 PATH_SUFFIXES include
             )
             FIND_LIBRARY(COARRAY_LIBRARY
-                NAMES caf_mpi libcaf_mpi.so libcaf_mpi.dylib libcaf_mpi.a
+                NAMES caf_mpi caf_openmpi caf_mpich libcaf_mpi.so libcaf_openmpi.so libcaf_mpi.dylib libcaf_mpi.a libcaf_openmpi.a
                 HINTS ENV OpenCoarrays_HOME
+                PATHS
+                    /usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/open-coarrays/openmpi
+                    /usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/open-coarrays/mpich
+                    /usr/lib/x86_64-linux-gnu/open-coarrays/openmpi
+                    /usr/lib/aarch64-linux-gnu/open-coarrays/openmpi
+                    /usr/lib/open-coarrays/openmpi
                 PATH_SUFFIXES lib lib64
             )
             IF (NOT COARRAY_LIBRARY)

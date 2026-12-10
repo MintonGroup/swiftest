@@ -44,7 +44,7 @@ def _uses_mpi_coarrays(exe: Path) -> bool:
     if shutil.which(inspect_cmd[0]) is None:
         return False
     res = subprocess.run(inspect_cmd, capture_output=True, text=True, check=False)  # noqa: S603
-    return "caf_mpi" in res.stdout
+    return any(tok in res.stdout for tok in ("caf_mpi", "caf_openmpi", "caf_mpich", "libmpi"))
 
 
 def _run_caf(exe: Path, simdir: Path, integrator: str, num_images: int = 4, display_style: str = "quiet") -> subprocess.CompletedProcess[str]:
