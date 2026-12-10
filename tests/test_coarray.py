@@ -35,12 +35,6 @@ def _find_caf_executable() -> Path | None:
     if resolved is not None and resolved.is_file() and os.access(resolved, os.X_OK):
         return resolved
 
-    which_exe = shutil.which("swiftest_caf")
-    if which_exe:
-        p = Path(which_exe)
-        if p.is_file() and os.access(p, os.X_OK):
-            return p
-
     return None
 
 

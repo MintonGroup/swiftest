@@ -50,7 +50,7 @@ jobs:
             gcc \
             g++ \
             libcoarrays-openmpi-dev \
-            open-coarrays-bin \
+            openmpi-bin \
             libfftw3-dev \
             libopenblas-dev \
             liblapack-dev \
@@ -58,7 +58,7 @@ jobs:
             ninja-build \
             pkg-config
           gfortran --version
-          cafrun --version || true
+          mpirun --version || true
 
       - name: Restore SHTOOLS cache
         id: shtools-cache
