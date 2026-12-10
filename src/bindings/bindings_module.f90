@@ -318,6 +318,187 @@ module bindings_module
          return
       end subroutine bindings_orbel_xv2el
 
+      subroutine bindings_coord_h2b(nbody, GMcb, c_Gmass, c_rhx, c_rhy, c_rhz, c_vhx, c_vhy, c_vhz, &
+                                    c_rbcb, c_vbcb, c_rbx, c_rby, c_rbz, c_vbx, c_vby, c_vbz) &
+         bind(c, name="bindings_coord_h2b")
+         !! author: David A. Minton
+         !!
+         !! Implements a C-callable bindings version of heliocentric-to-barycentric coordinate conversion.
+         use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+         implicit none
+         ! Arguments
+         integer(c_int), intent(in), value :: nbody !! Number of bodies
+         real(c_double), intent(in), value :: GMcb  !! Central body G*mass (0.0 if central body is already in Gmass/rh/vh)
+         type(c_ptr), intent(in), value :: c_Gmass  !! Gravitational parameters G*m of bodies (0 for test particles)
+         type(c_ptr), intent(in), value :: c_rhx, c_rhy, c_rhz !! Heliocentric position components
+         type(c_ptr), intent(in), value :: c_vhx, c_vhy, c_vhz !! Heliocentric velocity components
+         type(c_ptr), intent(in), value :: c_rbcb, c_vbcb      !! Output barycentric position/velocity of central body (3,)
+         type(c_ptr), intent(in), value :: c_rbx, c_rby, c_rbz !! Output barycentric position components
+         type(c_ptr), intent(in), value :: c_vbx, c_vby, c_vbz !! Output barycentric velocity components
+         ! Internals
+         real(DP), dimension(:), pointer :: Gmass, rhx, rhy, rhz, vhx, vhy, vhz, rbx, rby, rbz, vbx, vby, vbz
+         real(DP), dimension(:), pointer :: rbcb, vbcb
+         real(DP) :: Gmtot, xtmp(NDIM), vtmp(NDIM)
+         integer(I4B) :: i, nb
+
+         if (c_associated(c_rbcb)) then
+            call c_f_pointer(c_rbcb, rbcb, shape=[NDIM])
+         else
+            error stop "c_rbcb is not associated"
+         end if
+         if (c_associated(c_vbcb)) then
+            call c_f_pointer(c_vbcb, vbcb, shape=[NDIM])
+         else
+            error stop "c_vbcb is not associated"
+         end if
+
+         nb = int(nbody, kind=I4B)
+         if (nb <= 0) then
+            rbcb(:) = 0.0_DP
+            vbcb(:) = 0.0_DP
+            return
+         end if
+
+         if (.not. c_associated(c_Gmass)) error stop "c_Gmass is not associated"
+         if (.not. c_associated(c_rhx))   error stop "c_rhx is not associated"
+         if (.not. c_associated(c_rhy))   error stop "c_rhy is not associated"
+         if (.not. c_associated(c_rhz))   error stop "c_rhz is not associated"
+         if (.not. c_associated(c_vhx))   error stop "c_vhx is not associated"
+         if (.not. c_associated(c_vhy))   error stop "c_vhy is not associated"
+         if (.not. c_associated(c_vhz))   error stop "c_vhz is not associated"
+         if (.not. c_associated(c_rbx))   error stop "c_rbx is not associated"
+         if (.not. c_associated(c_rby))   error stop "c_rby is not associated"
+         if (.not. c_associated(c_rbz))   error stop "c_rbz is not associated"
+         if (.not. c_associated(c_vbx))   error stop "c_vbx is not associated"
+         if (.not. c_associated(c_vby))   error stop "c_vby is not associated"
+         if (.not. c_associated(c_vbz))   error stop "c_vbz is not associated"
+
+         call c_f_pointer(c_Gmass, Gmass, shape=[nb])
+         call c_f_pointer(c_rhx, rhx, shape=[nb])
+         call c_f_pointer(c_rhy, rhy, shape=[nb])
+         call c_f_pointer(c_rhz, rhz, shape=[nb])
+         call c_f_pointer(c_vhx, vhx, shape=[nb])
+         call c_f_pointer(c_vhy, vhy, shape=[nb])
+         call c_f_pointer(c_vhz, vhz, shape=[nb])
+         call c_f_pointer(c_rbx, rbx, shape=[nb])
+         call c_f_pointer(c_rby, rby, shape=[nb])
+         call c_f_pointer(c_rbz, rbz, shape=[nb])
+         call c_f_pointer(c_vbx, vbx, shape=[nb])
+         call c_f_pointer(c_vby, vby, shape=[nb])
+         call c_f_pointer(c_vbz, vbz, shape=[nb])
+
+         Gmtot = real(GMcb, kind=DP)
+         xtmp(:) = 0.0_DP
+         vtmp(:) = 0.0_DP
+         do i = 1, nb
+            if (ieee_is_finite(Gmass(i)) .and. Gmass(i) > 0.0_DP) then
+               if (ieee_is_finite(rhx(i)) .and. ieee_is_finite(rhy(i)) .and. ieee_is_finite(rhz(i)) .and. &
+                   ieee_is_finite(vhx(i)) .and. ieee_is_finite(vhy(i)) .and. ieee_is_finite(vhz(i))) then
+                  Gmtot = Gmtot + Gmass(i)
+                  xtmp(1) = xtmp(1) + Gmass(i) * rhx(i)
+                  xtmp(2) = xtmp(2) + Gmass(i) * rhy(i)
+                  xtmp(3) = xtmp(3) + Gmass(i) * rhz(i)
+                  vtmp(1) = vtmp(1) + Gmass(i) * vhx(i)
+                  vtmp(2) = vtmp(2) + Gmass(i) * vhy(i)
+                  vtmp(3) = vtmp(3) + Gmass(i) * vhz(i)
+               end if
+            end if
+         end do
+
+         if (Gmtot > 0.0_DP) then
+            rbcb(:) = -xtmp(:) / Gmtot
+            vbcb(:) = -vtmp(:) / Gmtot
+         else
+            rbcb(:) = 0.0_DP
+            vbcb(:) = 0.0_DP
+         end if
+
+#ifdef DOCONLOC
+         do concurrent (i = 1:nb) shared(rhx, rhy, rhz, vhx, vhy, vhz, rbx, rby, rbz, vbx, vby, vbz, rbcb, vbcb)
+#else
+         do concurrent (i = 1:nb)
+#endif
+            rbx(i) = rhx(i) + rbcb(1)
+            rby(i) = rhy(i) + rbcb(2)
+            rbz(i) = rhz(i) + rbcb(3)
+            vbx(i) = vhx(i) + vbcb(1)
+            vby(i) = vhy(i) + vbcb(2)
+            vbz(i) = vhz(i) + vbcb(3)
+         end do
+
+         return
+      end subroutine bindings_coord_h2b
+
+
+      subroutine bindings_coord_b2h(nbody, c_rbcb, c_vbcb, c_rbx, c_rby, c_rbz, c_vbx, c_vby, c_vbz, &
+                                    c_rhx, c_rhy, c_rhz, c_vhx, c_vhy, c_vhz) &
+         bind(c, name="bindings_coord_b2h")
+         !! author: David A. Minton
+         !!
+         !! Implements a C-callable bindings version of barycentric-to-heliocentric coordinate conversion.
+         implicit none
+         ! Arguments
+         integer(c_int), intent(in), value :: nbody !! Number of bodies
+         type(c_ptr), intent(in), value :: c_rbcb, c_vbcb      !! Barycentric position/velocity of central body (3,)
+         type(c_ptr), intent(in), value :: c_rbx, c_rby, c_rbz !! Barycentric position components
+         type(c_ptr), intent(in), value :: c_vbx, c_vby, c_vbz !! Barycentric velocity components
+         type(c_ptr), intent(in), value :: c_rhx, c_rhy, c_rhz !! Output heliocentric position components
+         type(c_ptr), intent(in), value :: c_vhx, c_vhy, c_vhz !! Output heliocentric velocity components
+         ! Internals
+         real(DP), dimension(:), pointer :: rbx, rby, rbz, vbx, vby, vbz, rhx, rhy, rhz, vhx, vhy, vhz
+         real(DP), dimension(:), pointer :: rbcb, vbcb
+         integer(I4B) :: i, nb
+
+         nb = int(nbody, kind=I4B)
+         if (nb <= 0) return
+
+         if (.not. c_associated(c_rbcb)) error stop "c_rbcb is not associated"
+         if (.not. c_associated(c_vbcb)) error stop "c_vbcb is not associated"
+         if (.not. c_associated(c_rbx))  error stop "c_rbx is not associated"
+         if (.not. c_associated(c_rby))  error stop "c_rby is not associated"
+         if (.not. c_associated(c_rbz))  error stop "c_rbz is not associated"
+         if (.not. c_associated(c_vbx))  error stop "c_vbx is not associated"
+         if (.not. c_associated(c_vby))  error stop "c_vby is not associated"
+         if (.not. c_associated(c_vbz))  error stop "c_vbz is not associated"
+         if (.not. c_associated(c_rhx))  error stop "c_rhx is not associated"
+         if (.not. c_associated(c_rhy))  error stop "c_rhy is not associated"
+         if (.not. c_associated(c_rhz))  error stop "c_rhz is not associated"
+         if (.not. c_associated(c_vhx))  error stop "c_vhx is not associated"
+         if (.not. c_associated(c_vhy))  error stop "c_vhy is not associated"
+         if (.not. c_associated(c_vhz))  error stop "c_vhz is not associated"
+
+         call c_f_pointer(c_rbcb, rbcb, shape=[NDIM])
+         call c_f_pointer(c_vbcb, vbcb, shape=[NDIM])
+         call c_f_pointer(c_rbx, rbx, shape=[nb])
+         call c_f_pointer(c_rby, rby, shape=[nb])
+         call c_f_pointer(c_rbz, rbz, shape=[nb])
+         call c_f_pointer(c_vbx, vbx, shape=[nb])
+         call c_f_pointer(c_vby, vby, shape=[nb])
+         call c_f_pointer(c_vbz, vbz, shape=[nb])
+         call c_f_pointer(c_rhx, rhx, shape=[nb])
+         call c_f_pointer(c_rhy, rhy, shape=[nb])
+         call c_f_pointer(c_rhz, rhz, shape=[nb])
+         call c_f_pointer(c_vhx, vhx, shape=[nb])
+         call c_f_pointer(c_vhy, vhy, shape=[nb])
+         call c_f_pointer(c_vhz, vhz, shape=[nb])
+
+#ifdef DOCONLOC
+         do concurrent (i = 1:nb) shared(rbx, rby, rbz, vbx, vby, vbz, rhx, rhy, rhz, vhx, vhy, vhz, rbcb, vbcb)
+#else
+         do concurrent (i = 1:nb)
+#endif
+            rhx(i) = rbx(i) - rbcb(1)
+            rhy(i) = rby(i) - rbcb(2)
+            rhz(i) = rbz(i) - rbcb(3)
+            vhx(i) = vbx(i) - vbcb(1)
+            vhy(i) = vby(i) - vbcb(2)
+            vhz(i) = vbz(i) - vbcb(3)
+         end do
+
+         return
+      end subroutine bindings_coord_b2h
+
+
       function bindings_laplace_coefficient(alpha, s, j, n) result(ans) bind(c, name="bindings_laplace_coefficient")
          implicit none
          real(c_double),value,  intent(in) :: alpha

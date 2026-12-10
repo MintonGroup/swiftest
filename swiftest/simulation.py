@@ -2592,7 +2592,7 @@ class Simulation:
             align_to_central_body_rotation and cbname not in dsnew["name"]
         ):  # If a new central body is being added, then the rotation occurs after the two datasets are merged
             rot = init_cond.get_solar_system_body_mass_rotation(cbname, ephemerides_start_date=date, verbose=verbose)["rot"]
-            if rot is not None:
+            if rot is not None and not np.isnan(rot).any():
                 rot *= self.param["TU2S"]
                 dsnew = dsnew.rotate(pole=rot)
 
@@ -2671,6 +2671,44 @@ class Simulation:
 
         return tuple(arg_vals)
 
+    @staticmethod
+    def _f2capm(e: npt.NDArray[np.float64], f: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        """Convert true anomaly ``f`` (degrees) and eccentricity ``e`` to mean anomaly ``capm`` (degrees)."""
+        tiny = 4.0e-15
+        e_arr = np.asarray(e, dtype=np.float64)
+        f_rad = np.deg2rad(np.asarray(f, dtype=np.float64))
+        capm_rad = np.empty_like(f_rad, dtype=np.float64)
+
+        for idx in np.ndindex(f_rad.shape):
+            ei = float(e_arr[idx])
+            fi = float(f_rad[idx])
+            if ei < 0.0:
+                ei = 0.0
+            if abs(ei - 1.0) <= tiny:
+                # Parabolic orbit (Barker's equation): wrap f into (-pi, pi)
+                f_wrap = (fi + np.pi) % (2.0 * np.pi) - np.pi
+                if abs(abs(f_wrap) - np.pi) <= tiny:
+                    raise ValueError("True anomaly f = 180 deg is undefined for a parabolic orbit (e = 1).")
+                t = np.tan(0.5 * f_wrap)
+                capm_rad[idx] = t * (1.0 + t * t / 3.0)
+            elif ei < 1.0:
+                # Elliptic orbit
+                cape = np.arctan2(np.sqrt(1.0 - ei * ei) * np.sin(fi), ei + np.cos(fi))
+                if cape < 0.0:
+                    cape += 2.0 * np.pi
+                capm_rad[idx] = cape - ei * np.sin(cape)
+            else:
+                # Hyperbolic orbit: require 1 + e * cos(f) > 0 (within asymptotes)
+                if 1.0 + ei * np.cos(fi) <= tiny:
+                    raise ValueError(
+                        f"True anomaly f={np.rad2deg(fi):.6g} deg is outside the asymptote bounds for hyperbolic orbit (e={ei})."
+                    )
+                tanh_capf = np.sqrt(ei * ei - 1.0) * np.sin(fi) / (ei + np.cos(fi))
+                capf = np.arctanh(tanh_capf)
+                capm_rad[idx] = ei * np.sinh(capf) - capf
+
+        return np.rad2deg(capm_rad)
+
     def _validate_body_arguments(
         self,
         name: str | list[str] | npt.NDArray[np.str_] | None = None,
@@ -2681,6 +2719,7 @@ class Simulation:
         capom: float | list[float] | npt.NDArray[np.float_] | None = None,
         omega: float | list[float] | npt.NDArray[np.float_] | None = None,
         capm: float | list[float] | npt.NDArray[np.float_] | None = None,
+        f: float | list[float] | npt.NDArray[np.float_] | None = None,
         rh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         vh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         mass: float | list[float] | npt.NDArray[np.float_] | None = None,
@@ -2721,7 +2760,9 @@ class Simulation:
         omega : float or array-like of float, optional
             argument of periapsis for param['IN_FORM'] == "EL"
         capm : float or array-like of float, optional
-            mean anomaly for param['IN_FORM'] == "EL"
+            mean anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``f``)
+        f : float or array-like of float, optional
+            true anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``capm``)
         rh : (n,3) array-like of float, optional
             Position vector array.
         vh : (n,3) array-like of float, optional
@@ -2786,8 +2827,8 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=t)
-                except Exception as e:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from e
+                except Exception as exc:
+                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
 
             if n is None:
                 return val, len(val)
@@ -2802,8 +2843,8 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=np.float64)
-                except e:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from e
+                except Exception as exc:
+                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
                 if n is None:
                     ndims = len(val.shape)
                     if ndims > 2 or ndims == 0:
@@ -2836,8 +2877,8 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=np.float64)
-                except e:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from e
+                except Exception as exc:
+                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
                 ndims = len(val.shape)
                 if ndims != 3 or val.shape[0] != 2 or val.shape[1] != val.shape[2]:
                     raise ValueError(f"C_lm is an incorrect shape. Expected (2, l_max + 1, l_max + 1). got {val.shape} instead.")
@@ -2852,6 +2893,7 @@ class Simulation:
         capom, nbodies = input_to_array(capom, "f", nbodies)
         omega, nbodies = input_to_array(omega, "f", nbodies)
         capm, nbodies = input_to_array(capm, "f", nbodies)
+        f, nbodies = input_to_array(f, "f", nbodies)
         mass, nbodies = input_to_array(mass, "f", nbodies)
         Gmass, nbodies = input_to_array(Gmass, "f", nbodies)
         rhill, nbodies = input_to_array(rhill, "f", nbodies)
@@ -2877,8 +2919,17 @@ class Simulation:
         if mass is not None and Gmass is not None:
             raise ValueError("Cannot use mass and Gmass inputs simultaneously!")
 
+        if capm is not None and f is not None:
+            raise ValueError("Only one of mean anomaly (capm) or true anomaly (f) may be passed, but not both.")
+
         if (rh is not None or vh is not None) and (
-            a is not None or e is not None or inc is not None or capom is not None or omega is not None or capm is not None
+            a is not None
+            or e is not None
+            or inc is not None
+            or capom is not None
+            or omega is not None
+            or capm is not None
+            or f is not None
         ):
             raise ValueError("Only cartesian values or orbital elements may be passed, but not both.")
 
@@ -2901,6 +2952,7 @@ class Simulation:
         capom: float | list[float] | npt.NDArray[np.float_] | None = None,
         omega: float | list[float] | npt.NDArray[np.float_] | None = None,
         capm: float | list[float] | npt.NDArray[np.float_] | None = None,
+        f: float | list[float] | npt.NDArray[np.float_] | None = None,
         rh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         vh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         mass: float | list[float] | npt.NDArray[np.float_] | None = None,
@@ -2944,7 +2996,9 @@ class Simulation:
         omega : float or array-like of float, optional
             argument of periapsis for param['IN_FORM'] == "EL"
         capm : float or array-like of float, optional
-            mean anomaly for param['IN_FORM'] == "EL"
+            mean anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``f``)
+        f : float or array-like of float, optional
+            true anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``capm``)
         rh : (n,3) array-like of float, optional
             Position vector array.
         vh : (n,3) array-like of float, optional
@@ -3005,6 +3059,7 @@ class Simulation:
         capom = arguments["capom"]
         omega = arguments["omega"]
         capm = arguments["capm"]
+        f = arguments["f"]
         rh = arguments["rh"]
         vh = arguments["vh"]
         mass = arguments["mass"]
@@ -3041,7 +3096,9 @@ class Simulation:
                 capom = np.zeros_like(a)
             if omega is None:
                 omega = np.zeros_like(a)
-            if capm is None:
+            if f is not None:
+                capm = self._f2capm(e, f)
+            elif capm is None:
                 capm = np.zeros_like(a)
 
         if Gmass is not None:
@@ -3209,8 +3266,8 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=t)
-                except Exception as e:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from e
+                except Exception as exc:
+                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
 
             if n is None:
                 return val, len(val)
@@ -3498,7 +3555,9 @@ class Simulation:
         omega : float or array-like of float, optional
             argument of periapsis for param['IN_FORM'] == "EL"
         capm : float or array-like of float, optional
-            mean anomaly for param['IN_FORM'] == "EL"
+            mean anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``f``)
+        f : float or array-like of float, optional
+            true anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``capm``)
         rh : (n,3) array-like of float, optional
             Position vector array.
         vh : (n,3) array-like of float, optional
@@ -3849,14 +3908,19 @@ class Simulation:
             if len(invalid_names) > 0:
                 warnings.warn(f"{invalid_names} not found in the Dataset. remove_body is ignoring these names.", stacklevel=2)
         else:
-            if type(id) is int or type(id) is name:
-                id = [id]
-            invalid_ids = ", ".join([f"{i}" for i in id if i not in self.data.id.values])
+            if isinstance(id, (int, np.integer)):
+                id = [int(id)]
+            else:
+                id = [int(i) for i in id]
+            existing_ids = self.data.id.values.tolist()
+            existing_names = self.data.name.values.tolist()
+            id_to_name = dict(zip(existing_ids, existing_names, strict=True))
+            invalid_ids = ", ".join([f"{i}" for i in id if i not in id_to_name])
             if len(invalid_ids) > 0:
                 warnings.warn(
-                    f"id number(s) {invalid_ids} not found in the Dataset. remove_body is ignoring these ids.", stacklevel=2
+                    f"id number(s) {invalid_ids} not found in the Dataset. Ignoring these ids.", stacklevel=2
                 )
-            name = self.data.name.where(self.data.id == id, drop=True).values.tolist()
+            name = [id_to_name[i] for i in id if i in id_to_name]
 
         return name
 
@@ -3901,12 +3965,14 @@ class Simulation:
         self,
         name: str | list[str] | npt.NDArray[np.str_] | None = None,
         id: int | list[int] | npt.NDArray[np.int_] | None = None,
+        new_id: int | list[int] | npt.NDArray[np.int_] | None = None,
         a: float | list[float] | npt.NDArray[np.float_] | None = None,
         e: float | list[float] | npt.NDArray[np.float_] | None = None,
         inc: float | list[float] | npt.NDArray[np.float_] | None = None,
         capom: float | list[float] | npt.NDArray[np.float_] | None = None,
         omega: float | list[float] | npt.NDArray[np.float_] | None = None,
         capm: float | list[float] | npt.NDArray[np.float_] | None = None,
+        f: float | list[float] | npt.NDArray[np.float_] | None = None,
         rh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         vh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         mass: float | list[float] | npt.NDArray[np.float_] | None = None,
@@ -3951,7 +4017,9 @@ class Simulation:
         omega : float or array-like of float, optional
             argument of periapsis for param['IN_FORM'] == "EL"
         capm : float or array-like of float, optional
-            mean anomaly for param['IN_FORM'] == "EL"
+            mean anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``f``)
+        f : float or array-like of float, optional
+            true anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``capm``)
         rh : (n,3) array-like of float, optional
             Position vector array.
         vh : (n,3) array-like of float, optional
@@ -4006,16 +4074,64 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        raw_new_id = arguments.pop("new_id")
         arguments = self._validate_body_arguments(**arguments)
         name = arguments["name"]
         id = arguments["id"]
-        modnames = self._get_valid_body_list(name=name, id=id)
+
+        # If both name and id are supplied without new_id, treat name as the selector and id as the new id value(s).
+        if name is not None and id is not None and raw_new_id is None:
+            new_id_arr = np.asarray(id, dtype=np.int64)
+            selector_id = None
+        else:
+            selector_id = id
+            if raw_new_id is not None:
+                new_id_arr = np.atleast_1d(np.asarray(raw_new_id, dtype=np.int64))
+            else:
+                new_id_arr = None
+
+        modnames = self._get_valid_body_list(name=name, id=selector_id)
         if modnames is None or len(modnames) == 0:
             return
         name_str = ", ".join(modnames)
         if verbose:
             print(f"Modifying bodies: {name_str}")
         dsnew = self.data.sel(name=modnames).isel(time=[framenum])
+
+        if new_id_arr is not None:
+            if len(new_id_arr) != len(modnames):
+                raise ValueError(f"Length of new_id ({len(new_id_arr)}) must match number of bodies being modified ({len(modnames)}).")
+            if np.any(new_id_arr < 0):
+                raise ValueError("Body id values must be non-negative integers.")
+            if len(np.unique(new_id_arr)) != len(new_id_arr):
+                raise ValueError("Duplicate id values are not allowed in modify_body.")
+
+            cb_names = set()
+            if "particle_type" in self.data:
+                pt0 = self.data["particle_type"].isel(time=0) if "time" in self.data["particle_type"].dims else self.data["particle_type"]
+                cb_names = set(self.data["name"].where(pt0 == CB_TYPE_NAME, drop=True).values.tolist())
+            for bname, nid in zip(modnames, new_id_arr.tolist(), strict=True):
+                if bname in cb_names and nid != 0:
+                    raise ValueError(f"Cannot change the central body '{bname}' id away from 0.")
+                if bname not in cb_names and nid == 0:
+                    raise ValueError(f"Cannot assign id=0 to non-central body '{bname}'.")
+
+            modname_set = set(modnames)
+            unchanged_ids = {
+                int(existing_id)
+                for existing_name, existing_id in zip(self.data.name.values.tolist(), self.data.id.values.tolist(), strict=True)
+                if existing_name not in modname_set
+            }
+            collisions = sorted(set(new_id_arr.tolist()) & unchanged_ids)
+            if collisions:
+                raise ValueError(f"Cannot assign id(s) {collisions}: already in use by other bodies in the simulation.")
+
+        arguments["name"] = np.array(modnames)
+        arguments["id"] = new_id_arr
+
+        if arguments["f"] is not None:
+            e_eff = arguments["e"] if arguments["e"] is not None else dsnew["e"].isel(time=0).values
+            arguments["capm"] = self._f2capm(e_eff, arguments["f"])
 
         if self.param["YARKOVSKY"]:  # ADD FLAG TO NOT BE RAISED FOR CENTRAL BODY/SUN
             if arguments["albedo"] is None:
@@ -4065,7 +4181,7 @@ class Simulation:
 
         if any(arguments[var] is not None for var in ["rh", "vh"]):
             dsnew = dsnew.xv2el(GMcb)
-        if any(arguments[var] is not None for var in ["a", "e", "inc", "capom", "omega", "capm"]):
+        if any(arguments[var] is not None for var in ["a", "e", "inc", "capom", "omega", "capm", "f"]):
             dsnew = dsnew.el2xv(GMcb)
         if any(arguments[var] is not None for var in ["mass", "Gmass"]):
             dsnew = dsnew.xv2el(GMcb)
@@ -4149,10 +4265,11 @@ class Simulation:
             # If `name` is not a coord in either dataset, fall back to a safe outer-merge.
             self.data = xr.merge([self.data, dsnew], compat="no_conflicts", join="outer")
 
+        cb_in_dsnew = "particle_type" in dsnew and constants.CB_TYPE_NAME in dsnew["particle_type"]
         if not isinstance(self.data, SwiftestDataset):
             self.data = SwiftestDataset(self.data)
 
-        self._set_central_body(align_to_central_body_rotation, verbose=verbose)
+        self._set_central_body(align_to_central_body_rotation, cb_in_dsnew=cb_in_dsnew, verbose=verbose)
         dsnew = self._get_nvals(dsnew)
         self.data = self._get_nvals(self.data)
         self.data = self.data.sortby("id")
@@ -5152,7 +5269,12 @@ class Simulation:
 
         return
 
-    def _set_central_body(self, align_to_central_body_rotation: bool = False, **kwargs: Any):
+    def _set_central_body(
+        self,
+        align_to_central_body_rotation: bool = False,
+        cb_in_dsnew: bool = False,
+        **kwargs: Any,
+    ):
         """
         Sets the central body to be the most massive body in the dataset. Cartesian position and velocity Cartesian coordinates are rotated  If align_to_central_body_rotation is True, the rotation pole is set to the z-axis.
 
@@ -5219,16 +5341,19 @@ class Simulation:
                 recompute_el = True
                 self.data[var] = self.data[var] - cbda[var]
 
-        # If the central body origin has changed and we expect the system to be aligned with its rotation frame, then rotate the system
-        # before computing the orbital elements
+        # If a new central body was added or the central body origin changed and rotation alignment is requested,
+        # rotate the system onto the central body's spin axis and recompute orbital elements.
         if (
             align_to_central_body_rotation
-            and "rot" in cbda
-            and recompute_el
+            and (recompute_el or cb_in_dsnew)
             and "rot" in cbda
             and not np.isnan(cbda.rot.isel(time=0).values).any()
         ):
-            self.data = self.data.rotate(pole=cbda.rot.isel(time=0).values[()])
+            cb_rot = cbda.rot.isel(time=0).values
+            cb_rot_norm = np.linalg.norm(cb_rot)
+            if cb_rot_norm > 0.0 and (np.hypot(cb_rot[0], cb_rot[1]) > 1e-12 * cb_rot_norm or cb_rot[2] < 0.0):
+                self.data = self.data.rotate(pole=cb_rot)
+                recompute_el = True
 
         if recompute_el:
             self.data = self.data.xv2el()
