@@ -8,6 +8,13 @@
 ! If not, see: https://www.gnu.org/licenses. 
 
 submodule(swiftest) s_swiftest_kick
+   !$ use omp_lib, only: omp_get_max_threads, omp_get_num_threads, omp_get_thread_num
+   implicit none
+
+   integer(I8B), parameter :: OMP_PAIR_THRESHOLD = 65536_I8B
+      !! Minimum pair-interaction count required before spawning OpenMP worker threads
+   integer(I4B), parameter :: TP_TILE_SIZE = 128_I4B
+      !! L1-cache-resident Structure-of-Arrays tile length for test particle acceleration kernels
 
 contains
    module subroutine swiftest_kick_getacch_int_pl(self, param)
@@ -78,10 +85,10 @@ contains
       !! author: David A. Minton
       !!
       !! Compute direct cross (third) term heliocentric accelerations for massive bodies, with parallelization.
-      !! This is the flattened (single loop) version that uses the k_plpl interaction pair index array
+      !! This is the flattened (single loop) version that uses the k_plpl interaction pair index array.
       !!
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
-      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f9
+      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
       integer(I4B),                 intent(in)             :: npl    
          !! Number of massive bodies
@@ -98,34 +105,109 @@ contains
       real(DP),     dimension(:,:), intent(inout)          :: acc    
          !! Acceleration vector array 
       ! Internals
-      integer(I8B)                      :: k
-      real(DP), dimension(NDIM,npl) :: ahi, ahj
-      integer(I4B) :: i, j
-      real(DP)     :: rji2, rlim2
-      real(DP)     :: rx, ry, rz
+      integer(I8B) :: k
+      integer(I4B) :: i, j, nth, nthreads, tid, t, npl_pad
+      real(DP)     :: rji2, rlim, rlim2, rx, ry, rz, irij3, faci, facj
+      real(DP), dimension(:),   allocatable :: x, y, z, ax, ay, az
+      real(DP), dimension(:,:), allocatable :: axt, ayt, azt
 
-      ahi(:,:) = 0.0_DP
-      ahj(:,:) = 0.0_DP
+      if (npl <= 1_I4B .or. nplpl <= 0_I8B) return
 
-      !$omp parallel do default(private) schedule(static)&
-      !$omp shared(nplpl, k_plpl, r, Gmass, radius) &
-      !$omp lastprivate(i, j, rji2, rlim2, rx, ry, rz) &
-      !$omp reduction(+:ahi,ahj) 
-      do k = 1_I8B, nplpl
-         i = k_plpl(1, k)
-         j = k_plpl(2, k)
-         rx = r(1, j) - r(1, i) 
-         ry = r(2, j) - r(2, i) 
-         rz = r(3, j) - r(3, i) 
-         rji2 = rx**2 + ry**2 + rz**2
-         rlim2 = (radius(i) + radius(j))**2
-         if (rji2 > rlim2) call swiftest_kick_getacch_int_one_pl(rji2, rx, ry, rz, Gmass(i), Gmass(j), &
-                                 ahi(1,i), ahi(2,i), ahi(3,i), ahj(1,j), ahj(2,j), ahj(3,j))
+      allocate(x(npl), y(npl), z(npl))
+      do i = 1_I4B, npl
+         x(i) = r(1, i)
+         y(i) = r(2, i)
+         z(i) = r(3, i)
       end do
-      !$omp end parallel do 
 
-      acc(:,:) = acc(:,:) + ahi(:,:) + ahj(:,:)
+      nth = 1_I4B
+      !$ nth = omp_get_max_threads()
 
+      if (nth > 1_I4B .and. nplpl >= OMP_PAIR_THRESHOLD) then
+         npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
+         allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
+         nthreads = 1_I4B
+
+         !$omp parallel default(private) shared(npl, nplpl, nthreads, k_plpl, x, y, z, Gmass, radius, axt, ayt, azt)
+         tid = 1_I4B
+         !$ tid = omp_get_thread_num() + 1_I4B
+         !$omp single
+         !$ nthreads = omp_get_num_threads()
+         !$omp end single nowait
+         axt(1:npl, tid) = 0.0_DP
+         ayt(1:npl, tid) = 0.0_DP
+         azt(1:npl, tid) = 0.0_DP
+
+         !$omp do schedule(static)
+         do k = 1_I8B, nplpl
+            i = k_plpl(1, k)
+            j = k_plpl(2, k)
+            rx = x(j) - x(i)
+            ry = y(j) - y(i)
+            rz = z(j) - z(i)
+            rji2 = rx * rx + ry * ry + rz * rz
+            rlim = radius(i) + radius(j)
+            rlim2 = rlim * rlim
+            if (rji2 > rlim2) then
+               irij3 = 1.0_DP / (rji2 * sqrt(rji2))
+               faci = Gmass(i) * irij3
+               facj = Gmass(j) * irij3
+               axt(i, tid) = axt(i, tid) + facj * rx
+               ayt(i, tid) = ayt(i, tid) + facj * ry
+               azt(i, tid) = azt(i, tid) + facj * rz
+               axt(j, tid) = axt(j, tid) - faci * rx
+               ayt(j, tid) = ayt(j, tid) - faci * ry
+               azt(j, tid) = azt(j, tid) - faci * rz
+            end if
+         end do
+         !$omp end do
+         !$omp end parallel
+
+         do t = 1_I4B, nthreads
+            do i = 1_I4B, npl
+               acc(1, i) = acc(1, i) + axt(i, t)
+               acc(2, i) = acc(2, i) + ayt(i, t)
+               acc(3, i) = acc(3, i) + azt(i, t)
+            end do
+         end do
+         deallocate(axt, ayt, azt)
+      else
+         allocate(ax(npl), ay(npl), az(npl))
+         ax(1:npl) = 0.0_DP
+         ay(1:npl) = 0.0_DP
+         az(1:npl) = 0.0_DP
+
+         do k = 1_I8B, nplpl
+            i = k_plpl(1, k)
+            j = k_plpl(2, k)
+            rx = x(j) - x(i)
+            ry = y(j) - y(i)
+            rz = z(j) - z(i)
+            rji2 = rx * rx + ry * ry + rz * rz
+            rlim = radius(i) + radius(j)
+            rlim2 = rlim * rlim
+            if (rji2 > rlim2) then
+               irij3 = 1.0_DP / (rji2 * sqrt(rji2))
+               faci = Gmass(i) * irij3
+               facj = Gmass(j) * irij3
+               ax(i) = ax(i) + facj * rx
+               ay(i) = ay(i) + facj * ry
+               az(i) = az(i) + facj * rz
+               ax(j) = ax(j) - faci * rx
+               ay(j) = ay(j) - faci * ry
+               az(j) = az(j) - faci * rz
+            end if
+         end do
+
+         do i = 1_I4B, npl
+            acc(1, i) = acc(1, i) + ax(i)
+            acc(2, i) = acc(2, i) + ay(i)
+            acc(3, i) = acc(3, i) + az(i)
+         end do
+         deallocate(ax, ay, az)
+      end if
+
+      deallocate(x, y, z)
       return
    end subroutine swiftest_kick_getacch_int_all_flat_rad_pl
 
@@ -134,10 +216,10 @@ contains
       !! author: David A. Minton
       !!
       !! Compute direct cross (third) term heliocentric accelerations for massive bodies, with parallelization.
-      !! This is the flattened (single loop) version that uses the k_plpl interaction pair index array
+      !! This is the flattened (single loop) version that uses the k_plpl interaction pair index array.
       !!
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
-      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f9
+      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
       integer(I4B),                 intent(in)             :: npl    
          !! Number of massive bodies
@@ -152,33 +234,101 @@ contains
       real(DP),     dimension(:,:), intent(inout)          :: acc    
          !! Acceleration vector array 
       ! Internals
-      integer(I8B)                      :: k
-      real(DP), dimension(NDIM,npl) :: ahi, ahj
-      integer(I4B) :: i, j
-      real(DP)     :: rji2
-      real(DP)     :: rx, ry, rz
+      integer(I8B) :: k
+      integer(I4B) :: i, j, nth, nthreads, tid, t, npl_pad
+      real(DP)     :: rji2, rx, ry, rz, irij3, faci, facj
+      real(DP), dimension(:),   allocatable :: x, y, z, ax, ay, az
+      real(DP), dimension(:,:), allocatable :: axt, ayt, azt
 
-      ahi(:,:) = 0.0_DP
-      ahj(:,:) = 0.0_DP
+      if (npl <= 1_I4B .or. nplpl <= 0_I8B) return
 
-      !$omp parallel do default(private) schedule(static)&
-      !$omp shared(nplpl, k_plpl, r, Gmass) &
-      !$omp lastprivate(i, j, rji2, rx, ry, rz) &
-      !$omp reduction(+:ahi,ahj) 
-      do k = 1_I8B, nplpl
-         i = k_plpl(1, k)
-         j = k_plpl(2, k)
-         rx = r(1, j) - r(1, i) 
-         ry = r(2, j) - r(2, i) 
-         rz = r(3, j) - r(3, i) 
-         rji2 = rx**2 + ry**2 + rz**2
-         call swiftest_kick_getacch_int_one_pl(rji2, rx, ry, rz, Gmass(i), Gmass(j), &
-                                       ahi(1,i), ahi(2,i), ahi(3,i), ahj(1,j), ahj(2,j), ahj(3,j))
+      allocate(x(npl), y(npl), z(npl))
+      do i = 1_I4B, npl
+         x(i) = r(1, i)
+         y(i) = r(2, i)
+         z(i) = r(3, i)
       end do
-      !$omp end parallel do
-     
-      acc(:,:) = acc(:,:) + ahi(:,:) + ahj(:,:)
 
+      nth = 1_I4B
+      !$ nth = omp_get_max_threads()
+
+      if (nth > 1_I4B .and. nplpl >= OMP_PAIR_THRESHOLD) then
+         npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
+         allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
+         nthreads = 1_I4B
+
+         !$omp parallel default(private) shared(npl, nplpl, nthreads, k_plpl, x, y, z, Gmass, axt, ayt, azt)
+         tid = 1_I4B
+         !$ tid = omp_get_thread_num() + 1_I4B
+         !$omp single
+         !$ nthreads = omp_get_num_threads()
+         !$omp end single nowait
+         axt(1:npl, tid) = 0.0_DP
+         ayt(1:npl, tid) = 0.0_DP
+         azt(1:npl, tid) = 0.0_DP
+
+         !$omp do schedule(static)
+         do k = 1_I8B, nplpl
+            i = k_plpl(1, k)
+            j = k_plpl(2, k)
+            rx = x(j) - x(i)
+            ry = y(j) - y(i)
+            rz = z(j) - z(i)
+            rji2 = rx * rx + ry * ry + rz * rz
+            irij3 = 1.0_DP / (rji2 * sqrt(rji2))
+            faci = Gmass(i) * irij3
+            facj = Gmass(j) * irij3
+            axt(i, tid) = axt(i, tid) + facj * rx
+            ayt(i, tid) = ayt(i, tid) + facj * ry
+            azt(i, tid) = azt(i, tid) + facj * rz
+            axt(j, tid) = axt(j, tid) - faci * rx
+            ayt(j, tid) = ayt(j, tid) - faci * ry
+            azt(j, tid) = azt(j, tid) - faci * rz
+         end do
+         !$omp end do
+         !$omp end parallel
+
+         do t = 1_I4B, nthreads
+            do i = 1_I4B, npl
+               acc(1, i) = acc(1, i) + axt(i, t)
+               acc(2, i) = acc(2, i) + ayt(i, t)
+               acc(3, i) = acc(3, i) + azt(i, t)
+            end do
+         end do
+         deallocate(axt, ayt, azt)
+      else
+         allocate(ax(npl), ay(npl), az(npl))
+         ax(1:npl) = 0.0_DP
+         ay(1:npl) = 0.0_DP
+         az(1:npl) = 0.0_DP
+
+         do k = 1_I8B, nplpl
+            i = k_plpl(1, k)
+            j = k_plpl(2, k)
+            rx = x(j) - x(i)
+            ry = y(j) - y(i)
+            rz = z(j) - z(i)
+            rji2 = rx * rx + ry * ry + rz * rz
+            irij3 = 1.0_DP / (rji2 * sqrt(rji2))
+            faci = Gmass(i) * irij3
+            facj = Gmass(j) * irij3
+            ax(i) = ax(i) + facj * rx
+            ay(i) = ay(i) + facj * ry
+            az(i) = az(i) + facj * rz
+            ax(j) = ax(j) - faci * rx
+            ay(j) = ay(j) - faci * ry
+            az(j) = az(j) - faci * rz
+         end do
+
+         do i = 1_I4B, npl
+            acc(1, i) = acc(1, i) + ax(i)
+            acc(2, i) = acc(2, i) + ay(i)
+            acc(3, i) = acc(3, i) + az(i)
+         end do
+         deallocate(ax, ay, az)
+      end if
+
+      deallocate(x, y, z)
       return
    end subroutine swiftest_kick_getacch_int_all_flat_norad_pl
 
@@ -186,11 +336,12 @@ contains
    module subroutine swiftest_kick_getacch_int_all_tri_rad_pl(npl, nplm, r, Gmass, radius, acc)
       !! author: David A. Minton
       !!
-      !! Compute direct cross (third) term heliocentric accelerations for massive bodies, with parallelization.
-      !! This is the upper triangular matrix (double loop) version.
+      !! Compute direct cross (third) term heliocentric accelerations for massive bodies using
+      !! Structure-of-Arrays (SoA) layout, Newton's 3rd Law pair symmetry, branchless SIMD inner loops,
+      !! and lock-free thread-private OpenMP accumulation.
       !!
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
-      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f9
+      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
       integer(I4B),                 intent(in)             :: npl    
          !! Total number of massive bodies
@@ -205,95 +356,135 @@ contains
       real(DP),     dimension(:,:), intent(inout)          :: acc    
          !! Acceleration vector array 
       ! Internals
-      integer(I4B) :: i, j, nplt
-      real(DP)     :: rji2, rlim2, fac, rx, ry, rz
-      real(DP), dimension(NDIM,npl) :: ahi, ahj
-      logical :: lmtiny
+      integer(I4B) :: i, j, nth, nthreads, tid, t, npl_pad
+      integer(I8B) :: npairs
+      real(DP)     :: xi, yi, zi, gmi, radi, axi, ayi, azi
+      real(DP)     :: rx, ry, rz, rji2, rlim, rlim2, r2_safe, irij3, faci, facj
+      real(DP), dimension(:),   allocatable :: x, y, z, ax, ay, az
+      real(DP), dimension(:,:), allocatable :: axt, ayt, azt
 
-      nplt = npl - nplm
-      lmtiny = (nplt > nplm)
+      if (npl <= 1_I4B .or. nplm <= 0_I4B) return
 
-      if (lmtiny) then
-         ahi(:,:) = 0.0_DP
-         ahj(:,:) = 0.0_DP
-         !$omp parallel do default(private) schedule(static)&
-         !$omp shared(npl, nplm, r, Gmass, radius) &
-         !$omp reduction(+:ahi,ahj)
-         do i = 1, nplm
-#ifdef DOCONLOC
-            do concurrent(j = i+1:npl) shared(i,r,radius,ahi,ahj,Gmass) local(rx,ry,rz,rji2,rlim2)
-#else
-            do concurrent(j = i+1:npl)
-#endif
-               rx = r(1, j) - r(1, i) 
-               ry = r(2, j) - r(2, i) 
-               rz = r(3, j) - r(3, i) 
-               rji2 = rx**2 + ry**2 + rz**2
-               rlim2 = (radius(i) + radius(j))**2
-               if (rji2 > rlim2) call swiftest_kick_getacch_int_one_pl(rji2, rx, ry, rz, Gmass(i), Gmass(j), &
-                                          ahi(1,i), ahi(2,i), ahi(3,i), ahj(1,j), ahj(2,j), ahj(3,j))
+      npairs = int(nplm, I8B) * int(npl - nplm, I8B) + int(nplm, I8B) * int(nplm - 1_I4B, I8B) / 2_I8B
+      if (npairs <= 0_I8B) return
+
+      allocate(x(npl), y(npl), z(npl))
+      do i = 1_I4B, npl
+         x(i) = r(1, i)
+         y(i) = r(2, i)
+         z(i) = r(3, i)
+      end do
+
+      nth = 1_I4B
+      !$ nth = omp_get_max_threads()
+
+      if (nth > 1_I4B .and. npairs >= OMP_PAIR_THRESHOLD) then
+         npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
+         allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
+         nthreads = 1_I4B
+
+         !$omp parallel default(private) shared(npl, nplm, nthreads, x, y, z, Gmass, radius, axt, ayt, azt)
+         tid = 1_I4B
+         !$ tid = omp_get_thread_num() + 1_I4B
+         !$omp single
+         !$ nthreads = omp_get_num_threads()
+         !$omp end single nowait
+         axt(1:npl, tid) = 0.0_DP
+         ayt(1:npl, tid) = 0.0_DP
+         azt(1:npl, tid) = 0.0_DP
+
+         !$omp do schedule(static, 1)
+         do i = 1_I4B, nplm
+            xi = x(i)
+            yi = y(i)
+            zi = z(i)
+            gmi = Gmass(i)
+            radi = radius(i)
+            axi = 0.0_DP
+            ayi = 0.0_DP
+            azi = 0.0_DP
+            !$omp simd reduction(+:axi,ayi,azi)
+            do j = i + 1_I4B, npl
+               rx = x(j) - xi
+               ry = y(j) - yi
+               rz = z(j) - zi
+               rji2 = rx * rx + ry * ry + rz * rz
+               rlim = radi + radius(j)
+               rlim2 = rlim * rlim
+               r2_safe = merge(rji2, 1.0_DP, rji2 > rlim2)
+               irij3 = merge(1.0_DP / (r2_safe * sqrt(r2_safe)), 0.0_DP, rji2 > rlim2)
+               facj = Gmass(j) * irij3
+               faci = gmi * irij3
+               axi = axi + facj * rx
+               ayi = ayi + facj * ry
+               azi = azi + facj * rz
+               axt(j, tid) = axt(j, tid) - faci * rx
+               ayt(j, tid) = ayt(j, tid) - faci * ry
+               azt(j, tid) = azt(j, tid) - faci * rz
+            end do
+            axt(i, tid) = axt(i, tid) + axi
+            ayt(i, tid) = ayt(i, tid) + ayi
+            azt(i, tid) = azt(i, tid) + azi
+         end do
+         !$omp end do
+         !$omp end parallel
+
+         do t = 1_I4B, nthreads
+            do i = 1_I4B, npl
+               acc(1, i) = acc(1, i) + axt(i, t)
+               acc(2, i) = acc(2, i) + ayt(i, t)
+               acc(3, i) = acc(3, i) + azt(i, t)
             end do
          end do
-         !$omp end parallel do
-#ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(acc,ahi,ahj)
-#else
-         do concurrent(i = 1:npl)
-#endif
-            acc(:,i) = acc(:,i) + ahi(:,i) + ahj(:,i)
-         end do
-      else 
-         !$omp parallel do default(private) schedule(static)&
-         !$omp shared(npl, nplm, r, Gmass, radius, acc)
-         do i = 1, nplm
-#ifdef DOCONLOC
-            do concurrent(j = 1:npl, i/=j) shared(i,r,radius,Gmass,acc) local(rx,ry,rz,rji2,rlim2,fac)
-#else
-            do concurrent(j = 1:npl, i/=j)
-#endif
-               rx = r(1,j) - r(1,i)
-               ry = r(2,j) - r(2,i)
-               rz = r(3,j) - r(3,i)
-               rji2 = rx**2 + ry**2 + rz**2
-               rlim2 = (radius(i) + radius(j))**2
-               if (rji2 > rlim2)  then
-                  fac = Gmass(j) / (rji2 * sqrt(rji2))
-                  acc(1,i) = acc(1,i) + fac * rx
-                  acc(2,i) = acc(2,i) + fac * ry
-                  acc(3,i) = acc(3,i) + fac * rz
-               end if
-            end do
-         end do
-         !$omp end parallel do
+         deallocate(axt, ayt, azt)
+      else
+         allocate(ax(npl), ay(npl), az(npl))
+         ax(1:npl) = 0.0_DP
+         ay(1:npl) = 0.0_DP
+         az(1:npl) = 0.0_DP
 
-         if (nplt > 0) then
-            !$omp parallel do default(private) schedule(static)&
-            !$omp shared(npl, nplm, r, Gmass, radius, acc)
-            do i = nplm+1,npl
-#ifdef DOCONLOC
-               do concurrent(j = 1:nplm) shared(i,r,radius,Gmass,acc) local(rx,ry,rz,rji2,rlim2,fac)
-#else
-               do concurrent(j = 1:nplm)
-#endif
-                  rx = r(1,j) - r(1,i)
-                  ry = r(2,j) - r(2,i)
-                  rz = r(3,j) - r(3,i)
-                  rji2 = rx**2 + ry**2 + rz**2
-                  rlim2 = (radius(i) + radius(j))**2
-                  if (rji2 > rlim2)  then
-                     fac = Gmass(j) / (rji2 * sqrt(rji2))
-                     acc(1,i) = acc(1,i) + fac * rx
-                     acc(2,i) = acc(2,i) + fac * ry
-                     acc(3,i) = acc(3,i) + fac * rz
-                  end if
-               end do
+         do i = 1_I4B, nplm
+            xi = x(i)
+            yi = y(i)
+            zi = z(i)
+            gmi = Gmass(i)
+            radi = radius(i)
+            axi = 0.0_DP
+            ayi = 0.0_DP
+            azi = 0.0_DP
+            !$omp simd reduction(+:axi,ayi,azi)
+            do j = i + 1_I4B, npl
+               rx = x(j) - xi
+               ry = y(j) - yi
+               rz = z(j) - zi
+               rji2 = rx * rx + ry * ry + rz * rz
+               rlim = radi + radius(j)
+               rlim2 = rlim * rlim
+               r2_safe = merge(rji2, 1.0_DP, rji2 > rlim2)
+               irij3 = merge(1.0_DP / (r2_safe * sqrt(r2_safe)), 0.0_DP, rji2 > rlim2)
+               facj = Gmass(j) * irij3
+               faci = gmi * irij3
+               axi = axi + facj * rx
+               ayi = ayi + facj * ry
+               azi = azi + facj * rz
+               ax(j) = ax(j) - faci * rx
+               ay(j) = ay(j) - faci * ry
+               az(j) = az(j) - faci * rz
             end do
-            !$omp end parallel do
-         end if
+            ax(i) = ax(i) + axi
+            ay(i) = ay(i) + ayi
+            az(i) = az(i) + azi
+         end do
 
+         do i = 1_I4B, npl
+            acc(1, i) = acc(1, i) + ax(i)
+            acc(2, i) = acc(2, i) + ay(i)
+            acc(3, i) = acc(3, i) + az(i)
+         end do
+         deallocate(ax, ay, az)
       end if
 
-
+      deallocate(x, y, z)
       return
    end subroutine swiftest_kick_getacch_int_all_tri_rad_pl
 
@@ -301,11 +492,12 @@ contains
    module subroutine swiftest_kick_getacch_int_all_tri_norad_pl(npl, nplm, r, Gmass, acc)
       !! author: David A. Minton
       !!
-      !! Compute direct cross (third) term heliocentric accelerations for massive bodies, with parallelization.
-      !! This is the upper triangular matrix (double loop) version.
+      !! Compute direct cross (third) term heliocentric accelerations for massive bodies without
+      !! minimum-radius cutoff, using Structure-of-Arrays (SoA) layout, Newton's 3rd Law pair
+      !! symmetry, SIMD inner loops, and lock-free thread-private OpenMP accumulation.
       !!
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
-      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f9
+      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
       integer(I4B),                 intent(in)             :: npl    
          !! Total number of massive bodies
@@ -318,87 +510,127 @@ contains
       real(DP),     dimension(:,:), intent(inout)          :: acc    
          !! Acceleration vector array 
       ! Internals
-      integer(I4B) :: i, j, nplt
-      real(DP)     :: rji2, fac, rx, ry, rz
-      real(DP), dimension(NDIM,npl) :: ahi, ahj
-      logical :: lmtiny
+      integer(I4B) :: i, j, nth, nthreads, tid, t, npl_pad
+      integer(I8B) :: npairs
+      real(DP)     :: xi, yi, zi, gmi, axi, ayi, azi
+      real(DP)     :: rx, ry, rz, rji2, irij3, faci, facj
+      real(DP), dimension(:),   allocatable :: x, y, z, ax, ay, az
+      real(DP), dimension(:,:), allocatable :: axt, ayt, azt
 
-      nplt = npl - nplm
-      lmtiny = (nplt > nplm)
+      if (npl <= 1_I4B .or. nplm <= 0_I4B) return
 
-      if (lmtiny) then
-         ahi(:,:) = 0.0_DP
-         ahj(:,:) = 0.0_DP
-         !$omp parallel do default(private) schedule(static)&
-         !$omp shared(npl, nplm, r, Gmass) &
-         !$omp reduction(+:ahi,ahj)
-         do i = 1, nplm
-#ifdef DOCONLOC
-            do concurrent(j = i+1:npl) shared(i,r,Gmass,ahi,ahj) local(rx,ry,rz,rji2)
-#else
-            do concurrent(j = i+1:npl)
-#endif
-               rx = r(1, j) - r(1, i) 
-               ry = r(2, j) - r(2, i) 
-               rz = r(3, j) - r(3, i) 
-               rji2 = rx**2 + ry**2 + rz**2
-               call swiftest_kick_getacch_int_one_pl(rji2, rx, ry, rz, Gmass(i), Gmass(j), &
-                                          ahi(1,i), ahi(2,i), ahi(3,i), ahj(1,j), ahj(2,j), ahj(3,j))
+      npairs = int(nplm, I8B) * int(npl - nplm, I8B) + int(nplm, I8B) * int(nplm - 1_I4B, I8B) / 2_I8B
+      if (npairs <= 0_I8B) return
+
+      allocate(x(npl), y(npl), z(npl))
+      do i = 1_I4B, npl
+         x(i) = r(1, i)
+         y(i) = r(2, i)
+         z(i) = r(3, i)
+      end do
+
+      nth = 1_I4B
+      !$ nth = omp_get_max_threads()
+
+      if (nth > 1_I4B .and. npairs >= OMP_PAIR_THRESHOLD) then
+         npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
+         allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
+         nthreads = 1_I4B
+
+         !$omp parallel default(private) shared(npl, nplm, nthreads, x, y, z, Gmass, axt, ayt, azt)
+         tid = 1_I4B
+         !$ tid = omp_get_thread_num() + 1_I4B
+         !$omp single
+         !$ nthreads = omp_get_num_threads()
+         !$omp end single nowait
+         axt(1:npl, tid) = 0.0_DP
+         ayt(1:npl, tid) = 0.0_DP
+         azt(1:npl, tid) = 0.0_DP
+
+         !$omp do schedule(static, 1)
+         do i = 1_I4B, nplm
+            xi = x(i)
+            yi = y(i)
+            zi = z(i)
+            gmi = Gmass(i)
+            axi = 0.0_DP
+            ayi = 0.0_DP
+            azi = 0.0_DP
+            !$omp simd reduction(+:axi,ayi,azi)
+            do j = i + 1_I4B, npl
+               rx = x(j) - xi
+               ry = y(j) - yi
+               rz = z(j) - zi
+               rji2 = rx * rx + ry * ry + rz * rz
+               irij3 = 1.0_DP / (rji2 * sqrt(rji2))
+               facj = Gmass(j) * irij3
+               faci = gmi * irij3
+               axi = axi + facj * rx
+               ayi = ayi + facj * ry
+               azi = azi + facj * rz
+               axt(j, tid) = axt(j, tid) - faci * rx
+               ayt(j, tid) = ayt(j, tid) - faci * ry
+               azt(j, tid) = azt(j, tid) - faci * rz
+            end do
+            axt(i, tid) = axt(i, tid) + axi
+            ayt(i, tid) = ayt(i, tid) + ayi
+            azt(i, tid) = azt(i, tid) + azi
+         end do
+         !$omp end do
+         !$omp end parallel
+
+         do t = 1_I4B, nthreads
+            do i = 1_I4B, npl
+               acc(1, i) = acc(1, i) + axt(i, t)
+               acc(2, i) = acc(2, i) + ayt(i, t)
+               acc(3, i) = acc(3, i) + azt(i, t)
             end do
          end do
-         !$omp end parallel do
-#ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(acc,ahi,ahj)
-#else
-         do concurrent(i = 1:npl)
-#endif
-            acc(:,i) = acc(:,i) + ahi(:,i) + ahj(:,i)
-         end do
-      else 
-         !$omp parallel do default(private) schedule(static)&
-         !$omp shared(npl, nplm, r, Gmass, acc)
-         do i = 1, nplm
-#ifdef DOCONLOC
-            do concurrent(j = 1:npl, j/=i) shared(i,r,Gmass, acc) local(rx,ry,rz,rji2,fac)
-#else
-            do concurrent(j = 1:npl, j/=i)
-#endif
-               rx = r(1,j) - r(1,i)
-               ry = r(2,j) - r(2,i)
-               rz = r(3,j) - r(3,i)
-               rji2 = rx**2 + ry**2 + rz**2
-               fac = Gmass(j) / (rji2 * sqrt(rji2))
-               acc(1,i) = acc(1,i) + fac * rx
-               acc(2,i) = acc(2,i) + fac * ry
-               acc(3,i) = acc(3,i) + fac * rz
-            end do
-         end do
-         !$omp end parallel do
+         deallocate(axt, ayt, azt)
+      else
+         allocate(ax(npl), ay(npl), az(npl))
+         ax(1:npl) = 0.0_DP
+         ay(1:npl) = 0.0_DP
+         az(1:npl) = 0.0_DP
 
-         if (nplt > 0) then
-            !$omp parallel do default(private) schedule(static)&
-            !$omp shared(npl, nplm, r, Gmass, acc)
-            do i = nplm+1,npl
-#ifdef DOCONLOC
-               do concurrent(j = 1:nplm) shared(i,r,Gmass,acc) local(rx,ry,rz,rji2,fac)
-#else
-               do concurrent(j = 1:nplm)
-#endif
-                  rx = r(1,j) - r(1,i)
-                  ry = r(2,j) - r(2,i)
-                  rz = r(3,j) - r(3,i)
-                  rji2 = rx**2 + ry**2 + rz**2
-                  fac = Gmass(j) / (rji2 * sqrt(rji2))
-                  acc(1,i) = acc(1,i) + fac * rx
-                  acc(2,i) = acc(2,i) + fac * ry
-                  acc(3,i) = acc(3,i) + fac * rz
-               end do
+         do i = 1_I4B, nplm
+            xi = x(i)
+            yi = y(i)
+            zi = z(i)
+            gmi = Gmass(i)
+            axi = 0.0_DP
+            ayi = 0.0_DP
+            azi = 0.0_DP
+            !$omp simd reduction(+:axi,ayi,azi)
+            do j = i + 1_I4B, npl
+               rx = x(j) - xi
+               ry = y(j) - yi
+               rz = z(j) - zi
+               rji2 = rx * rx + ry * ry + rz * rz
+               irij3 = 1.0_DP / (rji2 * sqrt(rji2))
+               facj = Gmass(j) * irij3
+               faci = gmi * irij3
+               axi = axi + facj * rx
+               ayi = ayi + facj * ry
+               azi = azi + facj * rz
+               ax(j) = ax(j) - faci * rx
+               ay(j) = ay(j) - faci * ry
+               az(j) = az(j) - faci * rz
             end do
-            !$omp end parallel do
-         end if
+            ax(i) = ax(i) + axi
+            ay(i) = ay(i) + ayi
+            az(i) = az(i) + azi
+         end do
 
+         do i = 1_I4B, npl
+            acc(1, i) = acc(1, i) + ax(i)
+            acc(2, i) = acc(2, i) + ay(i)
+            acc(3, i) = acc(3, i) + az(i)
+         end do
+         deallocate(ax, ay, az)
       end if
 
+      deallocate(x, y, z)
       return
    end subroutine swiftest_kick_getacch_int_all_tri_norad_pl
 
@@ -406,10 +638,12 @@ contains
    module subroutine swiftest_kick_getacch_int_all_tp(ntp, npl, rtp, rpl, GMpl, lmask, acc)
       !! author: David A. Minton
       !!
-      !! Compute direct cross (third) term heliocentric accelerations of test particles by massive bodies with parallelisim
+      !! Compute direct cross (third) term heliocentric accelerations of test particles by massive bodies
+      !! using L1-resident Structure-of-Arrays (SoA) tiling, unit-stride SIMD over active test particles,
+      !! and lock-free shared writes to disjoint test-particle acceleration tiles.
       !!
       !! Adapted from Hal Levison's Swift routine getacch_ah3_tp.f
-      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int_tp.f99
+      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int_tp.f90
       implicit none
       integer(I4B),                 intent(in)    :: ntp    
          !! Number of test particles
@@ -426,30 +660,108 @@ contains
       real(DP),     dimension(:,:), intent(inout) :: acc    
          !! Acceleration vector array 
       ! Internals
-      real(DP)     :: rji2
-      real(DP)     :: rx, ry, rz
-      integer(I4B) :: i, j
+      integer(I4B) :: ibeg, iend, i, j, k, nb, nth
+      integer(I8B) :: nwork
+      integer(I4B), dimension(TP_TILE_SIZE) :: idx
+      real(DP),     dimension(TP_TILE_SIZE) :: tx, ty, tz, ax, ay, az
+      real(DP)     :: px, py, pz, gm, rx, ry, rz, rji2, fac
 
-      !$omp parallel do default(private) schedule(static)&
-      !$omp shared(npl, ntp, lmask, rtp, rpl, GMpl) &
-      !$omp reduction(+:acc)
-      do i = 1, ntp
-         if (lmask(i)) then
-#ifdef DOCONLOC
-            do concurrent (j = 1:npl) shared(rtp,rpl,GMpl,acc) local(rx,ry,rz,rji2)
-#else
-            do concurrent (j = 1:npl)
-#endif
-               rx = rtp(1, i) - rpl(1, j)
-               ry = rtp(2, i) - rpl(2, j)
-               rz = rtp(3, i) - rpl(3, j)
-               rji2 = rx**2 + ry**2 + rz**2
-               call swiftest_kick_getacch_int_one_tp(rji2, rx, ry, rz, GMpl(j), acc(1,i), acc(2,i), acc(3,i))
+      if (ntp <= 0_I4B .or. npl <= 0_I4B) return
+
+      nwork = int(ntp, I8B) * int(npl, I8B)
+      nth = 1_I4B
+      !$ nth = omp_get_max_threads()
+
+      if (nth > 1_I4B .and. nwork >= OMP_PAIR_THRESHOLD) then
+         !$omp parallel do default(private) schedule(static) shared(ntp, npl, rtp, rpl, GMpl, lmask, acc)
+         do ibeg = 1_I4B, ntp, TP_TILE_SIZE
+            iend = min(ibeg + TP_TILE_SIZE - 1_I4B, ntp)
+            nb = 0_I4B
+            do i = ibeg, iend
+               if (lmask(i)) then
+                  nb = nb + 1_I4B
+                  idx(nb) = i
+                  tx(nb) = rtp(1, i)
+                  ty(nb) = rtp(2, i)
+                  tz(nb) = rtp(3, i)
+                  ax(nb) = 0.0_DP
+                  ay(nb) = 0.0_DP
+                  az(nb) = 0.0_DP
+               end if
             end do
-         end if
-      end do
-      !$omp end parallel do
-      
+            if (nb == 0_I4B) cycle
+
+            do j = 1_I4B, npl
+               px = rpl(1, j)
+               py = rpl(2, j)
+               pz = rpl(3, j)
+               gm = GMpl(j)
+               !$omp simd
+               do k = 1_I4B, nb
+                  rx = tx(k) - px
+                  ry = ty(k) - py
+                  rz = tz(k) - pz
+                  rji2 = rx * rx + ry * ry + rz * rz
+                  fac = gm / (rji2 * sqrt(rji2))
+                  ax(k) = ax(k) - fac * rx
+                  ay(k) = ay(k) - fac * ry
+                  az(k) = az(k) - fac * rz
+               end do
+            end do
+
+            do k = 1_I4B, nb
+               i = idx(k)
+               acc(1, i) = acc(1, i) + ax(k)
+               acc(2, i) = acc(2, i) + ay(k)
+               acc(3, i) = acc(3, i) + az(k)
+            end do
+         end do
+         !$omp end parallel do
+      else
+         do ibeg = 1_I4B, ntp, TP_TILE_SIZE
+            iend = min(ibeg + TP_TILE_SIZE - 1_I4B, ntp)
+            nb = 0_I4B
+            do i = ibeg, iend
+               if (lmask(i)) then
+                  nb = nb + 1_I4B
+                  idx(nb) = i
+                  tx(nb) = rtp(1, i)
+                  ty(nb) = rtp(2, i)
+                  tz(nb) = rtp(3, i)
+                  ax(nb) = 0.0_DP
+                  ay(nb) = 0.0_DP
+                  az(nb) = 0.0_DP
+               end if
+            end do
+            if (nb == 0_I4B) cycle
+
+            do j = 1_I4B, npl
+               px = rpl(1, j)
+               py = rpl(2, j)
+               pz = rpl(3, j)
+               gm = GMpl(j)
+               !$omp simd
+               do k = 1_I4B, nb
+                  rx = tx(k) - px
+                  ry = ty(k) - py
+                  rz = tz(k) - pz
+                  rji2 = rx * rx + ry * ry + rz * rz
+                  fac = gm / (rji2 * sqrt(rji2))
+                  ax(k) = ax(k) - fac * rx
+                  ay(k) = ay(k) - fac * ry
+                  az(k) = az(k) - fac * rz
+               end do
+            end do
+
+            do k = 1_I4B, nb
+               i = idx(k)
+               acc(1, i) = acc(1, i) + ax(k)
+               acc(2, i) = acc(2, i) + ay(k)
+               acc(3, i) = acc(3, i) + az(k)
+            end do
+         end do
+      end if
+
       return
    end subroutine swiftest_kick_getacch_int_all_tp
 
@@ -460,7 +772,7 @@ contains
       !! Compute direct cross (third) term heliocentric accelerations for a single pair of massive bodies
       !!
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
-      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f9
+      !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
       real(DP), intent(in)  :: rji2            
          !! Square of distance between the two bodies
@@ -510,7 +822,7 @@ contains
       ! Internals
       real(DP) :: fac
 
-      fac = GMpl / (rji2*sqrt(rji2))
+      fac = GMpl / (rji2 * sqrt(rji2))
       ax = ax - fac * xr
       ay = ay - fac * yr
       az = az - fac * zr
