@@ -1,0 +1,36 @@
+name: lint_and_typecheck
+
+# Fast static analysis checks (Ruff lint + mypy type check) so Python issues are caught in seconds
+# without waiting for the multi-platform compiled wheel matrix.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: lint-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Ruff & Mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install ruff and mypy
+        run: python -m pip install --upgrade ruff mypy
+
+      - name: Run ruff lint check
+        run: ruff check swiftest tests
+
+      - name: Run mypy type check
+        run: mypy swiftest

@@ -23,7 +23,7 @@ None.
 Output
 ------
 inital_conditions.png : A .png file depicting the simulation initial configuration.
-init_cond.nc          : A NetCDF file containing the initial conditions for the simulation.
+init_cond.swiftest/   : An Apache Arrow IPC dataset directory containing the initial conditions for the simulation.
 param.in              : An ASCII file containing the parameters for the simulation.
 """
 

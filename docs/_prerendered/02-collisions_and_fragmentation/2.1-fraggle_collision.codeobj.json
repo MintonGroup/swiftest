@@ -1,0 +1,1896 @@
+{
+ "a_f": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "ak.to_numpy": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "to_numpy"
+  }
+ ],
+ "ax": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes"
+  }
+ ],
+ "ax.grid": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.grid"
+  }
+ ],
+ "ax.legend": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.legend"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.legend"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.legend"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.legend"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.legend"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.legend"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.legend"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.legend"
+  }
+ ],
+ "ax.loglog": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.loglog"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.loglog"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.loglog"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.loglog"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.loglog"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.loglog"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.loglog"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.loglog"
+  }
+ ],
+ "ax.scatter": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.scatter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.scatter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.scatter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.scatter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.scatter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.scatter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.scatter"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.scatter"
+  }
+ ],
+ "ax.set_aspect": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.set_aspect"
+  }
+ ],
+ "ax.set_title": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_title"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_title"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.set_title"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.set_title"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.set_title"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.set_title"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.set_title"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.set_title"
+  }
+ ],
+ "ax.set_xlabel": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.set_xlabel"
+  }
+ ],
+ "ax.set_ylabel": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.set_ylabel"
+  }
+ ],
+ "axes": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "body_gmass": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "list"
+  }
+ ],
+ "body_radius": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "list"
+  }
+ ],
+ "ctree": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Array"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array"
+  }
+ ],
+ "cum_n": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "density": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "longdouble"
+  }
+ ],
+ "dx_au": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "dy_au": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "e_f": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "el_f": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Array"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array"
+  }
+ ],
+ "el_f.a": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Array"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array"
+  }
+ ],
+ "el_f.e": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Array"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array"
+  }
+ ],
+ "ev": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Record"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Record"
+  }
+ ],
+ "ev.after": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray"
+  }
+ ],
+ "ev.before": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray"
+  }
+ ],
+ "ev.regime": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "str"
+  }
+ ],
+ "ev.time": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
+ "fig": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.figure",
+   "module_short": "matplotlib.figure",
+   "name": "Figure"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Figure"
+  }
+ ],
+ "final_pl": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray"
+  }
+ ],
+ "final_pl.Gmass": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Array"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array"
+  }
+ ],
+ "final_pl.id": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Array"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array"
+  }
+ ],
+ "final_pl.radius": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Array"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array"
+  }
+ ],
+ "final_pl.rh.x": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends.awkward",
+   "module_short": "vector.backends.awkward",
+   "name": "VectorArray3D.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends",
+   "module_short": "vector.backends",
+   "name": "VectorArray3D.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorArray3D.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends.awkward",
+   "module_short": "vector.backends.awkward",
+   "name": "VectorAwkward3D.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends",
+   "module_short": "vector.backends",
+   "name": "VectorAwkward3D.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorAwkward3D.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward.highlevel",
+   "name": "Array.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends.awkward",
+   "module_short": "vector.backends.awkward",
+   "name": "VectorAwkward.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends",
+   "module_short": "vector.backends",
+   "name": "VectorAwkward.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorAwkward.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector",
+   "name": "Spatial.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "Spatial.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector",
+   "name": "Vector3D.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "Vector3D.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward._operators",
+   "module_short": "awkward._operators",
+   "name": "NDArrayOperatorsMixin.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "NDArrayOperatorsMixin.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections.abc",
+   "module_short": "collections.abc",
+   "name": "Iterable.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections",
+   "module_short": "collections",
+   "name": "Iterable.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections.abc",
+   "module_short": "collections.abc",
+   "name": "Sized.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections",
+   "module_short": "collections",
+   "name": "Sized.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector",
+   "name": "Planar.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "Planar.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector._methods",
+   "name": "VectorProtocolSpatial.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorProtocolSpatial.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector._methods",
+   "name": "Vector.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "Vector.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector._methods",
+   "name": "VectorProtocolPlanar.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorProtocolPlanar.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector._methods",
+   "name": "VectorProtocol.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorProtocol.x"
+  }
+ ],
+ "final_pl.rh.y": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends.awkward",
+   "module_short": "vector.backends.awkward",
+   "name": "VectorArray3D.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends",
+   "module_short": "vector.backends",
+   "name": "VectorArray3D.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorArray3D.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends.awkward",
+   "module_short": "vector.backends.awkward",
+   "name": "VectorAwkward3D.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends",
+   "module_short": "vector.backends",
+   "name": "VectorAwkward3D.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorAwkward3D.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward.highlevel",
+   "name": "Array.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends.awkward",
+   "module_short": "vector.backends.awkward",
+   "name": "VectorAwkward.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends",
+   "module_short": "vector.backends",
+   "name": "VectorAwkward.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorAwkward.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector",
+   "name": "Spatial.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "Spatial.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector",
+   "name": "Vector3D.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "Vector3D.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward._operators",
+   "module_short": "awkward._operators",
+   "name": "NDArrayOperatorsMixin.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "NDArrayOperatorsMixin.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections.abc",
+   "module_short": "collections.abc",
+   "name": "Iterable.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections",
+   "module_short": "collections",
+   "name": "Iterable.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections.abc",
+   "module_short": "collections.abc",
+   "name": "Sized.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections",
+   "module_short": "collections",
+   "name": "Sized.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector",
+   "name": "Planar.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "Planar.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector._methods",
+   "name": "VectorProtocolSpatial.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorProtocolSpatial.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector._methods",
+   "name": "Vector.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "Vector.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector._methods",
+   "name": "VectorProtocolPlanar.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorProtocolPlanar.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector._methods",
+   "module_short": "vector._methods",
+   "name": "VectorProtocol.y"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorProtocol.y"
+  }
+ ],
+ "final_pl.xv2el": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward.highlevel",
+   "name": "Array.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward._operators",
+   "module_short": "awkward._operators",
+   "name": "NDArrayOperatorsMixin.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "NDArrayOperatorsMixin.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections.abc",
+   "module_short": "collections.abc",
+   "name": "Iterable.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections",
+   "module_short": "collections",
+   "name": "Iterable.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections.abc",
+   "module_short": "collections.abc",
+   "name": "Sized.xv2el"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "collections",
+   "module_short": "collections",
+   "name": "Sized.xv2el"
+  }
+ ],
+ "frag_masses_kg": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "frames": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestFrameArray"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestFrameArray"
+  }
+ ],
+ "frames.pl": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest.arrow_data._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest._ensure_behaviors_registered.<locals>",
+   "module_short": "swiftest._ensure_behaviors_registered.<locals>",
+   "name": "SwiftestBodyStateArray"
+  }
+ ],
+ "gm_f": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "gu": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "longdouble"
+  }
+ ],
+ "ids_f": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "is_target": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "lineage": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.arrow_data",
+   "module_short": "swiftest",
+   "name": "SwiftestLineage"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "SwiftestLineage"
+  }
+ ],
+ "lineage.descendant_ids": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "list"
+  }
+ ],
+ "n_coll": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
+  }
+ ],
+ "np.arange": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "arange"
+  }
+ ],
+ "np.array": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "array"
+  }
+ ],
+ "np.clip": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "clip"
+  }
+ ],
+ "np.max": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "max"
+  }
+ ],
+ "np.pi": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "pi"
+  }
+ ],
+ "np.sort": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "sort"
+  }
+ ],
+ "np.sum": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "sum"
+  }
+ ],
+ "np.zeros": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "zeros"
+  }
+ ],
+ "plt.show": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.pyplot",
+   "module_short": "matplotlib.pyplot",
+   "name": "show"
+  }
+ ],
+ "plt.subplots": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.pyplot",
+   "module_short": "matplotlib.pyplot",
+   "name": "subplots"
+  }
+ ],
+ "rad_f": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "sim": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation"
+  }
+ ],
+ "sim.add_body": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.add_body"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.add_body"
+  }
+ ],
+ "sim.add_solar_system_body": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.add_solar_system_body"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.add_solar_system_body"
+  }
+ ],
+ "sim.bodies": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.bodies"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.bodies"
+  }
+ ],
+ "sim.bodies.name": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.bodies"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.bodies"
+  }
+ ],
+ "sim.collision_tree": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.collision_tree"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.collision_tree"
+  }
+ ],
+ "sim.follow_lineage": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.follow_lineage"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.follow_lineage"
+  }
+ ],
+ "sim.frames": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.frames"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.frames"
+  }
+ ],
+ "sim.run": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.run"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.run"
+  }
+ ],
+ "sizes": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "swiftest.AU2M": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "longdouble"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "AU2M"
+  }
+ ],
+ "swiftest.GMSun": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "longdouble"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "GMSun"
+  }
+ ],
+ "swiftest.MSun": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "longdouble"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "MSun"
+  }
+ ],
+ "swiftest.Simulation": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation"
+  }
+ ],
+ "swiftest.YR2S": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "longdouble"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "YR2S"
+  }
+ ],
+ "target_id": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
+  }
+ ],
+ "tempfile.TemporaryDirectory": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tempfile",
+   "module_short": "tempfile",
+   "name": "TemporaryDirectory"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tempfile",
+   "module_short": "tempfile",
+   "name": "TemporaryDirectory"
+  }
+ ],
+ "tmpdir": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "str"
+  }
+ ],
+ "x_com": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
+ "x_f": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "y_com": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
+ "y_f": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ]
+}

@@ -52,7 +52,7 @@ class TestEmptyBodies(unittest.TestCase):
                     radius=[1e-4, 1e-4],
                 )
                 sim.run()
-                a = sim.data.sel(name="Inner").a.values
+                a = np.asarray(sim.trajectory("Inner", compute_elements=True).a)
                 self.assertTrue(np.all(np.isfinite(a)), msg=f"Non-finite output for {integrator} with ntp=0")
                 np.testing.assert_allclose(a, 1.0, rtol=1e-4)
 
@@ -82,7 +82,7 @@ class TestEmptyBodies(unittest.TestCase):
                     capm=[0.0, 180.0],
                 )
                 sim.run()
-                a = sim.data.sel(name="TP1").a.values
+                a = np.asarray(sim.trajectory("TP1", compute_elements=True).a)
                 self.assertTrue(np.all(np.isfinite(a)), msg=f"Non-finite output for {integrator} with npl=0")
                 np.testing.assert_allclose(a, 1.0, rtol=1e-4)
 
@@ -121,9 +121,13 @@ class TestEmptyBodies(unittest.TestCase):
         sim.run()
 
         # Both test particles must have been discarded before t=2.0
+        t_final = float(sim.frames.time[-1])
         for esc_name in ("Esc1", "Esc2"):
-            rh_final = sim.data.sel(name=esc_name).isel(time=-1).rh.values
-            self.assertTrue(np.all(np.isnan(rh_final)), msg=f"{esc_name} should be inactive at final step")
+            esc_traj = sim.trajectory(esc_name)
+            self.assertTrue(
+                len(esc_traj) == 0 or float(esc_traj.time[-1]) < t_final,
+                msg=f"{esc_name} should be inactive at final step",
+            )
 
         sim.close()
 
@@ -137,8 +141,8 @@ class TestEmptyBodies(unittest.TestCase):
             verbose=False,
         )
         sim_restart.run()
-        self.assertAlmostEqual(float(sim_restart.data.time.isel(time=-1).values), 3.0)
-        p_a = sim_restart.data.sel(name="Planet").isel(time=-1).a.values
+        self.assertAlmostEqual(float(sim_restart.frames.time[-1]), 3.0)
+        p_a = float(sim_restart.trajectory("Planet", compute_elements=True).a[-1])
         self.assertTrue(np.isfinite(p_a))
         np.testing.assert_allclose(p_a, 1.0, rtol=1e-4)
 
@@ -180,22 +184,23 @@ class TestEmptyBodies(unittest.TestCase):
                 )
                 sim.run()
 
-                rh_pl_final = sim.data.sel(name="EscPlanet").isel(time=-1).rh.values
-                self.assertTrue(
-                    np.all(np.isnan(rh_pl_final)),
+                frames = sim.frames
+                self.assertEqual(
+                    int(frames.npl[-1]),
+                    0,
                     msg=f"EscPlanet should be discarded for {integrator}",
                 )
 
-                tp_a = sim.data.sel(name="BoundTP").a.values
+                tp_a = np.asarray(sim.trajectory("BoundTP", compute_elements=True).a)
                 self.assertTrue(
                     np.all(np.isfinite(tp_a)),
                     msg=f"Non-finite test particle semimajor axis after npl->0 for {integrator}",
                 )
                 # Compare post-escape semimajor axis (t=0.5, 1.0, 1.5) to confirm no phantom cb drift/oblateness kick
                 np.testing.assert_allclose(tp_a[1:], tp_a[1], rtol=2e-4, err_msg=f"Orbital drift after npl->0 for {integrator}")
-                if "PE" in sim.data:
+                if "PE" in frames.fields:
                     self.assertAlmostEqual(
-                        float(sim.data.PE.isel(time=-1).values),
+                        float(frames.PE[-1]),
                         0.0,
                         places=12,
                         msg=f"Stale PE/oblpot after npl->0 for {integrator}",
@@ -227,7 +232,7 @@ class TestEmptyBodies(unittest.TestCase):
             rot=[[0.0, 0.0, 100.0], [0.0, 0.0, -50.0]],
         )
         sim.run()
-        self.assertGreater(sim.collisions.sizes["collision_id"], 0)
+        self.assertGreater(len(sim.collision_tree), 0)
 
 
 if __name__ == "__main__":

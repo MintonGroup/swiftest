@@ -1,0 +1,100 @@
+name: coarray_linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/coarray_linux.yml"
+      - "CMakeLists.txt"
+      - "pyproject.toml"
+      - "cmake/**"
+      - "buildscripts/**"
+      - "src/**"
+      - "swiftest/arrow_data.py"
+      - "swiftest/cli.py"
+      - "tests/test_coarray.py"
+
+concurrency:
+  group: coarray-linux-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  coarray_ubuntu:
+    name: Build and test Coarray support (Ubuntu OpenCoarrays)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install gfortran, OpenCoarrays, OpenMPI, FFTW3, and OpenBLAS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gfortran \
+            gcc \
+            g++ \
+            libcoarrays-openmpi-dev \
+            libopenmpi-dev \
+            openmpi-bin \
+            libfftw3-dev \
+            libopenblas-dev \
+            liblapack-dev \
+            cmake \
+            ninja-build \
+            pkg-config
+          gfortran --version
+          mpirun --version || true
+
+      - name: Restore SHTOOLS cache
+        id: shtools-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: build/coarray-deps/prefix
+          key: coarray-shtools-ubuntu2404-${{ hashFiles('buildscripts/build_shtools.sh', '.github/workflows/coarray_linux.yml') }}
+
+      - name: Build SHTOOLS
+        if: steps.shtools-cache.outputs.cache-hit != 'true'
+        run: |
+          export PREFIX="${GITHUB_WORKSPACE}/build/coarray-deps/prefix"
+          mkdir -p "${PREFIX}"
+          buildscripts/build_shtools.sh
+
+      - name: Save SHTOOLS cache
+        if: always() && steps.shtools-cache.outputs.cache-hit != 'true' && hashFiles('build/coarray-deps/prefix/lib/libSHTOOLS.a') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: build/coarray-deps/prefix
+          key: ${{ steps.shtools-cache.outputs.cache-primary-key }}
+
+      - name: Build Swiftest with USE_COARRAY=ON and run Coarray test suite
+        env:
+          OMP_NUM_THREADS: "1"
+          OMPI_MCA_rmaps_base_oversubscribe: "1"
+          PRTE_MCA_rmaps_default_mapping_policy: ":oversubscribe"
+        run: |
+          export PREFIX="${GITHUB_WORKSPACE}/build/coarray-deps/prefix"
+          export SHTOOLS_HOME="${PREFIX}"
+          export CMAKE_PREFIX_PATH="${PREFIX}"
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+          python -m pip install -v . \
+            --config-settings=cmake.define.USE_COARRAY=ON \
+            --config-settings=cmake.define.MACHINE_CODE_VALUE=generic
+          cd /tmp
+          python -m pytest -v "${GITHUB_WORKSPACE}/tests/test_coarray.py"

@@ -11,7 +11,7 @@ Unreleased
 
 New Features
 ~~~~~~~~~~~~
-- **Swiftest v2 Arrow IPC & Scikit-HEP Data Model:** Replaced dense multi-unlimited NetCDF4/HDF5 defaults with a normalized Apache Arrow IPC Stream (``.arrows``) store (``data.swiftest/`` and ``init_cond.swiftest/``) written directly from Fortran 2008 via vendored ``nanoarrow`` + ``nanoarrow_ipc`` and exposed in Python via zero-copy ``Awkward Array`` + ``Vector`` views (:issue:`125`, :pull:`126`, :pull:`127`, :pull:`128`).
+- **Swiftest upgraded Arrow IPC & Scikit-HEP Data Model:** Replaced dense multi-unlimited NetCDF4/HDF5 defaults with a normalized Apache Arrow IPC Stream (``.arrows``) store (``data.swiftest/`` and ``init_cond.swiftest/``) written directly from Fortran 2008 via vendored ``nanoarrow`` + ``nanoarrow_ipc`` and exposed in Python via zero-copy ``Awkward Array`` + ``Vector`` views (:issue:`125`, :pull:`126`, :pull:`127`, :pull:`128`).
   - Added primary ``Simulation`` views: ``sim.frames``, ``sim.bodies``, ``sim.collision_tree``, ``sim.encounter_log`` (split ``.closest`` and ``.trajectory``), and ``sim.ring``, plus lazy vectorized ``.xv2el()`` / ``.el2xv()`` and 3D vector kinematics on body states.
   - Added persistent survivor IDs and collisional genealogy tracking (``parent_id``, ``origin_collision_id``, ``discard_collision_id``, ``discard_body_id``), zero-copy ``sim.trajectory()`` and ``sim.follow_lineage()``, and explicit ``sim.to_parquet()``, ``sim.to_root()``, and ``sim.to_xarray()`` exports.
   - Added lock-free per-image Coarray test-particle shards (``tp_states.part_000k.arrows``), optional ``ZSTD`` stream compression, and bitwise-exact ``RESTART = T`` with row-exact in-place stream truncation.
@@ -20,7 +20,7 @@ New Features
 
 Breaking Changes & Deprecations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-- **Retired NetCDF4 / HDF5 I/O:** Removed ``src/netcdf_io/``, ``FindNETCDF_Fortran.cmake``, and the ``zlib``, ``HDF5``, ``netCDF-C``, and ``netCDF-Fortran`` native library builds from CMake, ``buildscripts/build_wheel_deps.sh``, and CI, and dropped ``netcdf4``, ``h5py``, ``h5netcdf``, ``dask``, and ``distributed`` from core Python dependencies (:issue:`125`). Install with ``python -m pip install "swiftest[legacy]"`` and run ``swiftest-migrate`` to convert legacy ``.nc`` runs to Swiftest v2 Arrow IPC.
+- **Retired NetCDF4 / HDF5 I/O:** Removed ``src/netcdf_io/``, ``FindNETCDF_Fortran.cmake``, and the ``zlib``, ``HDF5``, ``netCDF-C``, and ``netCDF-Fortran`` native library builds from CMake, ``buildscripts/build_wheel_deps.sh``, and CI, and dropped ``netcdf4``, ``h5py``, ``h5netcdf``, ``dask``, and ``distributed`` from core Python dependencies (:issue:`125`). Install with ``python -m pip install "swiftest[legacy]"`` and run ``swiftest-migrate`` to convert legacy ``.nc`` runs to Swiftest Arrow IPC.
 - Deprecated legacy ``sim.data``, ``sim.collisions``, and ``sim.encounters`` Xarray properties on Arrow-backed datasets; use ``sim.frames``, ``sim.bodies``, ``sim.collision_tree``, ``sim.encounter_log``, or call ``sim.to_xarray(...)`` explicitly.
 
 Bug Fixes

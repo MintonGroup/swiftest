@@ -26,6 +26,24 @@ cdef extern from "core.h":
         double *a, double *e, double *inc, double *capom, double *omega, double *capm,
         double *varpi, double *lam, double *f, double *cape, double *capf,
     ) nogil
+    void bindings_coord_h2b(
+        int nbody,
+        double GMcb,
+        const double *Gmass,
+        const double *rhx, const double *rhy, const double *rhz,
+        const double *vhx, const double *vhy, const double *vhz,
+        double *rbcb, double *vbcb,
+        double *rbx, double *rby, double *rbz,
+        double *vbx, double *vby, double *vbz,
+    ) nogil
+    void bindings_coord_b2h(
+        int nbody,
+        const double *rbcb, const double *vbcb,
+        const double *rbx, const double *rby, const double *rbz,
+        const double *vbx, const double *vby, const double *vbz,
+        double *rhx, double *rhy, double *rhz,
+        double *vhx, double *vhy, double *vhz,
+    ) nogil
     double bindings_laplace_coefficient(double alpha, double s, int j, int n) nogil
     int bindings_arrow_io_selftest(const char *dirpath, int mode) nogil
     void swiftest_arrow_last_error(char *out_buf, int buf_len) nogil
@@ -249,6 +267,213 @@ def xv2el(mu, rh, vh):
                     capf[i] = nan_val
 
     return _a, _e, _inc, _capom, _omega, _capm, _varpi, _lam, _f, _cape, _capf
+
+
+def h2b(Gmass, rh, vh, double GMcb=0.0, bint return_cb=False):
+    """
+    Convert heliocentric position and velocity vectors to barycentric coordinates.
+
+    Parameters
+    ----------
+    Gmass : (N,) array of floats
+        Gravitational parameters (or masses) of the bodies. Pass 0.0 (or NaN) for test particles.
+        If the central body is included in ``Gmass``, ``rh``, and ``vh`` (with ``rh = 0, vh = 0``),
+        leave ``GMcb=0.0``. Otherwise pass the central body's gravitational parameter as ``GMcb``.
+    rh : (N, 3) array of floats
+        Heliocentric position vectors.
+    vh : (N, 3) array of floats
+        Heliocentric velocity vectors.
+    GMcb : float, default 0.0
+        Central body gravitational parameter when the central body is not included in the input arrays.
+    return_cb : bool, default False
+        If True, also return the central body's barycentric position and velocity vectors ``(rbcb, vbcb)``.
+
+    Returns
+    -------
+    rb : (N, 3) array of floats
+        Barycentric position vectors.
+    vb : (N, 3) array of floats
+        Barycentric velocity vectors.
+    rbcb : (3,) array of floats, optional
+        Barycentric position vector of the central body (only returned if ``return_cb=True``).
+    vbcb : (3,) array of floats, optional
+        Barycentric velocity vector of the central body (only returned if ``return_cb=True``).
+    """
+    gmass_arr = np.ascontiguousarray(Gmass, dtype=np.float64)
+    rh_arr = np.asarray(rh, dtype=np.float64)
+    vh_arr = np.asarray(vh, dtype=np.float64)
+
+    if gmass_arr.ndim != 1 or rh_arr.ndim != 2 or vh_arr.ndim != 2 or rh_arr.shape[1] != 3 or vh_arr.shape[1] != 3:
+        raise ValueError("Gmass must be 1D (N,) and rh, vh must be 2D (N, 3).")
+    if not (gmass_arr.shape[0] == rh_arr.shape[0] == vh_arr.shape[0]):
+        raise ValueError("Gmass, rh, and vh must have the same number of bodies.")
+
+    cdef Py_ssize_t nbody_sz = gmass_arr.shape[0]
+    if nbody_sz == 0:
+        empty_r = np.empty((0, 3), dtype=np.float64)
+        empty_v = np.empty((0, 3), dtype=np.float64)
+        if return_cb:
+            return empty_r, empty_v, np.zeros(3, dtype=np.float64), np.zeros(3, dtype=np.float64)
+        return empty_r, empty_v
+
+    cdef int nbody = <int>nbody_sz
+
+    rhx_arr = np.ascontiguousarray(rh_arr[:, 0], dtype=np.float64)
+    rhy_arr = np.ascontiguousarray(rh_arr[:, 1], dtype=np.float64)
+    rhz_arr = np.ascontiguousarray(rh_arr[:, 2], dtype=np.float64)
+    vhx_arr = np.ascontiguousarray(vh_arr[:, 0], dtype=np.float64)
+    vhy_arr = np.ascontiguousarray(vh_arr[:, 1], dtype=np.float64)
+    vhz_arr = np.ascontiguousarray(vh_arr[:, 2], dtype=np.float64)
+
+    cdef const double[::1] gmass_v = gmass_arr
+    cdef const double[::1] rhx_v = rhx_arr
+    cdef const double[::1] rhy_v = rhy_arr
+    cdef const double[::1] rhz_v = rhz_arr
+    cdef const double[::1] vhx_v = vhx_arr
+    cdef const double[::1] vhy_v = vhy_arr
+    cdef const double[::1] vhz_v = vhz_arr
+
+    _rbcb = np.empty(3, dtype=np.float64)
+    _vbcb = np.empty(3, dtype=np.float64)
+    _rbx = np.empty(nbody, dtype=np.float64)
+    _rby = np.empty(nbody, dtype=np.float64)
+    _rbz = np.empty(nbody, dtype=np.float64)
+    _vbx = np.empty(nbody, dtype=np.float64)
+    _vby = np.empty(nbody, dtype=np.float64)
+    _vbz = np.empty(nbody, dtype=np.float64)
+
+    cdef double[::1] rbcb = _rbcb
+    cdef double[::1] vbcb = _vbcb
+    cdef double[::1] rbx = _rbx
+    cdef double[::1] rby = _rby
+    cdef double[::1] rbz = _rbz
+    cdef double[::1] vbx = _vbx
+    cdef double[::1] vby = _vby
+    cdef double[::1] vbz = _vbz
+
+    with cython.boundscheck(False), cython.wraparound(False):
+        with nogil:
+            bindings_coord_h2b(
+                nbody, GMcb, &gmass_v[0],
+                &rhx_v[0], &rhy_v[0], &rhz_v[0],
+                &vhx_v[0], &vhy_v[0], &vhz_v[0],
+                &rbcb[0], &vbcb[0],
+                &rbx[0], &rby[0], &rbz[0],
+                &vbx[0], &vby[0], &vbz[0],
+            )
+
+    rb = np.stack((_rbx, _rby, _rbz), axis=1)
+    vb = np.stack((_vbx, _vby, _vbz), axis=1)
+
+    if return_cb:
+        return rb, vb, _rbcb, _vbcb
+    return rb, vb
+
+
+def b2h(rb, vb, rbcb=None, vbcb=None, Py_ssize_t cb_index=0):
+    """
+    Convert barycentric position and velocity vectors to heliocentric coordinates.
+
+    Parameters
+    ----------
+    rb : (N, 3) array of floats
+        Barycentric position vectors.
+    vb : (N, 3) array of floats
+        Barycentric velocity vectors.
+    rbcb : (3,) array of floats, optional
+        Barycentric position vector of the central body. If omitted, ``rb[cb_index]`` is used.
+    vbcb : (3,) array of floats, optional
+        Barycentric velocity vector of the central body. If omitted, ``vb[cb_index]`` is used.
+    cb_index : int, default 0
+        Index of the central body in ``rb`` and ``vb`` when ``rbcb``/``vbcb`` are not provided.
+
+    Returns
+    -------
+    rh : (N, 3) array of floats
+        Heliocentric position vectors.
+    vh : (N, 3) array of floats
+        Heliocentric velocity vectors.
+    """
+    rb_arr = np.asarray(rb, dtype=np.float64)
+    vb_arr = np.asarray(vb, dtype=np.float64)
+
+    if rb_arr.ndim != 2 or vb_arr.ndim != 2 or rb_arr.shape[1] != 3 or vb_arr.shape[1] != 3:
+        raise ValueError("rb and vb must be 2D (N, 3) arrays.")
+    if rb_arr.shape[0] != vb_arr.shape[0]:
+        raise ValueError("rb and vb must have the same number of bodies.")
+
+    cdef Py_ssize_t nbody_sz = rb_arr.shape[0]
+    if nbody_sz == 0:
+        return np.empty((0, 3), dtype=np.float64), np.empty((0, 3), dtype=np.float64)
+
+    if rbcb is None:
+        if cb_index < 0:
+            cb_index += nbody_sz
+        if cb_index < 0 or cb_index >= nbody_sz:
+            raise IndexError(f"cb_index {cb_index} is out of bounds for {nbody_sz} bodies.")
+        rbcb_arr = np.ascontiguousarray(rb_arr[cb_index], dtype=np.float64)
+    else:
+        rbcb_arr = np.ascontiguousarray(rbcb, dtype=np.float64)
+        if rbcb_arr.shape != (3,):
+            raise ValueError(f"rbcb must have shape (3,), got {rbcb_arr.shape}.")
+
+    if vbcb is None:
+        if cb_index < 0:
+            cb_index += nbody_sz
+        if cb_index < 0 or cb_index >= nbody_sz:
+            raise IndexError(f"cb_index {cb_index} is out of bounds for {nbody_sz} bodies.")
+        vbcb_arr = np.ascontiguousarray(vb_arr[cb_index], dtype=np.float64)
+    else:
+        vbcb_arr = np.ascontiguousarray(vbcb, dtype=np.float64)
+        if vbcb_arr.shape != (3,):
+            raise ValueError(f"vbcb must have shape (3,), got {vbcb_arr.shape}.")
+
+    cdef int nbody = <int>nbody_sz
+
+    rbx_arr = np.ascontiguousarray(rb_arr[:, 0], dtype=np.float64)
+    rby_arr = np.ascontiguousarray(rb_arr[:, 1], dtype=np.float64)
+    rbz_arr = np.ascontiguousarray(rb_arr[:, 2], dtype=np.float64)
+    vbx_arr = np.ascontiguousarray(vb_arr[:, 0], dtype=np.float64)
+    vby_arr = np.ascontiguousarray(vb_arr[:, 1], dtype=np.float64)
+    vbz_arr = np.ascontiguousarray(vb_arr[:, 2], dtype=np.float64)
+
+    cdef const double[::1] rbcb_v = rbcb_arr
+    cdef const double[::1] vbcb_v = vbcb_arr
+    cdef const double[::1] rbx_v = rbx_arr
+    cdef const double[::1] rby_v = rby_arr
+    cdef const double[::1] rbz_v = rbz_arr
+    cdef const double[::1] vbx_v = vbx_arr
+    cdef const double[::1] vby_v = vby_arr
+    cdef const double[::1] vbz_v = vbz_arr
+
+    _rhx = np.empty(nbody, dtype=np.float64)
+    _rhy = np.empty(nbody, dtype=np.float64)
+    _rhz = np.empty(nbody, dtype=np.float64)
+    _vhx = np.empty(nbody, dtype=np.float64)
+    _vhy = np.empty(nbody, dtype=np.float64)
+    _vhz = np.empty(nbody, dtype=np.float64)
+
+    cdef double[::1] rhx = _rhx
+    cdef double[::1] rhy = _rhy
+    cdef double[::1] rhz = _rhz
+    cdef double[::1] vhx = _vhx
+    cdef double[::1] vhy = _vhy
+    cdef double[::1] vhz = _vhz
+
+    with cython.boundscheck(False), cython.wraparound(False):
+        with nogil:
+            bindings_coord_b2h(
+                nbody, &rbcb_v[0], &vbcb_v[0],
+                &rbx_v[0], &rby_v[0], &rbz_v[0],
+                &vbx_v[0], &vby_v[0], &vbz_v[0],
+                &rhx[0], &rhy[0], &rhz[0],
+                &vhx[0], &vhy[0], &vhz[0],
+            )
+
+    rh = np.stack((_rhx, _rhy, _rhz), axis=1)
+    vh = np.stack((_vhx, _vhy, _vhz), axis=1)
+
+    return rh, vh
 
 
 def laplace_coefficient(double alpha, double s, int j, int n):

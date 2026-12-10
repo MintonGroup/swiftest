@@ -140,24 +140,14 @@ Selecting a specific particle
 
 Suppose you want to apply a custom force to only one body in the simulation. You could select it by index, but this is not very robust, as the index of a body may change if bodies are added or removed from the simulation. A better approach is to select a body by either its integer id or string name. Suppose we want to apply a custom force only on planet Jupiter. We generate the initial conditions of the simulation using the Python interface:
 
-.. ipython:: python
-    :okwarning:
-    :suppress:
+.. code-block:: python
 
-    import os
-    import tempfile
-    tmpdir=tempfile.TemporaryDirectory()
-    os.environ['OMP_NUM_THREADS'] = '1'
-    sim = swiftest.Simulation(simdir=tmpdir.name)
+   import swiftest
 
-
-.. ipython:: python
-    :okwarning:
-    
-    import swiftest
-    sim = swiftest.Simulation()
-    sim.add_solar_system_body(["Sun", "Jupiter", "Saturn", "Uranus", "Neptune"])
-    print(f"Jupiter's id is {sim.init_cond.sel(name='Jupiter').id.values[()]}")
+   sim = swiftest.Simulation()
+   sim.add_solar_system_body(["Sun", "Jupiter", "Saturn", "Uranus", "Neptune"])
+   print(f"Jupiter's id is {sim.init_cond.sel(name='Jupiter').id.values[()]}")
+   # Output: Jupiter's id is 1
 
 
 Therefore we could apply a force only to Jupiter using the following code snippet:
@@ -183,13 +173,16 @@ Therefore we could apply a force only to Jupiter using the following code snippe
 
 Now suppose we create the initial conditions differently, such that Jupiter is not the first body added after the Sun:
 
-.. ipython:: python
-    :okwarning:
+.. code-block:: python
 
-    import swiftest
-    sim = swiftest.Simulation()
-    sim.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"])
-    print(f"Jupiter's id is {sim.init_cond.sel(name='Jupiter').id.values[()]}")
+   import swiftest
+
+   sim = swiftest.Simulation()
+   sim.add_solar_system_body(
+       ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
+   )
+   print(f"Jupiter's id is {sim.init_cond.sel(name='Jupiter').id.values[()]}")
+   # Output: Jupiter's id is 5
 
 In this case, Jupiter will be id ``5`` instead of ``1``. This change would require recompiling the Fortran code to change the value of ``jupiter_id``. Alternatively, we could make this more robust by searching for Jupiter's id using its name, however matching strings in Fortran is somewhat cumbersome and computationally expensive, and the acceleration evaluation is called many times during a simulation, so it is critical not to introduce unnecessary overhead. A better approach is to search for Jupiter's id only once, during the first call to the subroutine, and store it in a static variable for later use. This can be done in Fortran by specifing the ``save`` attribute for a variable. This will allow us to store Jupiter's id after we find it the first time, and then use it in subsequent calls without having to search for it again. The following code snippet shows how to do this:
 

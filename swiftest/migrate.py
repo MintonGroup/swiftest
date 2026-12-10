@@ -274,7 +274,7 @@ def detect_legacy_simulation(simdir: os.PathLike | str, param_file: str = "param
     -------
     LegacySimulationInfo
         Structured report describing any legacy ``.nc`` files, parameter files,
-        and whether Swiftest v2 Arrow datasets already exist.
+        and whether Swiftest Arrow datasets already exist.
     """
     sdir = Path(simdir)
     if not sdir.is_dir():
@@ -439,15 +439,9 @@ def _migrate_collisions_nc(
         cids_raw = np.asarray(nc.variables["collision_id"][:], dtype=np.int32)
         times_raw = np.asarray(nc.variables["time"][:], dtype=np.float64)
         qloss_raw = (
-            np.asarray(nc.variables["Qloss"][:], dtype=np.float64)
-            if "Qloss" in nc.variables
-            else np.zeros(nev, dtype=np.float64)
+            np.asarray(nc.variables["Qloss"][:], dtype=np.float64) if "Qloss" in nc.variables else np.zeros(nev, dtype=np.float64)
         )
-        regimes_raw = (
-            _decode_nc_strings(nc.variables["regime"][:])
-            if "regime" in nc.variables
-            else ["UNKNOWN"] * nev
-        )
+        regimes_raw = _decode_nc_strings(nc.variables["regime"][:]) if "regime" in nc.variables else ["UNKNOWN"] * nev
 
         # Determine stage index order ("before" -> 0, "after" -> 1)
         before_st, after_st = 0, 1
@@ -589,11 +583,7 @@ def _migrate_collisions_nc(
                     j
                     for j in range(len(row_ids))
                     if row_ids[j] >= 0
-                    and (
-                        np.isfinite(row_gm[j])
-                        or np.all(np.isfinite(row_rh[j]))
-                        or (j < len(row_names) and bool(row_names[j]))
-                    )
+                    and (np.isfinite(row_gm[j]) or np.all(np.isfinite(row_rh[j])) or (j < len(row_names) and bool(row_names[j])))
                 ]
                 for j in valid_slots:
                     bid = int(row_ids[j])
@@ -610,7 +600,7 @@ def _migrate_collisions_nc(
                     b_rad.append(rad_val)
                     b_rh.append(rh_val)
                     b_vh.append(vh_val)
-                    if has_rot:
+                    if has_rot and row_Ip is not None and row_rot is not None:
                         ip_val = np.where(np.isfinite(row_Ip[j]), row_Ip[j], 0.0)
                         rot_val = np.where(np.isfinite(row_rot[j]), row_rot[j], 0.0)
                         b_Ip.append(ip_val)
@@ -703,7 +693,7 @@ def _migrate_collisions_nc(
             c_cols.append((f"{k}_before", _pa_fixed_list_array(np.vstack(e_L[f"{k}_before"]), ftype)))
             c_cols.append((f"{k}_after", _pa_fixed_list_array(np.vstack(e_L[f"{k}_after"]), ftype)))
 
-    c_tbl = pa.table({k: v for k, v in c_cols})
+    c_tbl = pa.table(dict(c_cols))
     with pa.OSFile(str(out_dir / "collisions.arrows"), "wb") as sink, pa_ipc.new_stream(sink, c_tbl.schema) as writer:
         writer.write_table(c_tbl)
 
@@ -722,7 +712,7 @@ def _migrate_collisions_nc(
     if has_rot:
         cb_cols.append(("Ip", _pa_fixed_list_array(np.vstack(b_Ip) if nb_tot else np.zeros((0, 3), dtype=np.float64), ftype)))
         cb_cols.append(("rot", _pa_fixed_list_array(np.vstack(b_rot) if nb_tot else np.zeros((0, 3), dtype=np.float64), ftype)))
-    cb_tbl = pa.table({k: v for k, v in cb_cols})
+    cb_tbl = pa.table(dict(cb_cols))
     with pa.OSFile(str(out_dir / "collision_bodies.arrows"), "wb") as sink, pa_ipc.new_stream(sink, cb_tbl.schema) as writer:
         if nb_tot > 0:
             writer.write_table(cb_tbl)
@@ -749,7 +739,9 @@ def _migrate_encounters_nc(
             return 0
         nt = len(nc.dimensions["time"])
         ids_all = np.asarray(nc.variables["id"][:], dtype=np.int32)
-        ptypes_all = _decode_nc_strings(nc.variables["particle_type"][:]) if "particle_type" in nc.variables else [""] * len(ids_all)
+        ptypes_all = (
+            _decode_nc_strings(nc.variables["particle_type"][:]) if "particle_type" in nc.variables else [""] * len(ids_all)
+        )
         is_tp_body = np.array([pt == constants.TP_TYPE_NAME for pt in ptypes_all], dtype=bool)
         valid_body_slot = ids_all >= 0
 
@@ -839,7 +831,9 @@ def _migrate_encounters_nc(
                 )
                 Ip_b = (
                     np.asarray(
-                        _read_nc_var_slice(nc.variables["Ip"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")),
+                        _read_nc_var_slice(
+                            nc.variables["Ip"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")
+                        ),
                         dtype=np.float64,
                     )
                     if has_rot
@@ -847,7 +841,9 @@ def _migrate_encounters_nc(
                 )
                 rot_b = (
                     np.asarray(
-                        _read_nc_var_slice(nc.variables["rot"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")),
+                        _read_nc_var_slice(
+                            nc.variables["rot"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")
+                        ),
                         dtype=np.float64,
                     )
                     if has_rot
@@ -1030,7 +1026,7 @@ def _migrate_data_nc(
     encounters_nc: Path | None,
     batch_frames: int = 128,
 ) -> dict[str, int]:
-    """Stream a legacy ``data.nc`` (plus optional companion ``.nc`` files) into a Swiftest v2 Arrow dataset directory."""
+    """Stream a legacy ``data.nc`` (plus optional companion ``.nc`` files) into a Swiftest Arrow dataset directory."""
     netCDF4 = _import_netcdf4()
 
     is_f32 = out_type == "ARROW_FLOAT"
@@ -1054,15 +1050,11 @@ def _migrate_data_nc(
 
     n_enc_frames = 0
     if encounters_nc is not None and encounters_nc.is_file():
-        n_enc_frames = _migrate_encounters_nc(
-            encounters_nc, out_dir, ftype=ftype, np_ftype=np_ftype, batch_frames=batch_frames
-        )
+        n_enc_frames = _migrate_encounters_nc(encounters_nc, out_dir, ftype=ftype, np_ftype=np_ftype, batch_frames=batch_frames)
 
     n_ring_frames = 0
     if ring_nc is not None and ring_nc.is_file():
-        n_ring_frames = _migrate_ring_nc(
-            ring_nc, out_dir, ftype=ftype, np_ftype=np_ftype, batch_frames=batch_frames
-        )
+        n_ring_frames = _migrate_ring_nc(ring_nc, out_dir, ftype=ftype, np_ftype=np_ftype, batch_frames=batch_frames)
 
     with netCDF4.Dataset(data_nc, "r") as nc:
         nc.set_auto_mask(False)
@@ -1073,11 +1065,7 @@ def _migrate_data_nc(
 
         ids_raw = np.asarray(nc.variables["id"][:], dtype=np.int64)
         names_raw = _decode_nc_strings(nc.variables["name"][:]) if "name" in nc.variables else [f"Body{i}" for i in range(nb_raw)]
-        ptypes_raw = (
-            _decode_nc_strings(nc.variables["particle_type"][:])
-            if "particle_type" in nc.variables
-            else [""] * nb_raw
-        )
+        ptypes_raw = _decode_nc_strings(nc.variables["particle_type"][:]) if "particle_type" in nc.variables else [""] * nb_raw
 
         # Keep only valid populated body slots (NetCDF4 files can have empty -2147483647 slots from intermediate discards)
         valid_body_idx = np.array([i for i in range(nb_raw) if ids_raw[i] >= 0], dtype=np.int64)
@@ -1237,9 +1225,7 @@ def _migrate_data_nc(
         )
 
         # Capture CB t=0 baselines for cb_GM0 / cb_R0 / cb_L0
-        cb_gm0 = float(
-            _read_nc_var_slice(nc.variables["Gmass"], axis_slices={"time": 0, "name": cb_raw_idx})
-        )
+        cb_gm0 = float(_read_nc_var_slice(nc.variables["Gmass"], axis_slices={"time": 0, "name": cb_raw_idx}))
         cb_rad0 = (
             float(_read_nc_var_slice(nc.variables["radius"], axis_slices={"time": 0, "name": cb_raw_idx}))
             if has_radius
@@ -1328,7 +1314,9 @@ def _migrate_data_nc(
                     )
                     rh_full = (
                         np.asarray(
-                            _read_nc_var_slice(nc.variables["rh"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")),
+                            _read_nc_var_slice(
+                                nc.variables["rh"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")
+                            ),
                             dtype=np.float64,
                         )[:, valid_body_idx, :]
                         if has_xv_in_nc
@@ -1336,7 +1324,9 @@ def _migrate_data_nc(
                     )
                     vh_full = (
                         np.asarray(
-                            _read_nc_var_slice(nc.variables["vh"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")),
+                            _read_nc_var_slice(
+                                nc.variables["vh"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")
+                            ),
                             dtype=np.float64,
                         )[:, valid_body_idx, :]
                         if has_xv_in_nc
@@ -1356,7 +1346,9 @@ def _migrate_data_nc(
                     )
                     Ip_full = (
                         np.asarray(
-                            _read_nc_var_slice(nc.variables["Ip"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")),
+                            _read_nc_var_slice(
+                                nc.variables["Ip"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")
+                            ),
                             dtype=np.float64,
                         )[:, valid_body_idx, :]
                         if has_rot
@@ -1364,7 +1356,9 @@ def _migrate_data_nc(
                     )
                     rot_full = (
                         np.asarray(
-                            _read_nc_var_slice(nc.variables["rot"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")),
+                            _read_nc_var_slice(
+                                nc.variables["rot"], axis_slices={"time": t_slice}, target_dims=("time", "name", "space")
+                            ),
                             dtype=np.float64,
                         )[:, valid_body_idx, :]
                         if has_rot
@@ -1392,7 +1386,9 @@ def _migrate_data_nc(
 
                     if stat_full is not None:
                         stat_active = (stat_full >= 0) & (stat_full > _NF90_FILL_INT_THRESHOLD)
-                        active_non_cb = (~is_cb_slot[None, :]) & (kin_valid | (is_seed_slot[None, :] & np.isfinite(gm_full))) & stat_active
+                        active_non_cb = (
+                            (~is_cb_slot[None, :]) & (kin_valid | (is_seed_slot[None, :] & np.isfinite(gm_full))) & stat_active
+                        )
                     else:
                         active_non_cb = (~is_cb_slot[None, :]) & (kin_valid | (is_seed_slot[None, :] & np.isfinite(gm_full)))
 
@@ -1410,13 +1406,13 @@ def _migrate_data_nc(
                     pl_offs = np.empty(nb_t, dtype=np.int64)
                     tp_offs = np.empty(nb_t, dtype=np.int64)
                     seed_offs = np.empty(nb_t, dtype=np.int64)
-                    for k in range(nb_t):
-                        pl_offs[k] = pl_offset
-                        tp_offs[k] = tp_offset
-                        seed_offs[k] = seed_offset
-                        pl_offset += int(npl_arr[k])
-                        tp_offset += int(ntp_arr[k])
-                        seed_offset += int(nseed_arr[k])
+                    for fi in range(nb_t):
+                        pl_offs[fi] = pl_offset
+                        tp_offs[fi] = tp_offset
+                        seed_offs[fi] = seed_offset
+                        pl_offset += int(npl_arr[fi])
+                        tp_offset += int(ntp_arr[fi])
+                        seed_offset += int(nseed_arr[fi])
 
                     # Central body per-frame columns
                     cb_gm_b = np.nan_to_num(gm_full[:, cb_pos], nan=cb_gm0)
@@ -1435,14 +1431,18 @@ def _migrate_data_nc(
                     cb_rb_b = np.zeros((nb_t, 3), dtype=np.float64)
                     cb_vb_b = np.zeros((nb_t, 3), dtype=np.float64)
                     if rh_full is not None and vh_full is not None:
-                        for k in range(nb_t):
-                            pl_k = np.nonzero(pl_mask[k])[0]
+                        for fi in range(nb_t):
+                            pl_k = np.nonzero(pl_mask[fi])[0]
                             if len(pl_k) > 0:
-                                m_pl = np.nan_to_num(mass_full[k, pl_k], nan=0.0)
-                                m_tot = cb_mass_b[k] + float(np.sum(m_pl))
+                                m_pl = np.nan_to_num(mass_full[fi, pl_k], nan=0.0)
+                                m_tot = cb_mass_b[fi] + float(np.sum(m_pl))
                                 if m_tot > 0.0:
-                                    cb_rb_b[k] = -np.sum(m_pl[:, None] * np.nan_to_num(rh_full[k, pl_k, :], nan=0.0), axis=0) / m_tot
-                                    cb_vb_b[k] = -np.sum(m_pl[:, None] * np.nan_to_num(vh_full[k, pl_k, :], nan=0.0), axis=0) / m_tot
+                                    cb_rb_b[fi] = (
+                                        -np.sum(m_pl[:, None] * np.nan_to_num(rh_full[fi, pl_k, :], nan=0.0), axis=0) / m_tot
+                                    )
+                                    cb_vb_b[fi] = (
+                                        -np.sum(m_pl[:, None] * np.nan_to_num(vh_full[fi, pl_k, :], nan=0.0), axis=0) / m_tot
+                                    )
 
                     fr_arrs: list[Any] = [
                         pa.array(np.arange(t0, t1, dtype=np.int64), type=pa.int64()),
@@ -1637,9 +1637,9 @@ def _migrate_data_nc(
                 return np.zeros((nb_valid, 3), dtype=np.float64)
             var = nc.variables[vname]
             if "time" in var.dimensions:
-                arr = np.asarray(
-                    _read_nc_var_slice(var, axis_slices={"time": 0}, target_dims=("name", "space")), dtype=np.float64
-                )[valid_body_idx, :]
+                arr = np.asarray(_read_nc_var_slice(var, axis_slices={"time": 0}, target_dims=("name", "space")), dtype=np.float64)[
+                    valid_body_idx, :
+                ]
             else:
                 arr = np.asarray(_read_nc_var_slice(var, target_dims=("name", "space")), dtype=np.float64)[valid_body_idx, :]
             return np.nan_to_num(arr, nan=0.0)
@@ -1720,7 +1720,7 @@ def _migrate_data_nc(
             for col in ("k2", "Q"):
                 b_cols.append((col, pa.array(_body_1d_float(col, 0.0).astype(np_ftype), type=ftype)))
 
-        b_tbl = pa.table({k: v for k, v in b_cols})
+        b_tbl = pa.table(dict(b_cols))
         with pa.OSFile(str(out_dir / "bodies.arrows"), "wb") as sink, pa_ipc.new_stream(sink, b_tbl.schema) as writer:
             writer.write_table(b_tbl)
 
@@ -1793,9 +1793,7 @@ def _verify_migrated_dataset(
             if "rh" in nc.variables and "rh" in frames["pl"].fields:
                 ids_raw = np.asarray(nc.variables["id"][:], dtype=np.int64)
                 ptypes_raw = (
-                    _decode_nc_strings(nc.variables["particle_type"][:])
-                    if "particle_type" in nc.variables
-                    else [""] * len(ids_raw)
+                    _decode_nc_strings(nc.variables["particle_type"][:]) if "particle_type" in nc.variables else [""] * len(ids_raw)
                 )
                 id_to_nc_idx = {int(bid): idx for idx, bid in enumerate(ids_raw) if bid >= 0}
                 for t_idx in {0, len(nc_times) - 1}:
@@ -1808,9 +1806,7 @@ def _verify_migrated_dataset(
                         if len(grp) == 0 or "rh" not in grp.fields:
                             continue
                         g_ids = np.asarray(grp["id"], dtype=np.int64)
-                        g_rh = np.column_stack(
-                            [np.asarray(grp["rh"].x), np.asarray(grp["rh"].y), np.asarray(grp["rh"].z)]
-                        )
+                        g_rh = np.column_stack([np.asarray(grp["rh"].x), np.asarray(grp["rh"].y), np.asarray(grp["rh"].z)])
                         for row_i, bid in enumerate(g_ids):
                             nc_i = id_to_nc_idx.get(int(bid))
                             if nc_i is None or ptypes_raw[nc_i] == constants.CB_TYPE_NAME:
@@ -1824,7 +1820,11 @@ def _verify_migrated_dataset(
             if legacy_info.collisions_nc is not None:
                 with netCDF4.Dataset(legacy_info.collisions_nc, "r") as cnc:
                     cnc.set_auto_mask(False)
-                    cids = np.asarray(cnc.variables["collision_id"][:], dtype=np.int64) if "collision_id" in cnc.variables else np.empty(0)
+                    cids = (
+                        np.asarray(cnc.variables["collision_id"][:], dtype=np.int64)
+                        if "collision_id" in cnc.variables
+                        else np.empty(0)
+                    )
                     expected_c = int(np.sum(cids > 0))
                 actual_c = len(store.collision_tree)
                 if actual_c != expected_c:
@@ -1941,7 +1941,7 @@ def migrate_simulation(
     verbose: bool = True,
 ) -> MigrationReport:
     """
-    Migrate a legacy Swiftest NetCDF4 simulation directory to the Swiftest v2 Arrow IPC format.
+    Migrate a legacy Swiftest NetCDF4 simulation directory to the Swiftest Arrow IPC format.
 
     Streams ``data.nc`` (plus optional ``init_cond.nc``, ``collisions.nc``, ``encounters.nc``,
     and ``ring.nc``) in bounded frame batches directly into ``data.swiftest/`` and
@@ -2211,7 +2211,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         prog="swiftest-migrate",
         description=(
             "Migrate legacy Swiftest NetCDF4 simulation directories (data.nc, init_cond.nc, "
-            "collisions.nc, encounters.nc, ring.nc) to the Swiftest v2 Arrow IPC format "
+            "collisions.nc, encounters.nc, ring.nc) to the Swiftest Arrow IPC format "
             "(data.swiftest/, init_cond.swiftest/) and optionally clean up old .nc files."
         ),
     )

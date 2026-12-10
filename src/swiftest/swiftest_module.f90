@@ -2536,7 +2536,7 @@ module swiftest
 
       module subroutine swiftest_coarray_coclone_param(param)
          implicit none
-         type(swiftest_parameters),intent(inout),codimension[*]  :: param  
+         type(swiftest_parameters), intent(inout) :: param
       end subroutine swiftest_coarray_coclone_param
    end interface
 

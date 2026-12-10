@@ -73,7 +73,7 @@ class TestCollisions(unittest.TestCase):
                 sim.add_solar_system_body(["Mars", "Phobos", "Deimos"])
 
                 sim.modify_body(name="Deimos", radius=6.203)  # JPL Horizons only gives the longest axis
-                deimos_ds = sim.data.sel(name="Deimos", time=0)
+                deimos_ds = sim.init_cond.sel(name="Deimos", time=0)
                 deimos_rh = deimos_ds.rh
                 deimos_vh = deimos_ds.vh
                 deimos_radius = deimos_ds.radius
@@ -113,38 +113,42 @@ class TestCollisions(unittest.TestCase):
                 ##########################################################
                 # Extract impact data and check
 
-                col = sim.collisions.sel(collision_id=1, stage="before")
+                ctree = sim.collision_tree
+                col_ev = ctree[0]
+                before = col_ev.before
+                after = col_ev.after
 
-                names = col["name"]
+                names = [str(n) for n in before.name]
                 if "Deimos" not in names:
                     self.fail("Body Deimos not found in collision data")
 
                 # Extract body velocity
-                col_body = col.sel(collision_body=1)
-                v_body = col_body["vh"]
-                r_body = col_body["rh"]
-                Gmass_before = col_body["Gmass"]
+                col_body = before[0]
+                v_body = col_body.vh
+                r_body = col_body.rh
+                Gmass_before = float(col_body.Gmass)
 
-                Gmass_after = sim.collisions.sel(collision_id=1, stage="after", collision_body=1)["Gmass"]
+                Gmass_after = float(after[0].Gmass)
                 Gmass_change = Gmass_after - Gmass_before
 
                 # impact velocity
 
                 # Extract impactor velocity and position
-                impactor_gmass = col.sel(collision_body=2)["Gmass"]
-                v_impactor = col.sel(collision_body=2)["vh"] - v_body
-                r_impactor = col.sel(collision_body=2)["rh"] - r_body
+                impactor = before[1]
+                impactor_gmass = float(impactor.Gmass)
+                v_impactor = impactor.vh - v_body
+                r_impactor = impactor.rh - r_body
 
                 # Calculate impactor velocity and position magnitude
-                vmag = v_impactor.magnitude()
-                rmag = r_impactor.magnitude()
+                vmag = float(v_impactor.mag)
+                rmag = float(r_impactor.mag)
 
                 # impact angle
-                impact_angle = np.dot(r_impactor, v_impactor) / vmag / rmag
+                impact_angle = float(r_impactor.dot(v_impactor)) / vmag / rmag
                 impact_angle = np.abs(90.0 - np.rad2deg(np.arccos(impact_angle)))  # degrees
 
                 # append to output arrays
-                impact_velocity = np.array(vmag / deimos_v_esc)
+                impact_velocity = np.array(vmag / float(deimos_v_esc))
                 impact_mass_change = np.array(Gmass_change / impactor_gmass)  # m_impactor units
                 impact_angle = np.array(impact_angle)
 

@@ -265,7 +265,7 @@ class SwiftestDataset(xr.Dataset):
         SwiftestDataset
             Dataset containing the computed state vectors (position 'rh' and velocity 'vh').
         """
-        from .core import el2xv  # Assuming el2xv is implemented in the .core module
+        from .core import el2xv, xv2el
 
         if "space" not in self.dims:
             raise ValueError("Dataset must have a 'space' dimension")
@@ -287,34 +287,29 @@ class SwiftestDataset(xr.Dataset):
             if "Gmass" not in self:
                 raise ValueError("Dataset must have a 'Gmass' variable for the central body")
             if "particle_type" in self.variables:
-                GMcb = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
+                gmcb_da: xr.DataArray = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
             else:
-                GMcb = self["Gmass"].where(self["id"] == 0, drop=True)
-            if GMcb.size != 1:
+                gmcb_da = self["Gmass"].where(self["id"] == 0, drop=True)
+            if gmcb_da.size != 1:
                 raise ValueError("Dataset must have a single central body")
-
-        if isinstance(GMcb, xr.DataArray):
-            if "id" in GMcb.dims:
-                GMcb = GMcb.isel(id=0)
-            elif "name" in GMcb.dims:
-                GMcb = GMcb.isel(name=0)
-
-        if isinstance(GMcb, xr.DataArray):
-            if "id" in GMcb.dims:
-                GMcb = GMcb.isel(id=0)
-            elif "name" in GMcb.dims:
-                GMcb = GMcb.isel(name=0)
+        elif isinstance(GMcb, xr.DataArray):
+            gmcb_da = GMcb
         else:
-            GMcb = xr.DataArray(data=GMcb)
+            gmcb_da = xr.DataArray(data=GMcb)
+
+        if "id" in gmcb_da.dims:
+            gmcb_da = gmcb_da.isel(id=0)
+        elif "name" in gmcb_da.dims:
+            gmcb_da = gmcb_da.isel(name=0)
 
         for dim in self.a.dims:
-            if dim not in GMcb.dims:
-                GMcb = GMcb.expand_dims(dim={dim: self[dim]})
+            if dim not in gmcb_da.dims:
+                gmcb_da = gmcb_da.expand_dims(dim={dim: self[dim]})
 
         if "Gmass" in self:
-            mu = xr.where(self["Gmass"] > 0.0, GMcb + self["Gmass"], GMcb)
+            mu = xr.where(self["Gmass"] > 0.0, gmcb_da + self["Gmass"], gmcb_da)
         else:
-            mu = GMcb
+            mu = gmcb_da
 
         # Prepare the orbital elements for the function call
         a = self["a"].astype(np.float64)
@@ -353,8 +348,21 @@ class SwiftestDataset(xr.Dataset):
             output_dtypes=[np.float64, np.float64],  # Expected data types for outputs
         )
 
-        # Create a new Dataset with the state vectors
-        new_vars = {"rh": rh, "vh": vh}
+        # Compute the remaining orbital elements (varpi, lam, f, cape, capf) from the resulting state vectors
+        _, _, _, _, _, _, varpi, lam, f, cape, capf = xr.apply_ufunc(
+            xv2el,
+            mu,
+            rh,
+            vh,
+            input_core_dims=[[index_dim], [index_dim, "space"], [index_dim, "space"]],
+            output_core_dims=[[index_dim]] * 11,
+            vectorize=True,
+            dask="parallelized",
+            output_dtypes=[np.float64] * 11,
+        )
+
+        # Create a new Dataset with the state vectors and derived angular elements
+        new_vars = {"rh": rh, "vh": vh, "varpi": varpi, "lam": lam, "f": f, "cape": cape, "capf": capf}
         dataset = xr.Dataset(new_vars)
         if "name" in dataset.variables:
             dataset = dataset.drop_vars("name")
@@ -394,28 +402,29 @@ class SwiftestDataset(xr.Dataset):
             if "Gmass" not in self:
                 raise ValueError("Dataset must have a 'Gmass' variable for the central body")
             if "particle_type" in self.variables:
-                GMcb = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
+                gmcb_da: xr.DataArray = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
             else:
-                GMcb = self["Gmass"].where(self["id"] == 0, drop=True)
-            if GMcb.isel(time=0).size != 1:
+                gmcb_da = self["Gmass"].where(self["id"] == 0, drop=True)
+            if gmcb_da.isel(time=0).size != 1:
                 raise ValueError("Dataset must have a single central body")
-
-        if isinstance(GMcb, xr.DataArray):
-            if "id" in GMcb.dims:
-                GMcb = GMcb.isel(id=0)
-            elif "name" in GMcb.dims:
-                GMcb = GMcb.isel(name=0)
+        elif isinstance(GMcb, xr.DataArray):
+            gmcb_da = GMcb
         else:
-            GMcb = xr.DataArray(data=GMcb)
+            gmcb_da = xr.DataArray(data=GMcb)
+
+        if "id" in gmcb_da.dims:
+            gmcb_da = gmcb_da.isel(id=0)
+        elif "name" in gmcb_da.dims:
+            gmcb_da = gmcb_da.isel(name=0)
 
         for dim in self.rh.dims:
-            if dim not in GMcb.dims and dim not in ["space"]:
-                GMcb = GMcb.expand_dims(dim={dim: self[dim]})
+            if dim not in gmcb_da.dims and dim not in ["space"]:
+                gmcb_da = gmcb_da.expand_dims(dim={dim: self[dim]})
 
         if "Gmass" in self:
-            mu = xr.where(self["Gmass"] > 0.0, GMcb + self["Gmass"], GMcb)
+            mu = xr.where(self["Gmass"] > 0.0, gmcb_da + self["Gmass"], gmcb_da)
         else:
-            mu = GMcb
+            mu = gmcb_da
 
         # Prepare the cartesian state vectorsfor the function call
         rh = self["rh"].astype(np.float64)
@@ -440,4 +449,126 @@ class SwiftestDataset(xr.Dataset):
             dataset = dataset.drop_vars("name")
         dsnew = xr.merge([dataset, self], compat="override")
 
+        return SwiftestDataset(dsnew)
+
+    def h2b(self) -> SwiftestDataset:
+        """
+        Convert heliocentric state vectors (``rh``, ``vh``) to barycentric state vectors (``rb``, ``vb``)
+        using the Fortran coordinate conversion bindings.
+
+        Returns
+        -------
+        SwiftestDataset
+            Dataset with ``rb`` and ``vb`` variables added/updated.
+        """
+        from .core import h2b
+
+        if "space" not in self.dims:
+            raise ValueError("Dataset must have a 'space' dimension")
+        if "rh" not in self.variables or "vh" not in self.variables:
+            raise ValueError("Dataset must have 'rh' and 'vh' variables")
+        if "Gmass" not in self.variables:
+            raise ValueError("Dataset must have a 'Gmass' variable")
+
+        if "id" in self.dims:
+            index_dim = "id"
+        elif "name" in self.dims:
+            index_dim = "name"
+        else:
+            raise ValueError("Dataset must have an 'id' or 'name' dimension")
+
+        gmass = self["Gmass"].astype(np.float64)
+        rh = self["rh"].astype(np.float64)
+        vh = self["vh"].astype(np.float64)
+
+        # In Arrow-loaded datasets the central body may have NaN in rh/vh; by definition
+        # the central body sits at the heliocentric origin (rh = 0, vh = 0).
+        cb_mask = None
+        if "particle_type" in self.variables:
+            pt = self["particle_type"]
+            if "time" in pt.dims:
+                pt = pt.isel(time=0)
+            cb_mask = pt == CB_TYPE_NAME
+        elif "id" in self.variables:
+            cb_mask = self["id"] == 0
+        if cb_mask is not None:
+            rh = xr.where(cb_mask & np.isnan(rh), 0.0, rh)
+            vh = xr.where(cb_mask & np.isnan(vh), 0.0, vh)
+
+        rb, vb = xr.apply_ufunc(
+            h2b,
+            gmass,
+            rh,
+            vh,
+            input_core_dims=[[index_dim], [index_dim, "space"], [index_dim, "space"]],
+            output_core_dims=[[index_dim, "space"], [index_dim, "space"]],
+            vectorize=True,
+            dask="parallelized",
+            output_dtypes=[np.float64, np.float64],
+        )
+
+        dataset = xr.Dataset({"rb": rb, "vb": vb})
+        if "name" in dataset.variables:
+            dataset = dataset.drop_vars("name")
+        dsnew = xr.merge([dataset, self], compat="override")
+        return SwiftestDataset(dsnew)
+
+    def b2h(self) -> SwiftestDataset:
+        """
+        Convert barycentric state vectors (``rb``, ``vb``) to heliocentric state vectors (``rh``, ``vh``)
+        using the Fortran coordinate conversion bindings.
+
+        Returns
+        -------
+        SwiftestDataset
+            Dataset with ``rh`` and ``vh`` variables added/updated.
+        """
+        from .core import b2h
+
+        if "space" not in self.dims:
+            raise ValueError("Dataset must have a 'space' dimension")
+        if "rb" not in self.variables or "vb" not in self.variables:
+            raise ValueError("Dataset must have 'rb' and 'vb' variables")
+
+        if "id" in self.dims:
+            index_dim = "id"
+        elif "name" in self.dims:
+            index_dim = "name"
+        else:
+            raise ValueError("Dataset must have an 'id' or 'name' dimension")
+
+        # Locate the central body index (id == 0, or particle_type == Central Body, or fallback 0)
+        cb_idx = 0
+        if "particle_type" in self.variables:
+            pt = self["particle_type"]
+            if "time" in pt.dims:
+                pt = pt.isel(time=0)
+            matches = np.flatnonzero(pt.values == CB_TYPE_NAME)
+            if matches.size > 0:
+                cb_idx = int(matches[0])
+        elif "id" in self.variables:
+            ids = self["id"].values
+            matches = np.flatnonzero(ids == 0)
+            if matches.size > 0:
+                cb_idx = int(matches[0])
+
+        rb = self["rb"].astype(np.float64)
+        vb = self["vb"].astype(np.float64)
+
+        rh, vh = xr.apply_ufunc(
+            b2h,
+            rb,
+            vb,
+            kwargs={"cb_index": cb_idx},
+            input_core_dims=[[index_dim, "space"], [index_dim, "space"]],
+            output_core_dims=[[index_dim, "space"], [index_dim, "space"]],
+            vectorize=True,
+            dask="parallelized",
+            output_dtypes=[np.float64, np.float64],
+        )
+
+        dataset = xr.Dataset({"rh": rh, "vh": vh})
+        if "name" in dataset.variables:
+            dataset = dataset.drop_vars("name")
+        dsnew = xr.merge([dataset, self], compat="override")
         return SwiftestDataset(dsnew)

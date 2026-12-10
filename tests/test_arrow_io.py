@@ -21,8 +21,9 @@ pa_ipc = pytest.importorskip("pyarrow.ipc")
 ak = pytest.importorskip("awkward")
 vector = pytest.importorskip("vector")
 
-import swiftest  # noqa: E402
 from swiftest.core import _arrow_io_selftest, driver  # noqa: E402
+
+import swiftest  # noqa: E402
 
 
 def _read_arrow_table(path: Path) -> pa.Table:
@@ -166,17 +167,17 @@ def test_fortran_arrow_integrators_and_precision_parity(tmp_path: Path, integrat
     f64_dir = tmp_path / f"f64_{integrator}"
     f32_dir = tmp_path / f"f32_{integrator}"
 
-    common_kwargs = dict(
-        integrator=integrator,
-        t0=0.0,
-        tstop=2.0,
-        dt=0.05,
-        istep_out=4,
-        dump_cadence=3,
-        general_relativity=True,
-        compute_conservation_values=(integrator == "symba"),
-        rotation=(integrator == "symba"),
-    )
+    common_kwargs = {
+        "integrator": integrator,
+        "t0": 0.0,
+        "tstop": 2.0,
+        "dt": 0.05,
+        "istep_out": 4,
+        "dump_cadence": 3,
+        "general_relativity": True,
+        "compute_conservation_values": (integrator == "symba"),
+        "rotation": (integrator == "symba"),
+    }
 
     sim_f64 = swiftest.Simulation(
         simdir=f64_dir,
@@ -382,33 +383,33 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
     gu = swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3
 
     cfg = {
-        "disruption_headon": dict(
-            rh=[[1.0, -5.0e-5, 0.0], [1.0, 5.0e-5, 0.0]],
-            vh=[[0.0, 6.280005, 0.0], [0.0, 3.90, 0.0]],
-            rot=[[0.0, 0.0, 1.0e5], [0.0, 0.0, -5.0e5]],
-            Gmass=[1e-7, 1e-9],
-            radius=None,
-            tstop=2.0e-3,
-            min_frag_gm=5e-11,
-        ),
-        "supercatastrophic_headon": dict(
-            rh=[[1.0, -5.0e-5, 0.0], [1.0, 5.0e-5, 0.0]],
-            vh=[[0.0, 6.28, 0.0], [0.0, 4.28, 0.0]],
-            rot=[[0.0, 0.0, 1.0e5], [0.0, 0.0, -5.0e5]],
-            Gmass=[1e-7, 1e-8],
-            radius=None,
-            tstop=2.0e-3,
-            min_frag_gm=2e-10,
-        ),
-        "hitandrun_disrupt": dict(
-            rh=[[1.0, -4.2e-5, 0.0], [1.0, 4.2e-5, 0.0]],
-            vh=[[0.0, 6.28, 0.0], [-1.45, -6.28, 0.0]],
-            rot=[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0e5]],
-            Gmass=[1e-7, 7e-10],
-            radius=[7e-6, 3.25e-6],
-            tstop=2.0e-4,
-            min_frag_gm=1e-11,
-        ),
+        "disruption_headon": {
+            "rh": [[1.0, -5.0e-5, 0.0], [1.0, 5.0e-5, 0.0]],
+            "vh": [[0.0, 6.280005, 0.0], [0.0, 3.90, 0.0]],
+            "rot": [[0.0, 0.0, 1.0e5], [0.0, 0.0, -5.0e5]],
+            "Gmass": [1e-7, 1e-9],
+            "radius": None,
+            "tstop": 2.0e-3,
+            "min_frag_gm": 5e-11,
+        },
+        "supercatastrophic_headon": {
+            "rh": [[1.0, -5.0e-5, 0.0], [1.0, 5.0e-5, 0.0]],
+            "vh": [[0.0, 6.28, 0.0], [0.0, 4.28, 0.0]],
+            "rot": [[0.0, 0.0, 1.0e5], [0.0, 0.0, -5.0e5]],
+            "Gmass": [1e-7, 1e-8],
+            "radius": None,
+            "tstop": 2.0e-3,
+            "min_frag_gm": 2e-10,
+        },
+        "hitandrun_disrupt": {
+            "rh": [[1.0, -4.2e-5, 0.0], [1.0, 4.2e-5, 0.0]],
+            "vh": [[0.0, 6.28, 0.0], [-1.45, -6.28, 0.0]],
+            "rot": [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0e5]],
+            "Gmass": [1e-7, 7e-10],
+            "radius": [7e-6, 3.25e-6],
+            "tstop": 2.0e-4,
+            "min_frag_gm": 1e-11,
+        },
     }[regime]
 
     radii = cfg["radius"] or [((gm / gu) / (4.0 / 3.0 * np.pi * density)) ** (1.0 / 3.0) for gm in cfg["Gmass"]]
@@ -453,6 +454,8 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
     ds_dir = simdir / "data.swiftest"
     frames_tbl = _read_arrow_table(ds_dir / "frames.arrows")
     pl_tbl = _read_arrow_table(ds_dir / "pl_states.arrows")
+    assert frames_tbl.num_rows >= 1
+    assert pl_tbl.num_rows >= 1
     bodies_tbl = _read_arrow_table(ds_dir / "bodies.arrows")
     coll_tbl = _read_arrow_table(ds_dir / "collisions.arrows")
     cbody_tbl = _read_arrow_table(ds_dir / "collision_bodies.arrows")

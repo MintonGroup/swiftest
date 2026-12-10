@@ -76,8 +76,34 @@ def _horizons_vectors_text(jpl: HorizonsClass) -> str:
     return response.text
 
 
+def _get_sun_physical_properties() -> dict[str, Any]:
+    """Return physical properties and ICRS-aligned spin vector for the Sun."""
+    ra_rad = np.deg2rad(286.13)
+    dec_rad = np.deg2rad(63.87)
+    rotpole_sun = np.array([np.cos(dec_rad) * np.cos(ra_rad), np.cos(dec_rad) * np.sin(ra_rad), np.sin(dec_rad)])
+    rot = (360.0 / 25.05) / constants.JD2S * rotpole_sun
+    Gmass = swiftest.GMSun
+    mass = Gmass / swiftest.GC
+    Rpl = swiftest.RSun
+    return {"Gmass": Gmass, "mass": mass, "radius": Rpl, "rot": rot}
+
+
+def _is_sun_identifier(body_id: Any) -> bool:
+    """Return True if ``body_id`` identifies the Sun (``'Sun'``, ``'0'``, ``0``, or ``'10'``)."""
+    candidate = body_id[0] if isinstance(body_id, list) and len(body_id) == 1 else body_id
+    if isinstance(candidate, (int, np.integer)):
+        return int(candidate) in (0, 10)
+    if isinstance(candidate, str):
+        return candidate.strip().lower() in ("sun", "0", "10")
+    return False
+
+
 def get_solar_system_body_mass_rotation(
-    id: str, jpl: HorizonsClass = None, ephemerides_start_date: str = constants.MINTON_BCL, verbose: bool = True, **kwargs: Any
+    id: str | list[str],
+    jpl: HorizonsClass | None = None,
+    ephemerides_start_date: str = constants.MINTON_BCL,
+    verbose: bool = True,
+    **kwargs: Any,
 ) -> dict:
     """
     Parses the raw output from JPL Horizons in order to extract physical properties of a body if they exist.
@@ -221,19 +247,31 @@ def get_solar_system_body_mass_rotation(
     if ephemerides_start_date is None:
         ephemerides_start_date = constants.MINTON_BCL
 
-    if jpl is None:
-        if not isinstance(id, list):
-            id = [id]
-        jpl, altid, namelist = horizons_query(id=id[0], ephemerides_start_date=ephemerides_start_date, verbose=verbose, **kwargs)
-    else:
-        if not isinstance(id, list):
-            altid = [id]
-        else:
-            altid = id
+    if jpl is None and _is_sun_identifier(id):
+        sun_props = _get_sun_physical_properties()
+        if verbose:
+            print("Physical properties found for Sun")
+        return sun_props
 
+    if jpl is None:
+        id_list = [id] if not isinstance(id, list) else id
+        jpl, altid, namelist = horizons_query(id=id_list[0], ephemerides_start_date=ephemerides_start_date, verbose=verbose, **kwargs)
+    else:
+        altid = [id] if not isinstance(id, list) else id
+        namelist = None
+
+    if altid is None or len(altid) == 0:
+        return {"Gmass": None, "mass": None, "radius": None, "rot": np.full(3, np.nan)}
+
+    raw_response = ""
+    Rpl = None
+    rotpole = np.array([0.0, 0.0, 1.0])
+    namelist = []
     for i in altid:
         if jpl is None:
             jpl, _, namelist = horizons_query(id=i, ephemerides_start_date=ephemerides_start_date, verbose=verbose, **kwargs)
+        if jpl is None:
+            continue
         namelist = [jpl.table["targetname"][0]]
         raw_response = _horizons_request(_horizons_vectors_text, jpl)
         Rpl = get_radius(raw_response)
@@ -259,7 +297,7 @@ def get_solar_system_body_mass_rotation(
         rot = rotpole * rotrate
     else:
         rot = np.full(3, np.nan)
-    if verbose and (Gmass is not None or Rpl is not None):
+    if verbose and (Gmass is not None or Rpl is not None) and namelist:
         print(f"Physical properties found for {namelist[0]}")
 
     return {"Gmass": Gmass, "mass": mass, "radius": Rpl, "rot": rot}
@@ -267,7 +305,7 @@ def get_solar_system_body_mass_rotation(
 
 def horizons_query(
     id: str | int, ephemerides_start_date: str, exclude_spacecraft: bool = True, verbose: bool = False, **kwargs: Any
-) -> HorizonsClass | None | (list | None) | (list | None):
+) -> tuple[HorizonsClass | None, list[Any] | None, list[Any] | None]:
     """
     Queries JPL/Horizons for a body matching the id.
 
@@ -490,14 +528,11 @@ def get_solar_system_body(
     if name == "Sun" or ephemeris_id == "0":  # Create central body
         if verbose:
             print("Creating the Sun as a central body")
-        # Central body value vectors
-        ra_rad = np.deg2rad(286.13)
-        dec_rad = np.deg2rad(63.87)
-        rotpole_sun = np.array([np.cos(dec_rad) * np.cos(ra_rad), np.cos(dec_rad) * np.sin(ra_rad), np.sin(dec_rad)])
-        rot = (360.0 / 25.05) / constants.JD2S * rotpole_sun
-        Gmass = swiftest.GMSun
-        mass = Gmass / swiftest.GC
-        Rpl = swiftest.RSun
+        sun_props = _get_sun_physical_properties()
+        rot = sun_props["rot"]
+        Gmass = sun_props["Gmass"]
+        mass = sun_props["mass"]
+        Rpl = sun_props["radius"]
         rh = np.array([0.0, 0.0, 0.0])
         vh = np.array([0.0, 0.0, 0.0])
     else:  # Fetch solar system ephemerides from Horizons
@@ -508,7 +543,7 @@ def get_solar_system_body(
             print(f"Fetching ephemerides data for {ephemeris_id} from JPL/Horizons")
 
         jpl, altid, altname = horizons_query(ephemeris_id, ephemerides_start_date, verbose=verbose, **kwargs)
-        if jpl is not None:
+        if jpl is not None and altid is not None and altname is not None:
             if verbose:
                 print(f"Found ephemerides data for {altname[0]} ({altid[0]}) from JPL/Horizons")
             if name is None:
@@ -518,6 +553,8 @@ def get_solar_system_body(
 
         if central_body_name != "Sun":
             jplcb, altidcb, _ = horizons_query(central_body_name, ephemerides_start_date, verbose=verbose, **kwargs)
+            if jplcb is None or altidcb is None:
+                return None
             GMcb = get_solar_system_body_mass_rotation(altidcb, jplcb)["Gmass"]
             cbvectors = _horizons_request(jplcb.vectors)
             cbrx = cbvectors["x"][0] * DCONV

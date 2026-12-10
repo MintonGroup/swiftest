@@ -14,7 +14,7 @@ DT               0.005
 ISTEP_OUT        200000
 ISTEP_DUMP       200000
 OUT_FORM         XVEL
-OUT_TYPE         NETCDF_DOUBLE
+OUT_TYPE         ARROW
 OUT_STAT         REPLACE
 IN_FORM          XV
 IN_TYPE          ASCII
@@ -22,7 +22,7 @@ NC_IN            -1.0
 PL_IN            pl.swiftest.in
 TP_IN            tp.swiftest.in
 CB_IN            cb.in
-BIN_OUT          swiftest.nc
+BIN_OUT          swiftest.swiftest
 CHK_QMIN         0.004650467260962157
 CHK_RMIN         0.004650467260962157
 CHK_RMAX         1000.0

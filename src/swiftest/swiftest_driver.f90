@@ -38,8 +38,8 @@ contains
       param%display_style = trim(adjustl(display_style))
       call param%read_in(param_file_name)
 #ifdef COARRAY  
-      if (.not.param%lcoarray .and. (this_image() /= 1)) stop ! Single image mode
-      sync all
+      if (param%lcoarray) sync all
+      if (param%lcoarray .or. (this_image() == 1)) then
 #endif
 
       associate(t0       => param%t0, &
@@ -96,18 +96,9 @@ contains
 #endif 
          if (param%log_output) flush(param%display_unit)
 
-#ifdef COARRAY  
-         ! The following line lets us read in the input files one image at a time. Letting each image read the input in is faster 
-         ! than broadcasting all of the data
-         if (param%lcoarray) then
-            if (this_image() > 1) sync images(this_image() - 1)
-         end if
-#endif 
          call nbody_system%initialize(system_history, param)
          nbody_system%t = t0 + iloop * dt
-#ifdef COARRAY  
-         if (param%lcoarray .and. (this_image() < num_images())) sync images(this_image() + 1)
-
+#ifdef COARRAY
          ! Distribute test particles to the various images
          if (param%lcoarray) call nbody_system%coarray_distribute(param)
 #endif
@@ -148,6 +139,7 @@ contains
                !$ end if
 #ifdef COARRAY
             end if
+         end if
 #endif
 
          do iloop = istart, nloops
@@ -212,6 +204,10 @@ contains
          call nbody_system%display_run_information(param, integration_timer, phase="last")
       end associate
       !$ call omp_set_num_threads(max_threads_caller)
+#ifdef COARRAY
+      end if ! param%lcoarray .or. this_image() == 1
+      sync all
+#endif
    return
    end subroutine swiftest_driver
 
