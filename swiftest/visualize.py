@@ -9,6 +9,11 @@ You should have received a copy of the GNU General Public License along with Swi
 If not, see: https://www.gnu.org/licenses.
 """
 
+from __future__ import annotations
+
+from typing import Any
+
+import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
@@ -27,19 +32,70 @@ def _square_plot():
     return fig, ax
 
 
-def select_one_collision(collisions, collision_id):
-    ds = collisions.sel(collision_id=collision_id)
-    bgood = ds.sel(stage="before")["name"].where(ds.sel(stage="before")["particle_type"] != "nan", drop=True)
-    agood = ds.sel(stage="after")["name"].where(ds.sel(stage="after")["particle_type"] != "nan", drop=True)
-    goodname = np.unique(np.concatenate((bgood, agood)))
-    ds = ds.sel(name=goodname)
+def select_one_collision(collisions: ak.Array | xr.Dataset, collision_id: int) -> Any:
+    """
+    Extract a single collision event by ``collision_id``.
 
-    return ds
+    Supports both Swiftest's Arrow-backed Awkward Array ``sim.collision_tree`` and legacy
+    Xarray ``collisions`` datasets (from ``sim.to_xarray("collisions")``).
+    """
+    if isinstance(collisions, ak.Array):
+        matches = collisions[collisions.collision_id == collision_id]
+        if len(matches) == 0:
+            raise KeyError(f"collision_id {collision_id} not found in collision_tree")
+        return matches[0]
+
+    if isinstance(collisions, xr.Dataset):
+        ds = collisions.sel(collision_id=collision_id)
+        if "name" in ds.dims:
+            bgood = ds.sel(stage="before")["name"].where(ds.sel(stage="before")["particle_type"] != "nan", drop=True)
+            agood = ds.sel(stage="after")["name"].where(ds.sel(stage="after")["particle_type"] != "nan", drop=True)
+            goodname = np.unique(np.concatenate((bgood, agood)))
+            return ds.sel(name=goodname)
+        if "collision_body" in ds.dims and "id" in ds:
+            valid_mask = (ds["id"] >= 0).any(dim="stage")
+            return ds.isel(collision_body=np.flatnonzero(np.asarray(valid_mask.values)))
+        return ds
+
+    raise TypeError(f"Unsupported collisions container type: {type(collisions).__name__}")
 
 
-def collisions(collisions, collision_id):
+def collisions(collisions: ak.Array | xr.Dataset, collision_id: int):
+    """
+    Create a square scatter plot of the before and after body positions for ``collision_id``.
+    """
     fig, ax = _square_plot()
+    event = select_one_collision(collisions, collision_id)
 
-    _ = select_one_collision(collisions, collision_id)
+    if isinstance(collisions, ak.Array):
+        before = event.before
+        after = event.after
+        if len(before) > 0:
+            ax.scatter(
+                np.asarray(before.rh.x),
+                np.asarray(before.rh.y),
+                label="before",
+                alpha=0.7,
+                edgecolor="black",
+            )
+        if len(after) > 0:
+            ax.scatter(
+                np.asarray(after.rh.x),
+                np.asarray(after.rh.y),
+                label="after",
+                alpha=0.7,
+                marker="^",
+                edgecolor="black",
+            )
+    else:
+        for stage, marker in (("before", "o"), ("after", "^")):
+            sub = event.sel(stage=stage)
+            if "rh" in sub:
+                x = np.asarray(sub["rh"].sel(space="x").values, dtype=float)
+                y = np.asarray(sub["rh"].sel(space="y").values, dtype=float)
+                valid = np.isfinite(x) & np.isfinite(y)
+                if np.any(valid):
+                    ax.scatter(x[valid], y[valid], label=stage, alpha=0.7, marker=marker, edgecolor="black")
 
-    return
+    ax.legend(loc="best", frameon=False)
+    return fig, ax

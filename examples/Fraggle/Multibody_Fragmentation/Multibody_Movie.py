@@ -32,10 +32,8 @@ Returns
 -------
 supercatastrophic_multi.mp4 : A .mp4 file of a fragmentation event.
 collisions.log   : An ASCII file containing the information of any collisional events that occured.
-collisions.nc    : A NetCDF file containing the collision output.
-data.nc          : A NetCDF file containing the simulation output.
-encounters.nc    : A NetCDF file containing the encounters output.
-init_cond.nc     : A NetCDF file containing the initial conditions for the simulation.
+data.swiftest/      : An Apache Arrow IPC dataset directory containing the simulation, collision, and encounter output.
+init_cond.swiftest/ : An Apache Arrow IPC dataset directory containing the initial conditions for the simulation.
 param.00....in   : A series of parameter input files containing the parameters for the simulation at every output stage.
 param.in         : An ASCII file containing the inital parameters for the simulation.
 param.restart.in : An ASCII file containing the parameters for the simulation at the last output. 
@@ -127,8 +125,8 @@ def encounter_combiner(sim):
     """
     # Only keep a minimal subset of necessary data from the simulation and encounter datasets
     keep_vars = ["name", "rh", "vh", "Gmass", "radius", "rot"]
-    data = sim.data[keep_vars]
-    enc = sim.encounters[keep_vars].load()
+    data = sim.to_xarray("data")[keep_vars]
+    enc = sim.to_xarray("encounters")[keep_vars].load()
 
     # Remove any encounter data at the same time steps that appear in the data to prevent duplicates
     t_not_duplicate = ~enc["time"].isin(data["time"])

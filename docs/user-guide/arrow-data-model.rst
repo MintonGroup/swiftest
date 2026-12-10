@@ -53,7 +53,7 @@ Optional ``ZSTD`` compression is supported in Fortran via vendored ``zstd``.
 Primary Python API (Awkward Array + Vector)
 ===========================================
 
-After running or opening a simulation, access the zero-copy v2 views directly on :class:`Simulation`:
+After running or opening a simulation, access the zero-copy Arrow IPC views directly on :class:`Simulation`:
 
 .. code-block:: python
 
