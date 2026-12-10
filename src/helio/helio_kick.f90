@@ -46,7 +46,8 @@ contains
       associate(cb => nbody_system%cb, pl => self, npl => self%nbody)
          call pl%accel_int(param)
          if (param%lnon_spherical_cb) then 
-            call pl%accel_non_spherical_cb(nbody_system)
+            ! Barycentric velocity kicks: no central body reflex term (see swiftest_non_spherical_cb_acc_pl)
+            call pl%accel_non_spherical_cb(nbody_system, lreflex=.false.)
             if (lbeg) then
                cb%aoblbeg = cb%aobl
             else
@@ -103,7 +104,7 @@ contains
                call tp%accel_int(param, pl%Gmass(1:npl), pl%rend(:,1:npl), npl)
             end if
          end if
-         if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system)
+         if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system, lreflex=.false.)
          if (param%lgr) call tp%accel_gr(param)
          if (param%lextra_force) call tp%accel_user(nbody_system, param, t, lbeg)
       end associate

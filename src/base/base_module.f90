@@ -129,12 +129,12 @@ module base
       character(NAMELEN):: interaction_loops    = "ADAPTIVE"      
          !! Method used to compute interaction loops.  
          !!    Options are "TRIANGULAR", "FLAT", or "ADAPTIVE"  
-      character(NAMELEN):: encounter_check_plpl = "ADAPTIVE"      
+      character(NAMELEN):: encounter_check_plpl = "SORTSWEEP"     
          !! Method used to compute pl-pl encounter checks.  
-         !!    Options are "TRIANGULAR", "SORTSWEEP", or "ADAPTIVE"  
-      character(NAMELEN):: encounter_check_pltp = "ADAPTIVE"      
+         !!    Options are "TRIANGULAR" or "SORTSWEEP"  
+      character(NAMELEN):: encounter_check_pltp = "SORTSWEEP"     
          !! Method used to compute pl-tp encounter checks.  
-         !!    Options are "TRIANGULAR", "SORTSWEEP", or "ADAPTIVE"  
+         !!    Options are "TRIANGULAR" or "SORTSWEEP"  
       logical           :: lcoarray             = .false.         
          !! Use Coarrays for test particle parallelization. 
 

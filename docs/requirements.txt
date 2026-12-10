@@ -1,6 +1,6 @@
 scikit-build-core>=1.0
 numpy
-pyarrow>=16.0.0
+pyarrow>=17.0.0
 awkward>=2.6.0
 vector>=1.4.0
 xarray>=2024.10.0
