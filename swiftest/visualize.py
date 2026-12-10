@@ -40,6 +40,6 @@ def select_one_collision(collisions, collision_id):
 def collisions(collisions, collision_id):
     fig, ax = _square_plot()
 
-    ds = select_one_collision(collisions, collision_id)
+    _ = select_one_collision(collisions, collision_id)
 
     return

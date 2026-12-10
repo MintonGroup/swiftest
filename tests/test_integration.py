@@ -67,8 +67,8 @@ class TestSwiftestIntegration(unittest.TestCase):
         for i in integrators:
             try:
                 sim.run(integrator=i)
-            except:
-                self.fail(f"Failed with integrator {i}")
+            except Exception as e:
+                self.fail(f"Failed with integrator {i}: {e}")
         return
 
     def test_conservation(self):
@@ -101,31 +101,26 @@ class TestSwiftestIntegration(unittest.TestCase):
             integrator="symba",
         )
 
-        def fit_func(x, slope, b):
-            """
-            Linear function for curve fitting
-            """
-            return slope * x + b
-
-        # Calculate the angular momentum error
-        sim.data["L_tot"] = sim.data["L_orbit"] + sim.data["L_rot"] + sim.data["L_escape"]
-        sim.data["DL"] = sim.data["L_tot"] - sim.data["L_tot"].isel(time=0)
-        L_error = sim.data["DL"].magnitude() / sim.data["L_tot"].isel(time=0).magnitude()
+        # Calculate the angular momentum error directly from zero-copy Arrow/Awkward frames
+        frames = sim.frames
+        t_vals = np.asarray(frames.time, dtype=np.float64)
+        L_tot = frames.L_orbit + frames.L_rot + frames.L_escape
+        DL = L_tot - L_tot[0]
+        L_error = np.asarray(DL.mag / L_tot[0].mag, dtype=np.float64)
 
         # Calculate the energy error
-        E_error = (sim.data["TE"] - sim.data["TE"].isel(time=0)) / sim.data["TE"].isel(time=0)
+        te = np.asarray(frames.TE, dtype=np.float64)
+        E_error = (te - te[0]) / te[0]
 
         # Calculate the mass error
-        sim.data["GMtot"] = sim.data["Gmass"].sum(dim="name", skipna=True) + sim.data["GMescape"]
-        GM_error = (sim.data["GMtot"] - sim.data["GMtot"].isel(time=0)) / sim.data["GMtot"].isel(time=0)
-        GM_final = GM_error.isel(time=-1).values
+        gm_pl = np.array([float(np.sum(np.asarray(g))) for g in frames.pl.Gmass], dtype=np.float64)
+        gm_tot = np.asarray(frames.cb.Gmass, dtype=np.float64) + gm_pl + np.asarray(frames.GMescape, dtype=np.float64)
+        GM_error = (gm_tot - gm_tot[0]) / gm_tot[0]
+        GM_final = float(GM_error[-1])
 
         # Compute the slope of the error vs time fit
-        E_fit_result = E_error.curvefit("time", fit_func)
-        L_fit_result = L_error.curvefit("time", fit_func)
-
-        E_slope = E_fit_result["curvefit_coefficients"].sel(param="slope").values
-        L_slope = L_fit_result["curvefit_coefficients"].sel(param="slope").values
+        E_slope = float(np.polyfit(t_vals, E_error, 1)[0])
+        L_slope = float(np.polyfit(t_vals, L_error, 1)[0])
 
         # Print the final errors
         print("\n")
@@ -182,7 +177,7 @@ class TestSwiftestIntegration(unittest.TestCase):
 
         for i in integrators:
             sim.run(integrator=i)
-            varpi_sim = sim.data["varpi"].sel(name="Mercury")
+            varpi_sim = np.asarray(sim.trajectory("Mercury", compute_elements=True).varpi, dtype=np.float64)
             dvarpi_gr = np.diff(varpi_sim) / tstep_out
             dvarpi_err = np.mean(dvarpi_obs - dvarpi_gr) / dvarpi_obs_mean
             print(f'{i}: Mercury precession rate error {dvarpi_err:.2e} "/{sim.TU_name}')

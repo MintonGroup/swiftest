@@ -141,8 +141,9 @@ def test_pure_arrow_simulation_awkward_vector_and_exports(tmp_path: Path):
         assert len(traj_sun) == 11
         np.testing.assert_allclose(ak.to_numpy(traj_sun.Gmass), ak.to_numpy(frames.cb.Gmass), rtol=1e-15)
 
-        # 4. Legacy Xarray bridge (sim.to_xarray() & lazy sim.data)
-        ds_xr = sim.data
+        # 4. Legacy Xarray bridge (sim.to_xarray() & deprecated lazy sim.data)
+        with pytest.warns(DeprecationWarning, match=r"Simulation\.data"):
+            ds_xr = sim.data
         assert ds_xr.sizes["time"] == 11
         assert ds_xr.sizes["name"] == 5
         np.testing.assert_allclose(
@@ -271,9 +272,11 @@ def test_pure_arrow_fraggle_collision_tree_lineage_and_encounters(tmp_path: Path
         assert np.all(np.diff(t_full) >= 0.0)
         assert "encounter" in set(ak.to_list(traj_full.source))
 
-        # 5. Legacy Xarray bridges
-        assert sim.collisions.sizes["collision_id"] == len(ctree)
-        assert sim.encounters.sizes["time"] == len(enc.trajectory)
+        # 5. Legacy Xarray bridges (deprecated properties)
+        with pytest.warns(DeprecationWarning, match=r"Simulation\.collisions"):
+            assert sim.collisions.sizes["collision_id"] == len(ctree)
+        with pytest.warns(DeprecationWarning, match=r"Simulation\.encounters"):
+            assert sim.encounters.sizes["time"] == len(enc.trajectory)
 
 
 def test_pure_arrow_ringmoons_simulation(tmp_path: Path):

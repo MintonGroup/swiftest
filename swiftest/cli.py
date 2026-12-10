@@ -14,8 +14,8 @@ def _resolve_binary_path(binary_name: str) -> Path:
         core_bin = Path(_core.__file__).resolve().parent / exe_name
         if core_bin.is_file():
             return core_bin
-    except Exception:
-        pass
+    except ImportError:
+        return Path(__file__).resolve().parent / exe_name
     return Path(__file__).resolve().parent / exe_name
 
 

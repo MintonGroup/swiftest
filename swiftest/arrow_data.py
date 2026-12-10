@@ -12,6 +12,7 @@ If not, see: https://www.gnu.org/licenses.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -36,12 +37,12 @@ try:
     import vector
 
     HAS_ARROW_STACK = True
-except ImportError:  # pragma: no cover - optional on Python 3.15t until wheels land
-    ak = None  # type: ignore[assignment]
-    pa = None  # type: ignore[assignment]
-    pc = None  # type: ignore[assignment]
-    pa_ipc = None  # type: ignore[assignment]
-    vector = None  # type: ignore[assignment]
+except ImportError:  # pragma: no cover
+    ak = None
+    pa = None
+    pc = None
+    pa_ipc = None
+    vector = None
     HAS_ARROW_STACK = False
 
 
@@ -531,10 +532,8 @@ class SwiftestArrowStore:
         self._clm_loaded = False
         self._tables.clear()
         for mm in self._mmaps:
-            try:
+            with contextlib.suppress(Exception):
                 mm.close()
-            except Exception:  # noqa: S110
-                pass
         self._mmaps.clear()
 
     def __enter__(self) -> SwiftestArrowStore:
@@ -1504,9 +1503,9 @@ class SwiftestArrowStore:
         mass[cb_slot, :] = np.asarray(cb["mass"], dtype=np.float64)
         radius[cb_slot, :] = np.asarray(cb["radius"], dtype=np.float64)
         status[cb_slot, :] = 0.0
-        if has_rot and "rot" in cb.fields:
+        if rot is not None and "rot" in cb.fields:
             rot[cb_slot, :, :] = _vector3d_to_numpy(cb["rot"])
-        if has_rot and "Ip" in cb.fields:
+        if Ip is not None and "Ip" in cb.fields:
             Ip[cb_slot, :, :] = _vector3d_to_numpy(cb["Ip"])
 
         # Fill massive bodies (vectorized scatter over flat pl_states!)
@@ -1895,7 +1894,6 @@ def write_arrow_init_cond(
     is_float32 = str(in_type).strip().upper() == "ARROW_FLOAT"
     ftype = pa.float32() if is_float32 else pa.float64()
     np_ftype = np.float32 if is_float32 else np.float64
-    v3_type = pa.list_(ftype, 3)
 
     in_form = str(param.get("IN_FORM", "XV")).strip().upper()
     lxv = in_form in {"XV", "XVEL"}
@@ -2041,7 +2039,7 @@ def write_arrow_init_cond(
                 ("cb_rotphase", pa.array([np_ftype(0.0)], type=ftype)),
             ]
         )
-    frames_tbl = pa.table({k: v for k, v in f_cols})
+    frames_tbl = pa.table(dict(f_cols))
     _write_arrow_stream(out_path / "frames.arrows", frames_tbl)
 
     # 3. Write pl_states.arrows
@@ -2067,7 +2065,7 @@ def write_arrow_init_cond(
     if lrot:
         pl_cols.append(("Ip", _pa_fixed_list_array(Ip_all[pl_idx_arr], ftype)))
         pl_cols.append(("rot", _pa_fixed_list_array(rot_all[pl_idx_arr], ftype)))
-    _write_arrow_stream(out_path / "pl_states.arrows", pa.table({k: v for k, v in pl_cols}))
+    _write_arrow_stream(out_path / "pl_states.arrows", pa.table(dict(pl_cols)))
 
     # 4. Write tp_states.arrows
     tp_idx_arr = np.array(tp_indices, dtype=np.int64)
@@ -2084,7 +2082,7 @@ def write_arrow_init_cond(
     if lel:
         for c in el_cols:
             tp_cols.append((c, pa.array(el_all[c][tp_idx_arr].astype(np_ftype), type=ftype)))
-    _write_arrow_stream(out_path / "tp_states.arrows", pa.table({k: v for k, v in tp_cols}))
+    _write_arrow_stream(out_path / "tp_states.arrows", pa.table(dict(tp_cols)))
 
     # 5. Write bodies.arrows (names, particle types, genealogy defaults, static parameters)
     nb = len(ids)
@@ -2137,7 +2135,7 @@ def write_arrow_init_cond(
                 ("Q", pa.array(_extract_1d_body_var(frame, "Q", 0.0).astype(np_ftype), type=ftype)),
             ]
         )
-    _write_arrow_stream(out_path / "bodies.arrows", pa.table({k: v for k, v in b_cols}))
+    _write_arrow_stream(out_path / "bodies.arrows", pa.table(dict(b_cols)))
 
     # 6. Write optional c_lm.arrows
     if has_clm:
@@ -2222,7 +2220,7 @@ def _write_ring_init_arrow(
                 ("delta", _pa_fixed_list_array(_r1d("delta"), ftype)),
             ]
         )
-    _write_arrow_stream(out_path / "ring_states.arrows", pa.table({k: v for k, v in r_cols}))
+    _write_arrow_stream(out_path / "ring_states.arrows", pa.table(dict(r_cols)))
 
     seed_tbl = pa.table(
         {
