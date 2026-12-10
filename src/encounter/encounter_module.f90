@@ -16,7 +16,12 @@ module encounter
    implicit none
    public
 
-   real(DP), parameter :: RSWEEP_FACTOR = 1.1_DP
+   real(DP), parameter :: RSWEEP_PAD_REL = 1.0e-11_DP
+      !! Relative floating-point safety cushion for step bounding intervals and AABBs
+   integer(I4B), parameter :: PLPL_BRUTE_THRESHOLD = 32
+      !! Below this massive body count, triangular loop is faster than sorting
+   integer(I8B), parameter :: DOUBLE_BRUTE_THRESHOLD = 256_I8B
+      !! Below this pair count (n1 * n2), triangular loop is faster than broad-phase setup
 
    type, abstract :: encounter_list
       integer(I8B)                              :: nenc = 0   
@@ -114,39 +119,85 @@ module encounter
    end type encounter_storage
 
 
-   type encounter_bounding_box_1D
-      integer(I4B)                            :: n    
-         !! Number of bodies with extents
-      integer(I4B), dimension(:), allocatable :: ind  
-         !! Sorted minimum/maximum extent indices (value > n indicates an ending index)
-      integer(I8B), dimension(:), allocatable :: ibeg 
-         !! Beginning index for box
-      integer(I8B), dimension(:), allocatable :: iend 
-         !! Ending index for box
+   type encounter_plpl_cache
+      !! Persistent broad-phase cache for single-list (pl-pl) radial sort-and-sweep
+      integer(I4B)                            :: n = 0
+         !! Cached number of bodies
+      integer(I8B)                            :: last_iloop = -1_I8B
+         !! Last simulation step index
+      integer(I4B), dimension(:), allocatable :: perm
+         !! Persistent permutation of body indices sorted by exact step rmin
    contains
-      procedure :: sort    => encounter_check_sort_aabb_1D 
-         !! Sorts the bounding box extents along a single dimension prior to the sweep phase
-      procedure :: dealloc => encounter_util_dealloc_aabb  
+      procedure :: dealloc => encounter_util_dealloc_plpl_cache
          !! Deallocates all allocatables
-      final     ::            encounter_final_aabb    
-         !! Finalize the axis-aligned bounding box (1D) - deallocates all allocatables
-   end type
+      final     ::            encounter_final_plpl_cache
+         !! Finalize the pl-pl broad-phase cache
+   end type encounter_plpl_cache
 
 
-   type encounter_bounding_box
-      type(encounter_bounding_box_1D) :: aabb
+   type encounter_opik_cache
+      !! Persistent two-tier Opik [q, Q] Verlet-skin and radial broad-phase cache for double-list (plm-plt / pl-tp) checks
+      logical                                 :: linitialized = .false.
+         !! Indicates whether the cache has been initialized
+      logical                                 :: luse_csr = .true.
+         !! Indicates whether Tier 2 uses per-planet CSR (Path A) or sorted radial binary search (Path B)
+      logical                                 :: lperm_valid = .false.
+         !! Indicates whether perm_cross holds a previously sorted radial permutation
+      integer(I4B)                            :: n1 = 0
+         !! Cached number of group-1 bodies (planets / fully interacting embryos)
+      integer(I4B)                            :: n2 = 0
+         !! Cached number of group-2 bodies (test particles / planetesimals)
+      integer(I4B)                            :: ncross = 0
+         !! Number of group-2 bodies whose Opik [q, Q] skin overlaps at least one group-1 body
+      integer(I8B)                            :: cand_total = 0_I8B
+         !! Total number of Opik-overlapping (i, j) pairs across all group-1 bodies
+      integer(I8B)                            :: last_iloop = -1_I8B
+         !! Last simulation step index
+      real(DP)                                :: dt = 0.0_DP
+         !! Cached time step
+      real(DP)                                :: gmcb = -1.0_DP
+         !! Cached central body GM
+      real(DP),     dimension(:), allocatable :: r_in2_1
+         !! Group-1 inner radial guard squared
+      real(DP),     dimension(:), allocatable :: r_out2_1
+         !! Group-1 outer radial guard squared
+      real(DP),     dimension(:), allocatable :: renc_c1
+         !! Group-1 cached encounter radius guard
+      real(DP),     dimension(:), allocatable :: q_lo1
+         !! Group-1 outer Opik lower radial envelope
+      real(DP),     dimension(:), allocatable :: q_hi1
+         !! Group-1 outer Opik upper radial envelope
+      real(DP),     dimension(:), allocatable :: r_in2_2
+         !! Group-2 inner radial guard squared
+      real(DP),     dimension(:), allocatable :: r_out2_2
+         !! Group-2 outer radial guard squared
+      real(DP),     dimension(:), allocatable :: renc_c2
+         !! Group-2 cached encounter radius guard
+      real(DP),     dimension(:), allocatable :: q_lo2
+         !! Group-2 outer Opik lower radial envelope
+      real(DP),     dimension(:), allocatable :: q_hi2
+         !! Group-2 outer Opik upper radial envelope
+      integer(I4B), dimension(:), allocatable :: cross_idx2
+         !! Indices (in 1..n2) of group-2 bodies that can encounter at least one group-1 body
+      integer(I4B), dimension(:), allocatable :: perm_cross
+         !! Persistent permutation of 1..ncross sorted by exact step rmin (used in Path B)
+      integer(I8B), dimension(:), allocatable :: cand_offset
+         !! CSR offsets of length n1 + 1 (used in Path A)
+      integer(I4B), dimension(:), allocatable :: cand_idx2
+         !! CSR group-2 body indices of length cand_total (used in Path A)
+      ! Persistent Path-B scratch buffers (zero per-step heap allocations)
+      real(DP),     dimension(:), allocatable :: rmin_c
+      real(DP),     dimension(:), allocatable :: rmax_c
+      real(DP),     dimension(:), allocatable :: rmin_s
+      real(DP),     dimension(:), allocatable :: rmax_s
+      real(DP),     dimension(:), allocatable :: rmax_prefix
+      integer(I4B), dimension(:), allocatable :: orig_j_s
    contains
-      procedure :: dealloc      => encounter_util_dealloc_bounding_box    
+      procedure :: dealloc => encounter_util_dealloc_opik_cache
          !! Deallocates all allocatables
-      procedure :: setup        => encounter_util_setup_aabb              
-         !! Setup a new axis-aligned bounding box structure
-      procedure :: sweep_single => encounter_check_sweep_aabb_single_list 
-         !! Sweeps the sorted bounding box extents and returns the encounter candidates
-      procedure :: sweep_double => encounter_check_sweep_aabb_double_list 
-         !! Sweeps the sorted bounding box extents and returns the encounter candidates
-      generic   :: sweep        => sweep_single, sweep_double
-      final     ::                 encounter_final_bounding_box
-   end type
+      final     ::            encounter_final_opik_cache
+         !! Finalize the Opik broad-phase cache
+   end type encounter_opik_cache
 
 
    interface
@@ -154,7 +205,7 @@ module encounter
          use base, only: base_parameters
          implicit none
          class(base_parameters),                  intent(inout) :: param  
-            !! Current Swiftest run configuration parameter5s
+            !! Current Swiftest run configuration parameters
          integer(I4B),                            intent(in)    :: npl    
             !! Total number of massive bodies
          real(DP),     dimension(:,:),            intent(in)    :: r      
@@ -176,11 +227,11 @@ module encounter
       end subroutine encounter_check_all_plpl
 
       module subroutine encounter_check_all_plplm(param, nplm, nplt, rplm, vplm, rplt, vplt, rencm, renct, dt, &
-                                                  nenc, index1, index2, lvdotr)
+                                                  nenc, index1, index2, lvdotr, GMcb)
          use base, only: base_parameters
          implicit none
          class(base_parameters),                  intent(inout) :: param  
-            !! Current Swiftest run configuration parameter5s
+            !! Current Swiftest run configuration parameters
          integer(I4B),                            intent(in)    :: nplm   
             !! Total number of fully interacting massive bodies 
          integer(I4B),                            intent(in)    :: nplt   
@@ -207,13 +258,15 @@ module encounter
             !! List of indices for body 2 in each encounter
          logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
             !! Logical flag indicating the sign of v .dot. x
+         real(DP),                      optional, intent(in)    :: GMcb
+            !! Optional central body G*mass (used by orbital-element broad-phase)
       end subroutine encounter_check_all_plplm
 
-      module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr)
+      module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, GMcb)
          use base, only: base_parameters
          implicit none
          class(base_parameters),                  intent(inout) :: param  
-            !! Current Swiftest run configuration parameter5s
+            !! Current Swiftest run configuration parameters
          integer(I4B),                            intent(in)    :: npl    
             !! Total number of massive bodies 
          integer(I4B),                            intent(in)    :: ntp    
@@ -223,9 +276,9 @@ module encounter
          real(DP),     dimension(:,:),            intent(in)    :: vpl    
             !! Velocity vectors of massive bodies
          real(DP),     dimension(:,:),            intent(in)    :: rtp    
-            !! Position vectors of massive bodies
+            !! Position vectors of test particles
          real(DP),     dimension(:,:),            intent(in)    :: vtp    
-            !! Velocity vectors of massive bodies
+            !! Velocity vectors of test particles
          real(DP),     dimension(:),              intent(in)    :: renc   
             !! Critical radii of massive bodies that defines an encounter
          real(DP),                                intent(in)    :: dt     
@@ -238,6 +291,8 @@ module encounter
             !! List of indices for body 2 in each encounter
          logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
             !! Logical flag indicating the sign of v .dot. x
+         real(DP),                      optional, intent(in)    :: GMcb
+            !! Optional central body G*mass (used by orbital-element broad-phase)
       end subroutine encounter_check_all_pltp
 
       elemental module subroutine encounter_check_one(xr, yr, zr, vxr, vyr, vzr, renc, dt, lencounter, lvdotr)
@@ -273,67 +328,6 @@ module encounter
             !! Array indicating which bodies are approaching
       end subroutine encounter_check_collapse_ragged_list
 
-      pure module subroutine encounter_check_sort_aabb_1D(self, n, extent_arr)
-         implicit none
-         class(encounter_bounding_box_1D), intent(inout) :: self       
-            !! Bounding box structure along a single dimension
-         integer(I4B),                     intent(in)    :: n          
-            !! Number of bodies with extents
-         real(DP), dimension(:),           intent(in)    :: extent_arr 
-            !! Array of extents of size 2*n
-      end subroutine encounter_check_sort_aabb_1D
-
-      module subroutine encounter_check_sweep_aabb_double_list(self, n1, n2, r1, v1, r2, v2, renc1, renc2, dt, &
-                                                               nenc, index1, index2, lvdotr)
-         implicit none
-         class(encounter_bounding_box),           intent(inout) :: self       
-            !! Multi-dimensional bounding box structure
-         integer(I4B),                            intent(in)    :: n1         
-            !! Number of bodies 1
-         integer(I4B),                            intent(in)    :: n2         
-            !! Number of bodies 2
-         real(DP),     dimension(:,:),            intent(in)    :: r1, v1     
-            !! Array of indices of bodies 1
-         real(DP),     dimension(:,:),            intent(in)    :: r2, v2     
-            !! Array of indices of bodies 2
-         real(DP),     dimension(:),              intent(in)    :: renc1      
-            !! Radius of encounter regions of bodies 1
-         real(DP),     dimension(:),              intent(in)    :: renc2      
-            !! Radius of encounter regions of bodies 2
-         real(DP),                                intent(in)    :: dt         
-            !! Step size
-         integer(I8B),                            intent(out)   :: nenc       
-            !! Total number of encounter candidates
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index1     
-            !! List of indices for body 1 in each encounter candidate pair
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index2     
-            !! List of indices for body 2 in each encounter candidate pair
-         logical,      dimension(:), allocatable, intent(out)   :: lvdotr     
-            !! Logical array indicating which pairs are approaching
-      end subroutine encounter_check_sweep_aabb_double_list
-
-      module subroutine encounter_check_sweep_aabb_single_list(self, n, r, v, renc, dt, nenc, index1, index2, lvdotr)
-         implicit none
-         class(encounter_bounding_box),           intent(inout) :: self       
-            !! Multi-dimensional bounding box structure
-         integer(I4B),                            intent(in)    :: n          
-            !! Number of bodies
-         real(DP),     dimension(:,:),            intent(in)    :: r, v       
-            !! Array of position and velocity vectors 
-         real(DP),     dimension(:),              intent(in)    :: renc       
-            !! Radius of encounter regions of bodies 1
-         real(DP),                                intent(in)    :: dt         
-            !! Step size
-         integer(I8B),                            intent(out)   :: nenc       
-            !! Total number of encounter candidates
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index1     
-            !! List of indices for one body in each encounter candidate pair
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index2     
-            !! List of indices for the other body in each encounter candidate pair
-         logical,      dimension(:), allocatable, intent(out)   :: lvdotr     
-            !! Logical array indicating which pairs are approaching
-      end subroutine encounter_check_sweep_aabb_single_list
-
       module subroutine encounter_io_dump(self, param)
          implicit none
          class(encounter_storage), intent(inout)        :: self   
@@ -341,16 +335,6 @@ module encounter
          class(base_parameters),   intent(inout)        :: param  
             !! Current run configuration parameters 
       end subroutine encounter_io_dump
-
-      module subroutine encounter_util_setup_aabb(self, n, n_last)
-         implicit none
-         class(encounter_bounding_box), intent(inout) :: self   
-            !! Swiftest encounter structure
-         integer(I4B),                  intent(in)    :: n      
-            !! Number of objects with bounding box extents
-         integer(I4B),                  intent(in)    :: n_last 
-            !! Number of objects with bounding box extents the previous time this was called
-      end subroutine encounter_util_setup_aabb
 
       module subroutine encounter_util_setup_list(self, n)
          implicit none
@@ -378,17 +362,17 @@ module encounter
             !! Source object to copy into
       end subroutine encounter_util_copy_list
 
-      module subroutine encounter_util_dealloc_aabb(self)
+      module subroutine encounter_util_dealloc_plpl_cache(self)
          implicit none
-         class(encounter_bounding_box_1D), intent(inout) :: self 
-            !!Bounding box structure along a single dimension
-      end subroutine encounter_util_dealloc_aabb
+         class(encounter_plpl_cache), intent(inout) :: self
+            !! Single-list broad-phase cache
+      end subroutine encounter_util_dealloc_plpl_cache
 
-      module subroutine encounter_util_dealloc_bounding_box(self)
+      module subroutine encounter_util_dealloc_opik_cache(self)
          implicit none
-         class(encounter_bounding_box), intent(inout) :: self 
-            !! Bounding box structure
-      end subroutine encounter_util_dealloc_bounding_box
+         class(encounter_opik_cache), intent(inout) :: self
+            !! Double-list Opik broad-phase cache
+      end subroutine encounter_util_dealloc_opik_cache
 
       module subroutine encounter_util_dealloc_list(self)
          implicit none
@@ -469,31 +453,31 @@ module encounter
 
    contains
 
-      subroutine encounter_final_aabb(self)
+      subroutine encounter_final_plpl_cache(self)
          !! author: David A. Minton
          !!
-         !! Finalize the axis aligned bounding box (1D) - deallocates all allocatables
+         !! Finalize the pl-pl broad-phase cache
          implicit none
          ! Arguments
-         type(encounter_bounding_box_1D), intent(inout) :: self
+         type(encounter_plpl_cache), intent(inout) :: self
 
          call self%dealloc()
 
          return
-      end subroutine encounter_final_aabb
+      end subroutine encounter_final_plpl_cache
 
-      subroutine encounter_final_bounding_box(self)
+      subroutine encounter_final_opik_cache(self)
          !! author: David A. Minton
          !!
-         !! Finalize the bounding box object
+         !! Finalize the Opik broad-phase cache
          implicit none
          ! Arguments
-         type(encounter_bounding_box), intent(inout) :: self
+         type(encounter_opik_cache), intent(inout) :: self
 
          call self%dealloc()
 
          return
-      end subroutine encounter_final_bounding_box
+      end subroutine encounter_final_opik_cache
 
 
       subroutine encounter_final_snapshot(self)
