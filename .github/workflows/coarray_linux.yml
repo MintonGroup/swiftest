@@ -96,4 +96,5 @@ jobs:
           python -m pip install -v . \
             --config-settings=cmake.define.USE_COARRAY=ON \
             --config-settings=cmake.define.MACHINE_CODE_VALUE=generic
-          python -m pytest -v tests/test_coarray.py
+          cd /tmp
+          python -m pytest -v "${GITHUB_WORKSPACE}/tests/test_coarray.py"
