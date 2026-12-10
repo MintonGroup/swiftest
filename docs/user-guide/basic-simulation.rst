@@ -172,9 +172,7 @@ of body metadata)—as well as :meth:`~swiftest.Simulation.trajectory` for singl
     tmpdir = tempfile.TemporaryDirectory()
     os.environ["OMP_NUM_THREADS"] = "1"
     sim = swiftest.Simulation(simdir=tmpdir.name)
-    sim.add_solar_system_body(
-        ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
-    )
+    sim.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"])
     sim.run(tstop=1.0e4, tstep_out=100.0, dt=0.01, dump_cadence=0)
 
 Here is what the body catalog (``sim.bodies``) looks like after running the simulation above:
@@ -182,7 +180,7 @@ Here is what the body catalog (``sim.bodies``) looks like after running the simu
 .. ipython:: python
     :okwarning:
 
-    sim.bodies.select(["id", "name", "particle_type", "status"]).to_pydict()
+    sim.bodies[["id", "name", "particle_type", "status"]].to_list()
 
 And here is a simple plot of the semimajor axis vs. time history of all planets computed directly via :meth:`~swiftest.Simulation.trajectory`:
 
@@ -190,7 +188,7 @@ And here is a simple plot of the semimajor axis vs. time history of all planets 
     :okwarning:
 
     fig, ax = plt.subplots(figsize=(8, 4))
-    for name in sim.bodies["name"].to_pylist():
+    for name in sim.bodies.name.to_list():
         if name == "Sun":
             continue
         traj = sim.trajectory(name, compute_elements=True)

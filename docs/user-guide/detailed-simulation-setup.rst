@@ -250,9 +250,7 @@ Once everything is set up, run the simulation:
    tmpdir = tempfile.TemporaryDirectory()
    os.environ["OMP_NUM_THREADS"] = "1"
    sim = swiftest.Simulation(simdir=tmpdir.name)
-   sim.add_solar_system_body(
-       ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
-   )
+   sim.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"])
    sim.add_solar_system_body(name=["Ceres", "Vesta", "Pallas", "Hygiea"], id_type="smallbody")
    sim.add_solar_system_body(name=["Pluto", "Eris", "Haumea", "Quaoar"])
    sim.add_solar_system_body(name=["Chiron", "Chariklo"])
@@ -266,42 +264,13 @@ Once everything is set up, run the simulation:
    Ip_pl = np.full((npl, 3), 0.4)
    rot_pl = np.zeros((npl, 3))
    mtiny = 1.1 * np.max(M_pl)
-   sim.add_body(
-       name=name_pl,
-       a=rng.uniform(0.3, 1.5, npl),
-       e=rng.uniform(0.0, 0.2, npl),
-       inc=rng.uniform(0.0, 10, npl),
-       capom=rng.uniform(0.0, 360.0, npl),
-       omega=rng.uniform(0.0, 360.0, npl),
-       capm=rng.uniform(0.0, 360.0, npl),
-       mass=M_pl,
-       radius=R_pl,
-       Ip=Ip_pl,
-       rot=rot_pl,
-   )
+   sim.add_body(name=name_pl, a=rng.uniform(0.3, 1.5, npl), e=rng.uniform(0.0, 0.2, npl), inc=rng.uniform(0.0, 10, npl), capom=rng.uniform(0.0, 360.0, npl), omega=rng.uniform(0.0, 360.0, npl), capm=rng.uniform(0.0, 360.0, npl), mass=M_pl, radius=R_pl, Ip=Ip_pl, rot=rot_pl)
 
    ntp = 10
    name_tp = [f"TestParticle_{i:02d}" for i in range(1, ntp + 1)]
-   sim.add_body(
-       name=name_tp,
-       a=rng.uniform(0.3, 1.5, ntp),
-       e=rng.uniform(0.0, 0.2, ntp),
-       inc=rng.uniform(0.0, 10, ntp),
-       capom=rng.uniform(0.0, 360.0, ntp),
-       omega=rng.uniform(0.0, 360.0, ntp),
-       capm=rng.uniform(0.0, 360.0, ntp),
-   )
+   sim.add_body(name=name_tp, a=rng.uniform(0.3, 1.5, ntp), e=rng.uniform(0.0, 0.2, ntp), inc=rng.uniform(0.0, 10, ntp), capom=rng.uniform(0.0, 360.0, ntp), omega=rng.uniform(0.0, 360.0, ntp), capm=rng.uniform(0.0, 360.0, ntp))
 
-   sim.set_parameter(
-       tstart=0.0,
-       tstop=1.0e3,
-       dt=0.01,
-       tstep_out=1.0,
-       dump_cadence=0,
-       compute_conservation_values=True,
-       mtiny=mtiny,
-       rmin=0.05,
-   )
+   sim.set_parameter(tstart=0.0, tstop=1.0e3, dt=0.01, tstep_out=1.0, dump_cadence=0, compute_conservation_values=True, mtiny=mtiny, rmin=0.05)
    sim.run()
 
 Once finished, access the Arrow IPC output via :attr:`~swiftest.Simulation.frames`, :attr:`~swiftest.Simulation.bodies`,
@@ -318,11 +287,10 @@ For example, plot the eccentricity history of just the test particles:
    :okwarning:
 
    fig, ax = plt.subplots(figsize=(8, 4))
-   bodies = sim.bodies.to_pydict()
-   for name, ptype in zip(bodies["name"], bodies["particle_type"]):
-       if ptype == "Test Particle":
-           traj = sim.trajectory(name, compute_elements=True)
-           ax.plot(traj.time, traj.e, label=name)
+   tp_names = sim.bodies[sim.bodies.particle_type == "Test Particle"].name.to_list()
+   for name in tp_names:
+       traj = sim.trajectory(name, compute_elements=True)
+       ax.plot(traj.time, traj.e, label=name)
    ax.set_xlabel("Time (y)")
    ax.set_ylabel("Eccentricity")
    ax.legend(ncol=2, frameon=False, fontsize="small")

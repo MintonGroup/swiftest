@@ -39,7 +39,7 @@ By default, the initial state vectors of any bodies added via the Horizons ephem
 .. ipython:: python
     :okwarning:
 
-    sim.init_cond.sel(time=0, name=["Phobos", "Deimos"]).inc.values
+    sim.init_cond.xv2el().sel(time=0, name=["Phobos", "Deimos"]).inc.values
     sim.init_cond.sel(time=0).rot.values
 
 The inclinations of Phobos and Deimos are 26.55 and 24.06 degrees, respectively, which seems rather high. Now let's initialize the simulation with the ``align_to_central_body_rotation`` argument set to ``True`` and see how the inclinations and rotation vectors change:
@@ -52,13 +52,13 @@ The inclinations of Phobos and Deimos are 26.55 and 24.06 degrees, respectively,
     :okwarning:
     :suppress:
 
-    sim = swiftest.Simulation(simdir=tmpdir.name)
+    sim = swiftest.Simulation(simdir=tmpdir.name, clean=True)
     sim.add_solar_system_body(["Mars", "Phobos", "Deimos"], align_to_central_body_rotation=True)
 
 .. ipython:: python
     :okwarning:
 
-    sim.init_cond.sel(time=0, name=["Phobos", "Deimos"]).inc.values
+    sim.init_cond.xv2el().sel(time=0, name=["Phobos", "Deimos"]).inc.values
     sim.init_cond.sel(time=0).rot.values
 
 Now we can see that the inclinations of Phobos and Deimos are 1.08 and 2.69 degrees, respectively, which is much more reasonable. The rotation vectors have also changed, as expected, with the x and y components of the rotation vector of Mars being nearly zero (well within floating point precision). This is because the coordinate frame of the system has been rotated to align the z-axis with the central body's north pole.
@@ -77,14 +77,14 @@ When adding bodies to a simulation, it is possible to mix central body frames. I
     :okwarning:
     :suppress:
 
-    sim = swiftest.Simulation(simdir=tmpdir.name)
+    sim = swiftest.Simulation(simdir=tmpdir.name, clean=True)
     sim.add_solar_system_body(["Phobos", "Deimos"])
 
 .. ipython:: python
     :okwarning:
 
     sim.init_cond.name.values
-    sim.init_cond.sel(time=0).inc.values
+    sim.init_cond.xv2el().sel(time=0).inc.values
 
 This sets up a simulation with Phobos and Deimos, with Phobos as the central body. The inclination of Phobos is ``nan`` because it is the central body. Now let's add Mars to the simulation, with ``align_to_central_body_rotation`` set to ``True`` and see how the inclinations change:
 
@@ -102,7 +102,7 @@ This sets up a simulation with Phobos and Deimos, with Phobos as the central bod
     :okwarning:
 
     sim.init_cond.name.values
-    sim.init_cond.sel(time=0).inc.values
+    sim.init_cond.xv2el().sel(time=0).inc.values
 
 Because Mars is now the most massive body in the system, it has replaced Phobos as the central body. Because the central body has changed, the ``align_to_central_body_rotation=True`` argument rotates all bodies in the system to align with Mars's rotation vector.
 
@@ -116,14 +116,14 @@ Now let's see what happens when we add a new body to the simulation that is smal
     :okwarning:
     :suppress:
 
-    sim = swiftest.Simulation(simdir=tmpdir.name)
+    sim = swiftest.Simulation(simdir=tmpdir.name, clean=True)
     sim.add_solar_system_body(["Mars", "Phobos"])
 
 .. ipython:: python
     :okwarning:
 
     sim.init_cond.name.values
-    sim.init_cond.sel(time=0).inc.values
+    sim.init_cond.xv2el().sel(time=0).inc.values
 
 We have not aligned the pole of Mars when the simulation was initialized, so the inclination of Phobos is its value relative to the ecliptic. Now we will add Deimos and set ``align_to_central_body_rotation`` to ``True``:
 
@@ -141,7 +141,7 @@ We have not aligned the pole of Mars when the simulation was initialized, so the
     :okwarning:
 
     sim.init_cond.name.values
-    sim.init_cond.sel(time=0).inc.values
+    sim.init_cond.xv2el().sel(time=0).inc.values
 
 .. ipython:: python
     :okwarning:
