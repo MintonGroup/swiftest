@@ -69,7 +69,7 @@ class Simulation:
         clean: bool = False,
         dask: bool = False,
         codename: Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba"] = "symba",
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba"] | None = None,
         coarray: bool = False,
         verbose: bool = True,
         **kwargs: Any,
@@ -1273,7 +1273,7 @@ class Simulation:
 
     def set_integrator(
         self,
-        codename: None | Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
+        codename: None | Literal["Swiftest", "Swifter", "Swift"] = None,
         integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba"] | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,

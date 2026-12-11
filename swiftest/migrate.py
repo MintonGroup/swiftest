@@ -144,7 +144,8 @@ def _read_nc_var_slice(
     if read_by_row:
         inner = tuple(idx[n_outer:])
         pieces = [
-            np.asarray(var[tuple(o[c] for o, c in zip(outer_idx, combo)) + inner]) for combo in np.ndindex(*outer_shape)
+            np.asarray(var[tuple(o[c] for o, c in zip(outer_idx, combo, strict=True)) + inner])
+            for combo in np.ndindex(*outer_shape)
         ]
         stacked = np.stack(pieces).reshape(outer_shape + pieces[0].shape)
         keep_axes = [k for k, s in enumerate(idx[:n_outer]) if not isinstance(s, int)]
