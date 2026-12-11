@@ -257,7 +257,7 @@ class TestSmoke(unittest.TestCase):
         sim.add_body(name="TestParticle", a=1.5, e=0.05, inc=2.0, capom=10.0, omega=20.0, capm=90.0)
         sim.run()
 
-        E = np.asarray(sim.frames.TE)
+        E = np.asarray(sim.conservation.TE)
         self.assertTrue(np.all(np.isfinite(E)), msg=f"Non-finite total energy: {E}")
         dE = np.abs((E[-1] - E[0]) / E[0])
         self.assertLess(dE, 1e-8, msg=f"Energy not conserved: relative error {dE}")

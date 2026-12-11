@@ -206,8 +206,11 @@ contains
                self%ke_orbit(phase_val) = sum(impactors%ke_orbit(1:2))
                self%ke_rot(phase_val) = sum(impactors%ke_rot(1:2))
                self%be(phase_val) = sum(impactors%be(1:2))
+               ! Count the same pairs as the nbody_system potential energy, so that this budget matches what the system 
+               ! energy records for the collision
                call swiftest_util_get_potential_energy(2, [(.true., i = 1, 2)], 0.0_DP, impactors%Gmass, impactors%mass, & 
-                                                            impactors%rb, self%pe(phase_val))
+                                                            impactors%rb, self%pe(phase_val), GMtiny=pl%GMtiny, &
+                                                            GMfull=pl%GMfull)
                self%te(phase_val) = self%ke_orbit(phase_val) + self%ke_rot(phase_val) + self%be(phase_val) + self%pe(phase_val)
             else if (phase_val == 2) then
 #ifdef DOCONLOC
@@ -227,7 +230,7 @@ contains
                   fragments%L_rot(:,i) = fragments%mass(i) * fragments%radius(i)**2 * fragments%Ip(3,i) * fragments%rot(:,i)
                end do
                call swiftest_util_get_potential_energy(nfrag, [(.true., i = 1, nfrag)], 0.0_DP, fragments%Gmass, fragments%mass, &
-                                                      fragments%rb, fragments%pe)
+                                                      fragments%rb, fragments%pe, GMtiny=pl%GMtiny, GMfull=pl%GMfull)
                fragments%be = sum(-3*fragments%Gmass(1:nfrag)*fragments%mass(1:nfrag)/(5*fragments%radius(1:nfrag)))
                fragments%L_orbit_tot(:) = sum(fragments%L_orbit(:,1:nfrag),dim=2)
                fragments%L_rot_tot(:) = sum(fragments%L_rot(:,1:nfrag),dim=2)

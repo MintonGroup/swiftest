@@ -64,9 +64,19 @@ contains
             ! end if
          end if
          if (param%lgr) call pl%accel_gr(param)
-         if (param%lyarkovsky) call pl%accel_yarkovsky(nbody_system, param)
+         ! Non-gravitational forces are computed on their own and recorded, so that the kick can book the work they do 
+         ! into the energy ledger (see swiftest_util_book_ledger_kick_system)
+         if (param%lyarkovsky) then
+            if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
+            call pl%accel_yarkovsky(nbody_system, param)
+            if (param%lenergy) call nbody_system%end_ledger_accel(pl, nbody_system%get_ledger_id("yarkovsky"))
+         end if
          if (param%lradiation) call pl%accel_radiation(nbody_system, param)
-         if (param%lextra_force) call pl%accel_user(nbody_system, param, t, lbeg)
+         if (param%lextra_force) then
+            if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
+            call pl%accel_user(nbody_system, param, t, lbeg)
+            if (param%lenergy) call nbody_system%end_ledger_accel(pl, nbody_system%get_ledger_id("user_force"))
+         end if
       end associate
 
       return
@@ -163,6 +173,9 @@ contains
                pl%vb(3, i) = pl%vb(3, i) + pl%ah(3, i) * dt
             end if
          end do
+         if (param%lenergy .and. allocated(nbody_system%ledger_accel)) then
+            call nbody_system%book_ledger_kick(pl, pl%vb, dt, lbarycentric=.true.)
+         end if
       end associate
    
       return

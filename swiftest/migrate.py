@@ -30,6 +30,7 @@ from .arrow_data import (
     SwiftestArrowStore,
     _pa_fixed_list_array,
     _require_arrow_stack,
+    _write_arrow_stream,
     is_arrow_dataset_dir,
     is_arrow_type,
     write_arrow_init_cond,
@@ -46,6 +47,13 @@ if HAS_ARROW_STACK:
 _NC_EL_COLS = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape")
 _EL_COLS = (*_NC_EL_COLS, "capf")
 _ANOMALY_STATE_FILES = ("pl_states.arrows", "tp_states.arrows")
+# Columns of conservation.arrows after frame_id and time, in file order. Format version 2 kept all but GMbodies at the
+# end of frames.arrows.
+_CONSERVATION_SCALARS = ("KE_orbit", "KE_rot", "PE", "BE", "TE", "E_collisions", "E_untracked", "GMescape", "GMbodies")
+_CONSERVATION_VECTORS = ("L_orbit", "L_rot", "L_escape")
+# The Arrow dataset layout written by this version, recorded as "format_version" in metadata.json. Version 3 moved
+# the conservation values out of frames.arrows into conservation.arrows and ledger.arrows.
+ARROW_FORMAT_VERSION = 3
 _NF90_FILL_INT_THRESHOLD = -2147483640  # NetCDF-C NF90_FILL_INT == -2147483647
 _SKIP_WALK_DIRS = {".git", "__pycache__", "data.swiftest", "init_cond.swiftest", ".venv", "node_modules"}
 
@@ -154,6 +162,169 @@ def split_arrow_anomalies(dataset_dir: os.PathLike | str, *, dry_run: bool = Fal
             if tmp.exists():
                 tmp.unlink()
     return files
+
+
+def split_arrow_conservation(dataset_dir: os.PathLike | str, *, dry_run: bool = False, verbose: bool = True) -> list[Path]:
+    """
+    Move the conservation columns of a format-2 Arrow dataset out of ``frames.arrows``.
+
+    Format 2 (Swiftest v2026.12.2 and earlier) kept the energy, angular momentum and escaped-mass columns at the end
+    of ``frames.arrows``. Format 3 keeps ``frames.arrows`` for state only, puts those columns in
+    ``conservation.arrows`` (one row per frame, keyed by ``frame_id``) and the per-process ledger in
+    ``ledger.arrows``. This rewrites ``frames.arrows`` without the columns, one record batch at a time, and writes
+    them to ``conservation.arrows``. ``GMbodies``, which format 2 did not record, is NaN, so a restart starts its
+    mass balance from the restart time. ``ledger.arrows`` is written empty, since format 2 had no ledger.
+
+    The new files are written beside the old ones and moved into place, ``frames.arrows`` last, so an interrupted
+    run leaves a dataset that this function converts again. A dataset whose ``frames.arrows`` has no conservation
+    columns is left alone, so running this twice is harmless.
+
+    Parameters
+    ----------
+    dataset_dir : os.PathLike or str
+        A Swiftest Arrow dataset directory, such as ``data.swiftest``.
+    dry_run : bool, default False
+        Report the files that would be written without changing them.
+    verbose : bool, default True
+        Print each dataset as it is converted.
+
+    Returns
+    -------
+    list[Path]
+        The files that were written (or, with ``dry_run``, would be).
+    """
+    _require_arrow_stack()
+    ddir = Path(dataset_dir)
+    if not is_arrow_dataset_dir(ddir):
+        raise ValueError(f"{ddir} is not a Swiftest Arrow dataset directory")
+    frames_path = ddir / "frames.arrows"
+    if not frames_path.is_file():
+        return []
+    with pa.OSFile(str(frames_path), "rb") as src:
+        schema = pa_ipc.open_stream(src).schema
+    cons_names = (*_CONSERVATION_SCALARS, *_CONSERVATION_VECTORS)
+    moved = [name for name in schema.names if name in cons_names]
+    if not moved:
+        return []
+    cons_path = ddir / "conservation.arrows"
+    ledger_path = ddir / "ledger.arrows"
+    written = [frames_path, cons_path, ledger_path]
+    if verbose:
+        verb = "Would move" if dry_run else "Moving"
+        print(f"{verb} conservation columns from {frames_path} to {cons_path.name} and {ledger_path.name}")
+    if dry_run:
+        return written
+
+    ftype = schema.field("time").type
+    np_ftype = ftype.to_pandas_dtype()
+    v3_type = next((schema.field(n).type for n in _CONSERVATION_VECTORS if n in schema.names), pa.list_(ftype, 3))
+    cons_schema = _conservation_schema(ftype, v3_type)
+    keep = [i for i, name in enumerate(schema.names) if name not in moved]
+    frames_schema = pa.schema([schema.field(i) for i in keep], metadata=schema.metadata)
+    tmp = {path: path.with_name(path.name + ".upgrading") for path in written}
+    try:
+        with (
+            pa.OSFile(str(frames_path), "rb") as src,
+            pa.OSFile(str(tmp[frames_path]), "wb") as frames_sink,
+            pa_ipc.new_stream(frames_sink, frames_schema) as frames_writer,
+            pa.OSFile(str(tmp[cons_path]), "wb") as cons_sink,
+            pa_ipc.new_stream(cons_sink, cons_schema) as cons_writer,
+        ):
+            next_frame_id = 0
+            for batch in pa_ipc.open_stream(src):
+                nrows = batch.num_rows
+                frames_writer.write_batch(pa.RecordBatch.from_arrays([batch.column(i) for i in keep], schema=frames_schema))
+                if "frame_id" in schema.names:
+                    frame_id = batch.column("frame_id").cast(pa.int64())
+                else:
+                    frame_id = pa.array(np.arange(next_frame_id, next_frame_id + nrows, dtype=np.int64))
+                next_frame_id += nrows
+                cols: list[Any] = [frame_id, batch.column("time")]
+                for name in cons_names:
+                    target = cons_schema.field(name).type
+                    if name in moved:
+                        cols.append(batch.column(name).cast(target))
+                    elif name in _CONSERVATION_VECTORS:
+                        cols.append(_pa_fixed_list_array(np.full((nrows, 3), np.nan, dtype=np_ftype), ftype).cast(target))
+                    else:
+                        cols.append(pa.array(np.full(nrows, np.nan, dtype=np_ftype), type=target))
+                cons_writer.write_batch(pa.RecordBatch.from_arrays(cols, schema=cons_schema))
+        _write_arrow_stream(tmp[ledger_path], _ledger_schema(ftype, v3_type).empty_table())
+        for path in (cons_path, ledger_path, frames_path):
+            tmp[path].replace(path)
+    finally:
+        for path in tmp.values():
+            if path.exists():
+                path.unlink()
+    return written
+
+
+def upgrade_arrow_dataset(dataset_dir: os.PathLike | str, *, dry_run: bool = False, verbose: bool = True) -> list[Path]:
+    """
+    Bring an existing Arrow dataset written by an earlier Swiftest version up to the current layout.
+
+    Runs :func:`split_arrow_anomalies` and :func:`split_arrow_conservation`, then sets ``format_version`` in
+    ``metadata.json`` to :data:`ARROW_FORMAT_VERSION`. Each step skips what is already current, so running this on
+    an up-to-date dataset changes nothing.
+
+    Parameters
+    ----------
+    dataset_dir : os.PathLike or str
+        A Swiftest Arrow dataset directory, such as ``data.swiftest`` or ``init_cond.swiftest``.
+    dry_run : bool, default False
+        Report the files that would be rewritten without changing them.
+    verbose : bool, default True
+        Print each change as it is made.
+
+    Returns
+    -------
+    list[Path]
+        The files that were rewritten (or, with ``dry_run``, would be).
+    """
+    ddir = Path(dataset_dir)
+    changed = split_arrow_anomalies(ddir, dry_run=dry_run, verbose=verbose)
+    changed += split_arrow_conservation(ddir, dry_run=dry_run, verbose=verbose)
+    meta_path = ddir / "metadata.json"
+    if meta_path.is_file():
+        meta = json.loads(meta_path.read_text())
+        old_version = meta.get("format_version", 0)
+        if old_version < ARROW_FORMAT_VERSION:
+            if verbose:
+                verb = "Would set" if dry_run else "Setting"
+                print(f"{verb} format_version {old_version} -> {ARROW_FORMAT_VERSION} in {meta_path}")
+            if not dry_run:
+                meta["format_version"] = ARROW_FORMAT_VERSION
+                tmp_meta = meta_path.with_name(meta_path.name + ".upgrading")
+                tmp_meta.write_text(json.dumps(meta, indent=2) + "\n")
+                tmp_meta.replace(meta_path)
+            changed.append(meta_path)
+    return changed
+
+
+def _conservation_schema(ftype: Any, v3_type: Any) -> Any:
+    """Schema of ``conservation.arrows`` (format version 3), matching the Fortran ``build_conservation_schema``."""
+    return pa.schema(
+        [
+            ("frame_id", pa.int64()),
+            ("time", ftype),
+            *((name, ftype) for name in _CONSERVATION_SCALARS),
+            *((name, v3_type) for name in _CONSERVATION_VECTORS),
+        ]
+    )
+
+
+def _ledger_schema(ftype: Any, v3_type: Any) -> Any:
+    """Schema of ``ledger.arrows`` (format version 3), matching the Fortran ``build_ledger_schema``."""
+    return pa.schema(
+        [
+            ("frame_id", pa.int64()),
+            ("time", ftype),
+            ("name", pa.utf8()),
+            ("E", ftype),
+            ("L", v3_type),
+            ("GM", ftype),
+        ]
+    )
 
 
 def _import_netcdf4() -> Any:
@@ -521,7 +692,7 @@ def _write_metadata_json(
     t0: float,
 ) -> None:
     meta = {
-        "format_version": 2,
+        "format_version": ARROW_FORMAT_VERSION,
         "format": "swiftest-arrow-ipc",
         "migrated_from": "netcdf4",
         "integrator": str(param.get("INTEGRATOR", "")),
@@ -1299,23 +1470,11 @@ def _migrate_data_nc(
                     ("cb_dL", v3_type),
                 ]
             )
-        if has_energy:
-            f_fields.extend(
-                [
-                    ("KE_orbit", ftype),
-                    ("KE_rot", ftype),
-                    ("PE", ftype),
-                    ("BE", ftype),
-                    ("TE", ftype),
-                    ("E_collisions", ftype),
-                    ("E_untracked", ftype),
-                    ("GMescape", ftype),
-                    ("L_orbit", v3_type),
-                    ("L_rot", v3_type),
-                    ("L_escape", v3_type),
-                ]
-            )
         frames_schema = pa.schema(f_fields)
+        # Conservation values have their own stream (format version 3). Legacy output has no ledger entries and no
+        # GMbodies, which is stored as NaN ("not recorded") so a restart starts its mass balance over
+        conservation_schema = _conservation_schema(ftype, v3_type)
+        ledger_schema = _ledger_schema(ftype, v3_type)
 
         pl_fields: list[tuple[str, Any]] = [
             ("id", pa.int32()),
@@ -1396,6 +1555,10 @@ def _migrate_data_nc(
 
         seed_sink = pa.OSFile(str(out_dir / "seed_states.arrows"), "wb") if is_ringmoons else None
         seed_writer = pa_ipc.new_stream(seed_sink, seed_schema) if seed_sink is not None else None
+        cons_sink = pa.OSFile(str(out_dir / "conservation.arrows"), "wb") if has_energy else None
+        cons_writer = pa_ipc.new_stream(cons_sink, conservation_schema) if cons_sink is not None else None
+        if has_energy:
+            _write_arrow_stream(out_dir / "ledger.arrows", ledger_schema.empty_table())
         try:
             with (
                 pa.OSFile(str(out_dir / "frames.arrows"), "wb") as fr_sink,
@@ -1635,14 +1798,19 @@ def _migrate_data_nc(
                                 _pa_fixed_list_array(cb_L_b - cb_L0_b, ftype),
                             ]
                         )
-                    if has_energy:
+                    if cons_writer is not None:
+                        cons_arrs: list[Any] = [
+                            pa.array(np.arange(t0, t1, dtype=np.int64), type=pa.int64()),
+                            pa.array(times_b.astype(np_ftype), type=ftype),
+                        ]
                         for scol in ("KE_orbit", "KE_rot", "PE", "BE", "TE", "E_collisions", "E_untracked", "GMescape"):
                             sv = (
                                 np.nan_to_num(_read_nc_scalar_or_time(nc.variables[scol], t0, t1), nan=0.0)
                                 if scol in nc.variables
                                 else np.zeros(nb_t, dtype=np.float64)
                             )
-                            fr_arrs.append(pa.array(sv.astype(np_ftype), type=ftype))
+                            cons_arrs.append(pa.array(sv.astype(np_ftype), type=ftype))
+                        cons_arrs.append(pa.array(np.full(nb_t, np.nan, dtype=np_ftype), type=ftype))  # GMbodies
                         for vcol in ("L_orbit", "L_rot", "L_escape"):
                             if vcol in nc.variables:
                                 vv = np.nan_to_num(
@@ -1656,7 +1824,8 @@ def _migrate_data_nc(
                                 )
                             else:
                                 vv = np.zeros((nb_t, 3), dtype=np.float64)
-                            fr_arrs.append(_pa_fixed_list_array(vv, ftype))
+                            cons_arrs.append(_pa_fixed_list_array(vv, ftype))
+                        cons_writer.write_batch(pa.RecordBatch.from_arrays(cons_arrs, schema=conservation_schema))
 
                     fr_writer.write_batch(pa.RecordBatch.from_arrays(fr_arrs, schema=frames_schema))
 
@@ -1752,6 +1921,10 @@ def _migrate_data_nc(
                 seed_writer.close()
             if seed_sink is not None:
                 seed_sink.close()
+            if cons_writer is not None:
+                cons_writer.close()
+            if cons_sink is not None:
+                cons_sink.close()
 
         # Write persistent bodies.arrows registry
         nb_valid = len(valid_body_idx)
@@ -2358,7 +2531,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         description=(
             "Migrate legacy Swiftest NetCDF4 simulation directories (data.nc, init_cond.nc, "
             "collisions.nc, encounters.nc, ring.nc) to the Swiftest Arrow IPC format "
-            "(data.swiftest/, init_cond.swiftest/) and optionally clean up old .nc files."
+            "(data.swiftest/, init_cond.swiftest/) and optionally clean up old .nc files. "
+            "With --upgrade, bring Arrow datasets written by an earlier Swiftest version up to the current format."
         ),
     )
     parser.add_argument(
@@ -2435,6 +2609,17 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--upgrade",
+        action="store_true",
+        help=(
+            "Instead of migrating NetCDF4 files, upgrade existing Arrow datasets (data.swiftest/, init_cond.swiftest/) "
+            f"to format version {ARROW_FORMAT_VERSION}: move the energy, angular momentum and mass columns out of "
+            "frames.arrows into conservation.arrows and ledger.arrows, and split the combined 'cape' column as "
+            "--split-anomalies does. Each path may be a simulation directory or an Arrow dataset directory. "
+            "Up-to-date datasets are left unchanged."
+        ),
+    )
+    parser.add_argument(
         "-q",
         "--quiet",
         action="store_true",
@@ -2448,6 +2633,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
 
+    if args.upgrade and args.split_anomalies:
+        parser.error("--upgrade already splits the anomaly columns; give only one of --upgrade and --split-anomalies.")
+    if args.upgrade:
+        return _upgrade_main(args)
     if args.split_anomalies:
         return _split_anomalies_main(args)
 
@@ -2517,8 +2706,8 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if errors > 0 else 0
 
 
-def _split_anomalies_main(args: argparse.Namespace) -> int:
-    """Run ``swiftest-migrate --split-anomalies`` over the Arrow datasets found under ``args.paths``."""
+def _arrow_datasets_in(args: argparse.Namespace) -> list[Path]:
+    """Return the Arrow dataset directories named by, or found under, ``args.paths``."""
     datasets: list[Path] = []
     for raw_p in args.paths:
         p = Path(raw_p).resolve()
@@ -2529,7 +2718,12 @@ def _split_anomalies_main(args: argparse.Namespace) -> int:
         else:
             candidates = [p / "data.swiftest", p / "init_cond.swiftest"]
         datasets.extend(d for d in candidates if is_arrow_dataset_dir(d) and d not in datasets)
+    return datasets
 
+
+def _split_anomalies_main(args: argparse.Namespace) -> int:
+    """Run ``swiftest-migrate --split-anomalies`` over the Arrow datasets found under ``args.paths``."""
+    datasets = _arrow_datasets_in(args)
     errors = 0
     nfiles = 0
     for ddir in datasets:
@@ -2541,6 +2735,27 @@ def _split_anomalies_main(args: argparse.Namespace) -> int:
     if not args.quiet:
         verb = "would be split" if args.dry_run else "split"
         print(f"{nfiles} state file(s) in {len(datasets)} Arrow dataset(s) {verb}.")
+    return 1 if errors > 0 else 0
+
+
+def _upgrade_main(args: argparse.Namespace) -> int:
+    """Run ``swiftest-migrate --upgrade`` over the Arrow datasets found under ``args.paths``."""
+    datasets = _arrow_datasets_in(args)
+    errors = 0
+    nupgraded = 0
+    for ddir in datasets:
+        try:
+            if upgrade_arrow_dataset(ddir, dry_run=args.dry_run, verbose=not args.quiet):
+                nupgraded += 1
+        except Exception as exc:
+            errors += 1
+            print(f"ERROR upgrading {ddir}: {type(exc).__name__}: {exc}", file=sys.stderr)
+    if not args.quiet:
+        verb = "would be upgraded" if args.dry_run else "upgraded"
+        print(
+            f"{nupgraded} of {len(datasets)} Arrow dataset(s) {verb} to format version {ARROW_FORMAT_VERSION}; "
+            "the rest were already current."
+        )
     return 1 if errors > 0 else 0
 
 

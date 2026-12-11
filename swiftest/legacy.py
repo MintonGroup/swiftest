@@ -1585,7 +1585,7 @@ def write_legacy_frames_to_arrow(
 
     # Write metadata.json
     meta = {
-        "format_version": 2,
+        "format_version": 3,
         "format": "swiftest-arrow-ipc",
         "migrated_from": migrated_from,
         "integrator": str(param.get("INTEGRATOR", "")),

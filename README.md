@@ -26,6 +26,8 @@ swiftest-migrate path/to/simdir --remove-legacy     # convert, verify, and remov
 swiftest-migrate path/to/runs --recursive --remove-legacy
 ```
 
+Arrow output written by Swiftest v2026.12.2 and earlier can be brought up to the current layout, in which the energy, angular momentum and mass diagnostics live in `conservation.arrows` and `ledger.arrows` rather than `frames.arrows`, with `swiftest-migrate path/to/simdir --upgrade` (add `--recursive` for a directory tree).
+
 #### Documentation
 
 Please see the [Swiftest documentation](https://swiftest.readthedocs.io/en/latest/) page for more details, including advanced installation instructions, user guides, API documentation, and examples.

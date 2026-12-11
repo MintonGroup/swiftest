@@ -198,9 +198,10 @@ class TestEmptyBodies(unittest.TestCase):
                 )
                 # Compare post-escape semimajor axis (t=0.5, 1.0, 1.5) to confirm no phantom cb drift/oblateness kick
                 np.testing.assert_allclose(tp_a[1:], tp_a[1], rtol=2e-4, err_msg=f"Orbital drift after npl->0 for {integrator}")
-                if "PE" in frames.fields:
+                cons = sim.conservation
+                if cons is not None:
                     self.assertAlmostEqual(
-                        float(frames.PE[-1]),
+                        float(cons.PE[-1]),
                         0.0,
                         places=12,
                         msg=f"Stale PE/oblpot after npl->0 for {integrator}",
