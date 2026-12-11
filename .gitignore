@@ -37,6 +37,7 @@ swiftest/_version.py
 !tests/fixtures/legacy_validation/**
 !.zenodo.json
 !.gitattributes
+!.pre-commit-config.yaml
 !CITATION.cff
 !requirements.txt
 !pyproject.toml
@@ -79,6 +80,9 @@ src/globals/globals_module.f90
 !buildscripts/*.sh
 !buildscripts/shtools/
 !buildscripts/shtools/CMakeLists.txt
+!buildscripts/ci/
+!buildscripts/ci/*.sh
+!buildscripts/ci/*.py
 !environments/
 !environments/swiftest-dev.yml
 !examples/
