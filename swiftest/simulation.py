@@ -5677,8 +5677,25 @@ class Simulation:
     def frames(self) -> Any:
         """
         Ragged Awkward Array of simulation output frames (``nframes * SwiftestFrame``) backed by Arrow IPC.
+
+        This converts the whole run into memory at once. For long runs, read a few frames at a time with
+        :meth:`read_frames` or :meth:`iter_frames` instead.
         """
         return self._require_arrow_store().frames
+
+    def read_frames(self, start: int | None = None, stop: int | None = None, step: int | None = None) -> Any:
+        """
+        Output frames ``start:stop:step``, the same as ``frames[start:stop:step]``, copying only those frames out of
+        the Arrow store (see :meth:`SwiftestArrowStore.read_frames <swiftest.arrow_data.SwiftestArrowStore.read_frames>`).
+        """
+        return self._require_arrow_store().read_frames(start, stop, step)
+
+    def iter_frames(self, batch_size: int = 64, start: int | None = None, stop: int | None = None) -> Any:
+        """
+        Iterate over output frames one record at a time, reading ``batch_size`` frames at once (see
+        :meth:`SwiftestArrowStore.iter_frames <swiftest.arrow_data.SwiftestArrowStore.iter_frames>`).
+        """
+        return self._require_arrow_store().iter_frames(batch_size, start, stop)
 
     @property
     def conservation(self) -> Any:

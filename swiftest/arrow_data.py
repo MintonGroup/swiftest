@@ -19,6 +19,7 @@ import re
 import shutil
 import sys
 from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -147,8 +148,53 @@ def _unwrap_unmasked(layout: Any) -> Any:
     return layout
 
 
+def _single_array(col: Any) -> Any:
+    """
+    One contiguous PyArrow Array from an Array or ChunkedArray.
+
+    The writers emit one record batch per output frame, so a whole-stream column has one chunk per frame. Joining
+    them is the one copy the conversion makes; a column (or slice) that lies in a single chunk is not copied.
+    """
+    if isinstance(col, pa.ChunkedArray):
+        if col.num_chunks == 1:
+            return col.chunk(0)
+        if col.num_chunks == 0:
+            return pa.array([], type=col.type)
+        return col.combine_chunks()
+    return col
+
+
+def _numeric_numpy(arr: Any) -> np.ndarray | None:
+    """A null-free integer or floating PyArrow Array as a (zero-copy) NumPy view; ``None`` for any other array."""
+    t = arr.type
+    if arr.null_count == 0 and (pa.types.is_integer(t) or pa.types.is_floating(t)):
+        return arr.to_numpy(zero_copy_only=False)
+    return None
+
+
 def _arrow_col_to_layout(col: Any, *, as_vector3d: bool = False) -> Any:
-    """Convert a PyArrow Array/ChunkedArray to an Awkward layout (zero-copy when contiguous)."""
+    """
+    Convert a PyArrow Array/ChunkedArray to an Awkward layout.
+
+    Null-free numeric columns and 3-vectors become NumPy views of the Arrow buffers, so the only copy is the join of
+    a multi-chunk column (see :func:`_single_array`); the x, y and z of a vector are strided views of one buffer.
+    """
+    col = _single_array(col)
+    if as_vector3d and pa.types.is_fixed_size_list(col.type) and col.type.list_size == 3 and col.null_count == 0:
+        # flatten() honours the slice offset of ``col``
+        flat = _numeric_numpy(col.flatten())
+        if flat is not None:
+            xyz = flat.reshape(-1, 3)
+            return ak.contents.RecordArray(
+                [ak.contents.NumpyArray(xyz[:, k]) for k in range(3)],
+                ["x", "y", "z"],
+                length=len(xyz),
+                parameters={"__record__": "Vector3D"},
+            )
+    elif not as_vector3d:
+        values = _numeric_numpy(col)
+        if values is not None:
+            return ak.contents.NumpyArray(values)
     arr = ak.from_arrow(col)
     layout = _unwrap_unmasked(arr.layout)
     if as_vector3d:
@@ -674,23 +720,30 @@ class SwiftestArrowStore:
             return {"cb_Gmass": gm0}
         return {}
 
-    def _build_tp_jagged_layout(self, frames_tbl: Any, cb_param: dict[str, Any]) -> Any:
-        """Build ragged ``nframes * var * SwiftestBodyState`` layout for single-stream or Coarray shards."""
-        nframes = frames_tbl.num_rows
+    def _build_tp_jagged_layout(self, frames_tbl: Any, cb_param: dict[str, Any], rows: np.ndarray | None = None) -> Any:
+        """
+        Build ragged ``nframes * var * SwiftestBodyState`` layout for single-stream or Coarray shards.
+
+        ``frames_tbl`` is the whole frames stream; ``rows`` selects frames from it (all if ``None``).
+        """
+        nframes = frames_tbl.num_rows if rows is None else len(rows)
         tp_tbl = self._read_stream_table("tp_states.arrows")
         shard_frame_names = self._discover_shards("tp_frames")
 
         if tp_tbl is not None and len(shard_frame_names) == 0:
-            tp_rec = _table_to_record_layout(tp_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
             if nframes == 0:
-                offs = np.array([0], dtype=np.int64)
+                tp_rows, offs = tp_tbl.slice(0, 0), np.zeros(1, dtype=np.int64)
             else:
                 tp_off = frames_tbl["tp_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
                 ntp = frames_tbl["ntp"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
-                offs = np.empty(nframes + 1, dtype=np.int64)
-                offs[:-1] = tp_off
-                offs[-1] = tp_off[-1] + ntp[-1]
+                tp_rows, offs = self._ragged_rows(tp_tbl, tp_off, ntp, rows)
+            tp_rec = _table_to_record_layout(tp_rows, record_name="SwiftestBodyState", extra_params=cb_param)
             return ak.contents.ListOffsetArray(ak.index.Index64(offs), tp_rec)
+
+        if rows is not None:
+            # Coarray shards and the no-tp case are assembled for the whole run, then cut to the selection
+            full = self._build_tp_jagged_layout(frames_tbl, cb_param, None)
+            return ak.to_layout(ak.Array(full)[rows]).to_ListOffsetArray64(True)
 
         if len(shard_frame_names) > 0:
             # Merge lock-free per-image Coarray shards per frame sorted by id
@@ -763,16 +816,82 @@ class SwiftestArrowStore:
         particle arrays ``pl`` and ``tp`` (plus ``seed`` for Ringmoons). Frames hold the state of the system only: the
         energy, angular momentum, and mass bookkeeping is in :attr:`conservation` and :attr:`ledger`. (Output of format
         version 2 also has the conservation values as frame fields.)
-        """
-        if self._frames_cache is not None:
-            return self._frames_cache
 
+        The whole run is converted at once and kept: the output streams hold one record batch per frame, so this copies
+        every state into memory, about the size of the ``*_states.arrows`` files. To work through a long run a few
+        frames at a time, use :meth:`read_frames` or :meth:`iter_frames`, which copy only the frames they return.
+        """
+        if self._frames_cache is None:
+            self._frames_cache = self._build_frames(None)
+        return self._frames_cache
+
+    @property
+    def nframes(self) -> int:
+        """Number of output frames, read without converting any of them."""
+        return self._frames_table().num_rows
+
+    def read_frames(self, start: int | None = None, stop: int | None = None, step: int | None = None) -> Any:
+        """
+        Output frames ``start:stop:step`` as a ``SwiftestFrame`` array, the same as ``frames[start:stop:step]``.
+
+        Only the selected frames are copied out of the memory-mapped streams, so the cost follows the number of bodies
+        in those frames rather than the length of the run. The result is not cached.
+        """
+        rows = np.arange(self.nframes)[slice(start, stop, step)]
+        return self._build_frames(rows)
+
+    def iter_frames(self, batch_size: int = 64, start: int | None = None, stop: int | None = None) -> Iterator[Any]:
+        """
+        Iterate over output frames one ``SwiftestFrame`` record at a time.
+
+        Frames are read ``batch_size`` at a time with :meth:`read_frames`, so memory stays bounded by one batch.
+        """
+        if batch_size < 1:
+            raise ValueError("batch_size must be at least 1")
+        rows = np.arange(self.nframes)[slice(start, stop)]
+        for b in range(0, len(rows), batch_size):
+            batch = self._build_frames(rows[b : b + batch_size])
+            for k in range(len(batch)):
+                yield batch[k]
+
+    def _frames_table(self) -> Any:
         frames_tbl = self._read_stream_table("frames.arrows")
         if frames_tbl is None:
             raise FileNotFoundError(f"Arrow frames stream not found in {self.dataset_dir}")
+        return frames_tbl
 
+    @staticmethod
+    def _ragged_rows(
+        state_tbl: Any, offsets: np.ndarray, counts: np.ndarray, rows: np.ndarray | None
+    ) -> tuple[Any, np.ndarray]:
+        """
+        The rows of ``state_tbl`` that belong to frames ``rows`` (all frames if ``None``), and the list offsets of each
+        selected frame into them. A contiguous run of frames is a zero-copy slice of the table; any other selection is
+        gathered with ``take``.
+        """
+        if rows is not None:
+            offsets = offsets[rows]
+            counts = counts[rows]
+        list_offs = np.zeros(len(counts) + 1, dtype=np.int64)
+        np.cumsum(counts, out=list_offs[1:])
+        if len(counts) == 0 or list_offs[-1] == 0:
+            return state_tbl.slice(0, 0), list_offs
+        first = int(offsets[0])
+        if np.array_equal(offsets - first, list_offs[:-1]):
+            return state_tbl.slice(first, int(list_offs[-1])), list_offs
+        idx = np.concatenate([np.arange(o, o + c, dtype=np.int64) for o, c in zip(offsets, counts, strict=True)])
+        return state_tbl.take(pa.array(idx, type=pa.int64())), list_offs
+
+    def _build_frames(self, rows: np.ndarray | None) -> Any:
+        """Build the ``SwiftestFrame`` array for frame indices ``rows`` (every frame if ``None``)."""
+        full_tbl = self._frames_table()
+        # cb_Gmass of the first frame of the run, whichever frames are read
+        cb_param = self._get_cb_gmass_param(full_tbl)
+        frames_tbl = full_tbl if rows is None else full_tbl.take(pa.array(rows, type=pa.int64()))
         nframes = frames_tbl.num_rows
-        cb_param = self._get_cb_gmass_param(frames_tbl)
+
+        def column(name: str) -> np.ndarray:
+            return full_tbl[name].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
 
         # Build central body sub-record from cb_* columns
         cb_contents = []
@@ -797,29 +916,20 @@ class SwiftestArrowStore:
         top_contents.append(cb_layout)
         top_fields.append("cb")
 
-        # Build zero-copy ragged pl ListOffsetArray
+        # Ragged pl: only the rows of the selected frames are converted
         pl_tbl = self._read_stream_table("pl_states.arrows")
-        if pl_tbl is not None:
-            pl_rec = _table_to_record_layout(pl_tbl, record_name="SwiftestBodyState", extra_params=cb_param)
-            if nframes == 0:
-                pl_offs = np.array([0], dtype=np.int64)
-            else:
-                pl_off = frames_tbl["pl_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
-                npl = frames_tbl["npl"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
-                pl_offs = np.empty(nframes + 1, dtype=np.int64)
-                pl_offs[:-1] = pl_off
-                pl_offs[-1] = pl_off[-1] + npl[-1]
-            pl_layout = ak.contents.ListOffsetArray(ak.index.Index64(pl_offs), pl_rec)
+        if pl_tbl is not None and nframes > 0:
+            pl_rows, pl_offs = self._ragged_rows(pl_tbl, column("pl_offset"), column("npl"), rows)
+            pl_rec = _table_to_record_layout(pl_rows, record_name="SwiftestBodyState", extra_params=cb_param)
         else:
-            empty_pl = pa.Table.from_pydict({"id": pa.array([], type=pa.int32())})
+            empty_pl = pl_tbl.slice(0, 0) if pl_tbl is not None else pa.Table.from_pydict({"id": pa.array([], type=pa.int32())})
             pl_rec = _table_to_record_layout(empty_pl, record_name="SwiftestBodyState", extra_params=cb_param)
-            pl_layout = ak.contents.ListOffsetArray(ak.index.Index64(np.zeros(nframes + 1, dtype=np.int64)), pl_rec)
-
-        top_contents.append(pl_layout)
+            pl_offs = np.zeros(nframes + 1, dtype=np.int64)
+        top_contents.append(ak.contents.ListOffsetArray(ak.index.Index64(pl_offs), pl_rec))
         top_fields.append("pl")
 
-        # Build ragged tp ListOffsetArray (single stream or Coarray shards)
-        tp_layout = self._build_tp_jagged_layout(frames_tbl, cb_param)
+        # Ragged tp (single stream or Coarray shards)
+        tp_layout = self._build_tp_jagged_layout(full_tbl, cb_param, rows)
         if "ntp" in top_fields and len(self._discover_shards("tp_frames")) > 0:
             total_ntp = np.diff(tp_layout.offsets.data).astype(np.int32)
             top_contents[top_fields.index("ntp")] = ak.from_numpy(total_ntp).layout
@@ -830,15 +940,11 @@ class SwiftestArrowStore:
         if "nseed" in frames_tbl.schema.names and "seed_offset" in frames_tbl.schema.names:
             seed_tbl = self._read_stream_table("seed_states.arrows")
             if seed_tbl is not None:
-                seed_rec = _table_to_record_layout(seed_tbl)
-                if nframes == 0:
-                    s_offs = np.array([0], dtype=np.int64)
+                if nframes > 0:
+                    seed_rows, s_offs = self._ragged_rows(seed_tbl, column("seed_offset"), column("nseed"), rows)
                 else:
-                    s_off = frames_tbl["seed_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
-                    ns = frames_tbl["nseed"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
-                    s_offs = np.empty(nframes + 1, dtype=np.int64)
-                    s_offs[:-1] = s_off
-                    s_offs[-1] = s_off[-1] + ns[-1]
+                    seed_rows, s_offs = seed_tbl.slice(0, 0), np.zeros(1, dtype=np.int64)
+                seed_rec = _table_to_record_layout(seed_rows)
                 top_contents.append(ak.contents.ListOffsetArray(ak.index.Index64(s_offs), seed_rec))
                 top_fields.append("seed")
 
@@ -848,8 +954,7 @@ class SwiftestArrowStore:
             length=nframes,
             parameters={"__record__": "SwiftestFrame"},
         )
-        self._frames_cache = ak.Array(frame_layout)
-        return self._frames_cache
+        return ak.Array(frame_layout)
 
     def _conservation_table(self) -> Any | None:
         """``conservation.arrows``, or for output of format version 2 the conservation columns of ``frames.arrows``."""
