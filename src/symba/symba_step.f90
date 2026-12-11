@@ -30,7 +30,7 @@ contains
       real(DP),                   intent(in)    :: dt     
          !! Current stepsize
       ! Internals
-      logical :: lencounter
+      logical :: lencounter, lplenc, ltpenc
      
       select type(pl => self%pl)
       class is (symba_pl)
@@ -39,7 +39,12 @@ contains
       select type(param)
       class is (swiftest_parameters)
          call self%reset(param)
-         lencounter = pl%encounter_check(param, self, dt, 0) .or. tp%encounter_check(param, self, dt, 0)
+         ! Both checks build encounter lists, so both must run: Fortran may skip the second operand of .or. once
+         ! the first is true (gfortran does), which would leave every pl-tp encounter undetected whenever a pl-pl
+         ! encounter exists.
+         lplenc = pl%encounter_check(param, self, dt, 0)
+         ltpenc = tp%encounter_check(param, self, dt, 0)
+         lencounter = lplenc .or. ltpenc
          if (lencounter) then
             if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t, "trajectory") 
             call self%interp(param, t, dt)
@@ -193,7 +198,7 @@ contains
       ! Internals
       integer(I4B) :: j, irecp, nloops
       real(DP) :: dtl, dth
-      logical :: lencounter
+      logical :: lencounter, lplenc, ltpenc
 
       select type(param)
       class is (swiftest_parameters)
@@ -222,8 +227,10 @@ contains
                nloops = NTENC
             end if
             do j = 1, nloops
-               lencounter = plpl_encounter%encounter_check(param, nbody_system, dtl, irecp) &
-                     .or. pltp_encounter%encounter_check(param, nbody_system, dtl, irecp)
+               ! Evaluate both checks (see symba_step_system): each one updates its own encounter list.
+               lplenc = plpl_encounter%encounter_check(param, nbody_system, dtl, irecp)
+               ltpenc = pltp_encounter%encounter_check(param, nbody_system, dtl, irecp)
+               lencounter = lplenc .or. ltpenc
                
                call plpl_encounter%kick(nbody_system, dth, irecp, 1)
                call pltp_encounter%kick(nbody_system, dth, irecp, 1)

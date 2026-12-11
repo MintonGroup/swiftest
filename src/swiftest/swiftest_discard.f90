@@ -113,7 +113,10 @@ contains
              (param%rmax >= 0.0_DP) .or. & 
              (param%rmaxu >= 0.0_DP)) call swiftest_discard_cb_body(tp, nbody_system, param)
          if (param%qmin >= 0.0_DP) call swiftest_discard_peri_body(tp, nbody_system, param)
-         if (param%lclose) call swiftest_discard_pl_tp(tp, nbody_system, param)
+         ! SyMBA resolves test particle-planet collisions inside its encounter recursion, so it does not also use the
+         ! straight-line closest-approach prediction (which can flag a hit a step early). This follows Swifter's
+         ! symba_discard_tp.f90, which passes lclose = .false. to discard.
+         if (param%lclose .and. (param%integrator /= INT_SYMBA)) call swiftest_discard_pl_tp(tp, nbody_system, param)
       end associate
 
       return

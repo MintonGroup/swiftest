@@ -709,6 +709,96 @@ def read_swift_tp(tp_file: os.PathLike | str, *, id_offset: int = 0) -> dict[str
     }
 
 
+#: Swifter ``discard.out`` status codes (module_parameters.f90) as Swiftest status names.
+SWIFTER_STATUS = {
+    -1: "DISCARDED_RMAX",
+    -2: "DISCARDED_RMIN",
+    -3: "DISCARDED_RMAXU",
+    -4: "DISCARDED_PERI",
+    -5: "DISCARDED_PLR",
+    -6: "DISCARDED_PLQ",
+    -7: "DISCARDED_DRIFTERR",
+    -8: "MERGED",
+}
+
+#: Swift ``istat(i,2)`` discard codes (discard.f) as Swiftest status names. Codes >= 2 are planet indices.
+SWIFT_STATUS = {1: "DISCARDED_RMIN", -2: "DISCARDED_RMAXU", -3: "DISCARDED_RMAX", -4: "DISCARDED_PERI"}
+
+
+def read_swifter_discards(discard_file: os.PathLike | str) -> dict[int, tuple[float, str]]:
+    """
+    Read a Swifter ``discard.out`` file.
+
+    Returns ``{id: (time, status)}`` for every body removed during the run, with ``status`` a Swiftest status name
+    (see :data:`SWIFTER_STATUS`). Swifter lists both parents of a merger as removed and then adds the merged body back
+    under the larger parent's id; that id is not listed, so, as in Swiftest, only the absorbed parent is ``MERGED``.
+    """
+    out: dict[int, tuple[float, str]] = {}
+    path = Path(discard_file)
+    if not path.is_file():
+        return out
+    lines = [ln for ln in path.read_text().splitlines() if ln.strip()]
+    i = 0
+    while i < len(lines):
+        t, nsp, big = lines[i].split()[:3]
+        i += 1
+        added: set[int] = set()
+        for _ in range(int(nsp)):
+            sub, bid, st = lines[i].split()[:3]
+            i += 3
+            if sub in ("-", "-1"):
+                out[int(bid)] = (_fortran_float(t), SWIFTER_STATUS.get(int(st), f"STATUS_{st}"))
+            else:
+                added.add(int(bid))
+        for body_id in added:
+            out.pop(body_id, None)
+        if big.upper().startswith("T"):
+            i += 1 + 3 * int(lines[i].split()[0])
+    return out
+
+
+def read_swift_tp_discards(tp_file: os.PathLike | str, *, id_offset: int = 0) -> dict[int, tuple[float | None, str]]:
+    """
+    Read the discarded test particles from a Swift ``dump_tp.dat`` (or ``tp.in``) file.
+
+    Returns ``{id: (time, status)}`` with ids numbered like :func:`read_swift_tp` and ``status`` a Swiftest status
+    name. Planet encounters map to ``DISCARDED_PLQ`` when Swift discarded on the planetocentric periapsis
+    (``rstat(i,2) < 0``) and to ``DISCARDED_PLR`` otherwise. Swift's discard_peri.f does not record the time of a
+    ``qmin`` discard (``rstat(i,1)`` keeps its previous value), so the time is ``None`` for ``DISCARDED_PERI``.
+    """
+    path = Path(tp_file)
+    tokens: list[str] = []
+    with path.open("r", encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            cleaned = _strip_comment(raw)
+            if cleaned:
+                tokens.extend(_parse_tokens(cleaned))
+    out: dict[int, tuple[float | None, str]] = {}
+    if not tokens:
+        return out
+    ntp = int(_fortran_float(tokens[0]))
+    if ntp <= 0:
+        return out
+    body = tokens[1:]
+    per_tp = len(body) // ntp
+    ns = (per_tp - 6) // 2
+    if ns < 2:
+        return out
+    for i in range(ntp):
+        b = body[i * per_tp : (i + 1) * per_tp]
+        istat = [int(_fortran_float(x)) for x in b[6 : 6 + ns]]
+        rstat = [_fortran_float(x) for x in b[6 + ns :]]
+        if istat[0] == 0:
+            continue
+        code = istat[1]
+        if code in SWIFT_STATUS:
+            status = SWIFT_STATUS[code]
+        else:
+            status = "DISCARDED_PLQ" if rstat[1] < 0.0 else "DISCARDED_PLR"
+        out[id_offset + i + 1] = (None if status == "DISCARDED_PERI" else rstat[0], status)
+    return out
+
+
 def _xdr_read_int(buf: memoryview, pos: int) -> tuple[int, int]:
     (val,) = struct.unpack_from(">i", buf, pos)
     return int(val), pos + 4
@@ -1554,7 +1644,9 @@ def build_swiftest_param_from_legacy(
         lenergy = legacy_param.get("L4", "F") == "T"
         lgr = False
         qmin_coord = "HELIO"
-        qmin_range = f"{rmin} {rmaxu}" if qmin > 0 else f"-1.0 {rmax if rmax > 0 else 10000.0}"
+        # Swift applies qmin to every orbit; Swiftest only inside a positive semimajor axis window, so use one that
+        # holds every bound orbit (hyperbolic orbits cannot be included).
+        qmin_range = "1.0e-30 1.0e30" if qmin > 0 else f"-1.0 {rmax if rmax > 0 else 10000.0}"
         extra_force = False
         big_discard = False
         eff_gmtiny = gmtiny if gmtiny is not None else legacy_param.get("GMTINY", 0.0)

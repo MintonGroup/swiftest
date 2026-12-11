@@ -1742,10 +1742,10 @@ contains
                call swiftest_orbel_xv2aeq(m(i),r(1,i),r(2,i),r(3,i),v(1,i),v(2,i),v(3,i),atp(i),e(i),q(i))
             end if
          else
-            if (vdotr > 0.0) then
-               isperi(i) = -1
+            if (vdotr > 0.0_DP) then
+               isperi(i) = 1    ! going out
             else
-               isperi(i) = 1
+               isperi(i) = -1   ! coming in
             end if
          end if
       end do
