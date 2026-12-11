@@ -8,8 +8,10 @@
 ! If not, see: https://www.gnu.org/licenses. 
 submodule(swiftest) s_swiftest_driver
    use, intrinsic :: ieee_exceptions, only: ieee_set_halting_mode, ieee_underflow
-   !$ use omp_tuning, only: omp_tuning_calibrate, omp_tuning_max_threads, omp_tuning_fork_cost, omp_tuning_pair_cost, &
-   !$                       omp_tuning_report
+   ! Not under the !$ sentinel: LLVM Flang's preprocessor breaks statements continued across !$ lines, and the module is
+   ! built without OpenMP too
+   use omp_tuning, only: omp_tuning_calibrate, omp_tuning_max_threads, omp_tuning_fork_cost, omp_tuning_pair_cost, &
+                         omp_tuning_report
 contains
 
    module subroutine swiftest_driver(integrator, param_file_name, display_style)
@@ -139,9 +141,9 @@ contains
             !$ write(param%display_unit,'(a)')   ' OpenMP parameters:'
             !$ write(param%display_unit,'(a)')   ' ------------------'
             !$ write(param%display_unit,'(a,i4)') ' Maximum number of threads = ', nthreads
-            !$ if (nthreads > 1) write(param%display_unit,'(a,f8.2,a,i4,a,f8.2,a)') ' Effective thread team cost = ', &
-            !$    omp_tuning_fork_cost(2) * 1e6_DP, ' us (2 threads), ', nthreads, ' threads: ', &
-            !$    omp_tuning_fork_cost(nthreads) * 1e6_DP, ' us'
+            if (nthreads > 1) write(param%display_unit,'(a,f8.2,a,i4,a,f8.2,a)') ' Effective thread team cost = ', &
+               omp_tuning_fork_cost(2) * 1e6_DP, ' us (2 threads), ', nthreads, ' threads: ', &
+               omp_tuning_fork_cost(nthreads) * 1e6_DP, ' us' ! nthreads is 1 without OpenMP
             !$ write(param%display_unit,'(a,f8.3,a,/)') ' Serial pair interaction cost = ', omp_tuning_pair_cost() * 1e9_DP, ' ns'
 #ifdef COARRAY
             if (this_image() ==1) then

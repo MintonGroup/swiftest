@@ -44,7 +44,8 @@ def _unit_orbits(n, emax, seed=11):
 
 def _kepler_reference(mu, rh, vh, dt):
     """Elliptic two-body propagation with Lagrange f and g in the eccentric anomaly, Kepler's equation solved to
-    machine precision by Newton's method. Independent of the solver under test and of el2xv."""
+    machine precision by Newton's method. Independent of the solver under test and of el2xv.
+    """
     r0 = np.linalg.norm(rh, axis=1)
     v2 = np.sum(vh * vh, axis=1)
     a = 1.0 / (2.0 / r0 - v2 / mu)
@@ -79,7 +80,8 @@ def _rel(x, y):
 class TestKeplerSolver(unittest.TestCase):
     def test_elliptic_against_reference(self):
         """Steps from 1e-4 to 10.3 periods, both signs, e up to 0.99. Short steps of moderate orbits stay in the vector
-        kernel; long steps and pericenter passages of very eccentric orbits exercise the scalar fallback."""
+        kernel; long steps and pericenter passages of very eccentric orbits exercise the scalar fallback.
+        """
         for emax in (0.1, 0.9, 0.99):
             mu, rh, vh = _unit_orbits(2000, emax)
             for frac in (1e-4, 0.013, 0.05, 0.37, 1.0, 10.3, -0.21, -3.7):
@@ -95,8 +97,15 @@ class TestKeplerSolver(unittest.TestCase):
         rng = np.random.default_rng(3)
         n = 500
         mu = np.full(n, MU)
-        rh, vh = core.el2xv(mu, rng.uniform(0.3, 30.0, n), rng.uniform(0.0, 0.99, n), rng.uniform(0, 180, n),
-                            rng.uniform(0, 360, n), rng.uniform(0, 360, n), rng.uniform(0, 360, n))
+        rh, vh = core.el2xv(
+            mu,
+            rng.uniform(0.3, 30.0, n),
+            rng.uniform(0.0, 0.99, n),
+            rng.uniform(0, 180, n),
+            rng.uniform(0, 360, n),
+            rng.uniform(0, 360, n),
+            rng.uniform(0, 360, n),
+        )
         for dt in (1e-3, 0.5, 7.0):
             r1, v1, f1 = core.drift_kepler(mu, rh, vh, dt)
             r2, v2, f2 = core.drift_kepler(mu, r1, v1, -dt)
@@ -110,9 +119,13 @@ class TestKeplerSolver(unittest.TestCase):
         rng = np.random.default_rng(5)
         n = 300
         q = rng.uniform(0.1, 5.0, n)
-        e = np.concatenate([rng.uniform(1.0 + 1e-10, 1.0 + 1e-6, n // 3),
-                            rng.uniform(1.0 - 1e-6, 1.0 - 1e-10, n // 3),
-                            rng.uniform(1.1, 5.0, n - 2 * (n // 3))])
+        e = np.concatenate(
+            [
+                rng.uniform(1.0 + 1e-10, 1.0 + 1e-6, n // 3),
+                rng.uniform(1.0 - 1e-6, 1.0 - 1e-10, n // 3),
+                rng.uniform(1.1, 5.0, n - 2 * (n // 3)),
+            ]
+        )
         # Start at pericenter, rotated randomly about z and tilted slightly out of the plane
         vp = np.sqrt(MU * (1.0 + e) / q)
         theta = rng.uniform(0, 2 * np.pi, n)
@@ -134,7 +147,8 @@ class TestKeplerSolver(unittest.TestCase):
     def test_unbound_straight_line(self):
         """A body at ~400 times escape speed (e ~ 3e6; a state from an over-kicked ringmoons run, on which Swift's Danby
         solver failed) is carried along the straight-line limit, as in REBOUND: gravity changes its path by only ~1e-6
-        over the step, and the universal-variable expressions cancel to about that level."""
+        over the step, and the universal-variable expressions cancel to about that level.
+        """
         mu = 3.78e31  # Saturn, m^3 / y^2
         rh = np.array([[2.93e12, 5.15e12, 1.2e10]])
         vh = np.array([[-1.087e14, -1.909e14, -4.43e11]])
@@ -148,7 +162,8 @@ class TestKeplerSolver(unittest.TestCase):
 
     def test_result_does_not_depend_on_group(self):
         """Bodies are solved in groups of 64, 8 and 4 lanes. A body's result must be bit-identical whether it is drifted
-        alone or among others, so that adding or discarding a body never perturbs the rest."""
+        alone or among others, so that adding or discarding a body never perturbs the rest.
+        """
         mu, rh, vh = _unit_orbits(203, 0.95, seed=17)  # 3 groups of 64, 1 of 8, and a partial group of 4
         dt = 0.05
         r_all, v_all, f_all = core.drift_kepler(mu, rh, vh, dt)
@@ -168,8 +183,9 @@ class TestKeplerSolver(unittest.TestCase):
     def test_whm_single_planet_is_two_body(self):
         """With one planet (and no GR), WHM's kicks vanish and the run is pure Kepler drift along the two-body orbit."""
         with tempfile.TemporaryDirectory() as simdir:
-            sim = swiftest.Simulation(simdir=simdir, integrator="whm", tstop=100.0, dt=0.05, tstep_out=100.0,
-                                      general_relativity=False, verbose=False)
+            sim = swiftest.Simulation(
+                simdir=simdir, integrator="whm", tstop=100.0, dt=0.05, tstep_out=100.0, general_relativity=False, verbose=False
+            )
             sim.add_solar_system_body(["Sun", "Jupiter"])
             sim.run()
             ds = sim.to_xarray("data")
