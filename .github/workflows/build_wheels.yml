@@ -120,63 +120,7 @@ jobs:
       - name: Audit macOS wheel deployment target and linkage
         if: runner.os == 'macOS'
         run: |
-          /usr/bin/python3 - <<'PY'
-          import glob, os, re, subprocess, tempfile, zipfile
-
-          MAX_MINOS = (14, 0)
-          ALLOWED_LOAD_PREFIXES = ("@loader_path/", "@rpath/", "/usr/lib/", "/System/Library/")
-
-          wheels = sorted(glob.glob("wheelhouse/*.whl"))
-          if not wheels:
-              raise RuntimeError("No macOS wheels found in wheelhouse/")
-          for whl in wheels:
-              if "x86_64" in whl or "universal2" in whl:
-                  raise RuntimeError(f"Unexpected Intel/universal2 macOS wheel built: {whl}")
-          if not any("cp311-abi3" in w for w in wheels) or not any("t-macosx" in w for w in wheels):
-              raise RuntimeError(f"Expected both cp311-abi3 and free-threaded macOS wheels, got: {wheels}")
-
-          for whl in wheels:
-              checked = 0
-              with tempfile.TemporaryDirectory() as d:
-                  with zipfile.ZipFile(whl) as zf:
-                      zf.extractall(d)
-                  for root, _, files in os.walk(d):
-                      for fname in sorted(files):
-                          p = os.path.join(root, fname)
-                          rel = os.path.relpath(p, d)
-                          ft = subprocess.check_output(["file", "-b", p], text=True)
-                          if "Mach-O" not in ft:
-                              continue
-                          checked += 1
-                          vt = subprocess.check_output(["vtool", "-show-build", p], text=True)
-                          versions = []
-                          for blk in re.split(r"Load command \d+", vt)[1:]:
-                              if "LC_BUILD_VERSION" in blk:
-                                  m = re.search(r"^\s*minos\s+(\d+)\.(\d+)", blk, flags=re.M)
-                                  if m:
-                                      versions.append((int(m.group(1)), int(m.group(2))))
-                              elif "LC_VERSION_MIN_MACOSX" in blk:
-                                  m = re.search(r"^\s*version\s+(\d+)\.(\d+)", blk, flags=re.M)
-                                  if m:
-                                      versions.append((int(m.group(1)), int(m.group(2))))
-                          if not versions:
-                              raise RuntimeError(f"{os.path.basename(whl)}:{rel}: missing deployment target load command:\n{vt}")
-                          for ver in versions:
-                              if ver > MAX_MINOS:
-                                  raise RuntimeError(
-                                      f"{os.path.basename(whl)}:{rel}: minos {ver[0]}.{ver[1]} exceeds {MAX_MINOS[0]}.{MAX_MINOS[1]}"
-                                  )
-
-                          ot = subprocess.check_output(["otool", "-l", p], text=True)
-                          for blk in re.split(r"Load command \d+", ot)[1:]:
-                              if any(cmd in blk for cmd in ("LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB")):
-                                  m = re.search(r"^\s*name\s+(\S+)\s+\(offset", blk, flags=re.M)
-                                  if m and not m.group(1).startswith(ALLOWED_LOAD_PREFIXES):
-                                      raise RuntimeError(f"{os.path.basename(whl)}:{rel}: non-relocatable load dylib {m.group(1)}")
-              if checked == 0:
-                  raise RuntimeError(f"{os.path.basename(whl)}: found 0 Mach-O binaries")
-              print(f"Mach-O audit OK: {os.path.basename(whl)} ({checked} binaries, all minos <= 14.0 and relocatable)")
-          PY
+          /usr/bin/python3 buildscripts/ci/audit_macos_wheels.py wheelhouse --expect-abi3-and-free-threaded
 
       - name: Set up Python 3.13 for wheel benchmark and coexistence checks
         if: matrix.os == 'ubuntu-latest' || matrix.os == 'windows-latest'
@@ -333,17 +277,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The steps live in buildscripts/ci/sdist_linux.sh, which buildscripts/ci_local.sh also runs in an ubuntu:24.04
+      # container, so the local and CI runs match.
       - name: Install system build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gfortran \
-            cmake \
-            ninja-build \
-            pkg-config \
-            libopenblas-dev \
-            liblapack-dev \
-            libfftw3-dev
+        run: buildscripts/ci/sdist_linux.sh deps
 
       - uses: actions/setup-python@v7
         with:
@@ -357,15 +294,5 @@ jobs:
       - name: Install from sdist and run smoke tests
         env:
           OMP_NUM_THREADS: "1"
-        run: |
-          shopt -s nullglob
-          sdists=(sdist/swiftest-*.tar.gz)
-          if [ "${#sdists[@]}" -ne 1 ]; then
-            echo "Expected one sdist archive in sdist/, found: ${sdists[*]:-none}" >&2
-            ls -la sdist >&2
-            exit 1
-          fi
-          python -m pip install --no-binary swiftest -v "${sdists[0]}" pytest
-          cp "$GITHUB_WORKSPACE/tests/test_smoke.py" "$RUNNER_TEMP/test_smoke.py"
-          cd "$RUNNER_TEMP"
-          python -m pytest -v test_smoke.py
+          PYTHON: python
+        run: buildscripts/ci/sdist_linux.sh test sdist

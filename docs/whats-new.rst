@@ -36,6 +36,7 @@ Documentation
 
 Internal Changes
 ~~~~~~~~~~~~~~~~
+- Added ``buildscripts/ci_local.sh``, which runs the CI jobs other than Windows on a Mac before pushing: lint, the test suite at several OpenMP thread counts and on an oversubscribed machine, the macOS and Linux wheels with ``cibuildwheel``, and the LLVM Flang, Coarray and sdist builds in Docker. The Flang, Coarray and sdist workflows now run their steps from scripts in ``buildscripts/ci/``, which the local runs share (see :ref:`contributing`).
 - Migrated the test suite to the Arrow/Awkward API and added Ruff and Mypy checks to CI (:pull:`138`).
 
 
