@@ -321,15 +321,15 @@ contains
          !! Current run configuration parameters
       ! Internals 
       integer(I4B)              :: i, j
-      integer(I4B), parameter   :: TILE = 512
-      integer(I4B)              :: i0, k, nt
-      real(DP)                  :: dx, dy, dz, dvx, dvy, dvz, r2, v2, vdotr, r2crit, xp, yp, zp, vxp, vyp, vzp
-      real(DP),     dimension(TILE) :: xt, yt, zt, vxt, vyt, vzt
-      real(DP),     dimension(TILE) :: jt  !! Index of the massive body hit, kept as a real: the loop then vectorizes
-      real(DP)                  :: rj, margin
-      integer(I4B), dimension(:), allocatable :: jhit
+      integer(I8B)              :: k, nenc
+      real(DP)                  :: dx, dy, dz, dvx, dvy, dvz, r2, v2, vdotr, r2crit, margin
+      real(DP),     parameter   :: RPAD = 1.0_DP + 1.0e-6_DP !! Widens the broad phase so roundoff cannot drop a hit
+      real(DP),     dimension(:), allocatable :: renc
+      integer(I4B), dimension(:), allocatable :: jhit, index1, index2
+      logical,      dimension(:), allocatable :: lvdotr
       character(len=STRMAX) :: idstri, idstrj, timestr, message
       logical, allocatable, dimension(:) :: ldiscard_tp, ldiscard_pl
+      type(encounter_opik_cache), save :: discard_cache !! Broad-phase cache for this check (planet radii, not renc)
    
       associate(ntp => tp%nbody, &
                 pl => nbody_system%pl, &
@@ -340,52 +340,39 @@ contains
                 impactors => nbody_system%collider%impactors, &
                 collision_history => nbody_system%collision_history)
          ! Find, for each test particle, the first massive body (lowest index) that it comes within the radius of
-         ! during the step, assuming straight-line motion (Swift's discard_pl_close.f, inlined). The test particles go
-         ! in tiles small enough to stay in cache, copied into contiguous arrays so that the loop over a tile
-         ! vectorizes, and the test is written without division or branches.
-         allocate(jhit(ntp))
-         do i0 = 1, ntp, TILE
-            nt = min(TILE, ntp - i0 + 1)
-            xt(1:nt) = tp%rh(1, i0:i0 + nt - 1)
-            yt(1:nt) = tp%rh(2, i0:i0 + nt - 1)
-            zt(1:nt) = tp%rh(3, i0:i0 + nt - 1)
-            vxt(1:nt) = tp%vh(1, i0:i0 + nt - 1)
-            vyt(1:nt) = tp%vh(2, i0:i0 + nt - 1)
-            vzt(1:nt) = tp%vh(3, i0:i0 + nt - 1)
-            jt(1:nt) = 0.0_DP
-            ! Visit the massive bodies last to first, so that the first one hit is the one that stays recorded
-            do j = npl, 1, -1
-               xp = pl%rh(1, j)
-               yp = pl%rh(2, j)
-               zp = pl%rh(3, j)
-               vxp = pl%vh(1, j)
-               vyp = pl%vh(2, j)
-               vzp = pl%vh(3, j)
-               r2crit = pl%radius(j)**2
-               rj = real(j, kind=DP)
-               !$omp simd private(dx, dy, dz, dvx, dvy, dvz, r2, v2, vdotr, margin)
-               do k = 1, nt
-                  dx = xt(k) - xp
-                  dy = yt(k) - yp
-                  dz = zt(k) - zp
-                  dvx = vxt(k) - vxp
-                  dvy = vyt(k) - vyp
-                  dvz = vzt(k) - vzp
-                  r2 = dx * dx + dy * dy + dz * dz
-                  vdotr = dx * dvx + dy * dvy + dz * dvz
-                  v2 = dvx * dvx + dvy * dvy + dvz * dvz
-                  ! margin <= 0 means a hit. Approaching (vdotr <= 0): the closest approach is at tmin = -vdotr / v2
-                  ! if that is within the step, where r2min = r2 - vdotr**2 / v2 (so r2min <= r2crit is
-                  ! (r2 - r2crit) * v2 <= vdotr**2), and otherwise at the end of the step. Receding: no closer than
-                  ! now. Already inside r2crit: a hit either way.
-                  margin = merge((r2 - r2crit) * v2 - vdotr * vdotr, r2 + 2 * vdotr * dt + v2 * dt**2 - r2crit, &
-                                 -vdotr < dt * v2)
-                  margin = merge(margin, 1.0_DP, vdotr <= 0.0_DP)
-                  margin = min(margin, r2 - r2crit)
-                  jt(k) = merge(rj, jt(k), margin <= 0.0_DP)
-               end do
-            end do
-            jhit(i0:i0 + nt - 1) = nint(jt(1:nt))
+         ! during the step, assuming straight-line motion (Swift's discard_pl_close.f). The broad phase of the encounter
+         ! checks (encounter_check_all_pltp), run with the planet radii as encounter radii, returns every pair that can
+         ! meet that test (its narrow phase is the same straight-line closest approach), so the exact test runs on those
+         ! pairs only instead of on every pair. The radii are tiny, so its radial sweep alone is selective: the Opik
+         ! tier would only add rebuilds (lradial_only).
+         allocate(jhit(ntp), renc(npl))
+         jhit(:) = 0
+         renc(:) = RPAD * pl%radius(1:npl)
+         discard_cache%lradial_only = .true.
+         call encounter_check_all_pltp(param, npl, ntp, pl%rh, pl%vh, tp%rh, tp%vh, renc, dt, nenc, index1, index2, &
+                                       lvdotr, GMcb=nbody_system%cb%Gmass, cache=discard_cache)
+         do k = 1_I8B, nenc
+            j = index1(k)
+            i = index2(k)
+            dx = tp%rh(1, i) - pl%rh(1, j)
+            dy = tp%rh(2, i) - pl%rh(2, j)
+            dz = tp%rh(3, i) - pl%rh(3, j)
+            dvx = tp%vh(1, i) - pl%vh(1, j)
+            dvy = tp%vh(2, i) - pl%vh(2, j)
+            dvz = tp%vh(3, i) - pl%vh(3, j)
+            r2crit = pl%radius(j)**2
+            r2 = dx * dx + dy * dy + dz * dz
+            vdotr = dx * dvx + dy * dvy + dz * dvz
+            v2 = dvx * dvx + dvy * dvy + dvz * dvz
+            ! margin <= 0 means a hit. Approaching (vdotr <= 0): the closest approach is at tmin = -vdotr / v2 if that is
+            ! within the step, where r2min = r2 - vdotr**2 / v2 (so r2min <= r2crit is (r2 - r2crit) * v2 <= vdotr**2),
+            ! and otherwise at the end of the step. Receding: no closer than now. Already inside r2crit: a hit either way.
+            margin = merge((r2 - r2crit) * v2 - vdotr * vdotr, r2 + 2 * vdotr * dt + v2 * dt**2 - r2crit, &
+                           -vdotr < dt * v2)
+            margin = merge(margin, 1.0_DP, vdotr <= 0.0_DP)
+            margin = min(margin, r2 - r2crit)
+            ! Keep the first massive body hit
+            if (margin <= 0.0_DP) jhit(i) = merge(j, min(j, jhit(i)), jhit(i) == 0)
          end do
 
          do i = 1, ntp

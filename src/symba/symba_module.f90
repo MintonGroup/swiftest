@@ -39,7 +39,7 @@ module symba
       procedure :: discard         => symba_discard_pl                  
          !! Process massive body discards
       procedure :: drift           => symba_drift_pl                    
-         !! Method for Danby drift in Democratic Heliocentric coordinates. Sets the mask to the current recursion level
+         !! Method for Kepler drift in Democratic Heliocentric coordinates. Sets the mask to the current recursion level
       procedure :: encounter_check => symba_encounter_check_pl          
          !! Checks if massive bodies are going through close encounters with each other
       procedure :: gr_pos_kick     => symba_gr_p4_pl                    
@@ -78,7 +78,7 @@ module symba
          !! deepest encounter level achieved this time step
    contains
       procedure :: drift           => symba_drift_tp               
-         !! Method for Danby drift in Democratic Heliocentric coordinates. Sets the mask to the current recursion level
+         !! Method for Kepler drift in Democratic Heliocentric coordinates. Sets the mask to the current recursion level
       procedure :: encounter_check => symba_encounter_check_tp     
          !! Checks if any test particles are undergoing a close encounter with a massive body
       procedure :: gr_pos_kick     => symba_gr_p4_tp               

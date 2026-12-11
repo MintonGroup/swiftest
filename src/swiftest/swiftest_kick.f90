@@ -8,10 +8,10 @@
 ! If not, see: https://www.gnu.org/licenses. 
 
 submodule(swiftest) s_swiftest_kick
-   !$ use omp_lib, only: omp_get_max_threads, omp_get_num_threads, omp_get_thread_num
+   !$ use omp_lib, only: omp_get_num_threads, omp_get_thread_num
+   use omp_tuning, only: omp_tuning_nthreads
    implicit none
 
-   integer(I8B), parameter :: OMP_PAIR_THRESHOLD = 65536_I8B
       !! Minimum pair-interaction count required before spawning OpenMP worker threads
    integer(I4B), parameter :: TP_TILE_SIZE = 128_I4B
       !! L1-cache-resident Structure-of-Arrays tile length for test particle acceleration kernels
@@ -120,15 +120,15 @@ contains
          z(i) = r(3, i)
       end do
 
-      nth = 1_I4B
-      !$ nth = omp_get_max_threads()
+      nth = 1_I4B ! team size for this kernel's pair count (1: serial)
+      !$ nth = omp_tuning_nthreads(nplpl)
 
-      if (nth > 1_I4B .and. nplpl >= OMP_PAIR_THRESHOLD) then
+      if (nth > 1_I4B) then
          npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
          allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
          nthreads = 1_I4B
 
-         !$omp parallel default(private) shared(npl, nplpl, nthreads, k_plpl, x, y, z, Gmass, radius, axt, ayt, azt)
+         !$omp parallel num_threads(nth) default(private) shared(npl, nplpl, nthreads, k_plpl, x, y, z, Gmass, radius, axt, ayt, azt)
          tid = 1_I4B
          !$ tid = omp_get_thread_num() + 1_I4B
          !$omp single
@@ -249,15 +249,15 @@ contains
          z(i) = r(3, i)
       end do
 
-      nth = 1_I4B
-      !$ nth = omp_get_max_threads()
+      nth = 1_I4B ! team size for this kernel's pair count (1: serial)
+      !$ nth = omp_tuning_nthreads(nplpl)
 
-      if (nth > 1_I4B .and. nplpl >= OMP_PAIR_THRESHOLD) then
+      if (nth > 1_I4B) then
          npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
          allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
          nthreads = 1_I4B
 
-         !$omp parallel default(private) shared(npl, nplpl, nthreads, k_plpl, x, y, z, Gmass, axt, ayt, azt)
+         !$omp parallel num_threads(nth) default(private) shared(npl, nplpl, nthreads, k_plpl, x, y, z, Gmass, axt, ayt, azt)
          tid = 1_I4B
          !$ tid = omp_get_thread_num() + 1_I4B
          !$omp single
@@ -375,15 +375,15 @@ contains
          z(i) = r(3, i)
       end do
 
-      nth = 1_I4B
-      !$ nth = omp_get_max_threads()
+      nth = 1_I4B ! team size for this kernel's pair count (1: serial)
+      !$ nth = omp_tuning_nthreads(npairs)
 
-      if (nth > 1_I4B .and. npairs >= OMP_PAIR_THRESHOLD) then
+      if (nth > 1_I4B) then
          npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
          allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
          nthreads = 1_I4B
 
-         !$omp parallel default(private) shared(npl, nplm, nthreads, x, y, z, Gmass, radius, axt, ayt, azt)
+         !$omp parallel num_threads(nth) default(private) shared(npl, nplm, nthreads, x, y, z, Gmass, radius, axt, ayt, azt)
          tid = 1_I4B
          !$ tid = omp_get_thread_num() + 1_I4B
          !$omp single
@@ -526,10 +526,10 @@ contains
       npairs = int(nplm, I8B) * int(npl - nplm, I8B) + int(nplm, I8B) * int(nplm - 1_I4B, I8B) / 2_I8B
       if (npairs <= 0_I8B) return
 
-      nth = 1_I4B
-      !$ nth = omp_get_max_threads()
+      nth = 1_I4B ! team size for this kernel's pair count (1: serial)
+      !$ nth = omp_tuning_nthreads(npairs)
 
-      if (nth > 1_I4B .and. npairs >= OMP_PAIR_THRESHOLD) then
+      if (nth > 1_I4B) then
          allocate(x(npl), y(npl), z(npl))
          do i = 1_I4B, npl
             x(i) = r(1, i)
@@ -540,7 +540,7 @@ contains
          allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
          nthreads = 1_I4B
 
-         !$omp parallel default(private) shared(npl, nplm, nthreads, x, y, z, Gmass, axt, ayt, azt)
+         !$omp parallel num_threads(nth) default(private) shared(npl, nplm, nthreads, x, y, z, Gmass, axt, ayt, azt)
          tid = 1_I4B
          !$ tid = omp_get_thread_num() + 1_I4B
          !$omp single
@@ -691,11 +691,12 @@ contains
       if (ntp <= 0_I4B .or. npl <= 0_I4B) return
 
       nwork = int(ntp, I8B) * int(npl, I8B)
-      nth = 1_I4B
-      !$ nth = omp_get_max_threads()
+      nth = 1_I4B ! team size for this kernel's pair count (1: serial)
+      ! Only the unmasked particles cost anything: during RMVS substeps nearly all of them are masked out
+      !$ if (nwork > 0_I8B) nth = omp_tuning_nthreads(int(count(lmask(1:ntp)), I8B) * int(npl, I8B))
 
-      if (nth > 1_I4B .and. nwork >= OMP_PAIR_THRESHOLD) then
-         !$omp parallel do default(private) schedule(static) shared(ntp, npl, rtp, rpl, GMpl, lmask, acc)
+      if (nth > 1_I4B) then
+         !$omp parallel do num_threads(nth) default(private) schedule(static) shared(ntp, npl, rtp, rpl, GMpl, lmask, acc)
          do ibeg = 1_I4B, ntp, TP_TILE_SIZE
             iend = min(ibeg + TP_TILE_SIZE - 1_I4B, ntp)
             nb = 0_I4B

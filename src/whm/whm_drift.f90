@@ -14,7 +14,7 @@ contains
    module subroutine whm_drift_pl(self, nbody_system, param, dt)
       !! author: David A. Minton
       !!
-      !! Loop through planets and call Danby drift routine
+      !! Loop through planets and call the Kepler drift routine
       !!
       !! Adapted from Hal Levison's Swift routine drift.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_drift.f90

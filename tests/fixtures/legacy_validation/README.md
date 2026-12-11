@@ -106,17 +106,24 @@ macOS arm64 machine as the fixtures:
 
 | scenario | vs Swifter, every frame (massive / test particles) | vs Swift, final dump (massive / test particles) |
 |---|---|---|
-| `whm_discards` | 1.8e-15 / 4.4e-16 | 1.8e-15 / 5.6e-17 |
-| `helio_discards` | 1.1e-16 / 4.4e-16 | 2.8e-17 / 1.8e-15 |
-| `rmvs_encounters` | 1.8e-15 / 2.7e-15 | 1.8e-15 / 4.4e-12 |
-| `symba_oblate` | 1.1e-16 / 4.4e-16 | 2.8e-17 / — |
-| `symba_encounters` | 1.8e-15 / 9.3e-5 (known difference) | 2.7e-8 (known difference) / — |
-| `symba_merger` | 5.7e-15 / 2.2e-16 | 7.0e-2 (known difference) / — |
+| `whm_discards` | 1.1e-13 / 3.6e-13 | 9.9e-14 / 3.6e-13 |
+| `helio_discards` | 1.3e-13 / 3.1e-13 | 1.3e-13 / 3.1e-13 |
+| `rmvs_encounters` | 1.1e-13 / 1.0e-12 | 9.9e-14 / 2.9e-12 |
+| `symba_oblate` | 1.3e-13 / 3.1e-13 | 1.3e-13 / — |
+| `symba_encounters` | 1.3e-10 / 9.3e-5 (known difference) | 2.7e-8 (known difference) / — |
+| `symba_merger` | 1.0e-13 / 4.4e-15 | 7.0e-2 (known difference) / — |
+
+These differences come from the Kepler drift. Swift and Swifter use Danby's universal-variable solver; Swiftest
+uses one adapted from REBOUND: the vectorized solver of WHFast512, with WHFast's solver as fallback
+(`swiftest_drift.f90`). Both
+are accurate to roundoff, but they round differently, and Danby's solver is the less accurate of the two on
+eccentric orbits (errors up to about 1e-12 of the position, against about 1e-14). With the same solver, the codes
+agreed to about 1e-15.
 
 The tests use 1e-11, except 1e-10 for the Swift RMVS comparison, where the particle with the deep Saturn encounter
-amplifies last-bit differences (4.4e-12 above). The margin also allows for the build platform: arm64 compilers fuse multiply-adds by default and generic x86_64
-builds do not. On the previous fixture set this gave differences of up to 1.2e-12 on x86_64 (Linux gfortran,
-LLVM Flang, Windows).
+amplifies last-bit differences (2.9e-12 above), and 1e-9 for `symba_encounters` against Swifter, where the
+recursive close encounters amplify them to 1.3e-10. The margin also allows for the build platform: arm64 compilers
+fuse multiply-adds by default and generic x86_64 builds do not.
 
 ## Known difference with Swifter
 

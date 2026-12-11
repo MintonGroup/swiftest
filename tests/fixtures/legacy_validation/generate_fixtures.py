@@ -126,6 +126,8 @@ def build_swift(
     ``extra_patches`` given as ``(relative file, old text, new text)``, then build ``libswift.a`` and the drivers in
     :data:`SWIFT_DRIVERS`. Returns the directory containing the driver executables.
     """
+    if not Path(cpp).is_file():  # e.g. a Linux system without the system compiler: use the one on PATH
+        cpp = shutil.which("cpp") or cpp
     src_copy = build_dir / "swift"
     if src_copy.exists():
         shutil.rmtree(src_copy)

@@ -360,7 +360,7 @@
     "gmtiny": 3.9476926408897626e-05,
     "swifter": {
       "driver": "swifter_symba",
-      "tol": 1e-11,
+      "tol": 1e-09,
       "source": "Generated with Swifter's fix-dh-oblateness-reflex branch, which drops the central-body reflex term -aobl(:, 1) from the democratic heliocentric (helio/SyMBA) oblateness kicks. Unpatched Swifter differs from Swift and Swiftest here by ~1e-8 to 1e-6; see README.md.",
       "known_difference": {
         "bodies": "tp",

@@ -9,6 +9,7 @@
 
 submodule (encounter) s_encounter_check
    use swiftest
+   use omp_tuning, only: omp_tuning_nthreads
 
    type :: enc_bucket
       !! Lightweight dynamic per-body encounter bucket used during OpenMP broad-phase sweeps
@@ -164,7 +165,7 @@ contains
 
 
    module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, GMcb, &
-                                                  lbrute)
+                                                  lbrute, cache)
       !! author: David A. Minton
       !!
       !! Check for encounters between massive bodies and test particles. Choose between the standard triangular or the two-tier
@@ -202,6 +203,9 @@ contains
       logical,                       optional, intent(in)    :: lbrute
          !! Check every pair directly (for a small or changing set of test particles, which would thrash the
          !! sort and sweep cache)
+      type(encounter_opik_cache),    optional, intent(inout) :: cache
+         !! Broad-phase cache of the caller. Each caller with its own bodies or radii needs its own cache: sharing
+         !! one forces a rebuild on every call. Default: the cache of the encounter checks of RMVS and SyMBA.
       ! Internals
       type(encounter_opik_cache), save :: pltp_cache
       real(DP), dimension(1)           :: renc2_dummy
@@ -218,9 +222,15 @@ contains
       if (present(lbrute)) lsas = lsas .and. (.not. lbrute)
       if (lsas) then
          renc2_dummy(1) = 0.0_DP
-         call encounter_check_all_sort_and_sweep_double(pltp_cache, param%iloop, npl, ntp, &
-                                                        rpl, vpl, rtp, vtp, renc, renc2_dummy, .false., dt, gm_use, &
-                                                        nenc, index1, index2, lvdotr)
+         if (present(cache)) then
+            call encounter_check_all_sort_and_sweep_double(cache, param%iloop, npl, ntp, &
+                                                           rpl, vpl, rtp, vtp, renc, renc2_dummy, .false., dt, gm_use, &
+                                                           nenc, index1, index2, lvdotr)
+         else
+            call encounter_check_all_sort_and_sweep_double(pltp_cache, param%iloop, npl, ntp, &
+                                                           rpl, vpl, rtp, vtp, renc, renc2_dummy, .false., dt, gm_use, &
+                                                           nenc, index1, index2, lvdotr)
+         end if
       else
          call encounter_check_all_triangular_pltp(npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr) 
       end if
@@ -757,6 +767,7 @@ contains
       logical,      dimension(:), allocatable, intent(out) :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       type(encounter_plpl_cache), save :: cache
       integer(I4B) :: i, j, k, p, pi, pj
       real(DP)     :: rmaxi, xmini, xmaxi, ymini, ymaxi, zmini, zmaxi
@@ -777,7 +788,9 @@ contains
       end do
 
       ! Step 1: Compute exact step-safe radial intervals and 3D step AABBs
-      !$omp parallel do default(private) shared(r, v, renc, rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax) &
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(2_I8B * npl)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r, v, renc, rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax) &
       !$omp firstprivate(npl, dt) schedule(static)
       do i = 1, npl
          call compute_step_radial_aabb_one(r(1,i), r(2,i), r(3,i), v(1,i), v(2,i), v(3,i), renc(i), dt, &
@@ -818,7 +831,9 @@ contains
       end do
 
       ! Step 4: Strictly-forward sweep (zero duplicates) with inline 3D step-AABB rejection
-      !$omp parallel do default(private) schedule(guided) &
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(4_I8B * npl)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(guided) &
       !$omp shared(rmins, rmaxs, xmins, xmaxs, ymins, ymaxs, zmins, zmaxs, xs, ys, zs, vxs, vys, vzs, rencs, cache, buckets) &
       !$omp firstprivate(npl, dt)
       do i = 1, npl - 1
@@ -900,6 +915,7 @@ contains
       logical,      dimension(:), allocatable, intent(out)   :: lvdotr
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i, j, k, m, p, lo, hi, mid, k_lo, k_hi
       integer(I8B) :: ck, ck0, ck1
       logical      :: lfull_rebuild, lrebuild_csr, any_p1_changed, any_p2_changed, ltrip, lenc_ij, lvdotr_ij
@@ -919,7 +935,24 @@ contains
       lfull_rebuild = (.not. cache%linitialized) .or. (cache%n1 /= n1) .or. (cache%n2 /= n2) .or. &
                       (abs(GMcb - cache%gmcb) > 0.0_DP) .or. (iloop < cache%last_iloop)
 
-      if (lfull_rebuild) then
+      if (cache%lradial_only) then
+         ! Every group-2 body is a candidate; Path B's persistent radial permutation is kept from step to step
+         if (lfull_rebuild) then
+            call cache%dealloc()
+            cache%linitialized = .true.
+            cache%n1   = n1
+            cache%n2   = n2
+            cache%dt   = dt
+            cache%gmcb = GMcb
+            cache%ncross = n2
+            cache%luse_csr = .false.
+            allocate(cache%cross_idx2(n2))
+            cache%cross_idx2(:) = [(k, k = 1, n2)]
+            allocate(cache%rmin_c(n2), cache%rmax_c(n2), cache%rmin_s(n2), cache%rmax_s(n2), cache%rmax_prefix(n2), &
+                     cache%orig_j_s(n2))
+         end if
+         lrebuild_csr = .false.
+      else if (lfull_rebuild) then
          call cache%dealloc()
          cache%linitialized = .true.
          cache%n1   = n1
@@ -935,7 +968,9 @@ contains
                                        cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i), cache%q_lo1(i), cache%q_hi1(i))
          end do
 
-         !$omp parallel do default(private) shared(r2, v2, renc2, cache) &
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(4_I8B * n2)
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r2, v2, renc2, cache) &
          !$omp firstprivate(n2, dt, GMcb, lhas_renc2) schedule(static)
          do j = 1, n2
             if (lhas_renc2) then
@@ -961,7 +996,9 @@ contains
          end do
 
          any_p2_changed = .false.
-         !$omp parallel do default(private) shared(r2, v2, renc2, cache, ltripped) &
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(int(n2, I8B))
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r2, v2, renc2, cache, ltripped) &
          !$omp firstprivate(n2, dt, lhas_renc2) reduction(.or.:any_p2_changed) schedule(static)
          do j = 1, n2
             if (lhas_renc2) then
@@ -1014,7 +1051,9 @@ contains
       ! Tier 2: Narrow-phase on crossing bodies only
       if (cache%luse_csr) then
          ! Path A: Per-planet CSR scan with early-exit inline 3D step-AABB check
-         !$omp parallel do default(private) schedule(dynamic, 1) &
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(2_I8B * (cache%cand_offset(n1 + 1) - 1_I8B))
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(dynamic, 1) &
          !$omp shared(r1, v1, r2, v2, renc1, renc2, p_xmin, p_xmax, p_ymin, p_ymax, p_zmin, p_zmax, cache, buckets) &
          !$omp firstprivate(n1, dt, lhas_renc2)
          do i = 1, n1
@@ -1070,7 +1109,9 @@ contains
       else
          ! Path B: Exact step radial sort + monotonic prefix-max binary search on the crossing subset
          ! Uses persistent cache scratch buffers (zero per-step heap allocations) and inline early-exit 3D AABB
-         !$omp parallel do default(private) &
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(2_I8B * m)
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) &
          !$omp shared(r2, v2, renc2, cache) &
          !$omp firstprivate(m, dt, lhas_renc2) schedule(static)
          do k = 1, m
@@ -1107,7 +1148,9 @@ contains
             cache%rmax_prefix(k) = max(cache%rmax_prefix(k - 1), cache%rmax_s(k))
          end do
 
-         !$omp parallel do default(private) schedule(guided) &
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(int(m, I8B) + 8_I8B * n1)
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(guided) &
          !$omp shared(r1, v1, r2, v2, renc1, renc2, p_rmin, p_rmax, p_xmin, p_xmax, p_ymin, p_ymax, p_zmin, p_zmax, &
          !$omp        cache, buckets) &
          !$omp firstprivate(n1, m, dt, lhas_renc2)
@@ -1289,13 +1332,16 @@ contains
       logical,      dimension(:), allocatable, intent(out) :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i
       integer(I4B), dimension(:), allocatable, save :: ind_arr
       type(collision_list_plpl), dimension(npl) :: lenc
 
       call swiftest_util_index_array(ind_arr, npl) 
 
-      !$omp parallel do default(private) schedule(static)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(int(npl, I8B) * (npl - 1))
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
       !$omp shared(r, v, renc, lenc, ind_arr) &
       !$omp firstprivate(npl, dt)
       do i = 1, npl
@@ -1349,13 +1395,16 @@ contains
       logical,      dimension(:), allocatable, intent(out) :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i
       integer(I4B), dimension(:), allocatable, save :: ind_arr
       type(collision_list_plpl), dimension(nplm) :: lenc
 
       call swiftest_util_index_array(ind_arr, nplt)
 
-      !$omp parallel do default(private) schedule(dynamic)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(2_I8B * nplm * nplt)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(dynamic)&
       !$omp shared(rplm, vplm, rplt, vplt, rencm, renct, lenc, ind_arr) &
       !$omp firstprivate(nplm, nplt, dt)
       do i = 1, nplm
@@ -1407,6 +1456,7 @@ contains
       logical,      dimension(:), allocatable, intent(out) :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i
       integer(I4B), dimension(:), allocatable, save :: ind_arr
       type(collision_list_pltp), dimension(npl) :: lenc
@@ -1415,7 +1465,9 @@ contains
       call swiftest_util_index_array(ind_arr, ntp)
       renct(:) = 0.0_DP
 
-      !$omp parallel do default(private) schedule(dynamic)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(2_I8B * npl * ntp)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(dynamic)&
       !$omp shared(rpl, vpl, rtp, vtp, renc, renct, lenc, ind_arr) &
       !$omp firstprivate(npl, ntp, dt)
       do i = 1, npl
@@ -1510,6 +1562,7 @@ contains
       logical,               dimension(:), allocatable, intent(out), optional :: lvdotr      
          !! Array indicating which bodies are approaching
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i
       integer(I8B) :: j1, j0, nenci
       integer(I8B), dimension(n1) :: ibeg
@@ -1531,7 +1584,9 @@ contains
          j0 = j0 + nenci
       end do
 
-      !$omp parallel do simd default(private) schedule(simd: static)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(nenc / 4_I8B)
+      !$omp parallel do simd num_threads(nt) if(nt > 1) default(private) schedule(simd: static)&
       !$omp shared(ragged_list, index1, index2, ibeg, lvdotr) &
       !$omp firstprivate(n1)
       do i = 1, n1

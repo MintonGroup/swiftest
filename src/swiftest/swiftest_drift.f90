@@ -6,21 +6,30 @@
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 ! You should have received a copy of the GNU General Public License along with Swiftest. 
 ! If not, see: https://www.gnu.org/licenses. 
+!
+! The Kepler solvers in this file are adapted from REBOUND (https://github.com/hannorein/rebound, GPL-3.0), by Hanno Rein
+! and collaborators (Rein & Liu 2012, A&A 537, A128). We thank the REBOUND project for making them freely available:
+!  * swiftest_drift_kepler_vec (with swiftest_drift_kepler_group.inc) follows the vectorized Kepler solver of
+!    REBOUND's WHFast512 integrator: Javaheri, Rein & Tamayo (2023, arXiv:2307.05683) and Dagli & Rein (2026,
+!    AJ 172, 319, doi:10.3847/1538-3881/aeaa51).
+!  * swiftest_drift_one, stumpff_cs3 and stiefel_gs3 are ported from REBOUND's WHFast integrator, integrator_whfast.c
+!    (Rein & Tamayo 2015, MNRAS 452, 376, doi:10.1093/mnras/stv1257).
 submodule (swiftest) s_swiftest_drift
-   !> Integration control parameters:
-   real(DP), parameter :: E2MAX    = 0.36_DP      
-   real(DP), parameter :: DM2MAX   = 0.16_DP
-   real(DP), parameter :: E2DM2MAX = 0.0016_DP
-   real(DP),     parameter :: DANBYB   = 1.0E-13_DP
-   integer(I2B), parameter :: NLAG1    = 50
-   integer(I2B), parameter :: NLAG2    = 40
+   use, intrinsic :: ieee_arithmetic, only: ieee_is_normal, ieee_is_nan, ieee_is_finite
+   !> 1/n! for n = 0..21 (Stumpff series)
+   real(DP), dimension(0:21), parameter :: INVFACT = [ &
+      1.0_DP, 1.0_DP, 1.0_DP/2.0_DP, 1.0_DP/6.0_DP, 1.0_DP/24.0_DP, 1.0_DP/120.0_DP, 1.0_DP/720.0_DP, &
+      1.0_DP/5040.0_DP, 1.0_DP/40320.0_DP, 1.0_DP/362880.0_DP, 1.0_DP/3628800.0_DP, 1.0_DP/39916800.0_DP, &
+      1.0_DP/479001600.0_DP, 1.0_DP/6227020800.0_DP, 1.0_DP/87178291200.0_DP, 1.0_DP/1307674368000.0_DP, &
+      1.0_DP/20922789888000.0_DP, 1.0_DP/355687428096000.0_DP, 1.0_DP/6402373705728000.0_DP, &
+      1.0_DP/121645100408832000.0_DP, 1.0_DP/2432902008176640000.0_DP, 1.0_DP/51090942171709440000.0_DP]
 
 contains
 
    module subroutine swiftest_drift_body(self, nbody_system, param, dt)
       !! author: David A. Minton
       !!
-      !! Loop bodies and call Danby drift routine on the heliocentric position and velocities.
+      !! Drift the bodies along their two-body orbits about the central body (heliocentric positions and velocities).
       !!
       !! Adapted from Hal Levison's Swift routine drift_tp.f 
       !! Adapted from David E. Kaufmann's Swifter routine whm_drift_tp.f90
@@ -35,23 +44,13 @@ contains
       real(DP),                     intent(in)    :: dt     
          !! Stepsize
       ! Internals
-      integer(I4B)                              :: i   
       integer(I4B), dimension(:), allocatable   :: iflag
-      character(len=STRMAX) :: message
 
       associate(n => self%nbody)
          allocate(iflag(n))
          iflag(:) = 0
          call swiftest_drift_all(self%mu, self%rh, self%vh, self%nbody, param, dt, self%lmask, iflag)
-         if (any(iflag(1:n) /= 0)) then
-            where(iflag(1:n) /= 0) self%status(1:n) = DISCARDED_DRIFTERR
-            do i = 1, n
-               if (iflag(i) /= 0) then
-                  write(message, *) " Body ", self%id(i), " lost due to error in Danby drift"
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
-               end if
-            end do
-         end if
+         if (any(iflag(1:n) /= 0)) call swiftest_drift_discard_errors(self, nbody_system, iflag)
 
       end associate
 
@@ -61,10 +60,49 @@ contains
    end subroutine swiftest_drift_body
 
 
+   module subroutine swiftest_drift_discard_errors(self, nbody_system, iflag)
+      !! author: David A. Minton
+      !!
+      !! Discard the bodies whose Kepler drift failed (iflag /= 0): they are flagged for removal at the next discard
+      !! check, masked out of the rest of the step, and their status, time and state are recorded. A failed drift can
+      !! leave a body partially advanced, so it must not stay in the integration.
+      implicit none
+      ! Arguments
+      class(swiftest_body),         intent(inout) :: self
+         !! Swiftest body object
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      integer(I4B), dimension(:),   intent(in)    :: iflag
+         !! Kepler solver error flag of each body (nonzero = failed)
+      ! Internals
+      integer(I4B) :: i
+      character(len=STRMAX) :: idstr, timestr, message
+
+      do i = 1, self%nbody
+         if (iflag(i) == 0) cycle
+         self%status(i) = DISCARDED_DRIFTERR
+         self%ldiscard(i) = .true.
+         self%lmask(i) = .false.
+         if (allocated(self%lcollision)) self%lcollision(i) = .false.
+         call self%info(i)%set_value(status="DISCARDED_DRIFTERR", discard_time=nbody_system%t, &
+                                     discard_rh=self%rh(:,i), discard_vh=self%vh(:,i))
+         write(idstr, *) self%id(i)
+         write(timestr, *) nbody_system%t
+         write(message, *) trim(adjustl(self%info(i)%name)) // " (" // trim(adjustl(idstr)) // ")" // &
+                           " lost due to an error in the Kepler drift at t = " // trim(adjustl(timestr))
+         call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
+      end do
+
+      return
+   end subroutine swiftest_drift_discard_errors
+
+
    module subroutine swiftest_drift_all(mu, x, v, n, param, dt, lmask, iflag)
       !! author: David A. Minton
       !!
-      !! Loop bodies and call Danby drift routine on all bodies for the given position and velocity vector.
+      !! Drift the masked bodies along their two-body orbits. The bodies are gathered in chunks into separate component
+      !! arrays for the vectorized Kepler solver, then scattered back. With GR on, each body's step is scaled by its
+      !! orbital energy.
       !!
       !! Adapted from Hal Levison's Swift routine drift_tp.f 
       !! Adapted from David E. Kaufmann's Swifter routine whm_drift_tp.f9
@@ -85,561 +123,336 @@ contains
       integer(I4B), dimension(:), intent(out)   :: iflag 
          !! Vector of error flags. 0 means no problem
       ! Internals
-      integer(I4B)                              :: i   
-      real(DP)                                  :: energy, vmag2, rmag, dtp
+      integer(I4B), parameter :: NCHUNK = 256
+      real(DP), dimension(NCHUNK) :: cmu, crx, cry, crz, cvx, cvy, cvz, cdt
+      integer(I4B), dimension(NCHUNK) :: cidx, cflag
+      integer(I4B) :: i, m, k
+      real(DP) :: energy, vmag2, rmag
 
       if (n == 0) return
 
-      do i = 1, n
-         if (.not. lmask(i)) cycle
-         if (param%lgr) then
-            rmag = norm2(x(:, i))
-            vmag2 = dot_product(v(:, i), v(:, i))
-            energy = 0.5_DP * vmag2 - mu(i) / rmag
-            dtp = dt * (1.0_DP + 3 * param%inv_c2 * energy)
-         else
-            dtp = dt
+      m = 0
+      do i = 1, n + 1
+         if (i <= n) then
+            if (.not. lmask(i)) cycle
+            m = m + 1
+            cidx(m) = i
+            cmu(m) = mu(i)
+            crx(m) = x(1,i); cry(m) = x(2,i); crz(m) = x(3,i)
+            cvx(m) = v(1,i); cvy(m) = v(2,i); cvz(m) = v(3,i)
+            if (param%lgr) then
+               rmag = norm2(x(:, i))
+               vmag2 = dot_product(v(:, i), v(:, i))
+               energy = 0.5_DP * vmag2 - mu(i) / rmag
+               cdt(m) = dt * (1.0_DP + 3 * param%inv_c2 * energy)
+            else
+               cdt(m) = dt
+            end if
+            if (m < NCHUNK) cycle
          end if
-         call swiftest_drift_one(mu(i), x(1,i), x(2,i), x(3,i), v(1,i), v(2,i), v(3,i), dtp, iflag(i))
+         if (m == 0) cycle
+         call swiftest_drift_kepler_vec(m, cmu, crx, cry, crz, cvx, cvy, cvz, cdt, cflag)
+         do k = 1, m
+            x(1,cidx(k)) = crx(k); x(2,cidx(k)) = cry(k); x(3,cidx(k)) = crz(k)
+            v(1,cidx(k)) = cvx(k); v(2,cidx(k)) = cvy(k); v(3,cidx(k)) = cvz(k)
+            iflag(cidx(k)) = cflag(k)
+         end do
+         m = 0
       end do
 
       return
    end subroutine swiftest_drift_all
 
 
-   pure elemental module subroutine swiftest_drift_one(mu, rx, ry, rz, vx, vy, vz, dt, iflag) 
-      !! author: The Purdue Swiftest Team - David A. Minton, Carlisle A. Wishard, Jennifer L.L. Pouplin, and Jacob R. Elliott
+   module subroutine swiftest_drift_kepler_vec(n, mu, rx, ry, rz, vx, vy, vz, dt, iflag)
+      !! author: David A. Minton
       !!
-      !! Perform Danby drift for one body, redoing drift with smaller substeps if original accuracy is insufficient
+      !! Kepler drift of many bodies at once, arranged so the compiler can use SIMD instructions: bodies are taken in
+      !! groups of lanes and every loop runs over all lanes of a group with no branches. The algorithm is that of the
+      !! Kepler solver of WHFast512 in REBOUND (https://github.com/hannorein/rebound; Javaheri, Rein & Tamayo 2023;
+      !! Dagli & Rein 2026), adapted to Fortran and to compiler auto-vectorization. Groups have a fixed lane count: NWIDE while that many bodies remain,
+      !! then NMID, then NNARROW. The compiler turns each loop into straight vector code, and few lanes are wasted, so
+      !! small systems stay as fast as large ones. The group solver is written once, in swiftest_drift_kepler_group.inc, and included in one
+      !! routine per lane count. Spare lanes of the last group carry a copy of its first body and are discarded. Each
+      !! lane's arithmetic involves only its own body, so a body's result does not depend on the group it is in.
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine routine drift_one.f90
-      !! Adapted from Hal Levison and Martin Duncan's Swift routine drift_one.f
+      !! From WHFast's second-order guess, the universal anomaly X takes two Halley steps and one Newton step, with the
+      !! Stumpff functions summed as series to 1/21! without argument reduction. A lane whose Newton correction is not
+      !! negligible, or whose |beta X**2| is beyond the range where the series is exact, is redone with the scalar WHFast
+      !! solver, swiftest_drift_one. The update uses the f - 1, g, fdot, gdot - 1 increments, as WHFast does.
       implicit none
       ! Arguments
-      real(DP), intent(in)      :: mu                     
-         !! G * (Mcb + m), G = gravitational constant, Mcb = mass of central body, m = mass of body to drift
-      real(DP), intent(inout)   :: rx, ry, rz, vx, vy, vz 
-         !! Position and velocity of body to drift
-      real(DP), intent(in)      :: dt                     
-         !! Step size
-      integer(I4B), intent(out) :: iflag                  
-         !! iflag : error status flag for Danby drift (0 = OK, nonzero = ERROR)
+      integer(I4B),               intent(in)    :: n
+      real(DP),     dimension(:), contiguous, intent(in)    :: mu
+      real(DP),     dimension(:), contiguous, intent(inout) :: rx, ry, rz, vx, vy, vz
+      real(DP),     dimension(:), contiguous, intent(in)    :: dt
+      integer(I4B), dimension(:), contiguous, intent(out)   :: iflag
       ! Internals
-      integer(I4B) :: i
-      real(DP)   :: dttmp
+      integer(I4B), parameter :: NWIDE = 64, NMID = 8, NNARROW = 4 !! Lane counts of the groups, widest first
+      integer(I4B), parameter :: NHALLEY = 2
+      real(DP), parameter :: ZMAX = 2.5_DP     !! |beta X**2| beyond which the series to 1/21! loses precision
+      real(DP), parameter :: DXTOL = 1.0e-8_DP !! relative size of the Newton correction for a converged lane
+      integer(I4B) :: i0
 
-      call swiftest_drift_dan(mu, rx, ry, rz, vx, vy, vz, dt, iflag)
-      if (iflag /= 0) then
-         dttmp = 0.1_DP * dt
-         do i = 1, 10
-            call swiftest_drift_dan(mu, rx, ry, rz, vx, vy, vz, dttmp, iflag)
-            if (iflag /= 0) exit
+      i0 = 1
+      do while (n - i0 + 1 >= NWIDE)
+         call solve_wide(i0, NWIDE)
+         i0 = i0 + NWIDE
+      end do
+      do while (n - i0 + 1 >= NMID)
+         call solve_mid(i0, NMID)
+         i0 = i0 + NMID
+      end do
+      do while (i0 <= n)
+         call solve_narrow(i0, min(NNARROW, n - i0 + 1))
+         i0 = i0 + NNARROW
+      end do
+
+      return
+
+      contains
+
+         subroutine solve_wide(i0, m)
+            !! A group of NWIDE lanes
+            integer(I4B), parameter :: NL = NWIDE
+            include "swiftest_drift_kepler_group.inc"
+         end subroutine solve_wide
+
+         subroutine solve_mid(i0, m)
+            !! A group of NMID lanes
+            integer(I4B), parameter :: NL = NMID
+            include "swiftest_drift_kepler_group.inc"
+         end subroutine solve_mid
+
+         subroutine solve_narrow(i0, m)
+            !! A group of NNARROW lanes
+            integer(I4B), parameter :: NL = NNARROW
+            include "swiftest_drift_kepler_group.inc"
+         end subroutine solve_narrow
+   end subroutine swiftest_drift_kepler_vec
+
+
+   pure elemental module subroutine swiftest_drift_one(mu, rx, ry, rz, vx, vy, vz, dt, iflag)
+      !! author: David A. Minton
+      !!
+      !! Kepler drift of one body by dt (either sign) with the solver of WHFast (Rein & Tamayo 2015, MNRAS 452, 376),
+      !! ported from reb_integrator_whfast_kepler_solver in REBOUND (integrator_whfast.c, GPL-3.0). Solves for the
+      !! universal anomaly X with Newton's method from a second-order guess, switching to the Laguerre-Conway (quartic)
+      !! method when the first Newton step is large and to bisection if neither converges; iterations stop when X
+      !! repeats exactly. The state is updated with the increments f - 1, g, fdot, gdot - 1 so that no roundoff bias is
+      !! introduced by adding a large and a small number. Unlike REBOUND, an elliptic step longer than a period is first
+      !! reduced modulo the period, which keeps X, and so the precision of the Stumpff functions, bounded.
+      !!
+      !! This is the scalar solver behind swiftest_drift_kepler_vec, used for single bodies and for the bodies the vector
+      !! kernel does not settle.
+      implicit none
+      ! Arguments
+      real(DP),     intent(in)    :: mu
+      real(DP),     intent(inout) :: rx, ry, rz, vx, vy, vz
+      real(DP),     intent(in)    :: dt
+      integer(I4B), intent(out)   :: iflag
+      ! Internals
+      integer(I4B), parameter :: NMAX_QUART = 64, NMAX_NEWT = 32, NMAX_BISECT = 200
+      real(DP) :: x0, y0, z0, u0, w0, s0
+      real(DP) :: r0, r0i, v2, beta, eta0, zeta0, sqrt_beta, invperiod, x_per_period, dtr0i
+      real(DP) :: xx, oldx, oldx2, xg, ri, e, f, fp, fpp, denom, xmin, xmax, h2, q, vq, tmp
+      real(DP) :: g0, g1, g2, g3, fh, gh, fdh, gdh, h, period ! h: the step, reduced modulo the period
+      real(DP), dimension(NMAX_QUART) :: prevx
+      logical :: lconverged, lelliptic
+      integer(I4B) :: n, i
+
+      iflag = 0
+      if (dt == 0.0_DP) return
+      h = dt
+      x0 = rx; y0 = ry; z0 = rz
+      u0 = vx; w0 = vy; s0 = vz
+
+      r0 = sqrt(x0 * x0 + y0 * y0 + z0 * z0)
+      r0i = 1.0_DP / r0
+      v2 = u0 * u0 + w0 * w0 + s0 * s0
+      beta = 2.0_DP * mu * r0i - v2
+      eta0 = x0 * u0 + y0 * w0 + z0 * s0
+      zeta0 = mu - beta * r0
+      lelliptic = beta > 0.0_DP
+      invperiod = 0.0_DP
+      x_per_period = 0.0_DP
+
+      if (lelliptic) then
+         sqrt_beta = sqrt(beta)
+         invperiod = sqrt_beta * beta / (TWOPI * mu)
+         x_per_period = TWOPI / sqrt_beta
+         ! An elliptic orbit returns to the same state after each period
+         if (abs(h) * invperiod > 1.0_DP) then
+            period = 1.0_DP / invperiod
+            h = h - period * aint(h * invperiod)
+         end if
+         dtr0i = h * r0i
+         xx = dtr0i * (1.0_DP - dtr0i * eta0 * 0.5_DP * r0i) ! second-order guess
+      else
+         xx = 0.0_DP
+      end if
+
+      lconverged = .false.
+      oldx = xx
+
+      ! One Newton step
+      call stiefel_gs3(beta, xx, g0, g1, g2, g3)
+      e = eta0 * g1 + zeta0 * g2
+      ri = 1.0_DP / (r0 + e)
+      xx = ri * (xx * e - eta0 * g2 - zeta0 * g3 + h)
+      xg = oldx ! the X the G functions were last evaluated at
+
+      if (lelliptic .and. abs(xx - oldx) > 0.01_DP * x_per_period) then
+         ! Laguerre-Conway (quartic) solver from a linear guess
+         xx = beta * h / mu
+         do n = 1, NMAX_QUART - 1
+            call stiefel_gs3(beta, xx, g0, g1, g2, g3)
+            xg = xx
+            f = r0 * xx + eta0 * g2 + zeta0 * g3 - h
+            fp = r0 + eta0 * g1 + zeta0 * g2
+            fpp = eta0 * g0 + zeta0 * g1
+            denom = fp + sqrt(abs(16.0_DP * fp * fp - 20.0_DP * f * fpp))
+            xx = (xx * denom - 5.0_DP * f) / denom
+            if (.not. ieee_is_normal(xx)) exit
+            do i = 1, n - 1
+               if (xx == prevx(i)) then
+                  lconverged = .true.
+                  exit
+               end if
+            end do
+            if (lconverged) exit
+            prevx(n) = xx
+         end do
+      else
+         ! Newton's method
+         do n = 1, NMAX_NEWT - 1
+            oldx2 = oldx
+            oldx = xx
+            call stiefel_gs3(beta, xx, g0, g1, g2, g3)
+            xg = xx
+            e = eta0 * g1 + zeta0 * g2
+            ri = 1.0_DP / (r0 + e)
+            xx = ri * (xx * e - eta0 * g2 - zeta0 * g3 + h)
+            if (.not. ieee_is_normal(xx)) exit
+            if (xx == oldx .or. xx == oldx2) then
+               lconverged = .true.
+               exit
+            end if
          end do
       end if
+
+      if (.not. lconverged) then
+         ! Bisection
+         if (lelliptic) then
+            xmin = x_per_period * floor(h * invperiod)
+            xmax = xmin + x_per_period
+         else
+            h2 = r0 * r0 * v2 - eta0 * eta0
+            q = h2 / mu / (1.0_DP + sqrt(1.0_DP - h2 * beta / (mu * mu)))
+            vq = sign(sqrt(h2) / q, h)
+            xmin = h / (abs(vq * h) + r0)
+            xmax = h / q
+            if (h < 0.0_DP) then
+               tmp = xmin
+               xmin = xmax
+               xmax = tmp
+            end if
+         end if
+         xx = 0.5_DP * (xmax + xmin)
+         do n = 1, NMAX_BISECT
+            call stiefel_gs3(beta, xx, g0, g1, g2, g3)
+            xg = xx
+            f = r0 * xx + eta0 * g2 + zeta0 * g3 - h
+            if (f >= 0.0_DP) then
+               xmax = xx
+            else
+               xmin = xx
+            end if
+            xx = 0.5_DP * (xmax + xmin)
+            if (abs(xmax - xmin) <= abs(xmax + xmin) * 1.0e-15_DP) exit
+         end do
+      end if
+
+      ! REBOUND uses the G functions of the last iterate; at convergence that is X itself or its neighbor in a 2-cycle.
+      ! Evaluate them at the final X so f, g, fdot and gdot are consistent with it.
+      if (xg /= xx) call stiefel_gs3(beta, xx, g0, g1, g2, g3)
+      ri = 1.0_DP / (r0 + eta0 * g1 + zeta0 * g2)
+      if (ieee_is_nan(ri)) then
+         ! (Almost) straight line motion in the hyperbolic case
+         ri = 0.0_DP
+         g1 = 0.0_DP
+         g2 = 0.0_DP
+         g3 = 0.0_DP
+      end if
+
+      fh = -mu * g2 * r0i
+      gh = h - mu * g3
+      fdh = -mu * g1 * r0i * ri
+      gdh = -mu * g2 * ri
+
+      rx = x0 + (fh * x0 + gh * u0)
+      ry = y0 + (fh * y0 + gh * w0)
+      rz = z0 + (fh * z0 + gh * s0)
+      vx = u0 + (fdh * x0 + gdh * u0)
+      vy = w0 + (fdh * y0 + gdh * w0)
+      vz = s0 + (fdh * z0 + gdh * s0)
+
+      if (.not. (ieee_is_finite(rx) .and. ieee_is_finite(ry) .and. ieee_is_finite(rz) .and. &
+                 ieee_is_finite(vx) .and. ieee_is_finite(vy) .and. ieee_is_finite(vz))) iflag = 1
 
       return
    end subroutine swiftest_drift_one
 
 
-   pure subroutine swiftest_drift_dan(mu, rx0, ry0, rz0, vx0, vy0, vz0, dt0, iflag)
+   pure subroutine stumpff_cs3(z0, c0, c1, c2, c3)
       !! author: David A. Minton
       !!
-      !! Perform Kepler drift, solving Kepler's equation in appropriate variables
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: drift_dan.f90
-      !! Adapted from Hal Levison and Martin Duncan's Swift routine drift_dan.f
+      !! Stumpff functions c0..c3 of z: Horner series to 1/13! after quartering z until |z| <= 0.1, then the
+      !! double-angle formulas back up. As stumpff_cs3 in REBOUND's integrator_whfast.c (Rein & Tamayo 2015, sec. 3.5).
       implicit none
-      ! Arguments
-      real(DP),     intent(in)    :: mu            
-         !! G * (m1 + m2), G = gravitational constant, m1 = mass of central body, m2 = mass of body to drift
-      real(DP),     intent(inout) :: rx0, ry0, rz0 
-         !! position of body to drift
-      real(DP),     intent(inout) :: vx0, vy0, vz0 
-         !! velocity of body to drift     
-      real(DP),     intent(in)    :: dt0           
-         !! time step
-      integer(I4B), intent(out)   :: iflag         
-         !! error status flag for Kepler drift (0 = OK, nonzero = NO CONVERGENCE)
-      ! Internals
-      real(DP)        :: rx, ry, rz, vx, vy, vz, dt
-      real(DP)        :: f, g, fdot, gdot, c1, c2, c3, u, alpha, fp, r0
-      real(DP)        :: v0s, a, asq, en, dm, ec, es, esq, xkep, fchk, s, c
+      real(DP), intent(in)  :: z0
+      real(DP), intent(out) :: c0, c1, c2, c3
+      integer(I4B) :: n, k, np
+      real(DP) :: z, c_odd, c_even
 
-      ! Executable code
-      iflag = 0
-      dt = dt0
-      r0 = sqrt(rx0*rx0 + ry0*ry0 + rz0*rz0)
-      v0s = vx0*vx0 + vy0*vy0 + vz0*vz0
-      u = rx0*vx0 + ry0*vy0 + rz0*vz0
-      alpha = 2 * mu / r0 - v0s
-      if (alpha > 0.0_DP) then
-         a = mu / alpha
-         asq = a**2
-         en = sqrt(mu / (a * asq))
-         ec = 1.0_DP - r0 / a
-         es = u / (en * asq)
-         esq = ec**2 + es**2
-         dm = dt * en - int(dt * en / TWOPI, kind = I4B) * TWOPI
-         dt = dm / en
-         if ((esq < E2MAX) .and. (dm**2 < DM2MAX) .and. (esq * dm**2 < E2DM2MAX)) then
-            call swiftest_drift_kepmd(dm, es, ec, xkep, s, c)
-            fchk = (xkep - ec * s + es * (1.0_DP - c) - dm)
-            ! DEK - original code compared fchk*fchk with DANBYB, but i think it should
-            ! DEK - be compared with DANBYB*DANBYB, and i changed it accordingly - please
-            ! DEK - check with hal and/or martin about this
-            if (fchk**2 > DANBYB**2) then
-               iflag = 1
-               return
-            end if
-            fp = 1.0_DP - ec * c + es * s
-            f = a / r0 * (c - 1.0_DP) + 1.0_DP
-            g = dt + (s - xkep) / en
-            fdot = -(a / (r0 * fp)) * en * s
-            gdot = (c - 1.0_DP) / fp + 1.0_DP
-            rx = rx0 * f + vx0 * g
-            ry = ry0 * f + vy0 * g
-            rz = rz0 * f + vz0 * g
-            vx = rx0 * fdot + vx0 * gdot
-            vy = ry0 * fdot + vy0 * gdot
-            vz = rz0 * fdot + vz0 * gdot
-
-            rx0 = rx
-            ry0 = ry
-            rz0 = rz
-            vx0 = vx
-            vy0 = vy
-            vz0 = vz
-            iflag = 0
-            return
-         end if
-      end if
-
-      call swiftest_drift_kepu(dt, r0, mu, alpha, u, fp, c1, c2, c3, iflag)
-      if (iflag == 0) then
-         f = 1.0_DP - mu / r0 * c2
-         g = dt - mu * c3
-         fdot = -mu / (fp * r0) * c1
-         gdot = 1.0_DP - mu / fp * c2
-         rx = rx0 * f + vx0 * g
-         ry = ry0 * f + vy0 * g
-         rz = rz0 * f + vz0 * g
-         vx = rx0 * fdot + vx0 * gdot
-         vy = ry0 * fdot + vy0 * gdot
-         vz = rz0 * fdot + vz0 * gdot
-
-         rx0 = rx
-         ry0 = ry
-         rz0 = rz
-         vx0 = vx
-         vy0 = vy
-         vz0 = vz
-      end if
-
-      return
-   end subroutine swiftest_drift_dan
-
-
-   pure subroutine swiftest_drift_kepmd(dm, es, ec, x, s, c)
-      !! author: David A. Minton
-      !!
-      !! Solve Kepler's equation in difference form for an ellipse for small input dm and eccentricity
-      !!    Original disclaimer: built for speed, does not check how well the original equation is solved
-      !!    Can do that in calling routine by checking how close (x - ec*s + es*(1.0 - c) - dm) is to zero
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: drift_kepmd.f90
-      !! Adapted from Martin Duncan's Swift routine drift_kepmd.f
-      implicit none
-      ! Arguments
-      real(DP), intent(in)  :: dm 
-         !! increment in mean anomaly
-      real(DP), intent(in)  :: es 
-         !! eccentricity times the sine of eccentric anomaly
-      real(DP), intent(in)  :: ec 
-         !! eccentricity times the cosine of eccentric anomaly
-      real(DP), intent(out) :: x  
-         !! solution to Kepler's equation in difference form (x = dE)
-      real(DP), intent(out) :: s  
-         !! sine of x
-      real(DP), intent(out) :: c  
-         !! cosine of x
-      ! Internals
-      real(DP), parameter :: a0 = 39916800.0_DP, a1 = 6652800.0_DP, a2 = 332640.0_DP, a3 = 7920.0_DP, a4 = 110.0_DP
-      real(DP)      :: dx, fac1, fac2, q, y, f, fp, fpp, fppp
-      
-      ! executable code
-      fac1 = 1.0_DP / (1.0_DP - ec)
-      q = fac1 * dm
-      fac2 = es*es*fac1 - ec / 3.0_DP
-      x = q * (1.0_DP - 0.5_DP * fac1 * q * (es - q * fac2))
-      y = x*x
-      s = x * (a0 - y * (a1 - y * (a2 - y * (a3 - y * (a4 - y))))) / a0
-      c = sqrt(1.0_DP - s*s)
-      f = x - ec * s + es * (1.0_DP - c) - dm
-      fp = 1.0_DP - ec * c + es * s
-      fpp = ec * s + es * c
-      fppp = ec * c - es * s
-      dx = -f / fp
-      dx = -f / (fp + dx * fpp/2.0_DP)
-      dx = -f / (fp + dx * fpp/2.0_DP + dx*dx * fppp * SIXTH)
-      x = x + dx
-      y = x*x
-      s = x * (a0 - y * (a1 - y * (a2 - y * (a3 - y * (a4 - y))))) / a0
-      c = sqrt(1.0_DP - s*s)
-      
-      return
-   end subroutine swiftest_drift_kepmd
-
-
-   pure subroutine swiftest_drift_kepu(dt,r0,mu,alpha,u,fp,c1,c2,c3,iflag)
-      !! author: David A. Minton
-      !!
-      !! Solve Kepler's equation in universal variables
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: drift_kepu.f90
-      !! Adapted from Hal Levison's Swift routine drift_kepu.f
-      implicit none
-      integer(I4B), intent(out) :: iflag
-      real(DP), intent(in)      :: dt, r0, mu, alpha, u
-      real(DP), intent(out)     :: fp, c1, c2, c3      
-      real(DP) :: s, st, fo, fn
-      
-      ! executable code
-      call swiftest_drift_kepu_guess(dt, r0, mu, alpha, u, s)
-      st = s
-      call swiftest_drift_kepu_new(s, dt, r0, mu, alpha, u, fp, c1, c2, c3, iflag)
-      if (iflag /= 0) then
-         call swiftest_drift_kepu_fchk(dt, r0, mu, alpha, u, st, fo)
-         call swiftest_drift_kepu_fchk(dt, r0, mu, alpha, u, s, fn)
-         if (abs(fo) < abs(fn)) s = st
-         call swiftest_drift_kepu_lag(s, dt, r0, mu, alpha, u, fp, c1, c2, c3, iflag)
-      end if
-      
-      return
-   end subroutine swiftest_drift_kepu
-
-
-   pure subroutine swiftest_drift_kepu_fchk(dt, r0, mu, alpha, u, s, f)
-      !! author: David A. Minton
-      !!
-      !! Computes the value of f, the function whose root we are trying to find in universal variables
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: drift_kepu_fchk.f90
-      !! Adapted from Martin Duncan's Swift routine drift_kepu_fchk.f
-      implicit none
-      ! Internals
-      real(DP), intent(in)  :: dt    
-         !! time step
-      real(DP), intent(in)  :: r0    
-         !! distance between two bodies
-      real(DP), intent(in)  :: mu    
-         !! G * (m1 + m2), G = gravitational constant, m1 = mass of central body, m2 = mass of body to drift
-      real(DP), intent(in)  :: alpha 
-         !! twice the binding energy
-      real(DP), intent(in)  :: u     
-         !! dot product of position and velocity vectors
-      real(DP), intent(in)  :: s     
-         !! universal variable (approximate root of f)
-      real(DP), intent(out) :: f     
-         !! function value
-      ! Arguments
-      real(DP) :: x, c0, c1, c2, c3
-
-      x = s**2 * alpha
-      call swiftest_drift_kepu_stumpff(x, c0, c1, c2, c3)
-      c1 = c1 * s
-      c2 = c2 * s**2
-      c3 = c3 * s**3
-      f = r0 * c1 + u * c2 + mu * c3 - dt
-
-      return
-   end subroutine swiftest_drift_kepu_fchk
-
-
-   pure subroutine swiftest_drift_kepu_guess(dt, r0, mu, alpha, u, s)
-      !! author: David A. Minton
-      !!
-      !! Compute initial guess for solving Kepler's equation using universal variables
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: drift_kepu_guess.f90
-      !! Adapted from Hal Levison and Martin Duncan's Swift routine drift_kepu_guess.f
-      implicit none
-      ! Arguments
-      real(DP), intent(in)  :: dt    
-         !! time ste4p
-      real(DP), intent(in)  :: r0    
-         !! distance between two bodies
-      real(DP), intent(in)  :: mu    
-         !! G * (m1 + m2), G = gravitational constant, m1 = mass of central body, m2 = mass of body to drift
-      real(DP), intent(in)  :: alpha 
-         !! twice the binding energy
-      real(DP), intent(in)  :: u     
-         !! dot product of position and velocity vectors
-      real(DP), intent(out) :: s     
-         !! initial guess for the value of the universal variable
-      ! Internals
-      integer(I4B) :: iflag
-      real(DP), parameter :: thresh = 0.4_DP, danbyk = 0.85_DP
-      real(DP)        :: y, sy, cy, sigma, es, x, a, en, ec, e
-
-      if (alpha > 0.0_DP) then
-         if (dt / r0 <= thresh) then
-            s = dt/r0 - (dt*dt*u)/(2.0_DP*r0*r0*r0)
-         else
-            a = mu/alpha
-            en = sqrt(mu/(a*a*a))
-            ec = 1.0_DP - r0/a
-            es = u/(en*a*a)
-            e = sqrt(ec*ec + es*es)
-            y = en*dt - es
-            call swiftest_orbel_scget(y, sy, cy)
-            sigma = sign(1.0_DP, es*cy + ec*sy)
-            x = y + sigma*DANBYK*e
-            s = x/sqrt(alpha)
-         end if
-      else
-         call swiftest_drift_kepu_p3solve(dt, r0, mu, alpha, u, s, iflag)
-         if (iflag /= 0) s = dt / r0
-      end if
-
-      return
-   end subroutine swiftest_drift_kepu_guess
-
-
-   pure subroutine swiftest_drift_kepu_lag(s, dt, r0, mu, alpha, u, fp, c1, c2, c3, iflag)
-      !! author: David A. Minton
-      !!
-      !! Solve Kepler's equation in universal variables using Laguerre's method
-      !!      Reference: Danby, J. M. A. 1988. Fundamentals of Celestial Mechanics, (Willmann-Bell, Inc.), 178 - 180.
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: drift_kepu_lag.f90
-      !! Adapted from Hal Levison's Swift routine drift_kepu_lag.f
-      implicit none
-      ! Arguments
-      real(DP),     intent(inout) :: s     
-         !! universal variable 
-      real(DP),     intent(in)    :: dt    
-         !! time step
-      real(DP),     intent(in)    :: r0    
-         !! distance between two bodies 
-      real(DP),     intent(in)    :: mu    
-         !! G * (m1 + m2), G = gravitational constant, m1 = mass of central body, m2 = mass of body to drift 
-      real(DP),     intent(in)    :: alpha 
-         !! twice the binding energy 
-      real(DP),     intent(in)    :: u     
-         !! dot product of position and velocity vectors
-      real(DP),     intent(out)   :: fp    
-         !! first derivative of Kepler's equation in universal variables with respect to s (see Danby, p. 175)
-      real(DP),     intent(out)   :: c1    
-         !! Stumpff function c1 times s
-      real(DP),     intent(out)   :: c2    
-         !! Stumpff function c2 times s**2
-      real(DP),     intent(out)   :: c3    
-         !! Stumpff function c3 times s**3
-      integer(I4B), intent(out)   :: iflag 
-         !! error status flag for convergence (0 = CONVERGED, nonzero = NOT CONVERGED)
-      ! Internals
-      integer(I4B) :: nc, ncmax
-      real(DP)   :: x, fpp, ds, c0, f, fdt
-      integer(I4B), parameter :: ln = 5
-
-      if (alpha < 0.0_DP) then
-         ncmax = NLAG2
-      else
-         ncmax = NLAG1
-      end if
-      do nc = 0, ncmax
-         x = s * s * alpha
-         call swiftest_drift_kepu_stumpff(x, c0, c1, c2, c3)
-         c1 = c1*s
-         c2 = c2*s*s
-         c3 = c3*s*s*s
-         f = r0 * c1 + u * c2 + mu * c3 - dt
-         fp = r0 * c0 + u * c1 + mu * c2
-         fpp = (-r0 * alpha + mu) * c1 + u * c0
-         ds = -ln*f/(fp + sign(1.0_DP, fp)*sqrt(abs((ln - 1.0_DP)*(ln - 1.0_DP)*fp*fp - (ln - 1.0_DP)*ln*f*fpp)))
-         s = s + ds
-         fdt = f / dt
-         if (fdt*fdt < DANBYB*DANBYB) then
-            iflag = 0
-            return
-         end if
-      end do
-      iflag = 2
-
-      return
-   end subroutine swiftest_drift_kepu_lag
-
-
-   pure subroutine swiftest_drift_kepu_new(s, dt, r0, mu, alpha, u, fp, c1, c2, c3, iflag)
-      !! author: David A. Minton
-      !!
-      !! Solve Kepler's equation in universal variables using Newton's method
-      !!      Reference: Danby, J. M. A. 1988. Fundamentals of Celestial Mechanics, (Willmann-Bell, Inc.), 174 - 175.
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: drift_kepu_new.f90
-      !! Adapted from Hal Levison's Swift routine drift_kepu_new.f
-      implicit none
-      ! Arguments
-      real(DP),     intent(inout) :: s     
-         !! universal variable
-      real(DP),     intent(in)    :: dt    
-         !! time step
-      real(DP),     intent(in)    :: r0    
-         !! distance between two bodies
-      real(DP),     intent(in)    :: mu    
-         !! G * (m1 + m2), G = gravitational constant, m1 = mass of central body, m2 = mass of body to drift
-      real(DP),     intent(in)    :: alpha 
-         !! twice the binding energy
-      real(DP),     intent(in)    :: u     
-         !! dot product of position and velocity vectors
-      real(DP),     intent(out)   :: fp    
-         !! first derivative of Kepler's equation in universal variables with respect to s (see Danby, p. 175)
-      real(DP),     intent(out)   :: c1    
-         !! Stumpff function c1 times s
-      real(DP),     intent(out)   :: c2    
-         !! Stumpff function c2 times s**2
-      real(DP),     intent(out)   :: c3    
-         !! Stumpff function c3 times s**3
-      integer(I4B), intent(out)   :: iflag 
-         !! error status flag for convergence (0 = CONVERGED, nonzero = NOT CONVERGED)
-      ! Internals
-      integer( I4B) :: nc
-      real(DP)   :: x, c0, ds, f, fpp, fppp, fdt
-
-      do nc = 0, 6
-         x = s*s*alpha
-
-         call swiftest_drift_kepu_stumpff(x, c0, c1, c2, c3)
-         c1 = c1*s
-         c2 = c2*s*s
-         c3 = c3*s*s*s
-         f = r0*c1 + u*c2 + mu*c3 - dt
-         fp = r0*c0 + u*c1 + mu*c2
-         fpp = (-r0*alpha + mu)*c1 + u*c0
-         fppp = (-r0*alpha + mu)*c0 - u*alpha*c1
-         ds = -f/fp
-         ds = -f/(fp + ds*fpp/2.0_DP)
-         ds = -f/(fp + ds*fpp/2.0_DP + ds*ds*fppp/6.0_DP)
-         s = s + ds
-         fdt = f/dt
-         if (fdt*fdt < DANBYB*DANBYB) then
-              iflag = 0
-              return
-         end if
-      end do
-      iflag = 1
-
-      return
-   end subroutine swiftest_drift_kepu_new
-
-
-   pure subroutine swiftest_drift_kepu_p3solve(dt, r0, mu, alpha, u, s, iflag)
-      !! author: David A. Minton
-      !!
-      !! Computes real root of cubic involved in setting initial guess for solving Kepler's equation in universal variables
-      !!      Reference: Danby, J. M. A. 1988. Fundamentals of Celestial Mechanics, (Willmann-Bell, Inc.), 177 - 178.
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: drift_kepu_p3solve.f90
-      !! Adapted from Martin Duncan's Swift routine drift_kepu_p3solve.f
-      implicit none
-      ! Arguments
-      real(DP), intent(in)      :: dt    
-         !! time step
-      real(DP), intent(in)      :: r0    
-         !! distance between two bodies
-      real(DP), intent(in)      :: mu    
-         !! G * (m1 + m2), G = gravitational constant, m1 = mass of central body, m2 = mass of body to drift
-      real(DP), intent(in)      :: alpha 
-         !! twice the binding energy
-      real(DP), intent(in)      :: u     
-         !! dot product of position and velocity vectors
-      real(DP), intent(out)     :: s     
-         !! s     : real solution of cubic equation
-      integer(I4B), intent(out) :: iflag 
-         !! error status flag for solution (0 = OK, nonzero = ERROR)
-      ! Internals
-      real(DP) :: denom, a0, a1, a2, q, r, sq2, sq, p1, p2
-
-      denom = (mu - alpha * r0) * SIXTH
-      a2 = 0.5_DP * u / denom
-      a1 = r0 / denom
-      a0 = -dt / denom
-      q = (a1 - a2*a2 * THIRD) * THIRD
-      r = (a1*a2 - 3 * a0) * SIXTH - (a2*a2*a2)/27.0_DP
-      sq2 = q*q*q + r*r
-      if (sq2 >= 0.0_DP) then
-         sq = sqrt(sq2)
-         if ((r + sq) <= 0.0_DP) then
-            p1 = -(-(r + sq))**(THIRD)
-         else
-            p1 = (r + sq)**(THIRD)
-         end if
-         if ((r - sq) <= 0.0_DP) then
-            p2 = -(-(r - sq))**(THIRD)
-         else
-            p2 = (r - sq)**(THIRD)
-         end if
-         iflag = 0
-         s = p1 + p2 - a2 * THIRD
-      else
-         iflag = 1
-         s = 0.0_DP
-      end if
-
-      return
-   end subroutine swiftest_drift_kepu_p3solve
-
-
-   pure subroutine swiftest_drift_kepu_stumpff(x, c0, c1, c2, c3)
-      !! author: David A. Minton
-      !!
-      !! Compute Stumpff functions needed for Kepler drift in universal variables
-      !!      Reference: Danby, J. M. A. 1988. Fundamentals of Celestial Mechanics, (Willmann-Bell, Inc.), 171 - 172.
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: drift_kepu_stumpff.f90
-      !! Adapted from Hal Levison's Swift routine drift_kepu_stumpff.f
-      implicit none
-      ! Arguments
-      real(DP), intent(inout) :: x  
-         !! argument of Stumpff functions
-      real(DP), intent(out)   :: c0 
-         !! zeroth Stumpff function
-      real(DP), intent(out)   :: c1 
-         !! first Stumpff function
-      real(DP), intent(out)   :: c2 
-         !! second Stumpff function
-      real(DP), intent(out)   :: c3 
-         !! third Stumpff function
-      ! Internals
-      integer(I4B) :: i, n
-      real(DP)   :: xm
-      
+      z = z0
       n = 0
-      xm = 0.1_DP
-      do while (abs(x) >= xm)
+      do while (abs(z) > 0.1_DP)
+         z = 0.25_DP * z
          n = n + 1
-         x = x / 4.0_DP
       end do
-      c2 = (1.0_DP - x * (1.0_DP - x * (1.0_DP - x * (1.0_DP - x * (1.0_DP - x * &
-            (1.0_DP - x / 182.0_DP) / 132.0_DP) / 90.0_DP) / 56.0_DP) /        &
-            30.0_DP) / 12.0_DP) / 2.0_DP
-      c3 = (1.0_DP - x * (1.0_DP - x * (1.0_DP - x * (1.0_DP - x * (1.0_DP - x * &
-            (1.0_DP - x / 210.0_DP) / 156.0_DP) / 110.0_DP) / 72.0_DP) /       &
-            42.0_DP) / 20.0_DP ) / 6.0_DP
-      c1 = 1.0_DP - x * c3
-      c0 = 1.0_DP - x * c2
-      if (n /= 0) then
-         do i = n, 1, -1
-            c3 = (c2 + c0 * c3) / 4.0_DP
-            c2 = c1*c1 / 2.0_DP
-            c1 = c0 * c1
-            c0 = 2 * c0*c0 - 1.0_DP
-            x = x * 4
-         end do
-      end if
+      c_odd = INVFACT(13)
+      c_even = INVFACT(12)
+      do np = 11, 3, -2
+         c_odd = INVFACT(np) - z * c_odd
+         c_even = INVFACT(np - 1) - z * c_even
+      end do
+      c3 = c_odd
+      c2 = c_even
+      c1 = INVFACT(1) - z * c_odd
+      c0 = INVFACT(0) - z * c_even
+      do k = 1, n
+         c3 = (c2 + c0 * c3) * 0.25_DP
+         c2 = c1 * c1 * 0.5_DP
+         c1 = c0 * c1
+         c0 = 2.0_DP * c0 * c0 - 1.0_DP
+      end do
+   end subroutine stumpff_cs3
 
-      return
-   end subroutine swiftest_drift_kepu_stumpff
+
+   pure subroutine stiefel_gs3(beta, x, g0, g1, g2, g3)
+      !! Stiefel functions G_n(beta, X) = X**n c_n(beta X**2), n = 0..3
+      implicit none
+      real(DP), intent(in)  :: beta, x
+      real(DP), intent(out) :: g0, g1, g2, g3
+      real(DP) :: x2
+      x2 = x * x
+      call stumpff_cs3(beta * x2, g0, g1, g2, g3)
+      g1 = g1 * x
+      g2 = g2 * x2
+      g3 = g3 * x2 * x
+   end subroutine stiefel_gs3
+
 
    module subroutine swiftest_drift_cb_rotphase_update(self, param, dt)
       !! Author : Kaustub Anand
