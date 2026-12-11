@@ -33,7 +33,9 @@ module omp_tuning
    !!     !$omp parallel do num_threads(nt) if(nt > 1) ...
    !!
    !! The environment variable SWIFTEST_OMP_FORK_COST_SCALE multiplies the measured F(n) (a tuning knob: larger values
-   !! mean fewer threads; 1 by default).
+   !! mean fewer threads; 1 by default). SWIFTEST_OMP_FORK_COST and SWIFTEST_OMP_PAIR_COST (seconds) replace the
+   !! measured F(n), for every n >= 2, and c: the team sizes then follow from the work alone, whatever the load on the
+   !! machine, which is what the tests need.
    use globals
    !$ use omp_lib
    implicit none
@@ -117,6 +119,9 @@ contains
             end do
             nprev = n
          end do
+
+         if (env_real("SWIFTEST_OMP_FORK_COST", t)) fork_cost(2:) = t
+         if (env_real("SWIFTEST_OMP_PAIR_COST", t)) pair_cost = t
 
          scale = 1.0_DP
          call get_environment_variable("SWIFTEST_OMP_FORK_COST_SCALE", env, nchar, ierr)
@@ -204,6 +209,25 @@ contains
          end do
       end do
    end subroutine omp_tuning_report
+
+
+   function env_real(name, val) result(lset)
+      !! Read a positive real from environment variable name; .false. (val unchanged) if it is unset or not one
+      implicit none
+      character(len=*), intent(in)    :: name
+      real(DP),         intent(inout) :: val
+      logical :: lset
+      character(len=64) :: env
+      integer(I4B) :: nchar, ierr
+      real(DP) :: x
+      lset = .false.
+      call get_environment_variable(name, env, nchar, ierr)
+      if (ierr /= 0 .or. nchar == 0) return
+      read(env, *, iostat=ierr) x
+      if (ierr /= 0 .or. .not. (x > 0.0_DP)) return
+      val = x
+      lset = .true.
+   end function env_real
 
 
    function omp_tuning_max_threads() result(n)

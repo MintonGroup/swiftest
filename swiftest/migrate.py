@@ -238,7 +238,31 @@ def _read_nc_var_slice(
     else:
         kept_dims = list(dims)
 
-    data = np.asarray(var[tuple(idx)])
+    # A variable that spans two or more unlimited dimensions can be stored narrower than the dimension lengths
+    # (e.g. data.nc ``mass(time, name)`` stored as 251 x 6 while ``name`` has length 10, or collisions.nc
+    # ``Gmass(collision_id, stage, collision_body)`` stored as 421 x 2 x 2 while ``collision_body`` has length 3).
+    # netCDF-C 4.9.2 then misaligns the rows of any read that spans more than one index in a dimension in front
+    # of the short one, while reads that fix every such dimension to a single index are correct. So read those
+    # variables with every dimension in front of the innermost unlimited dimension fixed to one index at a time.
+    unlimited_pos = [k for k, d in enumerate(dims) if var.group().dimensions[d].isunlimited()]
+    read_by_row = False
+    if len(unlimited_pos) >= 2:
+        n_outer = unlimited_pos[-1]
+        outer_idx = [[s] if isinstance(s, int) else list(range(var.shape[k])[s]) for k, s in enumerate(idx[:n_outer])]
+        outer_shape = tuple(len(o) for o in outer_idx)
+        # Only a read spanning more than one row is affected; an empty read goes through the direct path below
+        read_by_row = all(n > 0 for n in outer_shape) and any(n > 1 for n in outer_shape)
+    if read_by_row:
+        inner = tuple(idx[n_outer:])
+        pieces = [
+            np.asarray(var[tuple(o[c] for o, c in zip(outer_idx, combo, strict=True)) + inner])
+            for combo in np.ndindex(*outer_shape)
+        ]
+        stacked = np.stack(pieces).reshape(outer_shape + pieces[0].shape)
+        keep_axes = [k for k, s in enumerate(idx[:n_outer]) if not isinstance(s, int)]
+        data = stacked.reshape(tuple(outer_shape[k] for k in keep_axes) + pieces[0].shape)
+    else:
+        data = np.asarray(var[tuple(idx)])
     if target_dims is not None:
         wanted = [d for d in target_dims if d in kept_dims]
         if tuple(kept_dims) != tuple(wanted) and len(wanted) == len(kept_dims):
