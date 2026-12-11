@@ -77,16 +77,17 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
 
     # %%
-    # Inspect the Dataset via ``sim.bodies``, ``sim.frames``, and ``sim.trajectory()``
-    # --------------------------------------------------------------------------------
+    # Inspect the Dataset via ``sim.bodies``, ``sim.frames``, ``sim.conservation``, and ``sim.trajectory()``
+    # ------------------------------------------------------------------------------------------------------
     # ``sim.bodies`` holds the persistent body registry, ``sim.frames`` exposes ragged frame-by-frame
-    # Awkward Arrays and conservation diagnostics, and ``sim.trajectory()`` extracts a single body's
-    # time history with on-demand orbital elements.
+    # Awkward Arrays of the system state, ``sim.conservation`` holds one row of energy, angular momentum
+    # and mass diagnostics per frame, and ``sim.trajectory()`` extracts a single body's time history with
+    # on-demand orbital elements.
 
     bodies = sim.bodies
     frames = sim.frames
     times = ak.to_numpy(frames.time)
-    energy = ak.to_numpy(frames.TE)
+    energy = ak.to_numpy(sim.conservation.TE)
     rel_dE = np.abs((energy - energy[0]) / energy[0])
 
     print(f"Total registered bodies : {len(bodies)}")

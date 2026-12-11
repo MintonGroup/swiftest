@@ -81,6 +81,8 @@ contains
                do k = 1_I8B, plpl_encounter%nenc
                   i = plpl_encounter%index1(k)
                   j = plpl_encounter%index2(k)
+                  ! Pairs that do not interact were never added by accel_int, so there is nothing to remove
+                  if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), pl%GMtiny, pl%GMfull)) cycle
                   rx = pl%rh(1, j) - pl%rh(1, i)
                   ry = pl%rh(2, j) - pl%rh(2, i)
                   rz = pl%rh(3, j) - pl%rh(3, i)
@@ -247,6 +249,9 @@ contains
                   lkeep(kk) = .false.
                   cycle
                end if
+               ! Pairs that do not interact stay in the list, so their bodies are still kicked by their other encounter 
+               ! partners, but exert no force on each other
+               if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), pl%GMtiny, pl%GMfull)) cycle
                if (r2 < ri) then
                   ris = sqrt(ri)
                   r = sqrt(r2)

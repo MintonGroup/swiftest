@@ -126,7 +126,7 @@ contains
       logical,                   intent(in)         :: lescape_body
       ! Internals
       real(DP), dimension(NDIM) :: Lpl, L_total, Lcb, xcom, vcom, drot0, drot1
-      real(DP)                  :: pe, be, ke_orbit, ke_rot, becb0, becb1
+      real(DP)                  :: pe, be, ke_orbit, ke_rot, becb0, becb1, u, acbrt
       integer(I4B)              :: i, oldstat
    
       select type(cb => nbody_system%cb)
@@ -147,6 +147,8 @@ contains
             nbody_system%GMescape = nbody_system%GMescape + pl%Gmass(ipl)
             do i = 1, pl%nbody
                if (i == ipl) cycle
+               ! Only pairs that interact are part of the nbody_system potential energy
+               if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(ipl), pl%GMtiny, pl%GMfull)) cycle
                pe = pe - pl%Gmass(i) * pl%mass(ipl) / norm2(pl%rb(:, ipl) - pl%rb(:, i))
             end do
 
@@ -194,7 +196,11 @@ contains
             ! Update mass of central body to be consistent with its total mass
             becb0 = -(3 * cb%Gmass * cb%mass) / (5 * cb%radius)
             cb%dGM = cb%dGM + pl%Gmass(ipl)
-            cb%dR = cb%dR + 1.0_DP / 3.0_DP * (pl%radius(ipl) / cb%radius)**3 - 2.0_DP / 9.0_DP * (pl%radius(ipl) / cb%radius)**6
+            ! The merged volume is the sum of the volumes: R_new = R * (1 + u)**(1/3), u = (r/R)**3. With a = (1 + u)**(1/3), 
+            ! the increment R * (a - 1) is written as R * u / (a**2 + a + 1), which has no cancellation when r << R
+            u = (pl%radius(ipl) / cb%radius)**3
+            acbrt = (1.0_DP + u)**(1.0_DP / 3.0_DP)
+            cb%dR = cb%dR + cb%radius * u / (acbrt**2 + acbrt + 1.0_DP)
             cb%Gmass = cb%GM0 + cb%dGM
             cb%mass = cb%Gmass / param%GU
             cb%radius = cb%R0 + cb%dR

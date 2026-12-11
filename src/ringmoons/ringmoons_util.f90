@@ -490,6 +490,7 @@ contains
             call ring%reset(seed,cb,param)
             if (param%lrestart) call ring%update(cb, param)
             if (.not. param%lrestart) then
+                call ringmoons_util_check_outer_edge(ring)
                 call swiftest_arrow_initialize_ring_output(ring, param)
             end if
         end associate
@@ -652,5 +653,33 @@ contains
         return
 
     end function ringmoons_transition_function
+
+    subroutine ringmoons_util_check_outer_edge(ring)
+        !! author: David A. Minton
+        !!
+        !! Stops a new run whose ring does not reach well beyond the fluid Roche limit. Seeds form outside that limit, and 
+        !! they must take up spreading material before it reaches the outer edge, where it can only be turned into a seed 
+        !! on the spot (see ringmoons_step_outer_edge_to_seed). The outer edge must lie at least OUTER_EDGE_MARGIN times the
+        !! fluid Roche limit out, with at least MIN_BINS_OUTSIDE_FRL bins between them.
+        implicit none
+        ! Arguments
+        class(ringmoons_ring), intent(in) :: ring
+            !! Ringmoons ring object
+        ! Internals
+        real(DP),     parameter :: OUTER_EDGE_MARGIN = 1.1_DP
+        integer(I4B), parameter :: MIN_BINS_OUTSIDE_FRL = 2
+        character(len=STRMAX)   :: errmsg
+
+        if ((ring%r_outer >= OUTER_EDGE_MARGIN * ring%FRL) .and. (ring%nbins - ring%iFRL >= MIN_BINS_OUTSIDE_FRL)) return
+
+        write(errmsg, '(A,ES12.5,A,ES12.5,A,I0,A)') "The ring's outer edge (r_outer = ", ring%r_outer, &
+            ") is too close to the fluid Roche limit (", ring%FRL, "), with ", max(ring%nbins - ring%iFRL, 0), &
+            " bins beyond it."
+        write(*,'(1X,A)') trim(errmsg)
+        write(*,'(A,F4.2,A,I0,A)') " The outer edge must be at least ", OUTER_EDGE_MARGIN, &
+            " times the fluid Roche limit, with at least ", MIN_BINS_OUTSIDE_FRL, " bins between them, so that seeds form" &
+            // " before the ring spreads to its edge."
+        call base_util_exit(FAILURE)
+    end subroutine ringmoons_util_check_outer_edge
 
 end submodule s_ringmoons_util

@@ -4,6 +4,41 @@ What's New
 ==========
 
 
+.. _whats-new.2026.12.3:
+
+:release:`v2026.12.3`
+---------------------
+
+New Features
+~~~~~~~~~~~~
+- **Energy, angular momentum and mass ledger:** Changes made by processes outside the N-body problem are now booked per process: Yarkovsky drift, user-defined forces, and bodies that WHM, Helio and RMVS discard. The energy error, angular momentum error and mass check leave these booked changes out, so what remains is integration error. The ledger is saved in ``ledger.arrows`` and read with ``sim.ledger``. ``sim.data`` also shows it as one ``E_<process>``, ``L_<process>`` and ``GM_<process>`` variable per process.
+- Energy and angular momentum tracking (``compute_conservation_values=True``, ``ENERGY = T``) now works with every integrator, not only SyMBA and Ringmoons.
+- The mass conservation check is on again. It follows ``GMbodies``, the mass of the bodies plus the mass the central body has gained since the start, rather than the total that includes the central body's initial mass. That total hides small leaks when the central body is far more massive than everything else. A run halts if ``GMbodies``, corrected for escaped and booked mass, changes by more than 1e-8 of its starting value.
+- ``swiftest-migrate --upgrade`` converts Arrow datasets written by earlier versions to the current layout. From Python, use ``swiftest.migrate.upgrade_arrow_dataset``.
+- ``sim.read_frames(start, stop, step)`` and ``sim.iter_frames(batch_size)`` (also on ``SwiftestArrowStore``, with ``nframes``) read output frames a few at a time. They copy only the frames they return, so a long run can be processed in a fixed amount of memory, and they return the same frame arrays as ``sim.frames``.
+
+Breaking Changes
+~~~~~~~~~~~~~~~~
+- **Conservation values have their own files:** ``frames.arrows`` now holds only the state of the system. The energy, angular momentum and mass values (``KE_orbit``, ``KE_rot``, ``PE``, ``BE``, ``TE``, ``E_collisions``, ``E_untracked``, ``GMescape``, ``GMbodies``, ``L_orbit``, ``L_rot`` and ``L_escape``) moved to ``conservation.arrows``, with one row per output frame keyed by ``frame_id``. The per-process ledger is in ``ledger.arrows``. Read them with ``sim.conservation`` and ``sim.ledger``: ``sim.frames.TE`` becomes ``sim.conservation.TE``. The ``metadata.json`` ``format_version`` is now 3. Format 2 output from v2026.12.2 and earlier can still be read, and it can be restarted in its own layout. ``swiftest-migrate --upgrade`` converts it (see :doc:`user-guide/arrow-data-model`).
+
+Bug Fixes
+~~~~~~~~~
+- Fixed the central body term of the potential energy using each body's barycentric distance instead of its heliocentric distance. With a Jupiter-mass planet this showed up as a relative energy error of about 1e-4 that was not real.
+- Fixed SyMBA growing the central body's radius by the wrong amount when it accreted a body.
+- Fixed ``sim.frames`` copying a run's output about 1.6 times over. The output holds one Arrow record batch per frame, and joining them copied every column more than once. It now copies once and is several times faster: a 4,046-frame, 5.4 GB run takes 3.3 s and 5.4 GiB instead of 23 s and 7.9 GiB.
+- Fixed Ringmoons losing ring mass at the edges of the ring. Mass that flows in past the inner edge now goes to the innermost bin and is accreted by the central body. Mass that reaches the outermost bin, which should already have become a seed, now becomes one. A new check at the start of a run requires the ring's outer edge to be at least 1.1 times the fluid Roche limit, with at least two bins beyond the limit.
+- Fixed ``compute_conservation_values=True`` being reset to ``False`` for integrators other than SyMBA and Ringmoons by later calls to ``set_parameter``.
+
+Documentation
+~~~~~~~~~~~~~
+- The examples and the Arrow data model guide read conservation values from ``sim.conservation``, and the guide describes ``conservation.arrows``, ``ledger.arrows`` and upgrading datasets from earlier versions.
+
+Internal Changes
+~~~~~~~~~~~~~~~~
+- The potential energy, the energy split between escaping and remaining bodies, and Fraggle's impactor and fragment energies all decide which pairs of massive bodies interact with the same rule, based on their masses.
+- Added an RMVS energy case to the gfortran regression fixtures, and tests for the ledger, the mass balance, and restarts and upgrades from format 2 output.
+
+
 .. _whats-new.2026.12.2:
 
 :release:`v2026.12.2`
