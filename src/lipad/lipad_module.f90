@@ -104,6 +104,8 @@ module lipad
       logical      :: lfragmentation       = .true.
          !! Include collisional growth and fragmentation of tracer planetesimals
    contains
+      procedure :: read_param   => lipad_util_read_param
+         !! Reads the LIPAD_* keys of the parameter file
       procedure :: set_defaults => lipad_util_set_defaults_param
          !! Fills unset values with physical defaults converted to the simulation's units
    end type lipad_parameters
@@ -129,12 +131,8 @@ module lipad
    contains
       procedure :: accel_int         => lipad_kick_getacch_int_pl
          !! Direct pairwise accelerations, skipping sub-embryo-tracer and tracer-tracer pairs
-      procedure :: lpair_gravity     => lipad_kick_lpair_gravity
-         !! Excludes sub-embryo-tracer and tracer-tracer pairs from the encounter-list forces and the escape energy accounting
       procedure :: get_nembryo       => lipad_kick_get_nembryo
          !! Number of full embryos, which lead the mass-sorted body arrays
-      procedure :: get_potential_energy => lipad_util_get_potential_energy_pl
-         !! Potential energy over the same pairs that interact in lipad_kick_getacch_int_pl
       procedure :: collision_radius  => lipad_util_collision_radius
          !! Tracers collide at the radius of one of their planetesimals rather than at the superparticle radius
       procedure :: classify          => lipad_util_classify_pl
@@ -166,6 +164,14 @@ module lipad
          !! Removes discarded bodies and adds new ones, and marks the disk field as out of date
       procedure :: spill             => lipad_util_spill_pl
          !! "Spills" bodies from one object to another depending on the results of a mask (uses the PACK intrinsic)
+      procedure :: nextra_state      => lipad_util_nextra_state_pl
+         !! LIPAD saves each body's planetesimal mass and radius in pl_states.arrows
+      procedure :: extra_state_name  => lipad_util_extra_state_name_pl
+         !! Column names: mass_ps and radius_ps
+      procedure :: get_extra_state   => lipad_util_get_extra_state_pl
+         !! Planetesimal mass or radius of one body
+      procedure :: set_extra_state   => lipad_util_set_extra_state_pl
+         !! Sets the planetesimal mass or radius of a range of bodies
    end type lipad_pl
 
 
@@ -276,28 +282,6 @@ module lipad
             !! Number of full embryos
       end function lipad_kick_get_nembryo
 
-      module subroutine lipad_util_get_potential_energy_pl(self, cb, param, pe)
-         implicit none
-         class(lipad_pl),            intent(inout) :: self  
-            !! LIPAD massive body object
-         class(swiftest_cb),         intent(in)    :: cb    
-            !! Central body object
-         class(swiftest_parameters), intent(in)    :: param 
-            !! Current run configuration parameters
-         real(DP),                   intent(out)   :: pe    
-            !! Potential energy of the massive bodies
-      end subroutine lipad_util_get_potential_energy_pl
-
-      pure module function lipad_kick_lpair_gravity(self, i, j) result(lgrav)
-         implicit none
-         class(lipad_pl), intent(in) :: self  
-            !! LIPAD massive body object
-         integer(I4B),    intent(in) :: i, j  
-            !! Indices of the pair of bodies
-         logical                     :: lgrav 
-            !! .true. if the pair interacts gravitationally
-      end function lipad_kick_lpair_gravity
-
       pure module function lipad_util_collision_radius(self, i, j) result(rlim)
          implicit none
          class(lipad_pl), intent(in) :: self 
@@ -307,6 +291,56 @@ module lipad
          real(DP)                    :: rlim 
             !! Separation at which the pair is considered to collide
       end function lipad_util_collision_radius
+
+      module subroutine lipad_util_read_param(self, param)
+         implicit none
+         class(lipad_parameters),    intent(inout) :: self
+            !! LIPAD parameters
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters (holds the LIPAD_* keys of the parameter file)
+      end subroutine lipad_util_read_param
+
+      pure module function lipad_util_nextra_state_pl(self) result(n)
+         implicit none
+         class(lipad_pl), intent(in) :: self
+            !! LIPAD massive body object
+         integer(I4B)                :: n
+            !! Number of extra per-body state values
+      end function lipad_util_nextra_state_pl
+
+      pure module function lipad_util_extra_state_name_pl(self, k) result(name)
+         implicit none
+         class(lipad_pl), intent(in)   :: self
+            !! LIPAD massive body object
+         integer(I4B),    intent(in)   :: k
+            !! Index of the extra state value
+         character(len=:), allocatable :: name
+            !! Column name in pl_states.arrows
+      end function lipad_util_extra_state_name_pl
+
+      pure module function lipad_util_get_extra_state_pl(self, k, i) result(val)
+         implicit none
+         class(lipad_pl), intent(in) :: self
+            !! LIPAD massive body object
+         integer(I4B),    intent(in) :: k
+            !! Index of the extra state value
+         integer(I4B),    intent(in) :: i
+            !! Index of the body
+         real(DP)                    :: val
+            !! The value
+      end function lipad_util_get_extra_state_pl
+
+      module subroutine lipad_util_set_extra_state_pl(self, k, i1, i2, vals)
+         implicit none
+         class(lipad_pl),        intent(inout) :: self
+            !! LIPAD massive body object
+         integer(I4B),           intent(in)    :: k
+            !! Index of the extra state value
+         integer(I4B),           intent(in)    :: i1, i2
+            !! First and last index of the bodies to set
+         real(DP), dimension(:), intent(in)    :: vals
+            !! Values for bodies i1 to i2
+      end subroutine lipad_util_set_extra_state_pl
 
       module subroutine lipad_util_set_defaults_param(self, param)
          implicit none

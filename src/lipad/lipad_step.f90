@@ -77,8 +77,8 @@ contains
       !!    a counter-based generator keyed on (body id, step, event) so that results do not depend on thread count;
       !! 3. class changes (promotion to sub-embryo and embryo, demotion to dust).
       !!
-      !! Energy bookkeeping: the system energy counts only the pairs that interact (lipad_util_get_potential_energy_pl), 
-      !! so any operator that changes which pairs interact, or that changes velocities or masses, changes the energy by a 
+      !! Energy bookkeeping: the system energy counts only the pairs that interact (swiftest_util_pair_interacts, with 
+      !! GMfull = GMEMBRYO), so any operator that changes which pairs interact, or that changes velocities or masses, changes the energy by a 
       !! known amount. Each such change must be added to the energy ledger (E_collisions or E_untracked, as discards and 
       !! collisions do, by differencing the system energy before and after), so that the remaining energy error measures 
       !! integration error alone.

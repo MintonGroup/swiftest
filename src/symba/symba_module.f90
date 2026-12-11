@@ -49,9 +49,6 @@ module symba
          !! bodies below GMTINY
       procedure :: accel           => symba_kick_getacch_pl             
          !! Compute heliocentric accelerations of massive bodies
-      procedure :: lpair_gravity   => symba_util_lpair_gravity
-         !! Returns .true. if an encountering pair of massive bodies interacts gravitationally (always .true. in SyMBA). 
-         !! Extended types override this to exclude classes of pairs from the encounter-list forces.
       procedure :: collision_radius => symba_util_collision_radius
          !! Returns the separation at which an encountering pair of massive bodies is considered to collide 
          !! (the sum of the physical radii in SyMBA)
@@ -291,16 +288,6 @@ module symba
          class(swiftest_parameters), intent(inout) :: param 
             !! Current Swiftest run configuration parameters
       end subroutine symba_kick_getacch_int_pl
-
-      pure module function symba_util_lpair_gravity(self, i, j) result(lgrav)
-         implicit none
-         class(symba_pl), intent(in) :: self  
-            !! SyMBA massive body object
-         integer(I4B),    intent(in) :: i, j  
-            !! Indices of the pair of bodies
-         logical                     :: lgrav 
-            !! .true. if the pair interacts gravitationally
-      end function symba_util_lpair_gravity
 
       pure module function symba_util_collision_radius(self, i, j) result(rlim)
          implicit none

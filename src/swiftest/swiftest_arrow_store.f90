@@ -521,11 +521,14 @@ contains
    end subroutine build_tp_frames_schema
 
 
-   subroutine build_pl_schema(schema, param)
+   subroutine build_pl_schema(schema, param, pl)
+      !! Schema of pl_states.arrows. With pl, the extra per-body state values of its type (see nextra_state) follow the 
+      !! standard columns
       implicit none
       type(arrow_schema), intent(inout) :: schema
       class(swiftest_parameters), intent(in) :: param
-      integer(I4B) :: s_type, v3_type, ncols, c
+      class(swiftest_pl), optional, intent(in) :: pl
+      integer(I4B) :: s_type, v3_type, ncols, c, k, nextra
       logical :: lxv, lel
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -540,6 +543,9 @@ contains
       end if
       if (lel) ncols = ncols + 11
       if (param%lrotation) ncols = ncols + 2
+      nextra = 0
+      if (present(pl)) nextra = pl%nextra_state()
+      ncols = ncols + nextra
 
       call schema%init(ncols, "build_pl_schema")
       c = 0
@@ -575,6 +581,9 @@ contains
          c = c + 1; call schema%set_col(c, "Ip",  v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "rot", v3_type, NDIM)
       end if
+      do k = 1, nextra
+         c = c + 1; call schema%set_col(c, pl%extra_state_name(k), s_type)
+      end do
    end subroutine build_pl_schema
 
 
@@ -1329,7 +1338,12 @@ contains
                call init_empty_stream(join_path(outdir, "ledger.arrows"), schema, "init ledger.arrows")
             end if
 
-            call build_pl_schema(schema, param)
+            ! The body type sets any extra per-body state columns, and appended batches must match this schema
+            if (allocated(nbody_system%pl)) then
+               call build_pl_schema(schema, param, nbody_system%pl)
+            else
+               call build_pl_schema(schema, param)
+            end if
             call init_empty_stream(join_path(outdir, "pl_states.arrows"), schema, "init pl_states.arrows")
 
             if (.not. param%lcoarray) then
@@ -1704,6 +1718,10 @@ contains
       real(DP), dimension(:), allocatable :: p_Gmass, p_mass, p_rhill, p_rad
       real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot
       real(DP), dimension(:), allocatable :: p_a, p_e, p_inc, p_capom, p_omega, p_capm, p_varpi, p_lam, p_f, p_cape, p_capf
+      ! Extra per-body state values of an extended massive body type (one column each), and a body object of that type
+      real(DP), dimension(:,:), allocatable :: p_extra
+      class(swiftest_pl), allocatable :: pl_type
+      integer(I4B) :: nextra
 
       ! Test-particle buffers
       integer(I4B), dimension(:), allocatable :: t_id, t_stat
@@ -1744,6 +1762,7 @@ contains
             nf = nf + 1
             tot_pl = tot_pl + int(snap%pl%nbody, I8B)
             tot_tp = tot_tp + int(snap%tp%nbody, I8B)
+            if (.not. allocated(pl_type) .and. allocated(snap%pl)) allocate(pl_type, mold=snap%pl)
             select type(snap)
             class is (ringmoons_nbody_system)
                is_ringmoons = .true.
@@ -1799,6 +1818,9 @@ contains
          end if
          if (param%lrotation) allocate(p_Ip(NDIM, tot_pl), p_rot(NDIM, tot_pl))
       end if
+      nextra = 0
+      if (allocated(pl_type)) nextra = pl_type%nextra_state()
+      if ((tot_pl > 0_I8B) .and. (nextra > 0)) allocate(p_extra(tot_pl, nextra))
 
       ! Allocate ragged tp buffers
       if (tot_tp > 0_I8B) then
@@ -1901,6 +1923,9 @@ contains
                   p_mass(pos_pl)  = snap%pl%mass(j)
                   p_rhill(pos_pl) = snap%pl%rhill(j)
                   if (param%lclose) p_rad(pos_pl) = snap%pl%radius(j)
+                  do k = 1, nextra
+                     p_extra(pos_pl, k) = snap%pl%get_extra_state(k, j)
+                  end do
 
                   if (param%lgr) then
                      call swiftest_gr_pseudovel2vel(param, snap%pl%mu(j), snap%pl%rh(:, j), snap%pl%vh(:, j), vh_true(:))
@@ -2152,7 +2177,7 @@ contains
          end if
 
          if (tot_pl > 0_I8B) then
-            call build_pl_schema(schema, param)
+            call build_pl_schema(schema, param, pl_type)
             call writer%open(join_path(outdir, "pl_states.arrows"), schema, append=.true., call_identifier="dump pl_states.arrows")
             call writer%begin_batch(tot_pl, "dump pl_states.arrows")
             c = 0
@@ -2188,6 +2213,9 @@ contains
                c = c + 1; call writer%set_col(c, p_Ip,  "dump pl_states.arrows")
                c = c + 1; call writer%set_col(c, p_rot, "dump pl_states.arrows")
             end if
+            do k = 1, nextra
+               c = c + 1; call writer%set_col(c, p_extra(:, k), "dump pl_states.arrows")
+            end do
             call writer%write_batch("dump pl_states.arrows")
             call writer%close("dump pl_states.arrows")
          end if
@@ -3053,7 +3081,7 @@ contains
 
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
-      integer(I4B) :: ncols
+      integer(I4B) :: ncols, k
       logical :: has_mass, has_rhill, has_rad, has_rh, has_vh, has_pvh, has_el, has_rot, has_stat
       integer(I4B), dimension(:), allocatable :: i_buf
       real(DP), dimension(:), allocatable :: r_buf
@@ -3165,6 +3193,14 @@ contains
             call reader%get_col("Ip",  v_buf, "read_pl_slice"); pl%Ip(:, d1:d2)  = v_buf(:, lo_b:hi_b)
             call reader%get_col("rot", v_buf, "read_pl_slice"); pl%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
          end if
+
+         ! Extra per-body state of an extended type. A column the file lacks leaves the values as setup set them, so the
+         ! type can fill in defaults
+         do k = 1, pl%nextra_state()
+            if (.not. reader%has_col(pl%extra_state_name(k))) cycle
+            call reader%get_col(pl%extra_state_name(k), r_buf, "read_pl_slice")
+            call pl%set_extra_state(k, int(d1, I4B), int(d2, I4B), r_buf(lo_b:hi_b))
+         end do
 
          deallocate(i_buf, r_buf, v_buf)
          copied = copied + ncopy

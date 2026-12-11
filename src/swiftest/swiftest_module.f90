@@ -424,15 +424,20 @@ module swiftest
          !! Placeholder method for discarding massive bodies 
       procedure :: accel_int => swiftest_kick_getacch_int_pl    
          !! Compute direct cross (third) term heliocentric accelerations of massive bodies
-      procedure :: get_potential_energy => swiftest_util_get_potential_energy_pl
-         !! Compute the potential energy of the massive bodies, from the central body and from each other. Integrators that 
-         !! omit some pairwise interactions override this so that the energy matches the forces actually applied
       procedure :: accel_non_spherical_cb => swiftest_non_spherical_cb_acc_pl             
          !! Compute the barycentric accelerations of bodies due to the oblateness of the central body
       procedure :: accel_radiation => swiftest_radiation_getacch_pl
       !    !! Compute the heliocentric accelerations of bodies due to radiation pressure and Poynting-Robertson drag
       procedure :: setup => swiftest_util_setup_pl          
          !! A base constructor that sets the number of bodies and allocates and initializes all arrays  
+      procedure :: nextra_state => swiftest_util_nextra_state_pl
+         !! Number of extra per-body state values that an extended type saves in pl_states.arrows (none for the base type)
+      procedure :: extra_state_name => swiftest_util_extra_state_name_pl
+         !! Column name of an extra per-body state value
+      procedure :: get_extra_state => swiftest_util_get_extra_state_pl
+         !! Value of an extra per-body state value of one body, for output
+      procedure :: set_extra_state => swiftest_util_set_extra_state_pl
+         !! Set an extra per-body state value of a range of bodies, from input
       ! procedure :: accel_tides    => tides_kick_getacch_pl           
          !! Compute the accelerations of bodies due to tidal interactions with the central body
       procedure :: append => swiftest_util_append_pl         
@@ -2034,6 +2039,50 @@ module swiftest
    end interface
 
    interface
+      pure module function swiftest_util_nextra_state_pl(self) result(n)
+         implicit none
+         class(swiftest_pl), intent(in) :: self
+            !! Swiftest massive body object
+         integer(I4B)                   :: n
+            !! Number of extra per-body state values
+      end function swiftest_util_nextra_state_pl
+
+      pure module function swiftest_util_extra_state_name_pl(self, k) result(name)
+         implicit none
+         class(swiftest_pl), intent(in) :: self
+            !! Swiftest massive body object
+         integer(I4B),       intent(in) :: k
+            !! Index of the extra state value, 1 to nextra_state()
+         character(len=:), allocatable  :: name
+            !! Column name in pl_states.arrows
+      end function swiftest_util_extra_state_name_pl
+
+      pure module function swiftest_util_get_extra_state_pl(self, k, i) result(val)
+         implicit none
+         class(swiftest_pl), intent(in) :: self
+            !! Swiftest massive body object
+         integer(I4B),       intent(in) :: k
+            !! Index of the extra state value, 1 to nextra_state()
+         integer(I4B),       intent(in) :: i
+            !! Index of the body
+         real(DP)                       :: val
+            !! The value
+      end function swiftest_util_get_extra_state_pl
+
+      module subroutine swiftest_util_set_extra_state_pl(self, k, i1, i2, vals)
+         implicit none
+         class(swiftest_pl),     intent(inout) :: self
+            !! Swiftest massive body object
+         integer(I4B),           intent(in)    :: k
+            !! Index of the extra state value, 1 to nextra_state()
+         integer(I4B),           intent(in)    :: i1, i2
+            !! First and last index of the bodies to set
+         real(DP), dimension(:), intent(in)    :: vals
+            !! Values for bodies i1 to i2
+      end subroutine swiftest_util_set_extra_state_pl
+   end interface
+
+   interface
       pure module subroutine swiftest_util_flatten_eucl_ij_to_k(n, i, j, k)
          !$omp declare simd(swiftest_util_flatten_eucl_ij_to_k)
          implicit none
@@ -2092,20 +2141,6 @@ module swiftest
          integer(I4B), dimension(:), allocatable, intent(out) :: idvals 
             !! Array of all id values saved in this snapshot
       end subroutine swiftest_util_get_idvalues_system
-   end interface
-
-   interface
-      module subroutine swiftest_util_get_potential_energy_pl(self, cb, param, pe)
-         implicit none
-         class(swiftest_pl),         intent(inout) :: self  
-            !! Swiftest massive body object
-         class(swiftest_cb),         intent(in)    :: cb    
-            !! Swiftest central body object
-         class(swiftest_parameters), intent(in)    :: param 
-            !! Current run configuration parameters
-         real(DP),                   intent(out)   :: pe    
-            !! Potential energy of the massive bodies
-      end subroutine swiftest_util_get_potential_energy_pl
    end interface
 
    interface swiftest_util_get_potential_energy

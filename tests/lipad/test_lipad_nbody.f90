@@ -12,10 +12,11 @@ program test_lipad_nbody
    !!
    !! Unit tests for the LIPAD N-body coupling and disk field, linked against libswiftest:
    !!
-   !! 1. lipad_pl%accel_int against a brute-force pairwise sum in which sub-embryo-tracer and tracer-tracer pairs do not
+   !! 1. lipad_pl%accel_int against a brute-force pairwise sum over the pairs that interact under Swiftest's pair rule
+   !!    (swiftest_util_pair_interacts) with GMfull = GMEMBRYO, in which sub-embryo-tracer and tracer-tracer pairs do not
    !!    interact;
-   !! 2. the pair hooks lpair_gravity and collision_radius, and the potential energy, which must count exactly the pairs that
-   !!    interact;
+   !! 2. that rule against LIPAD's classes, the collision_radius hook, and the potential energy, which must count exactly
+   !!    the pairs that interact;
    !! 3. lipad_disk%build: mass conservation, agreement with a direct two-edge evaluation of the orbit fractions, and no
    !!    stale values left behind when the tracers move to a different part of the grid.
    !!
@@ -76,11 +77,12 @@ program test_lipad_nbody
    pl%status(1:NPL) = ACTIVE
    pl%lmask(1:NPL) = .true.
 
-   ! Brute force reference: a pair interacts unless both are below GMEMBRYO and at least one is below GMTINY
+   ! Brute force reference over the pairs that interact under the pair rule that the rest of Swiftest uses (encounter
+   ! forces, escape energy, potential energy, fragments), so that LIPAD's blocked force loops agree with it
    ah_ref(:,:) = 0.0_DP
    do i = 1, NPL
       do j = i + 1, NPL
-         if ((pl%lmtiny(i) .or. pl%lmtiny(j)) .and. (max(pl%Gmass(i), pl%Gmass(j)) < GMEMBRYO)) cycle
+         if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), GMTINY, GMEMBRYO)) cycle
          dx(:) = pl%rh(:, j) - pl%rh(:, i)
          r2 = dot_product(dx, dx)
          ah_ref(:, i) = ah_ref(:, i) + pl%Gmass(j) * dx(:) / (r2 * sqrt(r2))
@@ -108,7 +110,7 @@ program test_lipad_nbody
    pl%GMEMBRYO = GMEMBRYO
 
    ! ---------------------------------------------------------------------------------------------------------------------
-   ! 2. Pair hooks
+   ! 2. Pair rule, collision radius and potential energy
    ! ---------------------------------------------------------------------------------------------------------------------
    pl%radius_ps(1:NPL) = 0.0_DP
    pl%radius_ps(pl%nplm+1:NPL) = 1.0e-9_DP
@@ -116,13 +118,14 @@ program test_lipad_nbody
    j = 0
    do i = 1, NPL
       do is = i + 1, NPL
+         ! In LIPAD's terms: a pair interacts unless one body is a tracer and neither is a full embryo
          lexpect = .not. ((pl%lmtiny(i) .or. pl%lmtiny(is)) .and. (max(pl%Gmass(i), pl%Gmass(is)) < GMEMBRYO))
-         if (pl%lpair_gravity(i, is) .neqv. lexpect) j = j + 1
+         if (swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(is), GMTINY, GMEMBRYO) .neqv. lexpect) j = j + 1
          expect = coll_radius(i) + coll_radius(is)
          if (pl%collision_radius(i, is) /= expect) j = j + 1
       end do
    end do
-   call check("2. lpair_gravity and collision_radius mismatches", real(j, DP), 0.0_DP)
+   call check("2. pair rule vs LIPAD classes and collision_radius mismatches", real(j, DP), 0.0_DP)
 
    ! Potential energy: brute force over the interacting pairs, and the excluded remainder
    cb%Gmass = 1.0_DP
@@ -136,20 +139,22 @@ program test_lipad_nbody
       do is = i + 1, NPL
          if (.not. pl%lmask(is)) cycle
          pij = -pl%Gmass(i) * pl%mass(is) / norm2(pl%rb(:, i) - pl%rb(:, is))
-         if (pl%lpair_gravity(i, is)) then
+         if (swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(is), GMTINY, GMEMBRYO)) then
             pe_ref = pe_ref + pij
          else
             pe_excl = pe_excl + pij
          end if
       end do
    end do
-   call pl%get_potential_energy(cb, param, pe)
+   call swiftest_util_get_potential_energy(NPL, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rb, pe, GMtiny=GMTINY, &
+                                           GMfull=GMEMBRYO)
    call check("2. potential energy vs brute force over interacting pairs, rel diff", abs(pe - pe_ref) / abs(pe_ref), &
               1.0e-14_DP)
-   call pl%symba_pl%get_potential_energy(cb, param, pe_symba)
+   ! Every pair counted (GMtiny = 0)
+   call swiftest_util_get_potential_energy(NPL, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rb, pe_symba, GMtiny=0.0_DP)
    ! The difference of two totals dominated by the central body term is only accurate to roundoff in those totals, so it 
    ! is measured relative to the total
-   call check("2. SyMBA minus LIPAD potential energy vs excluded pairs, diff / |pe|", &
+   call check("2. all-pairs minus LIPAD potential energy vs excluded pairs, diff / |pe|", &
               abs((pe_symba - pe) - pe_excl) / abs(pe), 1.0e-14_DP)
    pl%lmask(NPL - 1) = .true.
 

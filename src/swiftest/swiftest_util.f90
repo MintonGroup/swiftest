@@ -3201,6 +3201,84 @@ contains
    end subroutine swiftest_util_setup_body
 
 
+   pure module function swiftest_util_nextra_state_pl(self) result(n)
+      !! author: David A. Minton
+      !!
+      !! Number of extra per-body state values that a type extending swiftest_pl saves in pl_states.arrows, beyond the 
+      !! columns every massive body has. Each one is a real value per body, written on every dump and read back from the 
+      !! initial conditions and on restart. The base type has none.
+      implicit none
+      ! Arguments
+      class(swiftest_pl), intent(in) :: self
+         !! Swiftest massive body object
+      integer(I4B)                   :: n
+         !! Number of extra per-body state values
+
+      n = 0
+
+      return
+   end function swiftest_util_nextra_state_pl
+
+
+   pure module function swiftest_util_extra_state_name_pl(self, k) result(name)
+      !! author: David A. Minton
+      !!
+      !! Column name of extra per-body state value k. The base type has none.
+      implicit none
+      ! Arguments
+      class(swiftest_pl), intent(in) :: self
+         !! Swiftest massive body object
+      integer(I4B),       intent(in) :: k
+         !! Index of the extra state value, 1 to nextra_state()
+      character(len=:), allocatable  :: name
+         !! Column name in pl_states.arrows
+
+      name = ""
+
+      return
+   end function swiftest_util_extra_state_name_pl
+
+
+   pure module function swiftest_util_get_extra_state_pl(self, k, i) result(val)
+      !! author: David A. Minton
+      !!
+      !! Extra per-body state value k of body i, for output. The base type has none.
+      implicit none
+      ! Arguments
+      class(swiftest_pl), intent(in) :: self
+         !! Swiftest massive body object
+      integer(I4B),       intent(in) :: k
+         !! Index of the extra state value, 1 to nextra_state()
+      integer(I4B),       intent(in) :: i
+         !! Index of the body
+      real(DP)                       :: val
+         !! The value
+
+      val = 0.0_DP
+
+      return
+   end function swiftest_util_get_extra_state_pl
+
+
+   module subroutine swiftest_util_set_extra_state_pl(self, k, i1, i2, vals)
+      !! author: David A. Minton
+      !!
+      !! Sets extra per-body state value k of bodies i1 to i2, from input. The base type has none.
+      implicit none
+      ! Arguments
+      class(swiftest_pl),     intent(inout) :: self
+         !! Swiftest massive body object
+      integer(I4B),           intent(in)    :: k
+         !! Index of the extra state value, 1 to nextra_state()
+      integer(I4B),           intent(in)    :: i1, i2
+         !! First and last index of the bodies to set
+      real(DP), dimension(:), intent(in)    :: vals
+         !! Values for bodies i1 to i2
+
+      return
+   end subroutine swiftest_util_set_extra_state_pl
+
+
    module subroutine swiftest_util_setup_pl(self, n, param)
       !! author: David A. Minton
       !!

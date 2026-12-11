@@ -89,25 +89,4 @@ contains
       return
    end function lipad_kick_get_nembryo
 
-
-   pure module function lipad_kick_lpair_gravity(self, i, j) result(lgrav)
-      !! author: David A. Minton
-      !!
-      !! Returns .true. unless the pair (i, j) is a tracer and a sub-embryo, or two tracers. Used by the SyMBA encounter-list 
-      !! force loops and the escape energy accounting so that they agree with lipad_kick_getacch_int_pl and 
-      !! lipad_util_get_potential_energy_pl.
-      implicit none
-      ! Arguments
-      class(lipad_pl), intent(in) :: self
-         !! LIPAD massive body object
-      integer(I4B),    intent(in) :: i, j
-         !! Indices of the pair of bodies
-      logical                     :: lgrav
-         !! .true. if the pair interacts gravitationally
-
-      lgrav = .not. ((self%lmtiny(i) .or. self%lmtiny(j)) .and. (max(self%Gmass(i), self%Gmass(j)) < self%GMEMBRYO))
-
-      return
-   end function lipad_kick_lpair_gravity
-
 end submodule s_lipad_kick

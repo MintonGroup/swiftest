@@ -60,6 +60,122 @@ contains
    end function lipad_util_collision_radius
 
 
+   module subroutine lipad_util_read_param(self, param)
+      !! author: David A. Minton
+      !!
+      !! Reads the LIPAD settings from the LIPAD_* keys of the parameter file, which the Swiftest parameter reader keeps
+      !! for this purpose (param%ext_param_name and ext_param_value) and writes back into each restart parameter file.
+      !! Keys left out keep their unset values, which set_defaults then replaces with physical defaults. Values are in the
+      !! simulation's units:
+      !!
+      !! | Key | Meaning | Default |
+      !! |---|---|---|
+      !! | LIPAD_GMEMBRYO | G*mass at or above which a body is a full embryo (LIPAD's memx) | 100 GMTINY |
+      !! | LIPAD_DENSITY_PS | Bulk density of tracer planetesimals | 3000 kg/m^3 |
+      !! | LIPAD_RADIUS_PS_INIT | Planetesimal radius of tracers whose initial conditions give none | one planetesimal per tracer |
+      !! | LIPAD_RADIUS_FRAG_MIN | Smallest fragment radius; smaller planetesimals are dust (LIPAD's rfmin) | 1 m |
+      !! | LIPAD_RADIUS_DUST | Planetesimal radius of dust tracers (LIPAD's s_dust) | 30 micron |
+      !! | LIPAD_NSTAT_RATIO | N-body steps per statistical step (LIPAD's ndtrat) | 3 |
+      !! | LIPAD_NBIN_R, LIPAD_NBIN_S | Radial and size bins of the disk field | 1000, 30 |
+      !! | LIPAD_RMIN_DISK, LIPAD_RMAX_DISK | Inner and outer edge of the disk field | 0.5, 60 AU |
+      !! | LIPAD_ISOLATION_CH | Isolation spacing, in mutual Hill radii | LIPAD_ISOLATION_CH |
+      !! | LIPAD_QSTAR_Q0, LIPAD_QSTAR_ALPHA | Strength term of Q*_D: coefficient (specific energy) and exponent | Benz & Asphaug (1999) basalt |
+      !! | LIPAD_QSTAR_B, LIPAD_QSTAR_BETA | Gravity term of Q*_D: coefficient (specific energy per density) and exponent | Benz & Asphaug (1999) basalt |
+      !! | LIPAD_QSTAR_RADIUS_REF | Reference radius of the Q*_D power laws | 1 cm |
+      !! | LIPAD_COLLISIONAL_DAMPING, LIPAD_VISCOUS_STIRRING, LIPAD_DYNAMICAL_FRICTION, LIPAD_FRAGMENTATION | Switch each process on (T) or off (F) | T |
+      !!
+      !! A coefficient of Q*_D and its exponent must be given together, since the defaults of the two belong together. An
+      !! unknown LIPAD_* key or a value that cannot be read stops the run, so that a misspelled key is not silently ignored.
+      implicit none
+      ! Arguments
+      class(lipad_parameters),    intent(inout) :: self
+         !! LIPAD parameters
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters (holds the LIPAD_* keys of the parameter file)
+      ! Internals
+      integer(I4B) :: i, ios
+      character(STRMAX) :: name, val
+      logical :: lQ0, lalpha, lB, lbeta
+
+      lQ0 = .false.; lalpha = .false.; lB = .false.; lbeta = .false.
+      if (.not. allocated(param%ext_param_name)) return
+
+      do i = 1, size(param%ext_param_name)
+         name = param%ext_param_name(i)
+         val = param%ext_param_value(i)
+         ios = 0
+         select case(trim(name))
+         case("LIPAD_GMEMBRYO");          read(val, *, iostat=ios) self%GMEMBRYO
+         case("LIPAD_DENSITY_PS");        read(val, *, iostat=ios) self%density_ps
+         case("LIPAD_RADIUS_PS_INIT");    read(val, *, iostat=ios) self%radius_ps_init
+         case("LIPAD_RADIUS_FRAG_MIN");   read(val, *, iostat=ios) self%radius_frag_min
+         case("LIPAD_RADIUS_DUST");       read(val, *, iostat=ios) self%radius_dust
+         case("LIPAD_NSTAT_RATIO");       read(val, *, iostat=ios) self%nstat_ratio
+         case("LIPAD_NBIN_R");            read(val, *, iostat=ios) self%nbin_r
+         case("LIPAD_NBIN_S");            read(val, *, iostat=ios) self%nbin_s
+         case("LIPAD_RMIN_DISK");         read(val, *, iostat=ios) self%rmin_disk
+         case("LIPAD_RMAX_DISK");         read(val, *, iostat=ios) self%rmax_disk
+         case("LIPAD_ISOLATION_CH");      read(val, *, iostat=ios) self%isolation_ch
+         case("LIPAD_QSTAR_Q0");          read(val, *, iostat=ios) self%qstar_Q0;    lQ0 = .true.
+         case("LIPAD_QSTAR_ALPHA");       read(val, *, iostat=ios) self%qstar_alpha; lalpha = .true.
+         case("LIPAD_QSTAR_B");           read(val, *, iostat=ios) self%qstar_B;     lB = .true.
+         case("LIPAD_QSTAR_BETA");        read(val, *, iostat=ios) self%qstar_beta;  lbeta = .true.
+         case("LIPAD_QSTAR_RADIUS_REF");  read(val, *, iostat=ios) self%qstar_radius_ref
+         case("LIPAD_COLLISIONAL_DAMPING"); call read_switch(val, self%lcollisional_damping, ios)
+         case("LIPAD_VISCOUS_STIRRING");    call read_switch(val, self%lviscous_stirring, ios)
+         case("LIPAD_DYNAMICAL_FRICTION");  call read_switch(val, self%ldynamical_friction, ios)
+         case("LIPAD_FRAGMENTATION");       call read_switch(val, self%lfragmentation, ios)
+         case default
+            write(*,*) "Unknown LIPAD parameter: ", trim(name)
+            call base_util_exit(FAILURE, param%display_unit)
+         end select
+         if (ios /= 0) then
+            write(*,*) "Invalid value for LIPAD parameter ", trim(name), ": ", trim(val)
+            call base_util_exit(FAILURE, param%display_unit)
+         end if
+      end do
+
+      if ((lQ0 .neqv. lalpha) .or. (lB .neqv. lbeta)) then
+         write(*,*) "LIPAD_QSTAR_Q0 and LIPAD_QSTAR_ALPHA, and LIPAD_QSTAR_B and LIPAD_QSTAR_BETA, must be given in pairs"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if ((self%nstat_ratio < 1) .or. (self%nbin_r < 1) .or. (self%nbin_s < 1)) then
+         write(*,*) "LIPAD_NSTAT_RATIO, LIPAD_NBIN_R and LIPAD_NBIN_S must be at least 1"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if ((self%rmin_disk > 0.0_DP) .and. (self%rmax_disk > 0.0_DP) .and. (self%rmin_disk >= self%rmax_disk)) then
+         write(*,*) "LIPAD_RMIN_DISK must be smaller than LIPAD_RMAX_DISK"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+
+      return
+
+   contains
+
+      subroutine read_switch(text, lval, iostat)
+         !! Reads a T/F switch the way the Swiftest parameter reader does (T, YES, TRUE, or F, NO, FALSE)
+         character(len=*), intent(in)  :: text
+         logical,          intent(out) :: lval
+         integer(I4B),     intent(out) :: iostat
+         character(len=:), allocatable :: word
+
+         word = trim(adjustl(text))
+         call swiftest_io_toupper(word)
+         iostat = 0
+         select case(word)
+         case("T", "YES", "TRUE", ".TRUE.")
+            lval = .true.
+         case("F", "NO", "FALSE", ".FALSE.")
+            lval = .false.
+         case default
+            lval = .false.
+            iostat = 1
+         end select
+      end subroutine read_switch
+
+   end subroutine lipad_util_read_param
+
+
    module subroutine lipad_util_set_defaults_param(self, param)
       !! author: David A. Minton
       !!
@@ -483,71 +599,6 @@ contains
    end subroutine lipad_util_sort_rearrange_pl
 
 
-   module subroutine lipad_util_get_potential_energy_pl(self, cb, param, pe)
-      !! author: David A. Minton
-      !!
-      !! Potential energy of the massive bodies, counting only the pairs that interact: every pair that contains a full 
-      !! embryo, and every pair of sub-embryos (the same blocks as lipad_kick_getacch_int_pl). Every body interacts with the 
-      !! central body.
-      !!
-      !! The conserved quantity of the integration is the Hamiltonian whose forces are actually applied. Counting the 
-      !! potential energy of non-interacting pairs (sub-embryo-tracer and tracer-tracer) would add a term that changes as 
-      !! those bodies move, with no force to balance it, and it would appear as spurious energy error. With this definition, 
-      !! the energy changes recorded at collisions and discards (system energy after minus before) are also changes in that 
-      !! Hamiltonian, including the change when a collision moves a body across the GMEMBRYO or GMTINY threshold.
-      !!
-      !! The pl%lmask array must already mark the active bodies.
-      implicit none
-      ! Arguments
-      class(lipad_pl),            intent(inout) :: self
-         !! LIPAD massive body object
-      class(swiftest_cb),         intent(in)    :: cb
-         !! Central body object
-      class(swiftest_parameters), intent(in)    :: param
-         !! Current run configuration parameters
-      real(DP),                   intent(out)   :: pe
-         !! Potential energy of the massive bodies
-      ! Internals
-      integer(I4B) :: i, j, jmax, nemb
-      real(DP)     :: pecb, pepl, pei
-
-      associate(npl => self%nbody, nplm => self%nplm, lmask => self%lmask, Gmass => self%Gmass, mass => self%mass, &
-                rb => self%rb)
-         pe = 0.0_DP
-         if (npl == 0) return
-         nemb = self%get_nembryo()
-
-         pecb = 0.0_DP
-         do i = 1, npl
-            if (lmask(i)) pecb = pecb - cb%Gmass * mass(i) / norm2(rb(:, i))
-         end do
-
-         ! Rows 1:nemb pair with every later body; rows nemb+1:nplm pair only with the other sub-embryos
-         pepl = 0.0_DP
-         !$omp parallel do default(shared) private(i, j, jmax, pei) schedule(dynamic) &
-         !$omp reduction(+:pepl)
-         do i = 1, nplm
-            if (.not. lmask(i)) cycle
-            if (i <= nemb) then
-               jmax = npl
-            else
-               jmax = nplm
-            end if
-            pei = 0.0_DP
-            do j = i + 1, jmax
-               if (lmask(j)) pei = pei - Gmass(i) * mass(j) / norm2(rb(:, i) - rb(:, j))
-            end do
-            pepl = pepl + pei
-         end do
-         !$omp end parallel do
-
-         pe = pecb + pepl
-      end associate
-
-      return
-   end subroutine lipad_util_get_potential_energy_pl
-
-
    module subroutine lipad_util_xv2aei_pl(self, cb)
       !! author: David A. Minton
       !!
@@ -666,6 +717,109 @@ contains
    end subroutine lipad_util_spill_pl
 
 
+   pure module function lipad_util_nextra_state_pl(self) result(n)
+      !! author: David A. Minton
+      !!
+      !! LIPAD saves two extra values per body in pl_states.arrows: mass_ps, the mass of one of the body's planetesimals,
+      !! which is the state that the statistical operators evolve, and radius_ps, its radius. Both are read back from the
+      !! initial conditions and on restart; mass_ps takes precedence. Embryos and sub-embryos are a single body, so for them
+      !! these equal the body's own mass and radius.
+      implicit none
+      ! Arguments
+      class(lipad_pl), intent(in) :: self
+         !! LIPAD massive body object
+      integer(I4B)                :: n
+         !! Number of extra per-body state values
+
+      n = 2
+
+      return
+   end function lipad_util_nextra_state_pl
+
+
+   pure module function lipad_util_extra_state_name_pl(self, k) result(name)
+      !! author: David A. Minton
+      !!
+      !! Column names of LIPAD's extra per-body state values: 1 = mass_ps, 2 = radius_ps.
+      implicit none
+      ! Arguments
+      class(lipad_pl), intent(in)   :: self
+         !! LIPAD massive body object
+      integer(I4B),    intent(in)   :: k
+         !! Index of the extra state value
+      character(len=:), allocatable :: name
+         !! Column name in pl_states.arrows
+
+      select case(k)
+      case(1)
+         name = "mass_ps"
+      case(2)
+         name = "radius_ps"
+      case default
+         name = ""
+      end select
+
+      return
+   end function lipad_util_extra_state_name_pl
+
+
+   pure module function lipad_util_get_extra_state_pl(self, k, i) result(val)
+      !! author: David A. Minton
+      !!
+      !! Planetesimal mass (k = 1) or radius (k = 2) of body i.
+      implicit none
+      ! Arguments
+      class(lipad_pl), intent(in) :: self
+         !! LIPAD massive body object
+      integer(I4B),    intent(in) :: k
+         !! Index of the extra state value
+      integer(I4B),    intent(in) :: i
+         !! Index of the body
+      real(DP)                    :: val
+         !! The value
+
+      select case(k)
+      case(1)
+         ! The compensation holds the low-order part that the running sum has not absorbed yet (true sum = sum - comp)
+         val = self%mass_ps(i) - self%mass_ps_comp(i)
+      case(2)
+         val = self%radius_ps(i)
+      case default
+         val = 0.0_DP
+      end select
+
+      return
+   end function lipad_util_get_extra_state_pl
+
+
+   module subroutine lipad_util_set_extra_state_pl(self, k, i1, i2, vals)
+      !! author: David A. Minton
+      !!
+      !! Sets the planetesimal mass (k = 1) or radius (k = 2) of bodies i1 to i2, from input. The Kahan compensation of a
+      !! planetesimal mass read back starts at zero.
+      implicit none
+      ! Arguments
+      class(lipad_pl),        intent(inout) :: self
+         !! LIPAD massive body object
+      integer(I4B),           intent(in)    :: k
+         !! Index of the extra state value
+      integer(I4B),           intent(in)    :: i1, i2
+         !! First and last index of the bodies to set
+      real(DP), dimension(:), intent(in)    :: vals
+         !! Values for bodies i1 to i2
+
+      select case(k)
+      case(1)
+         self%mass_ps(i1:i2) = vals(1:i2 - i1 + 1)
+         self%mass_ps_comp(i1:i2) = 0.0_DP
+      case(2)
+         self%radius_ps(i1:i2) = vals(1:i2 - i1 + 1)
+      end select
+
+      return
+   end subroutine lipad_util_set_extra_state_pl
+
+
    module subroutine lipad_util_dealloc_system(self)
       !! author: David A. Minton
       !!
@@ -697,9 +851,9 @@ contains
       !! Each tracer is given the default planetesimal density, and its own radius is reset to that of a single body of the
       !! tracer's mass at that density. This matches LIPAD's option to force the density of tracer superparticles.
       !!
-      !! Prototype limitation: LIPAD parameters are not yet read from the parameter file, and per-tracer planetesimal sizes
-      !! are not yet read from the initial conditions. Every tracer starts with planetesimal radius radius_ps_init, or, if
-      !! that is unset, represents a single planetesimal.
+      !! A tracer's planetesimal size comes, in order of precedence, from the mass_ps or radius_ps column of the initial
+      !! conditions (or of the output, on a restart), from LIPAD_RADIUS_PS_INIT, or else the tracer represents a single
+      !! planetesimal.
       implicit none
       ! Arguments
       class(lipad_nbody_system),               intent(inout) :: self
@@ -709,33 +863,45 @@ contains
       class(swiftest_parameters),              intent(inout) :: param
          !! Current run configuration parameters
       ! Internals
-      integer(I4B) :: i
+      integer(I4B) :: i, nunsized
 
       call symba_util_setup_initialize_system(self, system_history, param)
+      call self%lipad_param%read_param(param)
       call self%lipad_param%set_defaults(param)
 
       select type(pl => self%pl)
       class is (lipad_pl)
          associate(npl => pl%nbody, lipad_param => self%lipad_param)
-            if (lipad_param%radius_ps_init <= 0.0_DP) then
-               write(*,*) "LIPAD: radius_ps_init is not set. Each tracer will represent a single planetesimal."
-            end if
-
+            nunsized = 0
             do i = 1, npl
                if (pl%Gmass(i) >= param%GMTINY) cycle
                pl%density(i) = lipad_param%density_ps
                pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
-               if (lipad_param%radius_ps_init > 0.0_DP) then
+               if (pl%mass_ps(i) > 0.0_DP) then
+                  ! Read from the initial conditions or the restart frame
+                  continue
+               else if (pl%radius_ps(i) > 0.0_DP) then
+                  pl%mass_ps(i) = 4 * PI * pl%density(i) * pl%radius_ps(i)**3 / 3
+               else if (lipad_param%radius_ps_init > 0.0_DP) then
                   pl%mass_ps(i) = 4 * PI * pl%density(i) * lipad_param%radius_ps_init**3 / 3
                else
                   pl%mass_ps(i) = pl%mass(i)
+                  nunsized = nunsized + 1
                end if
                pl%mass_ps_comp(i) = 0.0_DP
                pl%radius_ps(i) = (3 * pl%mass_ps(i) / (4 * PI * pl%density(i)))**THIRD
             end do
+            if (nunsized > 0) then
+               write(*,'(A,I0,A)') " LIPAD: ", nunsized, " tracers have no planetesimal size (mass_ps or radius_ps in the " &
+                  // "initial conditions, or LIPAD_RADIUS_PS_INIT); each represents a single planetesimal."
+            end if
 
             call pl%classify(param, lipad_param)
             pl%GMEMBRYO = lipad_param%GMEMBRYO
+            ! Sub-embryos do not interact with tracers: the pair rule swiftest_util_pair_interacts then gives exactly the
+            ! pairs that lipad_kick_getacch_int_pl computes, for the encounter forces, the escape energy, the potential
+            ! energy and the collisional fragments alike
+            pl%GMfull = lipad_param%GMEMBRYO
          end associate
 
          if (allocated(self%disk)) then

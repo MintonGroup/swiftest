@@ -174,6 +174,11 @@ module base
          !! Turn on Yarkovsky-Schach effect 
       character(STRMAX) :: ring_file            = RING_FILE
          !! Name of binary file for ring data in Ringmoons
+      character(STRMAX), dimension(:), allocatable :: ext_param_name
+         !! Names of the parameters read for an integrator extension (those starting with one of EXT_PARAM_PREFIXES), 
+         !! which the extension parses itself. They are written back out unchanged, so restarts keep them
+      character(STRMAX), dimension(:), allocatable :: ext_param_value
+         !! Values of the extension parameters, as text
 
       ! Initial values to pass to the energy report subroutine (usually only used in the case of a restart, otherwise these will be 
       ! updated with initial conditions values)
