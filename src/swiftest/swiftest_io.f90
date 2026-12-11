@@ -130,7 +130,13 @@ contains
       ! Internals
       real(DP), dimension(NDIM)       :: L_total_now,  L_orbit_now,  L_rot_now
       real(DP)                        :: ke_orbit_now,  ke_rot_now,  pe_now,  E_orbit_now, be_now, be_cb_now, be_cb_orig, te_now
-      real(DP)                        :: GMtot_now
+      real(DP)                        :: GMtot_now, GMbodies_now
+      real(DP)                        :: E_ledger, GM_ledger
+      real(DP), dimension(NDIM)       :: L_ledger
+      real(DP),         parameter     :: MASS_ERROR_TOLERANCE = 1e-8_DP
+         !! Largest relative change in the bodies' mass (see GMbodies) a run may show. Every mass change is booked, so only
+         !! round-off remains: it has been measured at no more than about 1e-18 per step, and a missed booking shows up at 
+         !! 1e-7 or more
       character(len=*), parameter     :: EGYTERMFMT = '(" DL/L0 = ", ES12.5, "; DE/|E0| = ", ES12.5, "; DM/M0 = ", ES12.5)'
 
       associate(nbody_system => self, pl => self%pl, cb => self%cb, npl => self%pl%nbody, display_unit => param%display_unit)
@@ -144,8 +150,12 @@ contains
          L_orbit_now(:) = nbody_system%L_orbit(:)
          L_rot_now(:) = nbody_system%L_rot(:)
          E_orbit_now = ke_orbit_now + pe_now
-         L_total_now(:) = nbody_system%L_total(:) + nbody_system%L_escape(:)
-         GMtot_now = nbody_system%GMtot + nbody_system%GMescape 
+         ! Ledger entries record the changes made by processes outside the N-body problem. Taking them away leaves 
+         ! quantities that only integration error should change
+         call nbody_system%get_ledger_totals(E_ledger, L_ledger, GM_ledger)
+         L_total_now(:) = nbody_system%L_total(:) + nbody_system%L_escape(:) - L_ledger(:)
+         GMtot_now = nbody_system%GMtot + nbody_system%GMescape - GM_ledger
+         GMbodies_now = nbody_system%GMbodies + nbody_system%GMescape - GM_ledger
 
          if (param%lfirstenergy) then
             nbody_system%ke_orbit_orig = ke_orbit_now
@@ -160,6 +170,8 @@ contains
             nbody_system%L_total_orig(:) = L_total_now(:)
             param%lfirstenergy = .false.
          end if
+         ! The mass balance starts here on a new run, or on a restart from output that has no GMbodies baseline
+         if (nbody_system%GMbodies_orig <= 0.0_DP) nbody_system%GMbodies_orig = GMbodies_now
 
          if (.not.param%lfirstenergy) then 
             nbody_system%ke_orbit_error = (ke_orbit_now - nbody_system%ke_orbit_orig) / abs(nbody_system%te_orig)
@@ -177,8 +189,8 @@ contains
             end if
             nbody_system%Ecoll_error = nbody_system%E_collisions / abs(nbody_system%te_orig)
             nbody_system%E_untracked_error = nbody_system%E_untracked / abs(nbody_system%te_orig)
-            nbody_system%te_error = (nbody_system%te - nbody_system%te_orig - nbody_system%E_collisions - nbody_system%E_untracked)&
-                                   / abs(nbody_system%te_orig) + (be_cb_now - be_cb_orig) / abs(nbody_system%te_orig)
+            nbody_system%te_error = (nbody_system%te - nbody_system%te_orig - nbody_system%E_collisions - nbody_system%E_untracked &
+                                     - E_ledger) / abs(nbody_system%te_orig) + (be_cb_now - be_cb_orig) / abs(nbody_system%te_orig)
 
             nbody_system%L_orbit_error = norm2(L_orbit_now(:) - nbody_system%L_orbit_orig(:)) / norm2(nbody_system%L_total_orig(:))
             nbody_system%L_rot_error = norm2(L_rot_now(:) - nbody_system%L_rot_orig(:)) / norm2(nbody_system%L_total_orig(:))
@@ -186,6 +198,12 @@ contains
             nbody_system%L_total_error = norm2(L_total_now(:) - nbody_system%L_total_orig(:)) / norm2(nbody_system%L_total_orig(:))
 
             nbody_system%Mescape_error = nbody_system%GMescape / nbody_system%GMtot_orig
+            ! Mass balance of everything but the central body's initial mass (see GMbodies)
+            if (nbody_system%GMbodies_orig > 0.0_DP) then
+               nbody_system%Mtot_error = (GMbodies_now - nbody_system%GMbodies_orig) / nbody_system%GMbodies_orig
+            else
+               nbody_system%Mtot_error = 0.0_DP
+            end if
 #ifdef COARRAY
    if (this_image() == 1 .or. param%log_output) then
 #endif 
@@ -198,8 +216,8 @@ contains
    end if ! (this_image() == 1) then
 #endif 
 
-            if (abs(nbody_system%Mtot_error) > 100 * epsilon(nbody_system%Mtot_error)) then
-               write(*,*) "Severe error! Mass not conserved! Halting!"
+            if (abs(nbody_system%Mtot_error) > MASS_ERROR_TOLERANCE) then
+               write(*,*) "Severe error! Mass not conserved! Halting! DM/M0 = ", nbody_system%Mtot_error
                ! Save the frame of data to the bin file in the slot just after the present one for diagnostics
                call base_util_exit(FAILURE,param%display_unit)
             end if

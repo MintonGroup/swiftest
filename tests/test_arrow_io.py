@@ -230,7 +230,7 @@ def test_fortran_arrow_integrators_and_precision_parity(tmp_path: Path, integrat
         ds_dir = ds_parent / "data.swiftest"
         assert (ds_dir / "metadata.json").exists()
         meta = json.loads((ds_dir / "metadata.json").read_text())
-        assert meta["format_version"] == 2
+        assert meta["format_version"] == 3
         assert meta["out_type"] == expected_out_type
 
     f64_frames = _read_arrow_table(f64_dir / "data.swiftest" / "frames.arrows")
@@ -264,8 +264,12 @@ def test_fortran_arrow_integrators_and_precision_parity(tmp_path: Path, integrat
     np.testing.assert_allclose(ak.to_numpy(pl32[-1, 0]["rh"]), ak.to_numpy(pl64[-1, 0]["rh"]), rtol=1e-6, atol=1e-6)
     np.testing.assert_allclose(ak.to_numpy(tp32[-1, 1]["rh"]), ak.to_numpy(tp64[-1, 1]["rh"]), rtol=1e-6, atol=1e-6)
 
+    # Frames hold state only; the conservation values have their own stream
+    assert "TE" not in f64_frames.column_names
     if integrator == "symba":
-        te = f64_frames["TE"].to_numpy()
+        f64_cons = _read_arrow_table(f64_dir / "data.swiftest" / "conservation.arrows")
+        assert np.array_equal(f64_cons["frame_id"].to_numpy(), f64_frames["frame_id"].to_numpy())
+        te = f64_cons["TE"].to_numpy()
         assert np.all(np.isfinite(te))
         assert abs((te[-1] - te[0]) / te[0]) < 1e-4
 
@@ -344,12 +348,16 @@ def test_fortran_arrow_bitwise_exact_restart_and_midbatch_rewind(tmp_path: Path)
     part_pl = _read_arrow_table(part_dir / "data.swiftest" / "pl_states.arrows")
     full_tp = _read_arrow_table(full_dir / "data.swiftest" / "tp_states.arrows")
     part_tp = _read_arrow_table(part_dir / "data.swiftest" / "tp_states.arrows")
+    full_cons = _read_arrow_table(full_dir / "data.swiftest" / "conservation.arrows")
+    part_cons = _read_arrow_table(part_dir / "data.swiftest" / "conservation.arrows")
 
     assert np.array_equal(part_fr["time"].to_numpy(), full_fr["time"].to_numpy())
     assert len(np.unique(part_fr["time"].to_numpy())) == full_fr.num_rows
     assert np.array_equal(part_fr["frame_id"].to_numpy(), np.arange(full_fr.num_rows, dtype=np.int64))
-    assert np.array_equal(part_fr["TE"].to_numpy(), full_fr["TE"].to_numpy())
-    assert np.array_equal(ak.to_numpy(ak.from_arrow(part_fr["L_orbit"])), ak.to_numpy(ak.from_arrow(full_fr["L_orbit"])))
+    assert np.array_equal(part_cons["frame_id"].to_numpy(), part_fr["frame_id"].to_numpy())
+    assert np.array_equal(part_cons["time"].to_numpy(), full_cons["time"].to_numpy())
+    assert np.array_equal(part_cons["TE"].to_numpy(), full_cons["TE"].to_numpy())
+    assert np.array_equal(ak.to_numpy(ak.from_arrow(part_cons["L_orbit"])), ak.to_numpy(ak.from_arrow(full_cons["L_orbit"])))
     assert np.array_equal(ak.to_numpy(ak.from_arrow(part_pl["rh"])), ak.to_numpy(ak.from_arrow(full_pl["rh"])))
     assert np.array_equal(ak.to_numpy(ak.from_arrow(part_pl["gr_pseudo_vh"])), ak.to_numpy(ak.from_arrow(full_pl["gr_pseudo_vh"])))
     assert np.array_equal(ak.to_numpy(ak.from_arrow(part_tp["rh"])), ak.to_numpy(ak.from_arrow(full_tp["rh"])))
@@ -363,13 +371,149 @@ def test_fortran_arrow_bitwise_exact_restart_and_midbatch_rewind(tmp_path: Path)
     rewind_fr = _read_arrow_table(part_dir / "data.swiftest" / "frames.arrows")
     rewind_pl = _read_arrow_table(part_dir / "data.swiftest" / "pl_states.arrows")
     rewind_tp = _read_arrow_table(part_dir / "data.swiftest" / "tp_states.arrows")
+    rewind_cons = _read_arrow_table(part_dir / "data.swiftest" / "conservation.arrows")
 
     assert np.array_equal(rewind_fr["time"].to_numpy(), full_fr["time"].to_numpy())
     assert len(np.unique(rewind_fr["time"].to_numpy())) == full_fr.num_rows
     assert np.array_equal(rewind_fr["frame_id"].to_numpy(), np.arange(full_fr.num_rows, dtype=np.int64))
-    assert np.array_equal(rewind_fr["TE"].to_numpy(), full_fr["TE"].to_numpy())
+    assert np.array_equal(rewind_cons["frame_id"].to_numpy(), rewind_fr["frame_id"].to_numpy())
+    assert np.array_equal(rewind_cons["TE"].to_numpy(), full_cons["TE"].to_numpy())
     assert np.array_equal(ak.to_numpy(ak.from_arrow(rewind_pl["rh"])), ak.to_numpy(ak.from_arrow(full_pl["rh"])))
     assert np.array_equal(ak.to_numpy(ak.from_arrow(rewind_tp["rh"])), ak.to_numpy(ak.from_arrow(full_tp["rh"])))
+
+
+def _convert_to_format_v2(data_dir: Path) -> None:
+    """
+    Rewrite a format-3 dataset into the format-2 layout of Swiftest v2026.12.2.
+
+    Format 2 kept the conservation columns (without ``GMbodies``) at the end of ``frames.arrows`` and had no
+    ``conservation.arrows`` or ``ledger.arrows``.
+    """
+    frames = _read_arrow_table(data_dir / "frames.arrows")
+    cons = _read_arrow_table(data_dir / "conservation.arrows")
+    assert np.array_equal(frames["frame_id"].to_numpy(), cons["frame_id"].to_numpy())
+    for name in cons.column_names:
+        if name not in ("frame_id", "time", "GMbodies"):
+            frames = frames.append_column(cons.schema.field(name), cons[name])
+    with pa.OSFile(str(data_dir / "frames.arrows"), "wb") as sink, pa_ipc.new_stream(sink, frames.schema) as writer:
+        writer.write_table(frames)
+    (data_dir / "conservation.arrows").unlink()
+    (data_dir / "ledger.arrows").unlink(missing_ok=True)
+    meta_path = data_dir / "metadata.json"
+    meta = json.loads(meta_path.read_text())
+    meta["format_version"] = 2
+    meta_path.write_text(json.dumps(meta, indent=2))
+
+
+def _run_to_format_v2(tmp_path: Path) -> tuple[Path, Path]:
+    """
+    Run a SyMBA simulation continuously to t = 4 in ``full/``, and to t = 2 in ``part/``, whose output is converted
+    to format 2 and whose ``param.restart.in`` is set to continue to t = 4.
+    """
+    full_dir = tmp_path / "full"
+    part_dir = tmp_path / "part"
+
+    sim = swiftest.Simulation(
+        simdir=full_dir,
+        integrator="symba",
+        t0=0.0,
+        tstop=4.0,
+        dt=0.05,
+        istep_out=4,
+        dump_cadence=4,
+        compute_conservation_values=True,
+    )
+    sim.clean()
+    sim.add_solar_system_body(["Sun", "Jupiter", "Saturn"])
+    sim.add_body(name=["T1"], a=[1.35], e=[0.07], inc=[2.0], capom=[0.0], omega=[30.0], capm=[45.0])
+    sim.save()
+    shutil.copytree(full_dir, part_dir)
+
+    _patch_param_file(full_dir / "param.in", {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"})
+    with chdir(full_dir):
+        driver("symba", "param.in", "QUIET")
+
+    _patch_param_file(
+        part_dir / "param.in",
+        {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest", "TSTOP": "2.0"},
+    )
+    with chdir(part_dir):
+        driver("symba", "param.in", "QUIET")
+    _convert_to_format_v2(part_dir / "data.swiftest")
+    _patch_param_file(part_dir / "param.restart.in", {"TSTOP": "4.0"})
+    return full_dir, part_dir
+
+
+def test_fortran_arrow_restart_from_format_v2(tmp_path: Path):
+    """
+    A restart from format-2 output, which kept the conservation columns in frames.arrows, keeps writing them there so
+    the stream has one schema, continues the run bit-for-bit, and is read back through ``sim.conservation``.
+    """
+    full_dir, part_dir = _run_to_format_v2(tmp_path)
+    with chdir(part_dir):
+        driver("symba", "param.restart.in", "QUIET")
+
+    data_dir = part_dir / "data.swiftest"
+    assert not (data_dir / "conservation.arrows").exists()
+    assert not (data_dir / "ledger.arrows").exists()
+
+    full_fr = _read_arrow_table(full_dir / "data.swiftest" / "frames.arrows")
+    full_cons = _read_arrow_table(full_dir / "data.swiftest" / "conservation.arrows")
+    part_fr = _read_arrow_table(data_dir / "frames.arrows")
+    assert "TE" in part_fr.column_names and "GMbodies" not in part_fr.column_names
+    assert np.array_equal(part_fr["time"].to_numpy(), full_fr["time"].to_numpy())
+    assert np.array_equal(part_fr["frame_id"].to_numpy(), np.arange(full_fr.num_rows, dtype=np.int64))
+    assert np.array_equal(part_fr["TE"].to_numpy(), full_cons["TE"].to_numpy())
+    assert np.array_equal(part_fr["E_untracked"].to_numpy(), full_cons["E_untracked"].to_numpy())
+    assert np.array_equal(ak.to_numpy(ak.from_arrow(part_fr["L_orbit"])), ak.to_numpy(ak.from_arrow(full_cons["L_orbit"])))
+
+    with swiftest.Simulation(simdir=part_dir, read_data=True, verbose=False) as part:
+        assert np.array_equal(ak.to_numpy(part.conservation.TE), full_cons["TE"].to_numpy())
+        assert part.ledger is None
+
+
+def test_migrate_upgrade_format_v2(tmp_path: Path):
+    """
+    ``swiftest-migrate --upgrade`` moves the conservation columns of format-2 output into conservation.arrows and
+    ledger.arrows, leaves the state intact, changes nothing on a second run, and the upgraded output restarts
+    bit-for-bit.
+    """
+    from swiftest.migrate import main as migrate_main
+
+    full_dir, part_dir = _run_to_format_v2(tmp_path)
+    data_dir = part_dir / "data.swiftest"
+    v2_frames = _read_arrow_table(data_dir / "frames.arrows")
+
+    assert migrate_main(["--upgrade", "--dry-run", "-q", str(part_dir)]) == 0
+    assert not (data_dir / "conservation.arrows").exists()
+    assert migrate_main(["--upgrade", "-q", str(part_dir)]) == 0
+
+    assert json.loads((data_dir / "metadata.json").read_text())["format_version"] == 3
+    frames = _read_arrow_table(data_dir / "frames.arrows")
+    cons = _read_arrow_table(data_dir / "conservation.arrows")
+    assert _read_arrow_table(data_dir / "ledger.arrows").num_rows == 0
+    assert "TE" not in frames.column_names
+    for name in frames.column_names:
+        assert frames[name].equals(v2_frames[name])
+    assert np.array_equal(cons["frame_id"].to_numpy(), frames["frame_id"].to_numpy())
+    for name in ("time", "TE", "PE", "E_untracked", "GMescape", "L_orbit", "L_escape"):
+        assert cons[name].equals(v2_frames[name])
+    assert np.all(np.isnan(cons["GMbodies"].to_numpy()))
+
+    mtime = (data_dir / "frames.arrows").stat().st_mtime_ns
+    assert migrate_main(["--upgrade", "-q", str(part_dir)]) == 0
+    assert (data_dir / "frames.arrows").stat().st_mtime_ns == mtime
+
+    with chdir(part_dir):
+        driver("symba", "param.restart.in", "QUIET")
+    full_fr = _read_arrow_table(full_dir / "data.swiftest" / "frames.arrows")
+    full_cons = _read_arrow_table(full_dir / "data.swiftest" / "conservation.arrows")
+    part_fr = _read_arrow_table(data_dir / "frames.arrows")
+    part_cons = _read_arrow_table(data_dir / "conservation.arrows")
+    assert part_fr.equals(full_fr)
+    assert np.array_equal(part_cons["frame_id"].to_numpy(), full_cons["frame_id"].to_numpy())
+    for name in ("time", "TE", "E_untracked", "L_orbit"):
+        assert part_cons[name].equals(full_cons[name])
 
 
 @pytest.mark.parametrize("regime", ["disruption_headon", "supercatastrophic_headon", "hitandrun_disrupt"])

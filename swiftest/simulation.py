@@ -275,6 +275,9 @@ class Simulation:
         self._codename_explicit = codename != "Swiftest"
         # None means "not specified": SyMBA for new simulations, or whatever a legacy or existing run used
         self._integrator_explicit = integrator is not None
+        # Set once compute_conservation_values is given, by the caller or by a parameter file, so later calls to
+        # set_parameter keep it instead of restoring the integrator's default
+        self._energy_explicit = False
         if integrator is None:
             integrator = "symba"
         self.integrator = integrator
@@ -1627,7 +1630,7 @@ class Simulation:
 
             if self.integrator == "symba" or self._is_ringmoons_integrator:
                 self.param["ENERGY"] = True
-            else:
+            elif not getattr(self, "_energy_explicit", False):
                 self.param["ENERGY"] = False
 
             if self._is_ringmoons_integrator:
@@ -1643,6 +1646,7 @@ class Simulation:
                     self.param["ENERGY"] = True
                 else:
                     self.param["ENERGY"] = compute_conservation_values
+                self._energy_explicit = True
                 update_list.append("compute_conservation_values")
 
             if interaction_loops is not None:
@@ -5685,8 +5689,43 @@ class Simulation:
     def frames(self) -> Any:
         """
         Ragged Awkward Array of simulation output frames (``nframes * SwiftestFrame``) backed by Arrow IPC.
+
+        This converts the whole run into memory at once. For long runs, read a few frames at a time with
+        :meth:`read_frames` or :meth:`iter_frames` instead.
         """
         return self._require_arrow_store().frames
+
+    def read_frames(self, start: int | None = None, stop: int | None = None, step: int | None = None) -> Any:
+        """
+        Output frames ``start:stop:step``, the same as ``frames[start:stop:step]``, copying only those frames out of
+        the Arrow store (see :meth:`SwiftestArrowStore.read_frames <swiftest.arrow_data.SwiftestArrowStore.read_frames>`).
+        """
+        return self._require_arrow_store().read_frames(start, stop, step)
+
+    def iter_frames(self, batch_size: int = 64, start: int | None = None, stop: int | None = None) -> Any:
+        """
+        Iterate over output frames one record at a time, reading ``batch_size`` frames at once (see
+        :meth:`SwiftestArrowStore.iter_frames <swiftest.arrow_data.SwiftestArrowStore.iter_frames>`).
+        """
+        return self._require_arrow_store().iter_frames(batch_size, start, stop)
+
+    @property
+    def conservation(self) -> Any:
+        """
+        Energy, angular momentum, and mass bookkeeping, one record per output frame (see
+        :attr:`SwiftestArrowStore.conservation <swiftest.arrow_data.SwiftestArrowStore.conservation>`). ``None`` if the
+        run did not track energy.
+        """
+        return self._require_arrow_store().conservation
+
+    @property
+    def ledger(self) -> Any:
+        """
+        Changes made by processes outside the N-body problem, one record per output frame and process (see
+        :attr:`SwiftestArrowStore.ledger <swiftest.arrow_data.SwiftestArrowStore.ledger>`). ``None`` if the run did
+        not track energy.
+        """
+        return self._require_arrow_store().ledger
 
     @property
     def bodies(self) -> Any:

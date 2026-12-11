@@ -218,8 +218,10 @@ contains
          if (param%lmtiny_pl) then 
             pl%lmtiny(1:npl) = pl%Gmass(1:npl) < param%GMTINY 
             nplm = count(.not. pl%lmtiny(1:npl))
+            pl%GMtiny = param%GMTINY
          else
             nplm = npl
+            pl%GMtiny = 0.0_DP
          end if
          pl%nplm = int(nplm, kind=I4B)
          ! number of entries in a strict lower triangle, npl x npl, minus first column including only mutually interacting bodies
@@ -296,6 +298,25 @@ contains
 
       return
    end subroutine symba_util_set_renc
+
+
+   module subroutine symba_util_register_ledger_entries_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Registers the ledger entries of the processes active in a SyMBA run. SyMBA accounts for the bodies it removes as 
+      !! collisions (E_collisions) and escapes (GMescape, L_escape, E_untracked), so unlike the other integrators it has no
+      !! "discards" entry.
+      implicit none
+      ! Arguments
+      class(symba_nbody_system),  intent(inout) :: self
+         !! SyMBA nbody_system object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
+
+      call self%register_force_ledger_entries(param)
+
+      return
+   end subroutine symba_util_register_ledger_entries_system
 
 
    module subroutine symba_util_setup_initialize_system(self, system_history, param)

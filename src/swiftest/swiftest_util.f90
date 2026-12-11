@@ -854,6 +854,7 @@ contains
       self%arrow_tp_offset = 0_I8B
       self%arrow_seed_offset = 0_I8B
       self%larrow_restart_prepared = .false.
+      self%larrow_frames_energy = .false.
       call base_util_dealloc_storage(self)
 
       return
@@ -901,6 +902,8 @@ contains
       self%be_orig = 0.0_DP       
       self%E_orbit_orig = 0.0_DP   
       self%GMtot_orig = 0.0_DP    
+      self%GMbodies = 0.0_DP
+      self%GMbodies_orig = 0.0_DP
       self%L_total_orig = 0.0_DP     
       self%L_orbit_orig = 0.0_DP   
       self%L_rot_orig = 0.0_DP    
@@ -908,6 +911,9 @@ contains
       self%GMescape = 0.0_DP      
       self%E_collisions = 0.0_DP   
       self%E_untracked = 0.0_DP    
+      if (allocated(self%ledger)) deallocate(self%ledger)
+      if (allocated(self%ledger_accel)) deallocate(self%ledger_accel)
+      if (allocated(self%ah_saved)) deallocate(self%ah_saved)
 
       self%ke_orbit_error    = 0.0_DP
       self%ke_rot_error     = 0.0_DP
@@ -1300,12 +1306,14 @@ contains
          nbody_system%ke_rot = 0.0_DP
 
          nbody_system%GMtot = cb%Gmass
+         nbody_system%GMbodies = cb%dGM
          if (npl > 0) then
             kepl(:) = 0.0_DP
             Lplorbit(:,:) = 0.0_DP
             Lplrot(:,:) = 0.0_DP
             pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
             nbody_system%GMtot = nbody_system%GMtot + sum(pl%Gmass(1:npl), pl%lmask(1:npl)) 
+            nbody_system%GMbodies = nbody_system%GMbodies + sum(pl%Gmass(1:npl), pl%lmask(1:npl)) 
          end if
             
          kecb = cb%mass * dot_product(cb%vb(:), cb%vb(:))
@@ -1338,7 +1346,9 @@ contains
             ! For simplicity, we always assume that the rotation pole is the 3rd principal axis
             Lcbrot(:) = cb%Ip(3) * cb%mass * cb%radius**2 * cb%rot(:) * DEG2RAD
 
-            if (npl > 0) then
+            ! Body radii are kept only when close encounters are checked (param%lclose). Without them the bodies' spins
+            ! have no moment of inertia, and they contribute nothing here
+            if ((npl > 0) .and. allocated(pl%radius)) then
 #ifdef DOCONLOC
                do concurrent (i = 1:npl) shared(pl,Lplrot,kerotpl)
 #else
@@ -1376,11 +1386,14 @@ contains
          end if
  
          if (npl > 0) then
+            ! Heliocentric positions: the central body term needs each body's distance from the central body, not from the 
+            ! barycenter, and the pair terms are the same in either frame
             if (param%lflatten_interactions) then
-               call swiftest_util_get_potential_energy(npl, pl%nplpl, pl%k_plpl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rb, &
-                                                      nbody_system%pe)
+               call swiftest_util_get_potential_energy(npl, pl%nplpl, pl%k_plpl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rh, &
+                                                      nbody_system%pe, GMtiny=pl%GMtiny, GMfull=pl%GMfull)
             else
-               call swiftest_util_get_potential_energy(npl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rb, nbody_system%pe)
+               call swiftest_util_get_potential_energy(npl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rh, nbody_system%pe, &
+                                                      GMtiny=pl%GMtiny, GMfull=pl%GMfull)
             end if
          else
             nbody_system%pe = 0.0_DP
@@ -1421,12 +1434,14 @@ contains
             kering = 0.5_DP * sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:)**2)
             pering = -sum(cb%Gmass * ring%mass(:) / ring%r(:))
             nbody_system%GMtot = nbody_system%GMtot + sum(param%GU * ring%mass(:))
+            nbody_system%GMbodies = nbody_system%GMbodies + sum(param%GU * ring%mass(:))
             if (Ns > 0) then
                Lzseed = sum(seed%mass(1:Ns) * sqrt(seed%mu(1:Ns) * seed%a(1:Ns)))
                keseed = 0.5_DP * sum(seed%mass(1:Ns) * seed%mu(1:Ns) / seed%a(1:Ns))
                peseed = -sum(cb%Gmass * seed%mass(1:Ns) / seed%a(1:Ns))
                beseed = sum(-3*seed%Gmass(1:Ns)*seed%mass(1:Ns)/(5*seed%radius(1:Ns)))
                nbody_system%GMtot = nbody_system%GMtot + sum(seed%Gmass(1:Ns))
+               nbody_system%GMbodies = nbody_system%GMbodies + sum(seed%Gmass(1:Ns))
             else
                Lzseed = 0.0_DP
                keseed = 0.0_DP
@@ -1454,10 +1469,17 @@ contains
    end subroutine swiftest_util_get_energy_and_momentum_system
 
 
-   module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe)
+   module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe, &
+                                                             GMtiny, GMfull)
       !! author: David A. Minton
       !!
       !! Compute total nbody_system potential energy
+      !!
+      !! Only pairs that attract each other contribute (see swiftest_util_pair_interacts). Without GMtiny and GMfull every 
+      !! pair contributes.
+      !!
+      !! The central body term uses the distance |rb(:,i)|, so when GMcb is nonzero the positions must be measured from the 
+      !! central body (heliocentric). The pair terms depend only on separations, so they are the same in any frame.
       implicit none
       ! Arguments
       integer(I4B),                 intent(in)  :: npl
@@ -1469,6 +1491,10 @@ contains
       real(DP),     dimension(:),   intent(in)  :: mass
       real(DP),     dimension(:,:), intent(in)  :: rb
       real(DP),                     intent(out) :: pe
+      real(DP),     optional,       intent(in)  :: GMtiny
+         !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
+      real(DP),     optional,       intent(in)  :: GMfull
+         !! G*mass at or above which a body interacts with semi-interacting bodies (default GMtiny)
       ! Internals
       integer(I4B) :: nt
       integer(I4B) :: i, j
@@ -1476,6 +1502,7 @@ contains
       real(DP), dimension(npl) :: pecb
       real(DP), dimension(nplpl) :: pepl 
       logical, dimension(nplpl) :: lstatpl
+      real(DP) :: GMt, GMf
 
       ! Do the central body potential energy component first
       where(.not. lmask(1:npl))
@@ -1492,15 +1519,22 @@ contains
          end if
       end do
 
+      ! Pair rule of swiftest_util_pair_interacts, written out so that the loop stays inline
+      GMt = 0.0_DP
+      if (present(GMtiny)) GMt = GMtiny
+      GMf = GMt
+      if (present(GMfull)) GMf = max(GMfull, GMt)
+
       nt = 1 ! team size for this loop's work (1: serial)
       !$ nt = omp_tuning_nthreads(nplpl)
       !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
       !$omp shared(k_plpl, rb, mass, Gmass, pepl, lstatpl, lmask) &
-      !$omp firstprivate(nplpl)
+      !$omp firstprivate(nplpl, GMt, GMf)
       do k = 1, nplpl
          i = k_plpl(1,k)
          j = k_plpl(2,k)
-         lstatpl(k) = (lmask(i) .and. lmask(j))
+         lstatpl(k) = (lmask(i) .and. lmask(j)) .and. &
+                      .not. ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf))
          if (lstatpl(k)) then
             pepl(k) = -(Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
          else
@@ -1515,10 +1549,16 @@ contains
    end subroutine swiftest_util_get_potential_energy_flat
 
 
-   module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe)
+   module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull)
       !! author: David A. Minton
       !!
       !! Compute total nbody_system potential energy
+      !!
+      !! Only pairs that attract each other contribute (see swiftest_util_pair_interacts). Without GMtiny and GMfull every 
+      !! pair contributes.
+      !!
+      !! The central body term uses the distance |rb(:,i)|, so when GMcb is nonzero the positions must be measured from the 
+      !! central body (heliocentric). The pair terms depend only on separations, so they are the same in any frame.
       implicit none
       ! Arguments
       integer(I4B),                 intent(in)  :: npl
@@ -1528,10 +1568,15 @@ contains
       real(DP),     dimension(:),   intent(in)  :: mass
       real(DP),     dimension(:,:), intent(in)  :: rb
       real(DP),                     intent(out) :: pe
+      real(DP),     optional,       intent(in)  :: GMtiny
+         !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
+      real(DP),     optional,       intent(in)  :: GMfull
+         !! G*mass at or above which a body interacts with semi-interacting bodies (default GMtiny)
       ! Internals
       integer(I4B) :: nt
       integer(I4B) :: i, j
       real(DP), dimension(npl) :: pecb, pepl
+      real(DP) :: GMt, GMf
 
       ! Do the central body potential energy component first
       where(.not. lmask(1:npl))
@@ -1548,22 +1593,32 @@ contains
          end if
       end do
 
+      ! Pair rule of swiftest_util_pair_interacts, written out so that the loop stays inline
+      GMt = 0.0_DP
+      if (present(GMtiny)) GMt = GMtiny
+      GMf = GMt
+      if (present(GMfull)) GMf = max(GMfull, GMt)
+
       pe = 0.0_DP
       nt = 1 ! team size for this loop's work (1: serial)
       !$ nt = omp_tuning_nthreads(int(npl, I8B) * (npl - 1) / 2_I8B)
       !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
       !$omp shared(lmask, Gmass, mass, rb) &
-      !$omp firstprivate(npl) &
+      !$omp firstprivate(npl, GMt, GMf) &
       !$omp reduction(+:pe) 
       do i = 1, npl
          if (lmask(i)) then
 #ifdef DOCONLOC
-            do concurrent(j = i+1:npl) shared(lmask, pepl, rb, mass, Gmass) 
+            do concurrent(j = i+1:npl) shared(lmask, pepl, rb, mass, Gmass, GMt, GMf) 
 #else
             do concurrent(j = i+1:npl)
 #endif
                if (lmask(i) .and. lmask(j)) then
-                  pepl(j) = - (Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+                  if ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf)) then
+                     pepl(j) = 0.0_DP
+                  else
+                     pepl(j) = - (Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+                  end if
                end if
             end do
             pe = pe + sum(pepl(i+1:npl), lmask(i+1:npl))
@@ -1893,9 +1948,10 @@ contains
                pl%info(1:npl)%particle_type = PL_TYPE_NAME 
             end where
             pl%nplm = count(.not.pl%lmtiny(1:npl))
+            pl%GMtiny = param%GMTINY
          end if
 
-         ! Reindex the new list of bodies 
+         ! Reindex the new list of bodies
          select type(pl)
          class is (helio_pl)
             call pl%sort("mass", ascending=.false.)
@@ -2857,7 +2913,6 @@ contains
             allocate(helio_tp :: nbody_system%tp_discards)
          end select
          param%collision_model = "MERGE"
-         param%lenergy = .false.
       case (INT_RA15)
          write(*,*) 'Radau integrator not yet enabled'
       case (INT_TU4)
@@ -2873,7 +2928,6 @@ contains
             allocate(whm_tp :: nbody_system%tp_discards)
          end select
          param%collision_model = "MERGE"
-         param%lenergy = .false.
       case (INT_RMVS)
          allocate(rmvs_nbody_system :: nbody_system)
          select type(nbody_system)
@@ -2885,7 +2939,6 @@ contains
             allocate(rmvs_tp :: nbody_system%tp_discards)
          end select
          param%collision_model = "MERGE"
-         param%lenergy = .false.
       case (INT_SYMBA)
          allocate(symba_nbody_system :: nbody_system)
          select type(nbody_system)
@@ -2996,6 +3049,9 @@ contains
       end if
       allocate(swiftest_storage :: system_history)
       call system_history%setup(param%dump_cadence)
+
+      ! Ledger entries must exist before restart values are read and before the output schema is built
+      call self%register_ledger_entries(param)
 
       associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp)
          call nbody_system%read_in(param)
@@ -3306,6 +3362,8 @@ contains
       snapshot%be_orig           = nbody_system%be_orig
       snapshot%E_orbit_orig      = nbody_system%E_orbit_orig
       snapshot%GMtot_orig        = nbody_system%GMtot_orig
+      snapshot%GMbodies          = nbody_system%GMbodies
+      snapshot%GMbodies_orig     = nbody_system%GMbodies_orig
       snapshot%L_total_orig      = nbody_system%L_total_orig
       snapshot%L_orbit_orig      = nbody_system%L_orbit_orig
       snapshot%L_rot_orig        = nbody_system%L_rot_orig
@@ -3313,6 +3371,7 @@ contains
       snapshot%GMescape          = nbody_system%GMescape
       snapshot%E_collisions      = nbody_system%E_collisions
       snapshot%E_untracked       = nbody_system%E_untracked
+      if (allocated(nbody_system%ledger)) snapshot%ledger = nbody_system%ledger
       snapshot%ke_orbit_error    = nbody_system%ke_orbit_error   
       snapshot%ke_rot_error      = nbody_system%ke_rot_error    
       snapshot%pe_error          = nbody_system%pe_error         
@@ -4000,5 +4059,412 @@ contains
 
       return
    end subroutine swiftest_util_version
+
+
+   elemental module function swiftest_util_pair_interacts(Gm1, Gm2, GMtiny, GMfull) result(linteract)
+      !! author: David A. Minton
+      !!
+      !! The rule that decides whether two massive bodies attract each other.
+      !!
+      !! A body with G*mass below GMtiny is semi-interacting. A pair is left out of the gravitational interaction when one of 
+      !! its bodies is semi-interacting and neither has G*mass of at least GMfull (taken as GMtiny when it is smaller):
+      !!
+      !! \( \text{excluded} \iff \min(Gm_1, Gm_2) < GM_{tiny} \;\text{and}\; \max(Gm_1, Gm_2) < \max(GM_{tiny}, GM_{full}) \)
+      !!
+      !! With GMfull <= GMtiny this is the SyMBA rule: only pairs of two semi-interacting bodies are excluded. A larger GMfull 
+      !! also excludes pairs of a semi-interacting body with a body between GMtiny and GMfull. With GMtiny = 0 every pair 
+      !! interacts.
+      !!
+      !! Everything that depends on which pairs interact uses this rule: the potential energy (whose loops write it out 
+      !! inline), the energy carried off by escaping bodies, the forces between bodies in close encounters, and the energy 
+      !! budget of collisional fragments. The forces and the energy then describe the same Hamiltonian, so the energy error 
+      !! measures integration error alone.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: Gm1
+         !! G*mass of the first body
+      real(DP), intent(in) :: Gm2
+         !! G*mass of the second body
+      real(DP), intent(in) :: GMtiny
+         !! G*mass below which a body is semi-interacting
+      real(DP), intent(in) :: GMfull
+         !! G*mass at or above which a body interacts with semi-interacting bodies
+      ! Result
+      logical              :: linteract
+         !! True if the two bodies attract each other
+
+      linteract = .not. ((min(Gm1, Gm2) < GMtiny) .and. (max(Gm1, Gm2) < max(GMtiny, GMfull)))
+
+      return
+   end function swiftest_util_pair_interacts
+
+
+   module subroutine swiftest_util_register_ledger_entries_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Registers a ledger entry for each process in this run that changes the energy, angular momentum, or mass of the 
+      !! nbody_system from outside the conservative N-body problem. The run's output then gets E_<name>, L_<name>, and 
+      !! GM_<name> columns for each one.
+      !!
+      !! The entries registered here are:
+      !!
+      !! - the non-gravitational forces (see swiftest_util_register_force_ledger_entries_system)
+      !! - "discards": the energy, angular momentum, and mass of massive bodies removed by swiftest_discard_system
+      !!
+      !! Nothing is registered unless energy is tracked (param%lenergy).
+      !!
+      !! Extended integrators override this procedure to register their own processes. SyMBA accounts for its discards as
+      !! collisions and escapes, so it leaves out "discards".
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: id
+
+      ! The ledger is part of the energy diagnostic, so it is kept only when energy is tracked
+      if (.not. param%lenergy) return
+      call self%register_force_ledger_entries(param)
+      id = self%register_ledger("discards")
+
+      return
+   end subroutine swiftest_util_register_ledger_entries_system
+
+
+   module subroutine swiftest_util_register_force_ledger_entries_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Registers a ledger entry for each non-gravitational force on massive bodies active in this run:
+      !!
+      !! - "yarkovsky": the Yarkovsky force (param%lyarkovsky)
+      !! - "user_force": the user-supplied force of swiftest_user.f90 (param%lextra_force)
+      !!
+      !! Nothing is registered unless energy is tracked (param%lenergy).
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: id
+
+      if (.not. param%lenergy) return
+      if (param%lyarkovsky) id = self%register_ledger("yarkovsky")
+      if (param%lextra_force) id = self%register_ledger("user_force")
+
+      return
+   end subroutine swiftest_util_register_force_ledger_entries_system
+
+
+   module function swiftest_util_register_ledger_system(self, name) result(id)
+      !! author: David A. Minton
+      !!
+      !! Returns the index of the ledger entry with the given name, adding a new entry with zero totals if there is none. 
+      !! Names may contain letters, digits, and underscores, as they become part of output column names.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
+      character(len=*),             intent(in)    :: name
+         !! Name of the process
+      ! Result
+      integer(I4B)                                :: id
+         !! Index of the ledger entry
+      ! Internals
+      type(swiftest_ledger_entry), dimension(:), allocatable :: tmp
+      integer(I4B) :: i, n
+      character(len=*), parameter :: VALID = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+
+      id = self%get_ledger_id(name)
+      if (id > 0) return
+
+      if ((len_trim(name) == 0) .or. (len_trim(name) > NAMELEN) .or. (verify(trim(name), VALID) /= 0)) then
+         write(*,*) "Invalid ledger entry name: '" // trim(name) // "'. Names must be 1 to ", NAMELEN, &
+                    " letters, digits, or underscores"
+         call base_util_exit(FAILURE)
+      end if
+
+      if (allocated(self%ledger)) then
+         n = size(self%ledger)
+      else
+         n = 0
+      end if
+      allocate(tmp(n + 1))
+      do i = 1, n
+         tmp(i) = self%ledger(i)
+      end do
+      tmp(n + 1)%name = trim(name)
+      call move_alloc(tmp, self%ledger)
+      id = n + 1
+
+      return
+   end function swiftest_util_register_ledger_system
+
+
+   pure module function swiftest_util_get_ledger_id_system(self, name) result(id)
+      !! author: David A. Minton
+      !!
+      !! Returns the index of the ledger entry with the given name, or 0 if there is none.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in) :: self
+         !! Swiftest nbody system object
+      character(len=*),             intent(in) :: name
+         !! Name of the process
+      ! Result
+      integer(I4B)                             :: id
+         !! Index of the ledger entry, or 0 if there is none
+      ! Internals
+      integer(I4B) :: i
+
+      id = 0
+      if (.not. allocated(self%ledger)) return
+      do i = 1, size(self%ledger)
+         if (self%ledger(i)%name == name) then
+            id = i
+            return
+         end if
+      end do
+
+      return
+   end function swiftest_util_get_ledger_id_system
+
+
+   module subroutine swiftest_util_book_ledger_system(self, id, dE, dL, dGM)
+      !! author: David A. Minton
+      !!
+      !! Adds a change in nbody_system energy, angular momentum, and/or G*mass to one ledger entry. Each change is the value 
+      !! after the process acted minus the value before.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system),        intent(inout) :: self
+         !! Swiftest nbody system object
+      integer(I4B),                        intent(in)    :: id
+         !! Index of the ledger entry
+      real(DP),                  optional, intent(in)    :: dE
+         !! Change in nbody_system energy
+      real(DP), dimension(NDIM), optional, intent(in)    :: dL
+         !! Change in nbody_system angular momentum
+      real(DP),                  optional, intent(in)    :: dGM
+         !! Change in nbody_system G*mass
+
+      if (.not. allocated(self%ledger)) return
+      if ((id < 1) .or. (id > size(self%ledger))) return
+      if (present(dE)) self%ledger(id)%E = self%ledger(id)%E + dE
+      if (present(dL)) self%ledger(id)%L(:) = self%ledger(id)%L(:) + dL(:)
+      if (present(dGM)) self%ledger(id)%GM = self%ledger(id)%GM + dGM
+
+      return
+   end subroutine swiftest_util_book_ledger_system
+
+
+   pure module subroutine swiftest_util_get_ledger_totals_system(self, E, L, GM)
+      !! author: David A. Minton
+      !!
+      !! Sums the energy, angular momentum, and G*mass changes over all ledger entries.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in)  :: self
+         !! Swiftest nbody system object
+      real(DP),                     intent(out) :: E
+         !! Sum of the energy changes over all ledger entries
+      real(DP), dimension(NDIM),    intent(out) :: L
+         !! Sum of the angular momentum changes over all ledger entries
+      real(DP),                     intent(out) :: GM
+         !! Sum of the G*mass changes over all ledger entries
+      ! Internals
+      integer(I4B) :: i
+
+      E = 0.0_DP
+      L(:) = 0.0_DP
+      GM = 0.0_DP
+      if (.not. allocated(self%ledger)) return
+      do i = 1, size(self%ledger)
+         E = E + self%ledger(i)%E
+         L(:) = L(:) + self%ledger(i)%L(:)
+         GM = GM + self%ledger(i)%GM
+      end do
+
+      return
+   end subroutine swiftest_util_get_ledger_totals_system
+
+
+   module subroutine swiftest_util_begin_ledger_accel_system(self, pl)
+      !! author: David A. Minton
+      !!
+      !! Sets aside the accelerations accumulated so far in pl%ah and zeroes them, so that the next acceleration routine 
+      !! writes the acceleration of its process alone. swiftest_util_end_ledger_accel_system then records it and restores 
+      !! the total. Computing the process's acceleration on its own, rather than as the difference of the totals before and 
+      !! after, keeps it accurate when it is many orders of magnitude smaller than gravity.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_pl),           intent(inout) :: pl
+         !! Massive bodies whose accelerations are set aside
+      ! Internals
+      integer(I4B) :: i, npl
+
+      npl = pl%nbody
+      if (npl == 0) return
+      if (allocated(self%ah_saved)) then
+         if (size(self%ah_saved, 2) < npl) deallocate(self%ah_saved)
+      end if
+      if (.not. allocated(self%ah_saved)) allocate(self%ah_saved(NDIM, npl))
+      do i = 1, npl
+         self%ah_saved(:, i) = pl%ah(:, i)
+         pl%ah(:, i) = 0.0_DP
+      end do
+
+      return
+   end subroutine swiftest_util_begin_ledger_accel_system
+
+
+   module subroutine swiftest_util_end_ledger_accel_system(self, pl, id)
+      !! author: David A. Minton
+      !!
+      !! Records the acceleration that a ledger process has just written into pl%ah (after 
+      !! swiftest_util_begin_ledger_accel_system), and restores the total acceleration. The kick operator then books the 
+      !! work and torque of the recorded acceleration with swiftest_util_book_ledger_kick_system. The restored total is the 
+      !! same, bit for bit, as if the process had added its acceleration to the total directly.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_pl),           intent(inout) :: pl
+         !! Massive bodies whose accelerations are restored
+      integer(I4B),                 intent(in)    :: id
+         !! Ledger entry of the process whose acceleration was just computed
+      ! Internals
+      type(swiftest_ledger_accel), dimension(:), allocatable :: tmp
+      integer(I4B) :: i, k, n, npl
+
+      npl = pl%nbody
+      if (npl == 0) return
+
+      k = 0
+      if (allocated(self%ledger_accel)) then
+         do i = 1, size(self%ledger_accel)
+            if (self%ledger_accel(i)%id == id) then
+               k = i
+               exit
+            end if
+         end do
+         n = size(self%ledger_accel)
+      else
+         n = 0
+      end if
+      if (k == 0) then
+         allocate(tmp(n + 1))
+         do i = 1, n
+            call move_alloc(self%ledger_accel(i)%ah, tmp(i)%ah)
+            tmp(i)%id = self%ledger_accel(i)%id
+            tmp(i)%nbody = self%ledger_accel(i)%nbody
+         end do
+         tmp(n + 1)%id = id
+         call move_alloc(tmp, self%ledger_accel)
+         k = n + 1
+      end if
+
+      associate(rec => self%ledger_accel(k))
+         if (allocated(rec%ah)) then
+            if (size(rec%ah, 2) < npl) deallocate(rec%ah)
+         end if
+         if (.not. allocated(rec%ah)) allocate(rec%ah(NDIM, npl))
+         do i = 1, npl
+            rec%ah(:, i) = pl%ah(:, i)
+            pl%ah(:, i) = self%ah_saved(:, i) + pl%ah(:, i)
+         end do
+         rec%nbody = npl
+      end associate
+
+      return
+   end subroutine swiftest_util_end_ledger_accel_system
+
+
+   module subroutine swiftest_util_book_ledger_kick_system(self, pl, v, dt, lbarycentric)
+      !! author: David A. Minton
+      !!
+      !! Books the work done and torque applied by each recorded ledger acceleration over one velocity kick.
+      !!
+      !! A kick changes each velocity by \( \Delta v_i = a_i \, dt \), where the total acceleration \( a_i \) is the sum of 
+      !! gravity and the ledger processes. The kinetic energy of the nbody_system is a quadratic function of the 
+      !! velocities, so its change over the kick is exactly
+      !!
+      !! \( \Delta KE = \sum_i m_i (v_{i,mid} - w_{mid}) \cdot \Delta v_i \)
+      !!
+      !! where \( v_{mid} \) is the velocity halfway through the kick and \( w \) is the velocity offset that comes from 
+      !! the central body: for barycentric velocities (democratic heliocentric integrators), the central body moves with 
+      !! \( w = -\sum_j Gm_j v_j / GM_{cb} \), and for heliocentric velocities (WHM), the barycenter moves with 
+      !! \( w = \sum_j Gm_j v_j / GM_{tot} \) relative to the central body. Splitting \( \Delta v_i \) into the part from 
+      !! each process gives each process's share of the energy change, and the shares add up to the total. The angular 
+      !! momentum change of process p is \( \sum_i m_i (r_i - c) \times a_{p,i} dt \), where c is zero for heliocentric 
+      !! positions under barycentric velocities, and the barycenter for WHM.
+      !!
+      !! Call this right after the kick, with the velocities after it; pl%ah must still hold the total acceleration used.
+      !! A recorded acceleration is booked only if the number of bodies has not changed since it was recorded.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_pl),           intent(in)    :: pl
+         !! Massive bodies that were just kicked with their total acceleration pl%ah
+      real(DP), dimension(:,:),     intent(in)    :: v
+         !! Velocities after the kick: barycentric (pl%vb) or heliocentric (pl%vh), as selected by lbarycentric
+      real(DP),                     intent(in)    :: dt
+         !! Length of the kick
+      logical,                      intent(in)    :: lbarycentric
+         !! True if v is barycentric with the central body velocity set by momentum balance (democratic heliocentric 
+         !! integrators); false if v is heliocentric (WHM)
+      ! Internals
+      integer(I4B) :: i, k, npl
+      real(DP) :: GMsum, dE
+      real(DP), dimension(NDIM) :: wsum, csum, w, c, dv, dL
+      real(DP), dimension(:,:), allocatable :: vrel
+
+      if (.not. allocated(self%ledger_accel)) return
+      npl = pl%nbody
+      if (npl == 0) return
+
+      ! Velocities at the middle of the kick, relative to w, and the position offset c
+      allocate(vrel(NDIM, npl))
+      GMsum = 0.0_DP
+      wsum(:) = 0.0_DP
+      csum(:) = 0.0_DP
+      do i = 1, npl
+         if (.not. pl%lmask(i)) cycle
+         vrel(:, i) = v(:, i) - 0.5_DP * pl%ah(:, i) * dt
+         GMsum = GMsum + pl%Gmass(i)
+         wsum(:) = wsum(:) + pl%Gmass(i) * vrel(:, i)
+         csum(:) = csum(:) + pl%Gmass(i) * pl%rh(:, i)
+      end do
+      if (lbarycentric) then
+         w(:) = -wsum(:) / self%cb%Gmass
+         c(:) = 0.0_DP
+      else
+         w(:) = wsum(:) / (self%cb%Gmass + GMsum)
+         c(:) = csum(:) / (self%cb%Gmass + GMsum)
+      end if
+
+      do k = 1, size(self%ledger_accel)
+         associate(rec => self%ledger_accel(k))
+            if (rec%nbody /= npl) cycle
+            dE = 0.0_DP
+            dL(:) = 0.0_DP
+            do i = 1, npl
+               if (.not. pl%lmask(i)) cycle
+               dv(:) = rec%ah(:, i) * dt
+               dE = dE + pl%mass(i) * dot_product(vrel(:, i) - w(:), dv(:))
+               dL(:) = dL(:) + pl%mass(i) * ((pl%rh(:, i) - c(:)) .cross. dv(:))
+            end do
+            call self%book_ledger(rec%id, dE=dE, dL=dL)
+         end associate
+      end do
+
+      return
+   end subroutine swiftest_util_book_ledger_kick_system
 
 end submodule s_swiftest_util

@@ -65,8 +65,14 @@ class TestCollisions(unittest.TestCase):
             dLtot = float((ev.L_orbit_after + ev.L_rot_after).mag - (ev.L_orbit_before + ev.L_rot_before).mag)
             self.assertLess(dLtot, 1e-6, msg=f"Angular momentum not conserved: {dLtot}")
 
-            # Check that energy was lost
-            dEtot = float(ev.TE_after - ev.TE_before)
+            # Check that energy was lost. The system energy TE leaves out the binding energy of the central body, which
+            # is tracked separately; when a bound body falls in, TE alone rises (by about G M m / 2a), and the energy
+            # released goes into the central body's binding energy.
+            cb = sim.frames["cb"]
+            be_cb = -3.0 * np.asarray(cb["Gmass"]) * np.asarray(cb["mass"]) / (5.0 * np.asarray(cb["radius"]))
+            dbe_cb = be_cb[-1] - be_cb[0]
+            self.assertLess(dbe_cb, 0.0, msg=f"Central body binding energy did not decrease: {dbe_cb}")
+            dEtot = float(ev.TE_after - ev.TE_before) + dbe_cb
             self.assertLess(dEtot, 0, msg=f"Energy not lost: {dEtot}")
 
         # Test that massive bodies can be discarded in RMVS

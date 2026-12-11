@@ -103,18 +103,19 @@ class TestSwiftestIntegration(unittest.TestCase):
 
         # Calculate the angular momentum error directly from zero-copy Arrow/Awkward frames
         frames = sim.frames
+        cons = sim.conservation
         t_vals = np.asarray(frames.time, dtype=np.float64)
-        L_tot = frames.L_orbit + frames.L_rot + frames.L_escape
+        L_tot = cons.L_orbit + cons.L_rot + cons.L_escape
         DL = L_tot - L_tot[0]
         L_error = np.asarray(DL.mag / L_tot[0].mag, dtype=np.float64)
 
         # Calculate the energy error
-        te = np.asarray(frames.TE, dtype=np.float64)
+        te = np.asarray(cons.TE, dtype=np.float64)
         E_error = (te - te[0]) / te[0]
 
         # Calculate the mass error
         gm_pl = np.array([float(np.sum(np.asarray(g))) for g in frames.pl.Gmass], dtype=np.float64)
-        gm_tot = np.asarray(frames.cb.Gmass, dtype=np.float64) + gm_pl + np.asarray(frames.GMescape, dtype=np.float64)
+        gm_tot = np.asarray(frames.cb.Gmass, dtype=np.float64) + gm_pl + np.asarray(cons.GMescape, dtype=np.float64)
         GM_error = (gm_tot - gm_tot[0]) / gm_tot[0]
         GM_final = float(GM_error[-1])
 

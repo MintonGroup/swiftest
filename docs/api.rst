@@ -123,6 +123,9 @@ Legacy NetCDF4 Migration Tools
     migrate.detect_legacy_simulation
     migrate.find_legacy_simulations
     migrate.migrate_simulation
+    migrate.upgrade_arrow_dataset
+    migrate.split_arrow_conservation
+    migrate.split_arrow_anomalies
     migrate.LegacySimulationInfo
     migrate.MigrationReport
 

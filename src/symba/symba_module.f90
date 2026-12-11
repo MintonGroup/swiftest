@@ -143,6 +143,8 @@ module symba
          !! level, if applicable, and descend to the next deeper level if necessary
       procedure :: reset            => symba_step_reset_system            
          !! Resets pl, tp,and encounter structures at the start of a new step 
+      procedure :: register_ledger_entries => symba_util_register_ledger_entries_system
+         !! Registers the ledger entries of the processes active in this run, without "discards"
    end type symba_nbody_system
 
    interface
@@ -349,6 +351,14 @@ module symba
          class(symba_nbody_system), intent(inout) :: self
       end subroutine symba_util_dealloc_system
 
+
+      module subroutine symba_util_register_ledger_entries_system(self, param)
+         implicit none
+         class(symba_nbody_system),  intent(inout) :: self
+            !! SyMBA nbody_system object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine symba_util_register_ledger_entries_system
 
       module subroutine symba_util_setup_initialize_system(self, system_history, param)
          implicit none

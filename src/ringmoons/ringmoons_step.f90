@@ -152,6 +152,7 @@ contains
         real(DP), parameter :: ARTNU_FAC = 1.0_DP / 16.0_DP 
         real(DP), save :: mass_ring_orig
         real(DP) :: mass_ring
+        real(DP) :: flux_in, mass_in, mass_before
         logical, save:: first_step = .true.
             !! Artificial viscosity factor to prevent negative mass bins. 
         if (first_step) then
@@ -162,6 +163,12 @@ contains
         call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
         call ieee_set_halting_mode(ieee_underflow, .false.)
 
+        ! The ghost bins carry no surface density. Their mass may hold material that has left the ring (see below), and a 
+        ! surface density computed from it would give them a viscosity
+        self%sigma(0) = 0.0_DP
+        self%sigma(self%nbins+1) = 0.0_DP
+        self%Gsigma(0) = 0.0_DP
+        self%Gsigma(self%nbins+1) = 0.0_DP
         call self%update(cb,param)
         stepfail = .false.
 
@@ -176,8 +183,8 @@ contains
             S(N+1) = 0.0_DP
             ring%Torque(0) = 0.0_DP
             ring%Torque(N+1) = 0.0_DP
-            ring%mass(0) = 0.0_DP
-            ring%mass(N+1) = 0.0_DP
+            ! The ghost bins 0 and N+1 have no surface density in the solve, but their mass holds what flows out across
+            ! the inner and outer edges (see the end of this routine), so it is kept
             ring%sigma(0) = 0.0_DP
             ring%sigma(N+1) = 0.0_DP
 
@@ -186,6 +193,10 @@ contains
             Sn2(1:N) = ring%Torque(2:N+1) - ring%Torque(0:N-1)
             Sn2(1:N) = Sn2(1:N) * (1._DP / (3 * PI * sqrt(cb%Gmass)))
             Snew(1:N) = S(1:N) + fac(1:N) * (Sn1(1:N) - Sn2(1:N))
+            ! Mass flux out across the inner edge, in units of S. With deltaA = PI/4 X**3 deltaX, the mass change of bin i is
+            ! 3 PI dt / deltaX * (Sn1(i) - Sn2(i)), and summed over the bins these terms cancel except at the two edges
+            mass_before = sum(ring%sigma(1:N) * ring%deltaA(1:N))
+            flux_in = ring%nu(1) * S(1) - ring%Torque(1) / (3 * PI * sqrt(cb%Gmass))
 
             ! Prevent any bins from having negative mass by diffusing mass with an artificial viscosity
             loop = 1
@@ -200,6 +211,7 @@ contains
                 end where
                 S(1:N) = Snew(1:N) 
                 Sn1(1:N) = artnu(2:N+1) * S(2:N+1) - 2 * artnu(1:N) * S(1:N) + artnu(0:N-1) * S(0:N-1)
+                flux_in = flux_in + artnu(1) * S(1)
                 Snew(1:N) = S(1:N) + fac(1:N) * Sn1(1:N) 
                 loop = loop + 1
                 if (loop > MAX_LOOP_SOLVER) then
@@ -213,6 +225,13 @@ contains
             ring%Gsigma(1:N) = param%GU * ring%sigma(1:N)
             ring%mass(1:N) = ring%sigma(1:N) * ring%deltaA(1:N)
             ring%Torque(:) = 0.0_DP
+
+            ! Keep the mass that left the ring. What crossed the inner edge goes to bin 0, where the central body's 
+            ! accretion (ringmoons_util_accrete_cb) collects it. Everything else the step lost, which is the flow across the
+            ! outer edge, goes to bin N+1 for ringmoons_step_system to take out of the ring.
+            mass_in = 3 * PI * dt / ring%deltaX * flux_in
+            ring%mass(0) = ring%mass(0) + mass_in
+            ring%mass(N+1) = ring%mass(N+1) + (mass_before - sum(ring%mass(1:N))) - mass_in
 
             mass_ring = sum(ring%mass(:))
         end associate
@@ -803,9 +822,18 @@ contains
                 call seed%restructure(cb, ring, param) ! Spawn new seed in any available bins outside the FRL
                 subcount = subcount + 1
 
+                call ringmoons_step_outer_edge_to_seed(seed, cb, ring, param)
+
                 dtleft = dtleft - dtring
                 ! Scale the change in the ring torques by the step size reduction in order to get the time-averaged Torque
-                if (dtleft <= 0.0_DP) exit
+                if (dtleft <= 0.0_DP) then
+                    ! Deposit what the last substep moved across the inner edge. Bin 0 is not written to the output, so 
+                    ! leaving it there until the next step would lose it on a restart. The torque this sets is not used by 
+                    ! any ring step: the rescaled orbits keep sqrt(G*M*r), so it only corrects second order terms
+                    call cb%accrete(ring,seed,param,dtring)
+                    ring%Torque(:) = 0.0_DP
+                    exit
+                end if
                 if (subcount == 2 * submax) then
                     dtring = min(dtleft, submax * dtring)
                     subcount = 0
@@ -1025,5 +1053,70 @@ contains
         allocate(old_system%cb, source=system%cb)
 
     end subroutine ringmoons_step_restart
+
+    subroutine ringmoons_step_outer_edge_to_seed(seed, cb, ring, param)
+        !! author: David A. Minton
+        !!
+        !! Turns the material in the outermost ring bin, and whatever has flowed out past it, into a seed. 
+        !!
+        !! The ring has no bins beyond its outer edge, so material that reaches it has nowhere to go. In normal operation it 
+        !! never does: the outer edge lies well outside the fluid Roche limit (see ringmoons_util_reset_ring), and material 
+        !! there forms seeds long before it spreads that far. This keeps the mass in the system when it does. The material 
+        !! joins the seed already in the outermost bin, if there is one, and otherwise forms a new seed in the 
+        !! outermost bin. Mass and angular momentum are conserved: the seed's new orbit carries the total of both.
+        implicit none
+        ! Arguments
+        class(ringmoons_seed),      intent(inout) :: seed
+            !! Ringmoons seed object
+        class(ringmoons_cb),        intent(in)    :: cb
+            !! Ringmoons central body object
+        class(ringmoons_ring),      intent(inout) :: ring
+            !! Ringmoons ring object
+        class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+        ! Internals
+        integer(I4B) :: i, k, N
+        real(DP)     :: dm, dLz
+
+        N = ring%nbins
+        dm = ring%mass(N) + ring%mass(N+1)
+        if (dm <= 0.0_DP) return
+        dLz = ring%mass(N) * ring%Iz(N) * ring%nkep(N) + ring%mass(N+1) * ring%Iz(N+1) * ring%nkep(N+1)
+
+        ! The outermost active seed in the outer bin, if there is one. Seeds beyond the ring's edge are left alone: the 
+        ! material would move to their orbits.
+        i = 0
+        do k = 1, seed%nbody
+            if (seed%status(k) /= ACTIVE .or. seed%ringbin(k) /= N) cycle
+            if (i == 0) then
+                i = k
+            else if (seed%a(k) > seed%a(i)) then
+                i = k
+            end if
+        end do
+        if (i == 0) then
+            ! Start a new seed in the outer bin. Spawning takes up to one ring particle mass from the bin, with that 
+            ! mass's angular momentum, and the rest joins the seed below.
+            call seed%spawn(cb, ring, N, param)
+            i = seed%nbody
+            dm = ring%mass(N) + ring%mass(N+1)
+            dLz = ring%mass(N) * ring%Iz(N) * ring%nkep(N) + ring%mass(N+1) * ring%Iz(N+1) * ring%nkep(N+1)
+        end if
+
+        dLz = dLz + seed%mass(i) * sqrt(seed%mu(i) * seed%a(i))
+        seed%mass(i) = seed%mass(i) + dm
+        seed%Gmass(i) = param%GU * seed%mass(i)
+        seed%mu(i) = cb%Gmass + seed%Gmass(i)
+        seed%a(i) = (dLz / seed%mass(i))**2 / seed%mu(i)
+        seed%radius(i) = (3 * seed%mass(i) / (4 * PI * seed%density(i)))**THIRD
+        seed%rhill(i) = seed%a(i) * (seed%mass(i) / cb%mass / 3)**THIRD
+        seed%ringbin(i) = ring%find_bin(seed%a(i))
+
+        ring%mass(N:N+1) = 0.0_DP
+        ring%sigma(N:N+1) = 0.0_DP
+        ring%Gsigma(N:N+1) = 0.0_DP
+
+        return
+    end subroutine ringmoons_step_outer_edge_to_seed
 
 end submodule s_ringmoons_step
