@@ -8,13 +8,14 @@
 ! If not, see: https://www.gnu.org/licenses. 
 
 submodule(swiftest) s_swiftest_kick
-   !$ use omp_lib, only: omp_get_num_threads, omp_get_thread_num
-   use omp_tuning, only: omp_tuning_nthreads
+   !$ use omp_lib, only: omp_get_num_threads, omp_get_thread_num, omp_in_parallel
+   use omp_tuning, only: omp_tuning_nthreads, omp_tuning_max_threads
    implicit none
 
-      !! Minimum pair-interaction count required before spawning OpenMP worker threads
    integer(I4B), parameter :: TP_TILE_SIZE = 128_I4B
       !! L1-cache-resident Structure-of-Arrays tile length for test particle acceleration kernels
+   integer(I8B), parameter :: PAIRS_PER_THREAD = 16384_I8B
+      !! Massive body pair kernels: pairs per thread when choosing the team size (see pair_nthreads)
 
 contains
    module subroutine swiftest_kick_getacch_int_pl(self, param)
@@ -120,8 +121,7 @@ contains
          z(i) = r(3, i)
       end do
 
-      nth = 1_I4B ! team size for this kernel's pair count (1: serial)
-      !$ nth = omp_tuning_nthreads(nplpl)
+      nth = pair_nthreads(nplpl) ! team size for this kernel's pair count (1: serial)
 
       if (nth > 1_I4B) then
          npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
@@ -249,8 +249,7 @@ contains
          z(i) = r(3, i)
       end do
 
-      nth = 1_I4B ! team size for this kernel's pair count (1: serial)
-      !$ nth = omp_tuning_nthreads(nplpl)
+      nth = pair_nthreads(nplpl) ! team size for this kernel's pair count (1: serial)
 
       if (nth > 1_I4B) then
          npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
@@ -375,8 +374,7 @@ contains
          z(i) = r(3, i)
       end do
 
-      nth = 1_I4B ! team size for this kernel's pair count (1: serial)
-      !$ nth = omp_tuning_nthreads(npairs)
+      nth = pair_nthreads(npairs) ! team size for this kernel's pair count (1: serial)
 
       if (nth > 1_I4B) then
          npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
@@ -526,8 +524,7 @@ contains
       npairs = int(nplm, I8B) * int(npl - nplm, I8B) + int(nplm, I8B) * int(nplm - 1_I4B, I8B) / 2_I8B
       if (npairs <= 0_I8B) return
 
-      nth = 1_I4B ! team size for this kernel's pair count (1: serial)
-      !$ nth = omp_tuning_nthreads(npairs)
+      nth = pair_nthreads(npairs) ! team size for this kernel's pair count (1: serial)
 
       if (nth > 1_I4B) then
          allocate(x(npl), y(npl), z(npl))
@@ -852,5 +849,26 @@ contains
 
       return
    end subroutine swiftest_kick_getacch_int_one_tp
+
+
+   function pair_nthreads(npairs) result(nt)
+      !! author: David A. Minton
+      !!
+      !! Team size for a massive body pair kernel. These kernels give each thread its own acceleration buffer and add the
+      !! buffers in thread order, so the team size sets the summation order and so the last bits of the accelerations.
+      !! It therefore depends only on the pair count and the thread limit (OMP_NUM_THREADS), never on timing as
+      !! omp_tuning_nthreads does: a run gives the same result every time it is run with the same OMP_NUM_THREADS.
+      implicit none
+      integer(I8B), intent(in) :: npairs
+         !! Number of pairs the kernel computes
+      integer(I4B)             :: nt
+         !! Number of threads to use (1: serial)
+
+      nt = 1_I4B
+      !$ if (omp_in_parallel()) return
+      !$ nt = int(max(1_I8B, min(int(omp_tuning_max_threads(), I8B), npairs / PAIRS_PER_THREAD)), I4B)
+
+      return
+   end function pair_nthreads
 
 end submodule s_swiftest_kick
