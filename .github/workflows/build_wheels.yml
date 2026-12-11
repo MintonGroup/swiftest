@@ -245,7 +245,7 @@ jobs:
                       sim.add_body(name=[f"P{i:04d}" for i in range(250)], rh=np.column_stack([r, np.zeros(250), np.zeros(250)]), vh=np.column_stack([np.zeros(250), 6.28 / np.sqrt(r), np.zeros(250)]), Gmass=np.full(250, 1e-8), radius=np.full(250, 1e-6))
                       sim.run()
                   log_txt = (pathlib.Path(d) / "swiftest.log").read_text()
-                  m = re.search(r"Number of threads\\s*=\\s*(\\d+)", log_txt)
+                  m = re.search(r"Maximum number of threads\\s*=\\s*(\\d+)", log_txt)
                   assert m and int(m.group(1)) >= 2, f"Expected multi-threaded OpenMP run, got log: {log_txt}"
           """)
           env = os.environ.copy()

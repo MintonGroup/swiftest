@@ -231,7 +231,7 @@ module swiftest
 
       ! These are concrete because the implementation is the same for all types of particles
       procedure :: drift           => swiftest_drift_body                   
-         !! Loop through bodies and call Danby drift routine on heliocentric variables
+         !! Loop through bodies and call the Kepler drift routine on heliocentric variables
       procedure :: v2pv            => swiftest_gr_vh2pv_body                
          !! Converts from velocity to psudeovelocity for GR calculations using symplectic integrators
       procedure :: pv2v            => swiftest_gr_pv2vh_body                
@@ -827,6 +827,16 @@ module swiftest
             !! Stepsize
       end subroutine swiftest_drift_body
 
+      module subroutine swiftest_drift_discard_errors(self, nbody_system, iflag)
+         implicit none
+         class(swiftest_body),         intent(inout) :: self
+            !! Swiftest body object
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         integer(I4B), dimension(:),   intent(in)    :: iflag
+            !! Kepler solver error flag of each body (nonzero = failed)
+      end subroutine swiftest_drift_discard_errors
+
       pure elemental module subroutine swiftest_drift_one(mu, rx, ry, rz, vx, vy, vz, dt, iflag)
          !$omp declare simd(swiftest_drift_one)
          implicit none
@@ -835,10 +845,25 @@ module swiftest
          real(DP),     intent(inout)    :: rx, ry, rz, vx, vy, vz  
             !! Position and velocity of body to drift
          real(DP),     intent(in)       :: dt    
-            !! Step size
+            !! Step size (any sign)
          integer(I4B), intent(out)      :: iflag 
-            !! iflag : error status flag for Danby drift (0 = OK, nonzero = ERROR)
+            !! Error status (0 = OK, nonzero = ERROR)
       end subroutine swiftest_drift_one
+
+
+      module subroutine swiftest_drift_kepler_vec(n, mu, rx, ry, rz, vx, vy, vz, dt, iflag)
+         implicit none
+         integer(I4B),               intent(in)    :: n
+            !! Number of bodies
+         real(DP),     dimension(:), contiguous, intent(in)    :: mu
+            !! G * (Mcb + m) of each body
+         real(DP),     dimension(:), contiguous, intent(inout) :: rx, ry, rz, vx, vy, vz
+            !! Positions and velocities of the bodies
+         real(DP),     dimension(:), contiguous, intent(in)    :: dt
+            !! Step of each body (any sign)
+         integer(I4B), dimension(:), contiguous, intent(out)   :: iflag
+            !! Error status of each body (0 = OK, nonzero = ERROR)
+      end subroutine swiftest_drift_kepler_vec
 
       module subroutine swiftest_drift_cb_rotphase_update(self, param, dt)
          implicit none
@@ -2118,17 +2143,6 @@ module swiftest
             !! Index array of bodies to reset
       end subroutine swiftest_util_reset_kinship_pl
 
-      pure module function swiftest_util_get_omp_threads(nbody_system, param, max_threads) result(nt)
-         implicit none
-         class(swiftest_nbody_system), intent(in) :: nbody_system
-            !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(in) :: param
-            !! Current run configuration parameters
-         integer(I4B),                 intent(in) :: max_threads
-            !! Caller's maximum available OpenMP threads
-         integer(I4B)                             :: nt
-            !! Optimal OpenMP thread count in [1, max_threads]
-      end function swiftest_util_get_omp_threads
 
    end interface
 

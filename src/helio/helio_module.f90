@@ -43,7 +43,7 @@ module helio
    type, extends(swiftest_pl) :: helio_pl
    contains
       procedure :: drift       => helio_drift_pl           
-         !! Method for Danby drift in Democratic Heliocentric coordinates 
+         !! Method for Kepler drift in Democratic Heliocentric coordinates 
       procedure :: lindrift    => helio_drift_linear_pl    
          !! Method for linear drift of massive bodies due to barycentric momentum of Sun
       procedure :: accel_gr    => helio_gr_kick_getacch_pl 
@@ -67,7 +67,7 @@ module helio
       procedure :: lindrift    => helio_drift_linear_tp    
          !! Method for linear drift of massive bodies due to barycentric momentum of Sun
       procedure :: drift       => helio_drift_tp           
-         !! Method for Danby drift in Democratic Heliocentric coordinates 
+         !! Method for Kepler drift in Democratic Heliocentric coordinates 
       procedure :: accel_gr    => helio_gr_kick_getacch_tp 
          !! Acceleration term arising from the post-Newtonian correction
       procedure :: gr_pos_kick => helio_gr_p4_tp           

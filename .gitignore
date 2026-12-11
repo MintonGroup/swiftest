@@ -2,6 +2,7 @@
 *
 # whitelist only the files that ever need to be tracked
 !*.f90
+!src/**/*.inc
 !CMakeLists.txt
 !cmake/
 !cmake/Modules/

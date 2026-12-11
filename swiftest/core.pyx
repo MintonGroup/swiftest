@@ -44,6 +44,12 @@ cdef extern from "core.h":
         double *rhx, double *rhy, double *rhz,
         double *vhx, double *vhy, double *vhz,
     ) nogil
+    void bindings_drift_kepler(
+        int nbody, const double *mu,
+        double *rx, double *ry, double *rz,
+        double *vx, double *vy, double *vz,
+        double dt, int *iflag,
+    ) nogil
     double bindings_laplace_coefficient(double alpha, double s, int j, int n) nogil
     int bindings_arrow_io_selftest(const char *dirpath, int mode) nogil
     void swiftest_arrow_last_error(char *out_buf, int buf_len) nogil
@@ -368,6 +374,68 @@ def h2b(Gmass, rh, vh, double GMcb=0.0, bint return_cb=False):
     if return_cb:
         return rb, vb, _rbcb, _vbcb
     return rb, vb
+
+
+def drift_kepler(mu, rh, vh, double dt):
+    """
+    Advance bodies along their two-body (Keplerian) orbits with Swiftest's Kepler solver (the one used in the drift
+    step of every integrator).
+
+    Parameters
+    ----------
+    mu : float or (N,) array of floats
+        Gravitational parameter G*(M + m) of each orbit.
+    rh : (N, 3) array of floats
+        Position vectors relative to the central body.
+    vh : (N, 3) array of floats
+        Velocity vectors relative to the central body.
+    dt : float
+        Time to advance; may be negative.
+
+    Returns
+    -------
+    rh : (N, 3) array of floats
+        Advanced position vectors.
+    vh : (N, 3) array of floats
+        Advanced velocity vectors.
+    iflag : (N,) array of ints
+        Nonzero where the solver did not converge; that body's state is then returned unchanged.
+    """
+    rh_arr = np.asarray(rh, dtype=np.float64)
+    vh_arr = np.asarray(vh, dtype=np.float64)
+    if rh_arr.ndim == 1:
+        rh_arr = rh_arr[np.newaxis, :]
+    if vh_arr.ndim == 1:
+        vh_arr = vh_arr[np.newaxis, :]
+    if rh_arr.ndim != 2 or vh_arr.ndim != 2 or rh_arr.shape[1] != 3 or vh_arr.shape != rh_arr.shape:
+        raise ValueError("rh and vh must be (N, 3) arrays of the same shape.")
+    cdef Py_ssize_t nbody_sz = rh_arr.shape[0]
+    mu_arr = np.ascontiguousarray(np.broadcast_to(np.asarray(mu, dtype=np.float64), (nbody_sz,)))
+
+    _rx = np.ascontiguousarray(rh_arr[:, 0], dtype=np.float64).copy()
+    _ry = np.ascontiguousarray(rh_arr[:, 1], dtype=np.float64).copy()
+    _rz = np.ascontiguousarray(rh_arr[:, 2], dtype=np.float64).copy()
+    _vx = np.ascontiguousarray(vh_arr[:, 0], dtype=np.float64).copy()
+    _vy = np.ascontiguousarray(vh_arr[:, 1], dtype=np.float64).copy()
+    _vz = np.ascontiguousarray(vh_arr[:, 2], dtype=np.float64).copy()
+    _iflag = np.zeros(nbody_sz, dtype=np.intc)
+    if nbody_sz == 0:
+        return np.empty((0, 3)), np.empty((0, 3)), _iflag
+
+    cdef int nbody = <int>nbody_sz
+    cdef const double[::1] mu_v = mu_arr
+    cdef double[::1] rx = _rx
+    cdef double[::1] ry = _ry
+    cdef double[::1] rz = _rz
+    cdef double[::1] vx = _vx
+    cdef double[::1] vy = _vy
+    cdef double[::1] vz = _vz
+    cdef int[::1] iflag = _iflag
+
+    with nogil:
+        bindings_drift_kepler(nbody, &mu_v[0], &rx[0], &ry[0], &rz[0], &vx[0], &vy[0], &vz[0], dt, &iflag[0])
+
+    return np.stack((_rx, _ry, _rz), axis=1), np.stack((_vx, _vy, _vz), axis=1), _iflag
 
 
 def b2h(rb, vb, rbcb=None, vbcb=None, Py_ssize_t cb_index=0):

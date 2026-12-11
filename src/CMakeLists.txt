@@ -61,6 +61,7 @@ SET(FAST_MATH_FILES
             ${SRC}/globals/globals_module.f90
             ${SRC}/base/base_module.f90
             ${SRC}/misc/io_progress_bar_module.f90
+            ${SRC}/misc/omp_tuning_module.f90
             ${SRC}/encounter/encounter_module.f90
             ${SRC}/collision/collision_module.f90
             ${SRC}/walltime/walltime_module.f90

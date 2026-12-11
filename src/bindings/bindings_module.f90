@@ -499,6 +499,54 @@ module bindings_module
       end subroutine bindings_coord_b2h
 
 
+      subroutine bindings_drift_kepler(nbody, c_mu, c_rx, c_ry, c_rz, c_vx, c_vy, c_vz, dt, c_iflag) &
+         bind(c, name="bindings_drift_kepler")
+         !! author: David A. Minton
+         !!
+         !! C-callable two-body (Keplerian) drift of nbody independent orbits by dt, in place, with Swiftest's Kepler
+         !! solver. iflag is nonzero where the solver failed; those bodies are returned unchanged.
+         implicit none
+         ! Arguments
+         integer(c_int), intent(in), value :: nbody  !! Number of bodies
+         type(c_ptr), intent(in), value :: c_mu      !! G*(central mass + body mass) of each orbit
+         type(c_ptr), intent(in), value :: c_rx, c_ry, c_rz !! Position components (updated in place)
+         type(c_ptr), intent(in), value :: c_vx, c_vy, c_vz !! Velocity components (updated in place)
+         real(c_double), intent(in), value :: dt     !! Time to drift (may be negative)
+         type(c_ptr), intent(in), value :: c_iflag   !! Output error flag of each orbit
+         ! Internals
+         real(DP), dimension(:), pointer :: mu, rx, ry, rz, vx, vy, vz
+         integer(c_int), dimension(:), pointer :: iflag
+         real(DP), dimension(:), allocatable :: dtv
+         real(DP), dimension(:,:), allocatable :: state
+         integer(I4B), dimension(:), allocatable :: iflagv
+         integer(I4B) :: nb
+
+         nb = int(nbody, kind=I4B)
+         if (nb <= 0) return
+         if (.not. (c_associated(c_mu) .and. c_associated(c_rx) .and. c_associated(c_ry) .and. c_associated(c_rz) .and. &
+                    c_associated(c_vx) .and. c_associated(c_vy) .and. c_associated(c_vz) .and. c_associated(c_iflag))) &
+            error stop "bindings_drift_kepler: an array argument is not associated"
+         call c_f_pointer(c_mu, mu, shape=[nb])
+         call c_f_pointer(c_rx, rx, shape=[nb])
+         call c_f_pointer(c_ry, ry, shape=[nb])
+         call c_f_pointer(c_rz, rz, shape=[nb])
+         call c_f_pointer(c_vx, vx, shape=[nb])
+         call c_f_pointer(c_vy, vy, shape=[nb])
+         call c_f_pointer(c_vz, vz, shape=[nb])
+         call c_f_pointer(c_iflag, iflag, shape=[nb])
+
+         allocate(dtv(nb), iflagv(nb), state(nb, 6))
+         dtv(:) = real(dt, kind=DP)
+         state(:,1) = rx; state(:,2) = ry; state(:,3) = rz; state(:,4) = vx; state(:,5) = vy; state(:,6) = vz
+         call swiftest_drift_kepler_vec(nb, mu, rx, ry, rz, vx, vy, vz, dtv, iflagv)
+         iflag(:) = int(iflagv(:), kind=c_int)
+         where(iflagv(:) /= 0) ! A failed solve may leave a partial update: return the body unchanged
+            rx = state(:,1); ry = state(:,2); rz = state(:,3); vx = state(:,4); vy = state(:,5); vz = state(:,6)
+         end where
+
+         return
+      end subroutine bindings_drift_kepler
+
       function bindings_laplace_coefficient(alpha, s, j, n) result(ans) bind(c, name="bindings_laplace_coefficient")
          implicit none
          real(c_double),value,  intent(in) :: alpha

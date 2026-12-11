@@ -144,11 +144,14 @@ So the following are all equivalent:
 .. note::
     Swiftest uses OpenMP parallelization to help speed up the integration, however the parallelization is most effective when there
     are large numbers of bodies in the simulation. For small numbers of bodies, the overhead of parallelization can actually slow
-    the simulation down. Swiftest only applies parallelization if there are more than 100 massive bodies in the system. In that case,
-    the number of threads used by Swiftest can be controlled using the ``OMP_NUM_THREADS`` environment
-    variable. For example, to use 4 threads, set the environment variable in a Unix-like shell::
+    the simulation down. Swiftest therefore decides separately for every parallel loop how many threads to use: at the start of a
+    run it measures how long a team of threads takes to start and finish on your machine, and a loop only runs in parallel, on as
+    many threads as pay for themselves, when it has enough work. The ``OMP_NUM_THREADS`` environment variable sets the most
+    threads any loop may use. For example, to allow up to 4 threads, set the environment variable in a Unix-like shell::
 
         export OMP_NUM_THREADS=4
+
+    Setting ``SWIFTEST_OMP_DEBUG=1`` writes a summary of the parallel loops and the threads they used to ``swiftest.log``.
 
 Analyzing Simulation Output
 =============================
