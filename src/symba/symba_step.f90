@@ -143,7 +143,8 @@ contains
       integer(I4B),               intent(in)    :: ireci 
          !! Input recursion level 
       ! Internals
-      integer(I4B) :: irecp
+      integer(I4B) :: irecp, j
+      integer(I8B) :: k
 
       select type(pl => self%pl)
       class is (symba_pl)
@@ -155,7 +156,14 @@ contains
             irecp = ireci + 1
 
             if (npl >0) where(pl%levelg(1:npl) == irecp) pl%levelg(1:npl) = ireci
-            if (ntp > 0) where(tp%levelg(1:ntp) == irecp) tp%levelg(1:ntp) = ireci
+            ! Only test particles in the pl-tp encounter list can be inside the recursion (irecp >= 1)
+            if (ntp > 0) then
+               do k = 1_I8B, pltp_encounter%nenc
+                  j = pltp_encounter%index2(k)
+                  if (j < 1) cycle
+                  if (tp%levelg(j) == irecp) tp%levelg(j) = ireci
+               end do
+            end if
             if (plpl_encounter%nenc > 0) then
                where(plpl_encounter%level(1:plpl_encounter%nenc) == irecp) 
                   plpl_encounter%level(1:plpl_encounter%nenc) = ireci
@@ -199,6 +207,7 @@ contains
       integer(I4B) :: j, irecp, nloops
       real(DP) :: dtl, dth
       logical :: lencounter, lplenc, ltpenc
+      integer(I8B), dimension(:), allocatable :: plpl_sub, pltp_sub
 
       select type(param)
       class is (swiftest_parameters)
@@ -231,12 +240,18 @@ contains
                lplenc = plpl_encounter%encounter_check(param, nbody_system, dtl, irecp)
                ltpenc = pltp_encounter%encounter_check(param, nbody_system, dtl, irecp)
                lencounter = lplenc .or. ltpenc
+
+               ! The kicks at this level only involve list entries whose bodies are at this level or deeper, often a
+               ! small part of the lists, so those entries are found once here instead of by every kick. A deeper
+               ! recursion or a collision can rewrite the lists, so the sublists are rebuilt after either.
+               call symba_step_sublist(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub)
+               call symba_step_sublist(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub)
                
-               call plpl_encounter%kick(nbody_system, dth, irecp, 1)
-               call pltp_encounter%kick(nbody_system, dth, irecp, 1)
+               call plpl_encounter%kick(nbody_system, dth, irecp, 1, plpl_sub)
+               call pltp_encounter%kick(nbody_system, dth, irecp, 1, pltp_sub)
                if (ireci /= 0) then
-                  call plpl_encounter%kick(nbody_system, dth, irecp, -1)
-                  call pltp_encounter%kick(nbody_system, dth, irecp, -1)
+                  call plpl_encounter%kick(nbody_system, dth, irecp, -1, plpl_sub)
+                  call pltp_encounter%kick(nbody_system, dth, irecp, -1, pltp_sub)
                end if
 
                if (param%lgr) then
@@ -247,7 +262,11 @@ contains
                call pl%drift(nbody_system, param, dtl)
                call tp%drift(nbody_system, param, dtl)
 
-               if (lencounter) call nbody_system%recursive_step(param, t+(j-1)*dtl, irecp)
+               if (lencounter) then
+                  call nbody_system%recursive_step(param, t+(j-1)*dtl, irecp)
+                  call symba_step_sublist(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub)
+                  call symba_step_sublist(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub)
+               end if
                nbody_system%irec = ireci
 
                if (param%lgr) then
@@ -255,11 +274,11 @@ contains
                   call tp%gr_pos_kick(nbody_system, param, dth)
                end if
 
-               call plpl_encounter%kick(nbody_system, dth, irecp, 1)
-               call pltp_encounter%kick(nbody_system, dth, irecp, 1)
+               call plpl_encounter%kick(nbody_system, dth, irecp, 1, plpl_sub)
+               call pltp_encounter%kick(nbody_system, dth, irecp, 1, pltp_sub)
                if (ireci /= 0) then
-                  call plpl_encounter%kick(nbody_system, dth, irecp, -1)
-                  call pltp_encounter%kick(nbody_system, dth, irecp, -1)
+                  call plpl_encounter%kick(nbody_system, dth, irecp, -1, plpl_sub)
+                  call pltp_encounter%kick(nbody_system, dth, irecp, -1, pltp_sub)
                end if
 
                if (param%lclose) then
@@ -283,6 +302,62 @@ contains
 
       return
    end subroutine symba_step_recur_system
+
+
+   subroutine symba_step_sublist(list, levelg1, levelg2, ilev, sub)
+      !! author: David A. Minton
+      !!
+      !! Ascending indices of the active entries of an encounter list whose two bodies are both at recursion level ilev or
+      !! deeper. Inside the recursion at level ilev no body rises to ilev from a shallower level and no entry becomes
+      !! active again, so these are all the entries that the kicks at that level can use.
+      implicit none
+      ! Arguments
+      class(encounter_list),                   intent(in)    :: list
+         !! pl-pl or pl-tp encounter list
+      integer(I4B), dimension(:), allocatable, intent(in)    :: levelg1
+         !! Recursion levels of the bodies in index1 (massive bodies). Allocatable, as with no test particles the
+         !! level array of the test particles may not be allocated; it is not used then, as the list is empty.
+      integer(I4B), dimension(:), allocatable, intent(in)    :: levelg2
+         !! Recursion levels of the bodies in index2 (massive bodies or test particles)
+      integer(I4B),                            intent(in)    :: ilev
+         !! Recursion level
+      integer(I8B), dimension(:), allocatable, intent(inout) :: sub
+         !! Indices of the entries
+      ! Internals
+      integer(I8B) :: k, n
+      integer(I4B) :: i, j
+
+      n = 0_I8B
+      if (list%nenc == 0_I8B) then
+         if (allocated(sub)) deallocate(sub)
+         allocate(sub(0))
+         return
+      end if
+      do k = 1_I8B, list%nenc
+         if (list%status(k) /= ACTIVE) cycle
+         i = list%index1(k)
+         j = list%index2(k)
+         if ((i <= 0) .or. (j <= 0)) cycle
+         if ((levelg1(i) >= ilev) .and. (levelg2(j) >= ilev)) n = n + 1_I8B
+      end do
+      if (allocated(sub)) then
+         if (size(sub, kind=I8B) /= n) deallocate(sub)
+      end if
+      if (.not. allocated(sub)) allocate(sub(n))
+      n = 0_I8B
+      do k = 1_I8B, list%nenc
+         if (list%status(k) /= ACTIVE) cycle
+         i = list%index1(k)
+         j = list%index2(k)
+         if ((i <= 0) .or. (j <= 0)) cycle
+         if ((levelg1(i) >= ilev) .and. (levelg2(j) >= ilev)) then
+            n = n + 1_I8B
+            sub(n) = k
+         end if
+      end do
+
+      return
+   end subroutine symba_step_sublist
 
 
    module subroutine symba_step_reset_system(self, param)

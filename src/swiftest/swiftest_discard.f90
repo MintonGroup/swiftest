@@ -329,7 +329,6 @@ contains
       logical,      dimension(:), allocatable :: lvdotr
       character(len=STRMAX) :: idstri, idstrj, timestr, message
       logical, allocatable, dimension(:) :: ldiscard_tp, ldiscard_pl
-      type(encounter_opik_cache), save :: discard_cache !! Broad-phase cache for this check (planet radii, not renc)
    
       associate(ntp => tp%nbody, &
                 pl => nbody_system%pl, &
@@ -343,14 +342,12 @@ contains
          ! during the step, assuming straight-line motion (Swift's discard_pl_close.f). The broad phase of the encounter
          ! checks (encounter_check_all_pltp), run with the planet radii as encounter radii, returns every pair that can
          ! meet that test (its narrow phase is the same straight-line closest approach), so the exact test runs on those
-         ! pairs only instead of on every pair. The radii are tiny, so its radial sweep alone is selective: the Opik
-         ! tier would only add rebuilds (lradial_only).
+         ! pairs only instead of on every pair.
          allocate(jhit(ntp), renc(npl))
          jhit(:) = 0
          renc(:) = RPAD * pl%radius(1:npl)
-         discard_cache%lradial_only = .true.
          call encounter_check_all_pltp(param, npl, ntp, pl%rh, pl%vh, tp%rh, tp%vh, renc, dt, nenc, index1, index2, &
-                                       lvdotr, GMcb=nbody_system%cb%Gmass, cache=discard_cache)
+                                       lvdotr)
          do k = 1_I8B, nenc
             j = index1(k)
             i = index2(k)

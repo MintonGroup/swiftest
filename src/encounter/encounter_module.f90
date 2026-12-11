@@ -143,10 +143,6 @@ module encounter
          !! Indicates whether Tier 2 uses per-planet CSR (Path A) or sorted radial binary search (Path B)
       logical                                 :: lperm_valid = .false.
          !! Indicates whether perm_cross holds a previously sorted radial permutation
-      logical                                 :: lradial_only = .false.
-         !! Skip the Opik [q, Q] tier and always run the radial sweep (Path B) over every group-2 body. Suited to tiny
-         !! encounter radii (e.g. physical radii), where the radial sweep alone is selective and the Opik tier mostly
-         !! costs rebuilds. Set by the caller and kept by dealloc.
       integer(I4B)                            :: n1 = 0
          !! Cached number of group-1 bodies (planets / fully interacting embryos)
       integer(I4B)                            :: n2 = 0
@@ -266,8 +262,8 @@ module encounter
             !! Optional central body G*mass (used by orbital-element broad-phase)
       end subroutine encounter_check_all_plplm
 
-      module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, GMcb, &
-                                                  lbrute, cache)
+      module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, &
+                                                  lbrute)
          use base, only: base_parameters
          implicit none
          class(base_parameters),                  intent(inout) :: param  
@@ -296,14 +292,8 @@ module encounter
             !! List of indices for body 2 in each encounter
          logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
             !! Logical flag indicating the sign of v .dot. x
-         real(DP),                      optional, intent(in)    :: GMcb
-            !! Optional central body G*mass (used by orbital-element broad-phase)
          logical,                       optional, intent(in)    :: lbrute
-            !! Check every pair directly (for a small or changing set of test particles, which would thrash the
-            !! sort and sweep cache)
-         type(encounter_opik_cache),    optional, intent(inout) :: cache
-            !! Broad-phase cache of the caller. Each caller with its own bodies or radii needs its own cache: sharing
-            !! one forces a rebuild on every call. Default: the cache of the encounter checks of RMVS and SyMBA.
+            !! Check every pair directly (cheaper for a handful of test particles)
       end subroutine encounter_check_all_pltp
 
       elemental module subroutine encounter_check_one(xr, yr, zr, vxr, vyr, vzr, renc, dt, lencounter, lvdotr)
