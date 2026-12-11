@@ -58,6 +58,9 @@ module omp_tuning
    ! by ~CAL_GAP s of unrelated serial work
    integer(I4B), parameter :: CAL_NTP = 8192, CAL_NPL = 16, CAL_TILE = 256
    real(DP),     parameter :: CAL_GAP = 4.0e-5_DP
+   real(DP),     parameter :: FORK_COST_MIN = 1.0e-6_DP
+      !! Least effective cost (s) of a team of two or more threads: no runtime forks and joins a team faster, so a
+      !! smaller measured value is noise (a slow serial timing on a busy machine), not a cheap team
    real(DP), dimension(:), allocatable, save :: ctx, cty, ctz, cax, cay, caz
    real(DP), dimension(CAL_NPL), save :: cpx, cpy, cpz, cgm
    integer(I4B), save :: gap_iters = 0
@@ -96,7 +99,7 @@ contains
       min_work = huge(1.0_DP)
 
       call setup_workload()
-      call kernel_time(1, tser)
+      call kernel_time(1, tser, lfastest=.true.)
       pair_cost = tser / (real(CAL_NTP, DP) * CAL_NPL)
 
       if (max_threads > 1) then
@@ -107,7 +110,7 @@ contains
          do k = 1, size(sizes)
             n = sizes(k)
             call kernel_time(n, t)
-            fork_cost(n) = max(t - tser / n, fork_cost(nprev), 0.0_DP)
+            fork_cost(n) = max(t - tser / n, fork_cost(nprev), FORK_COST_MIN)
             do m = nprev + 1, n - 1
                fork_cost(m) = fork_cost(nprev) + (fork_cost(n) - fork_cost(nprev)) * real(m - nprev, DP) &
                                                                                    / real(n - nprev, DP)
@@ -293,12 +296,14 @@ contains
    end subroutine setup_workload
 
 
-   subroutine kernel_time(n, t)
+   subroutine kernel_time(n, t, lfastest)
       !! Time (s) of one representative region on n threads (n = 1: serial), not counting the idle gap before it. The
-      !! median over batches, so the occasional slow wake-up counts but a rare outlier does not.
+      !! median over batches, so the occasional slow wake-up counts but a rare outlier does not; or, with lfastest, the
+      !! fastest batch, for the serial time, which interruptions can only make slower.
       implicit none
-      integer(I4B), intent(in)  :: n
-      real(DP),     intent(out) :: t
+      integer(I4B), intent(in)           :: n
+      real(DP),     intent(out)          :: t
+      logical,      intent(in), optional :: lfastest
       integer(I4B), parameter :: NREP = 8, NBATCH = 7
       real(DP), dimension(NBATCH) :: tb
       real(DP) :: t0, t1
@@ -314,7 +319,11 @@ contains
          tb(ib) = (t1 - t0) / NREP
       end do
       call sort_small(tb)
-      t = max(tb((NBATCH + 1) / 2) - gap_time, 1.0e-9_DP)
+      t = tb((NBATCH + 1) / 2)
+      if (present(lfastest)) then
+         if (lfastest) t = tb(1)
+      end if
+      t = max(t - gap_time, 1.0e-9_DP)
    end subroutine kernel_time
 
 
