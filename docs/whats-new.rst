@@ -15,6 +15,7 @@ New Features
 - Energy and angular momentum tracking (``compute_conservation_values=True``, ``ENERGY = T``) now works with every integrator, not only SyMBA and Ringmoons.
 - The mass conservation check is on again. It follows ``GMbodies``, the mass of the bodies plus the mass the central body has gained since the start, rather than the total that includes the central body's initial mass. That total hides small leaks when the central body is far more massive than everything else. A run halts if ``GMbodies``, corrected for escaped and booked mass, changes by more than 1e-8 of its starting value.
 - ``swiftest-migrate --upgrade`` converts Arrow datasets written by earlier versions to the current layout. From Python, use ``swiftest.migrate.upgrade_arrow_dataset``.
+- ``swiftest-migrate`` (both NetCDF migration and ``--upgrade``) now rebuilds ``GMbodies`` for output that did not record it, from the saved central body and body masses, so a restart checks the mass balance from the start of the run instead of from the restart. It fills the values only if the rebuilt balance (``GMbodies`` plus escaped mass, less booked mass) stays within the 1e-8 limit the run itself enforces in every frame, and they agree with any ``GMbodies`` already recorded. Otherwise it leaves them unrecorded and says why. Output with a Ringmoons ring is left alone, since the frames do not hold the ring's mass. From Python, use ``swiftest.migrate.rebuild_arrow_gmbodies``.
 - ``sim.read_frames(start, stop, step)`` and ``sim.iter_frames(batch_size)`` (also on ``SwiftestArrowStore``, with ``nframes``) read output frames a few at a time. They copy only the frames they return, so a long run can be processed in a fixed amount of memory, and they return the same frame arrays as ``sim.frames``.
 
 Breaking Changes
@@ -28,6 +29,7 @@ Bug Fixes
 - Fixed SyMBA growing the central body's radius by the wrong amount when it accreted a body.
 - Fixed ``sim.frames`` copying a run's output about 1.6 times over. The output holds one Arrow record batch per frame, and joining them copied every column more than once. It now copies once and is several times faster: a 4,046-frame, 5.4 GB run takes 3.3 s and 5.4 GiB instead of 23 s and 7.9 GiB.
 - Fixed Ringmoons losing ring mass at the edges of the ring. Mass that flows in past the inner edge now goes to the innermost bin and is accreted by the central body. Mass that reaches the outermost bin, which should already have become a seed, now becomes one. A new check at the start of a run requires the ring's outer edge to be at least 1.1 times the fluid Roche limit, with at least two bins beyond the limit.
+- Fixed a restart giving new bodies ids that its collision records already use. Output migrated from NetCDF registers only the bodies seen in an output frame, so a fragment made and lost between two frames appeared only in ``collision_bodies.arrows``, and a restart numbered new bodies from the largest registered id. It now also counts every id in the collision records.
 - Fixed ``compute_conservation_values=True`` being reset to ``False`` for integrators other than SyMBA and Ringmoons by later calls to ``set_parameter``.
 
 Documentation
@@ -38,6 +40,7 @@ Internal Changes
 ~~~~~~~~~~~~~~~~
 - The potential energy, the energy split between escaping and remaining bodies, and Fraggle's impactor and fragment energies all decide which pairs of massive bodies interact with the same rule, based on their masses.
 - Added an RMVS energy case to the gfortran regression fixtures, and tests for the ledger, the mass balance, and restarts and upgrades from format 2 output.
+- Added fixtures of output written by Swiftest 2024.12.1 and 2026.12.0 (NetCDF) and 2026.12.2 (Arrow format 2), each a short SyMBA run with a Fraggle disruption and an escape, and a test that migrates each one to the current format and restarts it (``tests/fixtures/old_releases``).
 
 
 .. _whats-new.2026.12.2:
