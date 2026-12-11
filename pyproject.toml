@@ -116,6 +116,7 @@ sdist.include = [
     "tests/*.py",
     "tests/fixtures/*.json.gz",
     "tests/fixtures/*.npz",
+    "tests/fixtures/legacy_validation/**/*",
     ".env"
     ]
 sdist.exclude = [".github", "src/globals/globals_module.f90"]

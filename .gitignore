@@ -32,7 +32,10 @@ swiftest/_version.py
 !tests/fixtures/
 !tests/fixtures/*.json.gz
 !tests/fixtures/*.npz
+!tests/fixtures/legacy_validation/
+!tests/fixtures/legacy_validation/**
 !.zenodo.json
+!.gitattributes
 !CITATION.cff
 !requirements.txt
 !pyproject.toml

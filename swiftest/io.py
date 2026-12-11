@@ -14,10 +14,9 @@ import functools
 import os
 import re
 import sys
-import tempfile
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import xarray as xr
@@ -306,13 +305,13 @@ def reorder_dims(ds: SwiftestDataset) -> SwiftestDataset:
     return ds
 
 
-def read_swifter_param(param_file_name: os.PathLike, verbose: bool = True) -> dict:
+def read_swifter_param(param_file_name: os.PathLike | str, verbose: bool = True) -> dict:
     """
     Reads in a Swifter param.in file and saves it as a dictionary.
 
     Parameters
     ----------
-    param_file_name : PathLike
+    param_file_name : PathLike or str
         File name of the input parameter file
     verbose : bool, default True
         Print out information about the file being read
@@ -322,87 +321,33 @@ def read_swifter_param(param_file_name: os.PathLike, verbose: bool = True) -> di
     param : dict
         A dictionary containing the entries in the user parameter file
     """
-    param = {
-        "! VERSION": f"Swifter parameter input from file {param_file_name}",
-        "T0": "0.0",
-        "TSTOP": "0.0",
-        "DT": "0.0",
-        "PL_IN": "",
-        "TP_IN": "",
-        "IN_TYPE": "ASCII",
-        "ISTEP_OUT": "-1",
-        "ISTEP_DUMP": "-1",
-        "BIN_OUT": "bin.dat",
-        "OUT_TYPE": "REAL8",
-        "OUT_FORM": "XV",
-        "OUT_STAT": "NEW",
-        "J2": "0.0",
-        "J4": "0.0",
-        "CHK_CLOSE": False,
-        "CHK_RMIN": "-1.0",
-        "CHK_RMAX": "-1.0",
-        "CHK_EJECT": "-1.0",
-        "CHK_QMIN": "-1.0",
-        "CHK_QMIN_COORD": "HELIO",
-        "CHK_QMIN_RANGE": "",
-        "ENC_OUT": "",
-        "EXTRA_FORCE": False,
-        "BIG_DISCARD": False,
-        "RHILL_PRESENT": False,
-        "C": "-1.0",
-    }
+    from . import legacy
 
-    # Read param.in file
-    if verbose:
-        print(f"Reading Swifter file {param_file_name}")
     try:
-        with Path.open(param_file_name) as f:
-            for line in f.readlines():
-                fields = line.split()
-                if len(fields) > 0:
-                    for key in param:
-                        if key == fields[0].upper():
-                            param[key] = fields[1]
-                    # Special case of CHK_QMIN_RANGE requires a second input
-                    if fields[0].upper() == "CHK_QMIN_RANGE":
-                        alo = _real2float(fields[1])
-                        ahi = _real2float(fields[2])
-                        param["CHK_QMIN_RANGE"] = f"{alo} {ahi}"
-
-        param["ISTEP_OUT"] = int(param["ISTEP_OUT"])
-        param["ISTEP_DUMP"] = int(param["ISTEP_DUMP"])
-        param["T0"] = _real2float(param["T0"])
-        param["TSTOP"] = _real2float(param["TSTOP"])
-        param["DT"] = _real2float(param["DT"])
-        param["J2"] = _real2float(param["J2"])
-        param["J4"] = _real2float(param["J4"])
-        param["CHK_RMIN"] = _real2float(param["CHK_RMIN"])
-        param["CHK_RMAX"] = _real2float(param["CHK_RMAX"])
-        param["CHK_EJECT"] = _real2float(param["CHK_EJECT"])
-        param["CHK_QMIN"] = _real2float(param["CHK_QMIN"])
-        for b in bool_param:
-            if b in param:
-                param[b] = _str2bool(param[b])
-        if param["C"] != "-1.0":
-            param["C"] = _real2float(param["C"])
-        else:
-            param.pop("C", None)
+        return legacy.read_swifter_param(param_file_name, verbose=verbose)
     except OSError:
-        print(f"{param_file_name} not found.")
+        if verbose:
+            print(f"{param_file_name} not found.")
+        return {}
 
-    return param
 
-
-def read_swift_param(param_file_name: os.PathLike, startfile: os.PathLike = "swift.in", verbose: bool = True) -> dict:
+def read_swift_param(
+    param_file_name: os.PathLike | str,
+    startfile: os.PathLike | str | None = "swift.in",
+    simdir: os.PathLike | str | None = None,
+    verbose: bool = True,
+) -> dict:
     """
     Reads in a Swift param.in file and saves it as a dictionary.
 
     Parameters
     ----------
-    param_file_name : string
+    param_file_name : PathLike or str
         File name of the input parameter file
-    startfile : string, default "swift.in"
+    startfile : PathLike or str, optional, default "swift.in"
         File name of the input start file
+    simdir : PathLike or str, optional
+        Simulation directory used to resolve relative start files
     verbose : bool, default True
         Print out information about the file being read
 
@@ -411,80 +356,17 @@ def read_swift_param(param_file_name: os.PathLike, startfile: os.PathLike = "swi
     param : dict
         A dictionary containing the entries in the user parameter file
     """
-    param = {
-        "! VERSION": f"Swift parameter input from file {param_file_name}",
-        "T0": 0.0,
-        "TSTOP": 0.0,
-        "DT": 0.0,
-        "DTOUT": 0.0,
-        "DTDUMP": 0.0,
-        "L1": "F",
-        "L2": "F",
-        "L3": "F",
-        "L4": "F",
-        "L5": "F",
-        "L6": "F",
-        "RMIN": -1,
-        "RMAX": -1,
-        "RMAXU": -1,
-        "QMIN": -1,
-        "LCLOSE": "F",
-        "BINARY_OUTPUTFILE": "bin.dat",
-        "STATUS_FLAG_FOR_OPEN_STATEMENTS": "NEW",
-    }
+    from . import legacy
 
     try:
-        with Path.open(startfile) as f:
-            line = f.readline()
-            plname = f.readline().split()[0]
-            tpname = f.readline().split()[0]
-    except Exception:
-        plname = "pl.in"
-        tpname = "tp.in"
-    param["PL_IN"] = plname
-    param["TP_IN"] = tpname
-
-    # Read param.in file
-    if verbose:
-        print(f"Reading Swift file {param_file_name}")
-    try:
-        with Path.open(param_file_name) as f:
-            line = f.readline().split()
-            for i, tok in enumerate(line):
-                line[i] = tok
-            param["T0"] = _real2float(line[0])
-            param["TSTOP"] = _real2float(line[1])
-            param["DT"] = _real2float(line[2])
-            line = f.readline().split()
-            for i, tok in enumerate(line):
-                line[i] = tok
-            param["DTOUT"] = _real2float(line[0])
-            param["DTDUMP"] = _real2float(line[1])
-            line = f.readline().split()
-            param["L1"] = line[0].upper()
-            param["L2"] = line[1].upper()
-            param["L3"] = line[2].upper()
-            param["L4"] = line[3].upper()
-            param["L5"] = line[4].upper()
-            param["L6"] = line[5].upper()
-            if param["L2"] == "T":
-                line = f.readline().split()
-                for i, tok in enumerate(line):
-                    line[i] = tok
-                param["RMIN"] = _real2float(line[0])
-                param["RMAX"] = _real2float(line[1])
-                param["RMAXU"] = _real2float(line[2])
-                param["QMIN"] = _real2float(line[3])
-                param["LCLOSE"] = line[4].upper()
-            param["BINARY_OUTPUTFILE"] = f.readline().strip()
-            param["STATUS_FLAG_FOR_OPEN_STATEMENTS"] = f.readline().strip().upper()
+        return legacy.read_swift_param(param_file_name, startfile=startfile, simdir=simdir, verbose=verbose)
     except OSError:
-        print(f"{param_file_name} not found.")
+        if verbose:
+            print(f"{param_file_name} not found.")
+        return {}
 
-    return param
 
-
-def write_swift_param(param: dict, param_file_name: os.PathLike) -> None:
+def write_swift_param(param: dict, param_file_name: os.PathLike | str) -> None:
     """
     Writes a Swift param.in file.
 
@@ -492,25 +374,26 @@ def write_swift_param(param: dict, param_file_name: os.PathLike) -> None:
     ----------
     param : dictionary
         The entries in the user parameter file
-    param_file_name : PathLike
+    param_file_name : PathLike or str
         File name of the input parameter file
 
     Returns
     -------
     None
     """
-    outfile = Path.open(param_file_name, "w")
-    print(param["T0"], param["TSTOP"], param["DT"], file=outfile)
-    print(param["DTOUT"], param["DTDUMP"], file=outfile)
-    print(param["L1"], param["L2"], param["L3"], param["L4"], param["L5"], param["L6"], file=outfile)
-    print(param["RMIN"], param["RMAX"], param["RMAXU"], param["QMIN"], param["LCLOSE"], file=outfile)
-    print(param["BINARY_OUTPUTFILE"], file=outfile)
-    print(param["STATUS_FLAG_FOR_OPEN_STATEMENTS"], file=outfile)
-    outfile.close()
+    with Path(param_file_name).open("w", encoding="utf-8") as outfile:
+        print(param["T0"], param["TSTOP"], param["DT"], file=outfile)
+        print(param["DTOUT"], param["DTDUMP"], file=outfile)
+        print(param["L1"], param["L2"], param["L3"], param["L4"], param["L5"], param["L6"], file=outfile)
+        if str(param.get("L2", "F")).upper() == "T":
+            print(param["RMIN"], param["RMAX"], param["RMAXU"], param["QMIN"], param["LCLOSE"], file=outfile)
+        if str(param.get("L5", "F")).upper() == "T" or str(param.get("L6", "F")).upper() == "T":
+            print(param["BINARY_OUTPUTFILE"], file=outfile)
+        print(param["STATUS_FLAG_FOR_OPEN_STATEMENTS"], file=outfile)
     return
 
 
-def write_labeled_param(param: dict, param_file_name: os.PathLike) -> None:
+def write_labeled_param(param: dict, param_file_name: os.PathLike | str) -> None:
     """
     Writes a Swifter/Swiftest param.in file.
 
@@ -518,7 +401,7 @@ def write_labeled_param(param: dict, param_file_name: os.PathLike) -> None:
     ----------
     param : dictionary
         The entries in the user parameter file
-    param_file_name : PathLike
+    param_file_name : PathLike or str
         File name of the input parameter file
 
     Returns
@@ -529,29 +412,28 @@ def write_labeled_param(param: dict, param_file_name: os.PathLike) -> None:
     -----
     Using str(val) instead of f-strings prevents np.longdouble from being cast as float before printing.
     """
-    outfile = Path.open(param_file_name, "w")
-    ptmp = param.copy()
-    # Print the list of key/value pairs in the preferred order
-    for key in param_keys:
-        val = ptmp.pop(key, None)
+    with Path(param_file_name).open("w", encoding="utf-8") as outfile:
+        ptmp = param.copy()
+        # Print the list of key/value pairs in the preferred order
+        for key in param_keys:
+            val = ptmp.pop(key, None)
+            if val is not None:
+                if type(val) is bool:
+                    print(f"{key:<32} {_bool2yesno(val)}", file=outfile)
+                else:
+                    print(f"{key:<32} " + str(val), file=outfile)
+        val = ptmp.pop("SEED", None)
         if val is not None:
-            if type(val) is bool:
-                print(f"{key:<32} {_bool2yesno(val)}", file=outfile)
-            else:
-                print(f"{key:<32} " + str(val), file=outfile)
-    val = ptmp.pop("SEED", None)
-    if val is not None:
-        seed_str = f"{val.size} " + " ".join(map(str, val))
-        print(f"{'SEED':<32} {seed_str}", file=outfile)
+            seed_str = f"{val.size} " + " ".join(map(str, val))
+            print(f"{'SEED':<32} {seed_str}", file=outfile)
 
-    # Print the remaining key/value pairs in whatever order
-    for key, val in ptmp.items():
-        if val != "":
-            if type(val) is bool:
-                print(f"{key:<32} {_bool2yesno(val)}", file=outfile)
-            else:
-                print(f"{key:<32} " + str(val), file=outfile)
-    outfile.close()
+        # Print the remaining key/value pairs in whatever order
+        for key, val in ptmp.items():
+            if val != "":
+                if type(val) is bool:
+                    print(f"{key:<32} {_bool2yesno(val)}", file=outfile)
+                else:
+                    print(f"{key:<32} " + str(val), file=outfile)
     return
 
 
@@ -1213,538 +1095,339 @@ def swifter_xr2infile(ds: SwiftestDataset, param: dict, simdir: os.PathLike = os
 
 
 def swift2swifter(
-    swift_param: dict, plname: os.PathLike = "", tpname: os.PathLike = "", conversion_questions: dict | None = None
+    swift_param: dict,
+    plname: os.PathLike | str = "",
+    tpname: os.PathLike | str = "",
+    conversion_questions: dict | None = None,
+    simdir: os.PathLike | str | None = None,
+    verbose: bool = True,
 ) -> dict:
     """
-    Converts from a Swift run to a Swifter run.
+    Converts a Swift parameter dictionary and input files to Swifter format (non-interactive).
 
     Parameters
     ----------
-    swift_param : dictionary
-       Swift input parameters.
-    plname : string
-        Name of massive body input file
-    tpname : string
-        Name of test particle input file
-    conversion_questions : dictronary
-        Dictionary of additional parameters required to convert between formats
+    swift_param : dict
+        Swift input parameters.
+    plname : path-like or str, optional
+        Output filename for the Swifter massive body file (default ``"pl.swifter.in"``).
+    tpname : path-like or str, optional
+        Output filename for the Swifter test particle file (default ``"tp.swifter.in"``).
+    conversion_questions : dict, optional
+        Optional conversion overrides (``RHILL``, ``DOUBLE``, ``OUT_FORM``, ``CHK_QMIN_COORD``,
+        ``CHK_QMIN_RANGE``, ``ENC_OUT``, ``EXTRA_FORCE``, ``BIG_DISCARD``).
+    simdir : path-like or str, optional
+        Directory containing the Swift input files (defaults to current working directory). Relative
+        ``plname`` and ``tpname`` are written into this directory.
+    verbose : bool, default True
+        Print the files being converted.
 
     Returns
     -------
-    swifter_param : A set of input files for a new Swifter run
+    swifter_param : dict
+        Converted Swifter parameter dictionary.
     """
-    if conversion_questions is None:
-        conversion_questions = {}
-    swifter_param = {}
-    intxt = conversion_questions.get("RHILL")
-    if not intxt:
-        intxt = input("Is this a SyMBA input file with RHILL values in pl.in? (y/N)> ")
-    if intxt.upper() == "Y":
-        isSyMBA = True
-        swifter_param["RHILL_PRESENT"] = True
-    else:
-        isSyMBA = False
-        swifter_param["RHILL_PRESENT"] = False
+    from . import legacy
 
-    isDouble = conversion_questions.get("DOUBLE")
-    if not isDouble:
-        print("Use single precision or double precision for real outputs?")
-        print(" 1) Single (real*4)")
-        print("*2) Double (real*8)")
-        intxt = input("> ")
-        if intxt == "1":
-            isDouble = False
-        else:
-            isDouble = True
+    cq = dict(conversion_questions) if conversion_questions is not None else {}
+    sdir = Path(simdir) if simdir is not None else Path.cwd()
 
-    # Convert the parameter file values
-    swifter_param["T0"] = swift_param["T0"]
-    swifter_param["TSTOP"] = swift_param["TSTOP"]
-    swifter_param["DT"] = swift_param["DT"]
-    swifter_param["ISTEP_OUT"] = int(swift_param["DTOUT"] / swift_param["DT"])
-    swifter_param["ISTEP_DUMP"] = int(swift_param["DTDUMP"] / swift_param["DT"])
-    swifter_param["BIN_OUT"] = swift_param["BINARY_OUTPUTFILE"]
-    swifter_param["OUT_STAT"] = swift_param["STATUS_FLAG_FOR_OPEN_STATEMENTS"]
+    pl_src = Path(swift_param.get("PL_IN", "pl.in"))
+    if not pl_src.is_absolute():
+        pl_src = sdir / pl_src
+    tp_src = Path(swift_param.get("TP_IN", "tp.in"))
+    if not tp_src.is_absolute():
+        tp_src = sdir / tp_src
 
-    if swift_param["L5"] == "T":
-        swifter_param["OUT_FORM"] = "EL"
-    else:
-        swifter_param["OUT_FORM"] = "XV"
+    has_j2j4 = str(swift_param.get("L1", "F")).upper() == "T"
+    lclose = str(swift_param.get("LCLOSE", "F")).upper() == "T"
 
-    if swift_param["LCLOSE"] == "T":
-        swifter_param["CHK_CLOSE"] = True
-    else:
-        swifter_param["CHK_CLOSE"] = False
+    rhill_override: bool | None = None
+    if "RHILL" in cq and cq["RHILL"] is not None:
+        rhill_override = legacy._fortran_bool(cq["RHILL"])
 
-    swifter_param["CHK_RMIN"] = swift_param["RMIN"]
-    swifter_param["CHK_RMAX"] = swift_param["RMAX"]
-    swifter_param["CHK_QMIN"] = swift_param["QMIN"]
-    if swift_param["QMIN"] != "-1":
-        swifter_param["CHK_QMIN_COORD"] = conversion_questions.get("CHK_QMIN_COORD")
-        if not swifter_param["CHK_QMIN_COORD"]:
-            print("CHK_QMIN_COORD value:")
-            print("*1) HELIO")
-            print(" 2) BARY")
-            intxt = input("> ")
-            if intxt == "2":
-                swifter_param["CHK_QMIN_COORD"] = "BARY"
+    cb, pl, detected_rhill = legacy.read_swift_pl(
+        pl_src,
+        has_j2j4=has_j2j4,
+        lclose=lclose,
+        rhill_present=rhill_override,
+    )
+
+    is_double = True if "DOUBLE" not in cq else legacy._fortran_bool(cq["DOUBLE"])
+    dt = float(swift_param["DT"])
+    dtout = float(swift_param.get("DTOUT", dt))
+    dtdump = float(swift_param.get("DTDUMP", dtout))
+
+    swifter_param: dict[str, Any] = {
+        "! VERSION": "Swifter parameter file converted from Swift",
+        "T0": float(swift_param["T0"]),
+        "TSTOP": float(swift_param["TSTOP"]),
+        "DT": dt,
+        "ISTEP_OUT": max(1, round(dtout / dt)) if dt > 0 else 1,
+        "ISTEP_DUMP": max(1, round(dtdump / dt)) if dt > 0 else 1,
+        "IN_TYPE": "ASCII",
+        "BIN_OUT": swift_param.get("BINARY_OUTPUTFILE", "bin.dat"),
+        "OUT_TYPE": "REAL8" if is_double else "REAL4",
+        "OUT_FORM": str(cq.get("OUT_FORM", "XV")).upper(),
+        "OUT_STAT": str(swift_param.get("STATUS_FLAG_FOR_OPEN_STATEMENTS", "UNKNOWN")).upper(),
+        "J2": float(cb["j2rp2"]),
+        "J4": float(cb["j4rp4"]),
+        "CHK_CLOSE": lclose,
+        "CHK_RMIN": float(swift_param.get("RMIN", -1.0)),
+        "CHK_RMAX": float(swift_param.get("RMAX", -1.0)),
+        "CHK_EJECT": float(swift_param.get("RMAXU", -1.0)),
+        "CHK_QMIN": float(swift_param.get("QMIN", -1.0)),
+        "RHILL_PRESENT": detected_rhill,
+        "EXTRA_FORCE": legacy._fortran_bool(cq.get("EXTRA_FORCE", False)),
+        "BIG_DISCARD": legacy._fortran_bool(cq.get("BIG_DISCARD", False)),
+        "ENERGY": str(swift_param.get("L4", "F")).upper() == "T",
+    }
+
+    if swifter_param["CHK_QMIN"] > 0.0:
+        swifter_param["CHK_QMIN_COORD"] = str(cq.get("CHK_QMIN_COORD", "HELIO")).upper()
+        swifter_param["CHK_QMIN_RANGE"] = str(cq.get("CHK_QMIN_RANGE", f"{swifter_param['CHK_RMIN']} {swifter_param['CHK_EJECT']}"))
+    if cq.get("ENC_OUT"):
+        swifter_param["ENC_OUT"] = str(cq["ENC_OUT"])
+    if "GMTINY" in swift_param:
+        swifter_param["GMTINY"] = float(swift_param["GMTINY"])
+
+    pl_out_path = Path(plname) if plname else Path("pl.swifter.in")
+    if not pl_out_path.is_absolute():
+        pl_out_path = sdir / pl_out_path
+    swifter_param["PL_IN"] = pl_out_path.name if pl_out_path.parent == sdir else str(pl_out_path)
+    if verbose:
+        print(f"Converting PL file: {pl_src} -> {pl_out_path}")
+    npl = len(pl["id"])
+    with pl_out_path.open("w", encoding="utf-8") as plnew:
+        print(npl + 1, file=plnew)
+        print(1, cb["Gmass"], file=plnew)
+        print("0.0 0.0 0.0", file=plnew)
+        print("0.0 0.0 0.0", file=plnew)
+        for i in range(npl):
+            if detected_rhill:
+                print(i + 2, pl["Gmass"][i], pl["rhill"][i], file=plnew)
             else:
-                swifter_param["CHK_QMIN_COORD"] = "HELIO"
+                print(i + 2, pl["Gmass"][i], file=plnew)
+            if lclose:
+                print(pl["radius"][i], file=plnew)
+            print(pl["rh"][i, 0], pl["rh"][i, 1], pl["rh"][i, 2], file=plnew)
+            print(pl["vh"][i, 0], pl["vh"][i, 1], pl["vh"][i, 2], file=plnew)
 
-        swifter_param["CHK_QMIN_RANGE"] = conversion_questions.get("CHK_QMIN_RANGE")
-        if not swifter_param["CHK_QMIN_RANGE"]:
-            alo = input(f"Lower bound on CHK_QMIN_RANGE [{swift_param['RMIN']}]: ")
-            if alo == "":
-                alo = swift_param["RMIN"]
-            ahi = input(f"Upper bound on CHK_QMIN_RANGE: [{swift_param['RMAXU']}]: ")
-            if ahi == "":
-                ahi = swift_param["RMAXU"]
-            swifter_param["CHK_QMIN_RANGE"] = f"{alo} {ahi}"
-
-    swifter_param["ENC_OUT"] = conversion_questions.get("ENC_OUT")
-    if not swifter_param["ENC_OUT"]:
-        swifter_param["ENC_OUT"] = input("ENC_OUT: Encounter file name: [enc.dat]> ")
-        if swifter_param["ENC_OUT"] == "":
-            swifter_param["ENC_OUT"] = "enc.dat"
-
-    intxt = conversion_questions.get("EXTRA_FORCE")
-    if not intxt:
-        intxt = input("EXTRA_FORCE: Use additional user-specified force routines? (y/N)> ")
-    if intxt.upper() == "Y":
-        swifter_param["EXTRA_FORCE"] = True
+    tp_out_path = Path(tpname) if tpname else Path("tp.swifter.in")
+    if not tp_out_path.is_absolute():
+        tp_out_path = sdir / tp_out_path
+    swifter_param["TP_IN"] = tp_out_path.name if tp_out_path.parent == sdir else str(tp_out_path)
+    if verbose:
+        print(f"Converting TP file: {tp_src} -> {tp_out_path}")
+    if tp_src.is_file():
+        tp = legacy.read_swift_tp(tp_src, id_offset=npl + 1)
     else:
-        swifter_param["EXTRA_FORCE"] = False
-
-    intxt = conversion_questions.get("BIG_DISCARD")
-    if not intxt:
-        intxt = input("BIG_DISCARD: include data for all bodies > GMTINY for each discard record? (y/N)> ")
-    if intxt.upper() == "Y":
-        swifter_param["BIG_DISCARD"] = True
-    else:
-        swifter_param["BIG_DISCARD"] = False
-
-    # Convert the PL file
-    if plname == "":
-        plname = input("PL_IN: Name of new planet input file: [pl.swifter.in]> ")
-        if plname == "":
-            plname = "pl.swifter.in"
-    swifter_param["PL_IN"] = plname
-    try:
-        plnew = Path.open(swifter_param["PL_IN"], "w")
-    except OSError:
-        print(f"Cannot write to file {swifter_param['PL_IN']}")
-        return swift_param
-
-    print(f"Converting PL file: {swift_param['PL_IN']} -> {swifter_param['PL_IN']}")
-    try:
-        with Path.open(swift_param["PL_IN"]) as plold:
-            line = plold.readline()
-            i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-            npl = int(i_list[0])
-            print(npl, file=plnew)
-            line = plold.readline()
-            i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-            GMcb = _real2float(i_list[0])
-            if swift_param["L1"] == "T":
-                swifter_param["J2"] = _real2float(i_list[1])
-                swifter_param["J4"] = _real2float(i_list[2])
-            else:
-                swifter_param["J2"] = 0.0
-                swifter_param["J4"] = 0.0
-            print(1, GMcb, file=plnew)
-            print(0.0, 0.0, 0.0, file=plnew)
-            print(0.0, 0.0, 0.0, file=plnew)
-            line = plold.readline()  # Ignore the two zero vector lines
-            line = plold.readline()
-            for n in range(1, npl):  # Loop over planets
-                line = plold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                GMpl = _real2float(i_list[0])
-                if isSyMBA:
-                    rhill = _real2float(i_list[1])
-                    if swift_param["LCLOSE"] == "T":
-                        plrad = _real2float(i_list[2])
-                else:
-                    if swift_param["LCLOSE"] == "T":
-                        plrad = _real2float(i_list[1])
-                if swifter_param["RHILL_PRESENT"]:
-                    print(n + 1, GMpl, rhill, file=plnew)
-                else:
-                    print(n + 1, GMpl, file=plnew)
-                if swifter_param["CHK_CLOSE"]:
-                    print(plrad, file=plnew)
-                line = plold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                rh = _real2float(i_list[0])
-                yh = _real2float(i_list[1])
-                zh = _real2float(i_list[2])
-                print(rh, yh, zh, file=plnew)
-                line = plold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                vhx = _real2float(i_list[0])
-                vhy = _real2float(i_list[1])
-                vhz = _real2float(i_list[2])
-                print(vhx, vhy, vhz, file=plnew)
-        plnew.close()
-        plold.close()
-    except OSError:
-        print("Error converting PL file")
-
-    # Convert the TP file
-    if tpname == "":
-        tpname = input("TP_IN: Name of new test particle input file: [tp.swifter.in]> ")
-        if tpname == "":
-            tpname = "tp.swifter.in"
-    swifter_param["TP_IN"] = tpname
-
-    try:
-        tpnew = Path.open(swifter_param["TP_IN"], "w")
-    except OSError:
-        print(f"Cannot write to file {swifter_param['TP_IN']}")
-
-    print(f"Converting TP file: {swift_param['TP_IN']} -> {swifter_param['TP_IN']}")
-    try:
-        print(f"Writing out new TP file: {swifter_param['TP_IN']}")
-        with Path.open(swift_param["TP_IN"]) as tpold:
-            line = tpold.readline()
-            i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-            ntp = int(i_list[0])
-            print(ntp, file=tpnew)
-            for n in range(0, ntp):  # Loop over test particles
-                print(npl + n + 1, file=tpnew)
-                line = tpold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                rh = _real2float(i_list[0])
-                yh = _real2float(i_list[1])
-                zh = _real2float(i_list[2])
-                print(rh, yh, zh, file=tpnew)
-                line = tpold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                vhx = _real2float(i_list[0])
-                vhy = _real2float(i_list[1])
-                vhz = _real2float(i_list[2])
-                print(vhx, vhy, vhz, file=tpnew)
-                # Ignore STAT lines
-                line = tpold.readline()
-                line = tpold.readline()
-    except OSError:
-        print("Error converting TP file")
-    swifter_param["! VERSION"] = "Swifter parameter file converted from Swift"
+        tp = {"id": np.zeros(0, dtype=np.int32), "rh": np.zeros((0, 3)), "vh": np.zeros((0, 3))}
+    with tp_out_path.open("w", encoding="utf-8") as tpnew:
+        ntp = len(tp["id"])
+        print(ntp, file=tpnew)
+        for i in range(ntp):
+            print(int(tp["id"][i]), file=tpnew)
+            print(tp["rh"][i, 0], tp["rh"][i, 1], tp["rh"][i, 2], file=tpnew)
+            print(tp["vh"][i, 0], tp["vh"][i, 1], tp["vh"][i, 2], file=tpnew)
 
     return swifter_param
 
 
+def _legacy_inputs_to_swiftest(
+    codename: Literal["Swift", "Swifter"],
+    legacy_param: dict,
+    plname: os.PathLike | str,
+    tpname: os.PathLike | str,
+    cbname: os.PathLike | str,
+    conversion_questions: dict | None,
+    simdir: os.PathLike | str | None,
+    in_type: str,
+    output_dir: os.PathLike | str | None,
+    verbose: bool,
+) -> dict:
+    """Shared implementation of :func:`swifter2swiftest` and :func:`swift2swiftest`."""
+    from . import legacy
+
+    cq = dict(conversion_questions) if conversion_questions is not None else {}
+    sdir = Path(simdir) if simdir is not None else Path.cwd()
+    odir = Path(output_dir) if output_dir is not None else sdir
+    odir.mkdir(parents=True, exist_ok=True)
+
+    def _in_odir(name: os.PathLike | str, default: str) -> Path:
+        path = Path(name) if name else Path(default)
+        return path if path.is_absolute() else odir / path
+
+    eff_in_type = str(cq.get("IN_TYPE", in_type)).upper()
+    cb_rad_override = float(cq["CBRAD"]) if cq.get("CBRAD") not in (None, "") else None
+    cb_label = str(cq.get("CNAME") or "Central Body")
+    gmtiny_raw = cq.get("GMTINY")
+    gmtiny_override = float(legacy._fortran_float(str(gmtiny_raw))) if gmtiny_raw not in (None, "") else None
+
+    init_frame, eff_rhill = legacy.load_legacy_initial_conditions(
+        sdir,
+        codename=codename,
+        legacy_param=legacy_param,
+        cb_radius=cb_rad_override,
+    )
+
+    swiftest_param, eff_integrator, _ = legacy.build_swiftest_param_from_legacy(
+        codename,
+        legacy_param,
+        cb_gmass=init_frame.cb_gmass,
+        integrator=cq.get("INTEGRATOR"),
+        gmtiny=gmtiny_override,
+        units=cq.get("UNITS"),
+        MU2KG=cq.get("MU2KG"),
+        DU2M=cq.get("DU2M"),
+        TU2S=cq.get("TU2S"),
+        rhill_present=eff_rhill,
+    )
+
+    if eff_in_type == "ASCII":
+        cb_path = _in_odir(cbname, "cb.swiftest.in")
+        pl_path = _in_odir(plname, "pl.swiftest.in")
+        tp_path = _in_odir(tpname, "tp.swiftest.in")
+        if verbose:
+            print(f"Writing Swiftest ASCII inputs {cb_path.name}, {pl_path.name}, {tp_path.name} in {odir}")
+        swiftest_param["IN_TYPE"] = "ASCII"
+        swiftest_param.pop("NC_IN", None)
+        swiftest_param["CB_IN"] = cb_path.name if cb_path.parent == odir else str(cb_path)
+        swiftest_param["PL_IN"] = pl_path.name if pl_path.parent == odir else str(pl_path)
+        swiftest_param["TP_IN"] = tp_path.name if tp_path.parent == odir else str(tp_path)
+
+        lrot = bool(swiftest_param.get("ROTATION", False))
+        lclose = bool(swiftest_param.get("CHK_CLOSE", False))
+
+        with cb_path.open("w", encoding="utf-8") as cbnew:
+            print(cb_label.replace(" ", "_"), file=cbnew)
+            print(init_frame.cb_gmass, file=cbnew)
+            print(init_frame.cb_radius, file=cbnew)
+            print(init_frame.j2rp2, file=cbnew)
+            print(init_frame.j4rp4, file=cbnew)
+            if lrot:
+                print("0.4 0.4 0.4", file=cbnew)
+                print("0.0 0.0 0.0", file=cbnew)
+
+        npl = len(init_frame.pl_id)
+        with pl_path.open("w", encoding="utf-8") as plnew:
+            print(npl, file=plnew)
+            for i in range(npl):
+                pid = int(init_frame.pl_id[i])
+                if eff_rhill:
+                    print(f"PL{pid:04d}", init_frame.pl_gmass[i], init_frame.pl_rhill[i], file=plnew)
+                else:
+                    print(f"PL{pid:04d}", init_frame.pl_gmass[i], file=plnew)
+                if lclose:
+                    print(init_frame.pl_radius[i], file=plnew)
+                print(init_frame.pl_rh[i, 0], init_frame.pl_rh[i, 1], init_frame.pl_rh[i, 2], file=plnew)
+                print(init_frame.pl_vh[i, 0], init_frame.pl_vh[i, 1], init_frame.pl_vh[i, 2], file=plnew)
+                if lrot:
+                    print("0.4 0.4 0.4", file=plnew)
+                    print("0.0 0.0 0.0", file=plnew)
+
+        ntp = len(init_frame.tp_id)
+        with tp_path.open("w", encoding="utf-8") as tpnew:
+            print(ntp, file=tpnew)
+            for i in range(ntp):
+                tid = int(init_frame.tp_id[i])
+                print(f"TP{tid:05d}", file=tpnew)
+                print(init_frame.tp_rh[i, 0], init_frame.tp_rh[i, 1], init_frame.tp_rh[i, 2], file=tpnew)
+                print(init_frame.tp_vh[i, 0], init_frame.tp_vh[i, 1], init_frame.tp_vh[i, 2], file=tpnew)
+    else:
+        if verbose:
+            print(f"Writing Swiftest Arrow IPC initial conditions {odir / swiftest_param['NC_IN']}")
+        legacy.write_legacy_frames_to_arrow(
+            odir / swiftest_param["NC_IN"],
+            [init_frame],
+            param={**swiftest_param, "INTEGRATOR": eff_integrator},
+            migrated_from=codename.lower(),
+            cb_name=cb_label,
+            out_type="ARROW_DOUBLE",
+            out_form="XV",
+        )
+
+    return swiftest_param
+
+
 def swifter2swiftest(
     swifter_param: dict,
-    plname: os.PathLike = "",
-    tpname: os.PathLike = "",
-    cbname: os.PathLike = "",
+    plname: os.PathLike | str = "",
+    tpname: os.PathLike | str = "",
+    cbname: os.PathLike | str = "",
     conversion_questions: dict | None = None,
+    simdir: os.PathLike | str | None = None,
+    in_type: Literal["ARROW", "ASCII"] = "ARROW",
+    output_dir: os.PathLike | str | None = None,
+    verbose: bool = True,
 ) -> dict:
     """
-    Converts from a Swifter run to a Swiftest run.
+    Converts a Swifter parameter dictionary and input files into Swiftest format (non-interactive).
+
+    By default writes modern Arrow IPC initial conditions (``init_cond.swiftest``). When
+    ``in_type="ASCII"``, writes Swiftest-compatible ASCII central body, massive body, and test particle
+    files (``cb.swiftest.in``, ``pl.swiftest.in``, ``tp.swiftest.in`` unless named otherwise).
 
     Parameters
     ----------
-    swifter_param : dictionary
-       Swifter input parameters.
-    plname : string
-        Name of massive body input file
-    tpname : string
-        Name of test particle input file
-    cbname : string
-        Name of central body input file
-    conversion_questions : dictronary
-        Dictionary of additional parameters required to convert between formats
+    swifter_param : dict
+        Swifter input parameters.
+    plname : path-like or str, optional
+        Output filename for the Swiftest ASCII massive body file (only used when ``in_type="ASCII"``).
+    tpname : path-like or str, optional
+        Output filename for the Swiftest ASCII test particle file (only used when ``in_type="ASCII"``).
+    cbname : path-like or str, optional
+        Output filename for the Swiftest ASCII central body file (only used when ``in_type="ASCII"``).
+    conversion_questions : dict, optional
+        Optional overrides (``UNITS``, ``MU2KG``, ``DU2M``, ``TU2S``, ``CBRAD``, ``CNAME``,
+        ``GMTINY``, ``INTEGRATOR``, ``IN_TYPE``).
+    simdir : path-like or str, optional
+        Directory containing the Swifter input files (defaults to current working directory).
+    in_type : {"ARROW", "ASCII"}, default "ARROW"
+        Target Swiftest initial condition format.
+    output_dir : path-like or str, optional
+        Directory where Swiftest initial conditions are written (defaults to ``simdir``). Relative
+        ``cbname``, ``plname`` and ``tpname`` are written into this directory.
+    verbose : bool, default True
+        Print the files being converted.
 
     Returns
     -------
-    swiftest_param : A set of input files for a new Swiftest run
+    swiftest_param : dict
+        Converted Swiftest parameter dictionary.
     """
-    if conversion_questions is None:
-        conversion_questions = {}
-    swiftest_param = swifter_param.copy()
-    # Pull additional feature status from the conversion_questions dictionary
-
-    for key in newfeaturelist:
-        swiftest_param[key] = conversion_questions.get(key, "NO")
-    # Convert the PL file
-    if plname == "":
-        plname = input("PL_IN: Name of new planet input file: [pl.swiftest.in]> ")
-        if plname == "":
-            plname = "pl.swiftest.in"
-    swiftest_param["PL_IN"] = plname
-
-    try:
-        plnew = Path.open(swiftest_param["PL_IN"], "w")
-    except OSError:
-        print(f"Cannot write to file {swiftest_param['PL_IN']}")
-        return swifter_param
-
-    print(f"Converting PL file: {swifter_param['PL_IN']} -> {swiftest_param['PL_IN']}")
-    try:
-        with Path.open(swifter_param["PL_IN"]) as plold:
-            line = plold.readline()
-            line = line.split("!")[0]  # Ignore comments
-            i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-            npl = int(i_list[0])
-            print(npl - 1, file=plnew)
-            line = plold.readline()
-            i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-            GMcb = _real2float(i_list[1])  # Store central body GM for later
-            line = plold.readline()  # Ignore the two zero vector lines
-            line = plold.readline()
-            for _ in range(1, npl):  # Loop over planets
-                line = plold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                idnum = int(i_list[0])
-                GMpl = _real2float(i_list[1])
-                if swifter_param["RHILL_PRESENT"]:
-                    rhill = _real2float(i_list[2])
-                    print(idnum, GMpl, rhill, file=plnew)
-                else:
-                    print(idnum, GMpl, file=plnew)
-                if swifter_param["CHK_CLOSE"]:
-                    line = plold.readline()
-                    i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                    plrad = _real2float(i_list[0])
-                    print(plrad, file=plnew)
-                line = plold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                rh = _real2float(i_list[0])
-                yh = _real2float(i_list[1])
-                zh = _real2float(i_list[2])
-                print(rh, yh, zh, file=plnew)
-                line = plold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                vhx = _real2float(i_list[0])
-                vhy = _real2float(i_list[1])
-                vhz = _real2float(i_list[2])
-                print(vhx, vhy, vhz, file=plnew)
-        plnew.close()
-        plold.close()
-    except OSError:
-        print("Error converting PL file")
-
-    # Convert the TP file
-    if tpname == "":
-        tpname = input("TP_IN: Name of new planet input file: [tp.swiftest.in]> ")
-        if tpname == "":
-            tpname = "tp.swiftest.in"
-    swiftest_param["TP_IN"] = tpname
-
-    try:
-        tpnew = Path.open(swiftest_param["TP_IN"], "w")
-    except OSError:
-        print(f"Cannot write to file {swiftest_param['TP_IN']}")
-        return swifter_param
-
-    print(f"Converting TP file: {swifter_param['TP_IN']} -> {swiftest_param['TP_IN']}")
-    try:
-        print(f"Writing out new TP file: {swiftest_param['TP_IN']}")
-        with Path.open(swifter_param["TP_IN"]) as tpold:
-            line = tpold.readline()
-            line = line.split("!")[0]  # Ignore comments
-            i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-            ntp = int(i_list[0])
-            print(ntp, file=tpnew)
-            for _ in range(0, ntp):  # Loop over test particles
-                line = tpold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                name = int(i_list[0])
-                print(name, file=tpnew)
-                line = tpold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                rh = _real2float(i_list[0])
-                yh = _real2float(i_list[1])
-                zh = _real2float(i_list[2])
-                print(rh, yh, zh, file=tpnew)
-                line = tpold.readline()
-                i_list = [i for i in re.split("  +|\t", line) if i.strip()]
-                vhx = _real2float(i_list[0])
-                vhy = _real2float(i_list[1])
-                vhz = _real2float(i_list[2])
-                print(vhx, vhy, vhz, file=tpnew)
-
-        tpold.close()
-        tpnew.close()
-    except OSError:
-        print("Error converting TP file")
-
-    # Create the CB file
-    if cbname == "":
-        cbname = input("CB_IN: Name of new planet input file: [cb.swiftest.in]> ")
-        if cbname == "":
-            cbname = "cb.swiftest.in"
-    swiftest_param["CB_IN"] = cbname
-
-    unit_system = conversion_questions.get("UNITS", "")
-    unit_type = 5
-    if not unit_system:
-        print(f"\nCentral body G*M = {GMcb}\n")
-        print("Select the unit system to use:")
-        print("1) MSun-AU-year")
-        print("2) MSun-AU-day")
-        print("3) SI: kg-m-s")
-        print("4) CGS: g-cm-s")
-        print("5) Set units manually")
-        inval = input("> ")
-        try:
-            unit_type = int(inval)
-        except ValueError:
-            goodval = False
-        else:
-            goodval = unit_type > 0 and unit_type < 6
-        if not goodval:
-            print(f"{inval} is not a valid menu option")
-            sys.exit(-1)
-    if unit_type == 1 or unit_system.upper() == "MSUN-AU-YEAR":
-        print("Unit system is MSun-AU-year")
-        swiftest_param["MU2KG"] = MSun
-        swiftest_param["DU2M"] = AU2M
-        swiftest_param["TU2S"] = YR2S
-    elif unit_type == 2 or unit_system.upper() == "MSUN-AU-DAY":
-        print("Unit system is MSun-AU-day")
-        swiftest_param["MU2KG"] = MSun
-        swiftest_param["DU2M"] = AU2M
-        swiftest_param["TU2S"] = np.longdouble(JD2S)
-    elif unit_type == 3 or unit_system.upper() == "SI":
-        print("Unit system is SI: kg-m-s")
-        swiftest_param["MU2KG"] = np.longdouble(1.0)
-        swiftest_param["DU2M"] = np.longdouble(1.0)
-        swiftest_param["TU2S"] = np.longdouble(1.0)
-    elif unit_type == 4 or unit_system.upper() == "CGS":
-        print("Unit system is CGS: g-cm-s")
-        swiftest_param["MU2KG"] = np.longdouble(1e-3)
-        swiftest_param["DU2M"] = np.longdouble(1.0e-2)
-        swiftest_param["TU2S"] = np.longdouble(1.0)
-    elif unit_type == 5:
-        print("User-defined units.")
-        print("Define each unit (mass, distance, and time) by its corresponding SI value.")
-        swiftest_param["MU2KG"] = np.longdouble(input("Mass value in kilograms: "))
-        swiftest_param["DU2M"] = np.longdouble(input("Distance value in meters: "))
-        swiftest_param["TU2S"] = np.longdouble(input("Time unit in seconds: "))
-    GU = GC / (swiftest_param["DU2M"] ** 3 / (swiftest_param["MU2KG"] * swiftest_param["TU2S"] ** 2))
-    print(f"Central body mass: {GMcb / GU} MU ({(GMcb / GU) * swiftest_param['MU2KG']} kg)")
-
-    cbrad = conversion_questions.get("CBRAD")
-    if not cbrad:
-        print("Set central body radius:")
-        print(f"1) Use Swifter parameter value of CHK_RMIN = {swifter_param['CHK_RMIN']}")
-        print("2) Set value manually")
-        inval = input("> ")
-        try:
-            cbrad_type = int(inval)
-        except ValueError:
-            goodval = False
-        else:
-            goodval = cbrad_type > 0 and cbrad_type < 3
-        if not goodval:
-            print(f"{inval} is not a valid menu option")
-            sys.exit(-1)
-        if cbrad_type == 1:
-            cbrad = swifter_param["CHK_RMIN"]
-        elif cbrad_type == 2:
-            cbrad = input("Enter radius of central body in simulation Distance Units: ")
-            cbrad = _real2float(cbrad.strip())
-    cbname = conversion_questions.get("CNAME")
-    if not cbname:
-        print("Set central body name:")
-        cbname = input("> ")
-
-    print(f"Writing out new CB file: {swiftest_param['CB_IN']}")
-    # Write out new central body file
-    try:
-        cbnew = Path.open(swiftest_param["CB_IN"], "w")
-        print(cbname, file=cbnew)
-        print(GMcb, file=cbnew)
-        print(cbrad, file=cbnew)
-        print(swifter_param["J2"], file=cbnew)
-        print(swifter_param["J4"], file=cbnew)
-        cbnew.close()
-    except OSError:
-        print(f"Cannot write to file {swiftest_param['CB_IN']}")
-        return swifter_param
-
-    GMTINY = conversion_questions.get("GMTINY")
-    if not GMTINY:
-        GMTINY = input("Value of GMTINY if this is a SyMBA simulation (enter nothing if this is not a SyMBA parameter file)> ")
-    if GMTINY != "" and _real2float(GMTINY.strip()) > 0:
-        swiftest_param["GMTINY"] = _real2float(GMTINY.strip())
-
-    # Remove the unneeded parameters
-    if "C" in swiftest_param:
-        swiftest_param["GR"] = True
-        swiftest_param.pop("C", None)
-    swiftest_param.pop("J2", None)
-    swiftest_param.pop("J4", None)
-    swiftest_param["IN_FORM"] = "XV"
-
-    swiftest_param["DISCARD_OUT"] = conversion_questions.get("DISCARD_OUT", "")
-    if not swiftest_param["DISCARD_OUT"]:
-        swiftest_param["DISCARD_OUT"] = input("DISCARD_OUT: Discard file name: [discard.out]> ")
-        if swiftest_param["DISCARD_OUT"] == "":
-            swiftest_param["DISCARD_OUT"] = "discard.out"
-
-    swiftest_param["PARTICLE_OUT"] = conversion_questions.get("PARTICLE_OUT", "")
-    if not swiftest_param["PARTICLE_OUT"]:
-        swiftest_param["PARTICLE_OUT"] = input("PARTICLE_OUT: Particle info file name (Only used by SyMBA): []> ")
-
-    swiftest_param["! VERSION"] = "Swiftest parameter file converted from Swifter"
-    return swiftest_param
+    return _legacy_inputs_to_swiftest(
+        "Swifter", swifter_param, plname, tpname, cbname, conversion_questions, simdir, in_type, output_dir, verbose
+    )
 
 
 def swift2swiftest(
     swift_param: dict,
-    plname: os.PathLike = "",
-    tpname: os.PathLike = "",
-    cbname: os.PathLike = "",
+    plname: os.PathLike | str = "",
+    tpname: os.PathLike | str = "",
+    cbname: os.PathLike | str = "",
     conversion_questions: dict | None = None,
+    simdir: os.PathLike | str | None = None,
+    in_type: Literal["ARROW", "ASCII"] = "ARROW",
+    output_dir: os.PathLike | str | None = None,
+    verbose: bool = True,
 ) -> dict:
     """
-    Converts from a Swift run to a Swiftest run.
+    Converts a Swift parameter dictionary and input files into Swiftest format (non-interactive).
 
-    Parameters
-    ----------
-    swift_param : dictionary
-       Swift input parameters.
-    plname : string
-        Name of massive body input file
-    tpname : string
-        Name of test particle input file
-    cbname : string
-        Name of the central body input file
-    conversion_questions : dictronary
-        Dictionary of additional parameters required to convert between formats
+    Takes the same arguments as :func:`swifter2swiftest`, with ``swift_param`` as returned by
+    :func:`read_swift_param`. For SyMBA runs, ``GMTINY`` is taken from the ``mtiny`` value of the Swift start
+    file when :func:`read_swift_param` found one, unless overridden in ``conversion_questions``.
 
     Returns
     -------
-    swiftest_param : A set of input files for a new Swiftest run
+    swiftest_param : dict
+        Converted Swiftest parameter dictionary.
     """
-    if conversion_questions is None:
-        conversion_questions = {}
-    if plname == "":
-        plname = input("PL_IN: Name of new planet input file: [pl.swiftest.in]> ")
-        if plname == "":
-            plname = "pl.swiftest.in"
-
-    if tpname == "":
-        tpname = input("TP_IN: Name of new planet input file: [tp.swiftest.in]> ")
-        if tpname == "":
-            tpname = "tp.swiftest.in"
-
-    if cbname == "":
-        cbname = input("CB_IN: Name of new planet input file: [cb.swiftest.in]> ")
-        if cbname == "":
-            cbname = "cb.swiftest.in"
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        pltmpname = str(Path(tmpdir) / "pl.tmp")
-        tptmpname = str(Path(tmpdir) / "tp.tmp")
-
-        swifter_param = swift2swifter(swift_param, pltmpname, tptmpname, conversion_questions)
-        swiftest_param = swifter2swiftest(swifter_param, plname, tpname, cbname, conversion_questions)
-        swiftest_param["! VERSION"] = "Swiftest parameter file converted from Swift"
+    swiftest_param = _legacy_inputs_to_swiftest(
+        "Swift", swift_param, plname, tpname, cbname, conversion_questions, simdir, in_type, output_dir, verbose
+    )
+    swiftest_param["! VERSION"] = "Swiftest parameter file converted from Swift"
     return swiftest_param
 
 

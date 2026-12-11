@@ -59,7 +59,7 @@ IF(USE_SIMD AND NOT DEFINED MACHINE_CODE_VALUE)
 ENDIF()
 
 SET(_SWIFTEST_FLAGS_SIGNATURE "${CMAKE_BUILD_TYPE};${COMPILER_OPTIONS};${MACHINE_CODE_VALUE};${USE_OPENMP};${USE_SIMD}")
-IF("${_SWIFTEST_FLAGS_CONFIGURED}" STREQUAL "${_SWIFTEST_FLAGS_SIGNATURE}")
+IF("${_SWIFTEST_FLAGS_CONFIGURED}" STREQUAL "${_SWIFTEST_FLAGS_SIGNATURE}" AND DEFINED SIMDMATH_FLAGS)
     RETURN ()
 ENDIF()
 
@@ -658,6 +658,16 @@ IF (COMPILER_OPTIONS STREQUAL "Intel")
         SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
             Fortran "/fp:fast"       # Intel Windows
         )
+        # Pairwise gravity kernels: allow SIMD associative reductions while preserving IEEE-accurate division and sqrt.
+        SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+            Fortran "/fp:fast=1"
+        )
+        SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+            Fortran "/Qprec-div"
+        )
+        SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+            Fortran "/Qprec-sqrt"
+        )
     ELSE ()
         # Some subroutines require more strict floating point operation optimizations for repeatability
         SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
@@ -680,6 +690,16 @@ IF (COMPILER_OPTIONS STREQUAL "Intel")
         SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
             Fortran "-fp-model=fast"       # Intel Windows
         )
+        # Pairwise gravity kernels: allow SIMD associative reductions while preserving IEEE-accurate division and sqrt.
+        SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+            Fortran "-fp-model=fast=1"
+        )
+        SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+            Fortran "-prec-div"
+        )
+        SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+            Fortran "-prec-sqrt"
+        )
     ENDIF ()    
 ELSEIF (COMPILER_OPTIONS STREQUAL "GNU")
     # Some subroutines require more strict floating point operation optimizations for repeatability
@@ -694,12 +714,36 @@ ELSEIF (COMPILER_OPTIONS STREQUAL "GNU")
     SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
         Fortran "-ffast-math"    # GNU
     )
+    # Pairwise gravity kernels: allow SIMD vectorization of sqrt, merge, and associative reductions while
+    # preserving IEEE-exact division, sqrt, and NaN/Inf handling (no -freciprocal-math or -ffinite-math-only).
+    SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+        Fortran "-fno-signaling-nans"
+    )
+    SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+        Fortran "-fno-math-errno"
+    )
+    SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+        Fortran "-fno-trapping-math"
+    )
+    SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+        Fortran "-fno-signed-zeros"
+    )
+    SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+        Fortran "-fassociative-math"
+    )
+    SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+        Fortran "-fno-rounding-math"
+    )
 ELSEIF (COMPILER_OPTIONS STREQUAL "LLVMFlang")
     SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
         Fortran "-fno-fast-math"
     )
     SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
         Fortran "-ffast-math"
+    )
+    # LLVM Flang auto-vectorizes !$omp simd reductions cleanly even under -fno-fast-math, keeping IEEE div/sqrt.
+    SET_COMPILE_FLAG(SIMDMATH_FLAGS "${SIMDMATH_FLAGS}"
+        Fortran "-fno-fast-math"
     )
 ENDIF ()
 

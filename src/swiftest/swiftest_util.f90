@@ -156,12 +156,25 @@ contains
       call util_append(self%isperi, source%isperi, lsource_mask=lsource_mask)
       call util_append(self%peri, source%peri, lsource_mask=lsource_mask)
       call util_append(self%atp, source%atp, lsource_mask=lsource_mask)
-      call util_append(self%a, source%a, lsource_mask=lsource_mask)
-      call util_append(self%e, source%e, lsource_mask=lsource_mask)
-      call util_append(self%inc, source%inc, lsource_mask=lsource_mask)
-      call util_append(self%capom, source%capom, lsource_mask=lsource_mask)
-      call util_append(self%omega, source%omega, lsource_mask=lsource_mask)
-      call util_append(self%capm, source%capm, lsource_mask=lsource_mask)
+      ! Orbital elements are computed on demand (xv2el), so either object may lack them. Append them only when the
+      ! result covers every body: if the destination lacks them (and is not empty) or the source does, appending would
+      ! leave element arrays shorter than nbody, which the next sort/rearrange would overrun. In that case drop the
+      ! destination's elements; they are recomputed the next time they are needed.
+      if (allocated(source%a) .and. (allocated(self%a) .or. self%nbody == 0)) then
+         call util_append(self%a, source%a, lsource_mask=lsource_mask)
+         call util_append(self%e, source%e, lsource_mask=lsource_mask)
+         call util_append(self%inc, source%inc, lsource_mask=lsource_mask)
+         call util_append(self%capom, source%capom, lsource_mask=lsource_mask)
+         call util_append(self%omega, source%omega, lsource_mask=lsource_mask)
+         call util_append(self%capm, source%capm, lsource_mask=lsource_mask)
+      else
+         if (allocated(self%a)) deallocate(self%a)
+         if (allocated(self%e)) deallocate(self%e)
+         if (allocated(self%inc)) deallocate(self%inc)
+         if (allocated(self%capom)) deallocate(self%capom)
+         if (allocated(self%omega)) deallocate(self%omega)
+         if (allocated(self%capm)) deallocate(self%capm)
+      end if
 
       self%nbody = self%nbody + count(lsource_mask(:))
 

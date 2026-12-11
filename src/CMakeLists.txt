@@ -40,7 +40,6 @@ SET(STRICT_MATH_FILES
             ${SRC}/swiftest/swiftest_drift.f90    
             ${SRC}/swiftest/swiftest_gr.f90       
             ${SRC}/swiftest/swiftest_io.f90         
-            ${SRC}/swiftest/swiftest_kick.f90 
             ${SRC}/swiftest/swiftest_obl.f90    
             ${SRC}/swiftest/swiftest_orbel.f90
             ${SRC}/swiftest/swiftest_radiation.f90
@@ -94,6 +93,10 @@ SET(FAST_MATH_FILES
             ${SRC}/ringmoons/ringmoons_util.f90
 )
 
+SET(SIMD_MATH_FILES
+            ${SRC}/swiftest/swiftest_kick.f90
+)
+
 SET(COARRAY_FILES
             ${SRC}/coarray/coarray_module.f90
             ${SRC}/coarray/coarray_clone.f90
@@ -115,17 +118,18 @@ ELSE()
 ENDIF()
 
 # Combine all source files 
-set(SWIFTEST_src ${FAST_MATH_FILES} ${STRICT_MATH_FILES})
+set(SWIFTEST_src ${FAST_MATH_FILES} ${STRICT_MATH_FILES} ${SIMD_MATH_FILES})
 
 STRING(TOUPPER "${CMAKE_BUILD_TYPE}" BT)
 
 # Turn preprocessor on for all files
 SET_SOURCE_FILES_PROPERTIES(${SWIFTEST_src} ${DRIVER_src} PROPERTIES Fortran_PREPROCESS ON)
 
-#Set strict vs fast math flags
+#Set strict vs fast vs SIMD math flags
 IF(BT STREQUAL "RELEASE" OR BT STREQUAL "PROFILE")
    SET_PROPERTY(SOURCE ${STRICT_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${STRICTMATH_FLAGS}")
    SET_PROPERTY(SOURCE ${FAST_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${FASTMATH_FLAGS}")
+   SET_PROPERTY(SOURCE ${SIMD_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${SIMDMATH_FLAGS}")
 ENDIF()
 
 IF(BT STREQUAL "DEBUG")

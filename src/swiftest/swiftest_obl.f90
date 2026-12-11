@@ -211,10 +211,14 @@ contains
    end subroutine swiftest_obl_acc
 
 
-   module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system)
+   module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system, lreflex)
       !! author: David A. Minton
       !!
-      !! Compute the barycentric accelerations of massive bodies due to the oblateness of the central body
+      !! Add the accelerations of massive bodies due to the oblateness of the central body to pl%ah. When lreflex is
+      !! .true. (the default) the central body's reflex acceleration cb%aobl is subtracted, giving the acceleration
+      !! relative to the central body needed to kick heliocentric velocities (WHM, RMVS). Integrators that kick
+      !! barycentric velocities in democratic heliocentric coordinates (helio, SyMBA) must pass lreflex=.false.:
+      !! there the oblateness potential depends only on the heliocentric positions, so the kick is aobl alone.
       !!
       !! Adapted from David E. Kaufmann's Swifter routine: obl_acc.f90 and obl_acc_tp.f90
       !! Adapted from Hal Levison's Swift routine obl_acc.f and obl_acc_tp.f
@@ -222,9 +226,10 @@ contains
       ! Arguments
       class(swiftest_pl),           intent(inout) :: self   !! Swiftest massive body object
       class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      logical, intent(in), optional :: lreflex !! Subtract the central body's reflex acceleration (default .true.)
       ! Internals
       integer(I4B) :: i, npl
-      real(DP), dimension(NDIM) :: cbrot_rad
+      real(DP), dimension(NDIM) :: cbrot_rad, aoblcb
 
       if (self%nbody == 0) then
          nbody_system%cb%aobl = 0.0_DP
@@ -240,12 +245,18 @@ contains
             call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, pl%rh, pl%lmask, pl%aobl, cbrot_rad, pl%Gmass, cb%aobl)
          end if
 
+         ! cb%aobl is always computed (the beginning/end-of-step values are kept for test particles); it is only
+         ! subtracted from the kicks when lreflex is .true.
+         aoblcb(:) = cb%aobl(:)
+         if (present(lreflex)) then
+            if (.not. lreflex) aoblcb(:) = 0.0_DP
+         end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl, pl%lmask(i)) shared(cb,pl)
+         do concurrent(i = 1:npl, pl%lmask(i)) shared(aoblcb,pl)
 #else
          do concurrent(i = 1:npl, pl%lmask(i))
 #endif
-            pl%ah(:, i) = pl%ah(:, i) + pl%aobl(:, i) - cb%aobl(:)
+            pl%ah(:, i) = pl%ah(:, i) + pl%aobl(:, i) - aoblcb(:)
          end do
       end associate
 
@@ -253,10 +264,11 @@ contains
    end subroutine swiftest_non_spherical_cb_acc_pl
 
 
-   module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system)
+   module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, lreflex)
       !! author: David A. Minton
       !!
-      !! Compute the barycentric accelerations of massive bodies due to the oblateness of the central body
+      !! Add the accelerations of test particles due to the oblateness of the central body to tp%ah. See
+      !! swiftest_non_spherical_cb_acc_pl for the meaning of lreflex (default .true.).
       !!
       !! Adapted from David E. Kaufmann's Swifter routine: obl_acc.f90 and obl_acc_tp.f90
       !! Adapted from Hal Levison's Swift routine obl_acc.f and obl_acc_tp.f
@@ -264,9 +276,11 @@ contains
       ! Arguments
       class(swiftest_tp),           intent(inout) :: self   !! Swiftest test particle object
       class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      logical, intent(in), optional :: lreflex !! Subtract the central body's reflex acceleration (default .true.)
       ! Internals
       real(DP), dimension(NDIM)                   :: aoblcb, cbrot_rad
       integer(I4B) :: i, ntp
+      logical :: lsubtract
 
       if (self%nbody == 0) return
 
@@ -278,7 +292,9 @@ contains
             cbrot_rad = cb%rot * DEG2RAD
             call swiftest_obl_acc(ntp, cb%Gmass, cb%j2rp2, cb%j4rp4, tp%rh, tp%lmask, tp%aobl, cbrot_rad)
          end if
-         if (nbody_system%pl%nbody == 0) then
+         lsubtract = .true.
+         if (present(lreflex)) lsubtract = lreflex
+         if ((nbody_system%pl%nbody == 0) .or. (.not. lsubtract)) then
             aoblcb = 0.0_DP
          else if (nbody_system%lbeg) then
             aoblcb = cb%aoblbeg

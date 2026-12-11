@@ -2360,7 +2360,7 @@ def main(argv: list[str] | None = None) -> int:
             reports.append(rep)
         except Exception as exc:
             errors += 1
-            print(f"ERROR migrating {tdir}: {exc}", file=sys.stderr)
+            print(f"ERROR migrating {tdir}: {type(exc).__name__}: {exc}", file=sys.stderr)
 
     if not args.quiet and len(reports) > 1:
         total_before = sum(r.bytes_before for r in reports if r.migrated or r.dry_run)
