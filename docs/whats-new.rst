@@ -21,8 +21,13 @@ New Features
 - Revived Coarray parallelization of test particles, with CI coverage on Linux (:pull:`140`).
 - Added a suite of targeted comparison simulations against the legacy Swift and Swifter codes, and conversion of legacy Swift and Swifter inputs (:pull:`147`, :pull:`150`).
 
+Breaking Changes
+~~~~~~~~~~~~~~~~
+- The hyperbolic anomaly has its own ``capf`` column in Arrow outputs, next to ``cape``. Before, ``cape`` held the eccentric anomaly of elliptic orbits and the hyperbolic anomaly, in degrees, of hyperbolic ones. Now ``cape`` is NaN for orbits that are not elliptic and ``capf`` is NaN for orbits that are not hyperbolic. ``swiftest-migrate`` splits the combined legacy NetCDF ``cape`` variable the same way, and ``swiftest-migrate --split-anomalies`` splits the combined ``cape`` column of Arrow datasets written by earlier versions (:issue:`57`).
+
 Bug Fixes
 ~~~~~~~~~
+- Fixed the hyperbolic anomaly ``capf`` being converted to degrees. F is not an angle (r = a (e cosh F - 1)), so ``xv2el`` now returns it dimensionless. The eccentric anomaly ``cape`` is still in degrees (:issue:`57`).
 - Fixed RMVS removing some test particles as planet impacts when they had not hit the planet. A test particle's pericenter distance was not carried into and out of the planetocentric frame during a close encounter.
 - Fixed bodies whose Kepler drift failed staying in the integration. They were marked ``DISCARDED_DRIFTERR`` and logged, but never removed, so a body left partly advanced by the failed solve kept being integrated (SyMBA, Helio, and test particles in WHM and RMVS). They are now removed at the next discard check, with the discard time and state recorded.
 - Fixed OpenMP making test particle runs slower with more threads (RMVS with 1000 test particles ran 1.7x slower on 2 threads than on 1). The thread count used to be chosen once per step from the size of the whole system and then applied to every parallel loop, including ones with only a few microseconds of work. Each parallel loop now chooses its own team size from its own work and from the cost of a thread team measured on the machine at the start of the run; ``OMP_NUM_THREADS`` is the upper limit. The massive body gravity kernels, whose sums depend on the team size, choose it from their pair count and ``OMP_NUM_THREADS`` alone, so a run gives the same result every time it is run with the same ``OMP_NUM_THREADS``.
@@ -36,6 +41,7 @@ Documentation
 
 Internal Changes
 ~~~~~~~~~~~~~~~~
+- Added ``buildscripts/ci_local.sh``, which runs the CI jobs other than Windows on a Mac before pushing: lint, the test suite at several OpenMP thread counts and on an oversubscribed machine, the macOS and Linux wheels with ``cibuildwheel``, and the LLVM Flang, Coarray and sdist builds in Docker. The Flang, Coarray and sdist workflows now run their steps from scripts in ``buildscripts/ci/``, which the local runs share (see :ref:`contributing`).
 - Migrated the test suite to the Arrow/Awkward API and added Ruff and Mypy checks to CI (:pull:`138`).
 
 

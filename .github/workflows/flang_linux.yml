@@ -48,133 +48,22 @@ jobs:
       - name: Configure git safe.directory inside container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # The steps live in buildscripts/ci/flang_linux.sh, which buildscripts/ci_local.sh also runs in a manylinux_2_28
+      # container, so the local and CI runs match.
       - name: Install LLVM Flang toolchain via micromamba
-        run: |
-          curl -fsSL --retry 5 -o /usr/local/bin/micromamba \
-            https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-linux-64
-          echo "701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd  /usr/local/bin/micromamba" | sha256sum -c -
-          chmod +x /usr/local/bin/micromamba
-          micromamba create -y -p /opt/flang -c conda-forge --override-channels \
-            "flang_linux-64>=19" \
-            "clang_linux-64>=19" \
-            "clangxx_linux-64>=19" \
-            llvm-openmp \
-            openblas \
-            "cmake>=3.24,<4" \
-            curl \
-            ninja \
-            pkg-config
-
-          cat > /opt/flang/activate-swiftest.sh <<'EOF'
-          # Populate HOST/BUILD before conda activation so activate-flang_linux-64.sh resolves
-          # x86_64-conda-linux-gnu-flang even without gcc_linux-64 installed.
-          export HOST="x86_64-conda-linux-gnu"
-          export BUILD="x86_64-conda-linux-gnu"
-          eval "$(micromamba shell hook -s bash)"
-          micromamba activate /opt/flang
-
-          # Clear conda-forge packaging flags that restrict CMake find_package() to /opt/flang
-          # (which would hide /opt/python and $PREFIX) or pass gfortran/packaging flags into builds.
-          unset CMAKE_ARGS CMAKE_PREFIX_PATH CPPFLAGS CFLAGS CXXFLAGS FFLAGS FORTRANFLAGS \
-                DEBUG_CFLAGS DEBUG_CXXFLAGS DEBUG_FFLAGS DEBUG_FORTRANFLAGS
-
-          if [ ! -x "${FC:-}" ]; then
-            if [ -x /opt/flang/bin/x86_64-conda-linux-gnu-flang ]; then
-              export FC="/opt/flang/bin/x86_64-conda-linux-gnu-flang"
-            else
-              export FC="/opt/flang/bin/flang"
-            fi
-          fi
-          if [ ! -x "${CC:-}" ]; then
-            if [ -x /opt/flang/bin/x86_64-conda-linux-gnu-clang ]; then
-              export CC="/opt/flang/bin/x86_64-conda-linux-gnu-clang"
-            else
-              export CC="/opt/flang/bin/clang"
-            fi
-          fi
-          if [ ! -x "${CXX:-}" ]; then
-            if [ -x /opt/flang/bin/x86_64-conda-linux-gnu-clang++ ]; then
-              export CXX="/opt/flang/bin/x86_64-conda-linux-gnu-clang++"
-            else
-              export CXX="/opt/flang/bin/clang++"
-            fi
-          fi
-
-          export CMAKE_POLICY_VERSION_MINIMUM="3.5"
-          export OPENMPFLAGS="-fopenmp"
-          export LDFLAGS="-L/opt/flang/lib -Wl,-rpath,/opt/flang/lib"
-          export LD_LIBRARY_PATH="/opt/flang/lib:${LD_LIBRARY_PATH:-}"
-          EOF
-
-          source /opt/flang/activate-swiftest.sh
-          echo "FC=${FC}"
-          echo "CC=${CC}"
-          echo "CXX=${CXX}"
-          "${FC}" --version
-          "${CC}" --version
-          cmake --version
-
-          # conda-forge builds llvm-openmp on Linux without flang to avoid a bootstrap cycle, so omp_lib.mod
-          # is not pre-packaged on linux-64 yet (unlike llvm-openmp-fortran on win-64). Compile omp_lib.F90
-          # from the matching LLVM release tag directly into Flang's intrinsic module directory, and align the
-          # x86_64-conda-linux-gnu target-triple resource subdirectories with x86_64-unknown-linux-gnu.
-          RES_DIR="$("${FC}" -print-resource-dir)"
-          if [ -d "${RES_DIR}/lib/x86_64-unknown-linux-gnu" ] && [ ! -e "${RES_DIR}/lib/x86_64-conda-linux-gnu" ]; then
-            ln -s x86_64-unknown-linux-gnu "${RES_DIR}/lib/x86_64-conda-linux-gnu"
-          fi
-          if [ -d "${RES_DIR}/finclude/flang/x86_64-unknown-linux-gnu" ] && [ ! -e "${RES_DIR}/finclude/flang/x86_64-conda-linux-gnu" ]; then
-            ln -s x86_64-unknown-linux-gnu "${RES_DIR}/finclude/flang/x86_64-conda-linux-gnu"
-          fi
-          FLANG_VER="$("${FC}" --version | head -1 | sed -E 's/.*flang version ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
-          INTRINSIC_MOD_DIR="$(dirname "$(find /opt/flang -name '__fortran_builtins.mod' | head -1)")"
-          echo "Building omp_lib.mod for LLVM ${FLANG_VER} into ${INTRINSIC_MOD_DIR}"
-          curl -fsSL --retry 5 \
-            "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-${FLANG_VER}/openmp/module/omp_lib.F90.var" \
-            | sed -e 's/@LIBOMP_OMP_YEAR_MONTH@/201611/g' \
-                  -e 's/@LIBOMP_VERSION_MAJOR@/5/g' \
-                  -e 's/@LIBOMP_VERSION_MINOR@/0/g' \
-                  -e 's/@LIBOMP_VERSION_BUILD@/20140926/g' \
-                  -e 's/@LIBOMP_BUILD_DATE@/No_Timestamp/g' \
-            > /tmp/omp_lib.F90
-          (cd "${INTRINSIC_MOD_DIR}" && "${FC}" -c /tmp/omp_lib.F90 -o /tmp/omp_lib.o)
-          rm -f /tmp/omp_lib.F90 /tmp/omp_lib.o
-
-          # Verify Fortran + OpenMP compilation, linking, and runtime execution up front.
-          cat > /tmp/smoke_flang_omp.f90 <<'EOF'
-          program smoke_flang_omp
-            use omp_lib
-            implicit none
-            integer :: i, s
-            s = 0
-            !$omp parallel do reduction(+:s)
-            do i = 1, 10
-              s = s + i
-            end do
-            !$omp end parallel do
-            if (s /= 55) stop 1
-            print *, "Flang OpenMP smoke test ok, max_threads =", omp_get_max_threads(), "sum =", s
-          end program smoke_flang_omp
-          EOF
-          "${FC}" -O3 -fopenmp /tmp/smoke_flang_omp.f90 ${LDFLAGS} -o /tmp/smoke_flang_omp
-          /tmp/smoke_flang_omp
-          rm -f /tmp/smoke_flang_omp.f90 /tmp/smoke_flang_omp
+        run: buildscripts/ci/flang_linux.sh toolchain
 
       - name: Restore Flang dependency cache
         id: flang-deps-cache
         uses: actions/cache/restore@v6
         with:
           path: build/flang-deps/prefix
-          key: flang-deps-Linux-X64-${{ hashFiles('buildscripts/build_wheel_deps.sh', '.github/workflows/flang_linux.yml') }}
+          key: flang-deps-Linux-X64-${{ hashFiles('buildscripts/build_wheel_deps.sh', 'buildscripts/ci/flang_linux.sh', '.github/workflows/flang_linux.yml') }}
           restore-keys: |
             flang-deps-Linux-X64-
 
       - name: Build native dependencies with LLVM Flang
-        run: |
-          source /opt/flang/activate-swiftest.sh
-          export PREFIX="${GITHUB_WORKSPACE}/build/flang-deps/prefix"
-          export LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
-          mkdir -p "${PREFIX}"
-          buildscripts/build_wheel_deps.sh
+        run: buildscripts/ci/flang_linux.sh deps
 
       - name: Save Flang dependency cache
         if: always() && steps.flang-deps-cache.outputs.cache-hit != 'true' && hashFiles('build/flang-deps/prefix/.build-signature') != ''
@@ -186,22 +75,4 @@ jobs:
       - name: Build Swiftest with LLVM Flang and run full test suite
         env:
           OMP_NUM_THREADS: "1"
-        run: |
-          source /opt/flang/activate-swiftest.sh
-          export PREFIX="${GITHUB_WORKSPACE}/build/flang-deps/prefix"
-          export CMAKE_PREFIX_PATH="${PREFIX};/opt/flang"
-          export FFTW3_HOME="${PREFIX}"
-          export SHTOOLS_HOME="${PREFIX}"
-          export LD_LIBRARY_PATH="${PREFIX}/lib:${LD_LIBRARY_PATH}"
-
-          PYBIN="/opt/python/cp313-cp313/bin"
-          export PATH="${PYBIN}:${PATH}"
-          "${PYBIN}/python" -m pip install --upgrade pip
-          "${PYBIN}/python" -m pip install pytest pytest-xdist pytest-rerunfailures
-          "${PYBIN}/python" -m pip install -v . \
-            --config-settings=cmake.define.MACHINE_CODE_VALUE=generic \
-            --config-settings=cmake.define.USE_COARRAY=OFF
-
-          cp -r "${GITHUB_WORKSPACE}/tests" /tmp/swiftest_tests
-          cd /tmp
-          "${PYBIN}/python" -m pytest -v -n 2 --dist worksteal -m "not live_horizons" /tmp/swiftest_tests
+        run: buildscripts/ci/flang_linux.sh test

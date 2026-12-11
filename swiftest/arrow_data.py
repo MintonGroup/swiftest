@@ -188,7 +188,10 @@ def _vector3d_to_numpy(vec: Any) -> np.ndarray:
 def _compute_xv2el_flat(mu: np.ndarray, rh: np.ndarray, vh: np.ndarray) -> Any:
     """Call compiled Fortran/Cython ``core.xv2el`` and return an Awkward record array."""
     a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf = core.xv2el(mu, rh, vh)
-    cape_combined = np.where(e < 1.0, cape, np.where(e > 1.0, capf, np.nan))
+    # The eccentric anomaly (deg) exists only for elliptic orbits and the hyperbolic anomaly (dimensionless) only
+    # for hyperbolic ones; each column is NaN for the other orbits, matching the Fortran writer
+    cape = np.where(e < 1.0, cape, np.nan)
+    capf = np.where(e > 1.0, capf, np.nan)
     fields = {
         "a": a,
         "e": e,
@@ -199,7 +202,7 @@ def _compute_xv2el_flat(mu: np.ndarray, rh: np.ndarray, vh: np.ndarray) -> Any:
         "varpi": varpi,
         "lam": lam,
         "f": f,
-        "cape": cape_combined,
+        "cape": cape,
         "capf": capf,
     }
     return ak.zip(fields, depth_limit=1)
@@ -1642,7 +1645,7 @@ class SwiftestArrowStore:
             data_vars["Ip"] = (("name", "time", "space"), Ip)
 
         # Orbital elements: use stored columns if present, else compute lazily via core.xv2el
-        el_names = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape")
+        el_names = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape", "capf")
         if compute_elements:
             el_arrays = {k: np.full((nb, nt), np.nan, dtype=np.float64) for k in el_names}
             if int(np.sum(npl_counts)) > 0:
@@ -2024,7 +2027,7 @@ def write_arrow_init_cond(
     has_pvh = lgr and ("gr_pseudo_vh" in frame)
     pvh_all = _extract_vec3_body_var(frame, "gr_pseudo_vh", default=0.0) if has_pvh else None
 
-    el_cols = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape")
+    el_cols = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape", "capf")
     el_all = {c: _extract_1d_body_var(frame, c, default=0.0) for c in el_cols} if lel else {}
 
     # 1. Write metadata.json
