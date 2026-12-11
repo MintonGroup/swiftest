@@ -189,7 +189,7 @@ module bindings_module
          type(c_ptr), intent(in), value :: c_lam !! The mean longitude
          type(c_ptr), intent(in), value :: c_f !! The true anomaly
          type(c_ptr), intent(in), value :: c_cape !! The eccentric anomaly (elliptical orbits)
-         type(c_ptr), intent(in), value :: c_capf !! The hyperbolic anomaly (hyperbolic orbits)
+         type(c_ptr), intent(in), value :: c_capf !! The hyperbolic anomaly (hyperbolic orbits; dimensionless, not an angle)
          ! Internals
          real(DP), dimension(:), pointer :: mu, rx, ry, rz, vx, vy, vz, a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf
          integer(I4B) :: i, nb

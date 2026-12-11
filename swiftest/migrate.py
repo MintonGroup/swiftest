@@ -40,9 +40,120 @@ if HAS_ARROW_STACK:
     import pyarrow as pa
     import pyarrow.ipc as pa_ipc
 
-_EL_COLS = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape")
+# Orbital element variables a legacy NetCDF dataset must hold for elements to be migrated. Legacy files store the
+# eccentric anomaly of elliptic orbits and the hyperbolic anomaly of hyperbolic ones, in degrees, in one ``cape``
+# variable; the Arrow layout splits them into ``cape`` (degrees) and a dimensionless ``capf``.
+_NC_EL_COLS = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape")
+_EL_COLS = (*_NC_EL_COLS, "capf")
+_ANOMALY_STATE_FILES = ("pl_states.arrows", "tp_states.arrows")
 _NF90_FILL_INT_THRESHOLD = -2147483640  # NetCDF-C NF90_FILL_INT == -2147483647
 _SKIP_WALK_DIRS = {".git", "__pycache__", "data.swiftest", "init_cond.swiftest", ".venv", "node_modules"}
+
+
+def split_anomalies(e: np.ndarray, cape: np.ndarray, capf: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Split a combined eccentric/hyperbolic anomaly column into separate ``cape`` and ``capf`` columns.
+
+    Legacy outputs store the eccentric anomaly E of elliptic orbits and the hyperbolic anomaly F of hyperbolic
+    orbits in one ``cape`` column, both in degrees. F is not an angle (r = a (e cosh F - 1)), so it is converted
+    back to its dimensionless value.
+
+    Parameters
+    ----------
+    e : np.ndarray
+        Eccentricity.
+    cape : np.ndarray
+        The combined anomaly column (degrees).
+    capf : np.ndarray, optional
+        A legacy ``capf`` column (degrees) to take the hyperbolic anomaly from instead of ``cape``.
+
+    Returns
+    -------
+    tuple[np.ndarray, np.ndarray]
+        ``cape`` in degrees, NaN where ``e >= 1``, and the dimensionless ``capf``, NaN where ``e <= 1``.
+    """
+    e = np.asarray(e, dtype=np.float64)
+    cape = np.asarray(cape, dtype=np.float64)
+    hyperbolic = cape if capf is None else np.asarray(capf, dtype=np.float64)
+    with np.errstate(invalid="ignore"):
+        cape_out = np.where(e < 1.0, cape, np.nan)
+        capf_out = np.where(e > 1.0, np.deg2rad(hyperbolic), np.nan)
+    return cape_out, capf_out
+
+
+def _combined_anomaly_files(dataset_dir: Path) -> list[Path]:
+    """Return the state streams of an Arrow dataset that hold a combined ``cape`` column and no ``capf`` column."""
+    candidates = [dataset_dir / name for name in _ANOMALY_STATE_FILES]
+    candidates.extend(sorted(dataset_dir.glob("tp_states.part_*.arrows")))
+    found = []
+    for path in candidates:
+        if not path.is_file():
+            continue
+        with pa.OSFile(str(path), "rb") as src:
+            names = pa_ipc.open_stream(src).schema.names
+        if "cape" in names and "e" in names and "capf" not in names:
+            found.append(path)
+    return found
+
+
+def split_arrow_anomalies(dataset_dir: os.PathLike | str, *, dry_run: bool = False, verbose: bool = True) -> list[Path]:
+    """
+    Split the combined ``cape`` column of an existing Arrow dataset into separate ``cape`` and ``capf`` columns.
+
+    Arrow datasets written before the hyperbolic anomaly got its own column stored it, in degrees, in ``cape`` for
+    hyperbolic orbits. Each ``pl_states``/``tp_states`` stream that has a ``cape`` column and no ``capf`` column is
+    rewritten, one record batch at a time, with ``cape`` NaN where ``e >= 1`` and a new dimensionless ``capf``
+    column, NaN where ``e <= 1``, just after it (see :func:`split_anomalies`). Each file is replaced atomically.
+    Streams that already have ``capf`` are left alone, so running this twice is harmless.
+
+    Parameters
+    ----------
+    dataset_dir : os.PathLike or str
+        A Swiftest Arrow dataset directory, such as ``data.swiftest`` or ``init_cond.swiftest``.
+    dry_run : bool, default False
+        Report the files that would be rewritten without changing them.
+    verbose : bool, default True
+        Print each file as it is rewritten.
+
+    Returns
+    -------
+    list[Path]
+        The files that were rewritten (or, with ``dry_run``, would be).
+    """
+    _require_arrow_stack()
+    ddir = Path(dataset_dir)
+    if not is_arrow_dataset_dir(ddir):
+        raise ValueError(f"{ddir} is not a Swiftest Arrow dataset directory")
+    files = _combined_anomaly_files(ddir)
+    for path in files:
+        if verbose:
+            print(f"{'Would split' if dry_run else 'Splitting'} cape/capf in {path}")
+        if dry_run:
+            continue
+        tmp = path.with_name(path.name + ".splitting")
+        try:
+            with pa.OSFile(str(path), "rb") as src:
+                reader = pa_ipc.open_stream(src)
+                schema = reader.schema
+                icape = schema.get_field_index("cape")
+                ftype = schema.field("cape").type
+                np_ftype = ftype.to_pandas_dtype()
+                new_schema = schema.insert(icape + 1, pa.field("capf", ftype))
+                with pa.OSFile(str(tmp), "wb") as sink, pa_ipc.new_stream(sink, new_schema) as writer:
+                    for batch in reader:
+                        cape, capf = split_anomalies(
+                            batch.column("e").to_numpy(zero_copy_only=False),
+                            batch.column("cape").to_numpy(zero_copy_only=False),
+                        )
+                        cols = list(batch.columns)
+                        cols[icape] = pa.array(cape.astype(np_ftype), type=ftype)
+                        cols.insert(icape + 1, pa.array(capf.astype(np_ftype), type=ftype))
+                        writer.write_batch(pa.RecordBatch.from_arrays(cols, schema=new_schema))
+            tmp.replace(path)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+    return files
 
 
 def _import_netcdf4() -> Any:
@@ -1126,7 +1237,7 @@ def _migrate_data_nc(
         has_yark = all(k in nc.variables for k in ("albedo", "emissivity", "rot_k", "gamma"))
         has_tides = all(k in nc.variables for k in ("k2", "Q"))
         has_clm = "c_lm" in nc.variables
-        has_el_in_nc = all(k in nc.variables for k in _EL_COLS)
+        has_el_in_nc = all(k in nc.variables for k in _NC_EL_COLS)
         write_el = lel and has_el_in_nc
         has_xv_in_nc = "rh" in nc.variables and "vh" in nc.variables
         write_xv = lxv and has_xv_in_nc
@@ -1399,6 +1510,8 @@ def _migrate_data_nc(
                                     ),
                                     dtype=np.float64,
                                 )[:, valid_body_idx]
+                        if write_el:
+                            el_full["cape"], el_full["capf"] = split_anomalies(el_full["e"], el_full["cape"], el_full.get("capf"))
 
                     # Determine active bodies per frame (non-NaN kinematics or valid status)
                     if rh_full is not None:
@@ -2138,6 +2251,15 @@ def migrate_simulation(
                 ic_param = param.copy()
                 ic_param["OUT_TYPE"] = info.in_type or ("NETCDF_FLOAT" if in_arrow_type == "ARROW_FLOAT" else "NETCDF_DOUBLE")
                 ic_ds = io.process_netcdf_input(raw_ic, ic_param)
+            if "e" in ic_ds and "cape" in ic_ds:
+                cape_dims = ic_ds["cape"].dims
+                ic_cape, ic_capf = split_anomalies(
+                    ic_ds["e"].transpose(*cape_dims).values,
+                    ic_ds["cape"].values,
+                    ic_ds["capf"].transpose(*cape_dims).values if "capf" in ic_ds else None,
+                )
+                ic_ds["cape"] = (cape_dims, ic_cape)
+                ic_ds["capf"] = (cape_dims, ic_capf)
 
             ring_ic_ds = None
             if info.ring_nc is not None and info.ring_nc.is_file():
@@ -2304,6 +2426,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Number of frames per streamed Arrow RecordBatch (default: 128).",
     )
     parser.add_argument(
+        "--split-anomalies",
+        action="store_true",
+        help=(
+            "Instead of migrating NetCDF4 files, split the combined eccentric/hyperbolic anomaly 'cape' column of "
+            "existing Arrow datasets (data.swiftest/, init_cond.swiftest/) into separate 'cape' (degrees) and "
+            "dimensionless 'capf' columns. Each path may be a simulation directory or an Arrow dataset directory."
+        ),
+    )
+    parser.add_argument(
         "-q",
         "--quiet",
         action="store_true",
@@ -2316,6 +2447,9 @@ def main(argv: list[str] | None = None) -> int:
     """Entry point for the ``swiftest-migrate`` CLI tool."""
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
+
+    if args.split_anomalies:
+        return _split_anomalies_main(args)
 
     targets: list[Path] = []
     seen: set[Path] = set()
@@ -2380,6 +2514,33 @@ def main(argv: list[str] | None = None) -> int:
                 f"(saved {_format_bytes(saved)}, {pct:.1f}% reduction)"
             )
 
+    return 1 if errors > 0 else 0
+
+
+def _split_anomalies_main(args: argparse.Namespace) -> int:
+    """Run ``swiftest-migrate --split-anomalies`` over the Arrow datasets found under ``args.paths``."""
+    datasets: list[Path] = []
+    for raw_p in args.paths:
+        p = Path(raw_p).resolve()
+        if is_arrow_dataset_dir(p):
+            candidates = [p]
+        elif args.recursive:
+            candidates = sorted(d for name in ("data.swiftest", "init_cond.swiftest") for d in p.rglob(name))
+        else:
+            candidates = [p / "data.swiftest", p / "init_cond.swiftest"]
+        datasets.extend(d for d in candidates if is_arrow_dataset_dir(d) and d not in datasets)
+
+    errors = 0
+    nfiles = 0
+    for ddir in datasets:
+        try:
+            nfiles += len(split_arrow_anomalies(ddir, dry_run=args.dry_run, verbose=not args.quiet))
+        except Exception as exc:
+            errors += 1
+            print(f"ERROR splitting anomalies in {ddir}: {type(exc).__name__}: {exc}", file=sys.stderr)
+    if not args.quiet:
+        verb = "would be split" if args.dry_run else "split"
+        print(f"{nfiles} state file(s) in {len(datasets)} Arrow dataset(s) {verb}.")
     return 1 if errors > 0 else 0
 
 

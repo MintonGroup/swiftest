@@ -52,7 +52,7 @@ _SWIFTEST_ONLY_KEYS = frozenset(
         "ENCOUNTER_SAVE",
     }
 )
-_EL_COLS = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape")
+_EL_COLS = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape", "capf")
 _RAD2DEG = 180.0 / np.pi
 
 
@@ -1499,8 +1499,9 @@ def write_legacy_frames_to_arrow(
     if write_el:
         if pl_offset > 0:
             a, e, inc, capom, omega, capm, varpi, lam, f_an, cape, capf = core.xv2el(pl_mu_all, pl_rh_all, pl_vh_all)
-            cape_c = np.where(e < 1.0, cape, np.where(e > 1.0, capf, np.nan))
-            el_vals = (a, e, inc, capom, omega, capm, varpi, lam, f_an, cape_c)
+            cape = np.where(e < 1.0, cape, np.nan)
+            capf = np.where(e > 1.0, capf, np.nan)
+            el_vals = (a, e, inc, capom, omega, capm, varpi, lam, f_an, cape, capf)
         else:
             el_vals = tuple(np.zeros(0, dtype=np.float64) for _ in _EL_COLS)
         for col_name, arr in zip(_EL_COLS, el_vals, strict=True):
@@ -1532,8 +1533,9 @@ def write_legacy_frames_to_arrow(
     if write_el:
         if tp_offset > 0:
             a, e, inc, capom, omega, capm, varpi, lam, f_an, cape, capf = core.xv2el(tp_mu_all, tp_rh_all, tp_vh_all)
-            cape_c = np.where(e < 1.0, cape, np.where(e > 1.0, capf, np.nan))
-            el_vals = (a, e, inc, capom, omega, capm, varpi, lam, f_an, cape_c)
+            cape = np.where(e < 1.0, cape, np.nan)
+            capf = np.where(e > 1.0, capf, np.nan)
+            el_vals = (a, e, inc, capom, omega, capm, varpi, lam, f_an, cape, capf)
         else:
             el_vals = tuple(np.zeros(0, dtype=np.float64) for _ in _EL_COLS)
         for col_name, arr in zip(_EL_COLS, el_vals, strict=True):

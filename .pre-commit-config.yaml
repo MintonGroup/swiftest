@@ -1,0 +1,17 @@
+# Lint before each commit, as the lint workflow does (enable once with: uvx pre-commit install).
+# The full local CI run is buildscripts/ci_local.sh (see its --help).
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uvx ruff check swiftest tests
+        language: system
+        pass_filenames: false
+        files: ^(swiftest|tests)/.*\.py$
+      - id: mypy
+        name: mypy
+        entry: uvx mypy swiftest
+        language: system
+        pass_filenames: false
+        files: ^swiftest/.*\.py$

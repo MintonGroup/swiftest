@@ -298,7 +298,7 @@ contains
          ncols = ncols + 2
          if (param%lgr) ncols = ncols + 1
       end if
-      if (lel) ncols = ncols + 10
+      if (lel) ncols = ncols + 11
       if (param%lrotation) ncols = ncols + 2
 
       call schema%init(ncols, "build_pl_schema")
@@ -329,6 +329,7 @@ contains
          c = c + 1; call schema%set_col(c, "lam",   s_type)
          c = c + 1; call schema%set_col(c, "f",     s_type)
          c = c + 1; call schema%set_col(c, "cape",  s_type)
+         c = c + 1; call schema%set_col(c, "capf",  s_type)
       end if
       if (param%lrotation) then
          c = c + 1; call schema%set_col(c, "Ip",  v3_type, NDIM)
@@ -353,7 +354,7 @@ contains
          ncols = ncols + 2
          if (param%lgr) ncols = ncols + 1
       end if
-      if (lel) ncols = ncols + 10
+      if (lel) ncols = ncols + 11
 
       call schema%init(ncols, "build_tp_schema")
       c = 0
@@ -377,6 +378,7 @@ contains
          c = c + 1; call schema%set_col(c, "lam",   s_type)
          c = c + 1; call schema%set_col(c, "f",     s_type)
          c = c + 1; call schema%set_col(c, "cape",  s_type)
+         c = c + 1; call schema%set_col(c, "capf",  s_type)
       end if
    end subroutine build_tp_schema
 
@@ -1436,12 +1438,12 @@ contains
       integer(I4B), dimension(:), allocatable :: p_id, p_stat
       real(DP), dimension(:), allocatable :: p_Gmass, p_mass, p_rhill, p_rad
       real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot
-      real(DP), dimension(:), allocatable :: p_a, p_e, p_inc, p_capom, p_omega, p_capm, p_varpi, p_lam, p_f, p_cape
+      real(DP), dimension(:), allocatable :: p_a, p_e, p_inc, p_capom, p_omega, p_capm, p_varpi, p_lam, p_f, p_cape, p_capf
 
       ! Test-particle buffers
       integer(I4B), dimension(:), allocatable :: t_id, t_stat
       real(DP), dimension(:,:), allocatable :: t_rh, t_vh, t_pvh
-      real(DP), dimension(:), allocatable :: t_a, t_e, t_inc, t_capom, t_omega, t_capm, t_varpi, t_lam, t_f, t_cape
+      real(DP), dimension(:), allocatable :: t_a, t_e, t_inc, t_capom, t_omega, t_capm, t_varpi, t_lam, t_f, t_cape, t_capf
 
       ! Ringmoons buffers
       real(DP), dimension(:), allocatable :: r_inner, r_outer, r_alb, r_emis, r_rk, r_gam, r_apl, r_obl
@@ -1517,7 +1519,7 @@ contains
          end if
          if (lel) then
             allocate(p_a(tot_pl), p_e(tot_pl), p_inc(tot_pl), p_capom(tot_pl), p_omega(tot_pl))
-            allocate(p_capm(tot_pl), p_varpi(tot_pl), p_lam(tot_pl), p_f(tot_pl), p_cape(tot_pl))
+            allocate(p_capm(tot_pl), p_varpi(tot_pl), p_lam(tot_pl), p_f(tot_pl), p_cape(tot_pl), p_capf(tot_pl))
          end if
          if (param%lrotation) allocate(p_Ip(NDIM, tot_pl), p_rot(NDIM, tot_pl))
       end if
@@ -1531,7 +1533,7 @@ contains
          end if
          if (lel) then
             allocate(t_a(tot_tp), t_e(tot_tp), t_inc(tot_tp), t_capom(tot_tp), t_omega(tot_tp))
-            allocate(t_capm(tot_tp), t_varpi(tot_tp), t_lam(tot_tp), t_f(tot_tp), t_cape(tot_tp))
+            allocate(t_capm(tot_tp), t_varpi(tot_tp), t_lam(tot_tp), t_f(tot_tp), t_cape(tot_tp), t_capf(tot_tp))
          end if
       end if
 
@@ -1641,13 +1643,10 @@ contains
                      p_varpi(pos_pl) = ovarpi
                      p_lam(pos_pl)   = olam
                      p_f(pos_pl)     = of
-                     if (oe < 1.0_DP) then
-                        p_cape(pos_pl) = ocape
-                     else if (oe > 1.0_DP) then
-                        p_cape(pos_pl) = ocapf
-                     else
-                        p_cape(pos_pl) = ieee_value(ocape, IEEE_QUIET_NAN)
-                     end if
+                     ! The eccentric anomaly (deg) is defined only for elliptic orbits and the hyperbolic anomaly (dimensionless:
+                     ! it is not an angle) only for hyperbolic ones; each column is NaN for the other orbits
+                     p_cape(pos_pl) = merge(ocape, ieee_value(ocape, IEEE_QUIET_NAN), oe < 1.0_DP)
+                     p_capf(pos_pl) = merge(ocapf, ieee_value(ocapf, IEEE_QUIET_NAN), oe > 1.0_DP)
                   end if
 
                   if (param%lrotation) then
@@ -1692,13 +1691,10 @@ contains
                      t_varpi(pos_tp) = ovarpi
                      t_lam(pos_tp)   = olam
                      t_f(pos_tp)     = of
-                     if (oe < 1.0_DP) then
-                        t_cape(pos_tp) = ocape
-                     else if (oe > 1.0_DP) then
-                        t_cape(pos_tp) = ocapf
-                     else
-                        t_cape(pos_tp) = ieee_value(ocape, IEEE_QUIET_NAN)
-                     end if
+                     ! The eccentric anomaly (deg) is defined only for elliptic orbits and the hyperbolic anomaly (dimensionless:
+                     ! it is not an angle) only for hyperbolic ones; each column is NaN for the other orbits
+                     t_cape(pos_tp) = merge(ocape, ieee_value(ocape, IEEE_QUIET_NAN), oe < 1.0_DP)
+                     t_capf(pos_tp) = merge(ocapf, ieee_value(ocapf, IEEE_QUIET_NAN), oe > 1.0_DP)
                   end if
                end do
                deallocate(ind)
@@ -1846,6 +1842,7 @@ contains
                c = c + 1; call writer%set_col(c, p_lam,   "dump pl_states.arrows")
                c = c + 1; call writer%set_col(c, p_f,     "dump pl_states.arrows")
                c = c + 1; call writer%set_col(c, p_cape,  "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_capf,  "dump pl_states.arrows")
             end if
             if (param%lrotation) then
                c = c + 1; call writer%set_col(c, p_Ip,  "dump pl_states.arrows")
@@ -1934,6 +1931,7 @@ contains
                c = c + 1; call writer%set_col(c, t_lam,   "dump tp_states.arrows")
                c = c + 1; call writer%set_col(c, t_f,     "dump tp_states.arrows")
                c = c + 1; call writer%set_col(c, t_cape,  "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_capf,  "dump tp_states.arrows")
             end if
             call writer%write_batch("dump tp_states.arrows")
             call writer%close("dump tp_states.arrows")
@@ -1978,6 +1976,7 @@ contains
                c = c + 1; call writer%set_col(c, t_lam,   "dump tp_states shard")
                c = c + 1; call writer%set_col(c, t_f,     "dump tp_states shard")
                c = c + 1; call writer%set_col(c, t_cape,  "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_capf,  "dump tp_states shard")
             end if
             call writer%write_batch("dump tp_states shard")
             call writer%close("dump tp_states shard")
