@@ -23,6 +23,7 @@ Breaking Changes
 
 Bug Fixes
 ~~~~~~~~~
+- Fixed reopened runs of RMVS, WHM, Helio and Ringmoons loading as SyMBA when ``Simulation`` was not given ``integrator=``. The integrator is read from ``metadata.json``, where Fortran saves its long names (such as ``"Wisdom-Holman Method"`` and ``"SyMBA-RINGMOONS"``), and only ``"SyMBA"`` matched a Python name. A reopened Ringmoons run now loads its ring again.
 - Fixed the central body term of the potential energy using each body's barycentric distance instead of its heliocentric distance. With a Jupiter-mass planet this showed up as a relative energy error of about 1e-4 that was not real.
 - Fixed SyMBA growing the central body's radius by the wrong amount when it accreted a body.
 - Fixed ``sim.frames`` copying a run's output about 1.6 times over. The output holds one Arrow record batch per frame, and joining them copied every column more than once. It now copies once and is several times faster: a 4,046-frame, 5.4 GB run takes 3.3 s and 5.4 GiB instead of 23 s and 7.9 GiB.
