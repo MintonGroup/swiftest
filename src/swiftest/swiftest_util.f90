@@ -1362,12 +1362,7 @@ contains
          end if
  
          if (npl > 0) then
-            if (param%lflatten_interactions) then
-               call swiftest_util_get_potential_energy(npl, pl%nplpl, pl%k_plpl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rb, &
-                                                      nbody_system%pe)
-            else
-               call swiftest_util_get_potential_energy(npl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rb, nbody_system%pe)
-            end if
+            call pl%get_potential_energy(cb, param, nbody_system%pe)
          else
             nbody_system%pe = 0.0_DP
          end if
@@ -1438,6 +1433,33 @@ contains
       call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
       return
    end subroutine swiftest_util_get_energy_and_momentum_system
+
+
+   module subroutine swiftest_util_get_potential_energy_pl(self, cb, param, pe)
+      !! author: David A. Minton
+      !!
+      !! Compute the potential energy of the massive bodies: each body with the central body, and every pair of bodies. 
+      !! The pl%lmask array must already mark the active bodies.
+      implicit none
+      ! Arguments
+      class(swiftest_pl),         intent(inout) :: self  
+         !! Swiftest massive body object
+      class(swiftest_cb),         intent(in)    :: cb    
+         !! Swiftest central body object
+      class(swiftest_parameters), intent(in)    :: param 
+         !! Current run configuration parameters
+      real(DP),                   intent(out)   :: pe    
+         !! Potential energy of the massive bodies
+
+      if (param%lflatten_interactions) then
+         call swiftest_util_get_potential_energy(self%nbody, self%nplpl, self%k_plpl, self%lmask, cb%Gmass, self%Gmass, &
+                                                 self%mass, self%rb, pe)
+      else
+         call swiftest_util_get_potential_energy(self%nbody, self%lmask, cb%Gmass, self%Gmass, self%mass, self%rb, pe)
+      end if
+
+      return
+   end subroutine swiftest_util_get_potential_energy_pl
 
 
    module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe)

@@ -14,12 +14,14 @@ program test_lipad_nbody
    !!
    !! 1. lipad_pl%accel_int against a brute-force pairwise sum in which sub-embryo-tracer and tracer-tracer pairs do not
    !!    interact;
-   !! 2. the pair hooks lpair_gravity and collision_radius;
+   !! 2. the pair hooks lpair_gravity and collision_radius, and the potential energy, which must count exactly the pairs that
+   !!    interact;
    !! 3. lipad_disk%build: mass conservation, agreement with a direct two-edge evaluation of the orbit fractions, and no
    !!    stale values left behind when the tracers move to a different part of the grid.
    !!
    !! Exits with a nonzero status if any test fails.
    use swiftest
+   use symba, only : symba_cb
    use lipad
    implicit none
    integer(I4B), parameter :: NEMB = 3, NSUB = 4, NTR = 9, NPL = NEMB + NSUB + NTR
@@ -28,6 +30,8 @@ program test_lipad_nbody
    type(swiftest_parameters) :: param
    type(lipad_parameters)    :: lparam
    type(lipad_disk)          :: disk
+   type(symba_cb)            :: cb
+   real(DP) :: pe, pe_symba, pe_ref, pe_excl, pij
    real(DP), dimension(NDIM, NPL) :: ah_ref
    real(DP), dimension(NDIM) :: dx
    real(DP) :: x(3), r2, maxrel, expect, mass_in, mass_dep, frac
@@ -119,6 +123,35 @@ program test_lipad_nbody
       end do
    end do
    call check("2. lpair_gravity and collision_radius mismatches", real(j, DP), 0.0_DP)
+
+   ! Potential energy: brute force over the interacting pairs, and the excluded remainder
+   cb%Gmass = 1.0_DP
+   pl%rb(:, 1:NPL) = pl%rh(:, 1:NPL)
+   pl%lmask(NPL - 1) = .false. ! An inactive body takes no part
+   pe_ref = 0.0_DP
+   pe_excl = 0.0_DP
+   do i = 1, NPL
+      if (.not. pl%lmask(i)) cycle
+      pe_ref = pe_ref - cb%Gmass * pl%mass(i) / norm2(pl%rb(:, i))
+      do is = i + 1, NPL
+         if (.not. pl%lmask(is)) cycle
+         pij = -pl%Gmass(i) * pl%mass(is) / norm2(pl%rb(:, i) - pl%rb(:, is))
+         if (pl%lpair_gravity(i, is)) then
+            pe_ref = pe_ref + pij
+         else
+            pe_excl = pe_excl + pij
+         end if
+      end do
+   end do
+   call pl%get_potential_energy(cb, param, pe)
+   call check("2. potential energy vs brute force over interacting pairs, rel diff", abs(pe - pe_ref) / abs(pe_ref), &
+              1.0e-14_DP)
+   call pl%symba_pl%get_potential_energy(cb, param, pe_symba)
+   ! The difference of two totals dominated by the central body term is only accurate to roundoff in those totals, so it 
+   ! is measured relative to the total
+   call check("2. SyMBA minus LIPAD potential energy vs excluded pairs, diff / |pe|", &
+              abs((pe_symba - pe) - pe_excl) / abs(pe), 1.0e-14_DP)
+   pl%lmask(NPL - 1) = .true.
 
    ! ---------------------------------------------------------------------------------------------------------------------
    ! 3. Disk field

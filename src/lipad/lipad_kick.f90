@@ -52,12 +52,7 @@ contains
       associate(npl => self%nbody, nplm => self%nplm)
          if (npl <= 1) return
 
-         ! Bodies are sorted by decreasing mass, so the full embryos are the leading block of the non-tiny bodies
-         nemb = 0
-         do while (nemb < nplm)
-            if (self%Gmass(nemb + 1) < self%GMEMBRYO) exit
-            nemb = nemb + 1
-         end do
+         nemb = self%get_nembryo()
          nsub = nplm - nemb
 
          ! Every pair that contains at least one full embryo
@@ -72,11 +67,35 @@ contains
    end subroutine lipad_kick_getacch_int_pl
 
 
+   pure module function lipad_kick_get_nembryo(self) result(nemb)
+      !! author: David A. Minton
+      !!
+      !! Number of full embryos. Bodies are sorted by decreasing mass, so the full embryos are the leading block of the 
+      !! bodies above GMTINY. The force and the potential energy both use this count, so they always agree on which pairs 
+      !! interact.
+      implicit none
+      ! Arguments
+      class(lipad_pl), intent(in) :: self 
+         !! LIPAD massive body object
+      integer(I4B)                :: nemb 
+         !! Number of full embryos
+
+      nemb = 0
+      do while (nemb < self%nplm)
+         if (self%Gmass(nemb + 1) < self%GMEMBRYO) exit
+         nemb = nemb + 1
+      end do
+
+      return
+   end function lipad_kick_get_nembryo
+
+
    pure module function lipad_kick_lpair_gravity(self, i, j) result(lgrav)
       !! author: David A. Minton
       !!
-      !! Returns .true. unless the pair (i, j) is a tracer and a sub-embryo (or two tracers, which SyMBA never places in an
-      !! encounter list). Used by the SyMBA encounter-list force loops so that they agree with lipad_kick_getacch_int_pl.
+      !! Returns .true. unless the pair (i, j) is a tracer and a sub-embryo, or two tracers. Used by the SyMBA encounter-list 
+      !! force loops and the escape energy accounting so that they agree with lipad_kick_getacch_int_pl and 
+      !! lipad_util_get_potential_energy_pl.
       implicit none
       ! Arguments
       class(lipad_pl), intent(in) :: self

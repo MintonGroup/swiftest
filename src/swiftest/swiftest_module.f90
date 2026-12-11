@@ -413,6 +413,9 @@ module swiftest
          !! Placeholder method for discarding massive bodies 
       procedure :: accel_int => swiftest_kick_getacch_int_pl    
          !! Compute direct cross (third) term heliocentric accelerations of massive bodies
+      procedure :: get_potential_energy => swiftest_util_get_potential_energy_pl
+         !! Compute the potential energy of the massive bodies, from the central body and from each other. Integrators that 
+         !! omit some pairwise interactions override this so that the energy matches the forces actually applied
       procedure :: accel_non_spherical_cb => swiftest_non_spherical_cb_acc_pl             
          !! Compute the barycentric accelerations of bodies due to the oblateness of the central body
       procedure :: accel_radiation => swiftest_radiation_getacch_pl
@@ -1991,6 +1994,20 @@ module swiftest
          integer(I4B), dimension(:), allocatable, intent(out) :: idvals 
             !! Array of all id values saved in this snapshot
       end subroutine swiftest_util_get_idvalues_system
+   end interface
+
+   interface
+      module subroutine swiftest_util_get_potential_energy_pl(self, cb, param, pe)
+         implicit none
+         class(swiftest_pl),         intent(inout) :: self  
+            !! Swiftest massive body object
+         class(swiftest_cb),         intent(in)    :: cb    
+            !! Swiftest central body object
+         class(swiftest_parameters), intent(in)    :: param 
+            !! Current run configuration parameters
+         real(DP),                   intent(out)   :: pe    
+            !! Potential energy of the massive bodies
+      end subroutine swiftest_util_get_potential_energy_pl
    end interface
 
    interface swiftest_util_get_potential_energy

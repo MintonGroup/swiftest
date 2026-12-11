@@ -301,10 +301,13 @@ contains
    pure module function symba_util_lpair_gravity(self, i, j) result(lgrav)
       !! author: David A. Minton
       !!
-      !! Returns .true. if the encountering pair (i, j) interacts gravitationally. In SyMBA every pair in the pl-pl 
-      !! encounter list interacts (pairs of bodies that are both below GMTINY never enter the list), so this always returns 
-      !! .true. Extended types override it to exclude classes of pairs. An excluded pair stays in the encounter list, so 
-      !! it is still stepped in the recursion and checked for collisions, but no force acts between the two bodies.
+      !! Returns .true. if the pair (i, j) interacts gravitationally. Extended types override it to exclude classes of pairs. 
+      !! An excluded pair in the encounter list is still stepped in the recursion and checked for collisions, but no force 
+      !! acts between the two bodies, and its potential energy is not part of the system energy.
+      !!
+      !! In SyMBA this always returns .true.: every pair in the pl-pl encounter list interacts, and the system potential 
+      !! energy includes every pair. (Pairs of bodies that are both below GMTINY exert no force on each other in SyMBA, but 
+      !! they never enter the encounter list, and SyMBA's potential energy still counts them.)
       implicit none
       ! Arguments
       class(symba_pl), intent(in) :: self  

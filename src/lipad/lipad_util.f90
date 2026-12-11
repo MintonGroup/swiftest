@@ -483,6 +483,71 @@ contains
    end subroutine lipad_util_sort_rearrange_pl
 
 
+   module subroutine lipad_util_get_potential_energy_pl(self, cb, param, pe)
+      !! author: David A. Minton
+      !!
+      !! Potential energy of the massive bodies, counting only the pairs that interact: every pair that contains a full 
+      !! embryo, and every pair of sub-embryos (the same blocks as lipad_kick_getacch_int_pl). Every body interacts with the 
+      !! central body.
+      !!
+      !! The conserved quantity of the integration is the Hamiltonian whose forces are actually applied. Counting the 
+      !! potential energy of non-interacting pairs (sub-embryo-tracer and tracer-tracer) would add a term that changes as 
+      !! those bodies move, with no force to balance it, and it would appear as spurious energy error. With this definition, 
+      !! the energy changes recorded at collisions and discards (system energy after minus before) are also changes in that 
+      !! Hamiltonian, including the change when a collision moves a body across the GMEMBRYO or GMTINY threshold.
+      !!
+      !! The pl%lmask array must already mark the active bodies.
+      implicit none
+      ! Arguments
+      class(lipad_pl),            intent(inout) :: self
+         !! LIPAD massive body object
+      class(swiftest_cb),         intent(in)    :: cb
+         !! Central body object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(out)   :: pe
+         !! Potential energy of the massive bodies
+      ! Internals
+      integer(I4B) :: i, j, jmax, nemb
+      real(DP)     :: pecb, pepl, pei
+
+      associate(npl => self%nbody, nplm => self%nplm, lmask => self%lmask, Gmass => self%Gmass, mass => self%mass, &
+                rb => self%rb)
+         pe = 0.0_DP
+         if (npl == 0) return
+         nemb = self%get_nembryo()
+
+         pecb = 0.0_DP
+         do i = 1, npl
+            if (lmask(i)) pecb = pecb - cb%Gmass * mass(i) / norm2(rb(:, i))
+         end do
+
+         ! Rows 1:nemb pair with every later body; rows nemb+1:nplm pair only with the other sub-embryos
+         pepl = 0.0_DP
+         !$omp parallel do default(shared) private(i, j, jmax, pei) schedule(dynamic) &
+         !$omp reduction(+:pepl)
+         do i = 1, nplm
+            if (.not. lmask(i)) cycle
+            if (i <= nemb) then
+               jmax = npl
+            else
+               jmax = nplm
+            end if
+            pei = 0.0_DP
+            do j = i + 1, jmax
+               if (lmask(j)) pei = pei - Gmass(i) * mass(j) / norm2(rb(:, i) - rb(:, j))
+            end do
+            pepl = pepl + pei
+         end do
+         !$omp end parallel do
+
+         pe = pecb + pepl
+      end associate
+
+      return
+   end subroutine lipad_util_get_potential_energy_pl
+
+
    module subroutine lipad_util_xv2aei_pl(self, cb)
       !! author: David A. Minton
       !!

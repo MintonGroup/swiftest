@@ -125,12 +125,16 @@ module lipad
       real(DP)                                :: GMEMBRYO = 0.0_DP
          !! G*mass threshold for a full embryo, copied from lipad_parameters at initialization. Bodies between GMTINY and 
          !! GMEMBRYO are sub-embryos, which do not interact gravitationally with tracers. The default of zero makes every 
-         !! body above GMTINY a full embryo, which is plain SyMBA behavior
+         !! body above GMTINY a full embryo, which gives the same forces as plain SyMBA
    contains
       procedure :: accel_int         => lipad_kick_getacch_int_pl
          !! Direct pairwise accelerations, skipping sub-embryo-tracer and tracer-tracer pairs
       procedure :: lpair_gravity     => lipad_kick_lpair_gravity
-         !! Excludes sub-embryo-tracer pairs from the encounter-list forces
+         !! Excludes sub-embryo-tracer and tracer-tracer pairs from the encounter-list forces and the escape energy accounting
+      procedure :: get_nembryo       => lipad_kick_get_nembryo
+         !! Number of full embryos, which lead the mass-sorted body arrays
+      procedure :: get_potential_energy => lipad_util_get_potential_energy_pl
+         !! Potential energy over the same pairs that interact in lipad_kick_getacch_int_pl
       procedure :: collision_radius  => lipad_util_collision_radius
          !! Tracers collide at the radius of one of their planetesimals rather than at the superparticle radius
       procedure :: classify          => lipad_util_classify_pl
@@ -263,6 +267,26 @@ module lipad
          class(swiftest_parameters), intent(inout) :: param 
             !! Current Swiftest run configuration parameters
       end subroutine lipad_kick_getacch_int_pl
+
+      pure module function lipad_kick_get_nembryo(self) result(nemb)
+         implicit none
+         class(lipad_pl), intent(in) :: self 
+            !! LIPAD massive body object
+         integer(I4B)                :: nemb 
+            !! Number of full embryos
+      end function lipad_kick_get_nembryo
+
+      module subroutine lipad_util_get_potential_energy_pl(self, cb, param, pe)
+         implicit none
+         class(lipad_pl),            intent(inout) :: self  
+            !! LIPAD massive body object
+         class(swiftest_cb),         intent(in)    :: cb    
+            !! Central body object
+         class(swiftest_parameters), intent(in)    :: param 
+            !! Current run configuration parameters
+         real(DP),                   intent(out)   :: pe    
+            !! Potential energy of the massive bodies
+      end subroutine lipad_util_get_potential_energy_pl
 
       pure module function lipad_kick_lpair_gravity(self, i, j) result(lgrav)
          implicit none

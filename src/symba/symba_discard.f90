@@ -147,6 +147,8 @@ contains
             nbody_system%GMescape = nbody_system%GMescape + pl%Gmass(ipl)
             do i = 1, pl%nbody
                if (i == ipl) cycle
+               ! Count only the pairs that the system potential energy counts
+               if (.not. pl%lpair_gravity(i, ipl)) cycle
                pe = pe - pl%Gmass(i) * pl%mass(ipl) / norm2(pl%rb(:, ipl) - pl%rb(:, i))
             end do
 
