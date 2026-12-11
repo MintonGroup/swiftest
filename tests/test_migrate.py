@@ -493,3 +493,135 @@ def test_cli_recursive_migration_and_out_dir(tmp_path: Path):
     assert not (run_b / "data.nc").exists()
     assert (run_v2 / "data.swiftest" / "frames.arrows").exists()
     assert swiftest.find_legacy_simulations(tree) == []
+
+
+def test_split_anomalies_rule():
+    """The combined legacy cape column splits into cape (deg, elliptic only) and dimensionless capf (hyperbolic only)."""
+    from swiftest.migrate import split_anomalies
+
+    e = np.array([0.5, 1.0, 1.5, 2.0])
+    combined = np.array([30.0, 7.0, np.rad2deg(0.7), np.rad2deg(-0.4)])
+    cape, capf = split_anomalies(e, combined)
+    np.testing.assert_array_equal(cape[:1], [30.0])
+    assert np.all(np.isnan(cape[1:]))
+    assert np.all(np.isnan(capf[:2]))
+    np.testing.assert_allclose(capf[2:], [0.7, -0.4], rtol=1e-14)
+
+    # A separate legacy capf column (degrees) takes precedence over the hyperbolic rows of cape
+    _, capf = split_anomalies(e, combined, capf=np.array([0.0, 0.0, np.rad2deg(1.1), np.rad2deg(2.2)]))
+    np.testing.assert_allclose(capf[2:], [1.1, 2.2], rtol=1e-14)
+
+
+def _write_combined_anomaly_stream(path: Path, ids, e, cape, *, float32: bool = False) -> None:
+    import pyarrow as pa
+    import pyarrow.ipc as pa_ipc
+
+    ftype = pa.float32() if float32 else pa.float64()
+    schema = pa.schema([("id", pa.int32()), ("e", ftype), ("cape", ftype), ("capm", ftype)])
+    with pa.OSFile(str(path), "wb") as sink, pa_ipc.new_stream(sink, schema) as writer:
+        # Two batches, to check the rewrite streams every batch
+        for sl in (slice(0, 2), slice(2, None)):
+            writer.write_batch(
+                pa.RecordBatch.from_arrays(
+                    [
+                        pa.array(np.asarray(ids[sl], dtype=np.int32)),
+                        pa.array(np.asarray(e[sl]), type=ftype),
+                        pa.array(np.asarray(cape[sl]), type=ftype),
+                        pa.array(np.full(len(ids[sl]), 12.0), type=ftype),
+                    ],
+                    schema=schema,
+                )
+            )
+
+
+def test_cli_split_anomalies_in_arrow_dataset(tmp_path: Path):
+    """swiftest-migrate --split-anomalies splits a combined cape column of an existing Arrow dataset in place."""
+    import pyarrow as pa
+    import pyarrow.ipc as pa_ipc
+
+    from swiftest.migrate import main as migrate_main
+
+    simdir = tmp_path / "run"
+    ddir = simdir / "data.swiftest"
+    ddir.mkdir(parents=True)
+    (ddir / "metadata.json").write_text("{}", encoding="utf-8")
+    ids = [1, 2, 3, 4]
+    e = np.array([0.1, 1.5, 0.9, 3.0])
+    combined = np.array([45.0, np.rad2deg(0.7), 100.0, np.rad2deg(-1.2)])
+    _write_combined_anomaly_stream(ddir / "pl_states.arrows", ids, e, combined)
+    _write_combined_anomaly_stream(ddir / "tp_states.part_000001.arrows", ids, e, combined, float32=True)
+
+    def read(name: str) -> pa.Table:
+        with pa.OSFile(str(ddir / name), "rb") as src:
+            return pa_ipc.open_stream(src).read_all()
+
+    assert migrate_main(["--split-anomalies", "--dry-run", "--quiet", str(simdir)]) == 0
+    assert "capf" not in read("pl_states.arrows").schema.names
+
+    assert migrate_main(["--split-anomalies", "--quiet", str(simdir)]) == 0
+    for name, rtol in (("pl_states.arrows", 1e-14), ("tp_states.part_000001.arrows", 1e-6)):
+        tbl = read(name)
+        assert tbl.schema.names == ["id", "e", "cape", "capf", "capm"]
+        assert tbl.schema.field("capf").type == tbl.schema.field("cape").type
+        cape = tbl.column("cape").to_numpy()
+        capf = tbl.column("capf").to_numpy()
+        np.testing.assert_allclose(cape[[0, 2]], [45.0, 100.0], rtol=rtol)
+        assert np.all(np.isnan(cape[[1, 3]]))
+        np.testing.assert_allclose(capf[[1, 3]], [0.7, -1.2], rtol=rtol)
+        assert np.all(np.isnan(capf[[0, 2]]))
+        np.testing.assert_allclose(tbl.column("capm").to_numpy(), 12.0)
+    assert not list(ddir.glob("*.splitting"))
+
+    # Already split: a second run leaves the files alone
+    before = (ddir / "pl_states.arrows").read_bytes()
+    assert migrate_main(["--split-anomalies", "--quiet", str(ddir)]) == 0
+    assert (ddir / "pl_states.arrows").read_bytes() == before
+
+
+@pytest.mark.skipif(not HAS_NETCDF4, reason="netCDF4 not installed")
+def test_migrate_splits_legacy_hyperbolic_anomaly(tmp_path: Path):
+    """Migrating legacy NetCDF moves the hyperbolic anomaly, stored in degrees in cape, to a dimensionless capf."""
+    import pyarrow as pa
+    import pyarrow.ipc as pa_ipc
+
+    simdir = tmp_path / "hyp"
+    sim = swiftest.Simulation(
+        simdir=simdir, integrator="whm", output_format="XVEL", tstop=0.2, dt=0.05, istep_out=2, dump_cadence=1, verbose=False
+    )
+    sim.clean()
+    sim.add_solar_system_body("Sun", verbose=False)
+    sim.add_body(name="P1", a=1.0, e=0.1, inc=0.0, capom=0.0, omega=0.0, capm=10.0, Gmass=1e-6, radius=1e-5, verbose=False)
+    sim.add_body(name="TP1", a=1.5, e=0.2, inc=1.0, capom=0.0, omega=0.0, capm=50.0, verbose=False)
+    sim.run(verbose=False)
+
+    ds = sim.to_xarray("data")
+    sim.close()
+    # Reproduce the legacy layout: one cape variable, in degrees, holding F for the hyperbolic orbit
+    tp = ds["name"].values == "TP1"
+    e = ds["e"].values.copy()
+    cape = ds["cape"].values.copy()
+    tp_axis = ds["e"].dims.index("name")
+    tp_idx = (slice(None),) * tp_axis + (tp,)
+    e[tp_idx] = 1.5
+    cape[tp_idx] = np.rad2deg(0.7)
+    ds["e"] = (ds["e"].dims, e)
+    ds["cape"] = (ds["cape"].dims, cape)
+    ds = ds.drop_vars("capf")
+    _write_xr_to_legacy_nc(ds, simdir / "data.nc")
+    _write_xr_to_legacy_nc(ds.isel(time=[0]), simdir / "init_cond.nc")
+    for dname in ("data.swiftest", "init_cond.swiftest"):
+        shutil.rmtree(simdir / dname, ignore_errors=True)
+    for pfile in simdir.glob("param*.in"):
+        _rewrite_param_to_legacy_nc(pfile)
+
+    swiftest.migrate_simulation(simdir, output_format="XVEL", verbose=False)
+
+    with pa.OSFile(str(simdir / "data.swiftest" / "tp_states.arrows"), "rb") as src:
+        tbl = pa_ipc.open_stream(src).read_all()
+    assert "capf" in tbl.schema.names
+    np.testing.assert_allclose(tbl.column("capf").to_numpy(), 0.7, rtol=1e-12)
+    assert np.all(np.isnan(tbl.column("cape").to_numpy()))
+    with pa.OSFile(str(simdir / "data.swiftest" / "pl_states.arrows"), "rb") as src:
+        pl = pa_ipc.open_stream(src).read_all()
+    assert np.all(np.isfinite(pl.column("cape").to_numpy()))
+    assert np.all(np.isnan(pl.column("capf").to_numpy()))

@@ -1569,7 +1569,7 @@ module swiftest
          real(DP), intent(out) :: cape  
             !! eccentric anomaly (eccentric orbits)
          real(DP), intent(out) :: capf  
-            !! hyperbolic anomaly (hyperbolic orbits)
+            !! hyperbolic anomaly (hyperbolic orbits; dimensionless, not an angle)
       end subroutine swiftest_orbel_xv2el
 
       module subroutine swiftest_orbel_xv2el_vec(self, cb)
