@@ -2512,9 +2512,11 @@ class Simulation:
         Parameters
         ----------
         rmin : float
-            Minimum distance of the simulation (CHK_QMIN, CHK_RMIN, CHK_QMIN_RANGE[0])
+            Minimum distance of the simulation (CHK_RMIN). CHK_QMIN and CHK_QMIN_RANGE[0] follow it unless they have
+            been set to values of their own.
         rmax : float
-            Maximum distance of the simulation (CHK_RMAX, CHK_QMIN_RANGE[1])
+            Maximum distance of the simulation (CHK_RMAX). CHK_EJECT and CHK_QMIN_RANGE[1] follow it unless they
+            have been set to values of their own.
         qmin_coord : str, {"HELIO", "BARY"}
             coordinate frame to use for CHK_QMIN
         **kwargs : Any
@@ -2537,15 +2539,36 @@ class Simulation:
             CHK_QMIN_RANGE = [-1, -1]
         else:
             CHK_QMIN_RANGE = CHK_QMIN_RANGE.split(" ")
+
+        # CHK_QMIN and the lower CHK_QMIN_RANGE bound follow rmin, and CHK_EJECT and the upper bound follow rmax, but
+        # only while they still track them (unset, or equal to the previous rmin/rmax). A parameter file that sets
+        # them to their own values (e.g. one converted from Swift or Swifter) must keep those values when it is read.
+        def _tracks(value: Any, previous: Any, unset_below_zero: bool = False) -> bool:
+            if value is None:
+                return True
+            try:
+                v = float(value)
+            except (TypeError, ValueError):
+                return True
+            if unset_below_zero and v < 0.0:
+                return True
+            return previous is not None and np.isclose(v, float(previous), rtol=1e-12, atol=0.0)
+
         if rmin is not None:
-            self.param["CHK_QMIN"] = rmin
+            old_rmin = self.param.get("CHK_RMIN")
+            if _tracks(self.param.get("CHK_QMIN"), old_rmin):
+                self.param["CHK_QMIN"] = rmin
+            if _tracks(CHK_QMIN_RANGE[0], old_rmin, unset_below_zero=True):
+                CHK_QMIN_RANGE[0] = rmin
             self.param["CHK_RMIN"] = rmin
-            CHK_QMIN_RANGE[0] = rmin
             update_list.append("rmin")
         if rmax is not None:
+            old_rmax = self.param.get("CHK_RMAX")
+            if _tracks(self.param.get("CHK_EJECT"), old_rmax):
+                self.param["CHK_EJECT"] = rmax
+            if _tracks(CHK_QMIN_RANGE[1], old_rmax, unset_below_zero=True):
+                CHK_QMIN_RANGE[1] = rmax
             self.param["CHK_RMAX"] = rmax
-            self.param["CHK_EJECT"] = rmax
-            CHK_QMIN_RANGE[1] = rmax
             update_list.append("rmax")
         if qmin_coord is not None:
             valid_qmin_coord = ["HELIO", "BARY"]

@@ -103,7 +103,8 @@ def _fmt(x: float) -> str:
 
 def _run(cmd: list[str], cwd: Path, stdin: str | None = None) -> subprocess.CompletedProcess:
     proc = subprocess.run(cmd, cwd=cwd, input=stdin, text=True, capture_output=True)
-    if proc.returncode != 0:
+    # Swift and Swifter both exit with status 0 when they stop on an error ("Terminating SWIFT(ER) ... due to ERROR")
+    if proc.returncode != 0 or "due to ERROR" in proc.stdout:
         raise RuntimeError(f"Command {' '.join(cmd)} failed in {cwd}:\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}")
     return proc
 
@@ -125,6 +126,8 @@ def build_swift(
     ``extra_patches`` given as ``(relative file, old text, new text)``, then build ``libswift.a`` and the drivers in
     :data:`SWIFT_DRIVERS`. Returns the directory containing the driver executables.
     """
+    if not Path(cpp).is_file():  # e.g. a Linux system without the system compiler: use the one on PATH
+        cpp = shutil.which("cpp") or cpp
     src_copy = build_dir / "swift"
     if src_copy.exists():
         shutil.rmtree(src_copy)
@@ -238,6 +241,9 @@ def write_swifter_param(path: Path, sc: dict, nbod: int, ntp: int) -> None:
         ("CHK_RMAX", _fmt(sc["rmax"])),
         ("CHK_EJECT", _fmt(sc["rmaxu"])),
         ("CHK_QMIN", _fmt(sc["qmin"])),
+        # Swifter only applies qmin to orbits with qmin_alo <= a <= qmin_ahi and insists on a positive window when
+        # qmin > 0. Swift has no window, so use one that holds every bound orbit inside rmax.
+        *([("CHK_QMIN_RANGE", f"{_fmt(1.0e-3)} {_fmt(sc['rmax'])}")] if sc["qmin"] > 0.0 else []),
         ("EXTRA_FORCE", "no"),
         ("BIG_DISCARD", "no"),
         ("RHILL_PRESENT", yn(sc["rhill_present"])),

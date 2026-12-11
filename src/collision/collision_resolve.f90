@@ -768,16 +768,17 @@ contains
             collider => nbody_system%collider, &
             impactors => nbody_system%collider%impactors)
 
+            ! This runs inside the SyMBA recursion, part way through a step. The heliocentric positions (rh) and
+            ! barycentric velocities (vb) are the integrated quantities and the barycentric positions are stale, so
+            ! rh must not be rebuilt from rb (that moved every test particle back by up to a step). Only the
+            ! heliocentric velocities are refreshed, for the collision snapshot.
             call pl%vb2vh(nbody_system%cb)
             call tp%vb2vh(nbody_system%cb%vb)
-            call pl%b2h(nbody_system%cb)
-            call tp%b2h(nbody_system%cb)
 
-            ! Restructure the massive bodies based on the outcome of the collision
-            call tp%rearray(nbody_system, param)
-
-            ! Check for discards
-            call nbody_system%tp%discard(nbody_system, param)
+            ! The colliding test particles were flagged by collision_check_pltp (status DISCARDED_PLR, lmask and
+            ! ldiscard set). They are removed by the end-of-step discard (swiftest_discard_system), like Swifter's
+            ! symba_merge_tp; rearranging the test particle arrays here would invalidate the indices held by the
+            ! encounter lists for the rest of the step.
 
             associate(idx1 => pltp_collision%index1, idx2 => pltp_collision%index2)
                ncollisions = pltp_collision%nenc

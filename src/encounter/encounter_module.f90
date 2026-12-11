@@ -262,7 +262,8 @@ module encounter
             !! Optional central body G*mass (used by orbital-element broad-phase)
       end subroutine encounter_check_all_plplm
 
-      module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, GMcb)
+      module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, &
+                                                  lbrute)
          use base, only: base_parameters
          implicit none
          class(base_parameters),                  intent(inout) :: param  
@@ -291,8 +292,8 @@ module encounter
             !! List of indices for body 2 in each encounter
          logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
             !! Logical flag indicating the sign of v .dot. x
-         real(DP),                      optional, intent(in)    :: GMcb
-            !! Optional central body G*mass (used by orbital-element broad-phase)
+         logical,                       optional, intent(in)    :: lbrute
+            !! Check every pair directly (cheaper for a handful of test particles)
       end subroutine encounter_check_all_pltp
 
       elemental module subroutine encounter_check_one(xr, yr, zr, vxr, vyr, vzr, renc, dt, lencounter, lvdotr)

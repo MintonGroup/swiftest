@@ -52,7 +52,7 @@ contains
             call encounter_check_all_plpl(param, npl, pl%rh, pl%vb, pl%renc, dt, nenc, index1, index2, lvdotr)
          else
             call encounter_check_all_plplm(param, nplm, nplt, pl%rh(:,1:nplm), pl%vb(:,1:nplm), pl%rh(:,nplm+1:npl), &
-                  pl%vb(:,nplm+1:npl), pl%renc(1:nplm), pl%renc(nplm+1:npl), dt, nenc, index1, index2, lvdotr, GMcb=cb%Gmass)
+                  pl%vb(:,nplm+1:npl), pl%renc(1:nplm), pl%renc(nplm+1:npl), dt, nenc, index1, index2, lvdotr)
          end if
          
          lany_encounter = nenc > 0_I8B
@@ -287,7 +287,7 @@ contains
       associate(tp => self, ntp => self%nbody, pl => nbody_system%pl, npl => nbody_system%pl%nbody, cb => nbody_system%cb)
          call pl%set_renc(irec)
          call encounter_check_all_pltp(param, npl, ntp, pl%rh, pl%vb, tp%rh, tp%vb, pl%renc, dt, &
-                                       nenc, index1, index2, lvdotr, GMcb=cb%Gmass) 
+                                       nenc, index1, index2, lvdotr)
    
          lany_encounter = nenc > 0
          if (lany_encounter) then 
@@ -302,7 +302,8 @@ contains
                pltp_encounter%id2(1:nenc) = tp%id(pltp_encounter%index2(1:nenc))
                select type(pl)
                class is (symba_pl)
-                  pl%lencounter(1:npl) = .false.
+                  ! pl%lencounter is reset at the start of the step (symba_step_reset_system); resetting it here
+                  ! would erase the flags set by the pl-pl check
                   do k = 1_I8B, nenc
                      plind = pltp_encounter%index1(k)
                      tpind = pltp_encounter%index2(k)

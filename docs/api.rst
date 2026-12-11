@@ -148,6 +148,7 @@ Compiled Fortran routines for the core of the Swiftest project.
    :toctree: generated/
 
    core.driver
+   core.drift_kepler
    core.el2xv
    core.xv2el
 

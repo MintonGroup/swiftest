@@ -4,10 +4,45 @@ What's New
 ==========
 
 
-.. _whats-new.unreleased:
+.. _whats-new.2026.12.2:
 
-Unreleased
-----------
+:release:`v2026.12.2`
+---------------------
+
+New Features
+~~~~~~~~~~~~
+- **Orbital-motion broad phase for encounter checks:** Encounter checks between massive bodies prune pairs whose orbits cannot bring them together during the step before testing the rest (:issue:`139`, :pull:`143`).
+- **Faster pairwise gravity:** The massive body acceleration kernels use a structure-of-arrays layout that the compiler vectorizes, and their OpenMP loops no longer take locks (:pull:`144`).
+- **Faster, more accurate Kepler solver:** The two-body drift of every integrator now uses a vectorized solver for the universal anomaly adapted from the WHFast512 integrator of `REBOUND <https://github.com/hannorein/rebound>`__ (Javaheri, Rein & Tamayo 2023; Dagli & Rein 2026); we thank the REBOUND project for making its solvers freely available: two Halley steps and a Newton step with branch-free Stumpff series, so the compiler can drift several bodies per instruction. Bodies it cannot settle in that fixed sequence (very eccentric, hyperbolic or multi-orbit steps) fall back to the scalar solver of REBOUND's WHFast (Rein & Tamayo 2015), ported to Fortran. It replaces the Danby solver inherited from Swift and Swifter. Per body it is up to 25x more accurate than Danby's on eccentric orbits and, in bulk, 1.7-5x faster; WHM and Helio steps with 1,000-10,000 test particles are about 11% faster, and with the 8 planets 8-12% faster. ``swiftest.core.drift_kepler`` exposes it for arrays of orbits.
+- **Faster planet-test particle encounter and collision checks:** The check for test particles that hit a massive body during a step, and the RMVS and SyMBA planet-test particle encounter checks, no longer test every planet-test particle pair. With ``ENCOUNTER_CHECK_PLTP = "SORTSWEEP"`` (the default) they use a new broad phase that sorts only the massive bodies by the range of heliocentric distance each covers during the step, then finds for each test particle the few bodies whose range overlaps its own, so the cost no longer depends on how the test particles are spread out. Only those pairs get the exact test. The encounters found, the bodies removed and their discard times are bit-for-bit the same as before.
+- **Faster SyMBA close encounters with test particles:** During a close encounter, SyMBA's recursive substeps now kick and drift only the bodies and encounter pairs at the current recursion level, instead of scanning every test particle and every encounter pair at each substep. Results are bit-for-bit the same.
+- Together, with 10,000 test particles (single thread): SyMBA steps are 2.2-2.3x faster with the test particles spread like the benchmark population, and 15-18% faster with them spread between 0.2 and 2 AU; RMVS steps are 1.3-1.8x faster with test particles spread between 0.2 and 2 AU and 15-17% faster otherwise; WHM and Helio steps are 13-16% faster.
+- Added ``Simulation.h2b()`` / ``Simulation.b2h()`` and the matching ``SwiftestDataset`` methods for converting between heliocentric and barycentric coordinates, true anomaly as an orbital element input, and changing body IDs. The Sun's rotation vector is now aligned with its true spin axis in the ICRS frame (:pull:`141`).
+- Revived Coarray parallelization of test particles, with CI coverage on Linux (:pull:`140`).
+- Added a suite of targeted comparison simulations against the legacy Swift and Swifter codes, and conversion of legacy Swift and Swifter inputs (:pull:`147`, :pull:`150`).
+
+Bug Fixes
+~~~~~~~~~
+- Fixed RMVS removing some test particles as planet impacts when they had not hit the planet. A test particle's pericenter distance was not carried into and out of the planetocentric frame during a close encounter.
+- Fixed bodies whose Kepler drift failed staying in the integration. They were marked ``DISCARDED_DRIFTERR`` and logged, but never removed, so a body left partly advanced by the failed solve kept being integrated (SyMBA, Helio, and test particles in WHM and RMVS). They are now removed at the next discard check, with the discard time and state recorded.
+- Fixed OpenMP making test particle runs slower with more threads (RMVS with 1000 test particles ran 1.7x slower on 2 threads than on 1). The thread count used to be chosen once per step from the size of the whole system and then applied to every parallel loop, including ones with only a few microseconds of work. Each parallel loop now chooses its own team size from its own work and from the cost of a thread team measured on the machine at the start of the run; ``OMP_NUM_THREADS`` is the upper limit. The massive body gravity kernels, whose sums depend on the team size, choose it from their pair count and ``OMP_NUM_THREADS`` alone, so a run gives the same result every time it is run with the same ``OMP_NUM_THREADS``.
+- Fixed the central body's initial angular momentum being recomputed from its current rotation on a restart, instead of read from the saved ``cb_L0`` and ``cb_dL``, which shifted the angular momentum budget of restarted runs (:pull:`138`).
+- Several smaller bugs found by the legacy Swift and Swifter comparison simulations (:pull:`150`).
+
+Documentation
+~~~~~~~~~~~~~
+- Updated the documentation, examples, and ``visualize.py`` to the Arrow IPC API, and added a pre-rendered example gallery (:issue:`30`, :pull:`137`, :pull:`142`).
+- Install instructions for optional extras now use ``python -m pip install`` (:pull:`136`).
+
+Internal Changes
+~~~~~~~~~~~~~~~~
+- Migrated the test suite to the Arrow/Awkward API and added Ruff and Mypy checks to CI (:pull:`138`).
+
+
+.. _whats-new.2026.12.1:
+
+:release:`v2026.12.1`
+---------------------
 
 New Features
 ~~~~~~~~~~~~
@@ -25,18 +60,73 @@ Breaking Changes & Deprecations
 
 Bug Fixes
 ~~~~~~~~~
-- Fixed severe HDF5/NetCDF4 file-size bloat and memory growth on multi-unlimited dimensions by enforcing explicit bounded ``chunksizes`` with ``shuffle`` and ``deflate_level=1`` across all Fortran and Python NetCDF4 writers (:issue:`105`, :pull:`124`).
 - Fixed a snapshot heliocentric-to-barycentric velocity conversion bug in ``swiftest_util_snapshot_system`` that previously made ``helio`` / ``symba`` test-particle restarts and trajectories sensitive to output cadence (:pull:`127`).
+
+
+.. _whats-new.2026.12.0:
+
+:release:`v2026.12.0`
+---------------------
+
+New Features
+~~~~~~~~~~~~
+- Wheels: one ``cp311-abi3`` Stable ABI wheel per platform now covers CPython 3.11 and later, and free-threaded Python wheels are built as well. ``swiftest/core.pyx`` moved from the NumPy C API to Cython typed memoryviews (:issue:`102`, :pull:`123`).
+- Windows wheels, built and tested with MSVC and LLVM Flang (:issue:`102`, :pull:`117`).
+- Swiftest builds with LLVM Flang on Linux, with a portable floating-point environment shim and a cross-compiler regression suite (:issue:`102`, :pull:`116`).
+- Refined the Yarkovsky-Schach effect for Ringmoons ring particles: an averaged planetary shadow width, handling of zero obliquity, and unit tests (:issue:`93`, :pull:`97`).
+
+Bug Fixes
+~~~~~~~~~
+- Fixed severe HDF5/NetCDF4 file-size bloat and memory growth on multi-unlimited dimensions by enforcing explicit bounded ``chunksizes`` with ``shuffle`` and ``deflate_level=1`` across all Fortran and Python NetCDF4 writers (:issue:`105`, :pull:`124`).
+- Fixed Democratic Heliocentric and SyMBA runs reading uninitialized central body state when the number of massive bodies drops to zero (:pull:`119`).
+- Fixed empty body lists being left unallocated instead of allocated with size 0 (:issue:`107`, :pull:`114`).
+- Fixed an overflow in Fraggle when ``min_mfrag`` is zero (:pull:`116`).
+- Fixed memory leaks in the ``el2xv`` and ``xv2el`` Python bindings (:pull:`123`).
+- Fixed a number of array allocation and OpenMP concurrency bugs (:pull:`106`).
+
+Documentation
+~~~~~~~~~~~~~
+- Added a developer guide for adding new kicks, covering the Fortran side and the data I/O (:issue:`89`, :pull:`98`).
+
+Internal Changes
+~~~~~~~~~~~~~~~~
+- The OpenMP thread count is scaled with the work measured empirically, and the caller's maximum thread count is restored afterwards (:issue:`104`, :pull:`115`).
+- Wheel dependencies (zlib, HDF5, netCDF-C, netCDF-Fortran, FFTW, SHTOOLS) are built from pinned, checksummed sources and cached, instead of taken from Homebrew and EPEL. macOS wheels target macOS 14.0 (:pull:`110`).
+- CI cleanup: faster test and build workflows, offline JPL Horizons fixtures, an sdist test, and an audit of the deployment target and rpaths of every Mach-O binary in the macOS wheels (:pull:`106`, :pull:`113`, :pull:`122`).
+- macOS CI builds on ``macos-latest``, and Haumea was removed from the JPL Horizons test because Horizons no longer lists its mass and radius (:pull:`101`).
+
+
+.. _whats-new.2026.7.1:
+
+:release:`v2026.7.1`
+---------------------
+
+Internal Changes
+~~~~~~~~~~~~~~~~
+- macOS wheels are built on macOS 14, 15, and 26 runners instead of only ``macos-latest``.
 
 
 .. _whats-new.2026.7.0:
 
-:release:`v2026.7.1`
+:release:`v2026.7.0`
 ---------------------
 
 New Features
 ~~~~~~~~~~~~
 - Ringmoons, Yarkovsky, and Yarkovsky-Schach are finally here. `David Minton`_ and `Kaustub Anand`_ in :pull:`90` :pull:`95`
+
+Bug Fixes
+~~~~~~~~~
+- Fixed an inconsistency in how ``plmask`` and ``plmmask`` are computed: ``plmask`` includes both fully and semi-interacting bodies, while ``plmmask`` includes only fully interacting ones.
+- Fixed restarting a run on macOS failing on HDF5 file locking: ``HDF5_USE_FILE_LOCKING`` is now set to ``"False"``, and old output files are opened differently when read back in.
+- Fixed an assignment to the unallocated ``seed%Torque`` array when there are no seeds.
+
+Internal Changes
+~~~~~~~~~~~~~~~~
+- All examples are packaged in the sdist.
+- Removed Vesta and Ceres from the JPL Horizons test, because Horizons no longer lists their mass, radius, and rotation.
+- Plain ``gfortran`` is tried first among the Fortran compilers.
+- Fixed typos in the README (:pull:`94`).
 
 
 .. _whats-new.2025.10.1:
@@ -705,3 +795,23 @@ Minor changes and one bugfix.
 .. _v2023.09.3: https://github.com/MintonGroup/swiftest/releases/tag/v2023.09.3
 
 This release will become the first full release of Swiftest. Any previous releases contained a major bug that resulted in incorrect G*Mass values being used for bodies pulled from JPL Horizons. As the code is still undergoing review and testing, this will be set as a pre-release.
+
+.. _whats-new.2023.09.2:
+
+`v2023.09.2`_
+-------------
+.. _v2023.09.2: https://github.com/MintonGroup/swiftest/releases/tag/v2023.09.2
+
+Packaging changes.
+
+- The ``swiftest_driver`` executable is now packaged in the wheel, and the version is controlled by ``pyproject.toml``.
+- Wheels are built only on release.
+- Fixed the rpath and shared library resolution in the Linux wheels, and the install path of the bindings library.
+
+.. _whats-new.2023.09.1:
+
+`v2023.09.1`_
+-------------
+.. _v2023.09.1: https://github.com/MintonGroup/swiftest/releases/tag/v2023.09.1
+
+First tagged release of Swiftest.

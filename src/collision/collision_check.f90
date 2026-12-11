@@ -105,18 +105,20 @@ contains
             self%lclosest(:) = .false.
 
 #ifdef DOCONLOC
-            do concurrent(k = 1_I8B:nenc, lmask(k)) shared(self,pl,lmask, dt, lcollision) local(i,j,xr,vr,rlim,Gmtot)
+            do concurrent(k = 1_I8B:nenc) shared(self,pl,lmask, dt, lcollision) local(i,j,xr,vr,rlim,Gmtot)
 #else
-            do concurrent(k = 1_I8B:nenc, lmask(k))
+            do concurrent(k = 1_I8B:nenc)
 #endif
-               i = self%index1(k)
-               j = self%index2(k)
-               xr(:) = pl%rh(:, i) - pl%rh(:, j) 
-               vr(:) = pl%vb(:, i) - pl%vb(:, j)
-               rlim = pl%radius(i) + pl%radius(j)
-               Gmtot = pl%Gmass(i) + pl%Gmass(j)
-               call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), Gmtot, rlim, dt, self%lvdotr(k), lcollision(k), &
-                                        self%lclosest(k))
+               if (lmask(k)) then
+                  i = self%index1(k)
+                  j = self%index2(k)
+                  xr(:) = pl%rh(:, i) - pl%rh(:, j) 
+                  vr(:) = pl%vb(:, i) - pl%vb(:, j)
+                  rlim = pl%radius(i) + pl%radius(j)
+                  Gmtot = pl%Gmass(i) + pl%Gmass(j)
+                  call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), Gmtot, rlim, dt, self%lvdotr(k), lcollision(k), &
+                                           self%lclosest(k))
+               end if
             end do
 
             lany_collision = any(lcollision(:))
@@ -214,16 +216,18 @@ contains
             self%lclosest(:) = .false.
 
 #ifdef DOCONLOC
-            do concurrent(k = 1_I8B:nenc, lmask(k)) shared(self,pl,tp,lmask, dt, lcollision) local(i,j,xr,vr)
+            do concurrent(k = 1_I8B:nenc) shared(self,pl,tp,lmask, dt, lcollision) local(i,j,xr,vr)
 #else
-            do concurrent(k = 1_I8B:nenc, lmask(k))
+            do concurrent(k = 1_I8B:nenc)
 #endif
-               i = self%index1(k)
-               j = self%index2(k)
-               xr(:) = pl%rh(:, i) - tp%rh(:, j) 
-               vr(:) = pl%vb(:, i) - tp%vb(:, j)
-               call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%Gmass(i), pl%radius(i), dt, self%lvdotr(k), &
-                                        lcollision(k), self%lclosest(k))
+               if (lmask(k)) then
+                  i = self%index1(k)
+                  j = self%index2(k)
+                  xr(:) = pl%rh(:, i) - tp%rh(:, j) 
+                  vr(:) = pl%vb(:, i) - tp%vb(:, j)
+                  call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%Gmass(i), pl%radius(i), dt, self%lvdotr(k), &
+                                           lcollision(k), self%lclosest(k))
+               end if
             end do
 
             lany_collision = any(lcollision(:))

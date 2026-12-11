@@ -15,6 +15,7 @@ submodule (swiftest) s_swiftest_util
    use fraggle
    use ringmoons
    use swiftest_arrow_store
+   use omp_tuning, only: omp_tuning_nthreads
 contains
 
 
@@ -322,12 +323,14 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb,tp)
 #else
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE)
+         do concurrent (i = 1:ntp)
 #endif
-            tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
-            tp%vb(:, i) = tp%vh(:, i) + cb%vb(:)
+            if (tp%status(i) /= INACTIVE) then
+               tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
+               tp%vb(:, i) = tp%vh(:, i) + cb%vb(:)
+            end if
          end do
       end associate
 
@@ -356,12 +359,14 @@ contains
       associate(pl => self)
          npl = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:npl, pl%status(i) /= INACTIVE) shared(cb,pl)
+         do concurrent (i = 1:npl) shared(cb,pl)
 #else
-         do concurrent (i = 1:npl, pl%status(i) /= INACTIVE)
+         do concurrent (i = 1:npl)
 #endif
-            pl%rh(:, i) = pl%rb(:, i) - cb%rb(:)
-            pl%vh(:, i) = pl%vb(:, i) - cb%vb(:)
+            if (pl%status(i) /= INACTIVE) then
+               pl%rh(:, i) = pl%rb(:, i) - cb%rb(:)
+               pl%vh(:, i) = pl%vb(:, i) - cb%vb(:)
+            end if
          end do
       end associate
 
@@ -390,12 +395,14 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp, tp%status(i) /= INACTIVE) shared(cb,tp)
+         do concurrent(i = 1:ntp) shared(cb,tp)
 #else
-         do concurrent(i = 1:ntp, tp%status(i) /= INACTIVE)
+         do concurrent(i = 1:ntp)
 #endif
-            tp%rh(:, i) = tp%rb(:, i) - cb%rb(:)
-            tp%vh(:, i) = tp%vb(:, i) - cb%vb(:)
+            if (tp%status(i) /= INACTIVE) then
+               tp%rh(:, i) = tp%rb(:, i) - cb%rb(:)
+               tp%vh(:, i) = tp%vb(:, i) - cb%vb(:)
+            end if
          end do
       end associate
 
@@ -603,11 +610,13 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb,tp)
 #else
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE)
+         do concurrent (i = 1:ntp)
 #endif
-            tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
+            if (tp%status(i) /= INACTIVE) then
+               tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
+            end if
          end do
       end associate
 
@@ -1197,13 +1206,15 @@ contains
                param%lflatten_interactions = .false.
             else
 #ifdef DOCONLOC
-               do concurrent (i=1:npl, j=1:npl, j>i) shared(self) local(k)
+               do concurrent (i=1:npl, j=1:npl) shared(self) local(k)
 #else
-               do concurrent (i=1:npl, j=1:npl, j>i)
+               do concurrent (i=1:npl, j=1:npl)
 #endif
-                  call swiftest_util_flatten_eucl_ij_to_k(npl, i, j, k)
-                  self%k_plpl(1, k) = i
-                  self%k_plpl(2, k) = j
+                  if (j>i) then
+                     call swiftest_util_flatten_eucl_ij_to_k(npl, i, j, k)
+                     self%k_plpl(1, k) = i
+                     self%k_plpl(2, k) = j
+                  end if
                end do
             end if
          end if
@@ -1303,19 +1314,21 @@ contains
          if (npl > 0) then
 
 #ifdef DOCONLOC
-            do concurrent (i = 1:npl, pl%lmask(i)) shared(pl,Lplorbit,kepl,npl) local(h) 
+            do concurrent (i = 1:npl) shared(pl,Lplorbit,kepl,npl) local(h) 
 #else
-            do concurrent (i = 1:npl, pl%lmask(i))
+            do concurrent (i = 1:npl)
 #endif
-               h(1) = pl%rb(2,i) * pl%vb(3,i) - pl%rb(3,i) * pl%vb(2,i)
-               h(2) = pl%rb(3,i) * pl%vb(1,i) - pl%rb(1,i) * pl%vb(3,i)
-               h(3) = pl%rb(1,i) * pl%vb(2,i) - pl%rb(2,i) * pl%vb(1,i)
+               if (pl%lmask(i)) then
+                  h(1) = pl%rb(2,i) * pl%vb(3,i) - pl%rb(3,i) * pl%vb(2,i)
+                  h(2) = pl%rb(3,i) * pl%vb(1,i) - pl%rb(1,i) * pl%vb(3,i)
+                  h(3) = pl%rb(1,i) * pl%vb(2,i) - pl%rb(2,i) * pl%vb(1,i)
    
-            ! Angular momentum from orbit 
-               Lplorbit(:,i) = pl%mass(i) * h(:)
+               ! Angular momentum from orbit 
+                  Lplorbit(:,i) = pl%mass(i) * h(:)
 
-               ! Kinetic energy from orbit
-               kepl(i) = pl%mass(i) * dot_product(pl%vb(:,i), pl%vb(:,i)) 
+                  ! Kinetic energy from orbit
+                  kepl(i) = pl%mass(i) * dot_product(pl%vb(:,i), pl%vb(:,i)) 
+               end if
             end do
          end if
 
@@ -1327,16 +1340,18 @@ contains
 
             if (npl > 0) then
 #ifdef DOCONLOC
-               do concurrent (i = 1:npl, pl%lmask(i)) shared(pl,Lplrot,kerotpl)
+               do concurrent (i = 1:npl) shared(pl,Lplrot,kerotpl)
 #else
-               do concurrent (i = 1:npl, pl%lmask(i))
+               do concurrent (i = 1:npl)
 #endif
-                  ! Currently we assume that the rotation pole is the 3rd principal axis
-                  ! Angular momentum from rotation
-                  Lplrot(:,i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * pl%rot(:,i) * DEG2RAD
+                  if (pl%lmask(i)) then
+                     ! Currently we assume that the rotation pole is the 3rd principal axis
+                     ! Angular momentum from rotation
+                     Lplrot(:,i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * pl%rot(:,i) * DEG2RAD
 
-                  ! Kinetic energy from rotation
-                  kerotpl(i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * dot_product(pl%rot(:,i), pl%rot(:,i)) * DEG2RAD**2
+                     ! Kinetic energy from rotation
+                     kerotpl(i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * dot_product(pl%rot(:,i), pl%rot(:,i)) * DEG2RAD**2
+                  end if
                end do
 
                nbody_system%ke_rot = 0.5_DP * (kerotcb + sum(kerotpl(1:npl), pl%lmask(1:npl)))
@@ -1455,6 +1470,7 @@ contains
       real(DP),     dimension(:,:), intent(in)  :: rb
       real(DP),                     intent(out) :: pe
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i, j
       integer(I8B) :: k
       real(DP), dimension(npl) :: pecb
@@ -1467,14 +1483,18 @@ contains
       end where
 
 #ifdef DOCONLOC
-      do concurrent(i = 1:npl, lmask(i)) shared(lmask,pecb,GMcb,mass,rb)
+      do concurrent(i = 1:npl) shared(lmask,pecb,GMcb,mass,rb)
 #else
-      do concurrent(i = 1:npl, lmask(i))
+      do concurrent(i = 1:npl)
 #endif
-         pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         if (lmask(i)) then
+            pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         end if
       end do
 
-      !$omp parallel do default(private) schedule(static)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(nplpl)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
       !$omp shared(k_plpl, rb, mass, Gmass, pepl, lstatpl, lmask) &
       !$omp firstprivate(nplpl)
       do k = 1, nplpl
@@ -1509,6 +1529,7 @@ contains
       real(DP),     dimension(:,:), intent(in)  :: rb
       real(DP),                     intent(out) :: pe
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i, j
       real(DP), dimension(npl) :: pecb, pepl
 
@@ -1518,26 +1539,32 @@ contains
       end where
 
 #ifdef DOCONLOC
-      do concurrent(i = 1:npl, lmask(i)) shared(lmask, pecb, GMcb, mass, rb)
+      do concurrent(i = 1:npl) shared(lmask, pecb, GMcb, mass, rb)
 #else
-      do concurrent(i = 1:npl, lmask(i))
+      do concurrent(i = 1:npl)
 #endif
-         pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         if (lmask(i)) then
+            pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         end if
       end do
 
       pe = 0.0_DP
-      !$omp parallel do default(private) schedule(static)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(int(npl, I8B) * (npl - 1) / 2_I8B)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
       !$omp shared(lmask, Gmass, mass, rb) &
       !$omp firstprivate(npl) &
       !$omp reduction(+:pe) 
       do i = 1, npl
          if (lmask(i)) then
 #ifdef DOCONLOC
-            do concurrent(j = i+1:npl, lmask(i) .and. lmask(j)) shared(lmask, pepl, rb, mass, Gmass) 
+            do concurrent(j = i+1:npl) shared(lmask, pepl, rb, mass, Gmass) 
 #else
-            do concurrent(j = i+1:npl, lmask(i) .and. lmask(j))
+            do concurrent(j = i+1:npl)
 #endif
-               pepl(j) = - (Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+               if (lmask(i) .and. lmask(j)) then
+                  pepl(j) = - (Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+               end if
             end do
             pe = pe + sum(pepl(i+1:npl), lmask(i+1:npl))
          end if
@@ -1742,10 +1769,10 @@ contains
                call swiftest_orbel_xv2aeq(m(i),r(1,i),r(2,i),r(3,i),v(1,i),v(2,i),v(3,i),atp(i),e(i),q(i))
             end if
          else
-            if (vdotr > 0.0) then
-               isperi(i) = -1
+            if (vdotr > 0.0_DP) then
+               isperi(i) = 1    ! going out
             else
-               isperi(i) = 1
+               isperi(i) = -1   ! coming in
             end if
          end if
       end do
@@ -2392,20 +2419,33 @@ contains
       class(swiftest_pl),       intent(inout)          :: self !! Swiftest massive body object
       real(DP), dimension(:,:), intent(in),   optional :: rbeg, rend, vbeg
 
-      if (present(rbeg)) then
-         if (allocated(self%rbeg)) deallocate(self%rbeg)
-         allocate(self%rbeg, source=rbeg)
-      end if
-      if (present(rend)) then
-         if (allocated(self%rend)) deallocate(self%rend)
-         allocate(self%rend, source=rend)
-      end if
-      if (present(vbeg)) then
-         if (allocated(self%vbeg)) deallocate(self%vbeg)
-         allocate(self%vbeg, source=vbeg)
-      end if
+      ! The arrays are reused when their shape is unchanged: this is called several times every step.
+      if (present(rbeg)) call set_one(self%rbeg, rbeg)
+      if (present(rend)) call set_one(self%rend, rend)
+      if (present(vbeg)) call set_one(self%vbeg, vbeg)
 
       return
+
+   contains
+
+      subroutine set_one(dest, src)
+         implicit none
+         real(DP), dimension(:,:), allocatable, intent(inout) :: dest
+         real(DP), dimension(:,:),              intent(in)    :: src
+         integer(I4B) :: i, j
+
+         if (allocated(dest)) then
+            if ((size(dest, 1) /= size(src, 1)) .or. (size(dest, 2) /= size(src, 2))) deallocate(dest)
+         end if
+         if (.not. allocated(dest)) allocate(dest, mold=src)
+         ! Element by element: an array assignment goes through a temporary, as src might alias dest
+         do j = 1, size(src, 2)
+            do i = 1, size(src, 1)
+               dest(i, j) = src(i, j)
+            end do
+         end do
+      end subroutine set_one
+
    end subroutine swiftest_util_set_beg_end_pl
 
 
@@ -3960,70 +4000,5 @@ contains
 
       return
    end subroutine swiftest_util_version
-
-
-   pure module function swiftest_util_get_omp_threads(nbody_system, param, max_threads) result(nt)
-      !! author: David A. Minton
-      !!
-      !! Computes the optimal OpenMP thread count from the effective number of parallelized pair interactions:
-      !!   nplpl = nplm * npl - nplm * (nplm + 1) / 2
-      !!   W     = nplpl + max(0, npl - NPL_TP_OMP_MIN) * ntp
-      !!   nt    = min(max_threads, max_iters, max(1, floor(sqrt(W / NTHRESHOLD))))
-      implicit none
-      ! Arguments
-      class(swiftest_nbody_system), intent(in) :: nbody_system
-         !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in) :: param
-         !! Current run configuration parameters
-      integer(I4B),                 intent(in) :: max_threads
-         !! Caller's maximum available OpenMP threads
-      integer(I4B)                             :: nt
-         !! Optimal OpenMP thread count in [1, max_threads]
-      ! Internals
-      integer(I8B) :: npl, nplm, ntp, nplpl, work, max_iters, tp_iters
-
-      if (max_threads <= 1) then
-         nt = 1
-         return
-      end if
-
-      npl = 0_I8B
-      nplm = 0_I8B
-      ntp = 0_I8B
-      if (allocated(nbody_system%pl)) then
-         npl = int(nbody_system%pl%nbody, kind=I8B)
-         if (param%lmtiny_pl) then
-            nplm = int(nbody_system%pl%nplm, kind=I8B)
-         else
-            nplm = npl
-         end if
-      end if
-      if (allocated(nbody_system%tp)) then
-         ntp = int(nbody_system%tp%nbody, kind=I8B)
-      end if
-
-      nplpl = nplm * npl - nplm * (nplm + 1_I8B) / 2_I8B
-      work = nplpl + max(0_I8B, npl - NPL_TP_OMP_MIN) * ntp
-
-      if (work <= 0_I8B) then
-         nt = 1
-         return
-      end if
-
-      if (npl > NPL_TP_OMP_MIN) then
-         tp_iters = ntp
-      else
-         tp_iters = 0_I8B
-      end if
-      if (param%lflatten_interactions) then
-         max_iters = max(nplpl, tp_iters)
-      else
-         max_iters = max(nplm, tp_iters)
-      end if
-
-      nt = int(sqrt(real(work, kind=DP) / real(NTHRESHOLD, kind=DP)), kind=I4B)
-      nt = min(nt, int(min(int(huge(1_I4B), kind=I8B), max_iters), kind=I4B))
-      nt = max(1, min(max_threads, nt))
-   end function swiftest_util_get_omp_threads
 
 end submodule s_swiftest_util

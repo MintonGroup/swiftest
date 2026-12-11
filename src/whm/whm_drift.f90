@@ -14,7 +14,7 @@ contains
    module subroutine whm_drift_pl(self, nbody_system, param, dt)
       !! author: David A. Minton
       !!
-      !! Loop through planets and call Danby drift routine
+      !! Loop through planets and call the Kepler drift routine
       !!
       !! Adapted from Hal Levison's Swift routine drift.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_drift.f90
@@ -29,15 +29,32 @@ contains
       real(DP),                      intent(in)    :: dt     
          !! Stepsize
       ! Internals
-      integer(I4B)                              :: i
-      integer(I4B), dimension(:), allocatable   :: iflag
-      character(len=STRMAX) :: message
+      integer(I4B), parameter                   :: NSMALL = 256
+      integer(I4B), dimension(NSMALL)           :: iflag_small
+      integer(I4B), dimension(:), allocatable   :: iflag_large
 
       if (self%nbody == 0) return
 
+      ! A small system's flags go in a fixed-size buffer: allocating one every step costs more than the drift itself
+      if (self%nbody <= NSMALL) then
+         call drift(iflag_small(1:self%nbody))
+      else
+         allocate(iflag_large(self%nbody))
+         call drift(iflag_large)
+      end if
+
+      return
+
+   contains
+
+      subroutine drift(iflag)
+      implicit none
+      integer(I4B), dimension(:), intent(out) :: iflag
+      integer(I4B) :: i
+      character(len=STRMAX) :: message
+
       associate(pl => self, npl => self%nbody)
-         allocate(iflag(npl))
-         iflag(:) = 0
+         iflag(1:npl) = 0
          call swiftest_drift_all(pl%muj, pl%xj, pl%vj, npl, param, dt, pl%lmask, iflag)
          if (any(iflag(1:npl) /= 0)) then
             where(iflag(1:npl) /= 0) 
@@ -57,8 +74,8 @@ contains
             call base_util_exit(FAILURE,param%display_unit)
          end if
       end associate
+      end subroutine drift
 
-      return
    end subroutine whm_drift_pl
 
 end submodule whm_drift
