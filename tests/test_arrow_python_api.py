@@ -7,6 +7,7 @@ Parquet/ROOT exports, Coarray shard merging, and legacy Xarray transition layer.
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import awkward as ak
@@ -400,6 +401,15 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
 
     with SwiftestArrowStore(simdir / "data.swiftest") as store:
         _assert_ranged_reads_match(store)
+
+    # Reopened without naming an integrator, a run takes it from metadata.json, where Fortran writes "RINGMOONS_SyMBA"
+    # for ringmoons-symba
+    meta_path = simdir / "data.swiftest" / "metadata.json"
+    meta = json.loads(meta_path.read_text())
+    meta["integrator"] = "RINGMOONS_SyMBA"
+    meta_path.write_text(json.dumps(meta))
+    with swiftest.Simulation(simdir=simdir, read_data=True, verbose=False) as reopened:
+        assert reopened.integrator == "ringmoons-symba"
 
 
 def test_coarray_shard_transparent_merge(tmp_path: Path):
