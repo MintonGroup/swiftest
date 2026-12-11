@@ -53,7 +53,7 @@ contains
             nsub = count(tp%lmask(1:ntp))
             if (nsub == ntp) then
                call encounter_check_all_pltp(param, npl, ntp, pl%rbeg, pl%vbeg, tp%rh, tp%vh, pl%renc, dt, &
-                                             nenc, index1, index2, lvdotr, GMcb=cb%Gmass)
+                                             nenc, index1, index2, lvdotr)
             else
                ! Only the active test particles are checked. Within an RMVS outer step these are the few that are
                ! having an encounter (the rest are masked out until they take the whole step at once), as in Swifter's
@@ -64,7 +64,7 @@ contains
                rsub(:, :) = tp%rh(:, sub(:))
                vsub(:, :) = tp%vh(:, sub(:))
                call encounter_check_all_pltp(param, npl, nsub, pl%rbeg, pl%vbeg, rsub, vsub, pl%renc, dt, &
-                                             nenc, index1, index2, lvdotr, GMcb=cb%Gmass, lbrute=.true.)
+                                             nenc, index1, index2, lvdotr, lbrute=.true.)
                if (nenc > 0_I8B) index2(1_I8B:nenc) = sub(index2(1_I8B:nenc))
             end if
 

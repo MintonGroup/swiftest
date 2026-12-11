@@ -312,7 +312,7 @@ module symba
             !! Logical flag that determines whether or not this is the beginning or end of the step
       end subroutine symba_kick_getacch_tp
 
-      module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn)
+      module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub)
          implicit none
          class(symba_list_plpl),    intent(in)    :: self   
             !! SyMBA pl-tp encounter list object
@@ -324,9 +324,11 @@ module symba
             !! Current recursion level
          integer(I4B),              intent(in)    :: sgn    
             !! sign to be applied to acceleration
+         integer(I8B), dimension(:), intent(in), optional :: sub
+            !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
       end subroutine symba_kick_list_plpl
 
-      module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn)
+      module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub)
          implicit none
          class(symba_list_pltp),    intent(in)    :: self   
             !! SyMBA pl-tp encounter list object
@@ -338,6 +340,8 @@ module symba
             !! Current recursion level
          integer(I4B),              intent(in)    :: sgn    
             !! sign to be applied to acceleration
+         integer(I8B), dimension(:), intent(in), optional :: sub
+            !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
       end subroutine symba_kick_list_pltp
 
       module subroutine symba_util_dealloc_system(self)
