@@ -63,6 +63,12 @@ module swiftest
          !! Cumulative number of active seed rows written to seed_states.arrows
       logical      :: larrow_restart_prepared = .false.
          !! Tracks whether trailing frames >= tstart have been truncated before the initial restart dump
+      logical      :: larrow_frames_gmbodies = .true.
+         !! Whether frames.arrows has a GMbodies column. A run restarted from output written before the column existed 
+         !! keeps writing without it, so the stream keeps one schema
+      character(len=NAMELEN), dimension(:), allocatable :: arrow_frames_ledger
+         !! Names of the ledger entries that have E_, L_, and GM_ columns in frames.arrows: the run's entries for a new 
+         !! run, and on a restart those the existing output already has
    contains
       procedure :: dump             => swiftest_io_dump_storage 
          !! Dumps storage object contents to file
@@ -395,8 +401,15 @@ module swiftest
          !! flag indicating whether this body is below the GMTINY cutoff value
       integer(I4B)                                         :: nplm = 0   
          !! number of bodies above the GMTINY limit
-      integer(I8B)                                         :: nplplm     
-         !! Number of body (all massive)-body (only those above GMTINY) comparisons in the flattened upper triangular matrix 
+      integer(I8B)                                         :: nplplm
+         !! Number of body (all massive)-body (only those above GMTINY) comparisons in the flattened upper triangular matrix
+      real(DP)                                             :: GMtiny = 0.0_DP
+         !! G*mass below which a body is semi-interacting. Set from param%GMTINY when semi-interacting bodies are enabled
+         !! (param%lmtiny_pl); zero otherwise, so that every pair interacts. See swiftest_util_pair_interacts
+      real(DP)                                             :: GMfull = 0.0_DP
+         !! G*mass at or above which a body interacts with semi-interacting bodies. Values below GMtiny mean GMtiny, which
+         !! is the SyMBA rule (only pairs of semi-interacting bodies are excluded). Extended integrators raise it to exclude
+         !! more pairs. See swiftest_util_pair_interacts
       integer(I4B),            dimension(:),   allocatable :: nplenc     
          !! number of encounters with other planets this time step
       integer(I4B),            dimension(:),   allocatable :: ntpenc     
@@ -519,7 +532,35 @@ module swiftest
    end type swiftest_tp
 
 
-   !> An abstract class for a basic Swiftest nbody system 
+   !> One entry of the nbody_system's energy, angular momentum, and mass ledger. Each entry belongs to one physical process
+   !> that acts outside the conservative N-body problem, such as a non-gravitational force. The entry holds the running total
+   !> of the changes that process has made to the nbody_system, recorded as (value after) - (value before), so that
+   !> E_now - sum(E) equals the energy the nbody_system would have had without the process, apart from integration error.
+   type :: swiftest_ledger_entry
+      character(len=NAMELEN)    :: name = ""
+         !! Name of the process. Output columns are E_<name>, L_<name>, and GM_<name>
+      real(DP)                  :: E    = 0.0_DP
+         !! Cumulative change in nbody_system energy due to this process
+      real(DP), dimension(NDIM) :: L    = 0.0_DP
+         !! Cumulative change in nbody_system angular momentum due to this process
+      real(DP)                  :: GM   = 0.0_DP
+         !! Cumulative change in nbody_system G*mass due to this process
+   end type swiftest_ledger_entry
+
+
+   !> The acceleration that one ledger process added to the massive bodies at its most recent evaluation. Kick operators use
+   !> it to book the work done by the process (swiftest_util_book_ledger_kick_system).
+   type :: swiftest_ledger_accel
+      integer(I4B)                            :: id    = 0
+         !! Ledger entry that this acceleration is booked to
+      integer(I4B)                            :: nbody = 0
+         !! Number of massive bodies when the acceleration was recorded (0 if it has not been recorded)
+      real(DP), dimension(:,:), allocatable   :: ah
+         !! Acceleration contributed by the process to each massive body
+   end type swiftest_ledger_accel
+
+
+   !> An abstract class for a basic Swiftest nbody system
    type, abstract, extends(base_nbody_system) :: swiftest_nbody_system
          !! This superclass contains a minimial nbody_system of a set of test particles (tp), massive bodies (pl), and a central 
          !! body (cb). 
@@ -594,6 +635,13 @@ module swiftest
          !! Initial orbital energy
       real(DP)                        :: GMtot_orig = 0.0_DP    
          !! Initial nbody_system mass
+      real(DP)                        :: GMbodies = 0.0_DP
+         !! Mass of everything in the nbody_system except the central body's initial mass: massive bodies, ring and seeds
+         !! (ringmoons), and the mass the central body has gained since the start (cb%dGM). The central body is usually
+         !! many orders of magnitude more massive than the rest, so a balance on the total would hide every leak of the
+         !! other bodies' mass in its round-off
+      real(DP)                        :: GMbodies_orig = 0.0_DP
+         !! Initial value of GMbodies, plus escaped and ledger mass (the baseline for Mtot_error)
       real(DP), dimension(NDIM)       :: L_total_orig = 0.0_DP  
          !! Initial total angular momentum vector
       real(DP), dimension(NDIM)       :: L_orbit_orig = 0.0_DP  
@@ -606,8 +654,16 @@ module swiftest
          !! Mass of bodies that escaped the nbody_system (used for bookeeping)
       real(DP)                        :: E_collisions = 0.0_DP  
          !! Energy lost from nbody_system due to collisions
-      real(DP)                        :: E_untracked = 0.0_DP   
+      real(DP)                        :: E_untracked = 0.0_DP
          !! Energy gained from nbody_system due to escaped bodies
+      type(swiftest_ledger_entry), dimension(:), allocatable :: ledger
+         !! Energy, angular momentum, and mass changes made by processes outside the conservative N-body problem, one entry
+         !! per process. Entries are registered during initialization (register_ledger_entries), before the output
+         !! schema is built and before restart values are read
+      type(swiftest_ledger_accel), dimension(:), allocatable :: ledger_accel
+         !! Most recent acceleration of each process booked through a kick operator
+      real(DP), dimension(:,:), allocatable :: ah_saved
+         !! Work array that holds the other accelerations while a ledger process computes its own
 
       ! Energy, momentum, and mass errors (used in error reporting)
       real(DP)                        :: ke_orbit_error    = 0.0_DP
@@ -677,6 +733,25 @@ module swiftest
          !! Upserts massive body metadata and static parameters into body_registry
       procedure :: record_tp               => swiftest_util_record_tp_system
          !! Upserts test particle metadata into body_registry
+      procedure :: register_ledger_entries => swiftest_util_register_ledger_entries_system
+         !! Registers the ledger entries of every process active in this run. Extended integrators override it to add or 
+         !! leave out their own
+      procedure :: register_force_ledger_entries => swiftest_util_register_force_ledger_entries_system
+         !! Registers the ledger entries of the non-gravitational forces active in this run
+      procedure :: register_ledger         => swiftest_util_register_ledger_system
+         !! Returns the index of the ledger entry with a given name, creating it if needed
+      procedure :: get_ledger_id           => swiftest_util_get_ledger_id_system
+         !! Returns the index of the ledger entry with a given name, or 0 if there is none
+      procedure :: book_ledger             => swiftest_util_book_ledger_system
+         !! Adds a change in energy, angular momentum, and/or mass to one ledger entry
+      procedure :: get_ledger_totals       => swiftest_util_get_ledger_totals_system
+         !! Sums the energy, angular momentum, and mass changes over all ledger entries
+      procedure :: begin_ledger_accel      => swiftest_util_begin_ledger_accel_system
+         !! Sets aside the massive body accelerations so that a ledger process can compute its own on its own
+      procedure :: end_ledger_accel        => swiftest_util_end_ledger_accel_system
+         !! Records the acceleration of a ledger process and restores the total acceleration
+      procedure :: book_ledger_kick        => swiftest_util_book_ledger_kick_system
+         !! Books the work and torque of each recorded ledger acceleration over one velocity kick
 #ifdef COARRAY
       procedure :: coarray_collect         => swiftest_coarray_collect_system                      
          !! Collects all the test particles from other images into the image #1 test particle system
@@ -2019,7 +2094,8 @@ module swiftest
    end interface
 
    interface swiftest_util_get_potential_energy
-      module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe)
+      module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe, &
+                                                                GMtiny, GMfull)
          implicit none
          integer(I4B),                 intent(in)  :: npl
          integer(I8B),                 intent(in)  :: nplpl
@@ -2030,9 +2106,11 @@ module swiftest
          real(DP),     dimension(:),   intent(in)  :: mass
          real(DP),     dimension(:,:), intent(in)  :: rb
          real(DP),                     intent(out) :: pe
+         real(DP),     optional,       intent(in)  :: GMtiny
+         real(DP),     optional,       intent(in)  :: GMfull
       end subroutine swiftest_util_get_potential_energy_flat
    
-      module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe)
+      module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull)
          implicit none
          integer(I4B),                 intent(in)  :: npl
          logical,      dimension(:),   intent(in)  :: lmask
@@ -2041,7 +2119,120 @@ module swiftest
          real(DP),     dimension(:),   intent(in)  :: mass
          real(DP),     dimension(:,:), intent(in)  :: rb
          real(DP),                     intent(out) :: pe
+         real(DP),     optional,       intent(in)  :: GMtiny
+         real(DP),     optional,       intent(in)  :: GMfull
       end subroutine swiftest_util_get_potential_energy_triangular
+   end interface
+
+   interface
+      elemental module function swiftest_util_pair_interacts(Gm1, Gm2, GMtiny, GMfull) result(linteract)
+         implicit none
+         real(DP), intent(in) :: Gm1
+            !! G*mass of the first body
+         real(DP), intent(in) :: Gm2
+            !! G*mass of the second body
+         real(DP), intent(in) :: GMtiny
+            !! G*mass below which a body is semi-interacting
+         real(DP), intent(in) :: GMfull
+            !! G*mass at or above which a body interacts with semi-interacting bodies
+         logical              :: linteract
+            !! True if the two bodies attract each other
+      end function swiftest_util_pair_interacts
+
+      module subroutine swiftest_util_register_ledger_entries_system(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_util_register_ledger_entries_system
+
+      module subroutine swiftest_util_register_force_ledger_entries_system(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_util_register_force_ledger_entries_system
+
+      module function swiftest_util_register_ledger_system(self, name) result(id)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         character(len=*),             intent(in)    :: name
+            !! Name of the process
+         integer(I4B)                                :: id
+            !! Index of the ledger entry
+      end function swiftest_util_register_ledger_system
+
+      pure module function swiftest_util_get_ledger_id_system(self, name) result(id)
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: self
+            !! Swiftest nbody system object
+         character(len=*),             intent(in) :: name
+            !! Name of the process
+         integer(I4B)                             :: id
+            !! Index of the ledger entry, or 0 if there is none
+      end function swiftest_util_get_ledger_id_system
+
+      module subroutine swiftest_util_book_ledger_system(self, id, dE, dL, dGM)
+         implicit none
+         class(swiftest_nbody_system),        intent(inout) :: self
+            !! Swiftest nbody system object
+         integer(I4B),                        intent(in)    :: id
+            !! Index of the ledger entry
+         real(DP),                  optional, intent(in)    :: dE
+            !! Change in nbody_system energy
+         real(DP), dimension(NDIM), optional, intent(in)    :: dL
+            !! Change in nbody_system angular momentum
+         real(DP),                  optional, intent(in)    :: dGM
+            !! Change in nbody_system G*mass
+      end subroutine swiftest_util_book_ledger_system
+
+      pure module subroutine swiftest_util_get_ledger_totals_system(self, E, L, GM)
+         implicit none
+         class(swiftest_nbody_system), intent(in)  :: self
+            !! Swiftest nbody system object
+         real(DP),                     intent(out) :: E
+            !! Sum of the energy changes over all ledger entries
+         real(DP), dimension(NDIM),    intent(out) :: L
+            !! Sum of the angular momentum changes over all ledger entries
+         real(DP),                     intent(out) :: GM
+            !! Sum of the G*mass changes over all ledger entries
+      end subroutine swiftest_util_get_ledger_totals_system
+
+      module subroutine swiftest_util_begin_ledger_accel_system(self, pl)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_pl),           intent(inout) :: pl
+            !! Massive bodies whose accelerations are set aside
+      end subroutine swiftest_util_begin_ledger_accel_system
+
+      module subroutine swiftest_util_end_ledger_accel_system(self, pl, id)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_pl),           intent(inout) :: pl
+            !! Massive bodies whose accelerations are restored
+         integer(I4B),                 intent(in)    :: id
+            !! Ledger entry of the process whose acceleration was just computed
+      end subroutine swiftest_util_end_ledger_accel_system
+
+      module subroutine swiftest_util_book_ledger_kick_system(self, pl, v, dt, lbarycentric)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_pl),           intent(in)    :: pl
+            !! Massive bodies that were just kicked with their total acceleration pl%ah
+         real(DP), dimension(:,:),     intent(in)    :: v
+            !! Velocities after the kick: barycentric (pl%vb) or heliocentric (pl%vh), as selected by lbarycentric
+         real(DP),                     intent(in)    :: dt
+            !! Length of the kick
+         logical,                      intent(in)    :: lbarycentric
+            !! True if v is barycentric with the central body velocity set by momentum balance (democratic heliocentric 
+            !! integrators); false if v is heliocentric (WHM)
+      end subroutine swiftest_util_book_ledger_kick_system
    end interface
 
    interface

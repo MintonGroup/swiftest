@@ -199,12 +199,16 @@ contains
    ! Schema builders
    ! =========================================================================
 
-   subroutine build_frames_schema(schema, param, is_ringmoons)
+   subroutine build_frames_schema(schema, param, is_ringmoons, lgmbodies, ledger_names)
       implicit none
       type(arrow_schema), intent(inout) :: schema
       class(swiftest_parameters), intent(in) :: param
       logical, intent(in) :: is_ringmoons
-      integer(I4B) :: s_type, v3_type, ncols, c
+      logical, intent(in) :: lgmbodies
+         !! Whether to include the GMbodies column (see swiftest_storage%larrow_frames_gmbodies)
+      character(len=*), dimension(:), intent(in) :: ledger_names
+         !! Names of the ledger entries to write. Each gets E_<name>, L_<name>, and GM_<name> columns
+      integer(I4B) :: s_type, v3_type, ncols, c, k
 
       call arrow_float_types(param%out_type, s_type, v3_type)
       ncols = 14 ! frame_id, time, npl, ntp, pl_offset, tp_offset, cb_id, cb_Gmass, cb_mass, cb_radius, cb_rb, cb_vb, cb_j2rp2, cb_j4rp4
@@ -213,6 +217,8 @@ contains
       if (param%lenergy .or. param%lclose) ncols = ncols + 4 ! cb_GM0, cb_dGM, cb_R0, cb_dR
       if (param%lrotation) ncols = ncols + 5 ! cb_Ip, cb_rot, cb_rotphase, cb_L0, cb_dL
       if (param%lenergy) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
+      if (param%lenergy .and. lgmbodies) ncols = ncols + 1 ! GMbodies
+      if (param%lenergy) ncols = ncols + 3 * size(ledger_names) ! E_<name>, L_<name>, GM_<name>
 
       call schema%init(ncols, "build_frames_schema")
       c = 0
@@ -259,11 +265,87 @@ contains
          c = c + 1; call schema%set_col(c, "E_collisions", s_type)
          c = c + 1; call schema%set_col(c, "E_untracked",  s_type)
          c = c + 1; call schema%set_col(c, "GMescape",     s_type)
+         if (lgmbodies) then
+            c = c + 1; call schema%set_col(c, "GMbodies",  s_type)
+         end if
          c = c + 1; call schema%set_col(c, "L_orbit",      v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "L_rot",        v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "L_escape",     v3_type, NDIM)
+         do k = 1, size(ledger_names)
+            c = c + 1; call schema%set_col(c, "E_"  // trim(ledger_names(k)), s_type)
+            c = c + 1; call schema%set_col(c, "L_"  // trim(ledger_names(k)), v3_type, NDIM)
+            c = c + 1; call schema%set_col(c, "GM_" // trim(ledger_names(k)), s_type)
+         end do
       end if
    end subroutine build_frames_schema
+
+
+   subroutine read_ledger_row(reader, nbody_system, r_buf, v_buf, f_row, call_identifier)
+      !! Reads the E_<name>, L_<name>, and GM_<name> columns of one frame row into the matching ledger entries of an 
+      !! nbody_system. Entries whose columns are missing (for instance, from a run that did not have the process) keep their 
+      !! current values.
+      implicit none
+      type(arrow_reader),                  intent(inout) :: reader
+      class(swiftest_nbody_system),        intent(inout) :: nbody_system
+      real(DP), dimension(:),   contiguous, intent(inout) :: r_buf
+      real(DP), dimension(:,:), contiguous, intent(inout) :: v_buf
+      integer(I8B),                        intent(in)    :: f_row
+      character(len=*),                    intent(in)    :: call_identifier
+      integer(I4B) :: k
+      character(len=:), allocatable :: nm
+
+      if (.not. allocated(nbody_system%ledger)) return
+      do k = 1, size(nbody_system%ledger)
+         nm = trim(nbody_system%ledger(k)%name)
+         if (reader%has_col("E_" // nm)) then
+            call reader%get_col("E_" // nm, r_buf, call_identifier // " E_" // nm)
+            nbody_system%ledger(k)%E = r_buf(f_row)
+         end if
+         if (reader%has_col("L_" // nm)) then
+            call reader%get_col("L_" // nm, v_buf, call_identifier // " L_" // nm)
+            nbody_system%ledger(k)%L(:) = v_buf(:, f_row)
+         end if
+         if (reader%has_col("GM_" // nm)) then
+            call reader%get_col("GM_" // nm, r_buf, call_identifier // " GM_" // nm)
+            nbody_system%ledger(k)%GM = r_buf(f_row)
+         end if
+      end do
+   end subroutine read_ledger_row
+
+
+   pure function ledger_names_of(nbody_system) result(names)
+      !! Names of the ledger entries of an nbody_system, in order (an empty array if it has none)
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+      character(len=NAMELEN), dimension(:), allocatable :: names
+      integer(I4B) :: k
+
+      if (allocated(nbody_system%ledger)) then
+         allocate(names(size(nbody_system%ledger)))
+         do k = 1, size(nbody_system%ledger)
+            names(k) = nbody_system%ledger(k)%name
+         end do
+      else
+         allocate(names(0))
+      end if
+   end function ledger_names_of
+
+
+   function ledger_names_in_file(reader, names) result(file_names)
+      !! The names among `names` whose E_<name>, L_<name>, and GM_<name> columns are all in the open stream
+      implicit none
+      type(arrow_reader), intent(inout) :: reader
+      character(len=*), dimension(:), intent(in) :: names
+      character(len=NAMELEN), dimension(:), allocatable :: file_names
+      logical, dimension(size(names)) :: lin
+      integer(I4B) :: k
+
+      do k = 1, size(names)
+         lin(k) = reader%has_col("E_" // trim(names(k))) .and. reader%has_col("L_" // trim(names(k))) &
+                  .and. reader%has_col("GM_" // trim(names(k)))
+      end do
+      file_names = pack(names, lin)
+   end function ledger_names_in_file
 
 
    subroutine build_tp_frames_schema(schema, param)
@@ -1045,6 +1127,9 @@ contains
       system_history%arrow_tp_offset   = 0_I8B
       system_history%arrow_seed_offset = 0_I8B
       system_history%larrow_restart_prepared = .false.
+      ! The frames layout of a new run. A restart replaces it with the existing output's (swiftest_arrow_prepare_restart)
+      system_history%larrow_frames_gmbodies = .true.
+      system_history%arrow_frames_ledger = ledger_names_of(nbody_system)
 
 #ifdef COARRAY
       if (this_image() == 1 .or. .not. param%lcoarray) then
@@ -1076,7 +1161,8 @@ contains
                end if
             end if
 
-            call build_frames_schema(schema, param, is_ringmoons)
+            call build_frames_schema(schema, param, is_ringmoons, system_history%larrow_frames_gmbodies, &
+                                     system_history%arrow_frames_ledger)
             call init_empty_stream(frames_path, schema, "init frames.arrows")
 
             call build_pl_schema(schema, param)
@@ -1194,6 +1280,9 @@ contains
          if (exists) then
             call reader%open(fpath, nbatches, ncols, "prepare_restart frames")
             has_seed = reader%has_col("nseed") .and. reader%has_col("seed_offset")
+            ! Keep writing the columns the existing output has, so the stream keeps one schema
+            system_history%larrow_frames_gmbodies = reader%has_col("GMbodies")
+            system_history%arrow_frames_ledger = ledger_names_in_file(reader, ledger_names_of(nbody_system))
             outer_frames: do b = 1_I8B, nbatches
                call reader%read_batch(b, nrows, "prepare_restart frames")
                if (nrows <= 0_I8B) cycle
@@ -1430,9 +1519,13 @@ contains
       integer(I4B), dimension(:), allocatable :: f_npl, f_ntp, f_nplm, f_nseed, f_cb_id
       real(DP), dimension(:), allocatable :: f_time, f_cb_Gmass, f_cb_mass, f_cb_radius, f_cb_rotphase
       real(DP), dimension(:), allocatable :: f_cb_j2, f_cb_j4, f_cb_GM0, f_cb_dGM, f_cb_R0, f_cb_dR
-      real(DP), dimension(:), allocatable :: f_ke_orb, f_ke_rot, f_pe, f_be, f_te, f_ecoll, f_euntr, f_gmesc
+      real(DP), dimension(:), allocatable :: f_ke_orb, f_ke_rot, f_pe, f_be, f_te, f_ecoll, f_euntr, f_gmesc, f_gmbod
       real(DP), dimension(:,:), allocatable :: f_cb_rb, f_cb_vb, f_cb_Ip, f_cb_rot, f_cb_L0, f_cb_dL
       real(DP), dimension(:,:), allocatable :: f_L_orb, f_L_rot, f_L_esc
+      character(len=NAMELEN), dimension(:), allocatable :: led_names
+      real(DP), dimension(:,:), allocatable :: f_led_E, f_led_GM
+      real(DP), dimension(:,:,:), allocatable :: f_led_L
+      integer(I4B) :: k, kl
 
       ! Massive-body buffers
       integer(I4B), dimension(:), allocatable :: p_id, p_stat
@@ -1493,6 +1586,16 @@ contains
          return
       end if
 
+      ! Ledger entries are registered at initialization, so every frame has the same ones
+      select type(snap => system_history%frame(1)%item)
+      class is (swiftest_nbody_system)
+         if (allocated(system_history%arrow_frames_ledger)) then
+            led_names = system_history%arrow_frames_ledger
+         else
+            led_names = ledger_names_of(snap)
+         end if
+      end select
+
       ! Allocate frame arrays
       allocate(f_id(nf), f_time(nf), f_npl(nf), f_ntp(nf), f_pl_off(nf), f_tp_off(nf))
       allocate(f_cb_id(nf), f_cb_Gmass(nf), f_cb_mass(nf), f_cb_radius(nf))
@@ -1505,8 +1608,12 @@ contains
       end if
       if (param%lenergy) then
          allocate(f_ke_orb(nf), f_ke_rot(nf), f_pe(nf), f_be(nf), f_te(nf))
-         allocate(f_ecoll(nf), f_euntr(nf), f_gmesc(nf))
+         allocate(f_ecoll(nf), f_euntr(nf), f_gmesc(nf), f_gmbod(nf))
          allocate(f_L_orb(NDIM, nf), f_L_rot(NDIM, nf), f_L_esc(NDIM, nf))
+         allocate(f_led_E(nf, size(led_names)), f_led_GM(nf, size(led_names)), f_led_L(NDIM, nf, size(led_names)))
+         f_led_E(:,:) = 0.0_DP
+         f_led_GM(:,:) = 0.0_DP
+         f_led_L(:,:,:) = 0.0_DP
       end if
 
       ! Allocate ragged pl buffers
@@ -1600,9 +1707,17 @@ contains
                f_ecoll(iframe)    = snap%E_collisions
                f_euntr(iframe)    = snap%E_untracked
                f_gmesc(iframe)    = snap%GMescape
+               f_gmbod(iframe)    = snap%GMbodies
                f_L_orb(:, iframe) = snap%L_orbit(:)
                f_L_rot(:, iframe) = snap%L_rot(:)
                f_L_esc(:, iframe) = snap%L_escape(:)
+               do k = 1, size(led_names)
+                  kl = snap%get_ledger_id(trim(led_names(k)))
+                  if (kl == 0) cycle
+                  f_led_E(iframe, k)     = snap%ledger(kl)%E
+                  f_led_L(:, iframe, k)  = snap%ledger(kl)%L(:)
+                  f_led_GM(iframe, k)    = snap%ledger(kl)%GM
+               end do
             end if
 
             ! Pack active pl sorted by ascending id
@@ -1757,7 +1872,7 @@ contains
 #ifdef COARRAY
       if (this_image() == 1 .or. .not. param%lcoarray) then
 #endif
-         call build_frames_schema(schema, param, is_ringmoons)
+         call build_frames_schema(schema, param, is_ringmoons, system_history%larrow_frames_gmbodies, led_names)
          call writer%open(join_path(outdir, "frames.arrows"), schema, append=.true., call_identifier="dump frames.arrows")
          call writer%begin_batch(int(nf, I8B), "dump frames.arrows")
          c = 0
@@ -1804,9 +1919,17 @@ contains
             c = c + 1; call writer%set_col(c, f_ecoll,  "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_euntr,  "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_gmesc,  "dump frames.arrows")
+            if (system_history%larrow_frames_gmbodies) then
+               c = c + 1; call writer%set_col(c, f_gmbod,  "dump frames.arrows")
+            end if
             c = c + 1; call writer%set_col(c, f_L_orb,  "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_L_rot,  "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_L_esc,  "dump frames.arrows")
+            do k = 1, size(led_names)
+               c = c + 1; call writer%set_col(c, f_led_E(:, k),     "dump frames.arrows")
+               c = c + 1; call writer%set_col(c, f_led_L(:, :, k),  "dump frames.arrows")
+               c = c + 1; call writer%set_col(c, f_led_GM(:, k),    "dump frames.arrows")
+            end do
          end if
          call writer%write_batch("dump frames.arrows")
          call writer%close("dump frames.arrows")
@@ -3191,6 +3314,9 @@ contains
             if (reader%has_col("GMescape")) then
                call reader%get_col("GMescape", r_buf, "read_frame GMescape"); self%GMescape = r_buf(f_row)
             end if
+            if (reader%has_col("GMbodies")) then
+               call reader%get_col("GMbodies", r_buf, "read_frame GMbodies"); self%GMbodies = r_buf(f_row)
+            end if
             if (reader%has_col("L_orbit")) then
                call reader%get_col("L_orbit", v_buf, "read_frame L_orbit"); self%L_orbit(:) = v_buf(:, f_row)
             end if
@@ -3200,6 +3326,7 @@ contains
             if (reader%has_col("L_escape")) then
                call reader%get_col("L_escape", v_buf, "read_frame L_escape"); self%L_escape(:) = v_buf(:, f_row)
             end if
+            call read_ledger_row(reader, self, r_buf, v_buf, f_row, "read_frame")
          end if
 
          call reader%close()
@@ -3390,13 +3517,28 @@ contains
          call reader%get_col("TE",       r_buf, "arrow_get_t0 TE");       self%te_orig       = r_buf(f_row)
          self%E_orbit_orig = self%ke_orbit_orig + self%pe_orig
 
+         ! Baseline of the bodies-only mass balance. Output written before the GMbodies column existed has none, and the
+         ! frames table does not hold everything it counts (ring and seed mass), so the balance then starts over from the 
+         ! restart (swiftest_io_conservation_report sets it when it is zero)
+         if (reader%has_col("GMbodies")) then
+            call reader%get_col("GMbodies", r_buf, "arrow_get_t0 GMbodies"); self%GMbodies_orig = r_buf(f_row)
+            call reader%get_col("GMescape", r_buf, "arrow_get_t0 GMescape t0")
+            self%GMbodies_orig = self%GMbodies_orig + r_buf(f_row)
+         else
+            self%GMbodies_orig = 0.0_DP
+         end if
+
          call reader%get_col("L_orbit", v_buf, "arrow_get_t0 L_orbit"); self%L_orbit_orig(:) = v_buf(:, f_row)
          call reader%get_col("L_rot",   v_buf, "arrow_get_t0 L_rot");   self%L_rot_orig(:)   = v_buf(:, f_row)
          self%L_total_orig(:) = self%L_orbit_orig(:) + self%L_rot_orig(:)
 
-         call reader%get_col("cb_Gmass", r_buf, "arrow_get_t0 cb_Gmass")
-         cb%GM0 = r_buf(f_row)
-         cb%dGM = cb%Gmass - cb%GM0
+         ! Files written with cb_GM0/cb_dGM/cb_R0/cb_dR already gave read_frame exact values. Rebuilding them as
+         ! differences of the current and initial totals would lose the precision of a small change in a large body.
+         if (.not. reader%has_col("cb_GM0")) then
+            call reader%get_col("cb_Gmass", r_buf, "arrow_get_t0 cb_Gmass")
+            cb%GM0 = r_buf(f_row)
+            cb%dGM = cb%Gmass - cb%GM0
+         end if
 
          if (reader%has_col("cb_mass")) then
             call reader%get_col("cb_mass", r_buf, "arrow_get_t0 cb_mass")
@@ -3405,13 +3547,15 @@ contains
             mass0 = cb%GM0 / param%GU
          end if
 
-         if (reader%has_col("cb_radius")) then
-            call reader%get_col("cb_radius", r_buf, "arrow_get_t0 cb_radius")
-            cb%R0 = r_buf(f_row)
-         else
-            cb%R0 = cb%radius
+         if (.not. reader%has_col("cb_R0")) then
+            if (reader%has_col("cb_radius")) then
+               call reader%get_col("cb_radius", r_buf, "arrow_get_t0 cb_radius")
+               cb%R0 = r_buf(f_row)
+            else
+               cb%R0 = cb%radius
+            end if
+            cb%dR = cb%radius - cb%R0
          end if
-         cb%dR = cb%radius - cb%R0
 
          if (param%lrotation) then
             if ((.not. reader%has_col("cb_L0") .or. .not. reader%has_col("cb_dL")) .and. &
@@ -3463,6 +3607,7 @@ contains
             call reader%get_col("GMescape",     r_buf, "arrow_get_t0 GMescape");     self%GMescape     = r_buf(f_row)
             call reader%get_col("E_collisions", r_buf, "arrow_get_t0 E_collisions"); self%E_collisions = r_buf(f_row)
             call reader%get_col("E_untracked",  r_buf, "arrow_get_t0 E_untracked");  self%E_untracked  = r_buf(f_row)
+            call read_ledger_row(reader, self, r_buf, v_buf, f_row, "arrow_get_t0")
             deallocate(r_buf, v_buf)
          end if
       end associate

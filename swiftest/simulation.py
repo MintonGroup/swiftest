@@ -275,6 +275,9 @@ class Simulation:
         self._codename_explicit = codename != "Swiftest"
         # None means "not specified": SyMBA for new simulations, or whatever a legacy or existing run used
         self._integrator_explicit = integrator is not None
+        # Set once compute_conservation_values is given, by the caller or by a parameter file, so later calls to
+        # set_parameter keep it instead of restoring the integrator's default
+        self._energy_explicit = False
         if integrator is None:
             integrator = "symba"
         self.integrator = integrator
@@ -1614,7 +1617,7 @@ class Simulation:
 
             if self.integrator == "symba" or self.integrator == "ringmoons":
                 self.param["ENERGY"] = True
-            else:
+            elif not getattr(self, "_energy_explicit", False):
                 self.param["ENERGY"] = False
 
             if self.integrator == "ringmoons":
@@ -1630,6 +1633,7 @@ class Simulation:
                     self.param["ENERGY"] = True
                 else:
                     self.param["ENERGY"] = compute_conservation_values
+                self._energy_explicit = True
                 update_list.append("compute_conservation_values")
 
             if interaction_loops is not None:

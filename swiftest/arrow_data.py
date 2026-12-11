@@ -527,6 +527,37 @@ def _table_to_record_layout(
     return ak.contents.RecordArray(contents, fields, length=table.num_rows, parameters=params or None)
 
 
+def ledger_names(fields) -> list[str]:
+    """Names of the energy ledger entries among a set of frame column names.
+
+    Each process that changes the energy, angular momentum, or mass of the system from outside the N-body problem
+    (for example, the Yarkovsky force) has a ledger entry, stored as the three columns ``E_<name>``, ``L_<name>``, and
+    ``GM_<name>``. Each holds the cumulative change the process has made to the system (value after minus value before),
+    so ``TE - E_collisions - E_untracked - sum(E_<name>)`` changes only through integration error.
+
+    Parameters
+    ----------
+    fields : iterable of str
+        Column names of the frames table.
+
+    Returns
+    -------
+    list of str
+        The ledger entry names, in column order.
+    """
+    fields = list(fields)
+    present = set(fields)
+    return [f[3:] for f in fields if f.startswith("GM_") and f"E_{f[3:]}" in present and f"L_{f[3:]}" in present]
+
+
+def _is_ledger_vector(field: Any) -> bool:
+    """True if an Arrow field is the angular momentum column ``L_<name>`` of a ledger entry (a 3-element list)."""
+    if not field.name.startswith("L_"):
+        return False
+    t = field.type
+    return (pa.types.is_fixed_size_list(t) and t.list_size == 3) or pa.types.is_list(t)
+
+
 class SwiftestArrowStore:
     """
     Zero-copy Arrow IPC + Scikit-HEP Awkward/Vector reader for Swiftest dataset directories.
@@ -733,7 +764,7 @@ class SwiftestArrowStore:
         for col_name in frames_tbl.schema.names:
             if col_name in offset_cols:
                 continue
-            is_vec = col_name in _VECTOR3_COLUMNS
+            is_vec = col_name in _VECTOR3_COLUMNS or _is_ledger_vector(frames_tbl.schema.field(col_name))
             layout = _arrow_col_to_layout(frames_tbl[col_name], as_vector3d=is_vec)
             if col_name.startswith("cb_"):
                 cb_contents.append(layout)
@@ -1672,12 +1703,17 @@ class SwiftestArrowStore:
                 data_vars[k] = (("name", "time"), el_arrays[k])
 
         # Frame-level conservation & bookkeeping variables
-        for col in ("KE_orbit", "KE_rot", "PE", "BE", "TE", "E_collisions", "E_untracked", "GMescape", "nplm", "nseed"):
+        for col in ("KE_orbit", "KE_rot", "PE", "BE", "TE", "E_collisions", "E_untracked", "GMescape", "GMbodies", "nplm", "nseed"):
             if col in frames.fields:
                 data_vars[col] = ("time", np.asarray(frames[col]))
         for col in ("L_orbit", "L_rot", "L_escape"):
             if col in frames.fields:
                 data_vars[col] = (("time", "space"), _vector3d_to_numpy(frames[col]))
+        # Ledger entries: E_<name>, L_<name>, GM_<name> for each process outside the N-body problem
+        for name in ledger_names(frames.fields):
+            data_vars[f"E_{name}"] = ("time", np.asarray(frames[f"E_{name}"]))
+            data_vars[f"L_{name}"] = (("time", "space"), _vector3d_to_numpy(frames[f"L_{name}"]))
+            data_vars[f"GM_{name}"] = ("time", np.asarray(frames[f"GM_{name}"]))
 
         # Body genealogy & static parameters from bodies.arrows
         if bodies_sorted is not None:
