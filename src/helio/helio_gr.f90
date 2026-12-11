@@ -86,11 +86,13 @@ contains
       associate(lmask => self%lmask, rh => self%rh, vb => self%vb, inv_c2 => param%inv_c2)
          npl = self%nbody
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl, lmask(i)) shared(inv_c2, lmask, rh, vb, dt)
+         do concurrent(i = 1:npl) shared(inv_c2, lmask, rh, vb, dt)
 #else
-         do concurrent(i = 1:npl, lmask(i))
+         do concurrent(i = 1:npl)
 #endif
-            call swiftest_gr_p4_pos_kick(inv_c2, rh(1,i), rh(2,i), rh(3,i), vb(1,i), vb(2,i), vb(3,i), dt)
+            if (lmask(i)) then
+               call swiftest_gr_p4_pos_kick(inv_c2, rh(1,i), rh(2,i), rh(3,i), vb(1,i), vb(2,i), vb(3,i), dt)
+            end if
          end do
       end associate
  
@@ -123,11 +125,13 @@ contains
       associate(rh => self%rh, vb => self%vb, lmask => self%lmask, inv_c2 => param%inv_c2)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp, lmask(i)) shared(inv_c2, lmask, rh, vb, dt)
+         do concurrent(i = 1:ntp) shared(inv_c2, lmask, rh, vb, dt)
 #else
-         do concurrent(i = 1:ntp, lmask(i))
+         do concurrent(i = 1:ntp)
 #endif
-            call swiftest_gr_p4_pos_kick(inv_c2, rh(1,i), rh(2,i), rh(3,i), vb(1,i), vb(2,i), vb(3,i), dt)
+            if (lmask(i)) then
+               call swiftest_gr_p4_pos_kick(inv_c2, rh(1,i), rh(2,i), rh(3,i), vb(1,i), vb(2,i), vb(3,i), dt)
+            end if
          end do
       end associate
  

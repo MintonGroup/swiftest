@@ -141,7 +141,11 @@ contains
 
       associate(pl => self)
          npl = self%nbody
-         pl%ah(:, 1:npl) = 0.0_DP
+         do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
+            pl%ah(1, i) = 0.0_DP
+            pl%ah(2, i) = 0.0_DP
+            pl%ah(3, i) = 0.0_DP
+         end do
          call pl%accel(nbody_system, param, t, lbeg)
          if (lbeg) then
             call pl%set_beg_end(rbeg = pl%rh)
@@ -149,13 +153,15 @@ contains
             call pl%set_beg_end(rend = pl%rh)
          end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl, pl%lmask(i)) shared(pl,dt)
+         do concurrent(i = 1:npl) shared(pl,dt)
 #else
-         do concurrent(i = 1:npl, pl%lmask(i)) 
+         do concurrent(i = 1:npl) 
 #endif
-            pl%vb(1, i) = pl%vb(1, i) + pl%ah(1, i) * dt
-            pl%vb(2, i) = pl%vb(2, i) + pl%ah(2, i) * dt
-            pl%vb(3, i) = pl%vb(3, i) + pl%ah(3, i) * dt
+            if (pl%lmask(i)) then
+               pl%vb(1, i) = pl%vb(1, i) + pl%ah(1, i) * dt
+               pl%vb(2, i) = pl%vb(2, i) + pl%ah(2, i) * dt
+               pl%vb(3, i) = pl%vb(3, i) + pl%ah(3, i) * dt
+            end if
          end do
       end associate
    
@@ -191,14 +197,20 @@ contains
 
       associate(tp => self)
          ntp = self%nbody
-         tp%ah(:, 1:ntp) = 0.0_DP
+         do i = 1, ntp  ! component by component: an array section assignment becomes one memset per body
+            tp%ah(1, i) = 0.0_DP
+            tp%ah(2, i) = 0.0_DP
+            tp%ah(3, i) = 0.0_DP
+         end do
          call tp%accel(nbody_system, param, t, lbeg)
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp,dt)
+         do concurrent(i = 1:ntp) shared(tp,dt)
 #else
-         do concurrent(i = 1:ntp, tp%lmask(i)) 
+         do concurrent(i = 1:ntp) 
 #endif
-            tp%vb(:, i) = tp%vb(:, i) + tp%ah(:, i) * dt
+            if (tp%lmask(i)) then
+               tp%vb(:, i) = tp%vb(:, i) + tp%ah(:, i) * dt
+            end if
          end do
       end associate
    

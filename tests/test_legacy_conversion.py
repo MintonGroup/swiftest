@@ -44,23 +44,23 @@ def _pack_xdr_array(values: np.ndarray, dtype_char: str) -> bytes:
 
 class TestLegacyDetectionAndUnits:
     def test_detect_swift_and_swifter(self):
-        swift_info = legacy.detect_legacy_code(FIXTURE_ROOT / "whm_solar_system" / "swift")
+        swift_info = legacy.detect_legacy_code(FIXTURE_ROOT / "whm_discards" / "swift")
         assert swift_info.codename == "Swift"
         assert swift_info.is_symba is False
         assert swift_info.has_output is True
 
-        symba_swift = legacy.detect_legacy_code(FIXTURE_ROOT / "symba_massive_semi" / "swift")
+        symba_swift = legacy.detect_legacy_code(FIXTURE_ROOT / "symba_encounters" / "swift")
         assert symba_swift.codename == "Swift"
         assert symba_swift.is_symba is True
-        assert symba_swift.gmtiny == MANIFEST["symba_massive_semi"]["gmtiny"]
+        assert symba_swift.gmtiny == MANIFEST["symba_encounters"]["gmtiny"]
         assert symba_swift.mass_out is not None and symba_swift.mass_out.is_file()
 
-        swifter_info = legacy.detect_legacy_code(FIXTURE_ROOT / "whm_solar_system" / "swifter")
+        swifter_info = legacy.detect_legacy_code(FIXTURE_ROOT / "whm_discards" / "swifter")
         assert swifter_info.codename == "Swifter"
         assert swifter_info.is_symba is False
         assert swifter_info.has_output is True
 
-        symba_swifter = legacy.detect_legacy_code(FIXTURE_ROOT / "symba_massive_semi" / "swifter")
+        symba_swifter = legacy.detect_legacy_code(FIXTURE_ROOT / "symba_encounters" / "swifter")
         assert symba_swifter.codename == "Swifter"
         assert symba_swifter.is_symba is True
 
@@ -94,24 +94,32 @@ class TestLegacyDetectionAndUnits:
 
 class TestLegacyReaders:
     def test_read_swift_param_pl_tp_and_binary(self):
-        sdir = FIXTURE_ROOT / "whm_solar_system" / "swift"
+        sdir = FIXTURE_ROOT / "whm_discards" / "swift"
         sp = legacy.read_swift_param(sdir / "param.in", simdir=sdir, verbose=False)
-        assert sp["TSTOP"] == pytest.approx(10.0)
-        assert sp["L1"] == "F"
-        assert sp["LCLOSE"] == "F"
+        assert sp["TSTOP"] == pytest.approx(3.0)
+        assert sp["L1"] == "T"
+        assert sp["LCLOSE"] == "T"
 
-        cb, pl, has_rhill = legacy.read_swift_pl(sdir / "pl.in", has_j2j4=False, lclose=False)
+        cb, pl, has_rhill = legacy.read_swift_pl(sdir / "pl.in", has_j2j4=True, lclose=True)
         assert not has_rhill
         assert cb["Gmass"] > 39.0
         assert len(pl["id"]) == 4
 
         assert pl["id"].tolist() == [2, 3, 4, 5]
         tp = legacy.read_swift_tp(sdir / "tp.in", id_offset=len(pl["id"]) + 1)
-        assert tp["id"].tolist() == [6, 7, 8, 9, 10]
+        assert tp["id"].tolist() == list(range(6, 15))
 
-        # dump_tp.dat wraps istat/rstat onto multiple lines per test particle
+        # dump_tp.dat wraps istat/rstat onto multiple lines per test particle and keeps the discarded ones
         dump_tp = legacy.read_swift_tp(sdir / "dump_tp.dat", id_offset=len(pl["id"]) + 1)
-        assert dump_tp["id"].tolist() == [6, 7, 8, 9, 10]
+        assert dump_tp["id"].tolist() == [6, 7, 8, 9]
+        discards = legacy.read_swift_tp_discards(sdir / "dump_tp.dat", id_offset=len(pl["id"]) + 1)
+        assert {i: s for i, (_, s) in discards.items()} == {
+            10: "DISCARDED_RMIN",
+            11: "DISCARDED_PERI",
+            12: "DISCARDED_RMAX",
+            13: "DISCARDED_RMAXU",
+            14: "DISCARDED_PLR",
+        }
 
         frames = legacy.read_swift_binary(
             sdir / "bin.dat",
@@ -120,20 +128,21 @@ class TestLegacyReaders:
             pl_radius=pl["radius"],
             pl_rhill=pl["rhill"],
         )
-        assert len(frames) == 6
+        assert len(frames) == 31
         assert frames[0].out_form == "EL"
         assert frames[0].time == 0.0
-        assert frames[-1].time == pytest.approx(10.0, rel=1e-6)
+        # Swift's accumulated time carries its last frame one step past tstop (see the fixtures README)
+        assert frames[-1].time == pytest.approx(3.01, rel=1e-6)
 
     def test_read_swift_param_relative_start_file(self):
         """A start file given relative to the working directory must resolve (it used to be joined onto simdir)."""
-        sdir = FIXTURE_ROOT / "symba_massive_semi" / "swift"
+        sdir = FIXTURE_ROOT / "symba_encounters" / "swift"
         cwd = Path.cwd()
         try:
             os.chdir(sdir.parent.parent)
-            rel = Path("symba_massive_semi") / "swift"
+            rel = Path("symba_encounters") / "swift"
             sp = legacy.read_swift_param(rel / "param.in", startfile=rel / "start.in", simdir=rel, verbose=False)
-            assert sp["GMTINY"] == MANIFEST["symba_massive_semi"]["gmtiny"]
+            assert sp["GMTINY"] == MANIFEST["symba_encounters"]["gmtiny"]
             assert legacy.detect_legacy_code(rel, start_file=rel / "start.in").gmtiny == sp["GMTINY"]
         finally:
             os.chdir(cwd)
@@ -363,7 +372,7 @@ class TestLegacySimulationIntegration:
         """Swiftest ASCII inputs written by swifter2swiftest must drive the Fortran core exactly like Arrow inputs."""
         from swiftest.core import driver
 
-        scenario = "whm_oblate_j2j4"
+        scenario = "whm_discards"
         sc = MANIFEST[scenario]
         finals = {}
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -402,23 +411,23 @@ class TestLegacySimulationIntegration:
         with tempfile.TemporaryDirectory() as tmpdir:
             with pytest.warns(UserWarning, match="MTINY"):
                 legacy.convert_legacy_simulation(
-                    FIXTURE_ROOT / "symba_massive_semi" / "swifter", Path(tmpdir), integrator="symba", verbose=False
+                    FIXTURE_ROOT / "symba_encounters" / "swifter", Path(tmpdir), integrator="symba", verbose=False
                 )
             with warnings.catch_warnings():
                 warnings.filterwarnings("error", message=".*MTINY.*")
                 legacy.convert_legacy_simulation(
-                    FIXTURE_ROOT / "symba_massive_semi" / "swifter",
+                    FIXTURE_ROOT / "symba_encounters" / "swifter",
                     Path(tmpdir) / "b",
                     integrator="symba",
-                    gmtiny=MANIFEST["symba_massive_semi"]["gmtiny"],
+                    gmtiny=MANIFEST["symba_encounters"]["gmtiny"],
                     verbose=False,
                 )
 
     @pytest.mark.parametrize(
         ("scenario", "code", "expected_integrator"),
         [
-            ("whm_solar_system", "swifter", "whm"),
-            ("symba_massive_semi", "swift", "symba"),
+            ("whm_discards", "swifter", "whm"),
+            ("symba_encounters", "swift", "symba"),
         ],
     )
     def test_simulation_autodetect_and_convert(self, scenario: str, code: str, expected_integrator: str):
@@ -430,7 +439,7 @@ class TestLegacySimulationIntegration:
 
             with swiftest.Simulation(
                 simdir=work_src,
-                integrator=expected_integrator if scenario == "whm_solar_system" else None,
+                integrator=expected_integrator if scenario == "whm_discards" else None,
                 read_param=True,
                 read_data=True,
                 verbose=False,
@@ -462,7 +471,7 @@ class TestLegacySimulationIntegration:
                 assert np.all(np.diff(times) > 0)
 
     def test_from_legacy_classmethod_runs_end_to_end(self):
-        src = FIXTURE_ROOT / "helio_solar_system" / "swifter"
+        src = FIXTURE_ROOT / "helio_discards" / "swifter"
         with tempfile.TemporaryDirectory() as tmpdir:
             out_dir = Path(tmpdir) / "swiftest_helio"
             with swiftest.Simulation.from_legacy(

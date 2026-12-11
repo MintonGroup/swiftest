@@ -44,7 +44,7 @@ module whm
       procedure :: vh2vj       => whm_coord_vh2vj_pl         
          !! Convert velocity vectors from heliocentric to Jacobi coordinates 
       procedure :: drift       => whm_drift_pl               
-         !! Loop through massive bodies and call Danby drift routine to jacobi coordinates
+         !! Loop through massive bodies and call the Kepler drift routine to jacobi coordinates
       procedure :: accel_gr    => whm_gr_kick_getacch_pl     
          !! Acceleration term arising from the post-Newtonian correction
       procedure :: accel_yarkovsky => whm_kick_yarkovsky_getacch_pl

@@ -1185,7 +1185,9 @@ def swift2swifter(
 
     if swifter_param["CHK_QMIN"] > 0.0:
         swifter_param["CHK_QMIN_COORD"] = str(cq.get("CHK_QMIN_COORD", "HELIO")).upper()
-        swifter_param["CHK_QMIN_RANGE"] = str(cq.get("CHK_QMIN_RANGE", f"{swifter_param['CHK_RMIN']} {swifter_param['CHK_EJECT']}"))
+        # Swift applies qmin to every orbit, while Swifter/Swiftest only apply it inside a (positive) semimajor axis
+        # window: use one that holds every bound orbit. Hyperbolic orbits (a < 0) cannot be included.
+        swifter_param["CHK_QMIN_RANGE"] = str(cq.get("CHK_QMIN_RANGE", "1.0e-30 1.0e30"))
     if cq.get("ENC_OUT"):
         swifter_param["ENC_OUT"] = str(cq["ENC_OUT"])
     if "GMTINY" in swift_param:

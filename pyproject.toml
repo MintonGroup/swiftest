@@ -76,6 +76,7 @@ wheel.py-api = "cp311"
 sdist.include = [
     "src/globals/globals_module.f90.in",
     "src/**/*.f90",
+    "src/**/*.inc",
     "src/**/*.c",
     "src/**/*.h",
     "src/arrow_io/vendor/*.txt",

@@ -153,49 +153,53 @@ contains
       ! If the rotation axis is along the z-axis, skip calculating the rotation matrix
       if ((abs(rot(1)) < 10*tiny(1.0_DP)) .and. (abs(rot(2)) < 10*tiny(1.0_DP))) then
 #ifdef DOCONLOC
-         do concurrent(i = 1:n, lmask(i)) shared(lmask,rh,aobl,j2rp2,j4rp4) &
+         do concurrent(i = 1:n) shared(lmask,rh,aobl,j2rp2,j4rp4) &
                                           local(r2,irh,rinv2,t0,t1,t2,t3,fac1,fac2)
 #else
-         do concurrent(i = 1:n, lmask(i))
+         do concurrent(i = 1:n)
 #endif
-            r2 = dot_product(rh(:, i), rh(:, i))
-            irh = 1.0_DP / sqrt(r2)
-            rinv2 = irh**2
-            t0 = -GMcb * rinv2 * rinv2 * irh
-            t1 = 1.5_DP * j2rp2
-            t2 = rh(3, i) * rh(3, i) * rinv2
-            t3 = 1.875_DP * j4rp4 * rinv2
-            fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
-            fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
-            aobl(:, i) = fac1 * rh(:, i)
-            aobl(3, i) = fac2 * rh(3, i) + aobl(3, i)
+            if (lmask(i)) then
+               r2 = dot_product(rh(:, i), rh(:, i))
+               irh = 1.0_DP / sqrt(r2)
+               rinv2 = irh**2
+               t0 = -GMcb * rinv2 * rinv2 * irh
+               t1 = 1.5_DP * j2rp2
+               t2 = rh(3, i) * rh(3, i) * rinv2
+               t3 = 1.875_DP * j4rp4 * rinv2
+               fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
+               fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
+               aobl(:, i) = fac1 * rh(:, i)
+               aobl(3, i) = fac2 * rh(3, i) + aobl(3, i)
+            end if
          end do
       else 
          ! generate the rotation matrix
          call swiftest_obl_rot_matrix(n, rot, rot_matrix, rot_matrix_inv)
 
 #ifdef DOCONLOC
-         do concurrent(i = 1:n, lmask(i)) shared(lmask,rh,aobl,rot_matrix,rot_matrix_inv,j2rp2,j4rp4) &
+         do concurrent(i = 1:n) shared(lmask,rh,aobl,rot_matrix,rot_matrix_inv,j2rp2,j4rp4) &
                                           local(r2,irh,rinv2,t0,t1,t2,t3,fac1,fac2,rh_transformed)
 #else
-         do concurrent(i = 1:n, lmask(i))
+         do concurrent(i = 1:n)
 #endif
-            ! rotate the position vectors
-            rh_transformed = matmul(rh(:, i), rot_matrix) ! 1x3 vector * 3x3 matrix
-            r2 = dot_product(rh_transformed, rh_transformed)
-            irh = 1.0_DP / sqrt(r2)
-            rinv2 = irh**2
-            t0 = -GMcb * rinv2 * rinv2 * irh
-            t1 = 1.5_DP * j2rp2
-            t2 = rh_transformed(3) * rh_transformed(3) * rinv2
-            t3 = 1.875_DP * j4rp4 * rinv2
-            fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
-            fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
-            aobl(:, i) = fac1 * rh_transformed(:)
-            aobl(3, i) = fac2 * rh_transformed(3) + aobl(3, i)
+            if (lmask(i)) then
+               ! rotate the position vectors
+               rh_transformed = matmul(rh(:, i), rot_matrix) ! 1x3 vector * 3x3 matrix
+               r2 = dot_product(rh_transformed, rh_transformed)
+               irh = 1.0_DP / sqrt(r2)
+               rinv2 = irh**2
+               t0 = -GMcb * rinv2 * rinv2 * irh
+               t1 = 1.5_DP * j2rp2
+               t2 = rh_transformed(3) * rh_transformed(3) * rinv2
+               t3 = 1.875_DP * j4rp4 * rinv2
+               fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
+               fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
+               aobl(:, i) = fac1 * rh_transformed(:)
+               aobl(3, i) = fac2 * rh_transformed(3) + aobl(3, i)
 
-            ! rotate the acceleration and position vectors back to the original coordinate frame
-            aobl(:, i) = matmul(aobl(:, i), rot_matrix_inv)
+               ! rotate the acceleration and position vectors back to the original coordinate frame
+               aobl(:, i) = matmul(aobl(:, i), rot_matrix_inv)
+            end if
          end do
       end if
 
@@ -252,11 +256,13 @@ contains
             if (.not. lreflex) aoblcb(:) = 0.0_DP
          end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl, pl%lmask(i)) shared(aoblcb,pl)
+         do concurrent(i = 1:npl) shared(aoblcb,pl)
 #else
-         do concurrent(i = 1:npl, pl%lmask(i))
+         do concurrent(i = 1:npl)
 #endif
-            pl%ah(:, i) = pl%ah(:, i) + pl%aobl(:, i) - aoblcb(:)
+            if (pl%lmask(i)) then
+               pl%ah(:, i) = pl%ah(:, i) + pl%aobl(:, i) - aoblcb(:)
+            end if
          end do
       end associate
 
@@ -303,11 +309,13 @@ contains
          end if
 
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp,aoblcb)
+         do concurrent(i = 1:ntp) shared(tp,aoblcb)
 #else
-         do concurrent(i = 1:ntp, tp%lmask(i))
+         do concurrent(i = 1:ntp)
 #endif
-            tp%ah(:, i) = tp%ah(:, i) + tp%aobl(:, i) - aoblcb(:)
+            if (tp%lmask(i)) then
+               tp%ah(:, i) = tp%ah(:, i) + tp%aobl(:, i) - aoblcb(:)
+            end if
          end do
 
       end associate
@@ -345,11 +353,13 @@ contains
          end if ! else (make compatible with coarray syntax below)
 
 #ifdef DOCONLOC
-         do concurrent (i = 1:npl, pl%lmask(i)) shared(cb,pl,oblpot_arr)
+         do concurrent (i = 1:npl) shared(cb,pl,oblpot_arr)
 #else
-         do concurrent (i = 1:npl, pl%lmask(i))
+         do concurrent (i = 1:npl)
 #endif
-            oblpot_arr(i) = swiftest_obl_pot_one(cb%Gmass, pl%mass(i), cb%j2rp2, cb%j4rp4, pl%rh(3,i), 1.0_DP / norm2(pl%rh(:,i)))
+            if (pl%lmask(i)) then
+               oblpot_arr(i) = swiftest_obl_pot_one(cb%Gmass, pl%mass(i), cb%j2rp2, cb%j4rp4, pl%rh(3,i), 1.0_DP / norm2(pl%rh(:,i)))
+            end if
          end do
        
          ! end if (uncomment when compatible with coarray syntax above)

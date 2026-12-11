@@ -662,7 +662,7 @@ contains
                                     ! Drift the relative orbit to get the new relative position and velocity
                                     call swiftest_drift_one(Gmtot, rrel(1), rrel(2), rrel(3), &
                                                                    vrel(1), vrel(2), vrel(3), tperi, iflag)
-                                    if (iflag /= 0) write(*,*) "Danby error in encounter_util_snapshot_encounter. " &
+                                    if (iflag /= 0) write(*,*) "Kepler drift error in encounter_util_snapshot_encounter. " &
                                                                // "Closest approach positions and vectors may not be accurate."
 
                                     ! Get the new position and velocity vectors

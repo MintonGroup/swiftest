@@ -2,6 +2,7 @@
 *
 # whitelist only the files that ever need to be tracked
 !*.f90
+!src/**/*.inc
 !CMakeLists.txt
 !cmake/
 !cmake/Modules/
@@ -40,6 +41,7 @@ swiftest/_version.py
 !tests/lipad/README.md
 !.zenodo.json
 !.gitattributes
+!.pre-commit-config.yaml
 !CITATION.cff
 !requirements.txt
 !pyproject.toml
@@ -83,6 +85,9 @@ src/globals/globals_module.f90
 !buildscripts/*.sh
 !buildscripts/shtools/
 !buildscripts/shtools/CMakeLists.txt
+!buildscripts/ci/
+!buildscripts/ci/*.sh
+!buildscripts/ci/*.py
 !environments/
 !environments/swiftest-dev.yml
 !examples/

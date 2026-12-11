@@ -14,7 +14,7 @@ contains
    module subroutine helio_drift_body(self, nbody_system, param, dt)
       !! author: David A. Minton
       !!
-      !! Loop through bodies and call Danby drift routine on democratic heliocentric coordinates
+      !! Loop through bodies and call the Kepler drift routine on democratic heliocentric coordinates
       !!
       !! Adapted from David E. Kaufmann's Swifter routine helio_drift.f90
       !! Adapted from Hal Levison's Swift routine drift.f
@@ -29,12 +29,9 @@ contains
       real(DP),                     intent(in)    :: dt     
          !! Stepsize
       ! Internals
-      integer(I4B) :: i 
-         !! Loop counter
       integer(I4B), dimension(:),allocatable :: iflag 
          !! Vectorized error code flag
       real(DP), dimension(:), allocatable    :: mu
-      character(len=STRMAX) message
 
       if (self%nbody == 0) return
 
@@ -44,15 +41,7 @@ contains
          allocate(mu(n))
          mu(:) = nbody_system%cb%Gmass
          call swiftest_drift_all(mu, self%rh, self%vb, self%nbody, param, dt, self%lmask, iflag)
-         if (any(iflag(1:n) /= 0)) then
-            where(iflag(1:n) /= 0) self%status(1:n) = DISCARDED_DRIFTERR
-            do i = 1, n
-               if (iflag(i) /= 0) then
-                  write(message, *) " Body ", self%id(i), " lost due to error in Danby drift"
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT,message)
-               end if
-            end do
-         end if
+         if (any(iflag(1:n) /= 0)) call swiftest_drift_discard_errors(self, nbody_system, iflag)
       end associate
 
       deallocate(iflag, mu)

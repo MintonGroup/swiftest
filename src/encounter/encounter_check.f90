@@ -9,6 +9,7 @@
 
 submodule (encounter) s_encounter_check
    use swiftest
+   use omp_tuning, only: omp_tuning_nthreads
 
    type :: enc_bucket
       !! Lightweight dynamic per-body encounter bucket used during OpenMP broad-phase sweeps
@@ -128,7 +129,7 @@ contains
 
       if (param%lencounter_sas_plpl .and. (int(nplm, kind=I8B) * int(nplt, kind=I8B) > DOUBLE_BRUTE_THRESHOLD)) then
          call encounter_check_all_sort_and_sweep_double(plplm_cache, param%iloop, nplm, nplt, &
-                                                        rplm, vplm, rplt, vplt, rencm, renct, .true., dt, gm_use, &
+                                                        rplm, vplm, rplt, vplt, rencm, renct, dt, gm_use, &
                                                         plmplt_nenc, plmplt_index1, plmplt_index2, plmplt_lvdotr)
       else
          call encounter_check_all_triangular_plplm(nplm, nplt, rplm, vplm, rplt, vplt, rencm, renct, dt, &
@@ -163,11 +164,12 @@ contains
    end subroutine encounter_check_all_plplm
 
 
-   module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, GMcb)
+   module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, &
+                                                  lbrute)
       !! author: David A. Minton
       !!
-      !! Check for encounters between massive bodies and test particles. Choose between the standard triangular or the two-tier
-      !! Opik + Sort & Sweep method based on user inputs.
+      !! Check for encounters between massive bodies and test particles. Choose between the standard triangular method and the
+      !! radial sweep over the sorted massive bodies (encounter_check_all_sweep_pltp) based on user inputs.
       implicit none
       ! Arguments
       class(base_parameters),                  intent(inout) :: param  
@@ -196,24 +198,18 @@ contains
          !! List of indices for body 2 in each encounter
       logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
-      real(DP),                      optional, intent(in)    :: GMcb
-         !! Optional central body G*mass
+      logical,                       optional, intent(in)    :: lbrute
+         !! Check every pair directly (cheaper for a handful of test particles)
       ! Internals
-      type(encounter_opik_cache), save :: pltp_cache
-      real(DP), dimension(1)           :: renc2_dummy
-      real(DP)                         :: gm_use
+      logical :: lsas
 
       nenc = 0_I8B
       if ((npl <= 0) .or. (ntp <= 0)) return
 
-      gm_use = 0.0_DP
-      if (present(GMcb)) gm_use = GMcb
-
-      if (param%lencounter_sas_pltp .and. (int(npl, kind=I8B) * int(ntp, kind=I8B) > DOUBLE_BRUTE_THRESHOLD)) then
-         renc2_dummy(1) = 0.0_DP
-         call encounter_check_all_sort_and_sweep_double(pltp_cache, param%iloop, npl, ntp, &
-                                                        rpl, vpl, rtp, vtp, renc, renc2_dummy, .false., dt, gm_use, &
-                                                        nenc, index1, index2, lvdotr)
+      lsas = param%lencounter_sas_pltp .and. (int(npl, kind=I8B) * int(ntp, kind=I8B) > DOUBLE_BRUTE_THRESHOLD)
+      if (present(lbrute)) lsas = lsas .and. (.not. lbrute)
+      if (lsas) then
+         call encounter_check_all_sweep_pltp(npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr)
       else
          call encounter_check_all_triangular_pltp(npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr) 
       end if
@@ -750,6 +746,7 @@ contains
       logical,      dimension(:), allocatable, intent(out) :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       type(encounter_plpl_cache), save :: cache
       integer(I4B) :: i, j, k, p, pi, pj
       real(DP)     :: rmaxi, xmini, xmaxi, ymini, ymaxi, zmini, zmaxi
@@ -770,7 +767,9 @@ contains
       end do
 
       ! Step 1: Compute exact step-safe radial intervals and 3D step AABBs
-      !$omp parallel do default(private) shared(r, v, renc, rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax) &
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(2_I8B * npl)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r, v, renc, rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax) &
       !$omp firstprivate(npl, dt) schedule(static)
       do i = 1, npl
          call compute_step_radial_aabb_one(r(1,i), r(2,i), r(3,i), v(1,i), v(2,i), v(3,i), renc(i), dt, &
@@ -811,7 +810,9 @@ contains
       end do
 
       ! Step 4: Strictly-forward sweep (zero duplicates) with inline 3D step-AABB rejection
-      !$omp parallel do default(private) schedule(guided) &
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(4_I8B * npl)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(guided) &
       !$omp shared(rmins, rmaxs, xmins, xmaxs, ymins, ymaxs, zmins, zmaxs, xs, ys, zs, vxs, vys, vzs, rencs, cache, buckets) &
       !$omp firstprivate(npl, dt)
       do i = 1, npl - 1
@@ -850,11 +851,11 @@ contains
    end subroutine encounter_check_all_sort_and_sweep_plpl
 
 
-   subroutine encounter_check_all_sort_and_sweep_double(cache, iloop, n1, n2, r1, v1, r2, v2, renc1, renc2, lhas_renc2, &
+   subroutine encounter_check_all_sort_and_sweep_double(cache, iloop, n1, n2, r1, v1, r2, v2, renc1, renc2, &
                                                         dt, GMcb, nenc, index1, index2, lvdotr)
       !! author: David A. Minton
       !!
-      !! Two-tier orbital-motion broad-phase for double-list encounter checks (plm-plt and pl-tp):
+      !! Two-tier orbital-motion broad-phase for plm-plt encounter checks:
       !!   Tier 1: Trig-free Opik [q, Q] Verlet-skin separation with zero-sqrt exact linear-step radial guard.
       !!           Non-crossing bodies are pruned before any narrow-phase work.
       !!   Tier 2: Adaptive dispatch on the crossing subset only:
@@ -867,9 +868,9 @@ contains
       integer(I8B),                            intent(in)    :: iloop
          !! Current simulation step index
       integer(I4B),                            intent(in)    :: n1
-         !! Number of group-1 bodies (planets / fully interacting embryos)
+         !! Number of group-1 bodies (fully interacting embryos)
       integer(I4B),                            intent(in)    :: n2
-         !! Number of group-2 bodies (test particles / planetesimals)
+         !! Number of group-2 bodies (planetesimals)
       real(DP),     dimension(:,:),            intent(in)    :: r1, v1
          !! Positions and velocities of group-1 bodies
       real(DP),     dimension(:,:),            intent(in)    :: r2, v2
@@ -877,9 +878,7 @@ contains
       real(DP),     dimension(:),              intent(in)    :: renc1
          !! Critical encounter radii of group-1 bodies
       real(DP),     dimension(:),              intent(in)    :: renc2
-         !! Critical encounter radii of group-2 bodies (used only when lhas_renc2 is true)
-      logical,                                 intent(in)    :: lhas_renc2
-         !! True for plm-plt (group 2 has non-zero renc2); false for pl-tp (group 2 has zero encounter radius)
+         !! Critical encounter radii of group-2 bodies
       real(DP),                                intent(in)    :: dt
          !! Step size
       real(DP),                                intent(in)    :: GMcb
@@ -893,6 +892,7 @@ contains
       logical,      dimension(:), allocatable, intent(out)   :: lvdotr
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i, j, k, m, p, lo, hi, mid, k_lo, k_hi
       integer(I8B) :: ck, ck0, ck1
       logical      :: lfull_rebuild, lrebuild_csr, any_p1_changed, any_p2_changed, ltrip, lenc_ij, lvdotr_ij
@@ -928,14 +928,12 @@ contains
                                        cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i), cache%q_lo1(i), cache%q_hi1(i))
          end do
 
-         !$omp parallel do default(private) shared(r2, v2, renc2, cache) &
-         !$omp firstprivate(n2, dt, GMcb, lhas_renc2) schedule(static)
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(4_I8B * n2)
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r2, v2, renc2, cache) &
+         !$omp firstprivate(n2, dt, GMcb) schedule(static)
          do j = 1, n2
-            if (lhas_renc2) then
-               r2_renc = renc2(j)
-            else
-               r2_renc = 0.0_DP
-            end if
+            r2_renc = renc2(j)
             call compute_opik_skin_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, GMcb, &
                                        cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j), cache%q_lo2(j), cache%q_hi2(j))
          end do
@@ -954,14 +952,12 @@ contains
          end do
 
          any_p2_changed = .false.
-         !$omp parallel do default(private) shared(r2, v2, renc2, cache, ltripped) &
-         !$omp firstprivate(n2, dt, lhas_renc2) reduction(.or.:any_p2_changed) schedule(static)
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(int(n2, I8B))
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r2, v2, renc2, cache, ltripped) &
+         !$omp firstprivate(n2, dt) reduction(.or.:any_p2_changed) schedule(static)
          do j = 1, n2
-            if (lhas_renc2) then
-               r2_renc = renc2(j)
-            else
-               r2_renc = 0.0_DP
-            end if
+            r2_renc = renc2(j)
             ltrip = check_radial_guard_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, &
                                            cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j))
             ltripped(j) = ltrip
@@ -972,11 +968,7 @@ contains
          if (any_p2_changed) then
             do j = 1, n2
                if (.not. ltripped(j)) cycle
-               if (lhas_renc2) then
-                  r2_renc = renc2(j)
-               else
-                  r2_renc = 0.0_DP
-               end if
+               r2_renc = renc2(j)
                call compute_opik_skin_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, GMcb, &
                                           cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j), cache%q_lo2(j), cache%q_hi2(j))
             end do
@@ -1007,9 +999,11 @@ contains
       ! Tier 2: Narrow-phase on crossing bodies only
       if (cache%luse_csr) then
          ! Path A: Per-planet CSR scan with early-exit inline 3D step-AABB check
-         !$omp parallel do default(private) schedule(dynamic, 1) &
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(2_I8B * (cache%cand_offset(n1 + 1) - 1_I8B))
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(dynamic, 1) &
          !$omp shared(r1, v1, r2, v2, renc1, renc2, p_xmin, p_xmax, p_ymin, p_ymax, p_zmin, p_zmax, cache, buckets) &
-         !$omp firstprivate(n1, dt, lhas_renc2)
+         !$omp firstprivate(n1, dt)
          do i = 1, n1
             ck0 = cache%cand_offset(i)
             ck1 = cache%cand_offset(i + 1) - 1_I8B
@@ -1022,57 +1016,36 @@ contains
             pymin = p_ymin(i); pymax = p_ymax(i)
             pzmin = p_zmin(i); pzmax = p_zmax(i)
 
-            if (lhas_renc2) then
-               do ck = ck0, ck1
-                  j = cache%cand_idx2(ck)
-                  r2_renc = renc2(j)
-                  x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
-                  pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(x0) + abs(x1))
-                  if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
-                  y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
-                  pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(y0) + abs(y1))
-                  if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
-                  z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
-                  pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(z0) + abs(z1))
-                  if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
-                  call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
-                                           v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
-                                           prenc + r2_renc, dt, lenc_ij, lvdotr_ij)
-                  if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
-               end do
-            else
-               do ck = ck0, ck1
-                  j = cache%cand_idx2(ck)
-                  x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
-                  pad_j = RSWEEP_PAD_REL * (abs(x0) + abs(x1))
-                  if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
-                  y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
-                  pad_j = RSWEEP_PAD_REL * (abs(y0) + abs(y1))
-                  if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
-                  z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
-                  pad_j = RSWEEP_PAD_REL * (abs(z0) + abs(z1))
-                  if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
-                  call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
-                                           v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
-                                           prenc, dt, lenc_ij, lvdotr_ij)
-                  if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
-               end do
-            end if
+            do ck = ck0, ck1
+               j = cache%cand_idx2(ck)
+               r2_renc = renc2(j)
+               x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
+               pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(x0) + abs(x1))
+               if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
+               y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
+               pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(y0) + abs(y1))
+               if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
+               z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
+               pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(z0) + abs(z1))
+               if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
+               call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
+                                        v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
+                                        prenc + r2_renc, dt, lenc_ij, lvdotr_ij)
+               if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
+            end do
          end do
          !$omp end parallel do
       else
          ! Path B: Exact step radial sort + monotonic prefix-max binary search on the crossing subset
          ! Uses persistent cache scratch buffers (zero per-step heap allocations) and inline early-exit 3D AABB
-         !$omp parallel do default(private) &
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(2_I8B * m)
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) &
          !$omp shared(r2, v2, renc2, cache) &
-         !$omp firstprivate(m, dt, lhas_renc2) schedule(static)
+         !$omp firstprivate(m, dt) schedule(static)
          do k = 1, m
             j = cache%cross_idx2(k)
-            if (lhas_renc2) then
-               r2_renc = renc2(j)
-            else
-               r2_renc = 0.0_DP
-            end if
+            r2_renc = renc2(j)
             call compute_step_radial_only_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, &
                                               cache%rmin_c(k), cache%rmax_c(k))
          end do
@@ -1100,10 +1073,12 @@ contains
             cache%rmax_prefix(k) = max(cache%rmax_prefix(k - 1), cache%rmax_s(k))
          end do
 
-         !$omp parallel do default(private) schedule(guided) &
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(int(m, I8B) + 8_I8B * n1)
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(guided) &
          !$omp shared(r1, v1, r2, v2, renc1, renc2, p_rmin, p_rmax, p_xmin, p_xmax, p_ymin, p_ymax, p_zmin, p_zmax, &
          !$omp        cache, buckets) &
-         !$omp firstprivate(n1, m, dt, lhas_renc2)
+         !$omp firstprivate(n1, m, dt)
          do i = 1, n1
             prmin = p_rmin(i)
             prmax = p_rmax(i)
@@ -1143,44 +1118,24 @@ contains
             pymin = p_ymin(i); pymax = p_ymax(i)
             pzmin = p_zmin(i); pzmax = p_zmax(i)
 
-            if (lhas_renc2) then
-               do k = k_lo, k_hi
-                  if (cache%rmax_s(k) < prmin) cycle
-                  j = cache%orig_j_s(k)
-                  r2_renc = renc2(j)
-                  x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
-                  pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(x0) + abs(x1))
-                  if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
-                  y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
-                  pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(y0) + abs(y1))
-                  if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
-                  z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
-                  pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(z0) + abs(z1))
-                  if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
-                  call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
-                                           v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
-                                           prenc + r2_renc, dt, lenc_ij, lvdotr_ij)
-                  if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
-               end do
-            else
-               do k = k_lo, k_hi
-                  if (cache%rmax_s(k) < prmin) cycle
-                  j = cache%orig_j_s(k)
-                  x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
-                  pad_j = RSWEEP_PAD_REL * (abs(x0) + abs(x1))
-                  if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
-                  y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
-                  pad_j = RSWEEP_PAD_REL * (abs(y0) + abs(y1))
-                  if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
-                  z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
-                  pad_j = RSWEEP_PAD_REL * (abs(z0) + abs(z1))
-                  if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
-                  call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
-                                           v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
-                                           prenc, dt, lenc_ij, lvdotr_ij)
-                  if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
-               end do
-            end if
+            do k = k_lo, k_hi
+               if (cache%rmax_s(k) < prmin) cycle
+               j = cache%orig_j_s(k)
+               r2_renc = renc2(j)
+               x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
+               pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(x0) + abs(x1))
+               if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
+               y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
+               pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(y0) + abs(y1))
+               if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
+               z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
+               pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(z0) + abs(z1))
+               if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
+               call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
+                                        v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
+                                        prenc + r2_renc, dt, lenc_ij, lvdotr_ij)
+               if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
+            end do
          end do
          !$omp end parallel do
       end if
@@ -1190,6 +1145,157 @@ contains
 
       return
    end subroutine encounter_check_all_sort_and_sweep_double
+
+
+   subroutine encounter_check_all_sweep_pltp(n1, n2, r1, v1, r2, v2, renc1, dt, nenc, index1, index2, lvdotr)
+      !! author: David A. Minton
+      !!
+      !! Broad phase for massive body-test particle encounter checks. Each step the massive bodies (few) are sorted by
+      !! the radial interval [rmin, rmax] they cover during the step, padded by their encounter radius; each test particle
+      !! then finds the massive bodies whose intervals overlap its own with two binary searches, and only those pairs go
+      !! through a step AABB test and the exact closest-approach test (encounter_check_one). Nothing is cached and the test
+      !! particles are never sorted, so the cost per step is the same whatever the particles' orbits: a linear pass over
+      !! them plus the candidate pairs.
+      implicit none
+      ! Arguments
+      integer(I4B),                            intent(in)  :: n1
+         !! Number of massive bodies
+      integer(I4B),                            intent(in)  :: n2
+         !! Number of test particles
+      real(DP),     dimension(:,:),            intent(in)  :: r1, v1
+         !! Positions and velocities of the massive bodies
+      real(DP),     dimension(:,:),            intent(in)  :: r2, v2
+         !! Positions and velocities of the test particles
+      real(DP),     dimension(:),              intent(in)  :: renc1
+         !! Encounter radii of the massive bodies
+      real(DP),                                intent(in)  :: dt
+         !! Step size
+      integer(I8B),                            intent(out) :: nenc
+         !! Total number of encounters
+      integer(I4B), dimension(:), allocatable, intent(out) :: index1
+         !! List of indices for body 1 (massive body) in each encounter
+      integer(I4B), dimension(:), allocatable, intent(out) :: index2
+         !! List of indices for body 2 (test particle) in each encounter
+      logical,      dimension(:), allocatable, intent(out) :: lvdotr
+         !! Logical flag indicating the sign of v .dot. x
+      ! Internals
+      integer(I4B), parameter :: BLOCK_SIZE = 256 !! Test particles per work block (and per encounter bucket)
+      integer(I4B), parameter :: LINEAR_SEARCH_MAX = 64 !! Up to this many massive bodies, count instead of binary search
+      integer(I4B) :: nt, nblock, ib, j, j0, j1, k, i, lo, hi, mid, k_lo, k_hi
+      real(DP)     :: rmin, rmax, x0, y0, z0, x1, y1, z1, pad_j
+      logical      :: lenc_ij, lvdotr_ij
+      real(DP),         dimension(BLOCK_SIZE) :: b_rmin, b_rmax
+      integer(I4B),     dimension(:), allocatable :: perm
+      real(DP),         dimension(n1) :: p_rmin, p_rmax, p_xmin, p_xmax, p_ymin, p_ymax, p_zmin, p_zmax
+      real(DP),         dimension(n1) :: s_rmin, s_rmax, s_rmax_prefix
+      type(enc_bucket), dimension(:), allocatable :: buckets
+
+      nenc = 0_I8B
+      if ((n1 <= 0) .or. (n2 <= 0)) return
+
+      ! Step radial interval and AABB of each massive body, then the massive bodies sorted by rmin, with the running
+      ! maximum of rmax so that a binary search finds the first one that can reach a given radius
+      do i = 1, n1
+         call compute_step_radial_aabb_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, &
+                                           p_rmin(i), p_rmax(i), p_xmin(i), p_xmax(i), p_ymin(i), p_ymax(i), p_zmin(i), p_zmax(i))
+      end do
+      call util_sort(p_rmin, perm) ! perm is unallocated, so util_sort starts it from the identity
+      do k = 1, n1
+         s_rmin(k) = p_rmin(perm(k))
+         s_rmax(k) = p_rmax(perm(k))
+      end do
+      s_rmax_prefix(1) = s_rmax(1)
+      do k = 2, n1
+         s_rmax_prefix(k) = max(s_rmax_prefix(k - 1), s_rmax(k))
+      end do
+
+      nblock = (n2 + BLOCK_SIZE - 1) / BLOCK_SIZE
+      allocate(buckets(nblock))
+
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(4_I8B * n2)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static) &
+      !$omp shared(r1, v1, r2, v2, renc1, perm, s_rmin, s_rmax, s_rmax_prefix, p_xmin, p_xmax, p_ymin, p_ymax, &
+      !$omp        p_zmin, p_zmax, buckets) &
+      !$omp firstprivate(n1, n2, nblock, dt)
+      do ib = 1, nblock
+         j0 = (ib - 1) * BLOCK_SIZE + 1
+         j1 = min(n2, ib * BLOCK_SIZE)
+         ! Radial intervals of the block's test particles first, in a loop of its own so that it vectorizes
+         do j = j0, j1
+            call compute_step_radial_only_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), 0.0_DP, dt, &
+                                              b_rmin(j - j0 + 1), b_rmax(j - j0 + 1))
+         end do
+         do j = j0, j1
+            rmin = b_rmin(j - j0 + 1)
+            rmax = b_rmax(j - j0 + 1)
+            if ((s_rmax_prefix(n1) < rmin) .or. (s_rmin(1) > rmax)) cycle
+
+            ! Massive bodies k_lo..k_hi (in rmin order) can overlap: k_lo is the first whose running maximum rmax reaches
+            ! rmin, k_hi the last whose rmin does not exceed rmax
+            if (n1 <= LINEAR_SEARCH_MAX) then
+               ! Few massive bodies: branch-free counts over the sorted arrays beat binary searches
+               k_lo = 1
+               k_hi = 0
+               do k = 1, n1
+                  k_lo = k_lo + merge(1, 0, s_rmax_prefix(k) < rmin)
+                  k_hi = k_hi + merge(1, 0, s_rmin(k) <= rmax)
+               end do
+               if (k_lo > k_hi) cycle
+            else
+               lo = 1
+               hi = n1
+               do while (lo < hi)
+                  mid = lo + (hi - lo) / 2
+                  if (s_rmax_prefix(mid) < rmin) then
+                     lo = mid + 1
+                  else
+                     hi = mid
+                  end if
+               end do
+               k_lo = lo
+               if (s_rmin(k_lo) > rmax) cycle
+
+               lo = k_lo
+               hi = n1
+               do while (lo < hi)
+                  mid = lo + (hi - lo + 1) / 2
+                  if (s_rmin(mid) <= rmax) then
+                     lo = mid
+                  else
+                     hi = mid - 1
+                  end if
+               end do
+               k_hi = lo
+            end if
+
+            x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
+            y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
+            z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
+            do k = k_lo, k_hi
+               if (s_rmax(k) < rmin) cycle
+               i = perm(k)
+               pad_j = RSWEEP_PAD_REL * (abs(x0) + abs(x1))
+               if ((min(x0, x1) - pad_j > p_xmax(i)) .or. (max(x0, x1) + pad_j < p_xmin(i))) cycle
+               pad_j = RSWEEP_PAD_REL * (abs(y0) + abs(y1))
+               if ((min(y0, y1) - pad_j > p_ymax(i)) .or. (max(y0, y1) + pad_j < p_ymin(i))) cycle
+               pad_j = RSWEEP_PAD_REL * (abs(z0) + abs(z1))
+               if ((min(z0, z1) - pad_j > p_zmax(i)) .or. (max(z0, z1) + pad_j < p_zmin(i))) cycle
+               call encounter_check_one(x0 - r1(1,i), y0 - r1(2,i), z0 - r1(3,i), &
+                                        v2(1,j) - v1(1,i), v2(2,j) - v1(2,i), v2(3,j) - v1(3,i), &
+                                        renc1(i), dt, lenc_ij, lvdotr_ij)
+               if (lenc_ij) call bucket_push(buckets(ib), i, j, lvdotr_ij)
+            end do
+         end do
+      end do
+      !$omp end parallel do
+
+      ! The pairs come out in canonical order, whatever the blocks or threads
+      call collapse_buckets(buckets, nblock, nenc, index1, index2, lvdotr)
+      deallocate(buckets)
+
+      return
+   end subroutine encounter_check_all_sweep_pltp
 
 
    subroutine encounter_check_all_triangular_one(i, n, xi, yi, zi, vxi, vyi, vzi, x, y, z, vx, vy, vz, renci, renc, &
@@ -1282,13 +1388,16 @@ contains
       logical,      dimension(:), allocatable, intent(out) :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i
       integer(I4B), dimension(:), allocatable, save :: ind_arr
       type(collision_list_plpl), dimension(npl) :: lenc
 
       call swiftest_util_index_array(ind_arr, npl) 
 
-      !$omp parallel do default(private) schedule(static)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(int(npl, I8B) * (npl - 1))
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
       !$omp shared(r, v, renc, lenc, ind_arr) &
       !$omp firstprivate(npl, dt)
       do i = 1, npl
@@ -1342,13 +1451,16 @@ contains
       logical,      dimension(:), allocatable, intent(out) :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i
       integer(I4B), dimension(:), allocatable, save :: ind_arr
       type(collision_list_plpl), dimension(nplm) :: lenc
 
       call swiftest_util_index_array(ind_arr, nplt)
 
-      !$omp parallel do default(private) schedule(dynamic)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(2_I8B * nplm * nplt)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(dynamic)&
       !$omp shared(rplm, vplm, rplt, vplt, rencm, renct, lenc, ind_arr) &
       !$omp firstprivate(nplm, nplt, dt)
       do i = 1, nplm
@@ -1400,6 +1512,7 @@ contains
       logical,      dimension(:), allocatable, intent(out) :: lvdotr 
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i
       integer(I4B), dimension(:), allocatable, save :: ind_arr
       type(collision_list_pltp), dimension(npl) :: lenc
@@ -1408,7 +1521,9 @@ contains
       call swiftest_util_index_array(ind_arr, ntp)
       renct(:) = 0.0_DP
 
-      !$omp parallel do default(private) schedule(dynamic)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(2_I8B * npl * ntp)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(dynamic)&
       !$omp shared(rpl, vpl, rtp, vtp, renc, renct, lenc, ind_arr) &
       !$omp firstprivate(npl, ntp, dt)
       do i = 1, npl
@@ -1503,6 +1618,7 @@ contains
       logical,               dimension(:), allocatable, intent(out), optional :: lvdotr      
          !! Array indicating which bodies are approaching
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i
       integer(I8B) :: j1, j0, nenci
       integer(I8B), dimension(n1) :: ibeg
@@ -1524,7 +1640,9 @@ contains
          j0 = j0 + nenci
       end do
 
-      !$omp parallel do simd default(private) schedule(simd: static)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(nenc / 4_I8B)
+      !$omp parallel do simd num_threads(nt) if(nt > 1) default(private) schedule(simd: static)&
       !$omp shared(ragged_list, index1, index2, ibeg, lvdotr) &
       !$omp firstprivate(n1)
       do i = 1, n1

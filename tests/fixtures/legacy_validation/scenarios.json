@@ -1,240 +1,523 @@
 {
-    "_comment": "Run parameters for the legacy validation fixtures. Canonical bodies are <scenario>/swifter/pl.in and tp.in. Regenerate with generate_fixtures.py; see README.md for the provenance of every tolerance and known difference.",
-    "helio_oblate": {
-        "description": "Giant planets and test particles around an oblate (J2, J4) central body, helio.",
-        "integrator": "helio",
-        "t0": 0.0,
-        "tstop": 4.0,
-        "dt": 0.02,
-        "istep_out": 40,
-        "j2rp2": 0.0005,
-        "j4rp4": -5e-06,
-        "rmin": 0.005,
-        "rmax": 1000.0,
-        "rmaxu": -1.0,
-        "qmin": -1.0,
-        "chk_close": false,
-        "rhill_present": false,
-        "gmtiny": null,
-        "swifter": {
-            "driver": "swifter_helio",
-            "tol": 1e-11,
-            "source": "Generated with Swifter's fix-dh-oblateness-reflex branch, which drops the central-body reflex term -aobl(:, 1) from the democratic heliocentric (helio/SyMBA) oblateness kicks. Unpatched Swifter differs from Swift and Swiftest here by ~1e-8 to 1e-6; see README.md."
-        },
-        "swift": {
-            "driver": "swift_helio",
-            "tol": 1e-11
-        }
+  "_comment": "Run parameters for the legacy validation fixtures. Canonical bodies are <scenario>/swifter/pl.in and tp.in, written by design_ics.py, which also records each body's designed role and expected fate under 'roles'. Swift comparisons have a 'mode': 'exact' (near-identical outputs, tolerance 'tol') or 'behavior' (a documented Swift difference: the same bodies survive and merge, and the final state differs by an amount inside the 'known_difference' band). Regenerate outputs with generate_fixtures.py; see README.md for the provenance of every tolerance and known difference.",
+  "whm_discards": {
+    "description": "Oblate Sun, giant planets and designed test particles, WHM: every heliocentric discard check (rmin, rmax, rmaxu, qmin) and a planet hit (discard_pl_close).",
+    "integrator": "whm",
+    "t0": 0.0,
+    "tstop": 3.0,
+    "dt": 0.01,
+    "istep_out": 10,
+    "j2rp2": 0.0005,
+    "j4rp4": -5e-06,
+    "rmin": 0.1,
+    "rmax": 100.0,
+    "rmaxu": 50.0,
+    "qmin": 0.3,
+    "chk_close": true,
+    "rhill_present": false,
+    "gmtiny": null,
+    "swifter": {
+      "driver": "swifter_whm",
+      "tol": 1e-11
     },
-    "helio_solar_system": {
-        "description": "Giant planets and test particles, democratic heliocentric (helio).",
-        "integrator": "helio",
-        "t0": 0.0,
-        "tstop": 4.0,
-        "dt": 0.02,
-        "istep_out": 40,
-        "j2rp2": 0.0,
-        "j4rp4": 0.0,
-        "rmin": 0.005,
-        "rmax": 1000.0,
-        "rmaxu": -1.0,
-        "qmin": -1.0,
-        "chk_close": false,
-        "rhill_present": false,
-        "gmtiny": null,
-        "swifter": {
-            "driver": "swifter_helio",
-            "tol": 1e-11
-        },
-        "swift": {
-            "driver": "swift_helio",
-            "tol": 1e-11
-        }
+    "swift": {
+      "driver": "swift_mvs",
+      "mode": "exact",
+      "tol": 1e-11
     },
-    "rmvs_close_encounter": {
-        "description": "Two planets with test particles that undergo close encounters, RMVS (Swift swift_rmvs3).",
-        "integrator": "rmvs",
-        "t0": 0.0,
-        "tstop": 2.0,
-        "dt": 0.02,
-        "istep_out": 20,
-        "j2rp2": 0.0,
-        "j4rp4": 0.0,
-        "rmin": 0.005,
-        "rmax": 1000.0,
-        "rmaxu": -1.0,
-        "qmin": -1.0,
-        "chk_close": true,
-        "rhill_present": true,
-        "gmtiny": null,
-        "swifter": {
-            "driver": "swifter_rmvs",
-            "tol": 1e-11
+    "roles": {
+      "pl": {
+        "2": {
+          "role": "Jupiter",
+          "fate": "ACTIVE"
         },
-        "swift": {
-            "driver": "swift_rmvs3",
-            "tol": 1e-10,
-            "note": "Test particle 7 passes within 0.07 R_Hill of planet 2; roundoff amplification during the encounter substeps gives ~5e-12 differences (a 1-ulp change in its initial position moves it by ~1e-13)."
+        "3": {
+          "role": "Saturn",
+          "fate": "ACTIVE"
+        },
+        "4": {
+          "role": "Uranus",
+          "fate": "ACTIVE"
+        },
+        "5": {
+          "role": "Neptune",
+          "fate": "ACTIVE"
         }
-    },
-    "symba_massive_semi": {
-        "description": "Seven massive bodies, some below GMTINY (semi-interacting), with planet-planet encounters, SyMBA.",
-        "integrator": "symba",
-        "t0": 0.0,
-        "tstop": 2.0,
-        "dt": 0.01,
-        "istep_out": 40,
-        "j2rp2": 0.0,
-        "j4rp4": 0.0,
-        "rmin": 0.005,
-        "rmax": 1000.0,
-        "rmaxu": -1.0,
-        "qmin": -1.0,
-        "chk_close": true,
-        "rhill_present": true,
-        "gmtiny": 3.9476926408897626e-05,
-        "swifter": {
-            "driver": "swifter_symba",
-            "tol": 1e-11
+      },
+      "tp": {
+        "6": {
+          "role": "TP_SURVIVE_7AU",
+          "fate": "ACTIVE"
         },
-        "swift": {
-            "driver": "swift_symba5",
-            "tol": 1e-11,
-            "known_difference": {
-                "min": 1e-08,
-                "max": 1e-05,
-                "patch": "ntenc3",
-                "cause": "Swift's symba5.inc uses NTENC=4 recursion substeps per shell while Swifter/Swiftest use 3. Swift's RSHELL=0.48075 is 3**(-2/3), the shell ratio for NTENC=3, so Swift's two constants are mutually inconsistent."
-            }
+        "7": {
+          "role": "TP_SURVIVE_14AU",
+          "fate": "ACTIVE"
+        },
+        "8": {
+          "role": "TP_SURVIVE_24AU",
+          "fate": "ACTIVE"
+        },
+        "9": {
+          "role": "TP_SURVIVE_45AU",
+          "fate": "ACTIVE"
+        },
+        "10": {
+          "role": "TP_RMIN",
+          "fate": "DISCARDED_RMIN"
+        },
+        "11": {
+          "role": "TP_QMIN",
+          "fate": "DISCARDED_PERI"
+        },
+        "12": {
+          "role": "TP_RMAX",
+          "fate": "DISCARDED_RMAX"
+        },
+        "13": {
+          "role": "TP_RMAXU",
+          "fate": "DISCARDED_RMAXU"
+        },
+        "14": {
+          "role": "TP_HIT_JUPITER",
+          "fate": "DISCARDED_PLANET"
         }
-    },
-    "symba_merger": {
-        "description": "Three bodies on colliding orbits that merge during the run, SyMBA.",
-        "integrator": "symba",
-        "t0": 0.0,
-        "tstop": 0.5,
-        "dt": 0.005,
-        "istep_out": 20,
-        "j2rp2": 0.0,
-        "j4rp4": 0.0,
-        "rmin": 0.005,
-        "rmax": 1000.0,
-        "rmaxu": -1.0,
-        "qmin": -1.0,
-        "chk_close": true,
-        "rhill_present": true,
-        "gmtiny": 3.9476926408897627e-07,
-        "swifter": {
-            "driver": "swifter_symba",
-            "tol": 1e-11
-        },
-        "swift": {
-            "driver": "swift_symba5",
-            "tol": 1e-11,
-            "known_difference": {
-                "min": 0.0001,
-                "max": 0.05,
-                "patch": "ntenc3+merge_com",
-                "cause": "Swift's discard_mass_merge5_mtiny.f leaves the merged body at the more massive parent's position instead of the center of mass, so the system barycenter jumps at each merger. Also affected by the NTENC difference."
-            }
-        }
-    },
-    "symba_oblate": {
-        "description": "Giant planets and test particles around an oblate (J2, J4) central body, SyMBA. Exercises the democratic heliocentric oblateness kicks of the SyMBA pl and tp paths (Swift symba5 has no test particles).",
-        "integrator": "symba",
-        "t0": 0.0,
-        "tstop": 4.0,
-        "dt": 0.02,
-        "istep_out": 40,
-        "j2rp2": 0.0005,
-        "j4rp4": -5e-06,
-        "rmin": 0.005,
-        "rmax": 1000.0,
-        "rmaxu": -1.0,
-        "qmin": -1.0,
-        "chk_close": true,
-        "rhill_present": true,
-        "gmtiny": 3.9476926408897626e-05,
-        "swifter": {
-            "driver": "swifter_symba",
-            "tol": 1e-11,
-            "source": "Generated with Swifter's fix-dh-oblateness-reflex branch, which drops the central-body reflex term -aobl(:, 1) from the democratic heliocentric (helio/SyMBA) oblateness kicks. Unpatched Swifter differs from Swift and Swiftest here by ~1e-8 to 1e-6; see README.md."
-        },
-        "swift": {
-            "driver": "swift_symba5",
-            "tol": 1e-11
-        }
-    },
-    "symba_tp_encounter": {
-        "description": "Two planets with test particles undergoing close encounters, SyMBA (Swift symba5 has no test particles).",
-        "integrator": "symba",
-        "t0": 0.0,
-        "tstop": 2.0,
-        "dt": 0.02,
-        "istep_out": 20,
-        "j2rp2": 0.0,
-        "j4rp4": 0.0,
-        "rmin": 0.005,
-        "rmax": 1000.0,
-        "rmaxu": -1.0,
-        "qmin": -1.0,
-        "chk_close": true,
-        "rhill_present": true,
-        "gmtiny": 3.9476926408897626e-05,
-        "swifter": {
-            "driver": "swifter_symba",
-            "tol": 1e-11
-        },
-        "swift": null
-    },
-    "whm_oblate_j2j4": {
-        "description": "Giant planets and test particles around a strongly oblate (J2, J4) central body, WHM.",
-        "integrator": "whm",
-        "t0": 0.0,
-        "tstop": 5.0,
-        "dt": 0.025,
-        "istep_out": 40,
-        "j2rp2": 0.001,
-        "j4rp4": -1e-05,
-        "rmin": 0.005,
-        "rmax": 1000.0,
-        "rmaxu": -1.0,
-        "qmin": -1.0,
-        "chk_close": false,
-        "rhill_present": false,
-        "gmtiny": null,
-        "swifter": {
-            "driver": "swifter_whm",
-            "tol": 1e-11
-        },
-        "swift": {
-            "driver": "swift_mvs",
-            "tol": 1e-11
-        }
-    },
-    "whm_solar_system": {
-        "description": "Four giant planets and five test particles, WHM (Swift swift_mvs).",
-        "integrator": "whm",
-        "t0": 0.0,
-        "tstop": 10.0,
-        "dt": 0.05,
-        "istep_out": 40,
-        "j2rp2": 0.0,
-        "j4rp4": 0.0,
-        "rmin": 0.005,
-        "rmax": 1000.0,
-        "rmaxu": -1.0,
-        "qmin": -1.0,
-        "chk_close": false,
-        "rhill_present": false,
-        "gmtiny": null,
-        "swifter": {
-            "driver": "swifter_whm",
-            "tol": 1e-11
-        },
-        "swift": {
-            "driver": "swift_mvs",
-            "tol": 1e-11
-        }
+      }
     }
+  },
+  "helio_discards": {
+    "description": "The whm_discards system integrated with democratic heliocentric coordinates (helio).",
+    "integrator": "helio",
+    "t0": 0.0,
+    "tstop": 3.0,
+    "dt": 0.01,
+    "istep_out": 10,
+    "j2rp2": 0.0005,
+    "j4rp4": -5e-06,
+    "rmin": 0.1,
+    "rmax": 100.0,
+    "rmaxu": 50.0,
+    "qmin": 0.3,
+    "chk_close": true,
+    "rhill_present": false,
+    "gmtiny": null,
+    "swifter": {
+      "driver": "swifter_helio",
+      "tol": 1e-11,
+      "source": "Generated with Swifter's fix-dh-oblateness-reflex branch, which drops the central-body reflex term -aobl(:, 1) from the democratic heliocentric (helio/SyMBA) oblateness kicks. Unpatched Swifter differs from Swift and Swiftest here by ~1e-8 to 1e-6; see README.md."
+    },
+    "swift": {
+      "driver": "swift_helio",
+      "mode": "exact",
+      "tol": 1e-11
+    },
+    "roles": {
+      "pl": {
+        "2": {
+          "role": "Jupiter",
+          "fate": "ACTIVE"
+        },
+        "3": {
+          "role": "Saturn",
+          "fate": "ACTIVE"
+        },
+        "4": {
+          "role": "Uranus",
+          "fate": "ACTIVE"
+        },
+        "5": {
+          "role": "Neptune",
+          "fate": "ACTIVE"
+        }
+      },
+      "tp": {
+        "6": {
+          "role": "TP_SURVIVE_7AU",
+          "fate": "ACTIVE"
+        },
+        "7": {
+          "role": "TP_SURVIVE_14AU",
+          "fate": "ACTIVE"
+        },
+        "8": {
+          "role": "TP_SURVIVE_24AU",
+          "fate": "ACTIVE"
+        },
+        "9": {
+          "role": "TP_SURVIVE_45AU",
+          "fate": "ACTIVE"
+        },
+        "10": {
+          "role": "TP_RMIN",
+          "fate": "DISCARDED_RMIN"
+        },
+        "11": {
+          "role": "TP_QMIN",
+          "fate": "DISCARDED_PERI"
+        },
+        "12": {
+          "role": "TP_RMAX",
+          "fate": "DISCARDED_RMAX"
+        },
+        "13": {
+          "role": "TP_RMAXU",
+          "fate": "DISCARDED_RMAXU"
+        },
+        "14": {
+          "role": "TP_HIT_JUPITER",
+          "fate": "DISCARDED_PLANET"
+        }
+      }
+    }
+  },
+  "rmvs_encounters": {
+    "description": "The whm_discards system plus test particles with deep and shallow planetary encounters, RMVS (Swift swift_rmvs3): planetocentric encounter steps with an oblate Sun, planetocentric periapsis tracking and planet hits.",
+    "integrator": "rmvs",
+    "t0": 0.0,
+    "tstop": 3.0,
+    "dt": 0.01,
+    "istep_out": 10,
+    "j2rp2": 0.0005,
+    "j4rp4": -5e-06,
+    "rmin": 0.1,
+    "rmax": 100.0,
+    "rmaxu": 50.0,
+    "qmin": 0.3,
+    "chk_close": true,
+    "rhill_present": true,
+    "gmtiny": null,
+    "swifter": {
+      "driver": "swifter_rmvs",
+      "tol": 1e-11
+    },
+    "swift": {
+      "driver": "swift_rmvs3",
+      "mode": "exact",
+      "tol": 1e-10
+    },
+    "roles": {
+      "pl": {
+        "2": {
+          "role": "Jupiter",
+          "fate": "ACTIVE"
+        },
+        "3": {
+          "role": "Saturn",
+          "fate": "ACTIVE"
+        },
+        "4": {
+          "role": "Uranus",
+          "fate": "ACTIVE"
+        },
+        "5": {
+          "role": "Neptune",
+          "fate": "ACTIVE"
+        }
+      },
+      "tp": {
+        "6": {
+          "role": "TP_SURVIVE_7AU",
+          "fate": "ACTIVE"
+        },
+        "7": {
+          "role": "TP_SURVIVE_14AU",
+          "fate": "ACTIVE"
+        },
+        "8": {
+          "role": "TP_SURVIVE_24AU",
+          "fate": "ACTIVE"
+        },
+        "9": {
+          "role": "TP_SURVIVE_45AU",
+          "fate": "ACTIVE"
+        },
+        "10": {
+          "role": "TP_RMIN",
+          "fate": "DISCARDED_RMIN"
+        },
+        "11": {
+          "role": "TP_QMIN",
+          "fate": "DISCARDED_PERI"
+        },
+        "12": {
+          "role": "TP_RMAX",
+          "fate": "DISCARDED_RMAX"
+        },
+        "13": {
+          "role": "TP_RMAXU",
+          "fate": "DISCARDED_RMAXU"
+        },
+        "14": {
+          "role": "TP_HIT_JUPITER",
+          "fate": "DISCARDED_PLANET"
+        },
+        "15": {
+          "role": "TP_ENC_DEEP_SATURN",
+          "fate": "ACTIVE"
+        },
+        "16": {
+          "role": "TP_ENC_SHALLOW_JUPITER",
+          "fate": "ACTIVE"
+        }
+      }
+    }
+  },
+  "symba_oblate": {
+    "description": "Oblate Sun, giant planets and the heliocentric-discard test particles, SyMBA, with no close encounters: the SyMBA bucket that must match Swift to roundoff (democratic heliocentric oblateness kicks; Swift symba5 has no test particles).",
+    "integrator": "symba",
+    "t0": 0.0,
+    "tstop": 3.0,
+    "dt": 0.01,
+    "istep_out": 10,
+    "j2rp2": 0.0005,
+    "j4rp4": -5e-06,
+    "rmin": 0.1,
+    "rmax": 100.0,
+    "rmaxu": 50.0,
+    "qmin": 0.3,
+    "chk_close": true,
+    "rhill_present": true,
+    "gmtiny": 3.9476926408897626e-05,
+    "swifter": {
+      "driver": "swifter_symba",
+      "tol": 1e-11,
+      "source": "Generated with Swifter's fix-dh-oblateness-reflex branch, which drops the central-body reflex term -aobl(:, 1) from the democratic heliocentric (helio/SyMBA) oblateness kicks. Unpatched Swifter differs from Swift and Swiftest here by ~1e-8 to 1e-6; see README.md."
+    },
+    "swift": {
+      "driver": "swift_symba5",
+      "mode": "exact",
+      "tol": 1e-11
+    },
+    "roles": {
+      "pl": {
+        "2": {
+          "role": "Jupiter",
+          "fate": "ACTIVE"
+        },
+        "3": {
+          "role": "Saturn",
+          "fate": "ACTIVE"
+        },
+        "4": {
+          "role": "Uranus",
+          "fate": "ACTIVE"
+        },
+        "5": {
+          "role": "Neptune",
+          "fate": "ACTIVE"
+        }
+      },
+      "tp": {
+        "6": {
+          "role": "TP_SURVIVE_7AU",
+          "fate": "ACTIVE"
+        },
+        "7": {
+          "role": "TP_SURVIVE_14AU",
+          "fate": "ACTIVE"
+        },
+        "8": {
+          "role": "TP_SURVIVE_24AU",
+          "fate": "ACTIVE"
+        },
+        "9": {
+          "role": "TP_SURVIVE_45AU",
+          "fate": "ACTIVE"
+        },
+        "10": {
+          "role": "TP_RMIN",
+          "fate": "DISCARDED_RMIN"
+        },
+        "11": {
+          "role": "TP_QMIN",
+          "fate": "DISCARDED_PERI"
+        },
+        "12": {
+          "role": "TP_RMAX",
+          "fate": "DISCARDED_RMAX"
+        },
+        "13": {
+          "role": "TP_RMAXU",
+          "fate": "DISCARDED_RMAXU"
+        }
+      }
+    }
+  },
+  "symba_encounters": {
+    "description": "Oblate Sun, giant planets, a fully interacting embryo with a deep Saturn encounter (multi-level recursion), two semi-interacting bodies (GM < GMTINY) and test particles with planetary encounters and a planet hit, SyMBA.",
+    "integrator": "symba",
+    "t0": 0.0,
+    "tstop": 3.0,
+    "dt": 0.01,
+    "istep_out": 10,
+    "j2rp2": 0.0005,
+    "j4rp4": -5e-06,
+    "rmin": 0.1,
+    "rmax": 100.0,
+    "rmaxu": 50.0,
+    "qmin": 0.3,
+    "chk_close": true,
+    "rhill_present": true,
+    "gmtiny": 3.9476926408897626e-05,
+    "swifter": {
+      "driver": "swifter_symba",
+      "tol": 1e-09,
+      "source": "Generated with Swifter's fix-dh-oblateness-reflex branch, which drops the central-body reflex term -aobl(:, 1) from the democratic heliocentric (helio/SyMBA) oblateness kicks. Unpatched Swifter differs from Swift and Swiftest here by ~1e-8 to 1e-6; see README.md.",
+      "known_difference": {
+        "bodies": "tp",
+        "min": 1e-06,
+        "max": 0.001,
+        "patch": "swifter_tp_semi.patch",
+        "cause": "Swifter's SyMBA test particles ignore semi-interacting bodies (GM < GMTINY): symba_getacch_tp sums over the fully interacting bodies only and symba_step stops the encounter search at the first semi-interacting body. In Swift's design, kept by Swiftest, a semi-interacting body pulls on every body that is not itself semi-interacting, test particles included. With swifter_tp_semi.patch applied, Swifter matches Swiftest to roundoff."
+      }
+    },
+    "swift": {
+      "driver": "swift_symba5",
+      "mode": "behavior",
+      "known_difference": {
+        "min": 1e-09,
+        "max": 1e-06,
+        "patch": "ntenc3",
+        "cause": "Swift's symba5.inc uses NTENC=4 recursion substeps per shell while Swifter/Swiftest use 3. Swift's RSHELL=0.48075 is 3**(-2/3), the shell ratio for NTENC=3, so Swift's two constants are mutually inconsistent."
+      }
+    },
+    "roles": {
+      "pl": {
+        "2": {
+          "role": "Jupiter",
+          "fate": "ACTIVE"
+        },
+        "3": {
+          "role": "Saturn",
+          "fate": "ACTIVE"
+        },
+        "4": {
+          "role": "Uranus",
+          "fate": "ACTIVE"
+        },
+        "5": {
+          "role": "Neptune",
+          "fate": "ACTIVE"
+        },
+        "6": {
+          "role": "PL_EMBRYO",
+          "fate": "ACTIVE"
+        },
+        "7": {
+          "role": "PL_SEMI_JUPITER",
+          "fate": "ACTIVE"
+        },
+        "8": {
+          "role": "PL_SEMI_EMBRYO",
+          "fate": "ACTIVE"
+        }
+      },
+      "tp": {
+        "9": {
+          "role": "TP_SURVIVE_7AU",
+          "fate": "ACTIVE"
+        },
+        "10": {
+          "role": "TP_SURVIVE_14AU",
+          "fate": "ACTIVE"
+        },
+        "11": {
+          "role": "TP_SURVIVE_24AU",
+          "fate": "ACTIVE"
+        },
+        "12": {
+          "role": "TP_SURVIVE_45AU",
+          "fate": "ACTIVE"
+        },
+        "13": {
+          "role": "TP_RMIN",
+          "fate": "DISCARDED_RMIN"
+        },
+        "14": {
+          "role": "TP_QMIN",
+          "fate": "DISCARDED_PERI"
+        },
+        "15": {
+          "role": "TP_RMAX",
+          "fate": "DISCARDED_RMAX"
+        },
+        "16": {
+          "role": "TP_RMAXU",
+          "fate": "DISCARDED_RMAXU"
+        },
+        "17": {
+          "role": "TP_HIT_JUPITER",
+          "fate": "DISCARDED_PLANET"
+        },
+        "18": {
+          "role": "TP_ENC_DEEP_SATURN",
+          "fate": "ACTIVE"
+        },
+        "19": {
+          "role": "TP_ENC_SHALLOW_JUPITER",
+          "fate": "ACTIVE"
+        }
+      }
+    }
+  },
+  "symba_merger": {
+    "description": "Two bodies on colliding orbits merge early in the run while test particles are present; one test particle then hits the merged body, SyMBA.",
+    "integrator": "symba",
+    "t0": 0.0,
+    "tstop": 0.5,
+    "dt": 0.005,
+    "istep_out": 20,
+    "j2rp2": 0.0,
+    "j4rp4": 0.0,
+    "rmin": 0.005,
+    "rmax": 1000.0,
+    "rmaxu": -1.0,
+    "qmin": -1.0,
+    "chk_close": true,
+    "rhill_present": true,
+    "gmtiny": 3.9476926408897627e-07,
+    "swifter": {
+      "driver": "swifter_symba",
+      "tol": 1e-11
+    },
+    "swift": {
+      "driver": "swift_symba5",
+      "mode": "behavior",
+      "known_difference": {
+        "min": 0.001,
+        "max": 0.05,
+        "patch": "ntenc3+merge_com",
+        "cause": "Swift's discard_mass_merge5_mtiny.f leaves the merged body at the more massive parent's position instead of the center of mass, so the system barycenter jumps at each merger. Also affected by the NTENC difference."
+      }
+    },
+    "roles": {
+      "pl": {
+        "2": {
+          "role": "PL_MERGER_0",
+          "fate": "ACTIVE"
+        },
+        "3": {
+          "role": "PL_MERGER_1",
+          "fate": "MERGED"
+        },
+        "4": {
+          "role": "PL_MERGER_2",
+          "fate": "ACTIVE"
+        }
+      },
+      "tp": {
+        "5": {
+          "role": "TP_SURVIVE_2AU",
+          "fate": "ACTIVE"
+        },
+        "6": {
+          "role": "TP_SURVIVE_3AU",
+          "fate": "ACTIVE"
+        },
+        "7": {
+          "role": "TP_HIT_MERGED",
+          "fate": "DISCARDED_PLANET"
+        }
+      }
+    }
+  }
 }

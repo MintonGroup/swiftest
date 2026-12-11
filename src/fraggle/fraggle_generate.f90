@@ -491,15 +491,17 @@ contains
             if (all(.not.loverlap(istart:nfrag)) .and. any(loverlap(1:istart-1))) then
                do j = 1, MAXLOOP
 #ifdef DOCONLOC
-                  do concurrent(i = 1:istart-1,loverlap(i)) shared(fragments,loverlap, u, theta) local(rwalk, dis)
+                  do concurrent(i = 1:istart-1) shared(fragments,loverlap, u, theta) local(rwalk, dis)
 #else
-                  do concurrent(i = 1:istart-1,loverlap(i))
+                  do concurrent(i = 1:istart-1)
 #endif
-                     dis = 0.1_DP * fragments%radius(i) * u(i)**(THIRD)
-                     rwalk(1) = dis * sin(theta(i)) * cos(phi(i))
-                     rwalk(2) = dis * sin(theta(i)) * sin(phi(i))
-                     rwalk(3) = dis * cos(theta(i)) 
-                     fragments%rc(:,i) = fragments%rc(:,i) + rwalk(:)
+                     if (loverlap(i)) then
+                        dis = 0.1_DP * fragments%radius(i) * u(i)**(THIRD)
+                        rwalk(1) = dis * sin(theta(i)) * cos(phi(i))
+                        rwalk(2) = dis * sin(theta(i)) * sin(phi(i))
+                        rwalk(3) = dis * cos(theta(i)) 
+                        fragments%rc(:,i) = fragments%rc(:,i) + rwalk(:)
+                     end if
                   end do
                   if (all(.not.loverlap(1:istart-1))) exit
                end do

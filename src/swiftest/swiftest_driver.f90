@@ -7,6 +7,11 @@
 ! You should have received a copy of the GNU General Public License along with Swiftest. 
 ! If not, see: https://www.gnu.org/licenses. 
 submodule(swiftest) s_swiftest_driver
+   use, intrinsic :: ieee_exceptions, only: ieee_set_halting_mode, ieee_underflow
+   ! Not under the !$ sentinel: LLVM Flang's preprocessor breaks statements continued across !$ lines, and the module is
+   ! built without OpenMP too
+   use omp_tuning, only: omp_tuning_calibrate, omp_tuning_max_threads, omp_tuning_fork_cost, omp_tuning_pair_cost, &
+                         omp_tuning_report
 contains
 
    module subroutine swiftest_driver(integrator, param_file_name, display_style)
@@ -32,7 +37,12 @@ contains
       type(swiftest_parameters)                 :: param             !! Run configuration parameters
       class(swiftest_storage),      allocatable :: system_history    !! Stores the system history between output dumps
       type(walltimer)                           :: integration_timer !! Object used for computing elapsed wall time
-      !$ integer(I4B)                           :: max_threads_caller, nthreads_new
+      integer(I4B)                              :: nsteps_interval   !! Steps taken since the last output
+
+      ! Underflow is harmless here (e.g. norm2 and the Kepler solvers underflow by design), so never halt on it. Debug builds
+      ! compiled with -ffpe-trap=underflow would otherwise stop; this used to be switched off inside every .mag. call.
+      call ieee_set_halting_mode(ieee_underflow, .false.)
+
       !> Read in the user-defined parameters file and the initial conditions of the nbody_system
       param%integrator = trim(adjustl(integrator))
       param%display_style = trim(adjustl(display_style))
@@ -120,43 +130,45 @@ contains
          call system_history%take_snapshot(param,nbody_system)
          call nbody_system%dump(param, system_history)
 
-         !> Define the optimal number of OpenMP threads from system interaction count, capped at caller's max threads
+         !> OpenMP: the caller's OMP_NUM_THREADS is the most threads any parallel region may use. Each region picks its own
+         !> team size from its work and the thread start/join cost measured here on this machine (see omp_tuning).
          nthreads = 1
-         !$ max_threads_caller = omp_get_max_threads()
-         !$ nthreads = swiftest_util_get_omp_threads(nbody_system, param, max_threads_caller)
-         !$ call omp_set_num_threads(nthreads)
+         !$ call omp_tuning_calibrate(lforce=.true.)
+         !$ nthreads = omp_tuning_max_threads()
 #ifdef COARRAY
          if (this_image() == 1 .or. param%log_output) then
 #endif 
             !$ write(param%display_unit,'(a)')   ' OpenMP parameters:'
             !$ write(param%display_unit,'(a)')   ' ------------------'
-            !$ write(param%display_unit,'(a,i3,/)') ' Number of threads = ', nthreads 
+            !$ write(param%display_unit,'(a,i4)') ' Maximum number of threads = ', nthreads
+            if (nthreads > 1) write(param%display_unit,'(a,f8.2,a,i4,a,f8.2,a)') ' Effective thread team cost = ', &
+               omp_tuning_fork_cost(2) * 1e6_DP, ' us (2 threads), ', nthreads, ' threads: ', &
+               omp_tuning_fork_cost(nthreads) * 1e6_DP, ' us' ! nthreads is 1 without OpenMP
+            !$ write(param%display_unit,'(a,f8.3,a,/)') ' Serial pair interaction cost = ', omp_tuning_pair_cost() * 1e9_DP, ' ns'
 #ifdef COARRAY
             if (this_image() ==1) then
 #endif
                !$ if (param%log_output.and.(param%display_style /= "QUIET")) then
-               !$    write(*,'(a,i3)') ' OpenMP: Number of threads = ',nthreads
+               !$    write(*,'(a,i4)') ' OpenMP: Maximum number of threads = ',nthreads
                !$ end if
 #ifdef COARRAY
             end if
          end if
 #endif
 
+         ! The timer covers each whole output interval (steps and discards, but not output) rather than being paused and
+         ! resumed around every step: reading the clock twice a step costs more than a small system's step itself.
+         nsteps_interval = 0
+         call integration_timer%start()
          do iloop = istart, nloops
             !> Step the nbody_system forward in time
-            call integration_timer%start()
             call nbody_system%step(param, nbody_system%t, dt)
-            call integration_timer%stop()
+            nsteps_interval = nsteps_interval + 1
 
             nbody_system%t = t0 + iloop * dt
 
             !> Evaluate any discards or collisional outcomes
             call nbody_system%discard(param)
-            !$ nthreads_new = swiftest_util_get_omp_threads(nbody_system, param, max_threads_caller)
-            !$ if (nthreads_new /= nthreads) then
-            !$    nthreads = nthreads_new
-            !$    call omp_set_num_threads(nthreads)
-            !$ end if
 
             !> If the loop counter is at the output cadence value, append the data file with a single frame
             if (istep_out > 0) then
@@ -164,6 +176,8 @@ contains
                if ((iout == istep) .or. (iloop == nloops)) then
                   iout = 0
                   idump = idump + 1
+                  call integration_timer%stop()
+                  integration_timer%nsubsteps = nsteps_interval
                   if (ltstretch) then 
                      nout = nout + 1
                      istep = floor(istep_out * fstep_out**nout, kind=I4B)
@@ -195,15 +209,18 @@ contains
                      if (param%lcoarray) call nbody_system%coarray_balance(param)
 #endif
                   end if
+                  nsteps_interval = 0
+                  call integration_timer%start()
                end if
             end if
 
          end do
+         call integration_timer%stop()
          ! Dump any remaining history if it exists
          call nbody_system%dump(param, system_history)
+         !$ call omp_tuning_report(param%display_unit) ! before the "last" report closes the log
          call nbody_system%display_run_information(param, integration_timer, phase="last")
       end associate
-      !$ call omp_set_num_threads(max_threads_caller)
 #ifdef COARRAY
       end if ! param%lcoarray .or. this_image() == 1
       sync all

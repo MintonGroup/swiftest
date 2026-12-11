@@ -83,13 +83,15 @@ contains
      
       agr(:,:) = 0.0_DP
 #ifdef DOCONLOC
-      do concurrent (i = 1:n, lmask(i)) shared(lmask,x,mu,agr,inv_c2) local(rjmag4,beta)
+      do concurrent (i = 1:n) shared(lmask,x,mu,agr,inv_c2) local(rjmag4,beta)
 #else
-      do concurrent (i = 1:n, lmask(i))
+      do concurrent (i = 1:n)
 #endif
-         rjmag4 = (dot_product(x(:, i), x(:, i)))**2
-         beta = -mu(i)**2 * inv_c2 
-         agr(:, i) = 2 * beta * x(:, i) / rjmag4
+         if (lmask(i)) then
+            rjmag4 = (dot_product(x(:, i), x(:, i)))**2
+            beta = -mu(i)**2 * inv_c2 
+            agr(:, i) = 2 * beta * x(:, i) / rjmag4
+         end if
       end do
 
       return

@@ -176,6 +176,21 @@ From the command line:
    # Migrate into a separate copy without touching the source directory
    swiftest-migrate path/to/simdir --out-dir path/to/simdir_v2
 
+Legacy NetCDF4 files store the eccentric anomaly of elliptic orbits and the hyperbolic anomaly of hyperbolic
+orbits, both in degrees, in one ``cape`` variable. Arrow datasets keep them in separate columns: ``cape``, the
+eccentric anomaly in degrees (NaN unless the orbit is elliptic), and ``capf``, the hyperbolic anomaly F, which is
+dimensionless because it is not an angle (NaN unless the orbit is hyperbolic). Migration splits the legacy variable
+into the two columns. Arrow datasets written by Swiftest v2026.12.1 and earlier still have the combined column;
+split it in place with:
+
+.. code-block:: bash
+
+   # Split the combined cape column of data.swiftest/ and init_cond.swiftest/ into cape and capf
+   swiftest-migrate path/to/simdir --split-anomalies
+
+   # Or for every Arrow dataset under a directory tree
+   swiftest-migrate path/to/runs --recursive --split-anomalies
+
 From Python:
 
 .. code-block:: python
