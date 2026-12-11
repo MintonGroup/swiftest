@@ -1,0 +1,106 @@
+! Copyright 2026 - The Minton Group at Purdue University
+! This file is part of Swiftest.
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
+
+submodule(lipad) s_lipad_step
+   !! author: David A. Minton
+   !!
+   !! Time stepping for the SyMBA-LIPAD integrator.
+   use swiftest
+contains
+
+   module subroutine lipad_step_system(self, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Advance the LIPAD nbody system by one N-body step.
+      !!
+      !! The statistical operator S acts on a longer step, dt_stat = nstat_ratio * dt, than the SyMBA map N. The two are
+      !! combined by symmetric operator splitting over each block of nstat_ratio N-body steps:
+      !! \( S(dt_{stat}/2) \, N(dt)^{n} \, S(dt_{stat}/2) \). The statistical operator sits outside the symplectic map, so
+      !! dt_stat could later be made adaptive without affecting the SyMBA integration.
+      !!
+      !! In LIPAD the statistical step is likewise an integer multiple of the N-body step (ndtrat), with drag and
+      !! self-gravity kicks applied in half steps around it (Levison, Duncan & Thommes 2012, Section 2.1.1; main program of
+      !! swift_lipadBC.f).
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      real(DP),                   intent(in)    :: dt
+         !! Current N-body stepsize
+      ! Internals
+      real(DP) :: dt_stat
+
+      dt_stat = self%lipad_param%nstat_ratio * dt
+
+      if (self%istat_step == 0) call self%stat_step(param, t, 0.5_DP * dt_stat)
+
+      call symba_step_system(self, param, t, dt)
+      self%lfield_current = .false.
+
+      self%istat_step = self%istat_step + 1
+      if (self%istat_step >= self%lipad_param%nstat_ratio) then
+         call self%stat_step(param, t + dt, 0.5_DP * dt_stat)
+         self%istat_step = 0
+      end if
+
+      return
+   end subroutine lipad_step_system
+
+
+   module subroutine lipad_step_statistical_system(self, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Apply the statistical (sub-grid) operator over the interval dt.
+      !!
+      !! The operator first brings the derived state up to date: body classes (which change after
+      !! collisions or discards in the N-body step), the orbital elements of tracers, and the disk field. The closing half step of one block and the opening
+      !! half step of the next act on the same state, so this refresh is skipped when nothing has changed since the last one
+      !! (lfield_current).
+      !!
+      !! Prototype limitation: no physical operators are applied yet, so a SyMBA-LIPAD run currently evolves exactly like
+      !! SyMBA. The planned sequence for each interval is
+      !!
+      !! 1. smooth velocity operators (gas drag, tracer self-gravity, dynamical friction), applied symmetrically as half
+      !!    kicks;
+      !! 2. discrete Monte Carlo events (collisional damping, growth and fragmentation, viscous stirring), sampled in a
+      !!    gather phase against a read-only snapshot of the disk field and applied in a separate phase, with deviates from
+      !!    a counter-based generator keyed on (body id, step, event) so that results do not depend on thread count;
+      !! 3. class changes (promotion to sub-embryo and embryo, demotion to dust).
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      real(DP),                   intent(in)    :: dt
+         !! Time interval covered by this application of the statistical operator
+
+      if (dt <= 0.0_DP) return
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         if (pl%nbody == 0) return
+         if (.not. self%lfield_current) then
+            call pl%classify(param, self%lipad_param)
+            call pl%xv2aei(self%cb)
+            call self%disk%build(pl)
+            self%lfield_current = .true.
+         end if
+      end select
+
+      return
+   end subroutine lipad_step_statistical_system
+
+end submodule s_lipad_step

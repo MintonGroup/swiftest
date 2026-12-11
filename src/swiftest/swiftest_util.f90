@@ -14,6 +14,7 @@ submodule (swiftest) s_swiftest_util
    use symba
    use fraggle
    use ringmoons
+   use lipad
    use swiftest_arrow_store
 contains
 
@@ -2857,6 +2858,23 @@ contains
             allocate(symba_tp :: nbody_system%tp_discards)
             allocate(symba_pl :: nbody_system%pl_adds)
             allocate(symba_pl :: nbody_system%pl_discards)
+
+            allocate(symba_list_pltp     :: nbody_system%pltp_encounter)
+            allocate(symba_list_plpl     :: nbody_system%plpl_encounter)
+            allocate(collision_list_plpl :: nbody_system%plpl_collision)
+            allocate(collision_list_pltp :: nbody_system%pltp_collision)
+         end select
+      case (INT_LIPAD)
+         allocate(lipad_nbody_system :: nbody_system)
+         select type(nbody_system)
+         class is (lipad_nbody_system)
+            allocate(symba_cb :: nbody_system%cb)
+            allocate(lipad_pl :: nbody_system%pl)
+            allocate(symba_tp :: nbody_system%tp)
+
+            allocate(symba_tp :: nbody_system%tp_discards)
+            allocate(lipad_pl :: nbody_system%pl_adds)
+            allocate(lipad_pl :: nbody_system%pl_discards)
 
             allocate(symba_list_pltp     :: nbody_system%pltp_encounter)
             allocate(symba_list_plpl     :: nbody_system%plpl_encounter)

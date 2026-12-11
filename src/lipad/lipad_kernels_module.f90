@@ -1,0 +1,473 @@
+! Copyright 2026 - The Minton Group at Purdue University
+! This file is part of Swiftest.
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
+
+module lipad_kernels
+   !! author: David A. Minton
+   !!
+   !! Stateless physics kernels for the LIPAD statistical (sub-grid) model of planetesimal disks.
+   !!
+   !! Every procedure in this module is pure (most are elemental) and depends only on its arguments. None of them know about
+   !! Swiftest bodies, tracers, disk grids, parameters, or random number generators. Stochastic choices are made by the caller,
+   !! which passes uniform deviates in as arguments. This keeps the physics testable in isolation and lets the operator layer
+   !! (module `lipad`) decide how the kernels are sampled, parallelized, and applied.
+   !!
+   !! All quantities are in the caller's consistent system of units. Masses are always passed as gravitational masses
+   !! (G * m, as stored in Swiftest's `Gmass` arrays), so no explicit gravitational constant appears in any kernel.
+   !!
+   !! The physical model is adapted from LIPAD, the Lagrangian Integrator for Planetary Accretion and Dynamics, developed by
+   !! Harold F. Levison, Martin J. Duncan, and Edward Thommes, and later extended by Kevin J. Walsh. Formulas were checked
+   !! against both the paper and the LIPAD source (`swift_lipadBC.f`); where the two differ, the source is followed and the
+   !! difference is noted in the procedure's documentation.
+   !!
+   !! Reference:
+   !!
+   !!    Levison, H.F., Duncan, M.J., Thommes, E., 2012. A Lagrangian Integrator for Planetary Accretion and Dynamics (LIPAD).
+   !!       AJ 144, 119. https://doi.org/10.1088/0004-6256/144/4/119
+   use globals
+   implicit none
+   public
+
+   real(DP), parameter :: LIPAD_ISOLATION_CH = 2 * sqrt(3._DP)
+      !! Default spacing coefficient (in mutual Hill radii) for the isolation criterion. Wetherill & Stewart (1993)
+   real(DP), parameter :: LIPAD_GAMMA_GAS = 1.4_DP
+      !! Default adiabatic index of the nebular gas (used for the drag coefficient). Matches LIPAD's sqrt(2*gamma) = 1.67
+
+   ! Encounter geometry, rates, and gravitational focusing
+   interface
+      elemental module function lipad_kernel_hill_radius(a, Gm1, Gm2, GMcb) result(rhill)
+         implicit none
+         real(DP), intent(in) :: a
+            !! Heliocentric distance (or semimajor axis) of the pair
+         real(DP), intent(in) :: Gm1
+            !! G * mass of the first body
+         real(DP), intent(in) :: Gm2
+            !! G * mass of the second body
+         real(DP), intent(in) :: GMcb
+            !! G * mass of the central body
+         real(DP)             :: rhill
+            !! Mutual Hill radius
+      end function lipad_kernel_hill_radius
+
+      elemental module function lipad_kernel_focusing_factor(Gm1, r1, Gm2, r2, a, vrel, GMcb) result(fg)
+         implicit none
+         real(DP), intent(in) :: Gm1
+            !! G * mass of the target
+         real(DP), intent(in) :: r1
+            !! Physical radius of the target
+         real(DP), intent(in) :: Gm2
+            !! G * mass of the impactor
+         real(DP), intent(in) :: r2
+            !! Physical radius of the impactor
+         real(DP), intent(in) :: a
+            !! Heliocentric distance of the encounter
+         real(DP), intent(in) :: vrel
+            !! Relative encounter speed
+         real(DP), intent(in) :: GMcb
+            !! G * mass of the central body
+         real(DP)             :: fg
+            !! Gravitational focusing factor multiplying the geometric cross-section
+      end function lipad_kernel_focusing_factor
+
+      elemental module function lipad_kernel_cross_section_collision(radius_t, radius_mean, radius2_mean, fg, h) &
+                                                                                                         result(sigma)
+         implicit none
+         real(DP), intent(in) :: radius_t
+            !! Radius of the target planetesimal
+         real(DP), intent(in) :: radius_mean
+            !! Mean radius of impactors in the population, <s>
+         real(DP), intent(in) :: radius2_mean
+            !! Mean square radius of impactors in the population, <s**2>
+         real(DP), intent(in) :: fg
+            !! Gravitational focusing factor
+         real(DP), intent(in) :: h
+            !! Vertical scale height of the impactor population. Pass zero to skip the thin-disk correction
+         real(DP)             :: sigma
+            !! Collision cross-section
+      end function lipad_kernel_cross_section_collision
+
+      elemental module function lipad_kernel_cross_section_scatter(r_enc, h_eff) result(sigma)
+         implicit none
+         real(DP), intent(in) :: r_enc
+            !! Encounter radius (a multiple of the Hill radius)
+         real(DP), intent(in) :: h_eff
+            !! Effective half-thickness of the slab that impactors can occupy
+         real(DP)             :: sigma
+            !! Cross-section for a gravitational scattering encounter
+      end function lipad_kernel_cross_section_scatter
+
+      elemental module function lipad_kernel_encounter_probability(n, sigma, w, dt) result(p)
+         implicit none
+         real(DP), intent(in) :: n
+            !! Local number density of interlopers
+         real(DP), intent(in) :: sigma
+            !! Encounter cross-section
+         real(DP), intent(in) :: w
+            !! Encounter speed
+         real(DP), intent(in) :: dt
+            !! Statistical time step
+         real(DP)             :: p
+            !! Expected number of encounters per planetesimal in dt (a probability when p << 1)
+      end function lipad_kernel_encounter_probability
+
+      elemental module function lipad_kernel_encounter_speed(dv_r, dv_z, dv_phi, v_shear) result(w)
+         implicit none
+         real(DP), intent(in) :: dv_r
+            !! Radial component of the relative velocity
+         real(DP), intent(in) :: dv_z
+            !! Vertical component of the relative velocity
+         real(DP), intent(in) :: dv_phi
+            !! Azimuthal component of the relative velocity
+         real(DP), intent(in) :: v_shear
+            !! Keplerian shear velocity across the encounter radius
+         real(DP)             :: w
+            !! Encounter speed including shear
+      end function lipad_kernel_encounter_speed
+
+      elemental module function lipad_kernel_midplane_number_density(number, area, h) result(n0)
+         implicit none
+         real(DP), intent(in) :: number
+            !! Number of planetesimals in the annulus
+         real(DP), intent(in) :: area
+            !! Area of the annulus
+         real(DP), intent(in) :: h
+            !! Gaussian vertical scale height of the population
+         real(DP)             :: n0
+            !! Midplane number density
+      end function lipad_kernel_midplane_number_density
+
+      elemental module function lipad_kernel_number_density(n0, z, h) result(n)
+         implicit none
+         real(DP), intent(in) :: n0
+            !! Midplane number density
+         real(DP), intent(in) :: z
+            !! Height above the midplane
+         real(DP), intent(in) :: h
+            !! Gaussian vertical scale height
+         real(DP)             :: n
+            !! Number density at height z
+      end function lipad_kernel_number_density
+
+      elemental module function lipad_kernel_isolation_width(a, Gm, GMcb, sigma_r, vc, c_h) result(width)
+         implicit none
+         real(DP), intent(in) :: a
+            !! Heliocentric distance of the annulus
+         real(DP), intent(in) :: Gm
+            !! G * mass of a typical planetesimal in the size bin
+         real(DP), intent(in) :: GMcb
+            !! G * mass of the central body
+         real(DP), intent(in) :: sigma_r
+            !! Radial velocity dispersion of the size bin
+         real(DP), intent(in) :: vc
+            !! Local circular speed
+         real(DP), intent(in) :: c_h
+            !! Spacing coefficient in mutual Hill radii (see LIPAD_ISOLATION_CH)
+         real(DP)             :: width
+            !! Radial width of the zone each body dynamically controls
+      end function lipad_kernel_isolation_width
+
+      elemental module function lipad_kernel_isolation_bmin(delta_a, number, a, sigma_r, vc) result(bmin)
+         implicit none
+         real(DP), intent(in) :: delta_a
+            !! Radial width of the annulus
+         real(DP), intent(in) :: number
+            !! Number of planetesimals in the annulus at this size and larger
+         real(DP), intent(in) :: a
+            !! Heliocentric distance of the annulus
+         real(DP), intent(in) :: sigma_r
+            !! Radial velocity dispersion
+         real(DP), intent(in) :: vc
+            !! Local circular speed
+         real(DP)             :: bmin
+            !! Minimum impact parameter for encounters between isolated bodies (never negative)
+      end function lipad_kernel_isolation_bmin
+
+      elemental module function lipad_kernel_impact_accept(b_r, b_z, r_enc, bz_max, bmin) result(laccept)
+         implicit none
+         real(DP), intent(in) :: b_r
+            !! In-plane component of the trial impact parameter
+         real(DP), intent(in) :: b_z
+            !! Out-of-plane component of the trial impact parameter
+         real(DP), intent(in) :: r_enc
+            !! Encounter radius
+         real(DP), intent(in) :: bz_max
+            !! Largest out-of-plane offset allowed by the disk thickness
+         real(DP), intent(in) :: bmin
+            !! Smallest allowed impact parameter
+         logical              :: laccept
+            !! True if the trial point lies in the allowed region of the encounter plane
+      end function lipad_kernel_impact_accept
+   end interface
+
+   ! Collisional outcomes: specific energy, catastrophic disruption threshold, fragment distribution
+   interface
+      elemental module function lipad_kernel_specific_impact_energy(Gm_t, Gm_i, vrel2) result(Q)
+         implicit none
+         real(DP), intent(in) :: Gm_t
+            !! G * mass of the target
+         real(DP), intent(in) :: Gm_i
+            !! G * mass of the impactor
+         real(DP), intent(in) :: vrel2
+            !! Square of the impact speed
+         real(DP)             :: Q
+            !! Kinetic energy of the impactor per unit total mass
+      end function lipad_kernel_specific_impact_energy
+
+      elemental module function lipad_kernel_qstar_d(radius, density, Q0, B, alpha, beta, radius_ref) result(qstar)
+         implicit none
+         real(DP), intent(in) :: radius
+            !! Radius at which the threshold is evaluated
+         real(DP), intent(in) :: density
+            !! Bulk density of the body
+         real(DP), intent(in) :: Q0
+            !! Strength-regime coefficient (specific energy units)
+         real(DP), intent(in) :: B
+            !! Gravity-regime coefficient (specific energy per unit density)
+         real(DP), intent(in) :: alpha
+            !! Strength-regime exponent
+         real(DP), intent(in) :: beta
+            !! Gravity-regime exponent
+         real(DP), intent(in) :: radius_ref
+            !! Reference radius that the power laws are normalized to (1 cm for Benz & Asphaug 1999)
+         real(DP)             :: qstar
+            !! Specific energy needed to disperse half the total mass
+      end function lipad_kernel_qstar_d
+
+      elemental module subroutine lipad_kernel_fragment_parameters(q_ratio, mlr, mlf, qpow)
+         implicit none
+         real(DP), intent(in)  :: q_ratio
+            !! Ratio of the specific impact energy to the disruption threshold, Q/Q*_D
+         real(DP), intent(out) :: mlr
+            !! Mass of the largest remnant, as a fraction of the total colliding mass
+         real(DP), intent(out) :: mlf
+            !! Mass of the largest fragment, as a fraction of the total colliding mass
+         real(DP), intent(out) :: qpow
+            !! Cumulative power-law slope of the fragment size distribution
+      end subroutine lipad_kernel_fragment_parameters
+
+      pure module function lipad_kernel_fragment_mass_icdf(u, qpow, mlr, mlf) result(mfrag)
+         implicit none
+         real(DP), intent(in) :: u
+            !! Uniform deviate in [0,1)
+         real(DP), intent(in) :: qpow
+            !! Cumulative size-distribution slope of the large fragments
+         real(DP), intent(in) :: mlr
+            !! Largest remnant mass fraction
+         real(DP), intent(in) :: mlf
+            !! Largest fragment mass fraction
+         real(DP)             :: mfrag
+            !! Fragment mass fraction drawn by mass (zero if the distribution is degenerate)
+      end function lipad_kernel_fragment_mass_icdf
+   end interface
+
+   ! Velocity evolution: impulse-approximation stirring kicks and dynamical friction
+   interface
+      elemental module subroutine lipad_kernel_impulse_kick(Gm_t, Gm_i, b, vrel, dv_perp, dv_par)
+         implicit none
+         real(DP), intent(in)  :: Gm_t
+            !! G * mass of the target
+         real(DP), intent(in)  :: Gm_i
+            !! G * mass of the interloper
+         real(DP), intent(in)  :: b
+            !! Impact parameter
+         real(DP), intent(in)  :: vrel
+            !! Relative speed at infinity
+         real(DP), intent(out) :: dv_perp
+            !! Velocity change of the target perpendicular to the relative velocity (toward the interloper)
+         real(DP), intent(out) :: dv_par
+            !! Velocity change of the target antiparallel to the relative velocity
+      end subroutine lipad_kernel_impulse_kick
+
+      elemental module function lipad_kernel_coulomb_log(bmax, bmin, b0) result(lnlam)
+         implicit none
+         real(DP), intent(in) :: bmax
+            !! Largest impact parameter that contributes
+         real(DP), intent(in) :: bmin
+            !! Smallest impact parameter (physical contact, including focusing)
+         real(DP), intent(in) :: b0
+            !! Impact parameter for a 90 degree deflection
+         real(DP)             :: lnlam
+            !! Coulomb logarithm (never negative)
+      end function lipad_kernel_coulomb_log
+
+      elemental module function lipad_kernel_dynfric_speed(vrel, vc, hill_factor, sigma_r) result(vcor)
+         implicit none
+         real(DP), intent(in) :: vrel
+            !! Speed of the body relative to the local mean flow of the field particles
+         real(DP), intent(in) :: vc
+            !! Local circular speed
+         real(DP), intent(in) :: hill_factor
+            !! Reduced Hill radius of the body, (m / 3 M_cb)**(1/3)
+         real(DP), intent(in) :: sigma_r
+            !! Radial velocity dispersion of the field particles
+         real(DP)             :: vcor
+            !! Encounter speed used in the friction formula, floored at the Hill speed in the shear-dominated regime
+      end function lipad_kernel_dynfric_speed
+
+      elemental module function lipad_kernel_dynfric_accel(Gm_t, radius_t, Gm_f, radius_f, n_f, vrel, vcor, sigma, bmax) &
+                                                                                                         result(accel)
+         implicit none
+         real(DP), intent(in) :: Gm_t
+            !! G * mass of the body being decelerated
+         real(DP), intent(in) :: radius_t
+            !! Radius of the body being decelerated
+         real(DP), intent(in) :: Gm_f
+            !! G * mass of a typical field particle
+         real(DP), intent(in) :: radius_f
+            !! Radius of a typical field particle
+         real(DP), intent(in) :: n_f
+            !! Number density of field particles
+         real(DP), intent(in) :: vrel
+            !! Speed of the body relative to the field particles' mean flow
+         real(DP), intent(in) :: vcor
+            !! Shear-corrected encounter speed (see lipad_kernel_dynfric_speed)
+         real(DP), intent(in) :: sigma
+            !! One-dimensional velocity dispersion of the field (floored at the shear speed by the caller)
+         real(DP), intent(in) :: bmax
+            !! Largest impact parameter that contributes
+         real(DP)             :: accel
+            !! Magnitude of the dynamical friction deceleration, directed against the relative velocity
+      end function lipad_kernel_dynfric_accel
+   end interface
+
+   ! Gas disk: structure, aerodynamic drag, and Type I tidal damping
+   interface
+      elemental module function lipad_kernel_gas_density(rho0, r, z, r_ref, alpha, zs) result(rho)
+         implicit none
+         real(DP), intent(in) :: rho0
+            !! Midplane gas density at r_ref
+         real(DP), intent(in) :: r
+            !! Cylindrical radius
+         real(DP), intent(in) :: z
+            !! Height above the midplane
+         real(DP), intent(in) :: r_ref
+            !! Reference radius for rho0
+         real(DP), intent(in) :: alpha
+            !! Power-law index of the midplane density, rho ~ r**(-alpha)
+         real(DP), intent(in) :: zs
+            !! Gas scale height at r, in the convention rho ~ exp(-z**2 / zs**2)
+         real(DP)             :: rho
+            !! Gas density
+      end function lipad_kernel_gas_density
+
+      elemental module function lipad_kernel_gas_scale_height(zs0, r, r_ref, flare) result(zs)
+         implicit none
+         real(DP), intent(in) :: zs0
+            !! Scale height at r_ref
+         real(DP), intent(in) :: r
+            !! Cylindrical radius
+         real(DP), intent(in) :: r_ref
+            !! Reference radius for zs0
+         real(DP), intent(in) :: flare
+            !! Flaring index, zs ~ r**flare (5/4 for the Hayashi 1981 nebula)
+         real(DP)             :: zs
+            !! Scale height at r
+      end function lipad_kernel_gas_scale_height
+
+      elemental module function lipad_kernel_gas_eta(cs_over_vk, dlnP_dlnr) result(eta)
+         implicit none
+         real(DP), intent(in) :: cs_over_vk
+            !! Ratio of the gas sound speed to the Keplerian speed
+         real(DP), intent(in) :: dlnP_dlnr
+            !! Logarithmic radial gradient of the midplane gas pressure
+         real(DP)             :: eta
+            !! Fractional deviation of the gas rotation from Keplerian, eta = (1 - (v_g / v_K)**2) / 2
+      end function lipad_kernel_gas_eta
+
+      elemental module function lipad_kernel_gas_drag_coefficient(mach, knudsen, gamma) result(cd)
+         implicit none
+         real(DP), intent(in) :: mach
+            !! Mach number of the body relative to the gas
+         real(DP), intent(in) :: knudsen
+            !! Knudsen number (gas mean free path over body radius)
+         real(DP), intent(in) :: gamma
+            !! Adiabatic index of the gas
+         real(DP)             :: cd
+            !! Aerodynamic drag coefficient
+      end function lipad_kernel_gas_drag_coefficient
+
+      elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
+                                                               spower, ledge, ta, te, ti)
+         implicit none
+         real(DP), intent(in)  :: GMcb
+            !! G * mass of the central body
+         real(DP), intent(in)  :: Gm
+            !! G * mass of the embryo
+         real(DP), intent(in)  :: a
+            !! Semimajor axis of the embryo
+         real(DP), intent(in)  :: e
+            !! Eccentricity of the embryo
+         real(DP), intent(in)  :: h_over_a
+            !! Gas aspect ratio at a (sound speed over Keplerian speed)
+         real(DP), intent(in)  :: sigma_a2_over_mcb
+            !! Local gas surface density times a**2, divided by the central body mass
+         real(DP), intent(in)  :: c_a
+            !! Efficiency factor for semimajor axis damping (1 for Tanaka et al. 2002)
+         real(DP), intent(in)  :: c_e
+            !! Efficiency factor for eccentricity damping
+         real(DP), intent(in)  :: spower
+            !! Power-law index of the gas surface density, Sigma ~ r**(-spower)
+         logical,  intent(in)  :: ledge
+            !! True inside the repulsive inner-edge region, where the eccentricity correction is not applied
+         real(DP), intent(out) :: ta
+            !! Semimajor axis damping timescale
+         real(DP), intent(out) :: te
+            !! Eccentricity damping timescale
+         real(DP), intent(out) :: ti
+            !! Inclination damping timescale
+      end subroutine lipad_kernel_typeI_timescales
+
+      pure module function lipad_kernel_typeI_accel(rh, vh, ta, te, ti, sgn) result(accel)
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: rh
+            !! Heliocentric position
+         real(DP), dimension(NDIM), intent(in) :: vh
+            !! Heliocentric velocity
+         real(DP),                  intent(in) :: ta
+            !! Semimajor axis damping timescale
+         real(DP),                  intent(in) :: te
+            !! Eccentricity damping timescale
+         real(DP),                  intent(in) :: ti
+            !! Inclination damping timescale
+         real(DP),                  intent(in) :: sgn
+            !! -1 for inward migration in the main disk, +1 in the repulsive inner-edge region
+         real(DP), dimension(NDIM)             :: accel
+            !! Tidal acceleration
+      end function lipad_kernel_typeI_accel
+   end interface
+
+   ! Orbit-averaged quantities used to build the disk field from tracer orbits
+   interface
+      elemental module function lipad_kernel_orbit_radial_cdf(a, e, r) result(frac)
+         implicit none
+         real(DP), intent(in) :: a
+            !! Semimajor axis
+         real(DP), intent(in) :: e
+            !! Eccentricity (bound orbits, 0 <= e < 1)
+         real(DP), intent(in) :: r
+            !! Heliocentric distance
+         real(DP)             :: frac
+            !! Fraction of the orbital period spent at heliocentric distance less than r
+      end function lipad_kernel_orbit_radial_cdf
+
+      elemental module function lipad_kernel_orbit_radial_fraction(a, e, r_in, r_out) result(frac)
+         implicit none
+         real(DP), intent(in) :: a
+            !! Semimajor axis
+         real(DP), intent(in) :: e
+            !! Eccentricity (bound orbits, 0 <= e < 1)
+         real(DP), intent(in) :: r_in
+            !! Inner edge of the annulus
+         real(DP), intent(in) :: r_out
+            !! Outer edge of the annulus
+         real(DP)             :: frac
+            !! Fraction of the orbital period spent in r_in <= r < r_out
+      end function lipad_kernel_orbit_radial_fraction
+   end interface
+
+end module lipad_kernels

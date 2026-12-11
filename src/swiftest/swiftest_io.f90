@@ -515,6 +515,8 @@ contains
             integrator = INT_SYMBA
          case('RINGMOONS')
             integrator = INT_RINGMOONS
+         case('LIPAD')
+            integrator = INT_LIPAD
          case default
             integrator = UNKNOWN_INTEGRATOR
             write(*,*) trim(adjustl(arg(1))) // ' is not a valid integrator.'
@@ -1062,7 +1064,8 @@ contains
          param%lenc_save_trajectory = (param%encounter_save == "TRAJECTORY") .or. (param%encounter_save == "BOTH")
          param%lenc_save_closest = (param%encounter_save == "CLOSEST") .or. (param%encounter_save == "BOTH")
 
-         if ((param%integrator == INT_RMVS) .or. (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS)) then
+         if ((param%integrator == INT_RMVS) .or. (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
+             .or. (param%integrator == INT_LIPAD)) then
             if (.not.param%lclose) then
                write(iomsg,*) 'This integrator requires CHK_CLOSE to be enabled.'
                iostat = -1
@@ -1070,7 +1073,8 @@ contains
             end if
          end if
 
-         param%lmtiny_pl = (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) 
+         param%lmtiny_pl = (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
+                       .or. (param%integrator == INT_LIPAD)
 
          if (param%lmtiny_pl .and. param%GMTINY < 0.0_DP) then
             write(iomsg,*) "GMTINY invalid or not set: ", param%GMTINY
@@ -1121,7 +1125,7 @@ contains
 
          ! Determine if the GR flag is set correctly for this integrator
          select case(param%integrator)
-         case(INT_WHM, INT_RMVS, INT_HELIO, INT_SYMBA, INT_RINGMOONS)
+         case(INT_WHM, INT_RMVS, INT_HELIO, INT_SYMBA, INT_RINGMOONS, INT_LIPAD)
          case default   
             if (param%lgr) write(iomsg, *) 'GR is not yet implemented for this integrator. This parameter will be ignored.'
             param%lgr = .false.
@@ -1192,7 +1196,7 @@ contains
 #endif
          end if
 
-         if ((param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS)) then
+         if ((param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_LIPAD)) then
             if (.not.param%lenergy) then
                write(iomsg,*) 'This integrator requires ENERGY to be enabled.'
                iostat = -1

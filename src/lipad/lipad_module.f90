@@ -1,0 +1,526 @@
+! Copyright 2026 - The Minton Group at Purdue University
+! This file is part of Swiftest.
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
+
+module lipad
+   !! author: David A. Minton
+   !!
+   !! Definition of classes and methods specific to the SyMBA-LIPAD integrator.
+   !!
+   !! LIPAD follows a planetesimal disk with a modest number of *tracers*. Each tracer stands for many planetesimals of the
+   !! same size on nearly the same orbit. Tracers interact gravitationally with the large bodies (embryos) through the
+   !! SyMBA N-body integrator, and with each other through a statistical (particle-in-a-box) model of collisions, viscous
+   !! stirring, and dynamical friction. Bodies move between four classes as they grow or grind down:
+   !!
+   !! - **Embryos** interact with everything through direct N-body forces.
+   !! - **Sub-embryos** are N-body bodies too massive to be tracers but not massive enough to be stirred safely by
+   !!   individual tracers. Tracers act on them only through analytic dynamical friction and planetesimal-driven migration.
+   !! - **Tracers** feel embryos directly, and each other only statistically (they are Swiftest's semi-interacting bodies,
+   !!   with Gmass < GMTINY).
+   !! - **Dust** is tracers whose planetesimals are smaller than the smallest fragment size. They no longer fragment.
+   !!
+   !! This module holds the data layout and the operator layer. The physics itself is in the stateless module
+   !! `lipad_kernels`.
+   !!
+   !! Adapted from LIPAD, the Lagrangian Integrator for Planetary Accretion and Dynamics, developed by Harold F. Levison,
+   !! Martin J. Duncan, and Edward Thommes, and later extended by Kevin J. Walsh. This is a reimplementation of LIPAD's
+   !! physical model on Swiftest's architecture, not a line-by-line port. Departures from LIPAD's algorithms are noted where
+   !! they occur.
+   !!
+   !! References:
+   !!
+   !!    Levison, H.F., Duncan, M.J., Thommes, E., 2012. A Lagrangian Integrator for Planetary Accretion and Dynamics (LIPAD).
+   !!       AJ 144, 119. https://doi.org/10.1088/0004-6256/144/4/119
+   !!
+   !!    Walsh, K.J., Levison, H.F., 2016. Terrestrial planet formation from an annulus. AJ 152, 68.
+   !!
+   !!    Walsh, K.J., Levison, H.F., 2019. Planetesimals to terrestrial planets: Collisional evolution amidst a dissipating
+   !!       gas disk. Icarus 329, 88-100.
+   use swiftest
+   use symba
+   use lipad_kernels
+   implicit none
+   public
+
+   integer(I4B), parameter :: LIPAD_CLASS_UNSET      = 0
+      !! Body has not been classified yet
+   integer(I4B), parameter :: LIPAD_CLASS_EMBRYO     = 1
+      !! Full embryo: direct N-body interactions with all bodies
+   integer(I4B), parameter :: LIPAD_CLASS_SUBEMBRYO  = 2
+      !! Sub-embryo: N-body with embryos, statistical coupling to tracers
+   integer(I4B), parameter :: LIPAD_CLASS_TRACER     = 3
+      !! Tracer: represents many planetesimals of one size
+   integer(I4B), parameter :: LIPAD_CLASS_DUST       = 4
+      !! Dust tracer: planetesimals below the smallest fragment size
+
+   !> Run configuration specific to LIPAD. All values are in the simulation's system of units once set_defaults is called.
+   type :: lipad_parameters
+      real(DP)     :: GMEMBRYO             = -1.0_DP
+         !! G * mass at or above which a body is a full embryo (LIPAD's memx). Bodies with GMTINY <= Gmass < GMEMBRYO are
+         !! sub-embryos. Levison et al. (2012) recommend at least 100 tracer masses
+      real(DP)     :: radius_frag_min      = -1.0_DP
+         !! Smallest fragment radius (LIPAD's rfmin). Tracers whose planetesimals fall below this become dust
+      real(DP)     :: radius_dust          = -1.0_DP
+         !! Radius assigned to the planetesimals of a dust tracer (LIPAD's s_dust)
+      real(DP)     :: radius_ps_init       = -1.0_DP
+         !! Planetesimal radius given to every tracer at startup until per-body sizes can be read from the initial conditions
+      real(DP)     :: radius_ps_max        = -1.0_DP
+         !! Radius of a planetesimal with Gmass = GMTINY at the default density; the top of the size grid (set internally)
+      real(DP)     :: density_ps           = -1.0_DP
+         !! Default bulk density of planetesimals, used where a body has no density of its own
+      integer(I4B) :: nstat_ratio          = 3
+         !! Number of N-body steps per statistical step (LIPAD's ndtrat)
+      integer(I4B) :: nbin_r               = 1000
+         !! Number of logarithmically spaced annuli in the disk field (LIPAD's N_ring)
+      integer(I4B) :: nbin_s               = 30
+         !! Number of logarithmically spaced planetesimal size bins in the disk field (LIPAD's N_s-bin)
+      real(DP)     :: rmin_disk            = -1.0_DP
+         !! Inner edge of the disk field
+      real(DP)     :: rmax_disk            = -1.0_DP
+         !! Outer edge of the disk field
+      real(DP)     :: isolation_ch         = LIPAD_ISOLATION_CH
+         !! Spacing coefficient, in mutual Hill radii, for the isolation criterion
+      real(DP)     :: qstar_Q0             = -1.0_DP
+         !! Strength-regime coefficient of Q*_D (specific energy)
+      real(DP)     :: qstar_B              = -1.0_DP
+         !! Gravity-regime coefficient of Q*_D (specific energy per unit density)
+      real(DP)     :: qstar_alpha          = 0.0_DP
+         !! Strength-regime exponent of Q*_D
+      real(DP)     :: qstar_beta           = 0.0_DP
+         !! Gravity-regime exponent of Q*_D
+      real(DP)     :: qstar_radius_ref     = -1.0_DP
+         !! Reference radius of the Q*_D power laws (1 cm for Benz & Asphaug 1999)
+      logical      :: lcollisional_damping = .true.
+         !! Include collisional damping between tracers
+      logical      :: lviscous_stirring    = .true.
+         !! Include viscous stirring between tracers
+      logical      :: ldynamical_friction  = .true.
+         !! Include dynamical friction on tracers and sub-embryos
+      logical      :: lfragmentation       = .true.
+         !! Include collisional growth and fragmentation of tracer planetesimals
+   contains
+      procedure :: set_defaults => lipad_util_set_defaults_param
+         !! Fills unset values with physical defaults converted to the simulation's units
+   end type lipad_parameters
+
+
+   !> LIPAD massive body class. Embryos, sub-embryos, tracers, and dust all live in this one structure-of-arrays,
+   !> distinguished by lipad_class rather than by their position in a mass-sorted array.
+   type, extends(symba_pl) :: lipad_pl
+      integer(I4B), dimension(:), allocatable :: lipad_class
+         !! Class of each body (LIPAD_CLASS_EMBRYO, LIPAD_CLASS_SUBEMBRYO, LIPAD_CLASS_TRACER, or LIPAD_CLASS_DUST)
+      real(DP),     dimension(:), allocatable :: mass_ps
+         !! Mass of one constituent planetesimal (units MU). Equal to mass for embryos and sub-embryos
+      real(DP),     dimension(:), allocatable :: mass_ps_comp
+         !! Running Kahan compensation for mass_ps. Many collisions each change a planetesimal's mass by a tiny fraction,
+         !! and LIPAD stored sizes in quad precision to keep those changes. Compensated summation keeps them in double
+         !! precision
+      real(DP),     dimension(:), allocatable :: radius_ps
+         !! Radius of one constituent planetesimal (units DU), derived from mass_ps and density
+      real(DP)                                :: GMEMBRYO = 0.0_DP
+         !! G*mass threshold for a full embryo, copied from lipad_parameters at initialization. Bodies between GMTINY and 
+         !! GMEMBRYO are sub-embryos, which do not interact gravitationally with tracers. The default of zero makes every 
+         !! body above GMTINY a full embryo, which is plain SyMBA behavior
+   contains
+      procedure :: accel_int         => lipad_kick_getacch_int_pl
+         !! Direct pairwise accelerations, skipping sub-embryo-tracer and tracer-tracer pairs
+      procedure :: lpair_gravity     => lipad_kick_lpair_gravity
+         !! Excludes sub-embryo-tracer pairs from the encounter-list forces
+      procedure :: collision_radius  => lipad_util_collision_radius
+         !! Tracers collide at the radius of one of their planetesimals rather than at the superparticle radius
+      procedure :: classify          => lipad_util_classify_pl
+         !! Assigns each body its LIPAD class from its mass and planetesimal size
+      procedure :: get_nplanetesimal => lipad_util_get_nplanetesimal_pl
+         !! Number of planetesimals each body represents
+      procedure :: add_mass_ps       => lipad_util_add_mass_ps_pl
+         !! Adds mass to the planetesimals of one body with compensated summation, and updates their radius
+      procedure :: set_radius_ps     => lipad_util_set_radius_ps_pl
+         !! Recomputes the planetesimal radius from the planetesimal mass and density
+      procedure :: xv2aei            => lipad_util_xv2aei_pl
+         !! Updates the semimajor axis, eccentricity, and inclination of tracers and dust, the only elements the disk field 
+         !! needs
+      procedure :: setup             => lipad_util_setup_pl
+         !! Constructor method - Allocates space for the input number of bodies
+      procedure :: dealloc           => lipad_util_dealloc_pl
+         !! Deallocates all allocatable arrays
+      procedure :: append            => lipad_util_append_pl
+         !! Appends elements from one structure to another
+      procedure :: fill              => lipad_util_fill_pl
+         !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
+      procedure :: resize            => lipad_util_resize_pl
+         !! Checks the current size of a LIPAD body against the requested size and resizes it if it is too small
+      procedure :: sort              => lipad_util_sort_pl
+         !! Sorts body arrays by a sortable component
+      procedure :: rearrange         => lipad_util_sort_rearrange_pl
+         !! Rearranges the order of array elements of body based on an input index array. Used in sorting methods
+      procedure :: rearray           => lipad_util_rearray_pl
+         !! Removes discarded bodies and adds new ones, and marks the disk field as out of date
+      procedure :: spill             => lipad_util_spill_pl
+         !! "Spills" bodies from one object to another depending on the results of a mask (uses the PACK intrinsic)
+   end type lipad_pl
+
+
+   !> The statistical state of the planetesimal disk on a grid of annuli (index ir) and planetesimal sizes (index is).
+   !> Each tracer is spread over the annuli its orbit crosses, weighted by the time it spends in each, so the field is
+   !> rebuilt from the current tracer orbits alone.
+   type, extends(base_object) :: lipad_disk
+      integer(I4B) :: nbin_r = 0
+         !! Number of annuli
+      integer(I4B) :: nbin_s = 0
+         !! Number of planetesimal size bins
+      real(DP),     dimension(:),   allocatable :: r_edge
+         !! Annulus edges, indexed 0:nbin_r
+      real(DP),     dimension(:),   allocatable :: r_center
+         !! Geometric center of each annulus
+      real(DP),     dimension(:),   allocatable :: area
+         !! Area of each annulus
+      real(DP),     dimension(:),   allocatable :: s_edge
+         !! Size-bin edges, indexed 0:nbin_s
+      real(DP)     :: ln_r_min = 0.0_DP
+         !! Natural log of the inner edge of the annulus grid
+      real(DP)     :: dlnr_inv = 0.0_DP
+         !! Inverse of the logarithmic annulus width
+      real(DP)     :: ln_s_min = 0.0_DP
+         !! Natural log of the lower edge of the size grid
+      real(DP)     :: dlns_inv = 0.0_DP
+         !! Inverse of the logarithmic size-bin width
+      integer(I4B) :: ir_used_lo = 1
+         !! First annulus that may hold nonzero field values. Annuli outside ir_used_lo:ir_used_hi are zero, so reset and 
+         !! finalize work only on the annuli that tracers actually reach
+      integer(I4B) :: ir_used_hi = 0
+         !! Last annulus that may hold nonzero field values
+      integer(I4B) :: is_used_lo = 1
+         !! First size bin that may hold nonzero field values
+      integer(I4B) :: is_used_hi = 0
+         !! Last size bin that may hold nonzero field values
+      real(DP),     dimension(:,:), allocatable :: number
+         !! Number of planetesimals in each (annulus, size) cell
+      real(DP),     dimension(:,:), allocatable :: Gmass
+         !! G * total mass in each cell
+      real(DP),     dimension(:,:), allocatable :: radius_mean
+         !! Number-weighted mean planetesimal radius, <s>
+      real(DP),     dimension(:,:), allocatable :: radius2_mean
+         !! Number-weighted mean square planetesimal radius, <s**2>
+      real(DP),     dimension(:,:), allocatable :: e_rms
+         !! Mass-weighted rms eccentricity
+      real(DP),     dimension(:,:), allocatable :: inc_rms
+         !! Mass-weighted rms inclination
+      real(DP),     dimension(:,:), allocatable :: scale_height
+         !! Gaussian vertical scale height of the population
+      real(DP),     dimension(:,:), allocatable :: n0
+         !! Midplane number density
+      integer(I4B), dimension(:,:), allocatable :: ntracer
+         !! Number of distinct tracers contributing to each cell (a measure of how well the cell is resolved)
+   contains
+      procedure :: setup   => lipad_disk_setup
+         !! Builds the annulus and size grids and allocates the field arrays
+      procedure :: dealloc => lipad_disk_dealloc
+         !! Deallocates all allocatable arrays
+      procedure :: reset   => lipad_disk_reset
+         !! Zeros the accumulated field
+      procedure :: build   => lipad_disk_build
+         !! Rebuilds the field from the current tracer orbits
+      procedure :: bin_r   => lipad_disk_bin_r
+         !! Annulus index of a heliocentric distance (0 if off the grid)
+      procedure :: bin_s   => lipad_disk_bin_s
+         !! Size-bin index of a planetesimal radius (clamped to the grid)
+   end type lipad_disk
+
+
+   !> SyMBA-LIPAD nbody system
+   type, extends(symba_nbody_system) :: lipad_nbody_system
+      type(lipad_parameters)         :: lipad_param
+         !! LIPAD-specific run configuration
+      class(lipad_disk), allocatable :: disk
+         !! Statistical state of the planetesimal disk
+      integer(I4B)                   :: istat_step = 0
+         !! Number of N-body steps taken since the last statistical step
+      logical                        :: lfield_current = .false.
+         !! .true. while the disk field, orbital elements, and classes reflect the current state of the bodies. Cleared by 
+         !! every N-body step, and must be cleared by any statistical operator that changes the tracers
+   contains
+      procedure :: dealloc    => lipad_util_dealloc_system
+         !! Deallocates all allocatables
+      procedure :: initialize => lipad_util_setup_initialize_system
+         !! Performs LIPAD-specific initialization steps
+      procedure :: step       => lipad_step_system
+         !! Advance the LIPAD nbody system forward in time by one N-body step, applying the statistical operator as needed
+      procedure :: stat_step  => lipad_step_statistical_system
+         !! Apply the statistical (sub-grid) operator over a time interval
+   end type lipad_nbody_system
+
+
+   interface
+      module subroutine lipad_kick_getacch_int_pl(self, param)
+         implicit none
+         class(lipad_pl),            intent(inout) :: self  
+            !! LIPAD massive body object
+         class(swiftest_parameters), intent(inout) :: param 
+            !! Current Swiftest run configuration parameters
+      end subroutine lipad_kick_getacch_int_pl
+
+      pure module function lipad_kick_lpair_gravity(self, i, j) result(lgrav)
+         implicit none
+         class(lipad_pl), intent(in) :: self  
+            !! LIPAD massive body object
+         integer(I4B),    intent(in) :: i, j  
+            !! Indices of the pair of bodies
+         logical                     :: lgrav 
+            !! .true. if the pair interacts gravitationally
+      end function lipad_kick_lpair_gravity
+
+      pure module function lipad_util_collision_radius(self, i, j) result(rlim)
+         implicit none
+         class(lipad_pl), intent(in) :: self 
+            !! LIPAD massive body object
+         integer(I4B),    intent(in) :: i, j 
+            !! Indices of the pair of bodies
+         real(DP)                    :: rlim 
+            !! Separation at which the pair is considered to collide
+      end function lipad_util_collision_radius
+
+      module subroutine lipad_util_set_defaults_param(self, param)
+         implicit none
+         class(lipad_parameters),    intent(inout) :: self
+            !! LIPAD parameters
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters (supplies the unit system and GMTINY)
+      end subroutine lipad_util_set_defaults_param
+
+      elemental module subroutine lipad_util_kahan_add(sum, comp, x)
+         implicit none
+         real(DP), intent(inout) :: sum
+            !! Running sum
+         real(DP), intent(inout) :: comp
+            !! Running compensation (the low-order part lost from sum)
+         real(DP), intent(in)    :: x
+            !! Value to add
+      end subroutine lipad_util_kahan_add
+
+      module subroutine lipad_util_classify_pl(self, param, lipad_param)
+         implicit none
+         class(lipad_pl),            intent(inout) :: self
+            !! LIPAD massive body object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+         type(lipad_parameters),     intent(in)    :: lipad_param
+            !! LIPAD run configuration parameters
+      end subroutine lipad_util_classify_pl
+
+      module function lipad_util_get_nplanetesimal_pl(self) result(nps)
+         implicit none
+         class(lipad_pl), intent(in) :: self
+            !! LIPAD massive body object
+         real(DP), dimension(self%nbody) :: nps
+            !! Number of planetesimals each body represents (1 for embryos and sub-embryos)
+      end function lipad_util_get_nplanetesimal_pl
+
+      module subroutine lipad_util_add_mass_ps_pl(self, i, dmass)
+         implicit none
+         class(lipad_pl), intent(inout) :: self
+            !! LIPAD massive body object
+         integer(I4B),    intent(in)    :: i
+            !! Index of the body
+         real(DP),        intent(in)    :: dmass
+            !! Mass to add to each of its planetesimals (negative to remove)
+      end subroutine lipad_util_add_mass_ps_pl
+
+      module subroutine lipad_util_set_radius_ps_pl(self)
+         implicit none
+         class(lipad_pl), intent(inout) :: self
+            !! LIPAD massive body object
+      end subroutine lipad_util_set_radius_ps_pl
+
+      module subroutine lipad_util_xv2aei_pl(self, cb)
+         implicit none
+         class(lipad_pl),    intent(inout) :: self
+            !! LIPAD massive body object
+         class(swiftest_cb), intent(inout) :: cb
+            !! Central body object
+      end subroutine lipad_util_xv2aei_pl
+
+      module subroutine lipad_util_setup_pl(self, n, param)
+         implicit none
+         class(lipad_pl),            intent(inout) :: self
+            !! LIPAD massive body object
+         integer(I4B),               intent(in)    :: n
+            !! Number of particles to allocate space for
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine lipad_util_setup_pl
+
+      module subroutine lipad_util_dealloc_pl(self)
+         implicit none
+         class(lipad_pl), intent(inout) :: self
+            !! LIPAD massive body object
+      end subroutine lipad_util_dealloc_pl
+
+      module subroutine lipad_util_append_pl(self, source, lsource_mask)
+         implicit none
+         class(lipad_pl),       intent(inout) :: self
+            !! LIPAD massive body object
+         class(swiftest_body),  intent(in)    :: source
+            !! Source object to append
+         logical, dimension(:), intent(in)    :: lsource_mask
+            !! Logical mask indicating which elements to append to
+      end subroutine lipad_util_append_pl
+
+      module subroutine lipad_util_fill_pl(self, inserts, lfill_list)
+         implicit none
+         class(lipad_pl),       intent(inout) :: self
+            !! LIPAD massive body object
+         class(swiftest_body),  intent(in)    :: inserts
+            !! Inserted object
+         logical, dimension(:), intent(in)    :: lfill_list
+            !! Logical array of bodies to merge into the keeps
+      end subroutine lipad_util_fill_pl
+
+      module subroutine lipad_util_resize_pl(self, nnew)
+         implicit none
+         class(lipad_pl), intent(inout) :: self
+            !! LIPAD massive body object
+         integer(I4B),    intent(in)    :: nnew
+            !! New size needed
+      end subroutine lipad_util_resize_pl
+
+      module subroutine lipad_util_sort_pl(self, sortby, ascending)
+         implicit none
+         class(lipad_pl), intent(inout) :: self
+            !! LIPAD massive body object
+         character(*),    intent(in)    :: sortby
+            !! Sorting attribute
+         logical,         intent(in)    :: ascending
+            !! Logical flag indicating whether or not the sorting should be in ascending or descending order
+      end subroutine lipad_util_sort_pl
+
+      module subroutine lipad_util_sort_rearrange_pl(self, ind)
+         implicit none
+         class(lipad_pl),               intent(inout) :: self
+            !! LIPAD massive body object
+         integer(I4B),    dimension(:), intent(in)    :: ind
+            !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
+      end subroutine lipad_util_sort_rearrange_pl
+
+      module subroutine lipad_util_rearray_pl(self, nbody_system, param)
+         implicit none
+         class(lipad_pl),              intent(inout) :: self
+            !! LIPAD massive body object
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine lipad_util_rearray_pl
+
+      module subroutine lipad_util_spill_pl(self, discards, lspill_list, ldestructive)
+         implicit none
+         class(lipad_pl),       intent(inout) :: self
+            !! LIPAD massive body object
+         class(swiftest_body),  intent(inout) :: discards
+            !! Discarded object
+         logical, dimension(:), intent(in)    :: lspill_list
+            !! Logical array of bodies to spill into the discards
+         logical,               intent(in)    :: ldestructive
+            !! Logical flag indicating whether or not this operation should alter the keeps array or not
+      end subroutine lipad_util_spill_pl
+
+      module subroutine lipad_util_dealloc_system(self)
+         implicit none
+         class(lipad_nbody_system), intent(inout) :: self
+            !! LIPAD nbody system object
+      end subroutine lipad_util_dealloc_system
+
+      module subroutine lipad_util_setup_initialize_system(self, system_history, param)
+         implicit none
+         class(lipad_nbody_system),               intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_storage),    allocatable, intent(inout) :: system_history
+            !! Stores the system history between output dumps
+         class(swiftest_parameters),              intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine lipad_util_setup_initialize_system
+   end interface
+
+
+   interface
+      module subroutine lipad_disk_setup(self, lipad_param)
+         implicit none
+         class(lipad_disk),      intent(inout) :: self
+            !! LIPAD disk field object
+         type(lipad_parameters), intent(in)    :: lipad_param
+            !! LIPAD run configuration parameters
+      end subroutine lipad_disk_setup
+
+      module subroutine lipad_disk_dealloc(self)
+         implicit none
+         class(lipad_disk), intent(inout) :: self
+            !! LIPAD disk field object
+      end subroutine lipad_disk_dealloc
+
+      module subroutine lipad_disk_reset(self)
+         implicit none
+         class(lipad_disk), intent(inout) :: self
+            !! LIPAD disk field object
+      end subroutine lipad_disk_reset
+
+      module subroutine lipad_disk_build(self, pl)
+         implicit none
+         class(lipad_disk), intent(inout) :: self
+            !! LIPAD disk field object
+         class(lipad_pl),   intent(in)    :: pl
+            !! LIPAD massive body object, with current orbital elements
+      end subroutine lipad_disk_build
+
+      pure module function lipad_disk_bin_r(self, r) result(ir)
+         implicit none
+         class(lipad_disk), intent(in) :: self
+            !! LIPAD disk field object
+         real(DP),          intent(in) :: r
+            !! Heliocentric distance
+         integer(I4B)                  :: ir
+            !! Annulus index, or 0 if r is outside the grid
+      end function lipad_disk_bin_r
+
+      pure module function lipad_disk_bin_s(self, s) result(is)
+         implicit none
+         class(lipad_disk), intent(in) :: self
+            !! LIPAD disk field object
+         real(DP),          intent(in) :: s
+            !! Planetesimal radius
+         integer(I4B)                  :: is
+            !! Size-bin index, clamped to 1:nbin_s
+      end function lipad_disk_bin_s
+   end interface
+
+
+   interface
+      module subroutine lipad_step_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Current N-body stepsize
+      end subroutine lipad_step_system
+
+      module subroutine lipad_step_statistical_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval covered by this application of the statistical operator
+      end subroutine lipad_step_statistical_system
+   end interface
+
+end module lipad

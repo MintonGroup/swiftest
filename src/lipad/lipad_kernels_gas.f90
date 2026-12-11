@@ -1,0 +1,290 @@
+! Copyright 2026 - The Minton Group at Purdue University
+! This file is part of Swiftest.
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
+
+submodule (lipad_kernels) s_lipad_kernels_gas
+   !! author: David A. Minton
+   !!
+   !! Gas disk structure and gas-body interactions used by LIPAD: the nebula model, aerodynamic drag on planetesimals, and
+   !! Type I tidal damping of embryos.
+   !!
+   !! References:
+   !!
+   !!    Hayashi, C., Nakazawa, K., Nakagawa, Y., 1985. Formation of the solar system. In: Protostars and Planets II,
+   !!       1100-1153.
+   !!
+   !!    Adachi, I., Hayashi, C., Nakazawa, K., 1976. The gas drag effect on the elliptic motion of a solid body in the
+   !!       primordial solar nebula. Prog. Theor. Phys. 56, 1756-1771.
+   !!
+   !!    Tanaka, H., Takeuchi, T., Ward, W.R., 2002. Three-dimensional interaction between a planet and an isothermal gaseous
+   !!       disk. I. ApJ 565, 1257-1274.
+   !!
+   !!    Papaloizou, J.C.B., Larwood, J.D., 2000. On the orbital evolution and growth of protoplanets embedded in a gaseous
+   !!       disc. MNRAS 315, 823-833.
+contains
+
+   elemental module function lipad_kernel_gas_density(rho0, r, z, r_ref, alpha, zs) result(rho)
+      !! author: David A. Minton
+      !!
+      !! Gas density of a power-law nebula, \( \rho_g = \rho_0 (r / r_{ref})^{-\alpha} \exp(-z^2 / z_s^2) \)
+      !! (Hayashi et al. 1985; Levison, Duncan & Thommes 2012, Eq. 24).
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: rho0
+         !! Midplane gas density at r_ref
+      real(DP), intent(in) :: r
+         !! Cylindrical radius
+      real(DP), intent(in) :: z
+         !! Height above the midplane
+      real(DP), intent(in) :: r_ref
+         !! Reference radius for rho0
+      real(DP), intent(in) :: alpha
+         !! Power-law index of the midplane density, rho ~ r**(-alpha)
+      real(DP), intent(in) :: zs
+         !! Gas scale height at r, in the convention rho ~ exp(-z**2 / zs**2)
+      ! Result
+      real(DP)             :: rho
+         !! Gas density
+
+      rho = rho0 * (r / r_ref)**(-alpha) * exp(-(z / zs)**2)
+
+      return
+   end function lipad_kernel_gas_density
+
+
+   elemental module function lipad_kernel_gas_scale_height(zs0, r, r_ref, flare) result(zs)
+      !! author: David A. Minton
+      !!
+      !! Gas scale height of a flared nebula, \( z_s = z_{s,0} (r / r_{ref})^f \) (Levison, Duncan & Thommes 2012, Eq. 25,
+      !! where f = 5/4).
+      !!
+      !! Adapted from LIPAD routine a_drag1 (Levison, Duncan & Thommes 2012; swift_lipadBC.f), where the flaring index is an
+      !! input parameter.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: zs0
+         !! Scale height at r_ref
+      real(DP), intent(in) :: r
+         !! Cylindrical radius
+      real(DP), intent(in) :: r_ref
+         !! Reference radius for zs0
+      real(DP), intent(in) :: flare
+         !! Flaring index, zs ~ r**flare (5/4 for the Hayashi 1981 nebula)
+      ! Result
+      real(DP)             :: zs
+         !! Scale height at r
+
+      zs = zs0 * (r / r_ref)**flare
+
+      return
+   end function lipad_kernel_gas_scale_height
+
+
+   elemental module function lipad_kernel_gas_eta(cs_over_vk, dlnP_dlnr) result(eta)
+      !! author: David A. Minton
+      !!
+      !! Pressure-support parameter of the gas, \( \eta = \frac{1}{2}[1 - (v_g / v_K)^2] = -\frac{1}{2} (c_s / v_K)^2
+      !! \, d\ln P / d\ln r \) (Levison, Duncan & Thommes 2012, Eq. 26).
+      !!
+      !! This is the general form. The paper's Eq. 27 is this expression evaluated for the Hayashi (1985) temperature
+      !! profile in AU and years, so the caller computes the sound speed and pressure gradient from its own disk model.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: cs_over_vk
+         !! Ratio of the gas sound speed to the Keplerian speed
+      real(DP), intent(in) :: dlnP_dlnr
+         !! Logarithmic radial gradient of the midplane gas pressure
+      ! Result
+      real(DP)             :: eta
+         !! Fractional deviation of the gas rotation from Keplerian, eta = (1 - (v_g / v_K)**2) / 2
+
+      eta = -0.5_DP * cs_over_vk**2 * dlnP_dlnr
+
+      return
+   end function lipad_kernel_gas_eta
+
+
+   elemental module function lipad_kernel_gas_drag_coefficient(mach, knudsen, gamma) result(cd)
+      !! author: David A. Minton
+      !!
+      !! Aerodynamic drag coefficient for a sphere, valid from the free-molecular (Epstein) to the fluid (Stokes and
+      !! turbulent) regimes, following Adachi et al. (1976).
+      !!
+      !! The fluid-regime coefficient depends on the Mach number and on the Reynolds number,
+      !! \( Re = 3\sqrt{\pi\gamma/2} \, Ma / Kn \). The free-molecular coefficient is \( C_D = \frac{8}{3}
+      !! \sqrt{8 / (\pi\gamma)} / Ma \). The smaller of the two is returned, which selects the right regime automatically.
+      !!
+      !! Adapted from LIPAD function dragcoef (Levison, Duncan & Thommes 2012; swift_lipadBC.f). LIPAD hard-codes the two
+      !! regime constants for gamma = 1.4 (4.4488 and 3.5965). Here they are computed from gamma and reproduce LIPAD's values
+      !! when gamma = LIPAD_GAMMA_GAS. Mach and Knudsen numbers are computed by the caller from its gas model, which removes
+      !! LIPAD's dependence on AU and year units.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: mach
+         !! Mach number of the body relative to the gas
+      real(DP), intent(in) :: knudsen
+         !! Knudsen number (gas mean free path over body radius)
+      real(DP), intent(in) :: gamma
+         !! Adiabatic index of the gas
+      ! Result
+      real(DP)             :: cd
+         !! Aerodynamic drag coefficient
+      ! Internals
+      real(DP) :: re, cd_fluid, cd_free
+
+      if (mach <= 0.0_DP) then
+         cd = huge(cd)
+         return
+      end if
+
+      cd_free = (8.0_DP / 3.0_DP) * sqrt(8.0_DP / (PI * gamma)) / mach
+
+      if (knudsen <= 0.0_DP) then
+         re = huge(re)
+      else
+         re = 3 * sqrt(0.5_DP * PI * gamma) * mach / knudsen
+      end if
+
+      if (mach >= 1.0_DP) then
+         cd_fluid = 2.0_DP
+      else if (re > 1.0e3_DP) then
+         cd_fluid = 0.44_DP + 1.56_DP * mach**2
+      else
+         cd_fluid = 2 * mach**2 + (1.0_DP - mach**2) * (24 * (1.0_DP + 0.15_DP * re**0.687_DP) / re)
+      end if
+
+      cd = min(cd_fluid, cd_free)
+
+      return
+   end function lipad_kernel_gas_drag_coefficient
+
+
+   elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
+                                                            spower, ledge, ta, te, ti)
+      !! author: David A. Minton
+      !!
+      !! Damping timescales of semimajor axis, eccentricity, and inclination for an embryo embedded in a gas disk
+      !! (Type I tidal interaction).
+      !!
+      !! The circular-orbit rates are those of Tanaka et al. (2002), scaled by user efficiency factors. Outside the repulsive
+      !! inner-edge region they are multiplied by the eccentricity corrections of Papaloizou & Larwood (2000), and the
+      !! inclination timescale is taken as 1.4 t_e, following Tanaka & Ward (2004).
+      !!
+      !! Adapted from LIPAD routine a_typeI (Levison, Duncan & Thommes 2012; swift_lipadBC.f). The paper (Eqs. 28 and 29)
+      !! quotes the Papaloizou & Larwood (2000) timescales; the LIPAD source uses the Tanaka et al. (2002) coefficients with
+      !! the Papaloizou & Larwood eccentricity corrections, which is what is implemented here. As in LIPAD, the t_a correction
+      !! changes sign when e > 1.1 h/a, which reverses the torque.
+      !!
+      !! Reference:
+      !!
+      !!    Tanaka, H., Ward, W.R., 2004. Three-dimensional interaction between a planet and an isothermal gaseous disk. II.
+      !!       ApJ 602, 388-395.
+      implicit none
+      ! Arguments
+      real(DP), intent(in)  :: GMcb
+         !! G * mass of the central body
+      real(DP), intent(in)  :: Gm
+         !! G * mass of the embryo
+      real(DP), intent(in)  :: a
+         !! Semimajor axis of the embryo
+      real(DP), intent(in)  :: e
+         !! Eccentricity of the embryo
+      real(DP), intent(in)  :: h_over_a
+         !! Gas aspect ratio at a (sound speed over Keplerian speed)
+      real(DP), intent(in)  :: sigma_a2_over_mcb
+         !! Local gas surface density times a**2, divided by the central body mass
+      real(DP), intent(in)  :: c_a
+         !! Efficiency factor for semimajor axis damping (1 for Tanaka et al. 2002)
+      real(DP), intent(in)  :: c_e
+         !! Efficiency factor for eccentricity damping
+      real(DP), intent(in)  :: spower
+         !! Power-law index of the gas surface density, Sigma ~ r**(-spower)
+      logical,  intent(in)  :: ledge
+         !! True inside the repulsive inner-edge region, where the eccentricity correction is not applied
+      real(DP), intent(out) :: ta
+         !! Semimajor axis damping timescale
+      real(DP), intent(out) :: te
+         !! Eccentricity damping timescale
+      real(DP), intent(out) :: ti
+         !! Inclination damping timescale
+      ! Internals
+      real(DP) :: inv_omega, mrat, erat
+
+      mrat = Gm / GMcb
+      if ((mrat <= 0.0_DP) .or. (sigma_a2_over_mcb <= 0.0_DP)) then
+         ta = huge(ta)
+         te = huge(te)
+         ti = huge(ti)
+         return
+      end if
+
+      inv_omega = sqrt(a**3 / (GMcb + Gm))
+
+      if (c_a > 0.0_DP) then
+         ta = inv_omega * h_over_a**2 / (c_a * (2.7_DP + 1.1_DP * spower) * mrat * sigma_a2_over_mcb)
+      else
+         ta = huge(ta)
+      end if
+
+      if (c_e > 0.0_DP) then
+         te = inv_omega * h_over_a**4 / (0.78_DP * c_e * mrat * sigma_a2_over_mcb)
+      else
+         te = huge(te)
+      end if
+
+      if (.not. ledge) then
+         erat = e / h_over_a
+         if (ta < huge(ta)) ta = ta * (1.0_DP + (erat / 1.3_DP)**5) / (1.0_DP - (erat / 1.1_DP)**4)
+         if (te < huge(te)) te = te * (1.0_DP + 0.25_DP * erat**3)
+      end if
+
+      if (te < huge(te)) then
+         ti = 1.4_DP * te
+      else
+         ti = huge(ti)
+      end if
+
+      return
+   end subroutine lipad_kernel_typeI_timescales
+
+
+   pure module function lipad_kernel_typeI_accel(rh, vh, ta, te, ti, sgn) result(accel)
+      !! author: David A. Minton
+      !!
+      !! Acceleration that produces Type I damping on the timescales ta, te, and ti (Papaloizou & Larwood 2000):
+      !! \( \mathbf{a} = \pm \mathbf{v} / (2 t_a) - 2 (\mathbf{v}\cdot\mathbf{r}) \mathbf{r} / (r^2 t_e)
+      !! - 2 v_z \hat{\mathbf{k}} / t_i \).
+      !!
+      !! Adapted from LIPAD routine a_typeI (Levison, Duncan & Thommes 2012, Eq. 30; swift_lipadBC.f). LIPAD damps the
+      !! angular momentum on 2 t_a (the factor of 2 relates the angular momentum and semimajor axis timescales) and reverses
+      !! the sign of that term in the repulsive inner-edge region. The paper's Eq. 30 shows only the main-disk case.
+      implicit none
+      ! Arguments
+      real(DP), dimension(NDIM), intent(in) :: rh
+         !! Heliocentric position
+      real(DP), dimension(NDIM), intent(in) :: vh
+         !! Heliocentric velocity
+      real(DP),                  intent(in) :: ta
+         !! Semimajor axis damping timescale
+      real(DP),                  intent(in) :: te
+         !! Eccentricity damping timescale
+      real(DP),                  intent(in) :: ti
+         !! Inclination damping timescale
+      real(DP),                  intent(in) :: sgn
+         !! -1 for inward migration in the main disk, +1 in the repulsive inner-edge region
+      ! Result
+      real(DP), dimension(NDIM)             :: accel
+         !! Tidal acceleration
+
+      accel(:) = sgn * vh(:) / (2 * ta) - 2 * dot_product(vh, rh) * rh(:) / (dot_product(rh, rh) * te)
+      accel(3) = accel(3) - 2 * vh(3) / ti
+
+      return
+   end function lipad_kernel_typeI_accel
+
+end submodule s_lipad_kernels_gas

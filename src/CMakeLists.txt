@@ -25,6 +25,15 @@ SET(STRICT_MATH_FILES
             ${SRC}/helio/helio_gr.f90
             ${SRC}/helio/helio_kick.f90
             ${SRC}/helio/helio_step.f90
+            ${SRC}/lipad/lipad_kernels_encounter.f90
+            ${SRC}/lipad/lipad_kernels_fragmentation.f90
+            ${SRC}/lipad/lipad_kernels_gas.f90
+            ${SRC}/lipad/lipad_kernels_orbit.f90
+            ${SRC}/lipad/lipad_kernels_stirring.f90
+            ${SRC}/lipad/lipad_disk.f90
+            ${SRC}/lipad/lipad_kick.f90
+            ${SRC}/lipad/lipad_step.f90
+            ${SRC}/lipad/lipad_util.f90 # Must stay strict: fast math can optimize away Kahan compensation
             ${SRC}/misc/lambda_function_module.f90
             ${SRC}/misc/solver_module.f90
             ${SRC}/misc/laplace_coefficient_module.f90
@@ -69,6 +78,8 @@ SET(FAST_MATH_FILES
             ${SRC}/rmvs/rmvs_module.f90
             ${SRC}/helio/helio_module.f90
             ${SRC}/symba/symba_module.f90
+            ${SRC}/lipad/lipad_kernels_module.f90
+            ${SRC}/lipad/lipad_module.f90
             ${SRC}/shgrav/shgrav_module.f90
             # ${SRC}/dust/dust_module.f90
             ${SRC}/ringmoons/ringmoons_module.f90

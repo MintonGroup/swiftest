@@ -298,6 +298,47 @@ contains
    end subroutine symba_util_set_renc
 
 
+   pure module function symba_util_lpair_gravity(self, i, j) result(lgrav)
+      !! author: David A. Minton
+      !!
+      !! Returns .true. if the encountering pair (i, j) interacts gravitationally. In SyMBA every pair in the pl-pl 
+      !! encounter list interacts (pairs of bodies that are both below GMTINY never enter the list), so this always returns 
+      !! .true. Extended types override it to exclude classes of pairs. An excluded pair stays in the encounter list, so 
+      !! it is still stepped in the recursion and checked for collisions, but no force acts between the two bodies.
+      implicit none
+      ! Arguments
+      class(symba_pl), intent(in) :: self  
+         !! SyMBA massive body object
+      integer(I4B),    intent(in) :: i, j  
+         !! Indices of the pair of bodies
+      logical                     :: lgrav 
+         !! .true. if the pair interacts gravitationally
+
+      lgrav = .true.
+
+      return
+   end function symba_util_lpair_gravity
+
+
+   pure module function symba_util_collision_radius(self, i, j) result(rlim)
+      !! author: David A. Minton
+      !!
+      !! Returns the separation at which the encountering pair (i, j) is considered to collide: the sum of the radii.
+      implicit none
+      ! Arguments
+      class(symba_pl), intent(in) :: self 
+         !! SyMBA massive body object
+      integer(I4B),    intent(in) :: i, j 
+         !! Indices of the pair of bodies
+      real(DP)                    :: rlim 
+         !! Separation at which the pair is considered to collide
+
+      rlim = self%radius(i) + self%radius(j)
+
+      return
+   end function symba_util_collision_radius
+
+
    module subroutine symba_util_setup_initialize_system(self, system_history, param)
       !! author: David A. Minton
       !!

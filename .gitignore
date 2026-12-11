@@ -34,6 +34,10 @@ swiftest/_version.py
 !tests/fixtures/*.npz
 !tests/fixtures/legacy_validation/
 !tests/fixtures/legacy_validation/**
+!tests/lipad/
+!tests/lipad/*.f
+!tests/lipad/*.sh
+!tests/lipad/README.md
 !.zenodo.json
 !.gitattributes
 !CITATION.cff
@@ -52,6 +56,7 @@ swiftest/_version.py
 !src/fraggle/
 !src/globals/
 !src/helio/
+!src/lipad/
 !src/main/
 !src/misc/
 !src/netcdf_io/

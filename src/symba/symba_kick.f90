@@ -81,6 +81,8 @@ contains
                do k = 1_I8B, plpl_encounter%nenc
                   i = plpl_encounter%index1(k)
                   j = plpl_encounter%index2(k)
+                  ! Pairs excluded from gravity were never added by accel_int, so there is nothing to remove
+                  if (.not. pl%lpair_gravity(i, j)) cycle
                   rx = pl%rh(1, j) - pl%rh(1, i)
                   ry = pl%rh(2, j) - pl%rh(2, i)
                   rz = pl%rh(3, j) - pl%rh(3, i)
@@ -248,6 +250,9 @@ contains
                      lgoodlevel(good_idx(k)) = .false.
                      cycle
                   end if
+                  ! Pairs excluded from gravity are still kicked by their other encounter partners, but exert no force on 
+                  ! each other
+                  if (.not. pl%lpair_gravity(i, j)) cycle
                   if (r2 < ri) then
                      ris = sqrt(ri)
                      r = sqrt(r2)
