@@ -191,9 +191,9 @@ def xv2el(mu, rh, vh):
     f : (N,) array of floats
         True anomaly (degrees)
     cape : (N,) array of floats
-        Eccentric anomaly (degrees)
+        Eccentric anomaly (degrees), for elliptic orbits
     capf : (N,) array of floats
-        Eccentric true anomaly (degrees)
+        Hyperbolic anomaly F (dimensionless; it is not an angle), for hyperbolic orbits
     """
     mu_arr = np.ascontiguousarray(mu, dtype=np.float64)
     rh_arr = np.asarray(rh, dtype=np.float64)

@@ -949,7 +949,7 @@ contains
       real(DP), intent(out) :: lam   !! mean longitude (deg)
       real(DP), intent(out) :: f     !! true anomaly (deg)
       real(DP), intent(out) :: cape  !! eccentric anomaly - eccentric orbits (deg)
-      real(DP), intent(out) :: capf  !! hyperbolic anomaly - hyperbolic orbits (deg)
+      real(DP), intent(out) :: capf  !! hyperbolic anomaly - hyperbolic orbits (dimensionless: not an angle)
       ! Internals
       integer(I4B) :: iorbit_type
       real(DP)   :: hx, hy, hz, r, v2, h2, h, rdotv, energy, fac, u, w, cw, sw, face, tmpf
@@ -1077,7 +1077,7 @@ contains
       lam = lam * RAD2DEG
       f = f * RAD2DEG
       cape = cape * RAD2DEG
-      capf = capf * RAD2DEG
+      ! capf, the hyperbolic anomaly, is not an angle (r = a (e cosh F - 1)), so it stays dimensionless
 
       return
    end subroutine swiftest_orbel_xv2el
