@@ -24,6 +24,9 @@ contains
       ! Internals
       logical :: lpl_check, ltp_check
       logical :: ldiscard_pl, ldiscard_tp
+      integer(I4B) :: id
+      real(DP) :: te0, GMbodies0
+      real(DP), dimension(NDIM) :: L0
 
       ldiscard_pl = .false.
       ldiscard_tp = .false.
@@ -45,7 +48,22 @@ contains
             ldiscard_tp = any(tp%ldiscard(:)) 
          end if
 
+         ! Removing massive bodies takes their energy, angular momentum, and mass out of the nbody_system. Book what the 
+         ! removal changes, so the conservation report can tell it from integration error
+         id = 0
+         if (ldiscard_pl .and. param%lenergy) id = nbody_system%get_ledger_id("discards")
+         if (id > 0) then
+            call nbody_system%get_energy_and_momentum(param)
+            te0 = nbody_system%te
+            L0(:) = nbody_system%L_total(:)
+            GMbodies0 = nbody_system%GMbodies
+         end if
          if (ldiscard_pl) call pl%rearray(nbody_system, param) 
+         if (id > 0) then
+            call nbody_system%get_energy_and_momentum(param)
+            call nbody_system%book_ledger(id, dE=nbody_system%te - te0, dL=nbody_system%L_total(:) - L0(:), &
+                                          dGM=nbody_system%GMbodies - GMbodies0)
+         end if
          if (ldiscard_tp) call tp%rearray(nbody_system, param)
       end associate
 

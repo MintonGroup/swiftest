@@ -20,6 +20,46 @@ import swiftest
 from swiftest.arrow_data import SwiftestArrowStore, _pa_fixed_list_array, _write_arrow_stream
 
 
+def _nan_safe(x):
+    """``ak.to_list`` output with NaN replaced by a marker, so equal lists compare equal."""
+    if isinstance(x, float) and np.isnan(x):
+        return "nan"
+    if isinstance(x, list):
+        return [_nan_safe(v) for v in x]
+    if isinstance(x, dict):
+        return {k: _nan_safe(v) for k, v in x.items()}
+    return x
+
+
+def _assert_same_frames(got, want) -> None:
+    assert str(ak.type(got)) == str(ak.type(want))
+    assert _nan_safe(ak.to_list(got)) == _nan_safe(ak.to_list(want))
+
+
+def _assert_ranged_reads_match(store: SwiftestArrowStore) -> None:
+    """``read_frames`` and ``iter_frames`` return exactly the matching slices of the whole-run ``frames``."""
+    full = store.frames
+    n = len(full)
+    assert store.nframes == n
+    selections = [
+        slice(None),
+        slice(0, 1),
+        slice(1, n - 1),
+        slice(n - 2, None),
+        slice(None, None, 2),
+        slice(1, None, 3),
+        slice(-3, -1),
+        slice(1, 1),
+    ]
+    for sel in selections:
+        _assert_same_frames(store.read_frames(sel.start, sel.stop, sel.step), full[sel])
+    one_by_one = list(store.iter_frames(batch_size=3))
+    assert len(one_by_one) == n
+    for k, rec in enumerate(one_by_one):
+        _assert_same_frames(rec, full[k])
+    assert [float(rec.time) for rec in store.iter_frames(batch_size=2, start=1, stop=4)] == ak.to_list(full.time[1:4])
+
+
 def test_pure_arrow_simulation_awkward_vector_and_exports(tmp_path: Path):
     """
     End-to-end pure Arrow run (IN_TYPE=ARROW, OUT_TYPE=ARROW, OUT_FORM=XV) with zero .nc files:
@@ -152,7 +192,7 @@ def test_pure_arrow_simulation_awkward_vector_and_exports(tmp_path: Path):
             rtol=1e-14,
         )
         np.testing.assert_allclose(ds_xr["a"].sel(name="P1").values, ak.to_numpy(traj_p1.a), rtol=1e-13)
-        np.testing.assert_allclose(ds_xr["TE"].values, ak.to_numpy(frames.TE), rtol=1e-15)
+        np.testing.assert_allclose(ds_xr["TE"].values, ak.to_numpy(sim.conservation.TE), rtol=1e-15)
 
         # 5. Compressed Apache Parquet export
         pq_dir = tmp_path / "exported_parquet"
@@ -180,8 +220,20 @@ def test_pure_arrow_simulation_awkward_vector_and_exports(tmp_path: Path):
         assert len(reopened.bodies) == 5
         np.testing.assert_allclose(ak.to_numpy(reopened.trajectory("P1").r), ak.to_numpy(traj_p1.r), rtol=1e-15)
 
+    with SwiftestArrowStore(simdir / "data.swiftest") as store:
+        _assert_ranged_reads_match(store)
+        # A range read is a full SwiftestFrame array: behaviours and element conversion work on it
+        part = store.read_frames(3, 7)
+        np.testing.assert_allclose(
+            ak.to_numpy(ak.flatten(part.pl_elements().a)),
+            ak.to_numpy(ak.flatten(store.frames[3:7].pl_elements().a)),
+            rtol=1e-15,
+        )
+        np.testing.assert_allclose(ak.to_numpy(part.pl.rh.mag), ak.to_numpy(store.frames.pl.rh.mag[3:7]), rtol=1e-15)
+
     with SwiftestArrowStore(simdir / "data.swiftest", use_mmap=False) as win_store:
         assert len(win_store.frames) == 11
+        _assert_ranged_reads_match(win_store)
         np.testing.assert_allclose(ak.to_numpy(win_store.trajectory("P1").r), ak.to_numpy(traj_p1.r), rtol=1e-15)
 
 
@@ -346,6 +398,9 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
         assert not np.any(np.isnan(sim.ring["sigma"].values))
         assert "Y_21" in sim.ring and "Q" in sim.ring and "nu" in sim.ring
 
+    with SwiftestArrowStore(simdir / "data.swiftest") as store:
+        _assert_ranged_reads_match(store)
+
 
 def test_coarray_shard_transparent_merge(tmp_path: Path):
     """Verify SwiftestArrowStore transparently merges lock-free per-image Coarray TP shards."""
@@ -455,6 +510,8 @@ def test_coarray_shard_transparent_merge(tmp_path: Path):
     with SwiftestArrowStore(ds_dir) as store:
         # Merged & sorted by ascending ID in each frame
         assert ak.to_list(store.frames.tp.id) == [[10, 20, 30], [10, 30]]
+        _assert_ranged_reads_match(store)
+        assert ak.to_list(store.read_frames(1).tp.id) == [[10, 30]]
         assert sorted(ak.to_list(store.bodies.id)) == [0, 1, 10, 20, 30]
         # Trajectory query resolves across Coarray shards!
         traj20 = store.trajectory("TP20")
