@@ -15,6 +15,7 @@ New Features
 - Energy and angular momentum tracking (``compute_conservation_values=True``, ``ENERGY = T``) now works with every integrator, not only SyMBA and Ringmoons.
 - The mass conservation check is on again. It follows ``GMbodies``, the mass of the bodies plus the mass the central body has gained since the start, rather than the total that includes the central body's initial mass. That total hides small leaks when the central body is far more massive than everything else. A run halts if ``GMbodies``, corrected for escaped and booked mass, changes by more than 1e-8 of its starting value.
 - ``swiftest-migrate --upgrade`` converts Arrow datasets written by earlier versions to the current layout. From Python, use ``swiftest.migrate.upgrade_arrow_dataset``.
+- ``sim.read_frames(start, stop, step)`` and ``sim.iter_frames(batch_size)`` (also on ``SwiftestArrowStore``, with ``nframes``) read output frames a few at a time. They copy only the frames they return, so a long run can be processed in a fixed amount of memory, and they return the same frame arrays as ``sim.frames``.
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
@@ -24,6 +25,7 @@ Bug Fixes
 ~~~~~~~~~
 - Fixed the central body term of the potential energy using each body's barycentric distance instead of its heliocentric distance. With a Jupiter-mass planet this showed up as a relative energy error of about 1e-4 that was not real.
 - Fixed SyMBA growing the central body's radius by the wrong amount when it accreted a body.
+- Fixed ``sim.frames`` copying a run's output about 1.6 times over. The output holds one Arrow record batch per frame, and joining them copied every column more than once. It now copies once and is several times faster: a 4,046-frame, 5.4 GB run takes 3.3 s and 5.4 GiB instead of 23 s and 7.9 GiB.
 - Fixed Ringmoons losing ring mass at the edges of the ring. Mass that flows in past the inner edge now goes to the innermost bin and is accreted by the central body. Mass that reaches the outermost bin, which should already have become a seed, now becomes one. A new check at the start of a run requires the ring's outer edge to be at least 1.1 times the fluid Roche limit, with at least two bins beyond the limit.
 - Fixed ``compute_conservation_values=True`` being reset to ``False`` for integrators other than SyMBA and Ringmoons by later calls to ``set_parameter``.
 

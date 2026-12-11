@@ -57,7 +57,7 @@ Optional ``ZSTD`` compression is supported in Fortran via vendored ``zstd``.
 Primary Python API (Awkward Array + Vector)
 ===========================================
 
-After running or opening a simulation, access the zero-copy Arrow IPC views directly on :class:`Simulation`:
+After running or opening a simulation, access the memory-mapped Arrow IPC data directly on :class:`Simulation`:
 
 .. code-block:: python
 
@@ -71,6 +71,11 @@ After running or opening a simulation, access the zero-copy Arrow IPC views dire
    frames = sim.frames
    pl = frames.pl              # ragged (nframes, var * SwiftestBodyState)
    tp = frames.tp              # ragged (nframes, var * SwiftestBodyState)
+
+   # sim.frames converts the whole run into memory. For long runs, read only the frames you need:
+   last = sim.read_frames(-10)                 # the last 10 frames, same structure as sim.frames[-10:]
+   for frame in sim.iter_frames(batch_size=64):  # one frame at a time, 64 frames read at once
+       a = frame.pl_elements().a
 
    # 2. 3D Vector kinematics (powered by Scikit-HEP `vector`)
    r_mag = pl.rh.mag           # heliocentric distance |r|
