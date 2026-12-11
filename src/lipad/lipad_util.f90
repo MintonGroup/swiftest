@@ -83,6 +83,19 @@ contains
       !! | LIPAD_QSTAR_B, LIPAD_QSTAR_BETA | Gravity term of Q*_D: coefficient (specific energy per density) and exponent | Benz & Asphaug (1999) basalt |
       !! | LIPAD_QSTAR_RADIUS_REF | Reference radius of the Q*_D power laws | 1 cm |
       !! | LIPAD_COLLISIONAL_DAMPING, LIPAD_VISCOUS_STIRRING, LIPAD_DYNAMICAL_FRICTION, LIPAD_FRAGMENTATION | Switch each process on (T) or off (F) | T |
+      !! | LIPAD_GAS_DENSITY0 | Midplane gas density at LIPAD_GAS_R_REF (LIPAD's deng0s); zero or less for no gas disk | 0 |
+      !! | LIPAD_GAS_DENSITY_INDEX | Midplane density power-law index, rho ~ r^(-index) (LIPAD's gpower) | 2.75 (Hayashi) |
+      !! | LIPAD_GAS_SCALE_HEIGHT0 | Scale height zs at LIPAD_GAS_R_REF, with rho ~ exp(-z^2/zs^2) (LIPAD's zscale1) | 0.047 AU |
+      !! | LIPAD_GAS_FLARE | Flaring index, zs ~ r^flare (LIPAD's flarpow) | 1.25 (Hayashi) |
+      !! | LIPAD_GAS_R_REF | Reference radius of the density and scale height power laws | 1 AU |
+      !! | LIPAD_GAS_RIN, LIPAD_GAS_ROUT | Inner and outer edge of the gas disk (LIPAD's rgi, rgf) | 0, unbounded |
+      !! | LIPAD_GAS_TDECAY | e-folding time of the gas density (LIPAD's tgdecay); zero or less for none | none |
+      !! | LIPAD_GAS_T_SHUTOFF, LIPAD_GAS_DT_SHUTOFF | Start and duration of a linear ramp of the gas density to zero (LIPAD's tglinear0, dtglinear) | none |
+      !! | LIPAD_GAS_GAMMA | Adiabatic index of the gas | 1.4 |
+      !! | LIPAD_GAS_DRAG | Switch aerodynamic drag on (T) or off (F) when there is a gas disk | T |
+      !! | LIPAD_DRAG_TS_SPLIT | Stopping time, in statistical steps, above which drag acts in the statistical step | 10 |
+      !! | LIPAD_DRAG_TS_TERMINAL | Stopping time, in N-body steps, below which bodies move at their terminal velocity | 0.03 |
+      !! | LIPAD_DUST | DYNAMIC to follow dust tracers, or DISCARD to remove them as LIPAD's production runs do | DYNAMIC |
       !!
       !! A coefficient of Q*_D and its exponent must be given together, since the defaults of the two belong together. An
       !! unknown LIPAD_* key or a value that cannot be read stops the run, so that a misspelled key is not silently ignored.
@@ -95,9 +108,9 @@ contains
       ! Internals
       integer(I4B) :: i, ios
       character(STRMAX) :: name, val
-      logical :: lQ0, lalpha, lB, lbeta
+      logical :: lQ0, lalpha, lB, lbeta, ltshut, ldtshut
 
-      lQ0 = .false.; lalpha = .false.; lB = .false.; lbeta = .false.
+      lQ0 = .false.; lalpha = .false.; lB = .false.; lbeta = .false.; ltshut = .false.; ldtshut = .false.
       if (.not. allocated(param%ext_param_name)) return
 
       do i = 1, size(param%ext_param_name)
@@ -125,6 +138,29 @@ contains
          case("LIPAD_VISCOUS_STIRRING");    call read_switch(val, self%lviscous_stirring, ios)
          case("LIPAD_DYNAMICAL_FRICTION");  call read_switch(val, self%ldynamical_friction, ios)
          case("LIPAD_FRAGMENTATION");       call read_switch(val, self%lfragmentation, ios)
+         case("LIPAD_GAS_DENSITY0");      read(val, *, iostat=ios) self%gas_density0
+         case("LIPAD_GAS_DENSITY_INDEX"); read(val, *, iostat=ios) self%gas_density_index
+         case("LIPAD_GAS_SCALE_HEIGHT0"); read(val, *, iostat=ios) self%gas_scale_height0
+         case("LIPAD_GAS_FLARE");         read(val, *, iostat=ios) self%gas_flare
+         case("LIPAD_GAS_R_REF");         read(val, *, iostat=ios) self%gas_r_ref
+         case("LIPAD_GAS_RIN");           read(val, *, iostat=ios) self%gas_rin
+         case("LIPAD_GAS_ROUT");          read(val, *, iostat=ios) self%gas_rout
+         case("LIPAD_GAS_TDECAY");        read(val, *, iostat=ios) self%gas_tdecay
+         case("LIPAD_GAS_T_SHUTOFF");     read(val, *, iostat=ios) self%gas_t_shutoff;  ltshut = .true.
+         case("LIPAD_GAS_DT_SHUTOFF");    read(val, *, iostat=ios) self%gas_dt_shutoff; ldtshut = .true.
+         case("LIPAD_GAS_GAMMA");         read(val, *, iostat=ios) self%gas_gamma
+         case("LIPAD_GAS_DRAG");            call read_switch(val, self%lgas_drag, ios)
+         case("LIPAD_DRAG_TS_SPLIT");     read(val, *, iostat=ios) self%drag_ts_split
+         case("LIPAD_DRAG_TS_TERMINAL");  read(val, *, iostat=ios) self%drag_ts_terminal
+         case("LIPAD_DUST")
+            select case(upper(val))
+            case("DYNAMIC")
+               self%ldust_discard = .false.
+            case("DISCARD")
+               self%ldust_discard = .true.
+            case default
+               ios = 1
+            end select
          case default
             write(*,*) "Unknown LIPAD parameter: ", trim(name)
             call base_util_exit(FAILURE, param%display_unit)
@@ -147,10 +183,42 @@ contains
          write(*,*) "LIPAD_RMIN_DISK must be smaller than LIPAD_RMAX_DISK"
          call base_util_exit(FAILURE, param%display_unit)
       end if
+      if (ltshut .neqv. ldtshut) then
+         write(*,*) "LIPAD_GAS_T_SHUTOFF and LIPAD_GAS_DT_SHUTOFF must be given together"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if (ltshut .and. (self%gas_t_shutoff >= 0.0_DP) .and. (self%gas_dt_shutoff <= 0.0_DP)) then
+         write(*,*) "LIPAD_GAS_DT_SHUTOFF must be positive"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if ((self%gas_rin < 0.0_DP) .or. (self%gas_rin >= self%gas_rout)) then
+         write(*,*) "LIPAD_GAS_RIN must be at least zero and smaller than LIPAD_GAS_ROUT"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if (self%gas_gamma <= 0.0_DP) then
+         write(*,*) "LIPAD_GAS_GAMMA must be positive"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
+         write(*,*) "LIPAD_DRAG_TS_SPLIT and LIPAD_DRAG_TS_TERMINAL must be positive"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if (self%drag_ts_terminal >= self%drag_ts_split * self%nstat_ratio) then
+         write(*,*) "LIPAD_DRAG_TS_TERMINAL N-body steps must be shorter than LIPAD_DRAG_TS_SPLIT statistical steps"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
 
       return
 
    contains
+
+      function upper(text) result(word)
+         !! Upper-case copy of a value, without surrounding blanks
+         character(len=*), intent(in)  :: text
+         character(len=:), allocatable :: word
+         word = trim(adjustl(text))
+         call swiftest_io_toupper(word)
+      end function upper
 
       subroutine read_switch(text, lval, iostat)
          !! Reads a T/F switch the way the Swiftest parameter reader does (T, YES, TRUE, or F, NO, FALSE)
@@ -184,6 +252,11 @@ contains
       !! The defaults follow the production runs described in Levison, Duncan & Thommes (2012), Section 4, and the input
       !! file distributed with LIPAD version BC: rocky planetesimals of density 3 g/cm^3, a smallest fragment of 1 m, dust
       !! of 30 microns, a disk field from 0.5 to 60 AU, and the Benz & Asphaug (1999) disruption law for basalt at 5 km/s.
+      !! The gas disk shape defaults to the Hayashi (1981) nebula, with a scale height of 0.047 AU at 1 AU.
+      !!
+      !! The gas mean free path is \( \lambda = \mu m_H / (\sigma_{mol} \rho_g) \). The coefficient \( \mu m_H / \sigma_{mol} \)
+      !! is the one built into LIPAD's dragcoef, \( \lambda \rho_g = 8.85 \times 10^{-15} \) in LIPAD's units (solar
+      !! masses times G, AU, and years), about 2.0e-8 kg/m^2, which corresponds to molecular hydrogen.
       !!
       !! Reference:
       !!
@@ -221,6 +294,12 @@ contains
          !! erg cm^3 g^-2 -> (J/kg) / (kg/m^3)
       real(DP), parameter :: NEMBRYO_TRACER = 100.0_DP
          !! Default embryo threshold in units of GMTINY (Levison, Duncan & Thommes 2012, Section 2)
+      real(DP), parameter :: GAS_ZS_AU = 0.047_DP
+         !! Default gas scale height at 1 AU (AU), as in LIPAD
+      real(DP), parameter :: MSUN_KG = 1.98892e30_DP
+         !! Solar mass assumed by LIPAD's unit conversions (kg)
+      real(DP), parameter :: GAS_MFP_COEF_SI = 8.85e-15_DP / (4 * PI**2) * MSUN_KG / AU2M**2
+         !! Gas mean free path times density (kg/m^2), from LIPAD's dragcoef (see above)
       real(DP) :: du2m, mu2kg, tu2s, density_si2sys, spec_energy_si2sys
 
       du2m = real(param%DU2M, kind=DP)
@@ -244,12 +323,133 @@ contains
          self%qstar_beta = QSTAR_BETA
       end if
       if (self%GMEMBRYO <= 0.0_DP) self%GMEMBRYO = NEMBRYO_TRACER * param%GMTINY
+      if (self%gas_r_ref <= 0.0_DP) self%gas_r_ref = AU2M / du2m
+      if (self%gas_scale_height0 <= 0.0_DP) self%gas_scale_height0 = GAS_ZS_AU * AU2M / du2m
+      self%gas_mfp_coef = GAS_MFP_COEF_SI * du2m**2 / mu2kg
 
       ! The largest planetesimal a tracer can hold is one with the tracer threshold mass
       self%radius_ps_max = (3 * param%GMTINY / (4 * PI * param%GU * self%density_ps))**THIRD
 
       return
    end subroutine lipad_util_set_defaults_param
+
+
+   pure module function lipad_util_gas_factor_param(self, t) result(fac)
+      !! author: David A. Minton
+      !!
+      !! Gas density at time t relative to its initial value: an exponential decay on gas_tdecay, times a linear ramp down
+      !! to zero that starts at gas_t_shutoff and lasts gas_dt_shutoff. Zero when there is no gas disk.
+      !!
+      !! Adapted from LIPAD routine a_drag1 (Levison, Duncan & Thommes 2012; swift_lipadBC.f).
+      implicit none
+      ! Arguments
+      class(lipad_parameters), intent(in) :: self
+         !! LIPAD parameters
+      real(DP),                intent(in) :: t
+         !! Simulation time
+      ! Result
+      real(DP)                            :: fac
+         !! Gas density at time t relative to its initial value
+
+      fac = 0.0_DP
+      if (self%gas_density0 <= 0.0_DP) return
+      fac = 1.0_DP
+      if (self%gas_tdecay > 0.0_DP) fac = exp(-t / self%gas_tdecay)
+      if ((self%gas_t_shutoff >= 0.0_DP) .and. (t > self%gas_t_shutoff)) then
+         fac = fac * max(1.0_DP - (t - self%gas_t_shutoff) / self%gas_dt_shutoff, 0.0_DP)
+      end if
+
+      return
+   end function lipad_util_gas_factor_param
+
+
+   module subroutine lipad_util_register_ledger_entries_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Registers the ledger entries of a SyMBA run, plus one for each active LIPAD process that changes the energy or 
+      !! angular momentum of the system:
+      !!
+      !! - "gas_drag": aerodynamic drag from the gas disk (lipad_gas_drag_system and lipad_gas_drift_pl)
+      !! - "dust_discard": the dust tracers removed when LIPAD_DUST = DISCARD (lipad_util_discard_dust_system)
+      !!
+      !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: id
+
+      call symba_util_register_ledger_entries_system(self, param)
+      if (.not. param%lenergy) return
+      if ((self%lipad_param%gas_density0 > 0.0_DP) .and. self%lipad_param%lgas_drag) id = self%register_ledger("gas_drag")
+      if (self%lipad_param%ldust_discard) id = self%register_ledger("dust_discard")
+
+      return
+   end subroutine lipad_util_register_ledger_entries_system
+
+
+   module subroutine lipad_util_discard_dust_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Removes every dust tracer (planetesimals smaller than the smallest fragment) from the system, as LIPAD's
+      !! production runs do with the input option to discard the smallest fragments. The energy, angular momentum, and 
+      !! mass the dust carried are booked in the "dust_discard" ledger entry.
+      !!
+      !! This is for runs that do not need the dust, and for comparisons with LIPAD. With LIPAD_DUST = DYNAMIC (the 
+      !! default) dust is followed instead, using the terminal velocity approximation of lipad_gas_drift_pl.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: i, npl, id
+      real(DP) :: E_before, GM_discard
+      real(DP), dimension(NDIM) :: L_before
+      logical, dimension(:), allocatable :: ldust
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         call pl%classify(param, self%lipad_param)
+         allocate(ldust(npl))
+         ldust(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%lipad_class(1:npl) == LIPAD_CLASS_DUST)
+         if (.not. any(ldust)) return
+
+         if (param%lenergy) then
+            call self%get_energy_and_momentum(param)
+            E_before = self%te
+            L_before(:) = self%L_total(:)
+            GM_discard = sum(pl%Gmass(1:npl), ldust)
+         end if
+
+         do i = 1, npl
+            if (.not. ldust(i)) cycle
+            pl%ldiscard(i) = .true.
+            pl%status(i) = INACTIVE
+            call pl%info(i)%set_value(status="DISCARDED_DUST", discard_time=self%t, discard_rh=pl%rh(:,i), &
+                                      discard_vh=pl%vh(:,i))
+         end do
+         call pl%rearray(self, param)
+         ! The heliocentric velocities are the state between steps; the barycentric ones follow from them
+         call pl%vh2vb(self%cb)
+
+         if (param%lenergy) then
+            call self%get_energy_and_momentum(param)
+            id = self%get_ledger_id("dust_discard")
+            call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), dGM=-GM_discard)
+         end if
+      end select
+
+      self%lfield_current = .false.
+
+      return
+   end subroutine lipad_util_discard_dust_system
 
 
    elemental module subroutine lipad_util_kahan_add(sum, comp, x)
@@ -413,11 +613,13 @@ contains
       if (n < 0) return
 
       allocate(self%lipad_class(n))
+      allocate(self%drag_regime(n))
       allocate(self%mass_ps(n))
       allocate(self%mass_ps_comp(n))
       allocate(self%radius_ps(n))
 
       self%lipad_class(:) = LIPAD_CLASS_UNSET
+      self%drag_regime(:) = LIPAD_DRAG_SPLIT
       self%mass_ps(:) = 0.0_DP
       self%mass_ps_comp(:) = 0.0_DP
       self%radius_ps(:) = 0.0_DP
@@ -436,6 +638,7 @@ contains
          !! LIPAD massive body object
 
       if (allocated(self%lipad_class)) deallocate(self%lipad_class)
+      if (allocated(self%drag_regime)) deallocate(self%drag_regime)
       if (allocated(self%mass_ps)) deallocate(self%mass_ps)
       if (allocated(self%mass_ps_comp)) deallocate(self%mass_ps_comp)
       if (allocated(self%radius_ps)) deallocate(self%radius_ps)
@@ -463,6 +666,7 @@ contains
       select type(source)
       class is (lipad_pl)
          call util_append(self%lipad_class, source%lipad_class, lsource_mask=lsource_mask)
+         call util_append(self%drag_regime, source%drag_regime, lsource_mask=lsource_mask)
          call util_append(self%mass_ps, source%mass_ps, lsource_mask=lsource_mask)
          call util_append(self%mass_ps_comp, source%mass_ps_comp, lsource_mask=lsource_mask)
          call util_append(self%radius_ps, source%radius_ps, lsource_mask=lsource_mask)
@@ -494,6 +698,7 @@ contains
          select type(inserts)
          class is (lipad_pl)
             call util_fill(keeps%lipad_class, inserts%lipad_class, lfill_list)
+            call util_fill(keeps%drag_regime, inserts%drag_regime, lfill_list)
             call util_fill(keeps%mass_ps, inserts%mass_ps, lfill_list)
             call util_fill(keeps%mass_ps_comp, inserts%mass_ps_comp, lfill_list)
             call util_fill(keeps%radius_ps, inserts%radius_ps, lfill_list)
@@ -520,6 +725,7 @@ contains
          !! New size needed
 
       call util_resize(self%lipad_class, nnew)
+      call util_resize(self%drag_regime, nnew)
       call util_resize(self%mass_ps, nnew)
       call util_resize(self%mass_ps_comp, nnew)
       call util_resize(self%radius_ps, nnew)
@@ -589,6 +795,7 @@ contains
 
       associate(pl => self, npl => self%nbody)
          call util_sort_rearrange(pl%lipad_class, ind, npl)
+         call util_sort_rearrange(pl%drag_regime, ind, npl)
          call util_sort_rearrange(pl%mass_ps, ind, npl)
          call util_sort_rearrange(pl%mass_ps_comp, ind, npl)
          call util_sort_rearrange(pl%radius_ps, ind, npl)
@@ -673,7 +880,9 @@ contains
       class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
 
-      call self%symba_pl%rearray(nbody_system, param)
+      ! Called with self, not self%symba_pl: the spill and sort inside must dispatch to lipad_pl, or the LIPAD arrays 
+      ! would not follow the bodies they belong to
+      call swiftest_util_rearray_pl(self, nbody_system, param)
 
       select type(nbody_system)
       class is (lipad_nbody_system)
@@ -703,6 +912,7 @@ contains
          select type(discards)
          class is (lipad_pl)
             call util_spill(keeps%lipad_class, discards%lipad_class, lspill_list, ldestructive)
+            call util_spill(keeps%drag_regime, discards%drag_regime, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps, discards%mass_ps, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps_comp, discards%mass_ps_comp, lspill_list, ldestructive)
             call util_spill(keeps%radius_ps, discards%radius_ps, lspill_list, ldestructive)
@@ -865,9 +1075,10 @@ contains
       ! Internals
       integer(I4B) :: i, nunsized
 
-      call symba_util_setup_initialize_system(self, system_history, param)
+      ! The LIPAD parameters decide which ledger entries exist, and those are registered during the SyMBA initialization
       call self%lipad_param%read_param(param)
       call self%lipad_param%set_defaults(param)
+      call symba_util_setup_initialize_system(self, system_history, param)
 
       select type(pl => self%pl)
       class is (lipad_pl)

@@ -39,6 +39,13 @@ program verify_lipad_kernels
       subroutine set_dust(zs,fl)
          real(8) :: zs,fl
       end subroutine
+      subroutine set_gas(dg0,gp,zs,fl,ri,rf,td,tl0,dtl,dc)
+         real(8) :: dg0,gp,zs,fl,ri,rf,td,tl0,dtl,dc
+      end subroutine
+      subroutine a_drag1(iloop,time,msun,id,rpl,rsmall,x,y,z,vx,vy,vz,agasx,agasy,agasz)
+         integer :: iloop,id
+         real(8) :: time,msun,rpl,rsmall,x,y,z,vx,vy,vz,agasx,agasy,agasz
+      end subroutine
    end interface
    real(DP), parameter :: GMSUN = 4*PI**2      ! AU, yr, Msun units as in LIPAD
    real(DP), parameter :: DENS = 3.0_DP * 1.6832e6_DP * 4*PI**2  ! 3 g/cc in LIPAD's units (Msun/AU^3 * G)
@@ -52,6 +59,7 @@ program verify_lipad_kernels
    real(DP), parameter :: qlist(3) = [0.5_DP, 1.2_DP, 2.0_DP]
    real(DP) :: ks, u, ulo, uu, ecc, sma, rr, cdf_mc, cdf_k, ea, mm
    integer :: nfail, seed_size
+   real(DP) :: rh(3), vel(3), vg(3), acc_l(3), acc_s(3), dg0, gp, zs0, fl, tdec, tt, dc, zs, rho, cs, eta, fac, vk
    integer, allocatable :: seed(:)
 
    nfail = 0
@@ -171,6 +179,41 @@ program verify_lipad_kernels
    end do
    write(*,'(a,es10.3)') '6. orbit radial CDF vs quadrature over mean anomaly: max abs diff = ', maxabs
    call check(maxabs < 1e-4_DP)
+
+   ! 7. Gas drag acceleration: LIPAD's a_drag1 against the gas kernels assembled the way lipad_gas_drag_system does. 
+   ! LIPAD's units: AU, years, and densities times G (deng0 in Msun/AU^3 times 4 pi^2). The sound speed of dragcoef 
+   ! rounds sqrt(2 gamma) to 1.67, which is 0.2% from the value for gamma = 1.4. Since the drag coefficient jumps by up to
+   ! 80% at Mach 1, the kernels are given LIPAD's sound speed, and the operator's sound speed is checked against it 
+   ! separately
+   maxrel = 0
+   maxabs = 0
+   do k = 1, NTRIAL
+      call random_number(x)
+      dg0 = 1.4e-9_DP * 10**(-2 + 4*x(1)) * 1.6832e6_DP * GMSUN
+      gp = 2.0_DP + x(2); zs0 = 0.03_DP + 0.04_DP*x(3); fl = 1.0_DP + 0.3_DP*x(4)
+      tdec = 1e6_DP; tt = 1e6_DP*x(5); dc = 1.0_DP + 2*x(6)
+      call set_gas(dg0, gp, zs0, fl, 0.0_DP, 1e3_DP, tdec, -1.0_DP, 1.0_DP, dc)
+      po = 0.3_DP * 10**(2*x(7))
+      call random_number(x)
+      zs = lipad_kernel_gas_scale_height(zs0, po, 1.0_DP, fl)
+      rh = [po*cos(TWOPI*x(1)), po*sin(TWOPI*x(1)), zs*(4*x(2) - 2)]
+      vk = sqrt(GMSUN/norm2(rh))
+      vel = vk * [-rh(2)/po, rh(1)/po, 0.0_DP] + vk * 10**(-4 + 3.5_DP*x(3)) * [x(4)-0.5_DP, x(5)-0.5_DP, x(6)-0.5_DP]
+      rs = 10**(-12 + 8*x(7))         ! 15 cm to 15000 km
+      call a_drag1(1, tt, GMSUN, 2, rs, rs, rh(1), rh(2), rh(3), vel(1), vel(2), vel(3), acc_l(1), acc_l(2), acc_l(3))
+      fac = exp(-tt/tdec)
+      rho = fac * lipad_kernel_gas_density(dg0, po, rh(3), 1.0_DP, gp, zs)
+      cs = sqrt(0.5_DP * LIPAD_GAMMA_GAS * GMSUN / po) * zs / po        ! as in lipad_gas_drag_system
+      maxabs = max(maxabs, abs(cs / (PI * 1.67_DP * zs0 * po**(fl - 1.5_DP)) - 1))
+      cs = PI * 1.67_DP * zs0 * po**(fl - 1.5_DP)
+      eta = lipad_kernel_gas_eta(zs / (sqrt(2.0_DP) * po), 2*fl - 3.0_DP - gp)
+      vg = lipad_kernel_gas_velocity(rh, GMSUN, eta)
+      acc_s = -lipad_kernel_gas_drag_rate(norm2(vel - vg), rho, cs, 8.85e-15_DP/rho, rs, dc*1.6832e6_DP*GMSUN, &
+                                          LIPAD_GAMMA_GAS) * (vel - vg)
+      if (norm2(acc_l) > 0) maxrel = max(maxrel, norm2(acc_s - acc_l)/norm2(acc_l))
+   end do
+   write(*,'(a,es10.3,a,es10.3)') '7. a_drag1: max rel diff = ', maxrel, '; sound speed rel diff = ', maxabs
+   call check((maxrel < 3e-4_DP) .and. (maxabs < 3e-3_DP))
 
    if (nfail > 0) then
       write(*,'(i0,a)') nfail, ' comparison(s) FAILED'

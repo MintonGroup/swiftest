@@ -391,6 +391,38 @@ module lipad_kernels
             !! Aerodynamic drag coefficient
       end function lipad_kernel_gas_drag_coefficient
 
+      elemental module function lipad_kernel_gas_drag_rate(vrel, rho_g, cs, mfp, s, rho_p, gamma) result(rate)
+         implicit none
+         real(DP), intent(in) :: vrel
+            !! Speed of the body relative to the gas
+         real(DP), intent(in) :: rho_g
+            !! Gas density
+         real(DP), intent(in) :: cs
+            !! Adiabatic sound speed of the gas (sets the Mach number)
+         real(DP), intent(in) :: mfp
+            !! Mean free path of the gas molecules
+         real(DP), intent(in) :: s
+            !! Radius of the body
+         real(DP), intent(in) :: rho_p
+            !! Bulk density of the body
+         real(DP), intent(in) :: gamma
+            !! Adiabatic index of the gas
+         real(DP)             :: rate
+            !! Drag deceleration divided by the relative speed: the inverse stopping time
+      end function lipad_kernel_gas_drag_rate
+
+      pure module function lipad_kernel_gas_velocity(rh, GMcb, eta) result(vgas)
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: rh
+            !! Heliocentric position
+         real(DP),                  intent(in) :: GMcb
+            !! G * mass of the central body
+         real(DP),                  intent(in) :: eta
+            !! Pressure-support parameter of the gas at rh
+         real(DP), dimension(NDIM)             :: vgas
+            !! Heliocentric velocity of the gas at rh
+      end function lipad_kernel_gas_velocity
+
       elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
                                                                spower, ledge, ta, te, ti)
          implicit none

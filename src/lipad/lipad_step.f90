@@ -24,6 +24,9 @@ contains
       !! \( S(dt_{stat}/2) \, N(dt)^{n} \, S(dt_{stat}/2) \). The statistical operator sits outside the symplectic map, so
       !! dt_stat could later be made adaptive without affecting the SyMBA integration.
       !!
+      !! How gas drag is integrated for each body (lipad_gas_set_drag_regimes_system) is chosen when a block opens and kept
+      !! until it closes, so that a body in the statistical operator gets both of its half steps.
+      !!
       !! In LIPAD the statistical step is likewise an integer multiple of the N-body step (ndtrat), with drag and
       !! self-gravity kicks applied in half steps around it (Levison, Duncan & Thommes 2012, Section 2.1.1; main program of
       !! swift_lipadBC.f).
@@ -42,7 +45,11 @@ contains
 
       dt_stat = self%lipad_param%nstat_ratio * dt
 
-      if (self%istat_step == 0) call self%stat_step(param, t, 0.5_DP * dt_stat)
+      if (self%istat_step == 0) then
+         ! The drag regimes hold for the whole block, so that each body gets both half steps of the operator it is in
+         call self%set_drag_regimes(param, t)
+         call self%stat_step(param, t, 0.5_DP * dt_stat)
+      end if
 
       call symba_step_system(self, param, t, dt)
       self%lfield_current = .false.
@@ -62,16 +69,20 @@ contains
       !!
       !! Apply the statistical (sub-grid) operator over the interval dt.
       !!
-      !! The operator first brings the derived state up to date: body classes (which change after
-      !! collisions or discards in the N-body step), the orbital elements of tracers, and the disk field. The closing half step of one block and the opening
-      !! half step of the next act on the same state, so this refresh is skipped when nothing has changed since the last one
+      !! The operator first removes dust tracers if LIPAD_DUST = DISCARD (lipad_util_discard_dust_system). It then applies 
+      !! the smooth velocity operators, which need only the gas disk model and the body states:
+      !!
+      !! - aerodynamic gas drag on bodies whose stopping time is long compared to the statistical step 
+      !!   (lipad_gas_drag_system); shorter stopping times are handled in the N-body drift (lipad_gas_drift_pl)
+      !!
+      !! It then brings the derived state up to date: body classes (which change after collisions or discards in the N-body
+      !! step), the orbital elements of tracers, and the disk field. The closing half step of one block and the opening half
+      !! step of the next act on the same state, so this refresh is skipped when nothing has changed since the last one
       !! (lfield_current).
       !!
-      !! Prototype limitation: no physical operators are applied yet, so a SyMBA-LIPAD run currently evolves exactly like
-      !! SyMBA. The planned sequence for each interval is
+      !! Prototype limitation: gas drag is the only physical operator so far. The planned sequence for each interval is
       !!
-      !! 1. smooth velocity operators (gas drag, tracer self-gravity, dynamical friction), applied symmetrically as half
-      !!    kicks;
+      !! 1. smooth velocity operators (gas drag, Type I damping, tracer self-gravity, dynamical friction);
       !! 2. discrete Monte Carlo events (collisional damping, growth and fragmentation, viscous stirring), sampled in a
       !!    gather phase against a read-only snapshot of the disk field and applied in a separate phase, with deviates from
       !!    a counter-based generator keyed on (body id, step, event) so that results do not depend on thread count;
@@ -94,6 +105,9 @@ contains
          !! Time interval covered by this application of the statistical operator
 
       if (dt <= 0.0_DP) return
+
+      if (self%lipad_param%ldust_discard) call self%discard_dust(param)
+      call self%gas_drag(param, t, dt)
 
       select type(pl => self%pl)
       class is (lipad_pl)

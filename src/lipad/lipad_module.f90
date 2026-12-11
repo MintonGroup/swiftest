@@ -58,6 +58,13 @@ module lipad
    integer(I4B), parameter :: LIPAD_CLASS_DUST       = 4
       !! Dust tracer: planetesimals below the smallest fragment size
 
+   integer(I4B), parameter :: LIPAD_DRAG_SPLIT       = 0
+      !! Gas drag acts in the statistical step: the stopping time is long compared to the statistical step
+   integer(I4B), parameter :: LIPAD_DRAG_SUBCYCLE    = 1
+      !! Gas drag acts inside the N-body drift, on substeps shorter than the stopping time
+   integer(I4B), parameter :: LIPAD_DRAG_TERMINAL    = 2
+      !! The body moves with the gas at its terminal drift velocity instead of on a Kepler orbit
+
    !> Run configuration specific to LIPAD. All values are in the simulation's system of units once set_defaults is called.
    type :: lipad_parameters
       real(DP)     :: GMEMBRYO             = -1.0_DP
@@ -103,11 +110,46 @@ module lipad
          !! Include dynamical friction on tracers and sub-embryos
       logical      :: lfragmentation       = .true.
          !! Include collisional growth and fragmentation of tracer planetesimals
+      real(DP)     :: gas_density0         = 0.0_DP
+         !! Midplane gas density at gas_r_ref (LIPAD's deng0s). Zero or less means there is no gas disk
+      real(DP)     :: gas_density_index    = 2.75_DP
+         !! Power-law index of the midplane gas density, rho ~ r**(-gas_density_index) (LIPAD's gpower; 2.75 for Hayashi)
+      real(DP)     :: gas_scale_height0    = -1.0_DP
+         !! Gas scale height at gas_r_ref, in the convention rho ~ exp(-z**2 / zs**2) (LIPAD's zscale1)
+      real(DP)     :: gas_flare            = 1.25_DP
+         !! Flaring index of the gas scale height, zs ~ r**gas_flare (LIPAD's flarpow; 1.25 for Hayashi)
+      real(DP)     :: gas_r_ref            = -1.0_DP
+         !! Reference radius of the gas density and scale height power laws (1 AU in LIPAD)
+      real(DP)     :: gas_rin              = 0.0_DP
+         !! Inner edge of the gas disk (LIPAD's rgi)
+      real(DP)     :: gas_rout             = huge(1.0_DP)
+         !! Outer edge of the gas disk (LIPAD's rgf)
+      real(DP)     :: gas_tdecay           = -1.0_DP
+         !! e-folding time of the gas density (LIPAD's tgdecay). Zero or less means the gas does not decay
+      real(DP)     :: gas_t_shutoff        = -1.0_DP
+         !! Time at which a linear ramp of the gas density down to zero begins (LIPAD's tglinear0). Less than zero means 
+         !! none
+      real(DP)     :: gas_dt_shutoff       = -1.0_DP
+         !! Duration of the linear ramp down of the gas density (LIPAD's dtglinear)
+      real(DP)     :: gas_gamma            = LIPAD_GAMMA_GAS
+         !! Adiabatic index of the gas
+      real(DP)     :: gas_mfp_coef         = -1.0_DP
+         !! Gas mean free path times gas density, mu m_H / sigma_mol (set internally)
+      logical      :: lgas_drag            = .true.
+         !! Include aerodynamic gas drag (only when there is a gas disk)
+      real(DP)     :: drag_ts_split        = 10.0_DP
+         !! Bodies whose stopping time is at least this many statistical steps feel drag in the statistical step
+      real(DP)     :: drag_ts_terminal     = 0.03_DP
+         !! Bodies whose stopping time is less than this many N-body steps move at their terminal velocity
+      logical      :: ldust_discard        = .false.
+         !! Discard dust tracers, as LIPAD's production runs do, instead of following them (LIPAD_DUST = DISCARD)
    contains
       procedure :: read_param   => lipad_util_read_param
          !! Reads the LIPAD_* keys of the parameter file
       procedure :: set_defaults => lipad_util_set_defaults_param
          !! Fills unset values with physical defaults converted to the simulation's units
+      procedure :: gas_factor   => lipad_util_gas_factor_param
+         !! Factor by which the gas density has decayed at a given time
    end type lipad_parameters
 
 
@@ -124,11 +166,16 @@ module lipad
          !! precision
       real(DP),     dimension(:), allocatable :: radius_ps
          !! Radius of one constituent planetesimal (units DU), derived from mass_ps and density
+      integer(I4B), dimension(:), allocatable :: drag_regime
+         !! How gas drag is integrated for each body (LIPAD_DRAG_SPLIT, LIPAD_DRAG_SUBCYCLE, or LIPAD_DRAG_TERMINAL), set at 
+         !! each statistical step from the body's stopping time
       real(DP)                                :: GMEMBRYO = 0.0_DP
          !! G*mass threshold for a full embryo, copied from lipad_parameters at initialization. Bodies between GMTINY and 
          !! GMEMBRYO are sub-embryos, which do not interact gravitationally with tracers. The default of zero makes every 
          !! body above GMTINY a full embryo, which gives the same forces as plain SyMBA
    contains
+      procedure :: drift             => lipad_gas_drift_pl
+         !! Kepler drift, with gas drag for bodies whose stopping time is shorter than the statistical step
       procedure :: accel_int         => lipad_kick_getacch_int_pl
          !! Direct pairwise accelerations, skipping sub-embryo-tracer and tracer-tracer pairs
       procedure :: get_nembryo       => lipad_kick_get_nembryo
@@ -262,6 +309,14 @@ module lipad
          !! Advance the LIPAD nbody system forward in time by one N-body step, applying the statistical operator as needed
       procedure :: stat_step  => lipad_step_statistical_system
          !! Apply the statistical (sub-grid) operator over a time interval
+      procedure :: gas_drag   => lipad_gas_drag_system
+         !! Apply aerodynamic gas drag over a time interval and book its work in the energy ledger
+      procedure :: set_drag_regimes => lipad_gas_set_drag_regimes_system
+         !! Chooses how gas drag is integrated for each body from its stopping time
+      procedure :: discard_dust => lipad_util_discard_dust_system
+         !! Removes dust tracers (LIPAD_DUST = DISCARD) and books what they carried in the energy ledger
+      procedure :: register_ledger_entries => lipad_util_register_ledger_entries_system
+         !! Registers the ledger entries of a SyMBA run plus those of the active LIPAD processes
    end type lipad_nbody_system
 
 
@@ -299,6 +354,66 @@ module lipad
          class(swiftest_parameters), intent(in)    :: param
             !! Current run configuration parameters (holds the LIPAD_* keys of the parameter file)
       end subroutine lipad_util_read_param
+
+      pure module function lipad_util_gas_factor_param(self, t) result(fac)
+         implicit none
+         class(lipad_parameters), intent(in) :: self
+            !! LIPAD parameters
+         real(DP),                intent(in) :: t
+            !! Simulation time
+         real(DP)                            :: fac
+            !! Gas density at time t relative to its initial value
+      end function lipad_util_gas_factor_param
+
+      module subroutine lipad_util_register_ledger_entries_system(self, param)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine lipad_util_register_ledger_entries_system
+
+      module subroutine lipad_gas_set_drag_regimes_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_gas_set_drag_regimes_system
+
+      module subroutine lipad_gas_drift_pl(self, nbody_system, param, dt)
+         implicit none
+         class(lipad_pl),              intent(inout) :: self
+            !! LIPAD massive body object
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+      end subroutine lipad_gas_drift_pl
+
+      module subroutine lipad_util_discard_dust_system(self, param)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine lipad_util_discard_dust_system
+
+      module subroutine lipad_gas_drag_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval over which drag acts
+      end subroutine lipad_gas_drag_system
 
       pure module function lipad_util_nextra_state_pl(self) result(n)
          implicit none

@@ -41,3 +41,36 @@ c     Scripted / random uniform generator replacing LIPAD's Mersenne Twister
       flarpow = fl
       return
       end
+c     Sets the whole gas disk common block
+      subroutine set_gas(dg0,gp,zs,fl,ri,rf,td,tl0,dtl,dc)
+      real*8 dg0,gp,zs,fl,ri,rf,td,tl0,dtl,dc
+      real*8 deng0s,gpower,zscale1,rgi,rgf,tgdecay
+      real*8 deng0,dcometcgs,dcomet,flarpow
+      real*8 tglinear0,dtglinear
+      common/c_dust/deng0s,gpower,zscale1,rgi,rgf,tgdecay,
+     &    deng0,dcometcgs,dcomet,flarpow,tglinear0,dtglinear
+      deng0 = dg0
+      gpower = gp
+      zscale1 = zs
+      flarpow = fl
+      rgi = ri
+      rgf = rf
+      tgdecay = td
+      tglinear0 = tl0
+      dtglinear = dtl
+      dcometcgs = dc
+      return
+      end
+c     No gaps in the gas disk
+      logical function gaps_test(id,po)
+      integer id
+      real*8 po
+      gaps_test = .false.
+      return
+      end
+      real*8 function gaps_replu(id,po)
+      integer id
+      real*8 po
+      gaps_replu = 1.0d0
+      return
+      end

@@ -1,0 +1,689 @@
+! Copyright 2026 - The Minton Group at Purdue University
+! This file is part of Swiftest.
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
+
+submodule(lipad) s_lipad_gas
+   !! author: David A. Minton
+   !!
+   !! Operators that couple the bodies of a LIPAD run to the nebular gas disk.
+   !!
+   !! The gas disk is the power-law nebula of Hayashi et al. (1985) used by LIPAD (Levison, Duncan & Thommes 2012,
+   !! Section 2.4): the midplane density falls off as \( r^{-\alpha} \), the vertical profile is \( \exp(-z^2/z_s^2) \) with
+   !! a flared scale height \( z_s \propto r^f \), the gas is isothermal in z with a sound speed set by z_s, and it orbits
+   !! at \( v_K (1 - \eta) \) because of its pressure support. Its density decays in time on an e-folding time, optionally
+   !! followed by a linear ramp down to zero.
+   !!
+   !! Gas drag is integrated in one of three ways, chosen for each body at each statistical step from its stopping time
+   !! t_s (lipad_gas_set_drag_regimes_system):
+   !!
+   !! 1. t_s of at least LIPAD_DRAG_TS_SPLIT statistical steps: drag acts in the statistical step, outside the symplectic
+   !!    N-body map (lipad_gas_drag_system). This covers planetesimals in most runs.
+   !! 2. Shorter t_s: drag acts inside the Kepler drift of the N-body step, which is split into substeps of at most an 
+   !!    eighth of a stopping time with drag applied between them (lipad_gas_drift_pl). LIPAD does the same in 
+   !!    drift_one_drag. The number of substeps per step is at most 8 / LIPAD_DRAG_TS_TERMINAL.
+   !! 3. t_s below LIPAD_DRAG_TS_TERMINAL N-body steps: the body no longer follows a Kepler orbit but moves with the gas
+   !!    at its terminal drift velocity (lipad_gas_drift_pl). Substeps would then be too many.
+   !!
+   !! Splitting drag from the orbital motion over a step longer than t_s would reset a body to the gas velocity each
+   !! step and let it fall freely in between, so that it drifts inward and settles at rates set by the step rather than
+   !! by t_s. Regimes 2 and 3 avoid this.
+   !!
+   !! The default thresholds were chosen by comparing single tracers of 30 microns to 15 m, in a gas disk ten times
+   !! denser than the Hayashi nebula, against accurate integrations of gravity plus drag: with dt = 0.01 y and three
+   !! N-body steps per statistical step, the semimajor axis after 10 y is within 4e-5 AU in every regime. The terminal 
+   !! velocity approximation is first order in the Stokes number, so it is not used above Omega t_s ~ 0.003 (at 1 AU).
+   !!
+   !! References:
+   !!
+   !!    Nakagawa, Y., Sekiya, M., Hayashi, C., 1986. Settling and growth of dust particles in a laminar phase of a
+   !!       low-mass solar nebula. Icarus 67, 375-390.
+   !!
+   !!    Youdin, A.N., Goodman, J., 2005. Streaming instabilities in protoplanetary disks. ApJ 620, 459-469.
+   !!
+   !!    Laibe, G., Price, D.J., 2014. Dusty gas with one fluid. MNRAS 440, 2136-2146.
+   !!
+   !! Adapted from LIPAD routines a_drag1, dragcoef, and drift_one_drag (Levison, Duncan & Thommes 2012; swift_lipadBC.f).
+   use swiftest
+contains
+
+   pure subroutine gas_local(gas, GMcb, fac, rh, rho_g, cs, mfp, vgas, ok)
+      !! Local state of the gas at a heliocentric position. ok is false outside the gas disk or where it has no gas.
+      type(lipad_parameters),    intent(in)  :: gas
+         !! LIPAD parameters, which hold the gas disk model
+      real(DP),                  intent(in)  :: GMcb
+         !! G * mass of the central body
+      real(DP),                  intent(in)  :: fac
+         !! Gas density relative to its initial value
+      real(DP), dimension(NDIM), intent(in)  :: rh
+         !! Heliocentric position
+      real(DP),                  intent(out) :: rho_g
+         !! Gas density
+      real(DP),                  intent(out) :: cs
+         !! Adiabatic sound speed
+      real(DP),                  intent(out) :: mfp
+         !! Mean free path of the gas molecules
+      real(DP), dimension(NDIM), intent(out) :: vgas
+         !! Heliocentric velocity of the gas
+      logical,                   intent(out) :: ok
+         !! True if there is gas at rh
+      real(DP) :: rcyl, zs, eta
+
+      ok = .false.
+      rho_g = 0.0_DP; cs = 0.0_DP; mfp = 0.0_DP; vgas(:) = 0.0_DP
+      rcyl = sqrt(rh(1)**2 + rh(2)**2)
+      if ((rcyl < gas%gas_rin) .or. (rcyl > gas%gas_rout) .or. (rcyl <= 0.0_DP)) return
+      zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, rcyl, gas%gas_r_ref, gas%gas_flare)
+      rho_g = fac * lipad_kernel_gas_density(gas%gas_density0, rcyl, rh(3), gas%gas_r_ref, gas%gas_density_index, zs)
+      if (rho_g <= 0.0_DP) return
+
+      ! Isothermal sound speed zs * Omega / sqrt(2) in the exp(-z**2/zs**2) convention; the Mach number uses the
+      ! adiabatic sound speed, as LIPAD's dragcoef does
+      cs = sqrt(0.5_DP * gas%gas_gamma * GMcb / rcyl) * zs / rcyl
+      ! Pressure support of an isothermal disk with T ~ r**(2 f - 3), so that P ~ r**(2 f - 3 - alpha)
+      eta = lipad_kernel_gas_eta(zs / (sqrt(2.0_DP) * rcyl), 2 * gas%gas_flare - 3.0_DP - gas%gas_density_index)
+      vgas(:) = lipad_kernel_gas_velocity(rh, GMcb, eta)
+      mfp = gas%gas_mfp_coef / rho_g
+      ok = .true.
+
+      return
+   end subroutine gas_local
+
+
+   pure subroutine body_size(pl, i, s, rho_p, ok)
+      !! Radius and bulk density of what feels the drag: one planetesimal of a tracer, or the whole body otherwise
+      class(lipad_pl), intent(in)  :: pl
+         !! LIPAD massive body object
+      integer(I4B),    intent(in)  :: i
+         !! Index of the body
+      real(DP),        intent(out) :: s
+         !! Radius
+      real(DP),        intent(out) :: rho_p
+         !! Bulk density
+      logical,         intent(out) :: ok
+         !! True if the body has a size
+      real(DP) :: mps
+
+      select case(pl%lipad_class(i))
+      case(LIPAD_CLASS_TRACER, LIPAD_CLASS_DUST)
+         s = pl%radius_ps(i)
+         mps = pl%mass_ps(i) - pl%mass_ps_comp(i)
+      case default
+         s = pl%radius(i)
+         mps = pl%mass(i)
+      end select
+      ok = (s > 0.0_DP) .and. (mps > 0.0_DP)
+      rho_p = 0.0_DP
+      if (ok) rho_p = 3 * mps / (4 * PI * s**3)
+
+      return
+   end subroutine body_size
+
+
+   pure function relax_factor(gas, rho_g, cs, mfp, s, rho_p, umag0, dt) result(f)
+      !! Factor by which drag reduces the speed umag0 of a body relative to the gas over dt, with the gas state fixed.
+      !! Integrates \( du/dt = -u / t_s(u) \) on substeps no longer than the stopping time with the update
+      !! \( u \leftarrow u \exp(-h / t_s(u_{1/2})) \), where \( u_{1/2} = u \exp(-h / 2 t_s(u)) \) estimates u at the
+      !! middle of the substep: second-order accurate, exact for constant t_s, and stable and monotone for any t_s.
+      type(lipad_parameters), intent(in) :: gas
+         !! LIPAD parameters, which hold the gas disk model
+      real(DP),               intent(in) :: rho_g, cs, mfp
+         !! Gas density, sound speed, and mean free path
+      real(DP),               intent(in) :: s, rho_p
+         !! Radius and bulk density of the body
+      real(DP),               intent(in) :: umag0
+         !! Initial speed relative to the gas
+      real(DP),               intent(in) :: dt
+         !! Time interval
+      real(DP)                           :: f
+         !! Final over initial relative speed
+      integer(I4B), parameter :: NSUB_MAX = 64
+         !! Largest number of substeps: beyond it, the stopping time is so short that the body ends at the gas velocity
+      real(DP) :: umag, rate, h, tleft
+
+      f = 1.0_DP
+      if ((umag0 <= 0.0_DP) .or. (dt <= 0.0_DP)) return
+      umag = umag0
+      tleft = dt
+      do while (tleft > 0.0_DP)
+         rate = lipad_kernel_gas_drag_rate(umag, rho_g, cs, mfp, s, rho_p, gas%gas_gamma)
+         if (rate <= 0.0_DP) exit
+         h = min(tleft, max(1.0_DP / rate, dt / NSUB_MAX))
+         rate = lipad_kernel_gas_drag_rate(umag * exp(-0.5_DP * rate * h), rho_g, cs, mfp, s, rho_p, gas%gas_gamma)
+         umag = umag * exp(-rate * h)
+         tleft = tleft - h
+      end do
+      f = umag / umag0
+
+      return
+   end function relax_factor
+
+
+   module subroutine lipad_gas_set_drag_regimes_system(self, param, t)
+      !! author: David A. Minton
+      !!
+      !! Chooses how gas drag is integrated for each body over the next statistical step, from its stopping time t_s at
+      !! its current speed relative to the gas (see the description of this submodule):
+      !!
+      !! - LIPAD_DRAG_SPLIT if t_s is at least LIPAD_DRAG_TS_SPLIT statistical steps, and for all embryos and sub-embryos;
+      !! - LIPAD_DRAG_TERMINAL if t_s is below LIPAD_DRAG_TS_TERMINAL N-body steps and the Stokes number Omega t_s is
+      !!   below 0.1, where the terminal velocity approximation holds;
+      !! - LIPAD_DRAG_SUBCYCLE otherwise.
+      !!
+      !! Bodies where there is no gas use LIPAD_DRAG_SPLIT, which then does nothing.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      ! Internals
+      real(DP), parameter :: STOKES_TERMINAL_MAX = 0.1_DP
+         !! Largest Stokes number for the terminal velocity approximation
+      integer(I4B) :: i, npl
+      real(DP) :: fac, GMcb, dt_stat, rho_g, cs, mfp, s, rho_p, rate, ts, omega
+      real(DP), dimension(NDIM) :: vgas
+      logical :: lgas, lsize
+      type(lipad_parameters) :: gas
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         pl%drag_regime(1:npl) = LIPAD_DRAG_SPLIT
+         if (.not. self%lipad_param%lgas_drag) return
+         fac = self%lipad_param%gas_factor(t)
+         if (fac <= 0.0_DP) return
+
+         gas = self%lipad_param
+         GMcb = self%cb%Gmass
+         dt_stat = gas%nstat_ratio * param%dt
+         !$omp parallel do default(shared) schedule(static) &
+         !$omp private(i, rho_g, cs, mfp, vgas, lgas, s, rho_p, lsize, rate, ts, omega)
+         do i = 1, npl
+            if (pl%status(i) == INACTIVE) cycle
+            if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
+            call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, lgas)
+            if (.not. lgas) cycle
+            call body_size(pl, i, s, rho_p, lsize)
+            if (.not. lsize) cycle
+            rate = lipad_kernel_gas_drag_rate(norm2(pl%vh(:, i) - vgas(:)), rho_g, cs, mfp, s, rho_p, gas%gas_gamma)
+            if (rate <= 0.0_DP) cycle
+            ts = 1.0_DP / rate
+            omega = sqrt(GMcb / norm2(pl%rh(:, i))**3)
+            if (ts >= gas%drag_ts_split * dt_stat) then
+               pl%drag_regime(i) = LIPAD_DRAG_SPLIT
+            else if ((ts < gas%drag_ts_terminal * param%dt) .and. (omega * ts < STOKES_TERMINAL_MAX)) then
+               pl%drag_regime(i) = LIPAD_DRAG_TERMINAL
+            else
+               pl%drag_regime(i) = LIPAD_DRAG_SUBCYCLE
+            end if
+         end do
+         !$omp end parallel do
+      end select
+
+      return
+   end subroutine lipad_gas_set_drag_regimes_system
+
+
+   module subroutine lipad_gas_drag_system(self, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Applies aerodynamic gas drag over the interval dt to the bodies whose stopping time is long compared to the
+      !! statistical step (drag_regime = LIPAD_DRAG_SPLIT), and books the work done and torque applied by the drag in the
+      !! "gas_drag" entry of the energy ledger. Bodies with shorter stopping times feel drag in lipad_gas_drift_pl.
+      !!
+      !! Tracers and dust feel the drag of one of their planetesimals (radius radius_ps and mass mass_ps), so the
+      !! drag deceleration of a tracer does not depend on how many planetesimals it stands for. Embryos and sub-embryos feel
+      !! the drag of their own radius and mass, which is tiny.
+      !!
+      !! Positions do not change in this operator, so the gas velocity and density at each body are fixed and the drag
+      !! only relaxes the body's velocity relative to the gas, \( \mathbf{u} = \mathbf{v} - \mathbf{v}_g \), along a fixed
+      !! direction (see relax_factor).
+      !!
+      !! The change in velocity is a heliocentric one. The barycentric velocities are recomputed from it, and the ledger
+      !! gets the exact change in kinetic energy and angular momentum of the system that this causes (the central body
+      !! takes up the momentum change of the bodies).
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      real(DP),                   intent(in)    :: dt
+         !! Time interval over which drag acts
+      ! Internals
+      integer(I4B) :: i, npl, id
+      real(DP) :: fac, GMcb, GMtot, dE, rho_g, cs, mfp, s, rho_p, umag
+      real(DP), dimension(NDIM) :: wmid, c, dL, vgas, u
+      real(DP), dimension(:,:), allocatable :: dv
+      logical, dimension(:), allocatable :: lkicked
+      logical :: lgas, lsize
+      type(lipad_parameters) :: gas
+
+      if (dt <= 0.0_DP) return
+      if (.not. self%lipad_param%lgas_drag) return
+      fac = self%lipad_param%gas_factor(t)
+      if (fac <= 0.0_DP) return
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         allocate(dv(NDIM, npl), lkicked(npl))
+
+         gas = self%lipad_param
+         GMcb = self%cb%Gmass
+         !$omp parallel do default(shared) schedule(static) &
+         !$omp private(i, rho_g, cs, mfp, vgas, lgas, s, rho_p, lsize, u, umag)
+         do i = 1, npl
+            dv(:, i) = 0.0_DP
+            lkicked(i) = .false.
+            if (pl%status(i) == INACTIVE) cycle
+            if (pl%drag_regime(i) /= LIPAD_DRAG_SPLIT) cycle
+            call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, lgas)
+            if (.not. lgas) cycle
+            call body_size(pl, i, s, rho_p, lsize)
+            if (.not. lsize) cycle
+            u(:) = pl%vh(:, i) - vgas(:)
+            umag = norm2(u)
+            dv(:, i) = (relax_factor(gas, rho_g, cs, mfp, s, rho_p, umag, dt) - 1.0_DP) * u(:)
+            lkicked(i) = any(abs(dv(:, i)) > 0.0_DP)
+         end do
+         !$omp end parallel do
+
+         if (.not. any(lkicked(1:npl))) return
+
+         ! Exact change in the system kinetic energy and angular momentum (see swiftest_util_book_ledger_kick_system, for
+         ! heliocentric velocities). The sums are done serially so they do not depend on the number of threads
+         if (param%lenergy) then
+            GMtot = GMcb
+            wmid(:) = 0.0_DP
+            c(:) = 0.0_DP
+            do i = 1, npl
+               if (pl%status(i) == INACTIVE) cycle
+               GMtot = GMtot + pl%Gmass(i)
+               wmid(:) = wmid(:) + pl%Gmass(i) * (pl%vh(:, i) + 0.5_DP * dv(:, i))
+               c(:) = c(:) + pl%Gmass(i) * pl%rh(:, i)
+            end do
+            wmid(:) = wmid(:) / GMtot
+            c(:) = c(:) / GMtot
+            dE = 0.0_DP
+            dL(:) = 0.0_DP
+            do i = 1, npl
+               if (.not. lkicked(i)) cycle
+               dE = dE + pl%mass(i) * dot_product(pl%vh(:, i) + 0.5_DP * dv(:, i) - wmid(:), dv(:, i))
+               dL(:) = dL(:) + pl%mass(i) * ((pl%rh(:, i) - c(:)) .cross. dv(:, i))
+            end do
+            id = self%get_ledger_id("gas_drag")
+            call self%book_ledger(id, dE=dE, dL=dL)
+         end if
+
+         do i = 1, npl
+            if (lkicked(i)) pl%vh(:, i) = pl%vh(:, i) + dv(:, i)
+         end do
+         call pl%vh2vb(self%cb)
+      end select
+
+      ! The tracer orbits have changed
+      self%lfield_current = .false.
+
+      return
+   end subroutine lipad_gas_drag_system
+
+
+   pure subroutine drift_subcycle(pl, gas, GMcb, fac, vbcb, i, dt, r, v, dE, dL, iflag)
+      !! Kepler drift of body i over dt (democratic heliocentric: heliocentric position, barycentric velocity) in substeps
+      !! of at most an eighth of a stopping time, with drag for half a substep on either side of each
+      class(lipad_pl),           intent(in)  :: pl
+         !! LIPAD massive body object
+      type(lipad_parameters),    intent(in)  :: gas
+         !! LIPAD parameters, which hold the gas disk model
+      real(DP),                  intent(in)  :: GMcb, fac, dt
+         !! G * mass of the central body, gas density factor, and stepsize
+      real(DP), dimension(NDIM), intent(in)  :: vbcb
+         !! Barycentric velocity of the central body
+      integer(I4B),              intent(in)  :: i
+         !! Index of the body
+      real(DP), dimension(NDIM), intent(out) :: r, v
+         !! Position and barycentric velocity after the drift
+      real(DP),                  intent(out) :: dE
+         !! Work done by the drag
+      real(DP), dimension(NDIM), intent(out) :: dL
+         !! Torque times time applied by the drag
+      integer(I4B),              intent(out) :: iflag
+         !! Nonzero if the Kepler drift failed
+      integer(I4B), parameter :: NSUB_MAX = 1000
+         !! Most substeps per drift. The regime is chosen once per statistical step, so this guards against a body whose
+         !! stopping time has since become much shorter
+      integer(I4B), parameter :: NSUB_PER_TS = 8
+         !! Substeps per stopping time
+      integer(I4B) :: k, nsub
+      real(DP) :: rho_g, cs, mfp, s, rho_p, rate, h
+      real(DP), dimension(NDIM) :: vgas
+      logical :: lgas, lsize
+
+      r(:) = pl%rh(:, i)
+      v(:) = pl%vb(:, i)
+      dE = 0.0_DP
+      dL(:) = 0.0_DP
+      iflag = 0
+      nsub = 1
+      call body_size(pl, i, s, rho_p, lsize)
+      call gas_local(gas, GMcb, fac, r, rho_g, cs, mfp, vgas, lgas)
+      if (lsize .and. lgas) then
+         rate = lipad_kernel_gas_drag_rate(norm2(v - vbcb - vgas), rho_g, cs, mfp, s, rho_p, gas%gas_gamma)
+         if (rate > 0.0_DP) nsub = min(NSUB_MAX, max(1, ceiling(NSUB_PER_TS * dt * rate)))
+      end if
+      h = dt / nsub
+      do k = 1, nsub
+         if (lsize) call drag_kick(pl%mass(i), gas, GMcb, fac, vbcb, s, rho_p, r, 0.5_DP * h, v, dE, dL)
+         call swiftest_drift_one(GMcb, r(1), r(2), r(3), v(1), v(2), v(3), h, iflag)
+         if (iflag /= 0) return
+         if (lsize) call drag_kick(pl%mass(i), gas, GMcb, fac, vbcb, s, rho_p, r, 0.5_DP * h, v, dE, dL)
+      end do
+
+      return
+   end subroutine drift_subcycle
+
+
+   pure subroutine drag_kick(mass, gas, GMcb, fac, vbcb, s, rho_p, r, dt, v, dE, dL)
+      !! Drag on a body over dt at a fixed position, adding its work and torque to dE and dL
+      real(DP),                  intent(in)    :: mass
+         !! Mass of the body
+      type(lipad_parameters),    intent(in)    :: gas
+         !! LIPAD parameters, which hold the gas disk model
+      real(DP),                  intent(in)    :: GMcb, fac
+         !! G * mass of the central body and gas density factor
+      real(DP), dimension(NDIM), intent(in)    :: vbcb
+         !! Barycentric velocity of the central body
+      real(DP),                  intent(in)    :: s, rho_p
+         !! Radius and bulk density of what feels the drag
+      real(DP), dimension(NDIM), intent(in)    :: r
+         !! Heliocentric position
+      real(DP),                  intent(in)    :: dt
+         !! Time interval
+      real(DP), dimension(NDIM), intent(inout) :: v
+         !! Barycentric velocity
+      real(DP),                  intent(inout) :: dE
+         !! Accumulated work
+      real(DP), dimension(NDIM), intent(inout) :: dL
+         !! Accumulated torque times time
+      real(DP), dimension(NDIM) :: u, dv, vgas
+      real(DP) :: rho_g, cs, mfp
+      logical :: lgas
+
+      call gas_local(gas, GMcb, fac, r, rho_g, cs, mfp, vgas, lgas)
+      if (.not. lgas) return
+      u(:) = v(:) - vbcb(:) - vgas(:)
+      dv(:) = (relax_factor(gas, rho_g, cs, mfp, s, rho_p, norm2(u), dt) - 1.0_DP) * u(:)
+      ! Exact kinetic energy change including the central body's share (see swiftest_util_book_ledger_kick_system)
+      dE = dE + mass * dot_product(v(:) + 0.5_DP * dv(:) - vbcb(:), dv(:))
+      dL(:) = dL(:) + mass * (r(:) .cross. dv(:))
+      v(:) = v(:) + dv(:)
+
+      return
+   end subroutine drag_kick
+
+
+   pure subroutine drift_terminal(pl, gas, GMcb, fac, vbcb, jemb, i, dt, r1, v1, dE, dL, iflag)
+      !! Moves body i over dt with the gas plus its terminal velocity relative to the gas (see lipad_gas_drift_pl)
+      class(lipad_pl),            intent(in)  :: pl
+         !! LIPAD massive body object
+      type(lipad_parameters),     intent(in)  :: gas
+         !! LIPAD parameters, which hold the gas disk model
+      real(DP),                   intent(in)  :: GMcb, fac, dt
+         !! G * mass of the central body, gas density factor, and stepsize
+      real(DP), dimension(NDIM),  intent(in)  :: vbcb
+         !! Barycentric velocity of the central body
+      integer(I4B), dimension(:), intent(in)  :: jemb
+         !! Indices of the bodies that interact with tracers
+      integer(I4B),               intent(in)  :: i
+         !! Index of the body
+      real(DP), dimension(NDIM),  intent(out) :: r1, v1
+         !! Position and barycentric velocity after the drift
+      real(DP),                   intent(out) :: dE
+         !! Change in the system energy
+      real(DP), dimension(NDIM),  intent(out) :: dL
+         !! Change in the system angular momentum
+      integer(I4B),               intent(out) :: iflag
+         !! Nonzero if a Kepler drift (used where there is no gas) failed
+      real(DP), dimension(NDIM) :: r0, v0, rhalf, vg, u, rate0, rateh, rate1
+      real(DP) :: s, rho_p, rc, phi, z
+      integer(I4B) :: k
+      logical :: lsize, lok
+
+      r0(:) = pl%rh(:, i)
+      v0(:) = pl%vb(:, i)
+      r1(:) = r0(:)
+      v1(:) = v0(:)
+      dE = 0.0_DP
+      dL(:) = 0.0_DP
+      iflag = 0
+
+      lok = .false.
+      call body_size(pl, i, s, rho_p, lsize)
+      if (lsize) call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, r0, rate0, vg, u, lok)
+      if (.not. lok) then
+         ! No gas here: an ordinary Kepler drift
+         call swiftest_drift_one(GMcb, r1(1), r1(2), r1(3), v1(1), v1(2), v1(3), dt, iflag)
+         return
+      end if
+
+      ! Midpoint method in cylindrical coordinates (R, phi, z), with rates (dR/dt, dphi/dt, dz/dt)
+      rc = sqrt(r0(1)**2 + r0(2)**2)
+      phi = atan2(r0(2), r0(1))
+      z = r0(3)
+      rhalf = cartesian(rc + 0.5_DP * dt * rate0(1), phi + 0.5_DP * dt * rate0(2), z + 0.5_DP * dt * rate0(3))
+      call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, rhalf, rateh, vg, u, lok)
+      if (.not. lok) rateh(:) = rate0(:)
+      r1 = cartesian(rc + dt * rateh(1), phi + dt * rateh(2), z + dt * rateh(3))
+      call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, r1, rate1, vg, u, lok)
+      ! A body that has just left the gas disk keeps the velocity it had at the midpoint
+      if (.not. lok) call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, rhalf, rateh, vg, u, lok)
+      v1(:) = vg(:) + u(:) + vbcb(:)
+
+      ! Change in the system energy: kinetic (with the central body's share, see swiftest_util_book_ledger_kick_system),
+      ! and potential with the central body and the embryos
+      dE = pl%mass(i) * dot_product(0.5_DP * (v0(:) + v1(:)) - vbcb(:), v1(:) - v0(:)) &
+           - GMcb * pl%mass(i) * (1.0_DP / norm2(r1) - 1.0_DP / norm2(r0))
+      do k = 1, size(jemb)
+         associate(j => jemb(k))
+            dE = dE - pl%Gmass(j) * pl%mass(i) * (1.0_DP / norm2(r1 - pl%rh(:, j)) - 1.0_DP / norm2(r0 - pl%rh(:, j)))
+         end associate
+      end do
+      dL(:) = pl%mass(i) * ((r1 .cross. v1) - (r0 .cross. v0))
+
+      return
+   end subroutine drift_terminal
+
+
+   pure function cartesian(rc, phi, z) result(r)
+      !! Cartesian position from cylindrical coordinates
+      real(DP), intent(in) :: rc, phi, z
+      real(DP), dimension(NDIM) :: r
+      r = [max(rc, 0.0_DP) * cos(phi), max(rc, 0.0_DP) * sin(phi), z]
+   end function cartesian
+
+
+   pure subroutine terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, r, rates, vg, u, lok)
+      !! Gas velocity vg and terminal velocity u relative to it at r, and the resulting rates (dR/dt, dphi/dt, dz/dt).
+      !! lok is false where there is no gas.
+      class(lipad_pl),            intent(in)  :: pl
+         !! LIPAD massive body object (for the embryo positions and masses)
+      type(lipad_parameters),     intent(in)  :: gas
+         !! LIPAD parameters, which hold the gas disk model
+      real(DP),                   intent(in)  :: GMcb, fac
+         !! G * mass of the central body and gas density factor
+      integer(I4B), dimension(:), intent(in)  :: jemb
+         !! Indices of the bodies that interact with tracers
+      real(DP),                   intent(in)  :: s, rho_p
+         !! Radius and bulk density of what feels the drag
+      real(DP), dimension(NDIM),  intent(in)  :: r
+         !! Heliocentric position
+      real(DP), dimension(NDIM),  intent(out) :: rates, vg, u
+         !! Cylindrical rates, gas velocity, and terminal velocity relative to the gas
+      logical,                    intent(out) :: lok
+         !! True if there is gas at r
+      real(DP), dimension(NDIM) :: rhat, phihat, fp, arel, dr
+      real(DP) :: rho_g, cs, mfp, rcyl, rmag, ts, rate
+      integer(I4B) :: k, it
+
+      rates(:) = 0.0_DP
+      u(:) = 0.0_DP
+      call gas_local(gas, GMcb, fac, r, rho_g, cs, mfp, vg, lok)
+      if (.not. lok) return
+      rcyl = sqrt(r(1)**2 + r(2)**2)
+      rmag = norm2(r)
+      rhat = [r(1) / rcyl, r(2) / rcyl, 0.0_DP]
+      phihat = [-r(2) / rcyl, r(1) / rcyl, 0.0_DP]
+
+      ! Pressure acceleration of the gas: what it needs besides the central body's gravity to move on its circle
+      fp(:) = -(dot_product(vg, vg) / rcyl) * rhat(:) + GMcb * r(:) / rmag**3
+      ! Acceleration from the embryos, direct and through the motion of the central body
+      arel(:) = -fp(:)
+      do k = 1, size(jemb)
+         associate(j => jemb(k))
+            dr(:) = pl%rh(:, j) - r(:)
+            arel(:) = arel(:) + pl%Gmass(j) * (dr(:) / norm2(dr)**3 - pl%rh(:, j) / norm2(pl%rh(:, j))**3)
+         end associate
+      end do
+
+      ! The stopping time depends on the terminal speed it sets: a few fixed-point iterations from the low-speed limit
+      rate = lipad_kernel_gas_drag_rate(0.0_DP, rho_g, cs, mfp, s, rho_p, gas%gas_gamma)
+      if (rate <= 0.0_DP) then
+         lok = .false.
+         return
+      end if
+      ts = 1.0_DP / rate
+      do it = 1, 3
+         rate = lipad_kernel_gas_drag_rate(norm2(arel) * ts, rho_g, cs, mfp, s, rho_p, gas%gas_gamma)
+         ts = 1.0_DP / rate
+      end do
+      u(:) = ts * arel(:)
+
+      rates(1) = dot_product(u, rhat)
+      rates(2) = (norm2(vg) + dot_product(u, phihat)) / rcyl
+      rates(3) = u(3)
+
+      return
+   end subroutine terminal_rates
+
+
+   module subroutine lipad_gas_drift_pl(self, nbody_system, param, dt)
+      !! author: David A. Minton
+      !!
+      !! Drifts the bodies at the current recursion level along their two-body orbits in democratic heliocentric
+      !! coordinates, as SyMBA does, except for bodies whose stopping time in the gas is shorter than the statistical step:
+      !!
+      !! - LIPAD_DRAG_SUBCYCLE: the drift is split into substeps no longer than an eighth of a stopping time, with drag 
+      !!   applied for half a substep on either side of each Kepler drift (as in LIPAD's drift_one_drag, but with the relaxation of
+      !!   relax_factor in place of explicit kicks).
+      !! - LIPAD_DRAG_TERMINAL: the body moves with the gas, on its circle about the z axis, plus its terminal velocity
+      !!   relative to the gas, \( \mathbf{u} = t_s (\mathbf{a}_{emb} - \mathbf{f}_P) \), where
+      !!   \( \mathbf{f}_P = \mathbf{a}_{gas} - \mathbf{g}_{cb} \) is the pressure acceleration that keeps the gas on its
+      !!   sub-Keplerian circle and \( \mathbf{a}_{emb} \) the acceleration from the embryos relative to the central body
+      !!   (Youdin & Goodman 2005; Laibe & Price 2014). Its radial part is the drift \( -2 \eta v_K \Omega t_s \) and its
+      !!   vertical part the settling \( -\Omega^2 z t_s \) (Nakagawa et al. 1986, to first order in \( \Omega t_s \)). The
+      !!   motion is integrated in cylindrical coordinates with the midpoint method, which follows the gas circle exactly,
+      !!   and the velocity is then set to the gas velocity plus u.
+      !!
+      !! In both cases the energy and angular momentum the gas takes away are booked in the "gas_drag" ledger entry: the
+      !! work of each drag substep, and for terminal-velocity bodies the full change in the system energy (kinetic, and
+      !! potential with the central body and the embryos) and angular momentum caused by replacing the Kepler drift.
+      !! The kick that SyMBA applies to a terminal-velocity body before the drift is overwritten by the drift, while the
+      !! embryos keep their reaction to it; the difference is momentum given to the gas.
+      implicit none
+      ! Arguments
+      class(lipad_pl),              intent(inout) :: self
+         !! LIPAD massive body object
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
+      ! Internals
+      integer(I4B) :: i, j, npl, nemb, id
+      real(DP) :: fac, GMcb, GMemb_min, dE
+      real(DP), dimension(NDIM) :: vbcb, dLsum
+      integer(I4B), dimension(:),   allocatable :: jemb, iflag
+      real(DP),     dimension(:),   allocatable :: dEi
+      real(DP),     dimension(:,:), allocatable :: rnew, vnew, dLi
+      logical,      dimension(:),   allocatable :: lcoupled
+      type(lipad_parameters) :: gas
+
+      if (self%nbody == 0) return
+      npl = self%nbody
+
+      select type(nbody_system)
+      class is (lipad_nbody_system)
+         self%lmask(1:npl) = (self%status(1:npl) /= INACTIVE) .and. (self%levelg(1:npl) == nbody_system%irec)
+         fac = 0.0_DP
+         if (nbody_system%lipad_param%lgas_drag) fac = nbody_system%lipad_param%gas_factor(nbody_system%t)
+         allocate(lcoupled(npl))
+         lcoupled(1:npl) = self%lmask(1:npl) .and. (self%drag_regime(1:npl) /= LIPAD_DRAG_SPLIT) .and. (fac > 0.0_DP)
+         self%lmask(1:npl) = self%lmask(1:npl) .and. .not. lcoupled(1:npl)
+         call helio_drift_body(self, nbody_system, param, dt)
+
+         if (any(lcoupled(1:npl))) then
+            gas = nbody_system%lipad_param
+            GMcb = nbody_system%cb%Gmass
+            ! Velocity of the central body in the democratic heliocentric frame, so that v_h = v_b - vbcb
+            vbcb(:) = 0.0_DP
+            do i = 1, npl
+               if (self%status(i) /= INACTIVE) vbcb(:) = vbcb(:) - self%Gmass(i) * self%vb(:, i)
+            end do
+            vbcb(:) = vbcb(:) / GMcb
+            ! The bodies that tracers attract and are attracted by (see swiftest_util_pair_interacts)
+            GMemb_min = max(param%GMTINY, self%GMfull)
+            jemb = pack([(j, j = 1, npl)], (self%status(1:npl) /= INACTIVE) .and. (self%Gmass(1:npl) >= GMemb_min))
+            nemb = size(jemb)
+
+            allocate(rnew(NDIM, npl), vnew(NDIM, npl), dEi(npl), dLi(NDIM, npl), iflag(npl))
+            iflag(:) = 0
+            !$omp parallel do default(shared) private(i) schedule(dynamic)
+            do i = 1, npl
+               if (.not. lcoupled(i)) cycle
+               select case(self%drag_regime(i))
+               case(LIPAD_DRAG_TERMINAL)
+                  call drift_terminal(self, gas, GMcb, fac, vbcb, jemb(1:nemb), i, dt, rnew(:, i), vnew(:, i), dEi(i), &
+                                      dLi(:, i), iflag(i))
+               case default
+                  call drift_subcycle(self, gas, GMcb, fac, vbcb, i, dt, rnew(:, i), vnew(:, i), dEi(i), dLi(:, i), iflag(i))
+               end select
+            end do
+            !$omp end parallel do
+
+            dE = 0.0_DP
+            dLsum(:) = 0.0_DP
+            do i = 1, npl
+               if (.not. lcoupled(i)) cycle
+               if (iflag(i) /= 0) cycle
+               self%rh(:, i) = rnew(:, i)
+               self%vb(:, i) = vnew(:, i)
+               dE = dE + dEi(i)
+               dLsum(:) = dLsum(:) + dLi(:, i)
+            end do
+            if (param%lenergy) then
+               id = nbody_system%get_ledger_id("gas_drag")
+               call nbody_system%book_ledger(id, dE=dE, dL=dLsum)
+            end if
+            if (any(iflag(1:npl) /= 0)) call swiftest_drift_discard_errors(self, nbody_system, iflag)
+         end if
+
+         self%lmask(1:npl) = self%status(1:npl) /= INACTIVE
+      end select
+
+      return
+   end subroutine lipad_gas_drift_pl
+
+end submodule s_lipad_gas

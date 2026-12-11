@@ -164,6 +164,90 @@ contains
    end function lipad_kernel_gas_drag_coefficient
 
 
+   elemental module function lipad_kernel_gas_drag_rate(vrel, rho_g, cs, mfp, s, rho_p, gamma) result(rate)
+      !! author: David A. Minton
+      !!
+      !! Inverse stopping time of a sphere moving through gas, \( 1/t_s = |\mathbf{a}| / v_{rel} = \frac{3}{8}
+      !! \frac{C_D \rho_g v_{rel}}{\rho_p s} \), so that the drag acceleration is \( \mathbf{a} = -\mathbf{v}_{rel} / t_s \)
+      !! (Adachi et al. 1976; Levison, Duncan & Thommes 2012, Eq. 23).
+      !!
+      !! The drag coefficient comes from lipad_kernel_gas_drag_coefficient with Mach number \( v_{rel}/c_s \) and Knudsen
+      !! number \( \lambda / s \). Returning the rate rather than the acceleration lets the caller integrate the drag stably
+      !! however short the stopping time is. The rate stays finite as v_rel goes to zero, where it tends to the Epstein or
+      !! Stokes value, so v_rel = 0 is evaluated at a vanishingly small Mach number instead.
+      !!
+      !! Adapted from LIPAD routines a_drag1 and dragcoef (Levison, Duncan & Thommes 2012; swift_lipadBC.f), which use the
+      !! same formula with the constants written out for AU, years, and the Hayashi (1981) nebula. As in dragcoef, the
+      !! Knudsen number is the mean free path over the body's radius.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: vrel
+         !! Speed of the body relative to the gas
+      real(DP), intent(in) :: rho_g
+         !! Gas density
+      real(DP), intent(in) :: cs
+         !! Adiabatic sound speed of the gas (sets the Mach number)
+      real(DP), intent(in) :: mfp
+         !! Mean free path of the gas molecules
+      real(DP), intent(in) :: s
+         !! Radius of the body
+      real(DP), intent(in) :: rho_p
+         !! Bulk density of the body
+      real(DP), intent(in) :: gamma
+         !! Adiabatic index of the gas
+      ! Result
+      real(DP)             :: rate
+         !! Drag deceleration divided by the relative speed: the inverse stopping time
+      ! Internals
+      real(DP) :: v, cd
+
+      if ((rho_g <= 0.0_DP) .or. (s <= 0.0_DP) .or. (rho_p <= 0.0_DP) .or. (cs <= 0.0_DP)) then
+         rate = 0.0_DP
+         return
+      end if
+
+      v = max(vrel, epsilon(1.0_DP) * cs)
+      cd = lipad_kernel_gas_drag_coefficient(v / cs, mfp / s, gamma)
+      rate = 3 * cd * rho_g * v / (8 * rho_p * s)
+
+      return
+   end function lipad_kernel_gas_drag_rate
+
+
+   pure module function lipad_kernel_gas_velocity(rh, GMcb, eta) result(vgas)
+      !! author: David A. Minton
+      !!
+      !! Velocity of the nebular gas: circular motion about the z axis at \( v_K (1 - \eta) \), where v_K is the Keplerian
+      !! speed at the body's distance from the central body (Adachi et al. 1976; Levison, Duncan & Thommes 2012, Section
+      !! 2.4.1).
+      !!
+      !! Adapted from LIPAD routine a_drag1 (swift_lipadBC.f), which uses the same first-order form of
+      !! \( v_g = v_K \sqrt{1 - 2\eta} \). The gas has no vertical or radial motion. On the z axis it is at rest.
+      implicit none
+      ! Arguments
+      real(DP), dimension(NDIM), intent(in) :: rh
+         !! Heliocentric position
+      real(DP),                  intent(in) :: GMcb
+         !! G * mass of the central body
+      real(DP),                  intent(in) :: eta
+         !! Pressure-support parameter of the gas at rh
+      ! Result
+      real(DP), dimension(NDIM)             :: vgas
+         !! Heliocentric velocity of the gas at rh
+      ! Internals
+      real(DP) :: rcyl, vc
+
+      vgas(:) = 0.0_DP
+      rcyl = sqrt(rh(1)**2 + rh(2)**2)
+      if (rcyl <= 0.0_DP) return
+      vc = sqrt(GMcb / norm2(rh)) * (1.0_DP - eta)
+      vgas(1) = -vc * rh(2) / rcyl
+      vgas(2) = vc * rh(1) / rcyl
+
+      return
+   end function lipad_kernel_gas_velocity
+
+
    elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
                                                             spower, ledge, ta, te, ti)
       !! author: David A. Minton
