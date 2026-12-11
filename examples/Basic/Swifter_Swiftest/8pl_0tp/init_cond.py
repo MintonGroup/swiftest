@@ -54,7 +54,7 @@ swiftest_input = "param.swiftest.in"
 swiftest_pl = "pl.swiftest.in"
 swiftest_tp = "tp.swiftest.in"
 swiftest_cb = "cb.swiftest.in"
-swiftest_bin = "bin.swiftest.nc"
+swiftest_bin = "bin.swiftest"
 swiftest_enc = "enc.swiftest.dat"
 swiftest_dis = "discard.swiftest.dat"
 

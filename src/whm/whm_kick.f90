@@ -116,21 +116,25 @@ contains
             if (lbeg) then
                ah0(:) = whm_kick_getacch_ah0(pl%Gmass(1:npl), pl%rbeg(:, 1:npl), npl)
 #ifdef DOCONLOC
-               do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp,ah0)
+               do concurrent(i = 1:ntp) shared(tp,ah0)
 #else
-               do concurrent(i = 1:ntp, tp%lmask(i))
+               do concurrent(i = 1:ntp)
 #endif
-                  tp%ah(:, i) = tp%ah(:, i) + ah0(:)
+                  if (tp%lmask(i)) then
+                     tp%ah(:, i) = tp%ah(:, i) + ah0(:)
+                  end if
                end do
                call tp%accel_int(param, pl%Gmass(1:npl), pl%rbeg(:, 1:npl), npl)
             else
                ah0(:) = whm_kick_getacch_ah0(pl%Gmass(1:npl), pl%rend(:, 1:npl), npl)
 #ifdef DOCONLOC
-               do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp,ah0)
+               do concurrent(i = 1:ntp) shared(tp,ah0)
 #else
-               do concurrent(i = 1:ntp, tp%lmask(i))
+               do concurrent(i = 1:ntp)
 #endif
-                  tp%ah(:, i) = tp%ah(:, i) + ah0(:)
+                  if (tp%lmask(i)) then
+                     tp%ah(:, i) = tp%ah(:, i) + ah0(:)
+                  end if
                end do
                call tp%accel_int(param, pl%Gmass(1:npl), pl%rend(:, 1:npl), npl)
             end if
@@ -191,13 +195,15 @@ contains
 
       npl = pl%nbody
 #ifdef DOCONLOC
-      do concurrent (i = 2:npl, pl%lmask(i)) shared(pl,cb) local(ah1j,ah1h)
+      do concurrent (i = 2:npl) shared(pl,cb) local(ah1j,ah1h)
 #else
-      do concurrent (i = 2:npl, pl%lmask(i))
+      do concurrent (i = 2:npl)
 #endif
-         ah1j(:) = pl%xj(:, i) * pl%ir3j(i)
-         ah1h(:) = pl%rh(:, i) * pl%ir3h(i)
-         pl%ah(:, i) = pl%ah(:, i) + cb%Gmass * (ah1j(:) - ah1h(:))
+         if (pl%lmask(i)) then
+            ah1j(:) = pl%xj(:, i) * pl%ir3j(i)
+            ah1h(:) = pl%rh(:, i) * pl%ir3h(i)
+            pl%ah(:, i) = pl%ah(:, i) + cb%Gmass * (ah1j(:) - ah1h(:))
+         end if
       end do
    
       return
@@ -270,22 +276,32 @@ contains
          if (lbeg) then
             if (pl%lfirst) then
                call pl%h2j(cb)
-               pl%ah(:, 1:npl) = 0.0_DP
+               do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
+                  pl%ah(1, i) = 0.0_DP
+                  pl%ah(2, i) = 0.0_DP
+                  pl%ah(3, i) = 0.0_DP
+               end do
                call pl%accel(nbody_system, param, t, lbeg)
                pl%lfirst = .false.
             end if
             call pl%set_beg_end(rbeg = pl%rh)
          else
-            pl%ah(:, 1:npl) = 0.0_DP
+            do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
+               pl%ah(1, i) = 0.0_DP
+               pl%ah(2, i) = 0.0_DP
+               pl%ah(3, i) = 0.0_DP
+            end do
             call pl%accel(nbody_system, param, t, lbeg)
             call pl%set_beg_end(rend = pl%rh)
          end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl, pl%lmask(i)) shared(pl,dt)
+         do concurrent(i = 1:npl) shared(pl,dt)
 #else
-         do concurrent(i = 1:npl, pl%lmask(i))
+         do concurrent(i = 1:npl)
 #endif
-            pl%vh(:, i) = pl%vh(:, i) + pl%ah(:, i) * dt
+            if (pl%lmask(i)) then
+               pl%vh(:, i) = pl%vh(:, i) + pl%ah(:, i) * dt
+            end if
          end do
       end associate
 
@@ -323,31 +339,41 @@ contains
          ntp = self%nbody
          if (tp%lfirst) then
 #ifdef DOCONLOC
-            do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp)
+            do concurrent(i = 1:ntp) shared(tp)
 #else
-            do concurrent(i = 1:ntp, tp%lmask(i))
+            do concurrent(i = 1:ntp)
 #endif
-               tp%ah(:, i) = 0.0_DP
+               if (tp%lmask(i)) then
+                  tp%ah(1, i) = 0.0_DP
+                  tp%ah(2, i) = 0.0_DP
+                  tp%ah(3, i) = 0.0_DP
+               end if
             end do
             call tp%accel(nbody_system, param, t, lbeg=.true.)
             tp%lfirst = .false.
          end if
          if (.not.lbeg) then
 #ifdef DOCONLOC
-            do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp)
+            do concurrent(i = 1:ntp) shared(tp)
 #else
-            do concurrent(i = 1:ntp, tp%lmask(i))
+            do concurrent(i = 1:ntp)
 #endif
-               tp%ah(:, i) = 0.0_DP
+               if (tp%lmask(i)) then
+                  tp%ah(1, i) = 0.0_DP
+                  tp%ah(2, i) = 0.0_DP
+                  tp%ah(3, i) = 0.0_DP
+               end if
             end do
             call tp%accel(nbody_system, param, t, lbeg)
          end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp)
+         do concurrent(i = 1:ntp) shared(tp)
 #else
-         do concurrent(i = 1:ntp, tp%lmask(i))
+         do concurrent(i = 1:ntp)
 #endif
-            tp%vh(:, i) = tp%vh(:, i) + tp%ah(:, i) * dt
+            if (tp%lmask(i)) then
+               tp%vh(:, i) = tp%vh(:, i) + tp%ah(:, i) * dt
+            end if
          end do
       end associate
 

@@ -81,36 +81,64 @@ contains
    end subroutine encounter_util_copy_list
 
 
-   module subroutine encounter_util_dealloc_aabb(self)
+   module subroutine encounter_util_dealloc_plpl_cache(self)
       !! author: David A. Minton
       !!
-      !! Deallocates all allocatables
+      !! Deallocates all allocatables in the pl-pl broad-phase cache
       implicit none
       ! Arguments
-      class(encounter_bounding_box_1D), intent(inout) :: self
+      class(encounter_plpl_cache), intent(inout) :: self
 
       self%n = 0
-      if (allocated(self%ind)) deallocate(self%ind)
-      if (allocated(self%ibeg)) deallocate(self%ibeg)
-      if (allocated(self%iend)) deallocate(self%iend)
+      self%last_iloop = -1_I8B
+      if (allocated(self%perm)) deallocate(self%perm)
 
       return
-   end subroutine encounter_util_dealloc_aabb
+   end subroutine encounter_util_dealloc_plpl_cache
 
 
-   module subroutine encounter_util_dealloc_bounding_box(self)
+   module subroutine encounter_util_dealloc_opik_cache(self)
       !! author: David A. Minton
       !!
-      !! Deallocates all allocatables
+      !! Deallocates all allocatables in the Opik broad-phase cache
       implicit none
       ! Arguments
-      class(encounter_bounding_box), intent(inout) :: self 
-         !! Bounding box structure
+      class(encounter_opik_cache), intent(inout) :: self
 
-      call self%aabb%dealloc()
+      self%linitialized = .false.
+      self%luse_csr = .true.
+      self%lperm_valid = .false.
+      self%n1 = 0
+      self%n2 = 0
+      self%ncross = 0
+      self%cand_total = 0_I8B
+      self%last_iloop = -1_I8B
+      self%dt = 0.0_DP
+      self%gmcb = -1.0_DP
+
+      if (allocated(self%r_in2_1))     deallocate(self%r_in2_1)
+      if (allocated(self%r_out2_1))    deallocate(self%r_out2_1)
+      if (allocated(self%renc_c1))     deallocate(self%renc_c1)
+      if (allocated(self%q_lo1))       deallocate(self%q_lo1)
+      if (allocated(self%q_hi1))       deallocate(self%q_hi1)
+      if (allocated(self%r_in2_2))     deallocate(self%r_in2_2)
+      if (allocated(self%r_out2_2))    deallocate(self%r_out2_2)
+      if (allocated(self%renc_c2))     deallocate(self%renc_c2)
+      if (allocated(self%q_lo2))       deallocate(self%q_lo2)
+      if (allocated(self%q_hi2))       deallocate(self%q_hi2)
+      if (allocated(self%cross_idx2))  deallocate(self%cross_idx2)
+      if (allocated(self%perm_cross))  deallocate(self%perm_cross)
+      if (allocated(self%cand_offset)) deallocate(self%cand_offset)
+      if (allocated(self%cand_idx2))   deallocate(self%cand_idx2)
+      if (allocated(self%rmin_c))      deallocate(self%rmin_c)
+      if (allocated(self%rmax_c))      deallocate(self%rmax_c)
+      if (allocated(self%rmin_s))      deallocate(self%rmin_s)
+      if (allocated(self%rmax_s))      deallocate(self%rmax_s)
+      if (allocated(self%rmax_prefix)) deallocate(self%rmax_prefix)
+      if (allocated(self%orig_j_s))    deallocate(self%orig_j_s)
 
       return
-   end subroutine encounter_util_dealloc_bounding_box
+   end subroutine encounter_util_dealloc_opik_cache
 
 
    module subroutine encounter_util_dealloc_list(self)
@@ -167,7 +195,9 @@ contains
       class(encounter_storage), intent(inout) :: self 
          !! Swiftest storage object
 
-      if (allocated(self%nc)) deallocate(self%nc)
+      self%arrow_enc_frame_count = 0_I8B
+      self%arrow_enc_pl_offset   = 0_I8B
+      self%arrow_enc_tp_offset   = 0_I8B
 
       call base_util_dealloc_storage(self)
 
@@ -346,45 +376,6 @@ contains
    end subroutine encounter_util_resize_list
 
 
-   module subroutine encounter_util_setup_aabb(self, n, n_last)
-      !! author: David A. Minton
-      !!
-      !! Sets up or modifies an axis-aligned bounding box structure.
-      implicit none
-      ! Arguments
-      class(encounter_bounding_box), intent(inout) :: self   
-         !! Swiftest encounter structure
-      integer(I4B),                  intent(in)    :: n      
-         !! Number of objects with bounding box extents
-      integer(I4B), intent(in)    :: n_last 
-         !! Number of objects with bounding box extents the previous time this was called
-      ! Internals
-      integer(I4B) :: next, next_last, k
-      integer(I4B), dimension(:), allocatable :: itmp
-
-      next = 2 * n
-      next_last = 2 * n_last
-
-      if (n > n_last) then ! The number of bodies has grown. Resize and append the new bodies
-         allocate(itmp(next))
-         if (n_last > 0) itmp(1:next_last) = self%aabb%ind(1:next_last)
-         call move_alloc(itmp, self%aabb%ind)
-         self%aabb%ind(next_last+1:next) = [(k, k = next_last+1, next)]
-      else ! The number of bodies has gone down. Resize and chop of the old indices
-         allocate(itmp(next))
-         itmp(1:next) = pack(self%aabb%ind(1:next_last), self%aabb%ind(1:next_last) <= next)
-         call move_alloc(itmp, self%aabb%ind)
-      end if
-
-      if (allocated(self%aabb%ibeg)) deallocate(self%aabb%ibeg)
-      allocate(self%aabb%ibeg(n))
-      if (allocated(self%aabb%iend)) deallocate(self%aabb%iend)
-      allocate(self%aabb%iend(n))
-
-      return
-   end subroutine encounter_util_setup_aabb
-
-
    module subroutine encounter_util_setup_list(self, n)
       !! author: David A. Minton
       !!
@@ -537,6 +528,11 @@ contains
                   select case(arg)
                   case("trajectory")
                      snapshot%t = t
+                     snapshot%kind = "trajectory"
+                     select type(nbody_system)
+                     class is (symba_nbody_system)
+                        snapshot%irec = nbody_system%irec
+                     end select
 
                      npl_snap = npl
                      ntp_snap = ntp
@@ -615,6 +611,7 @@ contains
                      self%nid = self%nid + ntp_snap + npl_snap
                      call self%save(snapshot)
                   case("closest")
+                     snapshot%kind = "closest"
                      associate(plpl_encounter => nbody_system%plpl_encounter, pltp_encounter => nbody_system%pltp_encounter)
                         if (plpl_encounter%nenc > 0) then
                            if (any(plpl_encounter%lclosest(:))) then
@@ -665,7 +662,7 @@ contains
                                     ! Drift the relative orbit to get the new relative position and velocity
                                     call swiftest_drift_one(Gmtot, rrel(1), rrel(2), rrel(3), &
                                                                    vrel(1), vrel(2), vrel(3), tperi, iflag)
-                                    if (iflag /= 0) write(*,*) "Danby error in encounter_util_snapshot_encounter. " &
+                                    if (iflag /= 0) write(*,*) "Kepler drift error in encounter_util_snapshot_encounter. " &
                                                                // "Closest approach positions and vectors may not be accurate."
 
                                     ! Get the new position and velocity vectors
@@ -695,7 +692,41 @@ contains
 
                         if (pltp_encounter%nenc > 0) then
                            if (any(pltp_encounter%lclosest(:))) then
+                              call pl_snap%setup(1, param)
+                              call tp_snap%setup(1, param)
                               do k = 1_I8B, pltp_encounter%nenc
+                                 if (pltp_encounter%lclosest(k)) then
+                                    pii = pltp_encounter%index1(k)
+                                    pjj = pltp_encounter%index2(k)
+                                    pl_snap%id(1) = pl%id(pii)
+                                    pl_snap%info(1) = pl%info(pii)
+                                    pl_snap%Gmass(1) = pl%Gmass(pii)
+                                    if (param%lclose) pl_snap%radius(1) = pl%radius(pii)
+                                    if (param%lrotation) then
+                                       pl_snap%Ip(:,1) = pl%Ip(:,pii)
+                                       pl_snap%rot(:,1) = pl%rot(:,pii)
+                                    end if
+                                    tp_snap%id(1) = tp%id(pjj)
+                                    tp_snap%info(1) = tp%info(pjj)
+                                    Gmtot = pl_snap%Gmass(1)
+
+                                    rrel(:) = pltp_encounter%r2(:,k) - pltp_encounter%r1(:,k)
+                                    vrel(:) = pltp_encounter%v2(:,k) - pltp_encounter%v1(:,k)
+                                    call swiftest_orbel_xv2aqt(Gmtot, rrel(1), rrel(2), rrel(3), &
+                                                                      vrel(1), vrel(2), vrel(3), &
+                                                               a, q, capm, tperi)
+                                    snapshot%t = t + tperi
+                                    if ((snapshot%t < max(pl_snap%info(1)%origin_time, tp_snap%info(1)%origin_time)) .or. &
+                                        (snapshot%t > min(pl_snap%info(1)%discard_time, tp_snap%info(1)%discard_time))) cycle
+
+                                    call swiftest_drift_one(Gmtot, rrel(1), rrel(2), rrel(3), &
+                                                                   vrel(1), vrel(2), vrel(3), tperi, iflag)
+                                    pl_snap%rh(:,1) = pltp_encounter%r1(:,k) + pltp_encounter%v1(:,k) * tperi
+                                    pl_snap%vh(:,1) = pltp_encounter%v1(:,k)
+                                    tp_snap%rh(:,1) = pl_snap%rh(:,1) + rrel(:)
+                                    tp_snap%vh(:,1) = pl_snap%vh(:,1) + vrel(:)
+                                    call self%save(snapshot)
+                                 end if
                               end do
                               pltp_encounter%lclosest(:) = .false.
                            end if

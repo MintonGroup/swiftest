@@ -165,9 +165,10 @@ def encounter_combiner(sim):
     """
     # Only keep a minimal subset of necessary data from the simulation and encounter datasets
     keep_vars = ["name", "rh", "vh", "Gmass", "radius", "rot"]
-    keep_names = sim.data["name"].values[1:]
-    data = sim.data[keep_vars].sel(name=keep_names)
-    enc = sim.encounters[keep_vars].sel(name=keep_names).load()
+    data_full = sim.to_xarray("data")
+    keep_names = data_full["name"].values[1:]
+    data = data_full[keep_vars].sel(name=keep_names)
+    enc = sim.to_xarray("encounters")[keep_vars].sel(name=keep_names).load()
 
     # Remove any encounter data at the same time steps that appear in the data to prevent duplicates
     t_not_duplicate = ~data["time"].isin(enc["time"]).values
@@ -240,8 +241,9 @@ class AnimatedScatter:
 
         # Calculate the distance along the y-axis between the colliding bodies at the start of the simulation.
         # This will be used to scale the axis limits on the movie.
-        rhy1 = self.sim.data["rh"].sel(name=names[0], space="y").isel(time=0).values[()]
-        rhy2 = self.sim.data["rh"].sel(name=names[1], space="y").isel(time=0).values[()]
+        data0 = self.sim.to_xarray("data").isel(time=0)
+        rhy1 = data0["rh"].sel(name=names[0], space="y").values[()]
+        rhy2 = data0["rh"].sel(name=names[1], space="y").values[()]
 
         scale_frame = abs(rhy1) + abs(rhy2)
 

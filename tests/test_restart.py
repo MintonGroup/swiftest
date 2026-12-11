@@ -15,9 +15,34 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import awkward as ak
 import numpy as np
 
 import swiftest
+
+
+def _assert_arrow_frames_equal(tc: unittest.TestCase, sim_a: swiftest.Simulation, sim_b: swiftest.Simulation, label: str) -> None:
+    """Assert that two simulations produced bit-identical zero-copy Arrow/Awkward frames."""
+    fa = sim_a.frames
+    fb = sim_b.frames
+    tc.assertEqual(len(fa), len(fb), f"{label}: frame count mismatch ({len(fa)} vs {len(fb)})")
+    tc.assertEqual(fa.fields, fb.fields, f"{label}: frame fields mismatch")
+
+    def _compare_ak(a: ak.Array, b: ak.Array, path: str) -> None:
+        if a.fields:
+            tc.assertEqual(a.fields, b.fields, f"{label}: {path} fields mismatch")
+            for field in a.fields:
+                _compare_ak(a[field], b[field], f"{path}.{field}")
+            return
+        flat_a = ak.to_numpy(ak.flatten(a, axis=None))
+        flat_b = ak.to_numpy(ak.flatten(b, axis=None))
+        tc.assertEqual(flat_a.shape, flat_b.shape, f"{label}: {path} shape mismatch")
+        if np.issubdtype(flat_a.dtype, np.floating):
+            np.testing.assert_array_equal(flat_a, flat_b, err_msg=f"{label}: {path} values are not bit-identical")
+        else:
+            tc.assertTrue(bool(np.all(flat_a == flat_b)), f"{label}: {path} values are not equal")
+
+    _compare_ak(fa, fb, "frames")
 
 # Colliion initial conditions taken from Fragmentation_Movie.py in the example directory
 
@@ -334,7 +359,7 @@ class TestSwiftestRestart(unittest.TestCase):
             self.fail(f"Failed restart with Exception: {e}")
 
         self.assertTrue((Path(self.simdir) / "param.00000000000000365250.in").is_file())
-        self.assertEqual(sim_restart.data.time.size, 11)
+        self.assertEqual(len(sim_restart.frames), 11)
         return
 
     def test_restart_accurate(self):
@@ -368,19 +393,8 @@ class TestSwiftestRestart(unittest.TestCase):
             except Exception as e:
                 self.fail(f"Failed repeat run with Exception: {e}")
 
-            # Check that the output files are the same
-            for var in sim.data.data_vars:
-                if sim.data[var].dtype.type != np.str_ and np.isnan(sim.data[var].values).any():
-                    idx = np.where(~np.isnan(sim.data[var].values))
-                    self.assertTrue(
-                        (sim.data[var].values[idx] == sim_repeat.data[var].values[idx]).all(),
-                        f"{i}: {var} values are not equal\n\n{sim.data[var].values[idx]}\n\nREPEAT\n{sim_repeat.data[var].values[idx]}",
-                    )
-                else:
-                    self.assertTrue(
-                        (sim.data[var].values == sim_repeat.data[var].values).all(),
-                        f"{var} values are not equal\n\n{sim.data[var].values}\n\nREPEAT\n{sim_repeat.data[var].values}",
-                    )
+            # Check that the Arrow IPC frame outputs are bit-identical
+            _assert_arrow_frames_equal(self, sim, sim_repeat, f"{i} REPEAT")
 
             # restarted run (from halfway mark in this case)
             sim_restart = swiftest.Simulation(
@@ -392,19 +406,8 @@ class TestSwiftestRestart(unittest.TestCase):
             except Exception as e:
                 self.fail(f"Failed restart run with Exception: {e}")
 
-            # check that the output files are the same
-            for var in sim.data.data_vars:
-                if sim.data[var].dtype.type != np.str_ and np.isnan(sim.data[var].values).any():
-                    idx = np.where(~np.isnan(sim.data[var].values))
-                    self.assertTrue(
-                        (sim.data[var].values[idx] == sim_restart.data[var].values[idx]).all(),
-                        f"{i}: {var} values are not equal\n\n{sim.data[var].values[idx]}\n\nRESTART\n{sim_restart.data[var].values[idx]}",
-                    )
-                else:
-                    self.assertTrue(
-                        (sim.data[var].values == sim_restart.data[var].values).all(),
-                        f"{i}: {var} values are not equal\n\n{sim.data[var].values}\n\nRESTART\n{sim_restart.data[var].values}",
-                    )
+            # check that the Arrow IPC frame outputs are bit-identical
+            _assert_arrow_frames_equal(self, sim, sim_restart, f"{i} RESTART")
         return
 
     def test_restart_accurate_collision(self):
@@ -473,18 +476,7 @@ class TestSwiftestRestart(unittest.TestCase):
 
                 # check that the output files are the same
 
-            for var in sim.data.data_vars:
-                if sim.data[var].dtype.type != np.str_ and np.isnan(sim.data[var].values).any():
-                    idx = np.where(~np.isnan(sim.data[var].values))
-                    self.assertTrue(
-                        (sim.data[var].values[idx] == sim_repeat.data[var].values[idx]).all(),
-                        f"{var} values are not equal\n\n{sim.data[var].values[idx]}\n\nREPEAT\n{sim_repeat.data[var].values[idx]}",
-                    )
-                else:
-                    self.assertTrue(
-                        (sim.data[var].values == sim_repeat.data[var].values).all(),
-                        f"{var} values are not equal\n\n{sim.data[var].values}\n\nREPEAT\n{sim_repeat.data[var].values}",
-                    )
+            _assert_arrow_frames_equal(self, sim, sim_repeat, f"{style} REPEAT")
 
             # restarted run (from the halfway mark in this case)
 
@@ -497,24 +489,11 @@ class TestSwiftestRestart(unittest.TestCase):
             except Exception as e:
                 self.fail(f"Failed restart run with Exception: {e}")
 
-                # check that the output files are the same
-
-            for var in sim.data.data_vars:
-                if sim.data[var].dtype.type != np.str_ and np.isnan(sim.data[var].values).any():
-                    idx = np.where(~np.isnan(sim.data[var].values))
-                    self.assertTrue(
-                        (sim.data[var].values[idx] == sim_repeat.data[var].values[idx]).all(),
-                        f"{var} values are not equal\n\n{sim.data[var].values[idx]}\n\nRESTART\n{sim_repeat.data[var].values[idx]}",
-                    )
-                else:
-                    self.assertTrue(
-                        (sim.data[var].values == sim_repeat.data[var].values).all(),
-                        f"{var} values are not equal\n\n{sim.data[var].values}\n\nRESTART\n{sim_repeat.data[var].values}",
-                    )
+            # check that the Arrow IPC frame outputs are bit-identical
+            _assert_arrow_frames_equal(self, sim, sim_repeat, f"{style} RESTART")
 
         return
 
 
 if __name__ == "__main__":
-    os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
     unittest.main()

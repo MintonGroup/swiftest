@@ -1,0 +1,4 @@
+# Legacy Swift/Swifter validation fixtures are byte-exact Fortran inputs and outputs (see
+# tests/fixtures/legacy_validation/README.md). Never convert their line endings (e.g. core.autocrlf on Windows).
+# Only end-of-line normalization is disabled: text files there still diff normally.
+tests/fixtures/legacy_validation/** -text

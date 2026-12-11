@@ -2,6 +2,7 @@
 *
 # whitelist only the files that ever need to be tracked
 !*.f90
+!src/**/*.inc
 !CMakeLists.txt
 !cmake/
 !cmake/Modules/
@@ -32,11 +33,18 @@ swiftest/_version.py
 !tests/fixtures/
 !tests/fixtures/*.json.gz
 !tests/fixtures/*.npz
+!tests/fixtures/legacy_validation/
+!tests/fixtures/legacy_validation/**
 !.zenodo.json
+!.gitattributes
 !CITATION.cff
 !requirements.txt
 !pyproject.toml
 !src/
+!src/arrow_io/
+!src/arrow_io/vendor/
+!src/arrow_io/vendor/flatcc/
+!src/arrow_io/vendor/flatcc/portable/
 !src/base/
 !src/bindings/
 !src/coarray/
@@ -60,6 +68,8 @@ swiftest/_version.py
 !src/whm/
 !src/**/*.f90
 !src/**/*.c
+!src/**/*.h
+!src/arrow_io/vendor/*.txt
 !src/user/
 !src/dust/
 src/globals/globals_module.f90

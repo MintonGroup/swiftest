@@ -201,8 +201,8 @@ class TestFraggle(unittest.TestCase):
                 )
                 sim.run(dt=tstop[style] / 4, tstop=tstop[style], istep_out=1, dump_cadence=0)
 
-                collision_logfile = os.path.join(self.simdir, "collisions.log")
-                with open(collision_logfile) as f:
+                collision_logfile = Path(self.simdir) / "collisions.log"
+                with collision_logfile.open() as f:
                     content = f.read()
 
                 self.assertIn(
@@ -219,7 +219,7 @@ class TestFraggle(unittest.TestCase):
                 )
 
                 newbody_count = 0
-                with open(collision_logfile) as f:
+                with collision_logfile.open() as f:
                     for line in f:
                         if "Newbody" in line:
                             newbody_count += 1
@@ -285,14 +285,15 @@ class TestFraggle(unittest.TestCase):
                 )
                 sim.run(dt=dt, tstop=tstop, istep_out=1, dump_cadence=0)
 
-                rot_final = sim.data.isel(time=-1).sel(name="Target").rot
-                rotmag_final = rot_final.magnitude().values[()]
+                rot_rec = sim.trajectory("Target").rot[-1]
+                rot_final = np.array([float(rot_rec.x), float(rot_rec.y), float(rot_rec.z)])
+                rotmag_final = float(rot_rec.mag)
                 vc = vel_vectors[style][1] - vel_vectors[style][0]
                 rc = pos_vectors[1] - pos_vectors[0]
 
                 dL = body_mass[1] * np.cross(rc, vc)
                 expected_rot = np.rad2deg(dL / (body_mass[0] * body_radius[0] ** 2 * 0.4))
-                rot_error = ((rot_final - expected_rot) / rotmag_final).values
+                rot_error = (rot_final - expected_rot) / rotmag_final
 
                 # Assert that the absolute value of all components of rot_error is less than 2
                 self.assertTrue(
@@ -302,21 +303,20 @@ class TestFraggle(unittest.TestCase):
                 # for the off axis collision styles, assert that the sign of the z component of rotation is consistent with the expected_rot sign
                 if style != "disruption_headon":
                     self.assertTrue(
-                        np.sign(rot_final.values[2]) == np.sign(expected_rot[2]),
+                        np.sign(rot_final[2]) == np.sign(expected_rot[2]),
                         f"{style}: The sign of the z component of rotation is not consistent with the expected rotation",
                     )
 
                     # check that the ratio of the z component to either x or y is greater than 100
                     self.assertTrue(
-                        np.abs(rot_final.values[2]) > 100 * np.abs(rot_final.values[0]),
+                        np.abs(rot_final[2]) > 100 * np.abs(rot_final[0]),
                         f"{style}: The z component of rotation is not significantly larger than the x component",
                     )
                     self.assertTrue(
-                        np.abs(rot_final.values[2]) > 100 * np.abs(rot_final.values[1]),
+                        np.abs(rot_final[2]) > 100 * np.abs(rot_final[1]),
                         f"{style}: The z component of rotation is not significantly larger than the y component",
                     )
 
 
 if __name__ == "__main__":
-    os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
     unittest.main()

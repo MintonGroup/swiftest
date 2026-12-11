@@ -59,7 +59,12 @@ contains
                         call rmvs_interp_out(cb, pl, dt)
                         call rmvs_step_out(cb, pl, tp, nbody_system, param, t, dt) 
                         tp%lmask(1:ntp) = .not. tp%lmask(1:ntp)
+                        ! The test particles that had no encounter take the whole step at once, so the planet positions
+                        ! and the central body's non-spherical reflex must be those of the start and end of the step,
+                        ! not of the last outer substep that rmvs_step_out left behind.
+                        allocate(rend, source=pl%outer(NTENC)%x)
                         call pl%set_beg_end(rbeg = rbeg, rend = rend)
+                        if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend)
                         tp%lfirst = .true.
                         call tp%step(nbody_system, param, t, dt)
                         tp%lmask(1:ntp) = .true.
@@ -77,6 +82,48 @@ contains
 
       return
    end subroutine rmvs_step_system 
+
+
+   subroutine rmvs_set_cb_reflex(cb, pl, rbeg, rend)
+      !! author: David A. Minton
+      !!
+      !! Set the central body's reflex accelerations due to its non-spherical gravity field, cb%aoblbeg and cb%aoblend,
+      !! from the massive body heliocentric positions at the beginning and end of a test particle step.
+      implicit none
+      ! Arguments
+      class(rmvs_cb),           intent(inout) :: cb   
+         !! RMVS central body object
+      class(rmvs_pl),           intent(in)    :: pl   
+         !! RMVS massive body object
+      real(DP), dimension(:,:), intent(in)    :: rbeg 
+         !! Massive body heliocentric positions at the beginning of the step
+      real(DP), dimension(:,:), intent(in)    :: rend 
+         !! Massive body heliocentric positions at the end of the step
+      ! Internals
+      integer(I4B) :: i, npl
+      real(DP), dimension(:,:), allocatable :: aobl
+      real(DP), dimension(NDIM) :: g_sph
+
+      npl = pl%nbody
+      cb%aoblbeg(:) = 0.0_DP
+      cb%aoblend(:) = 0.0_DP
+      if (npl == 0) return
+      if (allocated(cb%c_lm)) then
+         do i = 1, npl
+            if (.not. pl%lmask(i)) cycle
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase*DEG2RAD, rbeg(:,i), cb%c_lm, g_sph, &
+                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblbeg)
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase*DEG2RAD, rend(:,i), cb%c_lm, g_sph, &
+                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblend)
+         end do
+      else
+         allocate(aobl(NDIM, npl))
+         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rbeg, pl%lmask, aobl, cb%rot*DEG2RAD, pl%Gmass, cb%aoblbeg)
+         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rend, pl%lmask, aobl, cb%rot*DEG2RAD, pl%Gmass, cb%aoblend)
+      end if
+
+      return
+   end subroutine rmvs_set_cb_reflex
 
 
    subroutine rmvs_interp_out(cb, pl, dt)
@@ -212,28 +259,18 @@ contains
                call rmvs_interp_in(cb, pl, nbody_system, param, dto, outer_index) 
                ! Step through the inner region
                call rmvs_step_in(cb, pl, tp, param, outer_time, dto)
+            end if
+            ! The central body's non-spherical reflex at this outer substep's interpolated planet positions. Every
+            ! test particle that steps over the substep needs it, whether or not some other particle is in an
+            ! encounter, so it is set after the inner-region step (Swift's rmvs3 getacch_tp and Swifter's
+            ! whm_getacch_tp recompute it from the substep positions each time).
+            if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend)
+            if (lencounter) then
                lfirsttp = tp%lfirst
                tp%lfirst = .true.
                call tp%step(nbody_system, param, outer_time, dto)
                tp%lfirst = lfirsttp
             else
-               if (param%lnon_spherical_cb) then
-                  if (allocated(cb%c_lm)) then
-                     do i = 1, npl
-                        if (pl%lmask(i)) then
-                           call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase*DEG2RAD, pl%rbeg(:,i), cb%c_lm, pl%outer(outer_index-1)%aobl, &
-                               GMpl=pl%Gmass(i), aoblcb=cb%aobl)
-                           call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase*DEG2RAD, pl%rend(:,i), cb%c_lm, pl%outer(outer_index)%aobl, &
-                               GMpl=pl%Gmass(i), aoblcb=cb%aobl)
-                        end if
-                      end do
-                  else
-                     call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, pl%rbeg, pl%lmask, pl%outer(outer_index-1)%aobl, cb%rot,&
-                                           pl%Gmass, cb%aoblbeg)
-                     call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, pl%rend, pl%lmask, pl%outer(outer_index)%aobl, cb%rot, &
-                                           pl%Gmass, cb%aoblend)
-                  end if
-               end if
                call tp%step(nbody_system, param, outer_time, dto)
             end if
             do j = 1, npl
@@ -466,6 +503,46 @@ contains
    end subroutine rmvs_step_in
 
 
+   subroutine rmvs_encounter_order(pl, tp, first, order)
+      !! author: David A. Minton
+      !!
+      !! Group the indices of the encountering test particles by the planet they encounter, in one pass (a counting
+      !! sort). The test particles encountering planet i are order(first(i):first(i) + pl%nenc(i) - 1), in increasing
+      !! index order, as pack(..., tp%plencP == i) would give them.
+      implicit none
+      ! Arguments
+      class(rmvs_pl),                          intent(in)  :: pl    
+         !! RMVS massive body object
+      class(rmvs_tp),                          intent(in)  :: tp    
+         !! RMVS test particle object
+      integer(I4B), dimension(:), allocatable, intent(out) :: first 
+         !! Position in order of each planet's first encountering test particle
+      integer(I4B), dimension(:), allocatable, intent(out) :: order 
+         !! Test particle indices grouped by encountered planet
+      ! Internals
+      integer(I4B) :: i, j
+      integer(I4B), dimension(:), allocatable :: next
+
+      associate (npl => pl%nbody, ntp => tp%nbody)
+         allocate(first(npl), next(npl))
+         first(1) = 1
+         do i = 2, npl
+            first(i) = first(i - 1) + pl%nenc(i - 1)
+         end do
+         allocate(order(max(first(npl) + pl%nenc(npl) - 1, 0)))
+         next(:) = first(:)
+         do j = 1, ntp
+            i = tp%plencP(j)
+            if (i <= 0) cycle
+            order(next(i)) = j
+            next(i) = next(i) + 1
+         end do
+      end associate
+
+      return
+   end subroutine rmvs_encounter_order
+
+
    subroutine rmvs_make_planetocentric(param, cb, pl, tp)
       !! author: David A. Minton
       !!
@@ -486,15 +563,13 @@ contains
 
       ! Internals
       integer(I4B)                        :: i, j, inner_index, ipc2hc
-      logical, dimension(:), allocatable  :: encmask
+      integer(I4B), dimension(:), allocatable :: first, order
 
       associate (npl => pl%nbody, ntp => tp%nbody)
+         call rmvs_encounter_order(pl, tp, first, order)
          do i = 1, npl
             if (pl%nenc(i) == 0) cycle 
             ! There are inner encounters with this planet
-            if (allocated(encmask)) deallocate(encmask)
-            allocate(encmask(ntp))
-            encmask(1:ntp) = tp%plencP(1:ntp) == i
             allocate(rmvs_tp :: pl%planetocentric(i)%tp)
             ! Create encountering test particle structure
             select type(cbenci => pl%planetocentric(i)%cb)
@@ -511,14 +586,17 @@ contains
                         tpenci%lmask(1:nenci) = .true.
                         tpenci%status(1:nenci) = ACTIVE
                         ! Grab all the encountering test particles and convert them to a planetocentric frame
-                        tpenci%id(1:nenci) = pack(tp%id(1:ntp), encmask(1:ntp)) 
-                        do j = 1, NDIM 
-                           tpenci%rheliocentric(j, 1:nenci) = pack(tp%rh(j,1:ntp), encmask(:)) 
-                           tpenci%rh(j, 1:nenci) = tpenci%rheliocentric(j, 1:nenci) - pl%inner(0)%x(j, i)
-                           tpenci%vh(j, 1:nenci) = pack(tp%vh(j, 1:ntp), encmask(1:ntp)) - pl%inner(0)%v(j, i)
-                        end do
-                        tpenci%lperi(1:nenci) = pack(tp%lperi(1:ntp), encmask(1:ntp)) 
-                        tpenci%plperP(1:nenci) = pack(tp%plperP(1:ntp), encmask(1:ntp)) 
+                        associate(tpind => order(first(i):first(i) + nenci - 1))
+                           tpenci%id(1:nenci) = tp%id(tpind)
+                           do j = 1, NDIM 
+                              tpenci%rheliocentric(j, 1:nenci) = tp%rh(j, tpind)
+                              tpenci%rh(j, 1:nenci) = tpenci%rheliocentric(j, 1:nenci) - pl%inner(0)%x(j, i)
+                              tpenci%vh(j, 1:nenci) = tp%vh(j, tpind) - pl%inner(0)%v(j, i)
+                           end do
+                           tpenci%lperi(1:nenci) = tp%lperi(tpind)
+                           tpenci%peri(1:nenci) = tp%peri(tpind)
+                           tpenci%plperP(1:nenci) = tp%plperP(tpind)
+                        end associate
                         ! Make sure that the test particles get the planetocentric value of mu 
                         allocate(cbenci%inner(0:NTPHENC))
                         do inner_index = 0, NTPHENC 
@@ -617,7 +695,7 @@ contains
                                           a, peri, capm, tperi)
                         r2 = dot_product(xpc(:, i), xpc(:, i))
                         if ((abs(tperi) > FACQDT * dt) .or. (r2 > rhill2)) peri = sqrt(r2)
-                        ! TODO: write NetCDF encounter output writer
+                        ! TODO: write Arrow IPC encounter output writer for RMVS
                         if (tp%lperi(i)) then
                            if (peri < tp%peri(i)) then
                               tp%peri(i) = peri
@@ -656,10 +734,10 @@ contains
       class(rmvs_tp), intent(inout) :: tp     !! RMVS test particle objec
       ! Internals
       integer(I4B) :: i, j, inner_index
-      integer(I4B), dimension(:), allocatable :: tpind
-      logical, dimension(:), allocatable :: encmask
+      integer(I4B), dimension(:), allocatable :: first, order
 
       associate (npl => pl%nbody, ntp => tp%nbody)
+         call rmvs_encounter_order(pl, tp, first, order)
          do i = 1, npl
             if (pl%nenc(i) == 0) cycle
             select type(cbenci => pl%planetocentric(i)%cb)
@@ -668,15 +746,8 @@ contains
                class is (rmvs_pl)
                   select type(tpenci => pl%planetocentric(i)%tp)
                   class is (rmvs_tp)
-                     associate(nenci => pl%nenc(i))
-                        if (allocated(tpind)) deallocate(tpind)
-                        allocate(tpind(nenci))
-                        ! Index array of encountering test particles
-                        if (allocated(encmask)) deallocate(encmask)
-                        allocate(encmask(ntp))
-                        encmask(1:ntp) = tp%plencP(1:ntp) == i
-                        tpind(1:nenci) = pack([(j,j=1,ntp)], encmask(1:ntp))
-               
+                     associate(nenci => pl%nenc(i), tpind => order(first(i):first(i) + pl%nenc(i) - 1))
+
                         ! Copy the results of the integration back over and shift back to heliocentric reference
                         tp%status(tpind(1:nenci)) = tpenci%status(1:nenci) 
                         tp%lmask(tpind(1:nenci)) = tpenci%lmask(1:nenci) 
@@ -685,6 +756,7 @@ contains
                            tp%vh(j, tpind(1:nenci)) = tpenci%vh(j,1:nenci) + pl%inner(NTPHENC)%v(j, i)
                         end do
                         tp%lperi(tpind(1:nenci)) = tpenci%lperi(1:nenci)
+                        tp%peri(tpind(1:nenci)) = tpenci%peri(1:nenci)
                         tp%plperP(tpind(1:nenci)) = tpenci%plperP(1:nenci)
                         deallocate(pl%planetocentric(i)%tp)
                         deallocate(cbenci%inner)

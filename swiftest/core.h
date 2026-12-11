@@ -1,4 +1,9 @@
 extern void bindings_c_driver(const char *integrator, const char *param_file_name, const char *display_style);
 extern void bindings_orbel_el2xv(int nbody, const double *mu, const double *a, const double *e, const double *inc, const double *capom, const double *omega, const double *capm, double *rx, double *ry, double *rz, double *vx, double *vy, double *vz);
 extern void bindings_orbel_xv2el(int nbody, const double *mu, const double *rx, const double *ry, const double *rz, const double *vx, const double *vy, const double *vz, double *a, double *e, double *inc, double *capom, double *omega, double *capm, double *varpi, double *lam, double *f, double *cape, double *capf);
+extern void bindings_coord_h2b(int nbody, double GMcb, const double *Gmass, const double *rhx, const double *rhy, const double *rhz, const double *vhx, const double *vhy, const double *vhz, double *rbcb, double *vbcb, double *rbx, double *rby, double *rbz, double *vbx, double *vby, double *vbz);
+extern void bindings_coord_b2h(int nbody, const double *rbcb, const double *vbcb, const double *rbx, const double *rby, const double *rbz, const double *vbx, const double *vby, const double *vbz, double *rhx, double *rhy, double *rhz, double *vhx, double *vhy, double *vhz);
+extern void bindings_drift_kepler(int nbody, const double *mu, double *rx, double *ry, double *rz, double *vx, double *vy, double *vz, double dt, int *iflag);
 double bindings_laplace_coefficient(double alpha, double s, int j, int n);
+int bindings_arrow_io_selftest(const char *dirpath, int mode);
+void swiftest_arrow_last_error(char *out_buf, int buf_len);

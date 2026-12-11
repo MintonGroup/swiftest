@@ -69,29 +69,35 @@ contains
                         ! Now compute any heliocentric values of acceleration 
                         if (tp%lfirst) then
 #ifdef DOCONLOC
-                           do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp)
+                           do concurrent(i = 1:ntp) shared(tp)
 #else
-                           do concurrent(i = 1:ntp, tp%lmask(i))
+                           do concurrent(i = 1:ntp)
 #endif
-                              tp%rheliocentric(:,i) = tp%rh(:,i) + cb%inner(inner_index - 1)%x(:,1)
+                              if (tp%lmask(i)) then
+                                 tp%rheliocentric(:,i) = tp%rh(:,i) + cb%inner(inner_index - 1)%x(:,1)
+                              end if
                            end do
                         else
 #ifdef DOCONLOC
-                           do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp)
+                           do concurrent(i = 1:ntp) shared(tp)
 #else
-                           do concurrent(i = 1:ntp, tp%lmask(i))
+                           do concurrent(i = 1:ntp)
 #endif
-                              tp%rheliocentric(:,i) = tp%rh(:,i) + cb%inner(inner_index    )%x(:,1)
+                              if (tp%lmask(i)) then
+                                 tp%rheliocentric(:,i) = tp%rh(:,i) + cb%inner(inner_index    )%x(:,1)
+                              end if
                            end do
                         end if
 
                         ! Swap the planetocentric and heliocentric position vectors and central body masses
 #ifdef DOCONLOC
-                        do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp)
+                        do concurrent(i = 1:ntp) shared(tp)
 #else
-                        do concurrent(i = 1:ntp, tp%lmask(i))
+                        do concurrent(i = 1:ntp)
 #endif
-                           tp%rh(:, i) = tp%rheliocentric(:, i)
+                           if (tp%lmask(i)) then
+                              tp%rh(:, i) = tp%rheliocentric(:, i)
+                           end if
                         end do
                         GMcb_original = cb%Gmass
                         cb%Gmass = tp%cb_heliocentric%Gmass

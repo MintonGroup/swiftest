@@ -55,8 +55,8 @@ module base
       character(STRMAX) :: intpfile             = TP_INFILE       
          !! Name of input file for test particles  
       character(STRMAX) :: nc_in                = NC_INFILE       
-         !! Name of system input file for NetCDF input  
-      character(STRMAX) :: in_type              = "NETCDF_DOUBLE" 
+         !! Name of system input file or directory for binary/Arrow IPC input  
+      character(STRMAX) :: in_type              = "ARROW" 
          !! Data representation type of input data files  
       character(STRMAX) :: in_form              = "XV"            
          !! Format of input data files ("EL" or ["XV"])  
@@ -70,9 +70,9 @@ module base
          !! Whether to employ time stretching or not  
       character(STRMAX) :: outfile              = BIN_OUTFILE     
          !! Name of output binary file  
-      character(STRMAX) :: out_type             = "NETCDF_DOUBLE" 
+      character(STRMAX) :: out_type             = "ARROW" 
          !! Binary format of output file  
-      character(STRMAX) :: out_form             = "XVEL"          
+      character(STRMAX) :: out_form             = "XV"          
          !! Data to write to output file  
       character(STRMAX) :: out_stat             = 'NEW'           
          !! Open status for output binary file  
@@ -129,12 +129,12 @@ module base
       character(NAMELEN):: interaction_loops    = "ADAPTIVE"      
          !! Method used to compute interaction loops.  
          !!    Options are "TRIANGULAR", "FLAT", or "ADAPTIVE"  
-      character(NAMELEN):: encounter_check_plpl = "ADAPTIVE"      
+      character(NAMELEN):: encounter_check_plpl = "SORTSWEEP"     
          !! Method used to compute pl-pl encounter checks.  
-         !!    Options are "TRIANGULAR", "SORTSWEEP", or "ADAPTIVE"  
-      character(NAMELEN):: encounter_check_pltp = "ADAPTIVE"      
+         !!    Options are "TRIANGULAR" or "SORTSWEEP"  
+      character(NAMELEN):: encounter_check_pltp = "SORTSWEEP"     
          !! Method used to compute pl-tp encounter checks.  
-         !!    Options are "TRIANGULAR", "SORTSWEEP", or "ADAPTIVE"  
+         !!    Options are "TRIANGULAR" or "SORTSWEEP"  
       logical           :: lcoarray             = .false.         
          !! Use Coarrays for test particle parallelization. 
 

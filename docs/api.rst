@@ -21,6 +21,29 @@ The Simulation class is the main class for the Swiftest project.
 Data Representation
 ===================
 
+SwiftestArrowStore
+------------------
+
+.. autoclass:: swiftest.arrow_data.SwiftestArrowStore
+    :members:
+    :undoc-members:
+    :no-index-entry:
+
+SwiftestEncounterLog
+--------------------
+
+.. autoclass:: swiftest.arrow_data.SwiftestEncounterLog
+    :members:
+    :undoc-members:
+    :no-index-entry:
+
+SwiftestLineage
+---------------
+
+.. autoclass:: swiftest.arrow_data.SwiftestLineage
+    :members:
+    :undoc-members:
+    :no-index-entry:
 
 SwiftestDataset
 ---------------
@@ -91,6 +114,18 @@ Tools for fixing differences between NetCDF-Fortran and xarray data structures
     io.reorder_dims
     io.fix_types
 
+Legacy NetCDF4 Migration Tools
+------------------------------
+
+.. autosummary::
+    :toctree: generated/
+
+    migrate.detect_legacy_simulation
+    migrate.find_legacy_simulations
+    migrate.migrate_simulation
+    migrate.LegacySimulationInfo
+    migrate.MigrationReport
+
 
 Tools
 =====
@@ -113,6 +148,7 @@ Compiled Fortran routines for the core of the Swiftest project.
    :toctree: generated/
 
    core.driver
+   core.drift_kepler
    core.el2xv
    core.xv2el
 

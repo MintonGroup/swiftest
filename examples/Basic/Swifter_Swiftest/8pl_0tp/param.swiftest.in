@@ -14,13 +14,13 @@ DT               1.0
 ISTEP_OUT        1
 ISTEP_DUMP       100
 OUT_FORM         XV
-OUT_TYPE         NETCDF_DOUBLE
+OUT_TYPE         ARROW
 OUT_STAT         UNKNOWN
 IN_TYPE          ASCII
 PL_IN            pl.swiftest.in
 TP_IN            tp.swiftest.in
 CB_IN            cb.swiftest.in
-BIN_OUT          bin.swiftest.nc
+BIN_OUT          bin.swiftest
 CHK_QMIN         0.004650467260962157
 CHK_RMIN         0.004650467260962157
 CHK_RMAX         1000.0

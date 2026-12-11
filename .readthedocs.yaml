@@ -24,7 +24,6 @@ build:
     - ninja-build
     - gfortran-13
     - libopenmpi-dev
-    - libnetcdff-dev
 
   jobs:
     pre_build:

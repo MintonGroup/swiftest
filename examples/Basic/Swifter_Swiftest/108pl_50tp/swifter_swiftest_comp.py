@@ -20,7 +20,7 @@ _______
 param.swifter.in  : An ASCII file containing the parameters for the Swifter simulation.
 param.swiftest.in : An ASCII file containing the parameters for the Swiftest simulation.
 bin.dat           : A binary file containing the Swifter simulation output.
-data.nc           : A NetCDF file containing the Swiftest simulation output.
+data.swiftest/    : An Apache Arrow IPC dataset directory containing the Swiftest simulation output.
 
 Returns
 -------

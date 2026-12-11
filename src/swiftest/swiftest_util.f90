@@ -14,6 +14,8 @@ submodule (swiftest) s_swiftest_util
    use symba
    use fraggle
    use ringmoons
+   use swiftest_arrow_store
+   use omp_tuning, only: omp_tuning_nthreads
 contains
 
 
@@ -155,12 +157,25 @@ contains
       call util_append(self%isperi, source%isperi, lsource_mask=lsource_mask)
       call util_append(self%peri, source%peri, lsource_mask=lsource_mask)
       call util_append(self%atp, source%atp, lsource_mask=lsource_mask)
-      call util_append(self%a, source%a, lsource_mask=lsource_mask)
-      call util_append(self%e, source%e, lsource_mask=lsource_mask)
-      call util_append(self%inc, source%inc, lsource_mask=lsource_mask)
-      call util_append(self%capom, source%capom, lsource_mask=lsource_mask)
-      call util_append(self%omega, source%omega, lsource_mask=lsource_mask)
-      call util_append(self%capm, source%capm, lsource_mask=lsource_mask)
+      ! Orbital elements are computed on demand (xv2el), so either object may lack them. Append them only when the
+      ! result covers every body: if the destination lacks them (and is not empty) or the source does, appending would
+      ! leave element arrays shorter than nbody, which the next sort/rearrange would overrun. In that case drop the
+      ! destination's elements; they are recomputed the next time they are needed.
+      if (allocated(source%a) .and. (allocated(self%a) .or. self%nbody == 0)) then
+         call util_append(self%a, source%a, lsource_mask=lsource_mask)
+         call util_append(self%e, source%e, lsource_mask=lsource_mask)
+         call util_append(self%inc, source%inc, lsource_mask=lsource_mask)
+         call util_append(self%capom, source%capom, lsource_mask=lsource_mask)
+         call util_append(self%omega, source%omega, lsource_mask=lsource_mask)
+         call util_append(self%capm, source%capm, lsource_mask=lsource_mask)
+      else
+         if (allocated(self%a)) deallocate(self%a)
+         if (allocated(self%e)) deallocate(self%e)
+         if (allocated(self%inc)) deallocate(self%inc)
+         if (allocated(self%capom)) deallocate(self%capom)
+         if (allocated(self%omega)) deallocate(self%omega)
+         if (allocated(self%capm)) deallocate(self%capm)
+      end if
 
       self%nbody = self%nbody + count(lsource_mask(:))
 
@@ -190,6 +205,10 @@ contains
          call util_append(self%renc, source%renc, lsource_mask=lsource_mask)
          call util_append(self%radius, source%radius, lsource_mask=lsource_mask)
          call util_append(self%density, source%density, lsource_mask=lsource_mask)
+         call util_append(self%albedo, source%albedo, lsource_mask=lsource_mask)
+         call util_append(self%emissivity, source%emissivity, lsource_mask=lsource_mask)
+         call util_append(self%rot_k, source%rot_k, lsource_mask=lsource_mask)
+         call util_append(self%gamma, source%gamma, lsource_mask=lsource_mask)
          call util_append(self%Ip, source%Ip, lsource_mask=lsource_mask)
          call util_append(self%rot, source%rot, lsource_mask=lsource_mask)
          call util_append(self%k2, source%k2, lsource_mask=lsource_mask)
@@ -304,12 +323,14 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb,tp)
 #else
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE)
+         do concurrent (i = 1:ntp)
 #endif
-            tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
-            tp%vb(:, i) = tp%vh(:, i) + cb%vb(:)
+            if (tp%status(i) /= INACTIVE) then
+               tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
+               tp%vb(:, i) = tp%vh(:, i) + cb%vb(:)
+            end if
          end do
       end associate
 
@@ -338,12 +359,14 @@ contains
       associate(pl => self)
          npl = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:npl, pl%status(i) /= INACTIVE) shared(cb,pl)
+         do concurrent (i = 1:npl) shared(cb,pl)
 #else
-         do concurrent (i = 1:npl, pl%status(i) /= INACTIVE)
+         do concurrent (i = 1:npl)
 #endif
-            pl%rh(:, i) = pl%rb(:, i) - cb%rb(:)
-            pl%vh(:, i) = pl%vb(:, i) - cb%vb(:)
+            if (pl%status(i) /= INACTIVE) then
+               pl%rh(:, i) = pl%rb(:, i) - cb%rb(:)
+               pl%vh(:, i) = pl%vb(:, i) - cb%vb(:)
+            end if
          end do
       end associate
 
@@ -372,12 +395,14 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp, tp%status(i) /= INACTIVE) shared(cb,tp)
+         do concurrent(i = 1:ntp) shared(cb,tp)
 #else
-         do concurrent(i = 1:ntp, tp%status(i) /= INACTIVE)
+         do concurrent(i = 1:ntp)
 #endif
-            tp%rh(:, i) = tp%rb(:, i) - cb%rb(:)
-            tp%vh(:, i) = tp%vb(:, i) - cb%vb(:)
+            if (tp%status(i) /= INACTIVE) then
+               tp%rh(:, i) = tp%rb(:, i) - cb%rb(:)
+               tp%vh(:, i) = tp%vb(:, i) - cb%vb(:)
+            end if
          end do
       end associate
 
@@ -585,11 +610,13 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb,tp)
 #else
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE)
+         do concurrent (i = 1:ntp)
 #endif
-            tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
+            if (tp%status(i) /= INACTIVE) then
+               tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
+            end if
          end do
       end associate
 
@@ -617,7 +644,9 @@ contains
          discard_time = source%discard_time, & 
          discard_rh = source%discard_rh(:), &
          discard_vh = source%discard_vh(:), &
-         discard_body_id = source%discard_body_id &
+         discard_body_id = source%discard_body_id, &
+         parent_id = source%parent_id, &
+         discard_collision_id = source%discard_collision_id &
       )
 
       return
@@ -780,6 +809,10 @@ contains
       if (allocated(self%renc)) deallocate(self%renc)
       if (allocated(self%radius)) deallocate(self%radius)
       if (allocated(self%density)) deallocate(self%density)
+      if (allocated(self%albedo)) deallocate(self%albedo)
+      if (allocated(self%emissivity)) deallocate(self%emissivity)
+      if (allocated(self%rot_k)) deallocate(self%rot_k)
+      if (allocated(self%gamma)) deallocate(self%gamma)
       if (allocated(self%rbeg)) deallocate(self%rbeg)
       if (allocated(self%rend)) deallocate(self%rend)
       if (allocated(self%vbeg)) deallocate(self%vbeg)
@@ -816,7 +849,11 @@ contains
       ! Arguments
       class(swiftest_storage), intent(inout) :: self !! Swiftest storage object
 
-      if (allocated(self%nc)) deallocate(self%nc)
+      self%arrow_frame_count = 0_I8B
+      self%arrow_pl_offset = 0_I8B
+      self%arrow_tp_offset = 0_I8B
+      self%arrow_seed_offset = 0_I8B
+      self%larrow_restart_prepared = .false.
       call base_util_dealloc_storage(self)
 
       return
@@ -845,6 +882,7 @@ contains
       if (allocated(self%collider)) deallocate(self%collider)
       if (allocated(self%encounter_history)) deallocate(self%encounter_history)
       if (allocated(self%collision_history)) deallocate(self%collision_history)
+      call self%body_registry%dealloc()
 
       self%t = -1.0_DP            
       self%GMtot = 0.0_DP         
@@ -1027,6 +1065,10 @@ contains
             call util_fill(keeps%renc,    inserts%renc,    lfill_list)
             call util_fill(keeps%radius,  inserts%radius,  lfill_list)
             call util_fill(keeps%density, inserts%density, lfill_list)
+            call util_fill(keeps%albedo,     inserts%albedo,     lfill_list)
+            call util_fill(keeps%emissivity, inserts%emissivity, lfill_list)
+            call util_fill(keeps%rot_k,      inserts%rot_k,      lfill_list)
+            call util_fill(keeps%gamma,      inserts%gamma,      lfill_list)
             call util_fill(keeps%Ip,      inserts%Ip,      lfill_list)
             call util_fill(keeps%rot,     inserts%rot,     lfill_list)
             call util_fill(keeps%k2,      inserts%k2,      lfill_list)
@@ -1164,13 +1206,15 @@ contains
                param%lflatten_interactions = .false.
             else
 #ifdef DOCONLOC
-               do concurrent (i=1:npl, j=1:npl, j>i) shared(self) local(k)
+               do concurrent (i=1:npl, j=1:npl) shared(self) local(k)
 #else
-               do concurrent (i=1:npl, j=1:npl, j>i)
+               do concurrent (i=1:npl, j=1:npl)
 #endif
-                  call swiftest_util_flatten_eucl_ij_to_k(npl, i, j, k)
-                  self%k_plpl(1, k) = i
-                  self%k_plpl(2, k) = j
+                  if (j>i) then
+                     call swiftest_util_flatten_eucl_ij_to_k(npl, i, j, k)
+                     self%k_plpl(1, k) = i
+                     self%k_plpl(2, k) = j
+                  end if
                end do
             end if
          end if
@@ -1270,19 +1314,21 @@ contains
          if (npl > 0) then
 
 #ifdef DOCONLOC
-            do concurrent (i = 1:npl, pl%lmask(i)) shared(pl,Lplorbit,kepl,npl) local(h) 
+            do concurrent (i = 1:npl) shared(pl,Lplorbit,kepl,npl) local(h) 
 #else
-            do concurrent (i = 1:npl, pl%lmask(i))
+            do concurrent (i = 1:npl)
 #endif
-               h(1) = pl%rb(2,i) * pl%vb(3,i) - pl%rb(3,i) * pl%vb(2,i)
-               h(2) = pl%rb(3,i) * pl%vb(1,i) - pl%rb(1,i) * pl%vb(3,i)
-               h(3) = pl%rb(1,i) * pl%vb(2,i) - pl%rb(2,i) * pl%vb(1,i)
+               if (pl%lmask(i)) then
+                  h(1) = pl%rb(2,i) * pl%vb(3,i) - pl%rb(3,i) * pl%vb(2,i)
+                  h(2) = pl%rb(3,i) * pl%vb(1,i) - pl%rb(1,i) * pl%vb(3,i)
+                  h(3) = pl%rb(1,i) * pl%vb(2,i) - pl%rb(2,i) * pl%vb(1,i)
    
-            ! Angular momentum from orbit 
-               Lplorbit(:,i) = pl%mass(i) * h(:)
+               ! Angular momentum from orbit 
+                  Lplorbit(:,i) = pl%mass(i) * h(:)
 
-               ! Kinetic energy from orbit
-               kepl(i) = pl%mass(i) * dot_product(pl%vb(:,i), pl%vb(:,i)) 
+                  ! Kinetic energy from orbit
+                  kepl(i) = pl%mass(i) * dot_product(pl%vb(:,i), pl%vb(:,i)) 
+               end if
             end do
          end if
 
@@ -1294,16 +1340,18 @@ contains
 
             if (npl > 0) then
 #ifdef DOCONLOC
-               do concurrent (i = 1:npl, pl%lmask(i)) shared(pl,Lplrot,kerotpl)
+               do concurrent (i = 1:npl) shared(pl,Lplrot,kerotpl)
 #else
-               do concurrent (i = 1:npl, pl%lmask(i))
+               do concurrent (i = 1:npl)
 #endif
-                  ! Currently we assume that the rotation pole is the 3rd principal axis
-                  ! Angular momentum from rotation
-                  Lplrot(:,i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * pl%rot(:,i) * DEG2RAD
+                  if (pl%lmask(i)) then
+                     ! Currently we assume that the rotation pole is the 3rd principal axis
+                     ! Angular momentum from rotation
+                     Lplrot(:,i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * pl%rot(:,i) * DEG2RAD
 
-                  ! Kinetic energy from rotation
-                  kerotpl(i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * dot_product(pl%rot(:,i), pl%rot(:,i)) * DEG2RAD**2
+                     ! Kinetic energy from rotation
+                     kerotpl(i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * dot_product(pl%rot(:,i), pl%rot(:,i)) * DEG2RAD**2
+                  end if
                end do
 
                nbody_system%ke_rot = 0.5_DP * (kerotcb + sum(kerotpl(1:npl), pl%lmask(1:npl)))
@@ -1422,6 +1470,7 @@ contains
       real(DP),     dimension(:,:), intent(in)  :: rb
       real(DP),                     intent(out) :: pe
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i, j
       integer(I8B) :: k
       real(DP), dimension(npl) :: pecb
@@ -1434,14 +1483,18 @@ contains
       end where
 
 #ifdef DOCONLOC
-      do concurrent(i = 1:npl, lmask(i)) shared(lmask,pecb,GMcb,mass,rb)
+      do concurrent(i = 1:npl) shared(lmask,pecb,GMcb,mass,rb)
 #else
-      do concurrent(i = 1:npl, lmask(i))
+      do concurrent(i = 1:npl)
 #endif
-         pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         if (lmask(i)) then
+            pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         end if
       end do
 
-      !$omp parallel do default(private) schedule(static)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(nplpl)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
       !$omp shared(k_plpl, rb, mass, Gmass, pepl, lstatpl, lmask) &
       !$omp firstprivate(nplpl)
       do k = 1, nplpl
@@ -1476,6 +1529,7 @@ contains
       real(DP),     dimension(:,:), intent(in)  :: rb
       real(DP),                     intent(out) :: pe
       ! Internals
+      integer(I4B) :: nt
       integer(I4B) :: i, j
       real(DP), dimension(npl) :: pecb, pepl
 
@@ -1485,26 +1539,32 @@ contains
       end where
 
 #ifdef DOCONLOC
-      do concurrent(i = 1:npl, lmask(i)) shared(lmask, pecb, GMcb, mass, rb)
+      do concurrent(i = 1:npl) shared(lmask, pecb, GMcb, mass, rb)
 #else
-      do concurrent(i = 1:npl, lmask(i))
+      do concurrent(i = 1:npl)
 #endif
-         pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         if (lmask(i)) then
+            pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         end if
       end do
 
       pe = 0.0_DP
-      !$omp parallel do default(private) schedule(static)&
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(int(npl, I8B) * (npl - 1) / 2_I8B)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
       !$omp shared(lmask, Gmass, mass, rb) &
       !$omp firstprivate(npl) &
       !$omp reduction(+:pe) 
       do i = 1, npl
          if (lmask(i)) then
 #ifdef DOCONLOC
-            do concurrent(j = i+1:npl, lmask(i) .and. lmask(j)) shared(lmask, pepl, rb, mass, Gmass) 
+            do concurrent(j = i+1:npl) shared(lmask, pepl, rb, mass, Gmass) 
 #else
-            do concurrent(j = i+1:npl, lmask(i) .and. lmask(j))
+            do concurrent(j = i+1:npl)
 #endif
-               pepl(j) = - (Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+               if (lmask(i) .and. lmask(j)) then
+                  pepl(j) = - (Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+               end if
             end do
             pe = pe + sum(pepl(i+1:npl), lmask(i+1:npl))
          end if
@@ -1709,10 +1769,10 @@ contains
                call swiftest_orbel_xv2aeq(m(i),r(1,i),r(2,i),r(3,i),v(1,i),v(2,i),v(3,i),atp(i),e(i),q(i))
             end if
          else
-            if (vdotr > 0.0) then
-               isperi(i) = -1
+            if (vdotr > 0.0_DP) then
+               isperi(i) = 1    ! going out
             else
-               isperi(i) = 1
+               isperi(i) = -1   ! coming in
             end if
          end if
       end do
@@ -1793,6 +1853,7 @@ contains
          if (count(lmask(:)) > 0) then
             allocate(tmp, mold=self)
             call pl%spill(tmp, lspill_list=lmask, ldestructive=.true.)
+            call nbody_system%record_pl(tmp, param)
             npl = pl%nbody
             call tmp%setup(0,param)
             deallocate(tmp)
@@ -1801,6 +1862,7 @@ contains
 
          ! Add in any new bodies
          if (nadd > 0) then
+            call nbody_system%record_pl(pl_adds, param)
             ! Append the adds to the main pl object
             call pl%append(pl_adds, lsource_mask=[(.true., i=1, nadd)])
             npl = pl%nbody
@@ -1982,6 +2044,7 @@ contains
          if (count(lmask(:)) > 0) then
             allocate(tmp, mold=self)
             call tp%spill(tmp, lspill_list=lmask, ldestructive=.true.)
+            call nbody_system%record_tp(tmp)
             ntp = tp%nbody
             call tmp%setup(0,param)
             deallocate(tmp)
@@ -2262,6 +2325,10 @@ contains
       call util_resize(self%rend, nnew)
       call util_resize(self%vbeg, nnew)
       call util_resize(self%density, nnew)
+      call util_resize(self%albedo, nnew)
+      call util_resize(self%emissivity, nnew)
+      call util_resize(self%rot_k, nnew)
+      call util_resize(self%gamma, nnew)
       call util_resize(self%Ip, nnew)
       call util_resize(self%rot, nnew)
       call util_resize(self%k2, nnew)
@@ -2352,20 +2419,33 @@ contains
       class(swiftest_pl),       intent(inout)          :: self !! Swiftest massive body object
       real(DP), dimension(:,:), intent(in),   optional :: rbeg, rend, vbeg
 
-      if (present(rbeg)) then
-         if (allocated(self%rbeg)) deallocate(self%rbeg)
-         allocate(self%rbeg, source=rbeg)
-      end if
-      if (present(rend)) then
-         if (allocated(self%rend)) deallocate(self%rend)
-         allocate(self%rend, source=rend)
-      end if
-      if (present(vbeg)) then
-         if (allocated(self%vbeg)) deallocate(self%vbeg)
-         allocate(self%vbeg, source=vbeg)
-      end if
+      ! The arrays are reused when their shape is unchanged: this is called several times every step.
+      if (present(rbeg)) call set_one(self%rbeg, rbeg)
+      if (present(rend)) call set_one(self%rend, rend)
+      if (present(vbeg)) call set_one(self%vbeg, vbeg)
 
       return
+
+   contains
+
+      subroutine set_one(dest, src)
+         implicit none
+         real(DP), dimension(:,:), allocatable, intent(inout) :: dest
+         real(DP), dimension(:,:),              intent(in)    :: src
+         integer(I4B) :: i, j
+
+         if (allocated(dest)) then
+            if ((size(dest, 1) /= size(src, 1)) .or. (size(dest, 2) /= size(src, 2))) deallocate(dest)
+         end if
+         if (.not. allocated(dest)) allocate(dest, mold=src)
+         ! Element by element: an array assignment goes through a temporary, as src might alias dest
+         do j = 1, size(src, 2)
+            do i = 1, size(src, 1)
+               dest(i, j) = src(i, j)
+            end do
+         end do
+      end subroutine set_one
+
    end subroutine swiftest_util_set_beg_end_pl
 
 
@@ -2441,7 +2521,8 @@ contains
 
 
    module subroutine swiftest_util_set_particle_info(self, name, particle_type, status, origin_type, origin_time, collision_id, &
-                                            origin_rh, origin_vh, discard_time, discard_rh, discard_vh, discard_body_id)
+                                            origin_rh, origin_vh, discard_time, discard_rh, discard_vh, discard_body_id, &
+                                            parent_id, discard_collision_id)
       !! author: David A. Minton
       !!
       !! Sets one or more values of the particle information metadata object
@@ -2468,7 +2549,9 @@ contains
       real(DP), dimension(:),        intent(in),    optional :: discard_vh      !! The heliocentric velocity vector at the time of 
                                                                                 !! the particle's discard
       integer(I4B),                  intent(in),    optional :: discard_body_id !! The id of the other body involved in the discard
-                                                                                !! (0 if no other body involved)
+                                                                                !! (-1 if no other body involved)
+      integer(I4B),                  intent(in),    optional :: parent_id       !! The id of the parent body (-1 for initial cond)
+      integer(I4B),                  intent(in),    optional :: discard_collision_id !! Collision id that discarded this body
       ! Internals
       character(len=NAMELEN) :: lenstr
       character(len=:), allocatable :: fmtlabel
@@ -2516,9 +2599,159 @@ contains
       if (present(discard_body_id)) then
          self%discard_body_id = discard_body_id
       end if
+      if (present(parent_id)) then
+         self%parent_id = parent_id
+      end if
+      if (present(discard_collision_id)) then
+         self%discard_collision_id = discard_collision_id
+      end if
 
       return
    end subroutine swiftest_util_set_particle_info
+
+
+   module subroutine swiftest_util_dealloc_body_registry(self)
+      implicit none
+      class(swiftest_body_registry), intent(inout) :: self
+
+      self%n = 0
+      self%cap = 0
+      if (allocated(self%id)) deallocate(self%id)
+      if (allocated(self%info)) deallocate(self%info)
+      if (allocated(self%albedo)) deallocate(self%albedo)
+      if (allocated(self%emissivity)) deallocate(self%emissivity)
+      if (allocated(self%rot_k)) deallocate(self%rot_k)
+      if (allocated(self%gamma)) deallocate(self%gamma)
+      if (allocated(self%k2)) deallocate(self%k2)
+      if (allocated(self%Q)) deallocate(self%Q)
+   end subroutine swiftest_util_dealloc_body_registry
+
+
+   module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q)
+      implicit none
+      class(swiftest_body_registry), intent(inout) :: self
+      integer(I4B),                  intent(in)    :: id
+      class(swiftest_particle_info), intent(in)    :: info
+      real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q
+
+      integer(I4B) :: idx, new_cap, i
+      integer(I4B),                 dimension(:), allocatable :: id_tmp
+      type(swiftest_particle_info), dimension(:), allocatable :: info_tmp
+      real(DP),                     dimension(:), allocatable :: r_tmp
+
+      idx = 0
+      if (self%n > 0) then
+         idx = findloc(self%id(1:self%n), id, dim=1)
+      end if
+
+      if (idx == 0) then
+         if (self%n >= self%cap) then
+            new_cap = max(64_I4B, 2_I4B * self%cap)
+            allocate(id_tmp(new_cap))
+            id_tmp = -1_I4B
+            if (self%n > 0) id_tmp(1:self%n) = self%id(1:self%n)
+            call move_alloc(id_tmp, self%id)
+
+            allocate(info_tmp(new_cap))
+            do i = 1, self%n
+               call info_tmp(i)%copy(self%info(i))
+            end do
+            call move_alloc(info_tmp, self%info)
+
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%albedo(1:self%n)
+            call move_alloc(r_tmp, self%albedo)
+
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%emissivity(1:self%n)
+            call move_alloc(r_tmp, self%emissivity)
+
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%rot_k(1:self%n)
+            call move_alloc(r_tmp, self%rot_k)
+
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%gamma(1:self%n)
+            call move_alloc(r_tmp, self%gamma)
+
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%k2(1:self%n)
+            call move_alloc(r_tmp, self%k2)
+
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%Q(1:self%n)
+            call move_alloc(r_tmp, self%Q)
+
+            self%cap = new_cap
+         end if
+         self%n = self%n + 1
+         idx = self%n
+         self%id(idx) = id
+      end if
+
+      call self%info(idx)%copy(info)
+      if (present(albedo))     self%albedo(idx)     = albedo
+      if (present(emissivity)) self%emissivity(idx) = emissivity
+      if (present(rot_k))      self%rot_k(idx)      = rot_k
+      if (present(gamma))      self%gamma(idx)      = gamma
+      if (present(k2))         self%k2(idx)         = k2
+      if (present(Q))          self%Q(idx)          = Q
+   end subroutine swiftest_util_upsert_body_registry
+
+
+   module subroutine swiftest_util_record_cb_system(self, param)
+      implicit none
+      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_parameters),   intent(in)    :: param
+
+      if (.not. allocated(self%cb)) return
+      if (.not. allocated(self%cb%info)) return
+      if (param%ltides) then
+         call self%body_registry%upsert(self%cb%id, self%cb%info, k2=self%cb%k2, Q=self%cb%Q)
+      else
+         call self%body_registry%upsert(self%cb%id, self%cb%info)
+      end if
+   end subroutine swiftest_util_record_cb_system
+
+
+   module subroutine swiftest_util_record_pl_system(self, pl, param)
+      implicit none
+      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_pl),           intent(in)    :: pl
+      class(swiftest_parameters),   intent(in)    :: param
+      integer(I4B) :: i
+      real(DP) :: alb, emis, rk, gam, k2v, qv
+
+      if (pl%nbody <= 0) return
+      do i = 1, pl%nbody
+         alb = 0.0_DP; emis = 0.0_DP; rk = 0.0_DP; gam = 0.0_DP; k2v = 0.0_DP; qv = 0.0_DP
+         if (param%lyarkovsky) then
+            if (allocated(pl%albedo))     alb  = pl%albedo(i)
+            if (allocated(pl%emissivity)) emis = pl%emissivity(i)
+            if (allocated(pl%rot_k))      rk   = pl%rot_k(i)
+            if (allocated(pl%gamma))      gam  = pl%gamma(i)
+         end if
+         if (param%ltides) then
+            if (allocated(pl%k2)) k2v = pl%k2(i)
+            if (allocated(pl%Q))  qv  = pl%Q(i)
+         end if
+         call self%body_registry%upsert(pl%id(i), pl%info(i), &
+                                        albedo=alb, emissivity=emis, rot_k=rk, gamma=gam, k2=k2v, Q=qv)
+      end do
+   end subroutine swiftest_util_record_pl_system
+
+
+   module subroutine swiftest_util_record_tp_system(self, tp)
+      implicit none
+      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_tp),           intent(in)    :: tp
+      integer(I4B) :: i
+
+      if (tp%nbody <= 0) return
+      do i = 1, tp%nbody
+         call self%body_registry%upsert(tp%id(i), tp%info(i))
+      end do
+   end subroutine swiftest_util_record_tp_system
 
 
    module subroutine swiftest_util_set_renc_I4B(self, scale)
@@ -2763,15 +2996,14 @@ contains
       end if
       allocate(swiftest_storage :: system_history)
       call system_history%setup(param%dump_cadence)
-      allocate(swiftest_netcdf_parameters :: system_history%nc)
 
-      associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp, nc => system_history%nc)
-         call nbody_system%read_in(nc, param)
+      associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp)
+         call nbody_system%read_in(param)
          call nbody_system%validate_ids(param)
          call nbody_system%set_msys()
          call pl%set_mu(cb) 
          call tp%set_mu(cb) 
-         if (param%in_form == "EL") then
+         if (param%in_form == "EL" .and. param%in_type == "ASCII") then
             call pl%el2xv(cb)
             call tp%el2xv(cb)
          end if
@@ -2784,41 +3016,18 @@ contains
             call nbody_system%init_particle_info(param)
          end if
 
-         ! Write initial conditions to file
-         nc%file_name = param%outfile
-         call nbody_system%initialize_output_file(nc, param) 
-         call nc%close()
+         call nbody_system%record_cb(param)
+         call nbody_system%record_pl(pl, param)
+         call nbody_system%record_tp(tp)
 
          allocate(collision_basic :: nbody_system%collider)
          call nbody_system%collider%setup(nbody_system, param)
 
          if (param%lenc_save_trajectory .or. param%lenc_save_closest) then
-            allocate(encounter_netcdf_parameters :: encounter_history%nc)
-            select type(nc => encounter_history%nc)
-            class is (encounter_netcdf_parameters)
-               nc%file_name = ENCOUNTER_OUTFILE
-               if (.not.param%lrestart) then
-                  call nc%initialize(param)
-                  call nc%close()
-               end if
-            end select
             allocate(nbody_system%encounter_history, source=encounter_history)
          end if
-        
-         allocate(collision_netcdf_parameters :: collision_history%nc)
-         select type(nc => collision_history%nc)
-         class is (collision_netcdf_parameters)
-            nc%file_name = COLLISION_OUTFILE
-            if (param%lrestart) then
-               call nc%open(param) ! This will find the nc%max_idslot variable
-            else
-               call nc%initialize(param)
-            end if
-            call nc%close()
-            nbody_system%collider%maxid_collision = nc%max_idslot
-         end select
-
-         allocate(nbody_system%collision_history, source=collision_history)        
+         allocate(nbody_system%collision_history, source=collision_history)
+         call swiftest_arrow_initialize_output(nbody_system, system_history, param)
 
       end associate
 
@@ -2982,6 +3191,17 @@ contains
          self%Q(:) = 0.0_DP
          self%tlag(:) = 0.0_DP
       end if
+
+      if (param%lyarkovsky) then
+         allocate(self%albedo(n))
+         allocate(self%emissivity(n))
+         allocate(self%rot_k(n))
+         allocate(self%gamma(n))
+         self%albedo(:) = 0.0_DP
+         self%emissivity(:) = 0.0_DP
+         self%rot_k(:) = 0.0_DP
+         self%gamma(:) = 0.0_DP
+      end if
       
       return
    end subroutine swiftest_util_setup_pl
@@ -3026,6 +3246,8 @@ contains
                                                                          !!  in collision snapshots)
       ! Internals
       class(swiftest_nbody_system), allocatable :: snapshot
+      integer(I4B) :: iseed
+      character(NAMELEN) :: newseedname
 
       ! To allow for runs to be restarted in a bit-identical way, we'll need to run the same coordinate conversion routines we would
       !  run upon restarting
@@ -3040,7 +3262,7 @@ contains
       class is (helio_tp)
       select type(cb => nbody_system%cb)
       class is (helio_cb)
-         call tp%vh2vb(vbcb = -cb%ptbeg)
+         call tp%vh2vb(vbcb = cb%vb)
       end select
       end select
 
@@ -3055,8 +3277,22 @@ contains
       class is (ringmoons_nbody_system)
       select type(nbody_system)
       class is (ringmoons_nbody_system)
+         ! Assign persistent IDs to any newly spawned seeds before snapshotting
+         do iseed = 1, nbody_system%seed%nbody
+            if (nbody_system%seed%id(iseed) < 0) then
+               nbody_system%maxid = nbody_system%maxid + 1
+               nbody_system%seed%id(iseed) = nbody_system%maxid
+               write(newseedname, '("Seed",I0.7)') nbody_system%seed%id(iseed)
+               call nbody_system%seed%info(iseed)%set_value(name=newseedname, particle_type=SEED_TYPE_NAME, &
+                                                            status="ACTIVE", origin_type="Ring spawn", &
+                                                            origin_time=nbody_system%t)
+            end if
+            call nbody_system%body_registry%upsert(nbody_system%seed%id(iseed), nbody_system%seed%info(iseed))
+         end do
+         nbody_system%seed%maxid = nbody_system%maxid
          allocate(snapshot%ring, source=nbody_system%ring)
          allocate(snapshot%seed, source=nbody_system%seed)
+         snapshot%maxid = nbody_system%maxid
       end select
       end select
 
@@ -3383,6 +3619,10 @@ contains
          call util_sort_rearrange(pl%renc,    ind, npl)
          call util_sort_rearrange(pl%radius,  ind, npl)
          call util_sort_rearrange(pl%density, ind, npl)
+         call util_sort_rearrange(pl%albedo,     ind, npl)
+         call util_sort_rearrange(pl%emissivity, ind, npl)
+         call util_sort_rearrange(pl%rot_k,      ind, npl)
+         call util_sort_rearrange(pl%gamma,      ind, npl)
          call util_sort_rearrange(pl%rbeg,    ind, npl)
          call util_sort_rearrange(pl%vbeg,    ind, npl)
          call util_sort_rearrange(pl%Ip,      ind, npl)
@@ -3600,6 +3840,10 @@ contains
             call util_spill(keeps%renc,    discards%renc,    lspill_list, ldestructive)
             call util_spill(keeps%radius,  discards%radius,  lspill_list, ldestructive)
             call util_spill(keeps%density, discards%density, lspill_list, ldestructive)
+            call util_spill(keeps%albedo,     discards%albedo,     lspill_list, ldestructive)
+            call util_spill(keeps%emissivity, discards%emissivity, lspill_list, ldestructive)
+            call util_spill(keeps%rot_k,      discards%rot_k,      lspill_list, ldestructive)
+            call util_spill(keeps%gamma,      discards%gamma,      lspill_list, ldestructive)
             call util_spill(keeps%rend,    discards%rend,    lspill_list, ldestructive)
             call util_spill(keeps%vbeg,    discards%vbeg,    lspill_list, ldestructive)
             call util_spill(keeps%Ip,      discards%Ip,      lspill_list, ldestructive)
@@ -3690,7 +3934,10 @@ contains
             end do
          end select
             
-         maxid = maxval(idarr)
+         maxid = max(maxid, maxval(idarr))
+         if (self%body_registry%n > 0) then
+            maxid = max(maxid, maxval(self%body_registry%id(1:self%body_registry%n)))
+         end if
 
          ! Check to see if the ids are unique
          call util_unique(idarr, unique_idarr, idmap)
@@ -3760,70 +4007,5 @@ contains
 
       return
    end subroutine swiftest_util_version
-
-
-   pure module function swiftest_util_get_omp_threads(nbody_system, param, max_threads) result(nt)
-      !! author: David A. Minton
-      !!
-      !! Computes the optimal OpenMP thread count from the effective number of parallelized pair interactions:
-      !!   nplpl = nplm * npl - nplm * (nplm + 1) / 2
-      !!   W     = nplpl + max(0, npl - NPL_TP_OMP_MIN) * ntp
-      !!   nt    = min(max_threads, max_iters, max(1, floor(sqrt(W / NTHRESHOLD))))
-      implicit none
-      ! Arguments
-      class(swiftest_nbody_system), intent(in) :: nbody_system
-         !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in) :: param
-         !! Current run configuration parameters
-      integer(I4B),                 intent(in) :: max_threads
-         !! Caller's maximum available OpenMP threads
-      integer(I4B)                             :: nt
-         !! Optimal OpenMP thread count in [1, max_threads]
-      ! Internals
-      integer(I8B) :: npl, nplm, ntp, nplpl, work, max_iters, tp_iters
-
-      if (max_threads <= 1) then
-         nt = 1
-         return
-      end if
-
-      npl = 0_I8B
-      nplm = 0_I8B
-      ntp = 0_I8B
-      if (allocated(nbody_system%pl)) then
-         npl = int(nbody_system%pl%nbody, kind=I8B)
-         if (param%lmtiny_pl) then
-            nplm = int(nbody_system%pl%nplm, kind=I8B)
-         else
-            nplm = npl
-         end if
-      end if
-      if (allocated(nbody_system%tp)) then
-         ntp = int(nbody_system%tp%nbody, kind=I8B)
-      end if
-
-      nplpl = nplm * npl - nplm * (nplm + 1_I8B) / 2_I8B
-      work = nplpl + max(0_I8B, npl - NPL_TP_OMP_MIN) * ntp
-
-      if (work <= 0_I8B) then
-         nt = 1
-         return
-      end if
-
-      if (npl > NPL_TP_OMP_MIN) then
-         tp_iters = ntp
-      else
-         tp_iters = 0_I8B
-      end if
-      if (param%lflatten_interactions) then
-         max_iters = max(nplpl, tp_iters)
-      else
-         max_iters = max(nplm, tp_iters)
-      end if
-
-      nt = int(sqrt(real(work, kind=DP) / real(NTHRESHOLD, kind=DP)), kind=I4B)
-      nt = min(nt, int(min(int(huge(1_I4B), kind=I8B), max_iters), kind=I4B))
-      nt = max(1, min(max_threads, nt))
-   end function swiftest_util_get_omp_threads
 
 end submodule s_swiftest_util

@@ -10,6 +10,8 @@ In this user guide, you will find detailed descriptions and examples that descri
 
 - Setting up :doc:`Planetocentric Initial Conditions <planetocentric-init_cond>`
 
+- Using the :doc:`Swiftest Arrow & Scikit-HEP Data Model <arrow-data-model>`
+
 - Using the :doc:`Standalone Executable <standalone-executable>`
 
 - Understanding the :doc:`Gravitational Harmonics capabilities <gravitational-harmonics>`
@@ -23,6 +25,7 @@ In this user guide, you will find detailed descriptions and examples that descri
    Basic simulation <basic-simulation>
    Detailed simulation setup <detailed-simulation-setup>
    Planetocentric Initial Conditions <planetocentric-init_cond>
+   Swiftest Arrow & Scikit-HEP data model <arrow-data-model>
    Using the standalone executable <standalone-executable>
    Using SHTOOLS to model non-spherical central bodies <gravitational-harmonics>
    Including custom forces <custom-forces>

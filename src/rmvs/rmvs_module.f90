@@ -467,10 +467,10 @@ module rmvs
    subroutine rmvs_coarray_coclone_tp(tp)
       !! author: David A. Minton
       !!
-      !! Broadcasts the image 1 object to all other images in a coarray 
+      !! Broadcasts the image 1 object to all other images
       implicit none
       ! Arguments
-      type(rmvs_tp),intent(inout),codimension[*]  :: tp  !! RMVS pl object
+      type(rmvs_tp), intent(inout) :: tp  !! RMVS tp object
 
       call coclone(tp%lperi)
       call coclone(tp%plperP) 
@@ -497,6 +497,7 @@ module rmvs
       call coclone(tp%aobl)
       call coclone(tp%agr)
       call coclone(tp%atide)
+      call coclone(tp%ir3h)
       call coclone(tp%isperi)
       call coclone(tp%peri)
       call coclone(tp%atp)
@@ -515,10 +516,10 @@ module rmvs
    subroutine rmvs_coarray_cocollect_tp(tp)
       !! author: David A. Minton
       !!
-      !! Broadcasts the image 1 object to all other images in a coarray 
+      !! Collects all object array components from all images into image 1
       implicit none
       ! Arguments
-      type(rmvs_tp),intent(inout),codimension[*]  :: tp  !! RMVS pl object
+      type(rmvs_tp), intent(inout) :: tp  !! RMVS tp object
 
       call cocollect(tp%lperi)
       call cocollect(tp%plperP) 

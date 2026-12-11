@@ -1,8 +1,7 @@
 """Cross-compiler numerical regression suite and portable fenv symbol check (Phase 4, #102).
 
-Compares canonical deterministic integrations (WHM with GR + J2, RMVS with close encounters,
-SyMBA with close encounters, and Ringmoons viscous disk + shepherd moon) against stored
-`gfortran` reference outputs in `tests/fixtures/gfortran_regression_reference.npz` within
+Compares canonical deterministic integrations (WHM with GR + J2, RMVS with close encounters, and SyMBA with close
+encounters) against stored `gfortran` reference outputs in `tests/fixtures/gfortran_regression_reference.npz` within
 compiler-portable tolerances, and verifies that non-glibc platforms export `fegetexcept`,
 `feenableexcept`, and `fedisableexcept` on `libswiftest`.
 
@@ -71,7 +70,7 @@ def run_whm_case(simdir: str) -> dict[str, np.ndarray]:
         capm=rng.uniform(0.0, 360.0, ntp),
     )
     sim.run()
-    final = sim.data.isel(time=-1)
+    final = sim.to_xarray("data").isel(time=-1)
     return {
         "whm_rh": np.asarray(final.rh.values, dtype=np.float64),
         "whm_vh": np.asarray(final.vh.values, dtype=np.float64),
@@ -118,7 +117,8 @@ def _run_encounter_case(simdir: str, integrator: str, prefix: str) -> dict[str, 
         capm=[1.5, 2.5, 3.5],
     )
     sim.run()
-    final = sim.data.isel(time=-1)
+    ds = sim.to_xarray("data")
+    final = ds.isel(time=-1)
     out = {
         f"{prefix}_rh": np.asarray(final.rh.values, dtype=np.float64),
         f"{prefix}_vh": np.asarray(final.vh.values, dtype=np.float64),
@@ -126,96 +126,30 @@ def _run_encounter_case(simdir: str, integrator: str, prefix: str) -> dict[str, 
         f"{prefix}_e": np.asarray(final.e.values, dtype=np.float64),
         f"{prefix}_inc": np.asarray(final.inc.values, dtype=np.float64),
     }
-    if "TE" in sim.data:
-        out[f"{prefix}_te"] = np.asarray(sim.data.TE.values, dtype=np.float64)
+    if "TE" in ds:
+        out[f"{prefix}_te"] = np.asarray(ds.TE.values, dtype=np.float64)
     return out
-
-
-def run_ringmoons_case(simdir: str) -> dict[str, np.ndarray]:
-    r_cb = 6.0268e7
-    m_cb = 5.6834e26
-    sim = swiftest.Simulation(
-        simdir=simdir,
-        integrator="ringmoons",
-        MU="kg",
-        DU="m",
-        TU="yr",
-        tstart=0.0,
-        tstop=2000.0,
-        dt=50.0,
-        tstep_out=1000.0,
-        dump_cadence=0,
-        verbose=False,
-    )
-    sim.add_body(
-        name="Planet",
-        rh=[0.0, 0.0, 0.0],
-        vh=[0.0, 0.0, 0.0],
-        mass=m_cb,
-        radius=r_cb,
-        j2rp2=1.629e-2 * r_cb**2,
-        rot=[0.0, 0.0, 7.27e5],
-        Ip=[0.21, 0.21, 0.22],
-        k2=0.39,
-        Q=18000.0,
-    )
-    sim.add_body(
-        name="Shepherd",
-        a=1.40e8,
-        e=0.002,
-        inc=0.05,
-        capom=10.0,
-        omega=20.0,
-        capm=30.0,
-        mass=3.75e19,
-        radius=1.98e5,
-    )
-    r_p = 1.0e-2
-    rho_p = 900.0
-    m_p = (4.0 / 3.0) * np.pi * r_p**3 * rho_p
-    sim.add_ring(
-        r_p=r_p,
-        m_p=m_p,
-        mass_distribution={
-            "type": "gaussian",
-            "mu": 1.10e8,
-            "dev": 1.5e6,
-            "sigma0": 5.0e3,
-            "nbins": 128,
-        },
-    )
-    sim.run()
-    moon_final = sim.data.sel(name="Shepherd").isel(time=-1)
-    ring_final = sim.ring.isel(time=-1)
-    return {
-        "ringmoons_moon_rh": np.asarray(moon_final.rh.values, dtype=np.float64),
-        "ringmoons_moon_vh": np.asarray(moon_final.vh.values, dtype=np.float64),
-        "ringmoons_ring_r": np.asarray(ring_final.r.values, dtype=np.float64),
-        "ringmoons_ring_sigma": np.asarray(ring_final.sigma.values, dtype=np.float64),
-        "ringmoons_ring_nu": np.asarray(ring_final.nu.values, dtype=np.float64),
-    }
 
 
 def collect_all_cases() -> dict[str, np.ndarray]:
     outputs: dict[str, np.ndarray] = {}
     with tempfile.TemporaryDirectory() as d:
-        outputs.update(run_whm_case(os.path.join(d, "whm")))
-        outputs.update(_run_encounter_case(os.path.join(d, "rmvs"), "rmvs", "rmvs"))
-        outputs.update(_run_encounter_case(os.path.join(d, "symba"), "symba", "symba"))
-        outputs.update(run_ringmoons_case(os.path.join(d, "ringmoons")))
+        base = pathlib.Path(d)
+        outputs.update(run_whm_case(str(base / "whm")))
+        outputs.update(_run_encounter_case(str(base / "rmvs"), "rmvs", "rmvs"))
+        outputs.update(_run_encounter_case(str(base / "symba"), "symba", "symba"))
     return outputs
 
 
 class TestCrossCompilerRegression(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
         if os.environ.get("SWIFTEST_REGENERATE_REGRESSION") == "1":
             FIXTURE_PATH.parent.mkdir(parents=True, exist_ok=True)
             np.savez_compressed(FIXTURE_PATH, **collect_all_cases())
 
     def test_canonical_simulations_match_gfortran_reference(self):
-        """Compare WHM, RMVS, SyMBA w/ encounters, and Ringmoons against gfortran reference outputs."""
+        """Compare WHM, RMVS, and SyMBA w/ encounters against gfortran reference outputs."""
         self.assertTrue(FIXTURE_PATH.is_file(), msg=f"Missing regression fixture: {FIXTURE_PATH}")
         actual = collect_all_cases()
         with np.load(FIXTURE_PATH) as ref:

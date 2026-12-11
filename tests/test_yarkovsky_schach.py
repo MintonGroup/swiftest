@@ -35,13 +35,12 @@ class TestRadiation(unittest.TestCase):
         """
         # ring and particle parameters
         r_p_SIs = [25e-2, 1e0]
-        r_p_SI_name = ['0.25m', '1m']
-        rho_p_SI = 1500.0 # disk particle density
+        rho_p_SI = 1500.0  # disk particle density
         Mars_k2 = 0.164
         Mars_Q = 99.5
 
         # mass distribution parameters
-        m_dist_type = 'arbitrary'
+        m_dist_type = "arbitrary"
         m_dist_sigma0 = 1.05e5 * 2 / 115.7181 # 2 M_Phobos
         m_dist_alpha = -8.0
         m_dist_nbins = 256
@@ -49,7 +48,7 @@ class TestRadiation(unittest.TestCase):
         m_dist_r_outer = 8
 
         # pre-computed surface mass density values right before a gap appears (in code units)
-        pre_computed_sigma = {'0_obl' : np.array([8.01142413e-16, 1.20993033e-10, 1.02943128e-10, 1.88278094e-12, 2.14993115e-12, 4.17531874e-12, 2.79240120e-12, 6.32563069e-13,
+        pre_computed_sigma = {"0_obl" : np.array([8.01142413e-16, 1.20993033e-10, 1.02943128e-10, 1.88278094e-12, 2.14993115e-12, 4.17531874e-12, 2.79240120e-12, 6.32563069e-13,
         1.16105228e-13, 3.81390523e-12, 5.16478425e-12, 3.32558324e-12, 6.10291450e-13, 1.88466380e-13, 2.61573271e-12, 6.00607115e-12,
         5.83756825e-12, 3.26434078e-12, 5.80030960e-13, 1.96203569e-13, 2.41295569e-12, 7.28874920e-12, 6.03780778e-12, 3.31979966e-12,
         8.27890256e-13, 5.14129925e-14, 1.11327139e-12, 8.71095377e-12, 9.55756344e-12, 7.58087527e-12, 4.48419144e-12, 1.56363451e-12,
@@ -81,7 +80,7 @@ class TestRadiation(unittest.TestCase):
         9.52460454e-14, 1.30204091e-13, 8.38086914e-14, 1.21315815e-13, 7.30772454e-14, 1.13544208e-13, 6.33635236e-14, 1.06546643e-13,
         5.42815889e-14, 1.00563028e-13, 4.59103978e-14, 9.51872140e-14, 3.81139129e-14, 9.06633275e-14, 3.08062737e-14, 8.66712527e-14,
         2.39847517e-14, 8.33730700e-14, 1.75114993e-14, 8.05628920e-14, 1.14137342e-14, 7.83177595e-14, 5.57705788e-15, 7.65298759e-14]),
-        '25_obl': np.array([8.00609932e-16, 1.20952802e-10, 1.01707231e-10, 1.92584619e-12, 3.18070645e-12, 4.12625118e-12, 2.46473509e-12, 2.76365048e-13,
+        "25_obl": np.array([8.00609932e-16, 1.20952802e-10, 1.01707231e-10, 1.92584619e-12, 3.18070645e-12, 4.12625118e-12, 2.46473509e-12, 2.76365048e-13,
        1.64157126e-12, 4.44724418e-12, 5.02458661e-12, 2.86031523e-12, 5.44685868e-13, 7.15965139e-14, 3.12658589e-12, 7.13293532e-12,
        4.89929459e-12, 1.44666266e-12, 1.10874185e-14, 1.51081612e-12, 6.30800331e-12, 7.16546567e-12, 5.28855894e-12, 2.23654949e-12,
        3.09482132e-13, 1.16177733e-13, 4.92496689e-12, 1.03730831e-11, 7.97915514e-12, 4.22940276e-12, 1.02817280e-12, 1.51686291e-13,
@@ -128,12 +127,12 @@ class TestRadiation(unittest.TestCase):
         r_cb = cb["radius"]
         m_cb = cb["mass"]
 
-        sim = swiftest.Simulation(simdir = self.simdir, 
-                                  integrator = 'ringmoons', 
-                                  MU2KG = m_cb, DU2M = r_cb, TU = "yr", 
-                                  tstop = 2e6, 
+        sim = swiftest.Simulation(simdir = self.simdir,
+                                  integrator = "ringmoons",
+                                  MU2KG = m_cb, DU2M = r_cb, TU = "yr",
+                                  tstop = 2e6,
                                   dt=100,
-                                  tstep_out = 2e6, 
+                                  tstep_out = 2e6,
                                   dump_cadence=0,
                                   yarkovsky_schach = True)
         sim.clean()
@@ -225,7 +224,7 @@ class TestRadiation(unittest.TestCase):
                         a_pl = a_pl,
                         obliquity = obliquity
                         )
-            
+
         # missing planet's semi-major axis with respect to the Sun
         with self.assertRaises(ValueError):
             sim.add_ring(
@@ -275,19 +274,19 @@ class TestRadiation(unittest.TestCase):
                 r_p = r_p_SI * sim.M2DU  # disk particle size
                 rho_p = rho_p_SI * sim.KG2MU / sim.M2DU**3  # disk particle density
                 m_p = 4.0 / 3.0 * np.pi * r_p**3 * rho_p  # disk particle mass
-                
-                sim = swiftest.Simulation(simdir = self.simdir, 
-                                            integrator = 'ringmoons', 
-                                            MU2KG = m_cb, DU2M = r_cb, TU = "yr", 
-                                            tstop = 2e6, 
+
+                sim = swiftest.Simulation(simdir = self.simdir,
+                                            integrator = "ringmoons",
+                                            MU2KG = m_cb, DU2M = r_cb, TU = "yr",
+                                            tstop = 2e6,
                                             dt=100,
-                                            tstep_out = 2e6, 
+                                            tstep_out = 2e6,
                                             dump_cadence=0,
                                             yarkovsky_schach = True)
                 sim.clean()
                 sim.add_solar_system_body("Mars", align_to_central_body_rotation=True)
                 sim.modify_body(name = "Mars", k2 = Mars_k2, Q = Mars_Q)
-                
+
                 sim.add_ring(
                             r_p=r_p,
                             m_p=m_p,
@@ -310,7 +309,7 @@ class TestRadiation(unittest.TestCase):
 
                 sim.run()
 
-                print(f'r_p = {r_p_SI}, obliquity = {obliquities_names[i]} ')
+                print(f"r_p = {r_p_SI}, obliquity = {obliquities_names[i]} ")
                 # compare with pre-tested results that ring surface mass density --> 0 at r = 1.94 R_Mars (ringbin = 55) 32 -> 1.5 R_Mars
                 sigma = sim.ring.sel(time = 2e6, ringbin = 50).sigma.values
                 self.assertLessEqual(sigma, 5e-10)
@@ -320,5 +319,4 @@ class TestRadiation(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
     unittest.main()

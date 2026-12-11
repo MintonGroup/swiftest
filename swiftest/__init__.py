@@ -12,8 +12,22 @@ If not, see: https://www.gnu.org/licenses.
 
 from . import core
 from ._version import version as __version__
+from .arrow_data import HAS_ARROW_STACK, SwiftestArrowStore, SwiftestEncounterLog, SwiftestLineage
 from .constants import *
 from .data import SwiftestDataArray, SwiftestDataset
 from .init_cond import get_solar_system_body, get_solar_system_body_mass_rotation
+from .legacy import (
+    LegacyCodeInfo,
+    LegacyConversionResult,
+    convert_legacy_simulation,
+    detect_legacy_code,
+)
+from .migrate import (
+    LegacySimulationInfo,
+    MigrationReport,
+    detect_legacy_simulation,
+    find_legacy_simulations,
+    migrate_simulation,
+)
 from .shgrav import clm_from_ellipsoid, clm_from_relief
 from .simulation import Simulation

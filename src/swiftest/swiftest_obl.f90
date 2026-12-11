@@ -153,49 +153,53 @@ contains
       ! If the rotation axis is along the z-axis, skip calculating the rotation matrix
       if ((abs(rot(1)) < 10*tiny(1.0_DP)) .and. (abs(rot(2)) < 10*tiny(1.0_DP))) then
 #ifdef DOCONLOC
-         do concurrent(i = 1:n, lmask(i)) shared(lmask,rh,aobl,j2rp2,j4rp4) &
+         do concurrent(i = 1:n) shared(lmask,rh,aobl,j2rp2,j4rp4) &
                                           local(r2,irh,rinv2,t0,t1,t2,t3,fac1,fac2)
 #else
-         do concurrent(i = 1:n, lmask(i))
+         do concurrent(i = 1:n)
 #endif
-            r2 = dot_product(rh(:, i), rh(:, i))
-            irh = 1.0_DP / sqrt(r2)
-            rinv2 = irh**2
-            t0 = -GMcb * rinv2 * rinv2 * irh
-            t1 = 1.5_DP * j2rp2
-            t2 = rh(3, i) * rh(3, i) * rinv2
-            t3 = 1.875_DP * j4rp4 * rinv2
-            fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
-            fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
-            aobl(:, i) = fac1 * rh(:, i)
-            aobl(3, i) = fac2 * rh(3, i) + aobl(3, i)
+            if (lmask(i)) then
+               r2 = dot_product(rh(:, i), rh(:, i))
+               irh = 1.0_DP / sqrt(r2)
+               rinv2 = irh**2
+               t0 = -GMcb * rinv2 * rinv2 * irh
+               t1 = 1.5_DP * j2rp2
+               t2 = rh(3, i) * rh(3, i) * rinv2
+               t3 = 1.875_DP * j4rp4 * rinv2
+               fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
+               fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
+               aobl(:, i) = fac1 * rh(:, i)
+               aobl(3, i) = fac2 * rh(3, i) + aobl(3, i)
+            end if
          end do
       else 
          ! generate the rotation matrix
          call swiftest_obl_rot_matrix(n, rot, rot_matrix, rot_matrix_inv)
 
 #ifdef DOCONLOC
-         do concurrent(i = 1:n, lmask(i)) shared(lmask,rh,aobl,rot_matrix,rot_matrix_inv,j2rp2,j4rp4) &
+         do concurrent(i = 1:n) shared(lmask,rh,aobl,rot_matrix,rot_matrix_inv,j2rp2,j4rp4) &
                                           local(r2,irh,rinv2,t0,t1,t2,t3,fac1,fac2,rh_transformed)
 #else
-         do concurrent(i = 1:n, lmask(i))
+         do concurrent(i = 1:n)
 #endif
-            ! rotate the position vectors
-            rh_transformed = matmul(rh(:, i), rot_matrix) ! 1x3 vector * 3x3 matrix
-            r2 = dot_product(rh_transformed, rh_transformed)
-            irh = 1.0_DP / sqrt(r2)
-            rinv2 = irh**2
-            t0 = -GMcb * rinv2 * rinv2 * irh
-            t1 = 1.5_DP * j2rp2
-            t2 = rh_transformed(3) * rh_transformed(3) * rinv2
-            t3 = 1.875_DP * j4rp4 * rinv2
-            fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
-            fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
-            aobl(:, i) = fac1 * rh_transformed(:)
-            aobl(3, i) = fac2 * rh_transformed(3) + aobl(3, i)
+            if (lmask(i)) then
+               ! rotate the position vectors
+               rh_transformed = matmul(rh(:, i), rot_matrix) ! 1x3 vector * 3x3 matrix
+               r2 = dot_product(rh_transformed, rh_transformed)
+               irh = 1.0_DP / sqrt(r2)
+               rinv2 = irh**2
+               t0 = -GMcb * rinv2 * rinv2 * irh
+               t1 = 1.5_DP * j2rp2
+               t2 = rh_transformed(3) * rh_transformed(3) * rinv2
+               t3 = 1.875_DP * j4rp4 * rinv2
+               fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
+               fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
+               aobl(:, i) = fac1 * rh_transformed(:)
+               aobl(3, i) = fac2 * rh_transformed(3) + aobl(3, i)
 
-            ! rotate the acceleration and position vectors back to the original coordinate frame
-            aobl(:, i) = matmul(aobl(:, i), rot_matrix_inv)
+               ! rotate the acceleration and position vectors back to the original coordinate frame
+               aobl(:, i) = matmul(aobl(:, i), rot_matrix_inv)
+            end if
          end do
       end if
 
@@ -211,10 +215,14 @@ contains
    end subroutine swiftest_obl_acc
 
 
-   module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system)
+   module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system, lreflex)
       !! author: David A. Minton
       !!
-      !! Compute the barycentric accelerations of massive bodies due to the oblateness of the central body
+      !! Add the accelerations of massive bodies due to the oblateness of the central body to pl%ah. When lreflex is
+      !! .true. (the default) the central body's reflex acceleration cb%aobl is subtracted, giving the acceleration
+      !! relative to the central body needed to kick heliocentric velocities (WHM, RMVS). Integrators that kick
+      !! barycentric velocities in democratic heliocentric coordinates (helio, SyMBA) must pass lreflex=.false.:
+      !! there the oblateness potential depends only on the heliocentric positions, so the kick is aobl alone.
       !!
       !! Adapted from David E. Kaufmann's Swifter routine: obl_acc.f90 and obl_acc_tp.f90
       !! Adapted from Hal Levison's Swift routine obl_acc.f and obl_acc_tp.f
@@ -222,9 +230,10 @@ contains
       ! Arguments
       class(swiftest_pl),           intent(inout) :: self   !! Swiftest massive body object
       class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      logical, intent(in), optional :: lreflex !! Subtract the central body's reflex acceleration (default .true.)
       ! Internals
       integer(I4B) :: i, npl
-      real(DP), dimension(NDIM) :: cbrot_rad
+      real(DP), dimension(NDIM) :: cbrot_rad, aoblcb
 
       if (self%nbody == 0) then
          nbody_system%cb%aobl = 0.0_DP
@@ -240,12 +249,20 @@ contains
             call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, pl%rh, pl%lmask, pl%aobl, cbrot_rad, pl%Gmass, cb%aobl)
          end if
 
+         ! cb%aobl is always computed (the beginning/end-of-step values are kept for test particles); it is only
+         ! subtracted from the kicks when lreflex is .true.
+         aoblcb(:) = cb%aobl(:)
+         if (present(lreflex)) then
+            if (.not. lreflex) aoblcb(:) = 0.0_DP
+         end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl, pl%lmask(i)) shared(cb,pl)
+         do concurrent(i = 1:npl) shared(aoblcb,pl)
 #else
-         do concurrent(i = 1:npl, pl%lmask(i))
+         do concurrent(i = 1:npl)
 #endif
-            pl%ah(:, i) = pl%ah(:, i) + pl%aobl(:, i) - cb%aobl(:)
+            if (pl%lmask(i)) then
+               pl%ah(:, i) = pl%ah(:, i) + pl%aobl(:, i) - aoblcb(:)
+            end if
          end do
       end associate
 
@@ -253,10 +270,11 @@ contains
    end subroutine swiftest_non_spherical_cb_acc_pl
 
 
-   module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system)
+   module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, lreflex)
       !! author: David A. Minton
       !!
-      !! Compute the barycentric accelerations of massive bodies due to the oblateness of the central body
+      !! Add the accelerations of test particles due to the oblateness of the central body to tp%ah. See
+      !! swiftest_non_spherical_cb_acc_pl for the meaning of lreflex (default .true.).
       !!
       !! Adapted from David E. Kaufmann's Swifter routine: obl_acc.f90 and obl_acc_tp.f90
       !! Adapted from Hal Levison's Swift routine obl_acc.f and obl_acc_tp.f
@@ -264,9 +282,11 @@ contains
       ! Arguments
       class(swiftest_tp),           intent(inout) :: self   !! Swiftest test particle object
       class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      logical, intent(in), optional :: lreflex !! Subtract the central body's reflex acceleration (default .true.)
       ! Internals
       real(DP), dimension(NDIM)                   :: aoblcb, cbrot_rad
       integer(I4B) :: i, ntp
+      logical :: lsubtract
 
       if (self%nbody == 0) return
 
@@ -278,7 +298,9 @@ contains
             cbrot_rad = cb%rot * DEG2RAD
             call swiftest_obl_acc(ntp, cb%Gmass, cb%j2rp2, cb%j4rp4, tp%rh, tp%lmask, tp%aobl, cbrot_rad)
          end if
-         if (nbody_system%pl%nbody == 0) then
+         lsubtract = .true.
+         if (present(lreflex)) lsubtract = lreflex
+         if ((nbody_system%pl%nbody == 0) .or. (.not. lsubtract)) then
             aoblcb = 0.0_DP
          else if (nbody_system%lbeg) then
             aoblcb = cb%aoblbeg
@@ -287,11 +309,13 @@ contains
          end if
 
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp, tp%lmask(i)) shared(tp,aoblcb)
+         do concurrent(i = 1:ntp) shared(tp,aoblcb)
 #else
-         do concurrent(i = 1:ntp, tp%lmask(i))
+         do concurrent(i = 1:ntp)
 #endif
-            tp%ah(:, i) = tp%ah(:, i) + tp%aobl(:, i) - aoblcb(:)
+            if (tp%lmask(i)) then
+               tp%ah(:, i) = tp%ah(:, i) + tp%aobl(:, i) - aoblcb(:)
+            end if
          end do
 
       end associate
@@ -329,11 +353,13 @@ contains
          end if ! else (make compatible with coarray syntax below)
 
 #ifdef DOCONLOC
-         do concurrent (i = 1:npl, pl%lmask(i)) shared(cb,pl,oblpot_arr)
+         do concurrent (i = 1:npl) shared(cb,pl,oblpot_arr)
 #else
-         do concurrent (i = 1:npl, pl%lmask(i))
+         do concurrent (i = 1:npl)
 #endif
-            oblpot_arr(i) = swiftest_obl_pot_one(cb%Gmass, pl%mass(i), cb%j2rp2, cb%j4rp4, pl%rh(3,i), 1.0_DP / norm2(pl%rh(:,i)))
+            if (pl%lmask(i)) then
+               oblpot_arr(i) = swiftest_obl_pot_one(cb%Gmass, pl%mass(i), cb%j2rp2, cb%j4rp4, pl%rh(3,i), 1.0_DP / norm2(pl%rh(:,i)))
+            end if
          end do
        
          ! end if (uncomment when compatible with coarray syntax above)

@@ -13,34 +13,39 @@ If not, see: https://www.gnu.org/licenses.
 """
 
 """
-Reads and processes a Swiftest output file.
+Reads and processes a Swiftest output dataset.
 
 Input
 ------
-data.nc     : A NetCDF file containing the simulation output.
+data.swiftest/ : An Apache Arrow IPC dataset directory containing the simulation output.
 
 Output
 ------
-output.eps : Encapsulated PostScript file depicting the eccentricity vs. semi-major axis for all bodies at the start 
+output.eps : Encapsulated PostScript file depicting the eccentricity vs. semi-major axis for all bodies at the start
              of the simulation.
 """
 
 import matplotlib.pyplot as plt
+import numpy as np
 
 import swiftest
 
-# Read in the simulation output and store it as an Xarray dataset.
+# Open the Arrow IPC simulation output.
 sim = swiftest.Simulation(read_data=True)
+f0 = sim.frames[0]
+mu_cb = float(f0.cb.Gmass)
 
-# Plot of the data and save the output plot.
-colors = ["white" if x == "Massive Body" else "black" for x in sim.data["particle_type"]]
-sizes = [100 if x == "Massive Body" else 10 for x in sim.data["particle_type"]]
-
+# Plot massive bodies and test particles at t=0.
 fig, ax = plt.subplots(nrows=1, ncols=1, figsize=(5, 3))
 ax.set(xlabel="Semimajor Axis (AU)", ylabel="Eccentricity", title="Simulation Initial Conditions (t=0)")
-ax.scatter(sim.data["a"].isel(time=0), sim.data["e"].isel(time=0), c=colors, s=sizes, edgecolor="black")
+if len(f0.pl) > 0:
+    pl_el = f0.pl.xv2el(mu_cb)
+    ax.scatter(np.asarray(pl_el.a), np.asarray(pl_el.e), c="white", s=100, edgecolor="black", label="Massive Body")
+if len(f0.tp) > 0:
+    tp_el = f0.tp.xv2el(mu_cb)
+    ax.scatter(np.asarray(tp_el.a), np.asarray(tp_el.e), c="black", s=10, edgecolor="black", label="Test Particle")
 ax.set_xlim(0, 2.0)
 ax.set_ylim(0, 0.25)
-ax.text(1.5, 0.2, f"t = {sim.data['time'].isel(time=0).values} years", size=10, ha="left")
+ax.text(1.5, 0.2, f"t = {float(f0.time)} years", size=10, ha="left")
 plt.tight_layout()
 fig.savefig("../examples/Basic_Simulation/output.eps", dpi=300, facecolor="white", transparent=False, bbox_inches="tight")

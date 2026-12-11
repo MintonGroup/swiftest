@@ -56,9 +56,9 @@ contains
       logical,                      intent(in)    :: lbeg   
          !! Logical flag that determines whether or not this is the beginning or end of the step
       ! Internals
-      integer(I8B)              :: nplplenc
-      real(DP), dimension(NDIM,self%nbody) :: ah_enc
-      integer(I4B), dimension(:,:), allocatable :: k_plpl_enc
+      integer(I4B) :: i, j
+      integer(I8B) :: k
+      real(DP)     :: rx, ry, rz, rji2, rlim, rlim2, irij3, faci, facj
 
       if (self%nbody == 0) then
          if (param%lnon_spherical_cb) then
@@ -73,19 +73,32 @@ contains
       end if
       select type(nbody_system)
       class is (symba_nbody_system)
-         associate(pl => self, npl => self%nbody, nplm => self%nplm, plpl_encounter => nbody_system%plpl_encounter, &
-                   radius => self%radius)
+         associate(pl => self, npl => self%nbody, plpl_encounter => nbody_system%plpl_encounter)
             ! Apply kicks to all bodies (including those in the encounter list)
             call helio_kick_getacch_pl(pl, nbody_system, param, t, lbeg)
-            if (plpl_encounter%nenc > 0) then 
-               ! Remove kicks from bodies involved currently in the encounter list, as these are dealt with separately.
-               ah_enc(:,:) = 0.0_DP
-               nplplenc = int(plpl_encounter%nenc, kind=I8B)
-               allocate(k_plpl_enc(2,nplplenc))
-               k_plpl_enc(1,1:nplplenc) = plpl_encounter%index1(1:nplplenc)
-               k_plpl_enc(2,1:nplplenc) = plpl_encounter%index2(1:nplplenc)
-               call swiftest_kick_getacch_int_all(npl, nplplenc, k_plpl_enc, pl%rh, pl%Gmass, pl%radius, ah_enc)
-               pl%ah(:,1:npl) = pl%ah(:,1:npl) - ah_enc(:,1:npl)
+            if (plpl_encounter%nenc > 0_I8B) then
+               ! Directly remove kicks for pairs in the encounter list without allocating O(npl) workspace.
+               do k = 1_I8B, plpl_encounter%nenc
+                  i = plpl_encounter%index1(k)
+                  j = plpl_encounter%index2(k)
+                  rx = pl%rh(1, j) - pl%rh(1, i)
+                  ry = pl%rh(2, j) - pl%rh(2, i)
+                  rz = pl%rh(3, j) - pl%rh(3, i)
+                  rji2 = rx * rx + ry * ry + rz * rz
+                  rlim = pl%radius(i) + pl%radius(j)
+                  rlim2 = rlim * rlim
+                  if (rji2 > rlim2) then
+                     irij3 = 1.0_DP / (rji2 * sqrt(rji2))
+                     faci = pl%Gmass(i) * irij3
+                     facj = pl%Gmass(j) * irij3
+                     pl%ah(1, i) = pl%ah(1, i) - facj * rx
+                     pl%ah(2, i) = pl%ah(2, i) - facj * ry
+                     pl%ah(3, i) = pl%ah(3, i) - facj * rz
+                     pl%ah(1, j) = pl%ah(1, j) + faci * rx
+                     pl%ah(2, j) = pl%ah(2, j) + faci * ry
+                     pl%ah(3, j) = pl%ah(3, j) + faci * rz
+                  end if
+               end do
             end if
 
          end associate
@@ -149,7 +162,7 @@ contains
    end subroutine symba_kick_getacch_tp
 
 
-   module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn)
+   module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub)
       !! author: David A. Minton
       !!
       !! Kick barycentric velocities of massive bodies within SyMBA recursion.
@@ -159,7 +172,7 @@ contains
       implicit none
       ! Arguments
       class(symba_list_plpl),    intent(in)    :: self   
-         !! SyMBA pl-tp encounter list object
+         !! SyMBA pl-pl encounter list object
       class(symba_nbody_system), intent(inout) :: nbody_system 
          !! SyMBA nbody system object
       real(DP),                  intent(in)    :: dt     
@@ -168,12 +181,14 @@ contains
          !! Current recursion level
       integer(I4B),              intent(in)    :: sgn    
          !! sign to be applied to acceleration
+      integer(I8B), dimension(:), intent(in), optional :: sub
+         !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
       ! Internals
-      integer(I4B)              :: i, j, irm1, irecl, ngood
-      integer(I8B)              :: k
+      integer(I4B)              :: i, j, irm1, irecl
+      integer(I8B)              :: k, kk, ncand, ngood
       real(DP)                  :: r, rr, ri, ris, rim1, r2, ir3, fac, faci, facj
       real(DP), dimension(NDIM) :: dx
-      logical, dimension(:), allocatable :: lgoodlevel
+      logical,      dimension(:), allocatable :: lkeep
       integer(I8B), dimension(:), allocatable :: good_idx
 
       if (self%nenc == 0) return
@@ -183,7 +198,6 @@ contains
          associate(npl => pl%nbody, nenc => self%nenc)
             if (npl == 0)  return
             pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
-            allocate(lgoodlevel(nenc))
 
             irm1 = irec - 1
 
@@ -193,76 +207,70 @@ contains
                irecl = irec
             end if
 
-            do k = 1, nenc
-               if (self%status(k) == ACTIVE) then
-                  i = self%index1(k)
-                  j = self%index2(k)
-                  if (i > 0 .and. j > 0) then
-                     lgoodlevel(k) = (pl%levelg(i) >= irm1) .and. (pl%levelg(j) >= irm1)
-                  else
-                     lgoodlevel(k) = .false.
-                  end if
-               else
-                  lgoodlevel(k) = .false.
+            ! Entries at this level or deeper, in ascending order
+            ncand = nenc
+            if (present(sub)) ncand = size(sub, kind=I8B)
+            allocate(good_idx(max(ncand, 1_I8B)))
+            ngood = 0_I8B
+            do kk = 1_I8B, ncand
+               k = kk
+               if (present(sub)) k = sub(kk)
+               if (self%status(k) /= ACTIVE) cycle
+               i = self%index1(k)
+               j = self%index2(k)
+               if ((i <= 0) .or. (j <= 0)) cycle
+               if ((pl%levelg(i) >= irm1) .and. (pl%levelg(j) >= irm1)) then
+                  ngood = ngood + 1_I8B
+                  good_idx(ngood) = k
                end if
             end do
-            ngood = count(lgoodlevel(:))
-            if (ngood > 0_I8B) then
-               allocate(good_idx(ngood))
-               good_idx(:) = pack([(k, k = 1_I8B, nenc)], lgoodlevel(:))
+            if (ngood == 0_I8B) return
 
-#ifdef DOCONLOC
-               do concurrent (k = 1:ngood) shared(self,pl,good_idx) local(i,j)
-#else
-               do concurrent (k = 1:ngood)
-#endif
-                  i = self%index1(good_idx(k))
-                  j = self%index2(good_idx(k))
-                  pl%ah(:,i) = 0.0_DP
-                  pl%ah(:,j) = 0.0_DP
-               end do
+            do kk = 1_I8B, ngood
+               i = self%index1(good_idx(kk))
+               j = self%index2(good_idx(kk))
+               pl%ah(:,i) = 0.0_DP
+               pl%ah(:,j) = 0.0_DP
+            end do
 
-               do k = 1, ngood
-                  i = self%index1(good_idx(k))
-                  j = self%index2(good_idx(k))
-                  ri = ((pl%rhill(i)  + pl%rhill(j))**2) * (RHSCALE**2) * (RSHELL**(2*irecl))
-                  rim1 = ri * (RSHELL**2)
-                  dx(:) = pl%rh(:,j) - pl%rh(:,i)
+            allocate(lkeep(ngood))
+            lkeep(:) = .true.
+            do kk = 1_I8B, ngood
+               i = self%index1(good_idx(kk))
+               j = self%index2(good_idx(kk))
+               ri = ((pl%rhill(i)  + pl%rhill(j))**2) * (RHSCALE**2) * (RSHELL**(2*irecl))
+               rim1 = ri * (RSHELL**2)
+               dx(:) = pl%rh(:,j) - pl%rh(:,i)
 
-                  r2 = dot_product(dx(:), dx(:))
-                  if (r2 < rim1) then
-                     fac = 0.0_DP
-                     lgoodlevel(good_idx(k)) = .false.
-                     cycle
-                  end if
-                  if (r2 < ri) then
-                     ris = sqrt(ri)
-                     r = sqrt(r2)
-                     rr = (ris - r) / (ris * (1.0_DP - RSHELL))
-                     fac = (r2**(-1.5_DP)) * (1.0_DP - 3 * (rr**2) + 2 * (rr**3))
-                  else
-                     ir3 = 1.0_DP / (r2 * sqrt(r2))
-                     fac = ir3
-                  end if
-                  faci = fac * pl%Gmass(i)
-                  facj = fac * pl%Gmass(j)
-                  pl%ah(:, i) = pl%ah(:, i) + facj * dx(:)
-                  pl%ah(:, j) = pl%ah(:, j) - faci * dx(:)
-               end do
-               ngood = count(lgoodlevel(:))
-               if (ngood == 0_I8B) return
-               good_idx(1:ngood) = pack([(k, k = 1_I8B, nenc)], lgoodlevel(:))
+               r2 = dot_product(dx(:), dx(:))
+               if (r2 < rim1) then
+                  lkeep(kk) = .false.
+                  cycle
+               end if
+               if (r2 < ri) then
+                  ris = sqrt(ri)
+                  r = sqrt(r2)
+                  rr = (ris - r) / (ris * (1.0_DP - RSHELL))
+                  fac = (1.0_DP / (r2 * r)) * (1.0_DP - 3.0_DP * (rr * rr) + 2.0_DP * (rr * rr * rr))
+               else
+                  ir3 = 1.0_DP / (r2 * sqrt(r2))
+                  fac = ir3
+               end if
+               faci = fac * pl%Gmass(i)
+               facj = fac * pl%Gmass(j)
+               pl%ah(:, i) = pl%ah(:, i) + facj * dx(:)
+               pl%ah(:, j) = pl%ah(:, j) - faci * dx(:)
+            end do
 
-               do k = 1, ngood
-                  i = self%index1(good_idx(k))
-                  j = self%index2(good_idx(k))
-                  pl%vb(:,i) = pl%vb(:,i) + sgn * dt * pl%ah(:,i)
-                  pl%vb(:,j) = pl%vb(:,j) + sgn * dt * pl%ah(:,j)
-                  pl%ah(:,i) = 0.0_DP
-                  pl%ah(:,j) = 0.0_DP
-               end do
-
-            end if
+            do kk = 1_I8B, ngood
+               if (.not. lkeep(kk)) cycle
+               i = self%index1(good_idx(kk))
+               j = self%index2(good_idx(kk))
+               pl%vb(:,i) = pl%vb(:,i) + sgn * dt * pl%ah(:,i)
+               pl%vb(:,j) = pl%vb(:,j) + sgn * dt * pl%ah(:,j)
+               pl%ah(:,i) = 0.0_DP
+               pl%ah(:,j) = 0.0_DP
+            end do
          end associate
       end select
       
@@ -270,7 +278,7 @@ contains
    end subroutine symba_kick_list_plpl
 
 
-   module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn)
+   module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub)
       !! author: David A. Minton
       !!
       !! Kick barycentric velocities of ACTIVE test particles within SyMBA recursion.
@@ -289,12 +297,14 @@ contains
          !! Current recursion level
       integer(I4B),              intent(in)    :: sgn    
          !! sign to be applied to acceleration
+      integer(I8B), dimension(:), intent(in), optional :: sub
+         !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
       ! Internals
-      integer(I4B)              :: i, j, irm1, irecl, ngood
-      integer(I8B)              :: k
+      integer(I4B)              :: i, j, irm1, irecl
+      integer(I8B)              :: k, kk, ncand, ngood
       real(DP)                  :: r, rr, ri, ris, rim1, r2, ir3, fac, faci
       real(DP), dimension(NDIM) :: dx
-      logical, dimension(:), allocatable :: lgoodlevel
+      logical,      dimension(:), allocatable :: lkeep
       integer(I8B), dimension(:), allocatable :: good_idx
 
       if (self%nenc == 0) return
@@ -306,8 +316,6 @@ contains
          associate(npl => pl%nbody, ntp => tp%nbody, nenc => self%nenc)
             if ((npl == 0) .or. (ntp == 0)) return
             pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
-            tp%lmask(1:ntp) = tp%status(1:ntp) /= INACTIVE
-            allocate(lgoodlevel(nenc))
 
             irm1 = irec - 1
 
@@ -317,71 +325,66 @@ contains
                irecl = irec
             end if
 
-            do k = 1, nenc
-               if (self%status(k) == ACTIVE) then
-                  i = self%index1(k)
-                  j = self%index2(k)
-                  if (i > 0 .and. j > 0) then
-                     lgoodlevel(k) = (pl%levelg(i) >= irm1) .and. (tp%levelg(j) >= irm1)
-                  else
-                     lgoodlevel(k) = .false.
-                  end if
-               else
-                  lgoodlevel(k) = .false.
+            ! Entries at this level or deeper, in ascending order. Only test particles in the list can have changed
+            ! status inside the recursion, so only their masks are refreshed.
+            ncand = nenc
+            if (present(sub)) ncand = size(sub, kind=I8B)
+            allocate(good_idx(max(ncand, 1_I8B)))
+            ngood = 0_I8B
+            do kk = 1_I8B, ncand
+               k = kk
+               if (present(sub)) k = sub(kk)
+               j = self%index2(k)
+               if (j > 0) tp%lmask(j) = tp%status(j) /= INACTIVE
+               if (self%status(k) /= ACTIVE) cycle
+               i = self%index1(k)
+               if ((i <= 0) .or. (j <= 0)) cycle
+               if ((pl%levelg(i) >= irm1) .and. (tp%levelg(j) >= irm1)) then
+                  ngood = ngood + 1_I8B
+                  good_idx(ngood) = k
                end if
             end do
+            if (ngood == 0_I8B) return
 
-            ngood = count(lgoodlevel(:))
+            do kk = 1_I8B, ngood
+               j = self%index2(good_idx(kk))
+               tp%ah(:,j) = 0.0_DP
+            end do
 
-            if (ngood > 0_I8B) then
-               allocate(good_idx(ngood))
-               good_idx(:) = pack([(k, k = 1_I8B, nenc)], lgoodlevel(:))
+            allocate(lkeep(ngood))
+            lkeep(:) = .true.
+            do kk = 1_I8B, ngood
+               i = self%index1(good_idx(kk))
+               j = self%index2(good_idx(kk))
 
-#ifdef DOCONLOC
-               do concurrent (k = 1_I8B:ngood) shared(self,tp,good_idx) local(j)
-#else
-               do concurrent (k = 1_I8B:ngood)
-#endif
-                  j = self%index2(good_idx(k))
-                  tp%ah(:,j) = 0.0_DP
-               end do
+               ri = ((pl%rhill(i))**2) * (RHSCALE**2) * (RSHELL**(2*irecl))
+               rim1 = ri * (RSHELL**2)
+               dx(:) = tp%rh(:,j) - pl%rh(:,i)
+               r2 = dot_product(dx(:), dx(:))
+               if (r2 < rim1) then
+                  lkeep(kk) = .false.
+                  cycle
+               end if
+               if (r2 < ri) then
+                  ris = sqrt(ri)
+                  r = sqrt(r2)
+                  rr = (ris - r) / (ris * (1.0_DP - RSHELL))
+                  fac = (1.0_DP / (r2 * r)) * (1.0_DP - 3.0_DP * (rr * rr) + 2.0_DP * (rr * rr * rr))
+               else
+                  ir3 = 1.0_DP / (r2 * sqrt(r2))
+                  fac = ir3
+               end if
+               faci = fac * pl%Gmass(i)
 
-               do k = 1, ngood
-                  i = self%index1(good_idx(k))
-                  j = self%index2(good_idx(k))
+               tp%ah(:, j) = tp%ah(:, j) - faci * dx(:)
+            end do
 
-                  ri = ((pl%rhill(i))**2) * (RHSCALE**2) * (RSHELL**(2*irecl))
-                  rim1 = ri * (RSHELL**2)
-                  dx(:) = tp%rh(:,j) - pl%rh(:,i)
-                  r2 = dot_product(dx(:), dx(:))
-                  if (r2 < rim1) then
-                     fac = 0.0_DP
-                     lgoodlevel(good_idx(k)) = .false.
-                     cycle
-                  end if
-                  if (r2 < ri) then
-                     ris = sqrt(ri)
-                     r = sqrt(r2)
-                     rr = (ris - r) / (ris * (1.0_DP - RSHELL))
-                     fac = (r2**(-1.5_DP)) * (1.0_DP - 3 * (rr**2) + 2 * (rr**3))
-                  else
-                     ir3 = 1.0_DP / (r2 * sqrt(r2))
-                     fac = ir3
-                  end if
-                  faci = fac * pl%Gmass(i)
-
-                  tp%ah(:, j) = tp%ah(:, j) - faci * dx(:)
-               end do
-               ngood = count(lgoodlevel(:))
-               if (ngood == 0_I8B) return
-               good_idx(1:ngood) = pack([(k, k = 1_I8B, nenc)], lgoodlevel(:))
-
-               do k = 1, ngood
-                  j = self%index2(good_idx(k))
-                  tp%vb(:,j) = tp%vb(:,j) + sgn * dt * tp%ah(:,j)
-                  tp%ah(:,j) = 0.0_DP
-               end do
-            end if
+            do kk = 1_I8B, ngood
+               if (.not. lkeep(kk)) cycle
+               j = self%index2(good_idx(kk))
+               tp%vb(:,j) = tp%vb(:,j) + sgn * dt * tp%ah(:,j)
+               tp%ah(:,j) = 0.0_DP
+            end do
          end associate
       end select
       end select

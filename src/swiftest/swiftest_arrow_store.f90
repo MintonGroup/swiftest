@@ -1,0 +1,3643 @@
+! Copyright 2026 - The Minton Group at Purdue University
+! This file is part of Swiftest.
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
+
+module swiftest_arrow_store
+   !! author: The Purdue Swiftest Team - David A. Minton
+   !!
+   !! Normalized Apache Arrow IPC dataset writer, body genealogy registry persistence,
+   !! encounter/collision stream writers, and bitwise-exact RESTART reader for Swiftest.
+   !! Consolidated in a single submodule-free module to avoid gfortran 13/14 `.smod` ICEs.
+   use, intrinsic :: iso_fortran_env, only: ERROR_UNIT
+   use, intrinsic :: ieee_arithmetic, only: ieee_value, IEEE_QUIET_NAN
+   use globals
+   use base
+   use arrow_io
+   use encounter
+   use collision
+   use swiftest
+   use ringmoons
+   implicit none
+   private
+
+   public :: swiftest_arrow_is_arrow_type
+   public :: swiftest_arrow_initialize_output
+   public :: swiftest_arrow_initialize_ring_output
+   public :: swiftest_arrow_prepare_restart
+   public :: swiftest_arrow_dump_storage
+   public :: swiftest_arrow_dump_collisions
+   public :: swiftest_arrow_dump_encounters
+   public :: swiftest_arrow_read_frame_system
+   public :: swiftest_arrow_get_t0_values_system
+   public :: swiftest_arrow_read_ring_and_seed
+
+   real(DP), parameter :: TIME_REL_TOL = 1.0e-11_DP
+
+contains
+
+   pure function to_upper_local(str) result(out)
+      implicit none
+      character(len=*), intent(in) :: str
+      character(len=len(str)) :: out
+      integer(I4B) :: i, ic
+
+      out = str
+      do i = 1, len(str)
+         ic = iachar(out(i:i))
+         if (ic >= lowercase_begin .and. ic <= lowercase_end) then
+            out(i:i) = achar(ic + uppercase_offset)
+         end if
+      end do
+   end function to_upper_local
+
+
+   pure function swiftest_arrow_is_arrow_type(type_str) result(lis_arrow)
+      !! Returns .true. when IN_TYPE or OUT_TYPE selects Swiftest Arrow IPC storage.
+      implicit none
+      character(len=*), intent(in) :: type_str
+      logical :: lis_arrow
+      character(len=STRMAX) :: up
+
+      up = trim(adjustl(to_upper_local(type_str)))
+      lis_arrow = (trim(up) == "ARROW") .or. (trim(up) == "ARROW_DOUBLE") .or. (trim(up) == "ARROW_FLOAT")
+   end function swiftest_arrow_is_arrow_type
+
+
+   pure subroutine arrow_float_types(out_type_str, s_type, v3_type, v_list_type)
+      implicit none
+      character(len=*), intent(in) :: out_type_str
+      integer(I4B), intent(out) :: s_type, v3_type
+      integer(I4B), intent(out), optional :: v_list_type
+      character(len=STRMAX) :: up
+
+      up = trim(adjustl(to_upper_local(out_type_str)))
+      if (trim(up) == "ARROW_FLOAT") then
+         s_type  = ARROW_FLOAT32
+         v3_type = ARROW_FIXED_LIST_F32
+         if (present(v_list_type)) v_list_type = ARROW_FIXED_LIST_F32
+      else
+         s_type  = ARROW_FLOAT64
+         v3_type = ARROW_FIXED_LIST_F64
+         if (present(v_list_type)) v_list_type = ARROW_FIXED_LIST_F64
+      end if
+   end subroutine arrow_float_types
+
+
+   pure function join_path(dir, fname) result(fullpath)
+      implicit none
+      character(len=*), intent(in) :: dir, fname
+      character(len=:), allocatable :: fullpath
+      character(len=:), allocatable :: dtrim
+      integer(I4B) :: n
+
+      dtrim = trim(adjustl(dir))
+      n = len(dtrim)
+      if (n == 0) then
+         fullpath = trim(adjustl(fname))
+      else if (dtrim(n:n) == "/" .or. dtrim(n:n) == "\") then
+         fullpath = dtrim // trim(adjustl(fname))
+      else
+         fullpath = dtrim // "/" // trim(adjustl(fname))
+      end if
+   end function join_path
+
+
+   pure function time_tol(t_ref, dt_opt) result(tol)
+      implicit none
+      real(DP), intent(in) :: t_ref
+      real(DP), intent(in), optional :: dt_opt
+      real(DP) :: tol
+
+      tol = TIME_REL_TOL * max(1.0_DP, abs(t_ref))
+      if (present(dt_opt)) then
+         if (dt_opt > 0.0_DP) tol = max(tol, 1.0e-7_DP * dt_opt)
+      end if
+   end function time_tol
+
+
+   pure function bool_json(flag) result(s)
+      implicit none
+      logical, intent(in) :: flag
+      character(len=:), allocatable :: s
+
+      if (flag) then
+         s = "true"
+      else
+         s = "false"
+      end if
+   end function bool_json
+
+
+   subroutine write_metadata_json(outdir, nbody_system, param)
+      implicit none
+      character(len=*), intent(in) :: outdir
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+      class(swiftest_parameters), intent(in) :: param
+      character(len=:), allocatable :: fpath
+      character(len=STRMAX) :: errmsg
+      integer(I4B) :: iu
+      logical :: lc_lm
+
+      lc_lm = .false.
+      if (allocated(nbody_system%cb)) then
+         lc_lm = allocated(nbody_system%cb%c_lm)
+      end if
+
+      fpath = join_path(outdir, "metadata.json")
+      open(newunit=iu, file=fpath, status="replace", action="write", form="formatted", err=667, iomsg=errmsg)
+      write(iu, '(A)') "{"
+      write(iu, '(A)') '  "format_version": 2,'
+      write(iu, '(A)') '  "format": "swiftest-arrow-ipc",'
+      write(iu, '(A)') '  "swiftest_version": "' // trim(adjustl(VERSION)) // '",'
+      write(iu, '(A)') '  "integrator": "' // trim(adjustl(param%integrator)) // '",'
+      write(iu, '(A)') '  "out_type": "' // trim(adjustl(param%out_type)) // '",'
+      write(iu, '(A)') '  "out_form": "' // trim(adjustl(param%out_form)) // '",'
+      write(iu, '(A,ES25.17E3,A)') '  "MU2KG": ', param%MU2KG, ','
+      write(iu, '(A,ES25.17E3,A)') '  "DU2M": ', param%DU2M, ','
+      write(iu, '(A,ES25.17E3,A)') '  "TU2S": ', param%TU2S, ','
+      write(iu, '(A,ES25.17E3,A)') '  "GU": ', param%GU, ','
+      write(iu, '(A,ES25.17E3,A)') '  "t0": ', param%t0, ','
+      write(iu, '(A,ES25.17E3,A)') '  "dt": ', param%dt, ','
+      write(iu, '(A)') '  "lclose": ' // bool_json(param%lclose) // ','
+      write(iu, '(A)') '  "lenergy": ' // bool_json(param%lenergy) // ','
+      write(iu, '(A)') '  "lgr": ' // bool_json(param%lgr) // ','
+      write(iu, '(A)') '  "lrotation": ' // bool_json(param%lrotation) // ','
+      write(iu, '(A)') '  "ltides": ' // bool_json(param%ltides) // ','
+      write(iu, '(A)') '  "lyarkovsky": ' // bool_json(param%lyarkovsky) // ','
+      write(iu, '(A)') '  "lyarkovsky_schach": ' // bool_json(param%lyarkovsky_schach) // ','
+      write(iu, '(A)') '  "lmtiny_pl": ' // bool_json(param%lmtiny_pl) // ','
+      write(iu, '(A)') '  "lrhill_present": ' // bool_json(param%lrhill_present) // ','
+      write(iu, '(A)') '  "lcoarray": ' // bool_json(param%lcoarray) // ','
+      write(iu, '(A)') '  "lc_lm_exists": ' // bool_json(lc_lm)
+      write(iu, '(A)') "}"
+      close(iu)
+      return
+
+      667 continue
+      write(ERROR_UNIT, *) "Error writing Arrow metadata.json: ", trim(adjustl(errmsg))
+      call base_util_exit(FAILURE, param%display_unit)
+   end subroutine write_metadata_json
+
+
+   subroutine init_empty_stream(filepath, schema, call_id)
+      implicit none
+      character(len=*), intent(in) :: filepath, call_id
+      type(arrow_schema), intent(in) :: schema
+      type(arrow_writer) :: writer
+
+      call writer%open(filepath, schema, append=.false., call_identifier=call_id)
+      call writer%close(call_identifier=call_id)
+   end subroutine init_empty_stream
+
+
+   ! =========================================================================
+   ! Schema builders
+   ! =========================================================================
+
+   subroutine build_frames_schema(schema, param, is_ringmoons)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      logical, intent(in) :: is_ringmoons
+      integer(I4B) :: s_type, v3_type, ncols, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      ncols = 14 ! frame_id, time, npl, ntp, pl_offset, tp_offset, cb_id, cb_Gmass, cb_mass, cb_radius, cb_rb, cb_vb, cb_j2rp2, cb_j4rp4
+      if (param%lmtiny_pl) ncols = ncols + 1
+      if (is_ringmoons) ncols = ncols + 2
+      if (param%lenergy .or. param%lclose) ncols = ncols + 4 ! cb_GM0, cb_dGM, cb_R0, cb_dR
+      if (param%lrotation) ncols = ncols + 5 ! cb_Ip, cb_rot, cb_rotphase, cb_L0, cb_dL
+      if (param%lenergy) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
+
+      call schema%init(ncols, "build_frames_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "frame_id",  ARROW_INT64)
+      c = c + 1; call schema%set_col(c, "time",      s_type)
+      c = c + 1; call schema%set_col(c, "npl",       ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "ntp",       ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "pl_offset", ARROW_INT64)
+      c = c + 1; call schema%set_col(c, "tp_offset", ARROW_INT64)
+      if (param%lmtiny_pl) then
+         c = c + 1; call schema%set_col(c, "nplm", ARROW_INT32)
+      end if
+      if (is_ringmoons) then
+         c = c + 1; call schema%set_col(c, "nseed",       ARROW_INT32)
+         c = c + 1; call schema%set_col(c, "seed_offset", ARROW_INT64)
+      end if
+      c = c + 1; call schema%set_col(c, "cb_id",     ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "cb_Gmass",  s_type)
+      c = c + 1; call schema%set_col(c, "cb_mass",   s_type)
+      c = c + 1; call schema%set_col(c, "cb_radius", s_type)
+      c = c + 1; call schema%set_col(c, "cb_rb",     v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "cb_vb",     v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "cb_j2rp2",  s_type)
+      c = c + 1; call schema%set_col(c, "cb_j4rp4",  s_type)
+      if (param%lenergy .or. param%lclose) then
+         c = c + 1; call schema%set_col(c, "cb_GM0", s_type)
+         c = c + 1; call schema%set_col(c, "cb_dGM", s_type)
+         c = c + 1; call schema%set_col(c, "cb_R0",  s_type)
+         c = c + 1; call schema%set_col(c, "cb_dR",  s_type)
+      end if
+      if (param%lrotation) then
+         c = c + 1; call schema%set_col(c, "cb_Ip",       v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "cb_rot",      v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "cb_rotphase", s_type)
+         c = c + 1; call schema%set_col(c, "cb_L0",       v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "cb_dL",       v3_type, NDIM)
+      end if
+      if (param%lenergy) then
+         c = c + 1; call schema%set_col(c, "KE_orbit",     s_type)
+         c = c + 1; call schema%set_col(c, "KE_rot",       s_type)
+         c = c + 1; call schema%set_col(c, "PE",           s_type)
+         c = c + 1; call schema%set_col(c, "BE",           s_type)
+         c = c + 1; call schema%set_col(c, "TE",           s_type)
+         c = c + 1; call schema%set_col(c, "E_collisions", s_type)
+         c = c + 1; call schema%set_col(c, "E_untracked",  s_type)
+         c = c + 1; call schema%set_col(c, "GMescape",     s_type)
+         c = c + 1; call schema%set_col(c, "L_orbit",      v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "L_rot",        v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "L_escape",     v3_type, NDIM)
+      end if
+   end subroutine build_frames_schema
+
+
+   subroutine build_tp_frames_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      call schema%init(4_I4B, "build_tp_frames_schema")
+      call schema%set_col(1_I4B, "frame_id",  ARROW_INT64)
+      call schema%set_col(2_I4B, "time",      s_type)
+      call schema%set_col(3_I4B, "ntp",       ARROW_INT32)
+      call schema%set_col(4_I4B, "tp_offset", ARROW_INT64)
+   end subroutine build_tp_frames_schema
+
+
+   subroutine build_pl_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, ncols, c
+      logical :: lxv, lel
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      lxv = (param%out_form == "XV") .or. (param%out_form == "XVEL")
+      lel = (param%out_form == "EL") .or. (param%out_form == "XVEL")
+
+      ncols = 5 ! id, status, Gmass, mass, rhill
+      if (param%lclose) ncols = ncols + 1
+      if (lxv) then
+         ncols = ncols + 2
+         if (param%lgr) ncols = ncols + 1
+      end if
+      if (lel) ncols = ncols + 10
+      if (param%lrotation) ncols = ncols + 2
+
+      call schema%init(ncols, "build_pl_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "id",     ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "status", ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "Gmass",  s_type)
+      c = c + 1; call schema%set_col(c, "mass",   s_type)
+      c = c + 1; call schema%set_col(c, "rhill",  s_type)
+      if (param%lclose) then
+         c = c + 1; call schema%set_col(c, "radius", s_type)
+      end if
+      if (lxv) then
+         c = c + 1; call schema%set_col(c, "rh", v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "vh", v3_type, NDIM)
+         if (param%lgr) then
+            c = c + 1; call schema%set_col(c, "gr_pseudo_vh", v3_type, NDIM)
+         end if
+      end if
+      if (lel) then
+         c = c + 1; call schema%set_col(c, "a",     s_type)
+         c = c + 1; call schema%set_col(c, "e",     s_type)
+         c = c + 1; call schema%set_col(c, "inc",   s_type)
+         c = c + 1; call schema%set_col(c, "capom", s_type)
+         c = c + 1; call schema%set_col(c, "omega", s_type)
+         c = c + 1; call schema%set_col(c, "capm",  s_type)
+         c = c + 1; call schema%set_col(c, "varpi", s_type)
+         c = c + 1; call schema%set_col(c, "lam",   s_type)
+         c = c + 1; call schema%set_col(c, "f",     s_type)
+         c = c + 1; call schema%set_col(c, "cape",  s_type)
+      end if
+      if (param%lrotation) then
+         c = c + 1; call schema%set_col(c, "Ip",  v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "rot", v3_type, NDIM)
+      end if
+   end subroutine build_pl_schema
+
+
+   subroutine build_tp_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, ncols, c
+      logical :: lxv, lel
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      lxv = (param%out_form == "XV") .or. (param%out_form == "XVEL")
+      lel = (param%out_form == "EL") .or. (param%out_form == "XVEL")
+
+      ncols = 2 ! id, status
+      if (lxv) then
+         ncols = ncols + 2
+         if (param%lgr) ncols = ncols + 1
+      end if
+      if (lel) ncols = ncols + 10
+
+      call schema%init(ncols, "build_tp_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "id",     ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "status", ARROW_INT32)
+      if (lxv) then
+         c = c + 1; call schema%set_col(c, "rh", v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "vh", v3_type, NDIM)
+         if (param%lgr) then
+            c = c + 1; call schema%set_col(c, "gr_pseudo_vh", v3_type, NDIM)
+         end if
+      end if
+      if (lel) then
+         c = c + 1; call schema%set_col(c, "a",     s_type)
+         c = c + 1; call schema%set_col(c, "e",     s_type)
+         c = c + 1; call schema%set_col(c, "inc",   s_type)
+         c = c + 1; call schema%set_col(c, "capom", s_type)
+         c = c + 1; call schema%set_col(c, "omega", s_type)
+         c = c + 1; call schema%set_col(c, "capm",  s_type)
+         c = c + 1; call schema%set_col(c, "varpi", s_type)
+         c = c + 1; call schema%set_col(c, "lam",   s_type)
+         c = c + 1; call schema%set_col(c, "f",     s_type)
+         c = c + 1; call schema%set_col(c, "cape",  s_type)
+      end if
+   end subroutine build_tp_schema
+
+
+   subroutine build_bodies_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, ncols, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      ncols = 15
+      if (param%lyarkovsky) ncols = ncols + 4
+      if (param%ltides) ncols = ncols + 2
+
+      call schema%init(ncols, "build_bodies_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "id",                   ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "name",                 ARROW_UTF8)
+      c = c + 1; call schema%set_col(c, "particle_type",        ARROW_UTF8)
+      c = c + 1; call schema%set_col(c, "status",               ARROW_UTF8)
+      c = c + 1; call schema%set_col(c, "parent_id",            ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "origin_collision_id",  ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "origin_type",          ARROW_UTF8)
+      c = c + 1; call schema%set_col(c, "origin_time",          s_type)
+      c = c + 1; call schema%set_col(c, "origin_rh",            v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "origin_vh",            v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "discard_collision_id", ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "discard_body_id",      ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "discard_time",         s_type)
+      c = c + 1; call schema%set_col(c, "discard_rh",           v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "discard_vh",           v3_type, NDIM)
+      if (param%lyarkovsky) then
+         c = c + 1; call schema%set_col(c, "albedo",     s_type)
+         c = c + 1; call schema%set_col(c, "emissivity", s_type)
+         c = c + 1; call schema%set_col(c, "rot_k",      s_type)
+         c = c + 1; call schema%set_col(c, "gamma",      s_type)
+      end if
+      if (param%ltides) then
+         c = c + 1; call schema%set_col(c, "k2", s_type)
+         c = c + 1; call schema%set_col(c, "Q",  s_type)
+      end if
+   end subroutine build_bodies_schema
+
+
+   subroutine build_collisions_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, ncols, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      ncols = 8
+      if (param%lenergy) ncols = ncols + 14
+
+      call schema%init(ncols, "build_collisions_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "collision_id",  ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "time",          s_type)
+      c = c + 1; call schema%set_col(c, "regime",        ARROW_UTF8)
+      c = c + 1; call schema%set_col(c, "Qloss",         s_type)
+      c = c + 1; call schema%set_col(c, "n_before",      ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "before_offset", ARROW_INT64)
+      c = c + 1; call schema%set_col(c, "n_after",       ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "after_offset",  ARROW_INT64)
+      if (param%lenergy) then
+         c = c + 1; call schema%set_col(c, "KE_orbit_before", s_type)
+         c = c + 1; call schema%set_col(c, "KE_orbit_after",  s_type)
+         c = c + 1; call schema%set_col(c, "KE_rot_before",   s_type)
+         c = c + 1; call schema%set_col(c, "KE_rot_after",    s_type)
+         c = c + 1; call schema%set_col(c, "PE_before",       s_type)
+         c = c + 1; call schema%set_col(c, "PE_after",        s_type)
+         c = c + 1; call schema%set_col(c, "BE_before",       s_type)
+         c = c + 1; call schema%set_col(c, "BE_after",        s_type)
+         c = c + 1; call schema%set_col(c, "TE_before",       s_type)
+         c = c + 1; call schema%set_col(c, "TE_after",        s_type)
+         c = c + 1; call schema%set_col(c, "L_orbit_before",  v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "L_orbit_after",   v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "L_rot_before",    v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "L_rot_after",     v3_type, NDIM)
+      end if
+   end subroutine build_collisions_schema
+
+
+   subroutine build_coll_bodies_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, ncols, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      ncols = 9
+      if (param%lrotation) ncols = ncols + 2
+
+      call schema%init(ncols, "build_coll_bodies_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "collision_id",  ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "stage",         ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "id",            ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "name",          ARROW_UTF8)
+      c = c + 1; call schema%set_col(c, "particle_type", ARROW_UTF8)
+      c = c + 1; call schema%set_col(c, "Gmass",         s_type)
+      c = c + 1; call schema%set_col(c, "radius",        s_type)
+      c = c + 1; call schema%set_col(c, "rh",            v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "vh",            v3_type, NDIM)
+      if (param%lrotation) then
+         c = c + 1; call schema%set_col(c, "Ip",  v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "rot", v3_type, NDIM)
+      end if
+   end subroutine build_coll_bodies_schema
+
+
+   subroutine build_closest_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, ncols, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      ncols = 11
+      if (param%lclose) ncols = ncols + 2
+      if (param%lrotation) ncols = ncols + 4
+
+      call schema%init(ncols, "build_closest_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "time",   s_type)
+      c = c + 1; call schema%set_col(c, "iloop",  ARROW_INT64)
+      c = c + 1; call schema%set_col(c, "id1",    ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "id2",    ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "d_min",  s_type)
+      c = c + 1; call schema%set_col(c, "r1",     v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "v1",     v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "r2",     v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "v2",     v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "Gmass1", s_type)
+      c = c + 1; call schema%set_col(c, "Gmass2", s_type)
+      if (param%lclose) then
+         c = c + 1; call schema%set_col(c, "radius1", s_type)
+         c = c + 1; call schema%set_col(c, "radius2", s_type)
+      end if
+      if (param%lrotation) then
+         c = c + 1; call schema%set_col(c, "Ip1",  v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "rot1", v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "Ip2",  v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "rot2", v3_type, NDIM)
+      end if
+   end subroutine build_closest_schema
+
+
+   subroutine build_enc_frames_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      call schema%init(8_I4B, "build_enc_frames_schema")
+      call schema%set_col(1_I4B, "enc_frame_id", ARROW_INT64)
+      call schema%set_col(2_I4B, "time",         s_type)
+      call schema%set_col(3_I4B, "iloop",        ARROW_INT64)
+      call schema%set_col(4_I4B, "irec",         ARROW_INT32)
+      call schema%set_col(5_I4B, "npl",          ARROW_INT32)
+      call schema%set_col(6_I4B, "ntp",          ARROW_INT32)
+      call schema%set_col(7_I4B, "pl_offset",    ARROW_INT64)
+      call schema%set_col(8_I4B, "tp_offset",    ARROW_INT64)
+   end subroutine build_enc_frames_schema
+
+
+   subroutine build_enc_pl_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, ncols, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      ncols = 4
+      if (param%lclose) ncols = ncols + 1
+      if (param%lrotation) ncols = ncols + 2
+
+      call schema%init(ncols, "build_enc_pl_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "id",    ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "Gmass", s_type)
+      c = c + 1; call schema%set_col(c, "rh",    v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "vh",    v3_type, NDIM)
+      if (param%lclose) then
+         c = c + 1; call schema%set_col(c, "radius", s_type)
+      end if
+      if (param%lrotation) then
+         c = c + 1; call schema%set_col(c, "Ip",  v3_type, NDIM)
+         c = c + 1; call schema%set_col(c, "rot", v3_type, NDIM)
+      end if
+   end subroutine build_enc_pl_schema
+
+
+   subroutine build_enc_tp_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      call schema%init(3_I4B, "build_enc_tp_schema")
+      call schema%set_col(1_I4B, "id", ARROW_INT32)
+      call schema%set_col(2_I4B, "rh", v3_type, NDIM)
+      call schema%set_col(3_I4B, "vh", v3_type, NDIM)
+   end subroutine build_enc_tp_schema
+
+
+   subroutine build_ring_schema(schema, nbins, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      integer(I4B), intent(in) :: nbins
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, vlist_type, ncols, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type, vlist_type)
+      ncols = 12
+      if (param%lyarkovsky_schach) ncols = ncols + 8
+
+      call schema%init(ncols, "build_ring_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "frame_id", ARROW_INT64)
+      c = c + 1; call schema%set_col(c, "time",     s_type)
+      c = c + 1; call schema%set_col(c, "r_inner",  s_type)
+      c = c + 1; call schema%set_col(c, "r_outer",  s_type)
+      c = c + 1; call schema%set_col(c, "r",        vlist_type, nbins)
+      c = c + 1; call schema%set_col(c, "sigma",    vlist_type, nbins)
+      c = c + 1; call schema%set_col(c, "r_p",      vlist_type, nbins)
+      c = c + 1; call schema%set_col(c, "m_p",      vlist_type, nbins)
+      c = c + 1; call schema%set_col(c, "tau",      vlist_type, nbins)
+      c = c + 1; call schema%set_col(c, "nu",       vlist_type, nbins)
+      c = c + 1; call schema%set_col(c, "Q_toomre", vlist_type, nbins)
+      c = c + 1; call schema%set_col(c, "vrel_p",   vlist_type, nbins)
+      if (param%lyarkovsky_schach) then
+         c = c + 1; call schema%set_col(c, "albedo",     s_type)
+         c = c + 1; call schema%set_col(c, "emissivity", s_type)
+         c = c + 1; call schema%set_col(c, "rot_k",      s_type)
+         c = c + 1; call schema%set_col(c, "gamma",      s_type)
+         c = c + 1; call schema%set_col(c, "a_pl",       s_type)
+         c = c + 1; call schema%set_col(c, "obliquity",  s_type)
+         c = c + 1; call schema%set_col(c, "Y_21",       vlist_type, nbins)
+         c = c + 1; call schema%set_col(c, "delta",      vlist_type, nbins)
+      end if
+   end subroutine build_ring_schema
+
+
+   subroutine build_seed_schema(schema, param)
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      call schema%init(7_I4B, "build_seed_schema")
+      call schema%set_col(1_I4B, "id",     ARROW_INT32)
+      call schema%set_col(2_I4B, "status", ARROW_INT32)
+      call schema%set_col(3_I4B, "a",      s_type)
+      call schema%set_col(4_I4B, "mass",   s_type)
+      call schema%set_col(5_I4B, "Gmass",  s_type)
+      call schema%set_col(6_I4B, "radius", s_type)
+      call schema%set_col(7_I4B, "rhill",  s_type)
+   end subroutine build_seed_schema
+
+
+   subroutine write_c_lm_arrow(filepath, c_lm)
+      implicit none
+      character(len=*), intent(in) :: filepath
+      real(DP), dimension(:,:,:), intent(in) :: c_lm
+      type(arrow_schema) :: schema
+      type(arrow_writer) :: writer
+      integer(I4B) :: m_max, l_max, nsign, im, il, isgn, idx
+      integer(I8B) :: nrows
+      integer(I4B), dimension(:), allocatable :: sign_col, l_col, m_col
+      real(DP), dimension(:), allocatable :: val_col
+
+      m_max = size(c_lm, 1)
+      l_max = size(c_lm, 2)
+      nsign = size(c_lm, 3)
+      nrows = int(m_max, I8B) * int(l_max, I8B) * int(nsign, I8B)
+      if (nrows <= 0_I8B) return
+
+      allocate(sign_col(nrows), l_col(nrows), m_col(nrows), val_col(nrows))
+      idx = 0
+      do isgn = 1, nsign
+         do il = 1, l_max
+            do im = 1, m_max
+               idx = idx + 1
+               sign_col(idx) = isgn
+               l_col(idx)    = il - 1
+               m_col(idx)    = im - 1
+               val_col(idx)  = c_lm(im, il, isgn)
+            end do
+         end do
+      end do
+
+      call schema%init(4_I4B, "write_c_lm_arrow")
+      call schema%set_col(1_I4B, "sign_idx", ARROW_INT32)
+      call schema%set_col(2_I4B, "l",        ARROW_INT32)
+      call schema%set_col(3_I4B, "m",        ARROW_INT32)
+      call schema%set_col(4_I4B, "c_lm",     ARROW_FLOAT64)
+      call writer%open(filepath, schema, append=.false., call_identifier="write_c_lm_arrow")
+      call writer%begin_batch(nrows, "write_c_lm_arrow")
+      call writer%set_col(1_I4B, sign_col, "write_c_lm_arrow")
+      call writer%set_col(2_I4B, l_col,    "write_c_lm_arrow")
+      call writer%set_col(3_I4B, m_col,    "write_c_lm_arrow")
+      call writer%set_col(4_I4B, val_col,  "write_c_lm_arrow")
+      call writer%write_batch("write_c_lm_arrow")
+      call writer%close("write_c_lm_arrow")
+      call schema%destroy()
+   end subroutine write_c_lm_arrow
+
+
+   subroutine read_c_lm_arrow(filepath, cb, param)
+      implicit none
+      character(len=*), intent(in) :: filepath
+      class(swiftest_cb), intent(inout) :: cb
+      class(swiftest_parameters), intent(in) :: param
+      type(arrow_reader) :: reader
+      logical :: exists
+      integer(I8B) :: nbatches, nrows, b, r
+      integer(I4B) :: ncols, l_max, m_max
+      integer(I4B), dimension(:), allocatable :: sign_col, l_col, m_col
+      real(DP), dimension(:), allocatable :: val_col
+
+      inquire(file=filepath, exist=exists)
+      if (.not. exists) then
+         if (allocated(cb%c_lm)) deallocate(cb%c_lm)
+         return
+      end if
+
+      call reader%open(filepath, nbatches, ncols, "read_c_lm_arrow")
+      if (nbatches <= 0_I8B) then
+         call reader%close()
+         return
+      end if
+
+      l_max = 0
+      m_max = 0
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_c_lm_arrow")
+         if (nrows <= 0_I8B) cycle
+         allocate(l_col(nrows), m_col(nrows))
+         call reader%get_col("l", l_col, "read_c_lm_arrow")
+         call reader%get_col("m", m_col, "read_c_lm_arrow")
+         l_max = max(l_max, maxval(l_col) + 1)
+         m_max = max(m_max, maxval(m_col) + 1)
+         deallocate(l_col, m_col)
+      end do
+
+      if (l_max /= m_max .or. l_max <= 0) then
+         call reader%close()
+         write(ERROR_UNIT, *) "Error reading Arrow c_lm.arrows: requires l_dim_max = m_dim_max > 0"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+
+      if (allocated(cb%c_lm)) deallocate(cb%c_lm)
+      allocate(cb%c_lm(m_max, l_max, 2))
+      cb%c_lm = 0.0_DP
+
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_c_lm_arrow")
+         if (nrows <= 0_I8B) cycle
+         allocate(sign_col(nrows), l_col(nrows), m_col(nrows), val_col(nrows))
+         call reader%get_col("sign_idx", sign_col, "read_c_lm_arrow")
+         call reader%get_col("l",        l_col,    "read_c_lm_arrow")
+         call reader%get_col("m",        m_col,    "read_c_lm_arrow")
+         call reader%get_col("c_lm",     val_col,  "read_c_lm_arrow")
+         do r = 1_I8B, nrows
+            if (sign_col(r) >= 1 .and. sign_col(r) <= 2 .and. &
+                l_col(r) >= 0 .and. l_col(r) < l_max .and. &
+                m_col(r) >= 0 .and. m_col(r) < m_max) then
+               cb%c_lm(m_col(r) + 1, l_col(r) + 1, sign_col(r)) = val_col(r)
+            end if
+         end do
+         deallocate(sign_col, l_col, m_col, val_col)
+      end do
+      call reader%close()
+
+      if (abs(cb%j2rp2) > tiny(1.0_DP) .or. abs(cb%j4rp4) > tiny(1.0_DP)) then
+         write(ERROR_UNIT, *) "Error reading Arrow dataset: cannot use both c_lm and j2rp2/j4rp4"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+   end subroutine read_c_lm_arrow
+
+
+   subroutine write_bodies_table(filepath, reg, param)
+      implicit none
+      character(len=*), intent(in) :: filepath
+      type(swiftest_body_registry), intent(in) :: reg
+      class(swiftest_parameters), intent(in) :: param
+      type(arrow_schema) :: schema
+      type(arrow_writer) :: writer
+      integer(I4B) :: n, i, j, c
+      integer(I4B), dimension(:), allocatable :: ind, id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
+      character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
+      real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col
+      real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
+
+      call build_bodies_schema(schema, param)
+      n = reg%n
+      if (n <= 0) then
+         call init_empty_stream(filepath, schema, "write_bodies_table empty")
+         call schema%destroy()
+         return
+      end if
+
+      call util_sort(reg%id(1:n), ind)
+      allocate(id_col(n), parent_col(n), orig_cid_col(n), disc_cid_col(n), disc_bid_col(n))
+      allocate(name_col(n), ptype_col(n), stat_col(n), otype_col(n))
+      allocate(otime_col(n), dtime_col(n), orh_col(NDIM, n), ovh_col(NDIM, n), drh_col(NDIM, n), dvh_col(NDIM, n))
+      if (param%lyarkovsky) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n))
+      if (param%ltides) allocate(k2_col(n), q_col(n))
+
+      do i = 1, n
+         j = ind(i)
+         id_col(i)       = reg%id(j)
+         name_col(i)     = trim(adjustl(reg%info(j)%name))
+         ptype_col(i)    = trim(adjustl(reg%info(j)%particle_type))
+         stat_col(i)     = trim(adjustl(reg%info(j)%status))
+         parent_col(i)   = reg%info(j)%parent_id
+         orig_cid_col(i) = reg%info(j)%collision_id
+         otype_col(i)    = trim(adjustl(reg%info(j)%origin_type))
+         otime_col(i)    = reg%info(j)%origin_time
+         orh_col(:, i)   = reg%info(j)%origin_rh(:)
+         ovh_col(:, i)   = reg%info(j)%origin_vh(:)
+         disc_cid_col(i) = reg%info(j)%discard_collision_id
+         disc_bid_col(i) = reg%info(j)%discard_body_id
+         dtime_col(i)    = reg%info(j)%discard_time
+         drh_col(:, i)   = reg%info(j)%discard_rh(:)
+         dvh_col(:, i)   = reg%info(j)%discard_vh(:)
+         if (param%lyarkovsky) then
+            alb_col(i)  = reg%albedo(j)
+            emis_col(i) = reg%emissivity(j)
+            rk_col(i)   = reg%rot_k(j)
+            gam_col(i)  = reg%gamma(j)
+         end if
+         if (param%ltides) then
+            k2_col(i) = reg%k2(j)
+            q_col(i)  = reg%Q(j)
+         end if
+      end do
+
+      call writer%open(filepath, schema, append=.false., call_identifier="write_bodies_table")
+      call writer%begin_batch(int(n, I8B), "write_bodies_table")
+      c = 0
+      c = c + 1; call writer%set_col(c, id_col,       "write_bodies_table")
+      c = c + 1; call writer%set_col(c, name_col,     "write_bodies_table")
+      c = c + 1; call writer%set_col(c, ptype_col,    "write_bodies_table")
+      c = c + 1; call writer%set_col(c, stat_col,     "write_bodies_table")
+      c = c + 1; call writer%set_col(c, parent_col,   "write_bodies_table")
+      c = c + 1; call writer%set_col(c, orig_cid_col, "write_bodies_table")
+      c = c + 1; call writer%set_col(c, otype_col,    "write_bodies_table")
+      c = c + 1; call writer%set_col(c, otime_col,    "write_bodies_table")
+      c = c + 1; call writer%set_col(c, orh_col,      "write_bodies_table")
+      c = c + 1; call writer%set_col(c, ovh_col,      "write_bodies_table")
+      c = c + 1; call writer%set_col(c, disc_cid_col, "write_bodies_table")
+      c = c + 1; call writer%set_col(c, disc_bid_col, "write_bodies_table")
+      c = c + 1; call writer%set_col(c, dtime_col,    "write_bodies_table")
+      c = c + 1; call writer%set_col(c, drh_col,      "write_bodies_table")
+      c = c + 1; call writer%set_col(c, dvh_col,      "write_bodies_table")
+      if (param%lyarkovsky) then
+         c = c + 1; call writer%set_col(c, alb_col,  "write_bodies_table")
+         c = c + 1; call writer%set_col(c, emis_col, "write_bodies_table")
+         c = c + 1; call writer%set_col(c, rk_col,   "write_bodies_table")
+         c = c + 1; call writer%set_col(c, gam_col,  "write_bodies_table")
+      end if
+      if (param%ltides) then
+         c = c + 1; call writer%set_col(c, k2_col, "write_bodies_table")
+         c = c + 1; call writer%set_col(c, q_col,  "write_bodies_table")
+      end if
+      call writer%write_batch("write_bodies_table")
+      call writer%close("write_bodies_table")
+      call schema%destroy()
+   end subroutine write_bodies_table
+
+
+   subroutine read_bodies_into_registry(filepath, reg, param, t_cut_opt)
+      implicit none
+      character(len=*), intent(in) :: filepath
+      type(swiftest_body_registry), intent(inout) :: reg
+      class(swiftest_parameters), intent(in) :: param
+      real(DP), intent(in), optional :: t_cut_opt
+      type(arrow_reader) :: reader
+      logical :: exists, has_parent, has_ocid, has_otype, has_otime, has_orh, has_ovh
+      logical :: has_dcid, has_dbid, has_dtime, has_drh, has_dvh, has_stat, has_yark, has_tides
+      integer(I8B) :: nbatches, nrows, b, r
+      integer(I4B) :: ncols
+      integer(I4B), dimension(:), allocatable :: id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
+      character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
+      real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col
+      real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
+      type(swiftest_particle_info) :: pinfo
+      real(DP) :: tol
+
+      inquire(file=filepath, exist=exists)
+      if (.not. exists) return
+
+      call reader%open(filepath, nbatches, ncols, "read_bodies_into_registry")
+      if (nbatches <= 0_I8B) then
+         call reader%close()
+         return
+      end if
+
+      has_stat   = reader%has_col("status")
+      has_parent = reader%has_col("parent_id")
+      has_ocid   = reader%has_col("origin_collision_id")
+      has_otype  = reader%has_col("origin_type")
+      has_otime  = reader%has_col("origin_time")
+      has_orh    = reader%has_col("origin_rh")
+      has_ovh    = reader%has_col("origin_vh")
+      has_dcid   = reader%has_col("discard_collision_id")
+      has_dbid   = reader%has_col("discard_body_id")
+      has_dtime  = reader%has_col("discard_time")
+      has_drh    = reader%has_col("discard_rh")
+      has_dvh    = reader%has_col("discard_vh")
+      has_yark   = reader%has_col("albedo") .and. reader%has_col("emissivity") .and. &
+                   reader%has_col("rot_k") .and. reader%has_col("gamma")
+      has_tides  = reader%has_col("k2") .and. reader%has_col("Q")
+
+      tol = 0.0_DP
+      if (present(t_cut_opt)) tol = time_tol(t_cut_opt, param%dt)
+
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_bodies_into_registry")
+         if (nrows <= 0_I8B) cycle
+         allocate(id_col(nrows), parent_col(nrows), orig_cid_col(nrows), disc_cid_col(nrows), disc_bid_col(nrows))
+         allocate(name_col(nrows), ptype_col(nrows), stat_col(nrows), otype_col(nrows))
+         allocate(otime_col(nrows), dtime_col(nrows))
+         allocate(orh_col(NDIM, nrows), ovh_col(NDIM, nrows), drh_col(NDIM, nrows), dvh_col(NDIM, nrows))
+         allocate(alb_col(nrows), emis_col(nrows), rk_col(nrows), gam_col(nrows), k2_col(nrows), q_col(nrows))
+
+         parent_col = -1_I4B; orig_cid_col = 0_I4B; disc_cid_col = 0_I4B; disc_bid_col = -1_I4B
+         stat_col = "ACTIVE"; otype_col = "Initial conditions"
+         otime_col = param%t0; dtime_col = huge(1.0_DP)
+         orh_col = 0.0_DP; ovh_col = 0.0_DP; drh_col = 0.0_DP; dvh_col = 0.0_DP
+         alb_col = 0.0_DP; emis_col = 0.0_DP; rk_col = 0.0_DP; gam_col = 0.0_DP; k2_col = 0.0_DP; q_col = 0.0_DP
+
+         call reader%get_col("id",            id_col,    "read_bodies_into_registry")
+         call reader%get_col("name",          name_col,  "read_bodies_into_registry")
+         call reader%get_col("particle_type", ptype_col, "read_bodies_into_registry")
+         if (has_stat)   call reader%get_col("status",               stat_col,     "read_bodies_into_registry")
+         if (has_parent) call reader%get_col("parent_id",            parent_col,   "read_bodies_into_registry")
+         if (has_ocid)   call reader%get_col("origin_collision_id",  orig_cid_col, "read_bodies_into_registry")
+         if (has_otype)  call reader%get_col("origin_type",          otype_col,    "read_bodies_into_registry")
+         if (has_otime)  call reader%get_col("origin_time",          otime_col,    "read_bodies_into_registry")
+         if (has_orh)    call reader%get_col("origin_rh",            orh_col,      "read_bodies_into_registry")
+         if (has_ovh)    call reader%get_col("origin_vh",            ovh_col,      "read_bodies_into_registry")
+         if (has_dcid)   call reader%get_col("discard_collision_id", disc_cid_col, "read_bodies_into_registry")
+         if (has_dbid)   call reader%get_col("discard_body_id",      disc_bid_col, "read_bodies_into_registry")
+         if (has_dtime)  call reader%get_col("discard_time",         dtime_col,    "read_bodies_into_registry")
+         if (has_drh)    call reader%get_col("discard_rh",           drh_col,      "read_bodies_into_registry")
+         if (has_dvh)    call reader%get_col("discard_vh",           dvh_col,      "read_bodies_into_registry")
+         if (has_yark) then
+            call reader%get_col("albedo",     alb_col,  "read_bodies_into_registry")
+            call reader%get_col("emissivity", emis_col, "read_bodies_into_registry")
+            call reader%get_col("rot_k",      rk_col,   "read_bodies_into_registry")
+            call reader%get_col("gamma",      gam_col,  "read_bodies_into_registry")
+         end if
+         if (has_tides) then
+            call reader%get_col("k2", k2_col, "read_bodies_into_registry")
+            call reader%get_col("Q",  q_col,  "read_bodies_into_registry")
+         end if
+
+         do r = 1_I8B, nrows
+            if (present(t_cut_opt)) then
+               if (otime_col(r) > t_cut_opt + tol) cycle
+               if (dtime_col(r) > t_cut_opt + tol) then
+                  stat_col(r)     = "ACTIVE"
+                  dtime_col(r)    = huge(1.0_DP)
+                  drh_col(:, r)   = 0.0_DP
+                  dvh_col(:, r)   = 0.0_DP
+                  disc_bid_col(r) = -1_I4B
+                  disc_cid_col(r) = 0_I4B
+               end if
+            end if
+            call pinfo%set_value(name=name_col(r), particle_type=ptype_col(r), status=stat_col(r), &
+                                 origin_type=otype_col(r), origin_time=otime_col(r), collision_id=orig_cid_col(r), &
+                                 parent_id=parent_col(r), origin_rh=orh_col(:, r), origin_vh=ovh_col(:, r), &
+                                 discard_time=dtime_col(r), discard_rh=drh_col(:, r), discard_vh=dvh_col(:, r), &
+                                 discard_body_id=disc_bid_col(r), discard_collision_id=disc_cid_col(r))
+            call reg%upsert(id_col(r), pinfo, albedo=alb_col(r), emissivity=emis_col(r), &
+                            rot_k=rk_col(r), gamma=gam_col(r), k2=k2_col(r), Q=q_col(r))
+         end do
+
+         deallocate(id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col)
+         deallocate(name_col, ptype_col, stat_col, otype_col)
+         deallocate(otime_col, dtime_col, orh_col, ovh_col, drh_col, dvh_col)
+         deallocate(alb_col, emis_col, rk_col, gam_col, k2_col, q_col)
+      end do
+
+      call reader%close()
+   end subroutine read_bodies_into_registry
+
+
+   subroutine read_max_collision_id(outdir, t_cut, dt, max_cid)
+      implicit none
+      character(len=*), intent(in) :: outdir
+      real(DP), intent(in) :: t_cut, dt
+      integer(I4B), intent(out) :: max_cid
+      character(len=:), allocatable :: fpath
+      type(arrow_reader) :: reader
+      logical :: exists
+      integer(I8B) :: nbatches, nrows, b, r
+      integer(I4B) :: ncols
+      integer(I4B), dimension(:), allocatable :: cid_col
+      real(DP), dimension(:), allocatable :: t_col
+      real(DP) :: tol
+
+      max_cid = 0_I4B
+      fpath = join_path(outdir, "collisions.arrows")
+      inquire(file=fpath, exist=exists)
+      if (.not. exists) return
+
+      tol = time_tol(t_cut, dt)
+      call reader%open(fpath, nbatches, ncols, "read_max_collision_id")
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_max_collision_id")
+         if (nrows <= 0_I8B) cycle
+         allocate(cid_col(nrows), t_col(nrows))
+         call reader%get_col("collision_id", cid_col, "read_max_collision_id")
+         call reader%get_col("time",         t_col,   "read_max_collision_id")
+         do r = 1_I8B, nrows
+            if (t_col(r) <= t_cut + tol) then
+               max_cid = max(max_cid, cid_col(r))
+            end if
+         end do
+         deallocate(cid_col, t_col)
+      end do
+      call reader%close()
+   end subroutine read_max_collision_id
+
+
+   ! =========================================================================
+   ! Output initialization & RESTART preparation
+   ! =========================================================================
+
+   subroutine swiftest_arrow_initialize_output(nbody_system, system_history, param)
+      !! Initializes the normalized Arrow IPC dataset directory `<param%outfile>/`
+      !! and enforces OUT_STAT semantics (NEW, REPLACE, UNKNOWN, APPEND).
+      implicit none
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_storage),      intent(inout) :: system_history
+      class(swiftest_parameters),   intent(inout) :: param
+      type(arrow_schema) :: schema
+      character(len=:), allocatable :: outdir, frames_path
+      logical :: dir_exists, is_ringmoons
+#ifdef COARRAY
+      character(len=32) :: part_suffix
+#endif
+
+      outdir = trim(adjustl(param%outfile))
+      frames_path = join_path(outdir, "frames.arrows")
+      inquire(file=frames_path, exist=dir_exists)
+
+      is_ringmoons = .false.
+      select type(nbody_system)
+      class is (ringmoons_nbody_system)
+         is_ringmoons = .true.
+      end select
+
+      system_history%arrow_frame_count = 0_I8B
+      system_history%arrow_pl_offset   = 0_I8B
+      system_history%arrow_tp_offset   = 0_I8B
+      system_history%arrow_seed_offset = 0_I8B
+      system_history%larrow_restart_prepared = .false.
+
+#ifdef COARRAY
+      if (this_image() == 1 .or. .not. param%lcoarray) then
+#endif
+         select case (trim(adjustl(param%out_stat)))
+         case ("APPEND")
+            if (.not. dir_exists) then
+               write(ERROR_UNIT, *) trim(outdir) // " not found! You must specify OUT_STAT = NEW, REPLACE, or UNKNOWN"
+               call base_util_exit(FAILURE, param%display_unit)
+            end if
+            if (allocated(nbody_system%collider)) then
+               call read_max_collision_id(outdir, param%tstart, param%dt, nbody_system%collider%maxid_collision)
+            end if
+         case ("NEW")
+            if (dir_exists) then
+               write(ERROR_UNIT, *) trim(outdir) // " already exists! You must specify OUT_STAT = APPEND, REPLACE, or UNKNOWN"
+               call base_util_exit(FAILURE, param%display_unit)
+            end if
+         case ("REPLACE", "UNKNOWN")
+            ! Overwrite below
+         end select
+
+         if (.not. param%lrestart) then
+            call arrow_io_mkdir_p(outdir, "swiftest_arrow_initialize_output mkdir")
+            call write_metadata_json(outdir, nbody_system, param)
+            if (param%lrotation .and. allocated(nbody_system%cb)) then
+               if (allocated(nbody_system%cb%c_lm)) then
+                  call write_c_lm_arrow(join_path(outdir, "c_lm.arrows"), nbody_system%cb%c_lm)
+               end if
+            end if
+
+            call build_frames_schema(schema, param, is_ringmoons)
+            call init_empty_stream(frames_path, schema, "init frames.arrows")
+
+            call build_pl_schema(schema, param)
+            call init_empty_stream(join_path(outdir, "pl_states.arrows"), schema, "init pl_states.arrows")
+
+            if (.not. param%lcoarray) then
+               call build_tp_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "tp_states.arrows"), schema, "init tp_states.arrows")
+            end if
+
+            call build_bodies_schema(schema, param)
+            call init_empty_stream(join_path(outdir, "bodies.arrows"), schema, "init bodies.arrows")
+
+            call build_collisions_schema(schema, param)
+            call init_empty_stream(join_path(outdir, "collisions.arrows"), schema, "init collisions.arrows")
+            call build_coll_bodies_schema(schema, param)
+            call init_empty_stream(join_path(outdir, "collision_bodies.arrows"), schema, "init collision_bodies.arrows")
+
+            if (param%lenc_save_closest) then
+               call build_closest_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "closest_encounters.arrows"), schema, "init closest_encounters.arrows")
+            end if
+            if (param%lenc_save_trajectory) then
+               call build_enc_frames_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "encounter_frames.arrows"), schema, "init encounter_frames.arrows")
+               call build_enc_pl_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "encounter_pl_states.arrows"), schema, "init encounter_pl_states.arrows")
+               call build_enc_tp_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "encounter_tp_states.arrows"), schema, "init encounter_tp_states.arrows")
+            end if
+            if (is_ringmoons) then
+               call build_seed_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "seed_states.arrows"), schema, "init seed_states.arrows")
+            end if
+            call schema%destroy()
+         end if
+#ifdef COARRAY
+      end if
+      if (param%lcoarray) then
+         sync all
+         if (.not. param%lrestart) then
+            write(part_suffix, '(".part_",I0.4,".arrows")') this_image()
+            call build_tp_frames_schema(schema, param)
+            call init_empty_stream(join_path(outdir, "tp_frames" // trim(part_suffix)), schema, "init tp_frames shard")
+            call build_tp_schema(schema, param)
+            call init_empty_stream(join_path(outdir, "tp_states" // trim(part_suffix)), schema, "init tp_states shard")
+            call build_bodies_schema(schema, param)
+            call init_empty_stream(join_path(outdir, "bodies_tp" // trim(part_suffix)), schema, "init bodies_tp shard")
+            call schema%destroy()
+         end if
+      end if
+#endif
+
+      nbody_system%lfirst_io = .false.
+   end subroutine swiftest_arrow_initialize_output
+
+
+   subroutine swiftest_arrow_initialize_ring_output(ring, param)
+      !! Initializes `ring_states.arrows` once `ring%nbins` is known on new Ringmoons runs.
+      implicit none
+      class(ringmoons_ring),      intent(in) :: ring
+      class(swiftest_parameters), intent(in) :: param
+      type(arrow_schema) :: schema
+      character(len=:), allocatable :: rpath
+
+      if (param%lrestart .or. ring%nbins <= 0) return
+#ifdef COARRAY
+      if (param%lcoarray .and. this_image() /= 1) return
+#endif
+      rpath = join_path(trim(adjustl(param%outfile)), "ring_states.arrows")
+      call build_ring_schema(schema, ring%nbins, param)
+      call init_empty_stream(rpath, schema, "init ring_states.arrows")
+      call schema%destroy()
+   end subroutine swiftest_arrow_initialize_ring_output
+
+
+   subroutine swiftest_arrow_prepare_restart(nbody_system, system_history, param)
+      !! Truncates trailing frames >= tstart and trailing events > tstart before the initial
+      !! restart dump so that restarting (end-of-run or mid-run) never duplicates tstart frames.
+      implicit none
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_storage),      intent(inout) :: system_history
+      class(swiftest_parameters),   intent(inout) :: param
+      character(len=:), allocatable :: outdir, fpath
+      type(arrow_reader) :: reader
+      logical :: exists, has_seed
+      integer(I8B) :: nbatches, nrows, b, r, keep_frames, keep_pl, keep_tp, keep_seed
+      integer(I8B) :: keep_coll, keep_coll_bodies, keep_closest, keep_ef, keep_epl, keep_etp
+      integer(I4B) :: ncols, max_cid
+      real(DP) :: tol, tcut
+      real(DP), dimension(:), allocatable :: t_col
+      integer(I4B), dimension(:), allocatable :: npl_col, ntp_col, nseed_col, cid_col, nafter_col
+      integer(I8B), dimension(:), allocatable :: pl_off_col, tp_off_col, seed_off_col, after_off_col
+#ifdef COARRAY
+      character(len=32) :: part_suffix
+      integer(I8B) :: keep_tp_frames, keep_tp_local
+#endif
+
+      if (.not. param%lrestart .or. system_history%larrow_restart_prepared) return
+
+      outdir = trim(adjustl(param%outfile))
+      tcut = param%tstart
+      tol = time_tol(tcut, param%dt)
+
+#ifdef COARRAY
+      if (this_image() == 1 .or. .not. param%lcoarray) then
+#endif
+         ! 1. Scan frames.arrows for rows strictly < tstart - tol
+         fpath = join_path(outdir, "frames.arrows")
+         keep_frames = 0_I8B
+         keep_pl     = 0_I8B
+         keep_tp     = 0_I8B
+         keep_seed   = 0_I8B
+         inquire(file=fpath, exist=exists)
+         if (exists) then
+            call reader%open(fpath, nbatches, ncols, "prepare_restart frames")
+            has_seed = reader%has_col("nseed") .and. reader%has_col("seed_offset")
+            outer_frames: do b = 1_I8B, nbatches
+               call reader%read_batch(b, nrows, "prepare_restart frames")
+               if (nrows <= 0_I8B) cycle
+               allocate(t_col(nrows), npl_col(nrows), ntp_col(nrows), pl_off_col(nrows), tp_off_col(nrows))
+               call reader%get_col("time",      t_col,      "prepare_restart frames")
+               call reader%get_col("npl",       npl_col,    "prepare_restart frames")
+               call reader%get_col("ntp",       ntp_col,    "prepare_restart frames")
+               call reader%get_col("pl_offset", pl_off_col, "prepare_restart frames")
+               call reader%get_col("tp_offset", tp_off_col, "prepare_restart frames")
+               if (has_seed) then
+                  allocate(nseed_col(nrows), seed_off_col(nrows))
+                  call reader%get_col("nseed",       nseed_col,    "prepare_restart frames")
+                  call reader%get_col("seed_offset", seed_off_col, "prepare_restart frames")
+               end if
+               do r = 1_I8B, nrows
+                  if (t_col(r) < tcut - tol) then
+                     keep_frames = keep_frames + 1_I8B
+                     keep_pl     = pl_off_col(r) + int(npl_col(r), I8B)
+                     keep_tp     = tp_off_col(r) + int(ntp_col(r), I8B)
+                     if (has_seed) keep_seed = seed_off_col(r) + int(nseed_col(r), I8B)
+                  else
+                     deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
+                     if (has_seed) deallocate(nseed_col, seed_off_col)
+                     exit outer_frames
+                  end if
+               end do
+               deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
+               if (has_seed) deallocate(nseed_col, seed_off_col)
+            end do outer_frames
+            call reader%close()
+
+            call arrow_io_truncate_rows(fpath, keep_frames, "truncate frames.arrows")
+         end if
+
+         system_history%arrow_frame_count = keep_frames
+         system_history%arrow_pl_offset   = keep_pl
+         system_history%arrow_tp_offset   = keep_tp
+         system_history%arrow_seed_offset = keep_seed
+
+         fpath = join_path(outdir, "pl_states.arrows")
+         inquire(file=fpath, exist=exists)
+         if (exists) call arrow_io_truncate_rows(fpath, keep_pl, "truncate pl_states.arrows")
+
+         if (.not. param%lcoarray) then
+            fpath = join_path(outdir, "tp_states.arrows")
+            inquire(file=fpath, exist=exists)
+            if (exists) call arrow_io_truncate_rows(fpath, keep_tp, "truncate tp_states.arrows")
+         end if
+
+         fpath = join_path(outdir, "ring_states.arrows")
+         inquire(file=fpath, exist=exists)
+         if (exists) call arrow_io_truncate_rows(fpath, keep_frames, "truncate ring_states.arrows")
+
+         fpath = join_path(outdir, "seed_states.arrows")
+         inquire(file=fpath, exist=exists)
+         if (exists) call arrow_io_truncate_rows(fpath, keep_seed, "truncate seed_states.arrows")
+
+         ! 2. Truncate collisions.arrows & collision_bodies.arrows to time <= tstart + tol
+         fpath = join_path(outdir, "collisions.arrows")
+         keep_coll        = 0_I8B
+         keep_coll_bodies = 0_I8B
+         max_cid          = 0_I4B
+         inquire(file=fpath, exist=exists)
+         if (exists) then
+            call reader%open(fpath, nbatches, ncols, "prepare_restart collisions")
+            outer_coll: do b = 1_I8B, nbatches
+               call reader%read_batch(b, nrows, "prepare_restart collisions")
+               if (nrows <= 0_I8B) cycle
+               allocate(t_col(nrows), cid_col(nrows), nafter_col(nrows), after_off_col(nrows))
+               call reader%get_col("time",         t_col,         "prepare_restart collisions")
+               call reader%get_col("collision_id", cid_col,       "prepare_restart collisions")
+               call reader%get_col("n_after",      nafter_col,    "prepare_restart collisions")
+               call reader%get_col("after_offset", after_off_col, "prepare_restart collisions")
+               do r = 1_I8B, nrows
+                  if (t_col(r) <= tcut + tol) then
+                     keep_coll        = keep_coll + 1_I8B
+                     keep_coll_bodies = after_off_col(r) + int(nafter_col(r), I8B)
+                     max_cid          = max(max_cid, cid_col(r))
+                  else
+                     deallocate(t_col, cid_col, nafter_col, after_off_col)
+                     exit outer_coll
+                  end if
+               end do
+               deallocate(t_col, cid_col, nafter_col, after_off_col)
+            end do outer_coll
+            call reader%close()
+            call arrow_io_truncate_rows(fpath, keep_coll, "truncate collisions.arrows")
+            fpath = join_path(outdir, "collision_bodies.arrows")
+            inquire(file=fpath, exist=exists)
+            if (exists) call arrow_io_truncate_rows(fpath, keep_coll_bodies, "truncate collision_bodies.arrows")
+         end if
+         if (allocated(nbody_system%collision_history)) then
+            nbody_system%collision_history%arrow_coll_body_offset = keep_coll_bodies
+         end if
+         if (allocated(nbody_system%collider)) then
+            nbody_system%collider%maxid_collision = max_cid
+         end if
+
+         ! 3. Truncate closest_encounters.arrows to time <= tstart + tol
+         fpath = join_path(outdir, "closest_encounters.arrows")
+         inquire(file=fpath, exist=exists)
+         if (exists) then
+            keep_closest = 0_I8B
+            call reader%open(fpath, nbatches, ncols, "prepare_restart closest")
+            outer_closest: do b = 1_I8B, nbatches
+               call reader%read_batch(b, nrows, "prepare_restart closest")
+               if (nrows <= 0_I8B) cycle
+               allocate(t_col(nrows))
+               call reader%get_col("time", t_col, "prepare_restart closest")
+               do r = 1_I8B, nrows
+                  if (t_col(r) <= tcut + tol) then
+                     keep_closest = keep_closest + 1_I8B
+                  else
+                     deallocate(t_col)
+                     exit outer_closest
+                  end if
+               end do
+               deallocate(t_col)
+            end do outer_closest
+            call reader%close()
+            call arrow_io_truncate_rows(fpath, keep_closest, "truncate closest_encounters.arrows")
+         end if
+
+         ! 4. Truncate encounter_frames.arrows & encounter_*_states.arrows to time <= tstart + tol
+         fpath = join_path(outdir, "encounter_frames.arrows")
+         keep_ef  = 0_I8B
+         keep_epl = 0_I8B
+         keep_etp = 0_I8B
+         inquire(file=fpath, exist=exists)
+         if (exists) then
+            call reader%open(fpath, nbatches, ncols, "prepare_restart enc_frames")
+            outer_ef: do b = 1_I8B, nbatches
+               call reader%read_batch(b, nrows, "prepare_restart enc_frames")
+               if (nrows <= 0_I8B) cycle
+               allocate(t_col(nrows), npl_col(nrows), ntp_col(nrows), pl_off_col(nrows), tp_off_col(nrows))
+               call reader%get_col("time",      t_col,      "prepare_restart enc_frames")
+               call reader%get_col("npl",       npl_col,    "prepare_restart enc_frames")
+               call reader%get_col("ntp",       ntp_col,    "prepare_restart enc_frames")
+               call reader%get_col("pl_offset", pl_off_col, "prepare_restart enc_frames")
+               call reader%get_col("tp_offset", tp_off_col, "prepare_restart enc_frames")
+               do r = 1_I8B, nrows
+                  if (t_col(r) <= tcut + tol) then
+                     keep_ef  = keep_ef + 1_I8B
+                     keep_epl = pl_off_col(r) + int(npl_col(r), I8B)
+                     keep_etp = tp_off_col(r) + int(ntp_col(r), I8B)
+                  else
+                     deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
+                     exit outer_ef
+                  end if
+               end do
+               deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
+            end do outer_ef
+            call reader%close()
+            call arrow_io_truncate_rows(fpath, keep_ef, "truncate encounter_frames.arrows")
+            fpath = join_path(outdir, "encounter_pl_states.arrows")
+            inquire(file=fpath, exist=exists)
+            if (exists) call arrow_io_truncate_rows(fpath, keep_epl, "truncate encounter_pl_states.arrows")
+            fpath = join_path(outdir, "encounter_tp_states.arrows")
+            inquire(file=fpath, exist=exists)
+            if (exists) call arrow_io_truncate_rows(fpath, keep_etp, "truncate encounter_tp_states.arrows")
+         end if
+         if (allocated(nbody_system%encounter_history)) then
+            nbody_system%encounter_history%arrow_enc_frame_count = keep_ef
+            nbody_system%encounter_history%arrow_enc_pl_offset   = keep_epl
+            nbody_system%encounter_history%arrow_enc_tp_offset   = keep_etp
+         end if
+#ifdef COARRAY
+      end if
+      if (param%lcoarray) then
+         write(part_suffix, '(".part_",I0.4,".arrows")') this_image()
+         fpath = join_path(outdir, "tp_frames" // trim(part_suffix))
+         keep_tp_frames = 0_I8B
+         keep_tp_local  = 0_I8B
+         inquire(file=fpath, exist=exists)
+         if (exists) then
+            call reader%open(fpath, nbatches, ncols, "prepare_restart tp_frames shard")
+            outer_tpf: do b = 1_I8B, nbatches
+               call reader%read_batch(b, nrows, "prepare_restart tp_frames shard")
+               if (nrows <= 0_I8B) cycle
+               allocate(t_col(nrows), ntp_col(nrows), tp_off_col(nrows))
+               call reader%get_col("time",      t_col,      "prepare_restart tp_frames shard")
+               call reader%get_col("ntp",       ntp_col,    "prepare_restart tp_frames shard")
+               call reader%get_col("tp_offset", tp_off_col, "prepare_restart tp_frames shard")
+               do r = 1_I8B, nrows
+                  if (t_col(r) < tcut - tol) then
+                     keep_tp_frames = keep_tp_frames + 1_I8B
+                     keep_tp_local  = tp_off_col(r) + int(ntp_col(r), I8B)
+                  else
+                     deallocate(t_col, ntp_col, tp_off_col)
+                     exit outer_tpf
+                  end if
+               end do
+               deallocate(t_col, ntp_col, tp_off_col)
+            end do outer_tpf
+            call reader%close()
+            call arrow_io_truncate_rows(fpath, keep_tp_frames, "truncate tp_frames shard")
+            fpath = join_path(outdir, "tp_states" // trim(part_suffix))
+            inquire(file=fpath, exist=exists)
+            if (exists) call arrow_io_truncate_rows(fpath, keep_tp_local, "truncate tp_states shard")
+         end if
+         system_history%arrow_frame_count = keep_tp_frames
+         system_history%arrow_tp_offset   = keep_tp_local
+         sync all
+      end if
+#endif
+
+      system_history%larrow_restart_prepared = .true.
+   end subroutine swiftest_arrow_prepare_restart
+
+
+   ! =========================================================================
+   ! Streaming RecordBatch Dump Routines
+   ! =========================================================================
+
+   subroutine swiftest_arrow_dump_storage(system_history, param, nbody_system_live)
+      !! Flushes all buffered snapshots in `system_history` as contiguous Arrow RecordBatches
+      !! into `<param%outfile>/frames.arrows`, `pl_states.arrows`, `tp_states.arrows`,
+      !! `ring_states.arrows`, `seed_states.arrows`, and atomically refreshes `bodies.arrows`.
+      implicit none
+      class(swiftest_storage),      intent(inout)           :: system_history
+      class(swiftest_parameters),   intent(inout)           :: param
+      class(swiftest_nbody_system), intent(inout), optional :: nbody_system_live
+
+      type(arrow_schema) :: schema
+      type(arrow_writer) :: writer
+      character(len=:), allocatable :: outdir, rpath
+      integer(I4B) :: nf, iframe, i, j, c, nbins, npl_f, ntp_f, nseed_f
+      integer(I8B) :: tot_pl, tot_tp, tot_seed, pos_pl, pos_tp, pos_seed
+      logical :: is_ringmoons, lxv, lel, r_exists
+      integer(I4B), dimension(:), allocatable :: ind
+
+      ! Frame-level buffers
+      integer(I8B), dimension(:), allocatable :: f_id, f_pl_off, f_tp_off, f_seed_off
+      integer(I4B), dimension(:), allocatable :: f_npl, f_ntp, f_nplm, f_nseed, f_cb_id
+      real(DP), dimension(:), allocatable :: f_time, f_cb_Gmass, f_cb_mass, f_cb_radius, f_cb_rotphase
+      real(DP), dimension(:), allocatable :: f_cb_j2, f_cb_j4, f_cb_GM0, f_cb_dGM, f_cb_R0, f_cb_dR
+      real(DP), dimension(:), allocatable :: f_ke_orb, f_ke_rot, f_pe, f_be, f_te, f_ecoll, f_euntr, f_gmesc
+      real(DP), dimension(:,:), allocatable :: f_cb_rb, f_cb_vb, f_cb_Ip, f_cb_rot, f_cb_L0, f_cb_dL
+      real(DP), dimension(:,:), allocatable :: f_L_orb, f_L_rot, f_L_esc
+
+      ! Massive-body buffers
+      integer(I4B), dimension(:), allocatable :: p_id, p_stat
+      real(DP), dimension(:), allocatable :: p_Gmass, p_mass, p_rhill, p_rad
+      real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot
+      real(DP), dimension(:), allocatable :: p_a, p_e, p_inc, p_capom, p_omega, p_capm, p_varpi, p_lam, p_f, p_cape
+
+      ! Test-particle buffers
+      integer(I4B), dimension(:), allocatable :: t_id, t_stat
+      real(DP), dimension(:,:), allocatable :: t_rh, t_vh, t_pvh
+      real(DP), dimension(:), allocatable :: t_a, t_e, t_inc, t_capom, t_omega, t_capm, t_varpi, t_lam, t_f, t_cape
+
+      ! Ringmoons buffers
+      real(DP), dimension(:), allocatable :: r_inner, r_outer, r_alb, r_emis, r_rk, r_gam, r_apl, r_obl
+      real(DP), dimension(:,:), allocatable :: r_r, r_sig, r_rp, r_mp, r_tau, r_nu, r_Q, r_vrel, r_Y21, r_del
+      integer(I4B), dimension(:), allocatable :: s_id, s_stat
+      real(DP), dimension(:), allocatable :: s_a, s_mass, s_Gmass, s_rad, s_rhill
+
+      real(DP), dimension(NDIM) :: vh_true
+      real(DP) :: oa, oe, oinc, ocapom, oomega, ocapm, ovarpi, olam, of, ocape, ocapf
+#ifdef COARRAY
+      character(len=32) :: part_suffix
+      type(swiftest_body_registry) :: tp_reg
+#endif
+
+      if (system_history%iframe <= 0) return
+
+      outdir = trim(adjustl(param%outfile))
+      lxv = (param%out_form == "XV") .or. (param%out_form == "XVEL")
+      lel = (param%out_form == "EL") .or. (param%out_form == "XVEL")
+
+      ! Count allocated frames and total ragged row counts
+      nf = 0
+      tot_pl = 0_I8B
+      tot_tp = 0_I8B
+      tot_seed = 0_I8B
+      is_ringmoons = .false.
+      nbins = 0
+
+      do iframe = 1, system_history%iframe
+         if (.not. allocated(system_history%frame(iframe)%item)) exit
+         select type(snap => system_history%frame(iframe)%item)
+         class is (swiftest_nbody_system)
+            nf = nf + 1
+            tot_pl = tot_pl + int(snap%pl%nbody, I8B)
+            tot_tp = tot_tp + int(snap%tp%nbody, I8B)
+            select type(snap)
+            class is (ringmoons_nbody_system)
+               is_ringmoons = .true.
+               if (allocated(snap%ring)) nbins = max(nbins, snap%ring%nbins)
+               if (allocated(snap%seed)) tot_seed = tot_seed + int(snap%seed%nbody, I8B)
+            end select
+         end select
+      end do
+
+      if (nf == 0) then
+         call system_history%reset()
+         return
+      end if
+
+      ! Allocate frame arrays
+      allocate(f_id(nf), f_time(nf), f_npl(nf), f_ntp(nf), f_pl_off(nf), f_tp_off(nf))
+      allocate(f_cb_id(nf), f_cb_Gmass(nf), f_cb_mass(nf), f_cb_radius(nf))
+      allocate(f_cb_rb(NDIM, nf), f_cb_vb(NDIM, nf), f_cb_j2(nf), f_cb_j4(nf))
+      if (param%lmtiny_pl) allocate(f_nplm(nf))
+      if (is_ringmoons) allocate(f_nseed(nf), f_seed_off(nf))
+      if (param%lenergy .or. param%lclose) allocate(f_cb_GM0(nf), f_cb_dGM(nf), f_cb_R0(nf), f_cb_dR(nf))
+      if (param%lrotation) then
+         allocate(f_cb_Ip(NDIM, nf), f_cb_rot(NDIM, nf), f_cb_rotphase(nf), f_cb_L0(NDIM, nf), f_cb_dL(NDIM, nf))
+      end if
+      if (param%lenergy) then
+         allocate(f_ke_orb(nf), f_ke_rot(nf), f_pe(nf), f_be(nf), f_te(nf))
+         allocate(f_ecoll(nf), f_euntr(nf), f_gmesc(nf))
+         allocate(f_L_orb(NDIM, nf), f_L_rot(NDIM, nf), f_L_esc(NDIM, nf))
+      end if
+
+      ! Allocate ragged pl buffers
+      if (tot_pl > 0_I8B) then
+         allocate(p_id(tot_pl), p_stat(tot_pl), p_Gmass(tot_pl), p_mass(tot_pl), p_rhill(tot_pl))
+         if (param%lclose) allocate(p_rad(tot_pl))
+         if (lxv) then
+            allocate(p_rh(NDIM, tot_pl), p_vh(NDIM, tot_pl))
+            if (param%lgr) allocate(p_pvh(NDIM, tot_pl))
+         end if
+         if (lel) then
+            allocate(p_a(tot_pl), p_e(tot_pl), p_inc(tot_pl), p_capom(tot_pl), p_omega(tot_pl))
+            allocate(p_capm(tot_pl), p_varpi(tot_pl), p_lam(tot_pl), p_f(tot_pl), p_cape(tot_pl))
+         end if
+         if (param%lrotation) allocate(p_Ip(NDIM, tot_pl), p_rot(NDIM, tot_pl))
+      end if
+
+      ! Allocate ragged tp buffers
+      if (tot_tp > 0_I8B) then
+         allocate(t_id(tot_tp), t_stat(tot_tp))
+         if (lxv) then
+            allocate(t_rh(NDIM, tot_tp), t_vh(NDIM, tot_tp))
+            if (param%lgr) allocate(t_pvh(NDIM, tot_tp))
+         end if
+         if (lel) then
+            allocate(t_a(tot_tp), t_e(tot_tp), t_inc(tot_tp), t_capom(tot_tp), t_omega(tot_tp))
+            allocate(t_capm(tot_tp), t_varpi(tot_tp), t_lam(tot_tp), t_f(tot_tp), t_cape(tot_tp))
+         end if
+      end if
+
+      ! Allocate ring & seed buffers
+      if (is_ringmoons .and. nbins > 0) then
+         allocate(r_inner(nf), r_outer(nf))
+         allocate(r_r(nbins, nf), r_sig(nbins, nf), r_rp(nbins, nf), r_mp(nbins, nf))
+         allocate(r_tau(nbins, nf), r_nu(nbins, nf), r_Q(nbins, nf), r_vrel(nbins, nf))
+         if (param%lyarkovsky_schach) then
+            allocate(r_alb(nf), r_emis(nf), r_rk(nf), r_gam(nf), r_apl(nf), r_obl(nf))
+            allocate(r_Y21(nbins, nf), r_del(nbins, nf))
+         end if
+      end if
+      if (is_ringmoons .and. tot_seed > 0_I8B) then
+         allocate(s_id(tot_seed), s_stat(tot_seed), s_a(tot_seed), s_mass(tot_seed), &
+                  s_Gmass(tot_seed), s_rad(tot_seed), s_rhill(tot_seed))
+      end if
+
+      ! Pack all frames
+      pos_pl = 0_I8B
+      pos_tp = 0_I8B
+      pos_seed = 0_I8B
+
+      do iframe = 1, nf
+         select type(snap => system_history%frame(iframe)%item)
+         class is (swiftest_nbody_system)
+            npl_f = snap%pl%nbody
+            ntp_f = snap%tp%nbody
+            f_id(iframe)     = system_history%arrow_frame_count + int(iframe - 1, I8B)
+            f_time(iframe)   = snap%t
+            f_npl(iframe)    = npl_f
+            f_ntp(iframe)    = ntp_f
+            f_pl_off(iframe) = system_history%arrow_pl_offset + pos_pl
+            f_tp_off(iframe) = system_history%arrow_tp_offset + pos_tp
+            if (param%lmtiny_pl) f_nplm(iframe) = snap%pl%nplm
+
+            f_cb_id(iframe)     = snap%cb%id
+            f_cb_Gmass(iframe)  = snap%cb%Gmass
+            f_cb_mass(iframe)   = snap%cb%mass
+            f_cb_radius(iframe) = snap%cb%radius
+            f_cb_rb(:, iframe)  = snap%cb%rb(:)
+            f_cb_vb(:, iframe)  = snap%cb%vb(:)
+            f_cb_j2(iframe)     = snap%cb%j2rp2
+            f_cb_j4(iframe)     = snap%cb%j4rp4
+            if (param%lenergy .or. param%lclose) then
+               f_cb_GM0(iframe) = snap%cb%GM0
+               f_cb_dGM(iframe) = snap%cb%dGM
+               f_cb_R0(iframe)  = snap%cb%R0
+               f_cb_dR(iframe)  = snap%cb%dR
+            end if
+            if (param%lrotation) then
+               f_cb_Ip(:, iframe)    = snap%cb%Ip(:)
+               f_cb_rot(:, iframe)   = snap%cb%rot(:)
+               f_cb_rotphase(iframe) = snap%cb%rotphase
+               f_cb_L0(:, iframe)    = snap%cb%L0(:)
+               f_cb_dL(:, iframe)    = snap%cb%dL(:)
+            end if
+            if (param%lenergy) then
+               f_ke_orb(iframe)   = snap%ke_orbit
+               f_ke_rot(iframe)   = snap%ke_rot
+               f_pe(iframe)       = snap%pe
+               f_be(iframe)       = snap%be
+               f_te(iframe)       = snap%te
+               f_ecoll(iframe)    = snap%E_collisions
+               f_euntr(iframe)    = snap%E_untracked
+               f_gmesc(iframe)    = snap%GMescape
+               f_L_orb(:, iframe) = snap%L_orbit(:)
+               f_L_rot(:, iframe) = snap%L_rot(:)
+               f_L_esc(:, iframe) = snap%L_escape(:)
+            end if
+
+            ! Pack active pl sorted by ascending id
+            if (npl_f > 0) then
+               call util_sort(snap%pl%id(1:npl_f), ind)
+               do i = 1, npl_f
+                  j = ind(i)
+                  pos_pl = pos_pl + 1_I8B
+                  p_id(pos_pl)    = snap%pl%id(j)
+                  p_stat(pos_pl)  = snap%pl%status(j)
+                  p_Gmass(pos_pl) = snap%pl%Gmass(j)
+                  p_mass(pos_pl)  = snap%pl%mass(j)
+                  p_rhill(pos_pl) = snap%pl%rhill(j)
+                  if (param%lclose) p_rad(pos_pl) = snap%pl%radius(j)
+
+                  if (param%lgr) then
+                     call swiftest_gr_pseudovel2vel(param, snap%pl%mu(j), snap%pl%rh(:, j), snap%pl%vh(:, j), vh_true(:))
+                  else
+                     vh_true(:) = snap%pl%vh(:, j)
+                  end if
+
+                  if (lxv) then
+                     p_rh(:, pos_pl) = snap%pl%rh(:, j)
+                     p_vh(:, pos_pl) = vh_true(:)
+                     if (param%lgr) p_pvh(:, pos_pl) = snap%pl%vh(:, j)
+                  end if
+
+                  if (lel) then
+                     call swiftest_orbel_xv2el(snap%pl%mu(j), snap%pl%rh(1, j), snap%pl%rh(2, j), snap%pl%rh(3, j), &
+                                               vh_true(1), vh_true(2), vh_true(3), &
+                                               oa, oe, oinc, ocapom, oomega, ocapm, ovarpi, olam, of, ocape, ocapf)
+                     p_a(pos_pl)     = oa
+                     p_e(pos_pl)     = oe
+                     p_inc(pos_pl)   = oinc
+                     p_capom(pos_pl) = ocapom
+                     p_omega(pos_pl) = oomega
+                     p_capm(pos_pl)  = ocapm
+                     p_varpi(pos_pl) = ovarpi
+                     p_lam(pos_pl)   = olam
+                     p_f(pos_pl)     = of
+                     if (oe < 1.0_DP) then
+                        p_cape(pos_pl) = ocape
+                     else if (oe > 1.0_DP) then
+                        p_cape(pos_pl) = ocapf
+                     else
+                        p_cape(pos_pl) = ieee_value(ocape, IEEE_QUIET_NAN)
+                     end if
+                  end if
+
+                  if (param%lrotation) then
+                     p_Ip(:, pos_pl)  = snap%pl%Ip(:, j)
+                     p_rot(:, pos_pl) = snap%pl%rot(:, j)
+                  end if
+               end do
+               deallocate(ind)
+            end if
+
+            ! Pack active tp sorted by ascending id
+            if (ntp_f > 0) then
+               call util_sort(snap%tp%id(1:ntp_f), ind)
+               do i = 1, ntp_f
+                  j = ind(i)
+                  pos_tp = pos_tp + 1_I8B
+                  t_id(pos_tp)   = snap%tp%id(j)
+                  t_stat(pos_tp) = snap%tp%status(j)
+
+                  if (param%lgr) then
+                     call swiftest_gr_pseudovel2vel(param, snap%tp%mu(j), snap%tp%rh(:, j), snap%tp%vh(:, j), vh_true(:))
+                  else
+                     vh_true(:) = snap%tp%vh(:, j)
+                  end if
+
+                  if (lxv) then
+                     t_rh(:, pos_tp) = snap%tp%rh(:, j)
+                     t_vh(:, pos_tp) = vh_true(:)
+                     if (param%lgr) t_pvh(:, pos_tp) = snap%tp%vh(:, j)
+                  end if
+
+                  if (lel) then
+                     call swiftest_orbel_xv2el(snap%tp%mu(j), snap%tp%rh(1, j), snap%tp%rh(2, j), snap%tp%rh(3, j), &
+                                               vh_true(1), vh_true(2), vh_true(3), &
+                                               oa, oe, oinc, ocapom, oomega, ocapm, ovarpi, olam, of, ocape, ocapf)
+                     t_a(pos_tp)     = oa
+                     t_e(pos_tp)     = oe
+                     t_inc(pos_tp)   = oinc
+                     t_capom(pos_tp) = ocapom
+                     t_omega(pos_tp) = oomega
+                     t_capm(pos_tp)  = ocapm
+                     t_varpi(pos_tp) = ovarpi
+                     t_lam(pos_tp)   = olam
+                     t_f(pos_tp)     = of
+                     if (oe < 1.0_DP) then
+                        t_cape(pos_tp) = ocape
+                     else if (oe > 1.0_DP) then
+                        t_cape(pos_tp) = ocapf
+                     else
+                        t_cape(pos_tp) = ieee_value(ocape, IEEE_QUIET_NAN)
+                     end if
+                  end if
+               end do
+               deallocate(ind)
+            end if
+
+            ! Pack ring & seeds if ringmoons
+            if (is_ringmoons) then
+               select type(snap)
+               class is (ringmoons_nbody_system)
+                  nseed_f = 0
+                  if (allocated(snap%seed)) nseed_f = snap%seed%nbody
+                  f_nseed(iframe)    = nseed_f
+                  f_seed_off(iframe) = system_history%arrow_seed_offset + pos_seed
+
+                  if (allocated(snap%ring) .and. nbins > 0) then
+                     r_inner(iframe)   = snap%ring%r_inner
+                     r_outer(iframe)   = snap%ring%r_outer
+                     r_r(:, iframe)    = snap%ring%r(1:nbins)
+                     r_sig(:, iframe)  = snap%ring%sigma(1:nbins)
+                     r_rp(:, iframe)   = snap%ring%r_p(1:nbins)
+                     r_mp(:, iframe)   = snap%ring%m_p(1:nbins)
+                     r_tau(:, iframe)  = snap%ring%tau(1:nbins)
+                     r_nu(:, iframe)   = snap%ring%nu(1:nbins)
+                     r_Q(:, iframe)    = snap%ring%Q(1:nbins)
+                     r_vrel(:, iframe) = snap%ring%vrel_p(1:nbins)
+                     if (param%lyarkovsky_schach) then
+                        r_alb(iframe)    = snap%ring%albedo
+                        r_emis(iframe)   = snap%ring%emissivity
+                        r_rk(iframe)     = snap%ring%rot_k
+                        r_gam(iframe)    = snap%ring%gamma
+                        r_apl(iframe)    = snap%ring%a_pl
+                        r_obl(iframe)    = snap%ring%obliquity
+                        r_Y21(:, iframe) = snap%ring%Y_21(1:nbins)
+                        r_del(:, iframe) = snap%ring%delta(1:nbins)
+                     end if
+                  end if
+
+                  if (nseed_f > 0) then
+                     call util_sort(snap%seed%id(1:nseed_f), ind)
+                     do i = 1, nseed_f
+                        j = ind(i)
+                        pos_seed = pos_seed + 1_I8B
+                        s_id(pos_seed)    = snap%seed%id(j)
+                        s_stat(pos_seed)  = snap%seed%status(j)
+                        s_a(pos_seed)     = snap%seed%a(j)
+                        s_mass(pos_seed)  = snap%seed%mass(j)
+                        s_Gmass(pos_seed) = snap%seed%Gmass(j)
+                        s_rad(pos_seed)   = snap%seed%radius(j)
+                        s_rhill(pos_seed) = snap%seed%rhill(j)
+                     end do
+                     deallocate(ind)
+                  end if
+               end select
+            end if
+         end select
+         deallocate(system_history%frame(iframe)%item)
+      end do
+
+      ! Write frames.arrows, pl_states.arrows, ring_states.arrows, seed_states.arrows (image 1 in Coarray)
+#ifdef COARRAY
+      if (this_image() == 1 .or. .not. param%lcoarray) then
+#endif
+         call build_frames_schema(schema, param, is_ringmoons)
+         call writer%open(join_path(outdir, "frames.arrows"), schema, append=.true., call_identifier="dump frames.arrows")
+         call writer%begin_batch(int(nf, I8B), "dump frames.arrows")
+         c = 0
+         c = c + 1; call writer%set_col(c, f_id,     "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_time,   "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_npl,    "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_ntp,    "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_pl_off, "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_tp_off, "dump frames.arrows")
+         if (param%lmtiny_pl) then
+            c = c + 1; call writer%set_col(c, f_nplm, "dump frames.arrows")
+         end if
+         if (is_ringmoons) then
+            c = c + 1; call writer%set_col(c, f_nseed,    "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_seed_off, "dump frames.arrows")
+         end if
+         c = c + 1; call writer%set_col(c, f_cb_id,     "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_cb_Gmass,  "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_cb_mass,   "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_cb_radius, "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_cb_rb,     "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_cb_vb,     "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_cb_j2,     "dump frames.arrows")
+         c = c + 1; call writer%set_col(c, f_cb_j4,     "dump frames.arrows")
+         if (param%lenergy .or. param%lclose) then
+            c = c + 1; call writer%set_col(c, f_cb_GM0, "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_cb_dGM, "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_cb_R0,  "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_cb_dR,  "dump frames.arrows")
+         end if
+         if (param%lrotation) then
+            c = c + 1; call writer%set_col(c, f_cb_Ip,       "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_cb_rot,      "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_cb_rotphase, "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_cb_L0,       "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_cb_dL,       "dump frames.arrows")
+         end if
+         if (param%lenergy) then
+            c = c + 1; call writer%set_col(c, f_ke_orb, "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_ke_rot, "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_pe,     "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_be,     "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_te,     "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_ecoll,  "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_euntr,  "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_gmesc,  "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_L_orb,  "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_L_rot,  "dump frames.arrows")
+            c = c + 1; call writer%set_col(c, f_L_esc,  "dump frames.arrows")
+         end if
+         call writer%write_batch("dump frames.arrows")
+         call writer%close("dump frames.arrows")
+
+         if (tot_pl > 0_I8B) then
+            call build_pl_schema(schema, param)
+            call writer%open(join_path(outdir, "pl_states.arrows"), schema, append=.true., call_identifier="dump pl_states.arrows")
+            call writer%begin_batch(tot_pl, "dump pl_states.arrows")
+            c = 0
+            c = c + 1; call writer%set_col(c, p_id,    "dump pl_states.arrows")
+            c = c + 1; call writer%set_col(c, p_stat,  "dump pl_states.arrows")
+            c = c + 1; call writer%set_col(c, p_Gmass, "dump pl_states.arrows")
+            c = c + 1; call writer%set_col(c, p_mass,  "dump pl_states.arrows")
+            c = c + 1; call writer%set_col(c, p_rhill, "dump pl_states.arrows")
+            if (param%lclose) then
+               c = c + 1; call writer%set_col(c, p_rad, "dump pl_states.arrows")
+            end if
+            if (lxv) then
+               c = c + 1; call writer%set_col(c, p_rh, "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_vh, "dump pl_states.arrows")
+               if (param%lgr) then
+                  c = c + 1; call writer%set_col(c, p_pvh, "dump pl_states.arrows")
+               end if
+            end if
+            if (lel) then
+               c = c + 1; call writer%set_col(c, p_a,     "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_e,     "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_inc,   "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_capom, "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_omega, "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_capm,  "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_varpi, "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_lam,   "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_f,     "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_cape,  "dump pl_states.arrows")
+            end if
+            if (param%lrotation) then
+               c = c + 1; call writer%set_col(c, p_Ip,  "dump pl_states.arrows")
+               c = c + 1; call writer%set_col(c, p_rot, "dump pl_states.arrows")
+            end if
+            call writer%write_batch("dump pl_states.arrows")
+            call writer%close("dump pl_states.arrows")
+         end if
+
+         if (is_ringmoons .and. nbins > 0) then
+            rpath = join_path(outdir, "ring_states.arrows")
+            call build_ring_schema(schema, nbins, param)
+            inquire(file=rpath, exist=r_exists)
+            call writer%open(rpath, schema, append=r_exists, call_identifier="dump ring_states.arrows")
+            call writer%begin_batch(int(nf, I8B), "dump ring_states.arrows")
+            c = 0
+            c = c + 1; call writer%set_col(c, f_id,    "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, f_time,  "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_inner, "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_outer, "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_r,     "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_sig,   "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_rp,    "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_mp,    "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_tau,   "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_nu,    "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_Q,     "dump ring_states.arrows")
+            c = c + 1; call writer%set_col(c, r_vrel,  "dump ring_states.arrows")
+            if (param%lyarkovsky_schach) then
+               c = c + 1; call writer%set_col(c, r_alb,  "dump ring_states.arrows")
+               c = c + 1; call writer%set_col(c, r_emis, "dump ring_states.arrows")
+               c = c + 1; call writer%set_col(c, r_rk,   "dump ring_states.arrows")
+               c = c + 1; call writer%set_col(c, r_gam,  "dump ring_states.arrows")
+               c = c + 1; call writer%set_col(c, r_apl,  "dump ring_states.arrows")
+               c = c + 1; call writer%set_col(c, r_obl,  "dump ring_states.arrows")
+               c = c + 1; call writer%set_col(c, r_Y21,  "dump ring_states.arrows")
+               c = c + 1; call writer%set_col(c, r_del,  "dump ring_states.arrows")
+            end if
+            call writer%write_batch("dump ring_states.arrows")
+            call writer%close("dump ring_states.arrows")
+         end if
+
+         if (is_ringmoons .and. tot_seed > 0_I8B) then
+            call build_seed_schema(schema, param)
+            call writer%open(join_path(outdir, "seed_states.arrows"), schema, append=.true., &
+                             call_identifier="dump seed_states.arrows")
+            call writer%begin_batch(tot_seed, "dump seed_states.arrows")
+            call writer%set_col(1_I4B, s_id,    "dump seed_states.arrows")
+            call writer%set_col(2_I4B, s_stat,  "dump seed_states.arrows")
+            call writer%set_col(3_I4B, s_a,     "dump seed_states.arrows")
+            call writer%set_col(4_I4B, s_mass,  "dump seed_states.arrows")
+            call writer%set_col(5_I4B, s_Gmass, "dump seed_states.arrows")
+            call writer%set_col(6_I4B, s_rad,   "dump seed_states.arrows")
+            call writer%set_col(7_I4B, s_rhill, "dump seed_states.arrows")
+            call writer%write_batch("dump seed_states.arrows")
+            call writer%close("dump seed_states.arrows")
+         end if
+#ifdef COARRAY
+      end if
+#endif
+
+      ! Write test particles (single stream in non-Coarray, lock-free per-image shard in Coarray)
+      if (.not. param%lcoarray) then
+         if (tot_tp > 0_I8B) then
+            call build_tp_schema(schema, param)
+            call writer%open(join_path(outdir, "tp_states.arrows"), schema, append=.true., call_identifier="dump tp_states.arrows")
+            call writer%begin_batch(tot_tp, "dump tp_states.arrows")
+            c = 0
+            c = c + 1; call writer%set_col(c, t_id,   "dump tp_states.arrows")
+            c = c + 1; call writer%set_col(c, t_stat, "dump tp_states.arrows")
+            if (lxv) then
+               c = c + 1; call writer%set_col(c, t_rh, "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_vh, "dump tp_states.arrows")
+               if (param%lgr) then
+                  c = c + 1; call writer%set_col(c, t_pvh, "dump tp_states.arrows")
+               end if
+            end if
+            if (lel) then
+               c = c + 1; call writer%set_col(c, t_a,     "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_e,     "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_inc,   "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_capom, "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_omega, "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_capm,  "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_varpi, "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_lam,   "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_f,     "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_cape,  "dump tp_states.arrows")
+            end if
+            call writer%write_batch("dump tp_states.arrows")
+            call writer%close("dump tp_states.arrows")
+         end if
+      else
+#ifdef COARRAY
+         write(part_suffix, '(".part_",I0.4,".arrows")') this_image()
+         call build_tp_frames_schema(schema, param)
+         call writer%open(join_path(outdir, "tp_frames" // trim(part_suffix)), schema, append=.true., &
+                          call_identifier="dump tp_frames shard")
+         call writer%begin_batch(int(nf, I8B), "dump tp_frames shard")
+         call writer%set_col(1_I4B, f_id,     "dump tp_frames shard")
+         call writer%set_col(2_I4B, f_time,   "dump tp_frames shard")
+         call writer%set_col(3_I4B, f_ntp,    "dump tp_frames shard")
+         call writer%set_col(4_I4B, f_tp_off, "dump tp_frames shard")
+         call writer%write_batch("dump tp_frames shard")
+         call writer%close("dump tp_frames shard")
+
+         if (tot_tp > 0_I8B) then
+            call build_tp_schema(schema, param)
+            call writer%open(join_path(outdir, "tp_states" // trim(part_suffix)), schema, append=.true., &
+                             call_identifier="dump tp_states shard")
+            call writer%begin_batch(tot_tp, "dump tp_states shard")
+            c = 0
+            c = c + 1; call writer%set_col(c, t_id,   "dump tp_states shard")
+            c = c + 1; call writer%set_col(c, t_stat, "dump tp_states shard")
+            if (lxv) then
+               c = c + 1; call writer%set_col(c, t_rh, "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_vh, "dump tp_states shard")
+               if (param%lgr) then
+                  c = c + 1; call writer%set_col(c, t_pvh, "dump tp_states shard")
+               end if
+            end if
+            if (lel) then
+               c = c + 1; call writer%set_col(c, t_a,     "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_e,     "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_inc,   "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_capom, "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_omega, "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_capm,  "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_varpi, "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_lam,   "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_f,     "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_cape,  "dump tp_states shard")
+            end if
+            call writer%write_batch("dump tp_states shard")
+            call writer%close("dump tp_states shard")
+         end if
+#endif
+      end if
+
+      ! Refresh bodies.arrows (and bodies_tp shards under Coarray)
+      if (present(nbody_system_live)) then
+         call nbody_system_live%record_cb(param)
+         call nbody_system_live%record_pl(nbody_system_live%pl, param)
+         call nbody_system_live%record_tp(nbody_system_live%tp)
+#ifdef COARRAY
+         if (param%lcoarray) then
+            if (this_image() == 1) then
+               call write_bodies_table(join_path(outdir, "bodies.arrows"), nbody_system_live%body_registry, param)
+            end if
+            do i = 1, nbody_system_live%body_registry%n
+               if (trim(adjustl(nbody_system_live%body_registry%info(i)%particle_type)) == TP_TYPE_NAME) then
+                  call tp_reg%upsert(nbody_system_live%body_registry%id(i), nbody_system_live%body_registry%info(i))
+               end if
+            end do
+            call write_bodies_table(join_path(outdir, "bodies_tp" // trim(part_suffix)), tp_reg, param)
+            call tp_reg%dealloc()
+            sync all
+         else
+            call write_bodies_table(join_path(outdir, "bodies.arrows"), nbody_system_live%body_registry, param)
+         end if
+#else
+         call write_bodies_table(join_path(outdir, "bodies.arrows"), nbody_system_live%body_registry, param)
+#endif
+      end if
+
+      call schema%destroy()
+
+      system_history%arrow_frame_count = system_history%arrow_frame_count + int(nf, I8B)
+      system_history%arrow_pl_offset   = system_history%arrow_pl_offset + tot_pl
+      system_history%arrow_tp_offset   = system_history%arrow_tp_offset + tot_tp
+      system_history%arrow_seed_offset = system_history%arrow_seed_offset + tot_seed
+
+      call system_history%reset()
+   end subroutine swiftest_arrow_dump_storage
+
+
+   subroutine count_stage_bodies(sys_obj, ncount)
+      implicit none
+      class(base_nbody_system), intent(in) :: sys_obj
+      integer(I4B), intent(out) :: ncount
+
+      ncount = 0
+      select type(s => sys_obj)
+      class is (swiftest_nbody_system)
+         if (allocated(s%cb)) ncount = ncount + 1
+         if (allocated(s%pl)) ncount = ncount + s%pl%nbody
+         if (allocated(s%tp)) ncount = ncount + s%tp%nbody
+      end select
+   end subroutine count_stage_bodies
+
+
+   subroutine pack_stage_bodies(sys_obj, cid, stage_code, param, pos, &
+                                b_cid, b_stage, b_id, b_name, b_ptype, b_Gmass, b_rad, b_rh, b_vh, b_Ip, b_rot)
+      implicit none
+      class(base_nbody_system), intent(in) :: sys_obj
+      integer(I4B), intent(in) :: cid, stage_code
+      class(swiftest_parameters), intent(in) :: param
+      integer(I8B), intent(inout) :: pos
+      integer(I4B), dimension(:), intent(inout) :: b_cid, b_stage, b_id
+      character(len=NAMELEN), dimension(:), intent(inout) :: b_name, b_ptype
+      real(DP), dimension(:), intent(inout) :: b_Gmass, b_rad
+      real(DP), dimension(:,:), intent(inout) :: b_rh, b_vh
+      real(DP), dimension(:,:), allocatable, intent(inout) :: b_Ip, b_rot
+      integer(I4B) :: i, j, n
+      integer(I4B), dimension(:), allocatable :: ind
+
+      select type(s => sys_obj)
+      class is (swiftest_nbody_system)
+         if (allocated(s%cb)) then
+            pos = pos + 1_I8B
+            b_cid(pos)   = cid
+            b_stage(pos) = stage_code
+            b_id(pos)    = s%cb%id
+            b_name(pos)  = trim(adjustl(s%cb%info%name))
+            b_ptype(pos) = trim(adjustl(s%cb%info%particle_type))
+            b_Gmass(pos) = s%cb%Gmass
+            b_rad(pos)   = s%cb%radius
+            b_rh(:, pos) = 0.0_DP
+            b_vh(:, pos) = 0.0_DP
+            if (param%lrotation) then
+               b_Ip(:, pos)  = s%cb%Ip(:)
+               b_rot(:, pos) = s%cb%rot(:)
+            end if
+         end if
+
+         if (allocated(s%pl)) then
+            n = s%pl%nbody
+            if (n > 0) then
+               call util_sort(-s%pl%mass(1:n), ind)
+               do i = 1, n
+                  j = ind(i)
+                  pos = pos + 1_I8B
+                  b_cid(pos)   = cid
+                  b_stage(pos) = stage_code
+                  b_id(pos)    = s%pl%id(j)
+                  b_name(pos)  = trim(adjustl(s%pl%info(j)%name))
+                  b_ptype(pos) = trim(adjustl(s%pl%info(j)%particle_type))
+                  b_Gmass(pos) = s%pl%Gmass(j)
+                  if (allocated(s%pl%radius)) then
+                     b_rad(pos) = s%pl%radius(j)
+                  else
+                     b_rad(pos) = 0.0_DP
+                  end if
+                  b_rh(:, pos) = s%pl%rh(:, j)
+                  b_vh(:, pos) = s%pl%vh(:, j)
+                  if (param%lrotation) then
+                     if (allocated(s%pl%Ip)) then
+                        b_Ip(:, pos) = s%pl%Ip(:, j)
+                     else
+                        b_Ip(:, pos) = 0.0_DP
+                     end if
+                     if (allocated(s%pl%rot)) then
+                        b_rot(:, pos) = s%pl%rot(:, j)
+                     else
+                        b_rot(:, pos) = 0.0_DP
+                     end if
+                  end if
+               end do
+               deallocate(ind)
+            end if
+         end if
+
+         if (allocated(s%tp)) then
+            n = s%tp%nbody
+            if (n > 0) then
+               call util_sort(s%tp%id(1:n), ind)
+               do i = 1, n
+                  j = ind(i)
+                  pos = pos + 1_I8B
+                  b_cid(pos)   = cid
+                  b_stage(pos) = stage_code
+                  b_id(pos)    = s%tp%id(j)
+                  b_name(pos)  = trim(adjustl(s%tp%info(j)%name))
+                  b_ptype(pos) = trim(adjustl(s%tp%info(j)%particle_type))
+                  b_Gmass(pos) = 0.0_DP
+                  b_rad(pos)   = 0.0_DP
+                  b_rh(:, pos) = s%tp%rh(:, j)
+                  b_vh(:, pos) = s%tp%vh(:, j)
+                  if (param%lrotation) then
+                     b_Ip(:, pos)  = 0.0_DP
+                     b_rot(:, pos) = 0.0_DP
+                  end if
+               end do
+               deallocate(ind)
+            end if
+         end if
+      end select
+   end subroutine pack_stage_bodies
+
+
+   subroutine swiftest_arrow_dump_collisions(collision_history, param)
+      !! Flushes buffered collision/discard events as jagged RecordBatches into
+      !! `<param%outfile>/collisions.arrows` and `<param%outfile>/collision_bodies.arrows`.
+      implicit none
+      class(collision_storage),   intent(inout) :: collision_history
+      class(swiftest_parameters), intent(inout) :: param
+      type(arrow_schema) :: schema
+      type(arrow_writer) :: writer
+      character(len=:), allocatable :: outdir
+      integer(I4B) :: nev, i, c, nb, na, reg_idx
+      integer(I8B) :: tot_bodies, pos_b
+
+      integer(I4B), dimension(:), allocatable :: e_cid, e_nbef, e_naft
+      integer(I8B), dimension(:), allocatable :: e_boff, e_aoff
+      real(DP), dimension(:), allocatable :: e_time, e_qloss
+      character(len=NAMELEN), dimension(:), allocatable :: e_regime
+      real(DP), dimension(:), allocatable :: e_keob, e_keoa, e_kerb, e_kera, e_peb, e_pea, e_beb, e_bea, e_teb, e_tea
+      real(DP), dimension(:,:), allocatable :: e_Lob, e_Loa, e_Lrb, e_Lra
+
+      integer(I4B), dimension(:), allocatable :: b_cid, b_stage, b_id
+      character(len=NAMELEN), dimension(:), allocatable :: b_name, b_ptype
+      real(DP), dimension(:), allocatable :: b_Gmass, b_rad
+      real(DP), dimension(:,:), allocatable :: b_rh, b_vh, b_Ip, b_rot
+
+      if (collision_history%iframe <= 0) return
+#ifdef COARRAY
+      if (param%lcoarray .and. this_image() /= 1) then
+         call collision_history%reset()
+         return
+      end if
+#endif
+
+      outdir = trim(adjustl(param%outfile))
+
+      nev = 0
+      tot_bodies = 0_I8B
+      do i = 1, collision_history%iframe
+         if (.not. allocated(collision_history%frame(i)%item)) exit
+         select type(snap => collision_history%frame(i)%item)
+         class is (collision_snapshot)
+            nev = nev + 1
+            if (allocated(snap%collider)) then
+               if (allocated(snap%collider%before)) then
+                  call count_stage_bodies(snap%collider%before, nb)
+                  tot_bodies = tot_bodies + int(nb, I8B)
+               end if
+               if (allocated(snap%collider%after)) then
+                  call count_stage_bodies(snap%collider%after, na)
+                  tot_bodies = tot_bodies + int(na, I8B)
+               end if
+            end if
+         end select
+      end do
+
+      if (nev == 0) then
+         call collision_history%reset()
+         return
+      end if
+
+      allocate(e_cid(nev), e_time(nev), e_regime(nev), e_qloss(nev))
+      allocate(e_nbef(nev), e_boff(nev), e_naft(nev), e_aoff(nev))
+      if (param%lenergy) then
+         allocate(e_keob(nev), e_keoa(nev), e_kerb(nev), e_kera(nev), e_peb(nev), e_pea(nev), &
+                  e_beb(nev), e_bea(nev), e_teb(nev), e_tea(nev))
+         allocate(e_Lob(NDIM, nev), e_Loa(NDIM, nev), e_Lrb(NDIM, nev), e_Lra(NDIM, nev))
+      end if
+
+      if (tot_bodies > 0_I8B) then
+         allocate(b_cid(tot_bodies), b_stage(tot_bodies), b_id(tot_bodies))
+         allocate(b_name(tot_bodies), b_ptype(tot_bodies), b_Gmass(tot_bodies), b_rad(tot_bodies))
+         allocate(b_rh(NDIM, tot_bodies), b_vh(NDIM, tot_bodies))
+         if (param%lrotation) allocate(b_Ip(NDIM, tot_bodies), b_rot(NDIM, tot_bodies))
+      end if
+
+      pos_b = 0_I8B
+      do i = 1, nev
+         select type(snap => collision_history%frame(i)%item)
+         class is (collision_snapshot)
+            e_cid(i)  = snap%collider%collision_id
+            e_time(i) = snap%t
+            reg_idx   = snap%collider%impactors%regime
+            if (reg_idx >= 1 .and. reg_idx <= size(REGIME_NAMES)) then
+               e_regime(i) = trim(adjustl(REGIME_NAMES(reg_idx)))
+            else
+               e_regime(i) = "UNKNOWN"
+            end if
+            e_qloss(i) = snap%collider%impactors%Qloss
+
+            nb = 0
+            if (allocated(snap%collider%before)) call count_stage_bodies(snap%collider%before, nb)
+            e_nbef(i) = nb
+            e_boff(i) = collision_history%arrow_coll_body_offset + pos_b
+            if (nb > 0) then
+               call pack_stage_bodies(snap%collider%before, e_cid(i), 0_I4B, param, pos_b, &
+                                      b_cid, b_stage, b_id, b_name, b_ptype, b_Gmass, b_rad, b_rh, b_vh, b_Ip, b_rot)
+            end if
+
+            na = 0
+            if (allocated(snap%collider%after)) call count_stage_bodies(snap%collider%after, na)
+            e_naft(i) = na
+            e_aoff(i) = collision_history%arrow_coll_body_offset + pos_b
+            if (na > 0) then
+               call pack_stage_bodies(snap%collider%after, e_cid(i), 1_I4B, param, pos_b, &
+                                      b_cid, b_stage, b_id, b_name, b_ptype, b_Gmass, b_rad, b_rh, b_vh, b_Ip, b_rot)
+            end if
+
+            if (param%lenergy) then
+               e_keob(i)   = snap%collider%ke_orbit(1)
+               e_keoa(i)   = snap%collider%ke_orbit(2)
+               e_kerb(i)   = snap%collider%ke_rot(1)
+               e_kera(i)   = snap%collider%ke_rot(2)
+               e_peb(i)    = snap%collider%pe(1)
+               e_pea(i)    = snap%collider%pe(2)
+               e_beb(i)    = snap%collider%be(1)
+               e_bea(i)    = snap%collider%be(2)
+               e_teb(i)    = snap%collider%te(1)
+               e_tea(i)    = snap%collider%te(2)
+               e_Lob(:, i) = snap%collider%L_orbit(:, 1)
+               e_Loa(:, i) = snap%collider%L_orbit(:, 2)
+               e_Lrb(:, i) = snap%collider%L_rot(:, 1)
+               e_Lra(:, i) = snap%collider%L_rot(:, 2)
+            end if
+         end select
+      end do
+
+      call build_collisions_schema(schema, param)
+      call writer%open(join_path(outdir, "collisions.arrows"), schema, append=.true., call_identifier="dump collisions.arrows")
+      call writer%begin_batch(int(nev, I8B), "dump collisions.arrows")
+      c = 0
+      c = c + 1; call writer%set_col(c, e_cid,    "dump collisions.arrows")
+      c = c + 1; call writer%set_col(c, e_time,   "dump collisions.arrows")
+      c = c + 1; call writer%set_col(c, e_regime, "dump collisions.arrows")
+      c = c + 1; call writer%set_col(c, e_qloss,  "dump collisions.arrows")
+      c = c + 1; call writer%set_col(c, e_nbef,   "dump collisions.arrows")
+      c = c + 1; call writer%set_col(c, e_boff,   "dump collisions.arrows")
+      c = c + 1; call writer%set_col(c, e_naft,   "dump collisions.arrows")
+      c = c + 1; call writer%set_col(c, e_aoff,   "dump collisions.arrows")
+      if (param%lenergy) then
+         c = c + 1; call writer%set_col(c, e_keob, "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_keoa, "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_kerb, "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_kera, "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_peb,  "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_pea,  "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_beb,  "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_bea,  "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_teb,  "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_tea,  "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_Lob,  "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_Loa,  "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_Lrb,  "dump collisions.arrows")
+         c = c + 1; call writer%set_col(c, e_Lra,  "dump collisions.arrows")
+      end if
+      call writer%write_batch("dump collisions.arrows")
+      call writer%close("dump collisions.arrows")
+
+      if (tot_bodies > 0_I8B) then
+         call build_coll_bodies_schema(schema, param)
+         call writer%open(join_path(outdir, "collision_bodies.arrows"), schema, append=.true., &
+                          call_identifier="dump collision_bodies.arrows")
+         call writer%begin_batch(tot_bodies, "dump collision_bodies.arrows")
+         c = 0
+         c = c + 1; call writer%set_col(c, b_cid,   "dump collision_bodies.arrows")
+         c = c + 1; call writer%set_col(c, b_stage, "dump collision_bodies.arrows")
+         c = c + 1; call writer%set_col(c, b_id,    "dump collision_bodies.arrows")
+         c = c + 1; call writer%set_col(c, b_name,  "dump collision_bodies.arrows")
+         c = c + 1; call writer%set_col(c, b_ptype, "dump collision_bodies.arrows")
+         c = c + 1; call writer%set_col(c, b_Gmass, "dump collision_bodies.arrows")
+         c = c + 1; call writer%set_col(c, b_rad,   "dump collision_bodies.arrows")
+         c = c + 1; call writer%set_col(c, b_rh,    "dump collision_bodies.arrows")
+         c = c + 1; call writer%set_col(c, b_vh,    "dump collision_bodies.arrows")
+         if (param%lrotation) then
+            c = c + 1; call writer%set_col(c, b_Ip,  "dump collision_bodies.arrows")
+            c = c + 1; call writer%set_col(c, b_rot, "dump collision_bodies.arrows")
+         end if
+         call writer%write_batch("dump collision_bodies.arrows")
+         call writer%close("dump collision_bodies.arrows")
+      end if
+      call schema%destroy()
+
+      collision_history%arrow_coll_body_offset = collision_history%arrow_coll_body_offset + tot_bodies
+      call collision_history%reset()
+   end subroutine swiftest_arrow_dump_collisions
+
+
+   subroutine swiftest_arrow_dump_encounters(encounter_history, param)
+      !! Routes buffered encounter snapshots into normalized `closest_encounters.arrows` (flat pairwise)
+      !! and `encounter_frames.arrows` + `encounter_pl_states.arrows` + `encounter_tp_states.arrows` (ragged trajectory).
+      implicit none
+      class(encounter_storage),   intent(inout) :: encounter_history
+      class(swiftest_parameters), intent(inout) :: param
+      type(arrow_schema) :: schema
+      type(arrow_writer) :: writer
+      character(len=:), allocatable :: outdir
+      integer(I4B) :: i, j, c, nclosest, ntraj, npl_s, ntp_s, ic, it
+      integer(I8B) :: tot_epl, tot_etp, pos_epl, pos_etp
+
+      ! Closest encounter flat buffers
+      real(DP), dimension(:), allocatable :: c_time, c_dmin, c_gm1, c_gm2, c_rad1, c_rad2
+      integer(I8B), dimension(:), allocatable :: c_iloop
+      integer(I4B), dimension(:), allocatable :: c_id1, c_id2
+      real(DP), dimension(:,:), allocatable :: c_r1, c_v1, c_r2, c_v2, c_Ip1, c_rot1, c_Ip2, c_rot2
+
+      ! Trajectory encounter ragged buffers
+      integer(I8B), dimension(:), allocatable :: ef_id, ef_iloop, ef_pl_off, ef_tp_off
+      integer(I4B), dimension(:), allocatable :: ef_irec, ef_npl, ef_ntp
+      real(DP), dimension(:), allocatable :: ef_time
+      integer(I4B), dimension(:), allocatable :: ep_id, et_id
+      real(DP), dimension(:), allocatable :: ep_gm, ep_rad
+      real(DP), dimension(:,:), allocatable :: ep_rh, ep_vh, ep_Ip, ep_rot, et_rh, et_vh
+
+      if (encounter_history%iframe <= 0) return
+#ifdef COARRAY
+      if (param%lcoarray .and. this_image() /= 1) then
+         call encounter_history%reset()
+         return
+      end if
+#endif
+
+      outdir = trim(adjustl(param%outfile))
+      nclosest = 0
+      ntraj    = 0
+      tot_epl  = 0_I8B
+      tot_etp  = 0_I8B
+
+      do i = 1, encounter_history%iframe
+         if (.not. allocated(encounter_history%frame(i)%item)) exit
+         select type(snap => encounter_history%frame(i)%item)
+         class is (encounter_snapshot)
+            npl_s = 0; ntp_s = 0
+            if (allocated(snap%pl)) then
+               select type(p => snap%pl)
+               class is (swiftest_pl)
+                  npl_s = p%nbody
+               end select
+            end if
+            if (allocated(snap%tp)) then
+               select type(tp => snap%tp)
+               class is (swiftest_tp)
+                  ntp_s = tp%nbody
+               end select
+            end if
+            if (trim(adjustl(snap%kind)) == "closest") then
+               if ((npl_s == 2) .or. (npl_s == 1 .and. ntp_s == 1)) nclosest = nclosest + 1
+            else
+               ntraj = ntraj + 1
+               tot_epl = tot_epl + int(npl_s, I8B)
+               tot_etp = tot_etp + int(ntp_s, I8B)
+            end if
+         end select
+      end do
+
+      if (nclosest > 0) then
+         allocate(c_time(nclosest), c_iloop(nclosest), c_id1(nclosest), c_id2(nclosest), c_dmin(nclosest))
+         allocate(c_r1(NDIM, nclosest), c_v1(NDIM, nclosest), c_r2(NDIM, nclosest), c_v2(NDIM, nclosest))
+         allocate(c_gm1(nclosest), c_gm2(nclosest))
+         if (param%lclose) allocate(c_rad1(nclosest), c_rad2(nclosest))
+         if (param%lrotation) then
+            allocate(c_Ip1(NDIM, nclosest), c_rot1(NDIM, nclosest), c_Ip2(NDIM, nclosest), c_rot2(NDIM, nclosest))
+         end if
+      end if
+
+      if (ntraj > 0) then
+         allocate(ef_id(ntraj), ef_time(ntraj), ef_iloop(ntraj), ef_irec(ntraj))
+         allocate(ef_npl(ntraj), ef_ntp(ntraj), ef_pl_off(ntraj), ef_tp_off(ntraj))
+         if (tot_epl > 0_I8B) then
+            allocate(ep_id(tot_epl), ep_gm(tot_epl), ep_rh(NDIM, tot_epl), ep_vh(NDIM, tot_epl))
+            if (param%lclose) allocate(ep_rad(tot_epl))
+            if (param%lrotation) allocate(ep_Ip(NDIM, tot_epl), ep_rot(NDIM, tot_epl))
+         end if
+         if (tot_etp > 0_I8B) then
+            allocate(et_id(tot_etp), et_rh(NDIM, tot_etp), et_vh(NDIM, tot_etp))
+         end if
+      end if
+
+      ic = 0; it = 0
+      pos_epl = 0_I8B; pos_etp = 0_I8B
+
+      do i = 1, encounter_history%iframe
+         if (.not. allocated(encounter_history%frame(i)%item)) exit
+         select type(snap => encounter_history%frame(i)%item)
+         class is (encounter_snapshot)
+            if (trim(adjustl(snap%kind)) == "closest") then
+               select type(p => snap%pl)
+               class is (swiftest_pl)
+                  if (p%nbody == 2) then
+                     ic = ic + 1
+                     c_time(ic)  = snap%t
+                     c_iloop(ic) = snap%iloop
+                     c_id1(ic)   = p%id(1)
+                     c_id2(ic)   = p%id(2)
+                     c_r1(:, ic) = p%rh(:, 1)
+                     c_v1(:, ic) = p%vh(:, 1)
+                     c_r2(:, ic) = p%rh(:, 2)
+                     c_v2(:, ic) = p%vh(:, 2)
+                     c_dmin(ic)  = norm2(p%rh(:, 2) - p%rh(:, 1))
+                     c_gm1(ic)   = p%Gmass(1)
+                     c_gm2(ic)   = p%Gmass(2)
+                     if (param%lclose) then
+                        c_rad1(ic) = p%radius(1)
+                        c_rad2(ic) = p%radius(2)
+                     end if
+                     if (param%lrotation) then
+                        c_Ip1(:, ic)  = p%Ip(:, 1)
+                        c_rot1(:, ic) = p%rot(:, 1)
+                        c_Ip2(:, ic)  = p%Ip(:, 2)
+                        c_rot2(:, ic) = p%rot(:, 2)
+                     end if
+                  else if (p%nbody == 1 .and. allocated(snap%tp)) then
+                     select type(tp => snap%tp)
+                     class is (swiftest_tp)
+                        if (tp%nbody == 1) then
+                           ic = ic + 1
+                           c_time(ic)  = snap%t
+                           c_iloop(ic) = snap%iloop
+                           c_id1(ic)   = p%id(1)
+                           c_id2(ic)   = tp%id(1)
+                           c_r1(:, ic) = p%rh(:, 1)
+                           c_v1(:, ic) = p%vh(:, 1)
+                           c_r2(:, ic) = tp%rh(:, 1)
+                           c_v2(:, ic) = tp%vh(:, 1)
+                           c_dmin(ic)  = norm2(tp%rh(:, 1) - p%rh(:, 1))
+                           c_gm1(ic)   = p%Gmass(1)
+                           c_gm2(ic)   = 0.0_DP
+                           if (param%lclose) then
+                              c_rad1(ic) = p%radius(1)
+                              c_rad2(ic) = 0.0_DP
+                           end if
+                           if (param%lrotation) then
+                              c_Ip1(:, ic)  = p%Ip(:, 1)
+                              c_rot1(:, ic) = p%rot(:, 1)
+                              c_Ip2(:, ic)  = 0.0_DP
+                              c_rot2(:, ic) = 0.0_DP
+                           end if
+                        end if
+                     end select
+                  end if
+               end select
+            else
+               it = it + 1
+               ef_id(it)     = encounter_history%arrow_enc_frame_count + int(it - 1, I8B)
+               ef_time(it)   = snap%t
+               ef_iloop(it)  = snap%iloop
+               ef_irec(it)   = snap%irec
+               ef_pl_off(it) = encounter_history%arrow_enc_pl_offset + pos_epl
+               ef_tp_off(it) = encounter_history%arrow_enc_tp_offset + pos_etp
+               ef_npl(it)    = 0
+               ef_ntp(it)    = 0
+               if (allocated(snap%pl)) then
+                  select type(p => snap%pl)
+                  class is (swiftest_pl)
+                     ef_npl(it) = p%nbody
+                     do j = 1, p%nbody
+                        pos_epl = pos_epl + 1_I8B
+                        ep_id(pos_epl)    = p%id(j)
+                        ep_gm(pos_epl)    = p%Gmass(j)
+                        ep_rh(:, pos_epl) = p%rh(:, j)
+                        ep_vh(:, pos_epl) = p%vh(:, j)
+                        if (param%lclose) ep_rad(pos_epl) = p%radius(j)
+                        if (param%lrotation) then
+                           ep_Ip(:, pos_epl)  = p%Ip(:, j)
+                           ep_rot(:, pos_epl) = p%rot(:, j)
+                        end if
+                     end do
+                  end select
+               end if
+               if (allocated(snap%tp)) then
+                  select type(tp => snap%tp)
+                  class is (swiftest_tp)
+                     ef_ntp(it) = tp%nbody
+                     do j = 1, tp%nbody
+                        pos_etp = pos_etp + 1_I8B
+                        et_id(pos_etp)    = tp%id(j)
+                        et_rh(:, pos_etp) = tp%rh(:, j)
+                        et_vh(:, pos_etp) = tp%vh(:, j)
+                     end do
+                  end select
+               end if
+            end if
+         end select
+      end do
+
+      if (nclosest > 0 .and. param%lenc_save_closest) then
+         call build_closest_schema(schema, param)
+         call writer%open(join_path(outdir, "closest_encounters.arrows"), schema, append=.true., &
+                          call_identifier="dump closest_encounters.arrows")
+         call writer%begin_batch(int(nclosest, I8B), "dump closest_encounters.arrows")
+         c = 0
+         c = c + 1; call writer%set_col(c, c_time,  "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_iloop, "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_id1,   "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_id2,   "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_dmin,  "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_r1,    "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_v1,    "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_r2,    "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_v2,    "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_gm1,   "dump closest_encounters.arrows")
+         c = c + 1; call writer%set_col(c, c_gm2,   "dump closest_encounters.arrows")
+         if (param%lclose) then
+            c = c + 1; call writer%set_col(c, c_rad1, "dump closest_encounters.arrows")
+            c = c + 1; call writer%set_col(c, c_rad2, "dump closest_encounters.arrows")
+         end if
+         if (param%lrotation) then
+            c = c + 1; call writer%set_col(c, c_Ip1,  "dump closest_encounters.arrows")
+            c = c + 1; call writer%set_col(c, c_rot1, "dump closest_encounters.arrows")
+            c = c + 1; call writer%set_col(c, c_Ip2,  "dump closest_encounters.arrows")
+            c = c + 1; call writer%set_col(c, c_rot2, "dump closest_encounters.arrows")
+         end if
+         call writer%write_batch("dump closest_encounters.arrows")
+         call writer%close("dump closest_encounters.arrows")
+      end if
+
+      if (ntraj > 0 .and. param%lenc_save_trajectory) then
+         call build_enc_frames_schema(schema, param)
+         call writer%open(join_path(outdir, "encounter_frames.arrows"), schema, append=.true., &
+                          call_identifier="dump encounter_frames.arrows")
+         call writer%begin_batch(int(ntraj, I8B), "dump encounter_frames.arrows")
+         call writer%set_col(1_I4B, ef_id,     "dump encounter_frames.arrows")
+         call writer%set_col(2_I4B, ef_time,   "dump encounter_frames.arrows")
+         call writer%set_col(3_I4B, ef_iloop,  "dump encounter_frames.arrows")
+         call writer%set_col(4_I4B, ef_irec,   "dump encounter_frames.arrows")
+         call writer%set_col(5_I4B, ef_npl,    "dump encounter_frames.arrows")
+         call writer%set_col(6_I4B, ef_ntp,    "dump encounter_frames.arrows")
+         call writer%set_col(7_I4B, ef_pl_off, "dump encounter_frames.arrows")
+         call writer%set_col(8_I4B, ef_tp_off, "dump encounter_frames.arrows")
+         call writer%write_batch("dump encounter_frames.arrows")
+         call writer%close("dump encounter_frames.arrows")
+
+         if (tot_epl > 0_I8B) then
+            call build_enc_pl_schema(schema, param)
+            call writer%open(join_path(outdir, "encounter_pl_states.arrows"), schema, append=.true., &
+                             call_identifier="dump encounter_pl_states.arrows")
+            call writer%begin_batch(tot_epl, "dump encounter_pl_states.arrows")
+            c = 0
+            c = c + 1; call writer%set_col(c, ep_id, "dump encounter_pl_states.arrows")
+            c = c + 1; call writer%set_col(c, ep_gm, "dump encounter_pl_states.arrows")
+            c = c + 1; call writer%set_col(c, ep_rh, "dump encounter_pl_states.arrows")
+            c = c + 1; call writer%set_col(c, ep_vh, "dump encounter_pl_states.arrows")
+            if (param%lclose) then
+               c = c + 1; call writer%set_col(c, ep_rad, "dump encounter_pl_states.arrows")
+            end if
+            if (param%lrotation) then
+               c = c + 1; call writer%set_col(c, ep_Ip,  "dump encounter_pl_states.arrows")
+               c = c + 1; call writer%set_col(c, ep_rot, "dump encounter_pl_states.arrows")
+            end if
+            call writer%write_batch("dump encounter_pl_states.arrows")
+            call writer%close("dump encounter_pl_states.arrows")
+         end if
+
+         if (tot_etp > 0_I8B) then
+            call build_enc_tp_schema(schema, param)
+            call writer%open(join_path(outdir, "encounter_tp_states.arrows"), schema, append=.true., &
+                             call_identifier="dump encounter_tp_states.arrows")
+            call writer%begin_batch(tot_etp, "dump encounter_tp_states.arrows")
+            call writer%set_col(1_I4B, et_id, "dump encounter_tp_states.arrows")
+            call writer%set_col(2_I4B, et_rh, "dump encounter_tp_states.arrows")
+            call writer%set_col(3_I4B, et_vh, "dump encounter_tp_states.arrows")
+            call writer%write_batch("dump encounter_tp_states.arrows")
+            call writer%close("dump encounter_tp_states.arrows")
+         end if
+
+         encounter_history%arrow_enc_frame_count = encounter_history%arrow_enc_frame_count + int(ntraj, I8B)
+         encounter_history%arrow_enc_pl_offset   = encounter_history%arrow_enc_pl_offset + tot_epl
+         encounter_history%arrow_enc_tp_offset   = encounter_history%arrow_enc_tp_offset + tot_etp
+      end if
+
+      call schema%destroy()
+      call encounter_history%reset()
+   end subroutine swiftest_arrow_dump_encounters
+
+
+   ! =========================================================================
+   ! Random-Access Reader & Bitwise-Exact RESTART Routines
+   ! =========================================================================
+
+   subroutine find_time_row(reader, target_t, dt, out_batch, out_row, out_time, from_end, lfound)
+      implicit none
+      type(arrow_reader), intent(inout) :: reader
+      real(DP),           intent(in)    :: target_t, dt
+      integer(I8B),       intent(out)   :: out_batch, out_row
+      real(DP),           intent(out)   :: out_time
+      logical,            intent(in)    :: from_end
+      logical,            intent(out)   :: lfound
+      integer(I8B) :: b, r, nrows, last_b, last_r
+      real(DP) :: tol, last_t
+      real(DP), dimension(:), allocatable :: t_col
+
+      lfound    = .false.
+      out_batch = -1_I8B
+      out_row   = 0_I8B
+      out_time  = target_t
+      if (reader%nbatches <= 0_I8B) return
+
+      tol = time_tol(target_t, dt)
+
+      if (from_end) then
+         do b = reader%nbatches, 1_I8B, -1_I8B
+            call reader%read_batch(b, nrows, "find_time_row")
+            if (nrows <= 0_I8B) cycle
+            allocate(t_col(nrows))
+            call reader%get_col("time", t_col, "find_time_row")
+            if (b == reader%nbatches .and. target_t > t_col(nrows) + tol) then
+               out_batch = b
+               out_row   = nrows
+               out_time  = t_col(nrows)
+               lfound    = .true.
+               deallocate(t_col)
+               return
+            end if
+            if (t_col(1) <= target_t + tol .or. b == 1_I8B) then
+               out_batch = b
+               out_row   = nrows
+               out_time  = t_col(nrows)
+               do r = 1_I8B, nrows
+                  if (t_col(r) >= target_t - tol) then
+                     out_row  = r
+                     out_time = t_col(r)
+                     exit
+                  end if
+               end do
+               lfound = .true.
+               deallocate(t_col)
+               return
+            end if
+            deallocate(t_col)
+         end do
+      else
+         last_b = 0_I8B
+         last_r = 0_I8B
+         last_t = target_t
+         do b = 1_I8B, reader%nbatches
+            call reader%read_batch(b, nrows, "find_time_row")
+            if (nrows <= 0_I8B) cycle
+            allocate(t_col(nrows))
+            call reader%get_col("time", t_col, "find_time_row")
+            last_b = b
+            last_r = nrows
+            last_t = t_col(nrows)
+            if (t_col(nrows) >= target_t - tol) then
+               out_batch = b
+               out_row   = nrows
+               out_time  = t_col(nrows)
+               do r = 1_I8B, nrows
+                  if (t_col(r) >= target_t - tol) then
+                     out_row  = r
+                     out_time = t_col(r)
+                     exit
+                  end if
+               end do
+               lfound = .true.
+               deallocate(t_col)
+               return
+            end if
+            deallocate(t_col)
+         end do
+         if (last_b > 0_I8B) then
+            call reader%read_batch(last_b, nrows, "find_time_row")
+            out_batch = last_b
+            out_row   = last_r
+            out_time  = last_t
+            lfound    = .true.
+         end if
+      end if
+   end subroutine find_time_row
+
+
+   subroutine read_pl_slice(filepath, row_offset, npl, pl, param, lpseudo_found)
+      implicit none
+      character(len=*),           intent(in)    :: filepath
+      integer(I8B),               intent(in)    :: row_offset
+      integer(I4B),               intent(in)    :: npl
+      class(swiftest_pl),         intent(inout) :: pl
+      class(swiftest_parameters), intent(in)    :: param
+      logical,                    intent(out)   :: lpseudo_found
+
+      type(arrow_reader) :: reader
+      integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
+      integer(I4B) :: ncols
+      logical :: has_mass, has_rhill, has_rad, has_rh, has_vh, has_pvh, has_el, has_rot, has_stat
+      integer(I4B), dimension(:), allocatable :: i_buf
+      real(DP), dimension(:), allocatable :: r_buf
+      real(DP), dimension(:,:), allocatable :: v_buf
+
+      lpseudo_found = .false.
+      if (npl <= 0) return
+
+      call reader%open(filepath, nbatches, ncols, "read_pl_slice")
+      has_stat  = reader%has_col("status")
+      has_mass  = reader%has_col("mass")
+      has_rhill = reader%has_col("rhill")
+      has_rad   = reader%has_col("radius")
+      has_rh    = reader%has_col("rh")
+      has_vh    = reader%has_col("vh")
+      has_pvh   = reader%has_col("gr_pseudo_vh")
+      has_el    = reader%has_col("a") .and. reader%has_col("e") .and. reader%has_col("inc") .and. &
+                  reader%has_col("capom") .and. reader%has_col("omega") .and. reader%has_col("capm")
+      has_rot   = reader%has_col("Ip") .and. reader%has_col("rot")
+
+      lpseudo_found = param%lgr .and. has_pvh
+      if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. has_el) then
+         if (.not. allocated(pl%a))     allocate(pl%a(npl))
+         if (.not. allocated(pl%e))     allocate(pl%e(npl))
+         if (.not. allocated(pl%inc))   allocate(pl%inc(npl))
+         if (.not. allocated(pl%capom)) allocate(pl%capom(npl))
+         if (.not. allocated(pl%omega)) allocate(pl%omega(npl))
+         if (.not. allocated(pl%capm))  allocate(pl%capm(npl))
+      end if
+
+      cum    = 0_I8B
+      copied = 0_I8B
+      lo_g   = row_offset
+      hi_g   = row_offset + int(npl, I8B)
+
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_pl_slice")
+         if (nrows <= 0_I8B) cycle
+         if (cum + nrows <= lo_g) then
+            cum = cum + nrows
+            cycle
+         end if
+         if (cum >= hi_g) exit
+
+         lo_b  = max(1_I8B, lo_g - cum + 1_I8B)
+         hi_b  = min(nrows, hi_g - cum)
+         ncopy = hi_b - lo_b + 1_I8B
+         d1    = copied + 1_I8B
+         d2    = copied + ncopy
+
+         allocate(i_buf(nrows), r_buf(nrows), v_buf(NDIM, nrows))
+
+         call reader%get_col("id", i_buf, "read_pl_slice")
+         pl%id(d1:d2) = i_buf(lo_b:hi_b)
+
+         if (has_stat) then
+            call reader%get_col("status", i_buf, "read_pl_slice")
+            pl%status(d1:d2) = i_buf(lo_b:hi_b)
+         else
+            pl%status(d1:d2) = ACTIVE
+         end if
+
+         call reader%get_col("Gmass", r_buf, "read_pl_slice")
+         pl%Gmass(d1:d2) = r_buf(lo_b:hi_b)
+
+         if (has_mass) then
+            call reader%get_col("mass", r_buf, "read_pl_slice")
+            pl%mass(d1:d2) = r_buf(lo_b:hi_b)
+         else
+            pl%mass(d1:d2) = pl%Gmass(d1:d2) / param%GU
+         end if
+
+         if (has_rhill) then
+            call reader%get_col("rhill", r_buf, "read_pl_slice")
+            pl%rhill(d1:d2) = r_buf(lo_b:hi_b)
+         end if
+
+         if (param%lclose) then
+            if (has_rad) then
+               call reader%get_col("radius", r_buf, "read_pl_slice")
+               pl%radius(d1:d2) = r_buf(lo_b:hi_b)
+            else
+               pl%radius(d1:d2) = 0.0_DP
+            end if
+         end if
+
+         if ((param%in_form == "XV" .or. param%in_form == "XVEL") .and. has_rh) then
+            call reader%get_col("rh", v_buf, "read_pl_slice")
+            pl%rh(:, d1:d2) = v_buf(:, lo_b:hi_b)
+            if (lpseudo_found) then
+               call reader%get_col("gr_pseudo_vh", v_buf, "read_pl_slice")
+               pl%vh(:, d1:d2) = v_buf(:, lo_b:hi_b)
+            else if (has_vh) then
+               call reader%get_col("vh", v_buf, "read_pl_slice")
+               pl%vh(:, d1:d2) = v_buf(:, lo_b:hi_b)
+            end if
+         end if
+
+         if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. has_el) then
+            call reader%get_col("a",     r_buf, "read_pl_slice"); pl%a(d1:d2)     = r_buf(lo_b:hi_b)
+            call reader%get_col("e",     r_buf, "read_pl_slice"); pl%e(d1:d2)     = r_buf(lo_b:hi_b)
+            call reader%get_col("inc",   r_buf, "read_pl_slice"); pl%inc(d1:d2)   = r_buf(lo_b:hi_b)
+            call reader%get_col("capom", r_buf, "read_pl_slice"); pl%capom(d1:d2) = r_buf(lo_b:hi_b)
+            call reader%get_col("omega", r_buf, "read_pl_slice"); pl%omega(d1:d2) = r_buf(lo_b:hi_b)
+            call reader%get_col("capm",  r_buf, "read_pl_slice"); pl%capm(d1:d2)  = r_buf(lo_b:hi_b)
+         end if
+
+         if (param%lrotation .and. has_rot) then
+            call reader%get_col("Ip",  v_buf, "read_pl_slice"); pl%Ip(:, d1:d2)  = v_buf(:, lo_b:hi_b)
+            call reader%get_col("rot", v_buf, "read_pl_slice"); pl%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
+         end if
+
+         deallocate(i_buf, r_buf, v_buf)
+         copied = copied + ncopy
+         cum = cum + nrows
+         if (copied >= int(npl, I8B)) exit
+      end do
+
+      call reader%close()
+   end subroutine read_pl_slice
+
+
+   subroutine read_tp_slice(filepath, row_offset, ntp, dest_start, tp, param, lpseudo_found)
+      implicit none
+      character(len=*),           intent(in)    :: filepath
+      integer(I8B),               intent(in)    :: row_offset
+      integer(I4B),               intent(in)    :: ntp, dest_start
+      class(swiftest_tp),         intent(inout) :: tp
+      class(swiftest_parameters), intent(in)    :: param
+      logical,                    intent(out)   :: lpseudo_found
+
+      type(arrow_reader) :: reader
+      integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
+      integer(I4B) :: ncols
+      logical :: has_rh, has_vh, has_pvh, has_el, has_stat
+      integer(I4B), dimension(:), allocatable :: i_buf
+      real(DP), dimension(:), allocatable :: r_buf
+      real(DP), dimension(:,:), allocatable :: v_buf
+
+      lpseudo_found = .false.
+      if (ntp <= 0) return
+
+      call reader%open(filepath, nbatches, ncols, "read_tp_slice")
+      has_stat = reader%has_col("status")
+      has_rh   = reader%has_col("rh")
+      has_vh   = reader%has_col("vh")
+      has_pvh  = reader%has_col("gr_pseudo_vh")
+      has_el   = reader%has_col("a") .and. reader%has_col("e") .and. reader%has_col("inc") .and. &
+                 reader%has_col("capom") .and. reader%has_col("omega") .and. reader%has_col("capm")
+
+      lpseudo_found = param%lgr .and. has_pvh
+      if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. has_el) then
+         if (.not. allocated(tp%a))     allocate(tp%a(tp%nbody))
+         if (.not. allocated(tp%e))     allocate(tp%e(tp%nbody))
+         if (.not. allocated(tp%inc))   allocate(tp%inc(tp%nbody))
+         if (.not. allocated(tp%capom)) allocate(tp%capom(tp%nbody))
+         if (.not. allocated(tp%omega)) allocate(tp%omega(tp%nbody))
+         if (.not. allocated(tp%capm))  allocate(tp%capm(tp%nbody))
+      end if
+
+      cum    = 0_I8B
+      copied = 0_I8B
+      lo_g   = row_offset
+      hi_g   = row_offset + int(ntp, I8B)
+
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_tp_slice")
+         if (nrows <= 0_I8B) cycle
+         if (cum + nrows <= lo_g) then
+            cum = cum + nrows
+            cycle
+         end if
+         if (cum >= hi_g) exit
+
+         lo_b  = max(1_I8B, lo_g - cum + 1_I8B)
+         hi_b  = min(nrows, hi_g - cum)
+         ncopy = hi_b - lo_b + 1_I8B
+         d1    = int(dest_start - 1, I8B) + copied + 1_I8B
+         d2    = int(dest_start - 1, I8B) + copied + ncopy
+
+         allocate(i_buf(nrows), r_buf(nrows), v_buf(NDIM, nrows))
+
+         call reader%get_col("id", i_buf, "read_tp_slice")
+         tp%id(d1:d2) = i_buf(lo_b:hi_b)
+
+         if (has_stat) then
+            call reader%get_col("status", i_buf, "read_tp_slice")
+            tp%status(d1:d2) = i_buf(lo_b:hi_b)
+         else
+            tp%status(d1:d2) = ACTIVE
+         end if
+
+         if ((param%in_form == "XV" .or. param%in_form == "XVEL") .and. has_rh) then
+            call reader%get_col("rh", v_buf, "read_tp_slice")
+            tp%rh(:, d1:d2) = v_buf(:, lo_b:hi_b)
+            if (lpseudo_found) then
+               call reader%get_col("gr_pseudo_vh", v_buf, "read_tp_slice")
+               tp%vh(:, d1:d2) = v_buf(:, lo_b:hi_b)
+            else if (has_vh) then
+               call reader%get_col("vh", v_buf, "read_tp_slice")
+               tp%vh(:, d1:d2) = v_buf(:, lo_b:hi_b)
+            end if
+         end if
+
+         if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. has_el) then
+            call reader%get_col("a",     r_buf, "read_tp_slice"); tp%a(d1:d2)     = r_buf(lo_b:hi_b)
+            call reader%get_col("e",     r_buf, "read_tp_slice"); tp%e(d1:d2)     = r_buf(lo_b:hi_b)
+            call reader%get_col("inc",   r_buf, "read_tp_slice"); tp%inc(d1:d2)   = r_buf(lo_b:hi_b)
+            call reader%get_col("capom", r_buf, "read_tp_slice"); tp%capom(d1:d2) = r_buf(lo_b:hi_b)
+            call reader%get_col("omega", r_buf, "read_tp_slice"); tp%omega(d1:d2) = r_buf(lo_b:hi_b)
+            call reader%get_col("capm",  r_buf, "read_tp_slice"); tp%capm(d1:d2)  = r_buf(lo_b:hi_b)
+         end if
+
+         deallocate(i_buf, r_buf, v_buf)
+         copied = copied + ncopy
+         cum = cum + nrows
+         if (copied >= int(ntp, I8B)) exit
+      end do
+
+      call reader%close()
+   end subroutine read_tp_slice
+
+
+   subroutine apply_registry_to_system(self, param)
+      implicit none
+      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_parameters),   intent(in)    :: param
+      integer(I4B) :: i, idx
+      character(len=NAMELEN) :: def_name
+
+      associate(reg => self%body_registry, cb => self%cb, pl => self%pl, tp => self%tp)
+         ! Central body
+         idx = 0
+         if (reg%n > 0) idx = findloc(reg%id(1:reg%n), cb%id, dim=1)
+         if (idx > 0) then
+            call cb%info%copy(reg%info(idx))
+            call cb%info%set_value(status="ACTIVE")
+            if (param%ltides) then
+               cb%k2 = reg%k2(idx)
+               cb%Q  = reg%Q(idx)
+            end if
+         else
+            call cb%info%set_value(name="CB", particle_type=CB_TYPE_NAME, status="ACTIVE", &
+                                   origin_type="Initial conditions", origin_time=param%t0, collision_id=0, parent_id=-1)
+         end if
+
+         ! Massive bodies
+         do i = 1, pl%nbody
+            idx = 0
+            if (reg%n > 0) idx = findloc(reg%id(1:reg%n), pl%id(i), dim=1)
+            if (idx > 0) then
+               call pl%info(i)%copy(reg%info(idx))
+               call pl%info(i)%set_value(status="ACTIVE")
+               if (param%lyarkovsky) then
+                  pl%albedo(i)     = reg%albedo(idx)
+                  pl%emissivity(i) = reg%emissivity(idx)
+                  pl%rot_k(i)      = reg%rot_k(idx)
+                  pl%gamma(i)      = reg%gamma(idx)
+               end if
+               if (param%ltides) then
+                  pl%k2(i) = reg%k2(idx)
+                  pl%Q(i)  = reg%Q(idx)
+               end if
+            else
+               write(def_name, '("PL",I0)') pl%id(i)
+               if (param%lmtiny_pl .and. pl%Gmass(i) < param%GMTINY) then
+                  call pl%info(i)%set_value(name=def_name, particle_type=PL_TINY_TYPE_NAME, status="ACTIVE", &
+                                            origin_type="Initial conditions", origin_time=param%t0, &
+                                            origin_rh=pl%rh(:, i), origin_vh=pl%vh(:, i), collision_id=0, parent_id=-1)
+               else
+                  call pl%info(i)%set_value(name=def_name, particle_type=PL_TYPE_NAME, status="ACTIVE", &
+                                            origin_type="Initial conditions", origin_time=param%t0, &
+                                            origin_rh=pl%rh(:, i), origin_vh=pl%vh(:, i), collision_id=0, parent_id=-1)
+               end if
+            end if
+         end do
+
+         ! Test particles
+         do i = 1, tp%nbody
+            idx = 0
+            if (reg%n > 0) idx = findloc(reg%id(1:reg%n), tp%id(i), dim=1)
+            if (idx > 0) then
+               call tp%info(i)%copy(reg%info(idx))
+               call tp%info(i)%set_value(status="ACTIVE")
+            else
+               write(def_name, '("TP",I0)') tp%id(i)
+               call tp%info(i)%set_value(name=def_name, particle_type=TP_TYPE_NAME, status="ACTIVE", &
+                                         origin_type="Initial conditions", origin_time=param%t0, &
+                                         origin_rh=tp%rh(:, i), origin_vh=tp%vh(:, i), collision_id=0, parent_id=-1)
+            end if
+         end do
+      end associate
+   end subroutine apply_registry_to_system
+
+
+   function swiftest_arrow_read_frame_system(self, dataset_dir, param) result(ierr)
+      !! Reads a single simulation frame matching `self%t` from an Arrow IPC dataset directory
+      !! (`init_cond.swiftest/` or `data.swiftest/`), restoring full state, genealogy, and GR pseudovelocities.
+      implicit none
+      class(swiftest_nbody_system), intent(inout) :: self
+      character(len=*),             intent(in)    :: dataset_dir
+      class(swiftest_parameters),   intent(inout) :: param
+      integer(I4B) :: ierr
+
+      type(arrow_reader) :: reader, shard_reader
+      character(len=:), allocatable :: fpath, pl_path, tp_path, b_path, spath
+      character(len=32) :: part_suffix
+      integer(I8B) :: nbatches, nrows, f_batch, f_row, pl_off, tp_off, s_batch, s_row
+      integer(I4B) :: ncols, npl, ntp, shard_idx, nshards, total_shard_tp, dest_pos
+      integer(I4B), dimension(:), allocatable :: i_buf, shard_ntp
+      integer(I8B), dimension(:), allocatable :: i8_buf, shard_off
+      real(DP), dimension(:), allocatable :: r_buf
+      real(DP), dimension(:,:), allocatable :: v_buf
+      real(DP) :: found_t, shard_t
+      logical :: lfound, lpseudo_pl, lpseudo_tp, lshard_pseudo, tp_single_exists, shard_exists
+
+      ierr = -1_I4B
+      fpath = join_path(dataset_dir, "frames.arrows")
+      call reader%open(fpath, nbatches, ncols, "swiftest_arrow_read_frame_system")
+      if (nbatches <= 0_I8B) then
+         call reader%close()
+         write(ERROR_UNIT, *) "Error reading Arrow dataset: frames.arrows contains no batches: ", trim(fpath)
+         return
+      end if
+
+      call find_time_row(reader, self%t, param%dt, f_batch, f_row, found_t, from_end=param%lrestart, lfound=lfound)
+      if (.not. lfound) then
+         call reader%close()
+         write(ERROR_UNIT, *) "Error reading Arrow dataset: could not locate time frame in ", trim(fpath)
+         return
+      end if
+
+      nrows = reader%current_nrows
+      allocate(i_buf(nrows), i8_buf(nrows), r_buf(nrows), v_buf(NDIM, nrows))
+
+      self%t = found_t
+      call reader%get_col("npl",       i_buf,  "read_frame npl");       npl    = i_buf(f_row)
+      call reader%get_col("ntp",       i_buf,  "read_frame ntp");       ntp    = i_buf(f_row)
+      call reader%get_col("pl_offset", i8_buf, "read_frame pl_offset"); pl_off = i8_buf(f_row)
+      call reader%get_col("tp_offset", i8_buf, "read_frame tp_offset"); tp_off = i8_buf(f_row)
+
+      associate(cb => self%cb, pl => self%pl, tp => self%tp)
+         if (reader%has_col("cb_id")) then
+            call reader%get_col("cb_id", i_buf, "read_frame cb_id")
+            cb%id = i_buf(f_row)
+         else
+            cb%id = 0_I4B
+         end if
+
+         call reader%get_col("cb_Gmass", r_buf, "read_frame cb_Gmass")
+         cb%Gmass = r_buf(f_row)
+         if (reader%has_col("cb_mass")) then
+            call reader%get_col("cb_mass", r_buf, "read_frame cb_mass")
+            cb%mass = r_buf(f_row)
+         else
+            cb%mass = cb%Gmass / param%GU
+         end if
+
+         if (param%lclose .and. reader%has_col("cb_radius")) then
+            call reader%get_col("cb_radius", r_buf, "read_frame cb_radius")
+            cb%radius = r_buf(f_row)
+         else if (reader%has_col("cb_radius")) then
+            call reader%get_col("cb_radius", r_buf, "read_frame cb_radius")
+            if (r_buf(f_row) > 0.0_DP) then
+               cb%radius = r_buf(f_row)
+            else
+               cb%radius = param%rmin
+            end if
+         else
+            cb%radius = param%rmin
+         end if
+         if (cb%radius > 0.0_DP) then
+            cb%density = cb%mass / (4.0_DP / 3.0_DP * PI * cb%radius**3)
+         else
+            cb%density = 1.0_DP
+         end if
+
+         if (reader%has_col("cb_rb")) then
+            call reader%get_col("cb_rb", v_buf, "read_frame cb_rb")
+            cb%rb(:) = v_buf(:, f_row)
+         else
+            cb%rb(:) = 0.0_DP
+         end if
+         if (reader%has_col("cb_vb")) then
+            call reader%get_col("cb_vb", v_buf, "read_frame cb_vb")
+            cb%vb(:) = v_buf(:, f_row)
+         else
+            cb%vb(:) = 0.0_DP
+         end if
+
+         if (reader%has_col("cb_j2rp2")) then
+            call reader%get_col("cb_j2rp2", r_buf, "read_frame cb_j2rp2")
+            cb%j2rp2 = r_buf(f_row)
+         else
+            cb%j2rp2 = 0.0_DP
+         end if
+         if (reader%has_col("cb_j4rp4")) then
+            call reader%get_col("cb_j4rp4", r_buf, "read_frame cb_j4rp4")
+            cb%j4rp4 = r_buf(f_row)
+         else
+            cb%j4rp4 = 0.0_DP
+         end if
+
+         if (reader%has_col("cb_GM0")) then
+            call reader%get_col("cb_GM0", r_buf, "read_frame cb_GM0"); cb%GM0 = r_buf(f_row)
+         else
+            cb%GM0 = cb%Gmass
+         end if
+         if (reader%has_col("cb_dGM")) then
+            call reader%get_col("cb_dGM", r_buf, "read_frame cb_dGM"); cb%dGM = r_buf(f_row)
+         else
+            cb%dGM = 0.0_DP
+         end if
+         if (reader%has_col("cb_R0")) then
+            call reader%get_col("cb_R0", r_buf, "read_frame cb_R0"); cb%R0 = r_buf(f_row)
+         else
+            cb%R0 = cb%radius
+         end if
+         if (reader%has_col("cb_dR")) then
+            call reader%get_col("cb_dR", r_buf, "read_frame cb_dR"); cb%dR = r_buf(f_row)
+         else
+            cb%dR = 0.0_DP
+         end if
+
+         if (param%lrotation) then
+            if (reader%has_col("cb_Ip")) then
+               call reader%get_col("cb_Ip", v_buf, "read_frame cb_Ip"); cb%Ip(:) = v_buf(:, f_row)
+            else
+               cb%Ip(:) = 0.0_DP
+            end if
+            if (reader%has_col("cb_rot")) then
+               call reader%get_col("cb_rot", v_buf, "read_frame cb_rot"); cb%rot(:) = v_buf(:, f_row)
+            else
+               cb%rot(:) = 0.0_DP
+            end if
+            if (reader%has_col("cb_rotphase")) then
+               call reader%get_col("cb_rotphase", r_buf, "read_frame cb_rotphase"); cb%rotphase = r_buf(f_row)
+            else
+               cb%rotphase = 0.0_DP
+            end if
+            if (reader%has_col("cb_L0")) then
+               call reader%get_col("cb_L0", v_buf, "read_frame cb_L0"); cb%L0(:) = v_buf(:, f_row)
+            else
+               cb%L0(:) = cb%Ip(3) * cb%mass * cb%R0**2 * cb%rot(:) * DEG2RAD
+            end if
+            if (reader%has_col("cb_dL")) then
+               call reader%get_col("cb_dL", v_buf, "read_frame cb_dL"); cb%dL(:) = v_buf(:, f_row)
+            else
+               cb%dL(:) = 0.0_DP
+            end if
+         end if
+
+         if (param%lenergy) then
+            if (reader%has_col("KE_orbit")) then
+               call reader%get_col("KE_orbit", r_buf, "read_frame KE_orbit"); self%ke_orbit = r_buf(f_row)
+            end if
+            if (reader%has_col("KE_rot")) then
+               call reader%get_col("KE_rot", r_buf, "read_frame KE_rot"); self%ke_rot = r_buf(f_row)
+            end if
+            if (reader%has_col("PE")) then
+               call reader%get_col("PE", r_buf, "read_frame PE"); self%pe = r_buf(f_row)
+            end if
+            if (reader%has_col("BE")) then
+               call reader%get_col("BE", r_buf, "read_frame BE"); self%be = r_buf(f_row)
+            end if
+            if (reader%has_col("TE")) then
+               call reader%get_col("TE", r_buf, "read_frame TE"); self%te = r_buf(f_row)
+            end if
+            if (reader%has_col("E_collisions")) then
+               call reader%get_col("E_collisions", r_buf, "read_frame E_collisions"); self%E_collisions = r_buf(f_row)
+            end if
+            if (reader%has_col("E_untracked")) then
+               call reader%get_col("E_untracked", r_buf, "read_frame E_untracked"); self%E_untracked = r_buf(f_row)
+            end if
+            if (reader%has_col("GMescape")) then
+               call reader%get_col("GMescape", r_buf, "read_frame GMescape"); self%GMescape = r_buf(f_row)
+            end if
+            if (reader%has_col("L_orbit")) then
+               call reader%get_col("L_orbit", v_buf, "read_frame L_orbit"); self%L_orbit(:) = v_buf(:, f_row)
+            end if
+            if (reader%has_col("L_rot")) then
+               call reader%get_col("L_rot", v_buf, "read_frame L_rot"); self%L_rot(:) = v_buf(:, f_row)
+            end if
+            if (reader%has_col("L_escape")) then
+               call reader%get_col("L_escape", v_buf, "read_frame L_escape"); self%L_escape(:) = v_buf(:, f_row)
+            end if
+         end if
+
+         call reader%close()
+         deallocate(i_buf, i8_buf, r_buf, v_buf)
+
+         ! Load spherical harmonics c_lm if present
+         if (param%lrotation) then
+            call read_c_lm_arrow(join_path(dataset_dir, "c_lm.arrows"), cb, param)
+         end if
+
+         ! Read massive bodies
+         call pl%setup(npl, param)
+         lpseudo_pl = .false.
+         if (npl > 0) then
+            pl_path = join_path(dataset_dir, "pl_states.arrows")
+            call read_pl_slice(pl_path, pl_off, npl, pl, param, lpseudo_pl)
+            pl%status(:) = ACTIVE
+            pl%lmask(:)  = .true.
+            if (param%lmtiny_pl) pl%nplm = count(pl%Gmass(1:npl) > param%GMTINY)
+         end if
+
+         ! Read test particles (single stream or Coarray shards)
+         tp_path = join_path(dataset_dir, "tp_states.arrows")
+         inquire(file=tp_path, exist=tp_single_exists)
+         lpseudo_tp = .false.
+         if (tp_single_exists) then
+            call tp%setup(ntp, param)
+            if (ntp > 0) then
+               call read_tp_slice(tp_path, tp_off, ntp, 1_I4B, tp, param, lpseudo_tp)
+               tp%status(:) = ACTIVE
+               tp%lmask(:)  = .true.
+            end if
+         else
+            ! Discover Coarray shards tp_frames.part_0001.arrows, ...
+            nshards = 0
+            do
+               write(part_suffix, '(".part_",I0.4,".arrows")') nshards + 1
+               spath = join_path(dataset_dir, "tp_frames" // trim(part_suffix))
+               inquire(file=spath, exist=shard_exists)
+               if (.not. shard_exists) exit
+               nshards = nshards + 1
+            end do
+            if (nshards > 0) then
+               allocate(shard_ntp(nshards), shard_off(nshards))
+               shard_ntp = 0_I4B
+               shard_off = 0_I8B
+               total_shard_tp = 0_I4B
+               do shard_idx = 1, nshards
+                  write(part_suffix, '(".part_",I0.4,".arrows")') shard_idx
+                  spath = join_path(dataset_dir, "tp_frames" // trim(part_suffix))
+                  call shard_reader%open(spath, nbatches, ncols, "read_frame tp_frames shard")
+                  if (nbatches > 0_I8B) then
+                     call find_time_row(shard_reader, self%t, param%dt, s_batch, s_row, shard_t, &
+                                        from_end=param%lrestart, lfound=lfound)
+                     if (lfound) then
+                        allocate(i_buf(shard_reader%current_nrows), i8_buf(shard_reader%current_nrows))
+                        call shard_reader%get_col("ntp",       i_buf,  "read_frame shard ntp")
+                        call shard_reader%get_col("tp_offset", i8_buf, "read_frame shard tp_offset")
+                        shard_ntp(shard_idx) = i_buf(s_row)
+                        shard_off(shard_idx) = i8_buf(s_row)
+                        total_shard_tp = total_shard_tp + shard_ntp(shard_idx)
+                        deallocate(i_buf, i8_buf)
+                     end if
+                  end if
+                  call shard_reader%close()
+               end do
+               call tp%setup(total_shard_tp, param)
+               dest_pos = 1_I4B
+               do shard_idx = 1, nshards
+                  if (shard_ntp(shard_idx) <= 0) cycle
+                  write(part_suffix, '(".part_",I0.4,".arrows")') shard_idx
+                  spath = join_path(dataset_dir, "tp_states" // trim(part_suffix))
+                  call read_tp_slice(spath, shard_off(shard_idx), shard_ntp(shard_idx), dest_pos, tp, param, lshard_pseudo)
+                  if (lshard_pseudo) lpseudo_tp = .true.
+                  dest_pos = dest_pos + shard_ntp(shard_idx)
+               end do
+               if (total_shard_tp > 0) then
+                  tp%status(:) = ACTIVE
+                  tp%lmask(:)  = .true.
+                  call tp%sort("id", ascending=.true.)
+               end if
+               deallocate(shard_ntp, shard_off)
+            else
+               call tp%setup(0_I4B, param)
+            end if
+         end if
+
+         ! Populate persistent body_registry from bodies.arrows (+ Coarray bodies_tp shards)
+         call self%body_registry%dealloc()
+         b_path = join_path(dataset_dir, "bodies.arrows")
+         if (param%lrestart) then
+            call read_bodies_into_registry(b_path, self%body_registry, param, t_cut_opt=self%t)
+         else
+            call read_bodies_into_registry(b_path, self%body_registry, param)
+         end if
+         shard_idx = 1
+         do
+            write(part_suffix, '(".part_",I0.4,".arrows")') shard_idx
+            spath = join_path(dataset_dir, "bodies_tp" // trim(part_suffix))
+            inquire(file=spath, exist=shard_exists)
+            if (.not. shard_exists) exit
+            if (param%lrestart) then
+               call read_bodies_into_registry(spath, self%body_registry, param, t_cut_opt=self%t)
+            else
+               call read_bodies_into_registry(spath, self%body_registry, param)
+            end if
+            shard_idx = shard_idx + 1
+         end do
+
+         call apply_registry_to_system(self, param)
+
+         ! Preserve global maxid across active and previously discarded bodies
+         self%maxid = cb%id
+         if (pl%nbody > 0) self%maxid = max(self%maxid, maxval(pl%id(1:pl%nbody)))
+         if (tp%nbody > 0) self%maxid = max(self%maxid, maxval(tp%id(1:tp%nbody)))
+         if (self%body_registry%n > 0) then
+            self%maxid = max(self%maxid, maxval(self%body_registry%id(1:self%body_registry%n)))
+         end if
+
+         if (param%in_form == "EL") then
+            call pl%el2xv(cb)
+            call tp%el2xv(cb)
+         end if
+
+         if (param%lgr) then
+            if (pl%nbody > 0 .and. .not. lpseudo_pl) then
+               call pl%set_mu(cb)
+               call pl%v2pv(param)
+            end if
+            if (tp%nbody > 0 .and. .not. lpseudo_tp) then
+               call tp%set_mu(cb)
+               call tp%v2pv(param)
+            end if
+         end if
+      end associate
+
+      ierr = 0_I4B
+   end function swiftest_arrow_read_frame_system
+
+
+   subroutine swiftest_arrow_get_t0_values_system(self, dataset_dir, param)
+      !! Restores t = t0 energy/momentum/mass conservation baselines and t = tstart escape/collision
+      !! accumulators on RESTART = T from `<dataset_dir>/frames.arrows` and `pl_states.arrows`.
+      implicit none
+      class(swiftest_nbody_system), intent(inout) :: self
+      character(len=*),             intent(in)    :: dataset_dir
+      class(swiftest_parameters),   intent(inout) :: param
+
+      type(arrow_reader) :: reader, pl_reader
+      character(len=:), allocatable :: fpath, pl_path
+      integer(I8B) :: nbatches, nrows, f_batch, f_row, pl_off, b, cum, lo_g, hi_g, lo_b, hi_b
+      integer(I4B) :: ncols, npl_t0
+      real(DP) :: found_t, mass0, sum_pl_gm
+      real(DP), dimension(NDIM) :: rot0, Ip0, Lcur
+      integer(I4B), dimension(:), allocatable :: i_buf
+      integer(I8B), dimension(:), allocatable :: i8_buf
+      real(DP), dimension(:), allocatable :: r_buf
+      real(DP), dimension(:,:), allocatable :: v_buf
+      logical :: lfound
+
+      if (.not. param%lenergy) return
+
+      fpath = join_path(dataset_dir, "frames.arrows")
+      call reader%open(fpath, nbatches, ncols, "arrow_get_t0_values")
+      if (nbatches <= 0_I8B .or. .not. reader%has_col("KE_orbit")) then
+         call reader%close()
+         return
+      end if
+
+      ! 1. Read t = t0 conservation baselines (O(1) from start of stream)
+      call find_time_row(reader, param%t0, param%dt, f_batch, f_row, found_t, from_end=.false., lfound=lfound)
+      if (.not. lfound) then
+         call reader%close()
+         return
+      end if
+
+      nrows = reader%current_nrows
+      allocate(i_buf(nrows), i8_buf(nrows), r_buf(nrows), v_buf(NDIM, nrows))
+
+      associate(cb => self%cb)
+         call reader%get_col("npl",       i_buf,  "arrow_get_t0 npl");       npl_t0 = i_buf(f_row)
+         call reader%get_col("pl_offset", i8_buf, "arrow_get_t0 pl_offset"); pl_off = i8_buf(f_row)
+
+         call reader%get_col("KE_orbit", r_buf, "arrow_get_t0 KE_orbit"); self%ke_orbit_orig = r_buf(f_row)
+         call reader%get_col("KE_rot",   r_buf, "arrow_get_t0 KE_rot");   self%ke_rot_orig   = r_buf(f_row)
+         call reader%get_col("PE",       r_buf, "arrow_get_t0 PE");       self%pe_orig       = r_buf(f_row)
+         call reader%get_col("BE",       r_buf, "arrow_get_t0 BE");       self%be_orig       = r_buf(f_row)
+         call reader%get_col("TE",       r_buf, "arrow_get_t0 TE");       self%te_orig       = r_buf(f_row)
+         self%E_orbit_orig = self%ke_orbit_orig + self%pe_orig
+
+         call reader%get_col("L_orbit", v_buf, "arrow_get_t0 L_orbit"); self%L_orbit_orig(:) = v_buf(:, f_row)
+         call reader%get_col("L_rot",   v_buf, "arrow_get_t0 L_rot");   self%L_rot_orig(:)   = v_buf(:, f_row)
+         self%L_total_orig(:) = self%L_orbit_orig(:) + self%L_rot_orig(:)
+
+         call reader%get_col("cb_Gmass", r_buf, "arrow_get_t0 cb_Gmass")
+         cb%GM0 = r_buf(f_row)
+         cb%dGM = cb%Gmass - cb%GM0
+
+         if (reader%has_col("cb_mass")) then
+            call reader%get_col("cb_mass", r_buf, "arrow_get_t0 cb_mass")
+            mass0 = r_buf(f_row)
+         else
+            mass0 = cb%GM0 / param%GU
+         end if
+
+         if (reader%has_col("cb_radius")) then
+            call reader%get_col("cb_radius", r_buf, "arrow_get_t0 cb_radius")
+            cb%R0 = r_buf(f_row)
+         else
+            cb%R0 = cb%radius
+         end if
+         cb%dR = cb%radius - cb%R0
+
+         if (param%lrotation) then
+            if ((.not. reader%has_col("cb_L0") .or. .not. reader%has_col("cb_dL")) .and. &
+                reader%has_col("cb_rot") .and. reader%has_col("cb_Ip")) then
+               call reader%get_col("cb_rot", v_buf, "arrow_get_t0 cb_rot"); rot0(:) = v_buf(:, f_row)
+               call reader%get_col("cb_Ip",  v_buf, "arrow_get_t0 cb_Ip");  Ip0(:)  = v_buf(:, f_row)
+               cb%L0(:) = Ip0(3) * mass0 * cb%R0**2 * rot0(:) * DEG2RAD
+               Lcur(:)  = cb%Ip(3) * cb%mass * cb%radius**2 * cb%rot(:) * DEG2RAD
+               cb%dL(:) = Lcur(:) - cb%L0(:)
+            end if
+         end if
+
+         deallocate(i_buf, i8_buf, r_buf, v_buf)
+
+         ! Sum pl Gmass at t0 to compute GMtot_orig
+         sum_pl_gm = 0.0_DP
+         if (npl_t0 > 0) then
+            pl_path = join_path(dataset_dir, "pl_states.arrows")
+            call pl_reader%open(pl_path, nbatches, ncols, "arrow_get_t0 pl_states")
+            cum  = 0_I8B
+            lo_g = pl_off
+            hi_g = pl_off + int(npl_t0, I8B)
+            do b = 1_I8B, nbatches
+               call pl_reader%read_batch(b, nrows, "arrow_get_t0 pl_states")
+               if (nrows <= 0_I8B) cycle
+               if (cum + nrows <= lo_g) then
+                  cum = cum + nrows
+                  cycle
+               end if
+               if (cum >= hi_g) exit
+               lo_b = max(1_I8B, lo_g - cum + 1_I8B)
+               hi_b = min(nrows, hi_g - cum)
+               allocate(r_buf(nrows))
+               call pl_reader%get_col("Gmass", r_buf, "arrow_get_t0 pl Gmass")
+               sum_pl_gm = sum_pl_gm + sum(r_buf(lo_b:hi_b))
+               deallocate(r_buf)
+               cum = cum + nrows
+            end do
+            call pl_reader%close()
+         end if
+         self%GMtot_orig = cb%GM0 + sum_pl_gm
+
+         ! 2. Read t = self%t escape and collision bookkeeping accumulators (O(1) from end)
+         call find_time_row(reader, self%t, param%dt, f_batch, f_row, found_t, from_end=.true., lfound=lfound)
+         if (lfound) then
+            nrows = reader%current_nrows
+            allocate(r_buf(nrows), v_buf(NDIM, nrows))
+            call reader%get_col("L_escape",     v_buf, "arrow_get_t0 L_escape");     self%L_escape(:)  = v_buf(:, f_row)
+            call reader%get_col("GMescape",     r_buf, "arrow_get_t0 GMescape");     self%GMescape     = r_buf(f_row)
+            call reader%get_col("E_collisions", r_buf, "arrow_get_t0 E_collisions"); self%E_collisions = r_buf(f_row)
+            call reader%get_col("E_untracked",  r_buf, "arrow_get_t0 E_untracked");  self%E_untracked  = r_buf(f_row)
+            deallocate(r_buf, v_buf)
+         end if
+      end associate
+
+      call reader%close()
+   end subroutine swiftest_arrow_get_t0_values_system
+
+
+   subroutine swiftest_arrow_read_ring_and_seed(ring, seed, t, dataset_dir, param, reg_opt)
+      !! Reads Ringmoons `ring_states.arrows` and `seed_states.arrows` at time `t` from an Arrow dataset directory.
+      implicit none
+      class(ringmoons_ring),                 intent(inout) :: ring
+      class(ringmoons_seed),                 intent(inout) :: seed
+      real(DP),                              intent(in)    :: t
+      character(len=*),                      intent(in)    :: dataset_dir
+      class(swiftest_parameters),            intent(in)    :: param
+      type(swiftest_body_registry), optional, intent(in)   :: reg_opt
+
+      type(arrow_reader) :: reader
+      character(len=:), allocatable :: rpath, fpath, spath
+      logical :: exists, lfound
+      integer(I8B) :: nbatches, nrows, f_batch, f_row, seed_off, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
+      integer(I4B) :: ncols, ctype, nbins, nseed, i, idx
+      real(DP) :: found_t
+      integer(I4B), dimension(:), allocatable :: i_buf
+      integer(I8B), dimension(:), allocatable :: i8_buf
+      real(DP), dimension(:), allocatable :: r_buf
+      real(DP), dimension(:,:), allocatable :: m_buf
+
+      ! 1. Read ring_states.arrows (check dataset_dir first, fallback to param%ring_file)
+      rpath = join_path(dataset_dir, "ring_states.arrows")
+      inquire(file=rpath, exist=exists)
+      if (.not. exists) then
+         rpath = join_path(trim(adjustl(param%ring_file)), "ring_states.arrows")
+         inquire(file=rpath, exist=exists)
+      end if
+      if (.not. exists) then
+         write(ERROR_UNIT, *) "Error reading Arrow Ringmoons dataset: ring_states.arrows not found in ", trim(dataset_dir)
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+
+      call reader%open(rpath, nbatches, ncols, "arrow_read_ring")
+      if (.not. reader%has_col("r", ctype, nbins) .or. nbins <= 0) then
+         call reader%close()
+         write(ERROR_UNIT, *) "Error reading Arrow ring_states.arrows: invalid ring bin count"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+
+      call find_time_row(reader, t, param%dt, f_batch, f_row, found_t, from_end=param%lrestart, lfound=lfound)
+      if (.not. lfound) then
+         call reader%close()
+         write(ERROR_UNIT, *) "Error reading Arrow ring_states.arrows: no time rows found"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+
+      call ring%setup(nbins, param)
+      ring%t = found_t
+      nrows = reader%current_nrows
+      allocate(r_buf(nrows), m_buf(nbins, nrows))
+
+      call reader%get_col("r_inner", r_buf, "arrow_read_ring"); ring%r_inner = r_buf(f_row)
+      call reader%get_col("r_outer", r_buf, "arrow_read_ring"); ring%r_outer = r_buf(f_row)
+      call reader%get_col("r",       m_buf, "arrow_read_ring"); ring%r(1:nbins)     = m_buf(:, f_row)
+      call reader%get_col("sigma",   m_buf, "arrow_read_ring"); ring%sigma(1:nbins) = m_buf(:, f_row)
+      call reader%get_col("r_p",     m_buf, "arrow_read_ring"); ring%r_p(1:nbins)   = m_buf(:, f_row)
+      call reader%get_col("m_p",     m_buf, "arrow_read_ring"); ring%m_p(1:nbins)   = m_buf(:, f_row)
+      if (reader%has_col("tau")) then
+         call reader%get_col("tau", m_buf, "arrow_read_ring"); ring%tau(1:nbins) = m_buf(:, f_row)
+      end if
+      if (reader%has_col("nu")) then
+         call reader%get_col("nu", m_buf, "arrow_read_ring"); ring%nu(1:nbins) = m_buf(:, f_row)
+      end if
+      if (reader%has_col("Q_toomre")) then
+         call reader%get_col("Q_toomre", m_buf, "arrow_read_ring"); ring%Q(1:nbins) = m_buf(:, f_row)
+      end if
+      if (reader%has_col("vrel_p")) then
+         call reader%get_col("vrel_p", m_buf, "arrow_read_ring"); ring%vrel_p(1:nbins) = m_buf(:, f_row)
+      end if
+
+      if (param%lyarkovsky_schach) then
+         call reader%get_col("albedo",     r_buf, "arrow_read_ring"); ring%albedo     = r_buf(f_row)
+         call reader%get_col("emissivity", r_buf, "arrow_read_ring"); ring%emissivity = r_buf(f_row)
+         call reader%get_col("rot_k",      r_buf, "arrow_read_ring"); ring%rot_k      = r_buf(f_row)
+         call reader%get_col("gamma",      r_buf, "arrow_read_ring"); ring%gamma      = r_buf(f_row)
+         call reader%get_col("a_pl",       r_buf, "arrow_read_ring"); ring%a_pl       = r_buf(f_row)
+         call reader%get_col("obliquity",  r_buf, "arrow_read_ring"); ring%obliquity  = r_buf(f_row)
+         call reader%get_col("Y_21",       m_buf, "arrow_read_ring"); ring%Y_21(1:nbins)  = m_buf(:, f_row)
+         call reader%get_col("delta",      m_buf, "arrow_read_ring"); ring%delta(1:nbins) = m_buf(:, f_row)
+      end if
+      deallocate(r_buf, m_buf)
+      call reader%close()
+
+      ! 2. Read seed_states.arrows if nseed > 0 in frames.arrows
+      nseed = 0
+      seed_off = 0_I8B
+      fpath = join_path(dataset_dir, "frames.arrows")
+      inquire(file=fpath, exist=exists)
+      if (exists) then
+         call reader%open(fpath, nbatches, ncols, "arrow_read_seed frames")
+         if (nbatches > 0_I8B .and. reader%has_col("nseed") .and. reader%has_col("seed_offset")) then
+            call find_time_row(reader, t, param%dt, f_batch, f_row, found_t, from_end=param%lrestart, lfound=lfound)
+            if (lfound) then
+               nrows = reader%current_nrows
+               allocate(i_buf(nrows), i8_buf(nrows))
+               call reader%get_col("nseed",       i_buf,  "arrow_read_seed nseed");       nseed    = i_buf(f_row)
+               call reader%get_col("seed_offset", i8_buf, "arrow_read_seed seed_offset"); seed_off = i8_buf(f_row)
+               deallocate(i_buf, i8_buf)
+            end if
+         end if
+         call reader%close()
+      end if
+
+      call seed%setup(nseed, param)
+      if (nseed <= 0) return
+
+      spath = join_path(dataset_dir, "seed_states.arrows")
+      inquire(file=spath, exist=exists)
+      if (.not. exists) return
+
+      call reader%open(spath, nbatches, ncols, "arrow_read_seed")
+      cum    = 0_I8B
+      copied = 0_I8B
+      lo_g   = seed_off
+      hi_g   = seed_off + int(nseed, I8B)
+
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "arrow_read_seed")
+         if (nrows <= 0_I8B) cycle
+         if (cum + nrows <= lo_g) then
+            cum = cum + nrows
+            cycle
+         end if
+         if (cum >= hi_g) exit
+
+         lo_b  = max(1_I8B, lo_g - cum + 1_I8B)
+         hi_b  = min(nrows, hi_g - cum)
+         ncopy = hi_b - lo_b + 1_I8B
+         d1    = copied + 1_I8B
+         d2    = copied + ncopy
+
+         allocate(i_buf(nrows), r_buf(nrows))
+         call reader%get_col("id",     i_buf, "arrow_read_seed"); seed%id(d1:d2)     = i_buf(lo_b:hi_b)
+         call reader%get_col("status", i_buf, "arrow_read_seed"); seed%status(d1:d2) = i_buf(lo_b:hi_b)
+         call reader%get_col("a",      r_buf, "arrow_read_seed"); seed%a(d1:d2)      = r_buf(lo_b:hi_b)
+         call reader%get_col("mass",   r_buf, "arrow_read_seed"); seed%mass(d1:d2)   = r_buf(lo_b:hi_b)
+         call reader%get_col("Gmass",  r_buf, "arrow_read_seed"); seed%Gmass(d1:d2)  = r_buf(lo_b:hi_b)
+         call reader%get_col("radius", r_buf, "arrow_read_seed"); seed%radius(d1:d2) = r_buf(lo_b:hi_b)
+         call reader%get_col("rhill",  r_buf, "arrow_read_seed"); seed%rhill(d1:d2)  = r_buf(lo_b:hi_b)
+         deallocate(i_buf, r_buf)
+
+         copied = copied + ncopy
+         cum = cum + nrows
+         if (copied >= int(nseed, I8B)) exit
+      end do
+      call reader%close()
+
+      do i = 1, nseed
+         if (seed%radius(i) > tiny(1.0_DP)) then
+            seed%density(i) = seed%mass(i) / ((4.0_DP / 3.0_DP) * PI * seed%radius(i)**3)
+         else
+            seed%density(i) = 0.0_DP
+         end if
+         idx = 0
+         if (present(reg_opt)) then
+            if (reg_opt%n > 0) idx = findloc(reg_opt%id(1:reg_opt%n), seed%id(i), dim=1)
+         end if
+         if (idx > 0) then
+            call seed%info(i)%copy(reg_opt%info(idx))
+            call seed%info(i)%set_value(status="ACTIVE")
+         else
+            call seed%info(i)%set_value(particle_type=SEED_TYPE_NAME, status="ACTIVE")
+         end if
+      end do
+      seed%maxid = max(seed%maxid, maxval(seed%id(1:nseed)))
+   end subroutine swiftest_arrow_read_ring_and_seed
+
+end module swiftest_arrow_store

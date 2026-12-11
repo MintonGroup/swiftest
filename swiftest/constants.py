@@ -33,6 +33,7 @@ CB_TYPE_NAME = "Central Body"
 PL_TYPE_NAME = "Massive Body"
 TP_TYPE_NAME = "Test Particle"
 PL_TINY_TYPE_NAME = "Semi-Interacting Massive Body"
+SEED_TYPE_NAME = "Ringmoons Seed"
 
 # The default value is Prof. Minton's Brimley/Cocoon line crossing date (aka MBCL)
 _mbday = datetime.date.fromisoformat("1976-08-05")

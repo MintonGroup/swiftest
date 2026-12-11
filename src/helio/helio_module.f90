@@ -43,7 +43,7 @@ module helio
    type, extends(swiftest_pl) :: helio_pl
    contains
       procedure :: drift       => helio_drift_pl           
-         !! Method for Danby drift in Democratic Heliocentric coordinates 
+         !! Method for Kepler drift in Democratic Heliocentric coordinates 
       procedure :: lindrift    => helio_drift_linear_pl    
          !! Method for linear drift of massive bodies due to barycentric momentum of Sun
       procedure :: accel_gr    => helio_gr_kick_getacch_pl 
@@ -67,7 +67,7 @@ module helio
       procedure :: lindrift    => helio_drift_linear_tp    
          !! Method for linear drift of massive bodies due to barycentric momentum of Sun
       procedure :: drift       => helio_drift_tp           
-         !! Method for Danby drift in Democratic Heliocentric coordinates 
+         !! Method for Kepler drift in Democratic Heliocentric coordinates 
       procedure :: accel_gr    => helio_gr_kick_getacch_tp 
          !! Acceleration term arising from the post-Newtonian correction
       procedure :: gr_pos_kick => helio_gr_p4_tp           
@@ -314,5 +314,91 @@ module helio
             !! Stepsizee
       end subroutine helio_step_tp
    end interface
+
+#ifdef COARRAY
+   interface coclone
+      module procedure helio_coarray_coclone_tp
+   end interface
+
+   interface cocollect
+      module procedure helio_coarray_cocollect_tp
+   end interface
+
+contains
+
+   subroutine helio_coarray_coclone_tp(tp)
+      !! Broadcasts the image 1 helio_tp object to all other images
+      implicit none
+      type(helio_tp), intent(inout) :: tp
+
+      call co_broadcast(tp%lfirst, 1)
+      call co_broadcast(tp%nbody, 1)
+      call coclone(tp%id)
+      call coclone(tp%info)
+      call coclone(tp%lmask)
+      call coclone(tp%status)
+      call coclone(tp%ldiscard)
+      call coclone(tp%lcollision)
+      call coclone(tp%lencounter)
+      call coclone(tp%mu)
+      call coclone(tp%rh)
+      call coclone(tp%vh)
+      call coclone(tp%rb)
+      call coclone(tp%vb)
+      call coclone(tp%ah)
+      call coclone(tp%aobl)
+      call coclone(tp%agr)
+      call coclone(tp%atide)
+      call coclone(tp%ir3h)
+      call coclone(tp%isperi)
+      call coclone(tp%peri)
+      call coclone(tp%atp)
+      call coclone(tp%a)
+      call coclone(tp%e)
+      call coclone(tp%inc)
+      call coclone(tp%capom)
+      call coclone(tp%omega)
+      call coclone(tp%capm)
+      call coclone(tp%nplenc)
+      return
+   end subroutine helio_coarray_coclone_tp
+
+   subroutine helio_coarray_cocollect_tp(tp)
+      !! Collects all helio_tp array components from all images into image 1
+      implicit none
+      type(helio_tp), intent(inout) :: tp
+
+      call co_sum(tp%npltp, 1)
+      call cocollect(tp%nplenc)
+      call co_sum(tp%nbody, 1)
+      call cocollect(tp%id)
+      call cocollect(tp%info)
+      call cocollect(tp%lmask)
+      call cocollect(tp%status)
+      call cocollect(tp%ldiscard)
+      call cocollect(tp%lcollision)
+      call cocollect(tp%lencounter)
+      call cocollect(tp%mu)
+      call cocollect(tp%rh)
+      call cocollect(tp%vh)
+      call cocollect(tp%rb)
+      call cocollect(tp%vb)
+      call cocollect(tp%ah)
+      call cocollect(tp%aobl)
+      call cocollect(tp%agr)
+      call cocollect(tp%atide)
+      call cocollect(tp%ir3h)
+      call cocollect(tp%isperi)
+      call cocollect(tp%peri)
+      call cocollect(tp%atp)
+      call cocollect(tp%a)
+      call cocollect(tp%e)
+      call cocollect(tp%inc)
+      call cocollect(tp%capom)
+      call cocollect(tp%omega)
+      call cocollect(tp%capm)
+      return
+   end subroutine helio_coarray_cocollect_tp
+#endif
 
 end module helio

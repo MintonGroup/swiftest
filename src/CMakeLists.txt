@@ -14,6 +14,7 @@ CONFIGURE_FILE(${GLOBAL_MODULE_IN} ${GLOBAL_MODULE_OUT})
 
 # Add the source files
 SET(STRICT_MATH_FILES
+            ${SRC}/arrow_io/arrow_io_module.f90
             ${SRC}/collision/collision_generate.f90
             ${SRC}/collision/collision_io.f90     
             ${SRC}/collision/collision_util.f90
@@ -27,7 +28,6 @@ SET(STRICT_MATH_FILES
             ${SRC}/misc/lambda_function_module.f90
             ${SRC}/misc/solver_module.f90
             ${SRC}/misc/laplace_coefficient_module.f90
-            ${SRC}/netcdf_io/netcdf_io_implementations.f90  
             ${SRC}/operator/operator_module.f90
             ${SRC}/operator/operator_cross.f90
             ${SRC}/operator/operator_mag.f90
@@ -36,10 +36,10 @@ SET(STRICT_MATH_FILES
             ${SRC}/rmvs/rmvs_step.f90
             ${SRC}/shgrav/shgrav_accel.f90
             ${SRC}/shgrav/shgrav_pot.f90
+            ${SRC}/swiftest/swiftest_arrow_store.f90
             ${SRC}/swiftest/swiftest_drift.f90    
             ${SRC}/swiftest/swiftest_gr.f90       
             ${SRC}/swiftest/swiftest_io.f90         
-            ${SRC}/swiftest/swiftest_kick.f90 
             ${SRC}/swiftest/swiftest_obl.f90    
             ${SRC}/swiftest/swiftest_orbel.f90
             ${SRC}/swiftest/swiftest_radiation.f90
@@ -60,8 +60,8 @@ SET(STRICT_MATH_FILES
 SET(FAST_MATH_FILES
             ${SRC}/globals/globals_module.f90
             ${SRC}/base/base_module.f90
-            ${SRC}/netcdf_io/netcdf_io_module.f90
             ${SRC}/misc/io_progress_bar_module.f90
+            ${SRC}/misc/omp_tuning_module.f90
             ${SRC}/encounter/encounter_module.f90
             ${SRC}/collision/collision_module.f90
             ${SRC}/walltime/walltime_module.f90
@@ -92,7 +92,10 @@ SET(FAST_MATH_FILES
             ${SRC}/walltime/walltime_implementations.f90
             ${SRC}/whm/whm_util.f90
             ${SRC}/ringmoons/ringmoons_util.f90
-            ${SRC}/ringmoons/ringmoons_io.f90
+)
+
+SET(SIMD_MATH_FILES
+            ${SRC}/swiftest/swiftest_kick.f90
 )
 
 SET(COARRAY_FILES
@@ -116,17 +119,18 @@ ELSE()
 ENDIF()
 
 # Combine all source files 
-set(SWIFTEST_src ${FAST_MATH_FILES} ${STRICT_MATH_FILES})
+set(SWIFTEST_src ${FAST_MATH_FILES} ${STRICT_MATH_FILES} ${SIMD_MATH_FILES})
 
 STRING(TOUPPER "${CMAKE_BUILD_TYPE}" BT)
 
 # Turn preprocessor on for all files
 SET_SOURCE_FILES_PROPERTIES(${SWIFTEST_src} ${DRIVER_src} PROPERTIES Fortran_PREPROCESS ON)
 
-#Set strict vs fast math flags
+#Set strict vs fast vs SIMD math flags
 IF(BT STREQUAL "RELEASE" OR BT STREQUAL "PROFILE")
    SET_PROPERTY(SOURCE ${STRICT_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${STRICTMATH_FLAGS}")
    SET_PROPERTY(SOURCE ${FAST_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${FASTMATH_FLAGS}")
+   SET_PROPERTY(SOURCE ${SIMD_MATH_FILES} APPEND_STRING PROPERTY COMPILE_FLAGS "${SIMDMATH_FLAGS}")
 ENDIF()
 
 IF(BT STREQUAL "DEBUG")
@@ -152,22 +156,37 @@ ENDIF()
 # Compile portable C fenv helpers in an isolated OBJECT library so Fortran-specific flags and preprocessors are not
 # applied to C sources (especially important when C=MSVC and Fortran=Flang/ifx on Windows).
 ADD_LIBRARY(swiftest_fenv_compat OBJECT ${SRC}/misc/fenv_compat.c)
-SET_PROPERTY(TARGET swiftest_fenv_compat PROPERTY POSITION_INDEPENDENT_CODE ON)
+SET_TARGET_PROPERTIES(swiftest_fenv_compat PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+)
+
+ADD_LIBRARY(swiftest_arrow_c OBJECT
+    ${SRC}/arrow_io/swiftest_arrow_c.c
+    ${SRC}/arrow_io/vendor/nanoarrow.c
+    ${SRC}/arrow_io/vendor/nanoarrow_ipc.c
+    ${SRC}/arrow_io/vendor/flatcc.c
+)
+TARGET_INCLUDE_DIRECTORIES(swiftest_arrow_c PRIVATE ${SRC}/arrow_io ${SRC}/arrow_io/vendor)
+SET_TARGET_PROPERTIES(swiftest_arrow_c PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+)
+IF (MSVC)
+    TARGET_COMPILE_DEFINITIONS(swiftest_arrow_c PRIVATE _CRT_SECURE_NO_WARNINGS)
+ENDIF ()
 
 # Create a library from the source files, except the driver
-ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src} $<TARGET_OBJECTS:swiftest_fenv_compat>)
+ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c>)
 IF (USE_COARRAY)
-    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES} $<TARGET_OBJECTS:swiftest_fenv_compat>)
+    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c>)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY_CAF} PUBLIC -DCOARRAY)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE_CAF} PUBLIC -DCOARRAY)
     SET_PROPERTY(TARGET ${SWIFTEST_LIBRARY_CAF} PROPERTY Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/mod_caf)
-ENDIF()
-
-TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY} PUBLIC netCDF::netcdff)
-TARGET_LINK_LIBRARIES(${SWIFTEST_EXE} PUBLIC netCDF::netcdff)
-IF (USE_COARRAY)
-    TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY_CAF} PUBLIC netCDF::netcdff)
-    TARGET_LINK_LIBRARIES(${SWIFTEST_EXE_CAF} PUBLIC netCDF::netcdff)
+    SET_PROPERTY(TARGET ${SWIFTEST_EXE_CAF} PROPERTY Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/mod_caf)
+    TARGET_INCLUDE_DIRECTORIES(${SWIFTEST_LIBRARY_CAF} PUBLIC ${CMAKE_BINARY_DIR}/mod_caf)
 ENDIF()
 
 IF(USE_OPENMP OR USE_SIMD)
@@ -211,12 +230,14 @@ TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY} PUBLIC BLAS::BLAS LAPACK::LAPACK FFTW3
 IF(USE_COARRAY)
     SET_PROPERTY(TARGET ${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_EXE_CAF} APPEND_STRING PROPERTY COMPILE_FLAGS "${COARRAY_Fortran_FLAGS} ")
     SET_PROPERTY(TARGET ${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_EXE_CAF} APPEND_STRING PROPERTY LINK_FLAGS "${COARRAY_Fortran_FLAGS} ")
-    TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY_CAF} PUBLIC 
-        BLAS::BLAS 
-        LAPACK::LAPACK 
-        FFTW3::FFTW3 
-        OpenCoarrays::caf_mpi 
-        MPI::MPI_Fortran)
+    TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY_CAF} PUBLIC
+        BLAS::BLAS
+        LAPACK::LAPACK
+        FFTW3::FFTW3
+        OpenCoarrays::caf_mpi)
+    IF (TARGET MPI::MPI_Fortran AND NOT COARRAY_USES_SHMEM)
+        TARGET_LINK_LIBRARIES(${SWIFTEST_LIBRARY_CAF} PUBLIC MPI::MPI_Fortran)
+    ENDIF()
 ENDIF(USE_COARRAY)
 
 TARGET_LINK_LIBRARIES(${SWIFTEST_EXE} PUBLIC ${SWIFTEST_LIBRARY})
@@ -246,6 +267,10 @@ IF (DOCONLOC_WORKS)
     MESSAGE(STATUS "DO CONCURRENT supports locality-spec")
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY} PRIVATE -DDOCONLOC)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE} PRIVATE -DDOCONLOC)
+    IF (USE_COARRAY)
+        TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY_CAF} PRIVATE -DDOCONLOC)
+        TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE_CAF} PRIVATE -DDOCONLOC)
+    ENDIF ()
 ELSE ()
     MESSAGE(STATUS "DO CONCURRENT does not support locality-spec")
 ENDIF (DOCONLOC_WORKS)
@@ -295,6 +320,10 @@ IF (QUADPREC)
     MESSAGE(STATUS "Quad precision real is supported")
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY} PRIVATE -DQUADPREC)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE} PRIVATE -DQUADPREC)
+    IF (USE_COARRAY)
+        TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY_CAF} PRIVATE -DQUADPREC)
+        TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE_CAF} PRIVATE -DQUADPREC)
+    ENDIF ()
 ELSE ()
     MESSAGE(STATUS "Quad precision real is not supported")
 ENDIF ()

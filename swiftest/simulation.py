@@ -16,6 +16,7 @@ import contextlib
 import datetime
 import os
 import shutil
+import tempfile
 import warnings
 from pathlib import Path
 from typing import Any, Literal, Union
@@ -24,8 +25,18 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import constants, init_cond, io, tool
+from . import constants, init_cond, io, legacy, tool
+from .arrow_data import (
+    HAS_ARROW_STACK,
+    SwiftestArrowStore,
+    SwiftestEncounterLog,
+    SwiftestLineage,
+    is_arrow_dataset_dir,
+    is_arrow_type,
+    write_arrow_init_cond,
+)
 from .data import SwiftestDataset
+from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
 
 FloatLike = float | int | np.number
 
@@ -58,7 +69,7 @@ class Simulation:
         clean: bool = False,
         dask: bool = False,
         codename: Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] = "symba",
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
         coarray: bool = False,
         verbose: bool = True,
         **kwargs: Any,
@@ -114,6 +125,14 @@ class Simulation:
             be ignored.
         dask : bool, default False
             If true, will use Dask to lazily load data (useful for very large datasets).
+        codename : {"Swiftest", "Swifter", "Swift"}, default "Swiftest"
+            Format of the simulation in `simdir`. When `read_param` is True and `simdir` holds a Swift or Swifter run,
+            the legacy format is detected automatically: its inputs (and, with `read_data`, its binary output) are
+            loaded without modifying `simdir`, ready for inspection or for :meth:`~swiftest.Simulation.convert`.
+            See also :meth:`~swiftest.Simulation.from_legacy`.
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons"}, optional
+            The integrator to use. Defaults to "symba" for new simulations; for an existing or legacy simulation it
+            defaults to the integrator recorded in (or inferred from) its files.
         coarray : bool, default False
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
             In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators can use
@@ -134,6 +153,10 @@ class Simulation:
         self._init_cond = SwiftestDataset()
         self._encounters = SwiftestDataset()
         self._collisions = SwiftestDataset()
+        self._arrow_store: SwiftestArrowStore | None = None
+        self._legacy_tempdir: tempfile.TemporaryDirectory[str] | None = None
+        self._legacy_param: dict[str, Any] | None = None
+        self._legacy_init_frame: legacy.LegacyFrame | None = None
         self._MU_name = "MU"
         self._DU_name = "DU"
         self._TU_name = "TU"
@@ -204,17 +227,21 @@ class Simulation:
         self.DU2M = constants.AU2M
         self.TU_name = "YR"
         self.TU2S = constants.YR2S
+        default_file_type = "ARROW"
+        default_in_file = "init_cond.swiftest"
+        default_out_file = "data.swiftest"
+        default_out_form = "XV"
         self.param = {
             "T0": 0.0,
             "TSTART": 0.0,
             "ISTEP_OUT": 1,
             "DUMP_CADENCE": 1,
-            "IN_TYPE": "NETCDF_DOUBLE",
-            "NC_IN": "init_cond.nc",
+            "IN_TYPE": default_file_type,
+            "NC_IN": default_in_file,
             "IN_FORM": "XV",
-            "OUT_TYPE": "NETCDF_DOUBLE",
-            "BIN_OUT": "data.nc",
-            "OUT_FORM": "XVEL",
+            "OUT_TYPE": default_file_type,
+            "BIN_OUT": default_out_file,
+            "OUT_FORM": default_out_form,
             "OUT_STAT": "REPLACE",
             "MU2KG": self.MU2KG,
             "DU2M": self.DU2M,
@@ -236,7 +263,7 @@ class Simulation:
             "BIG_DISCARD": False,
             "RHILL_PRESENT": False,
             "INTERACTION_LOOPS": "TRIANGULAR",
-            "ENCOUNTER_CHECK": "TRIANGULAR",
+            "ENCOUNTER_CHECK": "SORTSWEEP",
             "RESTART": False,
             "ENCOUNTER_SAVE": "NONE",
             "TIDES": False,
@@ -245,6 +272,11 @@ class Simulation:
         }
 
         self.codename = codename
+        self._codename_explicit = codename != "Swiftest"
+        # None means "not specified": SyMBA for new simulations, or whatever a legacy or existing run used
+        self._integrator_explicit = integrator is not None
+        if integrator is None:
+            integrator = "symba"
         self.integrator = integrator
         self.simdir = simdir
 
@@ -263,7 +295,23 @@ class Simulation:
         if clean and not read_param:
             self.clean(deep=True)
 
-        self.param_file = param_file
+        # Auto-detect legacy Swift or Swifter directories BEFORE param_file setter attempts to parse param.in
+        legacy_start_file = kwargs.pop("start_file", None)
+        legacy_units = kwargs.pop("units", None)
+        legacy_cb_name = kwargs.pop("cb_name", "Central Body")
+        legacy_cb_radius = kwargs.pop("cb_radius", None)
+        legacy_info: legacy.LegacyCodeInfo | None = None
+        if read_param and self.simdir.is_dir():
+            legacy_info = legacy.detect_legacy_code(self.simdir, param_file=param_file, start_file=legacy_start_file)
+            if not self._codename_explicit and legacy_info.codename in {"Swift", "Swifter"}:
+                self.codename = legacy_info.codename
+                if legacy_info.param_file is not None:
+                    param_file = legacy_info.param_file.name
+
+        if self.codename in {"Swift", "Swifter"}:
+            self._param_file = param_file
+        else:
+            self.param_file = param_file
 
         # Parameters are set in reverse priority order. First the defaults, then values from a pre-existing input file,
         # then using the arguments passed via **kwargs.
@@ -281,7 +329,22 @@ class Simulation:
         # If the file doesn't exist, flag it for now so we know to create it
 
         if read_param:
-            self.read_param(**kwargs)
+            if self.codename in {"Swift", "Swifter"}:
+                self._load_legacy_directory(
+                    legacy_info=legacy_info,
+                    read_data=read_data,
+                    units=legacy_units,
+                    cb_name=legacy_cb_name,
+                    cb_radius=legacy_cb_radius,
+                    integrator_override=integrator if self._integrator_explicit else None,
+                    gmtiny_override=kwargs.get("gmtiny"),
+                    MU2KG_override=kwargs.get("MU2KG"),
+                    DU2M_override=kwargs.get("DU2M"),
+                    TU2S_override=kwargs.get("TU2S"),
+                    verbose=verbose,
+                )
+            else:
+                self.read_param(**kwargs)
 
         # -----------------------------------------------------------------
         # Highest Priority: Values from arguments passed to Simulation()
@@ -293,25 +356,203 @@ class Simulation:
             self._ring = SwiftestDataset()
             self.param["RING_FILE"] = self.ring_file.name
 
-        # Read in an old simulation file if requested
-        if read_init_cond:
-            icpath = self.simdir / self.param["NC_IN"]
-            if icpath.exists():
-                self.read_init_cond(dask=dask)
+        # Read in an old simulation file if requested (legacy Swift/Swifter already loaded above)
+        if self.codename == "Swiftest":
+            if read_init_cond:
+                icpath = self.simdir / self.param["NC_IN"]
+                if icpath.exists():
+                    self.read_init_cond(dask=dask)
+
+            if read_data:
+                binpath = self.simdir / self.param["BIN_OUT"]
+                if binpath.exists():
+                    self.read_output_file(
+                        dask=dask,
+                        read_collisions=read_collisions,
+                        read_encounters=read_encounters,
+                    )
+            else:
+                if read_encounters:
+                    self.read_encounter_file(dask=dask, verbose=verbose)
+                if read_collisions:
+                    self.read_collision_file(dask=dask, verbose=verbose)
+        return
+
+    @classmethod
+    def from_legacy(
+        cls,
+        source_dir: os.PathLike | str,
+        output_dir: os.PathLike | str | None = None,
+        *,
+        codename: Literal["Swift", "Swifter"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
+        param_file: os.PathLike | str = "param.in",
+        start_file: os.PathLike | str | None = None,
+        gmtiny: float | None = None,
+        units: str | None = None,
+        MU2KG: float | None = None,
+        DU2M: float | None = None,
+        TU2S: float | None = None,
+        cb_name: str = "Central Body",
+        cb_radius: float | None = None,
+        convert_output: bool = True,
+        out_param_file: str = "param.in",
+        verbose: bool = True,
+        **kwargs: Any,
+    ) -> Simulation:
+        """
+        Convert a legacy Swift or Swifter simulation directory into a modern Swiftest Arrow IPC
+        simulation and return a ready-to-use :class:`Simulation` instance.
+
+        Parameters
+        ----------
+        source_dir : path-like or str
+            Directory containing legacy Swift or Swifter input (and optionally output) files.
+        output_dir : path-like or str, optional
+            Destination directory for converted Swiftest files. Defaults to ``source_dir``
+            (preserving the original legacy ``param.in`` by writing ``param.swiftest.in``).
+        codename : {"Swift", "Swifter"}, optional
+            Legacy code format; auto-detected when omitted.
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons"}, optional
+            Target Swiftest integrator; inferred from legacy flags when omitted.
+        param_file : path-like or str, default "param.in"
+            Legacy parameter filename inside ``source_dir``.
+        start_file : path-like or str, optional
+            Optional Swift start file (``start.in`` / ``swift.in``).
+        gmtiny : float, optional
+            Smallest self-gravitating ``G * mass`` for SyMBA runs.
+        units : str, optional
+            Unit system preset (``"MSun-AU-yr"``, ``"MSun-AU-day"``, ``"SI"``, ``"CGS"``).
+            Auto-inferred from central body ``G * M`` when omitted.
+        MU2KG, DU2M, TU2S : float, optional
+            Explicit SI unit scale overrides.
+        cb_name : str, default "Central Body"
+            Central body name.
+        cb_radius : float, optional
+            Central body physical radius in simulation distance units.
+        convert_output : bool, default True
+            Migrate existing legacy binary outputs (``bin.dat`` / ``mass.bin.dat``) into
+            ``data.swiftest`` (Arrow IPC) when present.
+        out_param_file : str, default "param.in"
+            Name of the converted Swiftest parameter file written into ``output_dir``.
+        verbose : bool, default True
+            Print conversion progress messages.
+        **kwargs : Any
+            Additional keyword arguments forwarded to :class:`Simulation`.
+
+        Returns
+        -------
+        Simulation
+            Native Swiftest ``Simulation`` pointing at ``output_dir`` with converted initial
+            conditions (and migrated output frames when present) loaded.
+        """
+        result = legacy.convert_legacy_simulation(
+            source_dir=source_dir,
+            output_dir=output_dir,
+            codename=codename,
+            integrator=integrator,
+            param_file=param_file,
+            start_file=start_file,
+            gmtiny=gmtiny,
+            units=units,
+            MU2KG=MU2KG,
+            DU2M=DU2M,
+            TU2S=TU2S,
+            cb_name=cb_name,
+            cb_radius=cb_radius,
+            convert_output=convert_output,
+            out_param_file=out_param_file,
+            verbose=verbose,
+        )
+        has_data = result.data_dir is not None and result.data_dir.is_dir()
+        return cls(
+            simdir=result.output_dir,
+            param_file=result.param_file.name,
+            codename="Swiftest",
+            integrator=result.integrator,  # type: ignore[arg-type]
+            read_param=True,
+            read_init_cond=True,
+            read_data=has_data,
+            verbose=verbose,
+            **kwargs,
+        )
+
+    def _load_legacy_directory(
+        self,
+        *,
+        legacy_info: legacy.LegacyCodeInfo | None = None,
+        read_data: bool = False,
+        units: str | None = None,
+        cb_name: str = "Central Body",
+        cb_radius: float | None = None,
+        integrator_override: str | None = None,
+        gmtiny_override: float | None = None,
+        MU2KG_override: float | None = None,
+        DU2M_override: float | None = None,
+        TU2S_override: float | None = None,
+        verbose: bool = True,
+    ) -> None:
+        """Load parameters, initial conditions, and optional binary outputs from a Swift or Swifter directory."""
+        if self.codename not in {"Swift", "Swifter"}:
+            raise ValueError(f"Legacy loading needs codename 'Swift' or 'Swifter', not {self.codename!r}")
+        eff_code: Literal["Swift", "Swifter"] = self.codename  # type: ignore[assignment]
+        pfile = self.simdir / self.param_file
+        if not pfile.is_file():
+            raise FileNotFoundError(f"Legacy parameter file {pfile} not found.")
+
+        start_file = legacy_info.start_file if legacy_info is not None else None
+        if eff_code == "Swift":
+            leg_param = legacy.read_swift_param(pfile, startfile=start_file, simdir=self.simdir, verbose=verbose)
+        else:
+            leg_param = legacy.read_swifter_param(pfile, verbose=verbose)
+
+        self._legacy_param = leg_param
+        init_frame, detected_rhill = legacy.load_legacy_initial_conditions(
+            self.simdir,
+            codename=eff_code,
+            legacy_param=leg_param,
+            cb_radius=cb_radius,
+        )
+        self._legacy_init_frame = init_frame
+
+        sw_param, eff_integrator, _ = legacy.build_swiftest_param_from_legacy(
+            eff_code,
+            leg_param,
+            cb_gmass=init_frame.cb_gmass,
+            integrator=integrator_override,
+            gmtiny=gmtiny_override,
+            units=units,
+            MU2KG=MU2KG_override,
+            DU2M=DU2M_override,
+            TU2S=TU2S_override,
+            rhill_present=detected_rhill,
+        )
+        self.integrator = eff_integrator
+        self.param = sw_param
+        self.MU2KG = sw_param["MU2KG"]
+        self.DU2M = sw_param["DU2M"]
+        self.TU2S = sw_param["TU2S"]
+
+        # Stage Arrow IPC init_cond (and migrated output if requested) in a private scratch directory
+        # so the source legacy directory is never modified until convert() is explicitly called.
+        if self._legacy_tempdir is not None:
+            self._legacy_tempdir.cleanup()
+        self._legacy_tempdir = tempfile.TemporaryDirectory(prefix="swiftest_legacy_")
+        stage_dir = Path(self._legacy_tempdir.name)
+        ic_dir = legacy.write_legacy_frames_to_arrow(
+            stage_dir / "init_cond.swiftest",
+            [init_frame],
+            param={**sw_param, "INTEGRATOR": eff_integrator},
+            migrated_from=eff_code.lower(),
+            cb_name=cb_name,
+            out_type="ARROW_DOUBLE",
+            out_form="XV",
+        )
+        with SwiftestArrowStore(ic_dir) as ic_store:
+            self.init_cond = ic_store.to_xarray(kind="data")
 
         if read_data:
-            binpath = self.simdir / self.param["BIN_OUT"]
-            if binpath.exists():
-                self.read_output_file(
-                    dask=dask,
-                    read_collisions=read_collisions,
-                    read_encounters=read_encounters,
-                )
-        else:
-            if read_encounters:
-                self.read_encounter_file(dask=dask, verbose=verbose)
-            if read_collisions:
-                self.read_collision_file(dask=dask, verbose=verbose)
+            self.read_output_file(verbose=verbose)
         return
 
     def _run_swiftest_driver(self, **kwargs: Any) -> None:
@@ -329,9 +570,6 @@ class Simulation:
                 display_style = "progress"
             else:
                 display_style = "quiet"
-
-        # Prevent NetCDF file locking
-        os.environ["HDF5_USE_FILE_LOCKING"] = "FALSE"
 
         # Set up signal handling to catch termination signals
         try:
@@ -390,6 +628,9 @@ class Simulation:
             print(
                 f"Running a {self.codename} {self.integrator} run from tstart={self.param['TSTART']} {self.TU_name} to tstop={self.param['TSTOP']} {self.TU_name}"
             )
+
+        # Release any open Arrow memory-mapped file handles before Fortran writes or truncates data.swiftest/
+        self._close_arrow_store()
 
         self._run_swiftest_driver(verbose=verbose)
         if verbose:
@@ -909,14 +1150,14 @@ class Simulation:
             * "FLAT" - Body-body interation pairs are flattened into a 1-D array.
 
             Parameter input file equivalent is `INTERACTION_LOOPS`
-        encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "TRIANGULAR"
-            *Swiftest Experimental feature*
-            Specifies which algorithm to use for checking whether bodies are in a close encounter state or not.
+        encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "SORTSWEEP"
+            Specifies which algorithm to use for checking whether bodies are in a close encounter state.
 
-            * "TRIANGULAR" - Upper-triangular double-loops.
-            * "SORTSWEEP" - A Sort-Sweep algorithm is used to reduce the population of potential close encounter bodies.
-              This algorithm is still in development, and does not necessarily speed up the encounter checking.
-              Use with caution.
+            * "TRIANGULAR" - Brute-force upper-triangular double-loops testing every pair.
+            * "SORTSWEEP" - Orbital-motion broad-phase that combines exact step-safe radial Sort & Sweep
+              (with inline 3D step-AABB filtering) for massive-body pairs and a two-tier Opik [q, Q]
+              Verlet-skin separation + radial sweep for planet-planetesimal and planet-test-particle pairs.
+              Produces results bit-for-bit identical to "TRIANGULAR" with zero false negatives.
 
             Parameter input file equivalent is `ENCOUNTER_CHECK`
         dask : bool, default False
@@ -1019,7 +1260,7 @@ class Simulation:
 
     def set_integrator(
         self,
-        codename: None | Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
+        codename: None | Literal["Swiftest", "Swifter", "Swift"] = None,
         integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,
@@ -1058,11 +1299,10 @@ class Simulation:
             self.codename = codename
             self.param["! VERSION"] = f"{self.codename} input file"
             update_list.append("codename")
-
-        if self.codename == "Swifter":
-            J2 = self.param.pop("J2", 0.0)
-            J4 = self.param.pop("J4", 0.0)
-            self.param = io.swiftest2swifter_param(self.param, J2, J4)
+            if self.codename == "Swifter":
+                J2 = self.param.pop("J2", 0.0)
+                J4 = self.param.pop("J4", 0.0)
+                self.param = io.swiftest2swifter_param(self.param, J2, J4)
 
         if integrator is not None:
             self.integrator = integrator
@@ -1230,14 +1470,14 @@ class Simulation:
             * "TRIANGULAR" : Upper-triangular double-loops .
             * "FLAT" : Body-body interation pairs are flattened into a 1-D array.
 
-        encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "TRIANGULAR"
-            *Swiftest Experimental feature*
-            Specifies which algorithm to use for checking whether bodies are in a close encounter state or not.
+        encounter_check_loops : {"TRIANGULAR","SORTSWEEP"}, default "SORTSWEEP"
+            Specifies which algorithm to use for checking whether bodies are in a close encounter state.
 
-            * "TRIANGULAR" : Upper-triangular double-loops.
-            * "SORTSWEEP" : A Sort-Sweep algorithm is used to reduce the population of potential close encounter bodies.
-              This algorithm is still in development, and does not necessarily speed up the encounter checking.
-              Use with caution.
+            * "TRIANGULAR" : Brute-force upper-triangular double-loops testing every pair.
+            * "SORTSWEEP" : Orbital-motion broad-phase combining exact step-safe radial Sort & Sweep
+              (with inline 3D step-AABB filtering) for massive-body pairs and a two-tier Opik [q, Q]
+              Verlet-skin separation + radial sweep for planet-planetesimal and planet-test-particle pairs.
+              Produces results bit-for-bit identical to "TRIANGULAR" with zero false negatives.
 
         coarray : bool, default False
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
@@ -1407,11 +1647,11 @@ class Simulation:
                     update_list.append("interaction_loops")
 
             if encounter_check_loops is not None:
-                valid_vals = ["TRIANGULAR", "SORTSWEEP"]
+                valid_vals = ["SORTSWEEP", "TRIANGULAR"]
                 encounter_check_loops = encounter_check_loops.upper()
                 if encounter_check_loops not in valid_vals:
                     if verbose:
-                        msg = f"{encounter_check_loops} is not a valid option for interaction loops."
+                        msg = f"{encounter_check_loops} is not a valid option for encounter check loops."
                         msg += f"\nMust be one of {valid_vals}"
                         warnings.warn(msg, stacklevel=2)
                     if "ENCOUNTER_CHECK" not in self.param:
@@ -1597,7 +1837,7 @@ class Simulation:
                 init_cond_file_type = self.param["IN_TYPE"]
             else:
                 if self.codename.title() == "Swiftest":
-                    init_cond_file_type = "NETCDF_DOUBLE"
+                    init_cond_file_type = "ARROW"
                 else:
                     init_cond_file_type = "ASCII"
 
@@ -1627,8 +1867,15 @@ class Simulation:
         else:
             self.param["IN_FORM"] = init_cond_format
 
-        valid_types = {"NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"}
-        if init_cond_file_type not in valid_types:
+        valid_types = {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}
+        if init_cond_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+            if not getattr(self, "_reading_legacy_param", False):
+                raise ValueError(
+                    f"init_cond_file_type='{init_cond_file_type}' has been retired in Swiftest. "
+                    "Use 'ARROW', 'ARROW_DOUBLE', 'ARROW_FLOAT', or 'ASCII' (or run `swiftest-migrate` to convert legacy .nc runs)."
+                )
+            self.param["IN_TYPE"] = init_cond_file_type
+        elif init_cond_file_type not in valid_types:
             if verbose:
                 warnings.warn(f"{init_cond_file_type} is not a valid input type", stacklevel=2)
         else:
@@ -1655,13 +1902,13 @@ class Simulation:
         else:
             if init_cond_file_name is None:
                 # No file names passed, so we will just use the default.
-                self.param["NC_IN"] = "init_cond.nc"
+                self.param["NC_IN"] = "init_cond.swiftest" if is_arrow_type(init_cond_file_type) else "init_cond.nc"
             elif type(init_cond_file_name) is dict:
-                # Oops, accidentally passed a dictionary instead of the expected single string or path-like for NetCDF
+                # Oops, accidentally passed a dictionary instead of the expected single string or path-like for NetCDF/Arrow
                 # input type.
                 if verbose:
                     warnings.warn(
-                        "Only a single input file is used for NetCDF files",
+                        "Only a single input file or dataset directory is used for NetCDF/Arrow files",
                         stacklevel=2,
                     )
             else:
@@ -1803,17 +2050,24 @@ class Simulation:
             return {}
 
         if self.codename == "Swiftest":
+            default_out = "ARROW"
             if output_file_type is None:
                 output_file_type = self.param.pop("OUT_TYPE", None)
                 if output_file_type is None:
-                    output_file_type = "NETCDF_DOUBLE"
-            elif output_file_type not in ["NETCDF_DOUBLE", "NETCDF_FLOAT"]:
+                    output_file_type = default_out
+            elif output_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+                if not getattr(self, "_reading_legacy_param", False):
+                    raise ValueError(
+                        f"output_file_type='{output_file_type}' has been retired in Swiftest. "
+                        "Use 'ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT' (or run `swiftest-migrate` to convert legacy .nc runs)."
+                    )
+            elif output_file_type not in ["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"]:
                 if verbose:
                     warnings.warn(
-                        f"{output_file_type} is not compatible with Swiftest. Setting to NETCDF_DOUBLE",
+                        f"{output_file_type} is not compatible with Swiftest. Setting to {default_out}",
                         stacklevel=2,
                     )
-                output_file_type = "NETCDF_DOUBLE"
+                output_file_type = default_out
         elif self.codename == "Swifter":
             if output_file_type is None:
                 output_file_type = self.param.pop("OUT_TYPE", None)
@@ -1841,7 +2095,9 @@ class Simulation:
 
         self.param["OUT_TYPE"] = output_file_type
         if output_file_name is None:
-            if output_file_type in ["NETCDF_DOUBLE", "NETCDF_FLOAT"]:
+            if is_arrow_type(output_file_type):
+                self.param["BIN_OUT"] = "data.swiftest"
+            elif output_file_type in ["NETCDF_DOUBLE", "NETCDF_FLOAT"]:
                 self.param["BIN_OUT"] = "data.nc"
             else:
                 self.param["BIN_OUT"] = "bin.dat"
@@ -2243,9 +2499,11 @@ class Simulation:
         Parameters
         ----------
         rmin : float
-            Minimum distance of the simulation (CHK_QMIN, CHK_RMIN, CHK_QMIN_RANGE[0])
+            Minimum distance of the simulation (CHK_RMIN). CHK_QMIN and CHK_QMIN_RANGE[0] follow it unless they have
+            been set to values of their own.
         rmax : float
-            Maximum distance of the simulation (CHK_RMAX, CHK_QMIN_RANGE[1])
+            Maximum distance of the simulation (CHK_RMAX). CHK_EJECT and CHK_QMIN_RANGE[1] follow it unless they
+            have been set to values of their own.
         qmin_coord : str, {"HELIO", "BARY"}
             coordinate frame to use for CHK_QMIN
         **kwargs : Any
@@ -2268,15 +2526,36 @@ class Simulation:
             CHK_QMIN_RANGE = [-1, -1]
         else:
             CHK_QMIN_RANGE = CHK_QMIN_RANGE.split(" ")
+
+        # CHK_QMIN and the lower CHK_QMIN_RANGE bound follow rmin, and CHK_EJECT and the upper bound follow rmax, but
+        # only while they still track them (unset, or equal to the previous rmin/rmax). A parameter file that sets
+        # them to their own values (e.g. one converted from Swift or Swifter) must keep those values when it is read.
+        def _tracks(value: Any, previous: Any, unset_below_zero: bool = False) -> bool:
+            if value is None:
+                return True
+            try:
+                v = float(value)
+            except (TypeError, ValueError):
+                return True
+            if unset_below_zero and v < 0.0:
+                return True
+            return previous is not None and np.isclose(v, float(previous), rtol=1e-12, atol=0.0)
+
         if rmin is not None:
-            self.param["CHK_QMIN"] = rmin
+            old_rmin = self.param.get("CHK_RMIN")
+            if _tracks(self.param.get("CHK_QMIN"), old_rmin):
+                self.param["CHK_QMIN"] = rmin
+            if _tracks(CHK_QMIN_RANGE[0], old_rmin, unset_below_zero=True):
+                CHK_QMIN_RANGE[0] = rmin
             self.param["CHK_RMIN"] = rmin
-            CHK_QMIN_RANGE[0] = rmin
             update_list.append("rmin")
         if rmax is not None:
+            old_rmax = self.param.get("CHK_RMAX")
+            if _tracks(self.param.get("CHK_EJECT"), old_rmax):
+                self.param["CHK_EJECT"] = rmax
+            if _tracks(CHK_QMIN_RANGE[1], old_rmax, unset_below_zero=True):
+                CHK_QMIN_RANGE[1] = rmax
             self.param["CHK_RMAX"] = rmax
-            self.param["CHK_EJECT"] = rmax
-            CHK_QMIN_RANGE[1] = rmax
             update_list.append("rmax")
         if qmin_coord is not None:
             valid_qmin_coord = ["HELIO", "BARY"]
@@ -2561,7 +2840,7 @@ class Simulation:
             align_to_central_body_rotation and cbname not in dsnew["name"]
         ):  # If a new central body is being added, then the rotation occurs after the two datasets are merged
             rot = init_cond.get_solar_system_body_mass_rotation(cbname, ephemerides_start_date=date, verbose=verbose)["rot"]
-            if rot is not None:
+            if rot is not None and not np.isnan(rot).any():
                 rot *= self.param["TU2S"]
                 dsnew = dsnew.rotate(pole=rot)
 
@@ -2640,6 +2919,44 @@ class Simulation:
 
         return tuple(arg_vals)
 
+    @staticmethod
+    def _f2capm(e: npt.NDArray[np.float64], f: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        """Convert true anomaly ``f`` (degrees) and eccentricity ``e`` to mean anomaly ``capm`` (degrees)."""
+        tiny = 4.0e-15
+        e_arr = np.asarray(e, dtype=np.float64)
+        f_rad = np.deg2rad(np.asarray(f, dtype=np.float64))
+        capm_rad = np.empty_like(f_rad, dtype=np.float64)
+
+        for idx in np.ndindex(f_rad.shape):
+            ei = float(e_arr[idx])
+            fi = float(f_rad[idx])
+            if ei < 0.0:
+                ei = 0.0
+            if abs(ei - 1.0) <= tiny:
+                # Parabolic orbit (Barker's equation): wrap f into (-pi, pi)
+                f_wrap = (fi + np.pi) % (2.0 * np.pi) - np.pi
+                if abs(abs(f_wrap) - np.pi) <= tiny:
+                    raise ValueError("True anomaly f = 180 deg is undefined for a parabolic orbit (e = 1).")
+                t = np.tan(0.5 * f_wrap)
+                capm_rad[idx] = t * (1.0 + t * t / 3.0)
+            elif ei < 1.0:
+                # Elliptic orbit
+                cape = np.arctan2(np.sqrt(1.0 - ei * ei) * np.sin(fi), ei + np.cos(fi))
+                if cape < 0.0:
+                    cape += 2.0 * np.pi
+                capm_rad[idx] = cape - ei * np.sin(cape)
+            else:
+                # Hyperbolic orbit: require 1 + e * cos(f) > 0 (within asymptotes)
+                if 1.0 + ei * np.cos(fi) <= tiny:
+                    raise ValueError(
+                        f"True anomaly f={np.rad2deg(fi):.6g} deg is outside the asymptote bounds for hyperbolic orbit (e={ei})."
+                    )
+                tanh_capf = np.sqrt(ei * ei - 1.0) * np.sin(fi) / (ei + np.cos(fi))
+                capf = np.arctanh(tanh_capf)
+                capm_rad[idx] = ei * np.sinh(capf) - capf
+
+        return np.rad2deg(capm_rad)
+
     def _validate_body_arguments(
         self,
         name: str | list[str] | npt.NDArray[np.str_] | None = None,
@@ -2650,6 +2967,7 @@ class Simulation:
         capom: float | list[float] | npt.NDArray[np.float_] | None = None,
         omega: float | list[float] | npt.NDArray[np.float_] | None = None,
         capm: float | list[float] | npt.NDArray[np.float_] | None = None,
+        f: float | list[float] | npt.NDArray[np.float_] | None = None,
         rh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         vh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         mass: float | list[float] | npt.NDArray[np.float_] | None = None,
@@ -2690,7 +3008,9 @@ class Simulation:
         omega : float or array-like of float, optional
             argument of periapsis for param['IN_FORM'] == "EL"
         capm : float or array-like of float, optional
-            mean anomaly for param['IN_FORM'] == "EL"
+            mean anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``f``)
+        f : float or array-like of float, optional
+            true anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``capm``)
         rh : (n,3) array-like of float, optional
             Position vector array.
         vh : (n,3) array-like of float, optional
@@ -2755,8 +3075,8 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=t)
-                except e:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from e
+                except Exception as exc:
+                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
 
             if n is None:
                 return val, len(val)
@@ -2771,8 +3091,8 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=np.float64)
-                except e:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from e
+                except Exception as exc:
+                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
                 if n is None:
                     ndims = len(val.shape)
                     if ndims > 2 or ndims == 0:
@@ -2805,8 +3125,8 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=np.float64)
-                except e:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from e
+                except Exception as exc:
+                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
                 ndims = len(val.shape)
                 if ndims != 3 or val.shape[0] != 2 or val.shape[1] != val.shape[2]:
                     raise ValueError(f"C_lm is an incorrect shape. Expected (2, l_max + 1, l_max + 1). got {val.shape} instead.")
@@ -2821,6 +3141,7 @@ class Simulation:
         capom, nbodies = input_to_array(capom, "f", nbodies)
         omega, nbodies = input_to_array(omega, "f", nbodies)
         capm, nbodies = input_to_array(capm, "f", nbodies)
+        f, nbodies = input_to_array(f, "f", nbodies)
         mass, nbodies = input_to_array(mass, "f", nbodies)
         Gmass, nbodies = input_to_array(Gmass, "f", nbodies)
         rhill, nbodies = input_to_array(rhill, "f", nbodies)
@@ -2846,8 +3167,17 @@ class Simulation:
         if mass is not None and Gmass is not None:
             raise ValueError("Cannot use mass and Gmass inputs simultaneously!")
 
+        if capm is not None and f is not None:
+            raise ValueError("Only one of mean anomaly (capm) or true anomaly (f) may be passed, but not both.")
+
         if (rh is not None or vh is not None) and (
-            a is not None or e is not None or inc is not None or capom is not None or omega is not None or capm is not None
+            a is not None
+            or e is not None
+            or inc is not None
+            or capom is not None
+            or omega is not None
+            or capm is not None
+            or f is not None
         ):
             raise ValueError("Only cartesian values or orbital elements may be passed, but not both.")
 
@@ -2870,6 +3200,7 @@ class Simulation:
         capom: float | list[float] | npt.NDArray[np.float_] | None = None,
         omega: float | list[float] | npt.NDArray[np.float_] | None = None,
         capm: float | list[float] | npt.NDArray[np.float_] | None = None,
+        f: float | list[float] | npt.NDArray[np.float_] | None = None,
         rh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         vh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         mass: float | list[float] | npt.NDArray[np.float_] | None = None,
@@ -2913,7 +3244,9 @@ class Simulation:
         omega : float or array-like of float, optional
             argument of periapsis for param['IN_FORM'] == "EL"
         capm : float or array-like of float, optional
-            mean anomaly for param['IN_FORM'] == "EL"
+            mean anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``f``)
+        f : float or array-like of float, optional
+            true anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``capm``)
         rh : (n,3) array-like of float, optional
             Position vector array.
         vh : (n,3) array-like of float, optional
@@ -2974,6 +3307,7 @@ class Simulation:
         capom = arguments["capom"]
         omega = arguments["omega"]
         capm = arguments["capm"]
+        f = arguments["f"]
         rh = arguments["rh"]
         vh = arguments["vh"]
         mass = arguments["mass"]
@@ -3010,7 +3344,9 @@ class Simulation:
                 capom = np.zeros_like(a)
             if omega is None:
                 omega = np.zeros_like(a)
-            if capm is None:
+            if f is not None:
+                capm = self._f2capm(e, f)
+            elif capm is None:
                 capm = np.zeros_like(a)
 
         if Gmass is not None:
@@ -3178,8 +3514,8 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=t)
-                except e:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from e
+                except Exception as exc:
+                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
 
             if n is None:
                 return val, len(val)
@@ -3271,7 +3607,6 @@ class Simulation:
 
         # check for additional variable inputs
         if self.param["YARKOVSKY_SCHACH"]:
-
             if albedo is None:
                 raise ValueError("Yarkovsky effect modeling requires albedo value for the ring")
             if emissivity is None:
@@ -3321,9 +3656,9 @@ class Simulation:
 
         if not isinstance(dsnew, SwiftestDataset):
             dsnew = SwiftestDataset(dsnew)
-        if self.param["OUT_TYPE"] == "NETCDF_DOUBLE":
+        if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
-        elif self.param["OUT_TYPE"] == "NETCDF_FLOAT":
+        elif self.param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
             dsnew = io.fix_types(dsnew, ftype=np.float32)
 
         self.ring = dsnew
@@ -3341,7 +3676,6 @@ class Simulation:
         # Based on Ferich, et al, 2022 (https://iopscience.iop.org/article/10.3847/1538-4365/ac8d60)
         # Veras, et al, 2015 (https://academic.oup.com/mnras/article/451/3/2814/1180328)
 
-        Y_dir = np.zeros((nbins, 3, 3))
         lag_angle_constants = 0.5 * (constants.SB_SIGMA / np.pi**5) ** (0.25) * (constants.L_SUN) ** (0.75) * np.sqrt(2.0 * np.pi)
         rmag = np.array(rmag) * self.param["DU2M"]
         mu = self.data.isel(name=0, time=0).Gmass.values * self.param["DU2M"] ** 3 / self.param["TU2S"] ** 2
@@ -3367,7 +3701,7 @@ class Simulation:
     def calc_planet_shadow_width(self, r, obliquity):
         # Calculate the angular width of the planetary shadow at each radius for a given obliquity
         # average the sin(delta/2) over a revolution of the planet around the Sun
-        
+
         radius = self.data.isel(name=0, time=0).radius.values
         r = np.array(r)
 
@@ -3400,20 +3734,20 @@ class Simulation:
         # scale the <sin(delta/2)> for distance ranges where the shadow is not present at higher angular tilts
         f_threshold = np.arccos(np.arcsin(radius / r) / obliquity)
 
-        # analytically scaling is (pi/2 - f_threshold) / (pi/2). 
+        # analytically scaling is (pi/2 - f_threshold) / (pi/2).
         # Tests of averaged cumulative torque vs averaged torque over 1 orbit shows that an additional factor of pi/2 is needed to match the cumulative torque.
         # a factor of 3/2 shows similar agreement but pi/2 is exact.
         # => final scaling = (pi/2 - f_threshold) / (pi/2) * (pi/2) = (pi/2 - f_threshold)
         # Unsure why this empirical factor is pi / 2. Likely a factor arising from the integration variable change.
 
-        scaling = (np.pi / 2.0 - f_threshold) #/ (np.pi / 2) * (np.pi / 2) 
+        scaling = np.pi / 2.0 - f_threshold  # / (np.pi / 2) * (np.pi / 2)
         scaling[np.isnan(scaling)] = 1.0
-        sin_delta_over_2_avg = scaling * sin_delta_over_2_avg 
+        sin_delta_over_2_avg = scaling * sin_delta_over_2_avg
 
         delta_over_2 = np.arcsin(sin_delta_over_2_avg)
         delta_over_2 = np.where(r == radius, np.pi / 2.0, delta_over_2)
         delta_over_2[np.isnan(delta_over_2)] = 0.0
-        
+
         return np.rad2deg(2.0 * delta_over_2)
 
     def _vec2xr(
@@ -3469,7 +3803,9 @@ class Simulation:
         omega : float or array-like of float, optional
             argument of periapsis for param['IN_FORM'] == "EL"
         capm : float or array-like of float, optional
-            mean anomaly for param['IN_FORM'] == "EL"
+            mean anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``f``)
+        f : float or array-like of float, optional
+            true anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``capm``)
         rh : (n,3) array-like of float, optional
             Position vector array.
         vh : (n,3) array-like of float, optional
@@ -3695,11 +4031,10 @@ class Simulation:
             ds["id"].loc[{"name": new_bigname}] = 0
             # Ensure we don't have a gap:
             ds["id"] = xr.where(ds["id"] > oldid, ds["id"] - 1, ds["id"])
-        elif new_bigname is not None:
-            if new_Gmass > old_Gmass:
-                oldid = ds["id"].sel(name=new_bigname).values[()]
-                ds["id"].loc[{"name": new_bigname}] = 0
-                self.data["id"].loc[{"name": old_bigname}] = oldid
+        elif new_bigname is not None and new_Gmass > old_Gmass:
+            oldid = ds["id"].sel(name=new_bigname).values[()]
+            ds["id"].loc[{"name": new_bigname}] = 0
+            self.data["id"].loc[{"name": old_bigname}] = oldid
 
         return SwiftestDataset(ds)
 
@@ -3821,14 +4156,19 @@ class Simulation:
             if len(invalid_names) > 0:
                 warnings.warn(f"{invalid_names} not found in the Dataset. remove_body is ignoring these names.", stacklevel=2)
         else:
-            if type(id) is int or type(id) is name:
-                id = [id]
-            invalid_ids = ", ".join([f"{i}" for i in id if i not in self.data.id.values])
+            if isinstance(id, (int, np.integer)):
+                id = [int(id)]
+            else:
+                id = [int(i) for i in id]
+            existing_ids = self.data.id.values.tolist()
+            existing_names = self.data.name.values.tolist()
+            id_to_name = dict(zip(existing_ids, existing_names, strict=True))
+            invalid_ids = ", ".join([f"{i}" for i in id if i not in id_to_name])
             if len(invalid_ids) > 0:
                 warnings.warn(
-                    f"id number(s) {invalid_ids} not found in the Dataset. remove_body is ignoring these ids.", stacklevel=2
+                    f"id number(s) {invalid_ids} not found in the Dataset. Ignoring these ids.", stacklevel=2
                 )
-            name = self.data.name.where(self.data.id == id, drop=True).values.tolist()
+            name = [id_to_name[i] for i in id if i in id_to_name]
 
         return name
 
@@ -3873,12 +4213,14 @@ class Simulation:
         self,
         name: str | list[str] | npt.NDArray[np.str_] | None = None,
         id: int | list[int] | npt.NDArray[np.int_] | None = None,
+        new_id: int | list[int] | npt.NDArray[np.int_] | None = None,
         a: float | list[float] | npt.NDArray[np.float_] | None = None,
         e: float | list[float] | npt.NDArray[np.float_] | None = None,
         inc: float | list[float] | npt.NDArray[np.float_] | None = None,
         capom: float | list[float] | npt.NDArray[np.float_] | None = None,
         omega: float | list[float] | npt.NDArray[np.float_] | None = None,
         capm: float | list[float] | npt.NDArray[np.float_] | None = None,
+        f: float | list[float] | npt.NDArray[np.float_] | None = None,
         rh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         vh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
         mass: float | list[float] | npt.NDArray[np.float_] | None = None,
@@ -3923,7 +4265,9 @@ class Simulation:
         omega : float or array-like of float, optional
             argument of periapsis for param['IN_FORM'] == "EL"
         capm : float or array-like of float, optional
-            mean anomaly for param['IN_FORM'] == "EL"
+            mean anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``f``)
+        f : float or array-like of float, optional
+            true anomaly in degrees for param['IN_FORM'] == "EL" (mutually exclusive with ``capm``)
         rh : (n,3) array-like of float, optional
             Position vector array.
         vh : (n,3) array-like of float, optional
@@ -3978,16 +4322,64 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        raw_new_id = arguments.pop("new_id")
         arguments = self._validate_body_arguments(**arguments)
         name = arguments["name"]
         id = arguments["id"]
-        modnames = self._get_valid_body_list(name=name, id=id)
+
+        # If both name and id are supplied without new_id, treat name as the selector and id as the new id value(s).
+        if name is not None and id is not None and raw_new_id is None:
+            new_id_arr = np.asarray(id, dtype=np.int64)
+            selector_id = None
+        else:
+            selector_id = id
+            if raw_new_id is not None:
+                new_id_arr = np.atleast_1d(np.asarray(raw_new_id, dtype=np.int64))
+            else:
+                new_id_arr = None
+
+        modnames = self._get_valid_body_list(name=name, id=selector_id)
         if modnames is None or len(modnames) == 0:
             return
         name_str = ", ".join(modnames)
         if verbose:
             print(f"Modifying bodies: {name_str}")
         dsnew = self.data.sel(name=modnames).isel(time=[framenum])
+
+        if new_id_arr is not None:
+            if len(new_id_arr) != len(modnames):
+                raise ValueError(f"Length of new_id ({len(new_id_arr)}) must match number of bodies being modified ({len(modnames)}).")
+            if np.any(new_id_arr < 0):
+                raise ValueError("Body id values must be non-negative integers.")
+            if len(np.unique(new_id_arr)) != len(new_id_arr):
+                raise ValueError("Duplicate id values are not allowed in modify_body.")
+
+            cb_names = set()
+            if "particle_type" in self.data:
+                pt0 = self.data["particle_type"].isel(time=0) if "time" in self.data["particle_type"].dims else self.data["particle_type"]
+                cb_names = set(self.data["name"].where(pt0 == CB_TYPE_NAME, drop=True).values.tolist())
+            for bname, nid in zip(modnames, new_id_arr.tolist(), strict=True):
+                if bname in cb_names and nid != 0:
+                    raise ValueError(f"Cannot change the central body '{bname}' id away from 0.")
+                if bname not in cb_names and nid == 0:
+                    raise ValueError(f"Cannot assign id=0 to non-central body '{bname}'.")
+
+            modname_set = set(modnames)
+            unchanged_ids = {
+                int(existing_id)
+                for existing_name, existing_id in zip(self.data.name.values.tolist(), self.data.id.values.tolist(), strict=True)
+                if existing_name not in modname_set
+            }
+            collisions = sorted(set(new_id_arr.tolist()) & unchanged_ids)
+            if collisions:
+                raise ValueError(f"Cannot assign id(s) {collisions}: already in use by other bodies in the simulation.")
+
+        arguments["name"] = np.array(modnames)
+        arguments["id"] = new_id_arr
+
+        if arguments["f"] is not None:
+            e_eff = arguments["e"] if arguments["e"] is not None else dsnew["e"].isel(time=0).values
+            arguments["capm"] = self._f2capm(e_eff, arguments["f"])
 
         if self.param["YARKOVSKY"]:  # ADD FLAG TO NOT BE RAISED FOR CENTRAL BODY/SUN
             if arguments["albedo"] is None:
@@ -4037,7 +4429,7 @@ class Simulation:
 
         if any(arguments[var] is not None for var in ["rh", "vh"]):
             dsnew = dsnew.xv2el(GMcb)
-        if any(arguments[var] is not None for var in ["a", "e", "inc", "capom", "omega", "capm"]):
+        if any(arguments[var] is not None for var in ["a", "e", "inc", "capom", "omega", "capm", "f"]):
             dsnew = dsnew.el2xv(GMcb)
         if any(arguments[var] is not None for var in ["mass", "Gmass"]):
             dsnew = dsnew.xv2el(GMcb)
@@ -4121,19 +4513,20 @@ class Simulation:
             # If `name` is not a coord in either dataset, fall back to a safe outer-merge.
             self.data = xr.merge([self.data, dsnew], compat="no_conflicts", join="outer")
 
+        cb_in_dsnew = "particle_type" in dsnew and constants.CB_TYPE_NAME in dsnew["particle_type"]
         if not isinstance(self.data, SwiftestDataset):
             self.data = SwiftestDataset(self.data)
 
-        self._set_central_body(align_to_central_body_rotation, verbose=verbose)
+        self._set_central_body(align_to_central_body_rotation, cb_in_dsnew=cb_in_dsnew, verbose=verbose)
         dsnew = self._get_nvals(dsnew)
         self.data = self._get_nvals(self.data)
         self.data = self.data.sortby("id")
         self.data = io.reorder_dims(self.data)
 
-        if self.param["OUT_TYPE"] == "NETCDF_DOUBLE":
+        if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
             self.data = io.fix_types(self.data, ftype=np.float64)
-        elif self.param["OUT_TYPE"] == "NETCDF_FLOAT":
+        elif self.param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
             dsnew = io.fix_types(dsnew, ftype=np.float32)
             self.data = io.fix_types(self.data, ftype=np.float32)
 
@@ -4185,7 +4578,13 @@ class Simulation:
 
         # Set all the Simulation parameters based on values retrieved from the parameter file
         kwargs = {self._param_to_argument[key]: value for key, value in self.param.items() if key in self._param_to_argument}
-        self.set_parameter(**kwargs)
+        if "restart" in kwargs and isinstance(kwargs["restart"], str):
+            kwargs["restart"] = kwargs["restart"].strip().upper() == "APPEND"
+        self._reading_legacy_param = True
+        try:
+            self.set_parameter(**kwargs)
+        finally:
+            self._reading_legacy_param = False
 
         return
 
@@ -4253,7 +4652,12 @@ class Simulation:
             init_cond_file_type = self.param["IN_TYPE"]
         if init_cond_format is None:
             init_cond_format = self.param["IN_FORM"]
-        if "NETCDF" in init_cond_file_type:
+        if is_arrow_type(init_cond_file_type) or is_arrow_dataset_dir(init_cond_file):
+            with SwiftestArrowStore(init_cond_file) as store:
+                self.init_cond = store.to_xarray(kind="data")
+                if self.integrator == "ringmoons" and store.ring is not None:
+                    self.ring = store.ring
+        elif "NETCDF" in init_cond_file_type:
             param_tmp = self.param.copy()
             param_tmp["BIN_OUT"] = init_cond_file
             param_tmp["IN_TYPE"] = init_cond_file_type
@@ -4329,78 +4733,84 @@ class Simulation:
 
     def convert(
         self,
-        param_file: str,
+        param_file: str = "param.in",
         newcodename: str = "Swiftest",
         plname: str = "pl.swiftest.in",
         tpname: str = "tp.swiftest.in",
         cbname: str = "cb.swiftest.in",
         conversion_questions: dict | None = None,
         dask: bool = False,
+        output_dir: os.PathLike | str | None = None,
+        convert_output: bool = True,
         **kwargs: Any,
-    ) -> SwiftestDataset:
+    ) -> dict[str, Any]:
         """
-        Converts simulation input files from one format to another (Swift, Swifter, or Swiftest).
+        Converts simulation input files (and optionally binary outputs) from Swift or Swifter into Swiftest.
 
-        Parameters
-        ----------
-        param_file : string
-            File name of the input parameter file
-        newcodename : string
-            Name of the desired format (Swift/Swifter/Swiftest)
-        plname : string
-            File name of the massive body input file
-        tpname : string
-            File name of the test particle input file
-        cbname : string
-            File name of the central body input file
-        conversion_questions : dictronary
-            Dictionary of additional parameters required to convert between formats
-        dask : bool, default False
-            Use Dask to lazily load data (useful for very large datasets)
-
-        Returns
-        -------
-        oldparam : Dict
-            The old parameter configuration.
+        When converting to ``"Swiftest"``, migrates inputs into Arrow IPC (``init_cond.swiftest``),
+        migrates any existing binary output into ``data.swiftest`` when ``convert_output=True``,
+        writes the Swiftest ``param.in``, and switches this ``Simulation`` instance to ``codename="Swiftest"``
+        so it is immediately ready to inspect or run.
         """
+        verbose = kwargs.pop("verbose", self.verbose)
         if conversion_questions is None:
             conversion_questions = {}
-        oldparam = self.param
+        oldparam = self.param.copy()
         if self.codename == newcodename:
             warnings.warn(
                 f"This parameter configuration is already in {newcodename} format",
                 stacklevel=2,
             )
             return oldparam
-        if newcodename != "Swift" and newcodename != "Swifter" and newcodename != "Swiftest":
+        if newcodename not in {"Swift", "Swifter", "Swiftest"}:
             warnings.warn(
                 f'{newcodename} is an invalid code type. Valid options are "Swiftest", "Swifter", or "Swift".',
                 stacklevel=2,
             )
             return oldparam
-        goodconversion = True
-        if self.codename == "Swifter":
-            if newcodename == "Swiftest":
-                self.param = io.swifter2swiftest(self.param, plname, tpname, cbname, conversion_questions)
-            else:
-                goodconversion = False
-        elif self.codename == "Swift":
-            if newcodename == "Swifter":
-                self.param = io.swift2swifter(self.param, plname, tpname, conversion_questions)
-            elif newcodename == "Swiftest":
-                self.param = io.swift2swiftest(self.param, plname, tpname, cbname, conversion_questions)
-            else:
-                goodconversion = False
-        else:
-            goodconversion = False
 
-        if goodconversion:
-            self.write_param(param_file)
-        else:
-            warnings.warn(
-                f"Conversion from {self.codename} to {newcodename} is not supported.",
-                stacklevel=2,
+        if self.codename in {"Swift", "Swifter"} and newcodename == "Swiftest":
+            result = legacy.convert_legacy_simulation(
+                source_dir=self.simdir,
+                output_dir=output_dir if output_dir is not None else self.simdir,
+                codename=self.codename,  # type: ignore[arg-type]
+                integrator=kwargs.pop("integrator", self.integrator),
+                param_file=self.param_file,
+                gmtiny=kwargs.pop("gmtiny", self.param.get("GMTINY")),
+                units=kwargs.pop("units", conversion_questions.get("UNITS")),
+                MU2KG=kwargs.pop("MU2KG", conversion_questions.get("MU2KG")),
+                DU2M=kwargs.pop("DU2M", conversion_questions.get("DU2M")),
+                TU2S=kwargs.pop("TU2S", conversion_questions.get("TU2S")),
+                cb_name=kwargs.pop("cb_name", conversion_questions.get("CNAME", "Central Body")),
+                cb_radius=kwargs.pop("cb_radius", conversion_questions.get("CBRAD")),
+                convert_output=convert_output,
+                out_param_file=param_file,
+                verbose=verbose,
             )
+            self.codename = "Swiftest"
+            self.integrator = result.integrator
+            self.simdir = result.output_dir
+            self.param_file = result.param_file.name
+            self.param = result.param
+            self.MU2KG = result.param["MU2KG"]
+            self.DU2M = result.param["DU2M"]
+            self.TU2S = result.param["TU2S"]
+            self.read_init_cond(dask=dask, verbose=verbose)
+            if result.data_dir is not None and result.data_dir.is_dir():
+                self.read_output_file(dask=dask, verbose=verbose)
+            return oldparam
+
+        if self.codename == "Swift" and newcodename == "Swifter":
+            leg_param = self._legacy_param if self._legacy_param is not None else self.param
+            self.param = io.swift2swifter(leg_param, plname, tpname, conversion_questions, simdir=self.simdir)
+            self.codename = "Swifter"
+            self.write_param(codename="Swifter", param_file=param_file, verbose=verbose)
+            return oldparam
+
+        warnings.warn(
+            f"Conversion from {self.codename} to {newcodename} is not supported.",
+            stacklevel=2,
+        )
         return oldparam
 
     def read_output_file(
@@ -4435,7 +4845,46 @@ class Simulation:
         param_tmp["BIN_OUT"] = self.simdir / self.param["BIN_OUT"]
         datafilefound = param_tmp["BIN_OUT"].exists()
         if self.codename == "Swiftest":
+            is_arrow_out = datafilefound and (
+                is_arrow_type(self.param.get("OUT_TYPE")) or is_arrow_dataset_dir(param_tmp["BIN_OUT"])
+            )
+            if is_arrow_out:
+                self._close_arrow_store()
+                self._arrow_store = SwiftestArrowStore(param_tmp["BIN_OUT"])
+                if not getattr(self, "_integrator_explicit", True):
+                    meta_integ = str(self._arrow_store.metadata.get("integrator", "")).strip().lower()
+                    if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons"}:
+                        self.integrator = meta_integ
+                self._data = SwiftestDataset()
+                self._collisions = SwiftestDataset()
+                self._encounters = SwiftestDataset()
+                if read_init_cond:
+                    try:
+                        self.read_init_cond(dask=dask, verbose=verbose)
+                    except Exception as e:
+                        if verbose:
+                            warnings.warn(
+                                f"{e} No initial conditions file found. Generating from the first time step of the output file.",
+                                stacklevel=2,
+                            )
+                        self.init_cond = self.data.isel(time=[0]).copy(deep=True)
+                        self._scrub_init_cond()
+                if self._arrow_store.ring is not None:
+                    self._ring = self._arrow_store.ring
+                if verbose:
+                    print("Finished reading Swiftest dataset files.")
+                return
+
             if datafilefound:
+                self._close_arrow_store()
+                if HAS_ARROW_STACK and str(self.param.get("OUT_TYPE", "")).upper() in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+                    warnings.warn(
+                        f"Legacy NetCDF4 output detected in '{self.simdir}' ({param_tmp['BIN_OUT'].name}). "
+                        "Call sim.migrate(), swiftest.migrate_simulation(simdir), or run "
+                        f"`swiftest-migrate {self.simdir}` to convert to the Swiftest Arrow IPC format.",
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
                 self.data = io.swiftest2xr(param_tmp, verbose=verbose, dask=dask)
                 if verbose:
                     print("Swiftest simulation data stored as xarray Dataset .data")
@@ -4464,16 +4913,49 @@ class Simulation:
             if verbose:
                 print("Finished reading Swiftest dataset files.")
 
-        elif self.codename == "Swifter":
-            if datafilefound:
-                self.data = io.swifter2xr(param_tmp, verbose=verbose)
+        elif self.codename in {"Swifter", "Swift"}:
+            leg_param = self._legacy_param
+            init_frame = self._legacy_init_frame
+            if leg_param is None or init_frame is None:
+                pfile = self.simdir / self.param_file
+                if self.codename == "Swift":
+                    leg_param = legacy.read_swift_param(pfile, simdir=self.simdir, verbose=verbose)
+                else:
+                    leg_param = legacy.read_swifter_param(pfile, verbose=verbose)
+                init_frame, _ = legacy.load_legacy_initial_conditions(
+                    self.simdir,
+                    codename=self.codename,  # type: ignore[arg-type]
+                    legacy_param=leg_param,
+                )
+                self._legacy_param = leg_param
+                self._legacy_init_frame = init_frame
+
+            out_frames = legacy.load_legacy_output_frames(
+                self.simdir,
+                codename=self.codename,  # type: ignore[arg-type]
+                legacy_param=leg_param,
+                init_frame=init_frame,
+            )
+            if out_frames:
+                if self._legacy_tempdir is None:
+                    self._legacy_tempdir = tempfile.TemporaryDirectory(prefix="swiftest_legacy_")
+                stage_data_dir = Path(self._legacy_tempdir.name) / "data.swiftest"
+                legacy.write_legacy_frames_to_arrow(
+                    stage_data_dir,
+                    out_frames,
+                    param={**self.param, "INTEGRATOR": self.integrator},
+                    migrated_from=self.codename.lower(),
+                    out_type="ARROW_DOUBLE",
+                    out_form="XV",
+                )
+                self._close_arrow_store()
+                self._arrow_store = SwiftestArrowStore(stage_data_dir)
+                self._data = SwiftestDataset()
                 if verbose:
-                    print("Swifter simulation data stored as SwiftestDataset .data")
+                    print(f"Loaded {len(out_frames)} {self.codename} output frames into Swiftest Arrow IPC store.")
             elif verbose:
-                print(f"Output file {param_tmp['BIN_OUT']} not found.")
-        elif self.codename == "Swift":
-            if verbose:
-                warnings.warn("Reading Swift simulation data is not implemented yet", stacklevel=2)
+                bin_key = "BINARY_OUTPUTFILE" if self.codename == "Swift" else "BIN_OUT"
+                print(f"Output file {self.simdir / str(leg_param.get(bin_key, 'bin.dat'))} not found.")
         else:
             if verbose:
                 warnings.warn(
@@ -4505,15 +4987,10 @@ class Simulation:
         if verbose:
             print("Reading encounter history file as .encounters")
 
-        if dask:
-            ds = xr.open_dataset(enc_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, chunks={"time": "auto"})
-            enc_close = ds._close
+        io._require_legacy_netcdf4(f"Reading legacy encounter file '{enc_file}'")
+        with xr.open_dataset(enc_file, engine="netcdf4", mask_and_scale=False) as ds:
+            ds.load()
             self.encounters = io.process_netcdf_input(ds, self.param)
-        else:
-            enc_close = None
-            with xr.open_dataset(enc_file, mask_and_scale=False) as ds:
-                ds.load()
-                self.encounters = io.process_netcdf_input(ds, self.param)
 
         # Remove any overlapping time values
         tgood, tid = np.unique(self.encounters.time, return_index=True)
@@ -4521,8 +4998,6 @@ class Simulation:
         # Remove any NaN values
         tgood = self.encounters.time.where(~np.isnan(self.encounters.time), drop=True).values
         self.encounters = self.encounters.sel(time=tgood)
-        if enc_close is not None:
-            self.encounters.set_close(enc_close)
 
         return
 
@@ -4551,13 +5026,10 @@ class Simulation:
         if verbose:
             print("Reading collisions history file as .collisions")
 
-        if dask:
-            ds = xr.open_mfdataset(col_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
+        io._require_legacy_netcdf4(f"Reading legacy collision file '{col_file}'")
+        with xr.open_dataset(col_file, engine="netcdf4", mask_and_scale=False) as ds:
+            ds.load()
             self.collisions = io.process_netcdf_input(ds, self.param)
-        else:
-            with xr.open_dataset(col_file, mask_and_scale=False) as ds:
-                ds.load()
-                self.collisions = io.process_netcdf_input(ds, self.param)
 
         return
 
@@ -4585,13 +5057,10 @@ class Simulation:
         if verbose:
             print("Reading ring history file as .ring")
 
-        if dask:
-            ds = xr.open_mfdataset(self.ring_file, engine=io.dask_netcdf_engine(), mask_and_scale=False, combine="nested")
+        io._require_legacy_netcdf4(f"Reading legacy ring file '{self.ring_file}'")
+        with xr.open_dataset(self.ring_file, engine="netcdf4", mask_and_scale=False) as ds:
+            ds.load()
             self.ring = io.process_netcdf_input(ds, self.param)
-        else:
-            with xr.open_dataset(self.ring_file, mask_and_scale=False) as ds:
-                ds.load()
-                self.ring = io.process_netcdf_input(ds, self.param)
 
         return
 
@@ -4803,23 +5272,40 @@ class Simulation:
             self.simdir.mkdir(parents=True, exist_ok=True)
 
         if not self.restart:
-            if len(self.data) == 0:
+            if len(self._data) == 0 and self._arrow_store is None:
                 self.data = self.init_cond.copy(deep=True)
             else:
+                data_src = self._data if len(self._data) > 0 else self._arrow_store.to_xarray(kind="data")
                 old_init_cond = self.init_cond
-                self.init_cond = self.data.isel(time=[framenum]).copy(deep=True)
+                self.init_cond = data_src.isel(time=[framenum]).copy(deep=True)
                 old_init_cond.close()
             self._scrub_init_cond()
 
         if codename == "Swiftest":
-            infile_name = Path(self.simdir) / param["NC_IN"]
-            io.swiftest_xr2infile(
-                ds=self.init_cond,
-                param=param,
-                in_type=self.param["IN_TYPE"],
-                infile_name=infile_name,
-                verbose=verbose,
-            )
+            infile_name = Path(self.simdir) / param.get("NC_IN", "init_cond.swiftest")
+            if is_arrow_type(self.param["IN_TYPE"]):
+                ring_to_write = self.ring if (self.integrator == "ringmoons" and len(self.ring) > 1) else None
+                param_tmp = param.copy()
+                param_tmp["OUT_FORM"] = param["IN_FORM"]
+                frame = io.select_active_from_frame(self.init_cond, param_tmp, framenum=0)
+                write_arrow_init_cond(
+                    ds=frame,
+                    param=param,
+                    outdir=infile_name,
+                    in_type=self.param["IN_TYPE"],
+                    ring_ds=ring_to_write,
+                    verbose=verbose,
+                )
+                if self.integrator == "ringmoons":
+                    param["RING_FILE"] = str(param["NC_IN"])
+            else:
+                io.swiftest_xr2infile(
+                    ds=self.init_cond,
+                    param=param,
+                    in_type=self.param["IN_TYPE"],
+                    infile_name=infile_name,
+                    verbose=verbose,
+                )
             self.write_param(param_file=param_file, verbose=verbose, **kwargs)
         elif codename == "Swifter":
             swifter_param = io.swiftest2swifter_param(param)
@@ -4836,15 +5322,155 @@ class Simulation:
         elif verbose:
             warnings.warn(f"Saving to {codename} not supported", stacklevel=2)
 
-        if self.integrator == "ringmoons" and len(self.ring) > 1:
+        if self.integrator == "ringmoons" and len(self.ring) > 1 and not is_arrow_type(self.param["IN_TYPE"]):
             io.swiftest_xr2infile(
                 ds=self.ring, param=param, in_type=self.param["IN_TYPE"], infile_name=self.ring_file, verbose=verbose
             )
         return
 
+    def _close_arrow_store(self) -> None:
+        """Close the active Arrow IPC store and release any open memory maps."""
+        if getattr(self, "_arrow_store", None) is not None:
+            self._arrow_store.close()
+            self._arrow_store = None
+
+    def _require_arrow_store(self) -> SwiftestArrowStore:
+        """Return the attached Arrow IPC store, lazily opening ``BIN_OUT`` if present on disk."""
+        if self._arrow_store is None:
+            binpath = self.simdir / self.param["BIN_OUT"]
+            if is_arrow_dataset_dir(binpath):
+                self._arrow_store = SwiftestArrowStore(binpath)
+            else:
+                raise RuntimeError(
+                    f"No Swiftest Arrow IPC dataset is attached (expected an Arrow dataset directory at {binpath}). "
+                    "Run a simulation with output_file_type='ARROW' or open an existing data.swiftest/ directory."
+                )
+        return self._arrow_store
+
+    def trajectory(
+        self,
+        body: int | str,
+        *,
+        include_encounters: bool = False,
+        compute_elements: bool = False,
+    ) -> Any:
+        """
+        Extract the time-ordered trajectory of a single body (by ``id`` or ``name``) directly from Arrow IPC streams.
+        """
+        return self._require_arrow_store().trajectory(
+            body, include_encounters=include_encounters, compute_elements=compute_elements
+        )
+
+    def follow_lineage(
+        self,
+        body: int | str,
+        direction: Literal["ancestors", "descendants", "both"] = "both",
+    ) -> SwiftestLineage:
+        """
+        Traverse the collisional genealogy (ancestors and/or descendants) of ``body`` from ``bodies.arrows``.
+        """
+        return self._require_arrow_store().follow_lineage(body, direction=direction)
+
+    def to_parquet(
+        self,
+        output_dir: os.PathLike | str,
+        *,
+        compression: str = "zstd",
+        compression_level: int | None = 3,
+    ) -> Path:
+        """
+        Export the attached Arrow IPC dataset to compressed Apache Parquet files.
+        """
+        return self._require_arrow_store().to_parquet(output_dir, compression=compression, compression_level=compression_level)
+
+    def to_root(self, output_path: os.PathLike | str) -> Path:
+        """
+        Export the attached Arrow IPC dataset to a CERN ROOT RNTuple file (requires ``swiftest[hep]``).
+        """
+        return self._require_arrow_store().to_root(output_path)
+
+    def to_xarray(
+        self,
+        kind: Literal["data", "collisions", "encounters", "ring"] = "data",
+        *,
+        compute_elements: bool = True,
+    ) -> SwiftestDataset:
+        """
+        Convert the simulation dataset to a dense legacy :class:`SwiftestDataset` (Xarray) view.
+        """
+        if self._arrow_store is not None:
+            return self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements)
+        if kind == "data":
+            return self._data
+        if kind == "collisions":
+            return self._collisions
+        if kind == "encounters":
+            return self._encounters
+        if kind == "ring":
+            return self._ring
+        raise ValueError(f"Unknown dataset kind {kind!r}; expected 'data', 'collisions', 'encounters', or 'ring'.")
+
+    @property
+    def is_legacy_format(self) -> bool:
+        """
+        True if ``simdir`` contains legacy NetCDF4 files (e.g. ``data.nc`` / ``init_cond.nc``)
+        and is not currently backed by a Swiftest Arrow IPC store.
+        """
+        if self._arrow_store is not None:
+            return False
+        info = detect_legacy_simulation(self.simdir, param_file=Path(self.param_file).name)
+        return info.is_legacy
+
+    def migrate(
+        self,
+        *,
+        output_dir: os.PathLike | str | None = None,
+        output_format: Literal["XV", "XVEL"] = "XV",
+        precision: Literal["preserve", "double", "float"] = "preserve",
+        update_params: bool = True,
+        verify: bool = True,
+        remove_legacy: bool = False,
+        overwrite: bool = False,
+        dry_run: bool = False,
+        to_parquet: bool = False,
+        batch_frames: int = 128,
+        verbose: bool | None = None,
+    ) -> MigrationReport:
+        """
+        Migrate this simulation's legacy NetCDF4 files to the Swiftest Arrow IPC format.
+
+        Closes open NetCDF handles, delegates to :func:`swiftest.migrate_simulation`, and
+        reloads the migrated Arrow dataset in place (when ``output_dir is None`` and
+        ``dry_run=False``) so ``sim.frames``, ``sim.bodies``, ``sim.collision_tree``, and
+        ``sim.encounter_log`` are immediately available.
+        """
+        if verbose is None:
+            verbose = self.verbose
+        self.close()
+        report = migrate_simulation(
+            self.simdir,
+            output_dir=output_dir,
+            param_file=Path(self.param_file).name,
+            output_format=output_format,
+            precision=precision,
+            update_params=update_params,
+            verify=verify,
+            remove_legacy=remove_legacy,
+            overwrite=overwrite,
+            dry_run=dry_run,
+            to_parquet=to_parquet,
+            batch_frames=batch_frames,
+            verbose=verbose,
+        )
+        if report.migrated and output_dir is None and update_params:
+            self.read_param(verbose=verbose)
+            self.read_output_file(verbose=verbose)
+        return report
+
     def close(self) -> None:
-        """Close any open NetCDF file handles held by xarray datasets on this Simulation."""
-        for attr in ("data", "init_cond", "encounters", "collisions", "ring"):
+        """Close any open Arrow IPC memory maps and NetCDF file handles on this Simulation."""
+        self._close_arrow_store()
+        for attr in ("_data", "_init_cond", "_encounters", "_collisions", "_ring"):
             ds = getattr(self, attr, None)
             if ds is not None and hasattr(ds, "close"):
                 ds.close()
@@ -4871,10 +5497,11 @@ class Simulation:
         None
         """
         verbose = kwargs.pop("verbose", self.verbose)
-        if getattr(self, "encounters", None) is not None:
-            self.encounters.close()
-        if getattr(self, "collisions", None) is not None:
-            self.collisions.close()
+        self._close_arrow_store()
+        if getattr(self, "_encounters", None) is not None:
+            self._encounters.close()
+        if getattr(self, "_collisions", None) is not None:
+            self._collisions.close()
         self.encounters = SwiftestDataset()
         self.collisions = SwiftestDataset()
         if deep:
@@ -4918,10 +5545,15 @@ class Simulation:
         glob_files = [self.simdir.glob("**/param.*.in")]
 
         for f in old_files:
-            if f.exists():
+            if f.is_dir():
+                shutil.rmtree(f, ignore_errors=True)
+            elif f.exists():
                 f.unlink()
         if deep and self.ring_file.exists():
-            self.ring_file.unlink()
+            if self.ring_file.is_dir():
+                shutil.rmtree(self.ring_file, ignore_errors=True)
+            else:
+                self.ring_file.unlink()
 
         for g in glob_files:
             for f in g:
@@ -4930,7 +5562,12 @@ class Simulation:
 
         return
 
-    def _set_central_body(self, align_to_central_body_rotation: bool = False, **kwargs: Any):
+    def _set_central_body(
+        self,
+        align_to_central_body_rotation: bool = False,
+        cb_in_dsnew: bool = False,
+        **kwargs: Any,
+    ):
         """
         Sets the central body to be the most massive body in the dataset. Cartesian position and velocity Cartesian coordinates are rotated  If align_to_central_body_rotation is True, the rotation pole is set to the z-axis.
 
@@ -4997,16 +5634,19 @@ class Simulation:
                 recompute_el = True
                 self.data[var] = self.data[var] - cbda[var]
 
-        # If the central body origin has changed and we expect the system to be aligned with its rotation frame, then rotate the system
-        # before computing the orbital elements
+        # If a new central body was added or the central body origin changed and rotation alignment is requested,
+        # rotate the system onto the central body's spin axis and recompute orbital elements.
         if (
             align_to_central_body_rotation
-            and "rot" in cbda
-            and recompute_el
+            and (recompute_el or cb_in_dsnew)
             and "rot" in cbda
             and not np.isnan(cbda.rot.isel(time=0).values).any()
         ):
-            self.data = self.data.rotate(pole=cbda.rot.isel(time=0).values[()])
+            cb_rot = cbda.rot.isel(time=0).values
+            cb_rot_norm = np.linalg.norm(cb_rot)
+            if cb_rot_norm > 0.0 and (np.hypot(cb_rot[0], cb_rot[1]) > 1e-12 * cb_rot_norm or cb_rot[2] < 0.0):
+                self.data = self.data.rotate(pole=cb_rot)
+                recompute_el = True
 
         if recompute_el:
             self.data = self.data.xv2el()
@@ -5030,10 +5670,50 @@ class Simulation:
         return
 
     @property
+    def frames(self) -> Any:
+        """
+        Ragged Awkward Array of simulation output frames (``nframes * SwiftestFrame``) backed by Arrow IPC.
+        """
+        return self._require_arrow_store().frames
+
+    @property
+    def bodies(self) -> Any:
+        """
+        Persistent body genealogy & static-property registry Awkward Array (``nbodies * SwiftestBodyRegistry``).
+        """
+        return self._require_arrow_store().bodies
+
+    @property
+    def collision_tree(self) -> Any:
+        """
+        Jagged Awkward Array of collision events with zero-copy ``before`` and ``after`` participant arrays.
+        """
+        return self._require_arrow_store().collision_tree
+
+    @property
+    def encounter_log(self) -> SwiftestEncounterLog:
+        """
+        Split encounter logs (:class:`SwiftestEncounterLog`) with ``.closest`` and ``.trajectory`` views.
+        """
+        return self._require_arrow_store().encounter_log
+
+    @property
     def data(self) -> SwiftestDataset:
         """
         SwiftestDataset: A dataset containing the simulation data.
+
+        .. deprecated::
+            When backed by a Swiftest Arrow IPC dataset, prefer ``sim.frames`` and ``sim.bodies``
+            (or call ``sim.to_xarray("data")`` explicitly).
         """
+        if len(self._data) == 0 and self._arrow_store is not None:
+            warnings.warn(
+                "Simulation.data on an Arrow-backed dataset is deprecated; use sim.frames / sim.bodies "
+                "or call sim.to_xarray('data') explicitly.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            self._data = self._arrow_store.to_xarray(kind="data")
         return self._data
 
     @data.setter
@@ -5067,7 +5747,19 @@ class Simulation:
     def encounters(self) -> SwiftestDataset:
         """
         SwiftestDataset: A dataset containing the encounter history.
+
+        .. deprecated::
+            When backed by a Swiftest Arrow IPC dataset, prefer ``sim.encounter_log``
+            (or call ``sim.to_xarray("encounters")`` explicitly).
         """
+        if len(self._encounters) == 0 and self._arrow_store is not None:
+            warnings.warn(
+                "Simulation.encounters on an Arrow-backed dataset is deprecated; use sim.encounter_log "
+                "or call sim.to_xarray('encounters') explicitly.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            self._encounters = self._arrow_store.to_xarray(kind="encounters")
         return self._encounters
 
     @encounters.setter
@@ -5084,7 +5776,19 @@ class Simulation:
     def collisions(self) -> SwiftestDataset:
         """
         SwiftestDataset: A dataset containing the collision history.
+
+        .. deprecated::
+            When backed by a Swiftest Arrow IPC dataset, prefer ``sim.collision_tree``
+            (or call ``sim.to_xarray("collisions")`` explicitly).
         """
+        if len(self._collisions) == 0 and self._arrow_store is not None:
+            warnings.warn(
+                "Simulation.collisions on an Arrow-backed dataset is deprecated; use sim.collision_tree "
+                "or call sim.to_xarray('collisions') explicitly.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            self._collisions = self._arrow_store.to_xarray(kind="collisions")
         return self._collisions
 
     @collisions.setter

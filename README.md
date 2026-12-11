@@ -15,6 +15,17 @@ pip install swiftest
 
 This will install the `swiftest` Python package, which can be incorporated into Python projects using `import swiftest`. It also will install a standalone executable called `swiftest`, which can execute simulations from the command line, provided that initial conditions and configuration files are available in the path. 
 
+#### Migrating Legacy NetCDF4 Simulations
+
+Swiftest (v2026.12.1+) replaces NetCDF4/HDF5 (`.nc`) output with normalized Apache Arrow IPC datasets (`data.swiftest/`). To convert existing NetCDF4 simulation directories (and update `param*.in` for `RESTART = T`), install the optional `legacy` extra and run `swiftest-migrate`:
+
+```bash
+python -m pip install "swiftest[legacy]"
+swiftest-migrate path/to/simdir --dry-run           # preview without modifying files
+swiftest-migrate path/to/simdir --remove-legacy     # convert, verify, and remove old .nc files
+swiftest-migrate path/to/runs --recursive --remove-legacy
+```
+
 #### Documentation
 
 Please see the [Swiftest documentation](https://swiftest.readthedocs.io/en/latest/) page for more details, including advanced installation instructions, user guides, API documentation, and examples.

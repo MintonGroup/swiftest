@@ -1,5 +1,14 @@
 *
 !.gitignore
+!GALLERY_HEADER.rst
+!01-basic_simulations/
+!01-basic_simulations/**
+!02-collisions_and_fragmentation/
+!02-collisions_and_fragmentation/**
+!03-non_keplerian_forces/
+!03-non_keplerian_forces/**
+!04-ringmoons_and_planetocentric/
+!04-ringmoons_and_planetocentric/**
 !Basic/
 !Basic/Basic_Simulation/
 !Basic/Swifter_Swiftest/

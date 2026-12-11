@@ -1,0 +1,64 @@
+--- a/symba/symba_getacch_tp.f90
++++ b/symba/symba_getacch_tp.f90
+@@ -78,7 +78,7 @@
+           swifter_tpP => helio_tpP%swifter
+           IF (swifter_tpP%status == ACTIVE) THEN
+                swifter_plP => swifter_pl1P
+-               DO j = 2, nplm
++               DO j = 2, npl
+                     swifter_plP => swifter_plP%nextP
+                     dx(:) = swifter_tpP%xh(:) - xh(:, j)
+                     r2 = DOT_PRODUCT(dx(:), dx(:))
+--- a/symba/symba_step_helio_pl.f90
++++ b/symba/symba_step_helio_pl.f90
+@@ -53,7 +53,7 @@
+      LOGICAL(LGT), INTENT(INOUT)                  :: lfirst
+      INTEGER(I4B), INTENT(IN)                     :: npl, nplm, nplmax
+      REAL(DP), INTENT(IN)                         :: t, j2rp2, j4rp4, dt
+-     REAL(DP), DIMENSION(NDIM, nplm), INTENT(OUT) :: xbeg, xend
++     REAL(DP), DIMENSION(NDIM, npl), INTENT(OUT) :: xbeg, xend
+      REAL(DP), DIMENSION(NDIM), INTENT(OUT)       :: ptb, pte
+      TYPE(helio_pl), POINTER                      :: helio_pl1P
+ 
+@@ -76,13 +76,13 @@
+      lflag = .TRUE.
+      CALL helio_kickvb(npl, helio_pl1P, dth)
+      swifter_plP => swifter_pl1P
+-     DO i = 2, nplm
++     DO i = 2, npl
+           swifter_plP => swifter_plP%nextP
+           xbeg(:, i) = swifter_plP%xh(:)
+      END DO
+      CALL helio_drift(npl, swifter_pl1P, dt)
+      swifter_plP => swifter_pl1P
+-     DO i = 2, nplm
++     DO i = 2, npl
+           swifter_plP => swifter_plP%nextP
+           xend(:, i) = swifter_plP%xh(:)
+      END DO
+--- a/symba/symba_step_helio.f90
++++ b/symba/symba_step_helio.f90
+@@ -69,7 +69,7 @@
+      END IF
+      lfirsttp = lfirst
+      CALL symba_step_helio_pl(lfirst, lextra_force, t, npl, nplm, nplmax, helio_pl1P, j2rp2, j4rp4, dt, xbeg, xend, ptb, pte)
+-     IF (ntp > 0) CALL helio_step_tp(lfirsttp, lextra_force, t, nplm, nplmax, ntp, ntpmax, helio_pl1P, helio_tp1P, j2rp2, j4rp4,  &
++     IF (ntp > 0) CALL helio_step_tp(lfirsttp, lextra_force, t, npl, nplmax, ntp, ntpmax, helio_pl1P, helio_tp1P, j2rp2, j4rp4,  &
+           dt, xbeg, xend, ptb, pte)
+ 
+      RETURN
+--- a/symba/symba_step.f90
++++ b/symba/symba_step.f90
+@@ -126,10 +126,10 @@
+      DO i = 2, npl
+           symba_pliP => symba_pliP%nextP
+           swifter_pliP => symba_pliP%helio%swifter
+-          IF (swifter_pliP%mass < mtiny) EXIT
+-          nplm = nplm + 1
++          IF (swifter_pliP%mass >= mtiny) nplm = nplm + 1
+           symba_pljP => symba_pliP
+           DO j = i + 1, npl
++               IF (swifter_pliP%mass < mtiny) EXIT
+                symba_pljP => symba_pljP%nextP
+                swifter_pljP => symba_pljP%helio%swifter
+                xr(:) = swifter_pljP%xh(:) - swifter_pliP%xh(:)

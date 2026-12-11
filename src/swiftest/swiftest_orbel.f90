@@ -952,7 +952,7 @@ contains
       real(DP), intent(out) :: capf  !! hyperbolic anomaly - hyperbolic orbits (deg)
       ! Internals
       integer(I4B) :: iorbit_type
-      real(DP)   :: hx, hy, hz, r, v2, h2, h, rdotv, energy, fac, u, w, cw, sw, face, tmpf, sf, cf, rdot
+      real(DP)   :: hx, hy, hz, r, v2, h2, h, rdotv, energy, fac, u, w, cw, sw, face, tmpf
 
       a = 0.0_DP
       e = 0.0_DP
@@ -1067,15 +1067,7 @@ contains
       if (omega < 0.0_DP) omega = omega + TWOPI
       varpi = mod(omega + capom, TWOPI)
       lam = mod(capm + varpi, TWOPI)
-      if (e > TINYVALUE) then
-         cf = 1.0_DP / e * (a * (1.0_DP - e**2)/r - 1.0_DP)
-         rdot = sign(sqrt(max(v2 - (h / r)**2,0.0_DP)),rdotv)
-         sf = a * (1.0_DP - e**2) / (h * e) * rdot
-         f = atan2(sf,cf)
-         if (f < 0.0_DP) f = f + TWOPI
-      else
-         f = u
-      end if
+      f = w
 
       inc = inc * RAD2DEG
       capom = capom * RAD2DEG
