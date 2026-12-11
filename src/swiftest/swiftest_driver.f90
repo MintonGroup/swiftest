@@ -7,6 +7,7 @@
 ! You should have received a copy of the GNU General Public License along with Swiftest. 
 ! If not, see: https://www.gnu.org/licenses. 
 submodule(swiftest) s_swiftest_driver
+   use, intrinsic :: ieee_exceptions, only: ieee_set_halting_mode, ieee_underflow
 contains
 
    module subroutine swiftest_driver(integrator, param_file_name, display_style)
@@ -32,7 +33,13 @@ contains
       type(swiftest_parameters)                 :: param             !! Run configuration parameters
       class(swiftest_storage),      allocatable :: system_history    !! Stores the system history between output dumps
       type(walltimer)                           :: integration_timer !! Object used for computing elapsed wall time
+      integer(I4B)                              :: nsteps_interval   !! Steps taken since the last output
       !$ integer(I4B)                           :: max_threads_caller, nthreads_new
+
+      ! Underflow is harmless here (e.g. norm2 and the Kepler solvers underflow by design), so never halt on it. Debug builds
+      ! compiled with -ffpe-trap=underflow would otherwise stop; this used to be switched off inside every .mag. call.
+      call ieee_set_halting_mode(ieee_underflow, .false.)
+
       !> Read in the user-defined parameters file and the initial conditions of the nbody_system
       param%integrator = trim(adjustl(integrator))
       param%display_style = trim(adjustl(display_style))
@@ -142,11 +149,14 @@ contains
          end if
 #endif
 
+         ! The timer covers each whole output interval (steps and discards, but not output) rather than being paused and
+         ! resumed around every step: reading the clock twice a step costs more than a small system's step itself.
+         nsteps_interval = 0
+         call integration_timer%start()
          do iloop = istart, nloops
             !> Step the nbody_system forward in time
-            call integration_timer%start()
             call nbody_system%step(param, nbody_system%t, dt)
-            call integration_timer%stop()
+            nsteps_interval = nsteps_interval + 1
 
             nbody_system%t = t0 + iloop * dt
 
@@ -164,6 +174,8 @@ contains
                if ((iout == istep) .or. (iloop == nloops)) then
                   iout = 0
                   idump = idump + 1
+                  call integration_timer%stop()
+                  integration_timer%nsubsteps = nsteps_interval
                   if (ltstretch) then 
                      nout = nout + 1
                      istep = floor(istep_out * fstep_out**nout, kind=I4B)
@@ -195,10 +207,13 @@ contains
                      if (param%lcoarray) call nbody_system%coarray_balance(param)
 #endif
                   end if
+                  nsteps_interval = 0
+                  call integration_timer%start()
                end if
             end if
 
          end do
+         call integration_timer%stop()
          ! Dump any remaining history if it exists
          call nbody_system%dump(param, system_history)
          call nbody_system%display_run_information(param, integration_timer, phase="last")

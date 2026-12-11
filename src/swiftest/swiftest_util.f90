@@ -322,12 +322,14 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb,tp)
 #else
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE)
+         do concurrent (i = 1:ntp)
 #endif
-            tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
-            tp%vb(:, i) = tp%vh(:, i) + cb%vb(:)
+            if (tp%status(i) /= INACTIVE) then
+               tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
+               tp%vb(:, i) = tp%vh(:, i) + cb%vb(:)
+            end if
          end do
       end associate
 
@@ -356,12 +358,14 @@ contains
       associate(pl => self)
          npl = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:npl, pl%status(i) /= INACTIVE) shared(cb,pl)
+         do concurrent (i = 1:npl) shared(cb,pl)
 #else
-         do concurrent (i = 1:npl, pl%status(i) /= INACTIVE)
+         do concurrent (i = 1:npl)
 #endif
-            pl%rh(:, i) = pl%rb(:, i) - cb%rb(:)
-            pl%vh(:, i) = pl%vb(:, i) - cb%vb(:)
+            if (pl%status(i) /= INACTIVE) then
+               pl%rh(:, i) = pl%rb(:, i) - cb%rb(:)
+               pl%vh(:, i) = pl%vb(:, i) - cb%vb(:)
+            end if
          end do
       end associate
 
@@ -390,12 +394,14 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp, tp%status(i) /= INACTIVE) shared(cb,tp)
+         do concurrent(i = 1:ntp) shared(cb,tp)
 #else
-         do concurrent(i = 1:ntp, tp%status(i) /= INACTIVE)
+         do concurrent(i = 1:ntp)
 #endif
-            tp%rh(:, i) = tp%rb(:, i) - cb%rb(:)
-            tp%vh(:, i) = tp%vb(:, i) - cb%vb(:)
+            if (tp%status(i) /= INACTIVE) then
+               tp%rh(:, i) = tp%rb(:, i) - cb%rb(:)
+               tp%vh(:, i) = tp%vb(:, i) - cb%vb(:)
+            end if
          end do
       end associate
 
@@ -603,11 +609,13 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb,tp)
 #else
-         do concurrent (i = 1:ntp, tp%status(i) /= INACTIVE)
+         do concurrent (i = 1:ntp)
 #endif
-            tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
+            if (tp%status(i) /= INACTIVE) then
+               tp%rb(:, i) = tp%rh(:, i) + cb%rb(:)
+            end if
          end do
       end associate
 
@@ -1197,13 +1205,15 @@ contains
                param%lflatten_interactions = .false.
             else
 #ifdef DOCONLOC
-               do concurrent (i=1:npl, j=1:npl, j>i) shared(self) local(k)
+               do concurrent (i=1:npl, j=1:npl) shared(self) local(k)
 #else
-               do concurrent (i=1:npl, j=1:npl, j>i)
+               do concurrent (i=1:npl, j=1:npl)
 #endif
-                  call swiftest_util_flatten_eucl_ij_to_k(npl, i, j, k)
-                  self%k_plpl(1, k) = i
-                  self%k_plpl(2, k) = j
+                  if (j>i) then
+                     call swiftest_util_flatten_eucl_ij_to_k(npl, i, j, k)
+                     self%k_plpl(1, k) = i
+                     self%k_plpl(2, k) = j
+                  end if
                end do
             end if
          end if
@@ -1303,19 +1313,21 @@ contains
          if (npl > 0) then
 
 #ifdef DOCONLOC
-            do concurrent (i = 1:npl, pl%lmask(i)) shared(pl,Lplorbit,kepl,npl) local(h) 
+            do concurrent (i = 1:npl) shared(pl,Lplorbit,kepl,npl) local(h) 
 #else
-            do concurrent (i = 1:npl, pl%lmask(i))
+            do concurrent (i = 1:npl)
 #endif
-               h(1) = pl%rb(2,i) * pl%vb(3,i) - pl%rb(3,i) * pl%vb(2,i)
-               h(2) = pl%rb(3,i) * pl%vb(1,i) - pl%rb(1,i) * pl%vb(3,i)
-               h(3) = pl%rb(1,i) * pl%vb(2,i) - pl%rb(2,i) * pl%vb(1,i)
+               if (pl%lmask(i)) then
+                  h(1) = pl%rb(2,i) * pl%vb(3,i) - pl%rb(3,i) * pl%vb(2,i)
+                  h(2) = pl%rb(3,i) * pl%vb(1,i) - pl%rb(1,i) * pl%vb(3,i)
+                  h(3) = pl%rb(1,i) * pl%vb(2,i) - pl%rb(2,i) * pl%vb(1,i)
    
-            ! Angular momentum from orbit 
-               Lplorbit(:,i) = pl%mass(i) * h(:)
+               ! Angular momentum from orbit 
+                  Lplorbit(:,i) = pl%mass(i) * h(:)
 
-               ! Kinetic energy from orbit
-               kepl(i) = pl%mass(i) * dot_product(pl%vb(:,i), pl%vb(:,i)) 
+                  ! Kinetic energy from orbit
+                  kepl(i) = pl%mass(i) * dot_product(pl%vb(:,i), pl%vb(:,i)) 
+               end if
             end do
          end if
 
@@ -1327,16 +1339,18 @@ contains
 
             if (npl > 0) then
 #ifdef DOCONLOC
-               do concurrent (i = 1:npl, pl%lmask(i)) shared(pl,Lplrot,kerotpl)
+               do concurrent (i = 1:npl) shared(pl,Lplrot,kerotpl)
 #else
-               do concurrent (i = 1:npl, pl%lmask(i))
+               do concurrent (i = 1:npl)
 #endif
-                  ! Currently we assume that the rotation pole is the 3rd principal axis
-                  ! Angular momentum from rotation
-                  Lplrot(:,i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * pl%rot(:,i) * DEG2RAD
+                  if (pl%lmask(i)) then
+                     ! Currently we assume that the rotation pole is the 3rd principal axis
+                     ! Angular momentum from rotation
+                     Lplrot(:,i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * pl%rot(:,i) * DEG2RAD
 
-                  ! Kinetic energy from rotation
-                  kerotpl(i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * dot_product(pl%rot(:,i), pl%rot(:,i)) * DEG2RAD**2
+                     ! Kinetic energy from rotation
+                     kerotpl(i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * dot_product(pl%rot(:,i), pl%rot(:,i)) * DEG2RAD**2
+                  end if
                end do
 
                nbody_system%ke_rot = 0.5_DP * (kerotcb + sum(kerotpl(1:npl), pl%lmask(1:npl)))
@@ -1467,11 +1481,13 @@ contains
       end where
 
 #ifdef DOCONLOC
-      do concurrent(i = 1:npl, lmask(i)) shared(lmask,pecb,GMcb,mass,rb)
+      do concurrent(i = 1:npl) shared(lmask,pecb,GMcb,mass,rb)
 #else
-      do concurrent(i = 1:npl, lmask(i))
+      do concurrent(i = 1:npl)
 #endif
-         pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         if (lmask(i)) then
+            pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         end if
       end do
 
       !$omp parallel do default(private) schedule(static)&
@@ -1518,11 +1534,13 @@ contains
       end where
 
 #ifdef DOCONLOC
-      do concurrent(i = 1:npl, lmask(i)) shared(lmask, pecb, GMcb, mass, rb)
+      do concurrent(i = 1:npl) shared(lmask, pecb, GMcb, mass, rb)
 #else
-      do concurrent(i = 1:npl, lmask(i))
+      do concurrent(i = 1:npl)
 #endif
-         pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         if (lmask(i)) then
+            pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+         end if
       end do
 
       pe = 0.0_DP
@@ -1533,11 +1551,13 @@ contains
       do i = 1, npl
          if (lmask(i)) then
 #ifdef DOCONLOC
-            do concurrent(j = i+1:npl, lmask(i) .and. lmask(j)) shared(lmask, pepl, rb, mass, Gmass) 
+            do concurrent(j = i+1:npl) shared(lmask, pepl, rb, mass, Gmass) 
 #else
-            do concurrent(j = i+1:npl, lmask(i) .and. lmask(j))
+            do concurrent(j = i+1:npl)
 #endif
-               pepl(j) = - (Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+               if (lmask(i) .and. lmask(j)) then
+                  pepl(j) = - (Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+               end if
             end do
             pe = pe + sum(pepl(i+1:npl), lmask(i+1:npl))
          end if
@@ -2392,20 +2412,33 @@ contains
       class(swiftest_pl),       intent(inout)          :: self !! Swiftest massive body object
       real(DP), dimension(:,:), intent(in),   optional :: rbeg, rend, vbeg
 
-      if (present(rbeg)) then
-         if (allocated(self%rbeg)) deallocate(self%rbeg)
-         allocate(self%rbeg, source=rbeg)
-      end if
-      if (present(rend)) then
-         if (allocated(self%rend)) deallocate(self%rend)
-         allocate(self%rend, source=rend)
-      end if
-      if (present(vbeg)) then
-         if (allocated(self%vbeg)) deallocate(self%vbeg)
-         allocate(self%vbeg, source=vbeg)
-      end if
+      ! The arrays are reused when their shape is unchanged: this is called several times every step.
+      if (present(rbeg)) call set_one(self%rbeg, rbeg)
+      if (present(rend)) call set_one(self%rend, rend)
+      if (present(vbeg)) call set_one(self%vbeg, vbeg)
 
       return
+
+   contains
+
+      subroutine set_one(dest, src)
+         implicit none
+         real(DP), dimension(:,:), allocatable, intent(inout) :: dest
+         real(DP), dimension(:,:),              intent(in)    :: src
+         integer(I4B) :: i, j
+
+         if (allocated(dest)) then
+            if ((size(dest, 1) /= size(src, 1)) .or. (size(dest, 2) /= size(src, 2))) deallocate(dest)
+         end if
+         if (.not. allocated(dest)) allocate(dest, mold=src)
+         ! Element by element: an array assignment goes through a temporary, as src might alias dest
+         do j = 1, size(src, 2)
+            do i = 1, size(src, 1)
+               dest(i, j) = src(i, j)
+            end do
+         end do
+      end subroutine set_one
+
    end subroutine swiftest_util_set_beg_end_pl
 
 

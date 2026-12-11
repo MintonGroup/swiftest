@@ -503,6 +503,46 @@ contains
    end subroutine rmvs_step_in
 
 
+   subroutine rmvs_encounter_order(pl, tp, first, order)
+      !! author: David A. Minton
+      !!
+      !! Group the indices of the encountering test particles by the planet they encounter, in one pass (a counting
+      !! sort). The test particles encountering planet i are order(first(i):first(i) + pl%nenc(i) - 1), in increasing
+      !! index order, as pack(..., tp%plencP == i) would give them.
+      implicit none
+      ! Arguments
+      class(rmvs_pl),                          intent(in)  :: pl    
+         !! RMVS massive body object
+      class(rmvs_tp),                          intent(in)  :: tp    
+         !! RMVS test particle object
+      integer(I4B), dimension(:), allocatable, intent(out) :: first 
+         !! Position in order of each planet's first encountering test particle
+      integer(I4B), dimension(:), allocatable, intent(out) :: order 
+         !! Test particle indices grouped by encountered planet
+      ! Internals
+      integer(I4B) :: i, j
+      integer(I4B), dimension(:), allocatable :: next
+
+      associate (npl => pl%nbody, ntp => tp%nbody)
+         allocate(first(npl), next(npl))
+         first(1) = 1
+         do i = 2, npl
+            first(i) = first(i - 1) + pl%nenc(i - 1)
+         end do
+         allocate(order(max(first(npl) + pl%nenc(npl) - 1, 0)))
+         next(:) = first(:)
+         do j = 1, ntp
+            i = tp%plencP(j)
+            if (i <= 0) cycle
+            order(next(i)) = j
+            next(i) = next(i) + 1
+         end do
+      end associate
+
+      return
+   end subroutine rmvs_encounter_order
+
+
    subroutine rmvs_make_planetocentric(param, cb, pl, tp)
       !! author: David A. Minton
       !!
@@ -523,15 +563,13 @@ contains
 
       ! Internals
       integer(I4B)                        :: i, j, inner_index, ipc2hc
-      logical, dimension(:), allocatable  :: encmask
+      integer(I4B), dimension(:), allocatable :: first, order
 
       associate (npl => pl%nbody, ntp => tp%nbody)
+         call rmvs_encounter_order(pl, tp, first, order)
          do i = 1, npl
             if (pl%nenc(i) == 0) cycle 
             ! There are inner encounters with this planet
-            if (allocated(encmask)) deallocate(encmask)
-            allocate(encmask(ntp))
-            encmask(1:ntp) = tp%plencP(1:ntp) == i
             allocate(rmvs_tp :: pl%planetocentric(i)%tp)
             ! Create encountering test particle structure
             select type(cbenci => pl%planetocentric(i)%cb)
@@ -548,15 +586,17 @@ contains
                         tpenci%lmask(1:nenci) = .true.
                         tpenci%status(1:nenci) = ACTIVE
                         ! Grab all the encountering test particles and convert them to a planetocentric frame
-                        tpenci%id(1:nenci) = pack(tp%id(1:ntp), encmask(1:ntp)) 
-                        do j = 1, NDIM 
-                           tpenci%rheliocentric(j, 1:nenci) = pack(tp%rh(j,1:ntp), encmask(:)) 
-                           tpenci%rh(j, 1:nenci) = tpenci%rheliocentric(j, 1:nenci) - pl%inner(0)%x(j, i)
-                           tpenci%vh(j, 1:nenci) = pack(tp%vh(j, 1:ntp), encmask(1:ntp)) - pl%inner(0)%v(j, i)
-                        end do
-                        tpenci%lperi(1:nenci) = pack(tp%lperi(1:ntp), encmask(1:ntp)) 
-                        tpenci%peri(1:nenci) = pack(tp%peri(1:ntp), encmask(1:ntp)) 
-                        tpenci%plperP(1:nenci) = pack(tp%plperP(1:ntp), encmask(1:ntp)) 
+                        associate(tpind => order(first(i):first(i) + nenci - 1))
+                           tpenci%id(1:nenci) = tp%id(tpind)
+                           do j = 1, NDIM 
+                              tpenci%rheliocentric(j, 1:nenci) = tp%rh(j, tpind)
+                              tpenci%rh(j, 1:nenci) = tpenci%rheliocentric(j, 1:nenci) - pl%inner(0)%x(j, i)
+                              tpenci%vh(j, 1:nenci) = tp%vh(j, tpind) - pl%inner(0)%v(j, i)
+                           end do
+                           tpenci%lperi(1:nenci) = tp%lperi(tpind)
+                           tpenci%peri(1:nenci) = tp%peri(tpind)
+                           tpenci%plperP(1:nenci) = tp%plperP(tpind)
+                        end associate
                         ! Make sure that the test particles get the planetocentric value of mu 
                         allocate(cbenci%inner(0:NTPHENC))
                         do inner_index = 0, NTPHENC 
@@ -694,10 +734,10 @@ contains
       class(rmvs_tp), intent(inout) :: tp     !! RMVS test particle objec
       ! Internals
       integer(I4B) :: i, j, inner_index
-      integer(I4B), dimension(:), allocatable :: tpind
-      logical, dimension(:), allocatable :: encmask
+      integer(I4B), dimension(:), allocatable :: first, order
 
       associate (npl => pl%nbody, ntp => tp%nbody)
+         call rmvs_encounter_order(pl, tp, first, order)
          do i = 1, npl
             if (pl%nenc(i) == 0) cycle
             select type(cbenci => pl%planetocentric(i)%cb)
@@ -706,15 +746,8 @@ contains
                class is (rmvs_pl)
                   select type(tpenci => pl%planetocentric(i)%tp)
                   class is (rmvs_tp)
-                     associate(nenci => pl%nenc(i))
-                        if (allocated(tpind)) deallocate(tpind)
-                        allocate(tpind(nenci))
-                        ! Index array of encountering test particles
-                        if (allocated(encmask)) deallocate(encmask)
-                        allocate(encmask(ntp))
-                        encmask(1:ntp) = tp%plencP(1:ntp) == i
-                        tpind(1:nenci) = pack([(j,j=1,ntp)], encmask(1:ntp))
-               
+                     associate(nenci => pl%nenc(i), tpind => order(first(i):first(i) + pl%nenc(i) - 1))
+
                         ! Copy the results of the integration back over and shift back to heliocentric reference
                         tp%status(tpind(1:nenci)) = tpenci%status(1:nenci) 
                         tp%lmask(tpind(1:nenci)) = tpenci%lmask(1:nenci) 

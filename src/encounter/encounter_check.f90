@@ -163,7 +163,8 @@ contains
    end subroutine encounter_check_all_plplm
 
 
-   module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, GMcb)
+   module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, GMcb, &
+                                                  lbrute)
       !! author: David A. Minton
       !!
       !! Check for encounters between massive bodies and test particles. Choose between the standard triangular or the two-tier
@@ -198,10 +199,14 @@ contains
          !! Logical flag indicating the sign of v .dot. x
       real(DP),                      optional, intent(in)    :: GMcb
          !! Optional central body G*mass
+      logical,                       optional, intent(in)    :: lbrute
+         !! Check every pair directly (for a small or changing set of test particles, which would thrash the
+         !! sort and sweep cache)
       ! Internals
       type(encounter_opik_cache), save :: pltp_cache
       real(DP), dimension(1)           :: renc2_dummy
       real(DP)                         :: gm_use
+      logical                          :: lsas
 
       nenc = 0_I8B
       if ((npl <= 0) .or. (ntp <= 0)) return
@@ -209,7 +214,9 @@ contains
       gm_use = 0.0_DP
       if (present(GMcb)) gm_use = GMcb
 
-      if (param%lencounter_sas_pltp .and. (int(npl, kind=I8B) * int(ntp, kind=I8B) > DOUBLE_BRUTE_THRESHOLD)) then
+      lsas = param%lencounter_sas_pltp .and. (int(npl, kind=I8B) * int(ntp, kind=I8B) > DOUBLE_BRUTE_THRESHOLD)
+      if (present(lbrute)) lsas = lsas .and. (.not. lbrute)
+      if (lsas) then
          renc2_dummy(1) = 0.0_DP
          call encounter_check_all_sort_and_sweep_double(pltp_cache, param%iloop, npl, ntp, &
                                                         rpl, vpl, rtp, vtp, renc, renc2_dummy, .false., dt, gm_use, &

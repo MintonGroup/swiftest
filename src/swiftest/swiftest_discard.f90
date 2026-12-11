@@ -67,16 +67,23 @@ contains
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameter
 
+      ! Internals
+      logical :: lbary
+
       if (self%nbody == 0) return
       associate(pl => self, cb => nbody_system%cb)
          pl%ldiscard = pl%status(:) /= ACTIVE
-         if ((param%rmin >= 0.0_DP) .or. (param%rmax >= 0.0_DP) .or. &
-             (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. (param%qmin_coord == "BARY"))) call pl%h2b(cb) 
+         ! The rmin and rmax checks use heliocentric positions; only the rmaxu (barycentric energy) and barycentric qmin
+         ! checks need the barycentric state. Converting every step would cost a sizable fraction of a small system's step.
+         lbary = (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. (param%qmin_coord == "BARY"))
+         if (lbary) call pl%h2b(cb) 
 
          if ((param%rmin >= 0.0_DP) .or. &
              (param%rmax >= 0.0_DP) .or. & 
              (param%rmaxu >= 0.0_DP)) call swiftest_discard_cb_body(pl, nbody_system, param)
          if (param%qmin >= 0.0_DP) call swiftest_discard_peri_body(pl, nbody_system, param)
+         ! Whatever resolves a discard gets an up-to-date barycentric state
+         if ((.not. lbary) .and. any(pl%ldiscard(1:pl%nbody))) call pl%h2b(cb)
       end associate
 
       return
@@ -313,9 +320,14 @@ contains
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters
       ! Internals 
-      integer(I4B)              :: i, j, isp
-      real(DP)                  :: r2min, radius
-      real(DP), dimension(NDIM) :: dx, dv
+      integer(I4B)              :: i, j
+      integer(I4B), parameter   :: TILE = 512
+      integer(I4B)              :: i0, k, nt
+      real(DP)                  :: dx, dy, dz, dvx, dvy, dvz, r2, v2, vdotr, r2crit, xp, yp, zp, vxp, vyp, vzp
+      real(DP),     dimension(TILE) :: xt, yt, zt, vxt, vyt, vzt
+      real(DP),     dimension(TILE) :: jt  !! Index of the massive body hit, kept as a real: the loop then vectorizes
+      real(DP)                  :: rj, margin
+      integer(I4B), dimension(:), allocatable :: jhit
       character(len=STRMAX) :: idstri, idstrj, timestr, message
       logical, allocatable, dimension(:) :: ldiscard_tp, ldiscard_pl
    
@@ -327,107 +339,95 @@ contains
                 collider => nbody_system%collider, &
                 impactors => nbody_system%collider%impactors, &
                 collision_history => nbody_system%collision_history)
+         ! Find, for each test particle, the first massive body (lowest index) that it comes within the radius of
+         ! during the step, assuming straight-line motion (Swift's discard_pl_close.f, inlined). The test particles go
+         ! in tiles small enough to stay in cache, copied into contiguous arrays so that the loop over a tile
+         ! vectorizes, and the test is written without division or branches.
+         allocate(jhit(ntp))
+         do i0 = 1, ntp, TILE
+            nt = min(TILE, ntp - i0 + 1)
+            xt(1:nt) = tp%rh(1, i0:i0 + nt - 1)
+            yt(1:nt) = tp%rh(2, i0:i0 + nt - 1)
+            zt(1:nt) = tp%rh(3, i0:i0 + nt - 1)
+            vxt(1:nt) = tp%vh(1, i0:i0 + nt - 1)
+            vyt(1:nt) = tp%vh(2, i0:i0 + nt - 1)
+            vzt(1:nt) = tp%vh(3, i0:i0 + nt - 1)
+            jt(1:nt) = 0.0_DP
+            ! Visit the massive bodies last to first, so that the first one hit is the one that stays recorded
+            do j = npl, 1, -1
+               xp = pl%rh(1, j)
+               yp = pl%rh(2, j)
+               zp = pl%rh(3, j)
+               vxp = pl%vh(1, j)
+               vyp = pl%vh(2, j)
+               vzp = pl%vh(3, j)
+               r2crit = pl%radius(j)**2
+               rj = real(j, kind=DP)
+               !$omp simd private(dx, dy, dz, dvx, dvy, dvz, r2, v2, vdotr, margin)
+               do k = 1, nt
+                  dx = xt(k) - xp
+                  dy = yt(k) - yp
+                  dz = zt(k) - zp
+                  dvx = vxt(k) - vxp
+                  dvy = vyt(k) - vyp
+                  dvz = vzt(k) - vzp
+                  r2 = dx * dx + dy * dy + dz * dz
+                  vdotr = dx * dvx + dy * dvy + dz * dvz
+                  v2 = dvx * dvx + dvy * dvy + dvz * dvz
+                  ! margin <= 0 means a hit. Approaching (vdotr <= 0): the closest approach is at tmin = -vdotr / v2
+                  ! if that is within the step, where r2min = r2 - vdotr**2 / v2 (so r2min <= r2crit is
+                  ! (r2 - r2crit) * v2 <= vdotr**2), and otherwise at the end of the step. Receding: no closer than
+                  ! now. Already inside r2crit: a hit either way.
+                  margin = merge((r2 - r2crit) * v2 - vdotr * vdotr, r2 + 2 * vdotr * dt + v2 * dt**2 - r2crit, &
+                                 -vdotr < dt * v2)
+                  margin = merge(margin, 1.0_DP, vdotr <= 0.0_DP)
+                  margin = min(margin, r2 - r2crit)
+                  jt(k) = merge(rj, jt(k), margin <= 0.0_DP)
+               end do
+            end do
+            jhit(i0:i0 + nt - 1) = nint(jt(1:nt))
+         end do
+
          do i = 1, ntp
             if (tp%status(i) == ACTIVE) then
-               do j = 1, npl
-                  dx(:) = tp%rh(:, i) - pl%rh(:, j)
-                  dv(:) = tp%vh(:, i) - pl%vh(:, j)
-                  radius = pl%radius(j)
-                  call swiftest_discard_pl_close(dx(:), dv(:), dt, radius**2, isp, r2min)
-                  if (isp /= 0) then
-                     tp%status(i) = DISCARDED_PLR
-                     tp%lmask(i) = .false.
-                     pl%ldiscard(j) = .true.
-                     write(idstri, *) tp%id(i)
-                     write(idstrj, *) pl%id(j)
-                     write(timestr, *) nbody_system%t
-                     write(message, *) "Particle " // trim(adjustl(tp%info(i)%name)) // " ("  // trim(adjustl(idstri)) // ")" &
-                                                   // "  too close to massive body " // trim(adjustl(pl%info(j)%name)) // " (" &
-                                                   // trim(adjustl(idstrj)) // ")" &
-                                                   // " at t = " // trim(adjustl(timestr))
-                     call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
-                     tp%ldiscard(i) = .true.
-                     call tp%info(i)%set_value(status="DISCARDED_PLR", discard_time=nbody_system%t, discard_rh=tp%rh(:,i), &
-                                               discard_vh=tp%vh(:,i), discard_body_id=pl%id(j))
+               j = jhit(i)
+               if (j > 0) then
+                  tp%status(i) = DISCARDED_PLR
+                  tp%lmask(i) = .false.
+                  pl%ldiscard(j) = .true.
+                  write(idstri, *) tp%id(i)
+                  write(idstrj, *) pl%id(j)
+                  write(timestr, *) nbody_system%t
+                  write(message, *) "Particle " // trim(adjustl(tp%info(i)%name)) // " ("  // trim(adjustl(idstri)) // ")" &
+                                                // "  too close to massive body " // trim(adjustl(pl%info(j)%name)) // " (" &
+                                                // trim(adjustl(idstrj)) // ")" &
+                                                // " at t = " // trim(adjustl(timestr))
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
+                  tp%ldiscard(i) = .true.
+                  call tp%info(i)%set_value(status="DISCARDED_PLR", discard_time=nbody_system%t, discard_rh=tp%rh(:,i), &
+                                            discard_vh=tp%vh(:,i), discard_body_id=pl%id(j))
 
-                     ! Save the system snapshot
-                     impactors%regime = COLLRESOLVE_REGIME_MERGE
-                     allocate(ldiscard_tp, mold=tp%ldiscard(:))
-                     allocate(ldiscard_pl, mold=pl%ldiscard(:))
-                     ldiscard_tp(:) = .false.
-                     ldiscard_pl(:) = .false.
-                     ldiscard_tp(i) = .true.
-                     ldiscard_pl(j) = .true.
-                     call tp%save_discard(ldiscard_tp,nbody_system,collider%before)
-                     call pl%save_discard(ldiscard_pl,nbody_system,collider%before)
-                     call collision_history%take_snapshot(param,nbody_system, t, "before") 
-                     call tp%info(i)%set_value(discard_collision_id=collider%collision_id)
-                     call pl%save_discard(ldiscard_pl,nbody_system,collider%after)
-                     call collision_history%take_snapshot(param,nbody_system, t, "after") 
-                     deallocate(ldiscard_tp, ldiscard_pl)
-                     exit
-                  end if
-               end do
+                  ! Save the system snapshot
+                  impactors%regime = COLLRESOLVE_REGIME_MERGE
+                  allocate(ldiscard_tp, mold=tp%ldiscard(:))
+                  allocate(ldiscard_pl, mold=pl%ldiscard(:))
+                  ldiscard_tp(:) = .false.
+                  ldiscard_pl(:) = .false.
+                  ldiscard_tp(i) = .true.
+                  ldiscard_pl(j) = .true.
+                  call tp%save_discard(ldiscard_tp,nbody_system,collider%before)
+                  call pl%save_discard(ldiscard_pl,nbody_system,collider%before)
+                  call collision_history%take_snapshot(param,nbody_system, t, "before") 
+                  call tp%info(i)%set_value(discard_collision_id=collider%collision_id)
+                  call pl%save_discard(ldiscard_pl,nbody_system,collider%after)
+                  call collision_history%take_snapshot(param,nbody_system, t, "after") 
+                  deallocate(ldiscard_tp, ldiscard_pl)
+               end if
             end if
          end do
       end associate
 
       return
    end subroutine swiftest_discard_pl_tp
-   
-
-   subroutine swiftest_discard_pl_close(dx, dv, dt, r2crit, iflag, r2min)
-      !! author: David A. Minton
-      !!
-      !!  Check to see if a test particle and massive body are having, or will have within the next time step, an encounter such
-      !!          that the separation distance r is less than some critical radius rcrit (or r**2 < rcrit**2 = r2crit)
-      !!
-      !! Adapted from David E. Kaufmann's Swifter routine: discard_pl_close.f90
-      !! Adapted from Hal Levison's Swift routine discard_pl_close.f
-      implicit none
-      ! Arguments
-      real(DP), dimension(:), intent(in)    :: dx
-         !! Difference in distance vectors
-      real(DP), dimension(:), intent(in)    :: dv 
-         !! Difference in velocity vectors
-      real(DP), intent(in)                  :: dt 
-         !! Time step
-      real(DP), intent(in)                  :: r2crit 
-         !! Square of the critical radius at which the test particle and massive body are considered to be in close proximity
-      integer(I4B), intent(out)             :: iflag 
-         !! Flag indicating whether the test particle and massive body are in close proximity. 
-         !! iflag == 1 means they are considered close
-         !! iflag == 0 means they are not considered close
-      real(DP), intent(out)                 :: r2min 
-         !! Minimum separation distance between the test particle and massive body within the next time step
-      ! Internals
-      real(DP) :: r2, v2, vdotr, tmin
-      
-      r2 = dot_product(dx(:), dx(:))
-      if (r2 <= r2crit) then
-         iflag = 1
-      else
-         vdotr = dot_product(dx(:), dv(:))
-         if (vdotr > 0.0_DP) then
-            iflag = 0
-         else
-            v2 = dot_product(dv(:), dv(:))
-            tmin = -vdotr / v2
-            if (tmin < dt) then
-               r2min = r2 - vdotr * vdotr / v2
-            else
-               r2min = r2 + 2 * vdotr * dt + v2 * dt**2
-            end if
-            r2min = min(r2min, r2)
-            if (r2min <= r2crit) then
-               iflag = 1
-            else
-               iflag = 0
-            end if
-         end if
-      end if
-   
-      return
-   end subroutine swiftest_discard_pl_close
 
 end submodule s_swiftest_discard

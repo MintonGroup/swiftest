@@ -86,35 +86,22 @@ contains
          !! Vector of error flags. 0 means no problem
       ! Internals
       integer(I4B)                              :: i   
-      real(DP)                                  :: energy, vmag2, rmag  
-         !! Variables used in GR calculation
-      real(DP), dimension(:), allocatable       :: dtp
+      real(DP)                                  :: energy, vmag2, rmag, dtp
 
       if (n == 0) return
 
-      allocate(dtp(n))
-      if (param%lgr) then
-#ifdef DOCONLOC
-         do concurrent(i = 1:n, lmask(i)) shared(param,lmask,x,v,mu,dtp,dt) local(rmag,vmag2,energy)
-#else
-         do concurrent(i = 1:n, lmask(i))
-#endif
+      do i = 1, n
+         if (.not. lmask(i)) cycle
+         if (param%lgr) then
             rmag = norm2(x(:, i))
             vmag2 = dot_product(v(:, i), v(:, i))
             energy = 0.5_DP * vmag2 - mu(i) / rmag
-            dtp(i) = dt * (1.0_DP + 3 * param%inv_c2 * energy)
-         end do
-      else
-         where(lmask(1:n)) dtp(1:n) = dt
-      end if 
-
-      !!$omp simd ! SIMD does not yet work
-      do i = 1, n
-         if (lmask(i)) call swiftest_drift_one(mu(i), x(1,i), x(2,i), x(3,i), v(1,i), v(2,i), v(3,i), dtp(i), iflag(i))
+            dtp = dt * (1.0_DP + 3 * param%inv_c2 * energy)
+         else
+            dtp = dt
+         end if
+         call swiftest_drift_one(mu(i), x(1,i), x(2,i), x(3,i), v(1,i), v(2,i), v(3,i), dtp, iflag(i))
       end do
-      !!$omp end simd
-
-      deallocate(dtp)
 
       return
    end subroutine swiftest_drift_all
