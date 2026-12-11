@@ -31,7 +31,11 @@ Each dataset directory is self-contained and consists of self-framing Arrow IPC 
    * - ``metadata.json``
      - Schema version, unit conversion factors, and parameter snapshot.
    * - ``frames.arrows``
-     - One row per output frame: ``time``, ``npl``, ``ntp``, row offsets, central-body state (``cb_*``), and system energy/angular momentum.
+     - One row per output frame: ``time``, ``npl``, ``ntp``, row offsets, and central-body state (``cb_*``). State only; the conservation diagnostics are in the two files below.
+   * - ``conservation.arrows``
+     - Written when ``ENERGY = T``. One row per output frame, keyed by ``frame_id``: kinetic, potential, binding and total energy (``KE_orbit``, ``KE_rot``, ``PE``, ``BE``, ``TE``), the energy ledgers ``E_collisions`` and ``E_untracked``, the mass totals ``GMescape`` and ``GMbodies``, and the angular momentum vectors ``L_orbit``, ``L_rot`` and ``L_escape``.
+   * - ``ledger.arrows``
+     - Written when ``ENERGY = T``. Long format, one row per output frame per non-conservative process (for example ``yarkovsky``, ``user_force`` or ``discards``): ``frame_id``, ``time``, ``name``, and the cumulative energy ``E``, angular momentum ``L`` and mass ``GM`` that process has added to the system.
    * - ``bodies.arrows``
      - Persistent body registry (one row per unique body ID ever present): ``id``, ``name``, ``particle_type``, collisional genealogy (``parent_id``, ``origin_collision_id``, ``discard_collision_id``, ``discard_body_id``), origin/discard kinematics, and static physical parameters (``albedo``, ``emissivity``, ``rot_k``, ``gamma``, ``k2``, ``Q``).
    * - ``pl_states.arrows``
@@ -87,6 +91,10 @@ After running or opening a simulation, access the zero-copy Arrow IPC views dire
 
    # 6. Ringmoons 2D (time, ringbin) dataset
    ring = sim.ring
+
+   # 7. Conservation diagnostics (one row per frame) and per-process ledger (long format)
+   cons = sim.conservation             # cons.TE, cons.L_orbit, cons.GMescape, ...
+   ledger = sim.ledger                 # ledger.name, ledger.E, ledger.L, ledger.GM
 
 Zero-Copy Trajectory & Collisional Lineage Queries
 ==================================================
@@ -190,6 +198,32 @@ split it in place with:
 
    # Or for every Arrow dataset under a directory tree
    swiftest-migrate path/to/runs --recursive --split-anomalies
+
+Upgrading Arrow Datasets from Earlier Versions
+----------------------------------------------
+
+Arrow datasets record their layout as ``format_version`` in ``metadata.json``. Format 3 moved the energy, angular
+momentum and mass diagnostics out of ``frames.arrows`` into ``conservation.arrows`` and ``ledger.arrows`` (see the
+On-Disk Layout table above). Datasets written by Swiftest v2026.12.2 and earlier use
+format 2, which kept those columns in ``frames.arrows``. They can still be read and restarted as they are: a restart
+keeps writing the columns into ``frames.arrows``, and ``sim.conservation`` reads them from there. To convert them to
+the current layout instead, run:
+
+.. code-block:: bash
+
+   # Preview what would change (no files modified)
+   swiftest-migrate path/to/simdir --upgrade --dry-run
+
+   # Upgrade data.swiftest/ and init_cond.swiftest/ in place
+   swiftest-migrate path/to/simdir --upgrade
+
+   # Or every Arrow dataset under a directory tree
+   swiftest-migrate path/to/runs --recursive --upgrade
+
+``--upgrade`` also splits the combined ``cape`` column as ``--split-anomalies`` does, and leaves up-to-date datasets
+unchanged. Format 2 did not record ``GMbodies``, so it is NaN in the upgraded ``conservation.arrows``, and a restart
+measures mass conservation from the restart time. From Python, use
+:func:`swiftest.migrate.upgrade_arrow_dataset`.
 
 From Python:
 

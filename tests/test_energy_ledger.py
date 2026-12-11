@@ -11,7 +11,8 @@ If not, see: https://www.gnu.org/licenses.
 
 Tests of the energy bookkeeping: the potential energy must describe the same pairs and distances as the forces, and
 processes outside the N-body problem (non-gravitational forces, discards) must book the energy, angular momentum, and
-mass they change into their own ledger entries (the E_<name>, L_<name>, and GM_<name> frame columns). The mass of the
+mass they change into their own ledger entries (sim.ledger, and the E_<name>, L_<name>, and GM_<name> xarray
+variables). The mass of the
 bodies (GMbodies: everything but the central body's initial mass) must then be conserved to round-off.
 """
 
@@ -75,6 +76,12 @@ def _add_veritas(sim: swiftest.Simulation, e: float = 0.1) -> None:
         gamma=4000.0 * (sim.TU2S**2.5) / sim.MU2KG,
         rot_k=0.25,
     )
+
+
+def _ledger_entry(sim: swiftest.Simulation, name: str):
+    """The ledger records of one process, in frame order."""
+    led = sim.ledger
+    return led[led.name == name]
 
 
 def _bodies_mass_balance(ds) -> np.ndarray:
@@ -165,12 +172,12 @@ class TestEnergyLedger(unittest.TestCase):
 
         frames = sim.frames
         G = float(frames["cb"]["Gmass"][0]) / float(frames["cb"]["mass"][0])
-        pe = np.asarray(frames["PE"])
+        pe = np.asarray(sim.conservation["PE"])
         for k, (GMcb, rh, Gm) in enumerate(_frame_states(sim)):
             pe_ref = _potential_energy(GMcb, G, rh, Gm)
             self.assertLess(abs(pe[k] - pe_ref), 1e-13 * abs(pe_ref), f"frame {k}: PE {pe[k]} != {pe_ref}")
 
-        te = np.asarray(frames["TE"])
+        te = np.asarray(sim.conservation["TE"])
         self.assertLess(np.max(np.abs(te / te[0] - 1.0)), 1e-9)
 
     def test_semi_interacting_pairs_not_in_potential_energy(self):
@@ -217,7 +224,7 @@ class TestEnergyLedger(unittest.TestCase):
                 frames = sim.frames
                 self.assertEqual(int(frames["nplm"][0]), 1)
                 G = float(frames["cb"]["Gmass"][0]) / float(frames["cb"]["mass"][0])
-                pe = np.asarray(frames["PE"])
+                pe = np.asarray(sim.conservation["PE"])
                 for k, (GMcb, rh, Gm) in enumerate(_frame_states(sim)):
                     pe_ref = _potential_energy(GMcb, G, rh, Gm, GMtiny=GMtiny)
                     self.assertLess(abs(pe[k] - pe_ref), 1e-13 * abs(pe_ref), f"{loops} frame {k}")
@@ -247,29 +254,33 @@ class TestEnergyLedger(unittest.TestCase):
         _add_veritas(sim)
         sim.run()
 
-        frames = sim.frames
-        self.assertEqual(ledger_names(frames.fields), ["yarkovsky"])
+        cons = sim.conservation
+        self.assertEqual(sorted(set(sim.ledger.name.to_list())), ["yarkovsky"])
+        yark = _ledger_entry(sim, "yarkovsky")
+        np.testing.assert_array_equal(np.asarray(yark.frame_id), np.asarray(sim.frames.frame_id))
+        self.assertNotIn("TE", sim.frames.fields)
 
         # The Sun's rotational energy dominates TE, so compare against the orbital energy, which holds all the change
-        e_orb = np.asarray(frames["KE_orbit"]) + np.asarray(frames["PE"])
-        e_yark = np.asarray(frames["E_yarkovsky"])
+        e_orb = np.asarray(cons["KE_orbit"]) + np.asarray(cons["PE"])
+        e_yark = np.asarray(yark.E)
         de = e_orb - e_orb[0]
         scale = abs(e_orb[0])
         self.assertGreater(de[-1] / scale, 1e-7, "Yarkovsky drift too small to test the ledger")
         self.assertLess(np.max(np.abs(de - e_yark)) / scale, 1e-12)
 
-        L = np.array([[v.x, v.y, v.z] for v in frames["L_orbit"]])
-        L_yark = np.array([[v.x, v.y, v.z] for v in frames["L_yarkovsky"]])
+        L = np.array([[v.x, v.y, v.z] for v in cons["L_orbit"]])
+        L_yark = np.array([[v.x, v.y, v.z] for v in yark.L])
         dL = L - L[0]
         self.assertGreater(np.linalg.norm(dL[-1]) / np.linalg.norm(L[0]), 1e-7)
         self.assertLess(np.max(np.linalg.norm(dL - L_yark, axis=1)) / np.linalg.norm(L[0]), 1e-12)
 
-        np.testing.assert_array_equal(np.asarray(frames["GM_yarkovsky"]), 0.0)
+        np.testing.assert_array_equal(np.asarray(yark.GM), 0.0)
 
-        # The xarray view exposes the ledger as well
+        # The xarray view exposes the ledger as one variable per entry and quantity
         ds = sim.to_xarray("data")
-        for var in ("E_yarkovsky", "L_yarkovsky", "GM_yarkovsky"):
-            self.assertIn(var, ds)
+        self.assertEqual(ledger_names(list(ds.data_vars)), ["yarkovsky"])
+        np.testing.assert_array_equal(ds["E_yarkovsky"].values, e_yark)
+        np.testing.assert_array_equal(ds["L_yarkovsky"].values, L_yark)
 
     def test_yarkovsky_ledger_survives_restart(self):
         """A restarted run must continue the ledger totals rather than start them from zero."""
@@ -290,7 +301,7 @@ class TestEnergyLedger(unittest.TestCase):
         sim.add_solar_system_body(name=["Sun"], align_to_central_body_rotation=True)
         _add_veritas(sim)
         sim.run()
-        e_full = np.asarray(sim.frames["E_yarkovsky"])
+        e_full = np.asarray(_ledger_entry(sim, "yarkovsky").E)
         self.assertNotEqual(e_full[-1], 0.0)
 
         restart_iout = 1000
@@ -298,7 +309,7 @@ class TestEnergyLedger(unittest.TestCase):
             simdir=self.simdir, read_data=True, param_file=f"param.{restart_iout:020d}.in", verbose=False
         )
         sim_restart.run()
-        e_restart = np.asarray(sim_restart.frames["E_yarkovsky"])
+        e_restart = np.asarray(_ledger_entry(sim_restart, "yarkovsky").E)
         np.testing.assert_array_equal(e_restart, e_full)
 
     def test_discards_ledger_closes_mass_energy_and_momentum(self):

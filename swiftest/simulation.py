@@ -5681,6 +5681,24 @@ class Simulation:
         return self._require_arrow_store().frames
 
     @property
+    def conservation(self) -> Any:
+        """
+        Energy, angular momentum, and mass bookkeeping, one record per output frame (see
+        :attr:`SwiftestArrowStore.conservation <swiftest.arrow_data.SwiftestArrowStore.conservation>`). ``None`` if the
+        run did not track energy.
+        """
+        return self._require_arrow_store().conservation
+
+    @property
+    def ledger(self) -> Any:
+        """
+        Changes made by processes outside the N-body problem, one record per output frame and process (see
+        :attr:`SwiftestArrowStore.ledger <swiftest.arrow_data.SwiftestArrowStore.ledger>`). ``None`` if the run did
+        not track energy.
+        """
+        return self._require_arrow_store().ledger
+
+    @property
     def bodies(self) -> Any:
         """
         Persistent body genealogy & static-property registry Awkward Array (``nbodies * SwiftestBodyRegistry``).

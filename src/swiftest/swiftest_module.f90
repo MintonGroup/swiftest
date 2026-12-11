@@ -63,12 +63,10 @@ module swiftest
          !! Cumulative number of active seed rows written to seed_states.arrows
       logical      :: larrow_restart_prepared = .false.
          !! Tracks whether trailing frames >= tstart have been truncated before the initial restart dump
-      logical      :: larrow_frames_gmbodies = .true.
-         !! Whether frames.arrows has a GMbodies column. A run restarted from output written before the column existed 
-         !! keeps writing without it, so the stream keeps one schema
-      character(len=NAMELEN), dimension(:), allocatable :: arrow_frames_ledger
-         !! Names of the ledger entries that have E_, L_, and GM_ columns in frames.arrows: the run's entries for a new 
-         !! run, and on a restart those the existing output already has
+      logical      :: larrow_frames_energy = .false.
+         !! Whether the conservation values go in frames.arrows rather than conservation.arrows and ledger.arrows. Only
+         !! output written before those files existed (format version 2) has them in frames.arrows, and a run restarted
+         !! from it keeps writing them there so the stream keeps one schema
    contains
       procedure :: dump             => swiftest_io_dump_storage 
          !! Dumps storage object contents to file

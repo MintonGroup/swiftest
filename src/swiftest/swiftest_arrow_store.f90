@@ -151,7 +151,7 @@ contains
       fpath = join_path(outdir, "metadata.json")
       open(newunit=iu, file=fpath, status="replace", action="write", form="formatted", err=667, iomsg=errmsg)
       write(iu, '(A)') "{"
-      write(iu, '(A)') '  "format_version": 2,'
+      write(iu, '(A)') '  "format_version": 3,'
       write(iu, '(A)') '  "format": "swiftest-arrow-ipc",'
       write(iu, '(A)') '  "swiftest_version": "' // trim(adjustl(VERSION)) // '",'
       write(iu, '(A)') '  "integrator": "' // trim(adjustl(param%integrator)) // '",'
@@ -199,16 +199,14 @@ contains
    ! Schema builders
    ! =========================================================================
 
-   subroutine build_frames_schema(schema, param, is_ringmoons, lgmbodies, ledger_names)
+   subroutine build_frames_schema(schema, param, is_ringmoons, lenergy_cols)
       implicit none
       type(arrow_schema), intent(inout) :: schema
       class(swiftest_parameters), intent(in) :: param
       logical, intent(in) :: is_ringmoons
-      logical, intent(in) :: lgmbodies
-         !! Whether to include the GMbodies column (see swiftest_storage%larrow_frames_gmbodies)
-      character(len=*), dimension(:), intent(in) :: ledger_names
-         !! Names of the ledger entries to write. Each gets E_<name>, L_<name>, and GM_<name> columns
-      integer(I4B) :: s_type, v3_type, ncols, c, k
+      logical, intent(in) :: lenergy_cols
+         !! Whether to include the conservation columns of format version 2 (see swiftest_storage%larrow_frames_energy)
+      integer(I4B) :: s_type, v3_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
       ncols = 14 ! frame_id, time, npl, ntp, pl_offset, tp_offset, cb_id, cb_Gmass, cb_mass, cb_radius, cb_rb, cb_vb, cb_j2rp2, cb_j4rp4
@@ -216,9 +214,7 @@ contains
       if (is_ringmoons) ncols = ncols + 2
       if (param%lenergy .or. param%lclose) ncols = ncols + 4 ! cb_GM0, cb_dGM, cb_R0, cb_dR
       if (param%lrotation) ncols = ncols + 5 ! cb_Ip, cb_rot, cb_rotphase, cb_L0, cb_dL
-      if (param%lenergy) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
-      if (param%lenergy .and. lgmbodies) ncols = ncols + 1 ! GMbodies
-      if (param%lenergy) ncols = ncols + 3 * size(ledger_names) ! E_<name>, L_<name>, GM_<name>
+      if (lenergy_cols) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
 
       call schema%init(ncols, "build_frames_schema")
       c = 0
@@ -256,7 +252,7 @@ contains
          c = c + 1; call schema%set_col(c, "cb_L0",       v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "cb_dL",       v3_type, NDIM)
       end if
-      if (param%lenergy) then
+      if (lenergy_cols) then
          c = c + 1; call schema%set_col(c, "KE_orbit",     s_type)
          c = c + 1; call schema%set_col(c, "KE_rot",       s_type)
          c = c + 1; call schema%set_col(c, "PE",           s_type)
@@ -265,52 +261,229 @@ contains
          c = c + 1; call schema%set_col(c, "E_collisions", s_type)
          c = c + 1; call schema%set_col(c, "E_untracked",  s_type)
          c = c + 1; call schema%set_col(c, "GMescape",     s_type)
-         if (lgmbodies) then
-            c = c + 1; call schema%set_col(c, "GMbodies",  s_type)
-         end if
          c = c + 1; call schema%set_col(c, "L_orbit",      v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "L_rot",        v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "L_escape",     v3_type, NDIM)
-         do k = 1, size(ledger_names)
-            c = c + 1; call schema%set_col(c, "E_"  // trim(ledger_names(k)), s_type)
-            c = c + 1; call schema%set_col(c, "L_"  // trim(ledger_names(k)), v3_type, NDIM)
-            c = c + 1; call schema%set_col(c, "GM_" // trim(ledger_names(k)), s_type)
-         end do
       end if
    end subroutine build_frames_schema
 
 
-   subroutine read_ledger_row(reader, nbody_system, r_buf, v_buf, f_row, call_identifier)
-      !! Reads the E_<name>, L_<name>, and GM_<name> columns of one frame row into the matching ledger entries of an 
-      !! nbody_system. Entries whose columns are missing (for instance, from a run that did not have the process) keep their 
-      !! current values.
+   subroutine build_conservation_schema(schema, param)
+      !! Schema of conservation.arrows: one row per output frame with the nbody_system's energy, angular momentum, and mass
+      !! totals, and the accumulated changes from collisions and escapes
       implicit none
-      type(arrow_reader),                  intent(inout) :: reader
-      class(swiftest_nbody_system),        intent(inout) :: nbody_system
-      real(DP), dimension(:),   contiguous, intent(inout) :: r_buf
-      real(DP), dimension(:,:), contiguous, intent(inout) :: v_buf
-      integer(I8B),                        intent(in)    :: f_row
-      character(len=*),                    intent(in)    :: call_identifier
-      integer(I4B) :: k
-      character(len=:), allocatable :: nm
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      call schema%init(14_I4B, "build_conservation_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "frame_id",     ARROW_INT64)
+      c = c + 1; call schema%set_col(c, "time",         s_type)
+      c = c + 1; call schema%set_col(c, "KE_orbit",     s_type)
+      c = c + 1; call schema%set_col(c, "KE_rot",       s_type)
+      c = c + 1; call schema%set_col(c, "PE",           s_type)
+      c = c + 1; call schema%set_col(c, "BE",           s_type)
+      c = c + 1; call schema%set_col(c, "TE",           s_type)
+      c = c + 1; call schema%set_col(c, "E_collisions", s_type)
+      c = c + 1; call schema%set_col(c, "E_untracked",  s_type)
+      c = c + 1; call schema%set_col(c, "GMescape",     s_type)
+      c = c + 1; call schema%set_col(c, "GMbodies",     s_type)
+      c = c + 1; call schema%set_col(c, "L_orbit",      v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "L_rot",        v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "L_escape",     v3_type, NDIM)
+   end subroutine build_conservation_schema
+
+
+   subroutine build_ledger_schema(schema, param)
+      !! Schema of ledger.arrows: one row per output frame and ledger entry, with the energy, angular momentum, and mass 
+      !! the entry's process has changed since the start of the run. The layout does not depend on which processes a run 
+      !! has, so restarts that add or drop one keep a single schema
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B) :: s_type, v3_type, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      call schema%init(6_I4B, "build_ledger_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "frame_id", ARROW_INT64)
+      c = c + 1; call schema%set_col(c, "time",     s_type)
+      c = c + 1; call schema%set_col(c, "name",     ARROW_UTF8)
+      c = c + 1; call schema%set_col(c, "E",        s_type)
+      c = c + 1; call schema%set_col(c, "L",        v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "GM",       s_type)
+   end subroutine build_ledger_schema
+
+
+   subroutine read_conservation_row(reader, nbody_system, row, call_identifier)
+      !! Reads the conservation values of one row of the open stream's current batch into an nbody_system. Columns the 
+      !! stream does not have leave their values unchanged.
+      implicit none
+      type(arrow_reader),           intent(inout) :: reader
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      integer(I8B),                 intent(in)    :: row
+      character(len=*),             intent(in)    :: call_identifier
+      real(DP), dimension(:), allocatable :: r_buf
+      real(DP), dimension(:,:), allocatable :: v_buf
+
+      allocate(r_buf(reader%current_nrows), v_buf(NDIM, reader%current_nrows))
+      call get_scalar("KE_orbit",     nbody_system%ke_orbit)
+      call get_scalar("KE_rot",       nbody_system%ke_rot)
+      call get_scalar("PE",           nbody_system%pe)
+      call get_scalar("BE",           nbody_system%be)
+      call get_scalar("TE",           nbody_system%te)
+      call get_scalar("E_collisions", nbody_system%E_collisions)
+      call get_scalar("E_untracked",  nbody_system%E_untracked)
+      call get_scalar("GMescape",     nbody_system%GMescape)
+      call get_scalar("GMbodies",     nbody_system%GMbodies)
+      call get_vector("L_orbit",      nbody_system%L_orbit)
+      call get_vector("L_rot",        nbody_system%L_rot)
+      call get_vector("L_escape",     nbody_system%L_escape)
+   contains
+      subroutine get_scalar(name, val)
+         character(len=*), intent(in) :: name
+         real(DP), intent(inout) :: val
+         if (.not. reader%has_col(name)) return
+         call reader%get_col(name, r_buf, call_identifier // " " // name)
+         val = r_buf(row)
+      end subroutine get_scalar
+      subroutine get_vector(name, val)
+         character(len=*), intent(in) :: name
+         real(DP), dimension(NDIM), intent(inout) :: val
+         if (.not. reader%has_col(name)) return
+         call reader%get_col(name, v_buf, call_identifier // " " // name)
+         val(:) = v_buf(:, row)
+      end subroutine get_vector
+   end subroutine read_conservation_row
+
+
+   subroutine read_conservation_at(dataset_dir, t, dt, from_end, nbody_system, call_identifier)
+      !! Reads the conservation values and ledger entries recorded at time t from conservation.arrows and ledger.arrows.
+      !! Values with no record at t (for instance, when the run did not track energy then) are left unchanged.
+      implicit none
+      character(len=*),             intent(in)    :: dataset_dir
+      real(DP),                     intent(in)    :: t, dt
+      logical,                      intent(in)    :: from_end
+         !! Search from the end of the stream (for times near the end of the run)
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      character(len=*),             intent(in)    :: call_identifier
+      type(arrow_reader) :: reader
+      character(len=:), allocatable :: fpath
+      integer(I8B) :: nbatches, b, row
+      integer(I4B) :: ncols
+      real(DP) :: found_t
+      logical :: exists, lfound
+
+      fpath = join_path(dataset_dir, "conservation.arrows")
+      inquire(file=fpath, exist=exists)
+      if (exists) then
+         call reader%open(fpath, nbatches, ncols, call_identifier // " conservation")
+         if (nbatches > 0_I8B) then
+            call find_time_row(reader, t, dt, b, row, found_t, from_end=from_end, lfound=lfound)
+            if (lfound .and. abs(found_t - t) <= time_tol(t, dt)) then
+               call read_conservation_row(reader, nbody_system, row, call_identifier // " conservation")
+            end if
+         end if
+         call reader%close()
+      end if
+      call read_ledger_at(dataset_dir, t, dt, nbody_system, call_identifier)
+   end subroutine read_conservation_at
+
+
+   subroutine read_ledger_at(dataset_dir, t, dt, nbody_system, call_identifier)
+      !! Reads the ledger rows recorded at time t from ledger.arrows into the matching entries of an nbody_system. Entries 
+      !! with no row at t keep their values.
+      implicit none
+      character(len=*),             intent(in)    :: dataset_dir
+      real(DP),                     intent(in)    :: t, dt
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      character(len=*),             intent(in)    :: call_identifier
+      type(arrow_reader) :: reader
+      character(len=:), allocatable :: fpath
+      integer(I8B) :: nbatches, nrows, b, r
+      integer(I4B) :: ncols, k
+      real(DP) :: tol
+      real(DP), dimension(:), allocatable :: t_col, e_col, gm_col
+      real(DP), dimension(:,:), allocatable :: l_col
+      character(len=NAMELEN), dimension(:), allocatable :: names
+      logical :: exists
 
       if (.not. allocated(nbody_system%ledger)) return
-      do k = 1, size(nbody_system%ledger)
-         nm = trim(nbody_system%ledger(k)%name)
-         if (reader%has_col("E_" // nm)) then
-            call reader%get_col("E_" // nm, r_buf, call_identifier // " E_" // nm)
-            nbody_system%ledger(k)%E = r_buf(f_row)
+      fpath = join_path(dataset_dir, "ledger.arrows")
+      inquire(file=fpath, exist=exists)
+      if (.not. exists) return
+      tol = time_tol(t, dt)
+
+      call reader%open(fpath, nbatches, ncols, call_identifier // " ledger")
+      ! A frame's rows are written together, in one batch. Search from the end: restarts read times near it
+      do b = nbatches, 1_I8B, -1_I8B
+         call reader%read_batch(b, nrows, call_identifier // " ledger")
+         if (nrows <= 0_I8B) cycle
+         allocate(t_col(nrows))
+         call reader%get_col("time", t_col, call_identifier // " ledger time")
+         if (all(abs(t_col(:) - t) > tol)) then
+            if (t_col(nrows) < t - tol) then
+               deallocate(t_col)
+               exit
+            end if
+            deallocate(t_col)
+            cycle
          end if
-         if (reader%has_col("L_" // nm)) then
-            call reader%get_col("L_" // nm, v_buf, call_identifier // " L_" // nm)
-            nbody_system%ledger(k)%L(:) = v_buf(:, f_row)
-         end if
-         if (reader%has_col("GM_" // nm)) then
-            call reader%get_col("GM_" // nm, r_buf, call_identifier // " GM_" // nm)
-            nbody_system%ledger(k)%GM = r_buf(f_row)
-         end if
+         allocate(names(nrows), e_col(nrows), gm_col(nrows), l_col(NDIM, nrows))
+         call reader%get_col("name", names,  call_identifier // " ledger name")
+         call reader%get_col("E",    e_col,  call_identifier // " ledger E")
+         call reader%get_col("L",    l_col,  call_identifier // " ledger L")
+         call reader%get_col("GM",   gm_col, call_identifier // " ledger GM")
+         do r = 1_I8B, nrows
+            if (abs(t_col(r) - t) > tol) cycle
+            k = nbody_system%get_ledger_id(trim(names(r)))
+            if (k == 0) cycle
+            nbody_system%ledger(k)%E = e_col(r)
+            nbody_system%ledger(k)%L(:) = l_col(:, r)
+            nbody_system%ledger(k)%GM = gm_col(r)
+         end do
+         deallocate(t_col, names, e_col, gm_col, l_col)
+         exit
       end do
-   end subroutine read_ledger_row
+      call reader%close()
+   end subroutine read_ledger_at
+
+
+   subroutine truncate_by_time(fpath, tcut, tol, call_identifier)
+      !! Removes the rows of a stream with a time column from the first one at or after tcut - tol to the end. The rows 
+      !! must be in time order.
+      implicit none
+      character(len=*), intent(in) :: fpath, call_identifier
+      real(DP),         intent(in) :: tcut, tol
+      type(arrow_reader) :: reader
+      integer(I8B) :: nbatches, nrows, b, r, keep
+      integer(I4B) :: ncols
+      real(DP), dimension(:), allocatable :: t_col
+      logical :: exists
+
+      inquire(file=fpath, exist=exists)
+      if (.not. exists) return
+      keep = 0_I8B
+      call reader%open(fpath, nbatches, ncols, call_identifier)
+      outer: do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, call_identifier)
+         if (nrows <= 0_I8B) cycle
+         allocate(t_col(nrows))
+         call reader%get_col("time", t_col, call_identifier)
+         do r = 1_I8B, nrows
+            if (t_col(r) >= tcut - tol) then
+               deallocate(t_col)
+               exit outer
+            end if
+            keep = keep + 1_I8B
+         end do
+         deallocate(t_col)
+      end do outer
+      call reader%close()
+      call arrow_io_truncate_rows(fpath, keep, call_identifier)
+   end subroutine truncate_by_time
 
 
    pure function ledger_names_of(nbody_system) result(names)
@@ -331,21 +504,6 @@ contains
    end function ledger_names_of
 
 
-   function ledger_names_in_file(reader, names) result(file_names)
-      !! The names among `names` whose E_<name>, L_<name>, and GM_<name> columns are all in the open stream
-      implicit none
-      type(arrow_reader), intent(inout) :: reader
-      character(len=*), dimension(:), intent(in) :: names
-      character(len=NAMELEN), dimension(:), allocatable :: file_names
-      logical, dimension(size(names)) :: lin
-      integer(I4B) :: k
-
-      do k = 1, size(names)
-         lin(k) = reader%has_col("E_" // trim(names(k))) .and. reader%has_col("L_" // trim(names(k))) &
-                  .and. reader%has_col("GM_" // trim(names(k)))
-      end do
-      file_names = pack(names, lin)
-   end function ledger_names_in_file
 
 
    subroutine build_tp_frames_schema(schema, param)
@@ -1127,9 +1285,9 @@ contains
       system_history%arrow_tp_offset   = 0_I8B
       system_history%arrow_seed_offset = 0_I8B
       system_history%larrow_restart_prepared = .false.
-      ! The frames layout of a new run. A restart replaces it with the existing output's (swiftest_arrow_prepare_restart)
-      system_history%larrow_frames_gmbodies = .true.
-      system_history%arrow_frames_ledger = ledger_names_of(nbody_system)
+      ! New runs keep the conservation values out of frames.arrows. A restart from older output may switch this back on
+      ! (swiftest_arrow_prepare_restart)
+      system_history%larrow_frames_energy = .false.
 
 #ifdef COARRAY
       if (this_image() == 1 .or. .not. param%lcoarray) then
@@ -1161,9 +1319,15 @@ contains
                end if
             end if
 
-            call build_frames_schema(schema, param, is_ringmoons, system_history%larrow_frames_gmbodies, &
-                                     system_history%arrow_frames_ledger)
+            call build_frames_schema(schema, param, is_ringmoons, lenergy_cols=.false.)
             call init_empty_stream(frames_path, schema, "init frames.arrows")
+
+            if (param%lenergy) then
+               call build_conservation_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "conservation.arrows"), schema, "init conservation.arrows")
+               call build_ledger_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "ledger.arrows"), schema, "init ledger.arrows")
+            end if
 
             call build_pl_schema(schema, param)
             call init_empty_stream(join_path(outdir, "pl_states.arrows"), schema, "init pl_states.arrows")
@@ -1280,9 +1444,8 @@ contains
          if (exists) then
             call reader%open(fpath, nbatches, ncols, "prepare_restart frames")
             has_seed = reader%has_col("nseed") .and. reader%has_col("seed_offset")
-            ! Keep writing the columns the existing output has, so the stream keeps one schema
-            system_history%larrow_frames_gmbodies = reader%has_col("GMbodies")
-            system_history%arrow_frames_ledger = ledger_names_in_file(reader, ledger_names_of(nbody_system))
+            ! Output from before conservation.arrows existed keeps its conservation values in frames.arrows
+            system_history%larrow_frames_energy = reader%has_col("KE_orbit")
             outer_frames: do b = 1_I8B, nbatches
                call reader%read_batch(b, nrows, "prepare_restart frames")
                if (nrows <= 0_I8B) cycle
@@ -1316,6 +1479,8 @@ contains
 
             call arrow_io_truncate_rows(fpath, keep_frames, "truncate frames.arrows")
          end if
+         call truncate_by_time(join_path(outdir, "conservation.arrows"), tcut, tol, "truncate conservation.arrows")
+         call truncate_by_time(join_path(outdir, "ledger.arrows"), tcut, tol, "truncate ledger.arrows")
 
          system_history%arrow_frame_count = keep_frames
          system_history%arrow_pl_offset   = keep_pl
@@ -1500,7 +1665,8 @@ contains
    subroutine swiftest_arrow_dump_storage(system_history, param, nbody_system_live)
       !! Flushes all buffered snapshots in `system_history` as contiguous Arrow RecordBatches
       !! into `<param%outfile>/frames.arrows`, `pl_states.arrows`, `tp_states.arrows`,
-      !! `ring_states.arrows`, `seed_states.arrows`, and atomically refreshes `bodies.arrows`.
+      !! `ring_states.arrows`, `seed_states.arrows`, `conservation.arrows`, and `ledger.arrows`, and atomically refreshes 
+      !! `bodies.arrows`.
       implicit none
       class(swiftest_storage),      intent(inout)           :: system_history
       class(swiftest_parameters),   intent(inout)           :: param
@@ -1525,7 +1691,13 @@ contains
       character(len=NAMELEN), dimension(:), allocatable :: led_names
       real(DP), dimension(:,:), allocatable :: f_led_E, f_led_GM
       real(DP), dimension(:,:,:), allocatable :: f_led_L
-      integer(I4B) :: k, kl
+      integer(I4B) :: k, kl, nled
+      ! Ledger rows (one per frame and entry)
+      integer(I8B), dimension(:), allocatable :: l_id
+      real(DP), dimension(:), allocatable :: l_time, l_E, l_GM
+      real(DP), dimension(:,:), allocatable :: l_L
+      character(len=NAMELEN), dimension(:), allocatable :: l_name
+      logical :: c_exists
 
       ! Massive-body buffers
       integer(I4B), dimension(:), allocatable :: p_id, p_stat
@@ -1589,12 +1761,9 @@ contains
       ! Ledger entries are registered at initialization, so every frame has the same ones
       select type(snap => system_history%frame(1)%item)
       class is (swiftest_nbody_system)
-         if (allocated(system_history%arrow_frames_ledger)) then
-            led_names = system_history%arrow_frames_ledger
-         else
-            led_names = ledger_names_of(snap)
-         end if
+         led_names = ledger_names_of(snap)
       end select
+      nled = size(led_names)
 
       ! Allocate frame arrays
       allocate(f_id(nf), f_time(nf), f_npl(nf), f_ntp(nf), f_pl_off(nf), f_tp_off(nf))
@@ -1872,7 +2041,7 @@ contains
 #ifdef COARRAY
       if (this_image() == 1 .or. .not. param%lcoarray) then
 #endif
-         call build_frames_schema(schema, param, is_ringmoons, system_history%larrow_frames_gmbodies, led_names)
+         call build_frames_schema(schema, param, is_ringmoons, param%lenergy .and. system_history%larrow_frames_energy)
          call writer%open(join_path(outdir, "frames.arrows"), schema, append=.true., call_identifier="dump frames.arrows")
          call writer%begin_batch(int(nf, I8B), "dump frames.arrows")
          c = 0
@@ -1910,7 +2079,7 @@ contains
             c = c + 1; call writer%set_col(c, f_cb_L0,       "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_cb_dL,       "dump frames.arrows")
          end if
-         if (param%lenergy) then
+         if (param%lenergy .and. system_history%larrow_frames_energy) then
             c = c + 1; call writer%set_col(c, f_ke_orb, "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_ke_rot, "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_pe,     "dump frames.arrows")
@@ -1919,20 +2088,68 @@ contains
             c = c + 1; call writer%set_col(c, f_ecoll,  "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_euntr,  "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_gmesc,  "dump frames.arrows")
-            if (system_history%larrow_frames_gmbodies) then
-               c = c + 1; call writer%set_col(c, f_gmbod,  "dump frames.arrows")
-            end if
             c = c + 1; call writer%set_col(c, f_L_orb,  "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_L_rot,  "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_L_esc,  "dump frames.arrows")
-            do k = 1, size(led_names)
-               c = c + 1; call writer%set_col(c, f_led_E(:, k),     "dump frames.arrows")
-               c = c + 1; call writer%set_col(c, f_led_L(:, :, k),  "dump frames.arrows")
-               c = c + 1; call writer%set_col(c, f_led_GM(:, k),    "dump frames.arrows")
-            end do
          end if
          call writer%write_batch("dump frames.arrows")
          call writer%close("dump frames.arrows")
+
+         ! Conservation values and ledger entries. They are bookkeeping, not state, so they have their own streams
+         if (param%lenergy .and. .not. system_history%larrow_frames_energy) then
+            rpath = join_path(outdir, "conservation.arrows")
+            inquire(file=rpath, exist=c_exists)
+            call build_conservation_schema(schema, param)
+            call writer%open(rpath, schema, append=c_exists, call_identifier="dump conservation.arrows")
+            call writer%begin_batch(int(nf, I8B), "dump conservation.arrows")
+            c = 0
+            c = c + 1; call writer%set_col(c, f_id,     "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_time,   "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_ke_orb, "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_ke_rot, "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_pe,     "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_be,     "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_te,     "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_ecoll,  "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_euntr,  "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_gmesc,  "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_gmbod,  "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_L_orb,  "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_L_rot,  "dump conservation.arrows")
+            c = c + 1; call writer%set_col(c, f_L_esc,  "dump conservation.arrows")
+            call writer%write_batch("dump conservation.arrows")
+            call writer%close("dump conservation.arrows")
+
+            if (nled > 0) then
+               allocate(l_id(nf * nled), l_time(nf * nled), l_name(nf * nled), l_E(nf * nled), l_GM(nf * nled))
+               allocate(l_L(NDIM, nf * nled))
+               do iframe = 1, nf
+                  do k = 1, nled
+                     j = (iframe - 1) * nled + k
+                     l_id(j)    = f_id(iframe)
+                     l_time(j)  = f_time(iframe)
+                     l_name(j)  = led_names(k)
+                     l_E(j)     = f_led_E(iframe, k)
+                     l_L(:, j)  = f_led_L(:, iframe, k)
+                     l_GM(j)    = f_led_GM(iframe, k)
+                  end do
+               end do
+               rpath = join_path(outdir, "ledger.arrows")
+               inquire(file=rpath, exist=c_exists)
+               call build_ledger_schema(schema, param)
+               call writer%open(rpath, schema, append=c_exists, call_identifier="dump ledger.arrows")
+               call writer%begin_batch(int(nf * nled, I8B), "dump ledger.arrows")
+               c = 0
+               c = c + 1; call writer%set_col(c, l_id,   "dump ledger.arrows")
+               c = c + 1; call writer%set_col(c, l_time, "dump ledger.arrows")
+               c = c + 1; call writer%set_col(c, l_name, "dump ledger.arrows")
+               c = c + 1; call writer%set_col(c, l_E,    "dump ledger.arrows")
+               c = c + 1; call writer%set_col(c, l_L,    "dump ledger.arrows")
+               c = c + 1; call writer%set_col(c, l_GM,   "dump ledger.arrows")
+               call writer%write_batch("dump ledger.arrows")
+               call writer%close("dump ledger.arrows")
+            end if
+         end if
 
          if (tot_pl > 0_I8B) then
             call build_pl_schema(schema, param)
@@ -3290,43 +3507,12 @@ contains
          end if
 
          if (param%lenergy) then
+            ! Format version 2 kept the conservation values in frames.arrows
             if (reader%has_col("KE_orbit")) then
-               call reader%get_col("KE_orbit", r_buf, "read_frame KE_orbit"); self%ke_orbit = r_buf(f_row)
+               call read_conservation_row(reader, self, f_row, "read_frame")
+            else
+               call read_conservation_at(dataset_dir, self%t, param%dt, param%lrestart, self, "read_frame")
             end if
-            if (reader%has_col("KE_rot")) then
-               call reader%get_col("KE_rot", r_buf, "read_frame KE_rot"); self%ke_rot = r_buf(f_row)
-            end if
-            if (reader%has_col("PE")) then
-               call reader%get_col("PE", r_buf, "read_frame PE"); self%pe = r_buf(f_row)
-            end if
-            if (reader%has_col("BE")) then
-               call reader%get_col("BE", r_buf, "read_frame BE"); self%be = r_buf(f_row)
-            end if
-            if (reader%has_col("TE")) then
-               call reader%get_col("TE", r_buf, "read_frame TE"); self%te = r_buf(f_row)
-            end if
-            if (reader%has_col("E_collisions")) then
-               call reader%get_col("E_collisions", r_buf, "read_frame E_collisions"); self%E_collisions = r_buf(f_row)
-            end if
-            if (reader%has_col("E_untracked")) then
-               call reader%get_col("E_untracked", r_buf, "read_frame E_untracked"); self%E_untracked = r_buf(f_row)
-            end if
-            if (reader%has_col("GMescape")) then
-               call reader%get_col("GMescape", r_buf, "read_frame GMescape"); self%GMescape = r_buf(f_row)
-            end if
-            if (reader%has_col("GMbodies")) then
-               call reader%get_col("GMbodies", r_buf, "read_frame GMbodies"); self%GMbodies = r_buf(f_row)
-            end if
-            if (reader%has_col("L_orbit")) then
-               call reader%get_col("L_orbit", v_buf, "read_frame L_orbit"); self%L_orbit(:) = v_buf(:, f_row)
-            end if
-            if (reader%has_col("L_rot")) then
-               call reader%get_col("L_rot", v_buf, "read_frame L_rot"); self%L_rot(:) = v_buf(:, f_row)
-            end if
-            if (reader%has_col("L_escape")) then
-               call reader%get_col("L_escape", v_buf, "read_frame L_escape"); self%L_escape(:) = v_buf(:, f_row)
-            end if
-            call read_ledger_row(reader, self, r_buf, v_buf, f_row, "read_frame")
          end if
 
          call reader%close()
@@ -3468,68 +3654,94 @@ contains
 
 
    subroutine swiftest_arrow_get_t0_values_system(self, dataset_dir, param)
-      !! Restores t = t0 energy/momentum/mass conservation baselines and t = tstart escape/collision
-      !! accumulators on RESTART = T from `<dataset_dir>/frames.arrows` and `pl_states.arrows`.
+      !! Restores t = t0 energy/momentum/mass conservation baselines and t = tstart escape, collision, and ledger
+      !! accumulators on RESTART = T. The conservation values come from `<dataset_dir>/conservation.arrows` and 
+      !! `ledger.arrows`, or from `frames.arrows` for output of format version 2; the central body's initial values and
+      !! the massive bodies' initial mass come from `frames.arrows` and `pl_states.arrows`.
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
       implicit none
       class(swiftest_nbody_system), intent(inout) :: self
       character(len=*),             intent(in)    :: dataset_dir
       class(swiftest_parameters),   intent(inout) :: param
 
-      type(arrow_reader) :: reader, pl_reader
-      character(len=:), allocatable :: fpath, pl_path
-      integer(I8B) :: nbatches, nrows, f_batch, f_row, pl_off, b, cum, lo_g, hi_g, lo_b, hi_b
+      type(arrow_reader) :: reader, ereader, pl_reader
+      character(len=:), allocatable :: fpath, epath, pl_path
+      integer(I8B) :: nbatches, nrows, f_batch, f_row, e_batch, e_row, pl_off, b, cum, lo_g, hi_g, lo_b, hi_b
       integer(I4B) :: ncols, npl_t0
       real(DP) :: found_t, mass0, sum_pl_gm
       real(DP), dimension(NDIM) :: rot0, Ip0, Lcur
       integer(I4B), dimension(:), allocatable :: i_buf
       integer(I8B), dimension(:), allocatable :: i8_buf
       real(DP), dimension(:), allocatable :: r_buf
-      real(DP), dimension(:,:), allocatable :: v_buf
-      logical :: lfound
+      real(DP), dimension(:,:), allocatable :: v_buf, ev_buf
+      real(DP), dimension(:), allocatable :: er_buf
+      logical :: lfound, lfound_e, legacy, exists
 
       if (.not. param%lenergy) return
 
       fpath = join_path(dataset_dir, "frames.arrows")
       call reader%open(fpath, nbatches, ncols, "arrow_get_t0_values")
-      if (nbatches <= 0_I8B .or. .not. reader%has_col("KE_orbit")) then
+      if (nbatches <= 0_I8B) then
          call reader%close()
          return
       end if
 
+      ! Format version 2 kept the conservation values in frames.arrows
+      legacy = reader%has_col("KE_orbit")
+      if (legacy) then
+         epath = fpath
+      else
+         epath = join_path(dataset_dir, "conservation.arrows")
+         inquire(file=epath, exist=exists)
+         if (.not. exists) then
+            call reader%close()
+            return
+         end if
+      end if
+      call ereader%open(epath, nbatches, ncols, "arrow_get_t0_values conservation")
+
       ! 1. Read t = t0 conservation baselines (O(1) from start of stream)
+      lfound_e = .false.
+      if (nbatches > 0_I8B) then
+         call find_time_row(ereader, param%t0, param%dt, e_batch, e_row, found_t, from_end=.false., lfound=lfound_e)
+      end if
       call find_time_row(reader, param%t0, param%dt, f_batch, f_row, found_t, from_end=.false., lfound=lfound)
-      if (.not. lfound) then
+      if (.not. (lfound .and. lfound_e)) then
+         call ereader%close()
          call reader%close()
          return
       end if
 
       nrows = reader%current_nrows
       allocate(i_buf(nrows), i8_buf(nrows), r_buf(nrows), v_buf(NDIM, nrows))
+      allocate(er_buf(ereader%current_nrows), ev_buf(NDIM, ereader%current_nrows))
 
       associate(cb => self%cb)
          call reader%get_col("npl",       i_buf,  "arrow_get_t0 npl");       npl_t0 = i_buf(f_row)
          call reader%get_col("pl_offset", i8_buf, "arrow_get_t0 pl_offset"); pl_off = i8_buf(f_row)
 
-         call reader%get_col("KE_orbit", r_buf, "arrow_get_t0 KE_orbit"); self%ke_orbit_orig = r_buf(f_row)
-         call reader%get_col("KE_rot",   r_buf, "arrow_get_t0 KE_rot");   self%ke_rot_orig   = r_buf(f_row)
-         call reader%get_col("PE",       r_buf, "arrow_get_t0 PE");       self%pe_orig       = r_buf(f_row)
-         call reader%get_col("BE",       r_buf, "arrow_get_t0 BE");       self%be_orig       = r_buf(f_row)
-         call reader%get_col("TE",       r_buf, "arrow_get_t0 TE");       self%te_orig       = r_buf(f_row)
+         call ereader%get_col("KE_orbit", er_buf, "arrow_get_t0 KE_orbit"); self%ke_orbit_orig = er_buf(e_row)
+         call ereader%get_col("KE_rot",   er_buf, "arrow_get_t0 KE_rot");   self%ke_rot_orig   = er_buf(e_row)
+         call ereader%get_col("PE",       er_buf, "arrow_get_t0 PE");       self%pe_orig       = er_buf(e_row)
+         call ereader%get_col("BE",       er_buf, "arrow_get_t0 BE");       self%be_orig       = er_buf(e_row)
+         call ereader%get_col("TE",       er_buf, "arrow_get_t0 TE");       self%te_orig       = er_buf(e_row)
          self%E_orbit_orig = self%ke_orbit_orig + self%pe_orig
 
-         ! Baseline of the bodies-only mass balance. Output written before the GMbodies column existed has none, and the
-         ! frames table does not hold everything it counts (ring and seed mass), so the balance then starts over from the 
-         ! restart (swiftest_io_conservation_report sets it when it is zero)
-         if (reader%has_col("GMbodies")) then
-            call reader%get_col("GMbodies", r_buf, "arrow_get_t0 GMbodies"); self%GMbodies_orig = r_buf(f_row)
-            call reader%get_col("GMescape", r_buf, "arrow_get_t0 GMescape t0")
-            self%GMbodies_orig = self%GMbodies_orig + r_buf(f_row)
+         ! Baseline of the bodies-only mass balance. Output of format version 2 has none, and the frames table does not
+         ! hold everything it counts (ring and seed mass), so the balance then starts over from the restart 
+         ! (swiftest_io_conservation_report sets it when it is zero)
+         if (ereader%has_col("GMbodies")) then
+            call ereader%get_col("GMbodies", er_buf, "arrow_get_t0 GMbodies"); self%GMbodies_orig = er_buf(e_row)
+            call ereader%get_col("GMescape", er_buf, "arrow_get_t0 GMescape t0")
+            self%GMbodies_orig = self%GMbodies_orig + er_buf(e_row)
+            ! NaN marks a value that was not recorded (output migrated from NetCDF)
+            if (ieee_is_nan(self%GMbodies_orig)) self%GMbodies_orig = 0.0_DP
          else
             self%GMbodies_orig = 0.0_DP
          end if
 
-         call reader%get_col("L_orbit", v_buf, "arrow_get_t0 L_orbit"); self%L_orbit_orig(:) = v_buf(:, f_row)
-         call reader%get_col("L_rot",   v_buf, "arrow_get_t0 L_rot");   self%L_rot_orig(:)   = v_buf(:, f_row)
+         call ereader%get_col("L_orbit", ev_buf, "arrow_get_t0 L_orbit"); self%L_orbit_orig(:) = ev_buf(:, e_row)
+         call ereader%get_col("L_rot",   ev_buf, "arrow_get_t0 L_rot");   self%L_rot_orig(:)   = ev_buf(:, e_row)
          self%L_total_orig(:) = self%L_orbit_orig(:) + self%L_rot_orig(:)
 
          ! Files written with cb_GM0/cb_dGM/cb_R0/cb_dR already gave read_frame exact values. Rebuilding them as
@@ -3568,7 +3780,7 @@ contains
             end if
          end if
 
-         deallocate(i_buf, i8_buf, r_buf, v_buf)
+         deallocate(i_buf, i8_buf, r_buf, v_buf, er_buf, ev_buf)
 
          ! Sum pl Gmass at t0 to compute GMtot_orig
          sum_pl_gm = 0.0_DP
@@ -3598,20 +3810,21 @@ contains
          end if
          self%GMtot_orig = cb%GM0 + sum_pl_gm
 
-         ! 2. Read t = self%t escape and collision bookkeeping accumulators (O(1) from end)
-         call find_time_row(reader, self%t, param%dt, f_batch, f_row, found_t, from_end=.true., lfound=lfound)
+         ! 2. Read t = self%t escape, collision, and ledger accumulators (O(1) from end)
+         call find_time_row(ereader, self%t, param%dt, e_batch, e_row, found_t, from_end=.true., lfound=lfound)
          if (lfound) then
-            nrows = reader%current_nrows
+            nrows = ereader%current_nrows
             allocate(r_buf(nrows), v_buf(NDIM, nrows))
-            call reader%get_col("L_escape",     v_buf, "arrow_get_t0 L_escape");     self%L_escape(:)  = v_buf(:, f_row)
-            call reader%get_col("GMescape",     r_buf, "arrow_get_t0 GMescape");     self%GMescape     = r_buf(f_row)
-            call reader%get_col("E_collisions", r_buf, "arrow_get_t0 E_collisions"); self%E_collisions = r_buf(f_row)
-            call reader%get_col("E_untracked",  r_buf, "arrow_get_t0 E_untracked");  self%E_untracked  = r_buf(f_row)
-            call read_ledger_row(reader, self, r_buf, v_buf, f_row, "arrow_get_t0")
+            call ereader%get_col("L_escape",     v_buf, "arrow_get_t0 L_escape");     self%L_escape(:)  = v_buf(:, e_row)
+            call ereader%get_col("GMescape",     r_buf, "arrow_get_t0 GMescape");     self%GMescape     = r_buf(e_row)
+            call ereader%get_col("E_collisions", r_buf, "arrow_get_t0 E_collisions"); self%E_collisions = r_buf(e_row)
+            call ereader%get_col("E_untracked",  r_buf, "arrow_get_t0 E_untracked");  self%E_untracked  = r_buf(e_row)
             deallocate(r_buf, v_buf)
          end if
+         if (.not. legacy) call read_ledger_at(dataset_dir, self%t, param%dt, self, "arrow_get_t0")
       end associate
 
+      call ereader%close()
       call reader%close()
    end subroutine swiftest_arrow_get_t0_values_system
 

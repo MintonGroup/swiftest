@@ -152,7 +152,7 @@ def test_pure_arrow_simulation_awkward_vector_and_exports(tmp_path: Path):
             rtol=1e-14,
         )
         np.testing.assert_allclose(ds_xr["a"].sel(name="P1").values, ak.to_numpy(traj_p1.a), rtol=1e-13)
-        np.testing.assert_allclose(ds_xr["TE"].values, ak.to_numpy(frames.TE), rtol=1e-15)
+        np.testing.assert_allclose(ds_xr["TE"].values, ak.to_numpy(sim.conservation.TE), rtol=1e-15)
 
         # 5. Compressed Apache Parquet export
         pq_dir = tmp_path / "exported_parquet"

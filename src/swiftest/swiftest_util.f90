@@ -854,8 +854,7 @@ contains
       self%arrow_tp_offset = 0_I8B
       self%arrow_seed_offset = 0_I8B
       self%larrow_restart_prepared = .false.
-      self%larrow_frames_gmbodies = .true.
-      if (allocated(self%arrow_frames_ledger)) deallocate(self%arrow_frames_ledger)
+      self%larrow_frames_energy = .false.
       call base_util_dealloc_storage(self)
 
       return

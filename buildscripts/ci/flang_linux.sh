@@ -33,8 +33,20 @@ case "${ARCH}" in
 esac
 TRIPLE="${ARCH}-conda-linux-gnu"
 
+# micromamba lives in the container, not in FLANG_ENV, so a new container that reuses a cached FLANG_ENV volume must
+# fetch it again before it can activate the toolchain
+ensure_micromamba() {
+    if ! command -v micromamba > /dev/null; then
+        curl -fsSL --retry 5 -o /usr/local/bin/micromamba \
+            "https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}/micromamba-${CONDA_SUBDIR}"
+        echo "${MICROMAMBA_SHA256}  /usr/local/bin/micromamba" | sha256sum -c -
+        chmod +x /usr/local/bin/micromamba
+    fi
+}
+
 # micromamba's shell hook reads unset variables, so source the activation script without set -u
 activate_toolchain() {
+    ensure_micromamba
     set +u
     # shellcheck disable=SC1091
     source "${FLANG_ENV}/activate-swiftest.sh"
@@ -50,12 +62,7 @@ phase_toolchain() {
     if [ -d "${FLANG_ENV}" ] && [ "${FLANG_ENV}" != "/" ]; then
         find "${FLANG_ENV}" -mindepth 1 -delete
     fi
-    if ! command -v micromamba > /dev/null; then
-        curl -fsSL --retry 5 -o /usr/local/bin/micromamba \
-            "https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}/micromamba-${CONDA_SUBDIR}"
-        echo "${MICROMAMBA_SHA256}  /usr/local/bin/micromamba" | sha256sum -c -
-        chmod +x /usr/local/bin/micromamba
-    fi
+    ensure_micromamba
     micromamba create -y -p "${FLANG_ENV}" -c conda-forge --override-channels \
         "flang_${CONDA_SUBDIR}>=19" \
         "clang_${CONDA_SUBDIR}>=19" \

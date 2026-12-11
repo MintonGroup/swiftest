@@ -69,8 +69,9 @@ with tempfile.TemporaryDirectory() as tmpdir:
     # ------------------------------------------------------------
     frames = sim.frames
     times = ak.to_numpy(frames.time)
-    energy = ak.to_numpy(frames.TE)
-    l_total = ak.to_numpy((frames.L_orbit + frames.L_rot + frames.L_escape).mag)
+    cons = sim.conservation
+    energy = ak.to_numpy(cons.TE)
+    l_total = ak.to_numpy((cons.L_orbit + cons.L_rot + cons.L_escape).mag)
 
     rel_dE = np.abs((energy - energy[0]) / energy[0])
     rel_dL = np.abs((l_total - l_total[0]) / l_total[0])

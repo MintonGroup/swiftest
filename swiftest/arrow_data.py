@@ -505,16 +505,21 @@ def _table_to_record_layout(
     extra_params: dict[str, Any] | None = None,
     drop_cols: set[str] | None = None,
     rename_cols: dict[str, str] | None = None,
+    vector_cols: set[str] | None = None,
 ) -> Any:
-    """Build an Awkward ``RecordArray`` layout from a PyArrow Table with Vector3D promotion."""
+    """Build an Awkward ``RecordArray`` layout from a PyArrow Table with Vector3D promotion.
+
+    Columns named in ``_VECTOR3_COLUMNS`` or ``vector_cols`` become Vector3D records.
+    """
     contents = []
     fields = []
     drop = drop_cols or set()
     rename = rename_cols or {}
+    extra_vec = vector_cols or set()
     for col_name in table.schema.names:
         if col_name in drop:
             continue
-        is_vec = col_name in _VECTOR3_COLUMNS
+        is_vec = col_name in _VECTOR3_COLUMNS or col_name in extra_vec
         contents.append(_arrow_col_to_layout(table[col_name], as_vector3d=is_vec))
         fields.append(rename.get(col_name, col_name))
 
@@ -527,35 +532,45 @@ def _table_to_record_layout(
     return ak.contents.RecordArray(contents, fields, length=table.num_rows, parameters=params or None)
 
 
+CONSERVATION_COLUMNS = (
+    "KE_orbit",
+    "KE_rot",
+    "PE",
+    "BE",
+    "TE",
+    "E_collisions",
+    "E_untracked",
+    "GMescape",
+    "GMbodies",
+    "L_orbit",
+    "L_rot",
+    "L_escape",
+)
+"""Columns of ``conservation.arrows``, after ``frame_id`` and ``time``."""
+
+
 def ledger_names(fields) -> list[str]:
-    """Names of the energy ledger entries among a set of frame column names.
+    """Names of the energy ledger entries among a set of variable names (for example, the data variables of ``sim.data``).
 
     Each process that changes the energy, angular momentum, or mass of the system from outside the N-body problem
-    (for example, the Yarkovsky force) has a ledger entry, stored as the three columns ``E_<name>``, ``L_<name>``, and
-    ``GM_<name>``. Each holds the cumulative change the process has made to the system (value after minus value before),
-    so ``TE - E_collisions - E_untracked - sum(E_<name>)`` changes only through integration error.
+    (for example, the Yarkovsky force) has a ledger entry. The xarray view of a run gives each entry the three variables
+    ``E_<name>``, ``L_<name>``, and ``GM_<name>``. Each holds the cumulative change the process has made to the system
+    (value after minus value before), so ``TE - E_collisions - E_untracked - sum(E_<name>)`` changes only through
+    integration error.
 
     Parameters
     ----------
     fields : iterable of str
-        Column names of the frames table.
+        Variable names.
 
     Returns
     -------
     list of str
-        The ledger entry names, in column order.
+        The ledger entry names, in the order of the ``GM_<name>`` variables.
     """
     fields = list(fields)
     present = set(fields)
     return [f[3:] for f in fields if f.startswith("GM_") and f"E_{f[3:]}" in present and f"L_{f[3:]}" in present]
-
-
-def _is_ledger_vector(field: Any) -> bool:
-    """True if an Arrow field is the angular momentum column ``L_<name>`` of a ledger entry (a 3-element list)."""
-    if not field.name.startswith("L_"):
-        return False
-    t = field.type
-    return (pa.types.is_fixed_size_list(t) and t.list_size == 3) or pa.types.is_list(t)
 
 
 class SwiftestArrowStore:
@@ -579,6 +594,8 @@ class SwiftestArrowStore:
         self._tables: dict[str, Any] = {}
         self._metadata: dict[str, Any] | None = None
         self._frames_cache: Any = None
+        self._conservation_cache: Any = None
+        self._ledger_cache: Any = None
         self._bodies_cache: Any = None
         self._collision_tree_cache: Any = None
         self._encounter_log_cache: SwiftestEncounterLog | None = None
@@ -590,6 +607,8 @@ class SwiftestArrowStore:
     def close(self) -> None:
         """Release all open memory-mapped file handles and cached views."""
         self._frames_cache = None
+        self._conservation_cache = None
+        self._ledger_cache = None
         self._bodies_cache = None
         self._collision_tree_cache = None
         self._encounter_log_cache = None
@@ -740,9 +759,10 @@ class SwiftestArrowStore:
         """
         Ragged Awkward Array of simulation output frames (``nframes * SwiftestFrame``).
 
-        Each frame exposes ``time``, ``frame_id``, ``npl``, ``ntp``, central body record ``cb``,
-        optional conservation fields (``TE``, ``KE_orbit``, ``L_orbit``, ...), and ragged active
-        particle arrays ``pl`` and ``tp`` (plus ``seed`` for Ringmoons).
+        Each frame exposes ``time``, ``frame_id``, ``npl``, ``ntp``, central body record ``cb``, and ragged active
+        particle arrays ``pl`` and ``tp`` (plus ``seed`` for Ringmoons). Frames hold the state of the system only: the
+        energy, angular momentum, and mass bookkeeping is in :attr:`conservation` and :attr:`ledger`. (Output of format
+        version 2 also has the conservation values as frame fields.)
         """
         if self._frames_cache is not None:
             return self._frames_cache
@@ -764,7 +784,7 @@ class SwiftestArrowStore:
         for col_name in frames_tbl.schema.names:
             if col_name in offset_cols:
                 continue
-            is_vec = col_name in _VECTOR3_COLUMNS or _is_ledger_vector(frames_tbl.schema.field(col_name))
+            is_vec = col_name in _VECTOR3_COLUMNS
             layout = _arrow_col_to_layout(frames_tbl[col_name], as_vector3d=is_vec)
             if col_name.startswith("cb_"):
                 cb_contents.append(layout)
@@ -830,6 +850,57 @@ class SwiftestArrowStore:
         )
         self._frames_cache = ak.Array(frame_layout)
         return self._frames_cache
+
+    def _conservation_table(self) -> Any | None:
+        """``conservation.arrows``, or for output of format version 2 the conservation columns of ``frames.arrows``."""
+        tbl = self._read_stream_table("conservation.arrows")
+        if tbl is not None:
+            return tbl
+        frames_tbl = self._read_stream_table("frames.arrows")
+        if frames_tbl is None or "KE_orbit" not in frames_tbl.schema.names:
+            return None
+        names = frames_tbl.schema.names
+        return frames_tbl.select(["frame_id", "time"] + [c for c in CONSERVATION_COLUMNS if c in names])
+
+    @property
+    def conservation(self) -> Any | None:
+        """
+        Awkward Array of the energy, angular momentum, and mass bookkeeping, one record per output frame.
+
+        Each record has ``frame_id`` and ``time`` (matching :attr:`frames`) and:
+
+        - ``KE_orbit``, ``KE_rot``, ``PE``, ``BE``, ``TE``: the system's energies
+        - ``L_orbit``, ``L_rot`` (Vector3D): its angular momentum
+        - ``GMbodies``: G times the mass of everything but the central body's initial mass
+        - ``E_collisions``, ``E_untracked``, ``GMescape``, ``L_escape``: accumulated changes from collisions and escapes
+
+        The changes made by other processes are in :attr:`ledger`. ``None`` if the run did not track energy.
+        """
+        if self._conservation_cache is not None:
+            return self._conservation_cache
+        tbl = self._conservation_table()
+        if tbl is None:
+            return None
+        self._conservation_cache = ak.Array(_table_to_record_layout(tbl, record_name="SwiftestConservation"))
+        return self._conservation_cache
+
+    @property
+    def ledger(self) -> Any | None:
+        """
+        Awkward Array of ledger records, one per output frame and process.
+
+        Each process that changes the energy, angular momentum, or mass of the system from outside the N-body problem
+        (for example, the Yarkovsky force) has a ledger entry. Each record has ``frame_id``, ``time``, the process
+        ``name``, and the cumulative change the process has made to the system since the start of the run: ``E``,
+        ``L`` (Vector3D), and ``GM``. ``None`` if the run did not track energy.
+        """
+        if self._ledger_cache is not None:
+            return self._ledger_cache
+        tbl = self._read_stream_table("ledger.arrows")
+        if tbl is None:
+            return None
+        self._ledger_cache = ak.Array(_table_to_record_layout(tbl, record_name="SwiftestLedgerEntry", vector_cols={"L"}))
+        return self._ledger_cache
 
     @property
     def bodies(self) -> Any:
@@ -1702,18 +1773,10 @@ class SwiftestArrowStore:
             for k in el_names:
                 data_vars[k] = (("name", "time"), el_arrays[k])
 
-        # Frame-level conservation & bookkeeping variables
-        for col in ("KE_orbit", "KE_rot", "PE", "BE", "TE", "E_collisions", "E_untracked", "GMescape", "GMbodies", "nplm", "nseed"):
+        for col in ("nplm", "nseed"):
             if col in frames.fields:
                 data_vars[col] = ("time", np.asarray(frames[col]))
-        for col in ("L_orbit", "L_rot", "L_escape"):
-            if col in frames.fields:
-                data_vars[col] = (("time", "space"), _vector3d_to_numpy(frames[col]))
-        # Ledger entries: E_<name>, L_<name>, GM_<name> for each process outside the N-body problem
-        for name in ledger_names(frames.fields):
-            data_vars[f"E_{name}"] = ("time", np.asarray(frames[f"E_{name}"]))
-            data_vars[f"L_{name}"] = (("time", "space"), _vector3d_to_numpy(frames[f"L_{name}"]))
-            data_vars[f"GM_{name}"] = ("time", np.asarray(frames[f"GM_{name}"]))
+        data_vars.update(self._bookkeeping_data_vars(np.asarray(frames["frame_id"], dtype=np.int64)))
 
         # Body genealogy & static parameters from bodies.arrows
         if bodies_sorted is not None:
@@ -1753,6 +1816,60 @@ class SwiftestArrowStore:
 
         ds = xr.Dataset(data_vars=data_vars, coords=coords)
         return SwiftestDataset(ds)
+
+    def _bookkeeping_data_vars(self, frame_ids: np.ndarray) -> dict[str, Any]:
+        """Conservation values and ledger entries as xarray data variables on the frames' time axis.
+
+        Records are matched to frames by ``frame_id``; frames with no record get NaN. Each ledger entry becomes the
+        variables ``E_<name>``, ``L_<name>``, and ``GM_<name>``.
+        """
+        data_vars: dict[str, Any] = {}
+        nt = len(frame_ids)
+        slot_of = {int(fid): k for k, fid in enumerate(frame_ids)}
+
+        def _slots(tbl: Any) -> tuple[np.ndarray, np.ndarray]:
+            fids = tbl["frame_id"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+            slots = np.array([slot_of.get(int(f), -1) for f in fids], dtype=np.int64)
+            keep = slots >= 0
+            return slots[keep], keep
+
+        def _vec(col: Any) -> np.ndarray:
+            return np.asarray(col.combine_chunks().flatten().to_numpy(zero_copy_only=False), dtype=np.float64).reshape(-1, 3)
+
+        cons = self._conservation_table()
+        if cons is not None and cons.num_rows > 0:
+            slots, keep = _slots(cons)
+            for col in CONSERVATION_COLUMNS:
+                if col not in cons.schema.names:
+                    continue
+                if col.startswith("L_"):
+                    arr = np.full((nt, 3), np.nan)
+                    arr[slots] = _vec(cons[col])[keep]
+                    data_vars[col] = (("time", "space"), arr)
+                else:
+                    arr1 = np.full(nt, np.nan)
+                    arr1[slots] = cons[col].to_numpy(zero_copy_only=False)[keep]
+                    data_vars[col] = ("time", arr1)
+
+        led = self._read_stream_table("ledger.arrows")
+        if led is not None and led.num_rows > 0:
+            names = np.asarray(led["name"].to_pylist(), dtype=object)
+            slots_all = np.array([slot_of.get(int(f), -1) for f in led["frame_id"].to_numpy(zero_copy_only=False)], dtype=np.int64)
+            E = led["E"].to_numpy(zero_copy_only=False)
+            GM = led["GM"].to_numpy(zero_copy_only=False)
+            L = _vec(led["L"])
+            for name in dict.fromkeys(names.tolist()):
+                sel = (names == name) & (slots_all >= 0)
+                e_arr = np.full(nt, np.nan)
+                gm_arr = np.full(nt, np.nan)
+                l_arr = np.full((nt, 3), np.nan)
+                e_arr[slots_all[sel]] = E[sel]
+                gm_arr[slots_all[sel]] = GM[sel]
+                l_arr[slots_all[sel]] = L[sel]
+                data_vars[f"E_{name}"] = ("time", e_arr)
+                data_vars[f"L_{name}"] = (("time", "space"), l_arr)
+                data_vars[f"GM_{name}"] = ("time", gm_arr)
+        return data_vars
 
     def _collisions_to_xarray(self) -> SwiftestDataset:
         ctree = self.collision_tree
@@ -2069,7 +2186,7 @@ def write_arrow_init_cond(
     # 1. Write metadata.json
     has_clm = "c_lm" in frame
     meta = {
-        "format_version": 2,
+        "format_version": 3,
         "format": "swiftest-arrow-ipc",
         "integrator": str(param.get("INTEGRATOR", "")),
         "in_type": str(in_type),
