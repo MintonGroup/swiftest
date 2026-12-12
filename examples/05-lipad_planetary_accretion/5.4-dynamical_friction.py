@@ -159,9 +159,9 @@ def run_direct(tmpdir):
 
 RUNS = {
     "symba": ("Swiftest symba", "#ff7f0e", "-", run_direct),
-    "tracer": ("lipad, heavy bodies as tracers", "#1f77b4", "-", lambda d: run_lipad(d, subembryo=False)),
-    "subembryo": ("lipad, heavy bodies as sub-embryos", "#2ca02c", "-", lambda d: run_lipad(d, subembryo=True)),
-    "nofric": ("lipad, tracers, no friction", "#7f7f7f", "--", lambda d: run_lipad(d, False, friction=False)),
+    "tracer": ("LIPAD, heavy bodies as tracers", "#1f77b4", "-", lambda d: run_lipad(d, subembryo=False)),
+    "subembryo": ("LIPAD, heavy bodies as sub-embryos", "#2ca02c", "-", lambda d: run_lipad(d, subembryo=True)),
+    "nofric": ("LIPAD, tracers, no friction", "#7f7f7f", "--", lambda d: run_lipad(d, False, friction=False)),
 }
 results = {}
 for key, (_, _, _, run) in RUNS.items():

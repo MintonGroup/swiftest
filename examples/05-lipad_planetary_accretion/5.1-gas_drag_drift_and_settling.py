@@ -223,7 +223,7 @@ ax.loglog(
     lw=1.5,
     label="Steady-state theory",
 )
-ax.loglog(sizes_m, -drift, "o", color="#1f77b4", ms=5, label="Swiftest lipad")
+ax.loglog(sizes_m, -drift, "o", color="#1f77b4", ms=5, label="Swiftest LIPAD")
 ax.set_xlabel("Planetesimal radius (m)")
 ax.set_ylabel("Inward drift speed (m/s)")
 ax.set_title("Radial drift at 1 AU, Hayashi nebula")

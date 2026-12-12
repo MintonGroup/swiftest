@@ -186,18 +186,20 @@ contains
       integer(I8B), dimension(:), intent(in), optional :: sub
          !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
       ! Internals
-      integer(I4B)              :: i, j, irm1, irecl
+      integer(I4B)              :: i, j, irm1, irecl, id, id_book
       integer(I8B)              :: k, kk, ncand, ngood
-      real(DP)                  :: r, rr, ri, ris, rim1, r2, ir3, fac, faci, facj
+      real(DP)                  :: r, rr, ri, ris, rim1, r2, ir3, fac, faci, facj, Gm_on_i, Gm_on_j
       real(DP), dimension(NDIM) :: dx
       logical,      dimension(:), allocatable :: lkeep
       integer(I8B), dimension(:), allocatable :: good_idx
+      real(DP),     dimension(:,:), allocatable :: anc, vb0
 
       if (self%nenc == 0) return
 
       select type(pl => nbody_system%pl)
       class is (symba_pl)
          associate(npl => pl%nbody, nenc => self%nenc)
+            id_book = 0
             if (npl == 0)  return
             pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
 
@@ -251,7 +253,8 @@ contains
                end if
                ! Pairs that do not interact stay in the list, so their bodies are still kicked by their other encounter 
                ! partners, but exert no force on each other
-               if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), pl%GMtiny, pl%GMfull)) cycle
+               call pl%encounter_pair_gm(i, j, Gm_on_i, Gm_on_j, id)
+               if ((Gm_on_i == 0.0_DP) .and. (Gm_on_j == 0.0_DP)) cycle
                if (r2 < ri) then
                   ris = sqrt(ri)
                   r = sqrt(r2)
@@ -261,11 +264,24 @@ contains
                   ir3 = 1.0_DP / (r2 * sqrt(r2))
                   fac = ir3
                end if
-               faci = fac * pl%Gmass(i)
-               facj = fac * pl%Gmass(j)
+               faci = fac * Gm_on_j
+               facj = fac * Gm_on_i
                pl%ah(:, i) = pl%ah(:, i) + facj * dx(:)
                pl%ah(:, j) = pl%ah(:, j) - faci * dx(:)
+               ! A force that is not conservative (it does not act equally on both bodies) is also kept on its own, so that
+               ! the change in energy and angular momentum it makes can be booked to its ledger entry
+               if (id > 0) then
+                  if (.not. allocated(anc)) then
+                     allocate(anc(NDIM, npl))
+                     anc(:,:) = 0.0_DP
+                     id_book = id
+                  end if
+                  anc(:, i) = anc(:, i) + facj * dx(:)
+                  anc(:, j) = anc(:, j) - faci * dx(:)
+               end if
             end do
+
+            if (allocated(anc)) vb0 = pl%vb(:, 1:npl)
 
             do kk = 1_I8B, ngood
                if (.not. lkeep(kk)) cycle
@@ -276,10 +292,49 @@ contains
                pl%ah(:,i) = 0.0_DP
                pl%ah(:,j) = 0.0_DP
             end do
+
+            if (allocated(anc)) call book_nonconservative(pl, anc, vb0, id_book)
          end associate
       end select
       
       return
+
+   contains
+
+      subroutine book_nonconservative(pl, anc, vb0, id)
+         !! Books the change in energy and angular momentum made by the non-conservative part of the kick, anc. The kinetic
+         !! energy, including that of the central body, whose barycentric velocity is -sum(Gm v) / GMcb, is quadratic in 
+         !! the velocities, so the share of the kick that anc makes is exactly sum(m (v_mid - w_mid) . dv_nc), with v_mid
+         !! the velocity halfway through the kick and w_mid that of the central body (see 
+         !! swiftest_util_book_ledger_kick_system).
+         implicit none
+         class(symba_pl),          intent(in) :: pl
+         real(DP), dimension(:,:), intent(in) :: anc, vb0
+         integer(I4B),             intent(in) :: id
+         integer(I4B) :: n
+         real(DP) :: dE
+         real(DP), dimension(NDIM) :: w, dv, dL
+
+         w(:) = 0.0_DP
+         do n = 1, pl%nbody
+            if (.not. pl%lmask(n)) cycle
+            w(:) = w(:) - pl%Gmass(n) * 0.5_DP * (vb0(:, n) + pl%vb(:, n))
+         end do
+         w(:) = w(:) / nbody_system%cb%Gmass
+         dE = 0.0_DP
+         dL(:) = 0.0_DP
+         do n = 1, pl%nbody
+            if (.not. pl%lmask(n)) cycle
+            if (all(anc(:, n) == 0.0_DP)) cycle
+            dv(:) = sgn * dt * anc(:, n)
+            dE = dE + pl%mass(n) * dot_product(0.5_DP * (vb0(:, n) + pl%vb(:, n)) - w(:), dv(:))
+            dL(:) = dL(:) + pl%mass(n) * (pl%rh(:, n) .cross. dv(:))
+         end do
+         call nbody_system%book_ledger(id, dE=dE, dL=dL)
+
+         return
+      end subroutine book_nonconservative
+
    end subroutine symba_kick_list_plpl
 
 

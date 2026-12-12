@@ -94,6 +94,27 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
     ),
     "kernel_gamma": ("LIPAD_KERNEL_GAMMA", float, "Rate coefficient gamma of the PRODUCT kernel, per unit time"),
     "kernel_mass0": ("LIPAD_KERNEL_MASS0", float, "Mass unit m0 of the PRODUCT kernel"),
+    "migration": ("LIPAD_MIGRATION", bool, "Planetesimal-driven migration of sub-embryos (LIPAD's lmigr; default on)"),
+    "migration_dt": (
+        "LIPAD_MIGRATION_DT",
+        float,
+        "Time between evaluations of the sub-embryo migration rates (LIPAD's dtmigr; default 25 y)",
+    ),
+    "migration_nhill": (
+        "LIPAD_MIGRATION_NHILL",
+        float,
+        "Encounter size, in Hill radii of the sub-embryo, for its migration (LIPAD's ArnldK; default 7)",
+    ),
+    "migration_navg": (
+        "LIPAD_MIGRATION_NAVG",
+        int,
+        "Number of evaluations the migration rate is averaged over, at most 50 (LIPAD's nde; default 15)",
+    ),
+    "migration_tnext": (
+        "LIPAD_MIGRATION_TNEXT",
+        float,
+        "Time of the next evaluation of the migration rates; set when a run starts and kept in restart files",
+    ),
 }
 
 #: Parameter-file key -> keyword argument of ``set_lipad``

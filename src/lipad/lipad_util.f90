@@ -102,6 +102,11 @@ contains
       !! | LIPAD_COLLISION_KERNEL | PHYSICAL for collision rates from the disk field, or PRODUCT for the test kernel of Wetherill (1990), A_ij = gamma (m_i/m0)(m_j/m0) with perfect merging, which replaces collisional damping and fragmentation | PHYSICAL |
       !! | LIPAD_KERNEL_GAMMA, LIPAD_KERNEL_MASS0 | gamma (per unit time) and m0 of the PRODUCT kernel | none |
       !! | LIPAD_RNG_KEY | Two integers separated by a comma, the key of the random number generator; written by the code to restart files | from SEED |
+      !! | LIPAD_MIGRATION | Switch on (T) or off (F) the planetesimal-driven migration of sub-embryos (LIPAD's lmigr) | T |
+      !! | LIPAD_MIGRATION_DT | Time between evaluations of the migration rates (LIPAD's dtmigr) | 25 y |
+      !! | LIPAD_MIGRATION_NHILL | Encounter size, in Hill radii of the sub-embryo, for the migration (LIPAD's ArnldK) | 7 |
+      !! | LIPAD_MIGRATION_NAVG | Number of evaluations the migration rate is averaged over, at most 50 (LIPAD's nde) | 15 |
+      !! | LIPAD_MIGRATION_TNEXT | Time of the next evaluation of the migration rates; written by the code to restart files | start of run |
       !!
       !! A coefficient of Q*_D and its exponent must be given together, since the defaults of the two belong together. An
       !! unknown LIPAD_* key or a value that cannot be read stops the run, so that a misspelled key is not silently ignored.
@@ -148,6 +153,11 @@ contains
          case("LIPAD_FRAGMENTATION");       call read_switch(val, self%lfragmentation, ios)
          case("LIPAD_FRAG_TAIL");           call read_switch(val, self%lfrag_tail, ios)
          case("LIPAD_RNG_KEY");           read(val, *, iostat=ios) self%rng_key
+         case("LIPAD_MIGRATION");           call read_switch(val, self%lmigration, ios)
+         case("LIPAD_MIGRATION_DT");      read(val, *, iostat=ios) self%migration_dt
+         case("LIPAD_MIGRATION_NHILL");   read(val, *, iostat=ios) self%migration_nhill
+         case("LIPAD_MIGRATION_NAVG");    read(val, *, iostat=ios) self%migration_navg
+         case("LIPAD_MIGRATION_TNEXT");   read(val, *, iostat=ios) self%migration_tnext
          case("LIPAD_GAS_DENSITY0");      read(val, *, iostat=ios) self%gas_density0
          case("LIPAD_GAS_DENSITY_INDEX"); read(val, *, iostat=ios) self%gas_density_index
          case("LIPAD_GAS_SCALE_HEIGHT0"); read(val, *, iostat=ios) self%gas_scale_height0
@@ -229,6 +239,14 @@ contains
          write(*,*) "LIPAD_GAS_GAMMA must be positive"
          call base_util_exit(FAILURE, param%display_unit)
       end if
+      if ((self%migration_navg < 1) .or. (self%migration_navg > LIPAD_MIGR_NAVG_MAX)) then
+         write(*,'(A,I0)') " LIPAD_MIGRATION_NAVG must be at least 1 and at most ", LIPAD_MIGR_NAVG_MAX
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if (self%migration_nhill <= 0.0_DP) then
+         write(*,*) "LIPAD_MIGRATION_NHILL must be positive"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
          write(*,*) "LIPAD_DRAG_TS_SPLIT and LIPAD_DRAG_TS_TERMINAL must be positive"
          call base_util_exit(FAILURE, param%display_unit)
@@ -281,7 +299,8 @@ contains
       !!
       !! The defaults follow the production runs described in Levison, Duncan & Thommes (2012), Section 4, and the input
       !! file distributed with LIPAD version BC: rocky planetesimals of density 3 g/cm^3, a smallest fragment of 1 m, dust
-      !! of 30 microns, a disk field from 0.5 to 60 AU, and the Benz & Asphaug (1999) disruption law for basalt at 5 km/s.
+      !! of 30 microns, a disk field from 0.5 to 60 AU, the Benz & Asphaug (1999) disruption law for basalt at 5 km/s, and
+      !! sub-embryo migration rates evaluated every 25 y from encounters of 7 Hill radii, averaged over 15 evaluations.
       !! The gas disk shape defaults to the Hayashi (1981) nebula, with a scale height of 0.047 AU at 1 AU.
       !!
       !! The gas mean free path is \( \lambda = \mu m_H / (\sigma_{mol} \rho_g) \). The coefficient \( \mu m_H / \sigma_{mol} \)
@@ -328,6 +347,10 @@ contains
          !! Default gas scale height at 1 AU (AU), as in LIPAD
       real(DP), parameter :: MSUN_KG = 1.98892e30_DP
          !! Solar mass assumed by LIPAD's unit conversions (kg)
+      real(DP), parameter :: MIGRATION_DT_Y = 25.0_DP
+         !! Default time between evaluations of the migration rates (y), from the input file distributed with LIPAD
+      real(DP), parameter :: YEAR_S = 365.25_DP * 86400.0_DP
+         !! Julian year (s)
       real(DP), parameter :: GAS_MFP_COEF_SI = 8.85e-15_DP / (4 * PI**2) * MSUN_KG / AU2M**2
          !! Gas mean free path times density (kg/m^2), from LIPAD's dragcoef (see above)
       real(DP) :: du2m, mu2kg, tu2s, density_si2sys, spec_energy_si2sys
@@ -354,6 +377,7 @@ contains
       end if
       if (self%GMEMBRYO <= 0.0_DP) self%GMEMBRYO = NEMBRYO_TRACER * param%GMTINY
       if (self%gas_r_ref <= 0.0_DP) self%gas_r_ref = AU2M / du2m
+      if (self%migration_dt <= 0.0_DP) self%migration_dt = MIGRATION_DT_Y * YEAR_S / tu2s
       if (self%gas_scale_height0 <= 0.0_DP) self%gas_scale_height0 = GAS_ZS_AU * AU2M / du2m
       self%gas_mfp_coef = GAS_MFP_COEF_SI * du2m**2 / mu2kg
 
@@ -406,6 +430,10 @@ contains
       !! - "viscous_stirring": the energy that statistical gravitational encounters give to tracers (lipad_stir_viscous_system)
       !! - "dynamical_friction": the energy that dynamical friction takes from tracers and sub-embryos (lipad_dynfric_system)
       !! - "promotion": the small changes in mass and energy when tracers become sub-embryos (lipad_util_promote_system)
+      !! - "subembryo_encounters": the energy and angular momentum that sub-embryos give tracers in close encounters, where
+      !!   the tracer is pulled and the sub-embryo is not (lipad_kick_encounter_pair_gm)
+      !! - "subembryo_migration": the energy and angular momentum that planetesimal-driven migration gives sub-embryos
+      !!   (lipad_migrate_system)
       !!
       !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
       implicit none
@@ -426,6 +454,9 @@ contains
       if (self%lipad_param%ldynamical_friction) id = self%register_ledger("dynamical_friction")
       if (self%lipad_param%lfragmentation .or. (self%lipad_param%collision_kernel == LIPAD_KERNEL_PRODUCT)) &
          id = self%register_ledger("promotion")
+      if (self%lipad_param%GMEMBRYO > param%GMTINY) id = self%register_ledger("subembryo_encounters")
+      if (self%lipad_param%lmigration .and. (self%lipad_param%GMEMBRYO > param%GMTINY)) &
+         id = self%register_ledger("subembryo_migration")
 
       return
    end subroutine lipad_util_register_ledger_entries_system
@@ -559,6 +590,7 @@ contains
          ! Re-sorts by mass and rebuilds the lists of interacting pairs, as after a collision
          call pl%rearray(self, param)
          call pl%vh2vb(self%cb)
+         self%lpromoted = .true.
 
          if (param%lenergy) then
             call self%get_energy_and_momentum(param)
@@ -739,12 +771,18 @@ contains
       allocate(self%mass_ps(n))
       allocate(self%mass_ps_comp(n))
       allocate(self%radius_ps(n))
+      allocate(self%migr_count(n))
+      allocate(self%migr_accel(n))
+      allocate(self%migr_dadt(max(lipad_nmigr_state - 2, 0), n))
 
       self%lipad_class(:) = LIPAD_CLASS_UNSET
       self%drag_regime(:) = LIPAD_DRAG_SPLIT
       self%mass_ps(:) = 0.0_DP
       self%mass_ps_comp(:) = 0.0_DP
       self%radius_ps(:) = 0.0_DP
+      self%migr_count(:) = 0
+      self%migr_accel(:) = 0.0_DP
+      self%migr_dadt(:,:) = 0.0_DP
 
       return
    end subroutine lipad_util_setup_pl
@@ -764,6 +802,9 @@ contains
       if (allocated(self%mass_ps)) deallocate(self%mass_ps)
       if (allocated(self%mass_ps_comp)) deallocate(self%mass_ps_comp)
       if (allocated(self%radius_ps)) deallocate(self%radius_ps)
+      if (allocated(self%migr_count)) deallocate(self%migr_count)
+      if (allocated(self%migr_accel)) deallocate(self%migr_accel)
+      if (allocated(self%migr_dadt)) deallocate(self%migr_dadt)
 
       call self%symba_pl%dealloc()
 
@@ -792,6 +833,9 @@ contains
          call util_append(self%mass_ps, source%mass_ps, lsource_mask=lsource_mask)
          call util_append(self%mass_ps_comp, source%mass_ps_comp, lsource_mask=lsource_mask)
          call util_append(self%radius_ps, source%radius_ps, lsource_mask=lsource_mask)
+         call util_append(self%migr_count, source%migr_count, lsource_mask=lsource_mask)
+         call util_append(self%migr_accel, source%migr_accel, lsource_mask=lsource_mask)
+         call lipad_util_append_rows(self%migr_dadt, source%migr_dadt, lsource_mask)
          call symba_util_append_pl(self, source, lsource_mask)
       class default
          write(*,*) "Invalid object passed to the append method. Source must be of class lipad_pl or its descendents!"
@@ -824,6 +868,9 @@ contains
             call util_fill(keeps%mass_ps, inserts%mass_ps, lfill_list)
             call util_fill(keeps%mass_ps_comp, inserts%mass_ps_comp, lfill_list)
             call util_fill(keeps%radius_ps, inserts%radius_ps, lfill_list)
+            call util_fill(keeps%migr_count, inserts%migr_count, lfill_list)
+            call util_fill(keeps%migr_accel, inserts%migr_accel, lfill_list)
+            call lipad_util_fill_rows(keeps%migr_dadt, inserts%migr_dadt, lfill_list)
             call symba_util_fill_pl(keeps, inserts, lfill_list)
          class default
             write(*,*) "Invalid object passed to the fill method. Source must be of class lipad_pl or its descendents!"
@@ -851,6 +898,9 @@ contains
       call util_resize(self%mass_ps, nnew)
       call util_resize(self%mass_ps_comp, nnew)
       call util_resize(self%radius_ps, nnew)
+      call util_resize(self%migr_count, nnew)
+      call util_resize(self%migr_accel, nnew)
+      call lipad_util_resize_rows(self%migr_dadt, nnew)
 
       call symba_util_resize_pl(self, nnew)
 
@@ -921,6 +971,9 @@ contains
          call util_sort_rearrange(pl%mass_ps, ind, npl)
          call util_sort_rearrange(pl%mass_ps_comp, ind, npl)
          call util_sort_rearrange(pl%radius_ps, ind, npl)
+         call util_sort_rearrange(pl%migr_count, ind, npl)
+         call util_sort_rearrange(pl%migr_accel, ind, npl)
+         if (allocated(pl%migr_dadt) .and. (npl > 0)) pl%migr_dadt(:, 1:npl) = pl%migr_dadt(:, ind(1:npl))
          call symba_util_sort_rearrange_pl(pl, ind)
       end associate
 
@@ -1038,6 +1091,9 @@ contains
             call util_spill(keeps%mass_ps, discards%mass_ps, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps_comp, discards%mass_ps_comp, lspill_list, ldestructive)
             call util_spill(keeps%radius_ps, discards%radius_ps, lspill_list, ldestructive)
+            call util_spill(keeps%migr_count, discards%migr_count, lspill_list, ldestructive)
+            call util_spill(keeps%migr_accel, discards%migr_accel, lspill_list, ldestructive)
+            call lipad_util_spill_rows(keeps%migr_dadt, discards%migr_dadt, lspill_list, ldestructive)
             call symba_util_spill_pl(keeps, discards, lspill_list, ldestructive)
          class default
             write(*,*) "Invalid object passed to the spill method. Source must be of class lipad_pl or its descendents!"
@@ -1056,6 +1112,10 @@ contains
       !! which is the state that the statistical operators evolve, and radius_ps, its radius. Both are read back from the
       !! initial conditions and on restart; mass_ps takes precedence. Embryos and sub-embryos are a single body, so for them
       !! these equal the body's own mass and radius.
+      !!
+      !! With planetesimal-driven migration on, the migration state of each sub-embryo follows (lipad_nmigr_state values):
+      !! migr_count, migr_accel, and migr_dadt_1 to migr_dadt_<LIPAD_MIGRATION_NAVG>, so that a restarted run continues
+      !! the same average.
       implicit none
       ! Arguments
       class(lipad_pl), intent(in) :: self
@@ -1063,7 +1123,7 @@ contains
       integer(I4B)                :: n
          !! Number of extra per-body state values
 
-      n = 2
+      n = 2 + lipad_nmigr_state
 
       return
    end function lipad_util_nextra_state_pl
@@ -1072,7 +1132,7 @@ contains
    pure module function lipad_util_extra_state_name_pl(self, k) result(name)
       !! author: David A. Minton
       !!
-      !! Column names of LIPAD's extra per-body state values: 1 = mass_ps, 2 = radius_ps.
+      !! Column names of LIPAD's extra per-body state values: 1 = mass_ps, 2 = radius_ps, then the migration state.
       implicit none
       ! Arguments
       class(lipad_pl), intent(in)   :: self
@@ -1087,8 +1147,20 @@ contains
          name = "mass_ps"
       case(2)
          name = "radius_ps"
+      case(3)
+         name = "migr_count"
+      case(4)
+         name = "migr_accel"
       case default
-         name = ""
+         if ((k > 4) .and. (k <= 2 + lipad_nmigr_state)) then
+            block
+               character(len=16) :: num
+               write(num, '(I0)') k - 4
+               name = "migr_dadt_" // trim(num)
+            end block
+         else
+            name = ""
+         end if
       end select
 
       return
@@ -1098,7 +1170,7 @@ contains
    pure module function lipad_util_get_extra_state_pl(self, k, i) result(val)
       !! author: David A. Minton
       !!
-      !! Planetesimal mass (k = 1) or radius (k = 2) of body i.
+      !! Planetesimal mass (k = 1) or radius (k = 2) of body i, or its migration state (k > 2).
       implicit none
       ! Arguments
       class(lipad_pl), intent(in) :: self
@@ -1116,8 +1188,15 @@ contains
          val = self%mass_ps(i) - self%mass_ps_comp(i)
       case(2)
          val = self%radius_ps(i)
+      case(3)
+         val = real(self%migr_count(i), DP)
+      case(4)
+         val = self%migr_accel(i)
       case default
          val = 0.0_DP
+         if ((k > 4) .and. (k <= 2 + lipad_nmigr_state)) then
+            if (k - 4 <= size(self%migr_dadt, 1)) val = self%migr_dadt(k - 4, i)
+         end if
       end select
 
       return
@@ -1127,8 +1206,8 @@ contains
    module subroutine lipad_util_set_extra_state_pl(self, k, i1, i2, vals)
       !! author: David A. Minton
       !!
-      !! Sets the planetesimal mass (k = 1) or radius (k = 2) of bodies i1 to i2, from input. The Kahan compensation of a
-      !! planetesimal mass read back starts at zero.
+      !! Sets the planetesimal mass (k = 1) or radius (k = 2) of bodies i1 to i2, or their migration state (k > 2), from
+      !! input. The Kahan compensation of a planetesimal mass read back starts at zero.
       implicit none
       ! Arguments
       class(lipad_pl),        intent(inout) :: self
@@ -1146,6 +1225,14 @@ contains
          self%mass_ps_comp(i1:i2) = 0.0_DP
       case(2)
          self%radius_ps(i1:i2) = vals(1:i2 - i1 + 1)
+      case(3)
+         self%migr_count(i1:i2) = nint(vals(1:i2 - i1 + 1), kind=I4B)
+      case(4)
+         self%migr_accel(i1:i2) = vals(1:i2 - i1 + 1)
+      case default
+         if ((k > 4) .and. (k <= 2 + lipad_nmigr_state)) then
+            if (k - 4 <= size(self%migr_dadt, 1)) self%migr_dadt(k - 4, i1:i2) = vals(1:i2 - i1 + 1)
+         end if
       end select
 
       return
@@ -1201,6 +1288,12 @@ contains
       ! The LIPAD parameters decide which ledger entries exist, and those are registered during the SyMBA initialization
       call self%lipad_param%read_param(param)
       call self%lipad_param%set_defaults(param)
+      ! The number of migration state values each body saves must be known before any body is set up or read
+      if (self%lipad_param%lmigration) then
+         lipad_nmigr_state = 2 + self%lipad_param%migration_navg
+      else
+         lipad_nmigr_state = 0
+      end if
       if (any(self%lipad_param%rng_key(:) < 0_I8B)) then
          ! A new run: take the key from SEED, and keep it with the LIPAD_* keys so that it is written to restart files
          self%lipad_param%rng_key(:) = lipad_util_rng_key(param)
@@ -1240,10 +1333,12 @@ contains
 
             call pl%classify(param, lipad_param)
             pl%GMEMBRYO = lipad_param%GMEMBRYO
-            ! Sub-embryos do not interact with tracers: the pair rule swiftest_util_pair_interacts then gives exactly the
-            ! pairs that lipad_kick_getacch_int_pl computes, for the encounter forces, the escape energy, the potential
-            ! energy and the collisional fragments alike
+            ! Sub-embryos and tracers do not attract each other as a pair: the pair rule swiftest_util_pair_interacts then
+            ! gives exactly the pairs that lipad_kick_getacch_int_pl computes, for the potential energy, the escape energy
+            ! and the collisional fragments alike. The one-way pull of a sub-embryo on a tracer in a close encounter is
+            ! outside the Hamiltonian, and is booked to its own ledger entry
             pl%GMfull = lipad_param%GMEMBRYO
+            pl%id_ledger_encounter = self%get_ledger_id("subembryo_encounters")
          end associate
 
          if (allocated(self%disk)) then
@@ -1391,5 +1486,126 @@ contains
 
       return
    end function lipad_util_rng_key
+
+
+   subroutine lipad_util_append_rows(arr, source, lsource_mask)
+      !! author: David A. Minton
+      !!
+      !! Appends the columns of source selected by lsource_mask to arr, both of shape (nrow, n). The per-body arrays of a
+      !! fixed number of rows other than NDIM have no generic utility.
+      implicit none
+      real(DP), dimension(:,:), allocatable, intent(inout) :: arr
+         !! Destination array
+      real(DP), dimension(:,:), allocatable, intent(in)    :: source
+         !! Array to append from
+      logical,  dimension(:),                intent(in)    :: lsource_mask
+         !! Columns of source to append
+      integer(I4B) :: nsrc, nold, nlist, k
+
+      if (.not. allocated(source)) return
+      nlist = min(size(lsource_mask), size(source, 2))
+      nsrc = count(lsource_mask(1:nlist))
+      if (nsrc == 0) return
+      if (allocated(arr)) then
+         nold = size(arr, 2)
+      else
+         nold = 0
+         allocate(arr(size(source, 1), 0))
+      end if
+      call lipad_util_resize_rows(arr, nold + nsrc)
+      do k = 1, size(arr, 1)
+         arr(k, nold + 1:nold + nsrc) = pack(source(k, 1:nlist), lsource_mask(1:nlist))
+      end do
+
+      return
+   end subroutine lipad_util_append_rows
+
+
+   subroutine lipad_util_fill_rows(keeps, inserts, lfill_list)
+      !! author: David A. Minton
+      !!
+      !! Inserts the columns of inserts into keeps where lfill_list is .true. (the inverse of lipad_util_spill_rows)
+      implicit none
+      real(DP), dimension(:,:), allocatable, intent(inout) :: keeps
+         !! Array of values to keep
+      real(DP), dimension(:,:), allocatable, intent(in)    :: inserts
+         !! Array of values to insert
+      logical,  dimension(:),                intent(in)    :: lfill_list
+         !! Columns of keeps to fill
+      integer(I4B) :: k
+
+      if (.not. allocated(keeps) .or. .not. allocated(inserts)) return
+      do k = 1, min(size(keeps, 1), size(inserts, 1))
+         keeps(k, :) = unpack(keeps(k, :), .not. lfill_list(:), keeps(k, :))
+         keeps(k, :) = unpack(inserts(k, :), lfill_list(:), keeps(k, :))
+      end do
+
+      return
+   end subroutine lipad_util_fill_rows
+
+
+   subroutine lipad_util_resize_rows(arr, nnew)
+      !! author: David A. Minton
+      !!
+      !! Resizes the second dimension of an array of shape (nrow, n), keeping its values and setting new columns to zero
+      implicit none
+      real(DP), dimension(:,:), allocatable, intent(inout) :: arr
+         !! Array to resize
+      integer(I4B),                          intent(in)    :: nnew
+         !! New number of columns
+      real(DP), dimension(:,:), allocatable :: tmp
+      integer(I4B) :: nold
+
+      if (nnew < 0) return
+      if (.not. allocated(arr)) return
+      nold = size(arr, 2)
+      if (nnew == nold) return
+      allocate(tmp(size(arr, 1), nnew))
+      tmp(:, :) = 0.0_DP
+      tmp(:, 1:min(nold, nnew)) = arr(:, 1:min(nold, nnew))
+      call move_alloc(tmp, arr)
+
+      return
+   end subroutine lipad_util_resize_rows
+
+
+   subroutine lipad_util_spill_rows(keeps, discards, lspill_list, ldestructive)
+      !! author: David A. Minton
+      !!
+      !! Moves the columns of keeps where lspill_list is .true. to discards, removing them from keeps if ldestructive
+      implicit none
+      real(DP), dimension(:,:), allocatable, intent(inout) :: keeps
+         !! Array of values to keep
+      real(DP), dimension(:,:), allocatable, intent(inout) :: discards
+         !! Array of discards
+      logical,  dimension(:),                intent(in)    :: lspill_list
+         !! Columns to spill
+      logical,                               intent(in)    :: ldestructive
+         !! Remove the spilled columns from keeps
+      real(DP), dimension(:,:), allocatable :: tmp
+      integer(I4B) :: k, nspill, nkeep, nlist, nrow
+
+      if (.not. allocated(keeps)) return
+      nlist = size(lspill_list)
+      nspill = count(lspill_list(:))
+      nkeep = nlist - nspill
+      if (nspill == 0) return
+      if (size(keeps, 2) < nlist) return
+      nrow = size(keeps, 1)
+      if (allocated(discards)) deallocate(discards)
+      allocate(discards(nrow, nspill))
+      do k = 1, nrow
+         discards(k, :) = pack(keeps(k, 1:nlist), lspill_list(1:nlist))
+      end do
+      if (ldestructive) then
+         allocate(tmp(nrow, nkeep))
+         do k = 1, nrow
+            tmp(k, :) = pack(keeps(k, 1:nlist), .not. lspill_list(1:nlist))
+         end do
+         call move_alloc(tmp, keeps)
+      end if
+
+      return
+   end subroutine lipad_util_spill_rows
 
 end submodule s_lipad_util

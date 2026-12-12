@@ -309,7 +309,7 @@ Plot Drift Speed Against Size, and Height Against Time
         lw=1.5,
         label="Steady-state theory",
     )
-    ax.loglog(sizes_m, -drift, "o", color="#1f77b4", ms=5, label="Swiftest lipad")
+    ax.loglog(sizes_m, -drift, "o", color="#1f77b4", ms=5, label="Swiftest LIPAD")
     ax.set_xlabel("Planetesimal radius (m)")
     ax.set_ylabel("Inward drift speed (m/s)")
     ax.set_title("Radial drift at 1 AU, Hayashi nebula")
@@ -343,7 +343,7 @@ Plot Drift Speed Against Size, and Height Against Time
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.211 seconds)
+   **Total running time of the script:** (0 minutes 2.235 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.1-gas_drag_drift_and_settling.py:

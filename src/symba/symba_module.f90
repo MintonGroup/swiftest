@@ -52,6 +52,9 @@ module symba
       procedure :: collision_radius => symba_util_collision_radius
          !! Returns the separation at which an encountering pair of massive bodies is considered to collide 
          !! (the sum of the physical radii in SyMBA)
+      procedure :: encounter_pair_gm => symba_util_encounter_pair_gm
+         !! Returns the G*mass that pulls each body of an encountering pair in the close encounter kicks, and the ledger
+         !! entry of any part of the pair's force that is not conservative
       procedure :: setup           => symba_util_setup_pl                    
          !! Constructor method - Allocates space for the input number of bodies
       procedure :: append          => symba_util_append_pl              
@@ -288,6 +291,20 @@ module symba
          class(swiftest_parameters), intent(inout) :: param 
             !! Current Swiftest run configuration parameters
       end subroutine symba_kick_getacch_int_pl
+
+      pure module subroutine symba_util_encounter_pair_gm(self, i, j, Gm_on_i, Gm_on_j, id)
+         implicit none
+         class(symba_pl), intent(in)  :: self
+            !! SyMBA massive body object
+         integer(I4B),    intent(in)  :: i, j
+            !! Indices of the pair of bodies
+         real(DP),        intent(out) :: Gm_on_i
+            !! G*mass whose attraction body i feels from body j
+         real(DP),        intent(out) :: Gm_on_j
+            !! G*mass whose attraction body j feels from body i
+         integer(I4B),    intent(out) :: id
+            !! Ledger entry to book the pair's force to if it is not conservative, or 0
+      end subroutine symba_util_encounter_pair_gm
 
       pure module function symba_util_collision_radius(self, i, j) result(rlim)
          implicit none

@@ -46,6 +46,30 @@ program verify_lipad_kernels
          integer :: iloop,id
          real(8) :: time,msun,rpl,rsmall,x,y,z,vx,vy,vz,agasx,agasy,agasz
       end subroutine
+      subroutine set_seq(u,n)
+         integer :: n
+         real(8) :: u(n)
+      end subroutine
+      subroutine set_migr(apl,pmassi,pradi,arnldki)
+         real(8) :: apl,pmassi,pradi,arnldki
+      end subroutine
+      subroutine migr_ovrlap(ipl,a,e,lovrlap)
+         integer :: ipl
+         real(8) :: a,e
+         logical :: lovrlap
+      end subroutine
+      subroutine migr_get_den(a,e,inc,pou,zu,den)
+         real(8) :: a,e,inc,pou,zu,den
+      end subroutine
+      subroutine migr_get_4v_solns(a,e,inc,xc,yc,zc,vx,vy,vz,iret,lbad)
+         real(8) :: a,e,inc,xc,yc,zc,vx(4),vy(4),vz(4)
+         integer :: iret
+         logical :: lbad
+      end subroutine
+      subroutine migr_lifetime(a,e,inc,Nenctr,ruse,Prob,xret,yret,zret,vxret,vyret,vzret)
+         real(8) :: a,e,inc,ruse,Prob,xret,yret,zret,vxret,vyret,vzret
+         integer :: Nenctr
+      end subroutine
    end interface
    real(DP), parameter :: GMSUN = 4*PI**2      ! AU, yr, Msun units as in LIPAD
    real(DP), parameter :: DENS = 3.0_DP * 1.6832e6_DP * 4*PI**2  ! 3 g/cc in LIPAD's units (Msun/AU^3 * G)
@@ -240,6 +264,71 @@ program verify_lipad_kernels
    write(*,'(a,l1,a,es10.3,a,es10.3)') '8. Philox4x32-10: known answers ', lkat, '; mean - 1/2 = ', umean - 0.5_DP, &
                                        '; variance - 1/12 = ', uvar - 1.0_DP / 12
    call check(lkat .and. (abs(umean - 0.5_DP) < 5 / sqrt(12.0_DP * NTRIAL)) .and. (abs(uvar - 1.0_DP / 12) < 5e-3_DP / 12))
+
+   ! 9. Encounters of a sub-embryo with single planetesimals (migration): orbit overlap, spatial density, the four
+   !    velocities through a point, and the entry rate and state, against LIPAD's migr_* routines fed the same deviates.
+   !    LIPAD prints warnings when a point falls just off the part of the sphere an orbit can reach; they are expected
+   block
+      integer, parameter :: NMIG = 20000
+      real(DP), parameter :: APL = 1.0_DP, MPL = 2.0e-9_DP, AK = 7.0_DP
+      real(DP) :: am, em, im, ruse, den_l, den_s, prob_l, prob_s, xl(3), vl(3), xs(3), vs(3), maxden, maxprob, maxxv
+      real(DP) :: vx_l(4), vy_l(4), vz_l(4), vx_s(4), vy_s(4), vz_s(4), max4v, useq(LIPAD_MIGR_NDEV), pt(3)
+      logical :: lov_l, lov_s, lbad_l, lbad_s
+      integer :: nov, n4v, nprob, iret
+
+      call set_migr(APL, MPL, 1.0e-5_DP, AK)
+      ruse = AK * AK * APL * (MPL / 3)**(1.0_DP / 3)
+      nov = 0; n4v = 0; nprob = 0
+      maxden = 0; max4v = 0; maxprob = 0; maxxv = 0
+      do k = 1, NMIG
+         call random_number(x(1:6))
+         am = APL + (2 * x(1) - 1) * 0.06_DP
+         em = 1.0e-4_DP + 0.02_DP * x(2)
+         im = 1.0e-4_DP + 0.01_DP * x(3)
+         call migr_ovrlap(1, am, em, lov_l)
+         lov_s = lipad_kernel_migr_overlap(APL, MPL, AK, am, em)
+         if (lov_l .neqv. lov_s) nov = nov + 1
+
+         ! A point within the radial and vertical reach of the orbit
+         rr = am * (1 + em * (2 * x(4) - 1))
+         pt(3) = rr * sin(im) * (2 * x(5) - 1)
+         pt(1) = sqrt(rr**2 - pt(3)**2) * cos(2 * PI * x(6))
+         pt(2) = sqrt(rr**2 - pt(3)**2) * sin(2 * PI * x(6))
+         call migr_get_den(am, em, im, hypot(pt(1), pt(2)), pt(3), den_l)
+         den_s = lipad_kernel_migr_density(am, em, im, hypot(pt(1), pt(2)), pt(3))
+         if (den_l > 0) maxden = max(maxden, abs(den_s / den_l - 1))
+         if ((den_l > 0) .neqv. (den_s > 0)) maxden = huge(1.0_DP)
+         if (den_l > 0) then
+            iret = 0
+            call migr_get_4v_solns(am, em, im, pt(1), pt(2), pt(3), vx_l, vy_l, vz_l, iret, lbad_l)
+            call lipad_kernel_migr_velocities(am, em, im, pt(1), pt(2), pt(3), vx_s, vy_s, vz_s, lbad_s)
+            if (lbad_l .neqv. lbad_s) n4v = n4v + 1
+            if (.not. lbad_l) max4v = max(max4v, maxval(abs([vx_s - vx_l, vy_s - vy_l, vz_s - vz_l])) / sqrt(1 / am))
+         end if
+
+         ! The entry rate and state, from the same deviates
+         if (mod(k, 4) == 0) then
+            call random_number(useq)
+            call set_seq(useq, LIPAD_MIGR_NDEV)
+            call migr_lifetime(am, em, im, 1, ruse, prob_l, xl(1), xl(2), xl(3), vl(1), vl(2), vl(3))
+            call lipad_kernel_migr_entry(am, em, im, APL, ruse, useq, prob_s, xs, vs)
+            if ((prob_l > 0) .neqv. (prob_s > 0)) nprob = nprob + 1
+            if (prob_l > 0) then
+               maxprob = max(maxprob, abs(prob_s / prob_l - 1))
+               maxxv = max(maxxv, maxval(abs(xs - xl)) / APL, maxval(abs(vs - vl)) / sqrt(1 / APL))
+            end if
+         end if
+      end do
+      call set_script(0.0_DP, 0)
+      write(*,'(a,i0,a,es10.3,a,i0,a,es10.3)') '9. migration: overlap mismatches ', nov, '; density max rel diff ', &
+         maxden, '; 4v mismatches ', n4v, ', max diff ', max4v
+      write(*,'(a,i0,a,es10.3,a,es10.3)') '   entry: rate zero/nonzero mismatches ', nprob, '; rate max rel diff ', &
+         maxprob, '; entry state max diff ', maxxv
+      ! Near the orbit's turning points the density is the inverse square root of a difference of nearly equal numbers,
+      ! so rounding differences between the two builds (contracted multiply-adds) are amplified there
+      call check((nov == 0) .and. (maxden < 1e-5_DP) .and. (n4v == 0) .and. (max4v < 1e-12_DP) .and. (nprob == 0) &
+                 .and. (maxprob < 1e-5_DP) .and. (maxxv < 1e-10_DP))
+   end block
 
    if (nfail > 0) then
       write(*,'(i0,a)') nfail, ' comparison(s) FAILED'

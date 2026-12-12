@@ -94,6 +94,9 @@ contains
       !!
       !! All three sample the same disk field, built before any of them acts, as LIPAD builds its field once per step.
       !!
+      !! Last, sub-embryos migrate under the statistical encounters of their planetesimal neighbors
+      !! (lipad_migrate_system); the migration rates are evaluated every LIPAD_MIGRATION_DT, and after any promotion.
+      !!
       !! Not yet included: Type I migration and damping by the gas disk, and the self-gravity of the tracer disk.
       !!
       !! Energy bookkeeping: the system energy counts only the pairs that interact (swiftest_util_pair_interacts, with
@@ -114,6 +117,7 @@ contains
       if (dt <= 0.0_DP) return
 
       if (self%lipad_param%ldust_discard) call self%discard_dust(param)
+      self%lpromoted = .false.
       call self%promote(param)
       call self%gas_drag(param, t, dt)
 
@@ -133,6 +137,7 @@ contains
       call self%coagulate_product(param, t, dt)
       call self%viscous_stirring(param, t, dt)
       call self%dynamical_friction(param, t, dt)
+      call self%migrate(param, t, dt)
 
       return
    end subroutine lipad_step_statistical_system

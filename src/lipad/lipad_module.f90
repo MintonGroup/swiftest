@@ -68,6 +68,14 @@ module lipad
    integer(I4B), parameter :: LIPAD_KERNEL_PHYSICAL  = 0
       !! Collision rates from the encounter speeds, cross-sections and gravitational focusing of the disk field
    integer(I4B), parameter :: LIPAD_KERNEL_PRODUCT   = 1
+
+   integer(I4B), parameter :: LIPAD_MIGR_NAVG_MAX    = 50
+      !! Most migration rates a sub-embryo's average may cover (LIPAD's NDEMAX)
+
+   integer(I4B) :: lipad_nmigr_state = 0
+      !! Number of migration state values saved per body in pl_states.arrows: 0, or 2 + LIPAD_MIGRATION_NAVG when migration
+      !! is on. A module variable rather than a component of lipad_pl, because the output writer asks a body object made
+      !! with mold= (whose components are not set) for its columns
       !! Test kernel A_ij = gamma (m_i / m0) (m_j / m0) of Wetherill (1990), with perfect merging and no dependence on position
 
    !> Run configuration specific to LIPAD. All values are in the simulation's system of units once set_defaults is called.
@@ -167,6 +175,17 @@ module lipad
          !! Rate coefficient gamma of the product kernel, per unit time (LIPAD_KERNEL_GAMMA)
       real(DP)     :: kernel_mass0         = -1.0_DP
          !! Mass unit m0 of the product kernel (LIPAD_KERNEL_MASS0)
+      logical      :: lmigration           = .true.
+         !! Planetesimal-driven migration of sub-embryos (LIPAD_MIGRATION; LIPAD's lmigr)
+      real(DP)     :: migration_dt         = -1.0_DP
+         !! Time between evaluations of the migration rates of sub-embryos (LIPAD_MIGRATION_DT; LIPAD's dtmigr)
+      real(DP)     :: migration_nhill      = 7.0_DP
+         !! Size of the encounters, in Hill radii, from which the migration is found (LIPAD_MIGRATION_NHILL; LIPAD's ArnldK)
+      integer(I4B) :: migration_navg       = 15
+         !! Number of evaluations the migration rate is averaged over (LIPAD_MIGRATION_NAVG; LIPAD's nde)
+      real(DP)     :: migration_tnext      = -huge(1.0_DP)
+         !! Time of the next evaluation of the migration rates (LIPAD_MIGRATION_TNEXT). Set when a run starts and written to
+         !! every parameter file the run writes
    contains
       procedure :: read_param   => lipad_util_read_param
          !! Reads the LIPAD_* keys of the parameter file
@@ -193,10 +212,19 @@ module lipad
       integer(I4B), dimension(:), allocatable :: drag_regime
          !! How gas drag is integrated for each body (LIPAD_DRAG_SPLIT, LIPAD_DRAG_SUBCYCLE, or LIPAD_DRAG_TERMINAL), set at 
          !! each statistical step from the body's stopping time
+      integer(I4B), dimension(:), allocatable :: migr_count
+         !! Number of migration rates of a sub-embryo kept in migr_dadt since its history was last reset (LIPAD's ide and
+         !! lde1st). Kept below twice the length of the history
+      real(DP),     dimension(:), allocatable :: migr_accel
+         !! Tangential acceleration that drives a sub-embryo's planetesimal-driven migration (LIPAD's dvelm)
+      real(DP),   dimension(:,:), allocatable :: migr_dadt
+         !! Recent rates of change of a sub-embryo's semimajor axis, (LIPAD_MIGRATION_NAVG, n), used circularly (LIPAD's dadt)
       real(DP)                                :: GMEMBRYO = 0.0_DP
          !! G*mass threshold for a full embryo, copied from lipad_parameters at initialization. Bodies between GMTINY and 
-         !! GMEMBRYO are sub-embryos, which do not interact gravitationally with tracers. The default of zero makes every 
-         !! body above GMTINY a full embryo, which gives the same forces as plain SyMBA
+         !! GMEMBRYO are sub-embryos, which feel no force from tracers, and pull on tracers only during close encounters. 
+         !! The default of zero makes every body above GMTINY a full embryo, which gives the same forces as plain SyMBA
+      integer(I4B)                            :: id_ledger_encounter = 0
+         !! Ledger entry ("subembryo_encounters") of the one-way pull of sub-embryos on tracers in close encounters, or 0
    contains
       procedure :: drift             => lipad_gas_drift_pl
          !! Kepler drift, with gas drag for bodies whose stopping time is shorter than the statistical step
@@ -206,6 +234,8 @@ module lipad
          !! Number of full embryos, which lead the mass-sorted body arrays
       procedure :: collision_radius  => lipad_util_collision_radius
          !! Tracers collide at the radius of one of their planetesimals rather than at the superparticle radius
+      procedure :: encounter_pair_gm => lipad_kick_encounter_pair_gm
+         !! In close encounters, a sub-embryo pulls a tracer but feels no pull from it, as in LIPAD
       procedure :: classify          => lipad_util_classify_pl
          !! Assigns each body its LIPAD class from its mass and planetesimal size
       procedure :: get_nplanetesimal => lipad_util_get_nplanetesimal_pl
@@ -344,6 +374,8 @@ module lipad
          !! every N-body step, and must be cleared by any statistical operator that changes the tracers
       logical                        :: lpromote_warned = .false.
          !! .true. once the warning that a tracer is too light to be promoted has been written
+      logical                        :: lpromoted = .false.
+         !! .true. if tracers were promoted in the current statistical half step
       integer(I4B)                   :: stat_phase = 0
          !! 0 for the half step that opens a block of N-body steps, 1 for the one that closes it. With the time, it names the
          !! statistical half step in the counter of the random number generator
@@ -370,6 +402,8 @@ module lipad
          !! Damps the random velocities of tracers through statistical collisions with smaller planetesimals
       procedure :: viscous_stirring => lipad_stir_viscous_system
       procedure :: dynamical_friction => lipad_dynfric_system
+      procedure :: migrate => lipad_migrate_system
+         !! Planetesimal-driven migration of sub-embryos, from statistical encounters with the planetesimals of the tracers
          !! Decelerates tracers and sub-embryos relative to the planetesimals of smaller sizes around them
          !! Excites the random velocities of tracers through statistical gravitational encounters with larger planetesimals
       procedure :: apply_kicks => lipad_util_apply_kicks_system
@@ -389,6 +423,20 @@ module lipad
          class(swiftest_parameters), intent(inout) :: param 
             !! Current Swiftest run configuration parameters
       end subroutine lipad_kick_getacch_int_pl
+
+      pure module subroutine lipad_kick_encounter_pair_gm(self, i, j, Gm_on_i, Gm_on_j, id)
+         implicit none
+         class(lipad_pl), intent(in)  :: self
+            !! LIPAD massive body object
+         integer(I4B),    intent(in)  :: i, j
+            !! Indices of the pair of bodies
+         real(DP),        intent(out) :: Gm_on_i
+            !! G*mass whose attraction body i feels from body j
+         real(DP),        intent(out) :: Gm_on_j
+            !! G*mass whose attraction body j feels from body i
+         integer(I4B),    intent(out) :: id
+            !! Ledger entry to book the pair's force to if it is not conservative, or 0
+      end subroutine lipad_kick_encounter_pair_gm
 
       pure module function lipad_kick_get_nembryo(self) result(nemb)
          implicit none
@@ -566,6 +614,18 @@ module lipad
          real(DP),                   intent(in)    :: dt
             !! Time interval covered by this application of the operator
       end subroutine lipad_dynfric_system
+
+      module subroutine lipad_migrate_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval covered by this application of the operator
+      end subroutine lipad_migrate_system
 
       module subroutine lipad_stir_viscous_system(self, param, t, dt)
          implicit none

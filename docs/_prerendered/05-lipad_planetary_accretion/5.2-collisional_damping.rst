@@ -201,9 +201,9 @@ radii that are approaching each other collide.
     t_ref, e_ref, i_ref = (np.array(x) for x in (t_ref, e_ref, i_ref))
 
     print(f"After {TSTOP:.0f} years:")
-    print(f"  e_rms        lipad {e_lipad[-1]:.5f}   direct {e_ref[-1]:.5f}")
-    print(f"  sin(i)_rms   lipad {i_lipad[-1]:.5f}   direct {i_ref[-1]:.5f}")
-    print(f"  e_rms/i_rms  lipad {e_lipad[-1] / i_lipad[-1]:.3f}     direct {e_ref[-1] / i_ref[-1]:.3f}")
+    print(f"  e_rms        LIPAD {e_lipad[-1]:.5f}   direct {e_ref[-1]:.5f}")
+    print(f"  sin(i)_rms   LIPAD {i_lipad[-1]:.5f}   direct {i_ref[-1]:.5f}")
+    print(f"  e_rms/i_rms  LIPAD {e_lipad[-1] / i_lipad[-1]:.3f}     direct {e_ref[-1] / i_ref[-1]:.3f}")
 
 
 
@@ -214,9 +214,9 @@ radii that are approaching each other collide.
  .. code-block:: none
 
     After 10000 years:
-      e_rms        lipad 0.00210   direct 0.00216
-      sin(i)_rms   lipad 0.00183   direct 0.00162
-      e_rms/i_rms  lipad 1.148     direct 1.332
+      e_rms        LIPAD 0.00210   direct 0.00216
+      sin(i)_rms   LIPAD 0.00183   direct 0.00162
+      e_rms/i_rms  LIPAD 1.148     direct 1.332
 
 
 
@@ -252,9 +252,9 @@ their LIPAD run and their SyMBA run with merging, which ended at :math:`e_{rms} 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), constrained_layout=True)
 
     ax = axes[0]
-    ax.plot(t_lipad, e_lipad, "-", color="#1f77b4", lw=2, label=r"$e_{rms}$, Swiftest lipad")
+    ax.plot(t_lipad, e_lipad, "-", color="#1f77b4", lw=2, label=r"$e_{rms}$, Swiftest LIPAD")
     ax.plot(t_ref, e_ref, "--", color="#1f77b4", lw=1.5, label=r"$e_{rms}$, direct")
-    ax.plot(t_lipad, i_lipad, "-", color="#d62728", lw=2, label=r"$\sin(i)_{rms}$, Swiftest lipad")
+    ax.plot(t_lipad, i_lipad, "-", color="#d62728", lw=2, label=r"$\sin(i)_{rms}$, Swiftest LIPAD")
     ax.plot(t_ref, i_ref, "--", color="#d62728", lw=1.5, label=r"$\sin(i)_{rms}$, direct")
     ax.set_xlabel("Time (yr)")
     ax.set_ylabel("rms value")
@@ -264,7 +264,7 @@ their LIPAD run and their SyMBA run with merging, which ended at :math:`e_{rms} 
     ax.grid(alpha=0.25)
 
     ax = axes[1]
-    ax.plot(e_lipad, e_lipad / i_lipad, "o-", color="#1f77b4", ms=3, label="Swiftest lipad")
+    ax.plot(e_lipad, e_lipad / i_lipad, "o-", color="#1f77b4", ms=3, label="Swiftest LIPAD")
     ax.plot(e_ref, e_ref / i_ref, "s--", color="#ff7f0e", ms=3, label="Direct simulation")
     ax.plot(*ldt12_lipad.T, "k:", lw=1.5, label="LDT12 Fig. 3, LIPAD (approx.)")
     ax.plot(*ldt12_symba.T, "+", color="gray", ms=8, label="LDT12 Fig. 3, SyMBA (approx.)")
@@ -292,7 +292,7 @@ their LIPAD run and their SyMBA run with merging, which ended at :math:`e_{rms} 
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 36.781 seconds)
+   **Total running time of the script:** (1 minutes 37.314 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.2-collisional_damping.py:

@@ -39,6 +39,9 @@ module lipad_kernels
       !! Default spacing coefficient (in mutual Hill radii) for the isolation criterion. Wetherill & Stewart (1993)
    real(DP), parameter :: LIPAD_GAMMA_GAS = 1.4_DP
       !! Default adiabatic index of the nebular gas (used for the drag coefficient). Matches LIPAD's sqrt(2*gamma) = 1.67
+   integer(I4B), parameter :: LIPAD_MIGR_NDEV = 61
+      !! Uniform deviates lipad_kernel_migr_entry takes: three for each of its 20 points on the encounter sphere, and one to
+      !! choose the entry state
 
    ! Encounter geometry, rates, and gravitational focusing
    interface
@@ -525,6 +528,95 @@ module lipad_kernels
          real(DP)                 :: u
             !! Uniform deviate in the open interval (0, 1), with 53 random bits
       end function lipad_kernel_uniform53
+   end interface
+
+   ! Three-body integration
+   interface
+      pure module subroutine lipad_kernel_integrate_three_body(GMcb, Gm0, Gm1, rcontact, x0, w0, x1, w1, tspan, lbad, &
+                                                               hguess, lcontact)
+         implicit none
+         real(DP),                  intent(in)    :: GMcb, Gm0, Gm1
+            !! G * mass of the central body and of the two bodies
+         real(DP),                  intent(in)    :: rcontact
+            !! Separation at which the bodies touch
+         real(DP), dimension(NDIM), intent(inout) :: x0, w0, x1, w1
+            !! Heliocentric positions and velocities of the two bodies
+         real(DP),                  intent(in)    :: tspan
+            !! Time to integrate over
+         logical,                   intent(out)   :: lbad
+            !! .true. if the bodies collided or the integration failed
+         real(DP), optional,        intent(inout) :: hguess
+            !! Step size to try first (used if positive); on return, the step size to try next
+         logical,  optional,        intent(out)   :: lcontact
+            !! .true. if the bodies came within rcontact of each other
+      end subroutine lipad_kernel_integrate_three_body
+   end interface
+
+   ! Encounters of a sub-embryo with single planetesimals (planetesimal-driven migration). G * M of the central body is 1
+   interface
+      pure module function lipad_kernel_migr_overlap(apl, mpl, nhill, a, e) result(loverlap)
+         implicit none
+         real(DP), intent(in) :: apl
+            !! Semimajor axis of the sub-embryo
+         real(DP), intent(in) :: mpl
+            !! Mass of the sub-embryo in units of the central body's
+         real(DP), intent(in) :: nhill
+            !! Encounter radius in Hill radii (LIPAD's ArnldK)
+         real(DP), intent(in) :: a, e
+            !! Semimajor axis and eccentricity of the planetesimal
+         logical              :: loverlap
+            !! .true. if the planetesimal can meet the sub-embryo
+      end function lipad_kernel_migr_overlap
+
+      pure module function lipad_kernel_migr_density(a, e, inc, po, z) result(den)
+         implicit none
+         real(DP), intent(in) :: a, e, inc
+            !! Semimajor axis, eccentricity, and inclination
+         real(DP), intent(in) :: po, z
+            !! Cylindrical radius and height of the point
+         real(DP)             :: den
+            !! Density at the point
+      end function lipad_kernel_migr_density
+
+      pure module subroutine lipad_kernel_migr_velocities(a, e, inc, xc, yc, zc, vx, vy, vz, lbad)
+         implicit none
+         real(DP),               intent(in)  :: a, e, inc
+            !! Semimajor axis, eccentricity, and inclination
+         real(DP),               intent(in)  :: xc, yc, zc
+            !! Heliocentric position of the point
+         real(DP), dimension(4), intent(out) :: vx, vy, vz
+            !! The four velocities
+         logical,                intent(out) :: lbad
+            !! .true. if there is no solution
+      end subroutine lipad_kernel_migr_velocities
+
+      pure module subroutine lipad_kernel_migr_entry(a, e, inc, apl, ruse, u, prob, x, v)
+         implicit none
+         real(DP),                  intent(in)  :: a, e, inc
+            !! Semimajor axis, eccentricity, and inclination of the planetesimal
+         real(DP),                  intent(in)  :: apl
+            !! Radius of the sub-embryo's circular orbit, which is at (apl, 0, 0)
+         real(DP),                  intent(in)  :: ruse
+            !! Radius of the encounter sphere
+         real(DP), dimension(:),    intent(in)  :: u
+            !! LIPAD_MIGR_NDEV uniform deviates in (0, 1)
+         real(DP),                  intent(out) :: prob
+            !! Rate of entry into the sphere (zero if the planetesimal cannot enter)
+         real(DP), dimension(NDIM), intent(out) :: x, v
+            !! Heliocentric position and velocity of the planetesimal as it enters the sphere
+      end subroutine lipad_kernel_migr_entry
+
+      pure module function lipad_kernel_migr_hp_radius(apl, mpl, a) result(rhp)
+         implicit none
+         real(DP), intent(in) :: apl
+            !! Semimajor axis of the sub-embryo
+         real(DP), intent(in) :: mpl
+            !! Mass of the sub-embryo in units of the central body's
+         real(DP), intent(in) :: a
+            !! Semimajor axis of the planetesimal
+         real(DP)             :: rhp
+            !! Encounter radius
+      end function lipad_kernel_migr_hp_radius
    end interface
 
 end module lipad_kernels

@@ -221,9 +221,9 @@ Every planetesimal is an N-body particle with its physical radius. The few that 
 
     RUNS = {
         "symba": ("Swiftest symba", "#ff7f0e", "-", run_direct),
-        "tracer": ("lipad, heavy bodies as tracers", "#1f77b4", "-", lambda d: run_lipad(d, subembryo=False)),
-        "subembryo": ("lipad, heavy bodies as sub-embryos", "#2ca02c", "-", lambda d: run_lipad(d, subembryo=True)),
-        "nofric": ("lipad, tracers, no friction", "#7f7f7f", "--", lambda d: run_lipad(d, False, friction=False)),
+        "tracer": ("LIPAD, heavy bodies as tracers", "#1f77b4", "-", lambda d: run_lipad(d, subembryo=False)),
+        "subembryo": ("LIPAD, heavy bodies as sub-embryos", "#2ca02c", "-", lambda d: run_lipad(d, subembryo=True)),
+        "nofric": ("LIPAD, tracers, no friction", "#7f7f7f", "--", lambda d: run_lipad(d, False, friction=False)),
     }
     results = {}
     for key, (_, _, _, run) in RUNS.items():
@@ -245,9 +245,9 @@ Every planetesimal is an N-body particle with its physical radius. The few that 
 
     After 300 years (rms e / rms i):
       Swiftest symba                       heavy 3.87e-03 / 2.34e-03   swarm 5.47e-03 / 2.48e-03
-      lipad, heavy bodies as tracers       heavy 3.89e-03 / 3.14e-03   swarm 6.07e-03 / 3.03e-03
-      lipad, heavy bodies as sub-embryos   heavy 4.08e-03 / 2.74e-03   swarm 4.81e-03 / 2.47e-03
-      lipad, tracers, no friction          heavy 6.32e-03 / 4.79e-03   swarm 6.11e-03 / 3.10e-03
+      LIPAD, heavy bodies as tracers       heavy 3.89e-03 / 3.14e-03   swarm 6.07e-03 / 3.03e-03
+      LIPAD, heavy bodies as sub-embryos   heavy 4.08e-03 / 2.74e-03   swarm 4.81e-03 / 2.47e-03
+      LIPAD, tracers, no friction          heavy 6.32e-03 / 4.79e-03   swarm 6.11e-03 / 3.10e-03
 
 
 
@@ -298,7 +298,7 @@ direct run.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (2 minutes 22.304 seconds)
+   **Total running time of the script:** (2 minutes 31.448 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.4-dynamical_friction.py:

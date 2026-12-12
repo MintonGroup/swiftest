@@ -172,7 +172,7 @@ LDT12_FIG4 = {
 }
 
 fig, ax = plt.subplots(figsize=(7, 4.5), constrained_layout=True)
-ax.plot(t_g, frac_left, "-", color="#1f77b4", lw=2, label="Swiftest lipad")
+ax.plot(t_g, frac_left, "-", color="#1f77b4", lw=2, label="Swiftest LIPAD")
 ax.plot(t_g, 1 / (1 + rate * t_g), "--", color="k", lw=1.5, label=r"$1/(1+Rt)$, $R$ from the orbits")
 ax.plot(LDT12_FIG4["t"], LDT12_FIG4["lipad"], "o:", color="#1f77b4", mfc="none", label="LDT12 LIPAD (approx.)")
 ax.plot(LDT12_FIG4["t"], LDT12_FIG4["mbnl09"], "s:", color="gray", mfc="none", label="LDT12 MBNL09 code (approx.)")
@@ -256,7 +256,7 @@ m_line = np.logspace(13, 23, 50)
 for ax, t in zip(axes.flat, SNAPSHOTS, strict=True):
     k = int(np.argmin(np.abs(t_c - t)))
     m, n = cumulative(k)
-    ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest lipad")
+    ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest LIPAD")
     ax.plot(*MBNL09_FIG5[t], "-", color="#d62728", lw=1.5, label="MBNL09 code (LDT12 Fig. 5)")
     ax.plot(m_line, GROW["mtot"] / 20000 * MSUN_G / m_line, "-", color="#17becf", lw=1, label="one tracer")
     ax.set_xscale("log")

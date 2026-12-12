@@ -1799,6 +1799,8 @@ class Simulation:
               ``gas_gamma``, ``gas_drag``: the gas disk
             - ``drag_ts_split``, ``drag_ts_terminal``: stopping-time thresholds of the three drag regimes
             - ``dust``: ``"DYNAMIC"`` to follow dust tracers, ``"DISCARD"`` to remove them as LIPAD does
+            - ``migration``, ``migration_dt``, ``migration_nhill``, ``migration_navg``: planetesimal-driven migration of
+              sub-embryos (default on, evaluated every 25 y from encounters of 7 Hill radii, averaged over 15)
 
             Other keyword arguments are ignored, so that :meth:`set_parameter` can pass all of its arguments here.
 

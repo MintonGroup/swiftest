@@ -215,7 +215,7 @@ for col, (key, case) in enumerate(CASES.items()):
     ref = LDT12[key]
     for row, (label, idx) in enumerate(((r"$e_{rms}$", 1), (r"$i_{rms}$", 2))):
         ax = axes[row, col]
-        ax.plot(results[key]["lipad"][0], results[key]["lipad"][idx], "-", color="#1f77b4", lw=2, label="Swiftest lipad")
+        ax.plot(results[key]["lipad"][0], results[key]["lipad"][idx], "-", color="#1f77b4", lw=2, label="Swiftest LIPAD")
         ax.plot(results[key]["direct"][0], results[key]["direct"][idx], "-", color="#ff7f0e", lw=2, label="Swiftest symba")
         name = "e" if idx == 1 else "i"
         ax.plot(ref["t"], ref[f"{name}_lipad"], "o:", color="#1f77b4", ms=4, mfc="none", label="LDT12 LIPAD (approx.)")

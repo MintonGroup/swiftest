@@ -189,7 +189,7 @@ ax.plot(eta_line, [largest_analytic(e) for e in eta_line], "-", color="#d62728",
 for ntracer, (eta, mps, promoted) in RUNS.items():
     mtr_g = MTOT_G / ntracer
     largest = np.where(promoted.any(axis=1), mtr_g, np.nanmax(mps, axis=1))
-    ax.plot(eta, largest, "-", color=COLORS[ntracer], lw=1.5, label=f"lipad, {ntracer} tracers")
+    ax.plot(eta, largest, "-", color=COLORS[ntracer], lw=1.5, label=f"LIPAD, {ntracer} tracers")
     ax.plot(
         eta_line,
         [largest_resolved(e, mtr_g) for e in eta_line],
@@ -231,7 +231,7 @@ for ax, target in zip(axes.flat, SNAPSHOTS, strict=True):
             where="post",
             color=COLORS[ntracer],
             lw=1.2,
-            label=f"lipad, {ntracer} tracers",
+            label=f"LIPAD, {ntracer} tracers",
         )
     ax.plot(m_line, MTOT_G / 5000 / m_line, "-", color="#17becf", lw=1, label="one of 5000 tracers")
     ax.set_xscale("log")
@@ -259,7 +259,7 @@ ax1.plot(eta_mean, M0_G / (1 - eta_mean), "-", color="#d62728", lw=2, label=r"W9
 eta_gel = np.linspace(0.9, 1.1, 201)
 ax2.plot(eta_gel, gel_fraction(eta_gel), "-", color="#d62728", lw=2, label="W90 runaway")
 for ntracer, (eta, mps, promoted) in RUNS.items():
-    ax1.plot(eta, np.nanmean(mps, axis=1), "-", color=COLORS[ntracer], lw=1.5, label=f"lipad, {ntracer} tracers")
+    ax1.plot(eta, np.nanmean(mps, axis=1), "-", color=COLORS[ntracer], lw=1.5, label=f"LIPAD, {ntracer} tracers")
     ax2.plot(eta, promoted.mean(axis=1), "-", color=COLORS[ntracer], lw=1.5, label=f"promoted, {ntracer} tracers")
 ax1.set_yscale("log")
 ax1.set_xlim(0, 1.0)

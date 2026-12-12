@@ -13,9 +13,15 @@ c     Scripted / random uniform generator replacing LIPAD's Mersenne Twister
       real*8 uscript
       integer lscript
       common/c_script/uscript,lscript
+      real*8 useq(1000)
+      integer iseq
+      common/c_seq/useq,iseq
       real*8 r
       if(lscript.eq.1) then
          grnd_MT = uscript
+      else if(lscript.eq.2) then
+         iseq = iseq + 1
+         grnd_MT = useq(iseq)
       else
          call random_number(r)
          grnd_MT = r
@@ -28,6 +34,46 @@ c     Scripted / random uniform generator replacing LIPAD's Mersenne Twister
       common/c_script/uscript,lscript
       uscript = u
       lscript = l
+      return
+      end
+c     Scripts a sequence of n deviates (lscript = 2)
+      subroutine set_seq(u,n)
+      integer n,i
+      real*8 u(n)
+      real*8 useq(1000)
+      integer iseq
+      common/c_seq/useq,iseq
+      real*8 uscript
+      integer lscript
+      common/c_script/uscript,lscript
+      do i=1,n
+         useq(i) = u(i)
+      enddo
+      iseq = 0
+      lscript = 2
+      return
+      end
+c     Number of scripted deviates drawn so far
+      integer function get_nseq()
+      real*8 useq(1000)
+      integer iseq
+      common/c_seq/useq,iseq
+      get_nseq = iseq
+      return
+      end
+c     Sets sub-embryo 1 of LIPAD's migration common blocks (MIGR.inc)
+      subroutine set_migr(apl,pmassi,pradi,arnldki)
+      include 'swift.inc'
+      include 'MIGR.inc'
+      real*8 apl,pmassi,pradi,arnldki
+      a0(1) = apl
+      e0(1) = 0.0d0
+      i0(1) = 0.0d0
+      Pmass(1) = pmassi
+      Pradius(1) = pradi
+      Nplanets = 1
+      third = 1.0d0/3.0d0
+      ArnldK = arnldki
       return
       end
       subroutine set_dust(zs,fl)
