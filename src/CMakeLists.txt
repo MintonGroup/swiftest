@@ -29,11 +29,14 @@ SET(STRICT_MATH_FILES
             ${SRC}/lipad/lipad_kernels_fragmentation.f90
             ${SRC}/lipad/lipad_kernels_gas.f90
             ${SRC}/lipad/lipad_kernels_orbit.f90
+            ${SRC}/lipad/lipad_kernels_random.f90
             ${SRC}/lipad/lipad_kernels_stirring.f90
+            ${SRC}/lipad/lipad_collide.f90
             ${SRC}/lipad/lipad_disk.f90
             ${SRC}/lipad/lipad_gas.f90
             ${SRC}/lipad/lipad_kick.f90
             ${SRC}/lipad/lipad_step.f90
+            ${SRC}/lipad/lipad_stir.f90
             ${SRC}/lipad/lipad_util.f90 # Must stay strict: fast math can optimize away Kahan compensation
             ${SRC}/misc/lambda_function_module.f90
             ${SRC}/misc/solver_module.f90

@@ -27,7 +27,14 @@ ALPHA, ZS0, FLARE, GAMMA = 2.75, 0.047, 1.25, 1.4  # Hayashi nebula, as the LIPA
 RHO_P = 3.0 * 1.6832e6  # 3 g/cm^3 in Msun / AU^3
 S_PS = 1e-10  # planetesimal radius: 15 m, which damps the orbit over a few years
 MFP_COEF = 8.85e-15 / (4 * np.pi**2)  # LIPAD's gas mean free path times density, in Msun / AU^2
-GAS_KEYS = {"LIPAD_GAS_DENSITY0": repr(RHO_G0), "LIPAD_DENSITY_PS": repr(RHO_P), "LIPAD_RADIUS_PS_INIT": repr(S_PS)}
+# Collisional damping is switched off so that drag is the only statistical process
+GAS_KEYS = {
+    "LIPAD_GAS_DENSITY0": repr(RHO_G0),
+    "LIPAD_DENSITY_PS": repr(RHO_P),
+    "LIPAD_RADIUS_PS_INIT": repr(S_PS),
+    "LIPAD_COLLISIONAL_DAMPING": "F",
+    "LIPAD_VISCOUS_STIRRING": "F",
+}
 
 
 def _drag_coefficient(mach: float, knudsen: float) -> float:
@@ -148,8 +155,9 @@ def test_ledger_accounts_for_drag(lipad_sim, tmp_path, radius):  # noqa: F811 (f
     gas, _ = lipad_sim
     nogas = tmp_path / "nogas"
     shutil.copytree(gas, nogas)
-    _patch(gas / "param.in", {"LIPAD_GAS_DENSITY0": repr(RHO_G0), "LIPAD_RADIUS_PS_INIT": repr(radius)})
-    _patch(nogas / "param.in", {"LIPAD_RADIUS_PS_INIT": repr(radius)})
+    nocol = {"LIPAD_COLLISIONAL_DAMPING": "F", "LIPAD_VISCOUS_STIRRING": "F", "LIPAD_RADIUS_PS_INIT": repr(radius)}
+    _patch(gas / "param.in", {**nocol, "LIPAD_GAS_DENSITY0": repr(RHO_G0)})
+    _patch(nogas / "param.in", nocol)
     split = tmp_path / "split"
     shutil.copytree(gas, split)
     for simdir in (gas, nogas):

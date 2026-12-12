@@ -1,0 +1,108 @@
+"""
+Copyright 2026 - The Minton Group at Purdue University.
+
+This file is part of Swiftest.
+Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+The settings of the SyMBA-LIPAD integrator (``integrator="lipad"``), a reimplementation of LIPAD, the Lagrangian
+Integrator for Planetary Accretion and Dynamics of Levison, Duncan & Thommes (2012, AJ 144, 119).
+
+Each setting is one ``LIPAD_*`` key of the parameter file. The table below gives, for each keyword argument of
+:meth:`swiftest.Simulation.set_lipad`, its key and its type. Values are in the simulation's units unless noted.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .io import _str2bool
+
+#: Keyword argument of ``set_lipad`` -> (parameter-file key, type, description)
+LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
+    "gmembryo": ("LIPAD_GMEMBRYO", float, "G*mass at or above which a body is a full embryo (default 100 GMTINY)"),
+    "density_ps": ("LIPAD_DENSITY_PS", float, "Bulk density of the planetesimals of tracers (default 3000 kg/m^3)"),
+    "radius_ps_init": (
+        "LIPAD_RADIUS_PS_INIT",
+        float,
+        "Planetesimal radius of tracers given no size of their own (default: one planetesimal per tracer)",
+    ),
+    "radius_frag_min": ("LIPAD_RADIUS_FRAG_MIN", float, "Smallest fragment radius; smaller planetesimals are dust (default 1 m)"),
+    "radius_dust": ("LIPAD_RADIUS_DUST", float, "Planetesimal radius of dust tracers (default 30 micron)"),
+    "nstat_ratio": ("LIPAD_NSTAT_RATIO", int, "N-body steps per statistical step (default 3)"),
+    "nbin_r": ("LIPAD_NBIN_R", int, "Radial bins of the disk field (default 1000)"),
+    "nbin_s": ("LIPAD_NBIN_S", int, "Size bins of the disk field (default 30)"),
+    "rmin_disk": ("LIPAD_RMIN_DISK", float, "Inner edge of the disk field (default 0.5 AU)"),
+    "rmax_disk": ("LIPAD_RMAX_DISK", float, "Outer edge of the disk field (default 60 AU)"),
+    "isolation_ch": ("LIPAD_ISOLATION_CH", float, "Isolation spacing, in mutual Hill radii"),
+    "isolation_nbin": (
+        "LIPAD_ISOLATION_NBIN",
+        int,
+        "Odd number of annuli, centered on each, over which the isolation criterion counts planetesimals (default 5)",
+    ),
+    "qstar_q0": ("LIPAD_QSTAR_Q0", float, "Strength coefficient of Q*_D (specific energy); give with qstar_alpha"),
+    "qstar_alpha": ("LIPAD_QSTAR_ALPHA", float, "Strength exponent of Q*_D; give with qstar_q0"),
+    "qstar_b": ("LIPAD_QSTAR_B", float, "Gravity coefficient of Q*_D (specific energy per density); give with qstar_beta"),
+    "qstar_beta": ("LIPAD_QSTAR_BETA", float, "Gravity exponent of Q*_D; give with qstar_b"),
+    "qstar_radius_ref": ("LIPAD_QSTAR_RADIUS_REF", float, "Reference radius of the Q*_D power laws (default 1 cm)"),
+    "collisional_damping": ("LIPAD_COLLISIONAL_DAMPING", bool, "Collisional damping between tracers (default on)"),
+    "viscous_stirring": ("LIPAD_VISCOUS_STIRRING", bool, "Viscous stirring of tracers (default on)"),
+    "dynamical_friction": ("LIPAD_DYNAMICAL_FRICTION", bool, "Dynamical friction from tracers (default on)"),
+    "fragmentation": ("LIPAD_FRAGMENTATION", bool, "Fragmentation and accretion in tracer collisions (default on)"),
+    "gas_density0": ("LIPAD_GAS_DENSITY0", float, "Midplane gas density at gas_r_ref; zero for no gas disk (default 0)"),
+    "gas_density_index": ("LIPAD_GAS_DENSITY_INDEX", float, "Midplane density power-law index (default 2.75)"),
+    "gas_scale_height0": ("LIPAD_GAS_SCALE_HEIGHT0", float, "Gas scale height at gas_r_ref (default 0.047 AU)"),
+    "gas_flare": ("LIPAD_GAS_FLARE", float, "Flaring index of the scale height (default 1.25)"),
+    "gas_r_ref": ("LIPAD_GAS_R_REF", float, "Reference radius of the gas power laws (default 1 AU)"),
+    "gas_rin": ("LIPAD_GAS_RIN", float, "Inner edge of the gas disk (default 0)"),
+    "gas_rout": ("LIPAD_GAS_ROUT", float, "Outer edge of the gas disk (default unbounded)"),
+    "gas_tdecay": ("LIPAD_GAS_TDECAY", float, "e-folding time of the gas density; zero for none"),
+    "gas_t_shutoff": ("LIPAD_GAS_T_SHUTOFF", float, "Start of a linear ramp of the gas density to zero; give with gas_dt_shutoff"),
+    "gas_dt_shutoff": ("LIPAD_GAS_DT_SHUTOFF", float, "Duration of the ramp of the gas density to zero; give with gas_t_shutoff"),
+    "gas_gamma": ("LIPAD_GAS_GAMMA", float, "Adiabatic index of the gas (default 1.4)"),
+    "gas_drag": ("LIPAD_GAS_DRAG", bool, "Aerodynamic drag when there is a gas disk (default on)"),
+    "drag_ts_split": (
+        "LIPAD_DRAG_TS_SPLIT",
+        float,
+        "Stopping time, in statistical steps, above which drag acts in the statistical step (default 10)",
+    ),
+    "drag_ts_terminal": (
+        "LIPAD_DRAG_TS_TERMINAL",
+        float,
+        "Stopping time, in N-body steps, below which bodies move at their terminal velocity (default 0.03)",
+    ),
+    "dust": ("LIPAD_DUST", str, '"DYNAMIC" to follow dust tracers, or "DISCARD" to remove them as LIPAD does'),
+}
+
+#: Parameter-file key -> keyword argument of ``set_lipad``
+LIPAD_KEYS: dict[str, str] = {key: arg for arg, (key, _, _) in LIPAD_SETTINGS.items()}
+
+_DUST_VALUES = ("DYNAMIC", "DISCARD")
+
+
+def coerce_lipad_value(arg: str, value: Any) -> Any:
+    """
+    Converts a value of a LIPAD setting, given in Python or read as text from a parameter file, to its type.
+
+    Parameters
+    ----------
+    arg : str
+        Keyword argument of ``set_lipad`` (a key of :data:`LIPAD_SETTINGS`)
+    value : Any
+        The value
+
+    Returns
+    -------
+    The value as a float, int, bool, or upper-case str
+    """
+    key, kind, _ = LIPAD_SETTINGS[arg]
+    if kind is bool:
+        return _str2bool(value) if isinstance(value, str) else bool(value)
+    if kind is int:
+        return int(float(value)) if isinstance(value, str) else int(value)
+    if kind is float:
+        return float(str(value).replace("d", "e").replace("D", "E")) if isinstance(value, str) else float(value)
+    text = str(value).strip().upper()
+    if arg == "dust" and text not in _DUST_VALUES:
+        raise ValueError(f"{key} must be one of {', '.join(_DUST_VALUES)}, not {value!r}")
+    return text

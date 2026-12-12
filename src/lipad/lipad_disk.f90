@@ -81,6 +81,10 @@ contains
          allocate(self%scale_height(nr, ns))
          allocate(self%n0(nr, ns))
          allocate(self%ntracer(nr, ns))
+         allocate(self%bmin_iso(nr, ns))
+         allocate(self%liso(nr, ns))
+         allocate(self%cell_start(nr * ns + 1))
+         allocate(self%member(0), self%member_frac(0))
       end associate
 
       ! The new arrays are undefined everywhere, so the first reset must clear every cell
@@ -122,6 +126,12 @@ contains
       if (allocated(self%scale_height)) deallocate(self%scale_height)
       if (allocated(self%n0)) deallocate(self%n0)
       if (allocated(self%ntracer)) deallocate(self%ntracer)
+      if (allocated(self%bmin_iso)) deallocate(self%bmin_iso)
+      if (allocated(self%liso)) deallocate(self%liso)
+      if (allocated(self%cell_start)) deallocate(self%cell_start)
+      if (allocated(self%member)) deallocate(self%member)
+      if (allocated(self%member_frac)) deallocate(self%member_frac)
+      self%nmember = 0
 
       return
    end subroutine lipad_disk_dealloc
@@ -148,12 +158,16 @@ contains
             self%scale_height(rlo:rhi, slo:shi) = 0.0_DP
             self%n0(rlo:rhi, slo:shi) = 0.0_DP
             self%ntracer(rlo:rhi, slo:shi) = 0
+            self%bmin_iso(rlo:rhi, slo:shi) = 0.0_DP
+            self%liso(rlo:rhi, slo:shi) = .false.
          end if
       end associate
       self%ir_used_lo = 1
       self%ir_used_hi = 0
       self%is_used_lo = 1
       self%is_used_hi = 0
+      if (allocated(self%cell_start)) self%cell_start(:) = 1
+      self%nmember = 0
 
       return
    end subroutine lipad_disk_reset
@@ -167,6 +181,9 @@ contains
       !! size moments, and mean square eccentricity and inclination of the planetesimals it represents. The vertical scale
       !! height follows from the rms inclination, \( h = r\, i_{rms} / \sqrt{2} \), floored at the mean planetesimal radius
       !! as in LIPAD.
+      !!
+      !! It also records the members of each cell, the tracers whose orbits cross it and the fraction of their period they
+      !! spend there, from which the collision and stirring operators draw interlopers.
       !!
       !! This replaces LIPAD's instantaneous binning and per-cell history lists (routines build_disk and col_update) with an
       !! orbit-averaged estimate that depends only on the current state. Dust tracers do not contribute, since they take no
@@ -188,11 +205,15 @@ contains
       ! Internals
       real(DP), parameter :: H_FLOOR_FACTOR = 1.0_DP
          !! Scale height floor in units of the mean planetesimal radius (LIPAD's default "zscale > this X radius")
-      integer(I4B) :: i, ir, is, ir_lo, ir_hi, ir_min, ir_max, is_min, is_max
+      integer(I4B) :: i, ir, is, ir_lo, ir_hi, ir_min, ir_max, is_min, is_max, ncross, c, k
       real(DP)     :: frac, cdf_in, cdf_out, wnum, wmass, nps, rps, rps2, e2, inc2
+      integer(I4B), dimension(:), allocatable :: cross_cell, cross_body, next
+      real(DP),     dimension(:), allocatable :: cross_frac
 
       call self%reset()
       if (pl%nbody == 0) return
+      ncross = 0
+      allocate(cross_cell(pl%nbody), cross_body(pl%nbody), cross_frac(pl%nbody))
 
       ir_min = self%nbin_r + 1
       ir_max = 0
@@ -243,8 +264,34 @@ contains
                disk%e_rms(ir, is) = disk%e_rms(ir, is) + wmass * e2
                disk%inc_rms(ir, is) = disk%inc_rms(ir, is) + wmass * inc2
                disk%ntracer(ir, is) = disk%ntracer(ir, is) + 1
+               call add_crossing(disk%cell(ir, is), i, frac)
             end do
          end do
+
+         ! Group the memberships by cell (a counting sort, which keeps tracers in index order within each cell)
+         associate(nc => nr * ns)
+            disk%cell_start(:) = 0
+            do k = 1, ncross
+               disk%cell_start(cross_cell(k) + 1) = disk%cell_start(cross_cell(k) + 1) + 1
+            end do
+            disk%cell_start(1) = 1
+            do c = 1, nc
+               disk%cell_start(c + 1) = disk%cell_start(c + 1) + disk%cell_start(c)
+            end do
+            if (size(disk%member) < ncross) then
+               deallocate(disk%member, disk%member_frac)
+               allocate(disk%member(ncross), disk%member_frac(ncross))
+            end if
+            allocate(next(nc))
+            next(:) = disk%cell_start(1:nc)
+            do k = 1, ncross
+               c = cross_cell(k)
+               disk%member(next(c)) = cross_body(k)
+               disk%member_frac(next(c)) = cross_frac(k)
+               next(c) = next(c) + 1
+            end do
+            disk%nmember = ncross
+         end associate
 
          if ((ir_max < ir_min) .or. (is_max < is_min)) return
          disk%ir_used_lo = ir_min
@@ -279,6 +326,34 @@ contains
 
    contains
 
+      subroutine add_crossing(c, i, frac)
+         !! Appends a (cell, tracer, fraction) triple, doubling the buffers when full
+         implicit none
+         integer(I4B), intent(in) :: c, i
+         real(DP),     intent(in) :: frac
+         integer(I4B), dimension(:), allocatable :: itmp
+         real(DP),     dimension(:), allocatable :: rtmp
+
+         if (ncross == size(cross_cell)) then
+            allocate(itmp(2 * ncross))
+            itmp(1:ncross) = cross_cell(1:ncross)
+            call move_alloc(itmp, cross_cell)
+            allocate(itmp(2 * ncross))
+            itmp(1:ncross) = cross_body(1:ncross)
+            call move_alloc(itmp, cross_body)
+            allocate(rtmp(2 * ncross))
+            rtmp(1:ncross) = cross_frac(1:ncross)
+            call move_alloc(rtmp, cross_frac)
+         end if
+         ncross = ncross + 1
+         cross_cell(ncross) = c
+         cross_body(ncross) = i
+         cross_frac(ncross) = frac
+
+         return
+      end subroutine add_crossing
+
+
       pure function annulus_index(r) result(ir)
          !! Annulus index of r without discarding points off the grid: 0 below the inner edge, nbin_r + 1 above the outer
          !! edge. Used to find the range of annuli an orbit crosses, which may extend past the grid on either side.
@@ -300,6 +375,67 @@ contains
       end function annulus_index
 
    end subroutine lipad_disk_build
+
+
+   module subroutine lipad_disk_find_isolation(self, GMcb, c_h, nbin_iso)
+      !! author: David A. Minton
+      !!
+      !! Applies the isolation criterion of Levison, Duncan & Thommes (2012, Section 2.1.3) to each cell of the field.
+      !! Planetesimals are counted over nbin_iso annuli centered on each, of total width \( \delta a \). Working down from
+      !! the largest size bin, each population adds \( N r_g \) to a running sum, where \( r_g = C_H r_H + 2 a u / v_c \) is
+      !! the width of the zone each of its planetesimals controls (lipad_kernel_isolation_width), with u its radial velocity
+      !! dispersion. A population is isolated if the sum, over it and all larger sizes, is less than \( \delta a \) (Eq. 12):
+      !! its planetesimals, and those larger, are too far apart to cross orbits. Encounters within a population are limited
+      !! to impact parameters larger than the mean spacing of its planetesimals less their radial excursions,
+      !! \( b_{min} = \delta a / N - 2 a u / v_c \) (Eq. 13), whether or not it is isolated.
+      !!
+      !! Adapted from LIPAD routine build_disk (swift_lipadBC.f), with the radial velocity dispersion taken as
+      !! \( u = e_{rms} v_c / \sqrt{2} \) from the orbit-averaged field rather than from the tracers' instantaneous radial
+      !! velocities. LIPAD's special case of a region crossed by a single tracer, which is called isolated if the populations
+      !! would fit in the whole grid, is not reproduced.
+      implicit none
+      ! Arguments
+      class(lipad_disk), intent(inout) :: self
+         !! LIPAD disk field object
+      real(DP),          intent(in)    :: GMcb
+         !! G * mass of the central body
+      real(DP),          intent(in)    :: c_h
+         !! Spacing coefficient, in mutual Hill radii (LIPAD_ISOLATION_CH)
+      integer(I4B),      intent(in)    :: nbin_iso
+         !! Number of annuli, centered on each, over which planetesimals are counted (LIPAD_ISOLATION_NBIN)
+      ! Internals
+      integer(I4B) :: ir, k, ncomb, iu1, iu2
+      real(DP) :: rgn, dpo, nsum, vc, sigma_r, rg
+
+      if ((self%ir_used_hi < self%ir_used_lo) .or. (self%is_used_hi < self%is_used_lo)) return
+      ncomb = (nbin_iso - 1) / 2
+
+      associate(lo => self%ir_used_lo, hi => self%ir_used_hi, slo => self%is_used_lo, shi => self%is_used_hi)
+         do ir = lo, hi
+            iu1 = max(ir - ncomb, lo)
+            iu2 = min(ir + ncomb, hi)
+            dpo = self%r_edge(iu2) - self%r_edge(iu1 - 1)
+            vc = sqrt(GMcb / self%r_center(ir))
+            rgn = 0.0_DP
+            do k = shi, slo, -1
+               if (self%number(ir, k) <= 0.0_DP) then
+                  self%bmin_iso(ir, k) = 0.0_DP
+                  self%liso(ir, k) = .false.
+                  cycle
+               end if
+               nsum = sum(self%number(iu1:iu2, k))
+               sigma_r = self%e_rms(ir, k) * vc / sqrt(2.0_DP)
+               rg = lipad_kernel_isolation_width(self%r_center(ir), self%Gmass(ir, k) / self%number(ir, k), GMcb, &
+                                                 sigma_r, vc, c_h)
+               rgn = rgn + rg * nsum
+               self%bmin_iso(ir, k) = lipad_kernel_isolation_bmin(dpo, nsum, self%r_center(ir), sigma_r, vc)
+               self%liso(ir, k) = (rgn < dpo)
+            end do
+         end do
+      end associate
+
+      return
+   end subroutine lipad_disk_find_isolation
 
 
    pure module function lipad_disk_bin_r(self, r) result(ir)
@@ -353,5 +489,24 @@ contains
 
       return
    end function lipad_disk_bin_s
+
+   pure module function lipad_disk_cell(self, ir, is) result(c)
+      !! author: David A. Minton
+      !!
+      !! Index of the cell (ir, is) in the member lists: c = (is - 1) * nbin_r + ir.
+      implicit none
+      ! Arguments
+      class(lipad_disk), intent(in) :: self
+         !! LIPAD disk field object
+      integer(I4B),      intent(in) :: ir, is
+         !! Annulus and size-bin indices
+      ! Result
+      integer(I4B)                  :: c
+         !! Cell index
+
+      c = (is - 1) * self%nbin_r + ir
+
+      return
+   end function lipad_disk_cell
 
 end submodule s_lipad_disk

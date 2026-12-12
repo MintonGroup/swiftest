@@ -54,7 +54,7 @@ We place the simulation inside a temporary working directory so the example leav
 files behind. We add the Sun, the eight planets, and three large main-belt asteroids from JPL
 Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
 
-.. GENERATED FROM PYTHON SOURCE LINES 25-106
+.. GENERATED FROM PYTHON SOURCE LINES 25-107
 
 .. code-block:: Python
 
@@ -113,16 +113,17 @@ Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
         )
 
         # %%
-        # Inspect the Dataset via ``sim.bodies``, ``sim.frames``, and ``sim.trajectory()``
-        # --------------------------------------------------------------------------------
+        # Inspect the Dataset via ``sim.bodies``, ``sim.frames``, ``sim.conservation``, and ``sim.trajectory()``
+        # ------------------------------------------------------------------------------------------------------
         # ``sim.bodies`` holds the persistent body registry, ``sim.frames`` exposes ragged frame-by-frame
-        # Awkward Arrays and conservation diagnostics, and ``sim.trajectory()`` extracts a single body's
-        # time history with on-demand orbital elements.
+        # Awkward Arrays of the system state, ``sim.conservation`` holds one row of energy, angular momentum
+        # and mass diagnostics per frame, and ``sim.trajectory()`` extracts a single body's time history with
+        # on-demand orbital elements.
 
         bodies = sim.bodies
         frames = sim.frames
         times = ak.to_numpy(frames.time)
-        energy = ak.to_numpy(frames.TE)
+        energy = ak.to_numpy(sim.conservation.TE)
         rel_dE = np.abs((energy - energy[0]) / energy[0])
 
         print(f"Total registered bodies : {len(bodies)}")
@@ -149,17 +150,17 @@ Horizons, plus 5 synthetic massive planetesimals and 10 massless test particles.
 
     Total registered bodies : 27
     Output frames recorded  : 401 (t = 0.0 to 200.0 yr)
-    Max |dE / E0|           : 2.877e-04
+    Max |dE / E0|           : 3.450e-09
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 107-109
+.. GENERATED FROM PYTHON SOURCE LINES 108-110
 
 Visualize Orbits, Test-Particle Evolution, and Energy Conservation
 ------------------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 109-146
+.. GENERATED FROM PYTHON SOURCE LINES 110-147
 
 .. code-block:: Python
 
@@ -215,7 +216,7 @@ Visualize Orbits, Test-Particle Evolution, and Energy Conservation
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 10.824 seconds)
+   **Total running time of the script:** (0 minutes 2.132 seconds)
 
 
 .. _sphx_glr_download_auto_examples_01-basic_simulations_1.1-solar_system_simulation.py:

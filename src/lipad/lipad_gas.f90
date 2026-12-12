@@ -261,9 +261,9 @@ contains
       real(DP),                   intent(in)    :: dt
          !! Time interval over which drag acts
       ! Internals
-      integer(I4B) :: i, npl, id
-      real(DP) :: fac, GMcb, GMtot, dE, rho_g, cs, mfp, s, rho_p, umag
-      real(DP), dimension(NDIM) :: wmid, c, dL, vgas, u
+      integer(I4B) :: i, npl
+      real(DP) :: fac, GMcb, rho_g, cs, mfp, s, rho_p, umag
+      real(DP), dimension(NDIM) :: vgas, u
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked
       logical :: lgas, lsize
@@ -300,41 +300,8 @@ contains
          end do
          !$omp end parallel do
 
-         if (.not. any(lkicked(1:npl))) return
-
-         ! Exact change in the system kinetic energy and angular momentum (see swiftest_util_book_ledger_kick_system, for
-         ! heliocentric velocities). The sums are done serially so they do not depend on the number of threads
-         if (param%lenergy) then
-            GMtot = GMcb
-            wmid(:) = 0.0_DP
-            c(:) = 0.0_DP
-            do i = 1, npl
-               if (pl%status(i) == INACTIVE) cycle
-               GMtot = GMtot + pl%Gmass(i)
-               wmid(:) = wmid(:) + pl%Gmass(i) * (pl%vh(:, i) + 0.5_DP * dv(:, i))
-               c(:) = c(:) + pl%Gmass(i) * pl%rh(:, i)
-            end do
-            wmid(:) = wmid(:) / GMtot
-            c(:) = c(:) / GMtot
-            dE = 0.0_DP
-            dL(:) = 0.0_DP
-            do i = 1, npl
-               if (.not. lkicked(i)) cycle
-               dE = dE + pl%mass(i) * dot_product(pl%vh(:, i) + 0.5_DP * dv(:, i) - wmid(:), dv(:, i))
-               dL(:) = dL(:) + pl%mass(i) * ((pl%rh(:, i) - c(:)) .cross. dv(:, i))
-            end do
-            id = self%get_ledger_id("gas_drag")
-            call self%book_ledger(id, dE=dE, dL=dL)
-         end if
-
-         do i = 1, npl
-            if (lkicked(i)) pl%vh(:, i) = pl%vh(:, i) + dv(:, i)
-         end do
-         call pl%vh2vb(self%cb)
+         call self%apply_kicks(param, dv, lkicked, "gas_drag")
       end select
-
-      ! The tracer orbits have changed
-      self%lfield_current = .false.
 
       return
    end subroutine lipad_gas_drag_system

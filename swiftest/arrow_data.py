@@ -1679,6 +1679,10 @@ class SwiftestArrowStore:
         if Ip is not None and "Ip" in cb.fields:
             Ip[cb_slot, :, :] = _vector3d_to_numpy(cb["Ip"])
 
+        extra_pl = {
+            col: np.full((nb, nt), np.nan, dtype=np.float64) for col in _PL_EXTRA_STATE_COLUMNS if col in frames["pl"].fields
+        }
+
         # Fill massive bodies (vectorized scatter over flat pl_states!)
         npl_counts = np.asarray(frames["npl"], dtype=np.int64)
         if int(np.sum(npl_counts)) > 0:
@@ -1706,6 +1710,8 @@ class SwiftestArrowStore:
                 rot[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["rot"])
             if Ip is not None and "Ip" in pl_flat.fields:
                 Ip[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["Ip"])
+            for col, arr in extra_pl.items():
+                arr[pl_slots, pl_t_idx] = np.asarray(pl_flat[col], dtype=np.float64)
 
         # Fill test particles (vectorized scatter over flat tp_states!)
         ntp_counts = np.asarray(ak.num(frames["tp"], axis=1), dtype=np.int64)
@@ -1745,6 +1751,8 @@ class SwiftestArrowStore:
             data_vars["rot"] = (("name", "time", "space"), rot)
         if Ip is not None:
             data_vars["Ip"] = (("name", "time", "space"), Ip)
+        for col, arr in extra_pl.items():
+            data_vars[col] = (("name", "time"), arr)
 
         # Orbital elements: use stored columns if present, else compute lazily via core.xv2el
         el_names = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape", "capf")
@@ -2047,6 +2055,10 @@ def _write_arrow_stream(filepath: Path, table: Any) -> None:
             writer.write_table(table)
 
 
+#: Per-body state columns of integrators built on SyMBA, written after the standard columns of pl_states.arrows
+_PL_EXTRA_STATE_COLUMNS = ("mass_ps", "radius_ps")
+
+
 def _extract_1d_body_var(ds: xr.Dataset, name: str, default: float = 0.0) -> np.ndarray:
     n = ds.sizes["name"]
     if name not in ds:
@@ -2287,6 +2299,12 @@ def write_arrow_init_cond(
     if lrot:
         pl_cols.append(("Ip", _pa_fixed_list_array(Ip_all[pl_idx_arr], ftype)))
         pl_cols.append(("rot", _pa_fixed_list_array(rot_all[pl_idx_arr], ftype)))
+    # Planetesimal size of the SyMBA-LIPAD integrator, after the standard columns as the Fortran writer puts them. Zero
+    # means "not given": the integrator then takes the size from the other column or from LIPAD_RADIUS_PS_INIT.
+    for col in _PL_EXTRA_STATE_COLUMNS:
+        if col in frame:
+            vals = np.nan_to_num(_extract_1d_body_var(frame, col, default=0.0), nan=0.0)
+            pl_cols.append((col, pa.array(vals[pl_idx_arr].astype(np_ftype), type=ftype)))
     _write_arrow_stream(out_path / "pl_states.arrows", pa.table(dict(pl_cols)))
 
     # 4. Write tp_states.arrows

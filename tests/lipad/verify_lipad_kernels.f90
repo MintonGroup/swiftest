@@ -61,6 +61,9 @@ program verify_lipad_kernels
    integer :: nfail, seed_size
    real(DP) :: rh(3), vel(3), vg(3), acc_l(3), acc_s(3), dg0, gp, zs0, fl, tdec, tt, dc, zs, rho, cs, eta, fac, vk
    integer, allocatable :: seed(:)
+   integer(I8B) :: pbits(4)
+   logical :: lkat
+   real(DP) :: umean, uvar
 
    nfail = 0
    call random_seed(size=seed_size)
@@ -214,6 +217,29 @@ program verify_lipad_kernels
    end do
    write(*,'(a,es10.3,a,es10.3)') '7. a_drag1: max rel diff = ', maxrel, '; sound speed rel diff = ', maxabs
    call check((maxrel < 3e-4_DP) .and. (maxabs < 3e-3_DP))
+
+   ! 8. Philox4x32-10 against the known-answer vectors of the Random123 library (kat_vectors), and the mean and variance of
+   ! uniform deviates drawn from consecutive counters
+   pbits = lipad_kernel_philox4x32([0_I8B, 0_I8B, 0_I8B, 0_I8B], [0_I8B, 0_I8B])
+   lkat = all(pbits == [1713891541_I8B, 3781805453_I8B, 3159862348_I8B, 2600524760_I8B])
+   pbits = lipad_kernel_philox4x32([4294967295_I8B, 4294967295_I8B, 4294967295_I8B, 4294967295_I8B], &
+                                   [4294967295_I8B, 4294967295_I8B])
+   lkat = lkat .and. all(pbits == [1083123565_I8B, 1103641358_I8B, 2718681030_I8B, 1834242557_I8B])
+   pbits = lipad_kernel_philox4x32([608135816_I8B, 2242054355_I8B, 320440878_I8B, 57701188_I8B], &
+                                   [2752067618_I8B, 698298832_I8B])
+   lkat = lkat .and. all(pbits == [3513581065_I8B, 2499661035_I8B, 1342301216_I8B, 605187745_I8B])
+   umean = 0; uvar = 0
+   do k = 1, NTRIAL
+      pbits = lipad_kernel_philox4x32([int(k, I8B), 7_I8B, 0_I8B, 0_I8B], [12345_I8B, 678_I8B])
+      u = lipad_kernel_uniform53(pbits(1), pbits(2))
+      umean = umean + u
+      uvar = uvar + (u - 0.5_DP)**2
+   end do
+   umean = umean / NTRIAL
+   uvar = uvar / NTRIAL
+   write(*,'(a,l1,a,es10.3,a,es10.3)') '8. Philox4x32-10: known answers ', lkat, '; mean - 1/2 = ', umean - 0.5_DP, &
+                                       '; variance - 1/12 = ', uvar - 1.0_DP / 12
+   call check(lkat .and. (abs(umean - 0.5_DP) < 5 / sqrt(12.0_DP * NTRIAL)) .and. (abs(uvar - 1.0_DP / 12) < 5e-3_DP / 12))
 
    if (nfail > 0) then
       write(*,'(i0,a)') nfail, ' comparison(s) FAILED'

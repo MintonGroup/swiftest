@@ -92,6 +92,9 @@ module lipad
          !! Outer edge of the disk field
       real(DP)     :: isolation_ch         = LIPAD_ISOLATION_CH
          !! Spacing coefficient, in mutual Hill radii, for the isolation criterion
+      integer(I4B) :: isolation_nbin       = 5
+         !! Number of annuli, centered on each, over which the isolation criterion counts planetesimals (odd; LIPAD's
+         !! nbucombf)
       real(DP)     :: qstar_Q0             = -1.0_DP
          !! Strength-regime coefficient of Q*_D (specific energy)
       real(DP)     :: qstar_B              = -1.0_DP
@@ -273,6 +276,20 @@ module lipad
          !! Midplane number density
       integer(I4B), dimension(:,:), allocatable :: ntracer
          !! Number of distinct tracers contributing to each cell (a measure of how well the cell is resolved)
+      integer(I4B), dimension(:),   allocatable :: cell_start
+         !! Members of cell (ir, is), with cell index c = (is - 1) * nbin_r + ir, are member(cell_start(c):cell_start(c+1)-1)
+      integer(I4B), dimension(:),   allocatable :: member
+         !! Index (in pl) of each tracer whose orbit crosses a cell, grouped by cell
+      real(DP),     dimension(:),   allocatable :: member_frac
+         !! Fraction of the member's orbital period spent in the cell's annulus
+      integer(I4B)                              :: nmember = 0
+         !! Number of (tracer, cell) memberships
+      real(DP),     dimension(:,:), allocatable :: bmin_iso
+         !! Smallest impact parameter for encounters within the population of a cell: the mean radial spacing of its
+         !! planetesimals less their radial excursions (Levison, Duncan & Thommes 2012, Eq. 13), never negative
+      logical,      dimension(:,:), allocatable :: liso
+         !! .true. if the planetesimals of a cell, with those of all larger sizes, are isolated: too far apart to cross
+         !! orbits (Eq. 12)
    contains
       procedure :: setup   => lipad_disk_setup
          !! Builds the annulus and size grids and allocates the field arrays
@@ -286,6 +303,10 @@ module lipad
          !! Annulus index of a heliocentric distance (0 if off the grid)
       procedure :: bin_s   => lipad_disk_bin_s
          !! Size-bin index of a planetesimal radius (clamped to the grid)
+      procedure :: cell    => lipad_disk_cell
+         !! Index of the cell (ir, is) in the member lists
+      procedure :: find_isolation => lipad_disk_find_isolation
+         !! Applies the isolation criterion to each cell of the field
    end type lipad_disk
 
 
@@ -300,6 +321,9 @@ module lipad
       logical                        :: lfield_current = .false.
          !! .true. while the disk field, orbital elements, and classes reflect the current state of the bodies. Cleared by 
          !! every N-body step, and must be cleared by any statistical operator that changes the tracers
+      integer(I4B)                   :: stat_phase = 0
+         !! 0 for the half step that opens a block of N-body steps, 1 for the one that closes it. With the time, it names the
+         !! statistical half step in the counter of the random number generator
    contains
       procedure :: dealloc    => lipad_util_dealloc_system
          !! Deallocates all allocatables
@@ -315,6 +339,14 @@ module lipad
          !! Chooses how gas drag is integrated for each body from its stopping time
       procedure :: discard_dust => lipad_util_discard_dust_system
          !! Removes dust tracers (LIPAD_DUST = DISCARD) and books what they carried in the energy ledger
+      procedure :: collisional_damping => lipad_collide_damping_system
+         !! Damps the random velocities of tracers through statistical collisions with smaller planetesimals
+      procedure :: viscous_stirring => lipad_stir_viscous_system
+         !! Excites the random velocities of tracers through statistical gravitational encounters with larger planetesimals
+      procedure :: apply_kicks => lipad_util_apply_kicks_system
+         !! Adds velocity changes to bodies and books the change in energy and angular momentum to a ledger entry
+      procedure :: rng_counter => lipad_util_rng_counter_system
+         !! Counter word that names the current statistical half step for the random number generator
       procedure :: register_ledger_entries => lipad_util_register_ledger_entries_system
          !! Registers the ledger entries of a SyMBA run plus those of the active LIPAD processes
    end type lipad_nbody_system
@@ -394,6 +426,131 @@ module lipad
          real(DP),                     intent(in)    :: dt
             !! Stepsize
       end subroutine lipad_gas_drift_pl
+
+      module subroutine lipad_collide_damping_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval covered by this application of the operator
+      end subroutine lipad_collide_damping_system
+
+      module function lipad_collide_draw_interloper(disk, pl, cell, i, s_t, rcyl, zabs, sini, u) result(j)
+         implicit none
+         class(lipad_disk),      intent(in) :: disk
+            !! LIPAD disk field object
+         class(lipad_pl),        intent(in) :: pl
+            !! LIPAD massive body object
+         integer(I4B),           intent(in) :: cell
+            !! Disk cell to draw from
+         integer(I4B),           intent(in) :: i
+            !! Index of the target
+         real(DP),               intent(in) :: s_t
+            !! Planetesimal radius of the target
+         real(DP),               intent(in) :: rcyl
+            !! Cylindrical distance of the target from the central body
+         real(DP),               intent(in) :: zabs
+            !! Height of the target above or below the midplane
+         real(DP), dimension(:), intent(in) :: sini
+            !! Sine of the inclination of each body
+         real(DP),               intent(in) :: u
+            !! Uniform deviate in (0, 1)
+         integer(I4B)                       :: j
+            !! Index of the chosen tracer, or 0 if no other member can meet the target
+      end function lipad_collide_draw_interloper
+
+      pure module function lipad_collide_interloper_velocity(GMcb, rj, vj, cphi, sphi, rcyl, z, sini_j, lupward) &
+                                                            result(vimp)
+         implicit none
+         real(DP),                  intent(in) :: GMcb
+            !! G * mass of the central body
+         real(DP), dimension(NDIM), intent(in) :: rj, vj
+            !! Heliocentric position and velocity of tracer j
+         real(DP),                  intent(in) :: cphi, sphi
+            !! Cosine and sine of the target's longitude
+         real(DP),                  intent(in) :: rcyl
+            !! Cylindrical distance of the target
+         real(DP),                  intent(in) :: z
+            !! Height of the target
+         real(DP),                  intent(in) :: sini_j
+            !! Sine of the inclination of tracer j
+         logical,                   intent(in) :: lupward
+            !! .true. if the planetesimal moves upward
+         real(DP), dimension(NDIM)             :: vimp
+            !! Radial, azimuthal and vertical speed at the target's position
+      end function lipad_collide_interloper_velocity
+
+      pure module function lipad_collide_sine_inclination(r, v) result(sini)
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: r, v
+            !! Heliocentric position and velocity
+         real(DP)                              :: sini
+            !! Sine of the inclination of the orbit
+      end function lipad_collide_sine_inclination
+
+      module subroutine lipad_collide_restore_lz(disk, pl, dlz, dv, lkicked)
+         implicit none
+         class(lipad_disk),        intent(in)    :: disk
+            !! LIPAD disk field object
+         class(lipad_pl),          intent(in)    :: pl
+            !! LIPAD massive body object
+         real(DP), dimension(:),   intent(in)    :: dlz
+            !! Change in the z component of angular momentum charged to each disk cell
+         real(DP), dimension(:,:), intent(inout) :: dv
+            !! Change in the heliocentric velocity of each body
+         logical,  dimension(:),   intent(inout) :: lkicked
+            !! .true. for the bodies whose velocity changes
+      end subroutine lipad_collide_restore_lz
+
+      module subroutine lipad_stir_viscous_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval covered by this application of the operator
+      end subroutine lipad_stir_viscous_system
+
+      module subroutine lipad_util_apply_kicks_system(self, param, dv, lkicked, ledger_name)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP), dimension(:,:),   intent(in)    :: dv
+            !! Change in the heliocentric velocity of each body
+         logical,  dimension(:),     intent(in)    :: lkicked
+            !! .true. for the bodies whose velocity changes
+         character(len=*),           intent(in)    :: ledger_name
+            !! Ledger entry the change in energy and angular momentum is booked to
+      end subroutine lipad_util_apply_kicks_system
+
+      pure module function lipad_util_rng_counter_system(self, param, t) result(word)
+         implicit none
+         class(lipad_nbody_system),  intent(in) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(in) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in) :: t
+            !! Simulation time
+         integer(I8B)                           :: word
+            !! Counter word in [0, 2**32) naming the statistical half step
+      end function lipad_util_rng_counter_system
+
+      pure module function lipad_util_rng_key(param) result(key)
+         implicit none
+         class(swiftest_parameters), intent(in) :: param
+            !! Current run configuration parameters
+         integer(I8B), dimension(2)             :: key
+            !! Key of the random number generator, from the run's SEED
+      end function lipad_util_rng_key
 
       module subroutine lipad_util_discard_dust_system(self, param)
          implicit none
@@ -667,6 +824,28 @@ module lipad
          integer(I4B)                  :: is
             !! Size-bin index, clamped to 1:nbin_s
       end function lipad_disk_bin_s
+
+      module subroutine lipad_disk_find_isolation(self, GMcb, c_h, nbin_iso)
+         implicit none
+         class(lipad_disk), intent(inout) :: self
+            !! LIPAD disk field object
+         real(DP),          intent(in)    :: GMcb
+            !! G * mass of the central body
+         real(DP),          intent(in)    :: c_h
+            !! Spacing coefficient, in mutual Hill radii (LIPAD_ISOLATION_CH)
+         integer(I4B),      intent(in)    :: nbin_iso
+            !! Number of annuli, centered on each, over which planetesimals are counted (LIPAD_ISOLATION_NBIN)
+      end subroutine lipad_disk_find_isolation
+
+      pure module function lipad_disk_cell(self, ir, is) result(c)
+         implicit none
+         class(lipad_disk), intent(in) :: self
+            !! LIPAD disk field object
+         integer(I4B),      intent(in) :: ir, is
+            !! Annulus and size-bin indices
+         integer(I4B)                  :: c
+            !! Cell index
+      end function lipad_disk_cell
    end interface
 
 

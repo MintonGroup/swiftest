@@ -48,6 +48,7 @@ contains
       if (self%istat_step == 0) then
          ! The drag regimes hold for the whole block, so that each body gets both half steps of the operator it is in
          call self%set_drag_regimes(param, t)
+         self%stat_phase = 0
          call self%stat_step(param, t, 0.5_DP * dt_stat)
       end if
 
@@ -56,6 +57,7 @@ contains
 
       self%istat_step = self%istat_step + 1
       if (self%istat_step >= self%lipad_param%nstat_ratio) then
+         self%stat_phase = 1
          call self%stat_step(param, t + dt, 0.5_DP * dt_stat)
          self%istat_step = 0
       end if
@@ -80,7 +82,15 @@ contains
       !! step of the next act on the same state, so this refresh is skipped when nothing has changed since the last one
       !! (lfield_current).
       !!
-      !! Prototype limitation: gas drag is the only physical operator so far. The planned sequence for each interval is
+      !! Last come the discrete Monte Carlo events, sampled against the disk field:
+      !!
+      !! - collisional damping between tracers (lipad_collide_damping_system)
+      !! - viscous stirring between tracers (lipad_stir_viscous_system)
+      !!
+      !! Both sample the same disk field, built before either acts, as LIPAD builds its field once per step.
+      !!
+      !! Prototype limitation: dynamical friction, growth and fragmentation, and class changes are not implemented yet.
+      !! The planned sequence for each interval is
       !!
       !! 1. smooth velocity operators (gas drag, Type I damping, tracer self-gravity, dynamical friction);
       !! 2. discrete Monte Carlo events (collisional damping, growth and fragmentation, viscous stirring), sampled in a
@@ -116,9 +126,13 @@ contains
             call pl%classify(param, self%lipad_param)
             call pl%xv2aei(self%cb)
             call self%disk%build(pl)
+            call self%disk%find_isolation(self%cb%Gmass, self%lipad_param%isolation_ch, self%lipad_param%isolation_nbin)
             self%lfield_current = .true.
          end if
       end select
+
+      call self%collisional_damping(param, t, dt)
+      call self%viscous_stirring(param, t, dt)
 
       return
    end subroutine lipad_step_statistical_system

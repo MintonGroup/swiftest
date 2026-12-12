@@ -62,6 +62,7 @@ def lipad_sim(tmp_path: Path) -> tuple[Path, dict[str, float]]:
         dump_cadence=2,
         compute_conservation_values=True,
         gmtiny=GMTINY,
+        seed=[4, 2],  # the statistical operators draw deviates keyed on SEED, which is random if not set
     )
     sim.clean()
     sim.add_solar_system_body("Sun")

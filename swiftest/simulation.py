@@ -35,7 +35,9 @@ from .arrow_data import (
     is_arrow_type,
     write_arrow_init_cond,
 )
+from .constants import SYMBA_FAMILY
 from .data import SwiftestDataset
+from .lipad import LIPAD_KEYS, LIPAD_SETTINGS, coerce_lipad_value
 from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
 
 FloatLike = float | int | np.number
@@ -69,7 +71,7 @@ class Simulation:
         clean: bool = False,
         dask: bool = False,
         codename: Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "lipad"] | None = None,
         coarray: bool = False,
         verbose: bool = True,
         **kwargs: Any,
@@ -130,7 +132,7 @@ class Simulation:
             the legacy format is detected automatically: its inputs (and, with `read_data`, its binary output) are
             loaded without modifying `simdir`, ready for inspection or for :meth:`~swiftest.Simulation.convert`.
             See also :meth:`~swiftest.Simulation.from_legacy`.
-        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons"}, optional
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "lipad"}, optional
             The integrator to use. Defaults to "symba" for new simulations; for an existing or legacy simulation it
             defaults to the integrator recorded in (or inferred from) its files.
         coarray : bool, default False
@@ -218,6 +220,7 @@ class Simulation:
             "SEED": "seed",
             "YARKOVSKY": "yarkovsky",
             "YARKOVSKY_SCHACH": "yarkovsky_schach",
+            **{key: f"lipad_{arg}" for key, arg in LIPAD_KEYS.items()},
         }
 
         # Define default parameters
@@ -388,7 +391,7 @@ class Simulation:
         output_dir: os.PathLike | str | None = None,
         *,
         codename: Literal["Swift", "Swifter"] | None = None,
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "lipad"] | None = None,
         param_file: os.PathLike | str = "param.in",
         start_file: os.PathLike | str | None = None,
         gmtiny: float | None = None,
@@ -416,7 +419,7 @@ class Simulation:
             (preserving the original legacy ``param.in`` by writing ``param.swiftest.in``).
         codename : {"Swift", "Swifter"}, optional
             Legacy code format; auto-detected when omitted.
-        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons"}, optional
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "lipad"}, optional
             Target Swiftest integrator; inferred from legacy flags when omitted.
         param_file : path-like or str, default "param.in"
             Legacy parameter filename inside ``source_dir``.
@@ -933,7 +936,7 @@ class Simulation:
         codename : {"Swiftest", "Swifter", "Swift"}, default "Swiftest"
             Name of the n-body code that will be used.
             Parameter input file equivalent is None
-        integrator : {"symba","rmvs","whm","helio","ringmoons"}, default "symba"
+        integrator : {"symba","rmvs","whm","helio","ringmoons","lipad"}, default "symba"
             Name of the n-body integrator that will be used when executing a run.
             Parameter input file equivalent is None
         t0 : float, default 0.0
@@ -1208,6 +1211,7 @@ class Simulation:
             "mtiny",
             "minimum_fragment_mass",
             "ephemeris_date",
+            "lipad_mass_embryo",
         ]
 
         unrecognized = [k for k, v in kwargs.items() if k not in valid_args]
@@ -1224,6 +1228,9 @@ class Simulation:
         param_dict.update(self.set_output_files(**kwargs))
         param_dict.update(self.set_distance_range(**kwargs))
         param_dict.update(self.set_feature(**kwargs))
+        lipad_kwargs = {k.removeprefix("lipad_"): v for k, v in kwargs.items() if k.startswith("lipad_")}
+        if lipad_kwargs:
+            param_dict.update(self.set_lipad(verbose=kwargs.get("verbose", self.verbose), **lipad_kwargs))
 
         # Non-returning setters
         if "ephemeris_date" in kwargs:
@@ -1264,7 +1271,7 @@ class Simulation:
     def set_integrator(
         self,
         codename: None | Literal["Swiftest", "Swifter", "Swift"] = None,
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "lipad"] | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,
         **kwargs: Any,
@@ -1277,7 +1284,7 @@ class Simulation:
         codename : {"swiftest", "swifter", "swift"}, optional
             The name of the code to use. Case-insensitive valid options are swiftest, swifter, and swift. Currently only swiftest is
             is supported for excuting runs with the run() method.
-        integrator : {"symba","rmvs","whm","helio","ringmoons"}, optional
+        integrator : {"symba","rmvs","whm","helio","ringmoons","lipad"}, optional
             Name of the n-body integrator that will be used when executing a run.
         mtiny : float, optional
             The minimum mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
@@ -1312,8 +1319,8 @@ class Simulation:
 
         if mtiny is not None or gmtiny is not None:
             if verbose:
-                if self.integrator != "symba":
-                    warnings.warn("mtiny and gmtiny are only used by SyMBA.", stacklevel=2)
+                if self.integrator not in SYMBA_FAMILY:
+                    warnings.warn("mtiny and gmtiny are only used by SyMBA and the integrators built on it.", stacklevel=2)
                 if mtiny is not None and gmtiny is not None:
                     warnings.warn("Only set mtiny or gmtiny, not both. Using gmtiny", stacklevel=2)
 
@@ -1383,7 +1390,7 @@ class Simulation:
                 key = valid_var[arg]
                 if key in integrator_dict:
                     if arg == "gmtiny":
-                        if self.integrator == "symba" or self.integrator == "ringmoons":
+                        if self.integrator in SYMBA_FAMILY:
                             print(f"{arg:<{self._getter_column_width}} {integrator_dict[key]} {self.DU_name}^3 / {self.TU_name}^2 ")
                             print(f"{'mtiny':<{self._getter_column_width}} {integrator_dict[key] / self.GU} {self.MU_name}")
                     else:
@@ -1546,7 +1553,7 @@ class Simulation:
             if collision_model is not None:
                 collision_model = collision_model.upper()
                 fragmentation = collision_model in fragmentation_models
-                if self.codename != "Swiftest" and self.integrator != "symba" and self.integrator != "ringmoons" and fragmentation:
+                if self.codename != "Swiftest" and self.integrator not in SYMBA_FAMILY and fragmentation:
                     if verbose:
                         warnings.warn(
                             "Fragmentation is only available on Swiftest SyMBA and its Ringmoons variant.",
@@ -1600,7 +1607,7 @@ class Simulation:
                 update_list.append("radiation")
 
             if rotation is not None:
-                if self.integrator == "symba" or self.integrator == "ringmoons":
+                if self.integrator in SYMBA_FAMILY:
                     if not rotation and verbose:
                         warnings.warn(
                             "Rotation is on by default for SyMBA. This option is ignored",
@@ -1615,7 +1622,7 @@ class Simulation:
                 self.param["ROTATION"] = True
                 update_list.append("rotation")
 
-            if self.integrator == "symba" or self.integrator == "ringmoons":
+            if self.integrator in SYMBA_FAMILY:
                 self.param["ENERGY"] = True
             elif not getattr(self, "_energy_explicit", False):
                 self.param["ENERGY"] = False
@@ -1624,7 +1631,7 @@ class Simulation:
                 tides = True
 
             if compute_conservation_values is not None:
-                if self.integrator == "symba":
+                if self.integrator in ("symba", "lipad"):
                     if not compute_conservation_values and verbose:
                         warnings.warn(
                             "Energy, angular momentum, and mass conservation values are computed by default for SyMBA. This option is ignored",
@@ -1757,6 +1764,94 @@ class Simulation:
                     print(f"{arg:<{self._getter_column_width}} NOT SET")
 
         return feature_dict
+
+    def set_lipad(self, mass_embryo: float | None = None, **kwargs: Any) -> dict[str, Any]:
+        """
+        Sets the parameters of the SyMBA-LIPAD integrator (``integrator="lipad"``). Returns a dictionary of the parameters
+        that were set.
+
+        SyMBA-LIPAD reimplements LIPAD, the Lagrangian Integrator for Planetary Accretion and Dynamics of Levison, Duncan &
+        Thommes (2012, AJ 144, 119). Bodies below ``GMTINY`` are tracers, each standing for many planetesimals of one size,
+        and bodies at or above ``gmembryo`` are full embryos. Each argument sets one ``LIPAD_*`` key of the parameter file;
+        arguments left out keep their current value, and keys never set take the integrator's defaults. Values are in the
+        simulation's units. The same settings can be passed to :meth:`set_parameter` or to the ``Simulation`` constructor
+        with a ``lipad_`` prefix, as in ``lipad_gas_density0``.
+
+        Parameters
+        ----------
+        mass_embryo : float, optional
+            Mass at or above which a body is a full embryo. Sets ``gmembryo`` to ``G * mass_embryo``; give one or the
+            other.
+        **kwargs : Any
+            Any of the settings in :data:`swiftest.lipad.LIPAD_SETTINGS`:
+
+            - ``gmembryo``: G*mass at or above which a body is a full embryo (default 100 GMTINY)
+            - ``density_ps``: bulk density of planetesimals (default 3000 kg/m^3)
+            - ``radius_ps_init``: planetesimal radius of tracers given none of their own
+            - ``radius_frag_min``, ``radius_dust``: smallest fragment radius (default 1 m) and dust radius (30 micron)
+            - ``nstat_ratio``: N-body steps per statistical step (default 3)
+            - ``nbin_r``, ``nbin_s``, ``rmin_disk``, ``rmax_disk``: bins and edges of the disk field
+            - ``isolation_ch``: isolation spacing in mutual Hill radii
+            - ``qstar_q0``, ``qstar_alpha``, ``qstar_b``, ``qstar_beta``, ``qstar_radius_ref``: the Q*_D power laws
+            - ``collisional_damping``, ``viscous_stirring``, ``dynamical_friction``, ``fragmentation``: process switches
+            - ``gas_density0`` (zero for no gas), ``gas_density_index``, ``gas_scale_height0``, ``gas_flare``,
+              ``gas_r_ref``, ``gas_rin``, ``gas_rout``, ``gas_tdecay``, ``gas_t_shutoff``, ``gas_dt_shutoff``,
+              ``gas_gamma``, ``gas_drag``: the gas disk
+            - ``drag_ts_split``, ``drag_ts_terminal``: stopping-time thresholds of the three drag regimes
+            - ``dust``: ``"DYNAMIC"`` to follow dust tracers, ``"DISCARD"`` to remove them as LIPAD does
+
+            Other keyword arguments are ignored, so that :meth:`set_parameter` can pass all of its arguments here.
+
+        Returns
+        -------
+        lipad_dict : dict
+            The ``LIPAD_*`` entries of the parameter dictionary that were set
+        """
+        verbose = kwargs.pop("verbose", self.verbose)
+        updates = {arg: val for arg, val in kwargs.items() if arg in LIPAD_SETTINGS and val is not None}
+        if mass_embryo is not None:
+            if "gmembryo" in updates:
+                raise ValueError("Give mass_embryo or gmembryo, not both")
+            updates["gmembryo"] = self.GU * mass_embryo
+        if updates and self.integrator != "lipad" and verbose:
+            warnings.warn("LIPAD settings are only used by the lipad integrator.", stacklevel=2)
+
+        lipad_dict = {}
+        for arg, val in updates.items():
+            key = LIPAD_SETTINGS[arg][0]
+            self.param[key] = coerce_lipad_value(arg, val)
+            lipad_dict[key] = self.param[key]
+        if verbose:
+            for key, val in lipad_dict.items():
+                print(f"{LIPAD_KEYS[key]:<{self._getter_column_width}} {val}")
+        return lipad_dict
+
+    def get_lipad(self, arg_list: str | list[str] | None = None, **kwargs: Any) -> dict[str, Any]:
+        """
+        Returns the ``LIPAD_*`` entries of the parameter dictionary that are set.
+
+        Parameters
+        ----------
+        arg_list : str or list of str, optional
+            Settings to return, named as the arguments of :meth:`set_lipad`. Default is all that are set.
+        **kwargs : Any
+            Ignored, so that :meth:`get_parameter` can pass all of its arguments here.
+
+        Returns
+        -------
+        lipad_dict : dict
+            The requested ``LIPAD_*`` entries that are set
+        """
+        verbose = kwargs.pop("verbose", self.verbose)
+        if arg_list is None:
+            args = list(LIPAD_SETTINGS)
+        else:
+            args = [arg_list] if isinstance(arg_list, str) else list(arg_list)
+        lipad_dict = {LIPAD_SETTINGS[a][0]: self.param[LIPAD_SETTINGS[a][0]] for a in args if a in LIPAD_SETTINGS and LIPAD_SETTINGS[a][0] in self.param}
+        if verbose:
+            for key, val in lipad_dict.items():
+                print(f"{LIPAD_KEYS[key]:<{self._getter_column_width}} {val}")
+        return lipad_dict
 
     def set_init_cond_files(
         self,
@@ -2990,6 +3085,8 @@ class Simulation:
         gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
         k2: float | list[float] | npt.NDArray[np.float_] | None = None,
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
+        mass_ps: float | list[float] | npt.NDArray[np.float_] | None = None,
+        radius_ps: float | list[float] | npt.NDArray[np.float_] | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -3054,6 +3151,8 @@ class Simulation:
             Tidal love number k2
         Q : float or array-like of float, optional
             Tidal quality factor Q
+        mass_ps, radius_ps : float or array-like of float, optional
+            Planetesimal mass and radius of tracers (lipad integrator)
 
         Returns
         -------
@@ -3167,6 +3266,8 @@ class Simulation:
         gamma, nbodies = input_to_array(gamma, "f", nbodies)
         k2, nbodies = input_to_array(k2, "f", nbodies)
         Q, nbodies = input_to_array(Q, "f", nbodies)
+        mass_ps, nbodies = input_to_array(mass_ps, "f", nbodies)
+        radius_ps, nbodies = input_to_array(radius_ps, "f", nbodies)
 
         if mass is not None and Gmass is not None:
             raise ValueError("Cannot use mass and Gmass inputs simultaneously!")
@@ -3224,6 +3325,8 @@ class Simulation:
         gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
         k2: float | list[float] | npt.NDArray[np.float_] | None = None,
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
+        mass_ps: float | list[float] | npt.NDArray[np.float_] | None = None,
+        radius_ps: float | list[float] | npt.NDArray[np.float_] | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -3290,6 +3393,12 @@ class Simulation:
             Tidal love number k2
         Q : float or array-like of float, optional
             Tidal quality factor Q
+        mass_ps : float or array-like of float, optional
+            Mass of each planetesimal that a tracer stands for (lipad integrator). Give this or ``radius_ps``; a tracer
+            given neither takes the size set by ``set_lipad(radius_ps_init=...)``, and an embryo is its own planetesimal.
+        radius_ps : float or array-like of float, optional
+            Radius of each planetesimal that a tracer stands for (lipad integrator), at the planetesimal density
+            ``set_lipad(density_ps=...)``. Used only where ``mass_ps`` is not given.
 
         Returns
         -------
@@ -3331,6 +3440,8 @@ class Simulation:
         gamma = arguments["gamma"]
         k2 = arguments["k2"]
         Q = arguments["Q"]
+        mass_ps = arguments["mass_ps"]
+        radius_ps = arguments["radius_ps"]
 
         # Adding new bodies imposes additional constraints on arguments that are not present when modifying existing bodies
         if rh is not None and vh is None:
@@ -3422,6 +3533,8 @@ class Simulation:
             gamma=gamma,
             k2=k2,
             Q=Q,
+            mass_ps=mass_ps,
+            radius_ps=radius_ps,
         )
 
         dsnew = self._set_id_number(dsnew)
@@ -3783,6 +3896,8 @@ class Simulation:
         gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
         k2: float | list[float] | npt.NDArray[np.float_] | None = None,
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
+        mass_ps: float | list[float] | npt.NDArray[np.float_] | None = None,
+        radius_ps: float | list[float] | npt.NDArray[np.float_] | None = None,
         **kwargs: Any,
     ) -> SwiftestDataset:
         """
@@ -3847,6 +3962,8 @@ class Simulation:
             Tidal love number k2
         Q : float or array-like of float, optional
             Tidal quality factor Q
+        mass_ps, radius_ps : float or array-like of float, optional
+            Planetesimal mass and radius of tracers (lipad integrator)
         time : array of floats
             Time at start of simulation
         **kwargs : Any
@@ -3892,6 +4009,8 @@ class Simulation:
             "gamma",
             "k2",
             "Q",
+            "mass_ps",
+            "radius_ps",
         ]
         sph_vars = ["c_lm"]
         time_vars = [
@@ -3914,6 +4033,8 @@ class Simulation:
             "j4rp4",
             "rotphase",
             "c_lm",
+            "mass_ps",
+            "radius_ps",
         ]
 
         if "ROTATION" in self.param and self.param["ROTATION"]:
@@ -4071,7 +4192,7 @@ class Simulation:
                 xr.where(np.isnan(Gmass) | (Gmass == 0.0), TP_TYPE_NAME, PL_TYPE_NAME),
             )
             if (
-                (self.integrator == "symba" or self.integrator == "ringmoons")
+                self.integrator in SYMBA_FAMILY
                 and "GMTINY" in self.param
                 and self.param["GMTINY"] is not None
             ):
@@ -4111,7 +4232,7 @@ class Simulation:
             ds["ntp"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass == 0.0))).count(dim=[count_dim])
             ds["npl"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass > 0.0))).count(dim=[count_dim])
             if (
-                (self.integrator == "symba" or self.integrator == "ringmoons")
+                self.integrator in SYMBA_FAMILY
                 and "GMTINY" in self.param
                 and self.param["GMTINY"] is not None
             ):
@@ -4120,8 +4241,7 @@ class Simulation:
             ds["ntp"] = ds.id.where(ds.id != 0).count(dim=[count_dim])
             ds["npl"] = xr.zeros_like(ds["ntp"])
             if (
-                self.integrator == "symba"
-                or self.integrator == "ringmoons"
+                self.integrator in SYMBA_FAMILY
                 and "GMTINY" in self.param
                 and self.param["GMTINY"] is not None
             ):
@@ -4856,8 +4976,11 @@ class Simulation:
                 self._close_arrow_store()
                 self._arrow_store = SwiftestArrowStore(param_tmp["BIN_OUT"])
                 if not getattr(self, "_integrator_explicit", True):
+                    # Python writes its own integrator names here, the Fortran writer its long ones ("Wisdom-Holman
+                    # Method", "SyMBA-RINGMOONS", ...)
                     meta_integ = str(self._arrow_store.metadata.get("integrator", "")).strip().lower()
-                    if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons"}:
+                    meta_integ = constants.INTEGRATOR_FORTRAN_NAMES.get(meta_integ, meta_integ)
+                    if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons", "lipad"}:
                         self.integrator = meta_integ
                 self._data = SwiftestDataset()
                 self._collisions = SwiftestDataset()
@@ -5160,6 +5283,8 @@ class Simulation:
             "gamma",
             "k2",
             "Q",
+            "mass_ps",
+            "radius_ps",
         ]
 
         vars = [k for k in ic_vars if k in ds]
@@ -6034,7 +6159,7 @@ class Simulation:
     @property
     def integrator(self) -> str:
         """
-        Literal["symba","rmvs","whm","helio","ringmoons"]: The name of the integrator used in the simulation. Currently supports "symba", "rmvs", "whm", "helio", and "ringmoons".
+        Literal["symba","rmvs","whm","helio","ringmoons","lipad"]: The name of the integrator used in the simulation. Currently supports "symba", "rmvs", "whm", "helio", "ringmoons", and "lipad" (SyMBA-LIPAD).
         """
         return self._integrator
 
@@ -6043,7 +6168,7 @@ class Simulation:
         if not isinstance(value, str):
             raise TypeError("Integrator value must be a string")
 
-        valid_integrator = ["symba", "rmvs", "whm", "helio", "ringmoons"]
+        valid_integrator = ["symba", "rmvs", "whm", "helio", "ringmoons", "lipad"]
         if value.lower() not in valid_integrator:
             raise ValueError(
                 f"{value} is not a valid integrator. Valid options are ",

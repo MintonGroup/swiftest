@@ -13,9 +13,11 @@ module lipad_kernels
    !! Stateless physics kernels for the LIPAD statistical (sub-grid) model of planetesimal disks.
    !!
    !! Every procedure in this module is pure (most are elemental) and depends only on its arguments. None of them know about
-   !! Swiftest bodies, tracers, disk grids, parameters, or random number generators. Stochastic choices are made by the caller,
-   !! which passes uniform deviates in as arguments. This keeps the physics testable in isolation and lets the operator layer
-   !! (module `lipad`) decide how the kernels are sampled, parallelized, and applied.
+   !! Swiftest bodies, tracers, disk grids, or parameters. Stochastic choices are made by the caller, which passes uniform
+   !! deviates in as arguments. The deviates themselves come from a counter-based generator (lipad_kernel_philox4x32), which
+   !! is also a pure function: it maps a key and a counter to random bits, with no state, so the operators can name each
+   !! deviate by (body, step, event) and get the same numbers whatever the number of threads. This keeps the physics testable
+   !! in isolation and lets the operator layer (module `lipad`) decide how the kernels are sampled, parallelized, and applied.
    !!
    !! All quantities are in the caller's consistent system of units. Masses are always passed as gravitational masses
    !! (G * m, as stored in Swiftest's `Gmass` arrays), so no explicit gravitational constant appears in any kernel.
@@ -500,6 +502,29 @@ module lipad_kernels
          real(DP)             :: frac
             !! Fraction of the orbital period spent in r_in <= r < r_out
       end function lipad_kernel_orbit_radial_fraction
+   end interface
+
+   ! Counter-based random numbers
+   interface
+      pure module function lipad_kernel_philox4x32(ctr, key) result(bits)
+         implicit none
+         integer(I8B), dimension(4), intent(in) :: ctr
+            !! Counter: four words in [0, 2**32)
+         integer(I8B), dimension(2), intent(in) :: key
+            !! Key: two words in [0, 2**32)
+         integer(I8B), dimension(4)             :: bits
+            !! Four random words in [0, 2**32)
+      end function lipad_kernel_philox4x32
+
+      elemental module function lipad_kernel_uniform53(hi, lo) result(u)
+         implicit none
+         integer(I8B), intent(in) :: hi
+            !! A random word in [0, 2**32), giving the high 27 bits
+         integer(I8B), intent(in) :: lo
+            !! A random word in [0, 2**32), giving the low 26 bits
+         real(DP)                 :: u
+            !! Uniform deviate in the open interval (0, 1), with 53 random bits
+      end function lipad_kernel_uniform53
    end interface
 
 end module lipad_kernels

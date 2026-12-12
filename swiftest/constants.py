@@ -35,6 +35,20 @@ TP_TYPE_NAME = "Test Particle"
 PL_TINY_TYPE_NAME = "Semi-Interacting Massive Body"
 SEED_TYPE_NAME = "Ringmoons Seed"
 
+# The integrator names the Fortran writer puts in metadata.json (the INT_* constants of globals_module.f90.in), keyed
+# in lower case, mapped to the names the Python API uses. Datasets written from Python store the Python names.
+INTEGRATOR_FORTRAN_NAMES = {
+    "symba": "symba",
+    "regularized mixed variable symplectic": "rmvs",
+    "wisdom-holman method": "whm",
+    "democratic heliocentric": "helio",
+    "symba-ringmoons": "ringmoons",
+    "symba-lipad": "lipad",
+}
+
+# Integrators built on SyMBA: they share its GMTINY split, rotation, and conservation tracking
+SYMBA_FAMILY = frozenset({"symba", "ringmoons", "lipad"})
+
 # The default value is Prof. Minton's Brimley/Cocoon line crossing date (aka MBCL)
 _mbday = datetime.date.fromisoformat("1976-08-05")
 _bcl = datetime.timedelta(days=18530)

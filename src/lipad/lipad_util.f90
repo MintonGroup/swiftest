@@ -79,6 +79,7 @@ contains
       !! | LIPAD_NBIN_R, LIPAD_NBIN_S | Radial and size bins of the disk field | 1000, 30 |
       !! | LIPAD_RMIN_DISK, LIPAD_RMAX_DISK | Inner and outer edge of the disk field | 0.5, 60 AU |
       !! | LIPAD_ISOLATION_CH | Isolation spacing, in mutual Hill radii | LIPAD_ISOLATION_CH |
+      !! | LIPAD_ISOLATION_NBIN | Annuli, centered on each, over which the isolation criterion counts planetesimals (odd; LIPAD's nbucombf) | 5 |
       !! | LIPAD_QSTAR_Q0, LIPAD_QSTAR_ALPHA | Strength term of Q*_D: coefficient (specific energy) and exponent | Benz & Asphaug (1999) basalt |
       !! | LIPAD_QSTAR_B, LIPAD_QSTAR_BETA | Gravity term of Q*_D: coefficient (specific energy per density) and exponent | Benz & Asphaug (1999) basalt |
       !! | LIPAD_QSTAR_RADIUS_REF | Reference radius of the Q*_D power laws | 1 cm |
@@ -129,6 +130,7 @@ contains
          case("LIPAD_RMIN_DISK");         read(val, *, iostat=ios) self%rmin_disk
          case("LIPAD_RMAX_DISK");         read(val, *, iostat=ios) self%rmax_disk
          case("LIPAD_ISOLATION_CH");      read(val, *, iostat=ios) self%isolation_ch
+         case("LIPAD_ISOLATION_NBIN");    read(val, *, iostat=ios) self%isolation_nbin
          case("LIPAD_QSTAR_Q0");          read(val, *, iostat=ios) self%qstar_Q0;    lQ0 = .true.
          case("LIPAD_QSTAR_ALPHA");       read(val, *, iostat=ios) self%qstar_alpha; lalpha = .true.
          case("LIPAD_QSTAR_B");           read(val, *, iostat=ios) self%qstar_B;     lB = .true.
@@ -173,6 +175,10 @@ contains
 
       if ((lQ0 .neqv. lalpha) .or. (lB .neqv. lbeta)) then
          write(*,*) "LIPAD_QSTAR_Q0 and LIPAD_QSTAR_ALPHA, and LIPAD_QSTAR_B and LIPAD_QSTAR_BETA, must be given in pairs"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if ((self%isolation_nbin < 1) .or. (mod(self%isolation_nbin, 2) == 0)) then
+         write(*,*) "LIPAD_ISOLATION_NBIN must be an odd number of at least 1"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%nstat_ratio < 1) .or. (self%nbin_r < 1) .or. (self%nbin_s < 1)) then
@@ -371,6 +377,9 @@ contains
       !!
       !! - "gas_drag": aerodynamic drag from the gas disk (lipad_gas_drag_system and lipad_gas_drift_pl)
       !! - "dust_discard": the dust tracers removed when LIPAD_DUST = DISCARD (lipad_util_discard_dust_system)
+      !! - "collisional_damping": the kinetic energy dissipated in statistical collisions between tracers
+      !! - "viscous_stirring": the energy that statistical gravitational encounters give to tracers
+      !!   (lipad_collide_damping_system)
       !!
       !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
       implicit none
@@ -386,6 +395,8 @@ contains
       if (.not. param%lenergy) return
       if ((self%lipad_param%gas_density0 > 0.0_DP) .and. self%lipad_param%lgas_drag) id = self%register_ledger("gas_drag")
       if (self%lipad_param%ldust_discard) id = self%register_ledger("dust_discard")
+      if (self%lipad_param%lcollisional_damping) id = self%register_ledger("collisional_damping")
+      if (self%lipad_param%lviscous_stirring) id = self%register_ledger("viscous_stirring")
 
       return
    end subroutine lipad_util_register_ledger_entries_system
@@ -1134,5 +1145,131 @@ contains
 
       return
    end subroutine lipad_util_setup_initialize_system
+
+   module subroutine lipad_util_apply_kicks_system(self, param, dv, lkicked, ledger_name)
+      !! author: David A. Minton
+      !!
+      !! Adds velocity changes to bodies and books the change in the energy and angular momentum of the system to a ledger 
+      !! entry. The velocity changes are heliocentric; the barycentric velocities, and with them the central body's, follow
+      !! from vh2vb.
+      !!
+      !! The change in kinetic energy is exact, not a difference of two large energies (see swiftest_util_book_ledger_kick_system).
+      !! A kick \( \Delta v_i \) to the heliocentric velocities changes the barycentric velocity of every body by 
+      !! \( \Delta v_i - \Delta w \), with \( \Delta w = \sum_j m_j \Delta v_j / M \), so the kinetic energy changes by
+      !! \( \sum_i m_i (v_i + \Delta v_i / 2 - w_{mid}) \cdot \Delta v_i \), where \( w_{mid} \) is the mass-weighted mean heliocentric
+      !! velocity halfway through the kick. The angular momentum changes by \( \sum_i m_i (r_i - c) \times \Delta v_i \) about the
+      !! center of mass c. The sums are done serially, so that they do not depend on the number of threads.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP), dimension(:,:),   intent(in)    :: dv
+         !! Change in the heliocentric velocity of each body
+      logical,  dimension(:),     intent(in)    :: lkicked
+         !! .true. for the bodies whose velocity changes
+      character(len=*),           intent(in)    :: ledger_name
+         !! Ledger entry the change in energy and angular momentum is booked to
+      ! Internals
+      integer(I4B) :: i, npl, id
+      real(DP) :: GMtot, dE
+      real(DP), dimension(NDIM) :: wmid, c, dL
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         if (.not. any(lkicked(1:npl))) return
+
+         if (param%lenergy) then
+            GMtot = self%cb%Gmass
+            wmid(:) = 0.0_DP
+            c(:) = 0.0_DP
+            do i = 1, npl
+               if (pl%status(i) == INACTIVE) cycle
+               GMtot = GMtot + pl%Gmass(i)
+               if (lkicked(i)) then
+                  wmid(:) = wmid(:) + pl%Gmass(i) * (pl%vh(:, i) + 0.5_DP * dv(:, i))
+               else
+                  wmid(:) = wmid(:) + pl%Gmass(i) * pl%vh(:, i)
+               end if
+               c(:) = c(:) + pl%Gmass(i) * pl%rh(:, i)
+            end do
+            wmid(:) = wmid(:) / GMtot
+            c(:) = c(:) / GMtot
+            dE = 0.0_DP
+            dL(:) = 0.0_DP
+            do i = 1, npl
+               if (.not. lkicked(i)) cycle
+               dE = dE + pl%mass(i) * dot_product(pl%vh(:, i) + 0.5_DP * dv(:, i) - wmid(:), dv(:, i))
+               dL(:) = dL(:) + pl%mass(i) * ((pl%rh(:, i) - c(:)) .cross. dv(:, i))
+            end do
+            id = self%get_ledger_id(ledger_name)
+            call self%book_ledger(id, dE=dE, dL=dL)
+         end if
+
+         do i = 1, npl
+            if (lkicked(i)) pl%vh(:, i) = pl%vh(:, i) + dv(:, i)
+         end do
+         call pl%vh2vb(self%cb)
+      end select
+
+      ! The tracer orbits have changed
+      self%lfield_current = .false.
+
+      return
+   end subroutine lipad_util_apply_kicks_system
+
+
+   pure module function lipad_util_rng_counter_system(self, param, t) result(word)
+      !! author: David A. Minton
+      !!
+      !! Counter word that names the current statistical half step for the random number generator: twice the number of
+      !! N-body steps since time zero, plus one for the half step that closes a block. The closing half step of one block 
+      !! and the opening half step of the next happen at the same time but get different words. The word depends only on 
+      !! the time, so a restarted run draws the same deviates.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(in) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in) :: t
+         !! Simulation time
+      ! Result
+      integer(I8B)                           :: word
+         !! Counter word in [0, 2**32) naming the statistical half step
+      ! Internals
+      integer(I8B), parameter :: MASK32 = 4294967295_I8B
+
+      word = iand(2_I8B * nint(t / param%dt, kind=I8B) + self%stat_phase, MASK32)
+
+      return
+   end function lipad_util_rng_counter_system
+
+
+   pure module function lipad_util_rng_key(param) result(key)
+      !! author: David A. Minton
+      !!
+      !! Key of the counter-based random number generator, from the first two words of the run's SEED. Runs with the same
+      !! SEED draw the same deviates.
+      implicit none
+      ! Arguments
+      class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
+      ! Result
+      integer(I8B), dimension(2)             :: key
+         !! Key of the random number generator
+      ! Internals
+      integer(I8B), parameter :: MASK32 = 4294967295_I8B
+
+      key(:) = 0_I8B
+      if (.not. allocated(param%seed)) return
+      if (size(param%seed) >= 1) key(1) = iand(int(param%seed(1), kind=I8B), MASK32)
+      if (size(param%seed) >= 2) key(2) = iand(int(param%seed(2), kind=I8B), MASK32)
+
+      return
+   end function lipad_util_rng_key
 
 end submodule s_lipad_util

@@ -18,7 +18,9 @@ program test_lipad_nbody
    !! 2. that rule against LIPAD's classes, the collision_radius hook, and the potential energy, which must count exactly
    !!    the pairs that interact;
    !! 3. lipad_disk%build: mass conservation, agreement with a direct two-edge evaluation of the orbit fractions, and no
-   !!    stale values left behind when the tracers move to a different part of the grid.
+   !!    stale values left behind when the tracers move to a different part of the grid;
+   !! 4. lipad_disk%find_isolation against a direct evaluation of the isolation criterion (Levison, Duncan & Thommes 2012,
+   !!    Eqs. 12 and 13), summing over the larger size bins explicitly.
    !!
    !! Exits with a nonzero status if any test fails.
    use swiftest
@@ -37,6 +39,8 @@ program test_lipad_nbody
    real(DP), dimension(NDIM) :: dx
    real(DP) :: x(3), r2, maxrel, expect, mass_in, mass_dep, frac
    integer(I4B) :: i, j, ir, is, nfail, seed_size
+   integer(I4B), parameter :: NBIN_ISO = 5
+   real(DP),     parameter :: GM_ISO = 39.47841760435743_DP
    integer(I4B), allocatable :: seed(:)
    logical :: lexpect
 
@@ -186,6 +190,9 @@ program test_lipad_nbody
    mass_dep = sum(disk%Gmass(:,:))
    call check("3. disk build: relative mass deposit error", abs(mass_dep - mass_in) / mass_in, 1.0e-13_DP)
 
+   ! 4. Isolation criterion, on a field of many planetesimals per tracer (none isolated)
+   call check_isolation("4. isolation, dense field", .false.)
+
    ! Reference deposit with each annulus fraction evaluated directly from both of its edges
    maxrel = 0.0_DP
    do i = pl%nplm + 1, NPL
@@ -215,6 +222,16 @@ program test_lipad_nbody
    mass_dep = sum(disk%Gmass(:,:))
    call check("3. disk rebuild after tracers move: relative mass deposit error", abs(mass_dep - mass_in) / mass_in, 1.0e-13_DP)
 
+   ! 4. Isolation criterion again, with each tracer a single planetesimal on a circular orbit, 0.5 AU from the next
+   ! beyond 30 AU: few and far apart, so the populations are isolated
+   do i = pl%nplm + 1, NPL
+      pl%mass_ps(i) = pl%mass(i)
+      pl%a(i) = 30.0_DP + 0.5_DP * (i - pl%nplm)
+      pl%e(i) = 0.0_DP
+   end do
+   call disk%build(pl)
+   call check_isolation("4. isolation, sparse field", .true.)
+
    if (nfail > 0) then
       write(*,'(i0,a)') nfail, " test(s) FAILED"
       error stop 1
@@ -222,6 +239,46 @@ program test_lipad_nbody
    write(*,'(a)') "All LIPAD N-body tests passed"
 
 contains
+
+   subroutine check_isolation(label, lexpect_iso)
+      !! Applies the isolation criterion to the current field and compares it with a direct evaluation that sums N r_g over
+      !! each size bin and all larger ones explicitly
+      character(*), intent(in) :: label
+      logical,      intent(in) :: lexpect_iso
+         !! .true. if some cells should be isolated
+      real(DP) :: maxrel, expect, dpo, vc, rgsum
+      integer(I4B) :: ir, is, k, iu1, iu2, nmismatch, niso
+
+      call disk%find_isolation(GM_ISO, lparam%isolation_ch, NBIN_ISO)
+      maxrel = 0.0_DP
+      nmismatch = 0
+      niso = 0
+      do ir = disk%ir_used_lo, disk%ir_used_hi
+         iu1 = max(ir - NBIN_ISO / 2, disk%ir_used_lo)
+         iu2 = min(ir + NBIN_ISO / 2, disk%ir_used_hi)
+         dpo = disk%r_edge(iu2) - disk%r_edge(iu1 - 1)
+         vc = sqrt(GM_ISO / disk%r_center(ir))
+         do is = disk%is_used_lo, disk%is_used_hi
+            if (disk%number(ir, is) <= 0.0_DP) cycle
+            rgsum = 0.0_DP
+            do k = is, disk%is_used_hi
+               if (disk%number(ir, k) <= 0.0_DP) cycle
+               rgsum = rgsum + sum(disk%number(iu1:iu2, k)) * (lparam%isolation_ch * disk%r_center(ir) &
+                       * (2 * disk%Gmass(ir, k) / disk%number(ir, k) / (3 * GM_ISO))**(1.0_DP / 3) &
+                       + sqrt(2.0_DP) * disk%r_center(ir) * disk%e_rms(ir, k))
+            end do
+            if ((rgsum < dpo) .neqv. disk%liso(ir, is)) nmismatch = nmismatch + 1
+            if (disk%liso(ir, is)) niso = niso + 1
+            expect = max(dpo / sum(disk%number(iu1:iu2, is)) - sqrt(2.0_DP) * disk%r_center(ir) * disk%e_rms(ir, is), &
+                         0.0_DP)
+            if (expect > 0.0_DP) maxrel = max(maxrel, abs(disk%bmin_iso(ir, is) - expect) / expect)
+         end do
+      end do
+      call check(label // ": bmin_iso vs direct evaluation, max rel diff", maxrel, 1.0e-12_DP)
+      call check(label // ": cells whose isolation flag differs from a direct evaluation", real(nmismatch, DP), 0.0_DP)
+      call check(label // ": isolated cells found as expected", merge(0.0_DP, 1.0_DP, (niso > 0) .eqv. lexpect_iso), &
+                 0.0_DP)
+   end subroutine check_isolation
 
    subroutine check(label, value, tol)
       !! Prints one result and counts a failure if value exceeds tol
