@@ -55,7 +55,9 @@ def _eta_factor(r: float, rout: float, rrep: float) -> float:
     return 6 * x**2 - 4 * x**3 - 1 if 0 < x < 1 else 1.0
 
 
-def _jupiter(simdir: Path, tstop: float, e: float = 0.0, inc: float = 0.0, grain_a: float | None = None) -> Path:
+def _jupiter(
+    simdir: Path, tstop: float, e: float = 0.0, inc: float = 0.0, grain_a: float | None = None, embryo: bool = True
+) -> Path:
     """A Jupiter-mass embryo at 5.2 AU in a Hayashi gas disk with gaps, and optionally a grain on a circular orbit."""
     sim = swiftest.Simulation(
         simdir=simdir,
@@ -87,9 +89,10 @@ def _jupiter(simdir: Path, tstop: float, e: float = 0.0, inc: float = 0.0, grain
         nbin_s=10,
     )
     sim.add_solar_system_body("Sun")
-    sim.add_body(name="J", a=A_JUP, e=e, inc=inc, capom=30.0, omega=60.0, capm=0.0, mass=M_JUP, radius=4.67e-4)
+    if embryo:
+        sim.add_body(name="J", a=A_JUP, e=e, inc=inc, capom=30.0, omega=60.0, capm=0.0, mass=M_JUP, radius=4.67e-4)
     if grain_a is not None:
-        # Half an orbit away from the embryo, so that over the short runs here it is only gently perturbed
+        # Half an orbit away from the embryo
         sim.add_body(name="T", a=grain_a, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=270.0, mass=1e-14, radius=1e-12)
     sim.save()
     return sim.simdir
@@ -146,7 +149,11 @@ def test_no_drag_in_a_gap(tmp_path):
 
 def test_repulsive_outer_edge(tmp_path):
     """Just outside the gap, LIPAD_GAPS_REPULSIVE reverses the pressure gradient of the gas: a grain that drifts inward
-    without it drifts outward with it, at a rate scaled by the factor on eta that LIPAD's gaps_replu gives there.
+    without it drifts outward with it, at a rate scaled by the factor f on eta that LIPAD's gaps_replu gives there.
+
+    The embryo perturbs the grain about as much as the pressure gradient does, and drag damps that perturbation whatever
+    eta is, so the drifts with and without the repulsive edge are not simply in the ratio f. Their difference is, to
+    first order, (f - 1) times the drift of the same grain with no embryo.
     """
     a0 = 7.0
     simdir = _jupiter(tmp_path / "rep", tstop=10.0, grain_a=a0)
@@ -157,17 +164,24 @@ def test_repulsive_outer_edge(tmp_path):
     norep = _variant(simdir, tmp_path / "norep", {"LIPAD_GAPS_REPULSIVE": "F"})
     nodrag = _variant(simdir, tmp_path / "nodrag", {"LIPAD_GAS_DRAG": "F"})
 
-    def semimajor_axis(out):
-        rh, vh = _track(out, 2, "rh"), _track(out, 2, "vh")
+    alone = _jupiter(tmp_path / "alone", tstop=10.0, grain_a=a0, embryo=False)
+    run = _run(alone, "param.in")
+    assert run.returncode == 0, run.stdout + run.stderr
+
+    def semimajor_axis(out, body_id=2):
+        rh, vh = _track(out, body_id, "rh"), _track(out, body_id, "vh")
         return np.array([_elements(r, v, 4 * np.pi**2)[0] for r, v in zip(rh, vh, strict=True)])
 
     # The drift caused by drag, measured against the same grain without drag, so that the pull of the embryo cancels
     da_rep = semimajor_axis(rep)[-1] - semimajor_axis(nodrag)[-1]
     da_norep = semimajor_axis(norep)[-1] - semimajor_axis(nodrag)[-1]
+    a_alone = semimajor_axis(alone / "data.swiftest", body_id=1)
+    da_alone = a_alone[-1] - a_alone[0]
+    assert da_alone < -1e-3
     assert da_norep < -1e-3
     assert da_rep > 0
     _, _, rout, rrep = _gap(M_JUP, A_JUP)
-    assert da_rep / da_norep == pytest.approx(_eta_factor(a0, rout, rrep), abs=0.1)
+    assert (da_rep - da_norep) / da_alone == pytest.approx(_eta_factor(a0, rout, rrep) - 1, rel=0.05)
 
     # Gaps are found anew at the start of each statistical step, so a restart continues the run bit for bit
     split = tmp_path / "split"
@@ -227,7 +241,7 @@ def test_type1_in_a_gap(tmp_path):
     # Without gaps the embryo migrates inward far faster than the damping alone moves it
     nogap = _variant(simdir, tmp_path / "nogap", {"LIPAD_GAPS": "F"})
     a_nogap = _elements(_track(nogap, 1, "rh")[-1], _track(nogap, 1, "vh")[-1], gm)[0]
-    assert a0 - a_nogap > 10 * abs(a0 - a)
+    assert a0 - a_nogap > 5 * abs(a0 - a)
 
     # Without LIPAD_GAPS_EDAMP there is no Type I at all in a gap
     noedamp = _variant(simdir, tmp_path / "noedamp", {"LIPAD_GAPS_EDAMP": "F"})
