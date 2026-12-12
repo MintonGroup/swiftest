@@ -86,10 +86,11 @@ contains
       !!
       !! - collisional damping between tracers (lipad_collide_damping_system)
       !! - viscous stirring between tracers (lipad_stir_viscous_system)
+      !! - dynamical friction on tracers and sub-embryos (lipad_dynfric_system)
       !!
-      !! Both sample the same disk field, built before either acts, as LIPAD builds its field once per step.
+      !! All three sample the same disk field, built before any of them acts, as LIPAD builds its field once per step.
       !!
-      !! Prototype limitation: dynamical friction, growth and fragmentation, and class changes are not implemented yet.
+      !! Prototype limitation: growth and fragmentation, and class changes, are not implemented yet.
       !! The planned sequence for each interval is
       !!
       !! 1. smooth velocity operators (gas drag, Type I damping, tracer self-gravity, dynamical friction);
@@ -133,6 +134,7 @@ contains
 
       call self%collisional_damping(param, t, dt)
       call self%viscous_stirring(param, t, dt)
+      call self%dynamical_friction(param, t, dt)
 
       return
    end subroutine lipad_step_statistical_system

@@ -35,6 +35,11 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
     "rmin_disk": ("LIPAD_RMIN_DISK", float, "Inner edge of the disk field (default 0.5 AU)"),
     "rmax_disk": ("LIPAD_RMAX_DISK", float, "Outer edge of the disk field (default 60 AU)"),
     "isolation_ch": ("LIPAD_ISOLATION_CH", float, "Isolation spacing, in mutual Hill radii"),
+    "dynfric_ntracer_min": (
+        "LIPAD_DYNFRIC_NTRACER_MIN",
+        int,
+        "Fewest tracers a size bin needs in an annulus to exert dynamical friction on sub-embryos (default 3)",
+    ),
     "isolation_nbin": (
         "LIPAD_ISOLATION_NBIN",
         int,

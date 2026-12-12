@@ -110,6 +110,9 @@ module lipad
       logical      :: lviscous_stirring    = .true.
          !! Include viscous stirring between tracers
       logical      :: ldynamical_friction  = .true.
+      integer(I4B) :: dynfric_ntracer_min  = 3
+         !! Fewest tracers a size bin needs in an annulus to exert dynamical friction on sub-embryos (LIPAD's mbinmin, which
+         !! its sample input sets to the mass of three tracers)
          !! Include dynamical friction on tracers and sub-embryos
       logical      :: lfragmentation       = .true.
          !! Include collisional growth and fragmentation of tracer planetesimals
@@ -342,6 +345,8 @@ module lipad
       procedure :: collisional_damping => lipad_collide_damping_system
          !! Damps the random velocities of tracers through statistical collisions with smaller planetesimals
       procedure :: viscous_stirring => lipad_stir_viscous_system
+      procedure :: dynamical_friction => lipad_dynfric_system
+         !! Decelerates tracers and sub-embryos relative to the planetesimals of smaller sizes around them
          !! Excites the random velocities of tracers through statistical gravitational encounters with larger planetesimals
       procedure :: apply_kicks => lipad_util_apply_kicks_system
          !! Adds velocity changes to bodies and books the change in energy and angular momentum to a ledger entry
@@ -505,6 +510,18 @@ module lipad
          logical,  dimension(:),   intent(inout) :: lkicked
             !! .true. for the bodies whose velocity changes
       end subroutine lipad_collide_restore_lz
+
+      module subroutine lipad_dynfric_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval covered by this application of the operator
+      end subroutine lipad_dynfric_system
 
       module subroutine lipad_stir_viscous_system(self, param, t, dt)
          implicit none

@@ -147,7 +147,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
     # Run the Settling Experiment
     # ---------------------------
     # Four grains, from 1 cm to 1 m, start at rest relative to the gas 0.5 scale heights above the midplane. The 1 cm grain
-# moves at its terminal velocity, and the others with their drift cut into substeps.
+    # moves at its terminal velocity, and the others with their drift cut into substeps.
     settle_m = np.array([0.01, 0.1, 0.3, 1.0])
     settle = settle_m / swiftest.constants.AU2M
     z0 = 0.5 * ZS0
@@ -216,7 +216,13 @@ fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), constrained_layout=True)
 
 ax = axes[0]
 fine = np.logspace(-5, 4, 300)
-ax.loglog(fine, [-steady_drift(s / swiftest.constants.AU2M)[0] * AU_PER_YR_TO_M_PER_S for s in fine], "k-", lw=1.5, label="Steady-state theory")
+ax.loglog(
+    fine,
+    [-steady_drift(s / swiftest.constants.AU2M)[0] * AU_PER_YR_TO_M_PER_S for s in fine],
+    "k-",
+    lw=1.5,
+    label="Steady-state theory",
+)
 ax.loglog(sizes_m, -drift, "o", color="#1f77b4", ms=5, label="Swiftest lipad")
 ax.set_xlabel("Planetesimal radius (m)")
 ax.set_ylabel("Inward drift speed (m/s)")

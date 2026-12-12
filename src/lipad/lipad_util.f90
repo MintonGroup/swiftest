@@ -79,6 +79,7 @@ contains
       !! | LIPAD_NBIN_R, LIPAD_NBIN_S | Radial and size bins of the disk field | 1000, 30 |
       !! | LIPAD_RMIN_DISK, LIPAD_RMAX_DISK | Inner and outer edge of the disk field | 0.5, 60 AU |
       !! | LIPAD_ISOLATION_CH | Isolation spacing, in mutual Hill radii | LIPAD_ISOLATION_CH |
+      !! | LIPAD_DYNFRIC_NTRACER_MIN | Fewest tracers a size bin needs in an annulus to exert dynamical friction on sub-embryos | 3 |
       !! | LIPAD_ISOLATION_NBIN | Annuli, centered on each, over which the isolation criterion counts planetesimals (odd; LIPAD's nbucombf) | 5 |
       !! | LIPAD_QSTAR_Q0, LIPAD_QSTAR_ALPHA | Strength term of Q*_D: coefficient (specific energy) and exponent | Benz & Asphaug (1999) basalt |
       !! | LIPAD_QSTAR_B, LIPAD_QSTAR_BETA | Gravity term of Q*_D: coefficient (specific energy per density) and exponent | Benz & Asphaug (1999) basalt |
@@ -131,6 +132,7 @@ contains
          case("LIPAD_RMAX_DISK");         read(val, *, iostat=ios) self%rmax_disk
          case("LIPAD_ISOLATION_CH");      read(val, *, iostat=ios) self%isolation_ch
          case("LIPAD_ISOLATION_NBIN");    read(val, *, iostat=ios) self%isolation_nbin
+         case("LIPAD_DYNFRIC_NTRACER_MIN"); read(val, *, iostat=ios) self%dynfric_ntracer_min
          case("LIPAD_QSTAR_Q0");          read(val, *, iostat=ios) self%qstar_Q0;    lQ0 = .true.
          case("LIPAD_QSTAR_ALPHA");       read(val, *, iostat=ios) self%qstar_alpha; lalpha = .true.
          case("LIPAD_QSTAR_B");           read(val, *, iostat=ios) self%qstar_B;     lB = .true.
@@ -379,6 +381,7 @@ contains
       !! - "dust_discard": the dust tracers removed when LIPAD_DUST = DISCARD (lipad_util_discard_dust_system)
       !! - "collisional_damping": the kinetic energy dissipated in statistical collisions between tracers
       !! - "viscous_stirring": the energy that statistical gravitational encounters give to tracers
+      !! - "dynamical_friction": the energy that dynamical friction takes from tracers and sub-embryos
       !!   (lipad_collide_damping_system)
       !!
       !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
@@ -397,6 +400,7 @@ contains
       if (self%lipad_param%ldust_discard) id = self%register_ledger("dust_discard")
       if (self%lipad_param%lcollisional_damping) id = self%register_ledger("collisional_damping")
       if (self%lipad_param%lviscous_stirring) id = self%register_ledger("viscous_stirring")
+      if (self%lipad_param%ldynamical_friction) id = self%register_ledger("dynamical_friction")
 
       return
    end subroutine lipad_util_register_ledger_entries_system
