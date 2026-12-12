@@ -37,8 +37,17 @@ def _radius(mass: float) -> float:
     return (3 * mass * 1.98892e30 / (4 * np.pi * 3000.0)) ** (1 / 3) / 1.495978707e11
 
 
-def _pair(simdir: Path, m1: float, m2: float, dv: float, generate: bool, seed: int = 7, istep_out: int = 10,
-          tstop: float = 0.05, mass_ps2: float | None = None) -> Path:
+def _pair(
+    simdir: Path,
+    m1: float,
+    m2: float,
+    dv: float,
+    generate: bool,
+    seed: int = 7,
+    istep_out: int = 10,
+    tstop: float = 0.05,
+    mass_ps2: float | None = None,
+) -> Path:
     """Body A on a circular orbit at 1 AU, and body B just outside it moving straight at it with speed dv (AU/y)."""
     sim = swiftest.Simulation(
         simdir=simdir,
@@ -93,8 +102,7 @@ def _energy_closure(out: Path) -> float:
     """Largest departure of the energy from its ledger, relative to the initial energy."""
     cons = _read(out / "conservation.arrows").to_pydict()
     te = np.array(cons["TE"]) - np.array(cons["E_collisions"]) - np.array(cons["E_untracked"])
-    booked = sum(_ledger_rows(out, name, "E")
-                 for name in ("embryo_fragmentation", "subembryo_accretion", "subembryo_encounters"))
+    booked = sum(_ledger_rows(out, name, "E") for name in ("embryo_fragmentation", "subembryo_accretion", "subembryo_encounters"))
     return float(np.max(np.abs(te - te[0] - booked)) / abs(te[0]))
 
 
@@ -106,7 +114,8 @@ def _log(simdir: Path) -> str:
 @pytest.mark.parametrize("generate", [False, True])
 def test_bounce_exchanges_mass(tmp_path, generate):
     """Two sub-embryos of 1.71 and 1.43 tracer masses meet at 1 AU/y: they bounce, and once apart the impactor gives the
-    target all but a tracer's mass, so it is left a tracer. Mass is conserved, and the energy budget closes."""
+    target all but a tracer's mass, so it is left a tracer. Mass is conserved, and the energy budget closes.
+    """
     m1, m2 = 1.2e-8, 1.0e-8
     simdir = _pair(tmp_path / "sim", m1, m2, dv=1.0, generate=generate, seed=1)
     run = _run(simdir, "param.in")
@@ -131,7 +140,8 @@ def test_outcome_can_be_a_merger(tmp_path):
 @pytest.mark.parametrize(("generate", "ntracer"), [(False, 2), (True, 3)])
 def test_disruption_makes_tracers(tmp_path, generate, ntracer):
     """At 3 AU/y the same pair is disrupted: both bodies become tracers. Without generated tracers the rest of the mass
-    is lost and booked to the ledger; with them, the rest becomes tracers too, as many as whole tracer masses are left."""
+    is lost and booked to the ledger; with them, the rest becomes tracers too, as many as whole tracer masses are left.
+    """
     m1, m2 = 1.2e-8, 1.0e-8
     simdir = _pair(tmp_path / "sim", m1, m2, dv=3.0, generate=generate)
     run = _run(simdir, "param.in")
@@ -142,18 +152,19 @@ def test_disruption_makes_tracers(tmp_path, generate, ntracer):
     assert "Disruption of A and B" in _log(simdir)
     frames = _read(out / "frames.arrows").to_pydict()
     gm = np.array(_read(out / "pl_states.arrows")["Gmass"].to_pylist())
-    gm_frame = [gm[o : o + n].sum() for o, n in zip(frames["pl_offset"], frames["npl"])]
-    np.testing.assert_allclose(_ledger_rows(out, "embryo_fragmentation", "GM")[-1], gm_frame[-1] - gm_frame[0],
-                               rtol=1e-10)
+    gm_frame = [gm[o : o + n].sum() for o, n in zip(frames["pl_offset"], frames["npl"], strict=True)]
+    np.testing.assert_allclose(_ledger_rows(out, "embryo_fragmentation", "GM")[-1], gm_frame[-1] - gm_frame[0], rtol=1e-10)
     # The disrupted pair loses its mutual force for the rest of the step, as in LIPAD, which the ledger does not book
     assert _energy_closure(out) < 3e-10
 
 
-@pytest.mark.parametrize(("generate", "expected"), [(False, [2e-7 + 6.9e-9 - MTR, MTR]),
-                                                    (True, [2e-7 + 6.9e-9 - 2 * MTR, MTR, MTR])])
+@pytest.mark.parametrize(
+    ("generate", "expected"), [(False, [2e-7 + 6.9e-9 - MTR, MTR]), (True, [2e-7 + 6.9e-9 - 2 * MTR, MTR, MTR])]
+)
 def test_tracer_erodes_an_embryo(tmp_path, generate, expected):
     """A tracer of single planetesimals hits an embryo at 5 AU/y and bounces off it, taking away mass: a tracer's mass
-    of it without generated tracers, and one more tracer with them. Mass is conserved either way."""
+    of it without generated tracers, and one more tracer with them. Mass is conserved either way.
+    """
     simdir = _pair(tmp_path / "sim", 2e-7, 6.9e-9, dv=5.0, generate=generate, mass_ps2=6.9e-12)
     run = _run(simdir, "param.in")
     assert run.returncode == 0, run.stdout + run.stderr
@@ -166,7 +177,8 @@ def test_tracer_erodes_an_embryo(tmp_path, generate, expected):
 
 def test_restart_keeps_the_pending_exchange(tmp_path):
     """The bounce happens in the first step and the exchange at the start of the second, so a run stopped after one step
-    has the exchange pending in its restart state, and the restarted run matches the continuous one bit for bit."""
+    has the exchange pending in its restart state, and the restarted run matches the continuous one bit for bit.
+    """
     full = _pair(tmp_path / "full", 1.2e-8, 1.0e-8, dv=1.0, generate=True, seed=1, istep_out=1, tstop=10 * DT)
     part = tmp_path / "part"
     shutil.copytree(full, part)

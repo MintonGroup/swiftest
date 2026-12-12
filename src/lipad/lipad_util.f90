@@ -40,7 +40,8 @@ contains
       real(DP)                    :: rlim
          !! Separation at which the pair is considered to collide
 
-      if ((self%emfrag_partner(i) == self%id(j)) .or. (self%emfrag_partner(j) == self%id(i))) then
+      if (((self%emfrag_partner(i) /= 0) .and. (self%emfrag_partner(i) == self%id(j))) .or. &
+          ((self%emfrag_partner(j) /= 0) .and. (self%emfrag_partner(j) == self%id(i)))) then
          rlim = 0.0_DP
       else
          rlim = body_radius(i) + body_radius(j)

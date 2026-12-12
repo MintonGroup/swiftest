@@ -37,7 +37,8 @@ DT, NSTAT = 1e-3, 2
 
 def _disk(simdir: Path, ecc: float = 0.0, nblock: int = 1) -> tuple[Path, float]:
     """Tracers on coplanar orbits evenly spaced in a (circular by default), so the surface density is proportional to
-    1/r, run for nblock statistical blocks."""
+    1/r, run for nblock statistical blocks.
+    """
     sim = swiftest.Simulation(
         simdir=simdir,
         integrator="lipad",
@@ -96,7 +97,8 @@ def _final_state(out: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def _direct_ar(r: np.ndarray, gu: float) -> np.ndarray:
     """In-plane radial acceleration of the smooth disk, from the potential of rings (complete elliptic integral K),
-    differenced at r(1 -+ h)."""
+    differenced at r(1 -+ h).
+    """
     sigma_r = MDISK / (2 * np.pi * (ROUT - RIN))  # Sigma(r') r' is constant
 
     def phi(x: float) -> float:
