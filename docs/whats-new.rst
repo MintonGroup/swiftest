@@ -4,6 +4,27 @@ What's New
 ==========
 
 
+.. _whats-new.unreleased:
+
+Unreleased
+----------
+
+New Features
+~~~~~~~~~~~~
+- ``swiftest.core.collision_regime`` returns the outcome regime, the remnant masses and the energy loss that Swiftest assigns to a collision between two bodies, using the same Fortran code as a run with ``collision_model="FRAGGLE"``. Use it to check where a collision falls before running it.
+
+Bug Fixes
+~~~~~~~~~
+- Fixed the collision regime being computed with the target and projectile masses, radii and densities swapped (but not their positions and velocities) when the more massive body was the second of the colliding pair. The regime now does not depend on the order of the two bodies.
+- Fixed the mass of the projectile's remnant in hit and run collisions (Leinhardt & Stewart 2012, Section 4.2). The interacting mass of the target was a volume rather than a mass and used the projectile's radius for the chord through the target, and the reverse-impact disruption energy was 4π/3 times too large. Hit and runs that should have disrupted the projectile were treated as pure hit and runs.
+- The planetary potential correction to the disruption energy (Rufu & Aharonson 2019) now uses the orbit of the colliding pair's center of mass rather than that of the target, so collisions between equal-mass bodies no longer depend on which body is called the target.
+- Fixed the largest remnant mass being unset when ``collision_model="MERGE"``.
+
+Internal Changes
+~~~~~~~~~~~~~~~~
+- The regime physics moved from two object wrappers into one routine, ``collision_regime_SI``, which takes plain SI arrays. ``tests/test_collision_regime.py`` checks it against an independent Python implementation written from the papers (``tests/collision_reference.py``) over 315 impact geometries, and checks that the result does not depend on the order of the two bodies.
+- The hit and run cases in ``tests/test_fraggle.py`` are now grazing impacts between rocky bodies set up from the impact parameter and speed. The old pure hit and run case, a projectile with a density of 73 kg/m³ at 60 km/s, is disrupted once the reverse impact is computed correctly.
+
 .. _whats-new.2026.12.3:
 
 :release:`v2026.12.3`
