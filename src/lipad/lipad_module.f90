@@ -158,6 +158,22 @@ module lipad
          !! Gas mean free path times gas density, mu m_H / sigma_mol (set internally)
       logical      :: lgas_drag            = .true.
          !! Include aerodynamic gas drag (only when there is a gas disk)
+      logical      :: ltype1               = .false.
+         !! Include Type I migration and damping of eccentricity and inclination by the gas disk (only when there is one)
+      real(DP)     :: type1_ca             = 1.0_DP
+         !! Efficiency of Type I migration relative to Tanaka et al. (2002) (LIPAD's catI)
+      real(DP)     :: type1_ce             = 1.0_DP
+         !! Efficiency of Type I eccentricity and inclination damping relative to Tanaka & Ward (2004) (LIPAD's cetI)
+      real(DP)     :: type1_edge_width     = 0.0_DP
+         !! Width of the band inside the inner edge of the gas disk where Type I migration is outward (LIPAD's darepl)
+      real(DP)     :: type1_ca_edge        = 0.0_DP
+         !! Efficiency of the outward Type I migration in that band (LIPAD's catIr)
+      real(DP)     :: type1_gmmin          = 0.0_DP
+         !! Type I acts on bodies with G * mass above this (LIPAD's mtypeIl); a tracer counts one planetesimal
+      real(DP)     :: type1_gmmax          = huge(1.0_DP)
+         !! Type I acts on bodies with G * mass at most this (LIPAD's mtypeIu)
+      real(DP)     :: type1_rhill_off      = 0.0_DP
+         !! Type I is switched off for a body within this many Hill radii of an embryo or sub-embryo (LIPAD's frhdragI)
       real(DP)     :: drag_ts_split        = 10.0_DP
          !! Bodies whose stopping time is at least this many statistical steps feel drag in the statistical step
       real(DP)     :: drag_ts_terminal     = 0.03_DP
@@ -392,22 +408,26 @@ module lipad
          !! Apply aerodynamic gas drag over a time interval and book its work in the energy ledger
       procedure :: set_drag_regimes => lipad_gas_set_drag_regimes_system
          !! Chooses how gas drag is integrated for each body from its stopping time
+      procedure :: type1      => lipad_gas_type1_system
+         !! Apply Type I migration and eccentricity and inclination damping by the gas disk over a time interval
       procedure :: discard_dust => lipad_util_discard_dust_system
-      procedure :: promote      => lipad_util_promote_system
          !! Removes dust tracers (LIPAD_DUST = DISCARD) and books what they carried in the energy ledger
+      procedure :: promote      => lipad_util_promote_system
+         !! Promotes to sub-embryos the tracers whose planetesimals have grown to the tracer's whole mass
       procedure :: collisional_damping => lipad_collide_damping_system
-         !! Statistical collisions of tracers: damping, growth and fragmentation
+         !! Statistical collisions of tracers: damping of random velocities, growth and fragmentation
       procedure :: coagulate_product => lipad_collide_product_kernel_system
          !! Growth of tracers' planetesimals under the product test kernel (LIPAD_COLLISION_KERNEL = PRODUCT)
-         !! Damps the random velocities of tracers through statistical collisions with smaller planetesimals
       procedure :: viscous_stirring => lipad_stir_viscous_system
+         !! Excites the random velocities of tracers through statistical gravitational encounters with larger planetesimals
       procedure :: dynamical_friction => lipad_dynfric_system
+         !! Decelerates tracers and sub-embryos relative to the planetesimals of smaller sizes around them
       procedure :: migrate => lipad_migrate_system
          !! Planetesimal-driven migration of sub-embryos, from statistical encounters with the planetesimals of the tracers
-         !! Decelerates tracers and sub-embryos relative to the planetesimals of smaller sizes around them
-         !! Excites the random velocities of tracers through statistical gravitational encounters with larger planetesimals
       procedure :: apply_kicks => lipad_util_apply_kicks_system
          !! Adds velocity changes to bodies and books the change in energy and angular momentum to a ledger entry
+      procedure :: generate_collision => lipad_util_generate_collision_system
+         !! Resolves a collision: tracers always merge, and a sub-embryo keeps its velocity when it accretes one
       procedure :: rng_counter => lipad_util_rng_counter_system
          !! Counter word that names the current statistical half step for the random number generator
       procedure :: register_ledger_entries => lipad_util_register_ledger_entries_system
@@ -639,6 +659,16 @@ module lipad
             !! Time interval covered by this application of the operator
       end subroutine lipad_stir_viscous_system
 
+      module subroutine lipad_util_generate_collision_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Time of the collision
+      end subroutine lipad_util_generate_collision_system
+
       module subroutine lipad_util_apply_kicks_system(self, param, dv, lkicked, ledger_name)
          implicit none
          class(lipad_nbody_system),  intent(inout) :: self
@@ -688,6 +718,18 @@ module lipad
          class(swiftest_parameters), intent(inout) :: param
             !! Current run configuration parameters
       end subroutine lipad_util_discard_dust_system
+
+      module subroutine lipad_gas_type1_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval over which Type I acts
+      end subroutine lipad_gas_type1_system
 
       module subroutine lipad_gas_drag_system(self, param, t, dt)
          implicit none

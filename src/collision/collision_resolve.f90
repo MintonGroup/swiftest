@@ -671,7 +671,7 @@ contains
                      call collision_history%take_snapshot(param,nbody_system, t, "before") 
 
                      ! Generate the new bodies resulting from the collision
-                     call collider%generate(nbody_system, param, t)
+                     call nbody_system%generate_collision(param, t)
 
                      call collision_history%take_snapshot(param,nbody_system, t, "after") 
 

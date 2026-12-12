@@ -307,6 +307,159 @@ contains
    end subroutine lipad_gas_drag_system
 
 
+   module subroutine lipad_gas_type1_system(self, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Applies Type I migration and the damping of eccentricity and inclination by the gas disk over the interval dt, 
+      !! and books the change in energy and angular momentum in the "type1" entry of the energy ledger.
+      !!
+      !! As in LIPAD, the effect of the disk is the acceleration of Papaloizou & Larwood (2000),
+      !! \[ \mathbf{a} = -\frac{\mathbf{v}}{2 t_a} - \frac{2 (\mathbf{v} \cdot \mathbf{r}) \mathbf{r}}{r^2 t_e} 
+      !!     - \frac{2 v_z \hat{\mathbf{z}}}{t_i}, \]
+      !! with the migration time of Tanaka et al. (2002) and the damping time of Tanaka & Ward (2004),
+      !! \[ t_a = \frac{h^2}{C_a (2.7 + 1.1 \beta) \mu \mu_d \Omega}, \quad 
+      !!     t_e = \frac{h^4}{0.78 C_e \mu \mu_d \Omega}, \quad t_i = 1.4 t_e, \]
+      !! where \( h = z_s / (\sqrt{2} a) \) is the aspect ratio of the disk, \( \beta \) the power-law index of its 
+      !! surface density \( \Sigma \), \( \mu \) the ratio of the body's mass to the central body's, and
+      !! \( \mu_d = \Sigma a^2 / M_* \). Both times are corrected for the eccentricity, \( e/h \), as Papaloizou &
+      !! Larwood (2000) give. In a band of width LIPAD_TYPE1_EDGE_WIDTH inside the inner edge of the gas disk the
+      !! migration is outward, with efficiency LIPAD_TYPE1_CA_EDGE and without the eccentricity correction, which traps
+      !! migrating bodies at the edge.
+      !!
+      !! A tracer feels Type I through the mass of one of its planetesimals, as it does drag, and only bodies with
+      !! G * mass in (LIPAD_TYPE1_GMMIN, LIPAD_TYPE1_GMMAX] feel it. A body within LIPAD_TYPE1_RHILL_OFF Hill radii of an 
+      !! embryo or sub-embryo does not (the sum of the two Hill radii if it is one itself).
+      !!
+      !! The positions do not change, and the acceleration is that at the start of the interval, so this is a velocity
+      !! kick, which LIPAD also applies at the ends of each statistical step.
+      !!
+      !! Adapted from Hal Levison's LIPAD routines a_typeI and drag_kick (swift_lipadBC.f), with these differences:
+      !!
+      !! - there is no Type I outside the outer edge of the gas disk; LIPAD compares the distance with the square of the
+      !!   outer edge, so in effect keeps Type I there;
+      !! - the gaps that LIPAD can let massive bodies open in the gas disk are not implemented.
+      !!
+      !! References:
+      !!
+      !!    Papaloizou, J.C.B., Larwood, J.D., 2000. On the orbital evolution and growth of protoplanets embedded in a 
+      !!       gaseous disc. MNRAS 315, 823-833.
+      !!
+      !!    Tanaka, H., Takeuchi, T., Ward, W.R., 2002. Three-dimensional interaction between a planet and an isothermal
+      !!       gaseous disk. I. ApJ 565, 1257-1274.
+      !!
+      !!    Tanaka, H., Ward, W.R., 2004. Three-dimensional interaction between a planet and an isothermal gaseous disk.
+      !!       II. ApJ 602, 388-395.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      real(DP),                   intent(in)    :: dt
+         !! Time interval over which Type I acts
+      ! Internals
+      integer(I4B) :: i, j, npl
+      real(DP) :: fac, GMcb, Gm, rcyl, sgn, ca, a, e, q, zs, h, sigma, spow, mu, mud, omega, ta, te, ti, erat, rlim
+      real(DP), dimension(NDIM) :: acc
+      real(DP), dimension(:,:), allocatable :: dv
+      logical, dimension(:), allocatable :: lkicked, lbig
+      type(lipad_parameters) :: gas
+
+      if (dt <= 0.0_DP) return
+      if (.not. self%lipad_param%ltype1) return
+      if (self%lipad_param%gas_density0 <= 0.0_DP) return
+      fac = self%lipad_param%gas_factor(t)
+      if (fac <= 0.0_DP) return
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         allocate(dv(NDIM, npl), lkicked(npl), lbig(npl))
+
+         gas = self%lipad_param
+         GMcb = self%cb%Gmass
+         spow = gas%gas_density_index - gas%gas_flare
+         lbig(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%Gmass(1:npl) >= param%GMTINY)
+         !$omp parallel do default(shared) schedule(static) &
+         !$omp private(i, j, Gm, rcyl, sgn, ca, a, e, q, zs, h, sigma, mu, mud, omega, ta, te, ti, erat, rlim, acc)
+         do i = 1, npl
+            dv(:, i) = 0.0_DP
+            lkicked(i) = .false.
+            if (pl%status(i) == INACTIVE) cycle
+
+            ! What feels the disk: one planetesimal of a tracer, or the body itself
+            if (lbig(i)) then
+               Gm = pl%Gmass(i)
+            else
+               Gm = param%GU * (pl%mass_ps(i) - pl%mass_ps_comp(i))
+            end if
+            if ((Gm <= gas%type1_gmmin) .or. (Gm > gas%type1_gmmax)) cycle
+
+            if (gas%type1_rhill_off > 0.0_DP) then
+               do j = 1, npl
+                  if ((j == i) .or. (.not. lbig(j))) cycle
+                  rlim = pl%rhill(j)
+                  if (lbig(i)) rlim = rlim + pl%rhill(i)
+                  if (sum((pl%rh(:, i) - pl%rh(:, j))**2) < (gas%type1_rhill_off * rlim)**2) exit
+               end do
+               if (j <= npl) cycle
+            end if
+
+            rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
+            if ((rcyl < gas%gas_rin - gas%type1_edge_width) .or. (rcyl > gas%gas_rout)) cycle
+            if (rcyl < gas%gas_rin) then
+               sgn = 1.0_DP
+               ca = gas%type1_ca_edge
+            else
+               sgn = -1.0_DP
+               ca = gas%type1_ca
+            end if
+
+            call swiftest_orbel_xv2aeq(GMcb + Gm, pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), &
+                                       pl%vh(3, i), a, e, q)
+            if (a <= 0.0_DP) cycle
+            zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, a, gas%gas_r_ref, gas%gas_flare)
+            h = zs / (sqrt(2.0_DP) * a)
+            sigma = sqrt(PI) * zs * fac &
+                  * lipad_kernel_gas_density(gas%gas_density0, a, 0.0_DP, gas%gas_r_ref, gas%gas_density_index, zs)
+            mu = Gm / GMcb
+            mud = sigma * a**2 / self%cb%mass
+            omega = sqrt((GMcb + Gm) / a**3)
+            if (ca > 0.0_DP) then
+               ta = h**2 / (ca * (2.7_DP + 1.1_DP * spow) * mu * mud * omega)
+            else
+               ta = huge(1.0_DP)
+            end if
+            if (gas%type1_ce > 0.0_DP) then
+               te = h**4 / (0.78_DP * gas%type1_ce * mu * mud * omega)
+            else
+               te = huge(1.0_DP)
+            end if
+            if (sgn < 0.0_DP) then
+               erat = e / h
+               ta = ta * (1.0_DP + (erat / 1.3_DP)**5) / (1.0_DP - (erat / 1.1_DP)**4)
+               te = te * (1.0_DP + 0.25_DP * erat**3)
+            end if
+            ti = 1.4_DP * te
+
+            acc(:) = sgn * pl%vh(:, i) / (2 * ta) &
+                   - 2 * dot_product(pl%vh(:, i), pl%rh(:, i)) * pl%rh(:, i) / (dot_product(pl%rh(:, i), pl%rh(:, i)) * te)
+            acc(3) = acc(3) - 2 * pl%vh(3, i) / ti
+            dv(:, i) = acc(:) * dt
+            lkicked(i) = any(abs(dv(:, i)) > 0.0_DP)
+         end do
+         !$omp end parallel do
+
+         call self%apply_kicks(param, dv, lkicked, "type1")
+      end select
+
+      return
+   end subroutine lipad_gas_type1_system
+
+
    pure subroutine drift_subcycle(pl, gas, GMcb, fac, vbcb, i, dt, r, v, dE, dL, iflag)
       !! Kepler drift of body i over dt (democratic heliocentric: heliocentric position, barycentric velocity) in substeps
       !! of at most an eighth of a stopping time, with drag for half a substep on either side of each

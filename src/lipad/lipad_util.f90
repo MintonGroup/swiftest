@@ -96,6 +96,11 @@ contains
       !! | LIPAD_GAS_T_SHUTOFF, LIPAD_GAS_DT_SHUTOFF | Start and duration of a linear ramp of the gas density to zero (LIPAD's tglinear0, dtglinear) | none |
       !! | LIPAD_GAS_GAMMA | Adiabatic index of the gas | 1.4 |
       !! | LIPAD_GAS_DRAG | Switch aerodynamic drag on (T) or off (F) when there is a gas disk | T |
+      !! | LIPAD_TYPE1 | Switch Type I migration and eccentricity and inclination damping on (T) or off (F) when there is a gas disk | F |
+      !! | LIPAD_TYPE1_CA, LIPAD_TYPE1_CE | Efficiencies of Type I migration and of damping relative to Tanaka et al. (2002) and Tanaka & Ward (2004) (LIPAD's catI, cetI) | 1, 1 |
+      !! | LIPAD_TYPE1_EDGE_WIDTH, LIPAD_TYPE1_CA_EDGE | Width of the band inside LIPAD_GAS_RIN where Type I migration is outward, and its efficiency there (LIPAD's darepl, catIr) | 0, 0 |
+      !! | LIPAD_TYPE1_GMMIN, LIPAD_TYPE1_GMMAX | Type I acts on bodies with G * mass above the first and at most the second; a tracer counts one planetesimal (LIPAD's mtypeIl, mtypeIu) | 0, unbounded |
+      !! | LIPAD_TYPE1_RHILL_OFF | Type I is off for a body within this many Hill radii of an embryo or sub-embryo (LIPAD's frhdragI) | 0 |
       !! | LIPAD_DRAG_TS_SPLIT | Stopping time, in statistical steps, above which drag acts in the statistical step | 10 |
       !! | LIPAD_DRAG_TS_TERMINAL | Stopping time, in N-body steps, below which bodies move at their terminal velocity | 0.03 |
       !! | LIPAD_DUST | DYNAMIC to follow dust tracers, or DISCARD to remove them as LIPAD's production runs do | DYNAMIC |
@@ -170,6 +175,14 @@ contains
          case("LIPAD_GAS_DT_SHUTOFF");    read(val, *, iostat=ios) self%gas_dt_shutoff; ldtshut = .true.
          case("LIPAD_GAS_GAMMA");         read(val, *, iostat=ios) self%gas_gamma
          case("LIPAD_GAS_DRAG");            call read_switch(val, self%lgas_drag, ios)
+         case("LIPAD_TYPE1");             call read_switch(val, self%ltype1, ios)
+         case("LIPAD_TYPE1_CA");          read(val, *, iostat=ios) self%type1_ca
+         case("LIPAD_TYPE1_CE");          read(val, *, iostat=ios) self%type1_ce
+         case("LIPAD_TYPE1_EDGE_WIDTH");  read(val, *, iostat=ios) self%type1_edge_width
+         case("LIPAD_TYPE1_CA_EDGE");     read(val, *, iostat=ios) self%type1_ca_edge
+         case("LIPAD_TYPE1_GMMIN");       read(val, *, iostat=ios) self%type1_gmmin
+         case("LIPAD_TYPE1_GMMAX");       read(val, *, iostat=ios) self%type1_gmmax
+         case("LIPAD_TYPE1_RHILL_OFF");   read(val, *, iostat=ios) self%type1_rhill_off
          case("LIPAD_DRAG_TS_SPLIT");     read(val, *, iostat=ios) self%drag_ts_split
          case("LIPAD_DRAG_TS_TERMINAL");  read(val, *, iostat=ios) self%drag_ts_terminal
          case("LIPAD_KERNEL_GAMMA");      read(val, *, iostat=ios) self%kernel_gamma
@@ -245,6 +258,12 @@ contains
       end if
       if (self%migration_nhill <= 0.0_DP) then
          write(*,*) "LIPAD_MIGRATION_NHILL must be positive"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if ((self%type1_ca < 0.0_DP) .or. (self%type1_ce < 0.0_DP) .or. (self%type1_ca_edge < 0.0_DP) .or. &
+          (self%type1_edge_width < 0.0_DP) .or. (self%type1_rhill_off < 0.0_DP) .or. &
+          (self%type1_gmmin >= self%type1_gmmax)) then
+         write(*,*) "LIPAD_TYPE1_* values must not be negative, and LIPAD_TYPE1_GMMIN must be below LIPAD_TYPE1_GMMAX"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
@@ -424,6 +443,7 @@ contains
       !! angular momentum of the system:
       !!
       !! - "gas_drag": aerodynamic drag from the gas disk (lipad_gas_drag_system and lipad_gas_drift_pl)
+      !! - "type1": Type I migration and eccentricity and inclination damping by the gas disk (lipad_gas_type1_system)
       !! - "dust_discard": the dust tracers removed when LIPAD_DUST = DISCARD (lipad_util_discard_dust_system)
       !! - "collisional_damping": the kinetic energy dissipated in statistical collisions between tracers
       !!   (lipad_collide_damping_system)
@@ -434,6 +454,8 @@ contains
       !!   the tracer is pulled and the sub-embryo is not (lipad_kick_encounter_pair_gm)
       !! - "subembryo_migration": the energy and angular momentum that planetesimal-driven migration gives sub-embryos
       !!   (lipad_migrate_system)
+      !! - "subembryo_accretion": the energy and angular momentum the tracers lose when a sub-embryo accretes them, because
+      !!   the sub-embryo keeps its own velocity (lipad_util_generate_collision_system)
       !!
       !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
       implicit none
@@ -448,6 +470,7 @@ contains
       call symba_util_register_ledger_entries_system(self, param)
       if (.not. param%lenergy) return
       if ((self%lipad_param%gas_density0 > 0.0_DP) .and. self%lipad_param%lgas_drag) id = self%register_ledger("gas_drag")
+      if ((self%lipad_param%gas_density0 > 0.0_DP) .and. self%lipad_param%ltype1) id = self%register_ledger("type1")
       if (self%lipad_param%ldust_discard) id = self%register_ledger("dust_discard")
       if (self%lipad_param%lcollisional_damping) id = self%register_ledger("collisional_damping")
       if (self%lipad_param%lviscous_stirring) id = self%register_ledger("viscous_stirring")
@@ -457,6 +480,7 @@ contains
       if (self%lipad_param%GMEMBRYO > param%GMTINY) id = self%register_ledger("subembryo_encounters")
       if (self%lipad_param%lmigration .and. (self%lipad_param%GMEMBRYO > param%GMTINY)) &
          id = self%register_ledger("subembryo_migration")
+      if (self%lipad_param%GMEMBRYO > param%GMTINY) id = self%register_ledger("subembryo_accretion")
 
       return
    end subroutine lipad_util_register_ledger_entries_system
@@ -1360,6 +1384,108 @@ contains
 
       return
    end subroutine lipad_util_setup_initialize_system
+
+   module subroutine lipad_util_generate_collision_system(self, param, t)
+      !! author: David A. Minton
+      !!
+      !! Resolves one collision found by the N-body integrator. A collision involving a tracer is always a merger, whatever
+      !! the collision model of the run: the tracer's planetesimals are absorbed by the larger body. Collisions between
+      !! embryos and sub-embryos follow the collision model (merge, bounce, or Fraggle).
+      !!
+      !! As in LIPAD, a sub-embryo that accretes a tracer keeps its own velocity: the tracer's momentum is not transferred,
+      !! just as the tracers do not pull on sub-embryos (lipad_kick_encounter_pair_gm). This is done by giving the tracer the
+      !! sub-embryo's velocity before the merger, which then conserves momentum. The energy and angular momentum this takes
+      !! from the system are booked in the ledger entry "subembryo_accretion", not with the collisions. A full embryo that
+      !! accretes a tracer conserves momentum.
+      !!
+      !! The merged body keeps the migration history (lipad_migrate_system) of the more massive impactor, as the target
+      !! keeps its own in LIPAD.
+      !!
+      !! Adapted from Hal Levison's LIPAD routine discard_mass_merge5_mtiny_nogen (swift_lipadBC.f), with these differences:
+      !!
+      !! - the merged body is placed at the center of mass of the pair, not at the target's position;
+      !! - LIPAD's optional fragmentation of embryos by tracer impacts (its lemfrag input) is not implemented, so a tracer 
+      !!   is always accreted whole, as in LIPAD with that option off.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Time of the collision
+      ! Internals
+      integer(I4B) :: j, itr, isub, ibig, inew, id
+      real(DP) :: E0
+      real(DP), dimension(NDIM) :: xcom, vcom
+      real(DP), dimension(NDIM,2) :: mxc, vcc
+      real(DP), dimension(:,:), allocatable :: dv
+      logical, dimension(:), allocatable :: lkicked
+      logical :: ltracer
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         associate(impactors => self%collider%impactors, idx => self%collider%impactors%id)
+            ltracer = any(pl%Gmass(idx(:)) < param%GMTINY)
+            if (.not. ltracer) then
+               call self%collider%generate(self, param, t)
+            else
+               ! A tracer and a sub-embryo, each without a collisional family: the tracer takes the sub-embryo's velocity
+               if (impactors%ncoll == 2) then
+                  if (pl%Gmass(idx(1)) < param%GMTINY) then
+                     itr = 1
+                  else
+                     itr = 2
+                  end if
+                  isub = 3 - itr
+                  if ((pl%Gmass(idx(isub)) >= param%GMTINY) .and. (pl%Gmass(idx(isub)) < self%lipad_param%GMEMBRYO)) then
+                     allocate(dv(NDIM, pl%nbody), source=0.0_DP)
+                     allocate(lkicked(pl%nbody), source=.false.)
+                     dv(:, idx(itr)) = pl%vh(:, idx(isub)) - pl%vh(:, idx(itr))
+                     lkicked(idx(itr)) = .true.
+                     id = self%get_ledger_id("subembryo_accretion")
+                     E0 = 0.0_DP
+                     if (id > 0) E0 = self%ledger(id)%E
+                     call self%apply_kicks(param, dv, lkicked, "subembryo_accretion")
+                     ! collision_resolve_plpl books the whole change in energy over the collisions to E_collisions; this 
+                     ! part belongs to the ledger instead
+                     if (id > 0) self%E_collisions = self%E_collisions - (self%ledger(id)%E - E0)
+
+                     ! The kick moved the barycenter, so refresh both velocities and the orbital angular momentum of the pair
+                     do j = 1, 2
+                        impactors%vb(:, j) = pl%vb(:, idx(j))
+                     end do
+                     xcom(:) = (impactors%mass(1) * impactors%rb(:, 1) + impactors%mass(2) * impactors%rb(:, 2)) &
+                             / sum(impactors%mass(1:2))
+                     vcom(:) = (impactors%mass(1) * impactors%vb(:, 1) + impactors%mass(2) * impactors%vb(:, 2)) &
+                             / sum(impactors%mass(1:2))
+                     do j = 1, 2
+                        mxc(:, j) = impactors%mass(j) * (impactors%rb(:, j) - xcom(:))
+                        vcc(:, j) = impactors%vb(:, j) - vcom(:)
+                        impactors%L_orbit(:, j) = mxc(:, j) .cross. vcc(:, j)
+                     end do
+                  end if
+               end if
+               call self%collider%merge(self, param, t)
+            end if
+
+            ! The merged body keeps the migration history of the more massive impactor
+            if ((self%collider%status == MERGED) .and. (self%pl_adds%nbody > 0) .and. (lipad_nmigr_state > 0)) then
+               select type(adds => self%pl_adds)
+               class is (lipad_pl)
+                  ibig = idx(maxloc(pl%Gmass(idx(:)), dim=1))
+                  inew = adds%nbody
+                  adds%migr_count(inew) = pl%migr_count(ibig)
+                  adds%migr_accel(inew) = pl%migr_accel(ibig)
+                  if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, inew) = pl%migr_dadt(:, ibig)
+               end select
+            end if
+         end associate
+      end select
+
+      return
+   end subroutine lipad_util_generate_collision_system
+
 
    module subroutine lipad_util_apply_kicks_system(self, param, dv, lkicked, ledger_name)
       !! author: David A. Minton

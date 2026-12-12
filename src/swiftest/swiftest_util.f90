@@ -4364,6 +4364,26 @@ contains
    end subroutine swiftest_util_book_ledger_system
 
 
+   module subroutine swiftest_util_generate_collision_system(self, param, t)
+      !! author: David A. Minton
+      !!
+      !! Resolves the collision whose impactors the collider holds, by the collision model of the run (merge, bounce, or
+      !! Fraggle). Called by collision_resolve_plpl after the impactors are consolidated.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the collision
+
+      call self%collider%generate(self, param, t)
+
+      return
+   end subroutine swiftest_util_generate_collision_system
+
+
    pure module subroutine swiftest_util_get_ledger_totals_system(self, E, L, GM)
       !! author: David A. Minton
       !!

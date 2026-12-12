@@ -1797,6 +1797,8 @@ class Simulation:
             - ``gas_density0`` (zero for no gas), ``gas_density_index``, ``gas_scale_height0``, ``gas_flare``,
               ``gas_r_ref``, ``gas_rin``, ``gas_rout``, ``gas_tdecay``, ``gas_t_shutoff``, ``gas_dt_shutoff``,
               ``gas_gamma``, ``gas_drag``: the gas disk
+            - ``type1`` (default off), ``type1_ca``, ``type1_ce``, ``type1_edge_width``, ``type1_ca_edge``,
+              ``type1_gmmin``, ``type1_gmmax``, ``type1_rhill_off``: Type I migration and damping by the gas disk
             - ``drag_ts_split``, ``drag_ts_terminal``: stopping-time thresholds of the three drag regimes
             - ``dust``: ``"DYNAMIC"`` to follow dust tracers, ``"DISCARD"`` to remove them as LIPAD does
             - ``migration``, ``migration_dt``, ``migration_nhill``, ``migration_navg``: planetesimal-driven migration of

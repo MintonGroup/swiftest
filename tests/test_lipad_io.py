@@ -123,7 +123,12 @@ def test_planetesimal_sizes_and_keys(lipad_sim):
 
     out = simdir / "data.swiftest"
     states = _read(out / "pl_states.arrows")
-    assert states.column_names[-2:] == ["mass_ps", "radius_ps"]
+    # The planetesimal size follows the standard columns, then the migration state of sub-embryos (migration is on by
+    # default): its count, acceleration, and history of LIPAD_MIGRATION_NAVG rates
+    cols = states.column_names
+    k = cols.index("mass_ps")
+    assert cols[k : k + 4] == ["mass_ps", "radius_ps", "migr_count", "migr_accel"]
+    assert cols[k + 4 :] == [f"migr_dadt_{n}" for n in range(1, 16)]
     bodies = _read(out / "bodies.arrows")
     names = dict(zip(bodies["id"].to_pylist(), bodies["name"].to_pylist(), strict=True))
     first = states.slice(0, _read(out / "frames.arrows")["npl"][0].as_py())

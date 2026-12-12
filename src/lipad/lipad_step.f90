@@ -78,6 +78,7 @@ contains
       !!
       !! - aerodynamic gas drag on bodies whose stopping time is long compared to the statistical step 
       !!   (lipad_gas_drag_system); shorter stopping times are handled in the N-body drift (lipad_gas_drift_pl)
+      !! - Type I migration and eccentricity and inclination damping by the gas disk (lipad_gas_type1_system)
       !!
       !! It then brings the derived state up to date: body classes (which change after collisions or discards in the N-body
       !! step), the orbital elements of tracers, and the disk field. The closing half step of one block and the opening half
@@ -97,7 +98,7 @@ contains
       !! Last, sub-embryos migrate under the statistical encounters of their planetesimal neighbors
       !! (lipad_migrate_system); the migration rates are evaluated every LIPAD_MIGRATION_DT, and after any promotion.
       !!
-      !! Not yet included: Type I migration and damping by the gas disk, and the self-gravity of the tracer disk.
+      !! Not yet included: the self-gravity of the tracer disk.
       !!
       !! Energy bookkeeping: the system energy counts only the pairs that interact (swiftest_util_pair_interacts, with
       !! GMfull = GMEMBRYO), so any operator that changes which pairs interact, or that changes velocities or masses,
@@ -120,6 +121,7 @@ contains
       self%lpromoted = .false.
       call self%promote(param)
       call self%gas_drag(param, t, dt)
+      call self%type1(param, t, dt)
 
       select type(pl => self%pl)
       class is (lipad_pl)

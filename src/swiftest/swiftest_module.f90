@@ -758,6 +758,9 @@ module swiftest
          !! Records the acceleration of a ledger process and restores the total acceleration
       procedure :: book_ledger_kick        => swiftest_util_book_ledger_kick_system
          !! Books the work and torque of each recorded ledger acceleration over one velocity kick
+      procedure :: generate_collision      => swiftest_util_generate_collision_system
+         !! Resolves one consolidated collision with the collision model. Extended integrators override it to treat some
+         !! collisions their own way
 #ifdef COARRAY
       procedure :: coarray_collect         => swiftest_coarray_collect_system                      
          !! Collects all the test particles from other images into the image #1 test particle system
@@ -2238,6 +2241,16 @@ module swiftest
          real(DP),                  optional, intent(in)    :: dGM
             !! Change in nbody_system G*mass
       end subroutine swiftest_util_book_ledger_system
+
+      module subroutine swiftest_util_generate_collision_system(self, param, t)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the collision
+      end subroutine swiftest_util_generate_collision_system
 
       pure module subroutine swiftest_util_get_ledger_totals_system(self, E, L, GM)
          implicit none

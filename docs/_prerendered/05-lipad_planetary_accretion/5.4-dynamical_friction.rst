@@ -244,9 +244,9 @@ Every planetesimal is an N-body particle with its physical radius. The few that 
  .. code-block:: none
 
     After 300 years (rms e / rms i):
-      Swiftest symba                       heavy 3.87e-03 / 2.34e-03   swarm 5.47e-03 / 2.48e-03
+      Swiftest symba                       heavy 3.96e-03 / 2.59e-03   swarm 5.35e-03 / 2.42e-03
       LIPAD, heavy bodies as tracers       heavy 3.89e-03 / 3.14e-03   swarm 6.07e-03 / 3.03e-03
-      LIPAD, heavy bodies as sub-embryos   heavy 4.08e-03 / 2.74e-03   swarm 4.81e-03 / 2.47e-03
+      LIPAD, heavy bodies as sub-embryos   heavy 4.28e-03 / 3.16e-03   swarm 6.21e-03 / 3.17e-03
       LIPAD, tracers, no friction          heavy 6.32e-03 / 4.79e-03   swarm 6.11e-03 / 3.10e-03
 
 
@@ -298,7 +298,7 @@ direct run.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (2 minutes 31.448 seconds)
+   **Total running time of the script:** (4 minutes 45.579 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.4-dynamical_friction.py:

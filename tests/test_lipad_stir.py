@@ -52,7 +52,6 @@ def cold_ring(tmp_path: Path) -> Path:
         nstat_ratio=4,
         density_ps=M_PS / (4 / 3 * np.pi * S_PS**3),
         radius_frag_min=S_PS / 10,
-        radius_ps_max=S_PS * 10,
         collisional_damping=False,
         viscous_stirring=True,
         dynamical_friction=False,
