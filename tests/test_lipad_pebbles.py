@@ -1,0 +1,195 @@
+"""
+Copyright 2026 - The Minton Group at Purdue University.
+
+This file is part of Swiftest.
+Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+Pebbles in the SyMBA-LIPAD integrator (LIPAD's short stopping times, LIPAD_SHORT_TSTOP): size bins whose planetesimals
+move with the gas exert no dynamical friction, since they return to the gas flow faster than an encounter lasts; and
+a run with pebbles, planetesimals and every statistical process closes its energy budget, and does not depend on the
+number of threads or on a restart.
+"""
+
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pa = pytest.importorskip("pyarrow")
+
+from test_lipad_collide import _ledger, _run  # noqa: E402
+from test_lipad_io import _patch, _read  # noqa: E402
+
+import swiftest  # noqa: E402
+
+AU_CM = 1.495978707e13
+MSUN_G = 1.98847e33
+RHO = 3.0  # g/cm^3
+RHO_G0 = 1.4e-9 * 1.6832e6  # Hayashi midplane gas density at 1 AU, in Msun / AU^3
+S_PEB = 2e-12  # 30 cm pebbles: Omega t_s ~ 0.1 at 1 AU in the Hayashi nebula
+GMTINY_MASS = 2e-9  # tracer / sub-embryo boundary, in solar masses
+GAS_KEYS = {
+    "LIPAD_GAS_DENSITY0": repr(RHO_G0),
+    "LIPAD_DENSITY_PS": repr(RHO * 1.6832e6),
+    # Pebbles must be above the smallest fragment size, or they are dust and take no part in the disk field
+    "LIPAD_RADIUS_FRAG_MIN": "1e-14",
+    "LIPAD_RADIUS_DUST": "1e-15",
+}
+
+
+def _radius(m: float) -> float:
+    return (m * MSUN_G / (4 / 3 * np.pi * RHO)) ** (1 / 3) / AU_CM
+
+
+def _orbits(rng: np.random.Generator, n: int, rms: float) -> dict[str, np.ndarray]:
+    s = rms / np.sqrt(2)
+    return {
+        "a": rng.uniform(0.95, 1.05, n),
+        "e": rng.rayleigh(s, n),
+        "inc": np.rad2deg(rng.rayleigh(s / 2, n)),
+        "capom": rng.uniform(0, 360, n),
+        "omega": rng.uniform(0, 360, n),
+        "capm": rng.uniform(0, 360, n),
+    }
+
+
+def _new_sim(simdir: Path, tstop: float) -> swiftest.Simulation:
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="lipad",
+        tstop=tstop,
+        dt=0.01,
+        istep_out=100,
+        dump_cadence=1,
+        compute_conservation_values=True,
+        gmtiny=4 * np.pi**2 * GMTINY_MASS,
+        general_relativity=False,
+        collision_model="merge",
+        seed=[11, 12],
+    )
+    sim.clean()
+    sim.add_solar_system_body("Sun")
+    return sim
+
+
+def _add_tracers(sim, rng, n, mass, radius_ps, rms, prefix):
+    orb = _orbits(rng, n, rms)
+    sim.add_body(
+        name=[f"{prefix}{k}" for k in range(n)],
+        **orb,
+        mass=np.full(n, mass),
+        radius=np.full(n, _radius(mass)),
+        radius_ps=np.full(n, radius_ps),
+    )
+
+
+@pytest.fixture
+def pebble_swarm(tmp_path: Path) -> Path:
+    """One sub-embryo of 1e-8 solar masses, with eccentricity 0.02, among 300 tracers of 30 cm pebbles (Omega t_s ~ 0.1)
+    in the Hayashi nebula at 0.95-1.05 AU. Dynamical friction and gas drag are the only statistical processes.
+    """
+    rng = np.random.default_rng(5)
+    sim = _new_sim(tmp_path / "sim", 20.0)
+    sim.add_body(
+        name=["S"], a=[1.0], e=[0.02], inc=[0.5], capom=[0.0], omega=[0.0], capm=[0.0], mass=[1e-8], radius=[_radius(1e-8)]
+    )
+    _add_tracers(sim, rng, 300, 1e-9, S_PEB, 1e-3, "P")
+    sim.save()
+    _patch(
+        sim.simdir / "param.in",
+        {
+            **GAS_KEYS,
+            "LIPAD_COLLISIONAL_DAMPING": "F",
+            "LIPAD_FRAGMENTATION": "F",
+            "LIPAD_VISCOUS_STIRRING": "F",
+            "LIPAD_MIGRATION": "F",
+            "LIPAD_GMEMBRYO": repr(float(sim.GU * 1e-6)),
+            "LIPAD_RMIN_DISK": "0.5",
+            "LIPAD_RMAX_DISK": "2.0",
+        },
+    )
+    return sim.simdir
+
+
+def _mixed_disk(simdir: Path) -> Path:
+    """200 tracers of 30 cm pebbles and 200 tracers of 10 km planetesimals at 0.95-1.05 AU in the Hayashi nebula, with
+    collisional damping, fragmentation, viscous stirring and dynamical friction, and LIPAD_SHORT_TSTOP on.
+    """
+    rng = np.random.default_rng(6)
+    sim = _new_sim(simdir, 6.0)
+    _add_tracers(sim, rng, 200, 1e-9, S_PEB, 1e-3, "P")
+    _add_tracers(sim, rng, 200, 1e-9, 1e4 * 1e2 / AU_CM, 3e-3, "T")
+    sim.save()
+    _patch(
+        sim.simdir / "param.in",
+        {
+            **GAS_KEYS,
+            "LIPAD_SHORT_TSTOP": "T",
+            "LIPAD_MIGRATION": "F",
+            "LIPAD_GMEMBRYO": repr(float(sim.GU * 1e-6)),
+            "LIPAD_RMIN_DISK": "0.5",
+            "LIPAD_RMAX_DISK": "2.0",
+        },
+    )
+    return sim.simdir
+
+
+@pytest.fixture
+def mixed_disk(tmp_path: Path) -> Path:
+    return _mixed_disk(tmp_path / "sim")
+
+
+def test_coupled_pebbles_exert_no_friction(pebble_swarm, tmp_path):
+    """Without LIPAD_SHORT_TSTOP the pebbles cool the sub-embryo by dynamical friction. With it, their size bin moves with
+    the gas, and since an encounter lasts at least 1 / Omega, longer than their stopping time, they exert none (LIPAD's
+    DFCUT test).
+    """
+    coupled = tmp_path / "coupled"
+    shutil.copytree(pebble_swarm, coupled)
+    _patch(coupled / "param.in", {"LIPAD_SHORT_TSTOP": "T"})
+    for simdir in (pebble_swarm, coupled):
+        run = _run(simdir, "param.in")
+        assert run.returncode == 0, run.stdout + run.stderr
+    e_free, _ = _ledger(pebble_swarm / "data.swiftest", "dynamical_friction")
+    assert e_free[-1] < 0
+    names = _read(coupled / "data.swiftest" / "ledger.arrows")["name"].to_pylist()
+    if "dynamical_friction" in names:
+        e_coupled, _ = _ledger(coupled / "data.swiftest", "dynamical_friction")
+        assert np.all(e_coupled == 0.0)
+
+
+def _energy_closure(out: Path) -> float:
+    """Largest departure of the energy from its ledger, relative to the initial energy."""
+    cons = _read(out / "conservation.arrows").to_pydict()
+    te = np.array(cons["TE"]) - np.array(cons["E_collisions"]) - np.array(cons["E_untracked"])
+    ledger = _read(out / "ledger.arrows").to_pydict()
+    names = sorted(set(ledger["name"]))
+    booked = sum(np.array([ledger["E"][i] for i, n in enumerate(ledger["name"]) if n == name]) for name in names)
+    return float(np.max(np.abs(te - te[0] - booked)) / abs(te[0]))
+
+
+def test_mixed_disk_budget_threads_and_restart(mixed_disk, tmp_path):
+    """With pebbles and planetesimals together and every statistical process on, the energy budget closes, one thread
+    and four give the same run, and a run restarted from a dump continues exactly as if it had not stopped.
+    """
+    four = tmp_path / "four"
+    split = tmp_path / "split"
+    shutil.copytree(mixed_disk, four)
+    shutil.copytree(mixed_disk, split)
+    run = _run(mixed_disk, "param.in", threads=1)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _run(four, "param.in", threads=4).returncode == 0
+    _patch(split / "param.in", {"TSTOP": "3.0"})
+    assert _run(split, "param.in").returncode == 0
+    _patch(split / "param.restart.in", {"TSTOP": "6.0"})
+    run = _run(split, "param.restart.in")
+    assert run.returncode == 0, run.stdout + run.stderr
+
+    out = mixed_disk / "data.swiftest"
+    assert _energy_closure(out) < 1e-10
+    for name in ("pl_states.arrows", "ledger.arrows"):
+        ref = _read(out / name)
+        assert _read(four / "data.swiftest" / name).equals(ref)
+        assert _read(split / "data.swiftest" / name).equals(ref)

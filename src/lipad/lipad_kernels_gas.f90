@@ -248,6 +248,50 @@ contains
    end function lipad_kernel_gas_velocity
 
 
+   elemental module subroutine lipad_kernel_gas_drift_velocity(vk, rcyl, eta, tstop, vphi, vr)
+      !! author: David A. Minton
+      !!
+      !! Steady drift of a solid body through the nebular gas: the azimuthal and radial velocities of a body with stopping
+      !! time t_s in gas that orbits at \( v_K (1 - \eta) \),
+      !!
+      !! \[ v_\phi = v_K \left(1 - \frac{\eta}{1 + \tau_s^2}\right), \qquad
+      !!    v_r = -\frac{2 \eta v_K \tau_s}{1 + \tau_s^2}, \qquad \tau_s = \Omega t_s, \]
+      !!
+      !! the first-order solution of Adachi et al. (1976) and Weidenschilling (1977) without the gas's own radial motion.
+      !! Tightly coupled bodies move with the gas; loosely coupled ones stay on circular Keplerian orbits.
+      !!
+      !! Adapted from Hal Levison's LIPAD routine bondi_getAll_1 (Levison, Duncan & Thommes 2012; swift_lipadBC.f), which
+      !! takes v_K at the body's distance from the central body and Omega = v_K / r_cyl, as here.
+      !!
+      !! References:
+      !!
+      !!    Weidenschilling, S. J., 1977. Aerodynamics of solid bodies in the solar nebula. MNRAS 180, 57-70.
+      implicit none
+      ! Arguments
+      real(DP), intent(in)  :: vk
+         !! Keplerian speed at the body's distance from the central body
+      real(DP), intent(in)  :: rcyl
+         !! Distance from the z axis
+      real(DP), intent(in)  :: eta
+         !! Pressure-support parameter of the gas
+      real(DP), intent(in)  :: tstop
+         !! Stopping time
+      real(DP), intent(out) :: vphi
+         !! Azimuthal velocity of the drift
+      real(DP), intent(out) :: vr
+         !! Radial velocity of the drift (negative inward)
+      ! Internals
+      real(DP) :: taus, trat
+
+      taus = vk / rcyl * tstop
+      trat = 1.0_DP / (1.0_DP + taus**2)
+      vphi = vk * (1.0_DP - eta * trat)
+      vr = -2 * eta * vk * taus * trat
+
+      return
+   end subroutine lipad_kernel_gas_drift_velocity
+
+
    elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
                                                             spower, ledge, ta, te, ti)
       !! author: David A. Minton

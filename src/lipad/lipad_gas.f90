@@ -51,7 +51,7 @@ submodule(lipad) s_lipad_gas
    use swiftest
 contains
 
-   pure subroutine gas_local(gas, GMcb, fac, rh, rho_g, cs, mfp, vgas, ok)
+   pure subroutine gas_local(gas, GMcb, fac, rh, rho_g, cs, mfp, vgas, ok, eta_out)
       !! Local state of the gas at a heliocentric position. ok is false outside the gas disk, in a gap, or where it has no
       !! gas.
       !!
@@ -76,11 +76,14 @@ contains
          !! Heliocentric velocity of the gas
       logical,                   intent(out) :: ok
          !! True if there is gas at rh
+      real(DP), optional,        intent(out) :: eta_out
+         !! Pressure-support parameter of the gas at rh
       real(DP) :: rcyl, zs, eta
       integer(I4B) :: k
 
       ok = .false.
       rho_g = 0.0_DP; cs = 0.0_DP; mfp = 0.0_DP; vgas(:) = 0.0_DP
+      if (present(eta_out)) eta_out = 0.0_DP
       rcyl = sqrt(rh(1)**2 + rh(2)**2)
       if ((rcyl < gas%gas_rin) .or. (rcyl > gas%gas_rout) .or. (rcyl <= 0.0_DP)) return
       ! No gas in a gap (LIPAD's gaps_test)
@@ -101,6 +104,7 @@ contains
          eta = eta * minval(lipad_kernel_gas_gap_eta_factor(rcyl, gas%gaps%rout(1:gas%gaps%n), gas%gaps%rrepul(1:gas%gaps%n)))
       end if
       vgas(:) = lipad_kernel_gas_velocity(rh, GMcb, eta)
+      if (present(eta_out)) eta_out = eta
       mfp = gas%gas_mfp_coef / rho_g
       ok = .true.
 
@@ -244,6 +248,143 @@ contains
 
       return
    end subroutine lipad_gas_set_drag_regimes_system
+
+
+   pure module subroutine lipad_gas_flow(lp, GMcb, fac, rh, vh, s, rho_p, tstop, vphi, vr)
+      !! author: David A. Minton
+      !!
+      !! Stopping time of a body at a given position and velocity, and the azimuthal and radial velocity of the steady
+      !! drift of such a body through the gas (lipad_kernel_gas_drift_velocity). The stopping time is that of the drag law
+      !! of lipad_kernel_gas_drag_rate at the body's speed relative to the gas. Where there is no gas, the stopping time is
+      !! LIPAD_TSTOP_NONE and the drift is circular Keplerian motion at the distance from the z axis.
+      !!
+      !! Adapted from Hal Levison's LIPAD routines bondi_getAll_1 and bondi_getVTs_1 (Levison, Duncan & Thommes 2012;
+      !! swift_lipadBC.f).
+      implicit none
+      ! Arguments
+      type(lipad_parameters),    intent(in)  :: lp
+         !! LIPAD parameters, which hold the gas disk model
+      real(DP),                  intent(in)  :: GMcb
+         !! G * mass of the central body
+      real(DP),                  intent(in)  :: fac
+         !! Gas density relative to its initial value
+      real(DP), dimension(NDIM), intent(in)  :: rh, vh
+         !! Heliocentric position and velocity of the body
+      real(DP),                  intent(in)  :: s, rho_p
+         !! Radius and bulk density of the body
+      real(DP),                  intent(out) :: tstop
+         !! Stopping time (LIPAD_TSTOP_NONE where there is no gas)
+      real(DP),                  intent(out) :: vphi, vr
+         !! Azimuthal and radial velocity of the steady drift of such bodies in the gas
+      ! Internals
+      real(DP) :: rcyl, rho_g, cs, mfp, eta, rate
+      real(DP), dimension(NDIM) :: vgas
+      logical :: lgas
+
+      rcyl = hypot(rh(1), rh(2))
+      tstop = LIPAD_TSTOP_NONE
+      vr = 0.0_DP
+      vphi = 0.0_DP
+      if (rcyl <= 0.0_DP) return
+      vphi = sqrt(GMcb / rcyl)
+      if (fac <= 0.0_DP) return
+      call gas_local(lp, GMcb, fac, rh, rho_g, cs, mfp, vgas, lgas, eta)
+      if (.not. lgas) return
+      rate = lipad_kernel_gas_drag_rate(norm2(vh(:) - vgas(:)), rho_g, cs, mfp, s, rho_p, lp%gas_gamma)
+      if (rate <= 1.0_DP / LIPAD_TSTOP_NONE) return
+      tstop = 1.0_DP / rate
+      call lipad_kernel_gas_drift_velocity(sqrt(GMcb / norm2(rh)), rcyl, eta, tstop, vphi, vr)
+
+      return
+   end subroutine lipad_gas_flow
+
+
+   pure module subroutine lipad_gas_bin_flow(lp, GMcb, fac, rcyl, hvel2, vvel2, s, rho_p, vphi, vr)
+      !! author: David A. Minton
+      !!
+      !! Drift velocity through the gas of the planetesimals of a size bin, from their mean square random speeds. The
+      !! random speeds are taken relative to the drift itself, which is not known in advance, so, as LIPAD does, the
+      !! stopping time is first found for a body whose azimuthal velocity is the Keplerian speed plus the horizontal random
+      !! speed, and then again with the drift velocity this gives in place of the Keplerian speed.
+      !!
+      !! Adapted from Hal Levison's LIPAD routine bondi_getLocVc_1 (Levison, Duncan & Thommes 2012; swift_lipadBC.f).
+      implicit none
+      ! Arguments
+      type(lipad_parameters), intent(in)  :: lp
+         !! LIPAD parameters, which hold the gas disk model
+      real(DP),               intent(in)  :: GMcb
+         !! G * mass of the central body
+      real(DP),               intent(in)  :: fac
+         !! Gas density relative to its initial value
+      real(DP),               intent(in)  :: rcyl
+         !! Distance from the central body, in the midplane
+      real(DP),               intent(in)  :: hvel2, vvel2
+         !! Mean square horizontal and vertical random speeds of the size bin
+      real(DP),               intent(in)  :: s, rho_p
+         !! Radius and bulk density of the bin's planetesimals
+      real(DP),               intent(out) :: vphi, vr
+         !! Azimuthal and radial velocity of the steady drift of the bin's planetesimals in the gas
+      ! Internals
+      real(DP) :: vh1, tstop
+      real(DP), dimension(NDIM) :: rh, vh
+
+      rh(:) = [rcyl, 0.0_DP, 0.0_DP]
+      vh1 = sqrt(0.5_DP * hvel2)
+      vh(:) = [vh1, vh1 + sqrt(GMcb / rcyl), sqrt(vvel2)]
+      call lipad_gas_flow(lp, GMcb, fac, rh, vh, s, rho_p, tstop, vphi, vr)
+      vh(2) = vh1 + vphi
+      call lipad_gas_flow(lp, GMcb, fac, rh, vh, s, rho_p, tstop, vphi, vr)
+
+      return
+   end subroutine lipad_gas_bin_flow
+
+
+   module subroutine lipad_gas_stopping_times_system(self, param, t)
+      !! author: David A. Minton
+      !!
+      !! Finds the stopping time of each tracer's planetesimals in the gas at the tracer's current position and velocity
+      !! (lipad_gas_flow), from which the disk field finds the mean Stokes number of each cell. With LIPAD_SHORT_TSTOP off,
+      !! or no gas, every stopping time is LIPAD_TSTOP_NONE, so that no cell moves with the gas.
+      !!
+      !! Adapted from Hal Levison's LIPAD routine bondi_getTstop (Levison, Duncan & Thommes 2012; swift_lipadBC.f), which
+      !! is called at each build of the disk field.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      ! Internals
+      integer(I4B) :: i, npl
+      real(DP) :: fac, GMcb, s, rho_p, vphi, vr
+      logical :: lsize
+      type(lipad_parameters) :: gas
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         pl%tstop(1:npl) = LIPAD_TSTOP_NONE
+         if (.not. self%lipad_param%lshort_tstop) return
+         fac = self%lipad_param%gas_factor(t)
+         if (fac <= 0.0_DP) return
+         gas = self%lipad_param
+         GMcb = self%cb%Gmass
+         !$omp parallel do default(shared) schedule(static) private(i, s, rho_p, lsize, vphi, vr)
+         do i = 1, npl
+            if (pl%status(i) == INACTIVE) cycle
+            if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
+            call body_size(pl, i, s, rho_p, lsize)
+            if (.not. lsize) cycle
+            call lipad_gas_flow(gas, GMcb, fac, pl%rh(:, i), pl%vh(:, i), s, rho_p, pl%tstop(i), vphi, vr)
+         end do
+         !$omp end parallel do
+      end select
+
+      return
+   end subroutine lipad_gas_stopping_times_system
 
 
    module subroutine lipad_gas_drag_system(self, param, t, dt)

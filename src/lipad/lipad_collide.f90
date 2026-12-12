@@ -69,8 +69,12 @@ submodule(lipad) s_lipad_collide
    !! Tracers whose planetesimals reach the tracer's mass are promoted to sub-embryos at the start of the next statistical
    !! step (lipad_util_promote_system).
    !!
-   !! Prototype limitations: the gas-coupled velocities LIPAD uses for bodies with short stopping times are not applied, and
-   !! dust tracers neither collide nor grow (LIPAD's rcmin regime).
+   !! Short stopping times (LIPAD_SHORT_TSTOP): the planetesimals of a size bin whose mean Stokes number is at most
+   !! LIPAD_TAUS_CUT move with the gas (lipad_disk_coupled). The encounter speed with them is the target's speed relative to
+   !! their mean flow, combined with their velocity dispersion about it, and the impactors of a bulk accretion bring the
+   !! drift velocity of their size in the gas (lipad_gas_flow), as in LIPAD's col_disk.
+   !!
+   !! Prototype limitation: dust tracers neither collide nor grow (LIPAD's rcmin regime).
    !!
    !! Test kernel: with LIPAD_COLLISION_KERNEL = PRODUCT, the physical collisions are replaced by the coagulation kernel
    !! \( A_{ij} = \gamma (m_i/m_0)(m_j/m_0) \) of Wetherill (1990), for which the coagulation equation has an analytic
@@ -142,6 +146,7 @@ contains
       real(DP), dimension(:),   allocatable :: sini, dlz, mps, mps_comp
       integer(I4B), dimension(:), allocatable :: tcell
       logical, dimension(:), allocatable :: lkicked, lsize
+      real(DP) :: fac
 
       if (dt <= 0.0_DP) return
       if (.not. (self%lipad_param%lcollisional_damping .or. self%lipad_param%lfragmentation)) return
@@ -156,6 +161,8 @@ contains
          key = self%lipad_param%rng_key
          step_word = self%rng_counter(param, t)
          allocate(dv(NDIM, npl), sini(npl), tcell(npl), lkicked(npl), mps(npl), mps_comp(npl), lsize(npl))
+         fac = 0.0_DP
+         if (self%lipad_param%lshort_tstop) fac = self%lipad_param%gas_factor(t)
 
          ! Sine of the inclination of each tracer, which limits how far from the midplane it can be met
          do concurrent(i = 1:npl)
@@ -164,7 +171,7 @@ contains
 
          !$omp parallel do default(shared) schedule(dynamic) private(i)
          do i = 1, npl
-            call collide_one(self, pl, param, i, dt, key, step_word, sini, dv(:, i), tcell(i), lkicked(i), mps(i), &
+            call collide_one(self, pl, param, i, dt, fac, key, step_word, sini, dv(:, i), tcell(i), lkicked(i), mps(i), &
                              mps_comp(i), lsize(i))
          end do
          !$omp end parallel do
@@ -440,7 +447,7 @@ contains
    end subroutine lipad_collide_product_kernel_system
 
 
-   subroutine collide_one(self, pl, param, i, dt, key, step_word, sini, dv, tcell, lkicked, mps, mps_comp, lsize)
+   subroutine collide_one(self, pl, param, i, dt, fac, key, step_word, sini, dv, tcell, lkicked, mps, mps_comp, lsize)
       !! author: David A. Minton
       !!
       !! Finds and applies the collisions of one tracer with the planetesimals of each size bin no larger than its own,
@@ -458,6 +465,8 @@ contains
          !! Index of the target tracer
       real(DP),                   intent(in)  :: dt
          !! Time interval
+      real(DP),                   intent(in)  :: fac
+         !! Gas density relative to its initial value, for the drift velocities of LIPAD_SHORT_TSTOP (0 if it is off)
       integer(I8B), dimension(2), intent(in)  :: key
          !! Key of the random number generator
       integer(I8B),               intent(in)  :: step_word
@@ -479,7 +488,7 @@ contains
       integer(I8B) :: id_word
       integer(I8B), dimension(4) :: bits, bits2
       real(DP) :: GMcb, rcyl, cphi, sphi, z, vc, vr, vp, vz, vrel, vrel0, s_t, Gm_t, m_t, m_i, rho_t, m_tr, m_imp, Gm_imp, &
-                  fg, sigma, n, p, u, vrel2, q, rimp, qstar
+                  fg, sigma, n, p, u, vrel2, q, rimp, qstar, vflow_phi, vflow_r, tsdum, sgnz
       real(DP), dimension(NDIM) :: v, vimp
       real(DP), dimension(:), allocatable :: prob, wenc
       logical :: ldamp, lfrag, ldust, ldone
@@ -532,9 +541,18 @@ contains
             if (disk%liso(ir, is_t) .and. disk%liso(ir, k)) cycle
             n = lipad_kernel_number_density(disk%n0(ir, k), z, disk%scale_height(ir, k))
             if (n <= 0.0_DP) cycle
-            ! Encounter speed: the target's speed relative to a circular orbit, combined with the velocity dispersion of
-            ! the size bin (rms of the radial, azimuthal and vertical epicyclic speeds)
-            wenc(k) = sqrt(0.625_DP * (disk%e_rms(ir, k) * vc)**2 + 0.5_DP * (sin(disk%inc_rms(ir, k)) * vc)**2 + vrel**2)
+            if (disk%coupled(ir, k)) then
+               ! Planetesimals that move with the gas: the target's speed relative to their mean flow, combined with their
+               ! velocity dispersion about it (LIPAD's col_disk with ltstop)
+               sgnz = sign(1.0_DP, z)
+               wenc(k) = sqrt(disk%vdisp(ir, k)**2 + (vr - disk%vr_mean(ir, k))**2 &
+                              + (vp - vc * (1.0_DP + disk%eta_mean(ir, k)))**2 + (vz - sgnz * disk%vz_mean(ir, k))**2)
+            else
+               ! Encounter speed: the target's speed relative to a circular orbit, combined with the velocity dispersion
+               ! of the size bin (rms of the radial, azimuthal and vertical epicyclic speeds)
+               wenc(k) = sqrt(0.625_DP * (disk%e_rms(ir, k) * vc)**2 + 0.5_DP * (sin(disk%inc_rms(ir, k)) * vc)**2 &
+                              + vrel**2)
+            end if
             Gm_imp = param%GU * (4 * PI / 3) * lp%density_ps * disk%radius_mean(ir, k)**3
             fg = lipad_kernel_focusing_factor(Gm_t, s_t, Gm_imp, disk%radius_mean(ir, k), rcyl, wenc(k), GMcb)
             sigma = lipad_kernel_cross_section_collision(s_t, disk%radius_mean(ir, k), disk%radius2_mean(ir, k), fg, &
@@ -555,10 +573,18 @@ contains
                if (q < QRATIO_BULK) then
                   m_i = prob(k) * m_imp
                   if (ldamp) then
+                     ! The impactors move on circular orbits or, with LIPAD_SHORT_TSTOP, at the drift velocity in the gas
+                     ! of planetesimals of their size moving with the mean flow of the cell (LIPAD's bondi_getVTs_1)
+                     vflow_phi = vc
+                     vflow_r = 0.0_DP
+                     if (lp%lshort_tstop .and. disk%lflow) &
+                        call lipad_gas_flow(lp, GMcb, fac, [rcyl, 0.0_DP, 0.0_DP], &
+                                            [disk%vr_mean(ir, k), vc * (1.0_DP + disk%eta_mean(ir, k)), 0.0_DP], &
+                                            disk%radius_mean(ir, k), lp%density_ps, tsdum, vflow_phi, vflow_r)
                      vr = v(1) * cphi + v(2) * sphi
                      vp = v(2) * cphi - v(1) * sphi
-                     vr = m_t * vr / (m_t + m_i)
-                     vp = (m_t * vp + m_i * vc) / (m_t + m_i)
+                     vr = (m_t * vr + m_i * vflow_r) / (m_t + m_i)
+                     vp = (m_t * vp + m_i * vflow_phi) / (m_t + m_i)
                      v(1:2) = [vr * cphi - vp * sphi, vr * sphi + vp * cphi]
                   end if
                   call lipad_util_kahan_add(mps, mps_comp, m_i)

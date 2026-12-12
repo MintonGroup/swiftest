@@ -476,6 +476,22 @@ module lipad_kernels
             !! Heliocentric velocity of the gas at rh
       end function lipad_kernel_gas_velocity
 
+      elemental module subroutine lipad_kernel_gas_drift_velocity(vk, rcyl, eta, tstop, vphi, vr)
+         implicit none
+         real(DP), intent(in)  :: vk
+            !! Keplerian speed at the body's distance from the central body
+         real(DP), intent(in)  :: rcyl
+            !! Distance from the z axis
+         real(DP), intent(in)  :: eta
+            !! Pressure-support parameter of the gas
+         real(DP), intent(in)  :: tstop
+            !! Stopping time
+         real(DP), intent(out) :: vphi
+            !! Azimuthal velocity of the drift
+         real(DP), intent(out) :: vr
+            !! Radial velocity of the drift (negative inward)
+      end subroutine lipad_kernel_gas_drift_velocity
+
       elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
                                                                spower, ledge, ta, te, ti)
          implicit none

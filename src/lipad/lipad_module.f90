@@ -57,6 +57,8 @@ module lipad
       !! Tracer: represents many planetesimals of one size
    integer(I4B), parameter :: LIPAD_CLASS_DUST       = 4
       !! Dust tracer: planetesimals below the smallest fragment size
+   real(DP),     parameter :: LIPAD_TSTOP_NONE       = 1.0e30_DP
+      !! Stopping time of a body that feels no gas drag (large but finite, so that sums and products of it stay finite)
 
    integer(I4B), parameter :: LIPAD_DRAG_SPLIT       = 0
       !! Gas drag acts in the statistical step: the stopping time is long compared to the statistical step
@@ -214,6 +216,13 @@ module lipad
          !! Bodies whose stopping time is at least this many statistical steps feel drag in the statistical step
       real(DP)     :: drag_ts_terminal     = 0.03_DP
          !! Bodies whose stopping time is less than this many N-body steps move at their terminal velocity
+      logical      :: lshort_tstop         = .false.
+         !! Treat size bins whose planetesimals have short stopping times as moving with the gas: their mean flow is the
+         !! drift velocity of solids in the gas rather than circular Keplerian motion (LIPAD_SHORT_TSTOP; LIPAD's ltstop).
+         !! Only when there is a gas disk
+      real(DP)     :: taus_cut             = 1.0_DP
+         !! Largest mean Stokes number Omega t_s of a size bin treated as moving with the gas (LIPAD_TAUS_CUT; LIPAD's
+         !! tauscut)
       integer(I8B), dimension(2) :: rng_key = -1_I8B
          !! Key of the counter-based random number generator (LIPAD_RNG_KEY). Unless the parameter file gives it, it is
          !! taken from the first two words of SEED when the run starts, and it is written to every parameter file the run
@@ -281,6 +290,9 @@ module lipad
       integer(I4B), dimension(:), allocatable :: drag_regime
          !! How gas drag is integrated for each body (LIPAD_DRAG_SPLIT, LIPAD_DRAG_SUBCYCLE, or LIPAD_DRAG_TERMINAL), set at 
          !! each statistical step from the body's stopping time
+      real(DP),     dimension(:), allocatable :: tstop
+         !! Stopping time of each tracer's planetesimals in the gas at its current position and velocity (LIPAD's tstopg),
+         !! updated before each build of the disk field; huge where there is no gas or LIPAD_SHORT_TSTOP is off
       integer(I4B), dimension(:), allocatable :: migr_count
          !! Number of migration rates of a sub-embryo kept in migr_dadt since its history was last reset (LIPAD's ide and
          !! lde1st). Kept below twice the length of the history
@@ -436,6 +448,23 @@ module lipad
          !! Midplane number density
       integer(I4B), dimension(:,:), allocatable :: ntracer
          !! Number of distinct tracers contributing to each cell (a measure of how well the cell is resolved)
+      real(DP),     dimension(:,:), allocatable :: taus_mean
+         !! Number-weighted mean Stokes number Omega t_s (LIPAD's tausm). Huge unless LIPAD_SHORT_TSTOP is on
+      real(DP),     dimension(:,:), allocatable :: vr_mean
+         !! Number-weighted mean radial velocity (LIPAD's vpom)
+      real(DP),     dimension(:,:), allocatable :: vz_mean
+         !! Number-weighted mean of the vertical velocity times the sign of z, negative for settling (LIPAD's vzm)
+      real(DP),     dimension(:,:), allocatable :: eta_mean
+         !! Number-weighted mean of (v_phi - v_c) / v_c, the fractional departure from circular speed (LIPAD's etam)
+      real(DP),     dimension(:,:), allocatable :: z_mean
+         !! Number-weighted mean of |z| (LIPAD's zm); the scale height of size bins that move with the gas
+      real(DP),     dimension(:,:), allocatable :: vdisp
+         !! One-dimensional velocity dispersion about the mean flow, from the radial and vertical velocities (LIPAD's
+         !! vdisp1d)
+      logical      :: lflow = .false.
+         !! .true. if the mean-flow arrays were filled by the last build
+      real(DP)     :: taus_cut = 1.0_DP
+         !! Largest mean Stokes number of a cell that moves with the gas, as given to the last build
       integer(I4B), dimension(:),   allocatable :: cell_start
          !! Members of cell (ir, is), with cell index c = (is - 1) * nbin_r + ir, are member(cell_start(c):cell_start(c+1)-1)
       integer(I4B), dimension(:),   allocatable :: member
@@ -459,6 +488,8 @@ module lipad
          !! Zeros the accumulated field
       procedure :: build   => lipad_disk_build
          !! Rebuilds the field from the current tracer orbits
+      procedure :: coupled => lipad_disk_coupled
+         !! .true. if the planetesimals of a cell move with the gas (LIPAD_SHORT_TSTOP)
       procedure :: bin_r   => lipad_disk_bin_r
          !! Annulus index of a heliocentric distance (0 if off the grid)
       procedure :: bin_s   => lipad_disk_bin_s
@@ -506,6 +537,8 @@ module lipad
          !! Apply aerodynamic gas drag over a time interval and book its work in the energy ledger
       procedure :: set_drag_regimes => lipad_gas_set_drag_regimes_system
          !! Chooses how gas drag is integrated for each body from its stopping time
+      procedure :: stopping_times   => lipad_gas_stopping_times_system
+         !! Finds the stopping time of each tracer's planetesimals (LIPAD_SHORT_TSTOP)
       procedure :: find_gaps  => lipad_gas_find_gaps_system
          !! Finds the gaps that massive bodies open in the gas disk
       procedure :: type1      => lipad_gas_type1_system
@@ -617,6 +650,52 @@ module lipad
          real(DP),                   intent(in)    :: t
             !! Simulation time
       end subroutine lipad_gas_set_drag_regimes_system
+
+      module subroutine lipad_gas_stopping_times_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_gas_stopping_times_system
+
+      pure module subroutine lipad_gas_flow(lp, GMcb, fac, rh, vh, s, rho_p, tstop, vphi, vr)
+         implicit none
+         type(lipad_parameters),    intent(in)  :: lp
+            !! LIPAD parameters, which hold the gas disk model
+         real(DP),                  intent(in)  :: GMcb
+            !! G * mass of the central body
+         real(DP),                  intent(in)  :: fac
+            !! Gas density relative to its initial value
+         real(DP), dimension(NDIM), intent(in)  :: rh, vh
+            !! Heliocentric position and velocity of the body
+         real(DP),                  intent(in)  :: s, rho_p
+            !! Radius and bulk density of the body
+         real(DP),                  intent(out) :: tstop
+            !! Stopping time (huge where there is no gas)
+         real(DP),                  intent(out) :: vphi, vr
+            !! Azimuthal and radial velocity of the steady drift of such bodies in the gas
+      end subroutine lipad_gas_flow
+
+      pure module subroutine lipad_gas_bin_flow(lp, GMcb, fac, rcyl, hvel2, vvel2, s, rho_p, vphi, vr)
+         implicit none
+         type(lipad_parameters), intent(in)  :: lp
+            !! LIPAD parameters, which hold the gas disk model
+         real(DP),               intent(in)  :: GMcb
+            !! G * mass of the central body
+         real(DP),               intent(in)  :: fac
+            !! Gas density relative to its initial value
+         real(DP),               intent(in)  :: rcyl
+            !! Distance from the central body, in the midplane
+         real(DP),               intent(in)  :: hvel2, vvel2
+            !! Mean square horizontal and vertical random speeds of the size bin
+         real(DP),               intent(in)  :: s, rho_p
+            !! Radius and bulk density of the bin's planetesimals
+         real(DP),               intent(out) :: vphi, vr
+            !! Azimuthal and radial velocity of the steady drift of the bin's planetesimals in the gas
+      end subroutine lipad_gas_bin_flow
 
       module subroutine lipad_gas_drift_pl(self, nbody_system, param, dt)
          implicit none
@@ -1126,13 +1205,27 @@ module lipad
             !! LIPAD disk field object
       end subroutine lipad_disk_reset
 
-      module subroutine lipad_disk_build(self, pl)
+      module subroutine lipad_disk_build(self, pl, GMcb, taus_cut)
          implicit none
-         class(lipad_disk), intent(inout) :: self
+         class(lipad_disk), intent(inout)        :: self
             !! LIPAD disk field object
-         class(lipad_pl),   intent(in)    :: pl
+         class(lipad_pl),   intent(in)           :: pl
             !! LIPAD massive body object, with current orbital elements
+         real(DP),          intent(in), optional :: GMcb
+            !! G * mass of the central body. If present, the mean flow of each cell is also found (LIPAD_SHORT_TSTOP)
+         real(DP),          intent(in), optional :: taus_cut
+            !! Largest mean Stokes number of a cell that moves with the gas (default 1)
       end subroutine lipad_disk_build
+
+      pure module function lipad_disk_coupled(self, ir, is) result(lcoupled)
+         implicit none
+         class(lipad_disk), intent(in) :: self
+            !! LIPAD disk field object
+         integer(I4B),      intent(in) :: ir, is
+            !! Annulus and size-bin indices
+         logical                       :: lcoupled
+            !! .true. if the planetesimals of the cell move with the gas
+      end function lipad_disk_coupled
 
       pure module function lipad_disk_bin_r(self, r) result(ir)
          implicit none

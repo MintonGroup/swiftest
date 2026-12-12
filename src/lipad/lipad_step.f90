@@ -138,7 +138,12 @@ contains
          if (.not. self%lfield_current) then
             call pl%classify(param, self%lipad_param)
             call pl%xv2aei(self%cb)
-            call self%disk%build(pl)
+            if (self%lipad_param%lshort_tstop) then
+               call self%stopping_times(param, t)
+               call self%disk%build(pl, self%cb%Gmass, self%lipad_param%taus_cut)
+            else
+               call self%disk%build(pl)
+            end if
             call self%disk%find_isolation(self%cb%Gmass, self%lipad_param%isolation_ch, self%lipad_param%isolation_nbin)
             self%lfield_current = .true.
          end if

@@ -124,6 +124,17 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         float,
         "Stopping time, in N-body steps, below which bodies move at their terminal velocity (default 0.03)",
     ),
+    "short_tstop": (
+        "LIPAD_SHORT_TSTOP",
+        bool,
+        "Treat size bins whose planetesimals have short stopping times as moving with the gas, at their drift velocity, "
+        "in the collision and friction operators (LIPAD's ltstop; default off; needs a gas disk)",
+    ),
+    "taus_cut": (
+        "LIPAD_TAUS_CUT",
+        float,
+        "Largest mean Stokes number Omega t_s of a size bin that moves with the gas (LIPAD's tauscut; default 1)",
+    ),
     "dust": ("LIPAD_DUST", str, '"DYNAMIC" to follow dust tracers, or "DISCARD" to remove them as LIPAD does'),
     "collision_kernel": (
         "LIPAD_COLLISION_KERNEL",

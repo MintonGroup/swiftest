@@ -118,6 +118,8 @@ contains
       !! | LIPAD_DRAG_TS_SPLIT | Stopping time, in statistical steps, above which drag acts in the statistical step | 10 |
       !! | LIPAD_DRAG_TS_TERMINAL | Stopping time, in N-body steps, below which bodies move at their terminal velocity | 0.03 |
       !! | LIPAD_DUST | DYNAMIC to follow dust tracers, or DISCARD to remove them as LIPAD's production runs do | DYNAMIC |
+      !! | LIPAD_SHORT_TSTOP | Treat size bins whose planetesimals have short stopping times as moving with the gas, at their drift velocity, in the collision and friction operators (LIPAD's ltstop); only with a gas disk | F |
+      !! | LIPAD_TAUS_CUT | Largest mean Stokes number Omega t_s of a size bin that moves with the gas (LIPAD's tauscut) | 1 |
       !! | LIPAD_COLLISION_KERNEL | PHYSICAL for collision rates from the disk field, or PRODUCT for the test kernel of Wetherill (1990), A_ij = gamma (m_i/m0)(m_j/m0) with perfect merging, which replaces collisional damping and fragmentation | PHYSICAL |
       !! | LIPAD_KERNEL_GAMMA, LIPAD_KERNEL_MASS0 | gamma (per unit time) and m0 of the PRODUCT kernel | none |
       !! | LIPAD_RNG_KEY | Two integers separated by a comma, the key of the random number generator; written by the code to restart files | from SEED |
@@ -218,6 +220,8 @@ contains
          case("LIPAD_SELF_GRAVITY_NPHI"); read(val, *, iostat=ios) self%self_gravity_nphi
          case("LIPAD_DRAG_TS_SPLIT");     read(val, *, iostat=ios) self%drag_ts_split
          case("LIPAD_DRAG_TS_TERMINAL");  read(val, *, iostat=ios) self%drag_ts_terminal
+         case("LIPAD_SHORT_TSTOP");       call read_switch(val, self%lshort_tstop, ios)
+         case("LIPAD_TAUS_CUT");          read(val, *, iostat=ios) self%taus_cut
          case("LIPAD_KERNEL_GAMMA");      read(val, *, iostat=ios) self%kernel_gamma
          case("LIPAD_KERNEL_MASS0");      read(val, *, iostat=ios) self%kernel_mass0
          case("LIPAD_COLLISION_KERNEL")
@@ -320,6 +324,10 @@ contains
       end if
       if ((self%emfrag_rhill < 0.0_DP) .or. any(self%emfrag_restitution(:) < 0.0_DP) .or. (self%emfrag_vfrag < 0.0_DP)) then
          write(*,*) "LIPAD_EMFRAG_RHILL, LIPAD_EMFRAG_RESTITUTION_N and _T, and LIPAD_EMFRAG_VFRAG must not be negative"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if (self%taus_cut <= 0.0_DP) then
+         write(*,*) "LIPAD_TAUS_CUT must be positive"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
@@ -858,6 +866,7 @@ contains
 
       allocate(self%lipad_class(n))
       allocate(self%drag_regime(n))
+      allocate(self%tstop(n))
       allocate(self%mass_ps(n))
       allocate(self%mass_ps_comp(n))
       allocate(self%radius_ps(n))
@@ -871,6 +880,7 @@ contains
 
       self%lipad_class(:) = LIPAD_CLASS_UNSET
       self%drag_regime(:) = LIPAD_DRAG_SPLIT
+      self%tstop(:) = LIPAD_TSTOP_NONE
       self%mass_ps(:) = 0.0_DP
       self%mass_ps_comp(:) = 0.0_DP
       self%radius_ps(:) = 0.0_DP
@@ -897,6 +907,7 @@ contains
 
       if (allocated(self%lipad_class)) deallocate(self%lipad_class)
       if (allocated(self%drag_regime)) deallocate(self%drag_regime)
+      if (allocated(self%tstop)) deallocate(self%tstop)
       if (allocated(self%mass_ps)) deallocate(self%mass_ps)
       if (allocated(self%mass_ps_comp)) deallocate(self%mass_ps_comp)
       if (allocated(self%radius_ps)) deallocate(self%radius_ps)
@@ -932,6 +943,7 @@ contains
       class is (lipad_pl)
          call util_append(self%lipad_class, source%lipad_class, lsource_mask=lsource_mask)
          call util_append(self%drag_regime, source%drag_regime, lsource_mask=lsource_mask)
+         call util_append(self%tstop, source%tstop, lsource_mask=lsource_mask)
          call util_append(self%mass_ps, source%mass_ps, lsource_mask=lsource_mask)
          call util_append(self%mass_ps_comp, source%mass_ps_comp, lsource_mask=lsource_mask)
          call util_append(self%radius_ps, source%radius_ps, lsource_mask=lsource_mask)
@@ -971,6 +983,7 @@ contains
          class is (lipad_pl)
             call util_fill(keeps%lipad_class, inserts%lipad_class, lfill_list)
             call util_fill(keeps%drag_regime, inserts%drag_regime, lfill_list)
+            call util_fill(keeps%tstop, inserts%tstop, lfill_list)
             call util_fill(keeps%mass_ps, inserts%mass_ps, lfill_list)
             call util_fill(keeps%mass_ps_comp, inserts%mass_ps_comp, lfill_list)
             call util_fill(keeps%radius_ps, inserts%radius_ps, lfill_list)
@@ -1005,6 +1018,7 @@ contains
 
       call util_resize(self%lipad_class, nnew)
       call util_resize(self%drag_regime, nnew)
+      call util_resize(self%tstop, nnew)
       call util_resize(self%mass_ps, nnew)
       call util_resize(self%mass_ps_comp, nnew)
       call util_resize(self%radius_ps, nnew)
@@ -1082,6 +1096,7 @@ contains
       associate(pl => self, npl => self%nbody)
          call util_sort_rearrange(pl%lipad_class, ind, npl)
          call util_sort_rearrange(pl%drag_regime, ind, npl)
+         call util_sort_rearrange(pl%tstop, ind, npl)
          call util_sort_rearrange(pl%mass_ps, ind, npl)
          call util_sort_rearrange(pl%mass_ps_comp, ind, npl)
          call util_sort_rearrange(pl%radius_ps, ind, npl)
@@ -1206,6 +1221,7 @@ contains
          class is (lipad_pl)
             call util_spill(keeps%lipad_class, discards%lipad_class, lspill_list, ldestructive)
             call util_spill(keeps%drag_regime, discards%drag_regime, lspill_list, ldestructive)
+            call util_spill(keeps%tstop, discards%tstop, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps, discards%mass_ps, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps_comp, discards%mass_ps_comp, lspill_list, ldestructive)
             call util_spill(keeps%radius_ps, discards%radius_ps, lspill_list, ldestructive)
@@ -1518,7 +1534,12 @@ contains
          call self%disk%setup(self%lipad_param)
 
          call pl%xv2aei(self%cb)
-         call self%disk%build(pl)
+         if (self%lipad_param%lshort_tstop) then
+            call self%stopping_times(param, self%t)
+            call self%disk%build(pl, self%cb%Gmass, self%lipad_param%taus_cut)
+         else
+            call self%disk%build(pl)
+         end if
          self%lfield_current = .true.
       class default
          write(*,*) "The SyMBA-LIPAD integrator requires massive bodies of class lipad_pl"
