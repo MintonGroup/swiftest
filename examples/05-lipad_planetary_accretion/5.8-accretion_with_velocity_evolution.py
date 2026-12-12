@@ -115,13 +115,14 @@ with tempfile.TemporaryDirectory() as tmpdir:
     mps_out = data.mass_ps.values
     gm_out = data.Gmass.values
     gmtiny = sim.param["GMTINY"]
+    is_cb = data.particle_type.values == "Central Body"
 
 
 def cumulative(k):
     """Cumulative number of bodies N(>m) in output frame k: a tracer counts the planetesimals it stands for, and a
-    sub-embryo counts one.
+    sub-embryo counts one. The central body is left out.
     """
-    ok = np.isfinite(mass_out[:, k]) & (mass_out[:, k] > 0)
+    ok = np.isfinite(mass_out[:, k]) & (mass_out[:, k] > 0) & ~is_cb
     sub = ok & (gm_out[:, k] >= gmtiny)
     m = np.where(sub, mass_out[:, k], mps_out[:, k])[ok] * MSUN_G
     num = np.where(sub, 1.0, mass_out[:, k] / mps_out[:, k])[ok]
