@@ -18,6 +18,7 @@ import pytest
 
 pa = pytest.importorskip("pyarrow")
 pa_ipc = pytest.importorskip("pyarrow.ipc")
+pc = pytest.importorskip("pyarrow.compute")
 ak = pytest.importorskip("awkward")
 vector = pytest.importorskip("vector")
 
@@ -498,11 +499,16 @@ def test_migrate_upgrade_format_v2(tmp_path: Path):
     assert np.array_equal(cons["frame_id"].to_numpy(), frames["frame_id"].to_numpy())
     for name in ("time", "TE", "PE", "E_untracked", "GMescape", "L_orbit", "L_escape"):
         assert cons[name].equals(v2_frames[name])
-    assert np.all(np.isnan(cons["GMbodies"].to_numpy()))
+    # GMbodies, which format 2 did not record, is rebuilt from the saved state and matches what the full run recorded
+    full_cons_v3 = _read_arrow_table(full_dir / "data.swiftest" / "conservation.arrows")
+    np.testing.assert_allclose(
+        cons["GMbodies"].to_numpy(), full_cons_v3["GMbodies"].to_numpy()[: cons.num_rows], rtol=1e-14, atol=0.0
+    )
 
-    mtime = (data_dir / "frames.arrows").stat().st_mtime_ns
+    mtimes = {name: (data_dir / name).stat().st_mtime_ns for name in ("frames.arrows", "conservation.arrows")}
     assert migrate_main(["--upgrade", "-q", str(part_dir)]) == 0
-    assert (data_dir / "frames.arrows").stat().st_mtime_ns == mtime
+    for name, mtime in mtimes.items():
+        assert (data_dir / name).stat().st_mtime_ns == mtime
 
     with chdir(part_dir):
         driver("symba", "param.restart.in", "QUIET")
@@ -514,6 +520,148 @@ def test_migrate_upgrade_format_v2(tmp_path: Path):
     assert np.array_equal(part_cons["frame_id"].to_numpy(), full_cons["frame_id"].to_numpy())
     for name in ("time", "TE", "E_untracked", "L_orbit"):
         assert part_cons[name].equals(full_cons[name])
+    np.testing.assert_allclose(part_cons["GMbodies"].to_numpy(), full_cons["GMbodies"].to_numpy(), rtol=1e-14, atol=0.0)
+
+
+def test_rebuild_gmbodies_only_when_the_mass_balance_holds(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """
+    ``rebuild_arrow_gmbodies`` leaves GMbodies unrecorded when the rebuilt mass balance drifts past the limit the
+    Fortran mass check enforces, and fills only the unrecorded values once it holds.
+    """
+    from swiftest.migrate import rebuild_arrow_gmbodies, split_arrow_conservation
+
+    _, part_dir = _run_to_format_v2(tmp_path)
+    data_dir = part_dir / "data.swiftest"
+    cons_path = data_dir / "conservation.arrows"
+    split_arrow_conservation(data_dir, verbose=False)
+    cons = _read_arrow_table(cons_path)
+    assert np.all(np.isnan(cons["GMbodies"].to_numpy()))
+
+    # An unbooked loss of mass in the last frame breaks the balance
+    gmescape = cons["GMescape"].to_numpy().copy()
+    gmescape[-1] -= 1e-6
+    tampered = cons.set_column(cons.schema.get_field_index("GMescape"), "GMescape", pa.array(gmescape))
+    with pa.OSFile(str(cons_path), "wb") as sink, pa_ipc.new_stream(sink, tampered.schema) as writer:
+        writer.write_table(tampered)
+    capsys.readouterr()
+    assert rebuild_arrow_gmbodies(data_dir) == []
+    assert "drifts by" in capsys.readouterr().out
+    assert np.all(np.isnan(_read_arrow_table(cons_path)["GMbodies"].to_numpy()))
+
+    # With the balance restored, the unrecorded values are filled and nothing else changes
+    with pa.OSFile(str(cons_path), "wb") as sink, pa_ipc.new_stream(sink, cons.schema) as writer:
+        writer.write_table(cons)
+    assert rebuild_arrow_gmbodies(data_dir, dry_run=True, verbose=False) == [cons_path]
+    assert np.all(np.isnan(_read_arrow_table(cons_path)["GMbodies"].to_numpy()))
+    assert rebuild_arrow_gmbodies(data_dir, verbose=False) == [cons_path]
+    rebuilt = _read_arrow_table(cons_path)
+    gm = rebuilt["GMbodies"].to_numpy()
+    assert np.all(np.isfinite(gm))
+    for name in cons.column_names:
+        if name != "GMbodies":
+            assert rebuilt[name].equals(cons[name])
+
+    # A recorded value that the rebuilt one does not match stops the rebuild
+    gm_partial = np.full(cons.num_rows, np.nan)
+    gm_partial[0] = gm[0] * (1.0 + 1e-6)
+    partial = rebuilt.set_column(rebuilt.schema.get_field_index("GMbodies"), "GMbodies", pa.array(gm_partial))
+    with pa.OSFile(str(cons_path), "wb") as sink, pa_ipc.new_stream(sink, partial.schema) as writer:
+        writer.write_table(partial)
+    assert rebuild_arrow_gmbodies(data_dir, verbose=False) == []  # disagrees with the recorded value
+
+
+def test_restart_skips_ids_named_only_in_collision_records(tmp_path: Path):
+    """
+    A restart numbers new bodies past every id in collision_bodies.arrows, not only past the registered ones. Output
+    migrated from NetCDF registers only bodies seen in an output frame, so a fragment made and lost between frames is
+    named only in a collision record.
+    """
+    simdir = tmp_path / "ids"
+    density = 3000.0 * swiftest.AU2M**3 / swiftest.MSun
+    gu = swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3
+    gmass = [1e-7, 1e-9]
+    radii = [((gm / gu) / (4.0 / 3.0 * np.pi * density)) ** (1.0 / 3.0) for gm in gmass]
+    tstop = 2.0e-3
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="symba",
+        tstop=tstop,
+        dt=tstop / 4.0,
+        istep_out=1,
+        dump_cadence=1,
+        collision_model="fraggle",
+        nfrag_reduction=10.0,
+        minimum_fragment_gmass=0.01 * gmass[1],
+        gmtiny=0.50 * gmass[1],
+        rotation=True,
+        compute_conservation_values=True,
+        verbose=False,
+    )
+    sim.clean()
+    sim.add_solar_system_body("Sun", verbose=False)
+    sim.add_body(
+        name=["Target", "Projectile"],
+        rh=[[1.0, -5.0e-5, 0.0], [1.0, 5.0e-5, 0.0]],
+        vh=[[0.0, 6.280005, 0.0], [0.0, 3.90, 0.0]],
+        Gmass=gmass,
+        radius=radii,
+        rot=[[0.0, 0.0, 1.0e5], [0.0, 0.0, -5.0e5]],
+        Ip=[[0.4, 0.4, 0.4], [0.4, 0.4, 0.4]],
+        verbose=False,
+    )
+    sim.run(verbose=False)
+    sim.close()
+
+    data_dir = simdir / "data.swiftest"
+    colls = _read_arrow_table(data_dir / "collisions.arrows")
+    cbodies = _read_arrow_table(data_dir / "collision_bodies.arrows")
+    assert colls.num_rows >= 1
+    t_coll = colls["time"][0].as_py()
+    n_rows = colls["n_before"][0].as_py() + colls["n_after"][0].as_py()
+    assert colls["before_offset"][0].as_py() == 0
+
+    def shift(table, name, by):
+        field = table.schema.field(name)
+        return table.set_column(table.schema.get_field_index(name), field, pc.add(table[name], by).cast(field.type))
+
+    # Put a copy of the first collision at t = 0, naming ids from 1000 up that no frame or registry entry holds
+    early_cb = cbodies.slice(0, n_rows)
+    early_cb = early_cb.set_column(
+        early_cb.schema.get_field_index("id"),
+        early_cb.schema.field("id"),
+        pa.array(np.arange(1000, 1000 + n_rows), type=pa.int32()),
+    )
+    early = colls.slice(0, 1).set_column(colls.schema.get_field_index("time"), colls.schema.field("time"), pa.array([0.0]))
+    shifted = shift(shift(shift(colls, "collision_id", 1), "before_offset", n_rows), "after_offset", n_rows)
+    shifted_cb = shift(cbodies, "collision_id", 1)
+    for path, table in (
+        (data_dir / "collisions.arrows", pa.concat_tables([early, shifted])),
+        (data_dir / "collision_bodies.arrows", pa.concat_tables([early_cb, shifted_cb])),
+    ):
+        with pa.OSFile(str(path), "wb") as sink, pa_ipc.new_stream(sink, table.schema) as writer:
+            writer.write_table(table)
+
+    # Restart from the last dump before the collision; the collision happens again and makes new fragments
+    dumps = []
+    for param in simdir.glob("param.*.in"):
+        match = next(line for line in param.read_text().splitlines() if line.split()[:1] == ["TSTART"])
+        if float(match.split()[1]) < t_coll:
+            dumps.append((float(match.split()[1]), param))
+    assert dumps
+    restart_param = max(dumps)[1]
+    _patch_param_file(restart_param, {"TSTOP": repr(tstop)})
+    with chdir(simdir):
+        driver("symba", restart_param.name, "QUIET")
+
+    colls = _read_arrow_table(data_dir / "collisions.arrows")
+    cbodies = _read_arrow_table(data_dir / "collision_bodies.arrows")
+    assert colls.num_rows >= 2
+    # Ids 1 and 2 are the target and projectile; every other id in the collision after the restart is new
+    new_ids = [i for i in cbodies.slice(n_rows)["id"].to_pylist() if i > 2]
+    assert new_ids, "the collision after the restart made no new bodies"
+    assert min(new_ids) >= 1000 + n_rows
+    ids = _read_arrow_table(data_dir / "bodies.arrows")["id"].to_numpy()
+    assert len(np.unique(ids)) == len(ids)
 
 
 @pytest.mark.parametrize("regime", ["disruption_headon", "supercatastrophic_headon", "hitandrun_disrupt"])

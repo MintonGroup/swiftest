@@ -238,6 +238,28 @@ def test_pure_arrow_simulation_awkward_vector_and_exports(tmp_path: Path):
         np.testing.assert_allclose(ak.to_numpy(win_store.trajectory("P1").r), ak.to_numpy(traj_p1.r), rtol=1e-15)
 
 
+@pytest.mark.parametrize("integrator", ["symba", "rmvs", "whm", "helio"])
+def test_reopened_run_takes_integrator_from_metadata(tmp_path: Path, integrator: str):
+    """A run reopened without naming an integrator gets it from metadata.json, which holds Fortran's long names."""
+    simdir = tmp_path / integrator
+    with swiftest.Simulation(
+        simdir=simdir,
+        integrator=integrator,
+        init_cond_file_type="ARROW",
+        output_file_type="ARROW",
+        tstop=0.2,
+        dt=0.05,
+        istep_out=2,
+        verbose=False,
+    ) as sim:
+        sim.clean()
+        sim.add_solar_system_body(["Sun", "Earth", "Mars"])
+        sim.run()
+
+    with swiftest.Simulation(simdir=simdir, read_data=True, verbose=False) as reopened:
+        assert reopened.integrator == integrator
+
+
 def test_pure_arrow_fraggle_collision_tree_lineage_and_encounters(tmp_path: Path):
     """
     Pure Arrow SyMBA + Fraggle hit-and-run disruption verifying:
@@ -402,14 +424,10 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
     with SwiftestArrowStore(simdir / "data.swiftest") as store:
         _assert_ranged_reads_match(store)
 
-    # Reopened without naming an integrator, a run takes it from metadata.json, where Fortran writes "RINGMOONS_SyMBA"
-    # for ringmoons-symba
-    meta_path = simdir / "data.swiftest" / "metadata.json"
-    meta = json.loads(meta_path.read_text())
-    meta["integrator"] = "RINGMOONS_SyMBA"
-    meta_path.write_text(json.dumps(meta))
+    # Fortran saves the integrator as "SyMBA-RINGMOONS"; a reopened run must still load as ringmoons, with its ring
     with swiftest.Simulation(simdir=simdir, read_data=True, verbose=False) as reopened:
-        assert reopened.integrator == "ringmoons-symba"
+        assert reopened.integrator == "ringmoons"
+        assert reopened.ring is not None
 
 
 def test_coarray_shard_transparent_merge(tmp_path: Path):
