@@ -1802,6 +1802,8 @@ class Simulation:
             - ``gaps`` (default off), ``gaps_alpha``, ``gaps_repulsive``, ``gaps_edamp``: gaps opened in the gas disk by
               embryos and sub-embryos; with gaps on, ``type1_gmmax`` cannot be set, since the gaps decide which bodies
               are too big for Type I
+            - ``self_gravity`` (default off), ``self_gravity_nphi``: radial self-gravity of the tracer disk by the
+              particle-mesh method on the annuli of the disk field
             - ``drag_ts_split``, ``drag_ts_terminal``: stopping-time thresholds of the three drag regimes
             - ``dust``: ``"DYNAMIC"`` to follow dust tracers, ``"DISCARD"`` to remove them as LIPAD does
             - ``migration``, ``migration_dt``, ``migration_nhill``, ``migration_navg``: planetesimal-driven migration of

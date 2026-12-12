@@ -92,6 +92,16 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         bool,
         "Keep Type I damping, but not migration, in a gap; if off there is no Type I in a gap (default on)",
     ),
+    "self_gravity": (
+        "LIPAD_SELF_GRAVITY",
+        bool,
+        "Radial self-gravity of the tracer disk on tracers and sub-embryos, by the particle-mesh method (default off)",
+    ),
+    "self_gravity_nphi": (
+        "LIPAD_SELF_GRAVITY_NPHI",
+        int,
+        "Cells around a ring in the particle-mesh Green's function; 0 makes them as wide as the annuli are in ln r (default 0)",
+    ),
     "gas_density0": ("LIPAD_GAS_DENSITY0", float, "Midplane gas density at gas_r_ref; zero for no gas disk (default 0)"),
     "gas_density_index": ("LIPAD_GAS_DENSITY_INDEX", float, "Midplane density power-law index (default 2.75)"),
     "gas_scale_height0": ("LIPAD_GAS_SCALE_HEIGHT0", float, "Gas scale height at gas_r_ref (default 0.047 AU)"),
