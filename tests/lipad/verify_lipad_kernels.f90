@@ -417,6 +417,125 @@ program verify_lipad_kernels
       call check((maxgap < 1e-3_DP) .and. (maxeta < 1e-12_DP) .and. (nmis == 0))
    end block
 
+   ! 11. Self-gravity of the tracer disk by the particle-mesh method: LIPAD's pm_kick, replayed with its own fill_mbin_pm,
+   ! getpo_pm and getar_pm on the kernels' grid and Green's function, against the kernels, for random grids and random
+   ! sets of tracers and sub-embryos (some off the grid). Sub-embryos feel the tracers; each tracer feels the tracers and
+   ! sub-embryos, with its own mass moved to each of the two radii of the difference.
+   block
+      interface
+         subroutine ref_pm_set(uin0, du0, n, ucent0, greenin)
+            integer :: n
+            real(8) :: uin0, du0, ucent0(*), greenin(n, n)
+         end subroutine
+         subroutine ref_fill_mbin_pm(sign, mass, u, mbpm, iuml, iumu)
+            integer :: iuml, iumu
+            real(8) :: sign, mass, u, mbpm(*)
+         end subroutine
+         subroutine ref_getpo_pm(u, mbpm, iuml, iumu, potip)
+            integer :: iuml, iumu
+            real(8) :: u, mbpm(*), potip
+         end subroutine
+         subroutine ref_getar_pm(xb, yb, iuml, iumu, mbpm, ar)
+            integer :: iuml, iumu
+            real(8) :: xb, yb, mbpm(*), ar
+         end subroutine
+      end interface
+      integer, parameter :: NREF = 500, NTR = 300, NSUB = 6
+      real(DP), allocatable :: ucent(:), po(:), scl(:), sqrpoi(:), gt(:), green(:, :), mb(:), pot_tr(:), pot_all(:)
+      real(DP) :: mbpm(NREF), xb(NTR + NSUB), yb(NTR + NSUB), gm(NTR + NSUB), ui(NTR + NSUB), ar_k(NTR + NSUB)
+      real(DP) :: ar_l(NTR + NSUB), rmin, rmax, uin, du, rb, phi, po1, po2, pot1, pot2, xl, yl, u, maxdiff, armax
+      integer :: n, nphi, j, iuml, iumu, itrial
+
+      maxdiff = 0
+      do itrial = 1, 40
+         call random_number(x)
+         n = 20 + int(380 * x(1))
+         rmin = 0.3_DP + 0.7_DP * x(2); rmax = 20 + 40 * x(3)
+         uin = log(rmin); du = log(rmax / rmin) / n
+         nphi = max(1, int((0.5_DP + 1.5_DP * x(4)) * TWOPI / du))
+         allocate(ucent(0:n+1), po(n), scl(n), sqrpoi(n), gt(0:n-1), green(n, n), mb(n), pot_tr(n), pot_all(n))
+         call lipad_kernel_pm_grid(uin, du, ucent, po, scl, sqrpoi)
+         call lipad_kernel_pm_green(du, nphi, gt)
+         do j = 1, n
+            do i = 1, n
+               green(i, j) = gt(abs(i - j))
+            end do
+         end do
+         call ref_pm_set(uin, du, n, ucent(1:n), green)
+
+         ! Tracers (1:NTR) and sub-embryos, some just off the grid
+         do j = 1, NTR + NSUB
+            call random_number(x)
+            rb = rmin * (rmax / rmin)**(-0.05_DP + 1.1_DP * x(1))
+            phi = TWOPI * x(2)
+            xb(j) = rb * cos(phi); yb(j) = rb * sin(phi)
+            ui(j) = log(sqrt(xb(j)**2 + yb(j)**2))
+            gm(j) = GMSUN * 1e-9_DP * 10**(2 * x(3))
+            if (j > NTR) gm(j) = gm(j) * 1e3_DP
+         end do
+
+         ! LIPAD (pm_kick)
+         mbpm(:) = 0; iuml = n + 1; iumu = 0
+         do j = 1, NTR
+            call ref_fill_mbin_pm(1.0_DP, gm(j), ui(j), mbpm, iuml, iumu)
+         end do
+         ar_l(:) = 0
+         do j = NTR + 1, NTR + NSUB
+            rb = sqrt(xb(j)**2 + yb(j)**2)
+            if ((rb < po(1)) .or. (rb > po(n))) cycle
+            call ref_getar_pm(xb(j), yb(j), iuml, iumu, mbpm, ar_l(j))
+         end do
+         do j = NTR + 1, NTR + NSUB
+            call ref_fill_mbin_pm(1.0_DP, gm(j), ui(j), mbpm, iuml, iumu)
+         end do
+         do j = 1, NTR
+            rb = sqrt(xb(j)**2 + yb(j)**2)
+            if ((rb < po(1)) .or. (rb > po(n))) cycle
+            call ref_fill_mbin_pm(-1.0_DP, gm(j), ui(j), mbpm, iuml, iumu)
+            xl = xb(j) / PM_DELTAPO; yl = yb(j) / PM_DELTAPO
+            po1 = sqrt(xl**2 + yl**2); u = log(po1)
+            call ref_fill_mbin_pm(1.0_DP, gm(j), u, mbpm, iuml, iumu)
+            call ref_getpo_pm(u, mbpm, iuml, iumu, pot1)
+            call ref_fill_mbin_pm(-1.0_DP, gm(j), u, mbpm, iuml, iumu)
+            xl = xb(j) * PM_DELTAPO; yl = yb(j) * PM_DELTAPO
+            po2 = sqrt(xl**2 + yl**2); u = log(po2)
+            call ref_fill_mbin_pm(1.0_DP, gm(j), u, mbpm, iuml, iumu)
+            call ref_getpo_pm(u, mbpm, iuml, iumu, pot2)
+            call ref_fill_mbin_pm(-1.0_DP, gm(j), u, mbpm, iuml, iumu)
+            ar_l(j) = -(pot2 - pot1) / (po2 - po1)
+            call ref_fill_mbin_pm(1.0_DP, gm(j), ui(j), mbpm, iuml, iumu)
+         end do
+
+         ! Kernels
+         mb(:) = 0
+         do j = 1, NTR
+            call lipad_kernel_pm_deposit(1.0_DP, gm(j), ui(j), uin, du, ucent, scl, mb)
+         end do
+         call lipad_kernel_pm_potential(gt, sqrpoi, mb, pot_tr)
+         ar_k(:) = 0
+         do j = NTR + 1, NTR + NSUB
+            rb = sqrt(xb(j)**2 + yb(j)**2)
+            if ((rb < po(1)) .or. (rb > po(n))) cycle
+            ar_k(j) = lipad_kernel_pm_radial_accel(xb(j), yb(j), 0.0_DP, 0.0_DP, uin, du, ucent, scl, sqrpoi, gt, pot_tr)
+         end do
+         do j = NTR + 1, NTR + NSUB
+            call lipad_kernel_pm_deposit(1.0_DP, gm(j), ui(j), uin, du, ucent, scl, mb)
+         end do
+         call lipad_kernel_pm_potential(gt, sqrpoi, mb, pot_all)
+         do j = 1, NTR
+            rb = sqrt(xb(j)**2 + yb(j)**2)
+            if ((rb < po(1)) .or. (rb > po(n))) cycle
+            ar_k(j) = lipad_kernel_pm_radial_accel(xb(j), yb(j), gm(j), ui(j), uin, du, ucent, scl, sqrpoi, gt, pot_all)
+         end do
+
+         armax = maxval(abs(ar_l))
+         if (armax > 0) maxdiff = max(maxdiff, maxval(abs(ar_k - ar_l)) / armax)
+         deallocate(ucent, po, scl, sqrpoi, gt, green, mb, pot_tr, pot_all)
+      end do
+      write(*,'(a,es10.3)') '11. pm_kick (fill_mbin_pm/getpo_pm/getar_pm): max diff of radial force / max force = ', maxdiff
+      call check(maxdiff < 1e-10_DP)
+   end block
+
    if (nfail > 0) then
       write(*,'(i0,a)') nfail, ' comparison(s) FAILED'
       error stop 1

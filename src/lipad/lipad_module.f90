@@ -198,6 +198,12 @@ module lipad
          !! lgedamp). If false, there is no Type I at all in a gap
       type(lipad_gas_gaps) :: gaps
          !! The gaps in the gas disk now (not a parameter: found at each statistical step and not written to files)
+      logical      :: lself_gravity        = .false.
+         !! Radial self-gravity of the tracer disk, felt by tracers and sub-embryos, by the particle-mesh method 
+         !! (LIPAD_SELF_GRAVITY; LIPAD's lpm)
+      integer(I4B) :: self_gravity_nphi    = 0
+         !! Cells around a ring in the Green's function of the particle-mesh method (LIPAD_SELF_GRAVITY_NPHI); 0 makes the
+         !! cells as wide in azimuth as they are in ln r
       real(DP)     :: drag_ts_split        = 10.0_DP
          !! Bodies whose stopping time is at least this many statistical steps feel drag in the statistical step
       real(DP)     :: drag_ts_terminal     = 0.03_DP
@@ -316,6 +322,35 @@ module lipad
    end type lipad_pl
 
 
+   !> The grid of the particle-mesh (PM) self-gravity of the tracer disk: the annuli of the disk field, evenly spaced in
+   !> u = ln r, and the Green's function of the axisymmetric convolution (lipad_pm.f90)
+   type :: lipad_pm_grid
+      integer(I4B) :: n = 0
+         !! Number of annuli
+      integer(I4B) :: nphi = 0
+         !! Number of cells around a ring in the Green's function
+      real(DP)     :: uin = 0.0_DP
+         !! ln r of the inner edge of the grid
+      real(DP)     :: du = 0.0_DP
+         !! Width of the annuli in ln r
+      real(DP), dimension(:), allocatable :: ucent
+         !! ln r of the annulus centers, indexed 0:n+1 (the two outside the grid extrapolated)
+      real(DP), dimension(:), allocatable :: po
+         !! Radius of the annulus centers
+      real(DP), dimension(:), allocatable :: scale
+         !! Reduced mass of an annulus per unit G * mass in it (Levison, Duncan & Thommes 2012, Equation 23)
+      real(DP), dimension(:), allocatable :: sqrpoi
+         !! 1 / sqrt(po), which turns the reduced potential into the potential
+      real(DP), dimension(:), allocatable :: gt
+         !! Green's function at separations of 0 to n - 1 annuli
+      real(DP), dimension(:), allocatable :: pot_field
+         !! Potential of the tracers alone at the annulus centers, found by the last self-gravity kick, which sets the mean
+         !! flow of dynamical friction on tracers
+      logical      :: lfield = .false.
+         !! .true. once pot_field has been found
+   end type lipad_pm_grid
+
+
    !> The statistical state of the planetesimal disk on a grid of annuli (index ir) and planetesimal sizes (index is).
    !> Each tracer is spread over the annuli its orbit crosses, weighted by the time it spends in each, so the field is
    !> rebuilt from the current tracer orbits alone.
@@ -416,6 +451,8 @@ module lipad
          !! .true. once the warning that a tracer is too light to be promoted has been written
       logical                        :: lpromoted = .false.
          !! .true. if tracers were promoted in the current statistical half step
+      type(lipad_pm_grid)            :: pm
+         !! Grid and Green's function of the particle-mesh self-gravity of the tracer disk (built when first needed)
       integer(I4B)                   :: stat_phase = 0
          !! 0 for the half step that opens a block of N-body steps, 1 for the one that closes it. With the time, it names the
          !! statistical half step in the counter of the random number generator
@@ -450,6 +487,8 @@ module lipad
          !! Decelerates tracers and sub-embryos relative to the planetesimals of smaller sizes around them
       procedure :: migrate => lipad_migrate_system
          !! Planetesimal-driven migration of sub-embryos, from statistical encounters with the planetesimals of the tracers
+      procedure :: self_gravity => lipad_pm_kick_system
+         !! Radial self-gravity of the tracer disk on tracers and sub-embryos, by the particle-mesh method
       procedure :: apply_kicks => lipad_util_apply_kicks_system
          !! Adds velocity changes to bodies and books the change in energy and angular momentum to a ledger entry
       procedure :: generate_collision => lipad_util_generate_collision_system
@@ -744,6 +783,28 @@ module lipad
          class(swiftest_parameters), intent(inout) :: param
             !! Current run configuration parameters
       end subroutine lipad_util_discard_dust_system
+
+      module subroutine lipad_pm_kick_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval over which the kick acts
+      end subroutine lipad_pm_kick_system
+
+      pure module function lipad_pm_field_accel(pm, rcyl) result(ar)
+         implicit none
+         type(lipad_pm_grid), intent(in) :: pm
+            !! Particle-mesh grid, with the potential of the tracers
+         real(DP),            intent(in) :: rcyl
+            !! Cylindrical radius
+         real(DP)                        :: ar
+            !! Radial acceleration (negative inward)
+      end function lipad_pm_field_accel
 
       module subroutine lipad_gas_find_gaps_system(self, param)
          implicit none

@@ -653,4 +653,118 @@ module lipad_kernels
       end function lipad_kernel_migr_hp_radius
    end interface
 
+   ! Particle-mesh self-gravity of the tracer disk (lipad_kernels_pm.f90)
+   real(DP), parameter :: PM_DELTAPO = 1.01_DP
+      !! Ratio of the radii at which the potential is differenced for the radial force of the tracer disk (LIPAD's DELTAPO)
+
+   interface
+      pure module subroutine lipad_kernel_pm_grid(uin, du, ucent, po, scale, sqrpoi)
+         implicit none
+         real(DP),                intent(in)  :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(out) :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         real(DP), dimension(:),  intent(out) :: po, scale, sqrpoi
+            !! Radius of the annulus centers, reduced mass per unit G * mass, and 1 / sqrt(po)
+      end subroutine lipad_kernel_pm_grid
+
+      pure module subroutine lipad_kernel_pm_deposit(sgn, Gm, u, uin, du, ucent, scale, mb)
+         implicit none
+         real(DP),                intent(in)    :: sgn, Gm, u
+            !! Sign, G * mass, and ln r of the body
+         real(DP),                intent(in)    :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(in)    :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         real(DP), dimension(:),  intent(in)    :: scale
+            !! Reduced mass per unit G * mass of each annulus
+         real(DP), dimension(:),  intent(inout) :: mb
+            !! Reduced mass of each annulus
+      end subroutine lipad_kernel_pm_deposit
+
+      pure module subroutine lipad_kernel_pm_potential(gt, sqrpoi, mb, pot)
+         implicit none
+         real(DP), dimension(0:), intent(in)  :: gt
+            !! Green's function at separations of 0 to n - 1 annuli
+         real(DP), dimension(:),  intent(in)  :: sqrpoi
+            !! 1 / sqrt(r) at the annulus centers
+         real(DP), dimension(:),  intent(in)  :: mb
+            !! Reduced mass of each annulus
+         real(DP), dimension(:),  intent(out) :: pot
+            !! Potential at the annulus centers
+      end subroutine lipad_kernel_pm_potential
+
+      pure module function lipad_kernel_pm_radial_accel(x, y, Gm, u0, uin, du, ucent, scale, sqrpoi, gt, pot) result(ar)
+         implicit none
+         real(DP),                intent(in) :: x, y
+            !! Position in the plane
+         real(DP),                intent(in) :: Gm, u0
+            !! G * mass and ln r of the body itself, if it is in pot (else Gm = 0)
+         real(DP),                intent(in) :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(in) :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         real(DP), dimension(:),  intent(in) :: scale, sqrpoi
+            !! Reduced mass per unit G * mass, and 1 / sqrt(r), at the annulus centers
+         real(DP), dimension(0:), intent(in) :: gt
+            !! Green's function at separations of 0 to n - 1 annuli
+         real(DP), dimension(:),  intent(in) :: pot
+            !! Potential at the annulus centers
+         real(DP)                            :: ar
+            !! Radial acceleration (negative inward)
+      end function lipad_kernel_pm_radial_accel
+
+      pure module subroutine lipad_kernel_pm_green(du, nphi, gt)
+         implicit none
+         real(DP),                intent(in)  :: du
+            !! Width of the annuli in u = ln r
+         integer(I4B),            intent(in)  :: nphi
+            !! Number of cells around a ring
+         real(DP), dimension(0:), intent(out) :: gt
+            !! Green's function at separations of 0, 1, 2, ... annuli
+      end subroutine lipad_kernel_pm_green
+
+      pure module subroutine lipad_kernel_pm_weights(u, uin, du, ucent, iul, iuu, fm, lin)
+         implicit none
+         real(DP),                intent(in)  :: u
+            !! ln r of the body
+         real(DP),                intent(in)  :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(in)  :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         integer(I4B),            intent(out) :: iul, iuu
+            !! The two annuli the mass goes to
+         real(DP),                intent(out) :: fm
+            !! Fraction of the mass that goes to iuu
+         logical,                 intent(out) :: lin
+            !! .false. if the body is off the grid
+      end subroutine lipad_kernel_pm_weights
+
+      pure module subroutine lipad_kernel_pm_stencil(u, uin, du, ucent, iu1, delu, lin)
+         implicit none
+         real(DP),                intent(in)  :: u
+            !! ln r of the point
+         real(DP),                intent(in)  :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(in)  :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         integer(I4B),            intent(out) :: iu1
+            !! First annulus of the stencil
+         real(DP),                intent(out) :: delu
+            !! Position between the middle two centers of the stencil, from 0 to 1
+         logical,                 intent(out) :: lin
+            !! .false. if the point is off the grid
+      end subroutine lipad_kernel_pm_stencil
+
+      pure module function lipad_kernel_pm_interp(y, delu) result(p)
+         implicit none
+         real(DP), dimension(0:3), intent(in) :: y
+            !! Values at four consecutive, evenly spaced points
+         real(DP),                 intent(in) :: delu
+            !! Position between the middle two, from 0 to 1
+         real(DP)                             :: p
+            !! Interpolated value
+      end function lipad_kernel_pm_interp
+   end interface
+
 end module lipad_kernels

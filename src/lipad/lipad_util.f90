@@ -105,6 +105,8 @@ contains
       !! | LIPAD_GAPS_ALPHA | Viscosity parameter alpha of the gas disk in the gap-opening criterion (LIPAD's alphagap); required with LIPAD_GAPS | none |
       !! | LIPAD_GAPS_REPULSIVE | Reverse the pressure gradient of the gas just outside each gap, which traps drifting solids (LIPAD's lgrepul) | F |
       !! | LIPAD_GAPS_EDAMP | Keep Type I damping of eccentricity and inclination, but not migration, in a gap (LIPAD's lgedamp) | T |
+      !! | LIPAD_SELF_GRAVITY | Radial self-gravity of the tracer disk on tracers and sub-embryos, by the particle-mesh method on the annuli of the disk field (LIPAD's lpm) | F |
+      !! | LIPAD_SELF_GRAVITY_NPHI | Cells around a ring in the Green's function of the particle-mesh method; 0 makes them as wide in azimuth as the annuli are in ln r | 0 |
       !! | LIPAD_DRAG_TS_SPLIT | Stopping time, in statistical steps, above which drag acts in the statistical step | 10 |
       !! | LIPAD_DRAG_TS_TERMINAL | Stopping time, in N-body steps, below which bodies move at their terminal velocity | 0.03 |
       !! | LIPAD_DUST | DYNAMIC to follow dust tracers, or DISCARD to remove them as LIPAD's production runs do | DYNAMIC |
@@ -191,6 +193,8 @@ contains
          case("LIPAD_GAPS_ALPHA");        read(val, *, iostat=ios) self%gaps_alpha
          case("LIPAD_GAPS_REPULSIVE");    call read_switch(val, self%lgaps_repulsive, ios)
          case("LIPAD_GAPS_EDAMP");        call read_switch(val, self%lgaps_edamp, ios)
+         case("LIPAD_SELF_GRAVITY");      call read_switch(val, self%lself_gravity, ios)
+         case("LIPAD_SELF_GRAVITY_NPHI"); read(val, *, iostat=ios) self%self_gravity_nphi
          case("LIPAD_DRAG_TS_SPLIT");     read(val, *, iostat=ios) self%drag_ts_split
          case("LIPAD_DRAG_TS_TERMINAL");  read(val, *, iostat=ios) self%drag_ts_terminal
          case("LIPAD_KERNEL_GAMMA");      read(val, *, iostat=ios) self%kernel_gamma
@@ -276,6 +280,10 @@ contains
       end if
       if (self%lgaps .and. (self%gaps_alpha <= 0.0_DP)) then
          write(*,*) "LIPAD_GAPS needs a positive LIPAD_GAPS_ALPHA"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if (self%lself_gravity .and. ((self%nbin_r < 2) .or. (self%self_gravity_nphi < 0))) then
+         write(*,*) "LIPAD_SELF_GRAVITY needs LIPAD_NBIN_R of at least 2 and a LIPAD_SELF_GRAVITY_NPHI that is not negative"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%lgaps .and. (self%type1_gmmax < huge(1.0_DP))) then
@@ -492,6 +500,7 @@ contains
       if (self%lipad_param%lcollisional_damping) id = self%register_ledger("collisional_damping")
       if (self%lipad_param%lviscous_stirring) id = self%register_ledger("viscous_stirring")
       if (self%lipad_param%ldynamical_friction) id = self%register_ledger("dynamical_friction")
+      if (self%lipad_param%lself_gravity) id = self%register_ledger("self_gravity")
       if (self%lipad_param%lfragmentation .or. (self%lipad_param%collision_kernel == LIPAD_KERNEL_PRODUCT)) &
          id = self%register_ledger("promotion")
       if (self%lipad_param%GMEMBRYO > param%GMTINY) id = self%register_ledger("subembryo_encounters")

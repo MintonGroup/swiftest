@@ -37,8 +37,11 @@ submodule(lipad) s_lipad_dynfric
    !! the running sum of the decelerations after each bin, which counts the first bins more than once; and it does not
    !! restore the angular momentum that sub-embryos lose.
    !!
-   !! Prototype limitations: the mean flow is circular Keplerian motion about the central body. The radial force of tracer
-   !! self-gravity (LIPAD's particle-mesh term) and the gas-coupled flow of bodies with short stopping times are not
+   !! The mean flow is circular motion about the central body. With LIPAD_SELF_GRAVITY, for friction on a tracer, it is
+   !! circular motion in the potential of the tracer disk as well, \( \sqrt{v_K^2 - a_r r} \), where \( a_r \) is the radial
+   !! force of the tracers (lipad_pm_field_accel), as in LIPAD's col_disk. For friction on a sub-embryo it stays Keplerian;
+   !! LIPAD's smem_dyfric uses the mean azimuthal velocity of each bin, or with its lvkep option the circular velocity in
+   !! the potential of the embryos and sub-embryos. The gas-coupled flow of bodies with short stopping times is not
    !! included.
    use swiftest
    implicit none
@@ -131,7 +134,7 @@ contains
          !! .true. if the body's velocity changed
       ! Internals
       integer(I4B) :: ir, k, khi
-      real(DP) :: GMcb, rcyl, cphi, sphi, vc, omega, Gm_t, s_t, hill, vr, vp, vz, vrel, vz_amp, sini
+      real(DP) :: GMcb, rcyl, cphi, sphi, vc, vmean, omega, Gm_t, s_t, hill, vr, vp, vz, vrel, vz_amp, sini
       real(DP) :: Gm_f, s_f, n, h, sigr, sigz, sigrms, vcor, sigma, bmax, ak, a_h, a_z, fac_h, fac_z, dlz_tot, wsum
       real(DP), dimension(NDIM) :: dvc
       real(DP), dimension(:), allocatable :: ak_all
@@ -167,9 +170,13 @@ contains
       vc = sqrt(GMcb / rcyl)
       omega = vc / rcyl
       hill = (Gm_t / (3 * GMcb))**THIRD
-      ! Velocity relative to the mean flow of the field, circular Keplerian motion
+      ! Velocity relative to the mean flow of the field: circular motion, in the potential of the central body and, for a
+      ! tracer with self-gravity on, of the tracer disk as well (LIPAD's col_disk)
+      vmean = vc
+      if (ltracer .and. self%lipad_param%lself_gravity) &
+         vmean = sqrt(max(vc**2 - lipad_pm_field_accel(self%pm, rcyl) * rcyl, 0.0_DP))
       vr = pl%vh(1, i) * cphi + pl%vh(2, i) * sphi
-      vp = pl%vh(2, i) * cphi - pl%vh(1, i) * sphi - vc
+      vp = pl%vh(2, i) * cphi - pl%vh(1, i) * sphi - vmean
       vz = pl%vh(3, i)
       vrel = sqrt(vr**2 + vp**2 + vz**2)
       if (vrel <= 0.0_DP) return
@@ -204,7 +211,7 @@ contains
             if (ltracer) lhot_h = lhot_h .or. lhot_z
             if (.not. (lhot_h .or. lhot_z)) cycle
 
-            vcor = lipad_kernel_dynfric_speed(vrel, vc, hill, sigr)
+            vcor = lipad_kernel_dynfric_speed(vrel, vmean, hill, sigr)
             sigma = max(vc * hill, sigrms)
             bmax = max(h, vrel / omega)
             ak = lipad_kernel_dynfric_accel(Gm_t, s_t, Gm_f, s_f, n, vrel, vcor, sigma, bmax)
@@ -223,8 +230,8 @@ contains
          vr = vr * fac_h
          vp = vp * fac_h
          vz = vz * fac_z
-         dvc(1) = vr * cphi - (vp + vc) * sphi - pl%vh(1, i)
-         dvc(2) = vr * sphi + (vp + vc) * cphi - pl%vh(2, i)
+         dvc(1) = vr * cphi - (vp + vmean) * sphi - pl%vh(1, i)
+         dvc(2) = vr * sphi + (vp + vmean) * cphi - pl%vh(2, i)
          dvc(3) = vz - pl%vh(3, i)
          dv(:) = dvc(:)
 
