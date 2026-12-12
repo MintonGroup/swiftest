@@ -24,7 +24,8 @@ program test_lipad_nbody
    !! 5. the mean flow of the disk field (LIPAD_SHORT_TSTOP): for tracers that all move at the drift velocity of their size
    !!    in the gas and settle at one speed, the cell's mean Stokes number, radial velocity, settling speed, departure from
    !!    circular speed and |z| are those of the tracers, its velocity dispersion is zero, it moves with the gas, and its
-   !!    scale height is the mean |z|.
+   !!    scale height is the mean |z|. Such tracers are deposited at their distance from the axis, not along their
+   !!    osculating orbits.
    !!
    !! Exits with a nonzero status if any test fails.
    use swiftest
@@ -269,6 +270,15 @@ program test_lipad_nbody
               0.0_DP)
    call check("5. and its scale height is r i_rms / sqrt(2), rel error", &
               abs(disk%scale_height(ir, is) / (disk%r_center(ir) * 1.0e-3_DP / sqrt(2.0_DP)) - 1), 1.0e-12_DP)
+   ! Give the tracers osculating orbits that cross several annuli: tracers that move with the gas stay in the annulus of
+   ! their distance from the axis, while the others are spread along their orbits
+   pl%e(pl%nplm + 1:NPL) = 0.05_DP
+   call disk%build(pl, GM_ISO, 1.0_DP)
+   call check("5. tracers that move with the gas are deposited at their distance from the axis, fraction elsewhere", &
+              1 - disk%number(ir, is) / sum(disk%number(:, is)), 1.0e-14_DP)
+   call disk%build(pl, GM_ISO, 0.5_DP * TS_FLOW * vk)
+   call check("5. the others along their orbits, fraction outside that annulus above 0.1 (mismatches)", &
+              merge(0.0_DP, 1.0_DP, 1 - disk%number(ir, is) / sum(disk%number(:, is)) > 0.1_DP), 0.0_DP)
 
    if (nfail > 0) then
       write(*,'(i0,a)') nfail, " test(s) FAILED"

@@ -216,10 +216,16 @@ contains
       !! |z|, and the one-dimensional velocity dispersion about that mean flow. Cells whose mean Stokes number is at most
       !! taus_cut move with the gas (lipad_disk_coupled): their scale height is the mean |z| of their planetesimals rather
       !! than \( r\, i_{rms} / \sqrt{2} \), and the operators take their mean flow from these moments, as in LIPAD's
-      !! build_disk. LIPAD samples each tracer's position and velocity along one orbit integrated with drag; here each
-      !! tracer contributes its current position and velocity to every cell its orbit crosses, with the same weights as the
-      !! other moments. For bodies that move with the gas, whose orbits cross few annuli, the two agree; the many tracers
-      !! of a cell, at random phases, sample the averages along the orbit.
+      !! build_disk.
+      !!
+      !! A tracer whose own Stokes number is at most taus_cut moves with the gas, and its osculating Kepler orbit (eccentric
+      !! by about 2 eta, since the gas holds it below the circular speed) does not describe its path: all its weight goes
+      !! to the annulus at its current distance from the axis, for every moment. LIPAD samples the positions and velocities
+      !! of such a tracer along one orbit integrated with drag (bondi_drift_one), over which it stays near that distance,
+      !! drifting inward and settling. Its drag-relaxed state is already the current one, since the N-body step integrates
+      !! the drag (lipad_gas_drift_pl), so the current position and velocity stand in for the samples; the many tracers of
+      !! a cell, at random phases, sample the averages along the orbit. Other tracers contribute their current velocity to
+      !! every cell their orbit crosses, with the same weights as the other moments.
       !!
       !! Cost: the deposit is proportional to the number of (tracer, annulus) crossings, and the reset and finalize steps to 
       !! the block of annuli and size bins the tracers reach, so empty parts of the grid cost nothing.
@@ -245,7 +251,7 @@ contains
       integer(I4B), dimension(:), allocatable :: cross_cell, cross_body, next
       real(DP),     dimension(:), allocatable :: cross_frac
       real(DP),     dimension(:,:), allocatable :: sum_vr2, sum_vz2
-      logical      :: lflow
+      logical      :: lflow, lpoint
 
       call self%reset()
       lflow = present(GMcb)
@@ -270,15 +276,6 @@ contains
             if (pl%lipad_class(i) /= LIPAD_CLASS_TRACER) cycle
             if ((pl%a(i) <= 0.0_DP) .or. (pl%e(i) >= 1.0_DP)) cycle ! Unbound orbits are not part of the disk
 
-            ! Range of annuli crossed by the orbit
-            ir_lo = annulus_index(pl%a(i) * (1.0_DP - pl%e(i)))
-            ir_hi = annulus_index(pl%a(i) * (1.0_DP + pl%e(i)))
-            if ((ir_hi < 1) .or. (ir_lo > nr)) cycle
-            ir_lo = max(ir_lo, 1)
-            ir_hi = min(ir_hi, nr)
-            ir_min = min(ir_min, ir_lo)
-            ir_max = max(ir_max, ir_hi)
-
             ! Per-tracer quantities, hoisted out of the annulus loop
             if (pl%mass_ps(i) > 0.0_DP) then
                nps = pl%mass(i) / pl%mass_ps(i)
@@ -290,8 +287,7 @@ contains
             e2 = pl%e(i)**2
             inc2 = pl%inc(i)**2
             is = disk%bin_s(rps)
-            is_min = min(is_min, is)
-            is_max = max(is_max, is)
+            lpoint = .false.
             if (lflow) then
                ! Current velocity in cylindrical coordinates, relative to circular motion where it is
                rcyl = hypot(pl%rh(1, i), pl%rh(2, i))
@@ -309,15 +305,38 @@ contains
                vr2 = vr**2
                vz2 = pl%vh(3, i)**2
                taus = pl%tstop(i) * sqrt(GMcb / pl%a(i)**3)
+               ! A tracer that moves with the gas stays near its distance from the axis: its osculating Kepler orbit, 
+               ! eccentric by about 2 eta for a body held below the circular speed, does not describe its path
+               lpoint = (taus <= self%taus_cut) .and. (rcyl > 0.0_DP)
             end if
+
+            ! Range of annuli crossed by the orbit, or the one annulus of a tracer that moves with the gas
+            if (lpoint) then
+               ir_lo = annulus_index(rcyl)
+               ir_hi = ir_lo
+            else
+               ir_lo = annulus_index(pl%a(i) * (1.0_DP - pl%e(i)))
+               ir_hi = annulus_index(pl%a(i) * (1.0_DP + pl%e(i)))
+            end if
+            if ((ir_hi < 1) .or. (ir_lo > nr)) cycle
+            ir_lo = max(ir_lo, 1)
+            ir_hi = min(ir_hi, nr)
+            ir_min = min(ir_min, ir_lo)
+            ir_max = max(ir_max, ir_hi)
+            is_min = min(is_min, is)
+            is_max = max(is_max, is)
 
             ! The fraction of the orbit in each annulus is a difference of the radial CDF at its edges. Each edge is shared 
             ! by two neighboring annuli, so the CDF is evaluated once per edge
-            cdf_in = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir_lo-1))
+            if (.not. lpoint) cdf_in = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir_lo-1))
             do ir = ir_lo, ir_hi
-               cdf_out = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir))
-               frac = cdf_out - cdf_in
-               cdf_in = cdf_out
+               if (lpoint) then
+                  frac = 1.0_DP
+               else
+                  cdf_out = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir))
+                  frac = cdf_out - cdf_in
+                  cdf_in = cdf_out
+               end if
                if (frac <= 0.0_DP) cycle
                wnum = frac * nps
                wmass = frac * pl%Gmass(i)
