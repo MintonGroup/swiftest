@@ -1799,6 +1799,9 @@ class Simulation:
               ``gas_gamma``, ``gas_drag``: the gas disk
             - ``type1`` (default off), ``type1_ca``, ``type1_ce``, ``type1_edge_width``, ``type1_ca_edge``,
               ``type1_gmmin``, ``type1_gmmax``, ``type1_rhill_off``: Type I migration and damping by the gas disk
+            - ``gaps`` (default off), ``gaps_alpha``, ``gaps_repulsive``, ``gaps_edamp``: gaps opened in the gas disk by
+              embryos and sub-embryos; with gaps on, ``type1_gmmax`` cannot be set, since the gaps decide which bodies
+              are too big for Type I
             - ``drag_ts_split``, ``drag_ts_terminal``: stopping-time thresholds of the three drag regimes
             - ``dust``: ``"DYNAMIC"`` to follow dust tracers, ``"DISCARD"`` to remove them as LIPAD does
             - ``migration``, ``migration_dt``, ``migration_nhill``, ``migration_navg``: planetesimal-driven migration of

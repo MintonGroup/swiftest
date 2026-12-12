@@ -80,6 +80,18 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         float,
         "Type I is off within this many Hill radii of an embryo or sub-embryo (default 0)",
     ),
+    "gaps": ("LIPAD_GAPS", bool, "Let embryos and sub-embryos open gaps in the gas disk (default off)"),
+    "gaps_alpha": ("LIPAD_GAPS_ALPHA", float, "Viscosity parameter alpha used by the gap-opening criterion; required with gaps"),
+    "gaps_repulsive": (
+        "LIPAD_GAPS_REPULSIVE",
+        bool,
+        "Reverse the gas pressure gradient just outside each gap, trapping drifting solids (default off)",
+    ),
+    "gaps_edamp": (
+        "LIPAD_GAPS_EDAMP",
+        bool,
+        "Keep Type I damping, but not migration, in a gap; if off there is no Type I in a gap (default on)",
+    ),
     "gas_density0": ("LIPAD_GAS_DENSITY0", float, "Midplane gas density at gas_r_ref; zero for no gas disk (default 0)"),
     "gas_density_index": ("LIPAD_GAS_DENSITY_INDEX", float, "Midplane density power-law index (default 2.75)"),
     "gas_scale_height0": ("LIPAD_GAS_SCALE_HEIGHT0", float, "Gas scale height at gas_r_ref (default 0.047 AU)"),

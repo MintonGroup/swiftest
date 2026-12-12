@@ -330,6 +330,93 @@ program verify_lipad_kernels
                  .and. (maxprob < 1e-5_DP) .and. (maxxv < 1e-10_DP))
    end block
 
+   ! 10. Gaps in the gas disk: which bodies open gaps, the gap edges and the repulsive extent (LIPAD's gaps_gen), and the
+   ! factor on eta beyond a gap (gaps_replu), for random gas disks and random sets of embryos. LIPAD writes the sound speed
+   ! as 1.183 H Omega, the kernel as sqrt(gamma) H Omega, 2e-4 apart, so bodies within 1e-3 of the gap criterion's
+   ! threshold may be classified differently and are not counted.
+   block
+      interface
+         subroutine set_gaps(alpha, lrep)
+            real(8) :: alpha
+            logical :: lrep
+         end subroutine
+         subroutine get_gaps(n, ain, aout, arep)
+            integer :: n
+            real(8) :: ain(*), aout(*), arep(*)
+         end subroutine
+         subroutine ref_gaps_gen(t, nbod, nbodm, mass, xh, yh)
+            integer :: nbod, nbodm
+            real(8) :: t, mass(*), xh(*), yh(*)
+         end subroutine
+         real(8) function ref_gaps_replu(id, po)
+            integer :: id
+            real(8) :: po
+         end function
+      end interface
+      integer, parameter :: NB = 8
+      real(DP) :: mass(NB + 1), xh(NB + 1), yh(NB + 1), ain(NB), aout(NB), arep(NB), alpha, rb, phi
+      real(DP) :: kin(NB), kout(NB), krep(NB), dgap, drep, test, hgt, q, f_l, f_k, maxgap, maxeta
+      integer :: ngl, ngk, j, nskip, nmis
+      logical :: lopen, lnear
+
+      maxgap = 0; maxeta = 0; nskip = 0; nmis = 0
+      do k = 1, 20000
+         call random_number(x)
+         dg0 = 1.4e-9_DP * 10**(-1 + 2*x(1)) * 1.6832e6_DP * GMSUN
+         gp = 2.0_DP + x(2); zs0 = 0.03_DP + 0.04_DP*x(3); fl = 1.0_DP + 0.3_DP*x(4)
+         call set_gas(dg0, gp, zs0, fl, 0.3_DP, 50.0_DP, 1e6_DP, -1.0_DP, 1.0_DP, 3.0_DP)
+         alpha = 10**(-4 + 2*x(5))
+         call set_gaps(alpha, .true.)
+         mass(1) = GMSUN
+         lnear = .false.
+         ngk = 0
+         do j = 1, NB
+            call random_number(x)
+            mass(j + 1) = GMSUN * 10**(-6 + 4*x(1))
+            rb = 0.2_DP * 10**(2.5_DP*x(2))      ! some outside the gas disk (0.3 to 50 AU)
+            phi = TWOPI * x(3)
+            xh(j + 1) = rb * cos(phi); yh(j + 1) = rb * sin(phi)
+            zs = lipad_kernel_gas_scale_height(zs0, rb, 1.0_DP, fl)
+            if ((rb < 0.3_DP) .or. (rb > 50.0_DP)) cycle
+            call lipad_kernel_gas_gap(GMSUN, mass(j + 1), rb, zs, LIPAD_GAMMA_GAS, alpha, lopen, dgap, drep)
+            ! The criterion, to find bodies at its threshold
+            hgt = zs / sqrt(2.0_DP); q = mass(j + 1) / GMSUN
+            test = 0.75_DP * hgt / (rb * (q/3)**(1.0_DP/3)) + 50 / (q * (1/(LIPAD_GAMMA_GAS * (hgt/rb)**2)) / alpha)
+            if (abs(test - 1) < 1e-3_DP) lnear = .true.
+            if (lopen) then
+               ngk = ngk + 1
+               kin(ngk) = rb - dgap; kout(ngk) = rb + dgap; krep(ngk) = rb + drep
+            end if
+         end do
+         call ref_gaps_gen(0.0_DP, NB + 1, NB + 1, mass, xh, yh)
+         call get_gaps(ngl, ain, aout, arep)
+         if (lnear) then
+            nskip = nskip + 1
+            cycle
+         end if
+         if (ngl /= ngk) then
+            nmis = nmis + 1
+            cycle
+         end if
+         do j = 1, ngk
+            maxgap = max(maxgap, abs(kin(j) - ain(j)) / aout(j), abs(kout(j) - aout(j)) / aout(j), &
+                         abs(krep(j) - arep(j)) / arep(j))
+         end do
+         do j = 1, 20
+            call random_number(x)
+            po = 0.3_DP * 10**(2*x(1))
+            f_l = ref_gaps_replu(-1, po)
+            f_k = 1.0_DP
+            ! On LIPAD's own edges, since the edges themselves are compared above
+            if (ngl > 0) f_k = minval(lipad_kernel_gas_gap_eta_factor(po, aout(1:ngl), arep(1:ngl)))
+            maxeta = max(maxeta, abs(f_k - f_l))
+         end do
+      end do
+      write(*,'(a,es10.3,a,es10.3,a,i0,a,i0,a)') '10. gaps_gen/gaps_replu: max rel diff of edges = ', maxgap, &
+         '; max abs diff of eta factor = ', maxeta, '; ', nmis, ' mismatched gap counts (', nskip, ' trials at threshold)'
+      call check((maxgap < 1e-3_DP) .and. (maxeta < 1e-12_DP) .and. (nmis == 0))
+   end block
+
    if (nfail > 0) then
       write(*,'(i0,a)') nfail, ' comparison(s) FAILED'
       error stop 1

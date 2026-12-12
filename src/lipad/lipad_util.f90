@@ -99,8 +99,12 @@ contains
       !! | LIPAD_TYPE1 | Switch Type I migration and eccentricity and inclination damping on (T) or off (F) when there is a gas disk | F |
       !! | LIPAD_TYPE1_CA, LIPAD_TYPE1_CE | Efficiencies of Type I migration and of damping relative to Tanaka et al. (2002) and Tanaka & Ward (2004) (LIPAD's catI, cetI) | 1, 1 |
       !! | LIPAD_TYPE1_EDGE_WIDTH, LIPAD_TYPE1_CA_EDGE | Width of the band inside LIPAD_GAS_RIN where Type I migration is outward, and its efficiency there (LIPAD's darepl, catIr) | 0, 0 |
-      !! | LIPAD_TYPE1_GMMIN, LIPAD_TYPE1_GMMAX | Type I acts on bodies with G * mass above the first and at most the second; a tracer counts one planetesimal (LIPAD's mtypeIl, mtypeIu) | 0, unbounded |
+      !! | LIPAD_TYPE1_GMMIN, LIPAD_TYPE1_GMMAX | Type I acts on bodies with G * mass above the first and at most the second; a tracer counts one planetesimal (LIPAD's mtypeIl, mtypeIu); with LIPAD_GAPS there is no maximum, as in LIPAD | 0, unbounded |
       !! | LIPAD_TYPE1_RHILL_OFF | Type I is off for a body within this many Hill radii of an embryo or sub-embryo (LIPAD's frhdragI) | 0 |
+      !! | LIPAD_GAPS | Let embryos and sub-embryos open gaps in the gas disk, where there is no gas drag and no Type I migration (LIPAD's lgaps) | F |
+      !! | LIPAD_GAPS_ALPHA | Viscosity parameter alpha of the gas disk in the gap-opening criterion (LIPAD's alphagap); required with LIPAD_GAPS | none |
+      !! | LIPAD_GAPS_REPULSIVE | Reverse the pressure gradient of the gas just outside each gap, which traps drifting solids (LIPAD's lgrepul) | F |
+      !! | LIPAD_GAPS_EDAMP | Keep Type I damping of eccentricity and inclination, but not migration, in a gap (LIPAD's lgedamp) | T |
       !! | LIPAD_DRAG_TS_SPLIT | Stopping time, in statistical steps, above which drag acts in the statistical step | 10 |
       !! | LIPAD_DRAG_TS_TERMINAL | Stopping time, in N-body steps, below which bodies move at their terminal velocity | 0.03 |
       !! | LIPAD_DUST | DYNAMIC to follow dust tracers, or DISCARD to remove them as LIPAD's production runs do | DYNAMIC |
@@ -183,6 +187,10 @@ contains
          case("LIPAD_TYPE1_GMMIN");       read(val, *, iostat=ios) self%type1_gmmin
          case("LIPAD_TYPE1_GMMAX");       read(val, *, iostat=ios) self%type1_gmmax
          case("LIPAD_TYPE1_RHILL_OFF");   read(val, *, iostat=ios) self%type1_rhill_off
+         case("LIPAD_GAPS");              call read_switch(val, self%lgaps, ios)
+         case("LIPAD_GAPS_ALPHA");        read(val, *, iostat=ios) self%gaps_alpha
+         case("LIPAD_GAPS_REPULSIVE");    call read_switch(val, self%lgaps_repulsive, ios)
+         case("LIPAD_GAPS_EDAMP");        call read_switch(val, self%lgaps_edamp, ios)
          case("LIPAD_DRAG_TS_SPLIT");     read(val, *, iostat=ios) self%drag_ts_split
          case("LIPAD_DRAG_TS_TERMINAL");  read(val, *, iostat=ios) self%drag_ts_terminal
          case("LIPAD_KERNEL_GAMMA");      read(val, *, iostat=ios) self%kernel_gamma
@@ -264,6 +272,15 @@ contains
           (self%type1_edge_width < 0.0_DP) .or. (self%type1_rhill_off < 0.0_DP) .or. &
           (self%type1_gmmin >= self%type1_gmmax)) then
          write(*,*) "LIPAD_TYPE1_* values must not be negative, and LIPAD_TYPE1_GMMIN must be below LIPAD_TYPE1_GMMAX"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if (self%lgaps .and. (self%gaps_alpha <= 0.0_DP)) then
+         write(*,*) "LIPAD_GAPS needs a positive LIPAD_GAPS_ALPHA"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if (self%lgaps .and. (self%type1_gmmax < huge(1.0_DP))) then
+         ! As in LIPAD, which does not read a maximum mass for Type I when gaps are on
+         write(*,*) "LIPAD_TYPE1_GMMAX cannot be used with LIPAD_GAPS: the gaps decide which bodies are too big for Type I"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then

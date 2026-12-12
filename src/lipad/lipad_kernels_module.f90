@@ -416,6 +416,40 @@ module lipad_kernels
             !! Drag deceleration divided by the relative speed: the inverse stopping time
       end function lipad_kernel_gas_drag_rate
 
+      pure module subroutine lipad_kernel_gas_gap(GMcb, Gm, r, zs, gamma, alpha, lopen, dgap, drepul)
+         implicit none
+         real(DP), intent(in)  :: GMcb
+            !! G * mass of the central body
+         real(DP), intent(in)  :: Gm
+            !! G * mass of the body
+         real(DP), intent(in)  :: r
+            !! Cylindrical distance of the body from the central body
+         real(DP), intent(in)  :: zs
+            !! Gas scale height at r, in the convention rho ~ exp(-z**2 / zs**2)
+         real(DP), intent(in)  :: gamma
+            !! Adiabatic index of the gas
+         real(DP), intent(in)  :: alpha
+            !! Viscosity parameter of the gas disk
+         logical,  intent(out) :: lopen
+            !! True if the body opens a gap
+         real(DP), intent(out) :: dgap
+            !! Half-width of the gap
+         real(DP), intent(out) :: drepul
+            !! Distance from the body to the outer end of the repulsive region
+      end subroutine lipad_kernel_gas_gap
+
+      elemental module function lipad_kernel_gas_gap_eta_factor(r, rgap_out, rrepul) result(f)
+         implicit none
+         real(DP), intent(in) :: r
+            !! Cylindrical distance from the central body
+         real(DP), intent(in) :: rgap_out
+            !! Outer edge of the gap
+         real(DP), intent(in) :: rrepul
+            !! Outer end of the repulsive region of the gap
+         real(DP)             :: f
+            !! Factor on eta
+      end function lipad_kernel_gas_gap_eta_factor
+
       pure module function lipad_kernel_gas_velocity(rh, GMcb, eta) result(vgas)
          implicit none
          real(DP), dimension(NDIM), intent(in) :: rh

@@ -52,7 +52,12 @@ submodule(lipad) s_lipad_gas
 contains
 
    pure subroutine gas_local(gas, GMcb, fac, rh, rho_g, cs, mfp, vgas, ok)
-      !! Local state of the gas at a heliocentric position. ok is false outside the gas disk or where it has no gas.
+      !! Local state of the gas at a heliocentric position. ok is false outside the gas disk, in a gap, or where it has no
+      !! gas.
+      !!
+      !! A body that opens a gap sits in its own gap, so it feels no drag, as in LIPAD. LIPAD also knows which body opened
+      !! each gap and exempts that body even if it has moved out of the gap since the gaps were found; here only the 
+      !! position counts, which differs only for a body whose radial excursion exceeds the half-width of its own gap.
       type(lipad_parameters),    intent(in)  :: gas
          !! LIPAD parameters, which hold the gas disk model
       real(DP),                  intent(in)  :: GMcb
@@ -72,11 +77,16 @@ contains
       logical,                   intent(out) :: ok
          !! True if there is gas at rh
       real(DP) :: rcyl, zs, eta
+      integer(I4B) :: k
 
       ok = .false.
       rho_g = 0.0_DP; cs = 0.0_DP; mfp = 0.0_DP; vgas(:) = 0.0_DP
       rcyl = sqrt(rh(1)**2 + rh(2)**2)
       if ((rcyl < gas%gas_rin) .or. (rcyl > gas%gas_rout) .or. (rcyl <= 0.0_DP)) return
+      ! No gas in a gap (LIPAD's gaps_test)
+      do k = 1, gas%gaps%n
+         if ((rcyl > gas%gaps%rin(k)) .and. (rcyl < gas%gaps%rout(k))) return
+      end do
       zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, rcyl, gas%gas_r_ref, gas%gas_flare)
       rho_g = fac * lipad_kernel_gas_density(gas%gas_density0, rcyl, rh(3), gas%gas_r_ref, gas%gas_density_index, zs)
       if (rho_g <= 0.0_DP) return
@@ -86,6 +96,10 @@ contains
       cs = sqrt(0.5_DP * gas%gas_gamma * GMcb / rcyl) * zs / rcyl
       ! Pressure support of an isothermal disk with T ~ r**(2 f - 3), so that P ~ r**(2 f - 3 - alpha)
       eta = lipad_kernel_gas_eta(zs / (sqrt(2.0_DP) * rcyl), 2 * gas%gas_flare - 3.0_DP - gas%gas_density_index)
+      ! Reversed pressure gradient just outside a gap (LIPAD's gaps_replu)
+      if (gas%lgaps_repulsive .and. (gas%gaps%n > 0)) then
+         eta = eta * minval(lipad_kernel_gas_gap_eta_factor(rcyl, gas%gaps%rout(1:gas%gaps%n), gas%gaps%rrepul(1:gas%gaps%n)))
+      end if
       vgas(:) = lipad_kernel_gas_velocity(rh, GMcb, eta)
       mfp = gas%gas_mfp_coef / rho_g
       ok = .true.
@@ -307,6 +321,90 @@ contains
    end subroutine lipad_gas_drag_system
 
 
+   pure subroutine opens_gap(gas, GMcb, Gm, rcyl, lopen, dgap, drepul)
+      !! True if a body of G * mass Gm at cylindrical distance rcyl opens a gap in the gas disk, with the half-width and
+      !! repulsive extent of the gap (LIPAD's gaps_gen). Only bodies inside the gas disk open gaps.
+      type(lipad_parameters), intent(in)  :: gas
+         !! LIPAD parameters, which hold the gas disk model
+      real(DP),               intent(in)  :: GMcb, Gm, rcyl
+         !! G * mass of the central body and of the body, and the body's cylindrical distance
+      logical,                intent(out) :: lopen
+         !! True if the body opens a gap
+      real(DP),               intent(out) :: dgap, drepul
+         !! Half-width of the gap, and distance from the body to the outer end of its repulsive region
+      real(DP) :: zs
+
+      lopen = .false.
+      dgap = 0.0_DP
+      drepul = 0.0_DP
+      if (.not. gas%lgaps) return
+      if (gas%gas_density0 <= 0.0_DP) return
+      if ((rcyl < gas%gas_rin) .or. (rcyl > gas%gas_rout)) return
+      zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, rcyl, gas%gas_r_ref, gas%gas_flare)
+      call lipad_kernel_gas_gap(GMcb, Gm, rcyl, zs, gas%gas_gamma, gas%gaps_alpha, lopen, dgap, drepul)
+
+      return
+   end subroutine opens_gap
+
+
+   module subroutine lipad_gas_find_gaps_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Finds the gaps that embryos and sub-embryos open in the gas disk (LIPAD_GAPS), with the criterion of
+      !! lipad_kernel_gas_gap applied at each body's present cylindrical distance. Inside a gap there is no gas drag
+      !! (gas_local) and no Type I migration (lipad_gas_type1_system), and with LIPAD_GAPS_REPULSIVE the pressure gradient
+      !! of the gas is reversed just outside it.
+      !!
+      !! The gaps are found at the start of each statistical block (before the drag regimes are chosen) and hold for the
+      !! whole block: both statistical half steps and the N-body steps between them. LIPAD finds them at startup and
+      !! whenever it rebuilds its disk grid (every dtupd). As in LIPAD, a gap does not depend on how much the gas has
+      !! decayed.
+      !!
+      !! Adapted from LIPAD routines gaps_gen and gaps_test (swift_lipadBC.f).
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: i, n, npl
+      real(DP) :: rcyl, dgap, drepul
+      real(DP), dimension(:), allocatable :: rin, rout, rrepul
+      logical :: lopen
+
+      associate(gaps => self%lipad_param%gaps)
+         gaps%n = 0
+         if (.not. self%lipad_param%lgaps) return
+         if (self%lipad_param%gas_density0 <= 0.0_DP) return
+
+         select type(pl => self%pl)
+         class is (lipad_pl)
+            npl = pl%nbody
+            allocate(rin(npl), rout(npl), rrepul(npl))
+            n = 0
+            do i = 1, npl
+               if (pl%status(i) == INACTIVE) cycle
+               if (pl%Gmass(i) < param%GMTINY) cycle
+               rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
+               call opens_gap(self%lipad_param, self%cb%Gmass, pl%Gmass(i), rcyl, lopen, dgap, drepul)
+               if (.not. lopen) cycle
+               n = n + 1
+               rin(n) = rcyl - dgap
+               rout(n) = rcyl + dgap
+               rrepul(n) = rcyl + drepul
+            end do
+            gaps%n = n
+            gaps%rin = rin(1:n)
+            gaps%rout = rout(1:n)
+            gaps%rrepul = rrepul(1:n)
+         end select
+      end associate
+
+      return
+   end subroutine lipad_gas_find_gaps_system
+
+
    module subroutine lipad_gas_type1_system(self, param, t, dt)
       !! author: David A. Minton
       !!
@@ -337,7 +435,8 @@ contains
       !!
       !! - there is no Type I outside the outer edge of the gas disk; LIPAD compares the distance with the square of the
       !!   outer edge, so in effect keeps Type I there;
-      !! - the gaps that LIPAD can let massive bodies open in the gas disk are not implemented.
+      !! - none otherwise. With LIPAD_GAPS, a body in a gap, or one that opens a gap, has no Type I migration: with
+      !!   LIPAD_GAPS_EDAMP its eccentricity and inclination are still damped, and without it there is no Type I at all.
       !!
       !! References:
       !!
@@ -362,6 +461,9 @@ contains
       ! Internals
       integer(I4B) :: i, j, npl
       real(DP) :: fac, GMcb, Gm, rcyl, sgn, ca, a, e, q, zs, h, sigma, spow, mu, mud, omega, ta, te, ti, erat, rlim
+      real(DP) :: dgap, drepul
+      logical :: lingap
+      integer(I4B) :: k
       real(DP), dimension(NDIM) :: acc
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked, lbig
@@ -384,7 +486,8 @@ contains
          spow = gas%gas_density_index - gas%gas_flare
          lbig(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%Gmass(1:npl) >= param%GMTINY)
          !$omp parallel do default(shared) schedule(static) &
-         !$omp private(i, j, Gm, rcyl, sgn, ca, a, e, q, zs, h, sigma, mu, mud, omega, ta, te, ti, erat, rlim, acc)
+         !$omp private(i, j, k, Gm, rcyl, sgn, ca, a, e, q, zs, h, sigma, mu, mud, omega, ta, te, ti, erat, rlim, acc) &
+         !$omp private(dgap, drepul, lingap)
          do i = 1, npl
             dv(:, i) = 0.0_DP
             lkicked(i) = .false.
@@ -410,6 +513,15 @@ contains
 
             rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
             if ((rcyl < gas%gas_rin - gas%type1_edge_width) .or. (rcyl > gas%gas_rout)) cycle
+            ! In a gap, or opening one (LIPAD's gaps_test)
+            lingap = .false.
+            if (gas%lgaps) then
+               if (lbig(i)) call opens_gap(gas, GMcb, Gm, rcyl, lingap, dgap, drepul)
+               do k = 1, gas%gaps%n
+                  if ((rcyl > gas%gaps%rin(k)) .and. (rcyl < gas%gaps%rout(k))) lingap = .true.
+               end do
+               if (lingap .and. (.not. gas%lgaps_edamp)) cycle
+            end if
             if (rcyl < gas%gas_rin) then
                sgn = 1.0_DP
                ca = gas%type1_ca_edge
@@ -417,6 +529,7 @@ contains
                sgn = -1.0_DP
                ca = gas%type1_ca
             end if
+            if (lingap) ca = 0.0_DP   ! Damping only (LIPAD sets catIl = TINY)
 
             call swiftest_orbel_xv2aeq(GMcb + Gm, pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), &
                                        pl%vh(3, i), a, e, q)
@@ -576,7 +689,7 @@ contains
          !! Change in the system angular momentum
       integer(I4B),               intent(out) :: iflag
          !! Nonzero if a Kepler drift (used where there is no gas) failed
-      real(DP), dimension(NDIM) :: r0, v0, rhalf, vg, u, rate0, rateh, rate1
+      real(DP), dimension(NDIM) :: r0, v0, rhalf, vg, u, vg0, u0, vgh, uh, rate0, rateh, rate1
       real(DP) :: s, rho_p, rc, phi, z
       integer(I4B) :: k
       logical :: lsize, lok
@@ -591,7 +704,7 @@ contains
 
       lok = .false.
       call body_size(pl, i, s, rho_p, lsize)
-      if (lsize) call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, r0, rate0, vg, u, lok)
+      if (lsize) call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, r0, rate0, vg0, u0, lok)
       if (.not. lok) then
          ! No gas here: an ordinary Kepler drift
          call swiftest_drift_one(GMcb, r1(1), r1(2), r1(3), v1(1), v1(2), v1(3), dt, iflag)
@@ -603,12 +716,19 @@ contains
       phi = atan2(r0(2), r0(1))
       z = r0(3)
       rhalf = cartesian(rc + 0.5_DP * dt * rate0(1), phi + 0.5_DP * dt * rate0(2), z + 0.5_DP * dt * rate0(3))
-      call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, rhalf, rateh, vg, u, lok)
-      if (.not. lok) rateh(:) = rate0(:)
+      call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, rhalf, rateh, vgh, uh, lok)
+      if (.not. lok) then
+         rateh(:) = rate0(:)
+         vgh(:) = vg0(:)
+         uh(:) = u0(:)
+      end if
       r1 = cartesian(rc + dt * rateh(1), phi + dt * rateh(2), z + dt * rateh(3))
       call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, r1, rate1, vg, u, lok)
-      ! A body that has just left the gas disk keeps the velocity it had at the midpoint
-      if (.not. lok) call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, rhalf, rateh, vg, u, lok)
+      ! A body that has just left the gas (the disk, or into a gap) keeps the last velocity it had in the gas
+      if (.not. lok) then
+         vg(:) = vgh(:)
+         u(:) = uh(:)
+      end if
       v1(:) = vg(:) + u(:) + vbcb(:)
 
       ! Change in the system energy: kinetic (with the central body's share, see swiftest_util_book_ledger_kick_system),

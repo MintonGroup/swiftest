@@ -46,7 +46,9 @@ contains
       dt_stat = self%lipad_param%nstat_ratio * dt
 
       if (self%istat_step == 0) then
-         ! The drag regimes hold for the whole block, so that each body gets both half steps of the operator it is in
+         ! The gaps and the drag regimes hold for the whole block, so that each body gets both half steps of the operator
+         ! it is in
+         call self%find_gaps(param)
          call self%set_drag_regimes(param, t)
          self%stat_phase = 0
          call self%stat_step(param, t, 0.5_DP * dt_stat)

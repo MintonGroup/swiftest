@@ -78,6 +78,18 @@ module lipad
       !! with mold= (whose components are not set) for its columns
       !! Test kernel A_ij = gamma (m_i / m0) (m_j / m0) of Wetherill (1990), with perfect merging and no dependence on position
 
+   !> Gaps that massive bodies have opened in the gas disk, found at each statistical step (lipad_gas_find_gaps_system)
+   type :: lipad_gas_gaps
+      integer(I4B) :: n = 0
+         !! Number of gaps
+      real(DP), dimension(:), allocatable :: rin
+         !! Inner edge of each gap
+      real(DP), dimension(:), allocatable :: rout
+         !! Outer edge of each gap
+      real(DP), dimension(:), allocatable :: rrepul
+         !! Outer end of the repulsive region beyond each gap
+   end type lipad_gas_gaps
+
    !> Run configuration specific to LIPAD. All values are in the simulation's system of units once set_defaults is called.
    type :: lipad_parameters
       real(DP)     :: GMEMBRYO             = -1.0_DP
@@ -174,6 +186,18 @@ module lipad
          !! Type I acts on bodies with G * mass at most this (LIPAD's mtypeIu)
       real(DP)     :: type1_rhill_off      = 0.0_DP
          !! Type I is switched off for a body within this many Hill radii of an embryo or sub-embryo (LIPAD's frhdragI)
+      logical      :: lgaps                = .false.
+         !! Let massive bodies open gaps in the gas disk (LIPAD_GAPS; LIPAD's lgaps)
+      real(DP)     :: gaps_alpha           = -1.0_DP
+         !! Viscosity parameter of the gas disk used by the gap-opening criterion (LIPAD_GAPS_ALPHA; LIPAD's alphagap).
+         !! Required when LIPAD_GAPS is on
+      logical      :: lgaps_repulsive      = .false.
+         !! Reverse the pressure gradient of the gas just outside each gap (LIPAD_GAPS_REPULSIVE; LIPAD's lgrepul)
+      logical      :: lgaps_edamp          = .true.
+         !! In a gap, keep Type I damping of eccentricity and inclination but not migration (LIPAD_GAPS_EDAMP; LIPAD's 
+         !! lgedamp). If false, there is no Type I at all in a gap
+      type(lipad_gas_gaps) :: gaps
+         !! The gaps in the gas disk now (not a parameter: found at each statistical step and not written to files)
       real(DP)     :: drag_ts_split        = 10.0_DP
          !! Bodies whose stopping time is at least this many statistical steps feel drag in the statistical step
       real(DP)     :: drag_ts_terminal     = 0.03_DP
@@ -408,6 +432,8 @@ module lipad
          !! Apply aerodynamic gas drag over a time interval and book its work in the energy ledger
       procedure :: set_drag_regimes => lipad_gas_set_drag_regimes_system
          !! Chooses how gas drag is integrated for each body from its stopping time
+      procedure :: find_gaps  => lipad_gas_find_gaps_system
+         !! Finds the gaps that massive bodies open in the gas disk
       procedure :: type1      => lipad_gas_type1_system
          !! Apply Type I migration and eccentricity and inclination damping by the gas disk over a time interval
       procedure :: discard_dust => lipad_util_discard_dust_system
@@ -718,6 +744,14 @@ module lipad
          class(swiftest_parameters), intent(inout) :: param
             !! Current run configuration parameters
       end subroutine lipad_util_discard_dust_system
+
+      module subroutine lipad_gas_find_gaps_system(self, param)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine lipad_gas_find_gaps_system
 
       module subroutine lipad_gas_type1_system(self, param, t, dt)
          implicit none

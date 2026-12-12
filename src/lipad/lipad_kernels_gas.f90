@@ -371,4 +371,93 @@ contains
       return
    end function lipad_kernel_typeI_accel
 
+   pure module subroutine lipad_kernel_gas_gap(GMcb, Gm, r, zs, gamma, alpha, lopen, dgap, drepul)
+      !! author: David A. Minton
+      !!
+      !! Whether a body opens a gap in the gas disk, and the gap's half-width and repulsive outer edge, as LIPAD finds them.
+      !!
+      !! A body of mass ratio \( q \) on a circular orbit at r opens a gap if
+      !! \[ \frac{3}{4} \frac{H}{r_H} + \frac{50}{q \mathcal{R}} < 1, \]
+      !! where \( H = z_s/\sqrt{2} \) is the scale height, \( r_H = r (q/3)^{1/3} \) the Hill radius and
+      !! \( \mathcal{R} = (v_K/c_s)^2 / \alpha \) the Reynolds number of a disk with viscosity parameter \( \alpha \) and sound
+      !! speed \( c_s = \sqrt{\gamma} H \Omega \). The gap runs from \( r - \Delta \) to \( r + \Delta \), with
+      !! \( \Delta = 0.29 \, q^{2/3} \mathcal{R}^{1/3} r \). Beyond it, the pressure gradient of the gas is reversed out to
+      !! \( r + \Delta_{rep} \), with \( \Delta_{rep} = 0.8265 \, r \sqrt{q r / H} \, \alpha^{-1/4} \)
+      !! (see lipad_kernel_gas_gap_eta_factor).
+      !!
+      !! Adapted from LIPAD routine gaps_gen (swift_lipadBC.f), which writes the sound speed as 1.183 H Omega: that is
+      !! \( \sqrt{\gamma} H \Omega \) for LIPAD's \( \gamma = 1.4 \), which this reproduces.
+      implicit none
+      ! Arguments
+      real(DP), intent(in)  :: GMcb
+         !! G * mass of the central body
+      real(DP), intent(in)  :: Gm
+         !! G * mass of the body
+      real(DP), intent(in)  :: r
+         !! Cylindrical distance of the body from the central body
+      real(DP), intent(in)  :: zs
+         !! Gas scale height at r, in the convention rho ~ exp(-z**2 / zs**2)
+      real(DP), intent(in)  :: gamma
+         !! Adiabatic index of the gas
+      real(DP), intent(in)  :: alpha
+         !! Viscosity parameter of the gas disk
+      logical,  intent(out) :: lopen
+         !! True if the body opens a gap
+      real(DP), intent(out) :: dgap
+         !! Half-width of the gap
+      real(DP), intent(out) :: drepul
+         !! Distance from the body to the outer end of the repulsive region
+      ! Internals
+      real(DP) :: height, cs, q, vk, capr, rhill
+
+      lopen = .false.
+      dgap = 0.0_DP
+      drepul = 0.0_DP
+      if ((GMcb <= 0.0_DP) .or. (Gm <= 0.0_DP) .or. (r <= 0.0_DP) .or. (zs <= 0.0_DP) .or. (alpha <= 0.0_DP)) return
+
+      height = zs / sqrt(2.0_DP)
+      cs = sqrt(gamma) * height * sqrt(GMcb / r**3)
+      q = Gm / GMcb
+      vk = sqrt(GMcb / r)
+      capr = (vk / cs)**2 / alpha
+      rhill = r * (q / 3.0_DP)**(1.0_DP / 3.0_DP)
+      lopen = (0.75_DP * height / rhill + 50.0_DP / (q * capr)) < 1.0_DP
+      dgap = 0.29_DP * q**(2.0_DP / 3.0_DP) * capr**(1.0_DP / 3.0_DP) * r
+      drepul = 0.8265168_DP * r * sqrt(q * r / height) / alpha**0.25_DP
+
+      return
+   end subroutine lipad_kernel_gas_gap
+
+
+   elemental module function lipad_kernel_gas_gap_eta_factor(r, rgap_out, rrepul) result(f)
+      !! author: David A. Minton
+      !!
+      !! Factor on the pressure-support parameter eta of the gas just outside a gap. With \( x = (r - r_{out}) /
+      !! (2 (r_{rep} - r_{out})) \), it is \( 6x^2 - 4x^3 - 1 \) for \( 0 < x < 1 \): -1 at the gap's outer edge, where the
+      !! gas then orbits faster than Keplerian (a pressure maximum that traps drifting solids), rising smoothly to 1.
+      !! Elsewhere it is 1.
+      !!
+      !! Adapted from LIPAD function gaps_replu (swift_lipadBC.f).
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: r
+         !! Cylindrical distance from the central body
+      real(DP), intent(in) :: rgap_out
+         !! Outer edge of the gap
+      real(DP), intent(in) :: rrepul
+         !! Outer end of the repulsive region of the gap
+      ! Result
+      real(DP)             :: f
+         !! Factor on eta
+      ! Internals
+      real(DP) :: x
+
+      f = 1.0_DP
+      if (rrepul <= rgap_out) return
+      x = 0.5_DP * (r - rgap_out) / (rrepul - rgap_out)
+      if ((x > 0.0_DP) .and. (x < 1.0_DP)) f = 6 * x**2 - 4 * x**3 - 1.0_DP
+
+      return
+   end function lipad_kernel_gas_gap_eta_factor
+
 end submodule s_lipad_kernels_gas
