@@ -71,7 +71,9 @@ contains
       !!
       !! Apply the statistical (sub-grid) operator over the interval dt.
       !!
-      !! The operator first removes dust tracers if LIPAD_DUST = DISCARD (lipad_util_discard_dust_system). It then applies 
+      !! The operator first removes dust tracers if LIPAD_DUST = DISCARD (lipad_util_discard_dust_system), and promotes to
+      !! sub-embryos the tracers whose planetesimals have grown, in earlier collisions, to the tracer's whole mass
+      !! (lipad_util_promote_system). It then applies
       !! the smooth velocity operators, which need only the gas disk model and the body states:
       !!
       !! - aerodynamic gas drag on bodies whose stopping time is long compared to the statistical step 
@@ -84,26 +86,20 @@ contains
       !!
       !! Last come the discrete Monte Carlo events, sampled against the disk field:
       !!
-      !! - collisional damping between tracers (lipad_collide_damping_system)
+      !! - statistical collisions between tracers, which damp their velocities and grow or fragment their planetesimals
+      !!   (lipad_collide_damping_system), or, with LIPAD_COLLISION_KERNEL = PRODUCT, the mergers of Wetherill's (1990)
+      !!   test kernel in their place (lipad_collide_product_kernel_system)
       !! - viscous stirring between tracers (lipad_stir_viscous_system)
       !! - dynamical friction on tracers and sub-embryos (lipad_dynfric_system)
       !!
       !! All three sample the same disk field, built before any of them acts, as LIPAD builds its field once per step.
       !!
-      !! Prototype limitation: growth and fragmentation, and class changes, are not implemented yet.
-      !! The planned sequence for each interval is
+      !! Not yet included: Type I migration and damping by the gas disk, and the self-gravity of the tracer disk.
       !!
-      !! 1. smooth velocity operators (gas drag, Type I damping, tracer self-gravity, dynamical friction);
-      !! 2. discrete Monte Carlo events (collisional damping, growth and fragmentation, viscous stirring), sampled in a
-      !!    gather phase against a read-only snapshot of the disk field and applied in a separate phase, with deviates from
-      !!    a counter-based generator keyed on (body id, step, event) so that results do not depend on thread count;
-      !! 3. class changes (promotion to sub-embryo and embryo, demotion to dust).
-      !!
-      !! Energy bookkeeping: the system energy counts only the pairs that interact (swiftest_util_pair_interacts, with 
-      !! GMfull = GMEMBRYO), so any operator that changes which pairs interact, or that changes velocities or masses, changes the energy by a 
-      !! known amount. Each such change must be added to the energy ledger (E_collisions or E_untracked, as discards and 
-      !! collisions do, by differencing the system energy before and after), so that the remaining energy error measures 
-      !! integration error alone.
+      !! Energy bookkeeping: the system energy counts only the pairs that interact (swiftest_util_pair_interacts, with
+      !! GMfull = GMEMBRYO), so any operator that changes which pairs interact, or that changes velocities or masses,
+      !! changes the energy by a known amount. Each operator books that change in its own ledger entry, so that the
+      !! remaining energy error measures integration error alone.
       implicit none
       ! Arguments
       class(lipad_nbody_system),  intent(inout) :: self
@@ -118,6 +114,7 @@ contains
       if (dt <= 0.0_DP) return
 
       if (self%lipad_param%ldust_discard) call self%discard_dust(param)
+      call self%promote(param)
       call self%gas_drag(param, t, dt)
 
       select type(pl => self%pl)
@@ -133,6 +130,7 @@ contains
       end select
 
       call self%collisional_damping(param, t, dt)
+      call self%coagulate_product(param, t, dt)
       call self%viscous_stirring(param, t, dt)
       call self%dynamical_friction(param, t, dt)
 

@@ -54,6 +54,16 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
     "viscous_stirring": ("LIPAD_VISCOUS_STIRRING", bool, "Viscous stirring of tracers (default on)"),
     "dynamical_friction": ("LIPAD_DYNAMICAL_FRICTION", bool, "Dynamical friction from tracers (default on)"),
     "fragmentation": ("LIPAD_FRAGMENTATION", bool, "Fragmentation and accretion in tracer collisions (default on)"),
+    "rng_key": (
+        "LIPAD_RNG_KEY",
+        str,
+        "Two integers separated by a comma, the key of the random number generator; set from SEED when a run starts and kept in restart files",
+    ),
+    "frag_tail": (
+        "LIPAD_FRAG_TAIL",
+        bool,
+        "Erosion by the unresolved fragments below the smallest size bin (LIPAD's lctail; default on)",
+    ),
     "gas_density0": ("LIPAD_GAS_DENSITY0", float, "Midplane gas density at gas_r_ref; zero for no gas disk (default 0)"),
     "gas_density_index": ("LIPAD_GAS_DENSITY_INDEX", float, "Midplane density power-law index (default 2.75)"),
     "gas_scale_height0": ("LIPAD_GAS_SCALE_HEIGHT0", float, "Gas scale height at gas_r_ref (default 0.047 AU)"),
@@ -77,12 +87,20 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         "Stopping time, in N-body steps, below which bodies move at their terminal velocity (default 0.03)",
     ),
     "dust": ("LIPAD_DUST", str, '"DYNAMIC" to follow dust tracers, or "DISCARD" to remove them as LIPAD does'),
+    "collision_kernel": (
+        "LIPAD_COLLISION_KERNEL",
+        str,
+        '"PHYSICAL" (default), or "PRODUCT" for the test kernel A_ij = gamma (m_i/m0)(m_j/m0) of Wetherill (1990)',
+    ),
+    "kernel_gamma": ("LIPAD_KERNEL_GAMMA", float, "Rate coefficient gamma of the PRODUCT kernel, per unit time"),
+    "kernel_mass0": ("LIPAD_KERNEL_MASS0", float, "Mass unit m0 of the PRODUCT kernel"),
 }
 
 #: Parameter-file key -> keyword argument of ``set_lipad``
 LIPAD_KEYS: dict[str, str] = {key: arg for arg, (key, _, _) in LIPAD_SETTINGS.items()}
 
 _DUST_VALUES = ("DYNAMIC", "DISCARD")
+_KERNEL_VALUES = ("PHYSICAL", "PRODUCT")
 
 
 def coerce_lipad_value(arg: str, value: Any) -> Any:
@@ -110,4 +128,6 @@ def coerce_lipad_value(arg: str, value: Any) -> Any:
     text = str(value).strip().upper()
     if arg == "dust" and text not in _DUST_VALUES:
         raise ValueError(f"{key} must be one of {', '.join(_DUST_VALUES)}, not {value!r}")
+    if arg == "collision_kernel" and text not in _KERNEL_VALUES:
+        raise ValueError(f"{key} must be one of {', '.join(_KERNEL_VALUES)}, not {value!r}")
     return text

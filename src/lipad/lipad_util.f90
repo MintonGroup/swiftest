@@ -85,6 +85,7 @@ contains
       !! | LIPAD_QSTAR_B, LIPAD_QSTAR_BETA | Gravity term of Q*_D: coefficient (specific energy per density) and exponent | Benz & Asphaug (1999) basalt |
       !! | LIPAD_QSTAR_RADIUS_REF | Reference radius of the Q*_D power laws | 1 cm |
       !! | LIPAD_COLLISIONAL_DAMPING, LIPAD_VISCOUS_STIRRING, LIPAD_DYNAMICAL_FRICTION, LIPAD_FRAGMENTATION | Switch each process on (T) or off (F) | T |
+      !! | LIPAD_FRAG_TAIL | Switch on (T) or off (F) erosion by the unresolved fragments below the smallest size bin (LIPAD's lctail) | T |
       !! | LIPAD_GAS_DENSITY0 | Midplane gas density at LIPAD_GAS_R_REF (LIPAD's deng0s); zero or less for no gas disk | 0 |
       !! | LIPAD_GAS_DENSITY_INDEX | Midplane density power-law index, rho ~ r^(-index) (LIPAD's gpower) | 2.75 (Hayashi) |
       !! | LIPAD_GAS_SCALE_HEIGHT0 | Scale height zs at LIPAD_GAS_R_REF, with rho ~ exp(-z^2/zs^2) (LIPAD's zscale1) | 0.047 AU |
@@ -98,6 +99,9 @@ contains
       !! | LIPAD_DRAG_TS_SPLIT | Stopping time, in statistical steps, above which drag acts in the statistical step | 10 |
       !! | LIPAD_DRAG_TS_TERMINAL | Stopping time, in N-body steps, below which bodies move at their terminal velocity | 0.03 |
       !! | LIPAD_DUST | DYNAMIC to follow dust tracers, or DISCARD to remove them as LIPAD's production runs do | DYNAMIC |
+      !! | LIPAD_COLLISION_KERNEL | PHYSICAL for collision rates from the disk field, or PRODUCT for the test kernel of Wetherill (1990), A_ij = gamma (m_i/m0)(m_j/m0) with perfect merging, which replaces collisional damping and fragmentation | PHYSICAL |
+      !! | LIPAD_KERNEL_GAMMA, LIPAD_KERNEL_MASS0 | gamma (per unit time) and m0 of the PRODUCT kernel | none |
+      !! | LIPAD_RNG_KEY | Two integers separated by a comma, the key of the random number generator; written by the code to restart files | from SEED |
       !!
       !! A coefficient of Q*_D and its exponent must be given together, since the defaults of the two belong together. An
       !! unknown LIPAD_* key or a value that cannot be read stops the run, so that a misspelled key is not silently ignored.
@@ -142,6 +146,8 @@ contains
          case("LIPAD_VISCOUS_STIRRING");    call read_switch(val, self%lviscous_stirring, ios)
          case("LIPAD_DYNAMICAL_FRICTION");  call read_switch(val, self%ldynamical_friction, ios)
          case("LIPAD_FRAGMENTATION");       call read_switch(val, self%lfragmentation, ios)
+         case("LIPAD_FRAG_TAIL");           call read_switch(val, self%lfrag_tail, ios)
+         case("LIPAD_RNG_KEY");           read(val, *, iostat=ios) self%rng_key
          case("LIPAD_GAS_DENSITY0");      read(val, *, iostat=ios) self%gas_density0
          case("LIPAD_GAS_DENSITY_INDEX"); read(val, *, iostat=ios) self%gas_density_index
          case("LIPAD_GAS_SCALE_HEIGHT0"); read(val, *, iostat=ios) self%gas_scale_height0
@@ -156,6 +162,17 @@ contains
          case("LIPAD_GAS_DRAG");            call read_switch(val, self%lgas_drag, ios)
          case("LIPAD_DRAG_TS_SPLIT");     read(val, *, iostat=ios) self%drag_ts_split
          case("LIPAD_DRAG_TS_TERMINAL");  read(val, *, iostat=ios) self%drag_ts_terminal
+         case("LIPAD_KERNEL_GAMMA");      read(val, *, iostat=ios) self%kernel_gamma
+         case("LIPAD_KERNEL_MASS0");      read(val, *, iostat=ios) self%kernel_mass0
+         case("LIPAD_COLLISION_KERNEL")
+            select case(upper(val))
+            case("PHYSICAL")
+               self%collision_kernel = LIPAD_KERNEL_PHYSICAL
+            case("PRODUCT")
+               self%collision_kernel = LIPAD_KERNEL_PRODUCT
+            case default
+               ios = 1
+            end select
          case("LIPAD_DUST")
             select case(upper(val))
             case("DYNAMIC")
@@ -189,6 +206,11 @@ contains
       end if
       if ((self%rmin_disk > 0.0_DP) .and. (self%rmax_disk > 0.0_DP) .and. (self%rmin_disk >= self%rmax_disk)) then
          write(*,*) "LIPAD_RMIN_DISK must be smaller than LIPAD_RMAX_DISK"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if ((self%collision_kernel == LIPAD_KERNEL_PRODUCT) .and. &
+          ((self%kernel_gamma <= 0.0_DP) .or. (self%kernel_mass0 <= 0.0_DP))) then
+         write(*,*) "LIPAD_COLLISION_KERNEL = PRODUCT needs positive LIPAD_KERNEL_GAMMA and LIPAD_KERNEL_MASS0"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (ltshut .neqv. ldtshut) then
@@ -380,9 +402,10 @@ contains
       !! - "gas_drag": aerodynamic drag from the gas disk (lipad_gas_drag_system and lipad_gas_drift_pl)
       !! - "dust_discard": the dust tracers removed when LIPAD_DUST = DISCARD (lipad_util_discard_dust_system)
       !! - "collisional_damping": the kinetic energy dissipated in statistical collisions between tracers
-      !! - "viscous_stirring": the energy that statistical gravitational encounters give to tracers
-      !! - "dynamical_friction": the energy that dynamical friction takes from tracers and sub-embryos
       !!   (lipad_collide_damping_system)
+      !! - "viscous_stirring": the energy that statistical gravitational encounters give to tracers (lipad_stir_viscous_system)
+      !! - "dynamical_friction": the energy that dynamical friction takes from tracers and sub-embryos (lipad_dynfric_system)
+      !! - "promotion": the small changes in mass and energy when tracers become sub-embryos (lipad_util_promote_system)
       !!
       !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
       implicit none
@@ -401,6 +424,8 @@ contains
       if (self%lipad_param%lcollisional_damping) id = self%register_ledger("collisional_damping")
       if (self%lipad_param%lviscous_stirring) id = self%register_ledger("viscous_stirring")
       if (self%lipad_param%ldynamical_friction) id = self%register_ledger("dynamical_friction")
+      if (self%lipad_param%lfragmentation .or. (self%lipad_param%collision_kernel == LIPAD_KERNEL_PRODUCT)) &
+         id = self%register_ledger("promotion")
 
       return
    end subroutine lipad_util_register_ledger_entries_system
@@ -465,6 +490,88 @@ contains
 
       return
    end subroutine lipad_util_discard_dust_system
+
+
+   module subroutine lipad_util_promote_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Promotes to sub-embryos the tracers whose planetesimals have grown to the tracer's whole mass, so that each stands
+      !! for a single body (LIPAD routine discard_promo). From then on the body is followed by the N-body integrator: it
+      !! pulls on and is pulled by the other sub-embryos and embryos, and it no longer takes part in the statistical
+      !! operators as a tracer.
+      !!
+      !! Body classes are decided by mass, so a promoted body's mass is raised to just above GMTINY, as LIPAD does. This is
+      !! only a small change when tracers are given masses just below GMTINY, which LIPAD requires (to a part in 1e10). A
+      !! tracer more than a part in 1e6 below GMTINY is not promoted, so that its mass never changes by more than that,
+      !! and a warning is written the first time this happens. The changes in mass, energy and angular momentum, which
+      !! include the new gravitational pairs, are booked in the "promotion" ledger entry.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      ! Internals
+      real(DP), parameter :: MOFF = 1.0e-10_DP
+         !! The promoted mass is GMTINY * (1 + 2 MOFF) (LIPAD's MOFF)
+      real(DP), parameter :: PROMOTE_TOL = 1.0e-6_DP
+         !! Tracers lighter than GMTINY * (1 - PROMOTE_TOL) are not promoted
+      integer(I4B) :: i, npl, id
+      real(DP) :: E_before, GM_before, GM_new
+      real(DP), dimension(NDIM) :: L_before
+      logical, dimension(:), allocatable :: lpromote
+
+      if (.not. (self%lipad_param%lfragmentation .or. (self%lipad_param%collision_kernel == LIPAD_KERNEL_PRODUCT))) return
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         allocate(lpromote(npl))
+         lpromote(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%Gmass(1:npl) < param%GMTINY) &
+                           .and. (pl%mass_ps(1:npl) >= pl%mass(1:npl))
+         if (.not. any(lpromote)) return
+         if (any(lpromote(1:npl) .and. (pl%Gmass(1:npl) < param%GMTINY * (1.0_DP - PROMOTE_TOL)))) then
+            if (.not. self%lpromote_warned) then
+               write(*,'(A)') " LIPAD: a tracer stands for a single body (its planetesimal mass equals its mass) but is " &
+                  // "too light to be promoted to a sub-embryo; give tracers masses just below GMTINY for them to be " &
+                  // "promoted."
+               self%lpromote_warned = .true.
+            end if
+            lpromote(1:npl) = lpromote(1:npl) .and. (pl%Gmass(1:npl) >= param%GMTINY * (1.0_DP - PROMOTE_TOL))
+            if (.not. any(lpromote)) return
+         end if
+
+         if (param%lenergy) then
+            call self%get_energy_and_momentum(param)
+            E_before = self%te
+            L_before(:) = self%L_total(:)
+         end if
+         GM_before = sum(pl%Gmass(1:npl), lpromote)
+
+         GM_new = param%GMTINY * (1.0_DP + 2 * MOFF)
+         do i = 1, npl
+            if (.not. lpromote(i)) cycle
+            pl%Gmass(i) = GM_new
+            pl%mass(i) = GM_new / param%GU
+            pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
+         end do
+         call pl%classify(param, self%lipad_param)
+         ! Re-sorts by mass and rebuilds the lists of interacting pairs, as after a collision
+         call pl%rearray(self, param)
+         call pl%vh2vb(self%cb)
+
+         if (param%lenergy) then
+            call self%get_energy_and_momentum(param)
+            id = self%get_ledger_id("promotion")
+            call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), &
+                                  dGM=count(lpromote) * GM_new - GM_before)
+         end if
+      end select
+
+      self%lfield_current = .false.
+
+      return
+   end subroutine lipad_util_promote_system
 
 
    elemental module subroutine lipad_util_kahan_add(sum, comp, x)
@@ -1089,10 +1196,19 @@ contains
          !! Current run configuration parameters
       ! Internals
       integer(I4B) :: i, nunsized
+      character(STRMAX) :: keyval
 
       ! The LIPAD parameters decide which ledger entries exist, and those are registered during the SyMBA initialization
       call self%lipad_param%read_param(param)
       call self%lipad_param%set_defaults(param)
+      if (any(self%lipad_param%rng_key(:) < 0_I8B)) then
+         ! A new run: take the key from SEED, and keep it with the LIPAD_* keys so that it is written to restart files
+         self%lipad_param%rng_key(:) = lipad_util_rng_key(param)
+         write(keyval, '(I0,",",I0)') self%lipad_param%rng_key(:)
+         if (.not. allocated(param%ext_param_name)) allocate(param%ext_param_name(0), param%ext_param_value(0))
+         param%ext_param_name = [param%ext_param_name, [character(STRMAX) :: "LIPAD_RNG_KEY"]]
+         param%ext_param_value = [param%ext_param_value, [character(STRMAX) :: keyval]]
+      end if
       call symba_util_setup_initialize_system(self, system_history, param)
 
       select type(pl => self%pl)
@@ -1257,7 +1373,7 @@ contains
       !! author: David A. Minton
       !!
       !! Key of the counter-based random number generator, from the first two words of the run's SEED. Runs with the same
-      !! SEED draw the same deviates.
+      !! SEED draw the same deviates. Used once, when a run starts; the key is then kept as LIPAD_RNG_KEY.
       implicit none
       ! Arguments
       class(swiftest_parameters), intent(in) :: param

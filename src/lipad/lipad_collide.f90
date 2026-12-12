@@ -45,8 +45,43 @@ submodule(lipad) s_lipad_collide
    !!
    !! Populations that are both isolated (lipad_disk_find_isolation) do not collide, as in LIPAD.
    !!
-   !! Prototype limitations: planetesimal sizes do not change in collisions yet (growth and fragmentation, LIPAD's
-   !! size_evol), and the gas-coupled velocities LIPAD uses for bodies with short stopping times are not applied.
+   !! Growth and fragmentation (Section 2.1.2): with LIPAD_FRAGMENTATION on, each collision also changes the size of the
+   !! target's planetesimals (lipad_collide_size_evol). The ratio of the specific impact energy to the catastrophic
+   !! disruption threshold \( Q^*_D \) gives the mass of the largest remnant and the size distribution of the fragments
+   !! (Morbidelli et al. 2009). With probability equal to the largest remnant's share of the colliding mass, the target's
+   !! planetesimals become largest remnants; otherwise they become fragments drawn from the fragment distribution. The
+   !! tracer's own mass never changes, only the number of planetesimals it stands for. Planetesimals that grow to the
+   !! tracer's whole mass stop there (the tracer then stands for a single body), and those that shrink below the smallest
+   !! fragment radius become dust. As in LIPAD:
+   !!
+   !! - once a target's planetesimals drop into a smaller size bin than they started the step in, its collisions with the
+   !!   remaining bins are skipped;
+   !! - when a target would suffer more than NCOL_MAX collisions with a size bin and they are gentle (Q < 0.01 Q*_D, LIPAD's
+   !!   lperf), it accretes all the impactors at once, and its horizontal velocity takes the mass-weighted mean of its own
+   !!   and the circular velocity;
+   !! - collisions with the unresolved tail of fragments below the smallest size bin are included if LIPAD_FRAG_TAIL is on
+   !!   (routine size_evol_tail): a tail of differential power-law index -3.5, extrapolated from the smallest size bin, of
+   !!   impactors just able to crater the target (Q = Q*_D / 2 in the strength regime).
+   !!
+   !! Collisional damping and growth are switched on separately: without damping, collisions change sizes but not
+   !! velocities, as in the tests of Levison et al. (2012, Section 3.2).
+   !!
+   !! Tracers whose planetesimals reach the tracer's mass are promoted to sub-embryos at the start of the next statistical
+   !! step (lipad_util_promote_system).
+   !!
+   !! Prototype limitations: the gas-coupled velocities LIPAD uses for bodies with short stopping times are not applied, and
+   !! dust tracers neither collide nor grow (LIPAD's rcmin regime).
+   !!
+   !! Test kernel: with LIPAD_COLLISION_KERNEL = PRODUCT, the physical collisions are replaced by the coagulation kernel
+   !! \( A_{ij} = \gamma (m_i/m_0)(m_j/m_0) \) of Wetherill (1990), for which the coagulation equation has an analytic
+   !! solution with a runaway (Levison et al. 2012, Section 3.3). See lipad_collide_product_kernel_system.
+   !!
+   !! References:
+   !!
+   !!    Morbidelli, A., Bottke, W. F., Nesvorny, D., Levison, H. F., 2009. Asteroids were born big. Icarus 204, 558-573.
+   !!
+   !!    Wetherill, G. W., 1990. Comparison of analytical and physical modeling of planetesimal accumulation. Icarus 88,
+   !!    336-354.
    use swiftest
    implicit none
 
@@ -55,6 +90,24 @@ submodule(lipad) s_lipad_collide
    integer(I4B), parameter :: NCOL_MAX = 1000
       !! Largest number of collisions applied to one tracer with one size bin in one step. After a few tens of collisions
       !! with equal-mass impactors the velocity has forgotten its initial value, so more add nothing
+   real(DP), parameter :: QRATIO_BULK = 0.01_DP
+      !! Q / Q*_D below which more than NCOL_MAX collisions are applied as one accretion of all the impactors (LIPAD's lperf)
+   real(DP), parameter :: TAIL_SLOPE = 2.5_DP
+      !! Cumulative power-law index of the unresolved fragment tail, N(>s) ~ s**(-TAIL_SLOPE) (LIPAD's QSLOPE)
+   integer(I8B), parameter :: DRAW_STRIDE = 1048576_I8B
+      !! Offset of the counter's last word between the deviates drawn for one collision
+   integer(I4B), parameter :: STREAM_PRODUCT = 3
+      !! Event stream of the random number counter for the product test kernel
+   integer(I4B), parameter :: NBIN_PRODUCT = 64
+      !! Number of logarithmic mass bins the product kernel sorts the tracers into
+   real(DP), parameter :: DLNM_SUB = 0.02_DP
+      !! Largest expected fractional growth of a planetesimal, by accreting smaller ones, in one substep of the product
+      !! kernel
+   real(DP), parameter :: PMERGE_SUB = 0.1_DP
+      !! Largest probability of a planetesimal meeting one of its own or a larger mass bin in one substep of the product
+      !! kernel
+   integer(I8B), parameter :: SUB_STRIDE = 1024_I8B
+      !! Offset of the counter's last word between substeps of the product kernel (more than NCOL_MAX)
    integer(I4B), parameter :: IDELR = 1
       !! The angular momentum an operator changes in a disk cell is taken from the tracers within IDELR size bins of the
       !! cell's (LIPAD's IDELR)
@@ -64,12 +117,13 @@ contains
    module subroutine lipad_collide_damping_system(self, param, t, dt)
       !! author: David A. Minton
       !!
-      !! Damps the random velocities of tracers through statistical collisions with smaller planetesimals, over the interval
-      !! dt. The disk field must reflect the current state of the tracers.
+      !! Statistical collisions of tracers with smaller planetesimals over the interval dt, which damp their random
+      !! velocities (if LIPAD_COLLISIONAL_DAMPING is on) and change the size of their planetesimals (if LIPAD_FRAGMENTATION
+      !! is on). The disk field must reflect the current state of the tracers.
       !!
       !! The collisions of each tracer are found against a snapshot of the state (gather phase, parallel over tracers), then
-      !! the angular momentum is restored and all velocity changes applied together (serial), so the result does not depend
-      !! on the order of the tracers or the number of threads.
+      !! the angular momentum is restored and all velocity and size changes applied together (serial), so the result does
+      !! not depend on the order of the tracers or the number of threads.
       implicit none
       ! Arguments
       class(lipad_nbody_system),  intent(inout) :: self
@@ -85,12 +139,13 @@ contains
       integer(I8B) :: step_word
       integer(I8B), dimension(2) :: key
       real(DP), dimension(:,:), allocatable :: dv
-      real(DP), dimension(:),   allocatable :: sini, dlz
+      real(DP), dimension(:),   allocatable :: sini, dlz, mps, mps_comp
       integer(I4B), dimension(:), allocatable :: tcell
-      logical, dimension(:), allocatable :: lkicked
+      logical, dimension(:), allocatable :: lkicked, lsize
 
       if (dt <= 0.0_DP) return
-      if (.not. self%lipad_param%lcollisional_damping) return
+      if (.not. (self%lipad_param%lcollisional_damping .or. self%lipad_param%lfragmentation)) return
+      if (self%lipad_param%collision_kernel /= LIPAD_KERNEL_PHYSICAL) return
 
       select type(pl => self%pl)
       class is (lipad_pl)
@@ -98,9 +153,9 @@ contains
          if (npl == 0) return
          if (self%disk%nmember == 0) return
 
-         key = lipad_util_rng_key(param)
+         key = self%lipad_param%rng_key
          step_word = self%rng_counter(param, t)
-         allocate(dv(NDIM, npl), sini(npl), tcell(npl), lkicked(npl))
+         allocate(dv(NDIM, npl), sini(npl), tcell(npl), lkicked(npl), mps(npl), mps_comp(npl), lsize(npl))
 
          ! Sine of the inclination of each tracer, which limits how far from the midplane it can be met
          do concurrent(i = 1:npl)
@@ -109,9 +164,26 @@ contains
 
          !$omp parallel do default(shared) schedule(dynamic) private(i)
          do i = 1, npl
-            call collide_one(self, pl, param, i, dt, key, step_word, sini, dv(:, i), tcell(i), lkicked(i))
+            call collide_one(self, pl, param, i, dt, key, step_word, sini, dv(:, i), tcell(i), lkicked(i), mps(i), &
+                             mps_comp(i), lsize(i))
          end do
          !$omp end parallel do
+
+         ! New planetesimal sizes. The tracers' masses do not change, so neither does the energy, but the disk field must be
+         ! rebuilt before it is used again
+         if (any(lsize(1:npl))) then
+            do i = 1, npl
+               if (.not. lsize(i)) cycle
+               ! The compensation carries the small changes of many collisions within the step; it is folded into the
+               ! mass at the end of the step so that the state is exactly what an output frame or a restart holds
+               pl%mass_ps(i) = mps(i) - mps_comp(i)
+               pl%mass_ps_comp(i) = 0.0_DP
+            end do
+            ! The radii are computed in lipad_util, built without value-changing optimizations, as they are when a run is
+            ! restarted, so that a restarted run continues exactly
+            call pl%set_radius_ps()
+            self%lfield_current = .false.
+         end if
 
          if (.not. any(lkicked(1:npl))) return
 
@@ -132,12 +204,248 @@ contains
    end subroutine lipad_collide_damping_system
 
 
-   subroutine collide_one(self, pl, param, i, dt, key, step_word, sini, dv, tcell, lkicked)
+   module subroutine lipad_collide_product_kernel_system(self, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Growth of the tracers' planetesimals by perfect merging under the test kernel of Wetherill (1990), in which a body
+      !! of mass \( m_i \) and one of mass \( m_j \) collide at the rate \( A_{ij} = \gamma (m_i/m_0)(m_j/m_0) \) whatever
+      !! their positions and velocities. Used for the runaway growth test of Levison et al. (2012, Section 3.3) in place of
+      !! the physical collisions (LIPAD_COLLISION_KERNEL = PRODUCT).
+      !!
+      !! A planetesimal of mass \( m_t \) collides with those of tracer j, which stands for \( M_j / m_j \) of them, at the
+      !! rate \( \gamma (m_t/m_0)(M_j/m_0) \): the impactor's tracer is chosen in proportion to its mass \( M_j \), and the
+      !! impactor is one of its planetesimals (a tracer's own planetesimals collide with each other, the target excepted).
+      !! Each tracer's planetesimals evolve as one, a representative of the mass in them, so they meet the planetesimals of
+      !! every size: a mass element in a small planetesimal swept up by a larger one moves to the larger size. (The
+      !! physical collisions meet only planetesimals no larger than the target's, as in LIPAD, which under this kernel
+      !! would miss most of the growth of the small planetesimals.) The tracers are sorted into logarithmic mass bins; a
+      !! target suffers floor(p) collisions with a bin, plus one with probability p - floor(p), where p is the
+      !! expected number, or, when p exceeds NCOL_MAX, accretes the expected mass p times the mass-weighted mean
+      !! planetesimal mass of the bin.
+      !!
+      !! With this kernel the planetesimals grow at a fractional rate near \( \gamma \sum_j M_j m_j / m_0^2 \), which
+      !! diverges as the runaway forms. The interval is therefore split into substeps short enough that planetesimals grow
+      !! by a fraction DLNM_SUB by accreting smaller ones, and meet one of their own bin with probability PMERGE_SUB, in each
+      !! (LIPAD used a variable time step for this test). The largest bin, the runaway, sets no limit, since its rates grow
+      !! without bound as it nears the tracer's mass. Positions and velocities are not used or changed, and the tracers'
+      !! masses do not change, so neither does the energy.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      real(DP),                   intent(in)    :: dt
+         !! Time interval covered by this application of the operator
+      ! Internals
+      integer(I4B) :: i, n, k, nt, npl, isub
+      integer(I8B) :: step_word
+      integer(I8B), dimension(2) :: key
+      integer(I4B), dimension(:), allocatable :: itr, kbin, bin_start, order, pos, fill
+      integer(I8B), dimension(:), allocatable :: id_word
+      real(DP), dimension(:), allocatable :: mps, comp, mcum, mbin, wbin, mmax, gain
+      real(DP) :: m0, gam, h, tdone, wsum, mlo, mhi, dlnm_inv, rate, mabove
+      integer(I4B) :: ktop
+      logical :: llast
+
+      if (dt <= 0.0_DP) return
+      if (self%lipad_param%collision_kernel /= LIPAD_KERNEL_PRODUCT) return
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         itr = pack([(i, i = 1, npl)], (pl%status(1:npl) /= INACTIVE) .and. (pl%lipad_class(1:npl) == LIPAD_CLASS_TRACER) &
+                                       .and. (pl%mass_ps(1:npl) > 0.0_DP))
+         nt = size(itr)
+         if (nt == 0) return
+
+         m0 = self%lipad_param%kernel_mass0
+         gam = self%lipad_param%kernel_gamma
+         key = self%lipad_param%rng_key
+         step_word = self%rng_counter(param, t)
+         allocate(mps(nt), comp(nt), gain(nt), kbin(nt), order(nt), pos(nt), mcum(nt), bin_start(NBIN_PRODUCT + 1), &
+                  fill(NBIN_PRODUCT), mbin(NBIN_PRODUCT), wbin(NBIN_PRODUCT), mmax(NBIN_PRODUCT))
+         mps(:) = pl%mass_ps(itr(:))
+         comp(:) = pl%mass_ps_comp(itr(:))
+         id_word = iand(int(pl%id(itr(:)), kind=I8B), 4294967295_I8B)
+
+         tdone = 0.0_DP
+         isub = 0
+         llast = .false.
+         do while (.not. llast)
+            ! Sort the tracers into logarithmic bins of planetesimal mass (a counting sort, which keeps the order of the
+            ! tracers within a bin)
+            mlo = minval(mps(:) - comp(:))
+            mhi = maxval(mps(:) - comp(:))
+            dlnm_inv = 0.0_DP
+            if (mhi > mlo) dlnm_inv = NBIN_PRODUCT / (log(mhi / mlo) * (1.0_DP + 1.0e-12_DP))
+            bin_start(:) = 0
+            do n = 1, nt
+               kbin(n) = min(NBIN_PRODUCT, 1 + int(log((mps(n) - comp(n)) / mlo) * dlnm_inv))
+               bin_start(kbin(n) + 1) = bin_start(kbin(n) + 1) + 1
+            end do
+            bin_start(1) = 1
+            do k = 1, NBIN_PRODUCT
+               bin_start(k + 1) = bin_start(k + 1) + bin_start(k)
+            end do
+            fill(:) = bin_start(1:NBIN_PRODUCT)
+            mbin(:) = 0.0_DP
+            wbin(:) = 0.0_DP
+            mmax(:) = 0.0_DP
+            do n = 1, nt
+               k = kbin(n)
+               mmax(k) = max(mmax(k), mps(n) - comp(n))
+               order(fill(k)) = n
+               pos(n) = fill(k)
+               mbin(k) = mbin(k) + pl%mass(itr(n))
+               mcum(fill(k)) = mbin(k)
+               wbin(k) = wbin(k) + pl%mass(itr(n)) * (mps(n) - comp(n))
+               fill(k) = fill(k) + 1
+            end do
+
+            ! The substep: planetesimals grow by about DLNM_SUB by accreting smaller ones, and meet one of their own or a
+            ! larger bin with probability PMERGE_SUB, except in the largest occupied bin
+            ktop = 0
+            do k = NBIN_PRODUCT, 1, -1
+               if (bin_start(k + 1) > bin_start(k)) then
+                  ktop = k
+                  exit
+               end if
+            end do
+            rate = 0.0_DP
+            wsum = 0.0_DP
+            mabove = sum(mbin(:))
+            do k = 1, ktop
+               if (bin_start(k + 1) == bin_start(k)) cycle
+               rate = max(rate, gam * wsum / (DLNM_SUB * m0**2))
+               if (k < ktop) rate = max(rate, gam * (mmax(k) / m0) * (mabove / m0) / PMERGE_SUB)
+               wsum = wsum + wbin(k)
+               mabove = mabove - mbin(k)
+            end do
+            h = dt - tdone
+            if (rate * h > 1.0_DP) h = 1.0_DP / rate
+            if (tdone + h >= dt * (1.0_DP - 1.0e-12_DP)) then
+               h = dt - tdone
+               llast = .true.
+            end if
+            if (isub * SUB_STRIDE >= 4294967296_I8B) then
+               write(*,*) "LIPAD: the product kernel needs more substeps in one statistical step than the random number" &
+                          // " counter allows; shorten the time step"
+               call base_util_exit(FAILURE, param%display_unit)
+            end if
+
+            ! The collisions of every tracer against the state at the start of the substep
+            !$omp parallel do default(shared) schedule(dynamic) private(n)
+            do n = 1, nt
+               gain(n) = grow_one(n)
+            end do
+            !$omp end parallel do
+            do n = 1, nt
+               if (gain(n) <= 0.0_DP) cycle
+               call lipad_util_kahan_add(mps(n), comp(n), gain(n))
+               ! A planetesimal that has grown to the tracer's whole mass stays there; the tracer is promoted
+               if (mps(n) - comp(n) >= pl%mass(itr(n))) then
+                  mps(n) = pl%mass(itr(n))
+                  comp(n) = 0.0_DP
+               end if
+            end do
+
+            tdone = tdone + h
+            isub = isub + 1
+         end do
+
+         ! The compensation is folded into the mass at the end of the step, as in the physical collisions
+         do n = 1, nt
+            pl%mass_ps(itr(n)) = mps(n) - comp(n)
+            pl%mass_ps_comp(itr(n)) = 0.0_DP
+         end do
+         call pl%set_radius_ps()
+         self%lfield_current = .false.
+      end select
+
+      return
+
+   contains
+
+      function grow_one(n) result(dm)
+         !! Mass accreted in one substep by the planetesimals of tracer n
+         implicit none
+         integer(I4B), intent(in) :: n
+         real(DP)                 :: dm
+         integer(I4B) :: k, c, ncol, lo, hi, mid
+         integer(I8B), dimension(4) :: bits
+         real(DP) :: m_t, mk, wk, p, target, w
+
+         dm = 0.0_DP
+         m_t = mps(n) - comp(n)
+         do k = 1, NBIN_PRODUCT
+            if (bin_start(k + 1) == bin_start(k)) cycle
+            mk = mbin(k)
+            wk = wbin(k)
+            ! The target is not its own impactor
+            if (kbin(n) == k) then
+               mk = mk - m_t
+               wk = wk - m_t**2
+            end if
+            if (mk <= 0.0_DP) cycle
+            p = gam * (m_t / m0) * (mk / m0) * h
+            if (p > NCOL_MAX) then
+               dm = dm + p * wk / mk
+               cycle
+            end if
+            ncol = int(p)
+            bits = lipad_kernel_philox4x32(counter(id_word(n), k, 0), key)
+            if (lipad_kernel_uniform53(bits(1), bits(2)) < p - ncol) ncol = ncol + 1
+            do c = 1, ncol
+               ! The impactor's tracer, chosen in proportion to its mass (less the target's planetesimal if it is the
+               ! target's own) by bisection of the running sum of mass over the bin, w
+               bits = lipad_kernel_philox4x32(counter(id_word(n), k, c), key)
+               target = lipad_kernel_uniform53(bits(1), bits(2)) * mk
+               lo = bin_start(k)
+               hi = bin_start(k + 1) - 1
+               do while (lo < hi)
+                  mid = (lo + hi) / 2
+                  w = mcum(mid)
+                  if ((kbin(n) == k) .and. (mid >= pos(n))) w = w - m_t
+                  if (w < target) then
+                     lo = mid + 1
+                  else
+                     hi = mid
+                  end if
+               end do
+               dm = dm + (mps(order(lo)) - comp(order(lo)))
+            end do
+         end do
+
+         return
+      end function grow_one
+
+      pure function counter(id, k, c) result(ctr)
+         !! Counter of the deviates for collision c of a target with mass bin k in this substep (c = 0 rounds the number of
+         !! collisions)
+         implicit none
+         integer(I8B), intent(in)   :: id
+         integer(I4B), intent(in)   :: k, c
+         integer(I8B), dimension(4) :: ctr
+
+         ctr = [id, step_word, int(STREAM_PRODUCT, I8B) * 65536_I8B + int(k, I8B), &
+                int(c, I8B) + int(isub, I8B) * SUB_STRIDE]
+
+         return
+      end function counter
+
+   end subroutine lipad_collide_product_kernel_system
+
+
+   subroutine collide_one(self, pl, param, i, dt, key, step_word, sini, dv, tcell, lkicked, mps, mps_comp, lsize)
       !! author: David A. Minton
       !!
       !! Finds and applies the collisions of one tracer with the planetesimals of each size bin no larger than its own,
-      !! against the snapshot of the state, and returns the change in its velocity. Reads the state of other tracers but
-      !! writes nothing shared, so it can run in parallel over tracers.
+      !! against the snapshot of the state, and returns the change in its velocity and the new mass of its planetesimals.
+      !! Reads the state of other tracers but writes nothing shared, so it can run in parallel over tracers.
       implicit none
       ! Arguments
       class(lipad_nbody_system),  intent(in)  :: self
@@ -162,21 +470,32 @@ contains
          !! Disk cell of the target, which the angular momentum it loses is taken back from
       logical,                    intent(out) :: lkicked
          !! .true. if the target's velocity changed
+      real(DP),                   intent(out) :: mps, mps_comp
+         !! New planetesimal mass of the target and its Kahan compensation
+      logical,                    intent(out) :: lsize
+         !! .true. if the target's planetesimal mass changed
       ! Internals
       integer(I4B) :: ir, is_t, k, j, ncol, c
       integer(I8B) :: id_word
-      integer(I8B), dimension(4) :: bits
-      real(DP) :: GMcb, rcyl, cphi, sphi, z, vc, vr, vp, vz, vrel, w, s_t, Gm_t, m_t, m_i, Gm_imp, fg, sigma, n, p, u
+      integer(I8B), dimension(4) :: bits, bits2
+      real(DP) :: GMcb, rcyl, cphi, sphi, z, vc, vr, vp, vz, vrel, vrel0, s_t, Gm_t, m_t, m_i, rho_t, m_tr, m_imp, Gm_imp, &
+                  fg, sigma, n, p, u, vrel2, q, rimp, qstar
       real(DP), dimension(NDIM) :: v, vimp
-      real(DP), dimension(:), allocatable :: prob
+      real(DP), dimension(:), allocatable :: prob, wenc
+      logical :: ldamp, lfrag, ldust, ldone
 
       dv(:) = 0.0_DP
       tcell = 0
       lkicked = .false.
+      mps = pl%mass_ps(i)
+      mps_comp = pl%mass_ps_comp(i)
+      lsize = .false.
       if (pl%status(i) == INACTIVE) return
       if (pl%lipad_class(i) /= LIPAD_CLASS_TRACER) return
 
       associate(disk => self%disk, lp => self%lipad_param, r => pl%rh(:, i))
+         ldamp = lp%lcollisional_damping
+         lfrag = lp%lfragmentation
          rcyl = hypot(r(1), r(2))
          if (rcyl <= 0.0_DP) return
          ir = disk%bin_r(rcyl)
@@ -196,13 +515,17 @@ contains
          vp = v(2) * cphi - v(1) * sphi
          vz = v(3)
          vrel = sqrt(vr**2 + vz**2 + (vp - vc)**2)
-         Gm_t = param%GU * pl%mass_ps(i)
-         m_t = pl%mass_ps(i)
+         vrel0 = vrel
+         m_t = mps - mps_comp
+         Gm_t = param%GU * m_t
+         rho_t = pl%density(i)
+         m_tr = pl%mass(i)
          id_word = iand(int(pl%id(i), kind=I8B), 4294967295_I8B)
 
          ! The expected number of collisions with each size bin, from the state at the start of the step (as LIPAD does)
-         allocate(prob(disk%nbin_s))
+         allocate(prob(disk%nbin_s), wenc(disk%nbin_s))
          prob(:) = 0.0_DP
+         wenc(:) = 0.0_DP
          do k = disk%is_used_lo, min(is_t, disk%is_used_hi)
             if (disk%n0(ir, k) <= 0.0_DP) cycle
             ! Isolated populations do not cross orbits, so they do not collide
@@ -211,51 +534,133 @@ contains
             if (n <= 0.0_DP) cycle
             ! Encounter speed: the target's speed relative to a circular orbit, combined with the velocity dispersion of
             ! the size bin (rms of the radial, azimuthal and vertical epicyclic speeds)
-            w = sqrt(0.625_DP * (disk%e_rms(ir, k) * vc)**2 + 0.5_DP * (sin(disk%inc_rms(ir, k)) * vc)**2 + vrel**2)
+            wenc(k) = sqrt(0.625_DP * (disk%e_rms(ir, k) * vc)**2 + 0.5_DP * (sin(disk%inc_rms(ir, k)) * vc)**2 + vrel**2)
             Gm_imp = param%GU * (4 * PI / 3) * lp%density_ps * disk%radius_mean(ir, k)**3
-            fg = lipad_kernel_focusing_factor(Gm_t, s_t, Gm_imp, disk%radius_mean(ir, k), rcyl, w, GMcb)
+            fg = lipad_kernel_focusing_factor(Gm_t, s_t, Gm_imp, disk%radius_mean(ir, k), rcyl, wenc(k), GMcb)
             sigma = lipad_kernel_cross_section_collision(s_t, disk%radius_mean(ir, k), disk%radius2_mean(ir, k), fg, &
                                                          disk%scale_height(ir, k))
-            prob(k) = lipad_kernel_encounter_probability(n, sigma, w, dt)
+            prob(k) = lipad_kernel_encounter_probability(n, sigma, wenc(k), dt)
          end do
 
-         do k = disk%is_used_lo, min(is_t, disk%is_used_hi)
+         ldone = .false.
+         kloop: do k = disk%is_used_lo, min(is_t, disk%is_used_hi)
             if (prob(k) <= 0.0_DP) cycle
+
+            ! Many gentle collisions with one size bin: accrete all the impactors at once (LIPAD's lperf)
+            if (lfrag .and. (prob(k) > NCOL_MAX)) then
+               m_imp = (4 * PI / 3) * lp%density_ps * disk%radius_mean(ir, k)**3
+               qstar = lipad_kernel_qstar_d(s_t, rho_t, lp%qstar_Q0, lp%qstar_B, lp%qstar_alpha, lp%qstar_beta, &
+                                            lp%qstar_radius_ref)
+               q = lipad_kernel_specific_impact_energy(m_t, m_imp, wenc(k)**2) / qstar
+               if (q < QRATIO_BULK) then
+                  m_i = prob(k) * m_imp
+                  if (ldamp) then
+                     vr = v(1) * cphi + v(2) * sphi
+                     vp = v(2) * cphi - v(1) * sphi
+                     vr = m_t * vr / (m_t + m_i)
+                     vp = (m_t * vp + m_i * vc) / (m_t + m_i)
+                     v(1:2) = [vr * cphi - vp * sphi, vr * sphi + vp * cphi]
+                  end if
+                  call lipad_util_kahan_add(mps, mps_comp, m_i)
+                  if (mps - mps_comp >= m_tr) then
+                     mps = m_tr
+                     mps_comp = 0.0_DP
+                  end if
+                  call new_size()
+                  cycle kloop
+               end if
+            end if
+
             if (prob(k) >= 1.0_DP) then
                ncol = int(min(prob(k) + 0.5_DP, real(NCOL_MAX, DP)))
             else
-               bits = lipad_kernel_philox4x32(counter(k, 0), key)
+               bits = lipad_kernel_philox4x32(counter(k, 0, 0), key)
                u = lipad_kernel_uniform53(bits(1), bits(2))
                ncol = merge(1, 0, u < prob(k))
             end if
 
             do c = 1, ncol
-               bits = lipad_kernel_philox4x32(counter(k, c), key)
+               bits = lipad_kernel_philox4x32(counter(k, c, 0), key)
                u = lipad_kernel_uniform53(bits(1), bits(2))
                j = lipad_collide_draw_interloper(disk, pl, disk%cell(ir, k), i, s_t, rcyl, abs(z), sini, u)
                vr = v(1) * cphi + v(2) * sphi
                vp = v(2) * cphi - v(1) * sphi
                vz = v(3)
                if (j == 0) then
-                  ! No other tracer of the cell reaches the target: it meets one of its own planetesimals, which is on the
-                  ! same orbit at another phase, crossing the target's position moving inward or outward, upward or
-                  ! downward (as LIPAD does)
-                  vimp(1) = merge(vr, -vr, btest(bits(3), 0))
-                  vimp(2) = vp
-                  vimp(3) = merge(vz, -vz, btest(bits(4), 0))
-                  m_i = m_t
+                  ! No other tracer of the cell reaches the target. As LIPAD does, the impactor moves like one of the
+                  ! target's own planetesimals, on the same orbit at another phase, crossing the target's position moving
+                  ! inward or outward, upward or downward, and its size is drawn from the members of the cell regardless
+                  ! of height (or is the cell's mean if the target is alone in it). LIPAD flips the radial and vertical
+                  ! speeds independently, so a quarter of these impactors move exactly as the target does and merge with
+                  ! it at zero speed; here one of the three combinations that differ from the target's is drawn
+                  bits2 = lipad_kernel_philox4x32(counter(k, c, 2), key)
+                  select case(int(3 * lipad_kernel_uniform53(bits2(1), bits2(2))))
+                  case(0)
+                     vimp(:) = [-vr, vp, vz]
+                  case(1)
+                     vimp(:) = [vr, vp, -vz]
+                  case default
+                     vimp(:) = [-vr, vp, -vz]
+                  end select
+                  j = lipad_collide_draw_interloper(disk, pl, disk%cell(ir, k), i, s_t, rcyl, 0.0_DP, sini, u)
+                  if (j > 0) then
+                     m_i = pl%mass_ps(j)
+                  else if (k == is_t) then
+                     m_i = m_t
+                  else
+                     m_i = (4 * PI / 3) * lp%density_ps * disk%radius_mean(ir, k)**3
+                  end if
                else
                   vimp(:) = lipad_collide_interloper_velocity(GMcb, pl%rh(:, j), pl%vh(:, j), cphi, sphi, rcyl, z, sini(j), &
                                                 btest(bits(3), 0))
                   m_i = pl%mass_ps(j)
                end if
-               ! Perfectly inelastic: the target takes the mass-weighted mean velocity, in cylindrical components
-               vr = (m_t * vr + m_i * vimp(1)) / (m_t + m_i)
-               vp = (m_t * vp + m_i * vimp(2)) / (m_t + m_i)
-               vz = (m_t * vz + m_i * vimp(3)) / (m_t + m_i)
-               v(:) = [vr * cphi - vp * sphi, vr * sphi + vp * cphi, vz]
+               vrel2 = (vr - vimp(1))**2 + (vp - vimp(2))**2 + (vz - vimp(3))**2
+               if (ldamp) then
+                  ! Perfectly inelastic: the target takes the mass-weighted mean velocity, in cylindrical components
+                  vr = (m_t * vr + m_i * vimp(1)) / (m_t + m_i)
+                  vp = (m_t * vp + m_i * vimp(2)) / (m_t + m_i)
+                  vz = (m_t * vz + m_i * vimp(3)) / (m_t + m_i)
+                  v(:) = [vr * cphi - vp * sphi, vr * sphi + vp * cphi, vz]
+               end if
+               if (lfrag) then
+                  bits2 = lipad_kernel_philox4x32(counter(k, c, 1), key)
+                  call lipad_collide_size_evol(lp, s_t, rho_t, m_tr, m_i, vrel2, lipad_kernel_uniform53(bits(3), bits(4)), &
+                                               lipad_kernel_uniform53(bits2(1), bits2(2)), mps, mps_comp, ldust)
+                  call new_size()
+                  ! Planetesimals that have shrunk out of their size bin no longer meet the remaining bins (as in LIPAD)
+                  if (ldust .or. (disk%bin_s(s_t) < is_t)) then
+                     ldone = .true.
+                     exit kloop
+                  end if
+               end if
             end do
-         end do
+         end do kloop
+
+         ! Collisions with the unresolved tail of fragments below the smallest size bin (LIPAD routine size_evol_tail)
+         if (lfrag .and. lp%lfrag_tail .and. (.not. ldone) .and. (disk%n0(ir, 1) > 0.0_DP) .and. (vrel0 > 0.0_DP)) then
+            ! Impactors just able to crater the target, Q = Q*_D / 2 in the strength regime
+            rimp = (lp%qstar_Q0 * (s_t / lp%qstar_radius_ref)**lp%qstar_alpha * s_t**3 / vrel0**2)**THIRD
+            if (rimp < lp%radius_frag_min) then
+               n = lipad_kernel_number_density(disk%n0(ir, 1), z, disk%scale_height(ir, 1)) &
+                   * (disk%radius_mean(ir, 1) / rimp)**TAIL_SLOPE
+               p = n * PI * s_t**2 * vrel0 * dt
+               if (p >= 1.0_DP) then
+                  ncol = int(min(p + 0.5_DP, real(NCOL_MAX, DP)))
+               else
+                  bits = lipad_kernel_philox4x32(counter(0, 0, 0), key)
+                  ncol = merge(1, 0, lipad_kernel_uniform53(bits(1), bits(2)) < p)
+               end if
+               m_i = (4 * PI / 3) * rho_t * rimp**3
+               do c = 1, ncol
+                  bits = lipad_kernel_philox4x32(counter(0, c, 0), key)
+                  call lipad_collide_size_evol(lp, s_t, rho_t, m_tr, m_i, vrel0**2, lipad_kernel_uniform53(bits(1), bits(2)), &
+                                               lipad_kernel_uniform53(bits(3), bits(4)), mps, mps_comp, ldust)
+                  call new_size()
+                  if (ldust) exit
+               end do
+            end if
+         end if
       end associate
 
       dv(:) = v(:) - pl%vh(:, i)
@@ -265,18 +670,108 @@ contains
 
    contains
 
-      pure function counter(k, c) result(ctr)
-         !! Counter of the deviate for collision c of this target with size bin k (c = 0 decides whether one happens)
+      pure function counter(k, c, draw) result(ctr)
+         !! Counter of deviate set draw for collision c of this target with size bin k (c = 0 decides whether one happens;
+         !! k = 0 is the unresolved tail)
          implicit none
-         integer(I4B), intent(in)   :: k, c
+         integer(I4B), intent(in)   :: k, c, draw
          integer(I8B), dimension(4) :: ctr
 
-         ctr = [id_word, step_word, int(STREAM_COLLIDE, I8B) * 65536_I8B + int(k, I8B), int(c, I8B)]
+         ctr = [id_word, step_word, int(STREAM_COLLIDE, I8B) * 65536_I8B + int(k, I8B), &
+                int(c, I8B) + int(draw, I8B) * DRAW_STRIDE]
 
          return
       end function counter
 
+      subroutine new_size()
+         !! Updates the target's planetesimal mass and radius after a change of mps
+         implicit none
+
+         lsize = .true.
+         m_t = mps - mps_comp
+         Gm_t = param%GU * m_t
+         s_t = (3 * m_t / (4 * PI * rho_t))**THIRD
+
+         return
+      end subroutine new_size
+
    end subroutine collide_one
+
+
+   pure module subroutine lipad_collide_size_evol(lp, s_t, rho_t, m_tr, m_i, vrel2, u1, u2, mps, mps_comp, ldust)
+      !! author: David A. Minton
+      !!
+      !! The outcome of one collision for the target's planetesimals (Levison, Duncan & Thommes 2012, Section 2.1.2). The
+      !! specific impact energy \( Q = m_i v^2 / 2 (m_t + m_i) \) is compared to the catastrophic disruption threshold
+      !! \( Q^*_D \) of the target, which gives the mass fraction of the largest remnant, the largest fragment and the
+      !! power-law index of the fragments (lipad_kernel_fragment_parameters). With probability equal to the largest
+      !! remnant's share, the planetesimals become largest remnants; otherwise each becomes a fragment drawn from the
+      !! fragment distribution (lipad_kernel_fragment_mass_icdf).
+      !!
+      !! For gentle collisions the largest remnant is nearly the whole colliding mass, so its mass is found as a small change
+      !! to the target's, with compensated summation, so that the growth from many small impactors is not lost to rounding.
+      !! Planetesimals are not allowed to grow beyond the mass of the tracer, and those below the smallest fragment radius
+      !! become dust of radius LIPAD_RADIUS_DUST.
+      !!
+      !! Adapted from LIPAD routines size_evol and size_getfrag (Levison, Duncan & Thommes 2012; swift_lipadBC.f).
+      implicit none
+      ! Arguments
+      type(lipad_parameters), intent(in)    :: lp
+         !! LIPAD run configuration parameters
+      real(DP),               intent(in)    :: s_t
+         !! Radius of the target's planetesimals
+      real(DP),               intent(in)    :: rho_t
+         !! Bulk density of the target's planetesimals
+      real(DP),               intent(in)    :: m_tr
+         !! Mass of the tracer, the largest its planetesimals can become
+      real(DP),               intent(in)    :: m_i
+         !! Mass of the impactor
+      real(DP),               intent(in)    :: vrel2
+         !! Square of the impact speed
+      real(DP),               intent(in)    :: u1
+         !! Uniform deviate that decides between largest remnant and fragment
+      real(DP),               intent(in)    :: u2
+         !! Uniform deviate that draws the fragment's mass
+      real(DP),               intent(inout) :: mps
+         !! Mass of the target's planetesimals, updated
+      real(DP),               intent(inout) :: mps_comp
+         !! Kahan compensation of mps
+      logical,                intent(out)   :: ldust
+         !! .true. if the planetesimals became dust
+      ! Internals
+      real(DP) :: m_t, q, mlr, mlf, qpow, deficit
+
+      m_t = mps - mps_comp
+      q = lipad_kernel_specific_impact_energy(m_t, m_i, vrel2) &
+          / lipad_kernel_qstar_d(s_t, rho_t, lp%qstar_Q0, lp%qstar_B, lp%qstar_alpha, lp%qstar_beta, lp%qstar_radius_ref)
+      call lipad_kernel_fragment_parameters(q, mlr, mlf, qpow)
+
+      if (u1 <= mlr) then
+         ! Largest remnant, of mass mlr (m_t + m_i). Below Q*_D, mlr = 1 - q / 2, so the mass it lacks is computed directly
+         if (q <= 1.0_DP) then
+            deficit = 0.5_DP * q
+         else
+            deficit = 1.0_DP - mlr
+         end if
+         call lipad_util_kahan_add(mps, mps_comp, m_i - deficit * (m_t + m_i))
+      else
+         mps = lipad_kernel_fragment_mass_icdf(u2, qpow, mlr, mlf) * (m_t + m_i)
+         mps_comp = 0.0_DP
+      end if
+
+      if (mps - mps_comp >= m_tr) then
+         mps = m_tr
+         mps_comp = 0.0_DP
+      end if
+
+      ldust = (mps - mps_comp) < (4 * PI / 3) * rho_t * lp%radius_frag_min**3
+      if (ldust) then
+         mps = (4 * PI / 3) * rho_t * lp%radius_dust**3
+         mps_comp = 0.0_DP
+      end if
+
+      return
+   end subroutine lipad_collide_size_evol
 
 
    module function lipad_collide_draw_interloper(disk, pl, cell, i, s_t, rcyl, zabs, sini, u) result(j)

@@ -124,7 +124,7 @@ contains
          if (npl == 0) return
          if (self%disk%nmember == 0) return
 
-         key = lipad_util_rng_key(param)
+         key = self%lipad_param%rng_key
          step_word = self%rng_counter(param, t)
          allocate(dv(NDIM, npl), dlzk(self%disk%nbin_s, npl), sini(npl), tir(npl), lkicked(npl))
 

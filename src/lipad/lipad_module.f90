@@ -65,6 +65,11 @@ module lipad
    integer(I4B), parameter :: LIPAD_DRAG_TERMINAL    = 2
       !! The body moves with the gas at its terminal drift velocity instead of on a Kepler orbit
 
+   integer(I4B), parameter :: LIPAD_KERNEL_PHYSICAL  = 0
+      !! Collision rates from the encounter speeds, cross-sections and gravitational focusing of the disk field
+   integer(I4B), parameter :: LIPAD_KERNEL_PRODUCT   = 1
+      !! Test kernel A_ij = gamma (m_i / m0) (m_j / m0) of Wetherill (1990), with perfect merging and no dependence on position
+
    !> Run configuration specific to LIPAD. All values are in the simulation's system of units once set_defaults is called.
    type :: lipad_parameters
       real(DP)     :: GMEMBRYO             = -1.0_DP
@@ -110,12 +115,14 @@ module lipad
       logical      :: lviscous_stirring    = .true.
          !! Include viscous stirring between tracers
       logical      :: ldynamical_friction  = .true.
+         !! Include dynamical friction on tracers and sub-embryos
       integer(I4B) :: dynfric_ntracer_min  = 3
          !! Fewest tracers a size bin needs in an annulus to exert dynamical friction on sub-embryos (LIPAD's mbinmin, which
          !! its sample input sets to the mass of three tracers)
-         !! Include dynamical friction on tracers and sub-embryos
       logical      :: lfragmentation       = .true.
          !! Include collisional growth and fragmentation of tracer planetesimals
+      logical      :: lfrag_tail           = .true.
+         !! Include erosion by the unresolved tail of fragments below the smallest size bin (LIPAD's lctail)
       real(DP)     :: gas_density0         = 0.0_DP
          !! Midplane gas density at gas_r_ref (LIPAD's deng0s). Zero or less means there is no gas disk
       real(DP)     :: gas_density_index    = 2.75_DP
@@ -147,8 +154,19 @@ module lipad
          !! Bodies whose stopping time is at least this many statistical steps feel drag in the statistical step
       real(DP)     :: drag_ts_terminal     = 0.03_DP
          !! Bodies whose stopping time is less than this many N-body steps move at their terminal velocity
+      integer(I8B), dimension(2) :: rng_key = -1_I8B
+         !! Key of the counter-based random number generator (LIPAD_RNG_KEY). Unless the parameter file gives it, it is
+         !! taken from the first two words of SEED when the run starts, and it is written to every parameter file the run
+         !! writes, so that a restarted run draws the same deviates whatever else uses the compiler's generator
       logical      :: ldust_discard        = .false.
          !! Discard dust tracers, as LIPAD's production runs do, instead of following them (LIPAD_DUST = DISCARD)
+      integer(I4B) :: collision_kernel     = LIPAD_KERNEL_PHYSICAL
+         !! Collision kernel of the tracers (LIPAD_COLLISION_KERNEL): LIPAD_KERNEL_PHYSICAL, or the test kernel
+         !! LIPAD_KERNEL_PRODUCT
+      real(DP)     :: kernel_gamma         = -1.0_DP
+         !! Rate coefficient gamma of the product kernel, per unit time (LIPAD_KERNEL_GAMMA)
+      real(DP)     :: kernel_mass0         = -1.0_DP
+         !! Mass unit m0 of the product kernel (LIPAD_KERNEL_MASS0)
    contains
       procedure :: read_param   => lipad_util_read_param
          !! Reads the LIPAD_* keys of the parameter file
@@ -324,6 +342,8 @@ module lipad
       logical                        :: lfield_current = .false.
          !! .true. while the disk field, orbital elements, and classes reflect the current state of the bodies. Cleared by 
          !! every N-body step, and must be cleared by any statistical operator that changes the tracers
+      logical                        :: lpromote_warned = .false.
+         !! .true. once the warning that a tracer is too light to be promoted has been written
       integer(I4B)                   :: stat_phase = 0
          !! 0 for the half step that opens a block of N-body steps, 1 for the one that closes it. With the time, it names the
          !! statistical half step in the counter of the random number generator
@@ -341,8 +361,12 @@ module lipad
       procedure :: set_drag_regimes => lipad_gas_set_drag_regimes_system
          !! Chooses how gas drag is integrated for each body from its stopping time
       procedure :: discard_dust => lipad_util_discard_dust_system
+      procedure :: promote      => lipad_util_promote_system
          !! Removes dust tracers (LIPAD_DUST = DISCARD) and books what they carried in the energy ledger
       procedure :: collisional_damping => lipad_collide_damping_system
+         !! Statistical collisions of tracers: damping, growth and fragmentation
+      procedure :: coagulate_product => lipad_collide_product_kernel_system
+         !! Growth of tracers' planetesimals under the product test kernel (LIPAD_COLLISION_KERNEL = PRODUCT)
          !! Damps the random velocities of tracers through statistical collisions with smaller planetesimals
       procedure :: viscous_stirring => lipad_stir_viscous_system
       procedure :: dynamical_friction => lipad_dynfric_system
@@ -444,6 +468,18 @@ module lipad
             !! Time interval covered by this application of the operator
       end subroutine lipad_collide_damping_system
 
+      module subroutine lipad_collide_product_kernel_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval covered by this application of the operator
+      end subroutine lipad_collide_product_kernel_system
+
       module function lipad_collide_draw_interloper(disk, pl, cell, i, s_t, rcyl, zabs, sini, u) result(j)
          implicit none
          class(lipad_disk),      intent(in) :: disk
@@ -496,6 +532,14 @@ module lipad
          real(DP)                              :: sini
             !! Sine of the inclination of the orbit
       end function lipad_collide_sine_inclination
+
+      pure module subroutine lipad_collide_size_evol(lp, s_t, rho_t, m_tr, m_i, vrel2, u1, u2, mps, mps_comp, ldust)
+         implicit none
+         type(lipad_parameters), intent(in)    :: lp
+         real(DP),               intent(in)    :: s_t, rho_t, m_tr, m_i, vrel2, u1, u2
+         real(DP),               intent(inout) :: mps, mps_comp
+         logical,                intent(out)   :: ldust
+      end subroutine lipad_collide_size_evol
 
       module subroutine lipad_collide_restore_lz(disk, pl, dlz, dv, lkicked)
          implicit none
@@ -568,6 +612,14 @@ module lipad
          integer(I8B), dimension(2)             :: key
             !! Key of the random number generator, from the run's SEED
       end function lipad_util_rng_key
+
+      module subroutine lipad_util_promote_system(self, param)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine lipad_util_promote_system
 
       module subroutine lipad_util_discard_dust_system(self, param)
          implicit none
