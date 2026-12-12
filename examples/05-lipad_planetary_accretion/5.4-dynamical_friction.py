@@ -12,9 +12,9 @@ as their Section 3. Twenty bodies of :math:`10^{-8}` solar masses with rms eccen
 :math:`10^{-3}`, all between 0.95 and 1.05 AU. The planetesimals stir each other and the heavy bodies stir them, while
 the heavy bodies are slowed down by the swarm.
 
-The ``lipad`` integrator applies dynamical friction as Chandrasekhar's deceleration of a body moving through a swarm
+The LIPAD integrator applies dynamical friction as Chandrasekhar's deceleration of a body moving through a swarm
 with a Maxwellian velocity distribution about the local circular velocity, for each size bin of the disk. The heavy
-bodies are run in the two ways ``lipad`` can hold them:
+bodies are run in the two ways LIPAD can hold them:
 
 - **as tracers**, binned with the planetesimals. They feel friction from all smaller bins, and their own encounters with
   the planetesimals are part of viscous stirring, so they heat the swarm as well.

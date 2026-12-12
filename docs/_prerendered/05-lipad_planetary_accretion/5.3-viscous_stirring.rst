@@ -33,7 +33,7 @@ scattering, which pumps up their eccentricities and inclinations:
   initial rms values of :math:`7 \times 10^{-5}`, but its figure starts both at about :math:`1.2 \times 10^{-5}`, which
   is used here.
 
-The ``lipad`` integrator handles the scattering statistically. Each tracer stands for several planetesimals; at each
+The LIPAD integrator handles the scattering statistically. Each tracer stands for several planetesimals; at each
 statistical step it has :math:`p = n \sigma w f_g \, \delta t` encounters with the planetesimals of each size bin, within
 two Hill radii, where :math:`n` is their number density, :math:`\sigma` the part of the encounter circle the disk's
 thickness allows, :math:`w` the encounter speed including the shear, and :math:`f_g` the gravitational focusing. For

@@ -22,7 +22,7 @@ body detaches from the distribution and grows to hold a fraction
 of the mass for :math:`\eta > 1`, where :math:`W` is the principal branch of the Lambert function (this is Equation 34
 of Levison et al. in closed form).
 
-With ``collision_kernel="PRODUCT"``, ``lipad`` replaces its physical collision rates with this kernel. Positions and
+With ``collision_kernel="PRODUCT"``, LIPAD replaces its physical collision rates with this kernel. Positions and
 velocities play no part, and colliding planetesimals always merge. As in the paper, the population starts with
 :math:`10^{20}` bodies of :math:`10^6` g (40 cm), represented by 1000 tracers of :math:`10^{23}` g; a second run uses
 5000 tracers. A tracer whose planetesimals reach the tracer's mass is promoted to a sub-embryo and leaves the
@@ -30,7 +30,7 @@ statistical populations; the paper stops its run at that point.
 
 Each tracer's planetesimals evolve together, as a representative of the mass they hold, so they meet planetesimals of
 every size: mass in a small planetesimal swept up by a larger one moves to the larger size. Under this kernel the
-growth rate diverges as the runaway forms, so ``lipad`` splits each step into substeps short enough that planetesimals
+growth rate diverges as the runaway forms, so LIPAD splits each step into substeps short enough that planetesimals
 grow by about 2% by accreting smaller ones (the paper's version of LIPAD used a variable time step instead). The two
 runs take about 10 seconds and a minute.
 """
@@ -102,7 +102,7 @@ def gel_fraction(eta):
 
 
 # %%
-# Running lipad
+# Running LIPAD
 # -------------
 # The tracers sit on nearly circular orbits at 1 AU. They feel only the Sun, and with damping, stirring and dynamical
 # friction switched off nothing but the planetesimal sizes evolves. The tracers are given masses just below GMTINY,

@@ -16,7 +16,7 @@ so the drift peaks at :math:`\eta v_K` for :math:`\mathrm{St} = 1`, which is met
 (:math:`\mathrm{St} \gg 1`) barely feel the gas.
 
 This example places tracers from 10 microns to 10 km on circular orbits at 1 AU in a minimum-mass (Hayashi) nebula and
-measures how fast each drifts. The ``lipad`` integrator handles this span of stopping times, from far below the time
+measures how fast each drifts. The LIPAD integrator handles this span of stopping times, from far below the time
 step to thousands of orbits, by moving each tracer in one of three ways: with drag in the statistical step, with its
 drift cut into substeps shorter than its stopping time, or at its terminal velocity. The theory curve uses the same drag
 law as the integrator (LIPAD's, from Levison et al. 2012, Section 2.4.1). The stopping time of bodies larger than the

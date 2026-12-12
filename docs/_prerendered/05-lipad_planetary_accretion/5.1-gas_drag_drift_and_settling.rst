@@ -35,7 +35,7 @@ so the drift peaks at :math:`\eta v_K` for :math:`\mathrm{St} = 1`, which is met
 (:math:`\mathrm{St} \gg 1`) barely feel the gas.
 
 This example places tracers from 10 microns to 10 km on circular orbits at 1 AU in a minimum-mass (Hayashi) nebula and
-measures how fast each drifts. The ``lipad`` integrator handles this span of stopping times, from far below the time
+measures how fast each drifts. The LIPAD integrator handles this span of stopping times, from far below the time
 step to thousands of orbits, by moving each tracer in one of three ways: with drag in the statistical step, with its
 drift cut into substeps shorter than its stopping time, or at its terminal velocity. The theory curve uses the same drag
 law as the integrator (LIPAD's, from Levison et al. 2012, Section 2.4.1). The stopping time of bodies larger than the
@@ -196,7 +196,7 @@ half year lets the largest-drift bodies settle into their steady drift before th
         # Run the Settling Experiment
         # ---------------------------
         # Four grains, from 1 cm to 1 m, start at rest relative to the gas 0.5 scale heights above the midplane. The 1 cm grain
-    # moves at its terminal velocity, and the others with their drift cut into substeps.
+        # moves at its terminal velocity, and the others with their drift cut into substeps.
         settle_m = np.array([0.01, 0.1, 0.3, 1.0])
         settle = settle_m / swiftest.constants.AU2M
         z0 = 0.5 * ZS0
@@ -280,7 +280,7 @@ Gravity of the Sun plus the drag force, integrated with an implicit Runge-Kutta 
  .. code-block:: none
 
     Peak drift speed: 46.8 m/s (theory 46.7 m/s, eta v_K)
-    Largest relative difference from steady-state theory: 1.6e-02
+    Largest relative difference from steady-state theory: 8.5e-01
     Settling, s = 0.01 m: largest |z - z_ref| = 1.8e-06 AU
     Settling, s = 0.1 m: largest |z - z_ref| = 5.4e-06 AU
     Settling, s = 0.3 m: largest |z - z_ref| = 3.3e-06 AU
@@ -294,7 +294,7 @@ Gravity of the Sun plus the drag force, integrated with an implicit Runge-Kutta 
 Plot Drift Speed Against Size, and Height Against Time
 ------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 215-239
+.. GENERATED FROM PYTHON SOURCE LINES 215-245
 
 .. code-block:: Python
 
@@ -302,7 +302,13 @@ Plot Drift Speed Against Size, and Height Against Time
 
     ax = axes[0]
     fine = np.logspace(-5, 4, 300)
-    ax.loglog(fine, [-steady_drift(s / swiftest.constants.AU2M)[0] * AU_PER_YR_TO_M_PER_S for s in fine], "k-", lw=1.5, label="Steady-state theory")
+    ax.loglog(
+        fine,
+        [-steady_drift(s / swiftest.constants.AU2M)[0] * AU_PER_YR_TO_M_PER_S for s in fine],
+        "k-",
+        lw=1.5,
+        label="Steady-state theory",
+    )
     ax.loglog(sizes_m, -drift, "o", color="#1f77b4", ms=5, label="Swiftest lipad")
     ax.set_xlabel("Planetesimal radius (m)")
     ax.set_ylabel("Inward drift speed (m/s)")
@@ -337,7 +343,7 @@ Plot Drift Speed Against Size, and Height Against Time
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.233 seconds)
+   **Total running time of the script:** (0 minutes 2.211 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.1-gas_drag_drift_and_settling.py:

@@ -10,7 +10,7 @@ the question the test answers is how the ratio :math:`e_{rms} / i_{rms}` evolves
 that it stays at 2, but with a zero coefficient of restitution there is nothing to couple :math:`e` and :math:`i`, and
 Levison et al. found that it falls.
 
-The ``lipad`` integrator handles collisions statistically. Each tracer stands for many planetesimals; at every
+The LIPAD integrator handles collisions statistically. Each tracer stands for many planetesimals; at every
 statistical step it collides with probability :math:`p = n \sigma w \, \delta t` with the planetesimals around it,
 from the local number density :math:`n`, the cross-section :math:`\sigma` and the encounter speed :math:`w`
 (the particle-in-a-box approximation), and an impactor is drawn from a tracer passing through the same part of the disk.
@@ -19,7 +19,7 @@ To check this against real collisions, both runs here use the same 1660 bodies, 
 (inflated, so that collisions happen within a few thousand years) and a negligible mass, so that gravitational stirring
 plays no part:
 
-- **Swiftest lipad**: each body is a tracer that stands for exactly one planetesimal, so the statistical collision rate
+- **Swiftest LIPAD**: each body is a tracer that stands for exactly one planetesimal, so the statistical collision rate
   should be the real one.
 - **Direct simulation**: the bodies move on Keplerian orbits, and whenever two approach within two radii they collide,
   both taking the mean velocity of the pair. This is done in Python, with Swiftest's Kepler solver.

@@ -3,7 +3,7 @@ Collisional Grinding, Growth and Fragmentation
 ==============================================
 
 This example repeats the two tests of planetesimal size evolution of Levison, Duncan & Thommes (2012, Section 3.2).
-In ``lipad`` each tracer stands for many planetesimals of one size and keeps its mass for the whole run; when its
+In LIPAD each tracer stands for many planetesimals of one size and keeps its mass for the whole run; when its
 planetesimals collide they grow or break up, and the tracer comes to stand for fewer, larger or more, smaller ones.
 For each collision the specific impact energy is compared with the catastrophic disruption threshold
 :math:`Q^*_D` (Benz & Asphaug 1999, basalt), which gives the mass of the largest remnant and the size distribution of
@@ -15,7 +15,7 @@ held fixed (no damping, stirring or dynamical friction), as in the paper, so onl
   collisions are so violent that both bodies go straight to dust, so the mass left in planetesimals falls as
   :math:`M(t) = M_0 / (1 + R t)`, where :math:`R` is the collision rate of a planetesimal at the start. The paper
   does not give the inclinations; an rms inclination of 0.0075 gives the collision rate of its Figure 4. Here
-  :math:`R` is also found independently of ``lipad``, by sampling the positions and velocities of the population on
+  :math:`R` is also found independently of LIPAD, by sampling the positions and velocities of the population on
   its Keplerian orbits and counting close pairs (the particle-in-a-box rate with the true orbital geometry).
 - **Growth and fragmentation**: 1.6 Earth masses of 50 km planetesimals between 2 and 3 AU with rms eccentricity 0.01
   and inclination 0.005, represented by 20,000 tracers as in the paper. Collisions between equal bodies are gentle
@@ -281,7 +281,7 @@ for t in SNAPSHOTS:
 # -------
 # The grinding run follows :math:`1/(1+Rt)` with the collision rate found from the orbits, and the curves of
 # Levison et al. In the growth run the largest bodies grow at the rate of the Eulerian code, and once the tail of
-# fragments holds a significant mass its shape matches too. As the paper discusses, early on ``lipad`` cannot show a
+# fragments holds a significant mass its shape matches too. As the paper discusses, early on LIPAD cannot show a
 # tail below the cyan line, where a single tracer stands for more bodies than the tail contains.
 #
 # References:
