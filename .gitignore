@@ -35,6 +35,8 @@ swiftest/_version.py
 !tests/fixtures/*.npz
 !tests/fixtures/legacy_validation/
 !tests/fixtures/legacy_validation/**
+!tests/fixtures/old_releases/
+!tests/fixtures/old_releases/**
 !.zenodo.json
 !.gitattributes
 !.pre-commit-config.yaml

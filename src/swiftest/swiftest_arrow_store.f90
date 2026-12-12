@@ -1252,6 +1252,38 @@ contains
    end subroutine read_max_collision_id
 
 
+   subroutine read_max_collision_body_id(outdir, max_id)
+      !! Largest body id named in `collision_bodies.arrows` (0 if there is none). Output migrated from NetCDF registers
+      !! only the bodies that appear in an output frame, so a fragment made and lost between two frames is named only
+      !! here; a restart must not hand its id to a new body.
+      implicit none
+      character(len=*), intent(in)  :: outdir
+      integer(I4B),     intent(out) :: max_id
+      character(len=:), allocatable :: fpath
+      type(arrow_reader) :: reader
+      logical :: exists
+      integer(I8B) :: nbatches, nrows, b
+      integer(I4B) :: ncols
+      integer(I4B), dimension(:), allocatable :: id_col
+
+      max_id = 0_I4B
+      fpath = join_path(outdir, "collision_bodies.arrows")
+      inquire(file=fpath, exist=exists)
+      if (.not. exists) return
+
+      call reader%open(fpath, nbatches, ncols, "read_max_collision_body_id")
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_max_collision_body_id")
+         if (nrows <= 0_I8B) cycle
+         allocate(id_col(nrows))
+         call reader%get_col("id", id_col, "read_max_collision_body_id")
+         max_id = max(max_id, maxval(id_col))
+         deallocate(id_col)
+      end do
+      call reader%close()
+   end subroutine read_max_collision_body_id
+
+
    ! =========================================================================
    ! Output initialization & RESTART preparation
    ! =========================================================================
@@ -3362,7 +3394,7 @@ contains
       character(len=:), allocatable :: fpath, pl_path, tp_path, b_path, spath
       character(len=32) :: part_suffix
       integer(I8B) :: nbatches, nrows, f_batch, f_row, pl_off, tp_off, s_batch, s_row
-      integer(I4B) :: ncols, npl, ntp, shard_idx, nshards, total_shard_tp, dest_pos
+      integer(I4B) :: ncols, npl, ntp, shard_idx, nshards, total_shard_tp, dest_pos, max_coll_id
       integer(I4B), dimension(:), allocatable :: i_buf, shard_ntp
       integer(I8B), dimension(:), allocatable :: i8_buf, shard_off
       real(DP), dimension(:), allocatable :: r_buf
@@ -3631,6 +3663,8 @@ contains
          if (self%body_registry%n > 0) then
             self%maxid = max(self%maxid, maxval(self%body_registry%id(1:self%body_registry%n)))
          end if
+         call read_max_collision_body_id(dataset_dir, max_coll_id)
+         self%maxid = max(self%maxid, max_coll_id)
 
          if (param%in_form == "EL") then
             call pl%el2xv(cb)

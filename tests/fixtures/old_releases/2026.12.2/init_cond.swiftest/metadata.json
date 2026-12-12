@@ -1,0 +1,21 @@
+{
+  "format_version": 2,
+  "format": "swiftest-arrow-ipc",
+  "integrator": "",
+  "in_type": "ARROW",
+  "in_form": "XV",
+  "MU2KG": 1.988409870698051e+30,
+  "DU2M": 149597870700.0,
+  "TU2S": 31557600.0,
+  "GU": 1.0,
+  "t0": 0.0,
+  "dt": 0.0005,
+  "lclose": true,
+  "lenergy": true,
+  "lgr": true,
+  "lrotation": true,
+  "ltides": false,
+  "lyarkovsky": false,
+  "lyarkovsky_schach": false,
+  "lc_lm_exists": false
+}

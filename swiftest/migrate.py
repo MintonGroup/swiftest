@@ -39,6 +39,7 @@ from .arrow_data import (
 if HAS_ARROW_STACK:
     import awkward as ak
     import pyarrow as pa
+    import pyarrow.compute as pc
     import pyarrow.ipc as pa_ipc
 
 # Orbital element variables a legacy NetCDF dataset must hold for elements to be migrated. Legacy files store the
@@ -54,6 +55,10 @@ _CONSERVATION_VECTORS = ("L_orbit", "L_rot", "L_escape")
 # The Arrow dataset layout written by this version, recorded as "format_version" in metadata.json. Version 3 moved
 # the conservation values out of frames.arrows into conservation.arrows and ledger.arrows.
 ARROW_FORMAT_VERSION = 3
+# Largest relative change of the bodies' mass balance (GMbodies + GMescape - ledger GM) that a rebuilt GMbodies may
+# show over the recorded frames. It matches MASS_ERROR_TOLERANCE in swiftest_io_conservation_report, which halts a run
+# whose balance drifts further than this.
+GMBODIES_REBUILD_TOLERANCE = 1e-8
 _NF90_FILL_INT_THRESHOLD = -2147483640  # NetCDF-C NF90_FILL_INT == -2147483647
 _SKIP_WALK_DIRS = {".git", "__pycache__", "data.swiftest", "init_cond.swiftest", ".venv", "node_modules"}
 
@@ -259,13 +264,188 @@ def split_arrow_conservation(dataset_dir: os.PathLike | str, *, dry_run: bool = 
     return written
 
 
+def _read_mapped_stream(path: Path, columns: list[str] | None = None) -> Any:
+    """Read an Arrow IPC stream through a memory map, keeping only ``columns``; the data are not copied."""
+    table = pa_ipc.open_stream(pa.memory_map(str(path), "r")).read_all()
+    return table.select(columns) if columns is not None else table
+
+
+def _rebuilt_gmbodies(ddir: Path, bookkeeping: Any) -> tuple[np.ndarray | None, str]:
+    """
+    Compute ``GMbodies`` for each frame of an Arrow dataset and decide whether it is safe to record.
+
+    ``GMbodies`` is the mass the Fortran mass check follows: the mass the central body has gained (``cb_dGM``) plus
+    the mass of the active massive bodies. ``bookkeeping`` is a table with ``frame_id``, ``GMescape`` and, if
+    recorded, ``GMbodies``, one row per frame. The rebuilt values are safe when the balance ``GMbodies + GMescape -
+    ledger GM`` stays within :data:`GMBODIES_REBUILD_TOLERANCE` of its first-frame value in every frame, and they
+    match every ``GMbodies`` already recorded to the same tolerance.
+
+    Returns
+    -------
+    values : numpy.ndarray or None
+        The rebuilt ``GMbodies``, in the row order of ``bookkeeping``, or None when they must not be recorded.
+    reason : str
+        Why they must not be recorded, or a summary of the balance check when they may.
+    """
+    for name in ("ring_states.arrows", "seed_states.arrows"):
+        path = ddir / name
+        if path.is_file() and _read_mapped_stream(path, ["frame_id"]).num_rows > 0:
+            return None, f"it has a Ringmoons ring ({name}), whose mass the frames do not hold"
+    frames_path = ddir / "frames.arrows"
+    pl_path = ddir / "pl_states.arrows"
+    frames = _read_mapped_stream(frames_path)
+    missing = [name for name in ("frame_id", "npl", "pl_offset", "cb_dGM") if name not in frames.column_names]
+    if missing:
+        return None, f"frames.arrows has no {', '.join(missing)} column"
+    nframes = frames.num_rows
+    if nframes == 0:
+        return None, "it has no frames"
+    gmescape = np.asarray(bookkeeping["GMescape"].to_numpy(zero_copy_only=False), dtype=np.float64)
+    if np.isnan(gmescape).any():
+        return None, "GMescape was not recorded in every frame"
+
+    frame_id = frames["frame_id"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+    npl = frames["npl"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+    pl_offset = frames["pl_offset"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+    gm = frames["cb_dGM"].to_numpy(zero_copy_only=False).astype(np.float64)
+    if npl.any():
+        if not pl_path.is_file():
+            return None, "pl_states.arrows is missing"
+        pl_gmass = _read_mapped_stream(pl_path, ["Gmass"])["Gmass"]
+        if (pl_offset + npl).max() > len(pl_gmass):
+            return None, "pl_states.arrows holds fewer rows than frames.arrows points to"
+        # Each frame is summed on its own, so the result does not lose precision to a running total over the run
+        for k in np.flatnonzero(npl):
+            gm[k] += float(pc.sum(pl_gmass.slice(int(pl_offset[k]), int(npl[k]))).as_py())
+
+    row_of = {int(fid): k for k, fid in enumerate(frame_id)}
+    book_ids = bookkeeping["frame_id"].to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+    if len(book_ids) != nframes or any(int(fid) not in row_of for fid in book_ids):
+        return None, "its conservation rows do not match its frames one for one"
+    values = gm[[row_of[int(fid)] for fid in book_ids]]
+
+    ledger_gm = np.zeros(len(book_ids))
+    ledger_path = ddir / "ledger.arrows"
+    if ledger_path.is_file():
+        ledger = _read_mapped_stream(ledger_path)
+        if ledger.num_rows > 0:
+            # Each ledger row holds one process's cumulative change up to its frame, so a frame's total is the sum
+            # of its rows; a frame with no rows at all would leave the balance unknown
+            slot = {int(fid): k for k, fid in enumerate(book_ids)}
+            seen = np.zeros(len(book_ids), dtype=bool)
+            for fid, dgm in zip(
+                ledger["frame_id"].to_numpy(zero_copy_only=False),
+                ledger["GM"].to_numpy(zero_copy_only=False),
+                strict=True,
+            ):
+                k = slot.get(int(fid))
+                if k is not None:
+                    ledger_gm[k] += float(dgm)
+                    seen[k] = True
+            if not seen.all():
+                return None, "ledger.arrows has no entries for some frames"
+
+    balance = values + gmescape - ledger_gm
+    if not np.isfinite(balance).all() or balance[0] <= 0.0:
+        return None, "the rebuilt mass balance is not finite and positive"
+    drift = np.abs(balance - balance[0]) / balance[0]
+    worst = int(np.argmax(drift))
+    times = bookkeeping["time"].to_numpy(zero_copy_only=False)
+    if drift[worst] > GMBODIES_REBUILD_TOLERANCE:
+        return None, (
+            f"the rebuilt mass balance drifts by {drift[worst]:.3e} at t = {times[worst]:.6e}, more than the "
+            f"{GMBODIES_REBUILD_TOLERANCE:.0e} a run allows, so some mass change was not recorded"
+        )
+    if "GMbodies" in bookkeeping.column_names:
+        recorded = np.asarray(bookkeeping["GMbodies"].to_numpy(zero_copy_only=False), dtype=np.float64)
+        known = ~np.isnan(recorded)
+        if known.any():
+            mismatch = np.abs(values[known] - recorded[known]) / np.abs(recorded[known])
+            if mismatch.max() > GMBODIES_REBUILD_TOLERANCE:
+                return None, f"the rebuilt values differ from the recorded GMbodies by up to {mismatch.max():.3e}"
+    return values, f"largest drift of the mass balance {drift[worst]:.3e}, at t = {times[worst]:.6e}"
+
+
+def rebuild_arrow_gmbodies(dataset_dir: os.PathLike | str, *, dry_run: bool = False, verbose: bool = True) -> list[Path]:
+    """
+    Fill in the ``GMbodies`` values that an Arrow dataset did not record, when they can be rebuilt safely.
+
+    Output migrated from NetCDF, or upgraded from Arrow format 2, has no ``GMbodies`` (it is NaN in
+    ``conservation.arrows``), so a restart from it starts the Fortran mass check over at the restart time. This
+    rebuilds ``GMbodies`` in each frame from the saved state, as the Fortran code computes it: the mass the central
+    body has gained (``cb_dGM``) plus the mass of the active massive bodies. The values are written only if the
+    balance ``GMbodies + GMescape - ledger GM`` stays within :data:`GMBODIES_REBUILD_TOLERANCE` (the limit the
+    Fortran mass check enforces) over every frame, and they agree with any ``GMbodies`` already recorded. A restart
+    then checks the mass balance against the start of the run. Otherwise the dataset is left as it is, and the reason
+    is printed.
+
+    Only NaN entries are filled; ``conservation.arrows`` is rewritten beside the old file and moved into place.
+    Datasets with a Ringmoons ring or seeds are left alone, since the frames do not hold the ring's mass.
+
+    Parameters
+    ----------
+    dataset_dir : os.PathLike or str
+        A Swiftest Arrow dataset directory in format version 3, such as ``data.swiftest``.
+    dry_run : bool, default False
+        Run the check and report what would be written, without changing anything.
+    verbose : bool, default True
+        Print what was done, or why nothing was.
+
+    Returns
+    -------
+    list[Path]
+        ``conservation.arrows`` if it was rewritten (or, with ``dry_run``, would be); otherwise an empty list.
+    """
+    _require_arrow_stack()
+    ddir = Path(dataset_dir)
+    cons_path = ddir / "conservation.arrows"
+    if not cons_path.is_file() or not (ddir / "frames.arrows").is_file():
+        return []
+    # Read into memory rather than through a memory map, so nothing holds the file open when it is replaced
+    with pa.OSFile(str(cons_path), "rb") as src:
+        cons = pa_ipc.open_stream(src).read_all()
+    if "GMbodies" not in cons.column_names:
+        return []
+    recorded = np.asarray(cons["GMbodies"].to_numpy(zero_copy_only=False), dtype=np.float64)
+    missing = np.isnan(recorded)
+    if not missing.any():
+        return []
+    values, reason = _rebuilt_gmbodies(ddir, cons)
+    if values is None:
+        if verbose:
+            print(f"Leaving GMbodies unrecorded in {cons_path}: {reason}")
+        return []
+    if verbose:
+        verb = "Would fill" if dry_run else "Filling"
+        print(f"{verb} {int(missing.sum())} unrecorded GMbodies value(s) in {cons_path} ({reason})")
+    if dry_run:
+        return [cons_path]
+
+    filled = np.where(missing, values, recorded)
+    gm_field = cons.schema.field("GMbodies")
+    table = cons.set_column(
+        cons.schema.get_field_index("GMbodies"),
+        gm_field,
+        pa.array(filled.astype(gm_field.type.to_pandas_dtype()), type=gm_field.type),
+    )
+    tmp = cons_path.with_name(cons_path.name + ".upgrading")
+    try:
+        _write_arrow_stream(tmp, table)
+        tmp.replace(cons_path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return [cons_path]
+
+
 def upgrade_arrow_dataset(dataset_dir: os.PathLike | str, *, dry_run: bool = False, verbose: bool = True) -> list[Path]:
     """
     Bring an existing Arrow dataset written by an earlier Swiftest version up to the current layout.
 
-    Runs :func:`split_arrow_anomalies` and :func:`split_arrow_conservation`, then sets ``format_version`` in
-    ``metadata.json`` to :data:`ARROW_FORMAT_VERSION`. Each step skips what is already current, so running this on
-    an up-to-date dataset changes nothing.
+    Runs :func:`split_arrow_anomalies` and :func:`split_arrow_conservation`, sets ``format_version`` in
+    ``metadata.json`` to :data:`ARROW_FORMAT_VERSION`, and then runs :func:`rebuild_arrow_gmbodies` to fill in the
+    ``GMbodies`` values that earlier versions did not record, if that is safe. Each step skips what is already
+    current, so running this on an up-to-date dataset changes nothing.
 
     Parameters
     ----------
@@ -298,6 +478,11 @@ def upgrade_arrow_dataset(dataset_dir: os.PathLike | str, *, dry_run: bool = Fal
                 tmp_meta.write_text(json.dumps(meta, indent=2) + "\n")
                 tmp_meta.replace(meta_path)
             changed.append(meta_path)
+    if dry_run and (ddir / "frames.arrows") in changed:
+        if verbose:
+            print(f"Would then fill the unrecorded GMbodies values in {ddir / 'conservation.arrows'}, if that is safe")
+    else:
+        changed += rebuild_arrow_gmbodies(ddir, dry_run=dry_run, verbose=verbose)
     return changed
 
 
@@ -2403,6 +2588,7 @@ def migrate_simulation(
                 encounters_nc=info.encounters_nc,
                 batch_frames=batch_frames,
             )
+            rebuild_arrow_gmbodies(staging_data, verbose=verbose)
             _atomic_replace_dir(staging_data, data_target)
             migrated_data_dir = data_target
             datasets_written.append(data_target)
