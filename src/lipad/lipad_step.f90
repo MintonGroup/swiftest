@@ -87,6 +87,8 @@ contains
       !!
       !! - aerodynamic gas drag on bodies whose stopping time is long compared to the statistical step 
       !!   (lipad_gas_drag_system); shorter stopping times are handled in the N-body drift (lipad_gas_drift_pl)
+      !! - with LIPAD_SHORT_TSTOP, the release of the angular momentum that sub-embryos are owed for accreted pebbles
+      !!   (lipad_gas_pebble_lz_kick_system)
       !! - Type I migration and eccentricity and inclination damping by the gas disk (lipad_gas_type1_system)
       !! - the radial self-gravity of the tracer disk on tracers and sub-embryos (lipad_pm_kick_system)
       !!
@@ -107,6 +109,8 @@ contains
       !!
       !! Last, sub-embryos migrate under the statistical encounters of their planetesimal neighbors
       !! (lipad_migrate_system); the migration rates are evaluated every LIPAD_MIGRATION_DT, and after any promotion.
+      !! With LIPAD_BONDI, the mean flow of the disk field is then copied to the massive bodies for the N-body collision
+      !! test (lipad_util_set_flow_system).
       !!
       !! Energy bookkeeping: the system energy counts only the pairs that interact (swiftest_util_pair_interacts, with
       !! GMfull = GMEMBRYO), so any operator that changes which pairs interact, or that changes velocities or masses,
@@ -129,6 +133,7 @@ contains
       self%lpromoted = .false.
       call self%promote(param)
       call self%gas_drag(param, t, dt)
+      if (self%lipad_param%lshort_tstop) call self%pebble_lz_kick(param, dt)
       call self%type1(param, t, dt)
       call self%self_gravity(param, t, dt)
 
@@ -154,6 +159,9 @@ contains
       call self%viscous_stirring(param, t, dt)
       call self%dynamical_friction(param, t, dt)
       call self%migrate(param, t, dt)
+
+      ! The N-body collision test sees the mean flow only through the bodies
+      if (self%lipad_param%lbondi) call self%set_flow()
 
       return
    end subroutine lipad_step_statistical_system

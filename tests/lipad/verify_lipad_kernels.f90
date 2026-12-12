@@ -543,6 +543,44 @@ program verify_lipad_kernels
       call check(maxdiff < 1e-10_DP)
    end block
 
+   ! 12. Gas-assisted (Bondi) capture radius of pebbles: the kernel, kept between the body's radius and its Hill radius as
+   ! lipad_util_bondi_radius does, against LIPAD's bondi_rpl_tr, the explicit-argument twin of bondi_rpl, over relative
+   ! speeds, masses and stopping times that span the settling regime, its cutoff and both limits; also whether the
+   ! capture counts as a gas-assisted one. LIPAD writes the exponent 0.65 and the margin 1.0001 as default-real
+   ! constants, which put it 4e-7 from the kernel; the reference is compiled with default reals promoted to double
+   block
+      interface
+         real(8) function bondi_rpl_tr(vr, mpl, rpl, rhill, tstopgl, ofreq, latm)
+            real(8) :: vr, mpl, rpl, rhill, tstopgl, ofreq
+            logical :: latm
+         end function
+      end interface
+      real(DP), parameter :: RS = 1.0001_DP
+      real(DP) :: gm, vrel, ts, rpl, rhl, rc_l, rc_k, ofreq
+      logical :: latm_l, latm_k
+      integer :: nlatm, nmid
+      maxrel = 0; nlatm = 0; nmid = 0
+      do k = 1, NTRIAL
+         call random_number(x)
+         gm = GMSUN * 10**(-10 + 6*x(1))           ! 1e-10 to 1e-4 solar masses
+         vrel = 2*PI * 10**(-4 + 2*x(2))           ! 1e-4 to 1e-2 of the circular speed at 1 AU
+         ts = 10**(-5 + 4*x(3))                    ! stopping times from 1e-5 to 0.1 yr
+         rpl = (gm / GMSUN)**THIRD * 4.6e-3_DP * 10**(x(4) - 0.5_DP)
+         rhl = (gm / (3 * GMSUN))**THIRD
+         ofreq = 2*PI
+         latm_l = .false.
+         rc_l = bondi_rpl_tr(vrel, gm, rpl, rhl, ts, ofreq, latm_l)
+         rc_k = min(max(lipad_kernel_bondi_radius(gm, vrel, ts), rpl), rhl)
+         latm_k = (rc_k >= RS * rpl)
+         maxrel = max(maxrel, abs(rc_k - rc_l) / rc_l)
+         if (latm_k .neqv. latm_l) nlatm = nlatm + 1
+         if ((rc_k > rpl) .and. (rc_k < rhl)) nmid = nmid + 1
+      end do
+      write(*,'(a,es10.3,a,i0,a,i0,a,i0)') '12. bondi_rpl_tr: max rel diff = ', maxrel, '; latm mismatches = ', nlatm, &
+                                           '; unclamped cases = ', nmid, ' of ', NTRIAL
+      call check((maxrel < 1e-13_DP) .and. (nlatm == 0) .and. (nmid > NTRIAL / 10))
+   end block
+
    if (nfail > 0) then
       write(*,'(i0,a)') nfail, ' comparison(s) FAILED'
       error stop 1

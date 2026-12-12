@@ -48,8 +48,10 @@ if [ -f "$LIPAD_SRC/DRAG1.v3.inc" ] && [ -f "$SWIFT_SRC/swift.inc" ]; then
       # LIPAD's particle-mesh routines take the annulus edges from float(i-1) and blend between annuli with the default
       # (single-precision) constants 0.4, 0.6 and 0.2, which moves the force by about 3e-7 of its size. The kernels use
       # double precision throughout, so the reference is compiled with default reals promoted to match.
+      # The same holds for bondi_rpl_tr, whose exponent 0.65 and margin 1.0001 are default-real constants.
       ffl=""
       [ "$(basename "$f")" = "lipad_ref_pm.f" ] && ffl="-fdefault-real-8 -fdefault-double-8"
+      [ "$(basename "$f")" = "lipad_ref_bondi.f" ] && ffl="-fdefault-real-8 -fdefault-double-8"
       $FC -c -O2 -std=legacy -ffixed-line-length-none $ffl -I"$LIPAD_SRC" -I"$SWIFT_SRC" "$f" -o "$(basename "${f%.f}").o" \
          2>> build_ref.log || { cat build_ref.log; exit 1; }
    done

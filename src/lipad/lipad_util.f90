@@ -25,6 +25,9 @@ contains
       !! radius of the superparticle. Embryos and sub-embryos contribute their own radius. A tracer whose planetesimal
       !! radius is unset (for instance, one just created by a collision) falls back to its own radius.
       !!
+      !! With LIPAD_BONDI, an embryo or sub-embryo captures the planetesimals of a tracer at the gas-assisted (Bondi) radius
+      !! when that is larger (lipad_util_bondi_radius).
+      !!
       !! LIPAD can also enlarge an embryo's capture radius by a gas envelope; that option is not yet implemented here.
       !!
       !! A pair that has bounced off each other (embryo fragmentation) does not collide again until it has separated and
@@ -39,13 +42,96 @@ contains
          !! Indices of the pair of bodies
       real(DP)                    :: rlim
          !! Separation at which the pair is considered to collide
+      ! Internals
+      logical :: latm
 
       if (((self%emfrag_partner(i) /= 0) .and. (self%emfrag_partner(i) == self%id(j))) .or. &
           ((self%emfrag_partner(j) /= 0) .and. (self%emfrag_partner(j) == self%id(i)))) then
          rlim = 0.0_DP
       else
-         rlim = body_radius(i) + body_radius(j)
+         call self%bondi_radius(i, j, rlim, latm)
       end if
+
+      return
+   end function lipad_util_collision_radius
+
+
+   pure module subroutine lipad_util_bondi_radius(self, i, j, rcap, latm)
+      !! author: David A. Minton
+      !!
+      !! Separation at which an embryo or sub-embryo captures the planetesimals of a tracer: the larger of the geometric
+      !! collision radius (the body's radius plus the planetesimal radius) and, with LIPAD_BONDI, the gas-assisted capture
+      !! radius of lipad_kernel_bondi_radius. The latter uses the planetesimals' stopping time and the body's speed relative
+      !! to the mean flow of the cell of the disk field at the body's distance from the z axis and in the planetesimals' size
+      !! bin, and is kept between the body's radius and its Hill radius. For any other pair, and off the grid of the field,
+      !! it returns the geometric collision radius.
+      !!
+      !! Adapted from Hal Levison's LIPAD routines bondi_rpl and symba6_merge (swift_lipadBC.f), with these differences:
+      !!
+      !! - The capture counts as an atmosphere-assisted one (latm: always a merger, LIPAD's latm) when it exceeds the
+      !!   geometric collision radius of this pair. LIPAD compares it with the body's radius plus the radius of the tracer
+      !!   superparticle (rpl), which its own geometric test (env_rpl) does not use.
+      !! - The mean flow is the copy taken at the end of the last statistical step (lipad_util_set_flow_system), and the
+      !!   body's heliocentric velocity is its barycentric one less the central body's velocity at that time.
+      implicit none
+      ! Arguments
+      class(lipad_pl), intent(in)  :: self
+         !! LIPAD massive body object
+      integer(I4B),    intent(in)  :: i, j
+         !! Indices of the pair of bodies: one embryo or sub-embryo and one tracer, in either order
+      logical,         intent(out) :: latm
+         !! .true. if the capture radius exceeds the geometric collision radius of the pair
+      real(DP),        intent(out) :: rcap
+         !! Capture radius, or the geometric collision radius when the pair is not an embryo and a tracer
+      ! Internals
+      real(DP), parameter :: RS = 1.0001_DP
+         !! Margin by which the capture radius must exceed the geometric one to count as a gas-assisted capture (LIPAD's RS)
+      integer(I4B) :: ie, ip, ir, is
+      real(DP) :: rgeo, rcyl, cphi, sphi, vpo, vphi, vz, vc, signz, vrel, rc
+      real(DP), dimension(NDIM) :: vh
+
+      latm = .false.
+      rgeo = body_radius(i) + body_radius(j)
+      rcap = rgeo
+      if (.not. self%flow%lbondi) return
+      if (self%lmtiny(i) .eqv. self%lmtiny(j)) return
+      if (self%lmtiny(i)) then
+         ip = i
+         ie = j
+      else
+         ip = j
+         ie = i
+      end if
+      if (self%tstop(ip) >= LIPAD_TSTOP_NONE) return
+
+      associate(fl => self%flow)
+         rcyl = norm2(self%rh(1:2, ie))
+         if ((rcyl < fl%r_lo) .or. (rcyl >= fl%r_hi)) return
+         ir = int((log(rcyl) - fl%ln_r_min) * fl%dlnr_inv) + 1
+         ir = max(1, min(ir, fl%nbin_r))
+         if (self%radius_ps(ip) <= fl%s_lo) then
+            is = 1
+         else
+            is = int((log(self%radius_ps(ip)) - fl%ln_s_min) * fl%dlns_inv) + 1
+            is = max(1, min(is, fl%nbin_s))
+         end if
+
+         vh(:) = self%vb(:, ie) - fl%vbcb(:)
+         cphi = self%rh(1, ie) / rcyl
+         sphi = self%rh(2, ie) / rcyl
+         vpo = vh(1) * cphi + vh(2) * sphi
+         vphi = vh(2) * cphi - vh(1) * sphi
+         vz = vh(3)
+         signz = sign(1.0_DP, self%rh(3, ie))
+         vc = sqrt(fl%GMcb / rcyl)
+         vrel = sqrt(fl%vdisp(ir, is)**2 + (vpo - fl%vr_mean(ir, is))**2 + (vphi - vc * (1.0_DP + fl%eta_mean(ir, is)))**2 &
+                     + (vz - signz * fl%vz_mean(ir, is))**2)
+      end associate
+
+      rc = lipad_kernel_bondi_radius(self%Gmass(ie), vrel, self%tstop(ip))
+      rc = min(max(rc, self%radius(ie)), self%rhill(ie))
+      latm = (rc >= RS * rgeo)
+      rcap = max(rgeo, rc)
 
       return
 
@@ -65,7 +151,48 @@ contains
          end if
       end function body_radius
 
-   end function lipad_util_collision_radius
+   end subroutine lipad_util_bondi_radius
+
+
+   module subroutine lipad_util_set_flow_system(self)
+      !! author: David A. Minton
+      !!
+      !! Copies the grids and the mean flow of the disk field, the central body's mass and barycentric velocity, to the
+      !! massive bodies, for the Bondi capture of pebbles in the N-body collision test (lipad_util_bondi_radius), which sees
+      !! only the bodies. Called at the end of each statistical step.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system), intent(inout) :: self
+         !! LIPAD nbody system object
+
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         associate(fl => pl%flow, disk => self%disk)
+            fl%lbondi = .false.
+            if (.not. self%lipad_param%lbondi) return
+            if (.not. allocated(self%disk)) return
+            if (.not. disk%lflow) return
+            fl%lbondi = .true.
+            fl%GMcb = self%cb%Gmass
+            fl%vbcb(:) = self%cb%vb(:)
+            fl%nbin_r = disk%nbin_r
+            fl%nbin_s = disk%nbin_s
+            fl%r_lo = disk%r_edge(0)
+            fl%r_hi = disk%r_edge(disk%nbin_r)
+            fl%ln_r_min = disk%ln_r_min
+            fl%dlnr_inv = disk%dlnr_inv
+            fl%s_lo = disk%s_edge(0)
+            fl%ln_s_min = disk%ln_s_min
+            fl%dlns_inv = disk%dlns_inv
+            fl%vr_mean = disk%vr_mean
+            fl%vz_mean = disk%vz_mean
+            fl%eta_mean = disk%eta_mean
+            fl%vdisp = disk%vdisp
+         end associate
+      end select
+
+      return
+   end subroutine lipad_util_set_flow_system
 
 
    module subroutine lipad_util_read_param(self, param)
@@ -120,6 +247,7 @@ contains
       !! | LIPAD_DUST | DYNAMIC to follow dust tracers, or DISCARD to remove them as LIPAD's production runs do | DYNAMIC |
       !! | LIPAD_SHORT_TSTOP | Treat size bins whose planetesimals have short stopping times as moving with the gas, at their drift velocity, in the collision and friction operators (LIPAD's ltstop); only with a gas disk | F |
       !! | LIPAD_TAUS_CUT | Largest mean Stokes number Omega t_s of a size bin that moves with the gas (LIPAD's tauscut) | 1 |
+      !! | LIPAD_BONDI | Let embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric one (LIPAD's lbondi); turns LIPAD_SHORT_TSTOP on | F |
       !! | LIPAD_COLLISION_KERNEL | PHYSICAL for collision rates from the disk field, or PRODUCT for the test kernel of Wetherill (1990), A_ij = gamma (m_i/m0)(m_j/m0) with perfect merging, which replaces collisional damping and fragmentation | PHYSICAL |
       !! | LIPAD_KERNEL_GAMMA, LIPAD_KERNEL_MASS0 | gamma (per unit time) and m0 of the PRODUCT kernel | none |
       !! | LIPAD_RNG_KEY | Two integers separated by a comma, the key of the random number generator; written by the code to restart files | from SEED |
@@ -222,6 +350,7 @@ contains
          case("LIPAD_DRAG_TS_TERMINAL");  read(val, *, iostat=ios) self%drag_ts_terminal
          case("LIPAD_SHORT_TSTOP");       call read_switch(val, self%lshort_tstop, ios)
          case("LIPAD_TAUS_CUT");          read(val, *, iostat=ios) self%taus_cut
+         case("LIPAD_BONDI");             call read_switch(val, self%lbondi, ios)
          case("LIPAD_KERNEL_GAMMA");      read(val, *, iostat=ios) self%kernel_gamma
          case("LIPAD_KERNEL_MASS0");      read(val, *, iostat=ios) self%kernel_mass0
          case("LIPAD_COLLISION_KERNEL")
@@ -330,6 +459,9 @@ contains
          write(*,*) "LIPAD_TAUS_CUT must be positive"
          call base_util_exit(FAILURE, param%display_unit)
       end if
+      ! The Bondi radius needs the stopping times and the mean flow of the pebbles, so it turns on the short stopping times,
+      ! as in LIPAD
+      if (self%lbondi) self%lshort_tstop = .true.
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
          write(*,*) "LIPAD_DRAG_TS_SPLIT and LIPAD_DRAG_TS_TERMINAL must be positive"
          call base_util_exit(FAILURE, param%display_unit)
@@ -528,6 +660,8 @@ contains
       !! - "embryo_fragmentation": the changes in energy, angular momentum, and mass when bounced pairs exchange mass,
       !!   tracers are generated from the ejecta, and disrupted bodies become tracers (lipad_emfrag_update_system and
       !!   lipad_emfrag_collide_system). The bounces themselves are collisions, booked with them
+      !! - "pebble_angmom": the angular momentum that sub-embryos receive, a little at each statistical step, in place of
+      !!   what they did not get from the pebbles they accreted (lipad_gas_pebble_lz_kick_system)
       !!
       !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
       implicit none
@@ -555,6 +689,8 @@ contains
          id = self%register_ledger("subembryo_migration")
       if (self%lipad_param%GMEMBRYO > param%GMTINY) id = self%register_ledger("subembryo_accretion")
       if (self%lipad_param%lemfrag) id = self%register_ledger("embryo_fragmentation")
+      if (self%lipad_param%lshort_tstop .and. (self%lipad_param%GMEMBRYO > param%GMTINY)) &
+         id = self%register_ledger("pebble_angmom")
 
       return
    end subroutine lipad_util_register_ledger_entries_system
@@ -867,6 +1003,7 @@ contains
       allocate(self%lipad_class(n))
       allocate(self%drag_regime(n))
       allocate(self%tstop(n))
+      allocate(self%lz_pending(n))
       allocate(self%mass_ps(n))
       allocate(self%mass_ps_comp(n))
       allocate(self%radius_ps(n))
@@ -881,6 +1018,7 @@ contains
       self%lipad_class(:) = LIPAD_CLASS_UNSET
       self%drag_regime(:) = LIPAD_DRAG_SPLIT
       self%tstop(:) = LIPAD_TSTOP_NONE
+      self%lz_pending(:) = 0.0_DP
       self%mass_ps(:) = 0.0_DP
       self%mass_ps_comp(:) = 0.0_DP
       self%radius_ps(:) = 0.0_DP
@@ -908,6 +1046,7 @@ contains
       if (allocated(self%lipad_class)) deallocate(self%lipad_class)
       if (allocated(self%drag_regime)) deallocate(self%drag_regime)
       if (allocated(self%tstop)) deallocate(self%tstop)
+      if (allocated(self%lz_pending)) deallocate(self%lz_pending)
       if (allocated(self%mass_ps)) deallocate(self%mass_ps)
       if (allocated(self%mass_ps_comp)) deallocate(self%mass_ps_comp)
       if (allocated(self%radius_ps)) deallocate(self%radius_ps)
@@ -944,6 +1083,7 @@ contains
          call util_append(self%lipad_class, source%lipad_class, lsource_mask=lsource_mask)
          call util_append(self%drag_regime, source%drag_regime, lsource_mask=lsource_mask)
          call util_append(self%tstop, source%tstop, lsource_mask=lsource_mask)
+         call util_append(self%lz_pending, source%lz_pending, lsource_mask=lsource_mask)
          call util_append(self%mass_ps, source%mass_ps, lsource_mask=lsource_mask)
          call util_append(self%mass_ps_comp, source%mass_ps_comp, lsource_mask=lsource_mask)
          call util_append(self%radius_ps, source%radius_ps, lsource_mask=lsource_mask)
@@ -984,6 +1124,7 @@ contains
             call util_fill(keeps%lipad_class, inserts%lipad_class, lfill_list)
             call util_fill(keeps%drag_regime, inserts%drag_regime, lfill_list)
             call util_fill(keeps%tstop, inserts%tstop, lfill_list)
+            call util_fill(keeps%lz_pending, inserts%lz_pending, lfill_list)
             call util_fill(keeps%mass_ps, inserts%mass_ps, lfill_list)
             call util_fill(keeps%mass_ps_comp, inserts%mass_ps_comp, lfill_list)
             call util_fill(keeps%radius_ps, inserts%radius_ps, lfill_list)
@@ -1019,6 +1160,7 @@ contains
       call util_resize(self%lipad_class, nnew)
       call util_resize(self%drag_regime, nnew)
       call util_resize(self%tstop, nnew)
+      call util_resize(self%lz_pending, nnew)
       call util_resize(self%mass_ps, nnew)
       call util_resize(self%mass_ps_comp, nnew)
       call util_resize(self%radius_ps, nnew)
@@ -1097,6 +1239,7 @@ contains
          call util_sort_rearrange(pl%lipad_class, ind, npl)
          call util_sort_rearrange(pl%drag_regime, ind, npl)
          call util_sort_rearrange(pl%tstop, ind, npl)
+         call util_sort_rearrange(pl%lz_pending, ind, npl)
          call util_sort_rearrange(pl%mass_ps, ind, npl)
          call util_sort_rearrange(pl%mass_ps_comp, ind, npl)
          call util_sort_rearrange(pl%radius_ps, ind, npl)
@@ -1222,6 +1365,7 @@ contains
             call util_spill(keeps%lipad_class, discards%lipad_class, lspill_list, ldestructive)
             call util_spill(keeps%drag_regime, discards%drag_regime, lspill_list, ldestructive)
             call util_spill(keeps%tstop, discards%tstop, lspill_list, ldestructive)
+            call util_spill(keeps%lz_pending, discards%lz_pending, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps, discards%mass_ps, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps_comp, discards%mass_ps_comp, lspill_list, ldestructive)
             call util_spill(keeps%radius_ps, discards%radius_ps, lspill_list, ldestructive)
@@ -1257,6 +1401,9 @@ contains
       !!
       !! With embryo fragmentation on, the pending exchange of mass of a bounced pair follows (lipad_nemfrag_state values):
       !! emfrag_partner, emfrag_mass, emfrag_radius_ps, and emfrag_q, so that a restarted run completes it.
+      !!
+      !! With LIPAD_SHORT_TSTOP on, the angular momentum each sub-embryo has yet to receive from accreted pebbles follows
+      !! (lz_pending), which LIPAD does not save.
       implicit none
       ! Arguments
       class(lipad_pl), intent(in) :: self
@@ -1264,7 +1411,7 @@ contains
       integer(I4B)                :: n
          !! Number of extra per-body state values
 
-      n = 2 + lipad_nmigr_state + lipad_nemfrag_state
+      n = 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state
 
       return
    end function lipad_util_nextra_state_pl
@@ -1311,6 +1458,8 @@ contains
          case default
             name = "emfrag_q"
          end select
+      else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state) then
+         name = "lz_pending"
       else
          name = ""
       end if
@@ -1362,6 +1511,8 @@ contains
             case default
                val = self%emfrag_q(i)
             end select
+         else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state) then
+            val = self%lz_pending(i)
          end if
       end select
 
@@ -1412,6 +1563,8 @@ contains
             case default
                self%emfrag_q(i1:i2) = vals(1:i2 - i1 + 1)
             end select
+         else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state) then
+            self%lz_pending(i1:i2) = vals(1:i2 - i1 + 1)
          end if
       end select
 
@@ -1478,6 +1631,11 @@ contains
          lipad_nemfrag_state = LIPAD_EMFRAG_NSTATE
       else
          lipad_nemfrag_state = 0
+      end if
+      if (self%lipad_param%lshort_tstop) then
+         lipad_nlz_state = 1
+      else
+         lipad_nlz_state = 0
       end if
       if (any(self%lipad_param%rng_key(:) < 0_I8B)) then
          ! A new run: take the key from SEED, and keep it with the LIPAD_* keys so that it is written to restart files
@@ -1570,7 +1728,14 @@ contains
       !! The merged body keeps the migration history (lipad_migrate_system) of the more massive impactor, as the target
       !! keeps its own in LIPAD.
       !!
-      !! Adapted from Hal Levison's LIPAD routine discard_mass_merge5_mtiny_nogen (swift_lipadBC.f), with these differences:
+      !! With LIPAD_SHORT_TSTOP, a sub-embryo that accretes a tracer moving with the gas (Omega t_s <= LIPAD_TAUS_CUT, a
+      !! pebble) is owed the z angular momentum it did not receive, m_p (h_p - h_s) with h the specific z angular momentum
+      !! of each body (LIPAD's lzbmiss). It is released over about ten local orbits (lipad_gas_pebble_lz_kick_system).
+      !! A merged body is owed the sum of what its impactors were owed. A capture at the Bondi radius (LIPAD_BONDI) is
+      !! always a merger, even with embryo fragmentation, as in LIPAD.
+      !!
+      !! Adapted from Hal Levison's LIPAD routines discard_mass_merge5_mtiny_nogen and bondi_migrate_add (swift_lipadBC.f),
+      !! with these differences:
       !!
       !! - the merged body is placed at the center of mass of the pair, not at the target's position.
       implicit none
@@ -1583,20 +1748,25 @@ contains
          !! Time of the collision
       ! Internals
       integer(I4B) :: j, itr, isub, ibig, inew, id
-      real(DP) :: E0
+      real(DP) :: E0, dlz, rcyl, rcap
       real(DP), dimension(NDIM) :: xcom, vcom
       real(DP), dimension(NDIM,2) :: mxc, vcc
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked
-      logical :: ltracer, lmerge, lforce_merge
+      logical :: ltracer, lmerge, lforce_merge, latm
 
       select type(pl => self%pl)
       class is (lipad_pl)
          associate(impactors => self%collider%impactors, idx => self%collider%impactors%id)
             lforce_merge = .false.
+            dlz = 0.0_DP
             if (self%lipad_param%lemfrag .and. (impactors%ncoll == 2)) then
-               call self%emfrag_collide(param, t, lmerge)
-               if (.not. lmerge) return
+               latm = .false.
+               if (pl%flow%lbondi) call pl%bondi_radius(idx(1), idx(2), rcap, latm)
+               if (.not. latm) then
+                  call self%emfrag_collide(param, t, lmerge)
+                  if (.not. lmerge) return
+               end if
                lforce_merge = .true.
             end if
             ltracer = any(pl%Gmass(idx(:)) < param%GMTINY)
@@ -1612,6 +1782,15 @@ contains
                   end if
                   isub = 3 - itr
                   if ((pl%Gmass(idx(isub)) >= param%GMTINY) .and. (pl%Gmass(idx(isub)) < self%lipad_param%GMEMBRYO)) then
+                     ! The z angular momentum the sub-embryo is owed for a pebble, before the pebble takes its velocity
+                     if (lipad_nlz_state > 0) then
+                        rcyl = norm2(pl%rh(1:2, idx(itr)))
+                        if (pl%tstop(idx(itr)) * sqrt(self%cb%Gmass / rcyl**3) <= self%lipad_param%taus_cut) then
+                           dlz = pl%mass(idx(itr)) &
+                               * ((pl%rh(1, idx(itr)) * pl%vh(2, idx(itr)) - pl%rh(2, idx(itr)) * pl%vh(1, idx(itr))) &
+                                - (pl%rh(1, idx(isub)) * pl%vh(2, idx(isub)) - pl%rh(2, idx(isub)) * pl%vh(1, idx(isub))))
+                        end if
+                     end if
                      allocate(dv(NDIM, pl%nbody), source=0.0_DP)
                      allocate(lkicked(pl%nbody), source=.false.)
                      dv(:, idx(itr)) = pl%vh(:, idx(isub)) - pl%vh(:, idx(itr))
@@ -1651,6 +1830,14 @@ contains
                   adds%migr_count(inew) = pl%migr_count(ibig)
                   adds%migr_accel(inew) = pl%migr_accel(ibig)
                   if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, inew) = pl%migr_dadt(:, ibig)
+               end select
+            end if
+
+            ! The merged body is owed what its impactors were owed, and what a pebble did not give it
+            if ((self%collider%status == MERGED) .and. (self%pl_adds%nbody > 0) .and. (lipad_nlz_state > 0)) then
+               select type(adds => self%pl_adds)
+               class is (lipad_pl)
+                  adds%lz_pending(adds%nbody) = sum(pl%lz_pending(idx(:))) + dlz
                end select
             end if
          end associate

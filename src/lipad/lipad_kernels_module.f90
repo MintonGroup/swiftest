@@ -492,6 +492,18 @@ module lipad_kernels
             !! Radial velocity of the drift (negative inward)
       end subroutine lipad_kernel_gas_drift_velocity
 
+      elemental module function lipad_kernel_bondi_radius(Gm, vrel, tstop) result(rcap)
+         implicit none
+         real(DP), intent(in) :: Gm
+            !! G * mass of the accreting body
+         real(DP), intent(in) :: vrel
+            !! Speed of the accreting body relative to the mean flow of the pebbles
+         real(DP), intent(in) :: tstop
+            !! Stopping time of the pebbles
+         real(DP)             :: rcap
+            !! Capture radius in the settling regime, before any limits
+      end function lipad_kernel_bondi_radius
+
       elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
                                                                spower, ledge, ta, te, ti)
          implicit none

@@ -292,6 +292,56 @@ contains
    end subroutine lipad_kernel_gas_drift_velocity
 
 
+   elemental module function lipad_kernel_bondi_radius(Gm, vrel, tstop) result(rcap)
+      !! author: David A. Minton
+      !!
+      !! Gas-assisted capture radius of pebbles by a massive body in the settling regime: a pebble that passes within
+      !! r_cap is dragged onto the body before it can leave,
+      !!
+      !! \[ r_{cap} = \sqrt{4 t_s r_B v} \, \exp\left[-\left(\frac{t_s}{4 t_B}\right)^{0.65}\right],
+      !!    \qquad r_B = \frac{G M}{v^2}, \quad t_B = \frac{r_B}{v}, \]
+      !!
+      !! with v the body's speed relative to the pebbles' mean flow. The square root is the radius at which the pebble's
+      !! settling time onto the body equals its encounter time (Ormel & Klahr 2010). The exponential cuts the capture off
+      !! for pebbles whose stopping time exceeds the Bondi time t_B, which are too loosely coupled to settle; since
+      !! \( 4^{-0.65} = 0.41 \), it is the cutoff \( \exp[-0.4 (t_s/t_B)^{0.65}] \) of Ormel & Klahr (2010) in their
+      !! headwind regime. The limits (no smaller than the body, no larger than its Hill radius) are left to the caller.
+      !!
+      !! Adapted from Hal Levison's LIPAD routines bondi_rpl and bondi_rpl_tr (swift_lipadBC.f).
+      !!
+      !! References:
+      !!
+      !!    Ormel, C. W., Klahr, H. H., 2010. The effect of gas drag on the growth of protoplanets. Analytical expressions
+      !!       for the accretion of small bodies in laminar disks. A&A 520, A43.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: Gm
+         !! G * mass of the accreting body
+      real(DP), intent(in) :: vrel
+         !! Speed of the accreting body relative to the mean flow of the pebbles
+      real(DP), intent(in) :: tstop
+         !! Stopping time of the pebbles
+      real(DP)             :: rcap
+         !! Capture radius in the settling regime, before any limits
+      ! Internals
+      real(DP) :: rbondi, tbondi
+
+      if (tstop <= 0.0_DP) then
+         rcap = 0.0_DP
+         return
+      else if (vrel <= 0.0_DP) then
+         ! The limit of a body at rest in the flow: every pebble that reaches it settles onto it
+         rcap = huge(1.0_DP)
+         return
+      end if
+      rbondi = Gm / vrel**2
+      tbondi = rbondi / vrel
+      rcap = sqrt(4.0_DP * tstop * rbondi * vrel) * exp(-(tstop / (4.0_DP * tbondi))**0.65_DP)
+
+      return
+   end function lipad_kernel_bondi_radius
+
+
    elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
                                                             spower, ledge, ta, te, ti)
       !! author: David A. Minton

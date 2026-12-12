@@ -1067,4 +1067,53 @@ contains
       return
    end subroutine lipad_gas_drift_pl
 
+   module subroutine lipad_gas_pebble_lz_kick_system(self, param, dt)
+      !! author: David A. Minton
+      !!
+      !! Gives embryos and sub-embryos part of the z angular momentum they are owed for the pebbles they accreted without
+      !! taking their momentum (lipad_util_generate_collision_system): over dt, the fraction LIPAD_LZ_RELEASE_RATE dt / P of
+      !! what is owed, with P the orbital period at the body's distance from the z axis, as a kick along the azimuth. What
+      !! is owed thus decays over ten local orbits. The kicks are booked in the ledger entry "pebble_angmom".
+      !!
+      !! Adapted from Hal Levison's LIPAD routine bondi_migrate_kick (swift_lipadBC.f), which is applied, as here, in each
+      !! half of the statistical step.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: dt
+         !! Time interval
+      ! Internals
+      integer(I4B) :: i
+      real(DP) :: rcyl, period, dlz, dvphi
+      real(DP), dimension(:,:), allocatable :: dv
+      logical, dimension(:), allocatable :: lkicked
+
+      if (lipad_nlz_state == 0) return
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         if (pl%nbody == 0) return
+         if (.not. any(pl%lz_pending(1:pl%nbody) /= 0.0_DP)) return
+         allocate(dv(NDIM, pl%nbody), source=0.0_DP)
+         allocate(lkicked(pl%nbody), source=.false.)
+         do i = 1, pl%nbody
+            if ((pl%lz_pending(i) == 0.0_DP) .or. (pl%Gmass(i) < param%GMTINY) .or. (pl%mass(i) <= 0.0_DP)) cycle
+            rcyl = norm2(pl%rh(1:2, i))
+            if (rcyl <= 0.0_DP) cycle
+            period = TWOPI * sqrt(rcyl**3 / self%cb%Gmass)
+            dlz = LIPAD_LZ_RELEASE_RATE * pl%lz_pending(i) * dt / period
+            dvphi = dlz / (rcyl * pl%mass(i))
+            dv(1, i) = -dvphi * pl%rh(2, i) / rcyl
+            dv(2, i) = dvphi * pl%rh(1, i) / rcyl
+            pl%lz_pending(i) = pl%lz_pending(i) - dlz
+            lkicked(i) = .true.
+         end do
+         if (any(lkicked(:))) call self%apply_kicks(param, dv, lkicked, "pebble_angmom")
+      end select
+
+      return
+   end subroutine lipad_gas_pebble_lz_kick_system
+
 end submodule s_lipad_gas

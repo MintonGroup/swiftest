@@ -135,6 +135,12 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         float,
         "Largest mean Stokes number Omega t_s of a size bin that moves with the gas (LIPAD's tauscut; default 1)",
     ),
+    "bondi": (
+        "LIPAD_BONDI",
+        bool,
+        "Let embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric "
+        "one (LIPAD's lbondi; default off; turns short_tstop on)",
+    ),
     "dust": ("LIPAD_DUST", str, '"DYNAMIC" to follow dust tracers, or "DISCARD" to remove them as LIPAD does'),
     "collision_kernel": (
         "LIPAD_COLLISION_KERNEL",

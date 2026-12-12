@@ -8,7 +8,8 @@ as published by the Free Software Foundation, either version 3 of the License, o
 Pebbles in the SyMBA-LIPAD integrator (LIPAD's short stopping times, LIPAD_SHORT_TSTOP): size bins whose planetesimals
 move with the gas exert no dynamical friction, since they return to the gas flow faster than an encounter lasts; and
 a run with pebbles, planetesimals and every statistical process closes its energy budget, and does not depend on the
-number of threads or on a restart.
+number of threads or on a restart. With LIPAD_BONDI a sub-embryo captures pebbles at the gas-assisted (Bondi) radius,
+far beyond its own radius, and is later given the angular momentum the pebbles did not give it.
 """
 
 import shutil
@@ -108,6 +109,8 @@ def pebble_swarm(tmp_path: Path) -> Path:
             "LIPAD_GMEMBRYO": repr(float(sim.GU * 1e-6)),
             "LIPAD_RMIN_DISK": "0.5",
             "LIPAD_RMAX_DISK": "2.0",
+            # Outputs, and so restarts, at the end of a statistical block (3 N-body steps)
+            "ISTEP_OUT": "150",
         },
     )
     return sim.simdir
@@ -131,6 +134,8 @@ def _mixed_disk(simdir: Path) -> Path:
             "LIPAD_GMEMBRYO": repr(float(sim.GU * 1e-6)),
             "LIPAD_RMIN_DISK": "0.5",
             "LIPAD_RMAX_DISK": "2.0",
+            # Outputs, and so restarts, at the end of a statistical block (3 N-body steps)
+            "ISTEP_OUT": "150",
         },
     )
     return sim.simdir
@@ -193,3 +198,101 @@ def test_mixed_disk_budget_threads_and_restart(mixed_disk, tmp_path):
         ref = _read(out / name)
         assert _read(four / "data.swiftest" / name).equals(ref)
         assert _read(split / "data.swiftest" / name).equals(ref)
+
+
+def _pebble_strip(simdir: Path) -> Path:
+    """A sub-embryo of 1e-8 solar masses on a circular orbit at 1 AU, with 200 tracers of 30 cm pebbles in a strip just
+    outside and ahead of it. The sub-embryo outruns the sub-Keplerian pebbles, which drift inward across its orbit. Gas
+    drag is the only statistical process.
+    """
+    rng = np.random.default_rng(7)
+    n = 200
+    sim = _new_sim(simdir, 3.0)
+    sim.add_body(name=["S"], a=[1.0], e=[0.0], inc=[0.0], capom=[0.0], omega=[0.0], capm=[0.0], mass=[1e-8], radius=[_radius(1e-8)])
+    sim.add_body(
+        name=[f"P{k}" for k in range(n)],
+        a=rng.uniform(1.0, 1.006, n),
+        e=rng.uniform(0.0, 1e-4, n),
+        inc=rng.uniform(0.0, 1e-3, n),
+        capom=np.zeros(n),
+        omega=np.zeros(n),
+        capm=rng.uniform(0.2, 2.0, n),
+        mass=np.full(n, 1e-10),
+        radius=np.full(n, _radius(1e-10)),
+        radius_ps=np.full(n, S_PEB),
+    )
+    sim.save()
+    _patch(
+        sim.simdir / "param.in",
+        {
+            **GAS_KEYS,
+            "LIPAD_SHORT_TSTOP": "T",
+            "LIPAD_COLLISIONAL_DAMPING": "F",
+            "LIPAD_FRAGMENTATION": "F",
+            "LIPAD_VISCOUS_STIRRING": "F",
+            "LIPAD_DYNAMICAL_FRICTION": "F",
+            "LIPAD_MIGRATION": "F",
+            "LIPAD_GMEMBRYO": repr(float(sim.GU * 1e-6)),
+            "LIPAD_RMIN_DISK": "0.5",
+            "LIPAD_RMAX_DISK": "2.0",
+            # Outputs, and so restarts, at the end of a statistical block (3 N-body steps)
+            "ISTEP_OUT": "150",
+        },
+    )
+    return sim.simdir
+
+
+@pytest.fixture
+def pebble_strip(tmp_path: Path) -> Path:
+    return _pebble_strip(tmp_path / "sim")
+
+
+def test_bondi_capture_and_deferred_angular_momentum(pebble_strip, tmp_path):
+    """Drag inside the N-body step lets the sub-embryo capture some pebbles on its own; with LIPAD_BONDI it captures more,
+    at the gas-assisted radius. In both runs the sub-embryo is owed the z angular momentum of the coupled pebbles it
+    accreted, less than its own since they orbit below the Keplerian speed, and receives part of it at each statistical
+    step: the "pebble_angmom" ledger books a loss of L_z, and what is still owed is saved with the body. The energy budget
+    closes, and the Bondi run does not depend on the number of threads or on a restart.
+    """
+    bondi = tmp_path / "bondi"
+    four = tmp_path / "four"
+    split = tmp_path / "split"
+    shutil.copytree(pebble_strip, bondi)
+    _patch(bondi / "param.in", {"LIPAD_BONDI": "T"})
+    shutil.copytree(bondi, four)
+    shutil.copytree(bondi, split)
+    for simdir in (pebble_strip, bondi):
+        run = _run(simdir, "param.in", threads=1)
+        assert run.returncode == 0, run.stdout + run.stderr
+    assert _run(four, "param.in", threads=4).returncode == 0
+    _patch(split / "param.in", {"TSTOP": "1.5"})
+    assert _run(split, "param.in").returncode == 0
+    _patch(split / "param.restart.in", {"TSTOP": "3.0"})
+    run = _run(split, "param.restart.in")
+    assert run.returncode == 0, run.stdout + run.stderr
+
+    npl = {}
+    for simdir in (pebble_strip, bondi):
+        out = simdir / "data.swiftest"
+        npl[simdir] = _read(out / "frames.arrows")["npl"].to_pylist()[-1]
+        assert _energy_closure(out) < 1e-10
+        _, L = _ledger(out, "pebble_angmom")
+        assert L[-1][2] < 0
+        states = _read(out / "pl_states.arrows")
+        ids = np.array(states["id"].to_pylist())
+        lz = np.array(states["lz_pending"].to_pylist())
+        owed = lz[ids == 1]  # the sub-embryo
+        assert owed[-1] < 0
+    assert npl[bondi] < npl[pebble_strip] < 201
+
+    ref = bondi / "data.swiftest"
+    for name in ("pl_states.arrows", "ledger.arrows"):
+        assert _read(four / "data.swiftest" / name).equals(_read(ref / name))
+    assert _read(split / "data.swiftest" / "pl_states.arrows").equals(_read(ref / "pl_states.arrows"))
+    # The restarted gas-drag ledger can differ from the continuous one in its last bit, with LIPAD_BONDI and
+    # LIPAD_SHORT_TSTOP off as well, although the states are bitwise equal: an open issue that predates the pebbles
+    led_ref = _read(ref / "ledger.arrows").to_pydict()
+    led = _read(split / "data.swiftest" / "ledger.arrows").to_pydict()
+    assert led["name"] == led_ref["name"] and led["time"] == led_ref["time"]
+    np.testing.assert_allclose(led["E"], led_ref["E"], rtol=1e-13, atol=0)
+    np.testing.assert_allclose(np.array(led["L"]), np.array(led_ref["L"]), rtol=1e-13, atol=1e-30)
