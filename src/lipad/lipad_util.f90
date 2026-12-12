@@ -27,7 +27,10 @@ contains
       !!
       !! LIPAD can also enlarge an embryo's capture radius by a gas envelope; that option is not yet implemented here.
       !!
-      !! Adapted from Hal Levison's LIPAD routines symba6_merge and env_rpl
+      !! A pair that has bounced off each other (embryo fragmentation) does not collide again until it has separated and
+      !! exchanged mass (lipad_emfrag_update_system): its collision radius is zero, as LIPAD skips such pairs (emfrac_lchk).
+      !!
+      !! Adapted from Hal Levison's LIPAD routines symba6_merge, env_rpl, and emfrac_lchk
       implicit none
       ! Arguments
       class(lipad_pl), intent(in) :: self
@@ -37,7 +40,11 @@ contains
       real(DP)                    :: rlim
          !! Separation at which the pair is considered to collide
 
-      rlim = body_radius(i) + body_radius(j)
+      if ((self%emfrag_partner(i) == self%id(j)) .or. (self%emfrag_partner(j) == self%id(i))) then
+         rlim = 0.0_DP
+      else
+         rlim = body_radius(i) + body_radius(j)
+      end if
 
       return
 
@@ -118,6 +125,12 @@ contains
       !! | LIPAD_MIGRATION_NHILL | Encounter size, in Hill radii of the sub-embryo, for the migration (LIPAD's ArnldK) | 7 |
       !! | LIPAD_MIGRATION_NAVG | Number of evaluations the migration rate is averaged over, at most 50 (LIPAD's nde) | 15 |
       !! | LIPAD_MIGRATION_TNEXT | Time of the next evaluation of the migration rates; written by the code to restart files | start of run |
+      !! | LIPAD_EMBRYO_FRAGMENTATION | Let collisions of embryos and sub-embryos, with each other and with tracers, bounce or fragment instead of always merging (LIPAD's lemfrag); needs COLLISION_MODEL = MERGE | F |
+      !! | LIPAD_EMFRAG_GMMAX | Bodies with G * mass above this always merge (LIPAD's mmaxfrac) | G * 10^-3 solar masses |
+      !! | LIPAD_EMFRAG_RHILL | A bound colliding pair whose apocenter separation is below this fraction of the mutual Hill radius always merges (LIPAD's rhfrac) | 0.1 |
+      !! | LIPAD_EMFRAG_RESTITUTION_N, LIPAD_EMFRAG_RESTITUTION_T | Coefficients of restitution of a bounce along and across the line of centers (LIPAD's coefrest) | 1, 1 |
+      !! | LIPAD_EMFRAG_GENERATE | Turn the ejected mass into new tracers; if F, the impactor alone carries it away (LIPAD's lemgenfrag) | T |
+      !! | LIPAD_EMFRAG_VFRAG | Dispersion of the velocities of generated tracers, in units of the circular speed (LIPAD's fvfrag) | 0 |
       !!
       !! A coefficient of Q*_D and its exponent must be given together, since the defaults of the two belong together. An
       !! unknown LIPAD_* key or a value that cannot be read stops the run, so that a misspelled key is not silently ignored.
@@ -169,6 +182,13 @@ contains
          case("LIPAD_MIGRATION_NHILL");   read(val, *, iostat=ios) self%migration_nhill
          case("LIPAD_MIGRATION_NAVG");    read(val, *, iostat=ios) self%migration_navg
          case("LIPAD_MIGRATION_TNEXT");   read(val, *, iostat=ios) self%migration_tnext
+         case("LIPAD_EMBRYO_FRAGMENTATION"); call read_switch(val, self%lemfrag, ios)
+         case("LIPAD_EMFRAG_GMMAX");      read(val, *, iostat=ios) self%emfrag_gmmax
+         case("LIPAD_EMFRAG_RHILL");      read(val, *, iostat=ios) self%emfrag_rhill
+         case("LIPAD_EMFRAG_RESTITUTION_N"); read(val, *, iostat=ios) self%emfrag_restitution(1)
+         case("LIPAD_EMFRAG_RESTITUTION_T"); read(val, *, iostat=ios) self%emfrag_restitution(2)
+         case("LIPAD_EMFRAG_GENERATE");   call read_switch(val, self%lemfrag_generate, ios)
+         case("LIPAD_EMFRAG_VFRAG");      read(val, *, iostat=ios) self%emfrag_vfrag
          case("LIPAD_GAS_DENSITY0");      read(val, *, iostat=ios) self%gas_density0
          case("LIPAD_GAS_DENSITY_INDEX"); read(val, *, iostat=ios) self%gas_density_index
          case("LIPAD_GAS_SCALE_HEIGHT0"); read(val, *, iostat=ios) self%gas_scale_height0
@@ -291,6 +311,16 @@ contains
          write(*,*) "LIPAD_TYPE1_GMMAX cannot be used with LIPAD_GAPS: the gaps decide which bodies are too big for Type I"
          call base_util_exit(FAILURE, param%display_unit)
       end if
+      if (self%lemfrag .and. (upper(param%collision_model) /= "MERGE")) then
+         ! Embryo fragmentation is LIPAD's own collision model for embryos and sub-embryos; Fraggle and the bounce model 
+         ! are the alternatives to it
+         write(*,*) "LIPAD_EMBRYO_FRAGMENTATION needs COLLISION_MODEL = MERGE: it replaces the collision model"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      if ((self%emfrag_rhill < 0.0_DP) .or. any(self%emfrag_restitution(:) < 0.0_DP) .or. (self%emfrag_vfrag < 0.0_DP)) then
+         write(*,*) "LIPAD_EMFRAG_RHILL, LIPAD_EMFRAG_RESTITUTION_N and _T, and LIPAD_EMFRAG_VFRAG must not be negative"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
          write(*,*) "LIPAD_DRAG_TS_SPLIT and LIPAD_DRAG_TS_TERMINAL must be positive"
          call base_util_exit(FAILURE, param%display_unit)
@@ -345,6 +375,8 @@ contains
       !! file distributed with LIPAD version BC: rocky planetesimals of density 3 g/cm^3, a smallest fragment of 1 m, dust
       !! of 30 microns, a disk field from 0.5 to 60 AU, the Benz & Asphaug (1999) disruption law for basalt at 5 km/s, and
       !! sub-embryo migration rates evaluated every 25 y from encounters of 7 Hill radii, averaged over 15 evaluations.
+      !! With embryo fragmentation, bodies above 10^-3 solar masses (about 3 Earth masses) always merge, as in that input 
+      !! file.
       !! The gas disk shape defaults to the Hayashi (1981) nebula, with a scale height of 0.047 AU at 1 AU.
       !!
       !! The gas mean free path is \( \lambda = \mu m_H / (\sigma_{mol} \rho_g) \). The coefficient \( \mu m_H / \sigma_{mol} \)
@@ -393,6 +425,8 @@ contains
          !! Solar mass assumed by LIPAD's unit conversions (kg)
       real(DP), parameter :: MIGRATION_DT_Y = 25.0_DP
          !! Default time between evaluations of the migration rates (y), from the input file distributed with LIPAD
+      real(DP), parameter :: EMFRAG_MMAX_MSUN = 1.0e-3_DP
+         !! Default mass above which bodies always merge (solar masses), from the input file distributed with LIPAD
       real(DP), parameter :: YEAR_S = 365.25_DP * 86400.0_DP
          !! Julian year (s)
       real(DP), parameter :: GAS_MFP_COEF_SI = 8.85e-15_DP / (4 * PI**2) * MSUN_KG / AU2M**2
@@ -423,6 +457,7 @@ contains
       if (self%gas_r_ref <= 0.0_DP) self%gas_r_ref = AU2M / du2m
       if (self%migration_dt <= 0.0_DP) self%migration_dt = MIGRATION_DT_Y * YEAR_S / tu2s
       if (self%gas_scale_height0 <= 0.0_DP) self%gas_scale_height0 = GAS_ZS_AU * AU2M / du2m
+      if (self%emfrag_gmmax <= 0.0_DP) self%emfrag_gmmax = param%GU * EMFRAG_MMAX_MSUN * MSUN_KG / mu2kg
       self%gas_mfp_coef = GAS_MFP_COEF_SI * du2m**2 / mu2kg
 
       ! The largest planetesimal a tracer can hold is one with the tracer threshold mass
@@ -481,6 +516,9 @@ contains
       !!   (lipad_migrate_system)
       !! - "subembryo_accretion": the energy and angular momentum the tracers lose when a sub-embryo accretes them, because
       !!   the sub-embryo keeps its own velocity (lipad_util_generate_collision_system)
+      !! - "embryo_fragmentation": the changes in energy, angular momentum, and mass when bounced pairs exchange mass,
+      !!   tracers are generated from the ejecta, and disrupted bodies become tracers (lipad_emfrag_update_system and
+      !!   lipad_emfrag_collide_system). The bounces themselves are collisions, booked with them
       !!
       !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
       implicit none
@@ -507,6 +545,7 @@ contains
       if (self%lipad_param%lmigration .and. (self%lipad_param%GMEMBRYO > param%GMTINY)) &
          id = self%register_ledger("subembryo_migration")
       if (self%lipad_param%GMEMBRYO > param%GMTINY) id = self%register_ledger("subembryo_accretion")
+      if (self%lipad_param%lemfrag) id = self%register_ledger("embryo_fragmentation")
 
       return
    end subroutine lipad_util_register_ledger_entries_system
@@ -824,6 +863,10 @@ contains
       allocate(self%migr_count(n))
       allocate(self%migr_accel(n))
       allocate(self%migr_dadt(max(lipad_nmigr_state - 2, 0), n))
+      allocate(self%emfrag_partner(n))
+      allocate(self%emfrag_mass(n))
+      allocate(self%emfrag_radius_ps(n))
+      allocate(self%emfrag_q(n))
 
       self%lipad_class(:) = LIPAD_CLASS_UNSET
       self%drag_regime(:) = LIPAD_DRAG_SPLIT
@@ -833,6 +876,10 @@ contains
       self%migr_count(:) = 0
       self%migr_accel(:) = 0.0_DP
       self%migr_dadt(:,:) = 0.0_DP
+      self%emfrag_partner(:) = 0
+      self%emfrag_mass(:) = 0.0_DP
+      self%emfrag_radius_ps(:) = -1.0_DP
+      self%emfrag_q(:) = 0.0_DP
 
       return
    end subroutine lipad_util_setup_pl
@@ -855,6 +902,10 @@ contains
       if (allocated(self%migr_count)) deallocate(self%migr_count)
       if (allocated(self%migr_accel)) deallocate(self%migr_accel)
       if (allocated(self%migr_dadt)) deallocate(self%migr_dadt)
+      if (allocated(self%emfrag_partner)) deallocate(self%emfrag_partner)
+      if (allocated(self%emfrag_mass)) deallocate(self%emfrag_mass)
+      if (allocated(self%emfrag_radius_ps)) deallocate(self%emfrag_radius_ps)
+      if (allocated(self%emfrag_q)) deallocate(self%emfrag_q)
 
       call self%symba_pl%dealloc()
 
@@ -886,6 +937,10 @@ contains
          call util_append(self%migr_count, source%migr_count, lsource_mask=lsource_mask)
          call util_append(self%migr_accel, source%migr_accel, lsource_mask=lsource_mask)
          call lipad_util_append_rows(self%migr_dadt, source%migr_dadt, lsource_mask)
+         call util_append(self%emfrag_partner, source%emfrag_partner, lsource_mask=lsource_mask)
+         call util_append(self%emfrag_mass, source%emfrag_mass, lsource_mask=lsource_mask)
+         call util_append(self%emfrag_radius_ps, source%emfrag_radius_ps, lsource_mask=lsource_mask)
+         call util_append(self%emfrag_q, source%emfrag_q, lsource_mask=lsource_mask)
          call symba_util_append_pl(self, source, lsource_mask)
       class default
          write(*,*) "Invalid object passed to the append method. Source must be of class lipad_pl or its descendents!"
@@ -921,6 +976,10 @@ contains
             call util_fill(keeps%migr_count, inserts%migr_count, lfill_list)
             call util_fill(keeps%migr_accel, inserts%migr_accel, lfill_list)
             call lipad_util_fill_rows(keeps%migr_dadt, inserts%migr_dadt, lfill_list)
+            call util_fill(keeps%emfrag_partner, inserts%emfrag_partner, lfill_list)
+            call util_fill(keeps%emfrag_mass, inserts%emfrag_mass, lfill_list)
+            call util_fill(keeps%emfrag_radius_ps, inserts%emfrag_radius_ps, lfill_list)
+            call util_fill(keeps%emfrag_q, inserts%emfrag_q, lfill_list)
             call symba_util_fill_pl(keeps, inserts, lfill_list)
          class default
             write(*,*) "Invalid object passed to the fill method. Source must be of class lipad_pl or its descendents!"
@@ -951,6 +1010,10 @@ contains
       call util_resize(self%migr_count, nnew)
       call util_resize(self%migr_accel, nnew)
       call lipad_util_resize_rows(self%migr_dadt, nnew)
+      call util_resize(self%emfrag_partner, nnew)
+      call util_resize(self%emfrag_mass, nnew)
+      call util_resize(self%emfrag_radius_ps, nnew)
+      call util_resize(self%emfrag_q, nnew)
 
       call symba_util_resize_pl(self, nnew)
 
@@ -1024,6 +1087,10 @@ contains
          call util_sort_rearrange(pl%migr_count, ind, npl)
          call util_sort_rearrange(pl%migr_accel, ind, npl)
          if (allocated(pl%migr_dadt) .and. (npl > 0)) pl%migr_dadt(:, 1:npl) = pl%migr_dadt(:, ind(1:npl))
+         call util_sort_rearrange(pl%emfrag_partner, ind, npl)
+         call util_sort_rearrange(pl%emfrag_mass, ind, npl)
+         call util_sort_rearrange(pl%emfrag_radius_ps, ind, npl)
+         call util_sort_rearrange(pl%emfrag_q, ind, npl)
          call symba_util_sort_rearrange_pl(pl, ind)
       end associate
 
@@ -1144,6 +1211,10 @@ contains
             call util_spill(keeps%migr_count, discards%migr_count, lspill_list, ldestructive)
             call util_spill(keeps%migr_accel, discards%migr_accel, lspill_list, ldestructive)
             call lipad_util_spill_rows(keeps%migr_dadt, discards%migr_dadt, lspill_list, ldestructive)
+            call util_spill(keeps%emfrag_partner, discards%emfrag_partner, lspill_list, ldestructive)
+            call util_spill(keeps%emfrag_mass, discards%emfrag_mass, lspill_list, ldestructive)
+            call util_spill(keeps%emfrag_radius_ps, discards%emfrag_radius_ps, lspill_list, ldestructive)
+            call util_spill(keeps%emfrag_q, discards%emfrag_q, lspill_list, ldestructive)
             call symba_util_spill_pl(keeps, discards, lspill_list, ldestructive)
          class default
             write(*,*) "Invalid object passed to the spill method. Source must be of class lipad_pl or its descendents!"
@@ -1166,6 +1237,9 @@ contains
       !! With planetesimal-driven migration on, the migration state of each sub-embryo follows (lipad_nmigr_state values):
       !! migr_count, migr_accel, and migr_dadt_1 to migr_dadt_<LIPAD_MIGRATION_NAVG>, so that a restarted run continues
       !! the same average.
+      !!
+      !! With embryo fragmentation on, the pending exchange of mass of a bounced pair follows (lipad_nemfrag_state values):
+      !! emfrag_partner, emfrag_mass, emfrag_radius_ps, and emfrag_q, so that a restarted run completes it.
       implicit none
       ! Arguments
       class(lipad_pl), intent(in) :: self
@@ -1173,7 +1247,7 @@ contains
       integer(I4B)                :: n
          !! Number of extra per-body state values
 
-      n = 2 + lipad_nmigr_state
+      n = 2 + lipad_nmigr_state + lipad_nemfrag_state
 
       return
    end function lipad_util_nextra_state_pl
@@ -1182,7 +1256,8 @@ contains
    pure module function lipad_util_extra_state_name_pl(self, k) result(name)
       !! author: David A. Minton
       !!
-      !! Column names of LIPAD's extra per-body state values: 1 = mass_ps, 2 = radius_ps, then the migration state.
+      !! Column names of LIPAD's extra per-body state values: 1 = mass_ps, 2 = radius_ps, then the migration state, then the
+      !! pending exchange of mass of embryo fragmentation.
       implicit none
       ! Arguments
       class(lipad_pl), intent(in)   :: self
@@ -1191,27 +1266,37 @@ contains
          !! Index of the extra state value
       character(len=:), allocatable :: name
          !! Column name in pl_states.arrows
+      ! Internals
+      character(len=16) :: num
 
-      select case(k)
-      case(1)
+      if (k == 1) then
          name = "mass_ps"
-      case(2)
+      else if (k == 2) then
          name = "radius_ps"
-      case(3)
-         name = "migr_count"
-      case(4)
-         name = "migr_accel"
-      case default
-         if ((k > 4) .and. (k <= 2 + lipad_nmigr_state)) then
-            block
-               character(len=16) :: num
-               write(num, '(I0)') k - 4
-               name = "migr_dadt_" // trim(num)
-            end block
-         else
-            name = ""
-         end if
-      end select
+      else if (k <= 2 + lipad_nmigr_state) then
+         select case(k)
+         case(3)
+            name = "migr_count"
+         case(4)
+            name = "migr_accel"
+         case default
+            write(num, '(I0)') k - 4
+            name = "migr_dadt_" // trim(num)
+         end select
+      else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state) then
+         select case(k - 2 - lipad_nmigr_state)
+         case(1)
+            name = "emfrag_partner"
+         case(2)
+            name = "emfrag_mass"
+         case(3)
+            name = "emfrag_radius_ps"
+         case default
+            name = "emfrag_q"
+         end select
+      else
+         name = ""
+      end if
 
       return
    end function lipad_util_extra_state_name_pl
@@ -1238,14 +1323,28 @@ contains
          val = self%mass_ps(i) - self%mass_ps_comp(i)
       case(2)
          val = self%radius_ps(i)
-      case(3)
-         val = real(self%migr_count(i), DP)
-      case(4)
-         val = self%migr_accel(i)
       case default
          val = 0.0_DP
-         if ((k > 4) .and. (k <= 2 + lipad_nmigr_state)) then
-            if (k - 4 <= size(self%migr_dadt, 1)) val = self%migr_dadt(k - 4, i)
+         if (k <= 2 + lipad_nmigr_state) then
+            select case(k)
+            case(3)
+               val = real(self%migr_count(i), DP)
+            case(4)
+               val = self%migr_accel(i)
+            case default
+               if (k - 4 <= size(self%migr_dadt, 1)) val = self%migr_dadt(k - 4, i)
+            end select
+         else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state) then
+            select case(k - 2 - lipad_nmigr_state)
+            case(1)
+               val = real(self%emfrag_partner(i), DP)
+            case(2)
+               val = self%emfrag_mass(i)
+            case(3)
+               val = self%emfrag_radius_ps(i)
+            case default
+               val = self%emfrag_q(i)
+            end select
          end if
       end select
 
@@ -1275,13 +1374,27 @@ contains
          self%mass_ps_comp(i1:i2) = 0.0_DP
       case(2)
          self%radius_ps(i1:i2) = vals(1:i2 - i1 + 1)
-      case(3)
-         self%migr_count(i1:i2) = nint(vals(1:i2 - i1 + 1), kind=I4B)
-      case(4)
-         self%migr_accel(i1:i2) = vals(1:i2 - i1 + 1)
       case default
-         if ((k > 4) .and. (k <= 2 + lipad_nmigr_state)) then
-            if (k - 4 <= size(self%migr_dadt, 1)) self%migr_dadt(k - 4, i1:i2) = vals(1:i2 - i1 + 1)
+         if (k <= 2 + lipad_nmigr_state) then
+            select case(k)
+            case(3)
+               self%migr_count(i1:i2) = nint(vals(1:i2 - i1 + 1), kind=I4B)
+            case(4)
+               self%migr_accel(i1:i2) = vals(1:i2 - i1 + 1)
+            case default
+               if (k - 4 <= size(self%migr_dadt, 1)) self%migr_dadt(k - 4, i1:i2) = vals(1:i2 - i1 + 1)
+            end select
+         else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state) then
+            select case(k - 2 - lipad_nmigr_state)
+            case(1)
+               self%emfrag_partner(i1:i2) = nint(vals(1:i2 - i1 + 1), kind=I4B)
+            case(2)
+               self%emfrag_mass(i1:i2) = vals(1:i2 - i1 + 1)
+            case(3)
+               self%emfrag_radius_ps(i1:i2) = vals(1:i2 - i1 + 1)
+            case default
+               self%emfrag_q(i1:i2) = vals(1:i2 - i1 + 1)
+            end select
          end if
       end select
 
@@ -1343,6 +1456,11 @@ contains
          lipad_nmigr_state = 2 + self%lipad_param%migration_navg
       else
          lipad_nmigr_state = 0
+      end if
+      if (self%lipad_param%lemfrag) then
+         lipad_nemfrag_state = LIPAD_EMFRAG_NSTATE
+      else
+         lipad_nemfrag_state = 0
       end if
       if (any(self%lipad_param%rng_key(:) < 0_I8B)) then
          ! A new run: take the key from SEED, and keep it with the LIPAD_* keys so that it is written to restart files
@@ -1414,9 +1532,12 @@ contains
    module subroutine lipad_util_generate_collision_system(self, param, t)
       !! author: David A. Minton
       !!
-      !! Resolves one collision found by the N-body integrator. A collision involving a tracer is always a merger, whatever
-      !! the collision model of the run: the tracer's planetesimals are absorbed by the larger body. Collisions between
-      !! embryos and sub-embryos follow the collision model (merge, bounce, or Fraggle).
+      !! Resolves one collision found by the N-body integrator. Without embryo fragmentation, a collision involving a tracer
+      !! is always a merger, whatever the collision model of the run: the tracer's planetesimals are absorbed by the larger
+      !! body. Collisions between embryos and sub-embryos follow the collision model (merge, bounce, or Fraggle).
+      !!
+      !! With embryo fragmentation (LIPAD_EMBRYO_FRAGMENTATION), LIPAD's own model decides whether a pair merges, bounces,
+      !! or is disrupted (lipad_emfrag_collide_system), and the pairs it merges are merged here as below.
       !!
       !! As in LIPAD, a sub-embryo that accretes a tracer keeps its own velocity: the tracer's momentum is not transferred,
       !! just as the tracers do not pull on sub-embryos (lipad_kick_encounter_pair_gm). This is done by giving the tracer the
@@ -1429,9 +1550,7 @@ contains
       !!
       !! Adapted from Hal Levison's LIPAD routine discard_mass_merge5_mtiny_nogen (swift_lipadBC.f), with these differences:
       !!
-      !! - the merged body is placed at the center of mass of the pair, not at the target's position;
-      !! - LIPAD's optional fragmentation of embryos by tracer impacts (its lemfrag input) is not implemented, so a tracer 
-      !!   is always accreted whole, as in LIPAD with that option off.
+      !! - the merged body is placed at the center of mass of the pair, not at the target's position.
       implicit none
       ! Arguments
       class(lipad_nbody_system),  intent(inout) :: self
@@ -1447,17 +1566,23 @@ contains
       real(DP), dimension(NDIM,2) :: mxc, vcc
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked
-      logical :: ltracer
+      logical :: ltracer, lmerge, lforce_merge
 
       select type(pl => self%pl)
       class is (lipad_pl)
          associate(impactors => self%collider%impactors, idx => self%collider%impactors%id)
+            lforce_merge = .false.
+            if (self%lipad_param%lemfrag .and. (impactors%ncoll == 2)) then
+               call self%emfrag_collide(param, t, lmerge)
+               if (.not. lmerge) return
+               lforce_merge = .true.
+            end if
             ltracer = any(pl%Gmass(idx(:)) < param%GMTINY)
-            if (.not. ltracer) then
+            if (.not. (ltracer .or. lforce_merge)) then
                call self%collider%generate(self, param, t)
             else
                ! A tracer and a sub-embryo, each without a collisional family: the tracer takes the sub-embryo's velocity
-               if (impactors%ncoll == 2) then
+               if (ltracer .and. (impactors%ncoll == 2)) then
                   if (pl%Gmass(idx(1)) < param%GMTINY) then
                      itr = 1
                   else

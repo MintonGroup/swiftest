@@ -24,6 +24,9 @@ contains
       !! \( S(dt_{stat}/2) \, N(dt)^{n} \, S(dt_{stat}/2) \). The statistical operator sits outside the symplectic map, so
       !! dt_stat could later be made adaptive without affecting the SyMBA integration.
       !!
+      !! With embryo fragmentation, each step opens by completing the exchanges of mass of the pairs that have bounced and
+      !! separated (lipad_emfrag_update_system).
+      !!
       !! How gas drag is integrated for each body (lipad_gas_set_drag_regimes_system) is chosen when a block opens and kept
       !! until it closes, so that a body in the statistical operator gets both of its half steps.
       !!
@@ -44,6 +47,10 @@ contains
       real(DP) :: dt_stat
 
       dt_stat = self%lipad_param%nstat_ratio * dt
+
+      ! Pairs that bounced in the last step exchange mass once they have separated, as LIPAD does at the start of each 
+      ! step (emfrac_update)
+      call self%emfrag_update(param, t)
 
       if (self%istat_step == 0) then
          ! The gaps and the drag regimes hold for the whole block, so that each body gets both half steps of the operator

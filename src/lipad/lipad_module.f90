@@ -68,15 +68,21 @@ module lipad
    integer(I4B), parameter :: LIPAD_KERNEL_PHYSICAL  = 0
       !! Collision rates from the encounter speeds, cross-sections and gravitational focusing of the disk field
    integer(I4B), parameter :: LIPAD_KERNEL_PRODUCT   = 1
+      !! Test kernel A_ij = gamma (m_i / m0) (m_j / m0) of Wetherill (1990), with perfect merging and no dependence on position
 
    integer(I4B), parameter :: LIPAD_MIGR_NAVG_MAX    = 50
       !! Most migration rates a sub-embryo's average may cover (LIPAD's NDEMAX)
+
+   integer(I4B), parameter :: LIPAD_EMFRAG_NSTATE    = 4
+      !! Number of values of the pending exchange saved per body when embryo fragmentation is on
 
    integer(I4B) :: lipad_nmigr_state = 0
       !! Number of migration state values saved per body in pl_states.arrows: 0, or 2 + LIPAD_MIGRATION_NAVG when migration
       !! is on. A module variable rather than a component of lipad_pl, because the output writer asks a body object made
       !! with mold= (whose components are not set) for its columns
-      !! Test kernel A_ij = gamma (m_i / m0) (m_j / m0) of Wetherill (1990), with perfect merging and no dependence on position
+   integer(I4B) :: lipad_nemfrag_state = 0
+      !! Number of values of the pending exchange of mass after an embryo collision saved per body in pl_states.arrows: 0,
+      !! or LIPAD_EMFRAG_NSTATE when embryo fragmentation is on (a module variable for the same reason as lipad_nmigr_state)
 
    !> Gaps that massive bodies have opened in the gas disk, found at each statistical step (lipad_gas_find_gaps_system)
    type :: lipad_gas_gaps
@@ -232,6 +238,23 @@ module lipad
       real(DP)     :: migration_tnext      = -huge(1.0_DP)
          !! Time of the next evaluation of the migration rates (LIPAD_MIGRATION_TNEXT). Set when a run starts and written to
          !! every parameter file the run writes
+      logical      :: lemfrag              = .false.
+         !! Collisions between embryos and sub-embryos, and of tracers with them, can fragment or bounce instead of always
+         !! merging (LIPAD_EMBRYO_FRAGMENTATION; LIPAD's lemfrag)
+      real(DP)     :: emfrag_gmmax         = -1.0_DP
+         !! G * mass above which a body always merges in a collision (LIPAD_EMFRAG_GMMAX; LIPAD's mmaxfrac)
+      real(DP)     :: emfrag_rhill         = 0.1_DP
+         !! A colliding pair that is bound, with an apocenter separation below this fraction of the mutual Hill radius,
+         !! always merges (LIPAD_EMFRAG_RHILL; LIPAD's rhfrac)
+      real(DP), dimension(2) :: emfrag_restitution = [1.0_DP, 1.0_DP]
+         !! Coefficients of restitution of a bounce, along the line of centers and across it (LIPAD_EMFRAG_RESTITUTION_N
+         !! and LIPAD_EMFRAG_RESTITUTION_T; LIPAD's coefrest)
+      logical      :: lemfrag_generate     = .true.
+         !! Turn the mass ejected in a collision into new tracers (LIPAD_EMFRAG_GENERATE; LIPAD's lemgenfrag). If false, the
+         !! impactor alone carries the ejecta away
+      real(DP)     :: emfrag_vfrag         = 0.0_DP
+         !! Dispersion of the velocities of generated tracers about the impactor's, in units of the circular speed
+         !! (LIPAD_EMFRAG_VFRAG; LIPAD's fvfrag)
    contains
       procedure :: read_param   => lipad_util_read_param
          !! Reads the LIPAD_* keys of the parameter file
@@ -265,6 +288,17 @@ module lipad
          !! Tangential acceleration that drives a sub-embryo's planetesimal-driven migration (LIPAD's dvelm)
       real(DP),   dimension(:,:), allocatable :: migr_dadt
          !! Recent rates of change of a sub-embryo's semimajor axis, (LIPAD_MIGRATION_NAVG, n), used circularly (LIPAD's dadt)
+      integer(I4B), dimension(:), allocatable :: emfrag_partner
+         !! Embryo fragmentation: id of the target that this body, the impactor of a bounce, will exchange mass with once 
+         !! the two have separated, or 0. The exchange is kept by the impactor alone, so a target can have several
+         !! (LIPAD's iefid)
+      real(DP),     dimension(:), allocatable :: emfrag_mass
+         !! Mass the impactor carries away in the pending exchange, the ejecta (LIPAD's efmass)
+      real(DP),     dimension(:), allocatable :: emfrag_radius_ps
+         !! Planetesimal radius the impactor gets if it ends as a tracer, or less than zero (LIPAD's efrsm16)
+      real(DP),     dimension(:), allocatable :: emfrag_q
+         !! Ratio of the specific impact energy to Q*_D of the bounce, which sets the sizes of generated tracers (LIPAD's 
+         !! efratq)
       real(DP)                                :: GMEMBRYO = 0.0_DP
          !! G*mass threshold for a full embryo, copied from lipad_parameters at initialization. Bodies between GMTINY and 
          !! GMEMBRYO are sub-embryos, which feel no force from tracers, and pull on tracers only during close encounters. 
@@ -456,6 +490,9 @@ module lipad
       integer(I4B)                   :: stat_phase = 0
          !! 0 for the half step that opens a block of N-body steps, 1 for the one that closes it. With the time, it names the
          !! statistical half step in the counter of the random number generator
+      logical                        :: lemfrag_reclassify = .false.
+         !! .true. after a collision has turned embryos or sub-embryos into tracers in place, which the next
+         !! lipad_emfrag_update_system reclassifies
    contains
       procedure :: dealloc    => lipad_util_dealloc_system
          !! Deallocates all allocatables
@@ -493,6 +530,10 @@ module lipad
          !! Adds velocity changes to bodies and books the change in energy and angular momentum to a ledger entry
       procedure :: generate_collision => lipad_util_generate_collision_system
          !! Resolves a collision: tracers always merge, and a sub-embryo keeps its velocity when it accretes one
+      procedure :: emfrag_collide => lipad_emfrag_collide_system
+         !! Embryo fragmentation: decides whether a colliding pair merges, bounces, or is disrupted, and does the latter two
+      procedure :: emfrag_update => lipad_emfrag_update_system
+         !! Embryo fragmentation: exchanges the mass of bounced pairs once they have separated, and generates tracers
       procedure :: rng_counter => lipad_util_rng_counter_system
          !! Counter word that names the current statistical half step for the random number generator
       procedure :: register_ledger_entries => lipad_util_register_ledger_entries_system
@@ -733,6 +774,28 @@ module lipad
          real(DP),                   intent(in)    :: t
             !! Time of the collision
       end subroutine lipad_util_generate_collision_system
+
+      module subroutine lipad_emfrag_collide_system(self, param, t, lmerge)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Time of the collision
+         logical,                    intent(out)   :: lmerge
+            !! .true. if the pair is to merge, which the caller then does
+      end subroutine lipad_emfrag_collide_system
+
+      module subroutine lipad_emfrag_update_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_emfrag_update_system
 
       module subroutine lipad_util_apply_kicks_system(self, param, dv, lkicked, ledger_name)
          implicit none

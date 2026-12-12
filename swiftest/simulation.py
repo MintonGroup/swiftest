@@ -1808,6 +1808,10 @@ class Simulation:
             - ``dust``: ``"DYNAMIC"`` to follow dust tracers, ``"DISCARD"`` to remove them as LIPAD does
             - ``migration``, ``migration_dt``, ``migration_nhill``, ``migration_navg``: planetesimal-driven migration of
               sub-embryos (default on, evaluated every 25 y from encounters of 7 Hill radii, averaged over 15)
+            - ``embryo_fragmentation`` (default off), ``emfrag_gmmax``, ``emfrag_rhill``, ``emfrag_restitution_n``,
+              ``emfrag_restitution_t``, ``emfrag_generate``, ``emfrag_vfrag``: LIPAD's collision model for embryos and
+              sub-embryos, which can bounce, erode, or be disrupted, with the ejecta turned into new tracers; it replaces
+              the collision model, which must be ``"merge"``
 
             Other keyword arguments are ignored, so that :meth:`set_parameter` can pass all of its arguments here.
 

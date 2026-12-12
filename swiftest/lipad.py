@@ -153,6 +153,43 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         float,
         "Time of the next evaluation of the migration rates; set when a run starts and kept in restart files",
     ),
+    "embryo_fragmentation": (
+        "LIPAD_EMBRYO_FRAGMENTATION",
+        bool,
+        "Let collisions of embryos and sub-embryos, with each other and with tracers, bounce or fragment instead of always "
+        "merging (LIPAD's lemfrag; default off; needs collision_model='merge')",
+    ),
+    "emfrag_gmmax": (
+        "LIPAD_EMFRAG_GMMAX",
+        float,
+        "G*mass above which a body always merges in a collision (LIPAD's mmaxfrac; default G * 1e-3 solar masses)",
+    ),
+    "emfrag_rhill": (
+        "LIPAD_EMFRAG_RHILL",
+        float,
+        "A bound colliding pair closer than this fraction of the mutual Hill radius always merges (LIPAD's rhfrac; default 0.1)",
+    ),
+    "emfrag_restitution_n": (
+        "LIPAD_EMFRAG_RESTITUTION_N",
+        float,
+        "Coefficient of restitution of a bounce along the line of centers (LIPAD's coefrest(1); default 1)",
+    ),
+    "emfrag_restitution_t": (
+        "LIPAD_EMFRAG_RESTITUTION_T",
+        float,
+        "Coefficient of restitution of a bounce across the line of centers (LIPAD's coefrest(2); default 1)",
+    ),
+    "emfrag_generate": (
+        "LIPAD_EMFRAG_GENERATE",
+        bool,
+        "Turn the mass ejected in a collision into new tracers; if off, the impactor carries it away (LIPAD's lemgenfrag; "
+        "default on)",
+    ),
+    "emfrag_vfrag": (
+        "LIPAD_EMFRAG_VFRAG",
+        float,
+        "Dispersion of the velocities of generated tracers, in units of the circular speed (LIPAD's fvfrag; default 0)",
+    ),
 }
 
 #: Parameter-file key -> keyword argument of ``set_lipad``

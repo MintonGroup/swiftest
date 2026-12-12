@@ -268,6 +268,20 @@ module lipad_kernels
          real(DP)             :: mfrag
             !! Fragment mass fraction drawn by mass (zero if the distribution is degenerate)
       end function lipad_kernel_fragment_mass_icdf
+
+      pure module function lipad_kernel_restitution_bounce(xr, vr, cn, ct) result(vrn)
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: xr
+            !! Relative position of the impactor with respect to the target
+         real(DP), dimension(NDIM), intent(in) :: vr
+            !! Relative velocity of the impactor with respect to the target before the bounce
+         real(DP),                  intent(in) :: cn
+            !! Coefficient of restitution along the line of centers
+         real(DP),                  intent(in) :: ct
+            !! Coefficient of restitution across the line of centers
+         real(DP), dimension(NDIM)             :: vrn
+            !! Relative velocity after the bounce
+      end function lipad_kernel_restitution_bounce
    end interface
 
    ! Velocity evolution: impulse-approximation stirring kicks and dynamical friction
