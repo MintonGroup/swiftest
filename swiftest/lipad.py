@@ -320,7 +320,8 @@ def coerce_lipad_value(arg: str, value: Any) -> Any:
 
     Returns
     -------
-    The value as a float, int, bool, or upper-case str
+    The value as a float, int, or bool; a str for the rest, in upper case for the settings that take one of a set of
+    words, and as given for a file name
     """
     key, kind, _ = LIPAD_SETTINGS[arg]
     if kind is bool:
@@ -329,7 +330,10 @@ def coerce_lipad_value(arg: str, value: Any) -> Any:
         return int(float(value)) if isinstance(value, str) else int(value)
     if kind is float:
         return float(str(value).replace("d", "e").replace("D", "E")) if isinstance(value, str) else float(value)
-    text = str(value).strip().upper()
+    text = str(value).strip()
+    if arg not in ("dust", "collision_kernel"):
+        return text
+    text = text.upper()
     if arg == "dust" and text not in _DUST_VALUES:
         raise ValueError(f"{key} must be one of {', '.join(_DUST_VALUES)}, not {value!r}")
     if arg == "collision_kernel" and text not in _KERNEL_VALUES:

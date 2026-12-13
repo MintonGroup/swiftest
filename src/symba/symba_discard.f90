@@ -204,7 +204,8 @@ contains
             cb%Gmass = cb%GM0 + cb%dGM
             cb%mass = cb%Gmass / param%GU
             cb%radius = cb%R0 + cb%dR
-            param%rmin = cb%radius
+            ! The central body has grown: rmin follows it only if the body has outgrown a larger rmin the user set
+            param%rmin = max(param%rmin, cb%radius)
             becb1 = -(3 * cb%Gmass * cb%mass) / (5 * cb%radius)
 
             ! Add planet angular momentum to central body accumulator
