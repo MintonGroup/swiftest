@@ -43,9 +43,7 @@ contains
          !! Current run configuration parameters 
 
       call swiftest_util_setup_initialize_system(self, system_history, param)
-      ! Sort by id first, so that the order of bodies with equal masses does not depend on the order they were read in
-      if (self%pl%nbody > 0) call self%pl%sort("id", ascending=.true.)
-      call self%pl%sort("mass", ascending=.false.)
+      call swiftest_util_sort_pl_canonical(self%pl)
       call self%pl%vh2vb(self%cb)
       call self%tp%h2b(self%cb)
 
