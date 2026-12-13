@@ -38,8 +38,13 @@ Bug Fixes
 - Fixed the collision record of a pure hit and run or a bounce keeping the energy loss of the regime, and leaving out the energy after the collision.
 - Fixed the ``BOUNCE`` collision model bouncing the bodies off the barycenter of the system instead of their own center of mass, and changing only the barycentric positions and velocities, which SyMBA overwrites during a step. The bounced bodies now start from the positions at which they just touch, so they are not detected as colliding again.
 - Fixed restarted runs differing from the original in the last bits when bodies have equal masses. Bodies are ordered by mass (by distance in WHM), and the order of bodies with equal masses depended on whether the body list had been rearranged in memory or read back in id order on a restart. Bodies are now sorted by id before they are sorted by mass.
+- Fixed appending bodies with a mask that does not select the first bodies of the source. Only the first n entries of the source and mask were searched, where n is the number of bodies selected, so the new entries could be left uninitialized. Swiftest itself only appends with masks that select every body, so runs were not affected.
 - A minimum distance (``rmin``, ``CHK_RMIN``) set by the user is now kept when bodies are added. Every ``add_body`` and ``add_solar_system_body`` call used to reset it to the radius of the central body. It now follows the central body only while it is unset, at its default, or inside the central body.
 - SyMBA no longer lowers ``rmin`` to the radius of the central body when a body discarded inside ``rmin`` merges into the central body. Before, only the first body inside a user's ``rmin`` was discarded, every later one passed through, and the lowered value was written to the restart and dump parameter files. ``rmin`` still grows with a central body that grows past it.
+
+Performance
+~~~~~~~~~~~
+- SyMBA's close encounter recursion no longer scans every massive body at each substep. The drift and general relativity kicks of the massive bodies, the reset of their recursion levels, and the encounter radii are now computed only for the bodies in encounters, as the test particle drift already was. A close encounter or collision in a system of many bodies cost time in proportion to the number of bodies at every substep of the recursion, of which there are 3^n per step at depth n. A collision between two bodies among 20,000 others now takes 1.1 s rather than 6.8 s, and a Fraggle disruption 1.6 s rather than 11.1 s. Results are unchanged, to the bit.
 
 Internal Changes
 ~~~~~~~~~~~~~~~~
