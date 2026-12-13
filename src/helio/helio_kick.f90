@@ -31,6 +31,9 @@ contains
       logical,                      intent(in)    :: lbeg   
          !! Logical flag that determines whether or not this is the beginning or end of the step
 
+      ! Which rotation phase of the central body the kick uses (see shgrav_acc)
+      nbody_system%lbeg = lbeg
+
       if (self%nbody == 0) then
          if (param%lnon_spherical_cb) then
             nbody_system%cb%aobl = 0.0_DP
@@ -173,6 +176,8 @@ contains
                pl%vb(3, i) = pl%vb(3, i) + pl%ah(3, i) * dt
             end if
          end do
+         ! The central body's spin takes the reaction to the torque of its non-spherical gravity on the bodies
+         if (param%lnon_spherical_cb) call swiftest_obl_kick_cb_spin(nbody_system, param, dt)
          if (param%lenergy .and. allocated(nbody_system%ledger_accel)) then
             call nbody_system%book_ledger_kick(pl, pl%vb, dt, lbarycentric=.true.)
          end if
