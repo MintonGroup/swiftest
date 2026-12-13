@@ -328,6 +328,7 @@ contains
       self%mass(:) = 0.0_DP
       self%radius(:) = 0.0_DP
       self%Qloss = 0.0_DP
+      self%hr_orbit(:) = 0.0_DP
       self%regime = 0
 
       self%x_unit(:) = 0.0_DP

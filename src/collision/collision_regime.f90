@@ -9,6 +9,35 @@
 
 submodule(collision) s_collision_regime
    use swiftest
+
+   ! The machine-learned models of Cambioni et al. (2019) and Emsenhuber et al. (2020), vendored from collresolve in 
+   ! src/collision/vendor/collresolve. Each takes the predictors x = [log10(target mass / Earth mass), projectile to target
+   ! mass ratio, impact angle (degrees), impact speed / mutual escape speed].
+   interface
+      subroutine c2019_collision_classifier(x, label, score) bind(c, name="collision_classifier")
+         !! Classifies a collision: label is 1 for a hit and run, 0 for accretion, and -1 for erosion
+         import :: c_double, c_int
+         real(c_double), dimension(4), intent(in)  :: x
+         integer(c_int),               intent(out) :: label
+         real(c_double), dimension(3), intent(out) :: score
+      end subroutine c2019_collision_classifier
+
+      subroutine c2019_accretion_efficiency(x, y) bind(c, name="accretion_efficiency")
+         !! Accretion efficiencies of the largest and second largest remnants
+         import :: c_double
+         real(c_double), dimension(4), intent(in)  :: x
+         real(c_double), dimension(2), intent(out) :: y
+      end subroutine c2019_accretion_efficiency
+
+      subroutine c2019_orbital_hnr(x, y) bind(c, name="orbital_hnr")
+         !! Relative orbit of the two remnants of a hit and run: the specific orbital energy in units of half the square of the 
+         !! mutual escape speed, the impact parameter, and the shift of the pericenter (radians, in the direction of motion)
+         import :: c_double
+         real(c_double), dimension(4), intent(in)  :: x
+         real(c_double), dimension(3), intent(out) :: y
+      end subroutine c2019_orbital_hnr
+   end interface
+
 contains
 
    module subroutine collision_regime_collider(self, nbody_system, param)
@@ -55,7 +84,8 @@ contains
             max_rot_si     = self%max_rot / param%TU2S
 
             call collision_regime_SI(mass_si, radius_si, impactors%Ip(:,1:2), rb_si, vb_si, Lrot_si, Mcb_si, &
-                                     min_mfrag_si, max_rot_si, impactors%regime, mass_dist_si, Qloss_si, lbelow_min)
+                                     min_mfrag_si, max_rot_si, impactors%regime, mass_dist_si, Qloss_si, lbelow_min, &
+                                     impactors%hr_orbit)
             if (lbelow_min) call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
                                  "Fragments would have mass below the minimum. Converting this collision into a merger.")
 
@@ -74,7 +104,7 @@ contains
 
 
    module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
-                                         lbelow_min)
+                                         lbelow_min, hr_orbit)
       !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, Kaustub P. Anand, and David A. Minton 
       !!
       !! Determine the collisional regime of a pair of impactors. All dimensional quantities are in SI units. The two bodies may 
@@ -109,6 +139,10 @@ contains
          !! Energy lost in the collision (J)
       logical,                  intent(out) :: lbelow_min
          !! True if one of the impactors is below the minimum fragment mass, which forces a merger
+      real(DP), dimension(:),   intent(out) :: hr_orbit
+         !! Relative orbit of the two bodies if they leave as a hit and run (Cambioni et al. 2019): the specific orbital energy in
+         !! units of half the square of the mutual escape speed, the impact parameter, and the shift of the pericenter (radians).
+         !! All zero when no orbit was predicted.
       ! Internals
       integer(I4B) :: jtarg, jproj
       integer(I4B) :: j
@@ -126,6 +160,7 @@ contains
       mtot = mass(1) + mass(2)
       density(:) = mass(1:2) / (4.0_DP / 3._DP * PI * radius(1:2)**3) 
       lbelow_min = (mass(jproj) < min_mfrag)
+      hr_orbit(:) = 0.0_DP
 
       if (mass(jtarg) / mass(jproj) > 500.0_DP) then
          ! Cratering collisions. Mass ratio (proj:target) <~ 1:500 
@@ -135,7 +170,7 @@ contains
          ! Large planetary collisions. Mass ratio (proj:target) >= 1:500
          call collision_regime_LS12_SI(Mcb, mass(jtarg), mass(jproj), radius(jtarg), radius(jproj), rb(:,jtarg), rb(:,jproj), &
                                        vb(:,jtarg), vb(:,jproj), density(jtarg), density(jproj), min_mfrag, regime, mlr, mslr, &
-                                       mslr_hr, Qloss_frag)
+                                       mslr_hr, Qloss_frag, hr_orbit)
       end if
 
       ! If this is came back as a merger, check to make sure that the rotation of the merged body doesn't exceed the rotation 
@@ -403,13 +438,51 @@ contains
 
 
 
+   pure function collision_regime_c2019_predictors(Mtarg, gamma, theta, vratio) result(x)
+      !! author: David A. Minton
+      !!
+      !! Predictors of the machine-learned collision models of Cambioni et al. (2019) and Emsenhuber et al. (2020), clamped to 
+      !! the ranges of their training data: targets of 0.01 to 1 Earth mass, projectile to target mass ratios of 0.1 to 0.7, 
+      !! impact angles of 0.1 to 89.5 degrees, and impact speeds of 1 to 4 times the mutual escape speed. For the target mass,
+      !! this assumes that outcomes in the gravity regime depend on the impact speed only through its ratio to the escape speed.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: Mtarg  
+         !! Mass of the target (kg)
+      real(DP), intent(in) :: gamma  
+         !! Projectile to target mass ratio
+      real(DP), intent(in) :: theta  
+         !! Impact angle (degrees, 0 is head on)
+      real(DP), intent(in) :: vratio 
+         !! Impact speed in units of the mutual escape speed
+      ! Result
+      real(DP), dimension(4) :: x
+         !! log10(target mass / Earth mass), mass ratio, impact angle (degrees), and impact speed / mutual escape speed
+      ! Internals
+      real(DP), parameter :: MEARTH = 3.986004e14_DP / 6.67408e-11_DP 
+         !! Earth mass used by collresolve (kg)
+      real(DP), dimension(4), parameter :: XMIN = [-2.0_DP, 0.1_DP, 0.1_DP, 1.0_DP]
+      real(DP), dimension(4), parameter :: XMAX = [0.0_DP, 0.7_DP, 89.5_DP, 4.0_DP]
+
+      x(:) = [log10(Mtarg / MEARTH), gamma, theta, vratio]
+      x(:) = max(XMIN(:), min(x(:), XMAX(:)))
+
+      return
+   end function collision_regime_c2019_predictors
+
+
    subroutine collision_regime_LS12_SI(Mcb, m1, m2, rad1, rad2, rh1, rh2, vb1, vb2, den1, den2, min_mfrag, &
-                                                regime, Mlr, Mslr, Mslr_hitandrun, Qloss)
+                                                regime, Mlr, Mslr, Mslr_hitandrun, Qloss, hr_orbit)
       !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Determine the collisional regime of two colliding bodies. 
-      !! Current version requires all values to be converted to SI units prior to calling the function
+      !! Current version requires all values to be converted to SI units prior to calling the function.
+      !! Where LS12 gives a merger or a hit and run, the classifier of Cambioni et al. (2019) decides between the two, and a hit 
+      !! and run whose remnants would be bound to each other (Cambioni et al. 2019 orbit model) is a merger instead.
       !!       References:
+      !!       Cambioni, S., Asphaug, E., Emsenhuber, A., Gabriel, T.S.J., Furfaro, R., Schwartz, S.R., 2019. Realistic On-the-fly
+      !!          Outcomes of Planetary Collisions: Machine Learning Applied to Simulations of Giant Impacts. ApJ 875, 40.
+      !!          https://doi.org/10.3847/1538-4357/ab0e8a
       !!       Emsenhuber, A., Cambioni, S., Asphaug, E., Gabriel, T.S.J., Schwartz, S.R., Furfaro, R., 2020. Realistic 
       !!          On-the-fly Outcomes of Planetary Collisions. II. Bringing Machine Learning to N-body Simulations. ApJ 891, 6.
       !!          https://doi.org/10.3847/1538-4357/ab6de5
@@ -433,6 +506,8 @@ contains
          !! Largest and second-largest remnant defined for various regimes
       real(DP), intent(out)          :: Qloss  
          !! The energy lost in the collision if it was a fragmentation event
+      real(DP), dimension(:), intent(out) :: hr_orbit
+         !! Relative orbit of the remnants if the bodies leave as a hit and run (Cambioni et al. 2019)
       ! Constants
       integer(I4B), parameter :: N1 = 1 
          !! number of objects with mass equal to the largest remnant from LS12
@@ -463,6 +538,9 @@ contains
       real(DP), dimension(NDIM) :: rcom, vcom
       real(DP)           :: Qr, Qrd_pstar, Qr_erosion, Qr_supercat
       real(DP), dimension(2) :: xi
+      real(DP), dimension(4) :: x_c2019
+      real(DP), dimension(3) :: score
+      integer(c_int)         :: label
       real(DP)           :: Vhr, Verosion, Vesc_mutual, Vesc_merge, Vhill, Vimp, Vsupercat, Mprime, Rprime
       real(DP)           :: Mtot, Mtmp
       real(DP)           :: Rc1, rhill 
@@ -550,6 +628,27 @@ contains
          end if 
       end if 
 
+      ! The machine-learned models of Cambioni et al. (2019): the relative orbit of the remnants if this is a hit and run, and 
+      ! the choice between a merger and a hit and run
+      x_c2019(:) = collision_regime_c2019_predictors(m1, m2 / m1, asin(min(b, 1.0_DP)) * RAD2DEG, Vimp / Vesc_mutual)
+      call c2019_orbital_hnr(x_c2019, hr_orbit)
+      ! Above the fastest training impacts (4 times the mutual escape speed), keep the predicted fraction of the incoming 
+      ! orbital energy, (v/v_esc)**2 - 1 in the same units, rather than the energy predicted for the fastest impacts
+      if (Vimp / Vesc_mutual > x_c2019(4)) hr_orbit(1) = hr_orbit(1) * ((Vimp / Vesc_mutual)**2 - 1.0_DP) / (x_c2019(4)**2 - 1.0_DP)
+      if (((regime == COLLRESOLVE_REGIME_MERGE) .or. (regime == COLLRESOLVE_REGIME_HIT_AND_RUN)) &
+            .and. (m1 >= min_mfrag) .and. (m2 >= min_mfrag) .and. (Vimp >= Vesc_mutual)) then
+         call c2019_collision_classifier(x_c2019, label, score)
+         if (label == 1) then 
+            if (hr_orbit(1) > 0.0_DP) then
+               regime = COLLRESOLVE_REGIME_HIT_AND_RUN
+            else ! The remnants would be bound to each other (see collresolve_resolve_c2019)
+               regime = COLLRESOLVE_REGIME_MERGE
+            end if
+         else if (label == 0) then
+            regime = COLLRESOLVE_REGIME_MERGE
+         end if
+      end if
+
       if (regime == COLLRESOLVE_REGIME_SUPERCATASTROPHIC) then
          Mlr  = max(Mtot * 0.1_DP * (Qr / (Qrd_pstar * SUPERCAT_QRATIO))**(ETA), min_mfrag)   !LS12 eq (44)
       else if (regime == COLLRESOLVE_REGIME_HIT_AND_RUN) then
@@ -621,14 +720,8 @@ contains
             !! author: David A. Minton
             !!
             !! Accretion efficiencies of the largest and second-largest remnants of a giant impact, predicted by the neural network
-            !! of Emsenhuber et al. (2020), which was trained on the SPH simulations of Cambioni et al. (2019). The weights are 
-            !! taken from the collresolve library (Emsenhuber & Cambioni 2019, https://github.com/aemsenhuber/collresolve), 
-            !! Copyright (c) 2019 Arizona Board of Regents, licensed under the Apache License, Version 2.0.
-            !!
-            !! The network was trained on targets of 0.01 to 1 Earth mass, projectile to target mass ratios of 0.1 to 0.7, impact 
-            !! angles of 0 to 90 degrees, and impact speeds of 1 to 4 times the mutual escape speed. Inputs outside these ranges 
-            !! are clamped to them. For the target mass, this assumes that outcomes in the gravity regime depend on the impact 
-            !! speed only through its ratio to the escape speed.
+            !! of Emsenhuber et al. (2020), which was trained on the SPH simulations of Cambioni et al. (2019). The network is
+            !! vendored from collresolve (src/collision/vendor/collresolve).
             !! 
             !! The accretion efficiencies are xi_L = (M_L - M_T) / M_P and xi_S = M_S / M_P - 1 (Emsenhuber et al. 2020, eqs. 1 and 
             !! 4). They are limited so that mass is conserved and the debris mass is not negative.
@@ -650,95 +743,8 @@ contains
             ! Result
             real(DP), dimension(2) :: xi   
                !! Accretion efficiencies of the largest and second-largest remnants
-            ! Internals
-            real(DP), parameter :: MEARTH = 3.986004e14_DP / 6.67408e-11_DP 
-               !! Earth mass used by collresolve (kg)
-            real(DP), dimension(4), parameter :: BI = [ &
-               -2.0_DP, 0.1_DP, 0.1_DP, &
-               1.0_DP]
-            real(DP), dimension(4), parameter :: AI = [ &
-               1.0_DP, 3.33333333333333_DP, 0.0223713646532438_DP, &
-               0.666666666666667_DP]
-            real(DP), dimension(10), parameter :: B1 = [ &
-               2.6073917552308483_DP, -1.0543123438098263_DP, 0.96084184343995738_DP, &
-               0.69887250663650113_DP, -0.98100464756141359_DP, -0.906472183922059_DP, &
-               -1.1101160800828256_DP, 2.8254372986637817_DP, -2.9400814516311091_DP, &
-               1.9583962053001855_DP]
-            real(DP), dimension(7), parameter :: B2 = [ &
-               1.9419204301505677_DP, -2.3602001842178129_DP, 0.063446988508151655_DP, &
-               1.0048637842885846_DP, -0.55849965456441653_DP, 1.5882132856273441_DP, &
-               2.4891174723212859_DP]
-            real(DP), dimension(2), parameter :: B4 = [ &
-               0.5941676668573361_DP, -0.9515431408306219_DP]
-            real(DP), dimension(2), parameter :: AO = [ &
-               0.404858299595142_DP, 2.0_DP]
-            real(DP), dimension(2), parameter :: BO = [ &
-               -3.94_DP, -1.0_DP]
-            real(DP), dimension(10,4), parameter :: A1 = reshape([ &
-               -0.99259839053989929_DP, 0.449187477909109_DP, 0.075714686288260766_DP, &
-               -0.020452590896203708_DP, -0.58210516295726789_DP, -0.013375250174277573_DP, &
-               -0.48230946052460555_DP, 0.16155327325554553_DP, 0.10059744565500377_DP, &
-               0.13487202760093472_DP, -0.54850611624671042_DP, -1.734400064893842_DP, &
-               0.12915537201987323_DP, 0.51316347585462074_DP, -1.8203395764481449_DP, &
-               -1.3335444899051745_DP, -1.3867410094961816_DP, -0.052339441637571961_DP, &
-               0.036215339838831268_DP, 1.207085191429994_DP, -0.74716820627104474_DP, &
-               1.2785409210221961_DP, 1.2652684857190708_DP, 2.3907390150920693_DP, &
-               -0.027941098981490296_DP, 1.1616118117854528_DP, 1.1396670154660771_DP, &
-               1.4257102657167255_DP, 0.87383172088677019_DP, 1.3677821392485054_DP, &
-               -1.4700873121241802_DP, -0.31715783969951872_DP, 2.3291763959280321_DP, &
-               -0.69301858150785567_DP, 0.927299850211842_DP, 1.6777369443192311_DP, &
-               1.0506189979021969_DP, 3.18380459684492_DP, -2.329702148199758_DP, &
-               -0.75080966510173219_DP], [10,4])
-            real(DP), dimension(7,10), parameter :: A2 = reshape([ &
-               -0.87990456358613534_DP, 0.335543031246743_DP, 0.3581652750145079_DP, &
-               0.58460887529764316_DP, -0.45423132008533629_DP, 0.64895072596147585_DP, &
-               -0.021596476946219717_DP, 0.22475402459940549_DP, -0.17485625690465434_DP, &
-               -0.67256888021927785_DP, -0.11002848850414457_DP, 0.14385499031001098_DP, &
-               0.013825160492508339_DP, 0.39563080034309944_DP, 2.1447041514117435_DP, &
-               1.0671671005511982_DP, -0.68997027346305106_DP, -0.27342197218341729_DP, &
-               1.1158837017809888_DP, 1.4084051655938017_DP, -0.61034530498228023_DP, &
-               0.56030858631123337_DP, 2.0206686741989626_DP, 1.0360206955111424_DP, &
-               -1.3364754692561343_DP, 0.91162901010430253_DP, 0.7376073950802593_DP, &
-               0.67893901758448283_DP, 0.74389027973146282_DP, 0.048848059692643719_DP, &
-               -0.626257013955689_DP, 0.84295465866421748_DP, -0.11000121156688385_DP, &
-               0.61945691827036709_DP, 0.562156280988821_DP, 1.3382486343175444_DP, &
-               -0.20922932495558832_DP, 0.38144254432319952_DP, -0.52674278682366749_DP, &
-               0.2243971147692253_DP, 0.016630541015777888_DP, -0.24014117875728225_DP, &
-               -1.0718243092718496_DP, 0.24617839735881439_DP, 0.24867754258386898_DP, &
-               -0.81352902234736746_DP, 0.17254616035570938_DP, -0.020410456814524996_DP, &
-               0.068276600591814229_DP, -0.72208026395591307_DP, 2.4518440419430951_DP, &
-               -0.65330625662048869_DP, -0.58097734345701046_DP, 0.78955639574419723_DP, &
-               -0.824353140870295_DP, -0.33162033495057408_DP, -2.8858350457936264_DP, &
-               -1.7494915582502779_DP, -0.79025917768403275_DP, -0.18106778121125583_DP, &
-               -1.7844260497243247_DP, -0.47059907849077875_DP, 0.1609032536893332_DP, &
-               0.46928043044999546_DP, -0.60635394949707533_DP, -0.20210050646504393_DP, &
-               -0.7942878116668044_DP, -0.48335886235441328_DP, 0.087153327942112557_DP, &
-               0.74539974921278862_DP], [7,10])
-            real(DP), dimension(2,7), parameter :: A3 = reshape([ &
-               -0.34035179476411376_DP, 2.0954445444771603_DP, -0.29216640695761847_DP, &
-               1.3584206111291943_DP, 0.030079636529542306_DP, 0.36228562742969384_DP, &
-               -1.731732654101318e-5_DP, -0.60968713698202848_DP, 0.12300830290120388_DP, &
-               -0.97034128143693188_DP, 0.31073727469560125_DP, -0.90262887636934974_DP, &
-               1.2083519248324135_DP, 0.55989998922383477_DP], [2,7])
-            real(DP), dimension(4) :: x
-            real(DP), dimension(10) :: h1
-            real(DP), dimension(7) :: h2
-            real(DP), dimension(2) :: y
 
-            ! Clamp the predictors to the range spanned by the training data
-            x(1) = log10(Mtarg / MEARTH)
-            x(2) = gamma
-            x(3) = theta
-            x(4) = vratio
-            x(:) = max(BI(:), min(x(:), BI(:) + 2.0_DP / AI(:)))
-
-            ! Map the inputs onto [-1, 1], apply two hidden layers with a symmetric sigmoid transfer function, then map the 
-            ! outputs back to physical units
-            x(:) = (x(:) - BI(:)) * AI(:) - 1.0_DP
-            h1(:) = tanh(matmul(A1, x) + B1)
-            h2(:) = tanh(matmul(A2, h1) + B2)
-            y(:) = matmul(A3, h2)
-            xi(:) = (y(:) + B4(:)) / AO(:) + BO(:)
+            call c2019_accretion_efficiency(collision_regime_c2019_predictors(Mtarg, gamma, theta, vratio), xi)
 
             ! Mass conservation (see collresolve_resolve_c2019)
             if (xi(1) > 1.0_DP) then
