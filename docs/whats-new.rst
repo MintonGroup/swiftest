@@ -58,6 +58,7 @@ Bug Fixes
 
 Performance
 ~~~~~~~~~~~
+- Massive bodies are kept in one order, by mass (by heliocentric distance in WHM), largest first, and by id among equal keys, and rearranging the bodies is skipped when the order would not change. Each rearray sorted by id and then by mass with a quick sort, which does not keep the order of equal masses, so every discard reshuffled all bodies of equal mass and copied every component of every body, the particle information strings included. On a run with 3000 equal-mass bodies discarded at a rate of about one every other step, this takes the run from 15.5 s to 11.6 s. Bodies of equal mass are now in id order, so trajectories differ from earlier versions in the last bits; restarts still reproduce runs bit for bit.
 - SyMBA's close encounter recursion no longer scans every massive body at each substep. The drift and general relativity kicks of the massive bodies, the reset of their recursion levels, and the encounter radii are now computed only for the bodies in encounters, as the test particle drift already was. A close encounter or collision in a system of many bodies cost time in proportion to the number of bodies at every substep of the recursion, of which there are 3^n per step at depth n. A collision between two bodies among 20,000 others now takes 1.1 s rather than 6.8 s, and a Fraggle disruption 1.6 s rather than 11.1 s. Results are unchanged, to the bit.
 
 Internal Changes
