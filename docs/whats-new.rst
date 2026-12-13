@@ -9,10 +9,30 @@ What's New
 Unreleased
 ----------
 
+New Features
+~~~~~~~~~~~~
+- ``swiftest.core.collision_regime`` returns the outcome regime, the remnant masses and the energy loss that Swiftest assigns to a collision between two bodies, using the same Fortran code as a run with ``collision_model="FRAGGLE"``. Use it to check where a collision falls before running it.
+
+Breaking Changes
+~~~~~~~~~~~~~~~~
+- The remnants of a hit and run now come from the accretion efficiencies of Emsenhuber et al. (2020), the neural network trained on the SPH giant impact simulations of Cambioni et al. (2019), with weights taken from their ``collresolve`` library. It sets the masses of both the target's and the runner's remnants, with the rest going to debris. It replaces the reverse impact of Leinhardt & Stewart (2012, Section 4.2). The network was trained on targets of 0.01 to 1 Earth mass and projectile to target mass ratios of 0.1 to 0.7, and inputs outside these ranges are clamped to them.
+- Two bodies now merge when their impact speed is below the escape speed from the target plus the interacting part of the projectile (Leinhardt & Stewart 2012, Equation 53). The radius is that of a sphere with their combined volume, so the bodies may have different densities. Before, the threshold was the escape speed from a body with the total mass at a density of 1000 kg/m³, which is about 17% lower for rocky bodies. The Kokubo & Genda (2010) graze-and-merge speed and the Rufu & Aharonson (2019) planetary potential correction now use the mutual escape speed from the surfaces of the two bodies, as both papers define it, and the correction uses the mutual Hill radius of the pair.
+- ``swiftest.core.collision_regime`` takes the spin angular momentum of each body (``Lrot``) in place of the total angular momentum of the pair (``Ltot``).
+
 Bug Fixes
 ~~~~~~~~~
+- Fixed the collision regime being computed with the target and projectile masses, radii and densities swapped (but not their positions and velocities) when the more massive body was the second of the colliding pair. The regime now does not depend on the order of the two bodies.
+- Fixed the mass of the projectile's remnant in hit and run collisions (Leinhardt & Stewart 2012, Section 4.2). The interacting mass of the target was a volume rather than a mass and used the projectile's radius for the chord through the target, and the reverse-impact disruption energy was 4π/3 times too large. Hit and runs that should have disrupted the projectile were treated as pure hit and runs.
+- The planetary potential correction to the disruption energy (Rufu & Aharonson 2019) now uses the orbit of the colliding pair's center of mass rather than that of the target, so collisions between equal-mass bodies no longer depend on which body is called the target.
+- Fixed the largest remnant mass being unset when ``collision_model="MERGE"``.
+- Fixed the energy lost in a merger, which used half the square of the impact speed in place of the kinetic energy of the relative motion and left out the binding energy of the two bodies before the merger. It is now the change in the kinetic energy of the relative motion, the mutual potential energy, the self-gravitational binding energy and the spin energy.
 - Fixed restarted runs differing from the original in the last bits when bodies have equal masses. Bodies are ordered by mass (by distance in WHM), and the order of bodies with equal masses depended on whether the body list had been rearranged in memory or read back in id order on a restart. Bodies are now sorted by id before they are sorted by mass.
 
+Internal Changes
+~~~~~~~~~~~~~~~~
+- The regime physics moved from two object wrappers into one routine, ``collision_regime_SI``, which takes plain SI arrays. ``tests/test_collision_regime.py`` checks it against an independent Python implementation written from the papers (``tests/collision_reference.py``) over 315 impact geometries, and checks that the result does not depend on the order of the two bodies.
+- The hit and run cases in ``tests/test_fraggle.py`` are now grazing impacts between rocky bodies set up from the impact parameter and speed. The old pure hit and run case, a projectile with a density of 73 kg/m³ at 60 km/s, is disrupted under the corrected regime model.
+- The impactor in ``tests/test_encounter_broadphase.py::test_symba_fraggle_creation_and_destruction`` is now faster (5 AU/y), so it still disrupts. Its bodies have a density of about 3 kg/m³, and the old Rufu & Aharonson correction compared the Hill escape speed with the escape speed of a body at 1000 kg/m³, which lowered the disruption energy of such bodies by a large factor.
 
 .. _whats-new.2026.12.3:
 

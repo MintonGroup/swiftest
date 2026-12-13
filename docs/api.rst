@@ -150,6 +150,7 @@ Compiled Fortran routines for the core of the Swiftest project.
 .. autosummary::
    :toctree: generated/
 
+   core.collision_regime
    core.driver
    core.drift_kepler
    core.el2xv
