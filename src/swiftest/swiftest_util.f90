@@ -1979,15 +1979,8 @@ contains
             pl%GMtiny = param%GMTINY
          end if
 
-         ! Reindex the new list of bodies. Sort by id first, so that bodies with equal sort keys end up in the same order as when 
-         ! the bodies are read back in id order on a restart, and a restarted run reproduces the original bit for bit.
-         if (npl > 0) call pl%sort("id", ascending=.true.)
-         select type(pl)
-         class is (helio_pl)
-            call pl%sort("mass", ascending=.false.)
-         class is (whm_pl) 
-            call pl%sort("ir3h", ascending=.false.)
-         end select
+         ! Reindex the bodies into the order every run uses, which a restarted run reproduces (see swiftest_util_sort_pl_canonical)
+         call swiftest_util_sort_pl_canonical(pl)
          call pl%flatten(param)
 
          call pl%set_rhill(cb)
@@ -3490,8 +3483,7 @@ contains
             return
          end select
 
-         call body%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call body%rearrange(ind)
       end associate
 
       return
@@ -3550,8 +3542,7 @@ contains
             return
          end select
 
-         call pl%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call pl%rearrange(ind)
       end associate
 
       return
@@ -3590,8 +3581,7 @@ contains
             return
          end select
 
-         call tp%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call tp%rearrange(ind)
       end associate
 
       return
@@ -4097,6 +4087,105 @@ contains
 
       return
    end subroutine swiftest_util_version
+
+
+   module subroutine swiftest_util_sort_pl_canonical(pl)
+      !! author: David A. Minton
+      !!
+      !! Puts the massive bodies in the order every run uses: by mass (or by ir3h for WHM), largest first, and bodies with equal 
+      !! keys by id. The order depends only on which bodies there are, not on the order they were in, so a restart, which reads 
+      !! the bodies in id order, reproduces the run bit for bit. After bodies are removed (pack keeps their order) or appended
+      !! with larger ids, it nearly always leaves every body where it is, and then the rearrangement, which copies every 
+      !! component of every body, is skipped.
+      use symba
+      implicit none
+      ! Arguments
+      class(swiftest_pl), intent(inout) :: pl
+         !! Swiftest massive body object
+      ! Internals
+      integer(I4B), dimension(:), allocatable :: ind
+
+      if (pl%nbody == 0) return
+      associate(npl => pl%nbody)
+         select type(pl)
+         class is (helio_pl)
+            call swiftest_util_sort_key_then_id(-pl%Gmass(1:npl), pl%id(1:npl), ind)
+         class is (whm_pl) 
+            call swiftest_util_sort_key_then_id(-pl%ir3h(1:npl), pl%id(1:npl), ind)
+         class default
+            call util_sort(pl%id(1:npl), ind)
+         end select
+      end associate
+      if (.not. swiftest_util_sort_is_identity(ind)) call pl%rearrange(ind)
+
+      return
+   end subroutine swiftest_util_sort_pl_canonical
+
+
+   pure module subroutine swiftest_util_sort_key_then_id(key, id, ind)
+      !! author: David A. Minton
+      !!
+      !! Index array that orders bodies by key, ascending, and bodies with equal keys by id, ascending
+      implicit none
+      ! Arguments
+      real(DP),     dimension(:),              intent(in)  :: key
+         !! Sort key of each body
+      integer(I4B), dimension(:),              intent(in)  :: id
+         !! Id of each body
+      integer(I4B), dimension(:), allocatable, intent(out) :: ind
+         !! Index array: key(ind(:)) is in ascending order, and so is id(ind(:)) where keys are equal
+      ! Internals
+      integer(I4B) :: n, k0, k1
+      integer(I4B), dimension(:), allocatable :: idx
+
+      n = size(key)
+      call util_sort(key, ind)
+      k0 = 1
+      do while (k0 < n)
+         k1 = k0
+         do while (k1 < n)
+            if (key(ind(k1 + 1)) /= key(ind(k0))) exit
+            k1 = k1 + 1
+         end do
+         if (k1 > k0) then
+            if (allocated(idx)) deallocate(idx)
+            call util_sort(id(ind(k0:k1)), idx)
+            ind(k0:k1) = ind(k0 - 1 + idx(:))
+         end if
+         k0 = k1 + 1
+      end do
+
+      return
+   end subroutine swiftest_util_sort_key_then_id
+
+
+   pure module function swiftest_util_sort_is_identity(ind) result(lidentity)
+      !! author: David A. Minton
+      !!
+      !! Tells whether a sorted index array is the identity permutation. A sort called after bodies are removed (which keeps 
+      !! their order) or appended to the end nearly always leaves them where they are, and rearranging every component of 
+      !! every body, the particle information strings included, would then only copy them in place
+      implicit none
+      ! Arguments
+      integer(I4B), dimension(:), allocatable, intent(in) :: ind
+         !! Sorted index array from util_sort
+      ! Result
+      logical                                             :: lidentity
+         !! True if ind leaves every body where it is (or is not allocated), so rearranging by it would change nothing
+      ! Internals
+      integer(I4B) :: i
+
+      lidentity = .true.
+      if (.not. allocated(ind)) return
+      do i = 1, size(ind)
+         if (ind(i) /= i) then
+            lidentity = .false.
+            return
+         end if
+      end do
+
+      return
+   end function swiftest_util_sort_is_identity
 
 
    elemental module function swiftest_util_pair_interacts(Gm1, Gm2, GMtiny, GMfull) result(linteract)
