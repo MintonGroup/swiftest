@@ -276,18 +276,33 @@ def test_hit_and_run_runner_orbit():
     assert "leave on the hit and run orbit" in o.log
     bf, af = o.before, o.after
     assert len(af.mass) == 2
-    # The regime model's prediction for the incoming state, in SI units
+    # The regime is chosen at the point where the bodies first touch: move the recorded pair back there along its
+    # two-body orbit, as collision_resolve_consolidate_impactors does, and predict from that state, in SI units
+    m = bf.mass
+    rrel, vrel = bf.rh[1] - bf.rh[0], bf.vh[1] - bf.vh[0]
+    rlim, r0 = bf.radius.sum(), np.linalg.norm(rrel)
+    vhat = vrel / np.linalg.norm(vrel)
+    vdotr = vhat @ rrel
+    rc_vec = rrel - (vdotr + np.sqrt(rlim**2 - r0**2 + vdotr**2)) * vhat
+    rc = np.linalg.norm(rc_vec)
+    h = np.cross(rc_vec, vrel)
+    v2 = vrel @ vrel + 2 * bf.Gmass.sum() * (1 / rc - 1 / r0)
+    vt = np.linalg.norm(h) / rc
+    rhat = rc_vec / rc
+    vc_vec = -np.sqrt(max(v2 - vt**2, 0.0)) * rhat + vt * np.cross(h / np.linalg.norm(h), rhat)
+    rcom = (m[0] * bf.rh[0] + m[1] * bf.rh[1]) / m.sum()
+    vcom = (m[0] * bf.vh[0] + m[1] * bf.vh[1]) / m.sum()
+    rb = np.array([rcom - rc_vec * m[1] / m.sum(), rcom + rc_vec * m[0] / m.sum()])
+    vb = np.array([vcom - vc_vec * m[1] / m.sum(), vcom + vc_vec * m[0] / m.sum()])
     length, speed = swiftest.AU2M, swiftest.AU2M / swiftest.YR2S
     predicted = core.collision_regime(
-        mass=bf.mass * swiftest.MSun, radius=bf.radius * length, rb=bf.rh * length, vb=bf.vh * speed, Mcb=swiftest.MSun
+        mass=m * swiftest.MSun, radius=bf.radius * length, rb=rb * length, vb=vb * speed, Mcb=swiftest.MSun
     )
     assert predicted["regime_name"] == "Hit and Run"
     E_pred, b_pred = predicted["hr_orbit"][:2]
     dr, dv = af.rh[1] - af.rh[0], af.vh[1] - af.vh[0]
     GM, rsep = af.Gmass.sum(), af.radius.sum()
     eps = 0.5 * dv @ dv - GM / np.linalg.norm(dr)  # Specific orbital energy
-    # The prediction here comes from the state in the collision record, which differs slightly from the state the run
-    # predicted from (positions are consolidated before the regime is chosen)
     assert eps * rsep / GM == pytest.approx(E_pred, rel=1e-5)
     # The impact parameter is the sine of the angle between the velocity and the line of centers at contact
     v_contact = np.sqrt(2.0 * eps + 2.0 * GM / rsep)
