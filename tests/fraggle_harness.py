@@ -22,9 +22,10 @@ import numpy as np
 
 import swiftest
 
-GU = swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3  # G in AU^3 / (MSun y^2)
-DENSITY = 3000.0 * swiftest.AU2M**3 / swiftest.MSun  # 3000 kg/m^3 in MSun / AU^3
-MAX_ROT = np.degrees(7.108e-4) * swiftest.YR2S  # Holsapple (2007) spin limit in deg/y
+# Swiftest's constants are long doubles, which are 80-bit on x86-64 and not accepted by numpy.linalg or pytest.approx
+GU = float(swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3)  # G in AU^3 / (MSun y^2)
+DENSITY = float(3000.0 * swiftest.AU2M**3 / swiftest.MSun)  # 3000 kg/m^3 in MSun / AU^3
+MAX_ROT = float(np.degrees(7.108e-4) * swiftest.YR2S)  # Holsapple (2007) spin limit in deg/y
 
 
 def radius_of(Gmass, density=DENSITY):
