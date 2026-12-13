@@ -58,6 +58,7 @@ Bug Fixes
 
 Performance
 ~~~~~~~~~~~
+- A SyMBA discard computes the energy change in O(N x the number of discarded bodies) instead of three O(N²) energy sums: the pair potential energy after the discard is the one before it without the pairs that include a discarded body, and an extra conservation report at each discard, whose results the next output step overwrote, is gone. On a run with 3000 small bodies discarded at a rate of about one every other step, this takes the run from 15.5 s to 11.6 s. Trajectories are unchanged; ``E_collisions`` differs by round-off.
 - SyMBA's close encounter recursion no longer scans every massive body at each substep. The drift and general relativity kicks of the massive bodies, the reset of their recursion levels, and the encounter radii are now computed only for the bodies in encounters, as the test particle drift already was. A close encounter or collision in a system of many bodies cost time in proportion to the number of bodies at every substep of the recursion, of which there are 3^n per step at depth n. A collision between two bodies among 20,000 others now takes 1.1 s rather than 6.8 s, and a Fraggle disruption 1.6 s rather than 11.1 s. Results are unchanged, to the bit.
 
 Internal Changes
