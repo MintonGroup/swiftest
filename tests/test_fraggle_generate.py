@@ -15,7 +15,8 @@ checks the bodies that come out of the collision, from the collision record:
 - mass, the velocity of the center of mass, and the angular momentum about it are conserved;
 - energy is lost, by no more than the loss the regime model allows (and exactly that loss for a merger);
 - no fragment is lighter than the minimum fragment mass, spins faster than the spin limit, or overlaps another;
-- the same seed gives the same fragments.
+- the same seed gives the same fragments;
+- the two bodies of a hit and run that makes no debris leave on the relative orbit of Cambioni et al. (2019).
 """
 
 import functools
@@ -25,6 +26,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
+import swiftest
+from swiftest import core
 
 sys.path.insert(0, str(Path(__file__).parent))
 import fraggle_harness as fh  # noqa: E402
@@ -43,6 +47,7 @@ CASES = {
     "hitandrun_disruptive": (0.1, 0.85, 3.0, None, "Hit and Run"),
     "hitandrun_small_projectile": (0.01, 0.85, 6.0, None, "Hit and Run"),
     "hitandrun_pure": (1.0, 0.5, 3.0, None, "Hit and Run"),
+    "hitandrun_runner": (1.0, 0.85, 3.0, None, "Hit and Run"),
     "merge": (0.1, 0.5, 1.5, None, "Merge"),
     "merge_spinning": (0.1, 0.5, 1.5, SPIN, "Merge"),
 }
@@ -215,3 +220,36 @@ def test_disruption_ejecta_cone(name):
     weight = mass[debris] / mass[debris].sum()
     assert weight @ angle < 45.0
     assert weight @ (angle < 60.0) > 0.9
+
+
+def test_hit_and_run_runner_orbit():
+    """
+    The two bodies of a hit and run that makes no debris leave each other on the relative orbit that the model of
+    Cambioni et al. (2019) predicts: its energy, in units of half the square of the mutual escape speed, and its impact
+    parameter (the sine of the angle of departure at contact). They are placed on the outgoing branch where they just
+    separate.
+    """
+    o = outcome("hitandrun_runner")
+    assert "leave on the hit and run orbit" in o.log
+    bf, af = o.before, o.after
+    assert len(af.mass) == 2
+    # The regime model's prediction for the incoming state, in SI units
+    length, speed = swiftest.AU2M, swiftest.AU2M / swiftest.YR2S
+    predicted = core.collision_regime(
+        mass=bf.mass * swiftest.MSun, radius=bf.radius * length, rb=bf.rh * length, vb=bf.vh * speed, Mcb=swiftest.MSun
+    )
+    assert predicted["regime_name"] == "Hit and Run"
+    E_pred, b_pred = predicted["hr_orbit"][:2]
+    dr, dv = af.rh[1] - af.rh[0], af.vh[1] - af.vh[0]
+    GM, rsep = af.Gmass.sum(), af.radius.sum()
+    eps = 0.5 * dv @ dv - GM / np.linalg.norm(dr)  # Specific orbital energy
+    # The prediction here comes from the state in the collision record, which differs slightly from the state the run
+    # predicted from (positions are consolidated before the regime is chosen)
+    assert eps * rsep / GM == pytest.approx(E_pred, rel=1e-5)
+    # The impact parameter is the sine of the angle between the velocity and the line of centers at contact
+    v_contact = np.sqrt(2.0 * eps + 2.0 * GM / rsep)
+    assert np.linalg.norm(np.cross(dr, dv)) / (rsep * v_contact) == pytest.approx(b_pred, rel=1e-5)
+    assert np.linalg.norm(dr) / rsep == pytest.approx(1.01, rel=1e-8)
+    assert dr @ dv > 0.0  # Moving apart
+    # Masses and radii are kept
+    np.testing.assert_allclose(np.sort(af.Gmass), np.sort(bf.Gmass), rtol=1e-14)

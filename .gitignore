@@ -3,6 +3,8 @@
 # whitelist only the files that ever need to be tracked
 !*.f90
 !src/**/*.inc
+!src/collision/vendor/
+!src/collision/vendor/**
 !CMakeLists.txt
 !cmake/
 !cmake/Modules/
