@@ -406,6 +406,26 @@ contains
    end function symba_util_shell_radius
 
 
+   pure module function symba_util_shell_radius_pl(self, i) result(r)
+      !! author: David A. Minton
+      !!
+      !! The share of body i of the outermost encounter radius of a pair: the free-fall radius of symba_util_shell_radius at
+      !! the step size dt_shell. Integrators built on SyMBA may override it to size the encounter shells another way.
+      implicit none
+      ! Arguments
+      class(symba_pl), intent(in) :: self
+         !! SyMBA massive body object
+      integer(I4B),    intent(in) :: i
+         !! Index of the body
+      ! Result
+      real(DP)                    :: r
+         !! The body's share of the outermost encounter radius of a pair
+
+      r = symba_util_shell_radius(self%Gmass(i), self%dt_shell)
+
+   end function symba_util_shell_radius_pl
+
+
    module subroutine symba_util_set_renc(self, scale)
       !! author: David A. Minton
       !!
@@ -427,7 +447,9 @@ contains
          do i = 1, scale
             rshell_irec = rshell_irec * RSHELL
          end do
-         pl%renc(1:npl) = symba_util_shell_radius(pl%Gmass(1:npl), pl%dt_shell) * rshell_irec
+         do i = 1, npl
+            pl%renc(i) = pl%shell_radius(i) * rshell_irec
+         end do
       end associate
 
       return

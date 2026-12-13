@@ -1268,7 +1268,7 @@ contains
    end subroutine swiftest_util_flatten_eucl_pltp
 
 
-   module subroutine swiftest_util_get_energy_and_momentum_system(self, param)
+   module subroutine swiftest_util_get_energy_and_momentum_system(self, param, pe_pairs)
       !! author: David A. Minton
       !!
       !! Compute total nbody_system angular momentum vector and kinetic, potential and total nbody_system energy
@@ -1280,6 +1280,9 @@ contains
       implicit none
       class(swiftest_nbody_system), intent(inout) :: self     !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param    !! Current run configuration parameters
+      real(DP), optional,           intent(in)    :: pe_pairs 
+         !! The pair potential energy of the massive bodies, when the caller already knows it. The O(N^2) pair sum is then
+         !! skipped, and only the central body terms are computed
       ! Internals
       integer(I4B) :: i, j, npl
       real(DP) :: kecb, kerotcb, Lzring, Lzseed, keseed, peseed, kering, pering, beseed
@@ -1397,15 +1400,23 @@ contains
          if (npl > 0) then
             ! Heliocentric positions: the central body term needs each body's distance from the central body, not from the 
             ! barycenter, and the pair terms are the same in either frame
-            if (param%lflatten_interactions) then
+            if (present(pe_pairs)) then
+               nbody_system%pe_pairs = pe_pairs
+               nbody_system%pe = pe_pairs
+               do i = 1, npl
+                  if (pl%lmask(i)) nbody_system%pe = nbody_system%pe - cb%Gmass * pl%mass(i) / norm2(pl%rh(:,i))
+               end do
+            else if (param%lflatten_interactions) then
                call swiftest_util_get_potential_energy(npl, pl%nplpl, pl%k_plpl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rh, &
-                                                      nbody_system%pe, GMtiny=pl%GMtiny, GMfull=pl%GMfull)
+                                                      nbody_system%pe, GMtiny=pl%GMtiny, GMfull=pl%GMfull, &
+                                                      pe_pairs=nbody_system%pe_pairs)
             else
                call swiftest_util_get_potential_energy(npl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rh, nbody_system%pe, &
-                                                      GMtiny=pl%GMtiny, GMfull=pl%GMfull)
+                                                      GMtiny=pl%GMtiny, GMfull=pl%GMfull, pe_pairs=nbody_system%pe_pairs)
             end if
          else
             nbody_system%pe = 0.0_DP
+            nbody_system%pe_pairs = 0.0_DP
          end if
 
          ! Potential energy from the oblateness term
@@ -1479,7 +1490,7 @@ contains
 
 
    module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe, &
-                                                             GMtiny, GMfull)
+                                                             GMtiny, GMfull, pe_pairs)
       !! author: David A. Minton
       !!
       !! Compute total nbody_system potential energy
@@ -1504,6 +1515,8 @@ contains
          !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
       real(DP),     optional,       intent(in)  :: GMfull
          !! G*mass at or above which a body interacts with semi-interacting bodies (default GMtiny)
+      real(DP),     optional,       intent(out) :: pe_pairs
+         !! The part of pe from pairs of bodies, without the central body term
       ! Internals
       integer(I4B) :: nt
       integer(I4B) :: i, j
@@ -1552,13 +1565,16 @@ contains
       end do
       !$omp end parallel do 
 
-      pe = sum(pepl(:), lstatpl(:)) + sum(pecb(1:npl), lmask(1:npl))
+      pe = sum(pepl(:), lstatpl(:))
+      if (present(pe_pairs)) pe_pairs = pe
+      pe = pe + sum(pecb(1:npl), lmask(1:npl))
 
       return
    end subroutine swiftest_util_get_potential_energy_flat
 
 
-   module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull)
+   module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull, &
+                                                                   pe_pairs)
       !! author: David A. Minton
       !!
       !! Compute total nbody_system potential energy
@@ -1581,6 +1597,8 @@ contains
          !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
       real(DP),     optional,       intent(in)  :: GMfull
          !! G*mass at or above which a body interacts with semi-interacting bodies (default GMtiny)
+      real(DP),     optional,       intent(out) :: pe_pairs
+         !! The part of pe from pairs of bodies, without the central body term
       ! Internals
       integer(I4B) :: nt
       integer(I4B) :: i, j
@@ -1634,6 +1652,7 @@ contains
          end if
       end do
       !$omp end parallel do
+      if (present(pe_pairs)) pe_pairs = pe
       pe = pe + sum(pecb(1:npl), lmask(1:npl))
 
       return

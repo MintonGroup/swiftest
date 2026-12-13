@@ -148,7 +148,7 @@ contains
             j = self%index2(k)
             xr(:) = pl%rh(:,j) - pl%rh(:,i)
             vr(:) = pl%vb(:,j) - pl%vb(:,i)
-            rcrit12 = (symba_util_shell_radius(pl%Gmass(i), pl%dt_shell) + symba_util_shell_radius(pl%Gmass(j), pl%dt_shell)) &
+            rcrit12 = (pl%shell_radius(i) + pl%shell_radius(j)) &
                     * rshell_irec
             call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), rcrit12, dt, lencounter(lidx), self%lvdotr(k))
             if (lencounter(lidx)) then
@@ -235,7 +235,7 @@ contains
             j = self%index2(k)
             xr(:) = tp%rh(:,j) - pl%rh(:,i)
             vr(:) = tp%vb(:,j) - pl%vb(:,i)
-            call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), symba_util_shell_radius(pl%Gmass(i), pl%dt_shell) * rshell_irec, dt, &
+            call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%shell_radius(i) * rshell_irec, dt, &
                                        lencounter(lidx), self%lvdotr(k))
             if (lencounter(lidx)) then
                rlim2 = (pl%radius(i))**2

@@ -239,7 +239,7 @@ contains
             do kk = 1_I8B, ngood
                i = self%index1(good_idx(kk))
                j = self%index2(good_idx(kk))
-               ri = (symba_util_shell_radius(pl%Gmass(i), pl%dt_shell) + symba_util_shell_radius(pl%Gmass(j), pl%dt_shell))**2 &
+               ri = (pl%shell_radius(i) + pl%shell_radius(j))**2 &
                     * (RSHELL**(2*irecl))
                rim1 = ri * (RSHELL**2)
                dx(:) = pl%rh(:,j) - pl%rh(:,i)
@@ -361,7 +361,7 @@ contains
                i = self%index1(good_idx(kk))
                j = self%index2(good_idx(kk))
 
-               ri = symba_util_shell_radius(pl%Gmass(i), pl%dt_shell)**2 * (RSHELL**(2*irecl))
+               ri = pl%shell_radius(i)**2 * (RSHELL**(2*irecl))
                rim1 = ri * (RSHELL**2)
                dx(:) = tp%rh(:,j) - pl%rh(:,i)
                r2 = dot_product(dx(:), dx(:))
