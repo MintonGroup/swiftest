@@ -656,8 +656,8 @@ contains
       logical,                      intent(out)   :: lfailure     
          !! Did the velocity computation fail?
       ! Internals
-      real(DP), parameter :: ENERGY_SUCCESS_METRIC = 2.0_DP !! Relative energy error to accept as a success (success also must be 
-                                                            !! energy-losing in addition to being within the metric amount)
+      real(DP), parameter :: ENERGY_SUCCESS_METRIC = 1.0e-6_DP !! Relative error in the energy loss, |dE + Qloss| / Qloss, to accept
+                                                               !! as a success (the solution must also lose energy)
       real(DP), parameter :: ENERGY_CONVERGENCE_TOL = 1e-3_DP !! Relative change in error before giving up on energy convergence
       real(DP)  :: MOMENTUM_SUCCESS_METRIC = 1e-6_DP !! Relative angular momentum error to accept as a success 
                                                                 !! (should be *much* stricter than energy)
