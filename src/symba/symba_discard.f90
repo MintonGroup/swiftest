@@ -358,8 +358,8 @@ contains
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
       ! Internals
-      integer(I4B) :: i
-      real(DP) :: E_orbit_before, E_orbit_after
+      integer(I4B) :: i, j
+      real(DP) :: E_orbit_before, E_orbit_after, pe_pairs_after
       logical, dimension(:), allocatable :: ldiscard
    
       select type(nbody_system)
@@ -386,7 +386,20 @@ contains
                if (param%lenergy) then
                   call nbody_system%get_energy_and_momentum(param)
                   E_orbit_before = nbody_system%te
-                  call nbody_system%conservation_report(param, lterminal=.false.)
+                  ! A discard leaves the distances between the other bodies unchanged (the central body may move, but it moves
+                  ! them all with it), so the pair potential energy after it is this one without the pairs that include a 
+                  ! discarded body. Taking those away costs O(N * ndiscard) instead of a second O(N^2) sum
+                  pe_pairs_after = nbody_system%pe_pairs
+                  do i = 1, npl
+                     if (.not. pl%ldiscard(i) .or. (pl%status(i) == INACTIVE)) cycle
+                     do j = 1, npl
+                        if ((j == i) .or. (pl%status(j) == INACTIVE)) cycle
+                        if (pl%ldiscard(j) .and. (j < i)) cycle ! A pair of discarded bodies is counted once
+                        if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), pl%GMtiny, pl%GMfull)) cycle
+                        pe_pairs_after = pe_pairs_after &
+                                       + pl%Gmass(min(i, j)) * pl%mass(max(i, j)) / norm2(pl%rh(:, i) - pl%rh(:, j))
+                     end do
+                  end do
                end if
 
                allocate(ldiscard, source=pl%ldiscard(:))
@@ -416,7 +429,7 @@ contains
                if (param%lenergy) then
                   call collision_history%save_energy_snapshot("before", nbody_system, &
                                                               collision_history%iframe,collision_history%iframe)
-                  call nbody_system%get_energy_and_momentum(param)
+                  call nbody_system%get_energy_and_momentum(param, pe_pairs=pe_pairs_after)
                   E_orbit_after = nbody_system%te
                   nbody_system%E_collisions = nbody_system%E_collisions + (E_orbit_after - E_orbit_before)
                   call collision_history%save_energy_snapshot("after", nbody_system, &
