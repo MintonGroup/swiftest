@@ -50,10 +50,15 @@ import swiftest
 # ------------------------
 # Units are AU, solar masses and years. As in KL14 the gas has the surface density
 # :math:`\Sigma = 4500 \, \mathrm{g\,cm^{-2}} \, (r / 1\,\mathrm{AU})^{-1}` and the scale height
-# :math:`H = 0.035 \, \mathrm{AU} \, (r / 1 \, \mathrm{AU})^{5/4}`. LIPAD's gas is Gaussian in height with scale length
-# :math:`z_s = \sqrt 2 H`, so the midplane density is :math:`\Sigma/(\sqrt\pi z_s) \propto r^{-9/4}`. The pebbles are
-# 1.5 m across with a bulk density of 1 g/cm^3, which gives a Stokes number close to 1 at 4.5 AU, where the drag is in
-# the Stokes regime (the mean free path of the gas is 17 cm there). They are 1% of the gas by mass, and turbulence keeps
+# :math:`h = 0.035 \, \mathrm{AU} \, (r / 1 \, \mathrm{AU})^{5/4}`. LIPAD's gas is Gaussian in height,
+# :math:`\rho_g \propto \exp(-z^2/z_s^2)`, and its input is the scale length :math:`z_s` (0.047 AU at 1 AU for the
+# Hayashi nebula, the value Levison, Kretke & Duncan 2015 quote as their "scale height"), so :math:`h` is taken as
+# :math:`z_s`; the scale height is then :math:`H = z_s/\sqrt 2`, and the midplane density
+# :math:`\Sigma/(\sqrt\pi z_s) \propto r^{-9/4}`. (Reading :math:`h` as :math:`H` instead doubles the headwind
+# :math:`\eta v_K`, and moves the onset of pebble accretion up by more than an order of magnitude in mass, above the
+# 500 km planetesimals KL14 find growing.) The pebbles are 1.25 m across with a bulk density of 1 g/cm^3, which gives a
+# Stokes number close to 1 at 4.5 AU, where the drag is in the Stokes regime (the mean free path of the gas is 12 cm
+# there). They are 1% of the gas by mass, and turbulence keeps
 # them in a layer whose midplane density equals that of the gas, as in KL14: a Gaussian of rms height
 # :math:`h_p = 0.01 H`. The turbulent diffusion of LIPAD_TURB_ALPHA holds a layer of rms height
 # :math:`h_p^2 = \alpha H^2/(6\tau)` (see the example on turbulence), which sets :math:`\alpha`.
@@ -67,13 +72,12 @@ GAMMA = 1.4  # adiabatic index of the gas (LIPAD_GAS_GAMMA)
 MFP_COEF = 8.85e-15 / (4 * np.pi**2)  # LIPAD's mean free path times gas density, in solar masses per AU^2
 
 SIGMA0 = 4500 * 10 * AU**2 / MSUN  # 4500 g/cm^2 at 1 AU
-H0 = 0.035
-ZS0 = np.sqrt(2) * H0
+ZS0 = 0.035
 FLARE = 1.25
 RHO_INDEX = 1 + FLARE
 RHO0 = SIGMA0 / (np.sqrt(np.pi) * ZS0)
 R0 = 4.5
-S_PEB = 1.5 / AU
+S_PEB = 1.25 / AU
 RHO_P = 1.0 * GCC
 SOLIDS = 0.01
 
@@ -112,7 +116,8 @@ print(f"At {R0} AU: eta = {eta:.2e}, Stokes number of the pebbles = {TAU:.2f}, t
 # Fewer, Lighter Pebbles
 # ----------------------
 # A body is an embryo only if it is heavier than the tracer limit GMTINY, and the tracers lighter, in LIPAD as here. At
-# KL14's pebble density, tracers lighter than embryos of :math:`10^{-3}\,M_\oplus` would number in the tens of millions.
+# KL14's pebble density, tracers lighter than embryos of :math:`10^{-4}\,M_\oplus` would number in the hundreds of
+# millions.
 # So the pebbles here are tracers of :math:`10^{-11}\,M_\odot` each, about :math:`7 \times 10^{-4}` of KL14's density,
 # with the same layer thickness, and the rates are scaled back to KL14's density at the end. At this density the embryos
 # hardly grow, and the rate is measured at a fixed mass. 3000 tracers start between 4.2 and 5.6 AU, and more join at
@@ -127,8 +132,8 @@ NTR = 3000
 RIN, ROUT = 4.2, 5.6
 TSTOP = 400.0
 TSPIN = 40.0  # spin-up of the pebble stream and of the embryos' first meals, left out of the rates
-RUNS = [np.array([1e-3, 3e-3, 1e-2]), np.array([3e-2, 0.1, 0.3]), np.array([1.0, 3.0, 10.0])]
-REPLICAS = [4, 4, 1]
+RUNS = [np.array([1e-4, 3e-4, 1e-3]), np.array([3e-3, 1e-2, 3e-2]), np.array([0.1, 0.3]), np.array([1.0, 3.0, 10.0])]
+REPLICAS = [4, 4, 4, 1]
 
 sigma_r = SOLIDS * SIGMA0  # pebble surface density times r (Sigma ~ 1/r)
 scale = NTR * MTR / (2 * np.pi * sigma_r * (ROUT - RIN))
@@ -288,7 +293,7 @@ err = rate / np.sqrt(np.maximum(captured, 1))
 expect = np.array([mdot_kl14(m * MEARTH, sigp_all[k], hp_all[k]) for m, k in zip(mass, theory_scale, strict=True)])
 for m, c, n, e in zip(mass, captured, n_embryo, expect * n_embryo * span / MTR, strict=True):
     print(f"{m:7.0e} Earth masses: {c:4.0f} pebbles captured by {n} embryos, KL14 Eq. 3 expects {e:7.1f}")
-mgrid = np.logspace(-3.3, 1.3, 120)
+mgrid = np.logspace(-4.3, 1.3, 140)
 hp_mean = np.mean(hp_all)
 theory = np.array([mdot_kl14(m * MEARTH, sig_kl14, hp_mean) for m in mgrid]) / MEARTH
 
@@ -296,12 +301,16 @@ theory = np.array([mdot_kl14(m * MEARTH, sig_kl14, hp_mean) for m in mgrid]) / M
 # Growth of Single Embryos
 # ------------------------
 # KL14's Figure 2 follows embryos of radius 200 to 2000 km growing in this disk with the pebble flux kept up for 2000
-# years. With the rate of Eq. 3, scaled by the ratio of the measured to the expected rate (interpolated in mass, and
-# held at its end values outside the measured range), their growth is integrated here; the radius follows from the
-# mass at 1 g/cm^3.
+# years. Their growth is integrated here with the rate of Eq. 3, and with that rate scaled by the ratio of the measured
+# to the expected rate, interpolated in mass. Below the lightest embryos that captured at least 5 pebbles the ratio is
+# not measured, and
+# near the onset the rate depends so steeply on mass that any factor there decides whether an embryo grows at all; so
+# the scaled rate is Eq. 3 itself down there. Above the heaviest embryo the ratio is held at its last value. The radius
+# follows from the mass at 1 g/cm^3.
 
 ratio = np.where(captured > 0, captured / np.maximum(expect * n_embryo * span / MTR, 1e-30), np.nan)
-good = np.isfinite(ratio)
+# A ratio from fewer than 5 captures says little
+good = np.isfinite(ratio) & (captured >= 5)
 
 
 def growth(radius_km, corrected):
@@ -310,7 +319,7 @@ def growth(radius_km, corrected):
     times, masses = np.linspace(0.0, 2000.0, 2001), [m]
     for _ in times[1:]:
         f = 1.0
-        if corrected:
+        if corrected and m / MEARTH >= mass[good][0]:
             f = np.interp(np.log(m / MEARTH), np.log(mass[good]), ratio[good])
         m = m + f * mdot_kl14(m, sig_kl14, hp_mean) * (times[1] - times[0])
         masses.append(m)
@@ -319,11 +328,13 @@ def growth(radius_km, corrected):
 
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.6), constrained_layout=True)
 ax1.loglog(mgrid, theory, color="k", lw=1.5, label="KL14 Eq. 3")
-det = captured > 0
-ax1.errorbar(mass[det], rate[det] / MEARTH, yerr=err[det] / MEARTH, fmt="o", color="C3", label="SyMBA-LIPAD")
+few = captured < 5
+ax1.errorbar(mass[~few], rate[~few] / MEARTH, yerr=err[~few] / MEARTH, fmt="o", color="C3", label="SyMBA-LIPAD")
+det = few & (captured > 0)
+ax1.plot(mass[det], rate[det] / MEARTH, "o", mfc="none", color="C3", label="fewer than 5 captures")
 ax1.set_xlabel(r"Embryo mass ($M_\oplus$)")
 ax1.set_ylabel(r"Pebble accretion rate ($M_\oplus$/yr)")
-ax1.set_ylim(1e-7, 1e-1)
+ax1.set_ylim(1e-8, 1e-1)
 ax1.set_title(f"Embryos at {R0} AU, pebbles with Stokes number {TAU:.1f}")
 ax1.legend(loc="lower right")
 
@@ -337,6 +348,6 @@ ax2.plot([], [], color="k", lw=2, label="measured rate")
 ax2.plot([], [], color="k", lw=1, ls="--", label="KL14 Eq. 3")
 ax2.set_xlabel("Time (yr)")
 ax2.set_ylabel(r"Embryo mass ($M_\oplus$)")
-ax2.set_title("Growth in KL14's disk")
+ax2.set_title("Growth implied by the rates, in KL14's disk")
 ax2.legend(loc="upper left", fontsize=8)
 plt.show()
