@@ -126,7 +126,7 @@ contains
       logical,                   intent(in)         :: lescape_body
       ! Internals
       real(DP), dimension(NDIM) :: Lpl, L_total, Lcb, xcom, vcom, drot0, drot1
-      real(DP)                  :: pe, be, ke_orbit, ke_rot, becb0, becb1, u, acbrt
+      real(DP)                  :: pe, be, ke_orbit, ke_rot, GMcb0, Rcb0, dRcb, u, acbrt
       integer(I4B)              :: i, oldstat
    
       select type(cb => nbody_system%cb)
@@ -136,12 +136,8 @@ contains
          pe = -cb%Gmass * pl%mass(ipl) / norm2(pl%rb(:, ipl) - cb%rb(:))
          be = -3*pl%Gmass(ipl) * pl%mass(ipl) / (5 * pl%radius(ipl))
          ke_orbit = 0.5_DP * pl%mass(ipl) * dot_product(pl%vb(:, ipl), pl%vb(:, ipl)) 
-         if (param%lrotation) then
-            ke_rot  = 0.5_DP * pl%mass(ipl) * pl%radius(ipl)**2 * pl%Ip(3, ipl) * dot_product(pl%rot(:, ipl), pl%rot(:, ipl)) & 
-                                                                                                                     * DEG2RAD**2
-         else
-            ke_rot = 0.0_DP
-         end if
+         ke_rot  = 0.5_DP * pl%mass(ipl) * pl%radius(ipl)**2 * pl%Ip(3, ipl) * dot_product(pl%rot(:, ipl), pl%rot(:, ipl)) & 
+                                                                                                                  * DEG2RAD**2
    
          if (lescape_body) then
             nbody_system%GMescape = nbody_system%GMescape + pl%Gmass(ipl)
@@ -173,56 +169,48 @@ contains
             end do 
             L_total(:) = L_total(:) - cb%mass * (cb%rb(:) .cross. cb%vb(:))
             nbody_system%L_escape(:) = nbody_system%L_escape(:) + L_total(:)
-            if (param%lrotation) then
-               nbody_system%L_escape(:) = nbody_system%L_escape + pl%mass(ipl) * pl%radius(ipl)**2 &
-                                                                    * pl%Ip(3, ipl) * pl%rot(:, ipl) * DEG2RAD
-            end if
+            nbody_system%L_escape(:) = nbody_system%L_escape + pl%mass(ipl) * pl%radius(ipl)**2 &
+                                                                 * pl%Ip(3, ipl) * pl%rot(:, ipl) * DEG2RAD
    
          else
             xcom(:) = (pl%mass(ipl) * pl%rb(:, ipl) + cb%mass * cb%rb(:)) / (cb%mass + pl%mass(ipl))
             vcom(:) = (pl%mass(ipl) * pl%vb(:, ipl) + cb%mass * cb%vb(:)) / (cb%mass + pl%mass(ipl))
             Lpl(:) = (pl%rb(:,ipl) - xcom(:)) .cross. (pL%vb(:,ipl) - vcom(:))
-            if (param%lrotation) then
-               Lpl(:) = Lpl(:) + pl%radius(ipl)**2 * pl%Ip(3,ipl) * pl%rot(:, ipl) * DEG2RAD
-            end if
+            Lpl(:) = Lpl(:) + pl%radius(ipl)**2 * pl%Ip(3,ipl) * pl%rot(:, ipl) * DEG2RAD
             Lpl(:) = pl%mass(ipl) * Lpl(:)
      
             Lcb(:) = cb%mass * ((cb%rb(:) - xcom(:)) .cross. (cb%vb(:) - vcom(:)))
    
             ke_orbit = ke_orbit + 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:)) 
-            if (param%lrotation) then
-               ke_rot = ke_rot + 0.5_DP * cb%mass * cb%radius**2 * cb%Ip(3) * dot_product(cb%rot(:), cb%rot(:)) * DEG2RAD**2
-            end if
             ! Update mass of central body to be consistent with its total mass
-            becb0 = -(3 * cb%Gmass * cb%mass) / (5 * cb%radius)
+            GMcb0 = cb%Gmass
+            Rcb0 = cb%radius
             cb%dGM = cb%dGM + pl%Gmass(ipl)
             ! The merged volume is the sum of the volumes: R_new = R * (1 + u)**(1/3), u = (r/R)**3. With a = (1 + u)**(1/3), 
             ! the increment R * (a - 1) is written as R * u / (a**2 + a + 1), which has no cancellation when r << R
             u = (pl%radius(ipl) / cb%radius)**3
             acbrt = (1.0_DP + u)**(1.0_DP / 3.0_DP)
-            cb%dR = cb%dR + cb%radius * u / (acbrt**2 + acbrt + 1.0_DP)
+            dRcb = cb%radius * u / (acbrt**2 + acbrt + 1.0_DP)
+            cb%dR = cb%dR + dRcb
             cb%Gmass = cb%GM0 + cb%dGM
             cb%mass = cb%Gmass / param%GU
             cb%radius = cb%R0 + cb%dR
             ! rmin follows a central body that grows past it, but a larger rmin set by the user is kept
             param%rmin = max(param%rmin, cb%radius)
-            becb1 = -(3 * cb%Gmass * cb%mass) / (5 * cb%radius)
 
             ! Add planet angular momentum to central body accumulator
             cb%dL(:) = Lpl(:) + cb%dL(:) + Lcb(:)
             ! Update rotation of central body to by consistent with its angular momentum 
-            if (param%lrotation) then
-               drot0(:) = cb%L0(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)  
-               drot1(:) = cb%dL(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
-               cb%rot(:) = drot0(:) + drot1(:)
-               ke_rot  = ke_rot - 0.5_DP * cb%mass * cb%radius**2 * cb%Ip(3) * dot_product(cb%rot(:), cb%rot(:)) * DEG2RAD**2
-            end if
+            drot0(:) = cb%L0(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)  
+            drot1(:) = cb%dL(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
+            cb%rot(:) = drot0(:) + drot1(:)
             cb%rb(:) = xcom(:)
             cb%vb(:) = vcom(:)
             ke_orbit = ke_orbit - 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:)) 
 
             ! Add the change in central body binding energy to the collision energy tracker
-            nbody_system%E_collisions  = nbody_system%E_collisions + (becb1 - becb0)
+            nbody_system%E_collisions  = nbody_system%E_collisions &
+                                       + swiftest_util_binding_energy_change(GMcb0, Rcb0, pl%Gmass(ipl), dRcb, param%GU)
          end if
          call pl%b2h(cb)
    

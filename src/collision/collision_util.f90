@@ -49,10 +49,8 @@ contains
                pl%rh(:,npl_before+i) =  fragments%rb(:,i) - cb%rb(:)
                pl%vh(:,npl_before+i) =  fragments%vb(:,i) - cb%vb(:)
             end do
-            if (param%lrotation) then
-               pl%Ip(:,npl_before+1:npl_after) = fragments%Ip(:,1:nfrag)
-               pl%rot(:,npl_before+1:npl_after) = fragments%rot(:,1:nfrag)
-            end if
+            pl%Ip(:,npl_before+1:npl_after) = fragments%Ip(:,1:nfrag)
+            pl%rot(:,npl_before+1:npl_after) = fragments%rot(:,1:nfrag)
             ! This will remove the impactors from the system since we've replaced them with fragments
             lexclude(1:npl_after) = .false.
             lexclude(impactors%id(1:impactors%ncoll)) = .true.

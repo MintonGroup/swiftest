@@ -84,8 +84,8 @@ def test_conservation(name):
     assert o.after.mtot == pytest.approx(o.before.mtot, rel=1e-14)
     vimp = np.linalg.norm(o.before.vh[1] - o.before.vh[0])
     assert np.linalg.norm(o.after.vcom - o.before.vcom) < 1e-10 * vimp
-    # Fraggle accepts a relative angular momentum error of 1e-6 in each component
-    assert o.dL < 1e-5, f"angular momentum changed by {o.dL:.2e} of mu (R1 + R2) Vimp"
+    # Fraggle removes the angular momentum its solver leaves (up to 1e-6) exactly
+    assert o.dL < 1e-10, f"angular momentum changed by {o.dL:.2e} of mu (R1 + R2) Vimp"
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -202,18 +202,23 @@ def test_bounce_restitution(restitution):
     assert o.dL < 1e-10
     ke = 0.5 * o.before.mass.prod() / o.before.mtot * vimp**2
 
-    # Speeds along and across the line of centers, before and after. The bodies are separated along the relative velocity
-    # to just touch before the bounce, so take the line of centers from the bodies after it.
+    # The bodies are found overlapping, and are moved back along their two-body orbit until they just touch, which keeps
+    # the energy and angular momentum of the relative orbit. The bounce acts on the relative velocity there.
     dr = o.after.rh[1] - o.after.rh[0]
-    n = dr / np.linalg.norm(dr)
-    dv_before = o.before.vh[1] - o.before.vh[0]
+    rc = np.linalg.norm(dr)
+    n = dr / rc
+    dr0 = o.before.rh[1] - o.before.rh[0]
+    dv0 = o.before.vh[1] - o.before.vh[0]
+    v2 = dv0 @ dv0 + 2.0 * o.before.Gmass.sum() * (1.0 / rc - 1.0 / np.linalg.norm(dr0))
+    vt = np.linalg.norm(np.cross(dr0, dv0)) / rc
+    vn = -np.sqrt(v2 - vt**2)  # Approaching along the line of centers
     dv_after = o.after.vh[1] - o.after.vh[0]
-    assert dv_after @ n == pytest.approx(-restitution * (dv_before @ n), rel=1e-6, abs=1e-12 * vimp)
-    np.testing.assert_allclose(dv_after - (dv_after @ n) * n, dv_before - (dv_before @ n) * n, atol=1e-9 * vimp)
+    assert dv_after @ n == pytest.approx(-restitution * vn, rel=1e-9, abs=1e-10 * vimp)
+    assert np.linalg.norm(dv_after - (dv_after @ n) * n) == pytest.approx(vt, rel=1e-9)
     mu = o.before.mass.prod() / o.before.mtot
-    assert o.Qloss == pytest.approx(0.5 * mu * (1.0 - restitution**2) * (dv_before @ n) ** 2, rel=1e-6, abs=1e-14 * ke)
-    # The system energy changes by the loss, plus a small change in potential energy from separating the bodies
-    assert -o.delta_energy == pytest.approx(o.Qloss, abs=1e-3 * ke)
+    assert o.Qloss == pytest.approx(0.5 * mu * (1.0 - restitution**2) * vn**2, rel=1e-9, abs=1e-14 * ke)
+    # Moving the bodies back along their orbit keeps the energy, so the system loses only Qloss
+    assert -o.delta_energy == pytest.approx(o.Qloss, abs=1e-8 * ke)
     assert o.after.min_separation() >= 1.0 - 1e-9
 
 
@@ -271,18 +276,33 @@ def test_hit_and_run_runner_orbit():
     assert "leave on the hit and run orbit" in o.log
     bf, af = o.before, o.after
     assert len(af.mass) == 2
-    # The regime model's prediction for the incoming state, in SI units
+    # The regime is chosen at the point where the bodies first touch: move the recorded pair back there along its
+    # two-body orbit, as collision_resolve_consolidate_impactors does, and predict from that state, in SI units
+    m = bf.mass
+    rrel, vrel = bf.rh[1] - bf.rh[0], bf.vh[1] - bf.vh[0]
+    rlim, r0 = bf.radius.sum(), np.linalg.norm(rrel)
+    vhat = vrel / np.linalg.norm(vrel)
+    vdotr = vhat @ rrel
+    rc_vec = rrel - (vdotr + np.sqrt(rlim**2 - r0**2 + vdotr**2)) * vhat
+    rc = np.linalg.norm(rc_vec)
+    h = np.cross(rc_vec, vrel)
+    v2 = vrel @ vrel + 2 * bf.Gmass.sum() * (1 / rc - 1 / r0)
+    vt = np.linalg.norm(h) / rc
+    rhat = rc_vec / rc
+    vc_vec = -np.sqrt(max(v2 - vt**2, 0.0)) * rhat + vt * np.cross(h / np.linalg.norm(h), rhat)
+    rcom = (m[0] * bf.rh[0] + m[1] * bf.rh[1]) / m.sum()
+    vcom = (m[0] * bf.vh[0] + m[1] * bf.vh[1]) / m.sum()
+    rb = np.array([rcom - rc_vec * m[1] / m.sum(), rcom + rc_vec * m[0] / m.sum()])
+    vb = np.array([vcom - vc_vec * m[1] / m.sum(), vcom + vc_vec * m[0] / m.sum()])
     length, speed = swiftest.AU2M, swiftest.AU2M / swiftest.YR2S
     predicted = core.collision_regime(
-        mass=bf.mass * swiftest.MSun, radius=bf.radius * length, rb=bf.rh * length, vb=bf.vh * speed, Mcb=swiftest.MSun
+        mass=m * swiftest.MSun, radius=bf.radius * length, rb=rb * length, vb=vb * speed, Mcb=swiftest.MSun
     )
     assert predicted["regime_name"] == "Hit and Run"
     E_pred, b_pred = predicted["hr_orbit"][:2]
     dr, dv = af.rh[1] - af.rh[0], af.vh[1] - af.vh[0]
     GM, rsep = af.Gmass.sum(), af.radius.sum()
     eps = 0.5 * dv @ dv - GM / np.linalg.norm(dr)  # Specific orbital energy
-    # The prediction here comes from the state in the collision record, which differs slightly from the state the run
-    # predicted from (positions are consolidated before the regime is chosen)
     assert eps * rsep / GM == pytest.approx(E_pred, rel=1e-5)
     # The impact parameter is the sine of the angle between the velocity and the line of centers at contact
     v_contact = np.sqrt(2.0 * eps + 2.0 * GM / rsep)

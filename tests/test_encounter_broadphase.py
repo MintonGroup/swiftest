@@ -157,12 +157,12 @@ class TestEncounterBroadphase(unittest.TestCase):
         capm_bg = rng.uniform(0.0, 360.0, n_bg)
 
         # Target planet at (1.0, 0.0, 0.0) with circular velocity (0, 2*pi, 0)
-        # Hyperbolic interceptor aimed radially across the target mid-step (|v_r|*dt ~ 0.15 AU >> renc ~ 0.03 AU)
+        # Hyperbolic interceptor passing the target mid-step (|v_r|*dt ~ 0.24 AU >> renc ~ 0.09 AU)
         r_target = np.array([1.0, 0.0, 0.0])
         v_target = np.array([0.0, 2.0 * np.pi, 0.0])
         dt = 0.01
-        r_hyp = r_target + np.array([0.12, -0.02, 0.001])
-        v_hyp = v_target + np.array([-24.0, 4.0, -0.2])  # crosses target at t ~ 0.005 (mid-step!)
+        r_hyp = r_target + np.array([0.12, 0.0, 0.001])
+        v_hyp = v_target + np.array([-24.0, 4.0, -0.2])  # passes 0.02 AU from the target at t ~ 0.005 (mid-step!)
 
         # Sundiver at high eccentricity e=0.96 passing near target
         r_sun = np.array([0.5, 0.05, 0.0])
@@ -220,11 +220,14 @@ class TestEncounterBroadphase(unittest.TestCase):
         capom_t_a = rng.uniform(0.0, 360.0, nplt_a)
         omega_t_a = rng.uniform(0.0, 360.0, nplt_a)
         capm_t_a = rng.uniform(0.0, 360.0, nplt_a)
-        # Put a planetesimal right on planet 1's orbit for guaranteed encounters
-        a_t_a[100] = 1.005
-        e_t_a[100] = 0.01
-        inc_t_a[100] = 0.1
-        capm_t_a[100] = 1.0
+        # Put a planetesimal just ahead of planet 1 (at mean anomaly 60 degrees) on a slightly wider orbit, so that planet 1
+        # overtakes it about 0.03 AU away early in the run
+        a_t_a[100] = 1.03
+        e_t_a[100] = 0.0
+        inc_t_a[100] = 0.0
+        capom_t_a[100] = 0.0
+        omega_t_a[100] = 0.0
+        capm_t_a[100] = 61.0
 
         def setup_a(simdir: str, loops: str):
             sim = swiftest.Simulation(
