@@ -17,6 +17,7 @@ New Features
 - When the debris of a Fraggle disruption would be lighter than the minimum fragment mass, the two bodies now bounce off each other instead of breaking into fragments below that mass. The bounce removes the energy the collision would have lost, as far as the approach along the line of centers allows.
 - The two bodies of a hit and run that makes no debris now leave each other on the relative orbit that the neural network of Cambioni et al. (2019) predicts from SPH giant impact simulations, starting where they just separate. The change in the angular momentum of their relative orbit goes into their spins. If the predicted orbit would gain energy or spin a body past the spin limit, the bodies are left as they were. ``swiftest.core.collision_regime`` returns the predicted orbit as ``hr_orbit``.
 - Swiftest now includes the C code of the ``collresolve`` library's Cambioni et al. (2019) and Emsenhuber et al. (2020) models (Apache License 2.0) and calls it directly.
+- Two controls keep collisional cascades from swamping a long Fraggle run. ``bounce_mass_ratio`` (``BOUNCE_MASS_RATIO``) resolves a disruption as a bounce when the smaller body has less than that fraction of the larger body's mass. The bodies keep their masses, and the bounce removes the energy the disruption would have lost, as far as a bounce can, so cratering impacts on planets no longer add fragments. ``nfrag_reference_mass`` (``NFRAG_REF_GMASS``, set as G*mass) and ``nfrag_max`` (``NFRAG_MAX``) make the number of fragments grow as the cube root of the mass of the debris, from 5 up to ``nfrag_max`` for debris of the reference mass or more. The logarithmic rule set by ``nfrag_reduction`` gives 10 fragments for debris of 1e14 kg and only 31 for 1e23 kg, at a minimum fragment size of 100 m. Both are off by default.
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
@@ -44,6 +45,7 @@ Bug Fixes
 - Fixed appending bodies with a mask that does not select the first bodies of the source. Only the first n entries of the source and mask were searched, where n is the number of bodies selected, so the new entries could be left uninitialized. Swiftest itself only appends with masks that select every body, so runs were not affected.
 - A minimum distance (``rmin``, ``CHK_RMIN``) set by the user is now kept when bodies are added. Every ``add_body`` and ``add_solar_system_body`` call used to reset it to the radius of the central body. It now follows the central body only while it is unset, at its default, or inside the central body.
 - SyMBA no longer lowers ``rmin`` to the radius of the central body when a body discarded inside ``rmin`` merges into the central body. Before, only the first body inside a user's ``rmin`` was discarded, every later one passed through, and the lowered value was written to the restart and dump parameter files. ``rmin`` still grows with a central body that grows past it.
+- ``NFRAG_REDUCTION`` and ``COEFFICIENT_OF_RESTITUTION`` are now read from a parameter file as numbers. They were read as strings.
 
 Performance
 ~~~~~~~~~~~

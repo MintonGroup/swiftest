@@ -100,7 +100,7 @@ contains
       integer(I4B)              :: i, j, jproj, jtarg, istart, nfragmax
       real(DP), dimension(2)    :: volume
       real(DP), dimension(NDIM) :: Ip_avg
-      real(DP) ::  mremaining, mtot, mcumul, G, mass_noise
+      real(DP) ::  mremaining, mtot, mcumul, G, mass_noise, mdebris
       real(DP), dimension(:), allocatable :: mass
       real(DP)  :: beta 
       integer(I4B), parameter :: MASS_NOISE_FACTOR = 5  ! The number of digits of random noise that get added to the minimum mass 
@@ -143,7 +143,17 @@ contains
             nfrag = iMrem - 1 
             Mslr = impactors%mass_dist(iMslr)
             nfragmax = ceiling(NFRAGMAX_UNSCALED / param%nfrag_reduction)
-            if (min_mfrag > tiny(1.0_DP)) then
+            if (param%nfrag_ref_GM > 0.0_DP) then
+               ! The number of fragments grows as the cube root of the debris mass, so that large collisions make more 
+               ! fragments than small ones. The runner of a hit and run is not debris.
+               if (impactors%regime == COLLRESOLVE_REGIME_HIT_AND_RUN) then
+                  mdebris = mremaining
+               else
+                  mdebris = mremaining + Mslr
+               end if
+               Mrat = min(mdebris / (param%nfrag_ref_GM / param%GU), 1.0_DP)
+               nfrag = max(min(ceiling(param%nfrag_max * Mrat**(1.0_DP / 3.0_DP)), param%nfrag_max), NFRAGMIN)
+            else if (min_mfrag > tiny(1.0_DP)) then
                Mrat = max((mremaining + Mslr) / min_mfrag, 1.0_DP)
                nfrag = max(ceiling(nfragmax * (log(Mrat) + 1.0_DP)), NFRAGMIN)
             else

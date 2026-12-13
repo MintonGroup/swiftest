@@ -20,6 +20,7 @@ checks the bodies that come out of the collision, from the collision record:
 """
 
 import functools
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -54,10 +55,21 @@ CASES = {
 
 
 @functools.cache
-def outcome(name, seed=None, min_frag_ratio=MIN_FRAG_RATIO):
+def outcome(name, seed=None, min_frag_ratio=MIN_FRAG_RATIO, bounce_mass_ratio=None, nfrag_reference_gmass=None, nfrag_max=None):
     ratio, b, speed, rot, _ = CASES[name]
     with tempfile.TemporaryDirectory() as simdir:
-        return fh.run_collision(simdir, [GM_TARGET, ratio * GM_TARGET], b, speed, rot=rot, seed=seed, min_frag_ratio=min_frag_ratio)
+        return fh.run_collision(
+            simdir,
+            [GM_TARGET, ratio * GM_TARGET],
+            b,
+            speed,
+            rot=rot,
+            seed=seed,
+            min_frag_ratio=min_frag_ratio,
+            bounce_mass_ratio=bounce_mass_ratio,
+            nfrag_reference_gmass=nfrag_reference_gmass,
+            nfrag_max=nfrag_max,
+        )
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -136,6 +148,31 @@ def test_unresolvable_disruption_bounces():
     dv = o.after.vh[1] - o.after.vh[0]
     assert dr @ dv > 0.0
     assert o.after.min_separation() >= 1.0 - 1e-9
+
+
+@pytest.mark.parametrize("bounce_mass_ratio", [0.05, 0.2])
+def test_bounce_mass_ratio(bounce_mass_ratio):
+    """
+    A disruption whose projectile has less than bounce_mass_ratio of the target's mass bounces the two bodies instead of
+    making fragments, keeping all of the mass in them. A larger projectile still makes fragments.
+    """
+    o = outcome("disruption_small_projectile", bounce_mass_ratio=bounce_mass_ratio)  # Mass ratio 0.1
+    assert o.regime.startswith("Disruption")
+    if bounce_mass_ratio < 0.1:
+        assert "BOUNCE_MASS_RATIO" not in o.log
+        assert len(o.after.Gmass) > 2
+        return
+    assert "The mass ratio is below BOUNCE_MASS_RATIO" in o.log
+    np.testing.assert_allclose(np.sort(o.after.Gmass), np.sort(o.before.Gmass), rtol=1e-14)
+    vimp = np.linalg.norm(o.before.vh[1] - o.before.vh[0])
+    assert np.linalg.norm(o.after.vcom - o.before.vcom) < 1e-10 * vimp
+    assert o.dL < 1e-10
+    ke = 0.5 * o.before.mass.prod() / o.before.mtot * vimp**2
+    assert 0.0 < o.Qloss <= ke
+    assert -o.delta_energy == pytest.approx(o.Qloss, abs=1e-3 * ke)
+    dr = o.after.rh[1] - o.after.rh[0]
+    dv = o.after.vh[1] - o.after.vh[0]
+    assert dr @ dv > 0.0
 
 
 def test_same_seed_same_fragments():
@@ -253,3 +290,75 @@ def test_hit_and_run_runner_orbit():
     assert dr @ dv > 0.0  # Moving apart
     # Masses and radii are kept
     np.testing.assert_allclose(np.sort(af.Gmass), np.sort(bf.Gmass), rtol=1e-14)
+
+
+def test_collision_parameters_read_back_as_floats(tmp_path):
+    """The Fraggle parameters are written to the parameter file and read back as numbers."""
+    import swiftest
+
+    param = {
+        "NFRAG_REDUCTION": 30.0,
+        "COEFFICIENT_OF_RESTITUTION": 0.5,
+        "BOUNCE_MASS_RATIO": 1.0e-3,
+        "NFRAG_REF_GMASS": 4.0e-11,
+    }
+    swiftest.io.write_labeled_param(param, tmp_path / "param.in")
+    read = swiftest.io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)
+    for key, val in param.items():
+        assert isinstance(read[key], float)
+        assert read[key] == val
+    swiftest.io.write_labeled_param({"NFRAG_MAX": 50}, tmp_path / "param.in")
+    assert swiftest.io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)["NFRAG_MAX"] == 50
+
+
+NFRAG_MAX = 30
+NFRAG_REF_GMASS = 0.5 * GM_TARGET
+
+
+def expected_nfrag(o, hit_and_run=False):
+    """The number of fragments the power law gives for the debris of a collision."""
+    m = np.sort(o.after.Gmass)[::-1]
+    debris = m.sum() - (m[:2].sum() if hit_and_run else m[0])
+    n = int(np.ceil(NFRAG_MAX * min(debris / NFRAG_REF_GMASS, 1.0) ** (1.0 / 3.0)))
+    return max(min(n, NFRAG_MAX), 5)
+
+
+@pytest.mark.parametrize("name", ["disruption_headon", "disruption_small_projectile", "disruption_oblique", "hitandrun_disruptive"])
+def test_fragment_count_power_law(name):
+    """
+    With a reference debris mass set, the number of fragments grows as the cube root of the debris mass, up to nfrag_max.
+    """
+    o = outcome(name, min_frag_ratio=1e-4, nfrag_reference_gmass=NFRAG_REF_GMASS, nfrag_max=NFRAG_MAX)
+    assert o.regime == CASES[name][4]
+    # The number Fraggle sets out to make. Its velocity solver may then merge the two largest to find a solution.
+    ngen = int(re.search(r"Fraggle generating\s+(\d+)", o.log).group(1))
+    assert ngen == expected_nfrag(o, hit_and_run=name.startswith("hitandrun"))
+    assert len(o.after.Gmass) in (ngen, ngen - 1)
+
+
+def test_fragment_count_grows_with_debris():
+    """A collision with more debris makes more fragments."""
+    kw = {"min_frag_ratio": 1e-4, "nfrag_reference_gmass": NFRAG_REF_GMASS, "nfrag_max": NFRAG_MAX}
+    big = outcome("disruption_headon", **kw)
+    small = outcome("disruption_small_projectile", **kw)
+    assert len(big.after.Gmass) > len(small.after.Gmass)
+
+
+def test_cascade_control_parameters(tmp_path):
+    """The cascade controls are set through set_parameter, in mass or G*mass, and rejected when out of range."""
+    import warnings
+
+    import swiftest
+
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        sim.set_parameter(collision_model="fraggle", bounce_mass_ratio=1e-3, nfrag_reference_mass=1e-12, nfrag_max=50)
+    assert sim.param["BOUNCE_MASS_RATIO"] == 1e-3
+    assert sim.param["NFRAG_REF_GMASS"] == pytest.approx(1e-12 * sim.GU)
+    assert sim.param["NFRAG_MAX"] == 50
+    for bad in [{"bounce_mass_ratio": 1.5}, {"nfrag_max": 0}, {"nfrag_reference_mass": -1.0}]:
+        with pytest.raises(ValueError):
+            sim.set_parameter(**bad)
+    with pytest.raises(ValueError):
+        sim.set_parameter(nfrag_reference_mass=1.0, nfrag_reference_gmass=1.0)

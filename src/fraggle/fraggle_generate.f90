@@ -60,6 +60,15 @@ contains
             end select
             call collision_io_collider_message(pl, impactors%id, message)
             call swiftest_io_log_one_message(COLLISION_LOG_OUT, trim(adjustl(message)))
+            if ((impactors%regime == COLLRESOLVE_REGIME_DISRUPTION) .and. (param%bounce_mass_ratio > 0.0_DP)) then
+               if (minval(impactors%mass(1:2)) < param%bounce_mass_ratio * maxval(impactors%mass(1:2))) then
+                  ! A cratering-scale impact: keep all of the mass in the two bodies rather than resolving the ejecta
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                    "The mass ratio is below BOUNCE_MASS_RATIO. Bouncing the bodies instead.")
+                  call collision_generate_bounce_pair(self, nbody_system, param, impactors%Qloss)
+                  return
+               end if
+            end if
             call self%set_mass_dist(param) 
             if (self%fragments%nbody < iMrem) then
                call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
