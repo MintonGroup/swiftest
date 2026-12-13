@@ -77,6 +77,7 @@ def test_regime_matches_reference(Mtarg, ratio, b, speed):
     assert got["regime"] == expected["regime"], (got["regime_name"], expected)
     np.testing.assert_allclose(got["mass_dist"], expected["mass_dist"], rtol=1e-8, atol=1e-12 * sum(kw["mass"]))
     np.testing.assert_allclose(got["Qloss"], expected["Qloss"], rtol=1e-8, atol=1e-12 * abs(expected["Qloss"]))
+    np.testing.assert_allclose(got["hr_orbit"], expected["hr_orbit"], rtol=1e-9, atol=1e-12)
 
 
 @pytest.mark.parametrize("Mtarg,ratio,b,speed", CASES)
@@ -155,9 +156,10 @@ def test_spin_barrier_turns_merger_into_hit_and_run():
 
 def test_merging_threshold_is_ls12_eq53():
     """
-    A grazing impact merges below the escape speed from a body made of the target and the interacting part of the
-    projectile (LS12 Equation 53), and is a hit and run just above it. At b = 0.95 that speed is above the KG10
-    graze-and-merge speed, so the threshold decides the outcome.
+    LS12 merges a grazing impact below the escape speed from a body made of the target and the interacting part of the
+    projectile (LS12 Equation 53). At b = 0.95 that speed is above the KG10 graze-and-merge speed. Above the mutual
+    escape speed the Cambioni et al. (2019) classifier then chooses between a merger and a hit and run, so check that
+    Swiftest agrees with the reference on both sides of the threshold.
     """
     Mtarg, Mp, b = 1.0e21, 1.0e20, 0.95
     Rt, Rp = radius_of(Mtarg), radius_of(Mp)
@@ -168,8 +170,9 @@ def test_merging_threshold_is_ls12_eq53():
     expected = ref.regime(**geometry(Mtarg, Mp, b, vmerge / vesc_mutual))
     assert expected["Vmerge"] == pytest.approx(vmerge, rel=1e-10)
     assert expected["Vhr"] < vmerge < expected["Verosion"]
-    for factor, regime in [(0.999, ref.MERGE), (1.001, ref.HIT_AND_RUN)]:
-        assert core.collision_regime(**geometry(Mtarg, Mp, b, factor * vmerge / vesc_mutual))["regime"] == regime
+    for factor in [0.999, 1.001]:
+        kw = geometry(Mtarg, Mp, b, factor * vmerge / vesc_mutual)
+        assert core.collision_regime(**kw)["regime"] == ref.regime(**kw)["regime"]
 
 
 def test_merger_energy_loss():
@@ -240,3 +243,61 @@ def test_cratering_uses_hg20():
         got = core.collision_regime(**kw)
         assert got["regime"] == expected["regime"]
         assert expected["regime"] == (ref.DISRUPTION if expected["M_esc"] >= kw["mass"][1] else ref.MERGE)
+
+
+# Predictors (log10 target mass in Earth masses, mass ratio, impact angle in degrees, speed over the mutual escape
+# speed), and the classifier label and hit and run orbit (energy, impact parameter, pericenter shift) that collresolve's
+# C code gives for them
+C2019_GOLDEN = [
+    ([-1.0, 0.3, 30.0, 1.2], 0, [-1.0297236422413301, 0.72556307588090008, -1.2975191647564701]),
+    ([-1.0, 0.3, 60.0, 1.5], 1, [1.0857904081082212, 0.92159262494224758, -0.22084642746182848]),
+    ([-0.5, 0.5, 45.0, 2.5], 1, [4.5094931393297166, 0.88351400907311806, -0.25225487363085258]),
+    ([-1.5, 0.2, 15.0, 3.5], -1, [1.9970634213738454, 0.64919264600857995, -1.376223833949626]),
+    ([0.0, 0.7, 70.0, 1.1], 1, [-0.0083401677704570965, 0.9529269004542823, -0.15606475250260418]),
+    ([-2.0, 0.1, 85.0, 3.9], 1, [13.969174493729991, 0.98394792761987881, 0.12391301062370602]),
+    ([-1.0, 0.5, 20.0, 3.8], 1, [5.5542945137375899, 0.73322442707435087, -0.87567178227529552]),
+]
+
+
+@pytest.mark.parametrize("x,label,orbit", C2019_GOLDEN)
+def test_c2019_models(x, label, orbit):
+    """The reference's forward passes of the Cambioni et al. (2019) classifier and orbit model match collresolve."""
+    assert ref.collision_classifier(np.array(x)) == label
+    np.testing.assert_allclose(ref.orbital_hnr(np.array(x)), orbit, rtol=0, atol=1e-12)
+
+
+def test_classifier_decides_merge_or_hit_and_run():
+    """
+    Grazing impacts that LS12 calls a hit and run, but that the Cambioni et al. (2019) classifier calls accretion, merge;
+    and a hit and run whose remnants the orbit model predicts to be bound merges too.
+    """
+    MEARTH = ref.MEARTH_E20
+    no_spin_limit = {"max_rot": 1.0e9}
+    # LS12 alone says hit and run (b > b_crit and above the KG10 speed), but the classifier says accretion
+    Mtarg = 10**-0.89 * MEARTH
+    kw = geometry(Mtarg, 0.22 * Mtarg, np.sin(np.radians(44.6)), 1.25)
+    got = ref.regime(**kw, **no_spin_limit)
+    assert got["b"] > got["bcrit"] and got["Vhr"] < got["Vimp"] < got["Verosion"] and got["Vimp"] > got["Vmerge"]
+    assert core.collision_regime(**kw, **no_spin_limit)["regime"] == ref.MERGE
+    # Classifier: hit and run, but the remnants are bound (C2019_GOLDEN row 5)
+    kw = geometry(MEARTH, 0.7 * MEARTH, np.sin(np.radians(70.0)), 1.1)
+    got = core.collision_regime(**kw, **no_spin_limit)
+    assert got["hr_orbit"][0] < 0.0
+    assert got["regime"] == ref.MERGE
+    # Classifier: hit and run, unbound (C2019_GOLDEN row 2)
+    kw = geometry(0.1 * MEARTH, 0.03 * MEARTH, np.sin(np.radians(60.0)), 1.5)
+    got = core.collision_regime(**kw)
+    assert got["regime"] == ref.HIT_AND_RUN
+    np.testing.assert_allclose(got["hr_orbit"], C2019_GOLDEN[1][2], rtol=1e-6)
+
+
+def test_c2019_weight_fixture():
+    """The network weights in the test fixture are those of the vendored collresolve C source."""
+    if not ref.C2019_DIR.exists():
+        pytest.skip("The vendored C source is not in this copy of the tests")
+    for group, fname in ref.C2019_FILES.items():
+        source = ref.c_arrays(fname)
+        fixture = getattr(ref, group)
+        assert source.keys() == fixture.keys()
+        for name, a in source.items():
+            np.testing.assert_array_equal(fixture[name], a)

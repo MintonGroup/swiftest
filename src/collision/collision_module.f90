@@ -106,6 +106,10 @@ module collision
          !! Two-body equivalent radii of the collider bodies prior to the collision
       real(DP)                                     :: Qloss     
          !! Energy lost during the collision
+      real(DP),     dimension(3)                   :: hr_orbit = 0.0_DP
+         !! Relative orbit of the two bodies if they leave as a hit and run (Cambioni et al. 2019): the specific orbital energy 
+         !! in units of half the square of the mutual escape speed, the impact parameter, and the shift of the pericenter 
+         !! (radians, in the direction of motion). All zero when no orbit was predicted.
       integer(I4B)                                 :: regime    
          !! Collresolve regime code for this collision
       real(DP),     dimension(:),      allocatable :: mass_dist 
@@ -453,7 +457,7 @@ module collision
       end subroutine collision_regime_collider
 
       module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
-                                            lbelow_min)
+                                            lbelow_min, hr_orbit)
          implicit none
          real(DP), dimension(:),   intent(in)  :: mass      
             !! Masses of the two impactors (kg)
@@ -481,6 +485,8 @@ module collision
             !! Energy lost in the collision (J)
          logical,                  intent(out) :: lbelow_min
             !! True if one of the impactors is below the minimum fragment mass, which forces a merger
+         real(DP), dimension(:),   intent(out) :: hr_orbit
+            !! Relative orbit of the two bodies if they leave as a hit and run (Cambioni et al. 2019)
       end subroutine collision_regime_SI
 
       module subroutine collision_check_plpl(self, nbody_system, param, t, dt, irec, lany_collision)
