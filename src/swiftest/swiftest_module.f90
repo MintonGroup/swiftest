@@ -238,8 +238,6 @@ module swiftest
          !! Loop through bodies and call the Kepler drift routine on heliocentric variables
       procedure :: v2pv            => swiftest_gr_vh2pv_body                
          !! Converts from velocity to psudeovelocity for GR calculations using symplectic integrators
-      procedure :: pv2v            => swiftest_gr_pv2vh_body                
-         !! Converts from psudeovelocity to velocity for GR calculations using symplectic integrators
       procedure :: read_frame_bin  => swiftest_io_read_frame_body           
          !! I/O routine for writing out a single frame of time-series data for the central body
       procedure :: read_in         => swiftest_io_read_in_body              
@@ -1023,14 +1021,6 @@ module swiftest
          real(DP), dimension(:),     intent(out) :: vh    
             !! Swiftestcentric velocity vector 
       end subroutine swiftest_gr_pseudovel2vel
-
-      pure module subroutine swiftest_gr_pv2vh_body(self, param)
-         implicit none
-         class(swiftest_body),       intent(inout) :: self  
-            !! Swiftest particle object
-         class(swiftest_parameters), intent(in)    :: param 
-            !! Current run configuration parameters 
-      end subroutine swiftest_gr_pv2vh_body
 
       pure module subroutine swiftest_gr_vel2pseudovel(param, mu, rh, vh, pv)
          implicit none

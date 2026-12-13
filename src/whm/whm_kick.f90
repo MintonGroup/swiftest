@@ -419,8 +419,10 @@ contains
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
 
+      ! The force depends on the body's position and motion relative to the Sun, so it uses the heliocentric coordinates (which
+      ! whm_coord_j2h_pl has brought up to date before each kick), not the Jacobi ones
       associate(pl => self)
-         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%muj(:), pl%mass(:), pl%radius(:), pl%xj(:, :), pl%vj(:, :), pl%ah(:, :), pl%rot(:, :), pl%a(:), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
+         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), pl%vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%a(:), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
       end associate
       
       return
