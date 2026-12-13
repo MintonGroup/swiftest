@@ -4,6 +4,16 @@ What's New
 ==========
 
 
+.. _whats-new.unreleased:
+
+Unreleased
+----------
+
+Bug Fixes
+~~~~~~~~~
+- Fixed restarted runs differing from the original in the last bits when bodies have equal masses. Bodies are ordered by mass (by distance in WHM), and the order of bodies with equal masses depended on whether the body list had been rearranged in memory or read back in id order on a restart. Bodies are now sorted by id before they are sorted by mass.
+
+
 .. _whats-new.2026.12.3:
 
 :release:`v2026.12.3`
