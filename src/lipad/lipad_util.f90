@@ -1426,12 +1426,8 @@ contains
       !! author: David A. Minton
       !!
       !! Removes discarded bodies and adds the products of collisions, as in SyMBA, then marks the disk field, orbital 
-      !! elements, and classes as out of date so that the next statistical step rebuilds them.
-      !!
-      !! The bodies are first put in the order of their ids. SyMBA then sorts them by mass, and a sort leaves bodies of
-      !! equal mass, such as the tracers LIPAD makes, in an order that depends on the order it was given. A restarted run
-      !! reads the bodies in the order of their ids, so without this the tracers would be summed in a different order
-      !! after a restart, and the run would depart from the original in the last bits.
+      !! elements, and classes as out of date so that the next statistical step rebuilds them. SyMBA sorts the bodies by id
+      !! before it sorts them by mass, so that tracers of equal mass keep the order a restarted run reads them in.
       implicit none
       ! Arguments
       class(lipad_pl),              intent(inout) :: self
@@ -1443,7 +1439,6 @@ contains
 
       ! Called with self, not self%symba_pl: the spill and sort inside must dispatch to lipad_pl, or the LIPAD arrays 
       ! would not follow the bodies they belong to
-      if (self%nbody > 0) call self%sort("id", ascending=.true.)
       call swiftest_util_rearray_pl(self, nbody_system, param)
 
       select type(nbody_system)
