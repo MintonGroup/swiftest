@@ -641,7 +641,7 @@ class TestEncounterBroadphase(unittest.TestCase):
         r1 = np.array([1.0, 0.0, 0.0])
         v1 = np.array([0.0, 2.0 * np.pi, 0.0])
         r2 = np.array([1.003, 0.0, 0.0])
-        v2 = np.array([-3.0, 2.0 * np.pi, 0.0])
+        v2 = np.array([-5.0, 2.0 * np.pi, 0.0])  # Fast enough to disrupt the bodies (LS12 erosion speed is ~3.9 AU/y)
 
         def setup(simdir: str, loops: str):
             sim = swiftest.Simulation(
