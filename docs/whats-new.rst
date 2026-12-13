@@ -4,6 +4,14 @@ What's New
 ==========
 
 
+Unreleased
+----------
+
+Bug Fixes
+~~~~~~~~~
+- A minimum distance (``rmin``, ``CHK_RMIN``) set by the user is now kept when bodies are added. Every ``add_body`` and ``add_solar_system_body`` call used to reset it to the radius of the central body. It now follows the central body only while it is unset, at its default, or inside the central body.
+- SyMBA no longer lowers ``rmin`` to the radius of the central body when a body discarded inside ``rmin`` merges into the central body. Before, only the first body inside a user's ``rmin`` was discarded, every later one passed through, and the lowered value was written to the restart and dump parameter files. ``rmin`` still grows with a central body that grows past it.
+
 .. _whats-new.2026.12.3:
 
 :release:`v2026.12.3`

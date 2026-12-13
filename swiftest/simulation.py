@@ -5658,9 +5658,35 @@ class Simulation:
         if recompute_el:
             self.data = self.data.xv2el()
 
-        self.set_distance_range(rmin=cbda.radius.values.item(), verbose=verbose)
+        self._set_rmin_from_central_body(float(cbda.radius.values.item()), verbose=verbose)
 
         return
+
+    def _set_rmin_from_central_body(self, cb_radius: float, verbose: bool | None = None) -> None:
+        """
+        Make rmin follow the radius of the central body, unless the user has set it to a larger value of their own.
+
+        rmin follows the central body while it is unset, still at its default (the radius of the Sun), or still at the
+        value the central body last gave it. A value the user set is kept, unless it is inside the central body.
+        """
+
+        def _same(a: float, b: float | None) -> bool:
+            return b is not None and np.isclose(a, b, rtol=1e-12, atol=0.0)
+
+        try:
+            current = float(self.param.get("CHK_RMIN"))
+        except (TypeError, ValueError):
+            current = None
+        follows = (
+            current is None
+            or current < 0.0
+            or _same(current, getattr(self, "_rmin_from_cb", None))
+            or _same(current, constants.RSun * self.M2DU)
+            or current < cb_radius
+        )
+        if follows:
+            self.set_distance_range(rmin=cb_radius, verbose=verbose)
+            self._rmin_from_cb = cb_radius
 
     @property
     def param(self) -> dict:
