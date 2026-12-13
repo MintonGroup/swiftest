@@ -536,3 +536,75 @@ def test_turbulence_holds_up_the_pebble_layer(tmp_path):
     led = _read(split / "data.swiftest" / "ledger.arrows").to_pydict()
     assert led["name"] == led_ref["name"] and led["time"] == led_ref["time"]
     np.testing.assert_allclose(led["E"], led_ref["E"], rtol=1e-13, atol=0)
+
+
+def _gen_schedule(simdir: Path, rng: np.random.Generator) -> np.ndarray:
+    """Writes a generation file of 12 pebble tracers (two of them at once, one at t = 0, one after the end of the run)
+    on circular orbits at 0.97-1.03 AU, and returns its times and radii.
+    """
+    t = np.array([0.0, 0.5, 1.2, 1.2, 2.0, 3.1, 4.5, 4.52, 6.0, 7.7, 9.9, 20.0])
+    s = S_PEB * rng.uniform(0.5, 2.0, t.size)
+    a = rng.uniform(0.97, 1.03, t.size)
+    th = rng.uniform(0, 2 * np.pi, t.size)
+    v = 2 * np.pi / np.sqrt(a)
+    with (simdir / "gen.in").open("w") as f:
+        f.write("# t  radius_ps  x y z vx vy vz\n")
+        for k in range(t.size):
+            xv = [a[k] * np.cos(th[k]), a[k] * np.sin(th[k]), 0.0, -v[k] * np.sin(th[k]), v[k] * np.cos(th[k]), 0.0]
+            f.write(" ".join(repr(float(x)) for x in [t[k], s[k], *xv]) + "\n")
+    return np.stack([t, s])
+
+
+def test_scheduled_tracers_join_the_run(tmp_path):
+    """Tracers listed in LIPAD_GEN_FILE join the run at the opening of the first statistical block at or after their
+    time, with the planetesimal radius of their entry and the mass of the last tracer of the initial conditions. The
+    energy and mass they bring are booked in the ledger entry "tracer_generation", so the budget closes. The run does not
+    depend on the number of threads, and a run restarted between two entries generates the same tracers at the same
+    times.
+    """
+    rng = np.random.default_rng(13)
+    simdir = _pebble_layer(tmp_path / "gen")
+    sched = _gen_schedule(simdir, rng)
+    _patch(simdir / "param.in", {"LIPAD_GEN_FILE": "gen.in", "ISTEP_OUT": "30"})
+    four = tmp_path / "four"
+    split = tmp_path / "split"
+    shutil.copytree(simdir, four)
+    shutil.copytree(simdir, split)
+    run = _run(simdir, "param.in", threads=1)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _run(four, "param.in", threads=4).returncode == 0
+    _patch(split / "param.in", {"TSTOP": "4.5"})
+    assert _run(split, "param.in").returncode == 0
+    restart = (split / "param.restart.in").read_text()
+    assert "LIPAD_GEN_NEXT" in restart and "LIPAD_GEN_MASS" in restart
+    _patch(split / "param.restart.in", {"TSTOP": "10.0"})
+    run = _run(split, "param.restart.in")
+    assert run.returncode == 0, run.stdout + run.stderr
+
+    out = simdir / "data.swiftest"
+    frames = _read(out / "frames.arrows").to_pydict()
+    t = np.array(frames["time"])
+    npl = np.array(frames["npl"])
+    # Blocks open every 3 steps of 0.01; an entry joins at the first opening at or after its time, after the frame of
+    # that time is written
+    opening = np.ceil(np.round(sched[0] / 0.03, 6)) * 0.03
+    expected = 250 + np.array([np.sum(opening < tk - 1e-9) for tk in t])
+    np.testing.assert_array_equal(npl, expected)
+
+    states = _read(out / "pl_states.arrows")
+    last = slice(frames["pl_offset"][-1], frames["pl_offset"][-1] + npl[-1])
+    ids = np.array(states["id"].to_pylist())[last]
+    mass = np.array(states["Gmass"].to_pylist())[last]
+    radius_ps = np.array(states["radius_ps"].to_pylist())[last]
+    new = ids > ids.min() + 249
+    assert new.sum() == 11
+    np.testing.assert_allclose(mass[new], mass[~new][-1], rtol=1e-14)
+    np.testing.assert_allclose(np.sort(radius_ps[new]), np.sort(sched[1][:11]), rtol=1e-12)
+
+    assert _energy_closure(out) < 1e-10
+    E, _ = _ledger(out, "tracer_generation")
+    assert E[-1] != 0
+
+    for name in ("pl_states.arrows", "ledger.arrows"):
+        assert _read(four / "data.swiftest" / name).equals(_read(out / name))
+    assert _read(split / "data.swiftest" / "pl_states.arrows").equals(_read(out / "pl_states.arrows"))

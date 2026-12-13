@@ -248,6 +248,9 @@ contains
       !! | LIPAD_SHORT_TSTOP | Treat size bins whose planetesimals have short stopping times as moving with the gas, at their drift velocity, in the collision and friction operators (LIPAD's ltstop); only with a gas disk | F |
       !! | LIPAD_TAUS_CUT | Largest mean Stokes number Omega t_s of a size bin that moves with the gas (LIPAD's tauscut) | 1 |
       !! | LIPAD_BONDI | Let embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric one (LIPAD's lbondi); turns LIPAD_SHORT_TSTOP on | F |
+      !! | LIPAD_GEN_FILE | File of tracers to generate during the run (LIPAD's lgen): one line per tracer with its time, planetesimal radius, and heliocentric position and velocity, in system units; times nondecreasing; lines starting with # are skipped | none |
+      !! | LIPAD_GEN_MASS | Mass of a generated tracer; written by the code to restart files | last tracer of the initial conditions |
+      !! | LIPAD_GEN_NEXT | Index of the next entry of LIPAD_GEN_FILE; written by the code to restart files | 1 |
       !! | LIPAD_TURBULENCE | Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD's lturb); turns LIPAD_SHORT_TSTOP on and needs LIPAD_TURB_SHEAR or LIPAD_TURB_ALPHA | F |
       !! | LIPAD_TURB_SHEAR | Turbulence from the shear of a settled particle layer (LIPAD's lturbs) | F |
       !! | LIPAD_TURB_DENSITY_RATIO | Midplane solid-to-gas density ratio the shear turbulence maintains (LIPAD's rdenturb) | none |
@@ -363,6 +366,9 @@ contains
          case("LIPAD_SHORT_TSTOP");       call read_switch(val, self%lshort_tstop, ios)
          case("LIPAD_TAUS_CUT");          read(val, *, iostat=ios) self%taus_cut
          case("LIPAD_BONDI");             call read_switch(val, self%lbondi, ios)
+         case("LIPAD_GEN_FILE");          self%gen_file = trim(adjustl(val))
+         case("LIPAD_GEN_NEXT");          read(val, *, iostat=ios) self%gen_next
+         case("LIPAD_GEN_MASS");          read(val, *, iostat=ios) self%gen_mass
          case("LIPAD_TURBULENCE");        call read_switch(val, self%lturbulence, ios)
          case("LIPAD_TURB_SHEAR");        call read_switch(val, self%lturb_shear, ios)
          case("LIPAD_TURB_DENSITY_RATIO"); read(val, *, iostat=ios) self%turb_density_ratio
@@ -698,6 +704,7 @@ contains
       !! - "embryo_fragmentation": the changes in energy, angular momentum, and mass when bounced pairs exchange mass,
       !!   tracers are generated from the ejecta, and disrupted bodies become tracers (lipad_emfrag_update_system and
       !!   lipad_emfrag_collide_system). The bounces themselves are collisions, booked with them
+      !! - "tracer_generation": the energy, angular momentum and mass of the tracers added from LIPAD_GEN_FILE
       !! - "turbulence": the turbulent kicks on tracers, in the statistical step and within the drift (lipad_gas)
       !! - "pebble_angmom": the angular momentum that sub-embryos receive, a little at each statistical step, in place of
       !!   what they did not get from the pebbles they accreted (lipad_gas_pebble_lz_kick_system)
@@ -729,6 +736,7 @@ contains
       if (self%lipad_param%GMEMBRYO > param%GMTINY) id = self%register_ledger("subembryo_accretion")
       if (self%lipad_param%lemfrag) id = self%register_ledger("embryo_fragmentation")
       if (self%lipad_param%lturbulence) id = self%register_ledger("turbulence")
+      if (len_trim(self%lipad_param%gen_file) > 0) id = self%register_ledger("tracer_generation")
       if (self%lipad_param%lshort_tstop .and. (self%lipad_param%GMEMBRYO > param%GMTINY)) &
          id = self%register_ledger("pebble_angmom")
 
@@ -1362,6 +1370,11 @@ contains
       !!
       !! Removes discarded bodies and adds the products of collisions, as in SyMBA, then marks the disk field, orbital 
       !! elements, and classes as out of date so that the next statistical step rebuilds them.
+      !!
+      !! The bodies are first put in the order of their ids. SyMBA then sorts them by mass, and a sort leaves bodies of
+      !! equal mass, such as the tracers LIPAD makes, in an order that depends on the order it was given. A restarted run
+      !! reads the bodies in the order of their ids, so without this the tracers would be summed in a different order
+      !! after a restart, and the run would depart from the original in the last bits.
       implicit none
       ! Arguments
       class(lipad_pl),              intent(inout) :: self
@@ -1373,6 +1386,7 @@ contains
 
       ! Called with self, not self%symba_pl: the spill and sort inside must dispatch to lipad_pl, or the LIPAD arrays 
       ! would not follow the bodies they belong to
+      if (self%nbody > 0) call self%sort("id", ascending=.true.)
       call swiftest_util_rearray_pl(self, nbody_system, param)
 
       select type(nbody_system)
@@ -1626,6 +1640,9 @@ contains
          deallocate(self%disk)
       end if
       if (allocated(self%turb_sqrt_diff)) deallocate(self%turb_sqrt_diff)
+      if (allocated(self%gen_t)) deallocate(self%gen_t)
+      if (allocated(self%gen_radius_ps)) deallocate(self%gen_radius_ps)
+      if (allocated(self%gen_rv)) deallocate(self%gen_rv)
       self%istat_step = 0
       self%lfield_current = .false.
 
@@ -1739,12 +1756,14 @@ contains
          else
             call self%disk%build(pl)
          end if
+         call self%turbulence_field(param, self%t)
          self%lfield_current = .true.
       class default
          write(*,*) "The SyMBA-LIPAD integrator requires massive bodies of class lipad_pl"
          call base_util_exit(FAILURE, param%display_unit)
       end select
 
+      if (len_trim(self%lipad_param%gen_file) > 0) call self%read_gen(param)
       self%istat_step = 0
 
       return

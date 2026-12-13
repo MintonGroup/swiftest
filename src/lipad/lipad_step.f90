@@ -53,6 +53,9 @@ contains
       call self%emfrag_update(param, t)
 
       if (self%istat_step == 0) then
+         ! Tracers scheduled in LIPAD_GEN_FILE join at the opening of a block, before the disk field is rebuilt (LIPAD's
+         ! gen_part, called before its disk update)
+         call self%generate(param, t)
          ! The gaps and the drag regimes hold for the whole block, so that each body gets both half steps of the operator
          ! it is in
          call self%find_gaps(param)

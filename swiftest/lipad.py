@@ -165,8 +165,7 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
     "turb_cut": (
         "LIPAD_TURB_CUT",
         bool,
-        "No shear turbulence where the midplane solid-to-gas ratio already reaches turb_density_ratio (LIPAD's ltcut; "
-        "default on)",
+        "No shear turbulence where the midplane solid-to-gas ratio already reaches turb_density_ratio (LIPAD's ltcut; default on)",
     ),
     "turb_stog_max": (
         "LIPAD_TURB_STOG_MAX",
@@ -224,6 +223,22 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         "LIPAD_MIGRATION_NAVG",
         int,
         "Number of evaluations the migration rate is averaged over, at most 50 (LIPAD's nde; default 15)",
+    ),
+    "gen_file": (
+        "LIPAD_GEN_FILE",
+        str,
+        "File, relative to the simulation directory, of tracers to add during the run: one line per tracer with its time, "
+        "planetesimal radius, and heliocentric position and velocity, in system units (LIPAD's lgen; default none)",
+    ),
+    "gen_mass": (
+        "LIPAD_GEN_MASS",
+        float,
+        "Mass of a generated tracer (default that of the last tracer of the initial conditions); kept in restart files",
+    ),
+    "gen_next": (
+        "LIPAD_GEN_NEXT",
+        int,
+        "Index of the next entry of gen_file; set by the code and kept in restart files",
     ),
     "migration_tnext": (
         "LIPAD_MIGRATION_TNEXT",

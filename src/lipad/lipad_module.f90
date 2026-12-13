@@ -272,6 +272,14 @@ module lipad
       real(DP)     :: radius_bondi_min     = -1.0_DP
          !! Smallest planetesimal radius of a tracer that captures smaller planetesimals at the Bondi radius, with 
          !! LIPAD_BONDI (LIPAD_BONDI_RADIUS_MIN; LIPAD's rbondmin, read when lbondit is set). Negative: tracers do not
+      character(STRMAX) :: gen_file        = ""
+         !! File of tracers to generate during the run, one per line: time, planetesimal radius, heliocentric position and
+         !! velocity (LIPAD_GEN_FILE; LIPAD's lgen and its generation file). Empty for none
+      integer(I4B) :: gen_next             = 1
+         !! Index of the next entry of the generation file (LIPAD_GEN_NEXT; written by the code to restart files)
+      real(DP)     :: gen_mass             = -1.0_DP
+         !! Mass of a generated tracer (LIPAD_GEN_MASS). Unless given, that of the last tracer of the initial conditions, or
+         !! just under the tracer limit if there is none (LIPAD's mtracer); written by the code to restart files
       logical      :: lturbulence          = .false.
          !! Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD_TURBULENCE; LIPAD's lturb). Turns
          !! LIPAD_SHORT_TSTOP on, and needs LIPAD_TURB_SHEAR or LIPAD_TURB_ALPHA
@@ -608,6 +616,12 @@ module lipad
       integer(I4B)                   :: stat_phase = 0
          !! 0 for the half step that opens a block of N-body steps, 1 for the one that closes it. With the time, it names the
          !! statistical half step in the counter of the random number generator
+      real(DP), dimension(:), allocatable :: gen_t
+         !! Times of the entries of the generation file
+      real(DP), dimension(:), allocatable :: gen_radius_ps
+         !! Planetesimal radii of the entries of the generation file
+      real(DP), dimension(:,:), allocatable :: gen_rv
+         !! Heliocentric positions and velocities (6, n) of the entries of the generation file
       real(DP), dimension(:), allocatable :: turb_sqrt_diff
          !! Square root of the diffusion coefficient of the shear turbulence in each annulus of the disk field, or -1 where
          !! there is none (LIPAD_TURB_SHEAR; LIPAD's sqrcapdg). Found with the disk field
@@ -631,6 +645,10 @@ module lipad
          !! Finds the stopping time of each tracer's planetesimals (LIPAD_SHORT_TSTOP)
       procedure :: pebble_lz_kick   => lipad_gas_pebble_lz_kick_system
          !! Releases part of the angular momentum that sub-embryos did not receive from the pebbles they accreted
+      procedure :: read_gen         => lipad_gen_read_system
+         !! Reads the generation file (LIPAD_GEN_FILE)
+      procedure :: generate         => lipad_gen_tracers_system
+         !! Adds the tracers of the generation file whose time has come
       procedure :: turbulence_field => lipad_gas_turbulence_field_system
          !! Finds the strength of the shear turbulence in each annulus of the disk field (LIPAD_TURB_SHEAR)
       procedure :: turbulence_kick  => lipad_gas_turbulence_kick_system
@@ -776,6 +794,24 @@ module lipad
          real(DP),                   intent(in)    :: t
             !! Simulation time
       end subroutine lipad_gas_stopping_times_system
+
+      module subroutine lipad_gen_read_system(self, param)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine lipad_gen_read_system
+
+      module subroutine lipad_gen_tracers_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_gen_tracers_system
 
       module subroutine lipad_gas_turbulence_field_system(self, param, t)
          implicit none
