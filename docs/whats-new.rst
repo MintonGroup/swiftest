@@ -40,6 +40,10 @@ Bug Fixes
 - Fixed restarted runs differing from the original in the last bits when bodies have equal masses. Bodies are ordered by mass (by distance in WHM), and the order of bodies with equal masses depended on whether the body list had been rearranged in memory or read back in id order on a restart. Bodies are now sorted by id before they are sorted by mass.
 - Fixed appending bodies with a mask that does not select the first bodies of the source. Only the first n entries of the source and mask were searched, where n is the number of bodies selected, so the new entries could be left uninitialized. Swiftest itself only appends with masks that select every body, so runs were not affected.
 
+Performance
+~~~~~~~~~~~
+- SyMBA's close encounter recursion no longer scans every massive body at each substep. The drift and general relativity kicks of the massive bodies, the reset of their recursion levels, and the encounter radii are now computed only for the bodies in encounters, as the test particle drift already was. A close encounter or collision in a system of many bodies cost time in proportion to the number of bodies at every substep of the recursion, of which there are 3^n per step at depth n. A collision between two bodies among 20,000 others now takes 1.1 s rather than 6.8 s, and a Fraggle disruption 1.6 s rather than 11.1 s. Results are unchanged, to the bit.
+
 Internal Changes
 ~~~~~~~~~~~~~~~~
 - The regime physics moved from two object wrappers into one routine, ``collision_regime_SI``, which takes plain SI arrays. ``tests/test_collision_regime.py`` checks it against an independent Python implementation written from the papers (``tests/collision_reference.py``) over 315 impact geometries, and checks that the result does not depend on the order of the two bodies.

@@ -199,7 +199,6 @@ contains
       class is (symba_pl)
          associate(npl => pl%nbody, nenc => self%nenc)
             if (npl == 0)  return
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
 
             irm1 = irec - 1
 
@@ -320,7 +319,6 @@ contains
       class is (symba_tp)
          associate(npl => pl%nbody, ntp => tp%nbody, nenc => self%nenc)
             if ((npl == 0) .or. (ntp == 0)) return
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
 
             irm1 = irec - 1
 

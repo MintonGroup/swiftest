@@ -111,7 +111,7 @@ contains
       integer(I4B)              :: i, j, nenc_enc
       integer(I8B)              :: k, lidx
       real(DP), dimension(NDIM) :: xr, vr
-      real(DP)                  :: rlim2, rji2, rcrit12
+      real(DP)                  :: rlim2, rji2, rcrit12, rshell_irec
       logical, dimension(:), allocatable :: lencmask, lencounter
       integer(I8B), dimension(:), allocatable :: eidx
 
@@ -125,7 +125,12 @@ contains
          nenc_enc = count(lencmask(:))
          if (nenc_enc == 0) return
 
-         call pl%set_renc(irec)
+         ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as 
+         ! symba_util_set_renc would, rather than for every massive body
+         rshell_irec = 1.0_DP
+         do i = 1, irec
+            rshell_irec = rshell_irec * RSHELL
+         end do
 
          allocate(eidx(nenc_enc))
          allocate(lencounter(nenc_enc))
@@ -133,7 +138,7 @@ contains
          lencounter(:) = .false.
 
 #ifdef DOCONLOC
-         do concurrent(lidx = 1_I8B:nenc_enc) shared(self,pl,eidx,lencounter,dt) local(i,j,k,xr,vr,rcrit12,rlim2,rji2)
+         do concurrent(lidx = 1_I8B:nenc_enc) shared(self,pl,eidx,lencounter,dt,rshell_irec) local(i,j,k,xr,vr,rcrit12,rlim2,rji2)
 #else
          do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
@@ -142,7 +147,7 @@ contains
             j = self%index2(k)
             xr(:) = pl%rh(:,j) - pl%rh(:,i)
             vr(:) = pl%vb(:,j) - pl%vb(:,i)
-            rcrit12 = pl%renc(i) + pl%renc(j)
+            rcrit12 = pl%rhill(i) * RHSCALE * rshell_irec + pl%rhill(j) * RHSCALE * rshell_irec
             call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), rcrit12, dt, lencounter(lidx), self%lvdotr(k))
             if (lencounter(lidx)) then
                rlim2 = (pl%radius(i) + pl%radius(j))**2
@@ -191,7 +196,7 @@ contains
       integer(I4B)              :: i, j, nenc_enc
       integer(I8B)              :: k, lidx
       real(DP), dimension(NDIM) :: xr, vr
-      real(DP)                  :: rlim2, rji2
+      real(DP)                  :: rlim2, rji2, rshell_irec
       logical, dimension(:), allocatable :: lencmask, lencounter
       integer(I8B), dimension(:), allocatable :: eidx
 
@@ -207,14 +212,19 @@ contains
          nenc_enc = count(lencmask(:))
          if (nenc_enc == 0) return
 
-         call pl%set_renc(irec)
+         ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as 
+         ! symba_util_set_renc would, rather than for every massive body
+         rshell_irec = 1.0_DP
+         do i = 1, irec
+            rshell_irec = rshell_irec * RSHELL
+         end do
 
          allocate(eidx(nenc_enc))
          allocate(lencounter(nenc_enc))
          eidx(:) = pack([(k, k = 1_I8B, self%nenc)], lencmask(:))
          lencounter(:) = .false.
 #ifdef DOCONLOC
-         do concurrent(lidx = 1_I8B:nenc_enc) shared(self,pl,tp,eidx,lencounter,dt) local(i,j,k,xr,vr,rlim2,rji2)
+         do concurrent(lidx = 1_I8B:nenc_enc) shared(self,pl,tp,eidx,lencounter,dt,rshell_irec) local(i,j,k,xr,vr,rlim2,rji2)
 #else
          do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
@@ -223,7 +233,7 @@ contains
             j = self%index2(k)
             xr(:) = tp%rh(:,j) - pl%rh(:,i)
             vr(:) = tp%vb(:,j) - pl%vb(:,i)
-            call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%renc(i), dt, &
+            call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%rhill(i) * RHSCALE * rshell_irec, dt, &
                                        lencounter(lidx), self%lvdotr(k))
             if (lencounter(lidx)) then
                rlim2 = (pl%radius(i))**2

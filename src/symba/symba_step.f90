@@ -108,6 +108,9 @@ contains
 
             call nbody_system%recursive_step(param, t, 0)
             nbody_system%irec = -1
+            ! Inside the recursion only the bodies in encounters are touched, so the masks of the bodies are set here
+            if (pl%nbody > 0) pl%lmask(1:pl%nbody) = pl%status(1:pl%nbody) /= INACTIVE
+            if (tp%nbody > 0) tp%lmask(1:tp%nbody) = tp%status(1:tp%nbody) /= INACTIVE
 
             if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
             call pl%kick(nbody_system, param, t, dth, lbeg=.false.)
@@ -143,8 +146,9 @@ contains
       integer(I4B),               intent(in)    :: ireci 
          !! Input recursion level 
       ! Internals
-      integer(I4B) :: irecp, j
+      integer(I4B) :: irecp, i, j, m
       integer(I8B) :: k
+      integer(I4B), dimension(:), allocatable :: plist
 
       select type(pl => self%pl)
       class is (symba_pl)
@@ -155,7 +159,12 @@ contains
 
             irecp = ireci + 1
 
-            if (npl >0) where(pl%levelg(1:npl) == irecp) pl%levelg(1:npl) = ireci
+            ! Only massive bodies in the encounter lists can be inside the recursion (irecp >= 1)
+            call symba_util_pl_at_level(pl, plpl_encounter, pltp_encounter, nbody_system%pl_deep, nbody_system%npl_deep, &
+                                        irecp, plist, m)
+            do i = 1, m
+               pl%levelg(plist(i)) = ireci
+            end do
             ! Only test particles in the pl-tp encounter list can be inside the recursion (irecp >= 1)
             if (ntp > 0) then
                do k = 1_I8B, pltp_encounter%nenc
@@ -287,6 +296,9 @@ contains
 
                   if (lplpl_collision) call plpl_encounter%resolve_collision(nbody_system, param, t+j*dtl, dtl, ireci)
                   if (lpltp_collision) call pltp_encounter%resolve_collision(nbody_system, param, t+j*dtl, dtl, ireci)
+                  ! A collision can leave massive bodies inside the recursion that are in no encounter list, and it can 
+                  ! reorder the bodies, so list every body inside the recursion once here (see symba_util_pl_at_level)
+                  if (lplpl_collision .or. lpltp_collision) call symba_step_list_deep(nbody_system)
                end if
                if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t+j*dtl, "trajectory") 
 
@@ -302,6 +314,38 @@ contains
 
       return
    end subroutine symba_step_recur_system
+
+
+   subroutine symba_step_list_deep(nbody_system)
+      !! author: David A. Minton
+      !!
+      !! List the massive bodies inside the recursion (level >= 0) in nbody_system%pl_deep
+      implicit none
+      ! Arguments
+      class(symba_nbody_system), intent(inout) :: nbody_system
+         !! SyMBA nbody system object
+      ! Internals
+      integer(I4B) :: i, npl
+
+      nbody_system%npl_deep = 0
+      select type(pl => nbody_system%pl)
+      class is (symba_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         if (allocated(nbody_system%pl_deep)) then
+            if (size(nbody_system%pl_deep) < npl) deallocate(nbody_system%pl_deep)
+         end if
+         if (.not. allocated(nbody_system%pl_deep)) allocate(nbody_system%pl_deep(npl))
+         do i = 1, npl
+            if (pl%levelg(i) >= 0) then
+               nbody_system%npl_deep = nbody_system%npl_deep + 1
+               nbody_system%pl_deep(nbody_system%npl_deep) = i
+            end if
+         end do
+      end select
+
+      return
+   end subroutine symba_step_list_deep
 
 
    subroutine symba_step_sublist(list, levelg1, levelg2, ilev, sub)
@@ -378,6 +422,7 @@ contains
       integer(I8B) :: nenc_old
 
       associate(nbody_system => self)
+         nbody_system%npl_deep = 0
       select type(pl => nbody_system%pl)
       class is (symba_pl)
       select type(tp => nbody_system%tp)
