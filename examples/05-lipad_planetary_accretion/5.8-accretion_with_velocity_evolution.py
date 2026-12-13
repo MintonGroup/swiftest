@@ -185,7 +185,7 @@ for ax, t in zip(axes.flat, SNAPSHOTS, strict=True):
         ax.step(m0, np.arange(1, NBODY + 1), where="post", color="#d62728", lw=1.5, label="the 4000 bodies")
     else:
         ax.plot(*SYMBA_FIG12[t], "-", color="#d62728", lw=1.5, label="SyMBA, 4000 bodies (LDT12 Fig. 12)")
-    ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest LIPAD")
+    ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest-LIPAD")
     ax.plot(m[sub], n[sub], "o", color="k", ms=4, label="sub-embryos")
     ax.axvline(MTR * MSUN_G, color="#17becf", lw=1.5, label="tracer mass (promotion)")
     ax.set_xscale("log")

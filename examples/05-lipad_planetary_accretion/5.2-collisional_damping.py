@@ -168,9 +168,9 @@ ldt12_symba = np.array([[0.0050, 2.07], [0.0045, 1.88], [0.0040, 1.78], [0.0037,
 fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), constrained_layout=True)
 
 ax = axes[0]
-ax.plot(t_lipad, e_lipad, "-", color="#1f77b4", lw=2, label=r"$e_{rms}$, Swiftest LIPAD")
+ax.plot(t_lipad, e_lipad, "-", color="#1f77b4", lw=2, label=r"$e_{rms}$, Swiftest-LIPAD")
 ax.plot(t_ref, e_ref, "--", color="#1f77b4", lw=1.5, label=r"$e_{rms}$, direct")
-ax.plot(t_lipad, i_lipad, "-", color="#d62728", lw=2, label=r"$\sin(i)_{rms}$, Swiftest LIPAD")
+ax.plot(t_lipad, i_lipad, "-", color="#d62728", lw=2, label=r"$\sin(i)_{rms}$, Swiftest-LIPAD")
 ax.plot(t_ref, i_ref, "--", color="#d62728", lw=1.5, label=r"$\sin(i)_{rms}$, direct")
 ax.set_xlabel("Time (yr)")
 ax.set_ylabel("rms value")
@@ -180,9 +180,9 @@ ax.legend()
 ax.grid(alpha=0.25)
 
 ax = axes[1]
-ax.plot(e_lipad, e_lipad / i_lipad, "o-", color="#1f77b4", ms=3, label="Swiftest LIPAD")
+ax.plot(e_lipad, e_lipad / i_lipad, "o-", color="#1f77b4", ms=3, label="Swiftest-LIPAD")
 ax.plot(e_ref, e_ref / i_ref, "s--", color="#ff7f0e", ms=3, label="Direct simulation")
-ax.plot(*ldt12_lipad.T, "k:", lw=1.5, label="LDT12 Fig. 3, LIPAD (approx.)")
+ax.plot(*ldt12_lipad.T, "k:", lw=1.5, label="LIPAD (legacy), LDT12 Fig. 3 (approx.)")
 ax.plot(*ldt12_symba.T, "+", color="gray", ms=8, label="LDT12 Fig. 3, SyMBA (approx.)")
 ax.set_xlim(0.0055, 0.0008)
 ax.set_ylim(0.0, 2.5)

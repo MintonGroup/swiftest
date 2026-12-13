@@ -156,11 +156,11 @@ FIG11_LIPAD = np.array([
 
 fig, (ax, bx) = plt.subplots(1, 2, figsize=(12, 5), width_ratios=[2.2, 1], constrained_layout=True)
 for k, (t, a) in enumerate(runs):
-    ax.plot(t, (a - a[0]) / RHILL, color="0.6", lw=1, label="Swiftest LIPAD, 1000 tracers" if k == 0 else None)
+    ax.plot(t, (a - a[0]) / RHILL, color="0.6", lw=1, label="Swiftest-LIPAD, 1000 tracers" if k == 0 else None)
 ax.plot(DIRECT_T, (DIRECT_A - DIRECT_A[0]) / RHILL, color="k", lw=2, label="Swiftest SyMBA, 200,000 planetesimals")
 ax.plot(FIG11_T, (FIG11_SYMBA - FIG11_SYMBA[0]) / RHILL, color="#17becf", lw=2, label="SyMBA (LDT12 Fig. 11)")
 ax.plot(FIG11_T[: len(FIG11_LIPAD)], (FIG11_LIPAD - FIG11_SYMBA[0]) / RHILL, color="#d62728", lw=2,
-        label="LIPAD (LDT12 Fig. 11)")
+        label="LIPAD (legacy), LDT12 Fig. 11")
 ax.axhline(0, color="k", lw=0.5)
 ax.set_xlabel("Time (yr)")
 ax.set_ylabel(r"$\Delta a / r_H$")
@@ -169,10 +169,10 @@ ax.legend(loc="lower left", fontsize=9)
 ax.grid(alpha=0.25)
 
 moved = np.array([abs(a[-1] - a[0]) for _, a in runs]) / RHILL
-bx.plot(np.zeros_like(moved), moved, "o", color="0.45", ms=7, label="Swiftest LIPAD")
+bx.plot(np.zeros_like(moved), moved, "o", color="0.45", ms=7, label="Swiftest-LIPAD")
 bx.plot([1], [abs(DIRECT_A[-1] - DIRECT_A[0]) / RHILL], "s", color="k", ms=8, label="Swiftest SyMBA")
 bx.plot([1], [abs(FIG11_SYMBA[-1] - FIG11_SYMBA[0]) / RHILL], "s", color="#17becf", ms=8, label="SyMBA (LDT12)")
-bx.set_xticks([0, 1], ["LIPAD", "direct"])
+bx.set_xticks([0, 1], ["Swiftest-LIPAD", "direct"])
 bx.set_xlim(-0.6, 1.6)
 bx.set_ylim(bottom=0)
 bx.set_ylabel(r"$|\Delta a| / r_H$ at 3500 yr")

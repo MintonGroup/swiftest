@@ -63,9 +63,9 @@ import swiftest
 # :math:`h_p = 0.01 H`. The turbulent diffusion of LIPAD_TURB_ALPHA holds a layer of rms height
 # :math:`h_p^2 = \alpha H^2/(6\tau)` (see the example on turbulence), which sets :math:`\alpha`.
 
-AU = swiftest.constants.AU2M
-MSUN = swiftest.constants.MSun
-MEARTH = swiftest.constants.MEarth / MSUN
+AU = float(swiftest.constants.AU2M)  # the constants are long doubles, which np.interp refuses on x86
+MSUN = float(swiftest.constants.MSun)
+MEARTH = float(swiftest.constants.MEarth) / MSUN
 GCC = 1e3 * AU**3 / MSUN  # 1 g/cm^3 in solar masses per AU^3
 GM = 4 * np.pi**2
 GAMMA = 1.4  # adiabatic index of the gas (LIPAD_GAS_GAMMA)
@@ -329,7 +329,7 @@ def growth(radius_km, corrected):
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.6), constrained_layout=True)
 ax1.loglog(mgrid, theory, color="k", lw=1.5, label="KL14 Eq. 3")
 few = captured < 5
-ax1.errorbar(mass[~few], rate[~few] / MEARTH, yerr=err[~few] / MEARTH, fmt="o", color="C3", label="SyMBA-LIPAD")
+ax1.errorbar(mass[~few], rate[~few] / MEARTH, yerr=err[~few] / MEARTH, fmt="o", color="C3", label="Swiftest-LIPAD")
 det = few & (captured > 0)
 ax1.plot(mass[det], rate[det] / MEARTH, "o", mfc="none", color="C3", label="fewer than 5 captures")
 ax1.set_xlabel(r"Embryo mass ($M_\oplus$)")

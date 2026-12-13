@@ -44,9 +44,9 @@ import swiftest
 # :math:`\sqrt\pi h_p/2`, so :math:`h_p = 2 a \langle i \rangle/\sqrt\pi`. The turbulent diffusion of LIPAD_TURB_ALPHA
 # holds a layer of rms height :math:`h_p/\sqrt2` with :math:`\alpha = 6\tau (h_p/z_s)^2` (see the previous example).
 
-AU = swiftest.constants.AU2M
-MSUN = swiftest.constants.MSun
-MEARTH = swiftest.constants.MEarth / MSUN
+AU = float(swiftest.constants.AU2M)  # the constants are long doubles, which np.interp refuses on x86
+MSUN = float(swiftest.constants.MSun)
+MEARTH = float(swiftest.constants.MEarth) / MSUN
 GCC = 1e3 * AU**3 / MSUN
 GM = 4 * np.pi**2
 GAMMA = 1.4
@@ -290,8 +290,8 @@ fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.4), constrained_layout=True)
 for ax, norm, norm_eq3, norm_lipad in [(ax1, 1.0, 1.0, 1.0), (ax2, flat, theory[0], theory_lipad[0])]:
     ax.axvspan(0, np.mean(ipeb_all), color="C0", alpha=0.15, lw=0, label="mean inclination of the pebbles")
     ax.plot(igrid, theory / norm_eq3, color="k", lw=1.5, label="KL14 Eq. 3")
-    ax.plot(igrid, theory_lipad / norm_lipad, color="k", lw=1.5, ls="--", label="LIPAD's capture radius")
-    ax.errorbar(inc_mean, rate / norm, yerr=err / norm, fmt="o", color="C3", label="SyMBA-LIPAD")
+    ax.plot(igrid, theory_lipad / norm_lipad, color="k", lw=1.5, ls="--", label="LIPAD (legacy) capture radius")
+    ax.errorbar(inc_mean, rate / norm, yerr=err / norm, fmt="o", color="C3", label="Swiftest-LIPAD")
     ax.set_xlabel("Inclination of the embryo (rad)")
     ax.set_xlim(0, igrid[-1])
     ax.set_ylim(0, None)

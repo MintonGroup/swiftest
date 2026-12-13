@@ -77,7 +77,7 @@ def run(simdir, ntracer=N_TRACER, a_out=A_OUT, tstop=2.0e6, tstep_out=1.0e4, dt=
         tstop=tstop,
         dt=dt,
         tstep_out=tstep_out,
-        dump_cadence=10,
+        dump_cadence=1,  # write every output: I/O is negligible next to the run
         general_relativity=False,
         collision_model="merge",
         rmin=0.1,
@@ -195,7 +195,7 @@ WL19_FIG3_CHAMBERS = (
 
 fig, ax = plt.subplots(figsize=(6.5, 4.5))
 ax.loglog(*WL19_FIG3_CHAMBERS, "ko", ms=5, label="Chambers (2006)")
-ax.loglog(*WL19_FIG3_LIPAD, "o-", color="tab:blue", ms=4, label="LIPAD Nominal (Walsh & Levison 2019)")
+ax.loglog(*WL19_FIG3_LIPAD, "o-", color="tab:blue", ms=4, label="LIPAD (legacy) Nominal (Walsh & Levison 2019)")
 ok = np.isfinite(m1au) & (t_myr > 0)
 ax.loglog(t_myr[ok], m1au[ok], "s-", color="tab:red", ms=3, label="This run")
 ax.set_xlabel("Time (Myr)")
