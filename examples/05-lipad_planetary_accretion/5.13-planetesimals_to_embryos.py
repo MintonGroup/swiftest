@@ -208,7 +208,11 @@ plt.show()
 # %%
 # What to Expect
 # --------------
-# The largest bodies near 1 AU run away from the 30 km planetesimals within the first 10,000 years and pass
-# :math:`10^{-3}\,M_\oplus` near 0.1 Myr, slower than Chambers' :math:`t^3` once the planetesimals grind down. Their
-# growth slows when they reach the isolation mass, about 0.1 Earth masses at 1 AU, within 2 Myr. The short gallery run
-# covers only the runaway phase.
+# The largest bodies near 1 AU run away from the 30 km planetesimals within the first 10,000 years. In the gallery run
+# they grow at the slope of the LIPAD Nominal run but about three times ahead of it, near Chambers (2006). The early
+# growth depends on the unstated initial eccentricities: with rms values ten times larger (20 and 10 reduced Hill
+# radii), the largest body near 1 AU reaches :math:`6.6 \times 10^{-7}\,M_\oplus` at 10,000 years instead of
+# :math:`6.9 \times 10^{-6}`, which brackets the :math:`2 \times 10^{-6}` of Walsh & Levison. In the paper the
+# largest bodies pass :math:`10^{-3}\,M_\oplus` near 0.1 Myr, slower than Chambers' :math:`t^3` once the
+# planetesimals grind down, and stop near the isolation mass, about 0.1 Earth masses at 1 AU, by 2 Myr. The short
+# gallery run covers only the runaway phase.
