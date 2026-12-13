@@ -289,3 +289,15 @@ def test_classifier_decides_merge_or_hit_and_run():
     got = core.collision_regime(**kw)
     assert got["regime"] == ref.HIT_AND_RUN
     np.testing.assert_allclose(got["hr_orbit"], C2019_GOLDEN[1][2], rtol=1e-6)
+
+
+def test_c2019_weight_fixture():
+    """The network weights in the test fixture are those of the vendored collresolve C source."""
+    if not ref.C2019_DIR.exists():
+        pytest.skip("The vendored C source is not in this copy of the tests")
+    for group, fname in ref.C2019_FILES.items():
+        source = ref.c_arrays(fname)
+        fixture = getattr(ref, group)
+        assert source.keys() == fixture.keys()
+        for name, a in source.items():
+            np.testing.assert_array_equal(fixture[name], a)

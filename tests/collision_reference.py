@@ -234,7 +234,14 @@ C2019_XMIN = np.array([-2.0, 0.1, 0.1, 1.0])  # Training range of the predictors
 C2019_XMAX = np.array([0.0, 0.7, 89.5, 4.0])
 
 
-def _c_arrays(filename):
+# The tests also run from a copy of the tests directory against an installed wheel, where the C source is absent, so
+# the weights are kept in a fixture. test_c2019_weight_fixture checks it against the C source when the source is there;
+# regenerate it with `python tests/collision_reference.py` after updating the vendored code.
+C2019_FILES = {"AE": "accretion_efficiency.c", "CL": "collision_classifier.c", "HNR": "orbital_hnr.c"}
+C2019_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "cambioni2019_weights.npz"
+
+
+def c_arrays(filename):
     """Read every constant array of a collresolve C file, shaped as declared."""
     text = (C2019_DIR / filename).read_text()
     arrays = {}
@@ -246,9 +253,25 @@ def _c_arrays(filename):
     return arrays
 
 
-AE = _c_arrays("accretion_efficiency.c")
-CL = _c_arrays("collision_classifier.c")
-HNR = _c_arrays("orbital_hnr.c")
+def write_c2019_fixture():
+    """Write the weights of the vendored C source to the fixture."""
+    flat = {f"{group}/{name}": a for group, fname in C2019_FILES.items() for name, a in c_arrays(fname).items()}
+    np.savez_compressed(C2019_FIXTURE, **flat)
+
+
+def _load_c2019_fixture():
+    groups = {group: {} for group in C2019_FILES}
+    with np.load(C2019_FIXTURE) as z:
+        for key in z.files:
+            group, name = key.split("/", 1)
+            groups[group][name] = z[key]
+    return groups["AE"], groups["CL"], groups["HNR"]
+
+
+if C2019_FIXTURE.exists():
+    AE, CL, HNR = _load_c2019_fixture()
+else:
+    AE, CL, HNR = (c_arrays(C2019_FILES[group]) for group in ("AE", "CL", "HNR"))
 
 
 def c2019_predictors(Mtarg, gamma, theta, vratio):
@@ -407,3 +430,7 @@ def regime(mass, radius, rb, vb, Ip=None, Lrot=None, Mcb=1.98840987e30, min_mfra
     out["mass_dist"] = np.array([out["Mlr"], out["Mslr"], max(Mtot - out["Mlr"] - out["Mslr"], 0.0)])
     out.setdefault("hr_orbit", np.zeros(3))
     return out
+
+
+if __name__ == "__main__":
+    write_c2019_fixture()
