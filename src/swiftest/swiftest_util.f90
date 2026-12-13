@@ -2696,27 +2696,24 @@ contains
                                                                                 !! (-1 if no other body involved)
       integer(I4B),                  intent(in),    optional :: parent_id       !! The id of the parent body (-1 for initial cond)
       integer(I4B),                  intent(in),    optional :: discard_collision_id !! Collision id that discarded this body
-      ! Internals
-      character(len=NAMELEN) :: lenstr
-      character(len=:), allocatable :: fmtlabel
-
-      write(lenstr, *) NAMELEN
-      fmtlabel = "(A" // trim(adjustl(lenstr)) // ")"
+      ! Strings are assigned, which keeps their first NAMELEN characters, and then cut at the first NUL character and
+      ! left-justified. This stores what a formatted write with an A edit descriptor of width NAMELEN followed by the same 
+      ! clean-up did, without the cost of formatted I/O, which dominated copying the information of many bodies
 
       if (present(name)) then
-         write(self%name, fmtlabel) name
+         self%name = name
          call swiftest_io_remove_nul_char(self%name)
       end if
       if (present(particle_type)) then
-         write(self%particle_type, fmtlabel) particle_type
+         self%particle_type = particle_type
          call swiftest_io_remove_nul_char(self%particle_type)
       end if 
       if (present(status)) then
-         write(self%status, fmtlabel) status
+         self%status = status
          call swiftest_io_remove_nul_char(self%status)
       end if
       if (present(origin_type)) then
-         write(self%origin_type, fmtlabel) origin_type
+         self%origin_type = origin_type
          call swiftest_io_remove_nul_char(self%origin_type)
       end if
       if (present(origin_time)) then

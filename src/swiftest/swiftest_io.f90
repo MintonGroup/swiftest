@@ -672,9 +672,10 @@ contains
       ! Internals
       integer(I4B) :: pos
   
-      pos = index(string, achar(0)) - 1
+      ! Cut at the first NUL character, if there is one (a string that starts with one becomes blank)
+      pos = index(string, achar(0))
       if (pos > 0) then
-         string = trim(adjustl(string(1:pos)))
+         string = trim(adjustl(string(1:pos - 1)))
       else
          string = trim(adjustl(string))
       end if
