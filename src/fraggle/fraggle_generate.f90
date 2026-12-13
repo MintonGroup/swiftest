@@ -355,9 +355,14 @@ contains
       !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Initializes the position vectors of the fragments around the center of mass based on the collision style.
-      !! For hit and run with disruption, the fragments are generated in a random cloud around the smallest of the two colliders 
-      !! (body 2). For disruptive collisions, the fragments are generated in a random cloud around the impact point. Bodies are 
-      !! checked for overlap and regenerated if they overlap.
+      !! - Hit and run with disruption: the fragments are generated in a random cloud around the smallest of the two colliders 
+      !!   (body 2), stretched downrange.
+      !! - Disruption: the largest remnant stays at the target, and the debris is placed in an ejecta cone with its apex at the 
+      !!   impact point and its axis along the target's surface normal there, opening away from the target. The target blocks
+      !!   the other directions.
+      !! - Supercatastrophic disruption: all of the fragments are placed in a thin disk through the center of mass whose axis is 
+      !!   the impact velocity, as seen in SPH simulations of catastrophic impacts.
+      !! Bodies are checked for overlap and regenerated if they overlap.
       implicit none
       ! Arguments
       class(collision_fraggle),     intent(inout) :: collider     
@@ -369,9 +374,9 @@ contains
       logical,                      intent(out)   :: lfailure     
          !! Did the velocity computation fail?
       ! Internals
-      real(DP)  :: dis, direction, rdistance, bias_factor, rmag
+      real(DP)  :: dis, rdistance, rmag, cos_alpha, sin_alpha
       real(DP), dimension(NDIM,2) :: fragment_cloud_center
-      real(DP), dimension(NDIM) :: rwalk, orthogonal_vector
+      real(DP), dimension(NDIM) :: rwalk, e1, e2, dir
       real(DP), dimension(2) :: fragment_cloud_radius
       logical, dimension(collider%fragments%nbody) :: loverlap
       real(DP), dimension(collider%fragments%nbody) :: mass_rscale, phi, theta, u
@@ -380,6 +385,8 @@ contains
       integer(I4B), parameter :: MAXLOOP = 10000
       real(DP), parameter :: rbuffer = 1.1_DP ! Body radii are inflated by this scale factor to prevent secondary collisions 
       real(DP), parameter :: pack_density = 0.5236_DP ! packing density of loose spheres
+      real(DP), parameter :: DISK_ASPECT = 0.1_DP ! Ratio of the thickness of the supercatastrophic disk to its radius
+      real(DP), parameter :: CONE_HALF_ANGLE = 45.0_DP * DEG2RAD ! Half opening angle of the ejecta cone of a disruption
       real(DP) :: min_overlap_distance ! Minimum distance between overlapping pairs of bodies that is used to adjust the 
                                          ! fragment cloud radius
 
@@ -398,13 +405,15 @@ contains
             istart = 2
          else if (lsupercat) then
             rdistance = 0.5_DP * sum(impactors%radius(:))
-            istart = 3
+            istart = 1 ! All of the fragments go in the disk
+            call fraggle_generate_perpendicular_basis(impactors%v_unit(:), e1, e2)
          else
             rdistance = impactors%radius(2)
             istart = 3
+            call fraggle_generate_perpendicular_basis(impactors%y_unit(:), e1, e2)
          end if
 
-         mass_rscale(1:istart-1) = 1.0_DP
+         if (istart > 1) mass_rscale(1:istart-1) = 1.0_DP
          ! Give the fragment positions a random value that is scaled with fragment mass so that the more massive bodies tend to be 
          ! closer to the impact point. Later, velocities will be scaled such that the farther away a fragment is placed from the 
          ! impact point, the higher will its velocity be.
@@ -450,44 +459,27 @@ contains
 
                rmag = fragment_cloud_radius(j) * mass_rscale(i) * u(i)**(THIRD)
 
-               if (.not.lhitandrun) then
-                  orthogonal_vector(1) = sin(theta(i)) * cos(phi(i))
-                  orthogonal_vector(2) = sin(theta(i)) * sin(phi(i))
-                  orthogonal_vector(3) = cos(theta(i))
-
-                  ! Rotate the orthogonal vector to be perpendicular to the bounce unit
-                  orthogonal_vector = orthogonal_vector - dot_product(orthogonal_vector, impactors%bounce_unit(:)) * &
-                                        impactors%bounce_unit(:)
-                  orthogonal_vector = orthogonal_vector / .mag.(orthogonal_vector)  ! Normalize it
-
-                  ! Calculate the final position by mixing the bounce direction and random orthogonal component
-                  bias_factor = mass_rscale(i)**(-2)  ! Bias factor: 0 means random, 1 means fully along bounce_unit
-                  fragments%rc(:,i) = rmag * (bias_factor * impactors%bounce_unit(:) + &
-                                      (1.0_DP - bias_factor) * orthogonal_vector)
-               else
+               if (lsupercat) then
+                  ! A thin disk through the center of mass, normal to the impact velocity. The radius is uniform in area.
+                  rmag = fragment_cloud_radius(1) * mass_rscale(i) * sqrt(u(i))
+                  fragments%rc(:,i) = rmag * (cos(phi(i)) * e1(:) + sin(phi(i)) * e2(:)) &
+                                    + DISK_ASPECT * rmag * cos(theta(i)) * impactors%v_unit(:)
+               else if (lhitandrun) then
                   fragments%rc(1,i) = rmag * sin(theta(i)) * cos(phi(i))
                   fragments%rc(2,i) = rmag * sin(theta(i)) * sin(phi(i))
                   fragments%rc(3,i) = rmag * cos(theta(i))
-               end if
-
-               ! Adjust based on collision type
-               if (lhitandrun) then
-                  ! Stretch out the hit and run cloud along the flight trajectory
+                  ! Stretch out the hit and run cloud along the flight trajectory, and shift it downrange
                   fragments%rc(:,i) = fragments%rc(:,i) * (1.0_DP + 2 * fragment_cloud_radius(j) * mass_rscale(i) &
                                                             * impactors%bounce_unit(:))
-               end if
-               fragments%rc(:,i) = fragments%rc(:,i) + fragment_cloud_center(:,j)
-
-               if (lhitandrun) then
-                  ! Shift the stretched cloud downrange
-                  fragments%rc(:,i) = fragments%rc(:,i) + 2 * fragment_cloud_radius(j) * mass_rscale(i) * impactors%bounce_unit(:) 
+                  fragments%rc(:,i) = fragments%rc(:,i) + fragment_cloud_center(:,j) &
+                                    + 2 * fragment_cloud_radius(j) * mass_rscale(i) * impactors%bounce_unit(:) 
                else
-                  ! Make sure that the fragments are positioned away from the impact point
-                  direction = dot_product(fragments%rc(:,i) - impactors%rcimp(:), fragment_cloud_center(:,j) - impactors%rcimp(:))
-                  if (direction < 0.0_DP) then
-                     fragments%rc(:,i) = fragments%rc(:,i) - fragment_cloud_center(:,j)
-                     fragments%rc(:,i) = -fragments%rc(:,i) + fragment_cloud_center(:,j)
-                  end if
+                  ! An ejecta cone with its apex at the impact point and its axis along the target's surface normal there. The 
+                  ! directions are uniform in solid angle within the cone. Every point of the cone is outside the target.
+                  cos_alpha = 1.0_DP - (1.0_DP - cos(CONE_HALF_ANGLE)) * theta(i) / PI
+                  sin_alpha = sqrt(max(1.0_DP - cos_alpha**2, 0.0_DP))
+                  dir(:) = cos_alpha * impactors%y_unit(:) + sin_alpha * (cos(phi(i)) * e1(:) + sin(phi(i)) * e2(:))
+                  fragments%rc(:,i) = impactors%rcimp(:) + (rbuffer * fragments%radius(i) + rmag) * dir(:)
                end if
             end do
             fragments%rmag(:) = .mag.fragments%rc(:,:)
@@ -562,6 +554,25 @@ contains
       end associate
 
       return
+   contains
+
+      pure subroutine fraggle_generate_perpendicular_basis(n, e1, e2)
+         !! Returns two unit vectors that are perpendicular to the unit vector n and to each other
+         implicit none
+         real(DP), dimension(NDIM), intent(in)  :: n
+         real(DP), dimension(NDIM), intent(out) :: e1, e2
+         real(DP), dimension(NDIM) :: a
+
+         if (abs(n(1)) < 0.9_DP) then
+            a(:) = [1.0_DP, 0.0_DP, 0.0_DP]
+         else
+            a(:) = [0.0_DP, 1.0_DP, 0.0_DP]
+         end if
+         e1(:) = .unit. (a(:) - dot_product(a(:), n(:)) * n(:))
+         e2(:) = n(:) .cross. e1(:)
+         return
+      end subroutine fraggle_generate_perpendicular_basis
+
    end subroutine fraggle_generate_pos_vec
 
 
@@ -766,8 +777,17 @@ contains
                   else
                      vmag = vscale(i) 
                      rimp(:) = fragments%rc(:,i) - impactors%rcimp(:)
-                     vumag = norm2(rimp(:) + vsign(i) * impactors%bounce_unit(:))
-                     vimp_unit(:) = (rimp(:) + vsign(i) * impactors%bounce_unit(:)) / vumag
+                     if (lsupercat) then 
+                        ! The disk expands away from the center of mass
+                        vimp_unit(:) = .unit. fragments%rc(:,i)
+                     else if (i > 1) then 
+                        ! The debris moves out of the ejecta cone, away from the impact point
+                        vimp_unit(:) = .unit. rimp(:)
+                     else 
+                        ! The largest remnant of the target recoils from the impact
+                        vumag = norm2(rimp(:) + vsign(i) * impactors%bounce_unit(:))
+                        vimp_unit(:) = (rimp(:) + vsign(i) * impactors%bounce_unit(:)) / vumag
+                     end if
                      fragments%vc(:,i) = vmag * vimp_unit(:) + vrot(:) 
                   end if
                end do

@@ -410,6 +410,49 @@ class TestSwiftestRestart(unittest.TestCase):
             _assert_arrow_frames_equal(self, sim, sim_restart, f"{i} RESTART")
         return
 
+    def test_restart_accurate_equal_masses(self):
+        """
+        Test that a restarted run gives the same outputs as a full run when bodies have equal masses and the body list is
+        rearranged before the restart. Bodies are ordered by mass, and the order of bodies with equal masses must not depend
+        on whether the list was rearranged in memory or read back in id order.
+        """
+        n = 8
+        a = np.linspace(0.6, 2.0, n)
+        theta = np.linspace(0.0, 2 * np.pi, n, endpoint=False)
+        rh = np.column_stack([a * np.cos(theta), a * np.sin(theta), np.zeros(n)])
+        vh = np.column_stack([-np.sin(theta), np.cos(theta), np.zeros(n)]) * (2 * np.pi / np.sqrt(a))[:, None]
+        # One more body leaves the system at 5 AU partway through, which rearranges the body list
+        rh = np.vstack([rh, [4.0, 0.0, 0.0]])
+        vh = np.vstack([vh, [30.0, 0.0, 0.0]])
+        Gmass = np.full(n + 1, 4e-8)
+        radius = np.full(n + 1, 2e-5)
+        run_args = {"tstop": 1.0, "dt": 0.005, "tstep_out": 0.05, "dump_cadence": 1, "rmax": 5.0}
+
+        for i in ["helio", "symba"]:
+            sims = []
+            for simdir in [self.simdir, self.simdir_repeat]:
+                sim = swiftest.Simulation(
+                    simdir=simdir, integrator=i, **run_args, compute_conservation_values=True, clean=True, verbose=False
+                )
+                sim.add_solar_system_body("Sun")
+                sim.add_body(name=[f"Body{k}" for k in range(n + 1)], Gmass=Gmass, radius=radius, rh=rh, vh=vh)
+                sim.run()
+                sims.append(sim)
+            self.assertLess(int(sims[0].frames[-1].npl), n + 1, f"{i}: no body was discarded")
+
+            # Restart the second run after the discard
+            sim_restart = swiftest.Simulation(
+                simdir=self.simdir_repeat,
+                integrator=i,
+                read_data=True,
+                param_file=f"param.{100:020d}.in",
+                compute_conservation_values=True,
+                verbose=False,
+            )
+            sim_restart.run()
+            _assert_arrow_frames_equal(self, sims[0], sim_restart, f"{i} EQUAL MASS RESTART")
+        return
+
     def test_restart_accurate_collision(self):
         """
         Test that a restarted run with collisions gives the same outputs as a full run.

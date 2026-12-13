@@ -12,6 +12,7 @@ Unreleased
 New Features
 ~~~~~~~~~~~~
 - ``swiftest.core.collision_regime`` returns the outcome regime, the remnant masses and the energy loss that Swiftest assigns to a collision between two bodies, using the same Fortran code as a run with ``collision_model="FRAGGLE"``. Use it to check where a collision falls before running it.
+- Fraggle now shapes the debris by collision type. The fragments of a supercatastrophic disruption form a thin disk through the center of mass whose axis is the impact velocity, as seen in SPH simulations of catastrophic impacts. The debris of a disruption leaves the impact point in a cone with a half opening angle of 45 degrees around the target's surface normal, as impact ejecta do, while the largest remnant stays with the target. Before, both were random clouds around the impact point.
 - ``coefficient_of_restitution`` (``COEFFICIENT_OF_RESTITUTION``) sets how much of the approach speed along the line of centers two bodies keep when the ``BOUNCE`` collision model bounces them, from 1 (elastic, the default) to 0.
 - When the debris of a Fraggle disruption would be lighter than the minimum fragment mass, the two bodies now bounce off each other instead of breaking into fragments below that mass. The bounce removes the energy the collision would have lost, as far as the approach along the line of centers allows.
 
@@ -36,6 +37,7 @@ Bug Fixes
 - Fixed Fraggle's potential energy counting a different set of pairs than the system energy, because the thresholds for fully gravitating bodies were not converted to Fraggle's units.
 - Fixed the collision record of a pure hit and run or a bounce keeping the energy loss of the regime, and leaving out the energy after the collision.
 - Fixed the ``BOUNCE`` collision model bouncing the bodies off the barycenter of the system instead of their own center of mass, and changing only the barycentric positions and velocities, which SyMBA overwrites during a step. The bounced bodies now start from the positions at which they just touch, so they are not detected as colliding again.
+- Fixed restarted runs differing from the original in the last bits when bodies have equal masses. Bodies are ordered by mass (by distance in WHM), and the order of bodies with equal masses depended on whether the body list had been rearranged in memory or read back in id order on a restart. Bodies are now sorted by id before they are sorted by mass.
 - Fixed appending bodies with a mask that does not select the first bodies of the source. Only the first n entries of the source and mask were searched, where n is the number of bodies selected, so the new entries could be left uninitialized. Swiftest itself only appends with masks that select every body, so runs were not affected.
 
 Internal Changes

@@ -230,6 +230,8 @@ contains
       call swiftest_util_setup_initialize_system(self, system_history, param)
       ! First we need to make sure that the massive bodies are sorted by heliocentric distance before computing jacobies
       call swiftest_util_set_ir3h(self%pl)
+      ! Sort by id first, so that the order of bodies at equal distances does not depend on the order they were read in
+      if (self%pl%nbody > 0) call self%pl%sort("id", ascending=.true.)
       call self%pl%sort("ir3h", ascending=.false.)
       call self%pl%flatten(param)
 
