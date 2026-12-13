@@ -1951,7 +1951,9 @@ contains
             pl%GMtiny = param%GMTINY
          end if
 
-         ! Reindex the new list of bodies
+         ! Reindex the new list of bodies. Sort by id first, so that bodies with equal sort keys end up in the same order as when 
+         ! the bodies are read back in id order on a restart, and a restarted run reproduces the original bit for bit.
+         if (npl > 0) call pl%sort("id", ascending=.true.)
          select type(pl)
          class is (helio_pl)
             call pl%sort("mass", ascending=.false.)
