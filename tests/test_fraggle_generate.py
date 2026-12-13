@@ -86,8 +86,9 @@ def test_conservation(name):
 @pytest.mark.parametrize("name", CASES)
 def test_energy_loss(name):
     """
-    The collision loses the energy Qloss set by the regime model: exactly for a merger, and to the tolerance of Fraggle's
-    velocity solver (1e-6 of Qloss) for fragments. A hit and run that leaves the bodies untouched loses nothing.
+    The collision loses the energy Qloss set by the regime model, as the system records it: exactly for a merger, and for
+    fragments after Fraggle corrects its solution against the energy of the whole system. A hit and run that leaves the
+    bodies untouched loses nothing.
     """
     o = outcome(name)
     loss = -o.delta_energy
@@ -96,7 +97,7 @@ def test_energy_loss(name):
         assert abs(loss) < 1e-8 * ke
     else:
         assert "failed to converge" not in o.log
-        assert loss == pytest.approx(o.Qloss, rel=1e-5), f"lost {loss / o.Qloss:.7f} of Qloss"
+        assert loss == pytest.approx(o.Qloss, rel=1e-8), f"lost {loss / o.Qloss:.10f} of Qloss"
 
 
 @pytest.mark.parametrize("name", CASES)
