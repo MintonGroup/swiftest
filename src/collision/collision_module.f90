@@ -42,6 +42,8 @@ module collision
                                                      REGIME_NAME_SUPERCATASTROPHIC, REGIME_NAME_GRAZE_AND_MERGE, &
                                                      REGIME_NAME_HIT_AND_RUN, REGIME_NAME_CB_IMPACT, REGIME_NAME_EJECTED]
    real(DP), parameter :: MAX_ROT_SI = 7.108e-4 * RAD2DEG !! Rotational limit in deg/s of cohesionless body from Holsapple (2007)
+   integer(I4B), parameter :: NMASS_DIST = 3 !! Number of mass bins returned by the regime calculation (largest fragment, 
+                                             !! second largest, and remainder)
 
    !> Swiftest class for tracking pl-pl close encounters in a step when collisions are possible
    type, extends(encounter_list) :: collision_list_plpl
@@ -437,6 +439,37 @@ module collision
          class(base_parameters),   intent(in)    :: param        
             !! Current Swiftest run configuration parameters
       end subroutine collision_regime_collider
+
+      module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
+                                            lbelow_min)
+         implicit none
+         real(DP), dimension(:),   intent(in)  :: mass      
+            !! Masses of the two impactors (kg)
+         real(DP), dimension(:),   intent(in)  :: radius    
+            !! Radii of the two impactors (m)
+         real(DP), dimension(:,:), intent(in)  :: Ip        
+            !! Principal moments of inertia of the two impactors (dimensionless, in units of mass * radius**2)
+         real(DP), dimension(:,:), intent(in)  :: rb        
+            !! Barycentric positions of the two impactors (m)
+         real(DP), dimension(:,:), intent(in)  :: vb        
+            !! Barycentric velocities of the two impactors (m/s)
+         real(DP), dimension(:,:), intent(in)  :: Lrot      
+            !! Spin angular momenta of the two impactors (kg m**2 rad/s)
+         real(DP),                 intent(in)  :: Mcb       
+            !! Mass of the central body (kg)
+         real(DP),                 intent(in)  :: min_mfrag 
+            !! Minimum fragment mass (kg)
+         real(DP),                 intent(in)  :: max_rot   
+            !! Maximum rotation rate of a merged body (deg/s)
+         integer(I4B),             intent(out) :: regime    
+            !! The collisional regime
+         real(DP), dimension(:),   intent(out) :: mass_dist 
+            !! Largest remnant, second-largest remnant, and the remainder (kg)
+         real(DP),                 intent(out) :: Qloss     
+            !! Energy lost in the collision (J)
+         logical,                  intent(out) :: lbelow_min
+            !! True if one of the impactors is below the minimum fragment mass, which forces a merger
+      end subroutine collision_regime_SI
 
       module subroutine collision_check_plpl(self, nbody_system, param, t, dt, irec, lany_collision)
          implicit none
