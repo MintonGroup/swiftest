@@ -188,6 +188,9 @@ class Simulation:
             "MIN_GMFRAG": "minimum_fragment_gmass",
             "NFRAG_REDUCTION": "nfrag_reduction",
             "COEFFICIENT_OF_RESTITUTION": "coefficient_of_restitution",
+            "BOUNCE_MASS_RATIO": "bounce_mass_ratio",
+            "NFRAG_MAX": "nfrag_max",
+            "NFRAG_REF_GMASS": "nfrag_reference_gmass",
             "ROTATION": "rotation",
             "GR": "general_relativity",
             "ENERGY": "compute_conservation_values",
@@ -1129,6 +1132,27 @@ class Simulation:
             be smaller than the minimum fragment mass). A value of 1.0 (the default) is an elastic bounce, and 0.0 removes
             all of the approach speed. Must be between 0 and 1. Parameter input file equivalent is
             `COEFFICIENT_OF_RESTITUTION`
+        bounce_mass_ratio : float, optional
+            If Fraggle is the collision model, a disruption in which the smaller body has less than this fraction of the
+            larger body's mass is resolved as a bounce instead of producing fragments. The bodies keep their masses, and the
+            bounce removes the energy the disruption would have lost, as far as a bounce can. This keeps cratering-scale
+            impacts, such as small bodies striking a planet, from adding fragments to the run. Must be between 0 and 1. The
+            default of 0 turns it off. Parameter input file equivalent is `BOUNCE_MASS_RATIO`
+        nfrag_reference_mass : float, optional
+            If Fraggle is the collision model and this is set, the number of fragments a collision makes grows as the cube
+            root of the mass of its debris (the mass outside the largest remnant, and outside the runner of a hit and run):
+            ``nfrag = nfrag_max * (debris mass / nfrag_reference_mass)**(1/3)``, from 5 up to ``nfrag_max``. Debris of
+            this mass or more makes ``nfrag_max`` fragments. Large collisions then make many more fragments than small
+            ones, which keeps the number of bodies in a long run under control. ``nfrag_reduction`` is not used, and no
+            fragment is lighter than the minimum fragment mass. The default of 0 keeps the logarithmic rule set by
+            ``nfrag_reduction``. Only set one of nfrag_reference_mass or nfrag_reference_gmass. Parameter input file
+            equivalent is `NFRAG_REF_GMASS`
+        nfrag_reference_gmass : float, optional
+            G*mass version of ``nfrag_reference_mass``.
+        nfrag_max : int, optional
+            The number of fragments made by a collision whose debris has the mass ``nfrag_reference_mass``, and the most
+            any collision makes. Used only when ``nfrag_reference_mass`` is set. Default 100. Parameter input file
+            equivalent is `NFRAG_MAX`
         rotation : bool, default True
             If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
             must be included in the initial conditions.
@@ -1214,6 +1238,7 @@ class Simulation:
             "nstep_out",
             "mtiny",
             "minimum_fragment_mass",
+            "nfrag_reference_mass",
             "ephemeris_date",
         ]
 
@@ -1409,6 +1434,10 @@ class Simulation:
         minimum_fragment_mass: float | None = None,
         nfrag_reduction: float | None = None,
         coefficient_of_restitution: float | None = None,
+        bounce_mass_ratio: float | None = None,
+        nfrag_reference_mass: float | None = None,
+        nfrag_reference_gmass: float | None = None,
+        nfrag_max: int | None = None,
         rotation: bool | None = None,
         compute_conservation_values: bool | None = None,
         extra_force: bool | None = None,
@@ -1467,6 +1496,27 @@ class Simulation:
             be smaller than the minimum fragment mass). A value of 1.0 (the default) is an elastic bounce, and 0.0 removes
             all of the approach speed. Must be between 0 and 1. Parameter input file equivalent is
             `COEFFICIENT_OF_RESTITUTION`
+        bounce_mass_ratio : float, optional
+            If Fraggle is the collision model, a disruption in which the smaller body has less than this fraction of the
+            larger body's mass is resolved as a bounce instead of producing fragments. The bodies keep their masses, and the
+            bounce removes the energy the disruption would have lost, as far as a bounce can. This keeps cratering-scale
+            impacts, such as small bodies striking a planet, from adding fragments to the run. Must be between 0 and 1. The
+            default of 0 turns it off. Parameter input file equivalent is `BOUNCE_MASS_RATIO`
+        nfrag_reference_mass : float, optional
+            If Fraggle is the collision model and this is set, the number of fragments a collision makes grows as the cube
+            root of the mass of its debris (the mass outside the largest remnant, and outside the runner of a hit and run):
+            ``nfrag = nfrag_max * (debris mass / nfrag_reference_mass)**(1/3)``, from 5 up to ``nfrag_max``. Debris of
+            this mass or more makes ``nfrag_max`` fragments. Large collisions then make many more fragments than small
+            ones, which keeps the number of bodies in a long run under control. ``nfrag_reduction`` is not used, and no
+            fragment is lighter than the minimum fragment mass. The default of 0 keeps the logarithmic rule set by
+            ``nfrag_reduction``. Only set one of nfrag_reference_mass or nfrag_reference_gmass. Parameter input file
+            equivalent is `NFRAG_REF_GMASS`
+        nfrag_reference_gmass : float, optional
+            G*mass version of ``nfrag_reference_mass``.
+        nfrag_max : int, optional
+            The number of fragments made by a collision whose debris has the mass ``nfrag_reference_mass``, and the most
+            any collision makes. Used only when ``nfrag_reference_mass`` is set. Default 100. Parameter input file
+            equivalent is `NFRAG_MAX`
         rotation : bool, optional
             If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
             must be included in the initial conditions.
@@ -1605,6 +1655,30 @@ class Simulation:
                     raise ValueError("coefficient_of_restitution must be between 0 and 1")
                 self.param["COEFFICIENT_OF_RESTITUTION"] = coefficient_of_restitution
                 update_list.append("coefficient_of_restitution")
+
+            if bounce_mass_ratio is not None:
+                bounce_mass_ratio = float(bounce_mass_ratio)
+                if not 0.0 <= bounce_mass_ratio <= 1.0:
+                    raise ValueError("bounce_mass_ratio must be between 0 and 1")
+                self.param["BOUNCE_MASS_RATIO"] = bounce_mass_ratio
+                update_list.append("bounce_mass_ratio")
+
+            if nfrag_reference_mass is not None and nfrag_reference_gmass is not None:
+                raise ValueError("Only set one of nfrag_reference_mass or nfrag_reference_gmass")
+            if nfrag_reference_mass is not None:
+                nfrag_reference_gmass = float(nfrag_reference_mass) * self.GU
+            if nfrag_reference_gmass is not None:
+                nfrag_reference_gmass = float(nfrag_reference_gmass)
+                if nfrag_reference_gmass < 0.0:
+                    raise ValueError("nfrag_reference_mass must not be negative")
+                self.param["NFRAG_REF_GMASS"] = nfrag_reference_gmass
+                update_list.append("nfrag_reference_gmass")
+
+            if nfrag_max is not None:
+                if int(nfrag_max) != nfrag_max or nfrag_max < 1:
+                    raise ValueError("nfrag_max must be a positive integer")
+                self.param["NFRAG_MAX"] = int(nfrag_max)
+                update_list.append("nfrag_max")
 
             if yarkovsky is not None:
                 self.param["YARKOVSKY"] = yarkovsky
@@ -1745,6 +1819,9 @@ class Simulation:
             "minimum_fragment_gmass",
             "nfrag_reduction",
             "coefficient_of_restitution",
+            "bounce_mass_ratio",
+            "nfrag_reference_gmass",
+            "nfrag_max",
             "rotation",
             "general_relativity",
             "compute_conservation_values",

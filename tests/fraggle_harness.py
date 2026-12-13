@@ -160,6 +160,9 @@ def run_collision(
     seed=None,
     collision_model="fraggle",
     restitution=None,
+    bounce_mass_ratio=None,
+    nfrag_reference_gmass=None,
+    nfrag_max=None,
 ):
     """
     Collide two rocky bodies through SyMBA (with Fraggle by default), and return the first collision. min_frag_ratio sets
@@ -184,6 +187,12 @@ def run_collision(
             params["seed"] = seed
         if restitution is not None:
             params["coefficient_of_restitution"] = restitution
+        if bounce_mass_ratio is not None:
+            params["bounce_mass_ratio"] = bounce_mass_ratio
+        if nfrag_reference_gmass is not None:
+            params["nfrag_reference_gmass"] = nfrag_reference_gmass
+        if nfrag_max is not None:
+            params["nfrag_max"] = nfrag_max
         sim.set_parameter(**params)
         # Long enough for the projectile to cover three radii at the contact speed
         tcontact = 3.0 * radius.sum() / (v_over_vesc * np.sqrt(2.0 * Gmass.sum() / radius.sum()))
