@@ -22,9 +22,10 @@ import numpy as np
 
 import swiftest
 
-GU = swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3  # G in AU^3 / (MSun y^2)
-DENSITY = 3000.0 * swiftest.AU2M**3 / swiftest.MSun  # 3000 kg/m^3 in MSun / AU^3
-MAX_ROT = np.degrees(7.108e-4) * swiftest.YR2S  # Holsapple (2007) spin limit in deg/y
+# Swiftest's constants are long doubles, which are 80-bit on x86-64 and not accepted by numpy.linalg or pytest.approx
+GU = float(swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3)  # G in AU^3 / (MSun y^2)
+DENSITY = float(3000.0 * swiftest.AU2M**3 / swiftest.MSun)  # 3000 kg/m^3 in MSun / AU^3
+MAX_ROT = float(np.degrees(7.108e-4) * swiftest.YR2S)  # Holsapple (2007) spin limit in deg/y
 
 
 def radius_of(Gmass, density=DENSITY):
@@ -160,6 +161,9 @@ def run_collision(
     seed=None,
     collision_model="fraggle",
     restitution=None,
+    bounce_mass_ratio=None,
+    nfrag_reference_gmass=None,
+    nfrag_max=None,
 ):
     """
     Collide two rocky bodies through SyMBA (with Fraggle by default), and return the first collision. min_frag_ratio sets
@@ -184,6 +188,12 @@ def run_collision(
             params["seed"] = seed
         if restitution is not None:
             params["coefficient_of_restitution"] = restitution
+        if bounce_mass_ratio is not None:
+            params["bounce_mass_ratio"] = bounce_mass_ratio
+        if nfrag_reference_gmass is not None:
+            params["nfrag_reference_gmass"] = nfrag_reference_gmass
+        if nfrag_max is not None:
+            params["nfrag_max"] = nfrag_max
         sim.set_parameter(**params)
         # Long enough for the projectile to cover three radii at the contact speed
         tcontact = 3.0 * radius.sum() / (v_over_vesc * np.sqrt(2.0 * Gmass.sum() / radius.sum()))
