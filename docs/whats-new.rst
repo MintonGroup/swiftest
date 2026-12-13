@@ -12,12 +12,17 @@ Unreleased
 New Features
 ~~~~~~~~~~~~
 - ``swiftest.core.collision_regime`` returns the outcome regime, the remnant masses and the energy loss that Swiftest assigns to a collision between two bodies, using the same Fortran code as a run with ``collision_model="FRAGGLE"``. Use it to check where a collision falls before running it.
+- ``coefficient_of_restitution`` (``COEFFICIENT_OF_RESTITUTION``) sets how much of the approach speed along the line of centers two bodies keep when the ``BOUNCE`` collision model bounces them, from 1 (elastic, the default) to 0.
+- When the debris of a Fraggle disruption would be lighter than the minimum fragment mass, the two bodies now bounce off each other instead of breaking into fragments below that mass. The bounce removes the energy the collision would have lost, as far as the approach along the line of centers allows.
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
 - The remnants of a hit and run now come from the accretion efficiencies of Emsenhuber et al. (2020), the neural network trained on the SPH giant impact simulations of Cambioni et al. (2019), with weights taken from their ``collresolve`` library. It sets the masses of both the target's and the runner's remnants, with the rest going to debris. It replaces the reverse impact of Leinhardt & Stewart (2012, Section 4.2). The network was trained on targets of 0.01 to 1 Earth mass and projectile to target mass ratios of 0.1 to 0.7, and inputs outside these ranges are clamped to them.
 - Two bodies now merge when their impact speed is below the escape speed from the target plus the interacting part of the projectile (Leinhardt & Stewart 2012, Equation 53). The radius is that of a sphere with their combined volume, so the bodies may have different densities. Before, the threshold was the escape speed from a body with the total mass at a density of 1000 kg/m³, which is about 17% lower for rocky bodies. The Kokubo & Genda (2010) graze-and-merge speed and the Rufu & Aharonson (2019) planetary potential correction now use the mutual escape speed from the surfaces of the two bodies, as both papers define it, and the correction uses the mutual Hill radius of the pair.
 - ``swiftest.core.collision_regime`` takes the spin angular momentum of each body (``Lrot``) in place of the total angular momentum of the pair (``Ltot``).
+- The energy lost in a disruption or a hit and run is now the fraction 1 - 1/c* of the kinetic energy of the impact in the center of mass frame. Before, it was (c* - 1) times the gravitational binding energy of the total mass (Leinhardt & Stewart 2012, Equation 27), which matches at the catastrophic disruption threshold of a head-on impact between equal masses but can be several times the energy of the impact when the projectile is small.
+- Fraggle's fragments now lose the energy set by the regime model to within 1e-6 of it. Before, Fraggle accepted any solution that lost energy, up to three times the target, and in practice its fragments lost between 3% and 98% of it.
+- Fraggle no longer makes fragments lighter than the minimum fragment mass. When there is too little debris for the usual number of fragments, it makes fewer. A hit and run whose debris is lighter than the minimum fragment mass leaves both bodies untouched.
 
 Bug Fixes
 ~~~~~~~~~
@@ -26,12 +31,18 @@ Bug Fixes
 - The planetary potential correction to the disruption energy (Rufu & Aharonson 2019) now uses the orbit of the colliding pair's center of mass rather than that of the target, so collisions between equal-mass bodies no longer depend on which body is called the target.
 - Fixed the largest remnant mass being unset when ``collision_model="MERGE"``.
 - Fixed the energy lost in a merger, which used half the square of the impact speed in place of the kinetic energy of the relative motion and left out the binding energy of the two bodies before the merger. It is now the change in the kinetic energy of the relative motion, the mutual potential energy, the self-gravitational binding energy and the spin energy.
+- Fixed Fraggle's energy and angular momentum budget using fragment positions from before the fragments were spread out, so the potential energy it aimed for was wrong and the angular momentum of the fragments was off by up to 8%.
+- Fixed Fraggle setting the spin of a merged body in radians per unit time instead of degrees, which put almost all of the spin angular momentum into the orbit. The basic merge model now puts the angular momentum of the pair in the spin of the merged body, which sits at the center of mass, instead of adding a velocity kick.
+- Fixed Fraggle's potential energy counting a different set of pairs than the system energy, because the thresholds for fully gravitating bodies were not converted to Fraggle's units.
+- Fixed the collision record of a pure hit and run or a bounce keeping the energy loss of the regime, and leaving out the energy after the collision.
+- Fixed the ``BOUNCE`` collision model bouncing the bodies off the barycenter of the system instead of their own center of mass, and changing only the barycentric positions and velocities, which SyMBA overwrites during a step. The bounced bodies now start from the positions at which they just touch, so they are not detected as colliding again.
 
 Internal Changes
 ~~~~~~~~~~~~~~~~
 - The regime physics moved from two object wrappers into one routine, ``collision_regime_SI``, which takes plain SI arrays. ``tests/test_collision_regime.py`` checks it against an independent Python implementation written from the papers (``tests/collision_reference.py``) over 315 impact geometries, and checks that the result does not depend on the order of the two bodies.
 - The hit and run cases in ``tests/test_fraggle.py`` are now grazing impacts between rocky bodies set up from the impact parameter and speed. The old pure hit and run case, a projectile with a density of 73 kg/m³ at 60 km/s, is disrupted under the corrected regime model.
 - The impactor in ``tests/test_encounter_broadphase.py::test_symba_fraggle_creation_and_destruction`` is now faster (5 AU/y), so it still disrupts. Its bodies have a density of about 3 kg/m³, and the old Rufu & Aharonson correction compared the Hill escape speed with the escape speed of a body at 1000 kg/m³, which lowered the disruption energy of such bodies by a large factor.
+- ``tests/test_fraggle_generate.py`` checks the bodies Fraggle and the bounce model produce for conservation of mass, momentum and angular momentum, the energy lost, the minimum fragment mass, the spin limit, overlaps and determinism, over disruptions, supercatastrophic disruptions, hit and runs, mergers and bounces.
 
 .. _whats-new.2026.12.3:
 

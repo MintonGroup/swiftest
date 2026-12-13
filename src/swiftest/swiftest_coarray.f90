@@ -117,6 +117,7 @@ contains
         call co_broadcast(param%GMTINY,1)
         call co_broadcast(param%min_GMfrag,1)
         call co_broadcast(param%nfrag_reduction,1)
+        call co_broadcast(param%restitution,1)
         call co_broadcast(param%lmtiny_pl,1)
         call co_broadcast(param%collision_model,1)
         call co_broadcast(param%encounter_save,1)
