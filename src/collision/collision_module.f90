@@ -440,7 +440,7 @@ module collision
             !! Current Swiftest run configuration parameters
       end subroutine collision_regime_collider
 
-      module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Ltot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
+      module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
                                             lbelow_min)
          implicit none
          real(DP), dimension(:),   intent(in)  :: mass      
@@ -453,8 +453,8 @@ module collision
             !! Barycentric positions of the two impactors (m)
          real(DP), dimension(:,:), intent(in)  :: vb        
             !! Barycentric velocities of the two impactors (m/s)
-         real(DP), dimension(:),   intent(in)  :: Ltot      
-            !! Total angular momentum of the pair (orbit about their center of mass plus spin) (kg m**2 rad/s)
+         real(DP), dimension(:,:), intent(in)  :: Lrot      
+            !! Spin angular momenta of the two impactors (kg m**2 rad/s)
          real(DP),                 intent(in)  :: Mcb       
             !! Mass of the central body (kg)
          real(DP),                 intent(in)  :: min_mfrag 

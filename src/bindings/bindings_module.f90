@@ -569,7 +569,7 @@ module bindings_module
          return
    end function bindings_laplace_coefficient
 
-      subroutine bindings_collision_regime(mass, radius, Ip, rb, vb, Ltot, Mcb, min_mfrag, max_rot, regime, mass_dist, &
+      subroutine bindings_collision_regime(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, &
                                            Qloss, lbelow_min) bind(c, name="bindings_collision_regime")
          !! author: David A. Minton
          !!
@@ -581,7 +581,7 @@ module bindings_module
          real(c_double), dimension(3,2), intent(in)  :: Ip
          real(c_double), dimension(3,2), intent(in)  :: rb
          real(c_double), dimension(3,2), intent(in)  :: vb
-         real(c_double), dimension(3),   intent(in)  :: Ltot
+         real(c_double), dimension(3,2), intent(in)  :: Lrot
          real(c_double), value,          intent(in)  :: Mcb
          real(c_double), value,          intent(in)  :: min_mfrag
          real(c_double), value,          intent(in)  :: max_rot
@@ -595,7 +595,7 @@ module bindings_module
          real(DP) :: fQloss
          logical :: flbelow_min
 
-         call collision_regime_SI(real(mass, DP), real(radius, DP), real(Ip, DP), real(rb, DP), real(vb, DP), real(Ltot, DP), &
+         call collision_regime_SI(real(mass, DP), real(radius, DP), real(Ip, DP), real(rb, DP), real(vb, DP), real(Lrot, DP), &
                                   real(Mcb, DP), real(min_mfrag, DP), real(max_rot, DP), fregime, fmass_dist, fQloss, &
                                   flbelow_min)
          regime = int(fregime, kind=c_int)

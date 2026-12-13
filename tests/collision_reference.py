@@ -21,17 +21,20 @@ HG20  Hyodo, R., Genda, H., 2020. Escape and accretion by cratering impacts: For
 KG10  Kokubo, E., Genda, H., 2010. Formation of terrestrial planets from protoplanets under a realistic accretion
       condition. ApJL 714, L21.
 RA19  Rufu, R., Aharonson, O., 2019. Impact dynamics of moons within a planetary potential. JGR Planets 124, 1008.
-M18   Mustill, A.J., Davies, M.B., Johansen, A., 2018. The dynamical evolution of transiting planetary systems including
-      a realistic collision prescription. MNRAS 478, 2896.
+E20   Emsenhuber, A., Cambioni, S., Asphaug, E., Gabriel, T.S.J., Schwartz, S.R., Furfaro, R., 2020. Realistic
+      on-the-fly outcomes of planetary collisions. II. Bringing machine learning to N-body simulations. ApJ 891, 6.
 
 Swiftest departs from LS12 in these documented ways, which the reference follows:
 
-1. The merging threshold is the escape velocity from a body of mass Mtot and radius RC1 at the LS12 standard density of
-   1000 kg/m^3, rather than LS12 Equation (53).
+1. The merging threshold (LS12 Equation 53) takes R' as the radius of a sphere with the combined volume of the target
+   and the interacting part of the projectile, which allows the two bodies to have different densities.
 2. Grazing impacts slower than the KG10 hit-and-run velocity merge (graze and merge).
 3. The catastrophic disruption criterion is scaled by (V_Hill / V_esc)^(2 - 3 mu_bar) for impacts inside a planetary
-   potential (RA19 Equation 3).
-4. The reverse impact of a hit and run (LS12 Section 4.2) uses the M18 radius for RC1, from the real densities.
+   potential (RA19 Equation 3), with V_Hill the escape speed from the mutual Hill sphere and V_esc the mutual surface
+   escape speed.
+4. The remnants of a hit and run come from the E20 neural network for the accretion efficiencies, in place of the
+   reverse impact of LS12 Section 4.2. The network's weights cannot be derived independently, so they are copied from
+   the collresolve library (Apache License 2.0); the tests check them against the SPH results that E20 tabulates.
 5. Projectiles less massive than 1/500 of the target use the HG20 cratering model.
 6. A merger that would spin the merged body faster than the Holsapple (2007) cohesionless limit becomes a hit and run.
 """
@@ -105,7 +108,11 @@ def ls12(Mcb, Mtarg, Mp, Rtarg, Rp, r_targ, r_proj, v_targ, v_proj, rho_targ, rh
 
     rc1 = (3.0 * Mtot / (4.0 * np.pi * DENSITY1)) ** (1.0 / 3.0)
     cstar = c_star(rc1)
-    Vesc = np.sqrt(2.0 * G * Mtot / rc1)  # Departure 1
+    Vesc = np.sqrt(2.0 * G * Mtot / (Rtarg + Rp))  # Mutual surface escape speed (KG10, RA19)
+    # LS12 Equation (53), with departure 1
+    Mprime = Mtarg + alpha * Mp
+    Rprime = (3.0 * (Mtarg / rho_targ + alpha * Mp / rho_proj) / (4.0 * np.pi)) ** (1.0 / 3.0)
+    Vmerge = np.sqrt(2.0 * G * Mprime / Rprime)
 
     # Departure 3: RA19 correction for impacts within a planetary potential
     # The semimajor axis is that of the pair's center of mass, so the result does not depend on which body is the target
@@ -113,10 +120,10 @@ def ls12(Mcb, Mtarg, Mp, Rtarg, Rp, r_targ, r_proj, v_targ, v_proj, rho_targ, rh
     v_com = (Mtarg * v_targ + Mp * v_proj) / Mtot
     energy = 0.5 * v_com @ v_com - G * Mcb / np.linalg.norm(r_com)
     a_targ = -G * Mcb / (2.0 * energy)
-    rhill = a_targ * (Mtarg / (3.0 * (Mcb + Mtarg))) ** (1.0 / 3.0)
+    rhill = a_targ * (Mtot / (3.0 * (Mcb + Mtot))) ** (1.0 / 3.0)  # Mutual Hill radius
     rsum = Rtarg + Rp
-    if rsum < rhill:
-        Vhill = np.sqrt(2.0 * G * Mtarg * ((rhill**2 - rhill * rsum) / (rhill**2 - 0.5 * rsum**2)) / rsum)
+    if rsum < rhill:  # RA19 Equation (1)
+        Vhill = np.sqrt(2.0 * G * Mtot * ((rhill**2 - rhill * rsum) / (rhill**2 - 0.5 * rsum**2)) / rsum)
     else:
         Vhill = Vesc
     hill_factor = (Vhill / Vesc) ** (2.0 - 3.0 * MU_BAR)
@@ -137,7 +144,7 @@ def ls12(Mcb, Mtarg, Mp, Rtarg, Rp, r_targ, r_proj, v_targ, v_proj, rho_targ, rh
     bcrit = Rtarg / (Rtarg + Rp)  # LS12 Equation (6)
     QR = 0.5 * mu * Vimp**2 / Mtot
 
-    if Mtarg < min_mfrag or Mp < min_mfrag or Vimp < Vesc:
+    if Mtarg < min_mfrag or Mp < min_mfrag or Vimp < Vmerge:
         regime = MERGE
     elif Vimp < Verosion:
         if b < bcrit:
@@ -152,8 +159,9 @@ def ls12(Mcb, Mtarg, Mp, Rtarg, Rp, r_targ, r_proj, v_targ, v_proj, rho_targ, rh
         regime = SUPERCATASTROPHIC
 
     if regime == HIT_AND_RUN:
-        Mlr = Mtarg
-        Mslr = max(reverse_impact_mslr(Mtarg, Mp, Rtarg, Rp, rho_targ, rho_proj, ell, Vimp, cstar, hill_factor), min_mfrag)
+        xi_L, xi_S = accretion_efficiency_e20(Mtarg, gamma, np.degrees(np.arcsin(min(b, 1.0))), Vimp / Vesc)
+        Mlr = Mtarg + xi_L * Mp
+        Mslr = max(Mp * (1.0 + xi_S), min_mfrag)
     else:
         Mlr = max(universal_law(QR, Qstar_oblique, Mtot), min_mfrag)
         Mslr = max(Mtot * (3.0 - BETA) * (1.0 - Mlr / Mtot) / (2.0 * BETA), min_mfrag)  # LS12 Equation (37)
@@ -173,6 +181,7 @@ def ls12(Mcb, Mtarg, Mp, Rtarg, Rp, r_targ, r_proj, v_targ, v_proj, rho_targ, rh
         "alpha": alpha,
         "Vimp": Vimp,
         "Vesc": Vesc,
+        "Vmerge": Vmerge,
         "Verosion": Verosion,
         "Vsupercat": Vsupercat,
         "Vhr": Vhr,
@@ -181,27 +190,215 @@ def ls12(Mcb, Mtarg, Mp, Rtarg, Rp, r_targ, r_proj, v_targ, v_proj, rho_targ, rh
     }
 
 
-def reverse_impact_mslr(Mtarg, Mp, Rtarg, Rp, rho_targ, rho_proj, ell, Vimp, cstar, hill_factor):
-    """
-    LS12 Section 4.2: the projectile's largest remnant after a hit and run, from the reverse impact of the interacting part
-    of the target onto the projectile.
-    """
-    # LS12 Equations (46) to (48): interacting mass of the target
-    if ell < 2.0 * Rp:
-        phi = 2.0 * np.arccos((ell - Rp) / Rp)
-        A = Rp**2 * (np.pi - (phi - np.sin(phi)) / 2.0)
-    else:
-        A = np.pi * Rp**2
-    L = 2.0 * np.sqrt(Rtarg**2 - (Rtarg - ell / 2.0) ** 2)
-    Mint = rho_targ * A * L
+# E20 neural network for the accretion efficiencies, from collresolve (cambioni2019/accretion_efficiency.c)
+# Copyright (c) 2019 Arizona Board of Regents, licensed under the Apache License, Version 2.0
+E20_BI = np.array([-2.0, 0.1, 0.1, 1.0])
+E20_AI = np.array([1.0, 3.33333333333333, 0.0223713646532438, 0.666666666666667])
+E20_A1 = np.array(
+    [
+        [
+            -0.99259839053989929,
+            0.449187477909109,
+            0.075714686288260766,
+            -0.020452590896203708,
+            -0.58210516295726789,
+            -0.013375250174277573,
+            -0.48230946052460555,
+            0.16155327325554553,
+            0.10059744565500377,
+            0.13487202760093472,
+        ],
+        [
+            -0.54850611624671042,
+            -1.734400064893842,
+            0.12915537201987323,
+            0.51316347585462074,
+            -1.8203395764481449,
+            -1.3335444899051745,
+            -1.3867410094961816,
+            -0.052339441637571961,
+            0.036215339838831268,
+            1.207085191429994,
+        ],
+        [
+            -0.74716820627104474,
+            1.2785409210221961,
+            1.2652684857190708,
+            2.3907390150920693,
+            -0.027941098981490296,
+            1.1616118117854528,
+            1.1396670154660771,
+            1.4257102657167255,
+            0.87383172088677019,
+            1.3677821392485054,
+        ],
+        [
+            -1.4700873121241802,
+            -0.31715783969951872,
+            2.3291763959280321,
+            -0.69301858150785567,
+            0.927299850211842,
+            1.6777369443192311,
+            1.0506189979021969,
+            3.18380459684492,
+            -2.329702148199758,
+            -0.75080966510173219,
+        ],
+    ]
+)  # [input][output]
+E20_B1 = np.array(
+    [
+        2.6073917552308483,
+        -1.0543123438098263,
+        0.96084184343995738,
+        0.69887250663650113,
+        -0.98100464756141359,
+        -0.906472183922059,
+        -1.1101160800828256,
+        2.8254372986637817,
+        -2.9400814516311091,
+        1.9583962053001855,
+    ]
+)
+E20_A2 = np.array(
+    [
+        [
+            -0.87990456358613534,
+            0.335543031246743,
+            0.3581652750145079,
+            0.58460887529764316,
+            -0.45423132008533629,
+            0.64895072596147585,
+            -0.021596476946219717,
+        ],
+        [
+            0.22475402459940549,
+            -0.17485625690465434,
+            -0.67256888021927785,
+            -0.11002848850414457,
+            0.14385499031001098,
+            0.013825160492508339,
+            0.39563080034309944,
+        ],
+        [
+            2.1447041514117435,
+            1.0671671005511982,
+            -0.68997027346305106,
+            -0.27342197218341729,
+            1.1158837017809888,
+            1.4084051655938017,
+            -0.61034530498228023,
+        ],
+        [
+            0.56030858631123337,
+            2.0206686741989626,
+            1.0360206955111424,
+            -1.3364754692561343,
+            0.91162901010430253,
+            0.7376073950802593,
+            0.67893901758448283,
+        ],
+        [
+            0.74389027973146282,
+            0.048848059692643719,
+            -0.626257013955689,
+            0.84295465866421748,
+            -0.11000121156688385,
+            0.61945691827036709,
+            0.562156280988821,
+        ],
+        [
+            1.3382486343175444,
+            -0.20922932495558832,
+            0.38144254432319952,
+            -0.52674278682366749,
+            0.2243971147692253,
+            0.016630541015777888,
+            -0.24014117875728225,
+        ],
+        [
+            -1.0718243092718496,
+            0.24617839735881439,
+            0.24867754258386898,
+            -0.81352902234736746,
+            0.17254616035570938,
+            -0.020410456814524996,
+            0.068276600591814229,
+        ],
+        [
+            -0.72208026395591307,
+            2.4518440419430951,
+            -0.65330625662048869,
+            -0.58097734345701046,
+            0.78955639574419723,
+            -0.824353140870295,
+            -0.33162033495057408,
+        ],
+        [
+            -2.8858350457936264,
+            -1.7494915582502779,
+            -0.79025917768403275,
+            -0.18106778121125583,
+            -1.7844260497243247,
+            -0.47059907849077875,
+            0.1609032536893332,
+        ],
+        [
+            0.46928043044999546,
+            -0.60635394949707533,
+            -0.20210050646504393,
+            -0.7942878116668044,
+            -0.48335886235441328,
+            0.087153327942112557,
+            0.74539974921278862,
+        ],
+    ]
+)  # [input][output]
+E20_B2 = np.array(
+    [
+        1.9419204301505677,
+        -2.3602001842178129,
+        0.063446988508151655,
+        1.0048637842885846,
+        -0.55849965456441653,
+        1.5882132856273441,
+        2.4891174723212859,
+    ]
+)
+E20_A3 = np.array(
+    [
+        [-0.34035179476411376, 2.0954445444771603],
+        [-0.29216640695761847, 1.3584206111291943],
+        [0.030079636529542306, 0.36228562742969384],
+        [-1.731732654101318e-5, -0.60968713698202848],
+        [0.12300830290120388, -0.97034128143693188],
+        [0.31073727469560125, -0.90262887636934974],
+        [1.2083519248324135, 0.55989998922383477],
+    ]
+)  # [input][output]
+E20_B4 = np.array([0.5941676668573361, -0.9515431408306219])
+E20_AO = np.array([0.404858299595142, 2.0])
+E20_BO = np.array([-3.94, -1.0])
+MEARTH_E20 = 3.986004e14 / 6.67408e-11  # Earth mass used by collresolve (kg)
 
-    mtot_rev = Mint + Mp
-    mu_rev = Mint * Mp / mtot_rev  # LS12 Equation (49)
-    gamma_rev = Mint / Mp  # LS12 Equation (50)
-    rc1_rev = (3.0 * (Mint / rho_targ + Mp / rho_proj) / (4.0 * np.pi)) ** (1.0 / 3.0)  # Departure 4 (M18)
-    Qstar_rev = qrd_gamma1(rc1_rev, cstar) * mass_ratio_factor(gamma_rev) * hill_factor  # LS12 Equation (52)
-    QR_rev = 0.5 * mu_rev * Vimp**2 / mtot_rev
-    return min(universal_law(QR_rev, Qstar_rev, mtot_rev), Mp)
+
+def accretion_efficiency_e20(Mtarg, gamma, theta, vratio):
+    """
+    E20 accretion efficiencies (xi_L, xi_S) of the largest and second-largest remnants. theta is the impact angle in
+    degrees (0 is head on) and vratio the impact speed over the mutual escape speed. Inputs are clamped to the training
+    range, and the result is limited so that mass is conserved, as in collresolve.
+    """
+    x = np.array([np.log10(Mtarg / MEARTH_E20), gamma, theta, vratio])
+    x = np.clip(x, E20_BI, E20_BI + 2.0 / E20_AI)
+    v = (x - E20_BI) * E20_AI - 1.0
+    v = np.tanh(v @ E20_A1 + E20_B1)
+    v = np.tanh(v @ E20_A2 + E20_B2)
+    xi_L, xi_S = (v @ E20_A3 + E20_B4) / E20_AO + E20_BO
+    if xi_L > 1.0:
+        xi_L, xi_S = 1.0, -1.0
+    elif xi_L + xi_S > 0.0:
+        xi_S = -xi_L
+    return xi_L, max(xi_S, -1.0)
 
 
 # HG20 Table 1
@@ -261,17 +458,14 @@ def hg20(Mtarg, Mp, Rtarg, r_targ, r_proj, v_targ, v_proj, min_mfrag=0.0):
     }
 
 
-def regime(mass, radius, rb, vb, Ip=None, Ltot=None, Mcb=1.98840987e30, min_mfrag=0.0, max_rot=MAX_ROT_SI):
+def regime(mass, radius, rb, vb, Ip=None, Lrot=None, Mcb=1.98840987e30, min_mfrag=0.0, max_rot=MAX_ROT_SI):
     """The full Swiftest regime decision (the Python twin of ``swiftest.core.collision_regime``)."""
     mass = np.asarray(mass, float)
     radius = np.asarray(radius, float)
     rb = np.asarray(rb, float)
     vb = np.asarray(vb, float)
     Ip = np.full((2, 3), 0.4) if Ip is None else np.asarray(Ip, float)
-    if Ltot is None:
-        rcom = (mass[:, None] * rb).sum(0) / mass.sum()
-        vcom = (mass[:, None] * vb).sum(0) / mass.sum()
-        Ltot = (mass[:, None] * np.cross(rb - rcom, vb - vcom)).sum(0)
+    Lrot = np.zeros((2, 3)) if Lrot is None else np.asarray(Lrot, float)
     jt, jp = (0, 1) if mass[0] >= mass[1] else (1, 0)
     density = mass / (4.0 / 3.0 * np.pi * radius**3)
     Mtot = mass.sum()
@@ -295,11 +489,24 @@ def regime(mass, radius, rb, vb, Ip=None, Ltot=None, Mcb=1.98840987e30, min_mfra
     if out["regime"] == MERGE:
         radius_merge = np.cbrt((radius**3).sum())
         Ip_merge = (mass[:, None] * Ip).sum(0) / Mtot
-        rot = np.degrees(np.asarray(Ltot, float)) / (Ip_merge[2] * Mtot * radius_merge**2)
+        mu = mass[0] * mass[1] / Mtot
+        rrel, vrel = rb[1] - rb[0], vb[1] - vb[0]
+        Ltot = mu * np.cross(rrel, vrel) + Lrot.sum(0)
+        I_merge = Ip_merge[2] * Mtot * radius_merge**2
+        rot = np.degrees(Ltot) / I_merge
         if np.linalg.norm(rot) > max_rot:
             out["regime"] = HIT_AND_RUN
             out["Mlr"], out["Mslr"] = mass[jt], mass[jp]
+            out["Qloss"] = 0.0
         else:
             out["Mlr"], out["Mslr"] = Mtot, 0.0
+            # Energy lost in a perfect merger: relative kinetic energy, mutual potential, self-binding energy of uniform
+            # spheres, and spin energy, before minus after
+            E_spin = sum(Lrot[j] @ Lrot[j] / (2.0 * Ip[j, 2] * mass[j] * radius[j] ** 2) for j in range(2))
+            E_before = (
+                0.5 * mu * vrel @ vrel - G * mass[0] * mass[1] / np.linalg.norm(rrel) - 0.6 * G * (mass**2 / radius).sum() + E_spin
+            )
+            E_after = -0.6 * G * Mtot**2 / radius_merge + Ltot @ Ltot / (2.0 * I_merge)
+            out["Qloss"] = E_before - E_after
     out["mass_dist"] = np.array([out["Mlr"], out["Mslr"], max(Mtot - out["Mlr"] - out["Mslr"], 0.0)])
     return out

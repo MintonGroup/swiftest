@@ -27,7 +27,7 @@ contains
       ! Internals
       real(DP), dimension(2) :: mass_si, radius_si
       real(DP), dimension(NDIM,2) :: rb_si, vb_si
-      real(DP), dimension(NDIM) :: Ltot_si
+      real(DP), dimension(NDIM,2) :: Lrot_si
       real(DP), dimension(NMASS_DIST) :: mass_dist_si
       real(DP) :: Mcb_si, min_mfrag_si, max_rot_si, Qloss_si
       logical :: lbelow_min
@@ -49,13 +49,12 @@ contains
             radius_si(:)   = impactors%radius(1:2) * param%DU2M 
             rb_si(:,:)     = impactors%rb(:,1:2) * param%DU2M
             vb_si(:,:)     = impactors%vb(:,1:2) * param%DU2M / param%TU2S
-            Ltot_si(:)     = sum(impactors%L_orbit(:,1:2) + impactors%L_rot(:,1:2), dim=2) &
-                             * param%MU2KG * param%DU2M**2 / param%TU2S
+            Lrot_si(:,:)   = impactors%L_rot(:,1:2) * param%MU2KG * param%DU2M**2 / param%TU2S
             Mcb_si         = nbody_system%cb%mass * param%MU2KG           
             min_mfrag_si   = (param%min_GMfrag / param%GU) * param%MU2KG 
             max_rot_si     = self%max_rot / param%TU2S
 
-            call collision_regime_SI(mass_si, radius_si, impactors%Ip(:,1:2), rb_si, vb_si, Ltot_si, Mcb_si, &
+            call collision_regime_SI(mass_si, radius_si, impactors%Ip(:,1:2), rb_si, vb_si, Lrot_si, Mcb_si, &
                                      min_mfrag_si, max_rot_si, impactors%regime, mass_dist_si, Qloss_si, lbelow_min)
             if (lbelow_min) call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
                                  "Fragments would have mass below the minimum. Converting this collision into a merger.")
@@ -74,7 +73,7 @@ contains
    end subroutine collision_regime_collider
 
 
-   module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Ltot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
+   module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
                                          lbelow_min)
       !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, Kaustub P. Anand, and David A. Minton 
       !!
@@ -94,8 +93,8 @@ contains
          !! Barycentric positions of the two impactors (m)
       real(DP), dimension(:,:), intent(in)  :: vb        
          !! Barycentric velocities of the two impactors (m/s)
-      real(DP), dimension(:),   intent(in)  :: Ltot      
-         !! Total angular momentum of the pair (orbit about their center of mass plus spin) (kg m**2 rad/s)
+      real(DP), dimension(:,:), intent(in)  :: Lrot      
+         !! Spin angular momenta of the two impactors (kg m**2 rad/s)
       real(DP),                 intent(in)  :: Mcb       
          !! Mass of the central body (kg)
       real(DP),                 intent(in)  :: min_mfrag 
@@ -112,9 +111,10 @@ contains
          !! True if one of the impactors is below the minimum fragment mass, which forces a merger
       ! Internals
       integer(I4B) :: jtarg, jproj
-      real(DP) :: mtot, mlr, mslr, mslr_hr, Qloss_frag, Qmerge, radius_merge
+      integer(I4B) :: j
+      real(DP) :: mtot, mlr, mslr, mslr_hr, Qloss_frag, Qmerge, radius_merge, mu, E_before, E_after
       real(DP), dimension(2) :: density
-      real(DP), dimension(NDIM) :: Ip_merge, rot
+      real(DP), dimension(NDIM) :: Ip_merge, rot, rrel, vrel, Ltot
 
       if (mass(1) >= mass(2)) then
          jtarg = 1
@@ -130,20 +130,36 @@ contains
       if (mass(jtarg) / mass(jproj) > 500.0_DP) then
          ! Cratering collisions. Mass ratio (proj:target) <~ 1:500 
          call collision_regime_HG20_SI(mass(jtarg), mass(jproj), radius(jtarg), rb(:,jtarg), rb(:,jproj), vb(:,jtarg), &
-                                       vb(:,jproj), min_mfrag, regime, mlr, mslr, Qloss_frag, Qmerge)
+                                       vb(:,jproj), min_mfrag, regime, mlr, mslr, Qloss_frag)
       else 
          ! Large planetary collisions. Mass ratio (proj:target) >= 1:500
          call collision_regime_LS12_SI(Mcb, mass(jtarg), mass(jproj), radius(jtarg), radius(jproj), rb(:,jtarg), rb(:,jproj), &
                                        vb(:,jtarg), vb(:,jproj), density(jtarg), density(jproj), min_mfrag, regime, mlr, mslr, &
-                                       mslr_hr, Qloss_frag, Qmerge)
+                                       mslr_hr, Qloss_frag)
       end if
 
       ! If this is came back as a merger, check to make sure that the rotation of the merged body doesn't exceed the rotation 
       ! barrier
       if (regime == COLLRESOLVE_REGIME_MERGE) then
+         rrel(:) = rb(:,2) - rb(:,1)
+         vrel(:) = vb(:,2) - vb(:,1)
+         mu = mass(1) * mass(2) / mtot
+         Ltot(:) = mu * (rrel(:) .cross. vrel(:)) + Lrot(:,1) + Lrot(:,2)
          radius_merge = (sum(radius(1:2)**3))**THIRD
          Ip_merge(:) = (mass(1) * Ip(:,1) + mass(2) * Ip(:,2)) / mtot
          rot(:) = Ltot(:) * RAD2DEG / (Ip_merge(3) * mtot * radius_merge**2)
+
+         ! Energy lost in a perfect merger: the kinetic energy of the relative motion, the mutual potential energy, the 
+         ! self-gravitational binding energy of uniform spheres, and the spin energy, before and after the merger.
+         E_before = 0.5_DP * mu * dot_product(vrel, vrel) - GC * mass(1) * mass(2) / norm2(rrel) &
+                  - 3 * GC * sum(mass(1:2)**2 / radius(1:2)) / 5
+         do j = 1, 2
+            if (Ip(3,j) > 0.0_DP) E_before = E_before + dot_product(Lrot(:,j), Lrot(:,j)) &
+                                                                    / (2 * Ip(3,j) * mass(j) * radius(j)**2)
+         end do
+         E_after = - 3 * GC * mtot**2 / (5 * radius_merge) + dot_product(Ltot, Ltot) / (2 * Ip_merge(3) * mtot * radius_merge**2)
+         Qmerge = E_before - E_after
+
          if (.mag.rot(:) > max_rot) then ! The merged body would rotate too fast, so reclassify this as a hit and run
             mlr = mass(jtarg)
             mslr = mass(jproj)
@@ -167,7 +183,7 @@ contains
 
    subroutine collision_regime_HG20_SI(M_tar, M_imp, rad_tar, & 
                                           rh_tar, rh_imp, vb_tar, vb_imp, &
-                                          min_mfrag, regime, Mlr, Mslr, Qloss, Qmerge)
+                                          min_mfrag, regime, Mlr, Mslr, Qloss)
       !! Author: Kaustub P. Anand, David A. Minton
       !!
       !! Determine the collisional regime of two colliding bodies when projectile mass is very small compared to target mass
@@ -189,8 +205,6 @@ contains
          !! Largest and second-largest remnant defined for various regimes
       real(DP), intent(out)          :: Qloss
          !! The energy lost in the collision if it was a fragmentation event
-      real(DP), intent(out)          :: Qmerge 
-         !! The energy lost in the collision if it was a perfect merger
       integer(I4B), intent(out) :: regime
          !! The collisional regime
 
@@ -244,7 +258,7 @@ contains
 
       ! Internals
       real(DP) :: M_tot, M_esc_tar_HG20, M_esc_tar_HH11, M_esc_tar, M_esc_imp, M_acc_imp, M_esc_total, M_tmp
-      real(DP) :: Rc1, c_star, ke, pe, U_binding
+      real(DP) :: Rc1, c_star, U_binding
       real(DP) :: V_imp, V_esc
       real(DP) :: theta_rad, theta
       real(DP) :: C_HH11, C_HG20_tar, C_HG20_imp, mu_HG20_tar, mu_HG20_imp
@@ -260,8 +274,6 @@ contains
 
       ! Specific binding energy
       U_binding = (3 * GC * M_tot) / (5 * Rc1) ! LS12 eq. 27
-      ke = 0.5_DP * V_imp**2
-      pe = - GC * M_tar * M_imp / (M_tot * norm2(rh_imp - rh_tar))
 
       ! Calculate target body ejecta mass that escapes from the target body 
 
@@ -324,7 +336,6 @@ contains
       end if
       
       Qloss = (c_star - 1.0_DP) * U_binding * M_tot ! Convert specific energy loss to total energy loss in the system
-      Qmerge = (ke + pe + U_binding) * M_tot ! The  energy lost if this were a perfect merger
 
       return
       
@@ -392,12 +403,15 @@ contains
 
 
    subroutine collision_regime_LS12_SI(Mcb, m1, m2, rad1, rad2, rh1, rh2, vb1, vb2, den1, den2, min_mfrag, &
-                                                regime, Mlr, Mslr, Mslr_hitandrun, Qloss, Qmerge)
+                                                regime, Mlr, Mslr, Mslr_hitandrun, Qloss)
       !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Determine the collisional regime of two colliding bodies. 
       !! Current version requires all values to be converted to SI units prior to calling the function
       !!       References:
+      !!       Emsenhuber, A., Cambioni, S., Asphaug, E., Gabriel, T.S.J., Schwartz, S.R., Furfaro, R., 2020. Realistic 
+      !!          On-the-fly Outcomes of Planetary Collisions. II. Bringing Machine Learning to N-body Simulations. ApJ 891, 6.
+      !!          https://doi.org/10.3847/1538-4357/ab6de5
       !!       Kokubo, E., Genda, H., 2010. Formation of Terrestrial Planets from Protoplanets Under a Realistic Accretion 
       !!          Condition. ApJL 714, L21. https://doi.org/10.1088/2041-8205/714/1/L21
       !!       Leinhardt, Z.M., Stewart, S.T., 2012. Collisions between Gravity-dominated Bodies. I. Outcome Regimes and Scaling 
@@ -418,8 +432,6 @@ contains
          !! Largest and second-largest remnant defined for various regimes
       real(DP), intent(out)          :: Qloss  
          !! The energy lost in the collision if it was a fragmentation event
-      real(DP), intent(out)          :: Qmerge 
-         !! The energy lost in the collision if it was a perfect merger
       ! Constants
       integer(I4B), parameter :: N1 = 1 
          !! number of objects with mass equal to the largest remnant from LS12
@@ -446,10 +458,11 @@ contains
       real(DP), parameter   :: SUPERCAT_QRATIO = 1.8_DP 
          !! See Section 4.1 of LS12
       ! Internals
-      real(DP)           :: a1, alpha, b, bcrit, c_star, egy, zeta, l, mu, theta, ke, pe
+      real(DP)           :: a1, alpha, b, bcrit, c_star, egy, zeta, l, mu, theta
       real(DP), dimension(NDIM) :: rcom, vcom
       real(DP)           :: Qr, Qrd_pstar, Qr_erosion, Qr_supercat
-      real(DP)           :: Vhr, Verosion, Vescp, Vhill, Vimp, Vsupercat
+      real(DP), dimension(2) :: xi
+      real(DP)           :: Vhr, Verosion, Vesc_mutual, Vesc_merge, Vhill, Vimp, Vsupercat, Mprime, Rprime
       real(DP)           :: Mtot, Mtmp
       real(DP)           :: Rc1, rhill 
       real(DP)           :: Mresidual
@@ -476,22 +489,27 @@ contains
       Rc1 = (3 * Mtot / (4 * PI * DENSITY1))**THIRD ! Stewart and Leinhardt (2009) 
       c_star = calc_c_star(Rc1)
 
-      !calculate Vescp
-      Vescp = sqrt(2 * GC * Mtot / Rc1) ! Steward and Leinhardt (2012) e.g. Fig. 7 caption.
+      ! Mutual surface escape velocity (Kokubo & Genda 2010; Rufu & Aharonson 2019)
+      Vesc_mutual = sqrt(2 * GC * Mtot / (rad1 + rad2))
 
-      !calculate rhill
-      rhill = a1 * (m1 / (3 *(Mcb + m1)))**(1.0_DP/3.0_DP)
+      ! Merging threshold: the escape velocity from the target plus the interacting mass of the projectile (LS12 eq. 53). The 
+      ! radius is that of a sphere with the combined volume, which allows the two bodies to have different densities.
+      Mprime = m1 + alpha * m2
+      Rprime = (3 * (m1 / den1 + alpha * m2 / den2) / (4 * PI))**THIRD
+      Vesc_merge = sqrt(2 * GC * Mprime / Rprime)
 
-      !calculate Vhill
+      ! Escape velocity from the mutual Hill sphere (Rufu & Aharonson 2019 eq. 1, with sin**2(zeta) averaged to 1/2). It equals 
+      ! the mutual escape velocity far from the central body.
+      rhill = a1 * (Mtot / (3 * (Mcb + Mtot)))**THIRD
       if ((rad2 + rad1) < rhill) then 
-         Vhill = sqrt(2 * GC * m1 * ((rhill**2 - rhill * (rad1 + rad2)) / &
+         Vhill = sqrt(2 * GC * Mtot * ((rhill**2 - rhill * (rad1 + rad2)) / &
          (rhill**2 - 0.5_DP * (rad1 + rad2)**2)) / (rad1 + rad2))
       else
-         Vhill = Vescp
+         Vhill = Vesc_mutual
       end if 
 
       !calculate Qr_pstar
-      Qrd_pstar = calc_Qrd_pstar(m1, m2, alpha, c_star) * (Vhill / Vescp)**CRUFU !Rufu and Aharaonson eq (3)
+      Qrd_pstar = calc_Qrd_pstar(m1, m2, alpha, c_star) * (Vhill / Vesc_mutual)**CRUFU !Rufu and Aharaonson eq (3)
 
       !calculate Verosion
       Qr_erosion = 2 * (1.0_DP - m1 / Mtot) * Qrd_pstar
@@ -506,17 +524,15 @@ contains
       !calculate Vhr
       zeta = (m1 - m2) / Mtot
       theta = 1.0_DP - b
-      Vhr = Vescp * (C1 * zeta**2 * theta**(2.5_DP) + C2 * zeta**2 + C3 * theta**(2.5_DP) + C4) ! Kokubo & Genda (2010) eq. (3)
+      Vhr = Vesc_mutual * (C1 * zeta**2 * theta**(2.5_DP) + C2 * zeta**2 + C3 * theta**(2.5_DP) + C4) ! KG10 eq. (3)
       bcrit = rad1 / (rad1 + rad2)
       ! Specific binding energy
       U_binding = (3 * GC * Mtot) / (5 * Rc1) ! LS12 eq. 27
-      ke = 0.5_DP * Vimp**2
-      pe = - GC * m1 * m2 / (Mtot * norm2(rh2 - rh1))
 
       if ((m1 < min_mfrag).or.(m2 < min_mfrag)) then 
          regime = COLLRESOLVE_REGIME_MERGE !perfect merging regime
       else 
-         if( Vimp < Vescp) then
+         if( Vimp < Vesc_merge) then
             regime = COLLRESOLVE_REGIME_MERGE !perfect merging regime
          else if (Vimp < Verosion) then 
             if (b < bcrit) then
@@ -538,14 +554,18 @@ contains
       if (regime == COLLRESOLVE_REGIME_SUPERCATASTROPHIC) then
          Mlr  = max(Mtot * 0.1_DP * (Qr / (Qrd_pstar * SUPERCAT_QRATIO))**(ETA), min_mfrag)   !LS12 eq (44)
       else if (regime == COLLRESOLVE_REGIME_HIT_AND_RUN) then
-         Mlr = m1
+         ! Hit and run: the target and the runner keep a fraction of the projectile given by the accretion efficiencies of 
+         ! Emsenhuber et al. (2020). Material that is not part of either goes into debris.
+         xi(:) = calc_accretion_efficiency_E20(m1, m2 / m1, asin(min(b, 1.0_DP)) * RAD2DEG, Vimp / Vesc_mutual)
+         Mlr = m1 + xi(1) * m2
+         Mslr_hitandrun = max(m2 * (1.0_DP + xi(2)), min_mfrag)
       else 
          Mlr = max((1.0_DP - Qr / Qrd_pstar / 2.0_DP) * Mtot, min_mfrag) ! [kg] # LS12 eq (5)
       end if
-      Mslr_hitandrun = max(calc_Qrd_rev(m2, rad1, rad2, den1, den2, l, Vimp, c_star), min_mfrag)
       if (regime == COLLRESOLVE_REGIME_HIT_AND_RUN ) then
          Mslr = Mslr_hitandrun
       else
+         Mslr_hitandrun = 0.0_DP
          Mslr = max(Mtot * (3.0_DP - BETA) * (1.0_DP - N1 * Mlr / Mtot) / (N2 * BETA), min_mfrag)  !LS12 eq (37)
       end if
 
@@ -561,7 +581,6 @@ contains
       end if
 
       Qloss = (c_star - 1.0_DP) * U_binding * Mtot ! Convert specific energy loss to total energy loss in the system
-      Qmerge = (ke + pe + U_binding) * Mtot ! The  energy lost if this were a perfect merger
          
       return 
 
@@ -597,64 +616,140 @@ contains
             return
          end function calc_Qrd_pstar
 
-         function calc_Qrd_rev(Mp, Rtarg, Rp, den_targ, den_proj, l, Vimp, c_star) result(Mslr)
-            !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
+         function calc_accretion_efficiency_E20(Mtarg, gamma, theta, vratio) result(xi)
+            !! author: David A. Minton
             !!
-            !! Calculates the mass of the projectile's largest remnant after a hit and run from the reverse impact of the 
-            !! interacting part of the target onto the projectile (LS12 Section 4.2). Following Mustill et al. (2018), the radius 
-            !! of the combined reverse-impact mass is computed from the real densities of the two bodies.
+            !! Accretion efficiencies of the largest and second-largest remnants of a giant impact, predicted by the neural network
+            !! of Emsenhuber et al. (2020), which was trained on the SPH simulations of Cambioni et al. (2019). The weights are 
+            !! taken from the collresolve library (Emsenhuber & Cambioni 2019, https://github.com/aemsenhuber/collresolve), 
+            !! Copyright (c) 2019 Arizona Board of Regents, licensed under the Apache License, Version 2.0.
+            !!
+            !! The network was trained on targets of 0.01 to 1 Earth mass, projectile to target mass ratios of 0.1 to 0.7, impact 
+            !! angles of 0 to 90 degrees, and impact speeds of 1 to 4 times the mutual escape speed. Inputs outside these ranges 
+            !! are clamped to them. For the target mass, this assumes that outcomes in the gravity regime depend on the impact 
+            !! speed only through its ratio to the escape speed.
             !! 
+            !! The accretion efficiencies are xi_L = (M_L - M_T) / M_P and xi_S = M_S / M_P - 1 (Emsenhuber et al. 2020, eqs. 1 and 
+            !! 4). They are limited so that mass is conserved and the debris mass is not negative.
+            !!
+            !! References:
+            !!    Emsenhuber, A., Cambioni, S., Asphaug, E., Gabriel, T.S.J., Schwartz, S.R., Furfaro, R., 2020. Realistic 
+            !!       On-the-fly Outcomes of Planetary Collisions. II. Bringing Machine Learning to N-body Simulations. ApJ 891, 6.
+            !!       https://doi.org/10.3847/1538-4357/ab6de5
             implicit none
             ! Arguments
-            real(DP),intent(in) :: Mp       !! Mass of the projectile (kg)
-            real(DP),intent(in) :: Rtarg    !! Radius of the target (m)
-            real(DP),intent(in) :: Rp       !! Radius of the projectile (m)
-            real(DP),intent(in) :: den_targ !! Density of the target (kg/m**3)
-            real(DP),intent(in) :: den_proj !! Density of the projectile (kg/m**3)
-            real(DP),intent(in) :: l        !! Projectile length that overlaps the target (m) (LS12 Fig. 2)
-            real(DP),intent(in) :: Vimp     !! Impact velocity (m/s)
-            real(DP),intent(in) :: c_star   !! LS12 c* material parameter
+            real(DP), intent(in) :: Mtarg  
+               !! Mass of the target (kg)
+            real(DP), intent(in) :: gamma  
+               !! Projectile to target mass ratio
+            real(DP), intent(in) :: theta  
+               !! Impact angle (degrees, 0 is head on)
+            real(DP), intent(in) :: vratio 
+               !! Impact speed in units of the mutual escape speed
             ! Result
-            real(DP) :: Mslr
+            real(DP), dimension(2) :: xi   
+               !! Accretion efficiencies of the largest and second-largest remnants
             ! Internals
-            real(DP) :: phi, aint, lint, Mint, mtot_rev, mu_rev, gamma_rev, Rc1, Qrd_star, Qrd_pstar_rev, Qr_rev
+            real(DP), parameter :: MEARTH = 3.986004e14_DP / 6.67408e-11_DP 
+               !! Earth mass used by collresolve (kg)
+            real(DP), dimension(4), parameter :: BI = [ &
+               -2.0_DP, 0.1_DP, 0.1_DP, &
+               1.0_DP]
+            real(DP), dimension(4), parameter :: AI = [ &
+               1.0_DP, 3.33333333333333_DP, 0.0223713646532438_DP, &
+               0.666666666666667_DP]
+            real(DP), dimension(10), parameter :: B1 = [ &
+               2.6073917552308483_DP, -1.0543123438098263_DP, 0.96084184343995738_DP, &
+               0.69887250663650113_DP, -0.98100464756141359_DP, -0.906472183922059_DP, &
+               -1.1101160800828256_DP, 2.8254372986637817_DP, -2.9400814516311091_DP, &
+               1.9583962053001855_DP]
+            real(DP), dimension(7), parameter :: B2 = [ &
+               1.9419204301505677_DP, -2.3602001842178129_DP, 0.063446988508151655_DP, &
+               1.0048637842885846_DP, -0.55849965456441653_DP, 1.5882132856273441_DP, &
+               2.4891174723212859_DP]
+            real(DP), dimension(2), parameter :: B4 = [ &
+               0.5941676668573361_DP, -0.9515431408306219_DP]
+            real(DP), dimension(2), parameter :: AO = [ &
+               0.404858299595142_DP, 2.0_DP]
+            real(DP), dimension(2), parameter :: BO = [ &
+               -3.94_DP, -1.0_DP]
+            real(DP), dimension(10,4), parameter :: A1 = reshape([ &
+               -0.99259839053989929_DP, 0.449187477909109_DP, 0.075714686288260766_DP, &
+               -0.020452590896203708_DP, -0.58210516295726789_DP, -0.013375250174277573_DP, &
+               -0.48230946052460555_DP, 0.16155327325554553_DP, 0.10059744565500377_DP, &
+               0.13487202760093472_DP, -0.54850611624671042_DP, -1.734400064893842_DP, &
+               0.12915537201987323_DP, 0.51316347585462074_DP, -1.8203395764481449_DP, &
+               -1.3335444899051745_DP, -1.3867410094961816_DP, -0.052339441637571961_DP, &
+               0.036215339838831268_DP, 1.207085191429994_DP, -0.74716820627104474_DP, &
+               1.2785409210221961_DP, 1.2652684857190708_DP, 2.3907390150920693_DP, &
+               -0.027941098981490296_DP, 1.1616118117854528_DP, 1.1396670154660771_DP, &
+               1.4257102657167255_DP, 0.87383172088677019_DP, 1.3677821392485054_DP, &
+               -1.4700873121241802_DP, -0.31715783969951872_DP, 2.3291763959280321_DP, &
+               -0.69301858150785567_DP, 0.927299850211842_DP, 1.6777369443192311_DP, &
+               1.0506189979021969_DP, 3.18380459684492_DP, -2.329702148199758_DP, &
+               -0.75080966510173219_DP], [10,4])
+            real(DP), dimension(7,10), parameter :: A2 = reshape([ &
+               -0.87990456358613534_DP, 0.335543031246743_DP, 0.3581652750145079_DP, &
+               0.58460887529764316_DP, -0.45423132008533629_DP, 0.64895072596147585_DP, &
+               -0.021596476946219717_DP, 0.22475402459940549_DP, -0.17485625690465434_DP, &
+               -0.67256888021927785_DP, -0.11002848850414457_DP, 0.14385499031001098_DP, &
+               0.013825160492508339_DP, 0.39563080034309944_DP, 2.1447041514117435_DP, &
+               1.0671671005511982_DP, -0.68997027346305106_DP, -0.27342197218341729_DP, &
+               1.1158837017809888_DP, 1.4084051655938017_DP, -0.61034530498228023_DP, &
+               0.56030858631123337_DP, 2.0206686741989626_DP, 1.0360206955111424_DP, &
+               -1.3364754692561343_DP, 0.91162901010430253_DP, 0.7376073950802593_DP, &
+               0.67893901758448283_DP, 0.74389027973146282_DP, 0.048848059692643719_DP, &
+               -0.626257013955689_DP, 0.84295465866421748_DP, -0.11000121156688385_DP, &
+               0.61945691827036709_DP, 0.562156280988821_DP, 1.3382486343175444_DP, &
+               -0.20922932495558832_DP, 0.38144254432319952_DP, -0.52674278682366749_DP, &
+               0.2243971147692253_DP, 0.016630541015777888_DP, -0.24014117875728225_DP, &
+               -1.0718243092718496_DP, 0.24617839735881439_DP, 0.24867754258386898_DP, &
+               -0.81352902234736746_DP, 0.17254616035570938_DP, -0.020410456814524996_DP, &
+               0.068276600591814229_DP, -0.72208026395591307_DP, 2.4518440419430951_DP, &
+               -0.65330625662048869_DP, -0.58097734345701046_DP, 0.78955639574419723_DP, &
+               -0.824353140870295_DP, -0.33162033495057408_DP, -2.8858350457936264_DP, &
+               -1.7494915582502779_DP, -0.79025917768403275_DP, -0.18106778121125583_DP, &
+               -1.7844260497243247_DP, -0.47059907849077875_DP, 0.1609032536893332_DP, &
+               0.46928043044999546_DP, -0.60635394949707533_DP, -0.20210050646504393_DP, &
+               -0.7942878116668044_DP, -0.48335886235441328_DP, 0.087153327942112557_DP, &
+               0.74539974921278862_DP], [7,10])
+            real(DP), dimension(2,7), parameter :: A3 = reshape([ &
+               -0.34035179476411376_DP, 2.0954445444771603_DP, -0.29216640695761847_DP, &
+               1.3584206111291943_DP, 0.030079636529542306_DP, 0.36228562742969384_DP, &
+               -1.731732654101318e-5_DP, -0.60968713698202848_DP, 0.12300830290120388_DP, &
+               -0.97034128143693188_DP, 0.31073727469560125_DP, -0.90262887636934974_DP, &
+               1.2083519248324135_DP, 0.55989998922383477_DP], [2,7])
+            real(DP), dimension(4) :: x
+            real(DP), dimension(10) :: h1
+            real(DP), dimension(7) :: h2
+            real(DP), dimension(2) :: y
 
-            ! Interacting mass of the target: the projectile cross section times the chord through the target at l/2 
-            ! (LS12 eqs. 46-48)
-            if (l < 2 * Rp) then
-               phi = 2 * acos((l - Rp) / Rp)
-               aint = Rp**2 * (PI - (phi - sin(phi)) / 2.0_DP)
-            else
-               aint = PI * Rp**2
+            ! Clamp the predictors to the range spanned by the training data
+            x(1) = log10(Mtarg / MEARTH)
+            x(2) = gamma
+            x(3) = theta
+            x(4) = vratio
+            x(:) = max(BI(:), min(x(:), BI(:) + 2.0_DP / AI(:)))
+
+            ! Map the inputs onto [-1, 1], apply two hidden layers with a symmetric sigmoid transfer function, then map the 
+            ! outputs back to physical units
+            x(:) = (x(:) - BI(:)) * AI(:) - 1.0_DP
+            h1(:) = tanh(matmul(A1, x) + B1)
+            h2(:) = tanh(matmul(A2, h1) + B2)
+            y(:) = matmul(A3, h2)
+            xi(:) = (y(:) + B4(:)) / AO(:) + BO(:)
+
+            ! Mass conservation (see collresolve_resolve_c2019)
+            if (xi(1) > 1.0_DP) then
+               xi(1) = 1.0_DP
+               xi(2) = -1.0_DP
+            else if (xi(1) + xi(2) > 0.0_DP) then
+               xi(2) = -xi(1)
             end if
-            lint = 2 * sqrt(max(Rtarg**2 - (Rtarg - l / 2.0_DP)**2, 0.0_DP))
-            Mint = den_targ * aint * lint
-
-            mtot_rev = Mint + Mp
-            if (Mint <= 0.0_DP) then
-               Mslr = Mp
-               return
-            end if
-            mu_rev = (Mint * Mp) / mtot_rev ! LS12 eq. 49
-            gamma_rev = Mint / Mp ! LS12 eq. 50
-            Rc1 = (3 * (Mint / den_targ + Mp / den_proj) / (4 * PI))**THIRD ! Mustill et al. (2018)
-            Qr_rev = mu_rev * (Vimp**2) / (2 * mtot_rev)
-            ! LS12 eqs. 28 and 52, with the Rufu and Aharonson (2019) correction
-            Qrd_star = c_star * 4 * PI * DENSITY1 * GC * Rc1**2 / 5.0_DP
-            Qrd_star = Qrd_star * (((gamma_rev + 1.0_DP)**2) / (4 * gamma_rev)) ** (2.0_DP / (3 * MU_BAR) - 1.0_DP) 
-            Qrd_pstar_rev = Qrd_star * (Vhill / Vescp)**CRUFU 
-
-            ! Largest remnant of the reverse impact from the universal law (LS12 eqs. 5 and 44)
-            if (Qr_rev < SUPERCAT_QRATIO * Qrd_pstar_rev) then 
-               Mslr = (1.0_DP - Qr_rev / Qrd_pstar_rev / 2.0_DP) * mtot_rev 
-            else 
-               Mslr = mtot_rev * 0.1_DP * (Qr_rev / (Qrd_pstar_rev * SUPERCAT_QRATIO))**ETA
-            end if 
-
-            Mslr = min(Mslr, Mp) ! The projectile cannot gain mass
+            xi(2) = max(xi(2), -1.0_DP)
 
             return
-         end function calc_Qrd_rev
+         end function calc_accretion_efficiency_E20
 
          function calc_b(proj_pos, proj_vel, targ_pos, targ_vel) result(sintheta)
             !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton

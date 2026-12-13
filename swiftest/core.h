@@ -6,7 +6,7 @@ extern void bindings_coord_b2h(int nbody, const double *rbcb, const double *vbcb
 extern void bindings_drift_kepler(int nbody, const double *mu, double *rx, double *ry, double *rz, double *vx, double *vy, double *vz, double dt, int *iflag);
 double bindings_laplace_coefficient(double alpha, double s, int j, int n);
 void bindings_collision_regime(const double *mass, const double *radius, const double *Ip, const double *rb,
-    const double *vb, const double *Ltot, double Mcb, double min_mfrag, double max_rot, int *regime, double *mass_dist,
+    const double *vb, const double *Lrot, double Mcb, double min_mfrag, double max_rot, int *regime, double *mass_dist,
     double *Qloss, int *lbelow_min);
 int bindings_arrow_io_selftest(const char *dirpath, int mode);
 void swiftest_arrow_last_error(char *out_buf, int buf_len);

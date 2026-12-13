@@ -53,7 +53,7 @@ cdef extern from "core.h":
     double bindings_laplace_coefficient(double alpha, double s, int j, int n) nogil
     void bindings_collision_regime(
         const double *mass, const double *radius, const double *Ip, const double *rb, const double *vb,
-        const double *Ltot, double Mcb, double min_mfrag, double max_rot,
+        const double *Lrot, double Mcb, double min_mfrag, double max_rot,
         int *regime, double *mass_dist, double *Qloss, int *lbelow_min,
     ) nogil
     int bindings_arrow_io_selftest(const char *dirpath, int mode) nogil
@@ -584,7 +584,7 @@ COLLISION_REGIME_NAMES = {
 }
 
 
-def collision_regime(mass, radius, rb, vb, Ip=None, Ltot=None, double Mcb=1.98840987e30, double min_mfrag=0.0,
+def collision_regime(mass, radius, rb, vb, Ip=None, Lrot=None, double Mcb=1.98840987e30, double min_mfrag=0.0,
                      double max_rot=7.108e-4 * 180.0 / np.pi):
     """
     Determines the outcome regime of a collision between two bodies using the same Fortran code that Swiftest uses during a
@@ -604,10 +604,9 @@ def collision_regime(mass, radius, rb, vb, Ip=None, Ltot=None, double Mcb=1.9884
         Barycentric velocity vectors of the two bodies (m/s).
     Ip : array_like, shape (2, 3), optional
         Principal moments of inertia, in units of mass * radius**2. Default 0.4 (uniform spheres).
-    Ltot : array_like, shape (3,), optional
-        Total angular momentum of the pair about its center of mass, orbit plus spin (kg m**2 rad/s). It is only used to
-        check whether a merged body would spin faster than ``max_rot``. Default: the orbital angular momentum of the pair,
-        computed from ``rb`` and ``vb`` (no spin).
+    Lrot : array_like, shape (2, 3), optional
+        Spin angular momenta of the two bodies (kg m**2 rad/s). Used for the spin of a merged body, which is checked
+        against ``max_rot``, and for the energy lost in a merger. Default: no spin.
     Mcb : float, optional
         Mass of the central body (kg). Default: one solar mass.
     min_mfrag : float, optional
@@ -630,24 +629,23 @@ def collision_regime(mass, radius, rb, vb, Ip=None, Ltot=None, double Mcb=1.9884
         Ip_arr = np.full((2, 3), 0.4)
     else:
         Ip_arr = np.ascontiguousarray(Ip, dtype=np.float64).reshape(2, 3)
-    if Ltot is None:
-        mass_arr = np.asarray(c_mass)
-        rcom = (mass_arr[:, None] * rb_arr).sum(axis=0) / mass_arr.sum()
-        vcom = (mass_arr[:, None] * vb_arr).sum(axis=0) / mass_arr.sum()
-        Ltot = (mass_arr[:, None] * np.cross(rb_arr - rcom, vb_arr - vcom)).sum(axis=0)
+    if Lrot is None:
+        Lrot_arr = np.zeros((2, 3))
+    else:
+        Lrot_arr = np.ascontiguousarray(Lrot, dtype=np.float64).reshape(2, 3)
     if c_mass.shape[0] != 2 or c_radius.shape[0] != 2:
         raise ValueError("mass and radius must each have two elements")
     # A C-ordered (2, 3) array has the same memory layout as a Fortran (3, 2) array
     cdef double[::1] c_Ip = Ip_arr.ravel()
     cdef double[::1] c_rb = rb_arr.ravel()
     cdef double[::1] c_vb = vb_arr.ravel()
-    cdef double[::1] c_Ltot = np.ascontiguousarray(Ltot, dtype=np.float64).ravel()
+    cdef double[::1] c_Lrot = Lrot_arr.ravel()
     cdef double[::1] c_mass_dist = np.zeros(3, dtype=np.float64)
     cdef int regime = 0
     cdef int lbelow_min = 0
     cdef double Qloss = 0.0
     with nogil:
-        bindings_collision_regime(&c_mass[0], &c_radius[0], &c_Ip[0], &c_rb[0], &c_vb[0], &c_Ltot[0], Mcb, min_mfrag,
+        bindings_collision_regime(&c_mass[0], &c_radius[0], &c_Ip[0], &c_rb[0], &c_vb[0], &c_Lrot[0], Mcb, min_mfrag,
                                   max_rot, &regime, &c_mass_dist[0], &Qloss, &lbelow_min)
     return {
         "regime": int(regime),

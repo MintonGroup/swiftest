@@ -62,7 +62,7 @@ CASES = list(itertools.product(MASSES, RATIOS, IMPACT_PARAMETERS, SPEEDS))
 
 def near_threshold(expected, rtol=1e-6):
     """True if the impact speed is so close to a regime boundary that round-off could flip the regime."""
-    keys = ("Vesc", "Verosion", "Vsupercat", "Vhr")
+    keys = ("Vmerge", "Verosion", "Vsupercat", "Vhr")
     return any(k in expected and abs(expected["Vimp"] / expected[k] - 1.0) < rtol for k in keys)
 
 
@@ -76,8 +76,7 @@ def test_regime_matches_reference(Mtarg, ratio, b, speed):
     got = core.collision_regime(**kw)
     assert got["regime"] == expected["regime"], (got["regime_name"], expected)
     np.testing.assert_allclose(got["mass_dist"], expected["mass_dist"], rtol=1e-8, atol=1e-12 * sum(kw["mass"]))
-    if got["regime"] in (ref.DISRUPTION, ref.SUPERCATASTROPHIC):
-        np.testing.assert_allclose(got["Qloss"], expected["Qloss"], rtol=1e-8)
+    np.testing.assert_allclose(got["Qloss"], expected["Qloss"], rtol=1e-8, atol=1e-12 * abs(expected["Qloss"]))
 
 
 @pytest.mark.parametrize("Mtarg,ratio,b,speed", CASES)
@@ -87,7 +86,7 @@ def test_regime_independent_of_body_order(Mtarg, ratio, b, speed):
     second = core.collision_regime(**geometry(Mtarg, ratio * Mtarg, b, speed, swap=True))
     assert first["regime"] == second["regime"]
     np.testing.assert_allclose(first["mass_dist"], second["mass_dist"], rtol=1e-12)
-    assert first["Qloss"] == pytest.approx(second["Qloss"], rel=1e-12)
+    assert first["Qloss"] == pytest.approx(second["Qloss"], rel=1e-9)  # Merger Qloss is a difference of large terms
 
 
 @pytest.mark.parametrize("Mtarg,ratio,b,speed", CASES)
@@ -102,9 +101,6 @@ def test_mass_distribution_is_consistent(Mtarg, ratio, b, speed):
     assert mlr + mslr + mrem == pytest.approx(mtot, rel=1e-12)
     if got["regime"] == ref.MERGE:
         assert mlr == pytest.approx(mtot, rel=1e-12)
-    if got["regime"] == ref.HIT_AND_RUN:
-        assert mlr == pytest.approx(max(kw["mass"]), rel=1e-12)
-        assert mslr <= min(kw["mass"]) * (1.0 + 1e-12)
 
 
 def test_regime_sequence_with_speed():
@@ -146,15 +142,94 @@ def test_below_minimum_fragment_mass_merges():
 
 def test_spin_barrier_turns_merger_into_hit_and_run():
     """A merger whose angular momentum would spin the merged body past max_rot becomes a hit and run."""
-    kw = geometry(1.0e21, 1.0e20, 0.5, 0.7)
+    kw = geometry(1.0e21, 1.0e20, 0.0, 0.7)  # Head on, so the pair has no orbital angular momentum
     assert core.collision_regime(**kw)["regime"] == ref.MERGE
     mtot = sum(kw["mass"])
     radius_merge = np.cbrt(sum(r**3 for r in kw["radius"]))
     Lcrit = 0.4 * mtot * radius_merge**2 * np.radians(ref.MAX_ROT_SI)
-    got = core.collision_regime(**kw, Ltot=[0.0, 0.0, 1.01 * Lcrit])
+    got = core.collision_regime(**kw, Lrot=[[0.0, 0.0, 1.01 * Lcrit], [0.0, 0.0, 0.0]])
     assert got["regime"] == ref.HIT_AND_RUN
     np.testing.assert_allclose(got["mass_dist"][:2], kw["mass"], rtol=1e-12)
-    assert core.collision_regime(**kw, Ltot=[0.0, 0.0, 0.99 * Lcrit])["regime"] == ref.MERGE
+    assert core.collision_regime(**kw, Lrot=[[0.0, 0.0, 0.99 * Lcrit], [0.0, 0.0, 0.0]])["regime"] == ref.MERGE
+
+
+def test_merging_threshold_is_ls12_eq53():
+    """
+    A grazing impact merges below the escape speed from a body made of the target and the interacting part of the
+    projectile (LS12 Equation 53), and is a hit and run just above it. At b = 0.95 that speed is above the KG10
+    graze-and-merge speed, so the threshold decides the outcome.
+    """
+    Mtarg, Mp, b = 1.0e21, 1.0e20, 0.95
+    Rt, Rp = radius_of(Mtarg), radius_of(Mp)
+    ell = (Rt + Rp) * (1.0 - b)
+    alpha = ell**2 * (3.0 * Rp - ell) / (4.0 * Rp**3)  # LS12 Equation (11)
+    vmerge = np.sqrt(2.0 * ref.G * (Mtarg + alpha * Mp) / np.cbrt(Rt**3 + alpha * Rp**3))
+    vesc_mutual = np.sqrt(2.0 * ref.G * (Mtarg + Mp) / (Rt + Rp))
+    expected = ref.regime(**geometry(Mtarg, Mp, b, vmerge / vesc_mutual))
+    assert expected["Vmerge"] == pytest.approx(vmerge, rel=1e-10)
+    assert expected["Vhr"] < vmerge < expected["Verosion"]
+    for factor, regime in [(0.999, ref.MERGE), (1.001, ref.HIT_AND_RUN)]:
+        assert core.collision_regime(**geometry(Mtarg, Mp, b, factor * vmerge / vesc_mutual))["regime"] == regime
+
+
+def test_merger_energy_loss():
+    """
+    The energy lost in a merger is the change in the kinetic energy of the relative motion, the mutual potential energy,
+    the self-gravitational binding energy and the spin energy. It must not depend on the bulk motion of the pair.
+    """
+    Mtarg, Mp = 1.0e21, 1.0e20
+    kw = geometry(Mtarg, Mp, 0.0, 0.7)
+    got = core.collision_regime(**kw)
+    assert got["regime"] == ref.MERGE
+    Rt, Rp = kw["radius"]
+    mu = Mtarg * Mp / (Mtarg + Mp)
+    vrel = np.linalg.norm(kw["vb"][1] - kw["vb"][0])
+    Rm = np.cbrt(Rt**3 + Rp**3)
+    expected = (
+        0.5 * mu * vrel**2
+        - ref.G * Mtarg * Mp / (Rt + Rp)
+        - 0.6 * ref.G * (Mtarg**2 / Rt + Mp**2 / Rp)
+        + 0.6 * ref.G * (Mtarg + Mp) ** 2 / Rm
+    )
+    assert got["Qloss"] == pytest.approx(expected, rel=1e-10)
+    assert got["Qloss"] > 0.0
+    boosted = dict(kw, vb=kw["vb"] + np.array([0.0, 0.0, 5.0e3]))
+    assert core.collision_regime(**boosted)["Qloss"] == pytest.approx(got["Qloss"], rel=1e-8)
+
+
+# Hit-and-run rows of E20 Table 1: target mass (Earth masses), mass ratio, impact angle (deg), speed over the mutual
+# escape speed, the accretion efficiencies of the two remnants measured in the SPH simulations, and the network's
+# prediction computed with the collresolve C code (cambioni2019/accretion_efficiency.c), before the mass conservation limits
+E20_TABLE1_HRC = [
+    (1.0, 0.70, 52.5, 1.15, (0.02, -0.03), (0.29316729441950562, -0.28064977169019434)),
+    (1.0, 0.70, 22.5, 3.00, (-0.58, -0.62), (-0.44804825932726144, -0.620253145355532)),
+    (1.0, 0.70, 45.0, 1.30, (0.02, -0.04), (-0.023312810907414772, -0.016042005802987314)),
+    (1.0e-2, 0.70, 60.0, 1.70, (0.00, -0.02), (0.018692074646192047, -0.088099910706610274)),
+]
+
+
+@pytest.mark.parametrize("MT,gamma,theta,vratio,sph,network", E20_TABLE1_HRC)
+def test_e20_network(MT, gamma, theta, vratio, sph, network):
+    """
+    The copied E20 network weights give the same accretion efficiencies as the collresolve C code. The network itself
+    reproduces the SPH results only approximately: the first row lies close to the boundary between hit and run and graze
+    and merge, where the network's error reaches about 0.3.
+    """
+    xi_L, xi_S = network
+    expected = (1.0, -1.0) if xi_L > 1.0 else (xi_L, -xi_L) if xi_L + xi_S > 0.0 else (xi_L, xi_S)
+    got = ref.accretion_efficiency_e20(MT * ref.MEARTH_E20, gamma, theta, vratio)
+    np.testing.assert_allclose(got, expected, rtol=0, atol=1e-13)
+    np.testing.assert_allclose(network, sph, atol=0.3)
+
+
+def test_hit_and_run_uses_e20():
+    """The remnants of a hit and run follow the E20 accretion efficiencies, with the debris taking the rest."""
+    Mtarg, Mp, b, speed = 6.0e23, 3.0e23, 0.7, 1.4
+    kw = geometry(Mtarg, Mp, b, speed)
+    got = core.collision_regime(**kw)
+    assert got["regime"] == ref.HIT_AND_RUN
+    xi_L, xi_S = ref.accretion_efficiency_e20(Mtarg, Mp / Mtarg, np.degrees(np.arcsin(b)), speed)
+    np.testing.assert_allclose(got["mass_dist"], [Mtarg + xi_L * Mp, Mp * (1 + xi_S), -(xi_L + xi_S) * Mp], rtol=1e-8)
 
 
 def test_cratering_uses_hg20():
