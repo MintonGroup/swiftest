@@ -4,6 +4,16 @@ What's New
 ==========
 
 
+.. _whats-new.unreleased:
+
+Unreleased
+----------
+
+Bug Fixes
+~~~~~~~~~
+- Fixed appending bodies with a mask that does not select the first bodies of the source. Only the first n entries of the source and mask were searched, where n is the number of bodies selected, so the new entries could be left uninitialized. Swiftest itself only appends with masks that select every body, so runs were not affected.
+
+
 .. _whats-new.2026.12.3:
 
 :release:`v2026.12.3`

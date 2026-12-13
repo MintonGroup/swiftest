@@ -465,7 +465,7 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(nend_orig + 1:nnew) = pack(source(1:nsrc), lsource_mask(1:nsrc))
+            arr(nend_orig + 1:nnew) = pack(source(1:size(lsource_mask)), lsource_mask(:))
          else
             arr(nend_orig + 1:nnew) = source(1:nsrc)
          end if
@@ -516,7 +516,7 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(nend_orig + 1:nnew) = pack(source(1:nsrc), lsource_mask(1:nsrc))
+            arr(nend_orig + 1:nnew) = pack(source(1:size(lsource_mask)), lsource_mask(:))
          else
             arr(nend_orig + 1:nnew) = source(1:nsrc)
          end if
@@ -567,9 +567,9 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(1, nend_orig + 1:nnew) = pack(source(1,1:nsrc), lsource_mask(1:nsrc))
-            arr(2, nend_orig + 1:nnew) = pack(source(2,1:nsrc), lsource_mask(1:nsrc))
-            arr(3, nend_orig + 1:nnew) = pack(source(3,1:nsrc), lsource_mask(1:nsrc))
+            arr(1, nend_orig + 1:nnew) = pack(source(1,1:size(lsource_mask)), lsource_mask(:))
+            arr(2, nend_orig + 1:nnew) = pack(source(2,1:size(lsource_mask)), lsource_mask(:))
+            arr(3, nend_orig + 1:nnew) = pack(source(3,1:size(lsource_mask)), lsource_mask(:))
          else
             arr(:,nend_orig + 1:nnew) = source(:,1:nsrc)
          end if
@@ -620,7 +620,7 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(nend_orig + 1:nnew) = pack(source(1:nsrc), lsource_mask(1:nsrc))
+            arr(nend_orig + 1:nnew) = pack(source(1:size(lsource_mask)), lsource_mask(:))
          else
             arr(nend_orig + 1:nnew) = source(1:nsrc)
          end if
@@ -671,7 +671,7 @@ module base
          nnew = nend_orig + nsrc
          
          if (present(lsource_mask)) then
-            arr(nend_orig + 1:nnew) = pack(source(1:nsrc), lsource_mask(1:nsrc))
+            arr(nend_orig + 1:nnew) = pack(source(1:size(lsource_mask)), lsource_mask(:))
          else
             arr(nend_orig + 1:nnew) = source(:)
          end if
