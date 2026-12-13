@@ -248,6 +248,14 @@ contains
       !! | LIPAD_SHORT_TSTOP | Treat size bins whose planetesimals have short stopping times as moving with the gas, at their drift velocity, in the collision and friction operators (LIPAD's ltstop); only with a gas disk | F |
       !! | LIPAD_TAUS_CUT | Largest mean Stokes number Omega t_s of a size bin that moves with the gas (LIPAD's tauscut) | 1 |
       !! | LIPAD_BONDI | Let embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric one (LIPAD's lbondi); turns LIPAD_SHORT_TSTOP on | F |
+      !! | LIPAD_TURBULENCE | Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD's lturb); turns LIPAD_SHORT_TSTOP on and needs LIPAD_TURB_SHEAR or LIPAD_TURB_ALPHA | F |
+      !! | LIPAD_TURB_SHEAR | Turbulence from the shear of a settled particle layer (LIPAD's lturbs) | F |
+      !! | LIPAD_TURB_DENSITY_RATIO | Midplane solid-to-gas density ratio the shear turbulence maintains (LIPAD's rdenturb) | none |
+      !! | LIPAD_TURB_TAUS_MAX | Largest mean Stokes number of the size bins that drive the shear turbulence (LIPAD's tausumax) | 1 |
+      !! | LIPAD_TURB_CUT | No shear turbulence where the midplane solid-to-gas ratio already reaches LIPAD_TURB_DENSITY_RATIO (LIPAD's ltcut) | T |
+      !! | LIPAD_TURB_STOG_MAX | No shear turbulence where the solid-to-gas surface density ratio exceeds this (LIPAD's stogmax) | no limit |
+      !! | LIPAD_TURB_FACTOR | Scale factor of the shear turbulence (LIPAD's turbfac) | 1 |
+      !! | LIPAD_TURB_ALPHA | Alpha of the turbulent diffusion coefficient alpha c_s H (LIPAD's alphat); 0 for none | 0 |
       !! | LIPAD_BONDI_RADIUS_MIN | With LIPAD_BONDI, smallest planetesimal radius of a tracer that captures smaller planetesimals at the Bondi radius (LIPAD's rbondmin, with lbondit); system distance units | off |
       !! | LIPAD_RADIUS_COLLIDE_MIN | Planetesimals smaller than this neither damp nor fragment in collisions but grow by sweeping up smaller ones, and their size bins do not stir (LIPAD's rcmin); system distance units | 0 |
       !! | LIPAD_PEBBLE_GROWTH | Planetesimals below LIPAD_RADIUS_COLLIDE_MIN grow by sweeping up smaller ones (LIPAD's lpgrow) | T |
@@ -355,6 +363,14 @@ contains
          case("LIPAD_SHORT_TSTOP");       call read_switch(val, self%lshort_tstop, ios)
          case("LIPAD_TAUS_CUT");          read(val, *, iostat=ios) self%taus_cut
          case("LIPAD_BONDI");             call read_switch(val, self%lbondi, ios)
+         case("LIPAD_TURBULENCE");        call read_switch(val, self%lturbulence, ios)
+         case("LIPAD_TURB_SHEAR");        call read_switch(val, self%lturb_shear, ios)
+         case("LIPAD_TURB_DENSITY_RATIO"); read(val, *, iostat=ios) self%turb_density_ratio
+         case("LIPAD_TURB_TAUS_MAX");     read(val, *, iostat=ios) self%turb_taus_max
+         case("LIPAD_TURB_CUT");          call read_switch(val, self%lturb_cut, ios)
+         case("LIPAD_TURB_STOG_MAX");     read(val, *, iostat=ios) self%turb_stog_max
+         case("LIPAD_TURB_FACTOR");       read(val, *, iostat=ios) self%turb_factor
+         case("LIPAD_TURB_ALPHA");        read(val, *, iostat=ios) self%turb_alpha
          case("LIPAD_BONDI_RADIUS_MIN");  read(val, *, iostat=ios) self%radius_bondi_min
          case("LIPAD_RADIUS_COLLIDE_MIN"); read(val, *, iostat=ios) self%radius_collide_min
          case("LIPAD_PEBBLE_GROWTH");     call read_switch(val, self%lpebble_growth, ios)
@@ -470,6 +486,20 @@ contains
       ! The Bondi radius needs the stopping times and the mean flow of the pebbles, so it turns on the short stopping times,
       ! as in LIPAD
       if (self%lbondi) self%lshort_tstop = .true.
+      ! Turbulence acts through the stopping times, so it too turns them on (LIPAD)
+      if (self%lturbulence) then
+         if (.not. (self%lturb_shear .or. (self%turb_alpha > 0.0_DP))) then
+            write(*,*) "LIPAD_TURBULENCE needs LIPAD_TURB_SHEAR or a positive LIPAD_TURB_ALPHA"
+            call base_util_exit(FAILURE, param%display_unit)
+         end if
+         if (self%lturb_shear .and. ((self%turb_density_ratio <= 0.0_DP) .or. (self%turb_taus_max <= 0.0_DP) &
+                                     .or. (self%turb_factor <= 0.0_DP) .or. (self%turb_stog_max <= 0.0_DP))) then
+            write(*,*) "LIPAD_TURB_SHEAR needs positive LIPAD_TURB_DENSITY_RATIO, LIPAD_TURB_TAUS_MAX, LIPAD_TURB_FACTOR"
+            write(*,*) "and LIPAD_TURB_STOG_MAX"
+            call base_util_exit(FAILURE, param%display_unit)
+         end if
+         self%lshort_tstop = .true.
+      end if
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
          write(*,*) "LIPAD_DRAG_TS_SPLIT and LIPAD_DRAG_TS_TERMINAL must be positive"
          call base_util_exit(FAILURE, param%display_unit)
@@ -668,6 +698,7 @@ contains
       !! - "embryo_fragmentation": the changes in energy, angular momentum, and mass when bounced pairs exchange mass,
       !!   tracers are generated from the ejecta, and disrupted bodies become tracers (lipad_emfrag_update_system and
       !!   lipad_emfrag_collide_system). The bounces themselves are collisions, booked with them
+      !! - "turbulence": the turbulent kicks on tracers, in the statistical step and within the drift (lipad_gas)
       !! - "pebble_angmom": the angular momentum that sub-embryos receive, a little at each statistical step, in place of
       !!   what they did not get from the pebbles they accreted (lipad_gas_pebble_lz_kick_system)
       !!
@@ -697,6 +728,7 @@ contains
          id = self%register_ledger("subembryo_migration")
       if (self%lipad_param%GMEMBRYO > param%GMTINY) id = self%register_ledger("subembryo_accretion")
       if (self%lipad_param%lemfrag) id = self%register_ledger("embryo_fragmentation")
+      if (self%lipad_param%lturbulence) id = self%register_ledger("turbulence")
       if (self%lipad_param%lshort_tstop .and. (self%lipad_param%GMEMBRYO > param%GMTINY)) &
          id = self%register_ledger("pebble_angmom")
 
@@ -1593,6 +1625,7 @@ contains
          call self%disk%dealloc()
          deallocate(self%disk)
       end if
+      if (allocated(self%turb_sqrt_diff)) deallocate(self%turb_sqrt_diff)
       self%istat_step = 0
       self%lfield_current = .false.
 

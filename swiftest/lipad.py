@@ -141,6 +141,44 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         "Let embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric "
         "one (LIPAD's lbondi; default off; turns short_tstop on)",
     ),
+    "turbulence": (
+        "LIPAD_TURBULENCE",
+        bool,
+        "Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD's lturb; default off; turns "
+        "short_tstop on, and needs turb_shear or turb_alpha)",
+    ),
+    "turb_shear": (
+        "LIPAD_TURB_SHEAR",
+        bool,
+        "Turbulence from the shear of a settled particle layer (LIPAD's lturbs; default off)",
+    ),
+    "turb_density_ratio": (
+        "LIPAD_TURB_DENSITY_RATIO",
+        float,
+        "Midplane solid-to-gas density ratio the shear turbulence maintains (LIPAD's rdenturb; no default)",
+    ),
+    "turb_taus_max": (
+        "LIPAD_TURB_TAUS_MAX",
+        float,
+        "Largest mean Stokes number of the size bins that drive the shear turbulence (LIPAD's tausumax; default 1)",
+    ),
+    "turb_cut": (
+        "LIPAD_TURB_CUT",
+        bool,
+        "No shear turbulence where the midplane solid-to-gas ratio already reaches turb_density_ratio (LIPAD's ltcut; "
+        "default on)",
+    ),
+    "turb_stog_max": (
+        "LIPAD_TURB_STOG_MAX",
+        float,
+        "No shear turbulence where the solid-to-gas surface density ratio exceeds this (LIPAD's stogmax; default no limit)",
+    ),
+    "turb_factor": ("LIPAD_TURB_FACTOR", float, "Scale factor of the shear turbulence (LIPAD's turbfac; default 1)"),
+    "turb_alpha": (
+        "LIPAD_TURB_ALPHA",
+        float,
+        "Alpha of the turbulent diffusion coefficient alpha c_s H (LIPAD's alphat; default 0, none)",
+    ),
     "bondi_radius_min": (
         "LIPAD_BONDI_RADIUS_MIN",
         float,

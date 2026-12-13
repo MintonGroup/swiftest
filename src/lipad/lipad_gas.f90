@@ -49,6 +49,11 @@ submodule(lipad) s_lipad_gas
    !!
    !! Adapted from LIPAD routines a_drag1, dragcoef, and drift_one_drag (Levison, Duncan & Thommes 2012; swift_lipadBC.f).
    use swiftest
+   integer(I4B), parameter :: STREAM_TURB_STAT  = 7
+      !! Event stream of the random number counter for turbulent kicks in the statistical step
+   integer(I4B), parameter :: STREAM_TURB_DRIFT = 8
+      !! Event stream of the random number counter for turbulent kicks within the drift
+
 contains
 
    pure subroutine gas_local(gas, GMcb, fac, rh, rho_g, cs, mfp, vgas, ok, eta_out)
@@ -714,9 +719,71 @@ contains
    end subroutine lipad_gas_type1_system
 
 
-   pure subroutine drift_subcycle(pl, gas, GMcb, fac, vbcb, i, dt, r, v, dE, dL, iflag)
+   pure function turb_sqrt_diff(gas, disk, sqd, GMcb, fac, rh) result(sq)
+      !! Square root of the turbulent diffusion coefficient at a heliocentric position, or a negative number where there
+      !! is no turbulence: the larger of the alpha form, \( z_0 \sqrt{\alpha \Omega / 2} \) with z_0 the gas scale height
+      !! in the exp(-z**2/z0**2) convention (so \( D = \alpha c_s H \)), and the shear form of the annulus. There is none
+      !! where there is no gas, or in a gap.
+      !!
+      !! Adapted from Hal Levison's LIPAD routine turb_kick1_slow (swift_lipadBC.f), with this difference: LIPAD takes the
+      !! shear form of the nearest annulus for a body outside its grid; here there is no shear form outside the disk field.
+      type(lipad_parameters),           intent(in) :: gas
+         !! LIPAD parameters, which hold the gas disk model
+      class(lipad_disk),                intent(in) :: disk
+         !! Disk field
+      real(DP), dimension(:), allocatable, intent(in) :: sqd
+         !! Shear form in each annulus of the disk field (negative for none), or unallocated
+      real(DP),                         intent(in) :: GMcb, fac
+         !! G * mass of the central body and gas density factor
+      real(DP), dimension(NDIM),        intent(in) :: rh
+         !! Heliocentric position
+      real(DP)                                     :: sq
+      real(DP) :: rho_g, cs, mfp, rcyl, z0
+      real(DP), dimension(NDIM) :: vgas
+      integer(I4B) :: ir
+      logical :: lgas
+
+      sq = -1.0_DP
+      call gas_local(gas, GMcb, fac, rh, rho_g, cs, mfp, vgas, lgas)
+      if (.not. lgas) return
+      rcyl = sqrt(rh(1)**2 + rh(2)**2)
+      if (gas%turb_alpha > 0.0_DP) then
+         z0 = lipad_kernel_gas_scale_height(gas%gas_scale_height0, rcyl, gas%gas_r_ref, gas%gas_flare)
+         sq = z0 * sqrt(0.5_DP * gas%turb_alpha * sqrt(GMcb / rcyl**3))
+      end if
+      if (gas%lturb_shear .and. allocated(sqd)) then
+         ir = disk%bin_r(rcyl)
+         if (ir > 0) sq = max(sq, sqd(ir))
+      end if
+
+      return
+   end function turb_sqrt_diff
+
+
+   pure function turb_direction(key, ctr) result(u)
+      !! Unit vector in a random direction, uniform over the sphere, from one draw of the random number generator
+      integer(I8B), dimension(2), intent(in) :: key
+         !! Key of the random number generator
+      integer(I8B), dimension(4), intent(in) :: ctr
+         !! Counter of the draw
+      real(DP), dimension(NDIM)              :: u
+      integer(I8B), dimension(4) :: bits
+      real(DP) :: cth, sth, phi
+
+      bits = lipad_kernel_philox4x32(ctr, key)
+      cth = 2 * lipad_kernel_uniform53(bits(1), bits(2)) - 1.0_DP
+      phi = 2 * PI * lipad_kernel_uniform53(bits(3), bits(4))
+      sth = sqrt(max(1.0_DP - cth**2, 0.0_DP))
+      u(:) = [sth * cos(phi), sth * sin(phi), cth]
+
+      return
+   end function turb_direction
+
+
+   pure subroutine drift_subcycle(pl, gas, GMcb, fac, vbcb, i, dt, dvturb, key, ctr0, r, v, dE, dL, dEt, dLt, iflag)
       !! Kepler drift of body i over dt (democratic heliocentric: heliocentric position, barycentric velocity) in substeps
-      !! of at most an eighth of a stopping time, with drag for half a substep on either side of each
+      !! of at most an eighth of a stopping time, with drag for half a substep on either side of each, and after each a
+      !! turbulent kick of dvturb sqrt(h) in a random direction, h being the substep (LIPAD's turb_kick1)
       class(lipad_pl),           intent(in)  :: pl
          !! LIPAD massive body object
       type(lipad_parameters),    intent(in)  :: gas
@@ -727,12 +794,22 @@ contains
          !! Barycentric velocity of the central body
       integer(I4B),              intent(in)  :: i
          !! Index of the body
+      real(DP),                  intent(in)  :: dvturb
+         !! Turbulent kick per square root of time, sqrt(D) / t_s (0 for none)
+      integer(I8B), dimension(2), intent(in) :: key
+         !! Key of the random number generator
+      integer(I8B), dimension(4), intent(in) :: ctr0
+         !! Counter of the body's turbulent kicks in this drift; the substep is added to its last word
       real(DP), dimension(NDIM), intent(out) :: r, v
          !! Position and barycentric velocity after the drift
       real(DP),                  intent(out) :: dE
          !! Work done by the drag
       real(DP), dimension(NDIM), intent(out) :: dL
          !! Torque times time applied by the drag
+      real(DP),                  intent(out) :: dEt
+         !! Work done by the turbulent kicks
+      real(DP), dimension(NDIM), intent(out) :: dLt
+         !! Change in angular momentum caused by the turbulent kicks
       integer(I4B),              intent(out) :: iflag
          !! Nonzero if the Kepler drift failed
       integer(I4B), parameter :: NSUB_MAX = 1000
@@ -742,13 +819,15 @@ contains
          !! Substeps per stopping time
       integer(I4B) :: k, nsub
       real(DP) :: rho_g, cs, mfp, s, rho_p, rate, h
-      real(DP), dimension(NDIM) :: vgas
+      real(DP), dimension(NDIM) :: vgas, dv
       logical :: lgas, lsize
 
       r(:) = pl%rh(:, i)
       v(:) = pl%vb(:, i)
       dE = 0.0_DP
       dL(:) = 0.0_DP
+      dEt = 0.0_DP
+      dLt(:) = 0.0_DP
       iflag = 0
       nsub = 1
       call body_size(pl, i, s, rho_p, lsize)
@@ -763,6 +842,12 @@ contains
          call swiftest_drift_one(GMcb, r(1), r(2), r(3), v(1), v(2), v(3), h, iflag)
          if (iflag /= 0) return
          if (lsize) call drag_kick(pl%mass(i), gas, GMcb, fac, vbcb, s, rho_p, r, 0.5_DP * h, v, dE, dL)
+         if (dvturb > 0.0_DP) then
+            dv(:) = dvturb * sqrt(h) * turb_direction(key, [ctr0(1:3), ctr0(4) + int(k, I8B)])
+            dEt = dEt + pl%mass(i) * dot_product(v(:) + 0.5_DP * dv(:) - vbcb(:), dv(:))
+            dLt(:) = dLt(:) + pl%mass(i) * (r(:) .cross. dv(:))
+            v(:) = v(:) + dv(:)
+         end if
       end do
 
       return
@@ -808,8 +893,11 @@ contains
    end subroutine drag_kick
 
 
-   pure subroutine drift_terminal(pl, gas, GMcb, fac, vbcb, jemb, i, dt, r1, v1, dE, dL, iflag)
-      !! Moves body i over dt with the gas plus its terminal velocity relative to the gas (see lipad_gas_drift_pl)
+   pure subroutine drift_terminal(pl, gas, GMcb, fac, vbcb, jemb, i, dt, drturb, key, ctr0, r1, v1, dE, dL, dEt, dLt, iflag)
+      !! Moves body i over dt with the gas plus its terminal velocity relative to the gas (see lipad_gas_drift_pl), and
+      !! by a turbulent step of length drturb in a random direction. Turbulent kicks of sqrt(D h) / t_s each substep h, as
+      !! LIPAD's turb_kick1 gives, are erased by the drag within a stopping time and move the body by sqrt(D dt) over dt;
+      !! the body here takes that step directly, with the velocity of the gas where it lands
       class(lipad_pl),            intent(in)  :: pl
          !! LIPAD massive body object
       type(lipad_parameters),     intent(in)  :: gas
@@ -822,15 +910,25 @@ contains
          !! Indices of the bodies that interact with tracers
       integer(I4B),               intent(in)  :: i
          !! Index of the body
+      real(DP),                   intent(in)  :: drturb
+         !! Length of the turbulent step, sqrt(D dt) (0 for none)
+      integer(I8B), dimension(2), intent(in)  :: key
+         !! Key of the random number generator
+      integer(I8B), dimension(4), intent(in)  :: ctr0
+         !! Counter of the body's turbulent step in this drift
       real(DP), dimension(NDIM),  intent(out) :: r1, v1
          !! Position and barycentric velocity after the drift
       real(DP),                   intent(out) :: dE
          !! Change in the system energy
       real(DP), dimension(NDIM),  intent(out) :: dL
          !! Change in the system angular momentum
+      real(DP),                   intent(out) :: dEt
+         !! Part of dE caused by the turbulent step: the change in potential energy with the central body and the embryos
+      real(DP), dimension(NDIM),  intent(out) :: dLt
+         !! Part of dL caused by the turbulent step
       integer(I4B),               intent(out) :: iflag
          !! Nonzero if a Kepler drift (used where there is no gas) failed
-      real(DP), dimension(NDIM) :: r0, v0, rhalf, vg, u, vg0, u0, vgh, uh, rate0, rateh, rate1
+      real(DP), dimension(NDIM) :: r0, v0, rhalf, vg, u, vg0, u0, vgh, uh, rate0, rateh, rate1, rpre
       real(DP) :: s, rho_p, rc, phi, z
       integer(I4B) :: k
       logical :: lsize, lok
@@ -841,6 +939,8 @@ contains
       v1(:) = v0(:)
       dE = 0.0_DP
       dL(:) = 0.0_DP
+      dEt = 0.0_DP
+      dLt(:) = 0.0_DP
       iflag = 0
 
       lok = .false.
@@ -864,6 +964,8 @@ contains
          uh(:) = u0(:)
       end if
       r1 = cartesian(rc + dt * rateh(1), phi + dt * rateh(2), z + dt * rateh(3))
+      rpre(:) = r1(:)
+      if (drturb > 0.0_DP) r1(:) = r1(:) + drturb * turb_direction(key, ctr0)
       call terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, r1, rate1, vg, u, lok)
       ! A body that has just left the gas (the disk, or into a gap) keeps the last velocity it had in the gas
       if (.not. lok) then
@@ -882,6 +984,15 @@ contains
          end associate
       end do
       dL(:) = pl%mass(i) * ((r1 .cross. v1) - (r0 .cross. v0))
+      if (drturb > 0.0_DP) then
+         dEt = -GMcb * pl%mass(i) * (1.0_DP / norm2(r1) - 1.0_DP / norm2(rpre))
+         do k = 1, size(jemb)
+            associate(j => jemb(k))
+               dEt = dEt - pl%Gmass(j) * pl%mass(i) * (1.0_DP / norm2(r1 - pl%rh(:, j)) - 1.0_DP / norm2(rpre - pl%rh(:, j)))
+            end associate
+         end do
+         dLt(:) = pl%mass(i) * ((r1 - rpre) .cross. v1)
+      end if
 
       return
    end subroutine drift_terminal
@@ -994,11 +1105,15 @@ contains
          !! Stepsize
       ! Internals
       integer(I4B) :: i, j, npl, nemb, id
-      real(DP) :: fac, GMcb, GMemb_min, dE
-      real(DP), dimension(NDIM) :: vbcb, dLsum
+      integer(I8B) :: step_word
+      integer(I8B), dimension(2) :: key
+      integer(I8B), parameter :: MASK32 = 4294967295_I8B
+      real(DP) :: fac, GMcb, GMemb_min, dE, dEturb, sq
+      real(DP), dimension(NDIM) :: vbcb, dLsum, dLturb
       integer(I4B), dimension(:),   allocatable :: jemb, iflag
-      real(DP),     dimension(:),   allocatable :: dEi
-      real(DP),     dimension(:,:), allocatable :: rnew, vnew, dLi
+      real(DP),     dimension(:),   allocatable :: dEi, dEti, wturb
+      real(DP),     dimension(:,:), allocatable :: rnew, vnew, dLi, dLti
+      logical :: lturb
       logical,      dimension(:),   allocatable :: lcoupled
       type(lipad_parameters) :: gas
 
@@ -1029,34 +1144,68 @@ contains
             jemb = pack([(j, j = 1, npl)], (self%status(1:npl) /= INACTIVE) .and. (self%Gmass(1:npl) >= GMemb_min))
             nemb = size(jemb)
 
-            allocate(rnew(NDIM, npl), vnew(NDIM, npl), dEi(npl), dLi(NDIM, npl), iflag(npl))
+            allocate(rnew(NDIM, npl), vnew(NDIM, npl), dEi(npl), dLi(NDIM, npl), iflag(npl), dEti(npl), dLti(NDIM, npl))
+            allocate(wturb(npl), source=0.0_DP)
             iflag(:) = 0
+            ! Turbulent kicks on tracers, in the top-level drift only (bodies in close encounters miss them for that step).
+            ! The counter is named by the N-body step, so a restarted run draws the same deviates
+            lturb = gas%lturbulence .and. (nbody_system%irec == -1) .and. allocated(self%tstop)
+            key = gas%rng_key
+            step_word = iand(nint(nbody_system%t / param%dt, kind=I8B), MASK32)
+            if (lturb) then
+               do i = 1, npl
+                  if (.not. lcoupled(i)) cycle
+                  if (self%lipad_class(i) /= LIPAD_CLASS_TRACER) cycle
+                  if ((self%tstop(i) <= 0.0_DP) .or. (self%tstop(i) >= LIPAD_TSTOP_NONE)) cycle
+                  sq = turb_sqrt_diff(gas, nbody_system%disk, nbody_system%turb_sqrt_diff, GMcb, fac, self%rh(:, i))
+                  if (sq <= 0.0_DP) cycle
+                  if (self%drag_regime(i) == LIPAD_DRAG_TERMINAL) then
+                     wturb(i) = sq * sqrt(dt)
+                  else
+                     wturb(i) = sq / self%tstop(i)
+                  end if
+               end do
+            end if
             !$omp parallel do default(shared) private(i) schedule(dynamic)
             do i = 1, npl
                if (.not. lcoupled(i)) cycle
                select case(self%drag_regime(i))
                case(LIPAD_DRAG_TERMINAL)
-                  call drift_terminal(self, gas, GMcb, fac, vbcb, jemb(1:nemb), i, dt, rnew(:, i), vnew(:, i), dEi(i), &
-                                      dLi(:, i), iflag(i))
+                  call drift_terminal(self, gas, GMcb, fac, vbcb, jemb(1:nemb), i, dt, wturb(i), key, ctr(i), rnew(:, i), &
+                                      vnew(:, i), dEi(i), dLi(:, i), dEti(i), dLti(:, i), iflag(i))
                case default
-                  call drift_subcycle(self, gas, GMcb, fac, vbcb, i, dt, rnew(:, i), vnew(:, i), dEi(i), dLi(:, i), iflag(i))
+                  call drift_subcycle(self, gas, GMcb, fac, vbcb, i, dt, wturb(i), key, ctr(i), rnew(:, i), vnew(:, i), &
+                                      dEi(i), dLi(:, i), dEti(i), dLti(:, i), iflag(i))
                end select
             end do
             !$omp end parallel do
 
             dE = 0.0_DP
             dLsum(:) = 0.0_DP
+            dEturb = 0.0_DP
+            dLturb(:) = 0.0_DP
             do i = 1, npl
                if (.not. lcoupled(i)) cycle
                if (iflag(i) /= 0) cycle
                self%rh(:, i) = rnew(:, i)
                self%vb(:, i) = vnew(:, i)
+               ! For a terminal-velocity body, dEi is the whole change in energy, the turbulent step included
                dE = dE + dEi(i)
                dLsum(:) = dLsum(:) + dLi(:, i)
+               if (self%drag_regime(i) == LIPAD_DRAG_TERMINAL) then
+                  dE = dE - dEti(i)
+                  dLsum(:) = dLsum(:) - dLti(:, i)
+               end if
+               dEturb = dEturb + dEti(i)
+               dLturb(:) = dLturb(:) + dLti(:, i)
             end do
             if (param%lenergy) then
                id = nbody_system%get_ledger_id("gas_drag")
                call nbody_system%book_ledger(id, dE=dE, dL=dLsum)
+               if (lturb) then
+                  id = nbody_system%get_ledger_id("turbulence")
+                  call nbody_system%book_ledger(id, dE=dEturb, dL=dLturb)
+               end if
             end if
             if (any(iflag(1:npl) /= 0)) call swiftest_drift_discard_errors(self, nbody_system, iflag)
          end if
@@ -1065,6 +1214,20 @@ contains
       end select
 
       return
+
+   contains
+
+      pure function ctr(i) result(c)
+         !! Counter of the turbulent kicks of body i in this drift
+         implicit none
+         integer(I4B), intent(in)   :: i
+         integer(I8B), dimension(4) :: c
+
+         c = [iand(int(self%id(i), kind=I8B), MASK32), step_word, int(STREAM_TURB_DRIFT, I8B) * 65536_I8B, 0_I8B]
+
+         return
+      end function ctr
+
    end subroutine lipad_gas_drift_pl
 
    module subroutine lipad_gas_pebble_lz_kick_system(self, param, dt)
@@ -1115,5 +1278,136 @@ contains
 
       return
    end subroutine lipad_gas_pebble_lz_kick_system
+
+   module subroutine lipad_gas_turbulence_field_system(self, param, t)
+      !! author: David A. Minton
+      !!
+      !! Strength of the shear turbulence in each annulus of the disk field (LIPAD_TURB_SHEAR): the square root of the
+      !! diffusion coefficient that holds the settled layers of the size bins with mean Stokes number up to
+      !! LIPAD_TURB_TAUS_MAX at the midplane solid-to-gas density ratio LIPAD_TURB_DENSITY_RATIO,
+      !!
+      !! \[ \sqrt{D} = f \frac{\Omega}{\sqrt{\pi} \epsilon \rho_g} \sum_k \Sigma_k \sqrt{t_{s,k}
+      !!      \frac{1 + \tau_k^2}{1 + 4 \tau_k^2}} \]
+      !!
+      !! with f = LIPAD_TURB_FACTOR, epsilon = LIPAD_TURB_DENSITY_RATIO, rho_g the midplane gas density at the centre of the
+      !! annulus, and Sigma_k, t_s,k and tau_k the surface density, mean stopping time and mean Stokes number of size bin k.
+      !! A layer of scale height \( h_k = \sqrt{D / (\Omega \tau_k f_k)} \), with \( f_k = (1+\tau_k^2)/(1+4\tau_k^2) \)
+      !! (close to the form of Youdin & Lithwick 2007), has a midplane density Sigma_k / (sqrt(pi) h_k), so
+      !! this D gives the layers together the density epsilon rho_g. There is none where there are no such solids, where
+      !! (with LIPAD_TURB_CUT) their midplane density already reaches epsilon rho_g, or where their surface density exceeds
+      !! LIPAD_TURB_STOG_MAX times that of the gas.
+      !!
+      !! Adapted from Hal Levison's LIPAD routine build_disk (swift_lipadBC.f).
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      ! Internals
+      integer(I4B) :: ir, k, nr
+      real(DP) :: fac, GMcb, rc, omega, turbsum, solidden, sdtot, surf, tsl, tau, zs, rho_g, sig_g
+
+      associate(lp => self%lipad_param, disk => self%disk)
+         if (.not. (lp%lturbulence .and. lp%lturb_shear)) return
+         nr = disk%nbin_r
+         if (allocated(self%turb_sqrt_diff)) deallocate(self%turb_sqrt_diff)
+         allocate(self%turb_sqrt_diff(nr), source=-1.0_DP)
+         fac = lp%gas_factor(t)
+         if (fac <= 0.0_DP) return
+         GMcb = self%cb%Gmass
+         do ir = 1, nr
+            rc = disk%r_center(ir)
+            omega = sqrt(GMcb / rc**3)
+            turbsum = 0.0_DP
+            solidden = 0.0_DP
+            sdtot = 0.0_DP
+            do k = 1, disk%nbin_s
+               if ((disk%Gmass(ir, k) <= 0.0_DP) .or. (disk%number(ir, k) <= 0.0_DP)) cycle
+               tau = disk%taus_mean(ir, k)
+               if (tau > lp%turb_taus_max) cycle
+               surf = disk%Gmass(ir, k) / param%GU / disk%area(ir)
+               sdtot = sdtot + surf
+               tsl = tau / omega
+               turbsum = turbsum + surf * sqrt(tsl * (1.0_DP + tau**2) / (1.0_DP + 4 * tau**2))
+               solidden = solidden + disk%n0(ir, k) * disk%Gmass(ir, k) / disk%number(ir, k) / param%GU
+            end do
+            if (solidden <= 0.0_DP) cycle
+            zs = lipad_kernel_gas_scale_height(lp%gas_scale_height0, rc, lp%gas_r_ref, lp%gas_flare)
+            rho_g = fac * lipad_kernel_gas_density(lp%gas_density0, rc, 0.0_DP, lp%gas_r_ref, lp%gas_density_index, zs)
+            if (rho_g <= 0.0_DP) cycle
+            sig_g = sqrt(PI) * zs * rho_g
+            if ((lp%lturb_cut .and. (solidden / rho_g >= lp%turb_density_ratio)) .or. (sdtot / sig_g > lp%turb_stog_max)) cycle
+            self%turb_sqrt_diff(ir) = lp%turb_factor * turbsum * omega / (sqrt(PI) * lp%turb_density_ratio * rho_g)
+         end do
+      end associate
+
+      return
+   end subroutine lipad_gas_turbulence_field_system
+
+
+   module subroutine lipad_gas_turbulence_kick_system(self, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Turbulent kicks over dt on the tracers whose drag acts in the statistical step (drag_regime = LIPAD_DRAG_SPLIT):
+      !! \( \sqrt{D \Delta t} / t_s \) in a random direction, with t_s the tracer's stopping time and sqrt(D) from
+      !! turb_sqrt_diff. Tracers with shorter stopping times are kicked within the drift (lipad_gas_drift_pl). The kicks are
+      !! booked in the ledger entry "turbulence".
+      !!
+      !! Adapted from Hal Levison's LIPAD routine turb_kick1_slow (swift_lipadBC.f), which kicks every body after each drag
+      !! substep of the N-body drift. For these tracers, whose stopping times are many statistical steps, one kick of the
+      !! same rms size per half step diffuses their velocities in the same way.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      real(DP),                   intent(in)    :: dt
+         !! Time interval
+      ! Internals
+      integer(I4B) :: i, npl
+      integer(I8B) :: step_word
+      integer(I8B), dimension(2) :: key
+      integer(I8B), parameter :: MASK32 = 4294967295_I8B
+      real(DP) :: fac, GMcb, sq
+      real(DP), dimension(:,:), allocatable :: dv
+      logical, dimension(:), allocatable :: lkicked
+
+      if (dt <= 0.0_DP) return
+      if (.not. self%lipad_param%lturbulence) return
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         if (.not. allocated(pl%tstop)) return
+         fac = self%lipad_param%gas_factor(t)
+         if (fac <= 0.0_DP) return
+         GMcb = self%cb%Gmass
+         key = self%lipad_param%rng_key
+         step_word = self%rng_counter(param, t)
+         allocate(dv(NDIM, npl), source=0.0_DP)
+         allocate(lkicked(npl), source=.false.)
+         do i = 1, npl
+            if (pl%status(i) == INACTIVE) cycle
+            if (pl%lipad_class(i) /= LIPAD_CLASS_TRACER) cycle
+            if (pl%drag_regime(i) /= LIPAD_DRAG_SPLIT) cycle
+            if ((pl%tstop(i) <= 0.0_DP) .or. (pl%tstop(i) >= LIPAD_TSTOP_NONE)) cycle
+            sq = turb_sqrt_diff(self%lipad_param, self%disk, self%turb_sqrt_diff, GMcb, fac, pl%rh(:, i))
+            if (sq <= 0.0_DP) cycle
+            dv(:, i) = sq * sqrt(dt) / pl%tstop(i) &
+                       * turb_direction(key, [iand(int(pl%id(i), kind=I8B), MASK32), step_word, &
+                                              int(STREAM_TURB_STAT, I8B) * 65536_I8B, 0_I8B])
+            lkicked(i) = .true.
+         end do
+         if (any(lkicked)) call self%apply_kicks(param, dv, lkicked, "turbulence")
+      end select
+
+      return
+   end subroutine lipad_gas_turbulence_kick_system
 
 end submodule s_lipad_gas

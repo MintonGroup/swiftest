@@ -272,6 +272,28 @@ module lipad
       real(DP)     :: radius_bondi_min     = -1.0_DP
          !! Smallest planetesimal radius of a tracer that captures smaller planetesimals at the Bondi radius, with 
          !! LIPAD_BONDI (LIPAD_BONDI_RADIUS_MIN; LIPAD's rbondmin, read when lbondit is set). Negative: tracers do not
+      logical      :: lturbulence          = .false.
+         !! Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD_TURBULENCE; LIPAD's lturb). Turns
+         !! LIPAD_SHORT_TSTOP on, and needs LIPAD_TURB_SHEAR or LIPAD_TURB_ALPHA
+      logical      :: lturb_shear          = .false.
+         !! Turbulence from the shear of a settled particle layer, as strong as needed for the layer to reach the
+         !! solid-to-gas density ratio LIPAD_TURB_DENSITY_RATIO (LIPAD_TURB_SHEAR; LIPAD's lturbs)
+      real(DP)     :: turb_density_ratio   = -1.0_DP
+         !! Midplane solid-to-gas density ratio the shear turbulence maintains (LIPAD_TURB_DENSITY_RATIO; LIPAD's rdenturb)
+      real(DP)     :: turb_taus_max        = 1.0_DP
+         !! Largest mean Stokes number of the size bins that drive the shear turbulence (LIPAD_TURB_TAUS_MAX; LIPAD's
+         !! tausumax)
+      logical      :: lturb_cut            = .true.
+         !! No shear turbulence where the midplane solid-to-gas ratio already reaches LIPAD_TURB_DENSITY_RATIO
+         !! (LIPAD_TURB_CUT; LIPAD's ltcut)
+      real(DP)     :: turb_stog_max        = huge(1.0_DP)
+         !! No shear turbulence where the solid-to-gas surface density ratio exceeds this (LIPAD_TURB_STOG_MAX; LIPAD's
+         !! stogmax)
+      real(DP)     :: turb_factor          = 1.0_DP
+         !! Scale factor of the shear turbulence (LIPAD_TURB_FACTOR; LIPAD's turbfac)
+      real(DP)     :: turb_alpha           = 0.0_DP
+         !! Alpha of a turbulent viscosity, which gives the diffusion coefficient alpha c_s H; 0 for none
+         !! (LIPAD_TURB_ALPHA; LIPAD's alphat, with lturba)
       real(DP)     :: radius_collide_min   = 0.0_DP
          !! Planetesimals smaller than this neither damp nor fragment in collisions, but grow by sweeping up smaller ones, 
          !! and their size bins do not stir (LIPAD_RADIUS_COLLIDE_MIN; LIPAD's rcmin)
@@ -586,6 +608,9 @@ module lipad
       integer(I4B)                   :: stat_phase = 0
          !! 0 for the half step that opens a block of N-body steps, 1 for the one that closes it. With the time, it names the
          !! statistical half step in the counter of the random number generator
+      real(DP), dimension(:), allocatable :: turb_sqrt_diff
+         !! Square root of the diffusion coefficient of the shear turbulence in each annulus of the disk field, or -1 where
+         !! there is none (LIPAD_TURB_SHEAR; LIPAD's sqrcapdg). Found with the disk field
       logical                        :: lemfrag_reclassify = .false.
          !! .true. after a collision has turned embryos or sub-embryos into tracers in place, which the next
          !! lipad_emfrag_update_system reclassifies
@@ -606,6 +631,10 @@ module lipad
          !! Finds the stopping time of each tracer's planetesimals (LIPAD_SHORT_TSTOP)
       procedure :: pebble_lz_kick   => lipad_gas_pebble_lz_kick_system
          !! Releases part of the angular momentum that sub-embryos did not receive from the pebbles they accreted
+      procedure :: turbulence_field => lipad_gas_turbulence_field_system
+         !! Finds the strength of the shear turbulence in each annulus of the disk field (LIPAD_TURB_SHEAR)
+      procedure :: turbulence_kick  => lipad_gas_turbulence_kick_system
+         !! Turbulent velocity kicks on tracers whose drag acts in the statistical step (LIPAD_TURBULENCE)
       procedure :: set_flow         => lipad_util_set_flow_system
          !! Copies the mean flow of the disk field to the massive bodies, for the Bondi capture of pebbles
       procedure :: find_gaps  => lipad_gas_find_gaps_system
@@ -747,6 +776,28 @@ module lipad
          real(DP),                   intent(in)    :: t
             !! Simulation time
       end subroutine lipad_gas_stopping_times_system
+
+      module subroutine lipad_gas_turbulence_field_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_gas_turbulence_field_system
+
+      module subroutine lipad_gas_turbulence_kick_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval
+      end subroutine lipad_gas_turbulence_kick_system
 
       module subroutine lipad_gas_pebble_lz_kick_system(self, param, dt)
          implicit none

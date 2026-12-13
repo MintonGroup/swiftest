@@ -430,3 +430,109 @@ def test_tracers_capture_pebbles_at_the_bondi_radius(tmp_path):
     led = _read(split / "data.swiftest" / "ledger.arrows").to_pydict()
     assert led["name"] == led_ref["name"] and led["time"] == led_ref["time"]
     np.testing.assert_allclose(led["E"], led_ref["E"], rtol=1e-13, atol=0)
+
+
+def _pebble_layer(simdir: Path, tstop: float = 10.0) -> Path:
+    """Tracers of three sizes at 0.95-1.05 AU in the Hayashi nebula, with gas drag as the only process: 100 of 3 mm
+    pebbles (Omega t_s ~ 1e-3, moving at their terminal velocity), 100 of 30 cm pebbles (Omega t_s ~ 0.6, with drag in
+    substeps of the drift), and 50 of 3 m boulders (with drag in the statistical step). In a laminar disk the 30 cm
+    pebbles settle to the midplane within two orbits.
+    """
+    rng = np.random.default_rng(9)
+    sim = _new_sim(simdir, tstop)
+    _add_tracers(sim, rng, 100, 1e-9, S_PEB / 100, 4e-3, "A")
+    _add_tracers(sim, rng, 100, 1e-9, S_PEB, 4e-3, "B")
+    _add_tracers(sim, rng, 50, 1e-9, 10 * S_PEB, 4e-3, "C")
+    sim.save()
+    _patch(
+        sim.simdir / "param.in",
+        {
+            **GAS_KEYS,
+            "LIPAD_RADIUS_FRAG_MIN": "1e-16",
+            "LIPAD_RADIUS_DUST": "1e-17",
+            "LIPAD_SHORT_TSTOP": "T",
+            "LIPAD_COLLISIONAL_DAMPING": "F",
+            "LIPAD_FRAGMENTATION": "F",
+            "LIPAD_VISCOUS_STIRRING": "F",
+            "LIPAD_DYNAMICAL_FRICTION": "F",
+            "LIPAD_MIGRATION": "F",
+            "LIPAD_RMIN_DISK": "0.5",
+            "LIPAD_RMAX_DISK": "2.0",
+            # Outputs, and so restarts, at the end of a statistical block (3 N-body steps)
+            "ISTEP_OUT": "150",
+        },
+    )
+    return sim.simdir
+
+
+def _z_rms(out: Path, lo: int, hi: int) -> np.ndarray:
+    """Rms height of the tracers with ids lo to hi in each frame."""
+    frames = _read(out / "frames.arrows").to_pydict()
+    states = _read(out / "pl_states.arrows")
+    z = np.array(states["rh"].to_pylist())[:, 2]
+    ids = np.array(states["id"].to_pylist())
+    rms = []
+    for o, n in zip(frames["pl_offset"], frames["npl"], strict=True):
+        sel = (ids[o : o + n] >= lo) & (ids[o : o + n] <= hi)
+        rms.append(np.sqrt(np.mean(z[o : o + n][sel] ** 2)))
+    return np.array(rms)
+
+
+def test_turbulence_holds_up_the_pebble_layer(tmp_path):
+    """Turbulent kicks (LIPAD_TURBULENCE) stop pebbles settling. With alpha turbulence the 30 cm pebbles, which collapse
+    to the midplane in a laminar disk, hold a layer near H sqrt(alpha / 6 tau); the 6 is LIPAD's, whose
+    isotropic kicks give each direction a sixth of D. The 3 mm pebbles diffuse upward instead of settling. Shear
+    turbulence, as strong as needed to hold the layers at a midplane solid-to-gas ratio of one, holds a thinner layer,
+    but with LIPAD_TURB_CUT it switches off once the layer passes that ratio, and the layer collapses. Every run closes
+    its energy budget, and the alpha run, which uses the kicks of all three drag regimes, does not depend on the number
+    of threads or on a restart.
+    """
+    lam = _pebble_layer(tmp_path / "lam")
+    runs = {
+        "alpha": {"LIPAD_TURBULENCE": "T", "LIPAD_TURB_ALPHA": "1e-3"},
+        "shear": {"LIPAD_TURBULENCE": "T", "LIPAD_TURB_SHEAR": "T", "LIPAD_TURB_DENSITY_RATIO": "1.0", "LIPAD_TURB_CUT": "F"},
+        "cut": {"LIPAD_TURBULENCE": "T", "LIPAD_TURB_SHEAR": "T", "LIPAD_TURB_DENSITY_RATIO": "1.0"},
+    }
+    dirs = {"lam": lam}
+    for name, keys in runs.items():
+        dirs[name] = tmp_path / name
+        shutil.copytree(lam, dirs[name])
+        _patch(dirs[name] / "param.in", keys)
+    four = tmp_path / "four"
+    split = tmp_path / "split"
+    shutil.copytree(dirs["alpha"], four)
+    shutil.copytree(dirs["alpha"], split)
+    for simdir in dirs.values():
+        run = _run(simdir, "param.in", threads=1)
+        assert run.returncode == 0, run.stdout + run.stderr
+    assert _run(four, "param.in", threads=4).returncode == 0
+    _patch(split / "param.in", {"TSTOP": "4.5"})
+    assert _run(split, "param.in").returncode == 0
+    _patch(split / "param.restart.in", {"TSTOP": "10.0"})
+    run = _run(split, "param.restart.in")
+    assert run.returncode == 0, run.stdout + run.stderr
+
+    out = {name: simdir / "data.swiftest" for name, simdir in dirs.items()}
+    for o in out.values():
+        assert _energy_closure(o) < 1e-10
+    E, _ = _ledger(out["alpha"], "turbulence")
+    assert np.all(E[1:] != 0)
+
+    mid = {name: _z_rms(o, 101, 200)[-1] for name, o in out.items()}  # the 30 cm pebbles
+    assert mid["lam"] < 1e-8 and mid["cut"] < 1e-8
+    H = 0.05 / np.sqrt(2)  # gas scale height at 1 AU
+    tau = 0.6  # from the settling rate of the laminar run
+    assert 0.5 < mid["alpha"] / (H * np.sqrt(1e-3 / (6 * tau))) < 2
+    assert 1e-5 < mid["shear"] < 0.2 * mid["alpha"]
+    small = {name: _z_rms(o, 1, 100) for name, o in out.items()}  # the 3 mm pebbles
+    assert small["alpha"][-1] > 1.5 * small["lam"][-1]
+    assert small["alpha"][-1] > small["alpha"][0]
+
+    ref = out["alpha"]
+    for name in ("pl_states.arrows", "ledger.arrows"):
+        assert _read(four / "data.swiftest" / name).equals(_read(ref / name))
+    assert _read(split / "data.swiftest" / "pl_states.arrows").equals(_read(ref / "pl_states.arrows"))
+    led_ref = _read(ref / "ledger.arrows").to_pydict()
+    led = _read(split / "data.swiftest" / "ledger.arrows").to_pydict()
+    assert led["name"] == led_ref["name"] and led["time"] == led_ref["time"]
+    np.testing.assert_allclose(led["E"], led_ref["E"], rtol=1e-13, atol=0)

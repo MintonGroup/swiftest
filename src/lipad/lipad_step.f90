@@ -150,9 +150,12 @@ contains
                call self%disk%build(pl)
             end if
             call self%disk%find_isolation(self%cb%Gmass, self%lipad_param%isolation_ch, self%lipad_param%isolation_nbin)
+            call self%turbulence_field(param, t)
             self%lfield_current = .true.
          end if
       end select
+
+      call self%turbulence_kick(param, t, dt)
 
       call self%collisional_damping(param, t, dt)
       call self%coagulate_product(param, t, dt)
