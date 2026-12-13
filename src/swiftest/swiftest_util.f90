@@ -1490,6 +1490,59 @@ contains
    end subroutine swiftest_util_get_energy_and_momentum_system
 
 
+   function swiftest_util_pe_pairs_semi(npl, lmask, Gmass, mass, rb, GMt, GMf, pe) result(lused)
+      !! author: David A. Minton
+      !!
+      !! Pair potential energy of a system with semi-interacting bodies, summed over the pairs that include a fully interacting
+      !! body. Two bodies below GMtiny never attract each other, so every pair that does includes at least one body at or above
+      !! GMtiny, and the sum costs O(nfull * N) instead of O(N^2). It is used, and returns true, only when fewer than half of
+      !! the active bodies are at or above GMtiny; otherwise the caller's sum over all pairs is no slower
+      implicit none
+      ! Arguments
+      integer(I4B),               intent(in)  :: npl   !! Number of massive bodies
+      logical,      dimension(:), intent(in)  :: lmask !! Logical mask indicating which bodies to include
+      real(DP),     dimension(:), intent(in)  :: Gmass !! G*mass of the bodies
+      real(DP),     dimension(:), intent(in)  :: mass  !! Mass of the bodies
+      real(DP),   dimension(:,:), intent(in)  :: rb    !! Position vectors of the bodies
+      real(DP),                   intent(in)  :: GMt   !! G*mass below which a body is semi-interacting
+      real(DP),                   intent(in)  :: GMf   !! G*mass at or above which a body interacts with semi-interacting ones
+      real(DP),                   intent(out) :: pe    !! Pair potential energy (set only when the result is true)
+      ! Result
+      logical                                 :: lused !! True if the sum was done here
+      ! Internals
+      integer(I4B) :: i, j, m, nfull, nactive, nt
+      integer(I4B), dimension(:), allocatable :: ifull
+
+      lused = .false.
+      if (GMt <= 0.0_DP) return
+      nactive = count(lmask(1:npl))
+      nfull = count(lmask(1:npl) .and. (Gmass(1:npl) >= GMt))
+      if (2 * nfull >= nactive) return
+      lused = .true.
+      ifull = pack([(i, i = 1, npl)], lmask(1:npl) .and. (Gmass(1:npl) >= GMt))
+
+      pe = 0.0_DP
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(int(nfull, I8B) * npl)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(dynamic) &
+      !$omp shared(ifull, lmask, Gmass, mass, rb) &
+      !$omp firstprivate(npl, nfull, GMt, GMf) &
+      !$omp reduction(+:pe)
+      do m = 1, nfull
+         i = ifull(m)
+         do j = 1, npl
+            if ((j == i) .or. (.not. lmask(j))) cycle
+            if ((Gmass(j) >= GMt) .and. (j < i)) cycle ! A pair of fully interacting bodies is counted once
+            if ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf)) cycle
+            pe = pe - Gmass(min(i, j)) * mass(max(i, j)) / norm2(rb(:, i) - rb(:, j))
+         end do
+      end do
+      !$omp end parallel do
+
+      return
+   end function swiftest_util_pe_pairs_semi
+
+
    module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe, &
                                                              GMtiny, GMfull, pe_pairs)
       !! author: David A. Minton
@@ -1547,6 +1600,12 @@ contains
       if (present(GMtiny)) GMt = GMtiny
       GMf = GMt
       if (present(GMfull)) GMf = max(GMfull, GMt)
+
+      if (swiftest_util_pe_pairs_semi(npl, lmask, Gmass, mass, rb, GMt, GMf, pe)) then
+         if (present(pe_pairs)) pe_pairs = pe
+         pe = pe + sum(pecb(1:npl), lmask(1:npl))
+         return
+      end if
 
       nt = 1 ! team size for this loop's work (1: serial)
       !$ nt = omp_tuning_nthreads(nplpl)
@@ -1626,6 +1685,12 @@ contains
       if (present(GMtiny)) GMt = GMtiny
       GMf = GMt
       if (present(GMfull)) GMf = max(GMfull, GMt)
+
+      if (swiftest_util_pe_pairs_semi(npl, lmask, Gmass, mass, rb, GMt, GMf, pe)) then
+         if (present(pe_pairs)) pe_pairs = pe
+         pe = pe + sum(pecb(1:npl), lmask(1:npl))
+         return
+      end if
 
       pe = 0.0_DP
       nt = 1 ! team size for this loop's work (1: serial)
@@ -1980,15 +2045,8 @@ contains
             pl%GMtiny = param%GMTINY
          end if
 
-         ! Reindex the new list of bodies. Sort by id first, so that bodies with equal sort keys end up in the same order as when 
-         ! the bodies are read back in id order on a restart, and a restarted run reproduces the original bit for bit.
-         if (npl > 0) call pl%sort("id", ascending=.true.)
-         select type(pl)
-         class is (helio_pl)
-            call pl%sort("mass", ascending=.false.)
-         class is (whm_pl) 
-            call pl%sort("ir3h", ascending=.false.)
-         end select
+         ! Reindex the bodies into the order every run uses, which a restarted run reproduces (see swiftest_util_sort_pl_canonical)
+         call swiftest_util_sort_pl_canonical(pl)
          call pl%flatten(param)
 
          call pl%set_rhill(cb)
@@ -2639,27 +2697,24 @@ contains
                                                                                 !! (-1 if no other body involved)
       integer(I4B),                  intent(in),    optional :: parent_id       !! The id of the parent body (-1 for initial cond)
       integer(I4B),                  intent(in),    optional :: discard_collision_id !! Collision id that discarded this body
-      ! Internals
-      character(len=NAMELEN) :: lenstr
-      character(len=:), allocatable :: fmtlabel
-
-      write(lenstr, *) NAMELEN
-      fmtlabel = "(A" // trim(adjustl(lenstr)) // ")"
+      ! Strings are assigned, which keeps their first NAMELEN characters, and then cut at the first NUL character and
+      ! left-justified. This stores what a formatted write with an A edit descriptor of width NAMELEN followed by the same 
+      ! clean-up did, without the cost of formatted I/O, which dominated copying the information of many bodies
 
       if (present(name)) then
-         write(self%name, fmtlabel) name
+         self%name = name
          call swiftest_io_remove_nul_char(self%name)
       end if
       if (present(particle_type)) then
-         write(self%particle_type, fmtlabel) particle_type
+         self%particle_type = particle_type
          call swiftest_io_remove_nul_char(self%particle_type)
       end if 
       if (present(status)) then
-         write(self%status, fmtlabel) status
+         self%status = status
          call swiftest_io_remove_nul_char(self%status)
       end if
       if (present(origin_type)) then
-         write(self%origin_type, fmtlabel) origin_type
+         self%origin_type = origin_type
          call swiftest_io_remove_nul_char(self%origin_type)
       end if
       if (present(origin_time)) then
@@ -3586,8 +3641,7 @@ contains
             return
          end select
 
-         call body%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call body%rearrange(ind)
       end associate
 
       return
@@ -3646,8 +3700,7 @@ contains
             return
          end select
 
-         call pl%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call pl%rearrange(ind)
       end associate
 
       return
@@ -3686,8 +3739,7 @@ contains
             return
          end select
 
-         call tp%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call tp%rearrange(ind)
       end associate
 
       return
@@ -4193,6 +4245,105 @@ contains
 
       return
    end subroutine swiftest_util_version
+
+
+   module subroutine swiftest_util_sort_pl_canonical(pl)
+      !! author: David A. Minton
+      !!
+      !! Puts the massive bodies in the order every run uses: by mass (or by ir3h for WHM), largest first, and bodies with equal 
+      !! keys by id. The order depends only on which bodies there are, not on the order they were in, so a restart, which reads 
+      !! the bodies in id order, reproduces the run bit for bit. After bodies are removed (pack keeps their order) or appended
+      !! with larger ids, it nearly always leaves every body where it is, and then the rearrangement, which copies every 
+      !! component of every body, is skipped.
+      use symba
+      implicit none
+      ! Arguments
+      class(swiftest_pl), intent(inout) :: pl
+         !! Swiftest massive body object
+      ! Internals
+      integer(I4B), dimension(:), allocatable :: ind
+
+      if (pl%nbody == 0) return
+      associate(npl => pl%nbody)
+         select type(pl)
+         class is (helio_pl)
+            call swiftest_util_sort_key_then_id(-pl%Gmass(1:npl), pl%id(1:npl), ind)
+         class is (whm_pl) 
+            call swiftest_util_sort_key_then_id(-pl%ir3h(1:npl), pl%id(1:npl), ind)
+         class default
+            call util_sort(pl%id(1:npl), ind)
+         end select
+      end associate
+      if (.not. swiftest_util_sort_is_identity(ind)) call pl%rearrange(ind)
+
+      return
+   end subroutine swiftest_util_sort_pl_canonical
+
+
+   pure module subroutine swiftest_util_sort_key_then_id(key, id, ind)
+      !! author: David A. Minton
+      !!
+      !! Index array that orders bodies by key, ascending, and bodies with equal keys by id, ascending
+      implicit none
+      ! Arguments
+      real(DP),     dimension(:),              intent(in)  :: key
+         !! Sort key of each body
+      integer(I4B), dimension(:),              intent(in)  :: id
+         !! Id of each body
+      integer(I4B), dimension(:), allocatable, intent(out) :: ind
+         !! Index array: key(ind(:)) is in ascending order, and so is id(ind(:)) where keys are equal
+      ! Internals
+      integer(I4B) :: n, k0, k1
+      integer(I4B), dimension(:), allocatable :: idx
+
+      n = size(key)
+      call util_sort(key, ind)
+      k0 = 1
+      do while (k0 < n)
+         k1 = k0
+         do while (k1 < n)
+            if (key(ind(k1 + 1)) /= key(ind(k0))) exit
+            k1 = k1 + 1
+         end do
+         if (k1 > k0) then
+            if (allocated(idx)) deallocate(idx)
+            call util_sort(id(ind(k0:k1)), idx)
+            ind(k0:k1) = ind(k0 - 1 + idx(:))
+         end if
+         k0 = k1 + 1
+      end do
+
+      return
+   end subroutine swiftest_util_sort_key_then_id
+
+
+   pure module function swiftest_util_sort_is_identity(ind) result(lidentity)
+      !! author: David A. Minton
+      !!
+      !! Tells whether a sorted index array is the identity permutation. A sort called after bodies are removed (which keeps 
+      !! their order) or appended to the end nearly always leaves them where they are, and rearranging every component of 
+      !! every body, the particle information strings included, would then only copy them in place
+      implicit none
+      ! Arguments
+      integer(I4B), dimension(:), allocatable, intent(in) :: ind
+         !! Sorted index array from util_sort
+      ! Result
+      logical                                             :: lidentity
+         !! True if ind leaves every body where it is (or is not allocated), so rearranging by it would change nothing
+      ! Internals
+      integer(I4B) :: i
+
+      lidentity = .true.
+      if (.not. allocated(ind)) return
+      do i = 1, size(ind)
+         if (ind(i) /= i) then
+            lidentity = .false.
+            return
+         end if
+      end do
+
+      return
+   end function swiftest_util_sort_is_identity
 
 
    elemental module function swiftest_util_pair_interacts(Gm1, Gm2, GMtiny, GMfull) result(linteract)

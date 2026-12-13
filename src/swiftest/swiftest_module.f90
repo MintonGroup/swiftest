@@ -2194,6 +2194,30 @@ module swiftest
    end interface
 
    interface
+      module subroutine swiftest_util_sort_pl_canonical(pl)
+         implicit none
+         class(swiftest_pl), intent(inout) :: pl
+            !! Swiftest massive body object
+      end subroutine swiftest_util_sort_pl_canonical
+
+      pure module subroutine swiftest_util_sort_key_then_id(key, id, ind)
+         implicit none
+         real(DP),     dimension(:),              intent(in)  :: key
+            !! Sort key of each body
+         integer(I4B), dimension(:),              intent(in)  :: id
+            !! Id of each body
+         integer(I4B), dimension(:), allocatable, intent(out) :: ind
+            !! Index array: key(ind(:)) is in ascending order, and so is id(ind(:)) where keys are equal
+      end subroutine swiftest_util_sort_key_then_id
+
+      pure module function swiftest_util_sort_is_identity(ind) result(lidentity)
+         implicit none
+         integer(I4B), dimension(:), allocatable, intent(in) :: ind
+            !! Sorted index array from util_sort
+         logical                                             :: lidentity
+            !! True if ind leaves every body where it is (or is not allocated), so rearranging by it would change nothing
+      end function swiftest_util_sort_is_identity
+
       elemental module function swiftest_util_pair_interacts(Gm1, Gm2, GMtiny, GMfull) result(linteract)
          implicit none
          real(DP), intent(in) :: Gm1

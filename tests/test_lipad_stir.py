@@ -80,13 +80,15 @@ def cold_ring(tmp_path: Path) -> Path:
 
 def test_stirring_heats_a_cold_ring(cold_ring):
     """Encounters raise the random velocities of a cold ring many times over. Eccentricities grow first: inclinations
-    stay near their initial value until the ring is no longer thinner than the encounter circle.
+    stay near their initial value until the ring is no longer thinner than the encounter circle. Over 60 yr the growth of
+    the inclinations depends on the random draws (between 1.9 and 6.8 times over five seeds), so it is only required to
+    be clear of the noise.
     """
     run = _run(cold_ring, "param.in")
     assert run.returncode == 0, run.stdout + run.stderr
     e_rms, i_rms = _rms(cold_ring / "data.swiftest")
     assert e_rms[-1] > 10 * e_rms[0]
-    assert i_rms[-1] > 3 * i_rms[0]
+    assert i_rms[-1] > 1.5 * i_rms[0]
     assert e_rms[-1] > i_rms[-1]
 
 

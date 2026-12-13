@@ -497,8 +497,7 @@ contains
             return
          end select
 
-         call pl%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call pl%rearrange(ind)
       end associate
       return
    end subroutine rmvs_util_sort_pl
@@ -543,8 +542,7 @@ contains
             return
          end select
 
-         call tp%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call tp%rearrange(ind)
       end associate
       return
    end subroutine rmvs_util_sort_tp
