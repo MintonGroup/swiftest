@@ -238,8 +238,6 @@ module swiftest
          !! Loop through bodies and call the Kepler drift routine on heliocentric variables
       procedure :: v2pv            => swiftest_gr_vh2pv_body                
          !! Converts from velocity to psudeovelocity for GR calculations using symplectic integrators
-      procedure :: pv2v            => swiftest_gr_pv2vh_body                
-         !! Converts from psudeovelocity to velocity for GR calculations using symplectic integrators
       procedure :: read_frame_bin  => swiftest_io_read_frame_body           
          !! I/O routine for writing out a single frame of time-series data for the central body
       procedure :: read_in         => swiftest_io_read_in_body              
@@ -1024,14 +1022,6 @@ module swiftest
             !! Swiftestcentric velocity vector 
       end subroutine swiftest_gr_pseudovel2vel
 
-      pure module subroutine swiftest_gr_pv2vh_body(self, param)
-         implicit none
-         class(swiftest_body),       intent(inout) :: self  
-            !! Swiftest particle object
-         class(swiftest_parameters), intent(in)    :: param 
-            !! Current run configuration parameters 
-      end subroutine swiftest_gr_pv2vh_body
-
       pure module subroutine swiftest_gr_vel2pseudovel(param, mu, rh, vh, pv)
          implicit none
          class(swiftest_parameters), intent(in)  :: param 
@@ -1745,7 +1735,7 @@ module swiftest
    end interface
 
    interface 
-      module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, a, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
+      module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
         !! author: Kaustub P. Anand and David A. Minton
         !! Calculate the Yarkovsky effect on one body 
         !!
@@ -1755,8 +1745,8 @@ module swiftest
             !! constants and parameters needed for Yarkovsky calculations
         real(DP), intent(in)                        :: emissivity, gamma, albedo, rot_k
             !! particle characteristics for Yarkovsky calculations
-        real(DP), intent(in)                        :: a, mass, radius, mu
-            !! semi-major axis, mass, radius, and mu of the particle
+        real(DP), intent(in)                        :: mass, radius, mu
+            !! mass, radius, and mu of the particle
         real(DP), dimension(:), intent(in)       :: r_vec, v_vec
             !! position and velocity vectors of the particle
         real(DP), dimension(:), intent(in)       :: rot
@@ -1766,7 +1756,7 @@ module swiftest
 
       end subroutine swiftest_yarkovsky_getacch_pl_one
 
-      module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, a, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys)
+      module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys)
         !! author: Kaustub P. Anand and David A. Minton
         !! Loop over all bodies to calculate the Yarkovsky effect. 
         !!
@@ -1780,8 +1770,8 @@ module swiftest
             !! constants and parameters needed for Yarkovsky calculations
         real(DP), dimension(:), intent(in)              :: emissivity, gamma, albedo, rot_k
             !! particle characteristics for Yarkovsky calculations
-        real(DP), dimension(:), intent(in)              :: a, mass, radius, mu
-            !! semi-major axis, mass, radius, and mu of the particle
+        real(DP), dimension(:), intent(in)              :: mass, radius, mu
+            !! mass, radius, and mu of the particle
         real(DP), dimension(:, :), intent(in)           :: r_vec, v_vec
             !! position and velocity vectors of the particle
         real(DP), dimension(:, :), intent(in)           :: rot

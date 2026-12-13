@@ -39,7 +39,7 @@ contains
             rmag = norm2(self%rh(:,i))
             vmag2 = dot_product(self%vh(:,i), self%vh(:,i))
             rdotv = dot_product(self%rh(:,i), self%vh(:,i))
-            self%agr(:, i) = self%mu * inv_c2 / rmag**3 * ((4 * self%mu(i) / rmag - vmag2) &
+            self%agr(:, i) = self%mu(i) * inv_c2 / rmag**3 * ((4 * self%mu(i) / rmag - vmag2) &
                            * self%rh(:,i) + 4 * rdotv * self%vh(:,i))
          end do
 
@@ -170,31 +170,6 @@ contains
 
       return
    end subroutine swiftest_gr_pseudovel2vel
-
-
-   pure module subroutine swiftest_gr_pv2vh_body(self, param)
-      !! author: David A. Minton
-      !!
-      !! Wrapper function that converts from pseudovelocity to heliocentric velocity for swiftest bodies
-      implicit none
-      ! Arguments
-      class(swiftest_body),       intent(inout) :: self  !! Swiftest particle object
-      class(swiftest_parameters), intent(in)    :: param !! Current run configuration parameters 
-      ! Internals
-      integer(I4B)                              :: i
-      real(DP), dimension(:,:), allocatable     :: vh    !! Temporary holder of pseudovelocity for in-place conversion
-      
-      associate(n => self%nbody)
-         if (n == 0) return
-         allocate(vh, mold = self%vh)
-         do i = 1, n
-            call swiftest_gr_pseudovel2vel(param, self%mu(i), self%rh(:, i), self%vh(:, i), vh(:, i))
-         end do
-         call move_alloc(vh, self%vh)
-      end associate
-
-      return
-   end subroutine swiftest_gr_pv2vh_body
 
 
    pure module subroutine swiftest_gr_vel2pseudovel(param, mu, rh, vh, pv)
