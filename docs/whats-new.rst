@@ -62,6 +62,7 @@ Performance
 
 Internal Changes
 ~~~~~~~~~~~~~~~~
+- SyMBA reads each body's encounter shell radius through a type-bound procedure, ``symba_pl%shell_radius(i)``, which returns the free-fall radius. Integrators built on SyMBA can override it; LIPAD keeps 6.5 Hill radii this way, because it tests pebbles for capture out to the Hill radius only while the pair is in an encounter.
 - The regime physics moved from two object wrappers into one routine, ``collision_regime_SI``, which takes plain SI arrays. ``tests/test_collision_regime.py`` checks it against an independent Python implementation written from the papers (``tests/collision_reference.py``) over 315 impact geometries, and checks that the result does not depend on the order of the two bodies.
 - The hit and run cases in ``tests/test_fraggle.py`` are now grazing impacts between rocky bodies set up from the impact parameter and speed. The old pure hit and run case, a projectile with a density of 73 kg/m³ at 60 km/s, is disrupted under the corrected regime model.
 - The impactor in ``tests/test_encounter_broadphase.py::test_symba_fraggle_creation_and_destruction`` is now faster (5 AU/y), so it still disrupts. Its bodies have a density of about 3 kg/m³, and the old Rufu & Aharonson correction compared the Hill escape speed with the escape speed of a body at 1000 kg/m³, which lowered the disruption energy of such bodies by a large factor.

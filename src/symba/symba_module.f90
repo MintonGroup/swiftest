@@ -68,6 +68,8 @@ module symba
          !! Checks the current size of a SyMBA massive body against the requested size and resizes it if it is too small.
       procedure :: set_renc_I4B    => symba_util_set_renc               
          !! Sets the critical radius for encounter given an input recursion depth
+      procedure :: shell_radius    => symba_util_shell_radius_pl
+         !! The body's share of the outermost encounter radius of a pair. Integrators built on SyMBA may override it
       procedure :: sort            => symba_util_sort_pl                
          !! Sorts body arrays by a sortable componen
       procedure :: rearrange       => symba_util_sort_rearrange_pl      
@@ -312,6 +314,16 @@ module symba
          real(DP)             :: r
             !! The body's share of the outermost encounter radius of a pair
       end function symba_util_shell_radius
+
+      pure module function symba_util_shell_radius_pl(self, i) result(r)
+         implicit none
+         class(symba_pl), intent(in) :: self
+            !! SyMBA massive body object
+         integer(I4B),    intent(in) :: i
+            !! Index of the body
+         real(DP)                    :: r
+            !! The body's share of the outermost encounter radius of a pair
+      end function symba_util_shell_radius_pl
 
       module subroutine symba_util_set_renc(self, scale)
          implicit none
