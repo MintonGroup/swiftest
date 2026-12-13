@@ -275,7 +275,6 @@ contains
             call self%pl_adds%setup(0, param)
             call pl%rh2rb(cb)
             call pl%vh2vb(cb)
-            call pl%set_rhill(cb)
             call pl%classify(param, lp)
             self%lfield_current = .false.
 
@@ -432,7 +431,6 @@ contains
             call self%pl_adds%setup(0, param)
             call pl%rh2rb(cb)
             call pl%vh2vb(cb)
-            call pl%set_rhill(cb)
             call pl%classify(param, lp)
             self%lfield_current = .false.
 
