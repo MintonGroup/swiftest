@@ -1,0 +1,174 @@
+"""
+Copyright 2026 - David Minton.
+
+This file is part of Swiftest.
+Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+You should have received a copy of the GNU General Public License along with Swiftest.
+If not, see: https://www.gnu.org/licenses.
+
+Tests of the Fraggle fragment generator. Each case collides two rocky bodies on a heliocentric orbit through SyMBA and
+checks the bodies that come out of the collision, from the collision record:
+
+- mass, the velocity of the center of mass, and the angular momentum about it are conserved;
+- energy is lost, by no more than the loss the regime model allows (and exactly that loss for a merger);
+- no fragment is lighter than the minimum fragment mass, spins faster than the spin limit, or overlaps another;
+- the same seed gives the same fragments.
+"""
+
+import functools
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+import fraggle_harness as fh  # noqa: E402
+
+GM_TARGET = 1.0e-7  # About 6000 km^3/s^2 (a ~280 km body at 3000 kg/m^3)
+MIN_FRAG_RATIO = 0.01  # Minimum fragment mass in units of the smaller body
+
+# Projectile to target mass ratio, impact parameter, speed over the mutual escape speed, spin, and expected regime
+SPIN = [[0.0, 0.0, 2.0e5], [0.0, 0.0, -1.0e5]]  # deg/y
+CASES = {
+    "disruption_headon": (1.0, 0.0, 3.0, None, "Disruption"),
+    "disruption_small_projectile": (0.1, 0.0, 3.0, None, "Disruption"),
+    "disruption_oblique": (0.1, 0.5, 6.0, None, "Disruption"),
+    "supercatastrophic_headon": (1.0, 0.0, 6.0, None, "Supercatastrophic"),
+    "supercatastrophic_oblique_spinning": (1.0, 0.5, 6.0, SPIN, "Supercatastrophic"),
+    "hitandrun_disruptive": (0.1, 0.85, 3.0, None, "Hit and Run"),
+    "hitandrun_small_projectile": (0.01, 0.85, 6.0, None, "Hit and Run"),
+    "hitandrun_pure": (1.0, 0.5, 3.0, None, "Hit and Run"),
+    "merge": (0.1, 0.5, 1.5, None, "Merge"),
+    "merge_spinning": (0.1, 0.5, 1.5, SPIN, "Merge"),
+}
+
+
+@functools.cache
+def outcome(name, seed=None, min_frag_ratio=MIN_FRAG_RATIO):
+    ratio, b, speed, rot, _ = CASES[name]
+    with tempfile.TemporaryDirectory() as simdir:
+        return fh.run_collision(simdir, [GM_TARGET, ratio * GM_TARGET], b, speed, rot=rot, seed=seed, min_frag_ratio=min_frag_ratio)
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_regime(name):
+    assert outcome(name).regime.startswith(CASES[name][-1])
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_conservation(name):
+    """Mass, the motion of the center of mass, and the angular momentum about it are conserved."""
+    o = outcome(name)
+    assert o.after.mtot == pytest.approx(o.before.mtot, rel=1e-14)
+    vimp = np.linalg.norm(o.before.vh[1] - o.before.vh[0])
+    assert np.linalg.norm(o.after.vcom - o.before.vcom) < 1e-10 * vimp
+    # Fraggle accepts a relative angular momentum error of 1e-6 in each component
+    assert o.dL < 1e-5, f"angular momentum changed by {o.dL:.2e} of mu (R1 + R2) Vimp"
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_energy_loss(name):
+    """
+    The collision loses the energy Qloss set by the regime model: exactly for a merger, and to the tolerance of Fraggle's
+    velocity solver (1e-6 of Qloss) for fragments. A hit and run that leaves the bodies untouched loses nothing.
+    """
+    o = outcome(name)
+    loss = -o.delta_energy
+    if o.Qloss == 0.0:
+        ke = 0.5 * o.before.mass.prod() / o.before.mtot * np.linalg.norm(o.before.vh[1] - o.before.vh[0]) ** 2
+        assert abs(loss) < 1e-8 * ke
+    else:
+        assert "failed to converge" not in o.log
+        assert loss == pytest.approx(o.Qloss, rel=1e-5), f"lost {loss / o.Qloss:.7f} of Qloss"
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_fragments_are_physical(name):
+    """No fragment is below the minimum mass, spins faster than the spin limit, or overlaps another body."""
+    o = outcome(name)
+    min_gmfrag = MIN_FRAG_RATIO * min(o.before.Gmass)
+    new = ~np.isin(np.round(o.after.Gmass, 30), np.round(o.before.Gmass, 30))  # Bodies that came out of the collision
+    assert np.all(o.after.Gmass[new] >= min_gmfrag * (1.0 - 1e-10))
+    assert np.all(np.linalg.norm(o.after.rot, axis=1) <= fh.MAX_ROT * (1.0 + 1e-12))
+    if np.any(new):  # A collision that leaves the bodies as they were also leaves them touching as they were
+        assert o.after.min_separation() >= 1.0 - 1e-9
+
+
+def test_fragment_count_respects_minimum_mass():
+    """
+    The debris of a grazing hit and run is a small fraction of the projectile. The number of fragments is limited so that
+    each is at least the minimum fragment mass, instead of splitting the debris into dozens of fragments below it.
+    """
+    o = outcome("hitandrun_disruptive")
+    assert 3 <= len(o.after.Gmass) <= 20
+
+
+def test_unresolvable_disruption_bounces():
+    """
+    A disruption whose debris would be lighter than the minimum fragment mass bounces the two bodies instead, losing the
+    energy the regime model sets.
+    """
+    o = outcome("disruption_small_projectile", min_frag_ratio=0.5)
+    assert o.regime.startswith("Disruption")
+    assert "Bouncing the bodies instead" in o.log
+    np.testing.assert_allclose(np.sort(o.after.Gmass), np.sort(o.before.Gmass), rtol=1e-14)
+    # The bounce removes the energy the disruption would have lost, as far as the approach along the line of centers allows.
+    # It conserves momentum and angular momentum. The bodies are separated so that they just touch, which changes the
+    # potential energy slightly.
+    vimp = np.linalg.norm(o.before.vh[1] - o.before.vh[0])
+    assert np.linalg.norm(o.after.vcom - o.before.vcom) < 1e-10 * vimp
+    assert o.dL < 1e-10
+    ke = 0.5 * o.before.mass.prod() / o.before.mtot * vimp**2
+    assert 0.0 < o.Qloss <= ke
+    assert -o.delta_energy == pytest.approx(o.Qloss, abs=1e-3 * ke)
+    # The bodies now move apart, and do not overlap
+    dr = o.after.rh[1] - o.after.rh[0]
+    dv = o.after.vh[1] - o.after.vh[0]
+    assert dr @ dv > 0.0
+    assert o.after.min_separation() >= 1.0 - 1e-9
+
+
+def test_same_seed_same_fragments():
+    """The fragment generator is deterministic for a given seed."""
+    first = outcome("supercatastrophic_oblique_spinning", seed=31415)
+    with tempfile.TemporaryDirectory() as simdir:
+        ratio, b, speed, rot, _ = CASES["supercatastrophic_oblique_spinning"]
+        second = fh.run_collision(simdir, [GM_TARGET, ratio * GM_TARGET], b, speed, rot=rot, seed=31415)
+    for field in ("Gmass", "radius", "rh", "vh", "rot"):
+        np.testing.assert_array_equal(getattr(first.after, field), getattr(second.after, field))
+
+
+@pytest.mark.parametrize("restitution", [1.0, 0.5, 0.0])
+def test_bounce_restitution(restitution):
+    """
+    The bounce collision model reverses the approach speed along the line of centers and multiplies it by the coefficient
+    of restitution. It conserves mass, momentum, and angular momentum, and loses the fraction 1 - e^2 of the kinetic energy
+    of the approach along the line of centers, which is the energy loss it records.
+    """
+    with tempfile.TemporaryDirectory() as simdir:
+        o = fh.run_collision(simdir, [GM_TARGET, GM_TARGET], 0.3, 6.0, collision_model="bounce", restitution=restitution)
+    assert o.regime.startswith("Supercatastrophic")
+    np.testing.assert_allclose(o.after.Gmass, o.before.Gmass, rtol=1e-14)
+    vimp = np.linalg.norm(o.before.vh[1] - o.before.vh[0])
+    assert np.linalg.norm(o.after.vcom - o.before.vcom) < 1e-10 * vimp
+    assert o.dL < 1e-10
+    ke = 0.5 * o.before.mass.prod() / o.before.mtot * vimp**2
+
+    # Speeds along and across the line of centers, before and after. The bodies are separated along the relative velocity
+    # to just touch before the bounce, so take the line of centers from the bodies after it.
+    dr = o.after.rh[1] - o.after.rh[0]
+    n = dr / np.linalg.norm(dr)
+    dv_before = o.before.vh[1] - o.before.vh[0]
+    dv_after = o.after.vh[1] - o.after.vh[0]
+    assert dv_after @ n == pytest.approx(-restitution * (dv_before @ n), rel=1e-6, abs=1e-12 * vimp)
+    np.testing.assert_allclose(dv_after - (dv_after @ n) * n, dv_before - (dv_before @ n) * n, atol=1e-9 * vimp)
+    mu = o.before.mass.prod() / o.before.mtot
+    assert o.Qloss == pytest.approx(0.5 * mu * (1.0 - restitution**2) * (dv_before @ n) ** 2, rel=1e-6, abs=1e-14 * ke)
+    # The system energy changes by the loss, plus a small change in potential energy from separating the bodies
+    assert -o.delta_energy == pytest.approx(o.Qloss, abs=1e-3 * ke)
+    assert o.after.min_separation() >= 1.0 - 1e-9

@@ -900,6 +900,8 @@ contains
                   read(param_value, *) param%min_GMfrag
                case ("NFRAG_REDUCTION")
                   read(param_value, *) param%nfrag_reduction
+               case ("COEFFICIENT_OF_RESTITUTION")
+                  read(param_value, *) param%restitution
                case ("ENCOUNTER_SAVE")
                   call swiftest_io_toupper(param_value)
                   read(param_value, *) param%encounter_save
@@ -1109,6 +1111,11 @@ contains
             call random_seed(put = param%seed)
          else
             call random_seed(get = param%seed)
+         end if
+         if ((param%restitution < 0.0_DP) .or. (param%restitution > 1.0_DP)) then
+            write(iomsg,*) "COEFFICIENT_OF_RESTITUTION must be between 0 and 1"
+            iostat = -1
+            return
          end if
          if (param%collision_model == "FRAGGLE" ) then
             if (param%min_GMfrag < 0.0_DP) param%min_GMfrag = param%GMTINY
@@ -1361,6 +1368,9 @@ contains
          if (param%GMTINY >= 0.0_DP) call io_param_writer_one("GMTINY",param%GMTINY, unit)
          if (param%min_GMfrag >= 0.0_DP) call io_param_writer_one("MIN_GMFRAG",param%min_GMfrag, unit)
          call io_param_writer_one("COLLISION_MODEL",param%collision_model, unit)
+         if ((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) then
+            call io_param_writer_one("COEFFICIENT_OF_RESTITUTION",param%restitution, unit)
+         end if
          if (param%collision_model == "FRAGGLE" ) then
             call io_param_writer_one("NFRAG_REDUCTION",param%nfrag_reduction, unit)
             ! self is intent(in) here (defined output), so capture the current generator state in a local copy

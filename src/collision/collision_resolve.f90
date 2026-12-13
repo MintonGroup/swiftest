@@ -684,7 +684,17 @@ contains
                   ! Destroy the collision list now that the collisions are resolved
                   call plpl_collision%setup(0_I8B)
 
-                  if ((nbody_system%pl_adds%nbody == 0) .and. (.not.any(pl%ldiscard(:)))) exit
+                  if ((nbody_system%pl_adds%nbody == 0) .and. (.not.any(pl%ldiscard(:)))) then
+                     ! No bodies were added or removed (a pure hit and run or a bounce), but the bodies may have moved, so 
+                     ! record the energy after the collisions before leaving
+                     if (param%lenergy) then
+                        call nbody_system%get_energy_and_momentum(param)
+                        E_after = nbody_system%te
+                        nbody_system%E_collisions = nbody_system%E_collisions + (E_after - E_before)
+                        call collision_history%save_energy_snapshot("after", nbody_system, iframe_start, iframe_end)
+                     end if
+                     exit
+                  end if
                   if (allocated(idnew)) deallocate(idnew)
                   nnew = nbody_system%pl_adds%nbody
                   allocate(idnew, source=nbody_system%pl_adds%id)

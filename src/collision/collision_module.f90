@@ -383,6 +383,18 @@ module collision
             !! The time of the collision
       end subroutine collision_generate_bounce 
 
+      module subroutine collision_generate_bounce_pair(self, nbody_system, param, Qloss)
+         implicit none
+         class(collision_basic),   intent(inout) :: self         
+            !! Collision system object 
+         class(base_nbody_system), intent(inout) :: nbody_system 
+            !! Swiftest nbody system object
+         class(base_parameters),   intent(in)    :: param        
+            !! Current run configuration parameters 
+         real(DP), optional,       intent(in)    :: Qloss
+            !! Energy to remove in the bounce. If absent, the coefficient of restitution of the run is used.
+      end subroutine collision_generate_bounce_pair
+
       module subroutine collision_generate_hitandrun(self, nbody_system, param, t) 
          implicit none
          class(collision_basic),   intent(inout) :: self

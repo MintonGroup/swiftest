@@ -61,6 +61,13 @@ contains
             call collision_io_collider_message(pl, impactors%id, message)
             call swiftest_io_log_one_message(COLLISION_LOG_OUT, trim(adjustl(message)))
             call self%set_mass_dist(param) 
+            if (self%fragments%nbody < iMrem) then
+               call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                    "The debris would be smaller than the minimum fragment mass. Bouncing the bodies instead.")
+               ! Remove the energy the collision would have lost, as far as a bounce can
+               call collision_generate_bounce_pair(self, nbody_system, param, impactors%Qloss)
+               return
+            end if
             call self%disrupt(nbody_system, param, t, lfailure)
             if (lfailure) then
                call swiftest_io_log_one_message(COLLISION_LOG_OUT, & 
@@ -327,7 +334,7 @@ contains
                L_rot_new(i) = sum(impactors%L_orbit(i,:) + impactors%L_rot(i,:))
             end do
             Ip(:) = Ip(:) / mass
-            rot(:) = L_rot_new(:) / (Ip(3) * mass * radius**2)
+            rot(:) = L_rot_new(:) / (Ip(3) * mass * radius**2) * RAD2DEG ! max_rot is in degrees per unit time
             rotmag = .mag.rot(:)
             if (rotmag < self%max_rot) then
                call self%collision_basic%merge(nbody_system, param, t)
@@ -649,8 +656,8 @@ contains
       logical,                      intent(out)   :: lfailure     
          !! Did the velocity computation fail?
       ! Internals
-      real(DP), parameter :: ENERGY_SUCCESS_METRIC = 2.0_DP !! Relative energy error to accept as a success (success also must be 
-                                                            !! energy-losing in addition to being within the metric amount)
+      real(DP), parameter :: ENERGY_SUCCESS_METRIC = 1.0e-6_DP !! Relative error in the energy loss, |dE + Qloss| / Qloss, to accept
+                                                               !! as a success (the solution must also lose energy)
       real(DP), parameter :: ENERGY_CONVERGENCE_TOL = 1e-3_DP !! Relative change in error before giving up on energy convergence
       real(DP)  :: MOMENTUM_SUCCESS_METRIC = 1e-6_DP !! Relative angular momentum error to accept as a success 
                                                                 !! (should be *much* stricter than energy)
@@ -870,6 +877,10 @@ contains
                   fragments%vmag(:) = .mag.fragments%vc(:,:)
                   fragments%rc(:,:) = 1.0_DP / fscale * fragments%rc(:,:)
                   fragments%rmag(:) = .mag.fragments%rc(:,:)
+                  ! Keep the barycentric positions in step with the collision frame, as the potential energy is computed from them
+                  do i = 1, fragments%nbody
+                     fragments%rb(:,i) = fragments%rc(:,i) + impactors%rbcom(:)
+                  end do
 
                   ! Update the unit vectors and magnitudes for the fragments based on their new orbits and rotations
                   call collision_util_shift_vector_to_origin(fragments%mass, fragments%vc)            
@@ -896,7 +907,7 @@ contains
 
             call collider%get_energy_and_momentum(nbody_system, param, phase="after")
             L_mag_factor = .mag.(collider%L_total(:,1) + collider%L_total(:,2))
-            L_residual(:) = (collider%L_total(:,2) / L_mag_factor - collider%L_total(:,1)) / L_mag_factor
+            L_residual(:) = (collider%L_total(:,2) - collider%L_total(:,1)) / L_mag_factor
             call collision_util_velocity_torque(-L_residual(:) * L_mag_factor, collider%fragments%mtot, &
                                                 impactors%rbcom, impactors%vbcom)
             nfrag = collider%fragments%nbody
@@ -906,6 +917,7 @@ contains
 #else
             do concurrent(i = 1:nfrag)
 #endif
+               collider%fragments%rb(:,i) = collider%fragments%rc(:,i) + impactors%rbcom(:)
                collider%fragments%vb(:,i) = collider%fragments%vc(:,i) + impactors%vbcom(:)
             end do
 

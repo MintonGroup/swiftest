@@ -146,7 +146,8 @@ class TestFraggle(unittest.TestCase):
             "disruption_off_axis": 20,
             "supercatastrophic_headon": 20,
             "supercatastrophic_off_axis": 20,
-            "hitandrun_disrupt": 20,
+            # The debris of the runner is a few minimum fragment masses, and no fragment may be lighter than that
+            "hitandrun_disrupt": 2,
             "hitandrun_pure": 0,
             "merge": 0,
             "merge_spinner": 0,
@@ -190,9 +191,10 @@ class TestFraggle(unittest.TestCase):
         for k, v in body_Gmass.items():
             body_radius[k] = [((Gmass / GU) / (4.0 / 3.0 * np.pi * density)) ** (1.0 / 3.0) for Gmass in v]
 
-        # Grazing impacts between rocky bodies with a 1:10 mass ratio. With the Leinhardt & Stewart (2012) reverse impact, the
-        # runner keeps about 47% of its mass at b = 0.9 and twice the mutual escape speed, and 99% at b = 0.95 and 1.5 times.
-        for style, b, v_over_vesc in [("hitandrun_disrupt", 0.9, 2.0), ("hitandrun_pure", 0.95, 1.5)]:
+        # Grazing impacts between rocky bodies with a 1:10 mass ratio. In the Emsenhuber et al. (2020) model the runner loses
+        # about a third of its mass at b = 0.85 and three times the mutual escape speed, enough debris for several fragments
+        # above the minimum mass. At b = 0.95 and 1.5 times the debris is below the minimum mass, so the bodies are untouched.
+        for style, b, v_over_vesc in [("hitandrun_disrupt", 0.85, 3.0), ("hitandrun_pure", 0.95, 1.5)]:
             pos_vectors[style], vel_vectors[style] = grazing_approach(body_Gmass[style], body_radius[style], b, v_over_vesc)
 
         with warnings.catch_warnings():
