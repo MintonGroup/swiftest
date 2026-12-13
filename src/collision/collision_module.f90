@@ -42,6 +42,8 @@ module collision
                                                      REGIME_NAME_SUPERCATASTROPHIC, REGIME_NAME_GRAZE_AND_MERGE, &
                                                      REGIME_NAME_HIT_AND_RUN, REGIME_NAME_CB_IMPACT, REGIME_NAME_EJECTED]
    real(DP), parameter :: MAX_ROT_SI = 7.108e-4 * RAD2DEG !! Rotational limit in deg/s of cohesionless body from Holsapple (2007)
+   integer(I4B), parameter :: NMASS_DIST = 3 !! Number of mass bins returned by the regime calculation (largest fragment, 
+                                             !! second largest, and remainder)
 
    !> Swiftest class for tracking pl-pl close encounters in a step when collisions are possible
    type, extends(encounter_list) :: collision_list_plpl
@@ -104,6 +106,10 @@ module collision
          !! Two-body equivalent radii of the collider bodies prior to the collision
       real(DP)                                     :: Qloss     
          !! Energy lost during the collision
+      real(DP),     dimension(3)                   :: hr_orbit = 0.0_DP
+         !! Relative orbit of the two bodies if they leave as a hit and run (Cambioni et al. 2019): the specific orbital energy 
+         !! in units of half the square of the mutual escape speed, the impact parameter, and the shift of the pericenter 
+         !! (radians, in the direction of motion). All zero when no orbit was predicted.
       integer(I4B)                                 :: regime    
          !! Collresolve regime code for this collision
       real(DP),     dimension(:),      allocatable :: mass_dist 
@@ -381,6 +387,18 @@ module collision
             !! The time of the collision
       end subroutine collision_generate_bounce 
 
+      module subroutine collision_generate_bounce_pair(self, nbody_system, param, Qloss)
+         implicit none
+         class(collision_basic),   intent(inout) :: self         
+            !! Collision system object 
+         class(base_nbody_system), intent(inout) :: nbody_system 
+            !! Swiftest nbody system object
+         class(base_parameters),   intent(in)    :: param        
+            !! Current run configuration parameters 
+         real(DP), optional,       intent(in)    :: Qloss
+            !! Energy to remove in the bounce. If absent, the coefficient of restitution of the run is used.
+      end subroutine collision_generate_bounce_pair
+
       module subroutine collision_generate_hitandrun(self, nbody_system, param, t) 
          implicit none
          class(collision_basic),   intent(inout) :: self
@@ -437,6 +455,39 @@ module collision
          class(base_parameters),   intent(in)    :: param        
             !! Current Swiftest run configuration parameters
       end subroutine collision_regime_collider
+
+      module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
+                                            lbelow_min, hr_orbit)
+         implicit none
+         real(DP), dimension(:),   intent(in)  :: mass      
+            !! Masses of the two impactors (kg)
+         real(DP), dimension(:),   intent(in)  :: radius    
+            !! Radii of the two impactors (m)
+         real(DP), dimension(:,:), intent(in)  :: Ip        
+            !! Principal moments of inertia of the two impactors (dimensionless, in units of mass * radius**2)
+         real(DP), dimension(:,:), intent(in)  :: rb        
+            !! Barycentric positions of the two impactors (m)
+         real(DP), dimension(:,:), intent(in)  :: vb        
+            !! Barycentric velocities of the two impactors (m/s)
+         real(DP), dimension(:,:), intent(in)  :: Lrot      
+            !! Spin angular momenta of the two impactors (kg m**2 rad/s)
+         real(DP),                 intent(in)  :: Mcb       
+            !! Mass of the central body (kg)
+         real(DP),                 intent(in)  :: min_mfrag 
+            !! Minimum fragment mass (kg)
+         real(DP),                 intent(in)  :: max_rot   
+            !! Maximum rotation rate of a merged body (deg/s)
+         integer(I4B),             intent(out) :: regime    
+            !! The collisional regime
+         real(DP), dimension(:),   intent(out) :: mass_dist 
+            !! Largest remnant, second-largest remnant, and the remainder (kg)
+         real(DP),                 intent(out) :: Qloss     
+            !! Energy lost in the collision (J)
+         logical,                  intent(out) :: lbelow_min
+            !! True if one of the impactors is below the minimum fragment mass, which forces a merger
+         real(DP), dimension(:),   intent(out) :: hr_orbit
+            !! Relative orbit of the two bodies if they leave as a hit and run (Cambioni et al. 2019)
+      end subroutine collision_regime_SI
 
       module subroutine collision_check_plpl(self, nbody_system, param, t, dt, irec, lany_collision)
          implicit none

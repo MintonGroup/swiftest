@@ -3,6 +3,8 @@
 # whitelist only the files that ever need to be tracked
 !*.f90
 !src/**/*.inc
+!src/collision/vendor/
+!src/collision/vendor/**
 !CMakeLists.txt
 !cmake/
 !cmake/Modules/
@@ -39,6 +41,8 @@ swiftest/_version.py
 !tests/lipad/*.f
 !tests/lipad/*.sh
 !tests/lipad/README.md
+!tests/fixtures/old_releases/
+!tests/fixtures/old_releases/**
 !.zenodo.json
 !.gitattributes
 !.pre-commit-config.yaml

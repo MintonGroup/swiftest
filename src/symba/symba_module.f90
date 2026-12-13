@@ -133,6 +133,12 @@ module symba
    type, extends(helio_nbody_system) :: symba_nbody_system
       integer(I4B)  :: irec = -1 
          !! nbody_system recursion level
+      integer(I4B), dimension(:), allocatable :: pl_deep
+         !! Massive bodies inside the recursion (level >= 0) found after the last collision resolved in it in this step. A 
+         !! collision can leave bodies inside the recursion that are in no encounter list, such as a merged body, which takes 
+         !! the level of the larger impactor. Only pl_deep(1:npl_deep) is meaningful.
+      integer(I4B)  :: npl_deep = 0
+         !! Number of bodies in pl_deep
    contains
       procedure :: dealloc         => symba_util_dealloc_system          
          !! Deallocates all allocatables
@@ -275,6 +281,26 @@ module symba
          real(DP),                     intent(in)    :: dt     
             !! Step size
       end subroutine symba_gr_p4_tp
+
+      pure module subroutine symba_util_pl_at_level(pl, plpl, pltp, extra, nextra, ilev, plist, m)
+         implicit none
+         class(symba_pl),                         intent(inout) :: pl 
+            !! SyMBA massive body object
+         class(encounter_list),                   intent(in)    :: plpl 
+            !! pl-pl encounter list
+         class(encounter_list),                   intent(in)    :: pltp 
+            !! pl-tp encounter list
+         integer(I4B), dimension(:), allocatable, intent(in)    :: extra
+            !! Other massive bodies that may be inside the recursion (symba_nbody_system%pl_deep)
+         integer(I4B),                            intent(in)    :: nextra
+            !! Number of bodies in extra
+         integer(I4B),                            intent(in)    :: ilev 
+            !! Recursion level
+         integer(I4B), dimension(:), allocatable, intent(inout) :: plist 
+            !! Indices of the massive bodies at the level. Only plist(1:m) is meaningful.
+         integer(I4B),                            intent(out)   :: m 
+            !! Number of massive bodies at the level
+      end subroutine symba_util_pl_at_level
 
       module subroutine symba_util_set_renc(self, scale)
          implicit none

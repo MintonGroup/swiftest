@@ -201,7 +201,6 @@ contains
          associate(npl => pl%nbody, nenc => self%nenc)
             id_book = 0
             if (npl == 0)  return
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
 
             irm1 = irec - 1
 
@@ -306,7 +305,8 @@ contains
          !! energy, including that of the central body, whose barycentric velocity is -sum(Gm v) / GMcb, is quadratic in 
          !! the velocities, so the share of the kick that anc makes is exactly sum(m (v_mid - w_mid) . dv_nc), with v_mid
          !! the velocity halfway through the kick and w_mid that of the central body (see 
-         !! swiftest_util_book_ledger_kick_system).
+         !! swiftest_util_book_ledger_kick_system). Active bodies are taken by their status, as pl%lmask is scratch space
+         !! inside the recursion (symba_util_pl_at_level).
          implicit none
          class(symba_pl),          intent(in) :: pl
          real(DP), dimension(:,:), intent(in) :: anc, vb0
@@ -317,14 +317,14 @@ contains
 
          w(:) = 0.0_DP
          do n = 1, pl%nbody
-            if (.not. pl%lmask(n)) cycle
+            if (pl%status(n) == INACTIVE) cycle
             w(:) = w(:) - pl%Gmass(n) * 0.5_DP * (vb0(:, n) + pl%vb(:, n))
          end do
          w(:) = w(:) / nbody_system%cb%Gmass
          dE = 0.0_DP
          dL(:) = 0.0_DP
          do n = 1, pl%nbody
-            if (.not. pl%lmask(n)) cycle
+            if (pl%status(n) == INACTIVE) cycle
             if (all(anc(:, n) == 0.0_DP)) cycle
             dv(:) = sgn * dt * anc(:, n)
             dE = dE + pl%mass(n) * dot_product(0.5_DP * (vb0(:, n) + pl%vb(:, n)) - w(:), dv(:))
@@ -375,7 +375,6 @@ contains
       class is (symba_tp)
          associate(npl => pl%nbody, ntp => tp%nbody, nenc => self%nenc)
             if ((npl == 0) .or. (ntp == 0)) return
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
 
             irm1 = irec - 1
 

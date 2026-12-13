@@ -4,6 +4,60 @@ What's New
 ==========
 
 
+.. _whats-new.unreleased:
+
+Unreleased
+----------
+
+New Features
+~~~~~~~~~~~~
+- ``swiftest.core.collision_regime`` returns the outcome regime, the remnant masses and the energy loss that Swiftest assigns to a collision between two bodies, using the same Fortran code as a run with ``collision_model="FRAGGLE"``. Use it to check where a collision falls before running it.
+- Fraggle now shapes the debris by collision type. The fragments of a supercatastrophic disruption form a thin disk through the center of mass whose axis is the impact velocity, as seen in SPH simulations of catastrophic impacts. The debris of a disruption leaves the impact point in a cone with a half opening angle of 45 degrees around the target's surface normal, as impact ejecta do, while the largest remnant stays with the target. Before, both were random clouds around the impact point.
+- ``coefficient_of_restitution`` (``COEFFICIENT_OF_RESTITUTION``) sets how much of the approach speed along the line of centers two bodies keep when the ``BOUNCE`` collision model bounces them, from 1 (elastic, the default) to 0.
+- When the debris of a Fraggle disruption would be lighter than the minimum fragment mass, the two bodies now bounce off each other instead of breaking into fragments below that mass. The bounce removes the energy the collision would have lost, as far as the approach along the line of centers allows.
+- The two bodies of a hit and run that makes no debris now leave each other on the relative orbit that the neural network of Cambioni et al. (2019) predicts from SPH giant impact simulations, starting where they just separate. The change in the angular momentum of their relative orbit goes into their spins. If the predicted orbit would gain energy or spin a body past the spin limit, the bodies are left as they were. ``swiftest.core.collision_regime`` returns the predicted orbit as ``hr_orbit``.
+- Swiftest now includes the C code of the ``collresolve`` library's Cambioni et al. (2019) and Emsenhuber et al. (2020) models (Apache License 2.0) and calls it directly.
+- Two controls keep collisional cascades from swamping a long Fraggle run. ``bounce_mass_ratio`` (``BOUNCE_MASS_RATIO``) resolves a disruption as a bounce when the smaller body has less than that fraction of the larger body's mass. The bodies keep their masses, and the bounce removes the energy the disruption would have lost, as far as a bounce can, so cratering impacts on planets no longer add fragments. ``nfrag_reference_mass`` (``NFRAG_REF_GMASS``, set as G*mass) and ``nfrag_max`` (``NFRAG_MAX``) make the number of fragments grow as the cube root of the mass of the debris, from 5 up to ``nfrag_max`` for debris of the reference mass or more. The logarithmic rule set by ``nfrag_reduction`` gives 10 fragments for debris of 1e14 kg and only 31 for 1e23 kg, at a minimum fragment size of 100 m. Both are off by default.
+
+Breaking Changes
+~~~~~~~~~~~~~~~~
+- The remnants of a hit and run now come from the accretion efficiencies of Emsenhuber et al. (2020), the neural network trained on the SPH giant impact simulations of Cambioni et al. (2019), computed by their ``collresolve`` library. It sets the masses of both the target's and the runner's remnants, with the rest going to debris. It replaces the reverse impact of Leinhardt & Stewart (2012, Section 4.2). The network was trained on targets of 0.01 to 1 Earth mass and projectile to target mass ratios of 0.1 to 0.7, and inputs outside these ranges are clamped to them.
+- Two bodies now merge when their impact speed is below the escape speed from the target plus the interacting part of the projectile (Leinhardt & Stewart 2012, Equation 53). The radius is that of a sphere with their combined volume, so the bodies may have different densities. Before, the threshold was the escape speed from a body with the total mass at a density of 1000 kg/m³, which is about 17% lower for rocky bodies. The Kokubo & Genda (2010) graze-and-merge speed and the Rufu & Aharonson (2019) planetary potential correction now use the mutual escape speed from the surfaces of the two bodies, as both papers define it, and the correction uses the mutual Hill radius of the pair.
+- Where Leinhardt & Stewart (2012) give a merger or a hit and run, the support vector machine classifier of Cambioni et al. (2019), trained on SPH giant impact simulations, now chooses between them, as in ``collresolve``. A hit and run whose remnants the Cambioni et al. (2019) orbit model predicts to stay bound is a merger. This applies when both bodies are at least the minimum fragment mass and the impact is at least the mutual escape speed, and inputs outside the training range are clamped to it.
+- ``swiftest.core.collision_regime`` takes the spin angular momentum of each body (``Lrot``) in place of the total angular momentum of the pair (``Ltot``).
+- The energy lost in a disruption or a hit and run is now the fraction 1 - 1/c* of the kinetic energy of the impact in the center of mass frame. Before, it was (c* - 1) times the gravitational binding energy of the total mass (Leinhardt & Stewart 2012, Equation 27), which matches at the catastrophic disruption threshold of a head-on impact between equal masses but can be several times the energy of the impact when the projectile is small.
+- Fraggle's fragments now lose the energy set by the regime model to within 1e-6 of it. Before, Fraggle accepted any solution that lost energy, up to three times the target, and in practice its fragments lost between 3% and 98% of it.
+- Fraggle no longer makes fragments lighter than the minimum fragment mass. When there is too little debris for the usual number of fragments, it makes fewer. A hit and run whose debris is lighter than the minimum fragment mass leaves both bodies untouched.
+
+Bug Fixes
+~~~~~~~~~
+- Fixed the collision regime being computed with the target and projectile masses, radii and densities swapped (but not their positions and velocities) when the more massive body was the second of the colliding pair. The regime now does not depend on the order of the two bodies.
+- Fixed the mass of the projectile's remnant in hit and run collisions (Leinhardt & Stewart 2012, Section 4.2). The interacting mass of the target was a volume rather than a mass and used the projectile's radius for the chord through the target, and the reverse-impact disruption energy was 4π/3 times too large. Hit and runs that should have disrupted the projectile were treated as pure hit and runs.
+- The planetary potential correction to the disruption energy (Rufu & Aharonson 2019) now uses the orbit of the colliding pair's center of mass rather than that of the target, so collisions between equal-mass bodies no longer depend on which body is called the target.
+- Fixed the largest remnant mass being unset when ``collision_model="MERGE"``.
+- Fixed the energy lost in a merger, which used half the square of the impact speed in place of the kinetic energy of the relative motion and left out the binding energy of the two bodies before the merger. It is now the change in the kinetic energy of the relative motion, the mutual potential energy, the self-gravitational binding energy and the spin energy.
+- Fixed Fraggle's energy and angular momentum budget using fragment positions from before the fragments were spread out, so the potential energy it aimed for was wrong and the angular momentum of the fragments was off by up to 8%.
+- Fixed Fraggle setting the spin of a merged body in radians per unit time instead of degrees, which put almost all of the spin angular momentum into the orbit. The basic merge model now puts the angular momentum of the pair in the spin of the merged body, which sits at the center of mass, instead of adding a velocity kick.
+- Fixed Fraggle's potential energy counting a different set of pairs than the system energy, because the thresholds for fully gravitating bodies were not converted to Fraggle's units.
+- Fixed the collision record of a pure hit and run or a bounce keeping the energy loss of the regime, and leaving out the energy after the collision.
+- Fixed the ``BOUNCE`` collision model bouncing the bodies off the barycenter of the system instead of their own center of mass, and changing only the barycentric positions and velocities, which SyMBA overwrites during a step. The bounced bodies now start from the positions at which they just touch, so they are not detected as colliding again.
+- Fixed restarted runs differing from the original in the last bits when bodies have equal masses. Bodies are ordered by mass (by distance in WHM), and the order of bodies with equal masses depended on whether the body list had been rearranged in memory or read back in id order on a restart. Bodies are now sorted by id before they are sorted by mass.
+- Fixed appending bodies with a mask that does not select the first bodies of the source. Only the first n entries of the source and mask were searched, where n is the number of bodies selected, so the new entries could be left uninitialized. Swiftest itself only appends with masks that select every body, so runs were not affected.
+- A minimum distance (``rmin``, ``CHK_RMIN``) set by the user is now kept when bodies are added. Every ``add_body`` and ``add_solar_system_body`` call used to reset it to the radius of the central body. It now follows the central body only while it is unset, at its default, or inside the central body.
+- SyMBA no longer lowers ``rmin`` to the radius of the central body when a body discarded inside ``rmin`` merges into the central body. Before, only the first body inside a user's ``rmin`` was discarded, every later one passed through, and the lowered value was written to the restart and dump parameter files. ``rmin`` still grows with a central body that grows past it.
+- ``NFRAG_REDUCTION`` and ``COEFFICIENT_OF_RESTITUTION`` are now read from a parameter file as numbers. They were read as strings.
+
+Performance
+~~~~~~~~~~~
+- SyMBA's close encounter recursion no longer scans every massive body at each substep. The drift and general relativity kicks of the massive bodies, the reset of their recursion levels, and the encounter radii are now computed only for the bodies in encounters, as the test particle drift already was. A close encounter or collision in a system of many bodies cost time in proportion to the number of bodies at every substep of the recursion, of which there are 3^n per step at depth n. A collision between two bodies among 20,000 others now takes 1.1 s rather than 6.8 s, and a Fraggle disruption 1.6 s rather than 11.1 s. Results are unchanged, to the bit.
+
+Internal Changes
+~~~~~~~~~~~~~~~~
+- The regime physics moved from two object wrappers into one routine, ``collision_regime_SI``, which takes plain SI arrays. ``tests/test_collision_regime.py`` checks it against an independent Python implementation written from the papers (``tests/collision_reference.py``) over 315 impact geometries, and checks that the result does not depend on the order of the two bodies.
+- The hit and run cases in ``tests/test_fraggle.py`` are now grazing impacts between rocky bodies set up from the impact parameter and speed. The old pure hit and run case, a projectile with a density of 73 kg/m³ at 60 km/s, is disrupted under the corrected regime model.
+- The impactor in ``tests/test_encounter_broadphase.py::test_symba_fraggle_creation_and_destruction`` is now faster (5 AU/y), so it still disrupts. Its bodies have a density of about 3 kg/m³, and the old Rufu & Aharonson correction compared the Hill escape speed with the escape speed of a body at 1000 kg/m³, which lowered the disruption energy of such bodies by a large factor.
+- ``tests/test_fraggle_generate.py`` checks the bodies Fraggle and the bounce model produce for conservation of mass, momentum and angular momentum, the energy lost, the minimum fragment mass, the spin limit, overlaps and determinism, over disruptions, supercatastrophic disruptions, hit and runs, mergers and bounces.
+
 .. _whats-new.2026.12.3:
 
 :release:`v2026.12.3`
@@ -15,6 +69,8 @@ New Features
 - Energy and angular momentum tracking (``compute_conservation_values=True``, ``ENERGY = T``) now works with every integrator, not only SyMBA and Ringmoons.
 - The mass conservation check is on again. It follows ``GMbodies``, the mass of the bodies plus the mass the central body has gained since the start, rather than the total that includes the central body's initial mass. That total hides small leaks when the central body is far more massive than everything else. A run halts if ``GMbodies``, corrected for escaped and booked mass, changes by more than 1e-8 of its starting value.
 - ``swiftest-migrate --upgrade`` converts Arrow datasets written by earlier versions to the current layout. From Python, use ``swiftest.migrate.upgrade_arrow_dataset``.
+- ``swiftest-migrate`` (both NetCDF migration and ``--upgrade``) now rebuilds ``GMbodies`` for output that did not record it, from the saved central body and body masses, so a restart checks the mass balance from the start of the run instead of from the restart. It fills the values only if the rebuilt balance (``GMbodies`` plus escaped mass, less booked mass) stays within the 1e-8 limit the run itself enforces in every frame, and they agree with any ``GMbodies`` already recorded. Otherwise it leaves them unrecorded and says why. Output with a Ringmoons ring is left alone, since the frames do not hold the ring's mass. From Python, use ``swiftest.migrate.rebuild_arrow_gmbodies``.
+- ``sim.read_frames(start, stop, step)`` and ``sim.iter_frames(batch_size)`` (also on ``SwiftestArrowStore``, with ``nframes``) read output frames a few at a time. They copy only the frames they return, so a long run can be processed in a fixed amount of memory, and they return the same frame arrays as ``sim.frames``.
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
@@ -22,9 +78,12 @@ Breaking Changes
 
 Bug Fixes
 ~~~~~~~~~
+- Fixed reopened runs of RMVS, WHM, Helio and Ringmoons loading as SyMBA when ``Simulation`` was not given ``integrator=``. The integrator is read from ``metadata.json``, where Fortran saves its long names (such as ``"Wisdom-Holman Method"`` and ``"SyMBA-RINGMOONS"``), and only ``"SyMBA"`` matched a Python name. A reopened Ringmoons run now loads its ring again.
 - Fixed the central body term of the potential energy using each body's barycentric distance instead of its heliocentric distance. With a Jupiter-mass planet this showed up as a relative energy error of about 1e-4 that was not real.
 - Fixed SyMBA growing the central body's radius by the wrong amount when it accreted a body.
+- Fixed ``sim.frames`` copying a run's output about 1.6 times over. The output holds one Arrow record batch per frame, and joining them copied every column more than once. It now copies once and is several times faster: a 4,046-frame, 5.4 GB run takes 3.3 s and 5.4 GiB instead of 23 s and 7.9 GiB.
 - Fixed Ringmoons losing ring mass at the edges of the ring. Mass that flows in past the inner edge now goes to the innermost bin and is accreted by the central body. Mass that reaches the outermost bin, which should already have become a seed, now becomes one. A new check at the start of a run requires the ring's outer edge to be at least 1.1 times the fluid Roche limit, with at least two bins beyond the limit.
+- Fixed a restart giving new bodies ids that its collision records already use. Output migrated from NetCDF registers only the bodies seen in an output frame, so a fragment made and lost between two frames appeared only in ``collision_bodies.arrows``, and a restart numbered new bodies from the largest registered id. It now also counts every id in the collision records.
 - Fixed ``compute_conservation_values=True`` being reset to ``False`` for integrators other than SyMBA and Ringmoons by later calls to ``set_parameter``.
 
 Documentation
@@ -35,6 +94,7 @@ Internal Changes
 ~~~~~~~~~~~~~~~~
 - The potential energy, the energy split between escaping and remaining bodies, and Fraggle's impactor and fragment energies all decide which pairs of massive bodies interact with the same rule, based on their masses.
 - Added an RMVS energy case to the gfortran regression fixtures, and tests for the ledger, the mass balance, and restarts and upgrades from format 2 output.
+- Added fixtures of output written by Swiftest 2024.12.1 and 2026.12.0 (NetCDF) and 2026.12.2 (Arrow format 2), each a short SyMBA run with a Fraggle disruption and an escape, and a test that migrates each one to the current format and restarts it (``tests/fixtures/old_releases``).
 
 
 .. _whats-new.2026.12.2:

@@ -165,6 +165,7 @@ contains
          !! One of "before" or "after", indicating which phase of the calculation this needs to be done
       ! Internals
       integer(I4B) :: i, phase_val, nfrag
+      real(DP) :: Gscale
 
       select case(phase)
       case("before")
@@ -182,6 +183,9 @@ contains
       class is (swiftest_parameters)
          associate(fragments => self%fragments, impactors => self%impactors, pl => nbody_system%pl, cb => nbody_system%cb)
             nfrag = self%fragments%nbody
+            ! The GMtiny and GMfull thresholds are in the units of the run. Convert them to the units of the collision system, 
+            ! which are natural units while Fraggle works, so that the same pairs are counted as in the system energy.
+            Gscale = self%dscale**3 / self%tscale**2
             if (phase_val == 1) then
 #ifdef DOCONLOC
                do concurrent(i = 1:2) shared(impactors)
@@ -209,8 +213,8 @@ contains
                ! Count the same pairs as the nbody_system potential energy, so that this budget matches what the system 
                ! energy records for the collision
                call swiftest_util_get_potential_energy(2, [(.true., i = 1, 2)], 0.0_DP, impactors%Gmass, impactors%mass, & 
-                                                            impactors%rb, self%pe(phase_val), GMtiny=pl%GMtiny, &
-                                                            GMfull=pl%GMfull)
+                                                            impactors%rb, self%pe(phase_val), GMtiny=pl%GMtiny / Gscale, &
+                                                            GMfull=pl%GMfull / Gscale)
                self%te(phase_val) = self%ke_orbit(phase_val) + self%ke_rot(phase_val) + self%be(phase_val) + self%pe(phase_val)
             else if (phase_val == 2) then
 #ifdef DOCONLOC
@@ -230,7 +234,8 @@ contains
                   fragments%L_rot(:,i) = fragments%mass(i) * fragments%radius(i)**2 * fragments%Ip(3,i) * fragments%rot(:,i)
                end do
                call swiftest_util_get_potential_energy(nfrag, [(.true., i = 1, nfrag)], 0.0_DP, fragments%Gmass, fragments%mass, &
-                                                      fragments%rb, fragments%pe, GMtiny=pl%GMtiny, GMfull=pl%GMfull)
+                                                      fragments%rb, fragments%pe, &
+                                                      GMtiny=pl%GMtiny / Gscale, GMfull=pl%GMfull / Gscale)
                fragments%be = sum(-3*fragments%Gmass(1:nfrag)*fragments%mass(1:nfrag)/(5*fragments%radius(1:nfrag)))
                fragments%L_orbit_tot(:) = sum(fragments%L_orbit(:,1:nfrag),dim=2)
                fragments%L_rot_tot(:) = sum(fragments%L_rot(:,1:nfrag),dim=2)
@@ -323,6 +328,7 @@ contains
       self%mass(:) = 0.0_DP
       self%radius(:) = 0.0_DP
       self%Qloss = 0.0_DP
+      self%hr_orbit(:) = 0.0_DP
       self%regime = 0
 
       self%x_unit(:) = 0.0_DP
@@ -857,6 +863,9 @@ contains
 
          case ("after")
             phase_val = 2
+            ! The collision model can change the energy loss after the regime is set (for instance, a hit and run that leaves 
+            ! the bodies untouched loses no energy), so record the final value
+            snapshot%collider%impactors%Qloss = nbody_system%collider%impactors%Qloss
          case ("particle")
             phase_val = -1
             allocate(collision_snapshot :: snapshot)

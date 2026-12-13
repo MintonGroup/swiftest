@@ -1922,6 +1922,9 @@ contains
                         vcc(:, j) = impactors%vb(:, j) - vcom(:)
                         impactors%L_orbit(:, j) = mxc(:, j) .cross. vcc(:, j)
                      end do
+                     ! The merged body takes the center of mass of the pair after the kick
+                     impactors%rbcom(:) = xcom(:)
+                     impactors%vbcom(:) = vcom(:)
                   end if
                end if
                call self%collider%merge(self, param, t)

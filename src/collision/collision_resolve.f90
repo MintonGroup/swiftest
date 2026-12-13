@@ -685,8 +685,8 @@ contains
                   call plpl_collision%setup(0_I8B)
 
                   if ((nbody_system%pl_adds%nbody == 0) .and. (.not.any(pl%ldiscard(:)))) then
-                     ! No bodies were added or removed (for instance, the bodies bounced), but their velocities and masses
-                     ! may have changed
+                     ! No bodies were added or removed (a pure hit and run or a bounce), but the bodies may have moved, so 
+                     ! record the energy after the collisions before leaving
                      if (param%lenergy) then
                         call nbody_system%get_energy_and_momentum(param)
                         E_after = nbody_system%te

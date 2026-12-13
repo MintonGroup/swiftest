@@ -904,6 +904,14 @@ contains
                   read(param_value, *) param%min_GMfrag
                case ("NFRAG_REDUCTION")
                   read(param_value, *) param%nfrag_reduction
+               case ("COEFFICIENT_OF_RESTITUTION")
+                  read(param_value, *) param%restitution
+               case ("BOUNCE_MASS_RATIO")
+                  read(param_value, *) param%bounce_mass_ratio
+               case ("NFRAG_MAX")
+                  read(param_value, *) param%nfrag_max
+               case ("NFRAG_REF_GMASS")
+                  read(param_value, *) param%nfrag_ref_GM
                case ("ENCOUNTER_SAVE")
                   call swiftest_io_toupper(param_value)
                   read(param_value, *) param%encounter_save
@@ -1122,6 +1130,26 @@ contains
             call random_seed(put = param%seed)
          else
             call random_seed(get = param%seed)
+         end if
+         if ((param%restitution < 0.0_DP) .or. (param%restitution > 1.0_DP)) then
+            write(iomsg,*) "COEFFICIENT_OF_RESTITUTION must be between 0 and 1"
+            iostat = -1
+            return
+         end if
+         if ((param%bounce_mass_ratio < 0.0_DP) .or. (param%bounce_mass_ratio > 1.0_DP)) then
+            write(iomsg,*) "BOUNCE_MASS_RATIO must be between 0 and 1"
+            iostat = -1
+            return
+         end if
+         if (param%nfrag_max < 1) then
+            write(iomsg,*) "NFRAG_MAX must be at least 1"
+            iostat = -1
+            return
+         end if
+         if (param%nfrag_ref_GM < 0.0_DP) then
+            write(iomsg,*) "NFRAG_REF_GMASS must not be negative"
+            iostat = -1
+            return
          end if
          if (param%collision_model == "FRAGGLE" ) then
             if (param%min_GMfrag < 0.0_DP) param%min_GMfrag = param%GMTINY
@@ -1374,8 +1402,14 @@ contains
          if (param%GMTINY >= 0.0_DP) call io_param_writer_one("GMTINY",param%GMTINY, unit)
          if (param%min_GMfrag >= 0.0_DP) call io_param_writer_one("MIN_GMFRAG",param%min_GMfrag, unit)
          call io_param_writer_one("COLLISION_MODEL",param%collision_model, unit)
+         if ((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) then
+            call io_param_writer_one("COEFFICIENT_OF_RESTITUTION",param%restitution, unit)
+         end if
          if (param%collision_model == "FRAGGLE" ) then
             call io_param_writer_one("NFRAG_REDUCTION",param%nfrag_reduction, unit)
+            call io_param_writer_one("BOUNCE_MASS_RATIO",param%bounce_mass_ratio, unit)
+            call io_param_writer_one("NFRAG_MAX",param%nfrag_max, unit)
+            call io_param_writer_one("NFRAG_REF_GMASS",param%nfrag_ref_GM, unit)
             ! self is intent(in) here (defined output), so capture the current generator state in a local copy
             call random_seed(size = nseeds)
             allocate(seed_now(nseeds))

@@ -569,6 +569,46 @@ module bindings_module
          return
    end function bindings_laplace_coefficient
 
+      subroutine bindings_collision_regime(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, &
+                                           Qloss, lbelow_min, hr_orbit) bind(c, name="bindings_collision_regime")
+         !! author: David A. Minton
+         !!
+         !! Determines the collisional regime of a pair of impactors using collision_regime_SI. All dimensional quantities are
+         !! in SI units. Array arguments are in Fortran (column-major) order: Ip, rb and vb are (3,2).
+         implicit none
+         real(c_double), dimension(2),   intent(in)  :: mass
+         real(c_double), dimension(2),   intent(in)  :: radius
+         real(c_double), dimension(3,2), intent(in)  :: Ip
+         real(c_double), dimension(3,2), intent(in)  :: rb
+         real(c_double), dimension(3,2), intent(in)  :: vb
+         real(c_double), dimension(3,2), intent(in)  :: Lrot
+         real(c_double), value,          intent(in)  :: Mcb
+         real(c_double), value,          intent(in)  :: min_mfrag
+         real(c_double), value,          intent(in)  :: max_rot
+         integer(c_int),                 intent(out) :: regime
+         real(c_double), dimension(3),   intent(out) :: mass_dist
+         real(c_double),                 intent(out) :: Qloss
+         integer(c_int),                 intent(out) :: lbelow_min
+         real(c_double), dimension(3),   intent(out) :: hr_orbit
+         ! Internals
+         integer(I4B) :: fregime
+         real(DP), dimension(NMASS_DIST) :: fmass_dist
+         real(DP) :: fQloss
+         logical :: flbelow_min
+         real(DP), dimension(3) :: fhr_orbit
+
+         call collision_regime_SI(real(mass, DP), real(radius, DP), real(Ip, DP), real(rb, DP), real(vb, DP), real(Lrot, DP), &
+                                  real(Mcb, DP), real(min_mfrag, DP), real(max_rot, DP), fregime, fmass_dist, fQloss, &
+                                  flbelow_min, fhr_orbit)
+         regime = int(fregime, kind=c_int)
+         hr_orbit(:) = real(fhr_orbit(:), kind=c_double)
+         mass_dist(:) = real(fmass_dist(:), kind=c_double)
+         Qloss = real(fQloss, kind=c_double)
+         lbelow_min = merge(1_c_int, 0_c_int, flbelow_min)
+
+         return
+      end subroutine bindings_collision_regime
+
       function bindings_arrow_io_selftest(c_dirpath, mode) result(rc) bind(c, name="bindings_arrow_io_selftest")
          !! Exercises Fortran arrow_io stream creation, zero-copy scalar/vector/UTF8 batch writing,
          !! incremental append, batch truncation, O(1) random-access batch seeking, Python->Fortran

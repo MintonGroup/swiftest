@@ -204,7 +204,7 @@ contains
             cb%Gmass = cb%GM0 + cb%dGM
             cb%mass = cb%Gmass / param%GU
             cb%radius = cb%R0 + cb%dR
-            ! The central body has grown: rmin follows it only if the body has outgrown a larger rmin the user set
+            ! rmin follows a central body that grows past it, but a larger rmin set by the user is kept
             param%rmin = max(param%rmin, cb%radius)
             becb1 = -(3 * cb%Gmass * cb%mass) / (5 * cb%radius)
 
