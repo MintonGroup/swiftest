@@ -197,18 +197,23 @@ def test_bounce_restitution(restitution):
     assert o.dL < 1e-10
     ke = 0.5 * o.before.mass.prod() / o.before.mtot * vimp**2
 
-    # Speeds along and across the line of centers, before and after. The bodies are separated along the relative velocity
-    # to just touch before the bounce, so take the line of centers from the bodies after it.
+    # The bodies are found overlapping, and are moved back along their two-body orbit until they just touch, which keeps
+    # the energy and angular momentum of the relative orbit. The bounce acts on the relative velocity there.
     dr = o.after.rh[1] - o.after.rh[0]
-    n = dr / np.linalg.norm(dr)
-    dv_before = o.before.vh[1] - o.before.vh[0]
+    rc = np.linalg.norm(dr)
+    n = dr / rc
+    dr0 = o.before.rh[1] - o.before.rh[0]
+    dv0 = o.before.vh[1] - o.before.vh[0]
+    v2 = dv0 @ dv0 + 2.0 * o.before.Gmass.sum() * (1.0 / rc - 1.0 / np.linalg.norm(dr0))
+    vt = np.linalg.norm(np.cross(dr0, dv0)) / rc
+    vn = -np.sqrt(v2 - vt**2)  # Approaching along the line of centers
     dv_after = o.after.vh[1] - o.after.vh[0]
-    assert dv_after @ n == pytest.approx(-restitution * (dv_before @ n), rel=1e-6, abs=1e-12 * vimp)
-    np.testing.assert_allclose(dv_after - (dv_after @ n) * n, dv_before - (dv_before @ n) * n, atol=1e-9 * vimp)
+    assert dv_after @ n == pytest.approx(-restitution * vn, rel=1e-9, abs=1e-10 * vimp)
+    assert np.linalg.norm(dv_after - (dv_after @ n) * n) == pytest.approx(vt, rel=1e-9)
     mu = o.before.mass.prod() / o.before.mtot
-    assert o.Qloss == pytest.approx(0.5 * mu * (1.0 - restitution**2) * (dv_before @ n) ** 2, rel=1e-6, abs=1e-14 * ke)
-    # The system energy changes by the loss, plus a small change in potential energy from separating the bodies
-    assert -o.delta_energy == pytest.approx(o.Qloss, abs=1e-3 * ke)
+    assert o.Qloss == pytest.approx(0.5 * mu * (1.0 - restitution**2) * vn**2, rel=1e-9, abs=1e-14 * ke)
+    # Moving the bodies back along their orbit keeps the energy, so the system loses only Qloss
+    assert -o.delta_energy == pytest.approx(o.Qloss, abs=1e-8 * ke)
     assert o.after.min_separation() >= 1.0 - 1e-9
 
 

@@ -185,7 +185,7 @@ contains
                fragments%Gmass(1) = G * impactors%mass_dist(1)
                fragments%radius(1) = impactors%radius(jtarg)
                fragments%density(1) = impactors%mass_dist(1) / volume(jtarg)
-               if (param%lrotation) fragments%Ip(:, 1) = impactors%Ip(:,1)
+               fragments%Ip(:, 1) = impactors%Ip(:,1)
             end associate
             call ieee_set_halting_mode(IEEE_ALL,fpe_halting_modes)
             return
@@ -528,7 +528,7 @@ contains
 
          associate(pl => nbody_system%pl, cb => nbody_system%cb)
             E = 0.5_DP * mass * dot_product(vb, vb) - cb%Gmass * mass / norm2(rh)
-            if (param%lrotation) E = E + 0.5_DP * mass * Ip3 * radius**2 * dot_product(rot, rot) * DEG2RAD**2
+            E = E + 0.5_DP * mass * Ip3 * radius**2 * dot_product(rot, rot) * DEG2RAD**2
             if (param%lclose) E = E - 3 * Gmass * mass / (5 * radius)
             do m = 1, pl%nbody
                if (.not. lother(m)) cycle

@@ -39,6 +39,8 @@ contains
       integer(I4B)                     :: i, j, nimpactors, idx_child
       real(DP), dimension(2)           :: volume, density
       real(DP)                         :: mchild, volchild, rrel_mag, rlim, mtot, vdotr
+      real(DP)                         :: rrel_mag_old, GMpair, v2, vt, vr, hmag
+      real(DP), dimension(NDIM)        :: hvec, tunit
       real(DP), dimension(NDIM)        :: xc, vc, xcom, vcom, xchild, vchild, xcrossv, rrel, vrel, rrel_unit, vrel_unit, dr
       real(DP), dimension(NDIM,2)      :: mxc, vcc
 
@@ -97,10 +99,8 @@ contains
                impactors%rb(:, j)  = pl%rh(:, idx_parent(j)) + cb%rb(:)
                impactors%vb(:, j)  = pl%vb(:, idx_parent(j))
                ! Assume principal axis rotation about axis corresponding to highest moment of inertia (3rd Ip)
-               if (param%lrotation) then
-                  impactors%Ip(:, j) = impactors%mass(j) * pl%Ip(:, idx_parent(j))
-                  impactors%L_rot(:, j) = impactors%Ip(3, j) * impactors%radius(j)**2 * pl%rot(:, idx_parent(j)) * DEG2RAD
-               end if
+               impactors%Ip(:, j) = impactors%mass(j) * pl%Ip(:, idx_parent(j))
+               impactors%L_rot(:, j) = impactors%Ip(3, j) * impactors%radius(j)**2 * pl%rot(:, idx_parent(j)) * DEG2RAD
 
                if (nchild(j) > 0) then
                   do i = 1, nchild(j) ! Loop over all children and take the mass weighted mean of the properties
@@ -113,24 +113,22 @@ contains
                      volume(j) = volume(j) + volchild
                      ! Get angular momentum of the child-parent pair and add that to the rotation
                      ! Add the child's rotation
-                     if (param%lrotation) then
-                        xcom(:) = (impactors%mass(j) * impactors%rb(:,j) + mchild * xchild(:)) / (impactors%mass(j) + mchild)
-                        vcom(:) = (impactors%mass(j) * impactors%vb(:,j) + mchild * vchild(:)) / (impactors%mass(j) + mchild)
-                        xc(:) = impactors%rb(:, j) - xcom(:)
-                        vc(:) = impactors%vb(:, j) - vcom(:)
-                        xcrossv(:) = xc(:) .cross. vc(:) 
-                        impactors%L_rot(:, j) = impactors%L_rot(:, j) + impactors%mass(j) * xcrossv(:)
+                     xcom(:) = (impactors%mass(j) * impactors%rb(:,j) + mchild * xchild(:)) / (impactors%mass(j) + mchild)
+                     vcom(:) = (impactors%mass(j) * impactors%vb(:,j) + mchild * vchild(:)) / (impactors%mass(j) + mchild)
+                     xc(:) = impactors%rb(:, j) - xcom(:)
+                     vc(:) = impactors%vb(:, j) - vcom(:)
+                     xcrossv(:) = xc(:) .cross. vc(:) 
+                     impactors%L_rot(:, j) = impactors%L_rot(:, j) + impactors%mass(j) * xcrossv(:)
          
-                        xc(:) = xchild(:) - xcom(:)
-                        vc(:) = vchild(:) - vcom(:)
-                        xcrossv(:) = xc(:) .cross. vc(:) 
-                        impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * xcrossv(:)
+                     xc(:) = xchild(:) - xcom(:)
+                     vc(:) = vchild(:) - vcom(:)
+                     xcrossv(:) = xc(:) .cross. vc(:) 
+                     impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * xcrossv(:)
 
-                        impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * pl%Ip(3, idx_child)  &
-                                                                                 * pl%radius(idx_child)**2 &
-                                                                                 * pl%rot(:, idx_child) * DEG2RAD
-                        impactors%Ip(:, j) = impactors%Ip(:, j) + mchild * pl%Ip(:, idx_child)
-                     end if
+                     impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * pl%Ip(3, idx_child)  &
+                                                                              * pl%radius(idx_child)**2 &
+                                                                              * pl%rot(:, idx_child) * DEG2RAD
+                     impactors%Ip(:, j) = impactors%Ip(:, j) + mchild * pl%Ip(:, idx_child)
 
                      ! Merge the child and parent
                      impactors%mass(j) = impactors%mass(j) + mchild
@@ -140,11 +138,9 @@ contains
                end if
                density(j) = impactors%mass(j) / volume(j)
                impactors%radius(j) = (3 * volume(j) / (4 * PI))**(1.0_DP / 3.0_DP)
-               if (param%lrotation) then
-                  impactors%Ip(:, j) = impactors%Ip(:, j) / impactors%mass(j)
-                  impactors%rot(:,j) = impactors%L_rot(:, j) / (impactors%Ip(3,j) * impactors%mass(j) * impactors%radius(j)**2) &
-                                       * RAD2DEG
-               end if
+               impactors%Ip(:, j) = impactors%Ip(:, j) / impactors%mass(j)
+               impactors%rot(:,j) = impactors%L_rot(:, j) / (impactors%Ip(3,j) * impactors%mass(j) * impactors%radius(j)**2) &
+                                    * RAD2DEG
             end do
             lflag = .true.
 
@@ -156,17 +152,49 @@ contains
             rlim = sum(impactors%radius(1:2))
             rrel = impactors%rb(:,2) - impactors%rb(:,1)
             rrel_mag = .mag. rrel 
-            if (rrel_mag < rlim) then
+            rrel_mag_old = rrel_mag
+            vrel = impactors%vb(:,2) - impactors%vb(:,1)
+            vrel_unit = .unit.vrel
+            vdotr = dot_product(vrel_unit, rrel)
+            ! Bodies found overlapping, or found separating after passing through each other within a step, are moved back 
+            ! to the point at which they first touched, where the collision began. The discriminant is negative only for a 
+            ! pair that is separating and never came within rlim of each other along a straight line.
+            if ((rrel_mag < rlim) .or. ((vdotr > 0.0_DP) .and. (rlim**2 - rrel_mag**2 + vdotr**2 >= 0.0_DP))) then
                rrel_unit = .unit.rrel
-               vrel = impactors%vb(:,2) - impactors%vb(:,1)
-               vrel_unit = .unit.vrel
-               vdotr = dot_product(vrel_unit, rrel)
-               dr(:) = -(vdotr - sign(1.0_DP, vdotr) * sqrt(rlim**2 - rrel_mag**2 + vdotr**2)) * vrel_unit(:)
+               dr(:) = -(vdotr + sqrt(rlim**2 - rrel_mag**2 + vdotr**2)) * vrel_unit(:)
                dr(:) = (1.0_DP + 2*epsilon(1.0_DP)) * dr(:)
                impactors%rb(:,1) = impactors%rb(:,1) - dr(:) *  impactors%mass(2) / mtot
                impactors%rb(:,2) = impactors%rb(:,2) + dr(:) *  impactors%mass(1) / mtot
                rrel = impactors%rb(:,2) - impactors%rb(:,1)
                rrel_mag = .mag. rrel 
+
+               ! Move the pair back along its two-body orbit rather than a straight line: the relative velocity at the new 
+               ! separation has the energy and angular momentum of the relative orbit as the bodies were found. A straight line 
+               ! would add the change in their mutual potential energy to the energy of the collision.
+               select type(param)
+               class is (swiftest_parameters)
+                  GMpair = param%GU * mtot
+                  ! A pair that does not attract each other has no mutual potential energy to keep
+                  if (.not. swiftest_util_pair_interacts(param%GU * impactors%mass(1), param%GU * impactors%mass(2), &
+                                                         pl%GMtiny, pl%GMfull)) GMpair = 0.0_DP
+               class default
+                  GMpair = 0.0_DP
+               end select
+               hvec(:) = rrel(:) .cross. vrel(:) ! rrel moved along vrel, so this is the angular momentum as found
+               hmag = .mag. hvec(:)
+               v2 = dot_product(vrel, vrel) + 2 * GMpair * (1.0_DP / rrel_mag - 1.0_DP / rrel_mag_old)
+               vt = hmag / rrel_mag
+               vr = sqrt(max(v2 - vt**2, 0.0_DP))
+               rrel_unit(:) = rrel(:) / rrel_mag
+               vr = -vr ! The bodies are approaching where they first touch
+               if (hmag > 0.0_DP) then
+                  tunit(:) = (hvec(:) / hmag) .cross. rrel_unit(:)
+               else
+                  tunit(:) = 0.0_DP
+               end if
+               vrel(:) = vr * rrel_unit(:) + vt * tunit(:)
+               impactors%vb(:,1) = vcom(:) - vrel(:) * impactors%mass(2) / mtot
+               impactors%vb(:,2) = vcom(:) + vrel(:) * impactors%mass(1) / mtot
             end if
 
             mxc(:, 1) = impactors%mass(1) * (impactors%rb(:, 1) - xcom(:))
@@ -425,10 +453,8 @@ contains
             plnew%radius(1:nfrag) = fragments%radius(1:nfrag)
             if (allocated(pl%a)) call plnew%xv2el(cb)
 
-            if (param%lrotation) then
-               plnew%Ip(:, 1:nfrag) = fragments%Ip(:, 1:nfrag)
-               plnew%rot(:, 1:nfrag) = fragments%rot(:, 1:nfrag)
-            end if
+            plnew%Ip(:, 1:nfrag) = fragments%Ip(:, 1:nfrag)
+            plnew%rot(:, 1:nfrag) = fragments%rot(:, 1:nfrag)
 
             call plnew%set_rhill(cb)
 

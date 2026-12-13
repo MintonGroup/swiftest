@@ -1155,8 +1155,8 @@ class Simulation:
             equivalent is `NFRAG_MAX`
         rotation : bool, default True
             If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
-            must be included in the initial conditions.
-            This argument only applies to Swiftest-SyMBA simulations. It will be ignored otherwise.
+            must be included in the initial conditions. SyMBA always tracks rotation, since collisions exchange orbital and
+            spin angular momentum, so rotation=False is ignored for SyMBA.
             Parameter input file equivalent is `ROTATION`
         compute_conservation_values : bool, default True for SyMBA, otherwise False
             Turns on the computation of energy, angular momentum, and mass conservation and reports the values
@@ -1519,8 +1519,8 @@ class Simulation:
             equivalent is `NFRAG_MAX`
         rotation : bool, optional
             If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
-            must be included in the initial conditions.
-            This argument only applies to Swiftest-SyMBA simulations. It will be ignored otherwise.
+            must be included in the initial conditions. SyMBA always tracks rotation, since collisions exchange orbital and
+            spin angular momentum, so rotation=False is ignored for SyMBA.
         compute_conservation_values : bool, optional
             Turns on the computation of energy, angular momentum, and mass conservation and reports the values
             every output step of a running simulation.
@@ -1696,9 +1696,9 @@ class Simulation:
 
             if rotation is not None:
                 if self.integrator == "symba" or self.integrator == "ringmoons":
-                    if not rotation and verbose:
+                    if not rotation:
                         warnings.warn(
-                            "Rotation is on by default for SyMBA. This option is ignored",
+                            "SyMBA always tracks rotation: rotation=False is ignored",
                             stacklevel=2,
                         )
                     self.param["ROTATION"] = True
@@ -3214,7 +3214,7 @@ class Simulation:
                         val = np.expand_dims(val, axis=0)
                 elif val.shape != (n, 3) and val.shape != (3, n):
                     raise ValueError(f"Argument is an incorrect shape. Expected {(n, 3)} or {(3, n)}. Got {val.shape} instead")
-                elif val.shape == (3, n):
+                elif val.shape != (n, 3):  # (3, n): the documented (n, 3) layout wins when n == 3
                     val = val.T
 
             return val, n
