@@ -12,6 +12,7 @@ Unreleased
 New Features
 ~~~~~~~~~~~~
 - ``swiftest.core.collision_regime`` returns the outcome regime, the remnant masses and the energy loss that Swiftest assigns to a collision between two bodies, using the same Fortran code as a run with ``collision_model="FRAGGLE"``. Use it to check where a collision falls before running it.
+- Fraggle now shapes the debris by collision type. The fragments of a supercatastrophic disruption form a thin disk through the center of mass whose axis is the impact velocity, as seen in SPH simulations of catastrophic impacts. The debris of a disruption leaves the impact point in a cone with a half opening angle of 45 degrees around the target's surface normal, as impact ejecta do, while the largest remnant stays with the target. Before, both were random clouds around the impact point.
 - ``coefficient_of_restitution`` (``COEFFICIENT_OF_RESTITUTION``) sets how much of the approach speed along the line of centers two bodies keep when the ``BOUNCE`` collision model bounces them, from 1 (elastic, the default) to 0.
 - When the debris of a Fraggle disruption would be lighter than the minimum fragment mass, the two bodies now bounce off each other instead of breaking into fragments below that mass. The bounce removes the energy the collision would have lost, as far as the approach along the line of centers allows.
 
