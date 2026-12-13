@@ -173,9 +173,9 @@ contains
       real(DP),                   intent(in)    :: t
          !! Simulation time
       ! Internals
-      integer(I4B) :: j, k, n, npl, id, ir, nnew
+      integer(I4B) :: j, k, n, npl, id, ir, nnew, id_new
       integer(I4B), dimension(:), allocatable :: jnew
-      real(DP) :: E_before, GM_before, GM_after, m, rho
+      real(DP) :: E_before, pe_pairs_before, GM_before, GM_after, m, rho
       real(DP), dimension(NDIM) :: L_before
       logical, dimension(:), allocatable :: lsource
       class(lipad_pl), allocatable :: adds
@@ -221,8 +221,10 @@ contains
                call self%get_energy_and_momentum(param)
                E_before = self%te
                L_before(:) = self%L_total(:)
+               pe_pairs_before = self%pe_pairs
             end if
             GM_before = sum(pl%Gmass(1:npl), pl%status(1:npl) /= INACTIVE)
+            id_new = self%maxid + 1
 
             ! Each new tracer starts as a copy of an existing body, whose state is then replaced
             allocate(adds, mold=pl)
@@ -279,7 +281,7 @@ contains
 
             GM_after = sum(pl%Gmass(1:pl%nbody), pl%status(1:pl%nbody) /= INACTIVE)
             if (param%lenergy) then
-               call self%get_energy_and_momentum(param)
+               call self%get_energy_and_momentum(param, pe_pairs=pe_pairs_with_new(pl, id_new, pe_pairs_before))
                id = self%get_ledger_id("tracer_generation")
                call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), dGM=GM_after - GM_before)
             end if
@@ -315,9 +317,9 @@ contains
          !! Number of annuli outward of a tracer's own in which entries may be cancelled (LIPAD's IUOFF)
       integer(I4B), parameter :: STREAM_DUST_SPLIT = 9
          !! Stream of the counter-based random number generator for the copies
-      integer(I4B) :: i, j, k, n, npl, id, ir, ir0, nwant, nmade, ntake, ncopy
+      integer(I4B) :: i, j, k, n, npl, id, ir, ir0, nwant, nmade, ntake, ncopy, id_new
       integer(I4B), dimension(:), allocatable :: npending
-      real(DP) :: E_before, GM_before, GM_after, mu, a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, u1, u2
+      real(DP) :: E_before, pe_pairs_before, GM_before, GM_after, mu, a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, u1, u2
       real(DP), dimension(NDIM) :: L_before, r, v
       integer(I8B) :: tword
       integer(I8B), dimension(4) :: bits
@@ -346,8 +348,10 @@ contains
                call self%get_energy_and_momentum(param)
                E_before = self%te
                L_before(:) = self%L_total(:)
+               pe_pairs_before = self%pe_pairs
             end if
             GM_before = sum(pl%Gmass(1:npl), pl%status(1:npl) /= INACTIVE)
+            id_new = self%maxid + 1
             tword = self%rng_counter(param, t)
             mu = cb%Gmass
 
@@ -434,7 +438,7 @@ contains
 
             GM_after = sum(pl%Gmass(1:pl%nbody), pl%status(1:pl%nbody) /= INACTIVE)
             if (param%lenergy) then
-               call self%get_energy_and_momentum(param)
+               call self%get_energy_and_momentum(param, pe_pairs=pe_pairs_with_new(pl, id_new, pe_pairs_before))
                id = self%get_ledger_id("dust_accretion")
                call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), dGM=GM_after - GM_before)
             end if
@@ -593,5 +597,40 @@ contains
 
       return
    end subroutine set_ext_param
+
+
+   function pe_pairs_with_new(pl, id_new, pe_pairs_before) result(pe_pairs)
+      !! author: David A. Minton
+      !!
+      !! The pair potential energy after bodies were added, from the sum before: adding bodies leaves the other bodies where
+      !! they were and their masses unchanged, so the new sum is the old one plus the pairs that include a new body (an id 
+      !! of id_new or above), each counted once, with the pair rule and the form of the full sum 
+      !! (swiftest_util_get_potential_energy). This costs O(N * nnew) instead of a second O(N^2) sum, as in symba_discard_pl.
+      implicit none
+      ! Arguments
+      class(lipad_pl), intent(in) :: pl
+         !! LIPAD massive body object, after the new bodies were added
+      integer(I4B),    intent(in) :: id_new
+         !! Lowest id of the new bodies
+      real(DP),        intent(in) :: pe_pairs_before
+         !! Pair potential energy before the bodies were added
+      ! Result
+      real(DP)                    :: pe_pairs
+         !! Pair potential energy with the new bodies
+      ! Internals
+      integer(I4B) :: i, j
+
+      pe_pairs = pe_pairs_before
+      do i = 1, pl%nbody
+         if ((pl%id(i) < id_new) .or. (pl%status(i) == INACTIVE)) cycle
+         do j = 1, pl%nbody
+            if ((j == i) .or. (pl%status(j) == INACTIVE)) cycle
+            if ((pl%id(j) >= id_new) .and. (j < i)) cycle ! A pair of new bodies is counted once
+            if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), pl%GMtiny, pl%GMfull)) cycle
+            pe_pairs = pe_pairs - pl%Gmass(min(i, j)) * pl%mass(max(i, j)) / norm2(pl%rh(:, i) - pl%rh(:, j))
+         end do
+      end do
+
+   end function pe_pairs_with_new
 
 end submodule s_lipad_gen
