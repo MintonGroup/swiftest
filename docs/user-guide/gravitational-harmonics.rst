@@ -110,6 +110,23 @@ the right shape. The dimensions of ``c_lm`` is ``[sign, l, m]`` where:
     c_lm = ..... # defined by the user
     sim.add_body(name = 'Body', mass = cb_mass, rot = cb_rot, radius = cb_radius, c_lm = c_lm)
 
+Orientation and Spin of the Central Body
+=========================================
+
+The coefficients are given in the central body's own frame. Its pole is the central body's spin vector ``rot``. Its
+longitudes are measured from the ascending node of the equator on the reference (xy) plane: the rotation phase, which
+advances at the spin rate :math:`|\vec{\omega}|`, is the angle from that node to the body's prime meridian, as the IAU
+measures the prime meridian angle :math:`W`. With the spin along the z axis, the body frame is the reference frame. The
+same pole is used for ``j2rp2`` and ``j4rp4``.
+
+When rotation is tracked, the central body takes the reaction to the torque that its field exerts on the massive bodies.
+So the total angular momentum, of the orbits and the spins together, is conserved. A field that is not symmetric about
+the spin axis, such as one with :math:`C_{22}`, also exchanges spin with the orbits, so the spin rate changes too. The
+spin vector, and with it the pole of the field, precesses. The moment of inertia of the central body is
+``Ip[2] * mass * radius**2``. An oblate central body that does not spin (``rot`` zero) has no axis to turn: its field
+keeps its pole on the z axis, and it takes no torque. Its orbits then do not conserve the angular momentum about axes
+other than z.
+
 Additional Capabilities of Swiftest's Coefficient Generator Functions
 ===========================================================================================
 

@@ -322,7 +322,10 @@ module swiftest
       real(DP), dimension(NDIM)                   :: rot      = 0.0_DP 
          !! Body rotation vector in inertial coordinate frame (units rad / TU)
       real(DP)                                    :: rotphase = 0.0_DP 
-         !! Body rotation phase about the rotation pole (0 to 1)
+         !! Body rotation phase about the rotation pole, in degrees, measured from the node of the equator on the reference
+         !! plane (see shgrav_body_frame)
+      real(DP)                                    :: rotphase_end = 0.0_DP 
+         !! Rotation phase at the end of the step being taken, which the kicks at the end of the step use
       real(DP)                                    :: k2       = 0.0_DP 
          !! Tidal Love number
       real(DP)                                    :: Q        = 0.0_DP 
@@ -1493,18 +1496,6 @@ module swiftest
             !! Acceleration vector components of test particle
       end subroutine swiftest_kick_getacch_int_one_tp
 
-      module subroutine swiftest_obl_rot_matrix(n, rot, rot_matrix, rot_matrix_inv)
-         implicit none
-         integer(I4B),             intent(in)           :: n              
-            !! Number of bodies
-         real(DP), dimension(NDIM), intent(in)       :: rot               
-            !! Central body rotation vector
-         real(DP), dimension(NDIM, NDIM), intent(inout) :: rot_matrix     
-            !! rotation matrix 
-         real(DP), dimension(NDIM, NDIM), intent(inout) :: rot_matrix_inv 
-            !! inverse of the rotation matrix
-      end subroutine swiftest_obl_rot_matrix
-
       module subroutine swiftest_obl_acc(n, GMcb, j2rp2, j4rp4, rh, lmask, aobl, rot, GMpl, aoblcb)
          implicit none
          integer(I4B),             intent(in)            :: n      
@@ -1540,6 +1531,25 @@ module swiftest
             !! velocities (WHM, RMVS) and .false. when kicking barycentric velocities (helio, SyMBA), where the
             !! central body's reaction is carried implicitly by the barycentric momenta.
       end subroutine swiftest_non_spherical_cb_acc_pl
+
+      module function swiftest_obl_spin_turns(nbody_system, param) result(lturns)
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in) :: param
+            !! Current run configuration parameters
+         logical :: lturns
+      end function swiftest_obl_spin_turns
+
+      module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, dt)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Time step of the kick
+      end subroutine swiftest_obl_kick_cb_spin
 
       module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, lreflex)
          implicit none
