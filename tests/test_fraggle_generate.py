@@ -79,8 +79,8 @@ def test_conservation(name):
     assert o.after.mtot == pytest.approx(o.before.mtot, rel=1e-14)
     vimp = np.linalg.norm(o.before.vh[1] - o.before.vh[0])
     assert np.linalg.norm(o.after.vcom - o.before.vcom) < 1e-10 * vimp
-    # Fraggle accepts a relative angular momentum error of 1e-6 in each component
-    assert o.dL < 1e-5, f"angular momentum changed by {o.dL:.2e} of mu (R1 + R2) Vimp"
+    # Fraggle removes the angular momentum its solver leaves (up to 1e-6) exactly
+    assert o.dL < 1e-10, f"angular momentum changed by {o.dL:.2e} of mu (R1 + R2) Vimp"
 
 
 @pytest.mark.parametrize("name", CASES)

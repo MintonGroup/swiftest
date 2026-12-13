@@ -318,6 +318,85 @@ contains
    end function fraggle_util_sfd_function
 
 
+   module subroutine fraggle_util_remove_angular_momentum(self, nbody_system, param, istart)
+      !! author: David A. Minton
+      !!
+      !! Removes the angular momentum that the velocity solver leaves, within its tolerance, by setting the fragments that may
+      !! move into a small rigid rotation about their center of mass, dv_i = w x (r_i - r_com), with I w = -dL, where I is their
+      !! inertia tensor as point masses. This changes neither the momentum (sum m_i (r_i - r_com) = 0) nor any position. The
+      !! kinetic energy changes slightly, which fraggle_util_refine_energy then removes. When the fragments lie close to a line,
+      !! so that I cannot be inverted, the residual goes into the spin of the first of them instead, if the spin limit allows it.
+      implicit none
+      ! Arguments
+      class(collision_fraggle),     intent(inout) :: self
+         !! Fraggle collision object, in the collision frame and system of units
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current Swiftest run configuration parameters
+      integer(I4B),                 intent(in)    :: istart
+         !! First fragment whose velocity may be changed (2 keeps the target of a hit and run unchanged)
+      ! Internals
+      integer(I4B) :: i, nfrag
+      real(DP), dimension(NDIM) :: dL, rcom, d, w, rot_new
+      real(DP), dimension(NDIM,NDIM) :: Iten, Iinv
+      real(DP) :: mmove, det, trI
+
+      associate(fragments => self%fragments)
+         nfrag = fragments%nbody
+         call self%get_energy_and_momentum(nbody_system, param, phase="after")
+         dL(:) = -(self%L_total(:,2) - self%L_total(:,1))
+         if (nfrag < istart) return
+         if (all(dL(:) == 0.0_DP)) return
+
+         mmove = sum(fragments%mass(istart:nfrag))
+         rcom(:) = 0.0_DP
+         do i = istart, nfrag
+            rcom(:) = rcom(:) + fragments%mass(i) * fragments%rc(:,i)
+         end do
+         rcom(:) = rcom(:) / mmove
+         Iten(:,:) = 0.0_DP
+         do i = istart, nfrag
+            d(:) = fragments%rc(:,i) - rcom(:)
+            Iten(:,:) = Iten(:,:) - fragments%mass(i) * spread(d, 2, NDIM) * spread(d, 1, NDIM)
+            Iten(1,1) = Iten(1,1) + fragments%mass(i) * dot_product(d, d)
+            Iten(2,2) = Iten(2,2) + fragments%mass(i) * dot_product(d, d)
+            Iten(3,3) = Iten(3,3) + fragments%mass(i) * dot_product(d, d)
+         end do
+         trI = Iten(1,1) + Iten(2,2) + Iten(3,3)
+         det = Iten(1,1) * (Iten(2,2) * Iten(3,3) - Iten(2,3) * Iten(3,2)) &
+             - Iten(1,2) * (Iten(2,1) * Iten(3,3) - Iten(2,3) * Iten(3,1)) &
+             + Iten(1,3) * (Iten(2,1) * Iten(3,2) - Iten(2,2) * Iten(3,1))
+
+         if ((nfrag - istart >= 2) .and. (det > 1e-6_DP * trI**3)) then
+            Iinv(1,1) =  (Iten(2,2) * Iten(3,3) - Iten(2,3) * Iten(3,2)) / det
+            Iinv(1,2) = -(Iten(1,2) * Iten(3,3) - Iten(1,3) * Iten(3,2)) / det
+            Iinv(1,3) =  (Iten(1,2) * Iten(2,3) - Iten(1,3) * Iten(2,2)) / det
+            Iinv(2,1) = -(Iten(2,1) * Iten(3,3) - Iten(2,3) * Iten(3,1)) / det
+            Iinv(2,2) =  (Iten(1,1) * Iten(3,3) - Iten(1,3) * Iten(3,1)) / det
+            Iinv(2,3) = -(Iten(1,1) * Iten(2,3) - Iten(1,3) * Iten(2,1)) / det
+            Iinv(3,1) =  (Iten(2,1) * Iten(3,2) - Iten(2,2) * Iten(3,1)) / det
+            Iinv(3,2) = -(Iten(1,1) * Iten(3,2) - Iten(1,2) * Iten(3,1)) / det
+            Iinv(3,3) =  (Iten(1,1) * Iten(2,2) - Iten(1,2) * Iten(2,1)) / det
+            w(:) = matmul(Iinv, dL)
+            do i = istart, nfrag
+               d(:) = fragments%rc(:,i) - rcom(:)
+               fragments%vc(:,i) = fragments%vc(:,i) + (w(:) .cross. d(:))
+            end do
+            fragments%vmag(:) = .mag.fragments%vc(:,:)
+         else
+            rot_new(:) = fragments%rot(:,istart) + dL(:) / (fragments%mass(istart) * fragments%Ip(3,istart) &
+                                                             * fragments%radius(istart)**2)
+            if (.mag.rot_new(:) > self%max_rot) return
+            fragments%rot(:,istart) = rot_new(:)
+            fragments%rotmag(istart) = .mag.rot_new(:)
+         end if
+      end associate
+
+      return
+   end subroutine fraggle_util_remove_angular_momentum
+
+
    module subroutine fraggle_util_refine_energy(self, nbody_system, param, istart)
       !! author: David A. Minton
       !!
