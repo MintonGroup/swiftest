@@ -191,7 +191,10 @@ contains
    module subroutine collision_generate_hitandrun(self, nbody_system, param, t) 
       !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
-      !! Create the fragments resulting from a non-catastrophic hit-and-run collision
+      !! Resolve a hit and run that produces no fragments. The two bodies keep their masses and leave each other on the relative 
+      !! orbit predicted by the model of Cambioni et al. (2019), placed so that they just separate. The change in the angular 
+      !! momentum of the relative orbit goes into the spins of the two bodies. If there is no predicted orbit, the predicted 
+      !! orbit is bound, it would gain energy, or the spins would pass the spin limit, the bodies are left as they were.
       implicit none
       ! Arguments
       class(collision_basic),   intent(inout) :: self         
@@ -208,6 +211,7 @@ contains
       ! Internals
       character(len=STRMAX) :: message
       logical, dimension(:), allocatable :: lmask
+      logical :: lorbit
 
       select type(nbody_system)
       class is (swiftest_nbody_system)
@@ -231,7 +235,16 @@ contains
             end select
 
             status = HIT_AND_RUN_PURE
-            impactors%Qloss = 0.0_DP ! The bodies are left as they were, so no energy is lost
+            impactors%Qloss = 0.0_DP ! Unless the bodies leave on the predicted orbit, they are left as they were
+            lorbit = .false.
+            message = "more than two bodies are involved"
+            if (size(impactors%id(:)) == 2) call collision_generate_hitandrun_orbit(self, nbody_system, lorbit, message)
+            if (lorbit) then
+               call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                                "The bodies leave on the hit and run orbit of Cambioni et al. (2019).")
+            else
+               call swiftest_io_log_one_message(COLLISION_LOG_OUT, "The bodies are left as they were: " // trim(message))
+            end if
             pl%status(impactors%id(:)) = ACTIVE
             pl%ldiscard(impactors%id(:)) = .false.
             pl%lcollision(impactors%id(:)) = .false.
@@ -248,6 +261,137 @@ contains
 
       return
    end subroutine collision_generate_hitandrun
+
+
+   subroutine collision_generate_hitandrun_orbit(collider, nbody_system, lorbit, reason)
+      !! author: David A. Minton
+      !!
+      !! Put the two bodies of a hit and run on the relative orbit that the model of Cambioni et al. (2019) predicts. The 
+      !! orbit's specific energy (in units of half the square of the mutual escape speed) and impact parameter fix the 
+      !! hyperbola, and its pericenter is the incoming one turned by the predicted shift in the direction of motion, in the 
+      !! plane of the incoming orbit (as in collresolve_resolve_c2019). The bodies are placed on the outgoing branch where they 
+      !! just separate, keeping their center of mass and its velocity. The change in the angular momentum of the relative 
+      !! orbit is given to the spins of the two bodies as a common change in angular velocity. The energy lost is recorded 
+      !! in Qloss.
+      !!
+      !! References:
+      !!    Cambioni, S., Asphaug, E., Emsenhuber, A., Gabriel, T.S.J., Furfaro, R., Schwartz, S.R., 2019. Realistic On-the-fly
+      !!       Outcomes of Planetary Collisions: Machine Learning Applied to Simulations of Giant Impacts. ApJ 875, 40.
+      !!       https://doi.org/10.3847/1538-4357/ab0e8a
+      implicit none
+      ! Arguments
+      class(collision_basic),       intent(inout) :: collider
+         !! Collision system object
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      logical,                      intent(out)   :: lorbit
+         !! True if the bodies were put on the predicted orbit
+      character(len=*),             intent(inout) :: reason
+         !! Why the bodies were not put on the predicted orbit
+      ! Internals
+      real(DP), parameter :: DREL = 1.01_DP 
+         !! Separation at which the bodies are placed, in units of the sum of their radii
+      integer(I4B) :: k
+      integer(I4B), dimension(2) :: j
+      real(DP), dimension(2) :: mass, Gmass, radius, inertia
+      real(DP), dimension(NDIM) :: rcom, vcom, dr, dv, h, h_unit, ecc, maj, q, rrel, vrel, dL, domega, rcm_t, vcm_t
+      real(DP), dimension(NDIM,2) :: rb, vb, rot
+      real(DP) :: mtot, mu_red, GM, rsep, E_orb, b_orb, p, e_af, cf, sf, vscale, srot, crot, E_before, E_after
+
+      lorbit = .false.
+      associate(impactors => collider%impactors, pl => nbody_system%pl, cb => nbody_system%cb)
+         E_orb = impactors%hr_orbit(1)
+         b_orb = impactors%hr_orbit(2)
+         reason = "the predicted orbit is bound"
+         if ((E_orb <= 0.0_DP) .or. (b_orb <= 0.0_DP)) return
+
+         ! The target is the more massive body
+         j(:) = impactors%id(1:2)
+         if (pl%mass(j(2)) > pl%mass(j(1))) j(:) = j([2, 1])
+         mass(:) = pl%mass(j(:))
+         Gmass(:) = pl%Gmass(j(:))
+         radius(:) = pl%radius(j(:))
+         inertia(:) = pl%Ip(3,j(:)) * mass(:) * radius(:)**2
+         mtot = sum(mass(:))
+         mu_red = mass(1) * mass(2) / mtot
+         GM = sum(Gmass(:))
+         rsep = sum(radius(:))
+         do k = 1, 2
+            rb(:,k) = pl%rh(:,j(k)) + cb%rb(:)
+            vb(:,k) = pl%vb(:,j(k))
+            rot(:,k) = pl%rot(:,j(k)) * DEG2RAD
+         end do
+         rcom(:) = (mass(1) * rb(:,1) + mass(2) * rb(:,2)) / mtot
+         vcom(:) = (mass(1) * vb(:,1) + mass(2) * vb(:,2)) / mtot
+
+         ! Incoming relative orbit of the projectile about the target
+         dr(:) = rb(:,2) - rb(:,1)
+         dv(:) = vb(:,2) - vb(:,1)
+         h(:) = dr(:) .cross. dv(:)
+         reason = "the incoming orbit is head on"
+         if (.mag. h(:) <= 0.0_DP) return
+         h_unit(:) = .unit. h(:)
+         ecc(:) = (dv(:) .cross. h(:)) / GM - dr(:) / .mag. dr(:)
+         if (.mag. ecc(:) <= 0.0_DP) return
+
+         ! Turn the direction of the pericenter about the orbit normal by the predicted shift
+         srot = sin(impactors%hr_orbit(3))
+         crot = cos(impactors%hr_orbit(3))
+         maj(:) = .unit. ecc(:)
+         maj(:) = crot * maj(:) + srot * (h_unit(:) .cross. maj(:)) + (1.0_DP - crot) * dot_product(h_unit, maj) * h_unit(:)
+         maj(:) = .unit. maj(:)
+         q(:) = h_unit(:) .cross. maj(:)
+
+         ! The outgoing hyperbola, in units of the sum of the radii: semi-latus rectum and eccentricity
+         p = 2 * b_orb**2 * (1.0_DP + E_orb)
+         e_af = sqrt(1.0_DP + 4 * b_orb**2 * E_orb * (1.0_DP + E_orb))
+
+         ! Place the bodies where they just separate on the outgoing branch, or at the pericenter if it is farther out
+         cf = min((p / DREL - 1.0_DP) / e_af, 1.0_DP)
+         sf = sqrt(max(1.0_DP - cf**2, 0.0_DP))
+         rrel(:) = (p / (1.0_DP + e_af * cf)) * rsep * (cf * maj(:) + sf * q(:))
+         vscale = sqrt(GM / (rsep * p))
+         vrel(:) = vscale * (-sf * maj(:) + (e_af + cf) * q(:))
+
+         ! The change in the angular momentum of the relative orbit goes into the spins
+         dL(:) = mu_red * ((dr(:) .cross. dv(:)) - (rrel(:) .cross. vrel(:)))
+         domega(:) = dL(:) / sum(inertia(:))
+         reason = "the spins would pass the spin limit"
+         do k = 1, 2
+            if (.mag. (rot(:,k) + domega(:)) * RAD2DEG > collider%max_rot) return
+         end do
+
+         ! Energy of the relative motion and the spins, before and after
+         E_before = 0.5_DP * mu_red * dot_product(dv, dv) - Gmass(1) * mass(2) / .mag. dr(:) &
+                  + 0.5_DP * sum(inertia(:) * [dot_product(rot(:,1), rot(:,1)), dot_product(rot(:,2), rot(:,2))])
+         E_after = 0.5_DP * mu_red * dot_product(vrel, vrel) - Gmass(1) * mass(2) / .mag. rrel(:) &
+                 + 0.5_DP * sum(inertia(:) * [dot_product(rot(:,1) + domega(:), rot(:,1) + domega(:)), &
+                                              dot_product(rot(:,2) + domega(:), rot(:,2) + domega(:))])
+         reason = "the predicted orbit would gain energy"
+         if (E_after > E_before) return
+
+         do k = 1, 2
+            if (k == 1) then
+               rcm_t(:) = rcom(:) - mass(2) / mtot * rrel(:)
+               vcm_t(:) = vcom(:) - mass(2) / mtot * vrel(:)
+            else
+               rcm_t(:) = rcom(:) + mass(1) / mtot * rrel(:)
+               vcm_t(:) = vcom(:) + mass(1) / mtot * vrel(:)
+            end if
+            ! SyMBA advances heliocentric positions and barycentric velocities within a step, so set every representation
+            pl%rb(:,j(k)) = rcm_t(:)
+            pl%rh(:,j(k)) = rcm_t(:) - cb%rb(:)
+            pl%vb(:,j(k)) = vcm_t(:)
+            pl%vh(:,j(k)) = vcm_t(:) - cb%vb(:)
+            pl%rot(:,j(k)) = (rot(:,k) + domega(:)) * RAD2DEG
+         end do
+         impactors%Qloss = E_before - E_after
+         lorbit = .true.
+      end associate
+
+      return
+   end subroutine collision_generate_hitandrun_orbit
+
 
 
    module subroutine collision_generate_merge(self, nbody_system, param, t)
