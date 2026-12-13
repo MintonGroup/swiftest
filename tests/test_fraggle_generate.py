@@ -172,3 +172,46 @@ def test_bounce_restitution(restitution):
     # The system energy changes by the loss, plus a small change in potential energy from separating the bodies
     assert -o.delta_energy == pytest.approx(o.Qloss, abs=1e-3 * ke)
     assert o.after.min_separation() >= 1.0 - 1e-9
+
+
+def _principal_axes(mass, x):
+    """Square root of the ratio of the smallest to largest principal moment of a mass distribution, and its minor axis."""
+    x = x - (mass[:, None] * x).sum(axis=0) / mass.sum()
+    moment = (mass[:, None, None] * x[:, :, None] * x[:, None, :]).sum(axis=0)
+    w, axes = np.linalg.eigh(moment)
+    return np.sqrt(w[0] / w[-1]), axes[:, 0]
+
+
+@pytest.mark.parametrize("name", ["supercatastrophic_headon", "supercatastrophic_oblique_spinning"])
+def test_supercatastrophic_disk(name):
+    """
+    The fragments of a supercatastrophic disruption form a thin disk whose axis is the impact velocity, as in SPH
+    simulations of catastrophic impacts.
+    """
+    o = outcome(name)
+    vrel = o.before.vh[1] - o.before.vh[0]
+    flattening, axis = _principal_axes(o.after.mass, o.after.rh)
+    assert flattening < 0.25
+    assert abs(axis @ vrel) / np.linalg.norm(vrel) > 0.95
+
+
+@pytest.mark.parametrize("name", ["disruption_headon", "disruption_small_projectile", "disruption_oblique"])
+def test_disruption_ejecta_cone(name):
+    """
+    The debris of a disruption leaves the impact point in a cone around the target's surface normal there, as impact
+    ejecta do, because the target blocks the other directions. Relative to the largest remnant, the debris moves within
+    the 45 degree cone, give or take the velocity changes that conserve momentum and angular momentum.
+    """
+    o = outcome(name)
+    mass = o.after.mass
+    k = np.argmax(mass)
+    # The target is the body before the collision that is closest to the largest remnant
+    t = np.argmin(np.linalg.norm(o.before.rh - o.after.rh[k], axis=1))
+    normal = o.before.rh[1 - t] - o.before.rh[t]
+    normal /= np.linalg.norm(normal)
+    debris = np.arange(len(mass)) != k
+    dv = o.after.vh[debris] - o.after.vh[k]
+    angle = np.degrees(np.arccos(np.clip(dv @ normal / np.linalg.norm(dv, axis=1), -1.0, 1.0)))
+    weight = mass[debris] / mass[debris].sum()
+    assert weight @ angle < 45.0
+    assert weight @ (angle < 60.0) > 0.9
