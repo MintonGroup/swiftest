@@ -232,6 +232,8 @@ contains
             ruse = BHILL * rhb
             ! Within its own population, a planetesimal does not meet others closer than their spacing allows
             if ((k == is_t) .and. (disk%bmin_iso(ir, k) > ruse)) cycle
+            ! Size bins below LIPAD_RADIUS_COLLIDE_MIN do not stir (LIPAD's col_disk)
+            if (disk%radius_mean(ir, k) < self%lipad_param%radius_collide_min) cycle
             h = disk%scale_height(ir, k)
             n = lipad_kernel_number_density(disk%n0(ir, k), z, h)
             if (n <= 0.0_DP) cycle

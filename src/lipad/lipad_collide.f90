@@ -74,7 +74,16 @@ submodule(lipad) s_lipad_collide
    !! their mean flow, combined with their velocity dispersion about it, and the impactors of a bulk accretion bring the
    !! drift velocity of their size in the gas (lipad_gas_flow), as in LIPAD's col_disk.
    !!
-   !! Prototype limitation: dust tracers neither collide nor grow (LIPAD's rcmin regime).
+   !! Small planetesimals (LIPAD_RADIUS_COLLIDE_MIN; LIPAD's rcmin): a target whose planetesimals are smaller than this 
+   !! neither damps nor fragments. With LIPAD_FRAGMENTATION and LIPAD_PEBBLE_GROWTH on, it grows by sweeping up the
+   !! expected number of impactors of each size bin (a Bernoulli draw when that is below one), sticking perfectly, as in 
+   !! LIPAD's "simple grow and leave". Dust tracers, whose planetesimals are below LIPAD_RADIUS_FRAG_MIN, take no part.
+   !!
+   !! Gas-assisted capture by tracers (LIPAD_BONDI with LIPAD_BONDI_RADIUS_MIN): a target whose planetesimals are at least
+   !! LIPAD_BONDI_RADIUS_MIN captures the planetesimals of smaller size bins at the Bondi radius
+   !! (lipad_collide_bondi_radius_tracer), which then replaces its radius in the focusing, the cross section and the draw
+   !! of interlopers. A capture beyond its radius sticks perfectly, and many of them (more than NCOL_MAX) are accreted at
+   !! once, as in LIPAD's col_disk.
    !!
    !! Test kernel: with LIPAD_COLLISION_KERNEL = PRODUCT, the physical collisions are replaced by the coagulation kernel
    !! \( A_{ij} = \gamma (m_i/m_0)(m_j/m_0) \) of Wetherill (1990), for which the coagulation equation has an analytic
@@ -490,8 +499,9 @@ contains
       real(DP) :: GMcb, rcyl, cphi, sphi, z, vc, vr, vp, vz, vrel, vrel0, s_t, Gm_t, m_t, m_i, rho_t, m_tr, m_imp, Gm_imp, &
                   fg, sigma, n, p, u, vrel2, q, rimp, qstar, vflow_phi, vflow_r, tsdum, sgnz
       real(DP), dimension(NDIM) :: v, vimp
-      real(DP), dimension(:), allocatable :: prob, wenc
-      logical :: ldamp, lfrag, ldust, ldone
+      real(DP), dimension(:), allocatable :: prob, wenc, rsl
+      logical, dimension(:), allocatable :: latm
+      logical :: ldamp, lfrag, ldust, ldone, lbondi_t, lpebble, lbulk
 
       dv(:) = 0.0_DP
       tcell = 0
@@ -532,10 +542,14 @@ contains
          id_word = iand(int(pl%id(i), kind=I8B), 4294967295_I8B)
 
          ! The expected number of collisions with each size bin, from the state at the start of the step (as LIPAD does)
-         allocate(prob(disk%nbin_s), wenc(disk%nbin_s))
+         allocate(prob(disk%nbin_s), wenc(disk%nbin_s), rsl(disk%nbin_s), latm(disk%nbin_s))
          prob(:) = 0.0_DP
          wenc(:) = 0.0_DP
+         rsl(:) = s_t
+         latm(:) = .false.
+         lbondi_t = lp%lbondi .and. disk%lflow .and. (lp%radius_bondi_min > 0.0_DP) .and. (s_t >= lp%radius_bondi_min)
          do k = disk%is_used_lo, min(is_t, disk%is_used_hi)
+            rsl(k) = s_t
             if (disk%n0(ir, k) <= 0.0_DP) cycle
             ! Isolated populations do not cross orbits, so they do not collide
             if (disk%liso(ir, is_t) .and. disk%liso(ir, k)) cycle
@@ -553,24 +567,53 @@ contains
                wenc(k) = sqrt(0.625_DP * (disk%e_rms(ir, k) * vc)**2 + 0.5_DP * (sin(disk%inc_rms(ir, k)) * vc)**2 &
                               + vrel**2)
             end if
+            ! Gas-assisted capture of smaller planetesimals by a large one (not within its own size bin)
+            if (lbondi_t .and. (k /= is_t)) &
+               call lipad_collide_bondi_radius_tracer(disk, ir, k, GMcb, rcyl, vr, vp, vz, z, Gm_t, s_t, wenc(k), rsl(k), &
+                                                      latm(k))
             Gm_imp = param%GU * (4 * PI / 3) * lp%density_ps * disk%radius_mean(ir, k)**3
-            fg = lipad_kernel_focusing_factor(Gm_t, s_t, Gm_imp, disk%radius_mean(ir, k), rcyl, wenc(k), GMcb)
-            sigma = lipad_kernel_cross_section_collision(s_t, disk%radius_mean(ir, k), disk%radius2_mean(ir, k), fg, &
+            fg = lipad_kernel_focusing_factor(Gm_t, rsl(k), Gm_imp, disk%radius_mean(ir, k), rcyl, wenc(k), GMcb)
+            sigma = lipad_kernel_cross_section_collision(rsl(k), disk%radius_mean(ir, k), disk%radius2_mean(ir, k), fg, &
                                                          disk%scale_height(ir, k))
             prob(k) = lipad_kernel_encounter_probability(n, sigma, wenc(k), dt)
+
+            ! Small planetesimals sweep up their impactors and do nothing else (LIPAD's "simple grow and leave")
+            lpebble = (s_t < lp%radius_collide_min)
+            if (lpebble) then
+               if (prob(k) > 1.0_DP) then
+                  p = prob(k)
+               else
+                  bits = lipad_kernel_philox4x32(counter(k, 0, 0), key)
+                  p = merge(1.0_DP, 0.0_DP, lipad_kernel_uniform53(bits(1), bits(2)) < prob(k))
+               end if
+               if (lfrag .and. lp%lpebble_growth .and. (p > 0.0_DP)) then
+                  call lipad_util_kahan_add(mps, mps_comp, p * (Gm_imp / param%GU))
+                  if (mps - mps_comp >= m_tr) then
+                     mps = m_tr
+                     mps_comp = 0.0_DP
+                  end if
+                  call new_size()
+               end if
+               prob(k) = 0.0_DP
+            end if
          end do
 
          ldone = .false.
          kloop: do k = disk%is_used_lo, min(is_t, disk%is_used_hi)
             if (prob(k) <= 0.0_DP) cycle
 
-            ! Many gentle collisions with one size bin: accrete all the impactors at once (LIPAD's lperf)
-            if (lfrag .and. (prob(k) > NCOL_MAX)) then
+            ! Many gas-assisted captures, or many gentle collisions, with one size bin: accrete all the impactors at once
+            ! (LIPAD's latm and lperf)
+            if (prob(k) > NCOL_MAX) then
                m_imp = (4 * PI / 3) * lp%density_ps * disk%radius_mean(ir, k)**3
-               qstar = lipad_kernel_qstar_d(s_t, rho_t, lp%qstar_Q0, lp%qstar_B, lp%qstar_alpha, lp%qstar_beta, &
-                                            lp%qstar_radius_ref)
-               q = lipad_kernel_specific_impact_energy(m_t, m_imp, wenc(k)**2) / qstar
-               if (q < QRATIO_BULK) then
+               lbulk = latm(k)
+               if (lfrag .and. (.not. lbulk)) then
+                  qstar = lipad_kernel_qstar_d(s_t, rho_t, lp%qstar_Q0, lp%qstar_B, lp%qstar_alpha, lp%qstar_beta, &
+                                               lp%qstar_radius_ref)
+                  q = lipad_kernel_specific_impact_energy(m_t, m_imp, wenc(k)**2) / qstar
+                  lbulk = (q < QRATIO_BULK)
+               end if
+               if (lbulk) then
                   m_i = prob(k) * m_imp
                   if (ldamp) then
                      ! The impactors move on circular orbits or, with LIPAD_SHORT_TSTOP, at the drift velocity in the gas
@@ -587,12 +630,14 @@ contains
                      vp = (m_t * vp + m_i * vflow_phi) / (m_t + m_i)
                      v(1:2) = [vr * cphi - vp * sphi, vr * sphi + vp * cphi]
                   end if
-                  call lipad_util_kahan_add(mps, mps_comp, m_i)
-                  if (mps - mps_comp >= m_tr) then
-                     mps = m_tr
-                     mps_comp = 0.0_DP
+                  if (lfrag) then
+                     call lipad_util_kahan_add(mps, mps_comp, m_i)
+                     if (mps - mps_comp >= m_tr) then
+                        mps = m_tr
+                        mps_comp = 0.0_DP
+                     end if
+                     call new_size()
                   end if
-                  call new_size()
                   cycle kloop
                end if
             end if
@@ -608,7 +653,7 @@ contains
             do c = 1, ncol
                bits = lipad_kernel_philox4x32(counter(k, c, 0), key)
                u = lipad_kernel_uniform53(bits(1), bits(2))
-               j = lipad_collide_draw_interloper(disk, pl, disk%cell(ir, k), i, s_t, rcyl, abs(z), sini, u)
+               j = lipad_collide_draw_interloper(disk, pl, disk%cell(ir, k), i, rsl(k), rcyl, abs(z), sini, u)
                vr = v(1) * cphi + v(2) * sphi
                vp = v(2) * cphi - v(1) * sphi
                vz = v(3)
@@ -628,11 +673,14 @@ contains
                   case default
                      vimp(:) = [-vr, vp, -vz]
                   end select
-                  j = lipad_collide_draw_interloper(disk, pl, disk%cell(ir, k), i, s_t, rcyl, 0.0_DP, sini, u)
+                  j = lipad_collide_draw_interloper(disk, pl, disk%cell(ir, k), i, rsl(k), rcyl, 0.0_DP, sini, u)
                   if (j > 0) then
                      m_i = pl%mass_ps(j)
                   else if (k == is_t) then
-                     m_i = m_t
+                     ! The target's own planetesimals as they were when the disk field was built (as LIPAD's col_ran_vel_r
+                     ! draws the size from the cell's members, the target among them), not as they have grown within this
+                     ! step, which would let them double at each collision
+                     m_i = pl%mass_ps(i)
                   else
                      m_i = (4 * PI / 3) * lp%density_ps * disk%radius_mean(ir, k)**3
                   end if
@@ -649,7 +697,15 @@ contains
                   vz = (m_t * vz + m_i * vimp(3)) / (m_t + m_i)
                   v(:) = [vr * cphi - vp * sphi, vr * sphi + vp * cphi, vz]
                end if
-               if (lfrag) then
+               if (lfrag .and. latm(k)) then
+                  ! A gas-assisted capture sticks perfectly (LIPAD's bondi_size_evol)
+                  call lipad_util_kahan_add(mps, mps_comp, m_i)
+                  if (mps - mps_comp >= m_tr) then
+                     mps = m_tr
+                     mps_comp = 0.0_DP
+                  end if
+                  call new_size()
+               else if (lfrag) then
                   bits2 = lipad_kernel_philox4x32(counter(k, c, 1), key)
                   call lipad_collide_size_evol(lp, s_t, rho_t, m_tr, m_i, vrel2, lipad_kernel_uniform53(bits(3), bits(4)), &
                                                lipad_kernel_uniform53(bits2(1), bits2(2)), mps, mps_comp, ldust)
@@ -1012,5 +1068,59 @@ contains
 
       return
    end subroutine lipad_collide_restore_lz
+
+   pure module subroutine lipad_collide_bondi_radius_tracer(disk, ir, k, GMcb, rcyl, vr, vp, vz, z, Gm_t, s_t, wenc, &
+                                                            rcap, latm)
+      !! author: David A. Minton
+      !!
+      !! Radius at which the planetesimal of a tracer captures the planetesimals of size bin k with the help of the gas
+      !! (lipad_kernel_bondi_radius), with the bin's mean Stokes number as their stopping time, kept between the target's
+      !! radius and its Hill radius. As in LIPAD, a first guess from the encounter speed is refined by measuring the target's
+      !! speed from the bin's mean flow at the circular speed of the capture distance outside the target, from where the
+      !! pebbles drift in.
+      !!
+      !! Adapted from Hal Levison's LIPAD routines col_disk and bondi_rpl_tr (swift_lipadBC.f), with this difference: LIPAD
+      !! measures the second guess, and the encounter speed for the collision rate, from the mean flow of every bin, with
+      !! the sign of z of an earlier target where the bin does not move with the gas. Here a bin that does not move with the
+      !! gas keeps its encounter speed for both guesses; for such a bin the capture radius is the target's radius anyway,
+      !! unless its stopping time is short compared to the Bondi time.
+      implicit none
+      ! Arguments
+      class(lipad_disk), intent(in)    :: disk
+         !! Disk field, with its mean flow
+      integer(I4B),      intent(in)    :: ir, k
+         !! Annulus of the target and size bin of the impactors
+      real(DP),          intent(in)    :: GMcb
+         !! G * mass of the central body
+      real(DP),          intent(in)    :: rcyl, vr, vp, vz, z
+         !! Target's distance from the axis, cylindrical velocity components and height
+      real(DP),          intent(in)    :: Gm_t, s_t
+         !! G * mass and radius of the target planetesimal
+      real(DP),          intent(inout) :: wenc
+         !! Encounter speed with the size bin; on return, the one measured from the bin's mean flow if it moves with gas
+      real(DP),          intent(out)   :: rcap
+         !! Capture radius, at least s_t
+      logical,           intent(out)   :: latm
+         !! .true. if the capture radius exceeds s_t (a gas-assisted capture: perfect sticking)
+      ! Internals
+      real(DP), parameter :: RS = 1.0001_DP
+         !! Margin by which the capture radius must exceed the target's radius (LIPAD's RS)
+      real(DP) :: ts, rhill, vcoff, sgnz
+
+      ts = disk%taus_mean(ir, k) * sqrt(rcyl**3 / GMcb)
+      rhill = rcyl * (Gm_t / (3 * GMcb))**THIRD
+      rcap = min(max(lipad_kernel_bondi_radius(Gm_t, wenc, ts), s_t), rhill)
+      if (disk%coupled(ir, k)) then
+         vcoff = sqrt(GMcb / (rcyl + rcap))
+         sgnz = sign(1.0_DP, z)
+         wenc = sqrt(disk%vdisp(ir, k)**2 + (vr - disk%vr_mean(ir, k))**2 &
+                     + (vp - vcoff * (1.0_DP + disk%eta_mean(ir, k)))**2 + (vz - sgnz * disk%vz_mean(ir, k))**2)
+         rcap = min(max(lipad_kernel_bondi_radius(Gm_t, wenc, ts), s_t), rhill)
+      end if
+      rcap = max(rcap, s_t)
+      latm = (rcap >= RS * s_t)
+
+      return
+   end subroutine lipad_collide_bondi_radius_tracer
 
 end submodule s_lipad_collide

@@ -296,3 +296,137 @@ def test_bondi_capture_and_deferred_angular_momentum(pebble_strip, tmp_path):
     assert led["name"] == led_ref["name"] and led["time"] == led_ref["time"]
     np.testing.assert_allclose(led["E"], led_ref["E"], rtol=1e-13, atol=0)
     np.testing.assert_allclose(np.array(led["L"]), np.array(led_ref["L"]), rtol=1e-13, atol=1e-30)
+
+
+def _ledger_total(out: Path, name: str) -> float:
+    """Total energy a ledger entry booked over the run, 0 if it was never registered."""
+    E, _ = _ledger(out, name)
+    return float(np.sum(np.abs(np.diff(E, prepend=0.0)))) if len(E) else 0.0
+
+
+def test_small_planetesimals_only_sweep_up(pebble_swarm, tmp_path):
+    """Below LIPAD_RADIUS_COLLIDE_MIN (LIPAD's rcmin) pebbles neither damp nor fragment in collisions: they grow by
+    sweeping up the impactors they meet, their size bins stir nothing, and they feel no dynamical friction. With the
+    pebbles above it, the same swarm damps, stirs and feels friction. Both runs close their energy budget, and the
+    sweep-up run does not depend on the number of threads.
+    """
+    keys = {
+        "LIPAD_COLLISIONAL_DAMPING": "T",
+        "LIPAD_FRAGMENTATION": "T",
+        "LIPAD_VISCOUS_STIRRING": "T",
+        "LIPAD_FRAG_TAIL": "F",
+        "LIPAD_SHORT_TSTOP": "T",
+        "TSTOP": "6.0",
+    }
+    _patch(pebble_swarm / "param.in", keys)
+    # The sub-embryo would accrete pebbles and feel their friction in both runs; only the tracers are compared here
+    sweep = tmp_path / "sweep"
+    four = tmp_path / "four"
+    shutil.copytree(pebble_swarm, sweep)
+    # Far above any size the pebbles reach by sweeping up
+    _patch(sweep / "param.in", {"LIPAD_RADIUS_COLLIDE_MIN": "1e-6"})
+    shutil.copytree(sweep, four)
+    for simdir in (pebble_swarm, sweep):
+        run = _run(simdir, "param.in", threads=1)
+        assert run.returncode == 0, run.stdout + run.stderr
+    assert _run(four, "param.in", threads=4).returncode == 0
+
+    ref = pebble_swarm / "data.swiftest"
+    out = sweep / "data.swiftest"
+    for simdir in (ref, out):
+        assert _energy_closure(simdir) < 1e-10
+    assert _ledger_total(ref, "collisional_damping") > 0
+    assert _ledger_total(ref, "viscous_stirring") > 0
+    assert _ledger_total(out, "collisional_damping") == 0
+    assert _ledger_total(out, "viscous_stirring") == 0
+
+    states = _read(out / "pl_states.arrows")
+    frames = _read(out / "frames.arrows").to_pydict()
+    ids = np.array(states["id"].to_pylist())
+    rps = np.array(states["radius_ps"].to_pylist())
+    first = {i: r for i, r in zip(ids[: frames["npl"][0]], rps[: frames["npl"][0]], strict=True) if i > 1}
+    off, n = frames["pl_offset"][-1], frames["npl"][-1]
+    last = {i: r for i, r in zip(ids[off : off + n], rps[off : off + n], strict=True) if i > 1}
+    grown = np.array([last[i] / first[i] for i in last])
+    assert np.all(grown >= 1.0)  # no fragmentation
+    assert np.any(grown > 1.0)  # but growth
+
+    for name in ("pl_states.arrows", "ledger.arrows"):
+        assert _read(four / "data.swiftest" / name).equals(_read(out / name))
+
+
+def _planetesimals_in_pebbles(simdir: Path) -> Path:
+    """100 tracers of 100 km planetesimals and 200 tracers of 3 mm pebbles (Omega t_s ~ 1e-3) at 0.95-1.05 AU in the
+    Hayashi nebula, with collisional damping and growth, and LIPAD_SHORT_TSTOP on. The pebbles stream past the
+    planetesimals at about the headwind speed, slowly enough to be captured far beyond their radius.
+    """
+    rng = np.random.default_rng(8)
+    sim = _new_sim(simdir, 3.0)
+    _add_tracers(sim, rng, 200, 1e-9, S_PEB / 100, 1e-4, "P")
+    _add_tracers(sim, rng, 100, 1e-9, 1e5 * 1e2 / AU_CM, 1e-3, "T")
+    sim.save()
+    _patch(
+        sim.simdir / "param.in",
+        {
+            **GAS_KEYS,
+            "LIPAD_RADIUS_FRAG_MIN": "1e-16",
+            "LIPAD_RADIUS_DUST": "1e-17",
+            "LIPAD_SHORT_TSTOP": "T",
+            "LIPAD_VISCOUS_STIRRING": "F",
+            "LIPAD_DYNAMICAL_FRICTION": "F",
+            "LIPAD_MIGRATION": "F",
+            "LIPAD_GMEMBRYO": repr(float(sim.GU * 1e-6)),
+            "LIPAD_RMIN_DISK": "0.5",
+            "LIPAD_RMAX_DISK": "2.0",
+            # Outputs, and so restarts, at the end of a statistical block (3 N-body steps)
+            "ISTEP_OUT": "150",
+        },
+    )
+    return sim.simdir
+
+
+def test_tracers_capture_pebbles_at_the_bondi_radius(tmp_path):
+    """With LIPAD_BONDI and LIPAD_BONDI_RADIUS_MIN (LIPAD's lbondit and rbondmin), tracers of planetesimals at least
+    that large capture pebbles at the gas-assisted radius, and grow several times faster than by geometric collisions. The energy
+    budget closes, and the run does not depend on the number of threads or on a restart.
+    """
+    geo = _planetesimals_in_pebbles(tmp_path / "geo")
+    bondi = tmp_path / "bondi"
+    four = tmp_path / "four"
+    split = tmp_path / "split"
+    shutil.copytree(geo, bondi)
+    _patch(bondi / "param.in", {"LIPAD_BONDI": "T", "LIPAD_BONDI_RADIUS_MIN": "1e-9"})
+    shutil.copytree(bondi, four)
+    shutil.copytree(bondi, split)
+    for simdir in (geo, bondi):
+        run = _run(simdir, "param.in", threads=1)
+        assert run.returncode == 0, run.stdout + run.stderr
+    assert _run(four, "param.in", threads=4).returncode == 0
+    _patch(split / "param.in", {"TSTOP": "1.5"})
+    assert _run(split, "param.in").returncode == 0
+    _patch(split / "param.restart.in", {"TSTOP": "3.0"})
+    run = _run(split, "param.restart.in")
+    assert run.returncode == 0, run.stdout + run.stderr
+
+    growth = {}
+    for simdir in (geo, bondi):
+        out = simdir / "data.swiftest"
+        assert _energy_closure(out) < 1e-10
+        states = _read(out / "pl_states.arrows")
+        frames = _read(out / "frames.arrows").to_pydict()
+        off, n = frames["pl_offset"][-1], frames["npl"][-1]
+        ids = np.array(states["id"].to_pylist())[off : off + n]
+        mps = np.array(states["mass_ps"].to_pylist())[off : off + n]
+        m0 = np.array(states["mass_ps"].to_pylist())[: frames["npl"][0]].max()
+        growth[simdir] = np.mean(mps[ids > 200] / m0) - 1
+    # The larger radius weakens the gravitational focusing, so the gain is less than the ratio of the cross sections
+    assert growth[bondi] > 3 * growth[geo] > 0
+
+    ref = bondi / "data.swiftest"
+    for name in ("pl_states.arrows", "ledger.arrows"):
+        assert _read(four / "data.swiftest" / name).equals(_read(ref / name))
+    assert _read(split / "data.swiftest" / "pl_states.arrows").equals(_read(ref / "pl_states.arrows"))
+    led_ref = _read(ref / "ledger.arrows").to_pydict()
+    led = _read(split / "data.swiftest" / "ledger.arrows").to_pydict()
+    assert led["name"] == led_ref["name"] and led["time"] == led_ref["time"]
+    np.testing.assert_allclose(led["E"], led_ref["E"], rtol=1e-13, atol=0)

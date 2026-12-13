@@ -141,6 +141,28 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         "Let embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric "
         "one (LIPAD's lbondi; default off; turns short_tstop on)",
     ),
+    "bondi_radius_min": (
+        "LIPAD_BONDI_RADIUS_MIN",
+        float,
+        "With bondi, smallest planetesimal radius of a tracer that captures smaller planetesimals at the Bondi radius "
+        "(LIPAD's rbondmin; default off)",
+    ),
+    "radius_collide_min": (
+        "LIPAD_RADIUS_COLLIDE_MIN",
+        float,
+        "Planetesimals smaller than this neither damp nor fragment in collisions but grow by sweeping up smaller ones, "
+        "and their size bins do not stir (LIPAD's rcmin; default 0)",
+    ),
+    "pebble_growth": (
+        "LIPAD_PEBBLE_GROWTH",
+        bool,
+        "Planetesimals below radius_collide_min grow by sweeping up smaller ones (LIPAD's lpgrow; default on)",
+    ),
+    "pebble_friction": (
+        "LIPAD_PEBBLE_FRICTION",
+        bool,
+        "Size bins below radius_collide_min exert dynamical friction on larger tracers (LIPAD's ldyfrict; default on)",
+    ),
     "dust": ("LIPAD_DUST", str, '"DYNAMIC" to follow dust tracers, or "DISCARD" to remove them as LIPAD does'),
     "collision_kernel": (
         "LIPAD_COLLISION_KERNEL",

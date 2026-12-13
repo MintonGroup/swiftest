@@ -149,7 +149,8 @@ contains
       real(DP) :: Gm_f, s_f, n, h, sigr, sigz, sigrms, vcor, sigma, bmax, ak, a_h, a_z, fac_h, fac_z, dlz_tot, wsum
       real(DP), dimension(NDIM) :: dvc
       real(DP), dimension(:), allocatable :: ak_all
-      logical :: ltracer, lhot_h, lhot_z, lcoupled, lany_coupled
+      logical :: ltracer, lhot_h, lhot_z, lcoupled, lany_coupled, lbondi_t, latm
+      real(DP) :: s_k, wenc
       real(DP) :: vr0, vphi0, wr, wphi, ur, up, uk, vrel_c, ck, c_h, c_z, sum_wr, sum_wp, vflow_phi, vflow_r
 
       dv(:) = 0.0_DP
@@ -161,6 +162,8 @@ contains
       case(LIPAD_CLASS_TRACER)
          ltracer = .true.
          if ((pl%radius_ps(i) <= 0.0_DP) .or. (pl%mass_ps(i) <= 0.0_DP)) return
+         ! Planetesimals below LIPAD_RADIUS_COLLIDE_MIN feel no friction (LIPAD's col_disk)
+         if (pl%radius_ps(i) < self%lipad_param%radius_collide_min) return
          Gm_t = param%GU * pl%mass_ps(i)
          s_t = pl%radius_ps(i)
       case(LIPAD_CLASS_SUBEMBRYO)
@@ -203,7 +206,9 @@ contains
       sini = lipad_collide_sine_inclination(pl%rh(:, i), pl%vh(:, i))
       vz_amp = vc * sini
 
-      associate(disk => self%disk)
+      associate(disk => self%disk, lp => self%lipad_param)
+         lbondi_t = ltracer .and. lp%lbondi .and. disk%lflow .and. (lp%radius_bondi_min > 0.0_DP) &
+                    .and. (s_t >= lp%radius_bondi_min)
          if (ltracer) then
             khi = min(disk%bin_s(s_t) - 1, disk%is_used_hi)  ! strictly smaller planetesimals
          else
@@ -216,6 +221,8 @@ contains
          do k = disk%is_used_lo, khi
             if ((disk%n0(ir, k) <= 0.0_DP) .or. (disk%number(ir, k) <= 0.0_DP)) cycle
             if ((.not. ltracer) .and. (disk%ntracer(ir, k) < self%lipad_param%dynfric_ntracer_min)) cycle
+            ! Size bins below LIPAD_RADIUS_COLLIDE_MIN act on tracers only with LIPAD_PEBBLE_FRICTION (LIPAD's ldyfrict)
+            if (ltracer .and. (.not. lp%lpebble_friction) .and. (disk%radius_mean(ir, k) <= lp%radius_collide_min)) cycle
             h = disk%scale_height(ir, k)
             n = lipad_kernel_number_density(disk%n0(ir, k), pl%rh(3, i), h)
             if (n <= 0.0_DP) cycle
@@ -267,7 +274,22 @@ contains
             end if
             vcor = lipad_kernel_dynfric_speed(uk, wphi, hill, sigr)
             sigma = max(vc * hill, sigrms)
-            ak = lipad_kernel_dynfric_accel(Gm_t, s_t, Gm_f, s_f, n, uk, vcor, sigma, bmax)
+            ! The smallest impact parameter is set by the capture radius, which the gas enlarges for a large tracer
+            ! (LIPAD_BONDI_RADIUS_MIN), from the encounter speed of the collision operator
+            s_k = s_t
+            if (lbondi_t) then
+               if (lcoupled) then
+                  wenc = sqrt(disk%vdisp(ir, k)**2 + (vr0 - disk%vr_mean(ir, k))**2 &
+                              + (vphi0 - vc * (1.0_DP + disk%eta_mean(ir, k)))**2 &
+                              + (vz - sign(1.0_DP, pl%rh(3, i)) * disk%vz_mean(ir, k))**2)
+               else
+                  wenc = sqrt(0.625_DP * (disk%e_rms(ir, k) * vc)**2 + 0.5_DP * (sin(disk%inc_rms(ir, k)) * vc)**2 &
+                              + vrel_c**2)
+               end if
+               call lipad_collide_bondi_radius_tracer(disk, ir, k, GMcb, rcyl, vr0, vphi0, vz, pl%rh(3, i), Gm_t, s_t, &
+                                                      wenc, s_k, latm)
+            end if
+            ak = lipad_kernel_dynfric_accel(Gm_t, s_k, Gm_f, s_f, n, uk, vcor, sigma, bmax)
             if (ak <= 0.0_DP) cycle
             ak_all(k) = ak
             if (lhot_h) a_h = a_h + ak

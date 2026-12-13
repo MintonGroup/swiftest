@@ -248,6 +248,10 @@ contains
       !! | LIPAD_SHORT_TSTOP | Treat size bins whose planetesimals have short stopping times as moving with the gas, at their drift velocity, in the collision and friction operators (LIPAD's ltstop); only with a gas disk | F |
       !! | LIPAD_TAUS_CUT | Largest mean Stokes number Omega t_s of a size bin that moves with the gas (LIPAD's tauscut) | 1 |
       !! | LIPAD_BONDI | Let embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric one (LIPAD's lbondi); turns LIPAD_SHORT_TSTOP on | F |
+      !! | LIPAD_BONDI_RADIUS_MIN | With LIPAD_BONDI, smallest planetesimal radius of a tracer that captures smaller planetesimals at the Bondi radius (LIPAD's rbondmin, with lbondit); system distance units | off |
+      !! | LIPAD_RADIUS_COLLIDE_MIN | Planetesimals smaller than this neither damp nor fragment in collisions but grow by sweeping up smaller ones, and their size bins do not stir (LIPAD's rcmin); system distance units | 0 |
+      !! | LIPAD_PEBBLE_GROWTH | Planetesimals below LIPAD_RADIUS_COLLIDE_MIN grow by sweeping up smaller ones (LIPAD's lpgrow) | T |
+      !! | LIPAD_PEBBLE_FRICTION | Size bins below LIPAD_RADIUS_COLLIDE_MIN exert dynamical friction on larger tracers (LIPAD's ldyfrict) | T |
       !! | LIPAD_COLLISION_KERNEL | PHYSICAL for collision rates from the disk field, or PRODUCT for the test kernel of Wetherill (1990), A_ij = gamma (m_i/m0)(m_j/m0) with perfect merging, which replaces collisional damping and fragmentation | PHYSICAL |
       !! | LIPAD_KERNEL_GAMMA, LIPAD_KERNEL_MASS0 | gamma (per unit time) and m0 of the PRODUCT kernel | none |
       !! | LIPAD_RNG_KEY | Two integers separated by a comma, the key of the random number generator; written by the code to restart files | from SEED |
@@ -351,6 +355,10 @@ contains
          case("LIPAD_SHORT_TSTOP");       call read_switch(val, self%lshort_tstop, ios)
          case("LIPAD_TAUS_CUT");          read(val, *, iostat=ios) self%taus_cut
          case("LIPAD_BONDI");             call read_switch(val, self%lbondi, ios)
+         case("LIPAD_BONDI_RADIUS_MIN");  read(val, *, iostat=ios) self%radius_bondi_min
+         case("LIPAD_RADIUS_COLLIDE_MIN"); read(val, *, iostat=ios) self%radius_collide_min
+         case("LIPAD_PEBBLE_GROWTH");     call read_switch(val, self%lpebble_growth, ios)
+         case("LIPAD_PEBBLE_FRICTION");   call read_switch(val, self%lpebble_friction, ios)
          case("LIPAD_KERNEL_GAMMA");      read(val, *, iostat=ios) self%kernel_gamma
          case("LIPAD_KERNEL_MASS0");      read(val, *, iostat=ios) self%kernel_mass0
          case("LIPAD_COLLISION_KERNEL")

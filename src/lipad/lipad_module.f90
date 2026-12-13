@@ -269,6 +269,18 @@ module lipad
       logical      :: lbondi               = .false.
          !! Embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric one 
          !! (LIPAD_BONDI; LIPAD's lbondi). Turns LIPAD_SHORT_TSTOP on
+      real(DP)     :: radius_bondi_min     = -1.0_DP
+         !! Smallest planetesimal radius of a tracer that captures smaller planetesimals at the Bondi radius, with 
+         !! LIPAD_BONDI (LIPAD_BONDI_RADIUS_MIN; LIPAD's rbondmin, read when lbondit is set). Negative: tracers do not
+      real(DP)     :: radius_collide_min   = 0.0_DP
+         !! Planetesimals smaller than this neither damp nor fragment in collisions, but grow by sweeping up smaller ones, 
+         !! and their size bins do not stir (LIPAD_RADIUS_COLLIDE_MIN; LIPAD's rcmin)
+      logical      :: lpebble_growth       = .true.
+         !! Planetesimals below LIPAD_RADIUS_COLLIDE_MIN grow by sweeping up smaller ones (LIPAD_PEBBLE_GROWTH; LIPAD's 
+         !! lpgrow)
+      logical      :: lpebble_friction     = .true.
+         !! Size bins below LIPAD_RADIUS_COLLIDE_MIN exert dynamical friction on larger tracers (LIPAD_PEBBLE_FRICTION;
+         !! LIPAD's ldyfrict)
       integer(I8B), dimension(2) :: rng_key = -1_I8B
          !! Key of the counter-based random number generator (LIPAD_RNG_KEY). Unless the parameter file gives it, it is
          !! taken from the first two words of SEED when the run starts, and it is written to every parameter file the run
@@ -793,6 +805,27 @@ module lipad
          real(DP),                     intent(in)    :: dt
             !! Stepsize
       end subroutine lipad_gas_drift_pl
+
+      pure module subroutine lipad_collide_bondi_radius_tracer(disk, ir, k, GMcb, rcyl, vr, vp, vz, z, Gm_t, s_t, wenc, &
+                                                               rcap, latm)
+         implicit none
+         class(lipad_disk), intent(in)    :: disk
+            !! Disk field, with its mean flow
+         integer(I4B),      intent(in)    :: ir, k
+            !! Annulus of the target and size bin of the impactors
+         real(DP),          intent(in)    :: GMcb
+            !! G * mass of the central body
+         real(DP),          intent(in)    :: rcyl, vr, vp, vz, z
+            !! Target's distance from the axis, cylindrical velocity components and height
+         real(DP),          intent(in)    :: Gm_t, s_t
+            !! G * mass and radius of the target planetesimal
+         real(DP),          intent(inout) :: wenc
+            !! Encounter speed with the size bin; on return, the one measured from the bin's mean flow if it moves with gas
+         real(DP),          intent(out)   :: rcap
+            !! Capture radius, at least s_t
+         logical,           intent(out)   :: latm
+            !! .true. if the capture radius exceeds s_t (a gas-assisted capture: perfect sticking)
+      end subroutine lipad_collide_bondi_radius_tracer
 
       module subroutine lipad_collide_damping_system(self, param, t, dt)
          implicit none
