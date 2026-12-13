@@ -317,4 +317,174 @@ contains
       end do
    end function fraggle_util_sfd_function
 
+
+   module subroutine fraggle_util_refine_energy(self, nbody_system, param, istart)
+      !! author: David A. Minton
+      !!
+      !! Corrects the fragment velocities so that replacing the colliding bodies with the fragments changes the energy of the
+      !! system, as the system counts it, by exactly -Qloss.
+      !!
+      !! The fragment generator meets its energy constraint for the colliding pair in isolation, about its center of mass. The 
+      !! system energy also changes through terms outside that budget: the potential of the central body and of the other 
+      !! bodies at the fragments' positions, the kinetic energy of the central body, and the difference between the bodies as 
+      !! they were found in contact and the pair that the fragment generator starts from. This computes the part of the system 
+      !! energy that involves the colliding bodies, before and after, in the same way as swiftest_util_get_energy_and_momentum_system 
+      !! (the oblateness of the central body is not included), and removes the residual with a velocity proportional to each 
+      !! fragment's position about the center of mass of the fragments that may move, dv_i = k (r_i - r_com). This changes 
+      !! neither the momentum (sum m_i (r_i - r_com) = 0) nor the angular momentum ((r_i - r_com) x (r_i - r_com) = 0) nor any 
+      !! position, so the kinetic energy is the only term that changes, and it is quadratic in k.
+      implicit none
+      ! Arguments
+      class(collision_fraggle),     intent(inout) :: self
+         !! Fraggle collision object, with the fragments in the units of the run
+      class(swiftest_nbody_system), intent(in)    :: nbody_system
+         !! Swiftest nbody system object, still holding the colliding bodies
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current Swiftest run configuration parameters
+      integer(I4B),                 intent(in)    :: istart
+         !! First fragment whose velocity may be changed (2 keeps the target of a hit and run unchanged)
+      ! Internals
+      integer(I4B) :: i, j, nfrag, nimp, npl
+      logical, dimension(:), allocatable :: lother
+      real(DP), dimension(:,:), allocatable :: rh_frag, dr
+      real(DP), dimension(NDIM) :: rcom, P_imp, P_frag, vcb_after
+      real(DP) :: E_before, E_after, E_res, A, B, disc, k, mmove
+      character(len=STRMAX) :: message
+
+      associate(fragments => self%fragments, impactors => self%impactors, pl => nbody_system%pl, cb => nbody_system%cb)
+         nfrag = fragments%nbody
+         nimp = size(impactors%id(:))
+         npl = pl%nbody
+         if (nfrag < istart + 1) return
+
+         ! The other bodies of the system, which interact with both the colliding bodies and the fragments
+         allocate(lother(npl))
+         lother(:) = (pl%status(1:npl) /= INACTIVE)
+         lother(impactors%id(:)) = .false.
+
+         allocate(rh_frag(NDIM, nfrag))
+         do i = 1, nfrag
+            rh_frag(:,i) = fragments%rb(:,i) - cb%rb(:)
+         end do
+
+         ! The energy of the colliding bodies, as the system holds them
+         E_before = 0.0_DP
+         P_imp(:) = 0.0_DP
+         do i = 1, nimp
+            j = impactors%id(i)
+            E_before = E_before + body_energy(pl%mass(j), pl%Gmass(j), pl%radius(j), pl%Ip(3,j), pl%rh(:,j), pl%vb(:,j), &
+                                              pl%rot(:,j))
+            P_imp(:) = P_imp(:) + pl%mass(j) * pl%vb(:,j)
+         end do
+         E_before = E_before + pair_energy(pl%Gmass(impactors%id(:)), pl%mass(impactors%id(:)), pl%rh(:,impactors%id(:)))
+
+         ! The energy of the fragments
+         E_after = 0.0_DP
+         P_frag(:) = 0.0_DP
+         do i = 1, nfrag
+            E_after = E_after + body_energy(fragments%mass(i), fragments%Gmass(i), fragments%radius(i), fragments%Ip(3,i), &
+                                            rh_frag(:,i), fragments%vb(:,i), fragments%rot(:,i))
+            P_frag(:) = P_frag(:) + fragments%mass(i) * fragments%vb(:,i)
+         end do
+         E_after = E_after + pair_energy(fragments%Gmass(1:nfrag), fragments%mass(1:nfrag), rh_frag(:,1:nfrag))
+
+         ! The central body balances the momentum of the other bodies
+         vcb_after(:) = cb%vb(:) - (P_frag(:) - P_imp(:)) / cb%mass
+         E_after = E_after + 0.5_DP * cb%mass * (dot_product(vcb_after, vcb_after) - dot_product(cb%vb, cb%vb))
+
+         E_res = (E_after - E_before) + impactors%Qloss
+         if (abs(E_res) <= 10 * epsilon(1.0_DP) * max(abs(E_before), abs(E_after))) return
+
+         ! Solve 1/2 A k**2 + B k + E_res = 0 for the smallest correction
+         mmove = sum(fragments%mass(istart:nfrag))
+         rcom(:) = 0.0_DP
+         do i = istart, nfrag
+            rcom(:) = rcom(:) + fragments%mass(i) * fragments%rb(:,i)
+         end do
+         rcom(:) = rcom(:) / mmove
+         allocate(dr(NDIM, nfrag))
+         A = 0.0_DP
+         B = 0.0_DP
+         do i = istart, nfrag
+            dr(:,i) = fragments%rb(:,i) - rcom(:)
+            A = A + fragments%mass(i) * dot_product(dr(:,i), dr(:,i))
+            B = B + fragments%mass(i) * dot_product(fragments%vb(:,i), dr(:,i))
+         end do
+         if (A <= 0.0_DP) return
+         disc = B**2 - 2 * A * E_res
+         if (disc >= 0.0_DP) then
+            if (B /= 0.0_DP) then
+               k = -2 * E_res / (B + sign(sqrt(disc), B))
+            else
+               k = sqrt(disc) / A
+            end if
+         else ! Not enough kinetic energy in the expansion to remove: remove as much as possible
+            k = -B / A
+         end if
+         do i = istart, nfrag
+            fragments%vb(:,i) = fragments%vb(:,i) + k * dr(:,i)
+            fragments%vc(:,i) = fragments%vc(:,i) + k * dr(:,i)
+         end do
+
+         write(message, *) "Energy refinement: system dE/Qloss before correction = ", (E_after - E_before) / impactors%Qloss
+         call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
+         if (disc < 0.0_DP) then
+            write(message, *) "Energy refinement could only remove ", -(B**2 / (2 * A)) / E_res, " of the residual"
+            call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
+         end if
+      end associate
+
+      return
+
+   contains
+
+      function body_energy(mass, Gmass, radius, Ip3, rh, vb, rot) result(E)
+         !! Kinetic, spin and self-binding energy of one body, and its potential energy with the central body and with the 
+         !! other bodies of the system
+         implicit none
+         real(DP),                  intent(in) :: mass, Gmass, radius, Ip3
+         real(DP), dimension(NDIM), intent(in) :: rh, vb, rot
+         real(DP) :: E
+         integer(I4B) :: m
+
+         associate(pl => nbody_system%pl, cb => nbody_system%cb)
+            E = 0.5_DP * mass * dot_product(vb, vb) - cb%Gmass * mass / norm2(rh)
+            if (param%lrotation) E = E + 0.5_DP * mass * Ip3 * radius**2 * dot_product(rot, rot) * DEG2RAD**2
+            if (param%lclose) E = E - 3 * Gmass * mass / (5 * radius)
+            do m = 1, pl%nbody
+               if (.not. lother(m)) cycle
+               if (interacts(Gmass, pl%Gmass(m))) E = E - Gmass * pl%mass(m) / norm2(rh(:) - pl%rh(:,m))
+            end do
+         end associate
+      end function body_energy
+
+      function pair_energy(Gmass, mass, rh) result(E)
+         !! Mutual potential energy of a set of bodies
+         implicit none
+         real(DP), dimension(:),   intent(in) :: Gmass, mass
+         real(DP), dimension(:,:), intent(in) :: rh
+         real(DP) :: E
+         integer(I4B) :: m, n
+
+         E = 0.0_DP
+         do m = 1, size(mass)
+            do n = m + 1, size(mass)
+               if (interacts(Gmass(m), Gmass(n))) E = E - Gmass(m) * mass(n) / norm2(rh(:,m) - rh(:,n))
+            end do
+         end do
+      end function pair_energy
+
+      pure function interacts(GM1, GM2) result(l)
+         !! The pair rule of swiftest_util_get_potential_energy: a pair of semi-interacting bodies does not count
+         implicit none
+         real(DP), intent(in) :: GM1, GM2
+         logical :: l
+         real(DP) :: GMf
+
+         GMf = max(nbody_system%pl%GMfull, nbody_system%pl%GMtiny)
+         l = .not. ((min(GM1, GM2) < nbody_system%pl%GMtiny) .and. (max(GM1, GM2) < GMf))
+      end function interacts
+
+   end subroutine fraggle_util_refine_energy
+
 end submodule s_fraggle_util

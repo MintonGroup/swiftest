@@ -85,6 +85,9 @@ contains
                return
             end if
 
+            ! Match the energy lost to the change in the energy of the whole system
+            call fraggle_util_refine_energy(self, nbody_system, param, istart=1)
+
             associate (fragments => self%fragments)
                nfrag = fragments%nbody
                select case(impactors%regime)
@@ -280,6 +283,9 @@ contains
                call self%collision_basic%hitandrun(nbody_system, param, t)
                return
             end if
+
+            ! Match the energy lost to the change in the energy of the whole system. The target is left as it was.
+            call fraggle_util_refine_energy(self, nbody_system, param, istart=2)
 
             nfrag = self%fragments%nbody
 
