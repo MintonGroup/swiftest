@@ -26,13 +26,55 @@ contains
       real(DP),                     intent(in)    :: dt     
          !! Stepsize
 
+      ! Internals
+      integer(I4B) :: i, m, nact
+      integer(I4B), dimension(:),   allocatable :: plist, iflag, iflag_all
+      real(DP),     dimension(:),   allocatable :: mu
+      real(DP),     dimension(:,:), allocatable :: rh, vb
+      logical,      dimension(:),   allocatable :: lmask
+
       if (self%nbody == 0) return
       associate(pl => self, npl => self%nbody)
          select type(nbody_system)
          class is (symba_nbody_system)
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE .and. pl%levelg(1:npl) == nbody_system%irec
-            call helio_drift_body(pl, nbody_system, param, dt)
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE 
+            if (nbody_system%irec < 0) then
+               pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE .and. pl%levelg(1:npl) == nbody_system%irec
+               call helio_drift_body(pl, nbody_system, param, dt)
+               pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE 
+               return
+            end if
+
+            ! Inside the recursion, only the bodies in the encounter lists can be at this level. Drift them on their own, as 
+            ! symba_drift_tp does for test particles. A body's drift does not depend on which other bodies are drifted with it.
+            call symba_util_pl_at_level(pl, nbody_system%plpl_encounter, nbody_system%pltp_encounter, nbody_system%pl_deep, &
+                                        nbody_system%npl_deep, nbody_system%irec, plist, m)
+            nact = 0
+            do i = 1, m
+               if (pl%status(plist(i)) == INACTIVE) cycle
+               nact = nact + 1
+               plist(nact) = plist(i)
+            end do
+            if (nact == 0) return
+
+            allocate(mu(nact), rh(NDIM, nact), vb(NDIM, nact), lmask(nact), iflag(nact))
+            mu(:) = nbody_system%cb%Gmass
+            lmask(:) = .true.
+            iflag(:) = 0
+            do i = 1, nact
+               rh(:, i) = pl%rh(:, plist(i))
+               vb(:, i) = pl%vb(:, plist(i))
+            end do
+            call swiftest_drift_all(mu, rh, vb, nact, param, dt, lmask, iflag)
+            do i = 1, nact
+               pl%rh(:, plist(i)) = rh(:, i)
+               pl%vb(:, plist(i)) = vb(:, i)
+            end do
+            if (any(iflag(:) /= 0)) then
+               allocate(iflag_all(npl))
+               iflag_all(:) = 0
+               iflag_all(plist(1:nact)) = iflag(:)
+               call swiftest_drift_discard_errors(pl, nbody_system, iflag_all)
+            end if
          end select
       end associate
 
