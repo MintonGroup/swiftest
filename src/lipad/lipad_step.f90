@@ -53,14 +53,17 @@ contains
       call self%emfrag_update(param, t)
 
       if (self%istat_step == 0) then
+         ! The block opens in phase 0 of the random number counters, as it does in a run restarted here
+         self%stat_phase = 0
          ! Tracers scheduled in LIPAD_GEN_FILE join at the opening of a block, before the disk field is rebuilt (LIPAD's
          ! gen_part, called before its disk update)
          call self%generate(param, t)
+         ! Tracers grown by dust are split (LIPAD's dust_acc_gen, after gen_part)
+         call self%dust_split(param, t)
          ! The gaps and the drag regimes hold for the whole block, so that each body gets both half steps of the operator
          ! it is in
          call self%find_gaps(param)
          call self%set_drag_regimes(param, t)
-         self%stat_phase = 0
          call self%stat_step(param, t, 0.5_DP * dt_stat)
       end if
 
@@ -139,6 +142,10 @@ contains
       if (self%lipad_param%lshort_tstop) call self%pebble_lz_kick(param, dt)
       call self%type1(param, t, dt)
       call self%self_gravity(param, t, dt)
+
+      ! Pebbles sweep up dust, which changes their stopping times, before the disk field is rebuilt (LIPAD's dust_acc,
+      ! called with the disk update)
+      call self%dust_sweep(param, t, dt)
 
       select type(pl => self%pl)
       class is (lipad_pl)

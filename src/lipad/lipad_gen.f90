@@ -30,7 +30,28 @@ submodule(lipad) s_lipad_gen
    !!   LIPAD_NSTAT_RATIO - 1 steps later.
    !! - LIPAD stops generating for good at an entry with a time not above zero, and its restart file loses the last
    !!   entry when one is left; neither happens here.
+   !!
+   !! With LIPAD_DUST_ACCRETION, the entries still to come also stand for dust (LIPAD's lpgrowd). When a run starts, each
+   !! adds the mass of a tracer to the dust reservoir of its annulus of the disk grid. Pebbles sweep the dust up
+   !! (lipad_gas_dust_sweep_system), and a tracer whose mass has doubled is split into copies on its orbit, each paid for
+   !! by cancelling an entry still to come in its annulus or the next two outward (lipad_gen_dust_split_system). A
+   !! generated tracer takes its mass out of the reservoir; a cancelled entry is skipped. The reservoir and the counts of
+   !! cancelled entries go to restart files (LIPAD_DUST_RESERVOIR_<n>, LIPAD_GEN_CANCEL_<n>). Adapted from Hal Levison's
+   !! LIPAD routines dust_acc_init, dust_acc_gen and dust_acc_donors, with these corrections:
+   !!
+   !! - dust_acc_init leaves the first entry out of the reservoir; here every entry still to come is in it.
+   !! - dust_acc takes the swept-up dust out of the reservoir and dust_acc_gen takes it out again for each copy, and also
+   !!   cancels entries whose mass the reservoir still holds; here the copies take nothing more out, since their mass was
+   !!   taken when it was swept up and the cancelled entries pay for it.
+   !! - dust_acc_gen places a copy at a mean anomaly that is never set; here it has the mean anomaly of the tracer it is
+   !!   copied from, on an orbit turned to a random node, as LIPAD intends.
+   !! - dust_acc_gen resets the growth of a split tracer to 1, losing the fraction of a copy left over and all of it when
+   !!   too few entries can be cancelled; here the growth left over is kept for a later split.
    use swiftest
+   integer(I4B), parameter :: NRES_BLOCK = 16
+      !! Values of the dust reservoir per restart-file key (25 characters each, within the 512 of a value)
+   integer(I4B), parameter :: NCAN_BLOCK = 32
+      !! Counts of cancelled entries per restart-file key
 contains
 
    module subroutine lipad_gen_read_system(self, param)
@@ -46,13 +67,15 @@ contains
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
       ! Internals
-      integer(I4B) :: unit, ios, n, i
+      integer(I4B) :: unit, ios, n, i, j
       character(len=1024) :: line
       real(DP) :: tv, rv
       real(DP), dimension(6) :: xv
       real(DP), dimension(:), allocatable :: tl, rl
       real(DP), dimension(:,:), allocatable :: xl
       character(STRMAX) :: val
+      integer(I4B) :: ir
+      logical :: lreservoir
 
       associate(lp => self%lipad_param)
          open(newunit=unit, file=trim(lp%gen_file), status="old", action="read", iostat=ios)
@@ -115,6 +138,19 @@ contains
          call set_ext_param(param, "LIPAD_GEN_MASS", val)
          write(val, '(I0)') lp%gen_next
          call set_ext_param(param, "LIPAD_GEN_NEXT", val)
+
+         if (lp%ldust_accretion) then
+            ! The reservoir of a restarted run is read back; that of a new run is seeded by the entries still to come
+            call read_blocks(param, self%disk%nbin_r, self%dust_reservoir, self%gen_cancel, lreservoir)
+            if (.not. lreservoir) then
+               self%dust_reservoir(:) = 0.0_DP
+               do j = lp%gen_next, n
+                  ir = gen_annulus(self, j)
+                  if (ir > 0) self%dust_reservoir(ir) = self%dust_reservoir(ir) + lp%gen_mass
+               end do
+            end if
+            call store_blocks(self, param)
+         end if
       end associate
 
       return
@@ -137,7 +173,8 @@ contains
       real(DP),                   intent(in)    :: t
          !! Simulation time
       ! Internals
-      integer(I4B) :: j, k, n, npl, id
+      integer(I4B) :: j, k, n, npl, id, ir, nnew
+      integer(I4B), dimension(:), allocatable :: jnew
       real(DP) :: E_before, GM_before, GM_after, m, rho
       real(DP), dimension(NDIM) :: L_before
       logical, dimension(:), allocatable :: lsource
@@ -153,6 +190,29 @@ contains
             n = n + 1
          end do
          if (n == 0) return
+
+         ! With dust accretion, an entry cancelled to pay for a copy of a tracer is skipped, and a generated tracer takes
+         ! its mass out of the reservoir
+         allocate(jnew(n))
+         nnew = 0
+         do j = lp%gen_next, lp%gen_next + n - 1
+            ir = 0
+            if (lp%ldust_accretion) ir = gen_annulus(self, j)
+            if (ir > 0) then
+               if (self%gen_cancel(ir) > 0) then
+                  self%gen_cancel(ir) = self%gen_cancel(ir) - 1
+                  cycle
+               end if
+               self%dust_reservoir(ir) = max(self%dust_reservoir(ir) - lp%gen_mass, 0.0_DP)
+            end if
+            nnew = nnew + 1
+            jnew(nnew) = j
+         end do
+         lp%gen_next = lp%gen_next + n
+         write(val, '(I0)') lp%gen_next
+         call set_ext_param(param, "LIPAD_GEN_NEXT", val)
+         if (lp%ldust_accretion) call store_blocks(self, param)
+         if (nnew == 0) return
 
          select type(pl => self%pl)
          class is (lipad_pl)
@@ -171,7 +231,8 @@ contains
             lsource(1) = .true.
             m = lp%gen_mass
             rho = lp%density_ps
-            do j = lp%gen_next, lp%gen_next + n - 1
+            do n = 1, nnew
+               j = jnew(n)
                call adds%append(pl, lsource)
                k = adds%nbody
                adds%rh(:, k) = self%gen_rv(1:3, j)
@@ -187,6 +248,7 @@ contains
                adds%mass_ps_comp(k) = 0.0_DP
                adds%tstop(k) = LIPAD_TSTOP_NONE
                adds%lz_pending(k) = 0.0_DP
+               adds%dust_growth(k) = 1.0_DP
                adds%migr_count(k) = 0
                adds%migr_accel(k) = 0.0_DP
                if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, k) = 0.0_DP
@@ -205,10 +267,6 @@ contains
                call adds%info(k)%set_value(name=newname, status="ACTIVE", origin_type="Generated", origin_time=t, &
                                            origin_rh=adds%rh(:, k), origin_vh=adds%vh(:, k))
             end do
-            lp%gen_next = lp%gen_next + n
-            write(val, '(I0)') lp%gen_next
-            call set_ext_param(param, "LIPAD_GEN_NEXT", val)
-
             if (allocated(self%pl_adds)) deallocate(self%pl_adds)
             allocate(self%pl_adds, source=adds)
             call pl%rearray(self, param)
@@ -230,6 +288,290 @@ contains
 
       return
    end subroutine lipad_gen_tracers_system
+
+
+   module subroutine lipad_gen_dust_split_system(self, param, t)
+      !! author: David A. Minton
+      !!
+      !! Splits each tracer whose mass has grown by a factor of 2 or more with dust (dust_growth) into whole copies: a tracer
+      !! that has grown by g makes int(g) - 1 copies with its planetesimal size, and keeps the growth left over. Each copy
+      !! is paid for by cancelling an entry of the generation file still to come, in the tracer's annulus or else the next
+      !! two outward, and as many copies are made as entries can be found. A copy has the orbital elements of its tracer
+      !! but a random node, and with LIPAD_DUST_SPLIT_SIGMA_A a semimajor axis spread by that fraction (rms). What the
+      !! copies bring is booked in the ledger entry "dust_accretion".
+      !!
+      !! Adapted from Hal Levison's LIPAD routines dust_acc_gen and dust_acc_donors (swift_lipadBC.f); see the submodule
+      !! header for the corrections.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      ! Internals
+      integer, parameter :: IUOFF = 2
+         !! Number of annuli outward of a tracer's own in which entries may be cancelled (LIPAD's IUOFF)
+      integer(I4B), parameter :: STREAM_DUST_SPLIT = 9
+         !! Stream of the counter-based random number generator for the copies
+      integer(I4B) :: i, j, k, n, npl, id, ir, ir0, nwant, nmade, ntake, ncopy
+      integer(I4B), dimension(:), allocatable :: npending
+      real(DP) :: E_before, GM_before, GM_after, mu, a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, u1, u2
+      real(DP), dimension(NDIM) :: L_before, r, v
+      integer(I8B) :: tword
+      integer(I8B), dimension(4) :: bits
+      logical, dimension(:), allocatable :: lsource
+      class(lipad_pl), allocatable :: adds
+      character(STRMAX) :: newname
+      character(len=*), parameter :: DUSTFMT = '("Dust",I0.8)'
+
+      if (.not. self%lipad_param%ldust_accretion) return
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         if (.not. any((pl%dust_growth(1:npl) >= 2.0_DP) .and. (pl%status(1:npl) /= INACTIVE) &
+                       .and. (pl%lipad_class(1:npl) == LIPAD_CLASS_TRACER))) return
+         associate(lp => self%lipad_param, cb => self%cb, nr => self%disk%nbin_r)
+            ! Entries still to come in each annulus that have not been cancelled
+            allocate(npending(nr))
+            npending(:) = -self%gen_cancel(:)
+            do j = lp%gen_next, size(self%gen_t)
+               ir = gen_annulus(self, j)
+               if (ir > 0) npending(ir) = npending(ir) + 1
+            end do
+
+            if (param%lenergy) then
+               call self%get_energy_and_momentum(param)
+               E_before = self%te
+               L_before(:) = self%L_total(:)
+            end if
+            GM_before = sum(pl%Gmass(1:npl), pl%status(1:npl) /= INACTIVE)
+            tword = self%rng_counter(param, t)
+            mu = cb%Gmass
+
+            allocate(adds, mold=pl)
+            call adds%setup(0, param)
+            allocate(lsource(npl))
+            ncopy = 0
+            ! The bodies are in a fixed order (by mass, then id; lipad_util_rearray_pl), so the cancellations do not depend
+            ! on the number of threads or on a restart
+            do i = 1, npl
+               if ((pl%status(i) == INACTIVE) .or. (pl%lipad_class(i) /= LIPAD_CLASS_TRACER)) cycle
+               if (pl%dust_growth(i) < 2.0_DP) cycle
+               nwant = int(pl%dust_growth(i)) - 1
+               ir0 = self%disk%bin_r(hypot(pl%rh(1, i), pl%rh(2, i)))
+               nmade = 0
+               if (ir0 > 0) then
+                  do ir = ir0, min(ir0 + IUOFF, nr)
+                     ntake = min(nwant - nmade, max(npending(ir), 0))
+                     npending(ir) = npending(ir) - ntake
+                     self%gen_cancel(ir) = self%gen_cancel(ir) + ntake
+                     nmade = nmade + ntake
+                     if (nmade == nwant) exit
+                  end do
+               end if
+               if (nmade < nwant) then
+                  write(*,'(A,I0,A,I0,A,I0,A)') " LIPAD: tracer ", pl%id(i), " found entries to pay for ", nmade, " of ", &
+                     nwant, " copies; the rest of its growth is kept"
+               end if
+               if (nmade == 0) cycle
+               pl%dust_growth(i) = pl%dust_growth(i) - nmade
+
+               call swiftest_orbel_xv2el(mu, pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), &
+                                         pl%vh(3, i), a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+               lsource(:) = .false.
+               lsource(i) = .true.
+               do n = 1, nmade
+                  bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), tword, &
+                                                  int(STREAM_DUST_SPLIT, I8B) * 65536_I8B + int(n, I8B), 0_I8B], &
+                                                  lp%rng_key)
+                  capom = 360.0_DP * lipad_kernel_uniform53(bits(1), bits(2))
+                  if (lp%dust_split_sigma_a > 0.0_DP) then
+                     u1 = lipad_kernel_uniform53(bits(3), bits(4))
+                     bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), tword, &
+                                                     int(STREAM_DUST_SPLIT, I8B) * 65536_I8B + int(n, I8B), 1_I8B], &
+                                                     lp%rng_key)
+                     u2 = lipad_kernel_uniform53(bits(1), bits(2))
+                     a = a * (1.0_DP + lp%dust_split_sigma_a * sqrt(-2 * log(u1)) * cos(2 * PI * u2))
+                  end if
+                  call swiftest_orbel_el2xv(mu, a, e, inc, capom, omega, capm, r(1), r(2), r(3), v(1), v(2), v(3))
+                  call adds%append(pl, lsource)
+                  k = adds%nbody
+                  adds%rh(:, k) = r(:)
+                  adds%vh(:, k) = v(:)
+                  adds%dust_growth(k) = 1.0_DP
+                  adds%lz_pending(k) = 0.0_DP
+                  adds%migr_count(k) = 0
+                  adds%migr_accel(k) = 0.0_DP
+                  if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, k) = 0.0_DP
+                  adds%emfrag_partner(k) = 0
+                  adds%emfrag_mass(k) = 0.0_DP
+                  adds%emfrag_radius_ps(k) = 0.0_DP
+                  adds%emfrag_q(k) = 0.0_DP
+                  self%maxid = self%maxid + 1
+                  adds%id(k) = self%maxid
+                  adds%status(k) = ACTIVE
+                  write(newname, DUSTFMT) adds%id(k)
+                  call adds%info(k)%set_value(name=newname, status="ACTIVE", origin_type="Dust", origin_time=t, &
+                                              origin_rh=adds%rh(:, k), origin_vh=adds%vh(:, k), parent_id=pl%id(i))
+               end do
+               ncopy = ncopy + nmade
+            end do
+            call store_blocks(self, param)
+            if (ncopy == 0) return
+
+            if (allocated(self%pl_adds)) deallocate(self%pl_adds)
+            allocate(self%pl_adds, source=adds)
+            call pl%rearray(self, param)
+            call self%pl_adds%setup(0, param)
+            call pl%rh2rb(cb)
+            call pl%vh2vb(cb)
+            call pl%set_rhill(cb)
+            call pl%classify(param, lp)
+            self%lfield_current = .false.
+
+            GM_after = sum(pl%Gmass(1:pl%nbody), pl%status(1:pl%nbody) /= INACTIVE)
+            if (param%lenergy) then
+               call self%get_energy_and_momentum(param)
+               id = self%get_ledger_id("dust_accretion")
+               call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), dGM=GM_after - GM_before)
+            end if
+         end associate
+      end select
+
+      return
+   end subroutine lipad_gen_dust_split_system
+
+
+   pure function gen_annulus(self, j) result(ir)
+      !! Annulus of the disk grid of entry j of the generation file, or 0 off the grid
+      implicit none
+      class(lipad_nbody_system), intent(in) :: self
+      integer(I4B),              intent(in) :: j
+      integer(I4B)                          :: ir
+
+      ir = self%disk%bin_r(hypot(self%gen_rv(1, j), self%gen_rv(2, j)))
+
+      return
+   end function gen_annulus
+
+
+   subroutine read_blocks(param, nr, reservoir, cancel, lfound)
+      !! Reads the dust reservoir and the counts of cancelled entries from the LIPAD_DUST_RESERVOIR_<n> and
+      !! LIPAD_GEN_CANCEL_<n> keys of a restart file, if it has them
+      implicit none
+      class(swiftest_parameters),              intent(in)  :: param
+      integer(I4B),                            intent(in)  :: nr
+      real(DP),     dimension(:), allocatable, intent(out) :: reservoir
+      integer(I4B), dimension(:), allocatable, intent(out) :: cancel
+      logical,                                 intent(out) :: lfound
+      integer(I4B) :: k, ib, i1, i2, ios
+      character(STRMAX) :: name
+
+      allocate(reservoir(nr), cancel(nr))
+      reservoir(:) = 0.0_DP
+      cancel(:) = 0
+      lfound = .false.
+      if (.not. allocated(param%ext_param_name)) return
+      do k = 1, size(param%ext_param_name)
+         name = adjustl(param%ext_param_name(k))
+         if (trim(name) == "LIPAD_DUST_SEEDED") then
+            lfound = .true.
+         else if (index(name, "LIPAD_DUST_RESERVOIR_") == 1) then
+            read(name(22:), *) ib
+            i1 = (ib - 1) * NRES_BLOCK + 1
+            i2 = min(ib * NRES_BLOCK, nr)
+            read(param%ext_param_value(k), *, iostat=ios) reservoir(i1:i2)
+         else if (index(name, "LIPAD_GEN_CANCEL_") == 1) then
+            read(name(18:), *) ib
+            i1 = (ib - 1) * NCAN_BLOCK + 1
+            i2 = min(ib * NCAN_BLOCK, nr)
+            read(param%ext_param_value(k), *, iostat=ios) cancel(i1:i2)
+         end if
+      end do
+
+      return
+   end subroutine read_blocks
+
+
+   module subroutine lipad_gen_store_dust_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Keeps the dust reservoir and the counts of cancelled entries of the generation file with the LIPAD_* keys, so that
+      !! they are written to restart files
+      implicit none
+      class(lipad_nbody_system),  intent(in)    :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+
+      if (allocated(self%dust_reservoir)) call store_blocks(self, param)
+
+      return
+   end subroutine lipad_gen_store_dust_system
+
+
+   subroutine store_blocks(self, param)
+      !! Keeps the dust reservoir and the counts of cancelled entries with the LIPAD_* keys, in blocks short enough for a
+      !! parameter value, so that they are written to restart files. Only the blocks that hold something, or have held
+      !! something, are kept; LIPAD_DUST_SEEDED marks that the reservoir has been seeded, so that it is read back even
+      !! when empty.
+      implicit none
+      class(lipad_nbody_system),  intent(in)    :: self
+      class(swiftest_parameters), intent(inout) :: param
+      integer(I4B) :: ib, i1, i2, nr, i
+      character(STRMAX) :: name, val
+      character(len=32) :: num
+
+      call set_ext_param(param, "LIPAD_DUST_SEEDED", "T")
+      nr = size(self%dust_reservoir)
+      do ib = 1, (nr + NRES_BLOCK - 1) / NRES_BLOCK
+         i1 = (ib - 1) * NRES_BLOCK + 1
+         i2 = min(ib * NRES_BLOCK, nr)
+         write(name, '("LIPAD_DUST_RESERVOIR_",I0)') ib
+         if (all(self%dust_reservoir(i1:i2) == 0.0_DP) .and. (.not. has_ext_param(param, trim(name)))) cycle
+         val = ""
+         do i = i1, i2
+            write(num, '(ES24.17E3)') self%dust_reservoir(i)
+            if (i > i1) val = trim(val) // ","
+            val = trim(val) // trim(adjustl(num))
+         end do
+         call set_ext_param(param, trim(name), val)
+      end do
+      do ib = 1, (nr + NCAN_BLOCK - 1) / NCAN_BLOCK
+         i1 = (ib - 1) * NCAN_BLOCK + 1
+         i2 = min(ib * NCAN_BLOCK, nr)
+         write(name, '("LIPAD_GEN_CANCEL_",I0)') ib
+         if (all(self%gen_cancel(i1:i2) == 0) .and. (.not. has_ext_param(param, trim(name)))) cycle
+         write(val, '(*(I0,:,","))') self%gen_cancel(i1:i2)
+         call set_ext_param(param, trim(name), val)
+      end do
+
+      return
+   end subroutine store_blocks
+
+
+   function has_ext_param(param, name) result(lhas)
+      !! True if the LIPAD_* keys written to restart files hold name
+      implicit none
+      class(swiftest_parameters), intent(in) :: param
+      character(len=*),           intent(in) :: name
+      logical                                :: lhas
+      integer(I4B) :: k
+
+      lhas = .false.
+      if (.not. allocated(param%ext_param_name)) return
+      do k = 1, size(param%ext_param_name)
+         if (trim(adjustl(param%ext_param_name(k))) == name) then
+            lhas = .true.
+            return
+         end if
+      end do
+
+      return
+   end function has_ext_param
 
 
    subroutine set_ext_param(param, name, val)

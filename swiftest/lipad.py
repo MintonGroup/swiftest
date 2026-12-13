@@ -224,6 +224,22 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         int,
         "Number of evaluations the migration rate is averaged over, at most 50 (LIPAD's nde; default 15)",
     ),
+    "dust_accretion": (
+        "LIPAD_DUST_ACCRETION",
+        bool,
+        "Pebbles below radius_collide_min sweep up dust from a reservoir seeded by the tracers of gen_file still to come, "
+        "and tracers that double their mass are split (LIPAD's lpgrowd; default off)",
+    ),
+    "dust_scale_ratio": (
+        "LIPAD_DUST_SCALE_RATIO",
+        float,
+        "Scale height of the dust over that of the gas (LIPAD's hdtog; default 1)",
+    ),
+    "dust_split_sigma_a": (
+        "LIPAD_DUST_SPLIT_SIGMA_A",
+        float,
+        "Relative spread of the semimajor axes of the copies a tracer is split into (LIPAD's fsigmxfer; default 0)",
+    ),
     "gen_file": (
         "LIPAD_GEN_FILE",
         str,

@@ -608,3 +608,108 @@ def test_scheduled_tracers_join_the_run(tmp_path):
     for name in ("pl_states.arrows", "ledger.arrows"):
         assert _read(four / "data.swiftest" / name).equals(_read(out / name))
     assert _read(split / "data.swiftest" / "pl_states.arrows").equals(_read(out / "pl_states.arrows"))
+
+
+def _dust_disk(simdir: Path) -> Path:
+    """100 tracers of 3 mm pebbles in a thin layer at 0.95-1.05 AU with gas drag, and 2000 tracers scheduled after the
+    end of the run on the same ring, whose mass is the dust the pebbles sweep up. The dust lies in a layer a twentieth
+    as thick as the gas, dense enough to double many of the pebbles within the run.
+    """
+    rng = np.random.default_rng(17)
+    sim = _new_sim(simdir, 10.0)
+    _add_tracers(sim, rng, 100, 1e-9, S_PEB / 100, 4e-4, "A")
+    sim.save()
+    n = 2000
+    a = rng.uniform(0.95, 1.05, n)
+    th = rng.uniform(0, 2 * np.pi, n)
+    v = 2 * np.pi / np.sqrt(a)
+    with (simdir / "gen.in").open("w") as f:
+        for k in range(n):
+            xv = [a[k] * np.cos(th[k]), a[k] * np.sin(th[k]), 0.0, -v[k] * np.sin(th[k]), v[k] * np.cos(th[k]), 0.0]
+            f.write(" ".join(repr(float(x)) for x in [100.0, S_PEB / 100, *xv]) + "\n")
+    _patch(
+        simdir / "param.in",
+        {
+            **GAS_KEYS,
+            "LIPAD_RADIUS_FRAG_MIN": "1e-16",
+            "LIPAD_RADIUS_DUST": "1e-17",
+            "LIPAD_SHORT_TSTOP": "T",
+            "LIPAD_COLLISIONAL_DAMPING": "F",
+            "LIPAD_FRAGMENTATION": "F",
+            "LIPAD_VISCOUS_STIRRING": "F",
+            "LIPAD_DYNAMICAL_FRICTION": "F",
+            "LIPAD_MIGRATION": "F",
+            "LIPAD_RMIN_DISK": "0.5",
+            "LIPAD_RMAX_DISK": "2.0",
+            "LIPAD_GEN_FILE": "gen.in",
+            "LIPAD_DUST_ACCRETION": "T",
+            "LIPAD_DUST_SCALE_RATIO": "0.05",
+            "LIPAD_RADIUS_COLLIDE_MIN": "1e-12",
+            "ISTEP_OUT": "150",
+        },
+    )
+    return simdir
+
+
+def _dust_reservoir(param_file: Path) -> tuple[float, int]:
+    """Total dust in the reservoir and total cancelled entries written to a restart file (only blocks that hold something
+    are written).
+    """
+    res, can = 0.0, 0
+    for line in param_file.read_text().splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0].startswith("LIPAD_DUST_RESERVOIR_"):
+            res += sum(float(x) for x in parts[1].split(","))
+        elif len(parts) == 2 and parts[0].startswith("LIPAD_GEN_CANCEL_"):
+            can += sum(int(x) for x in parts[1].split(","))
+    return res, can
+
+
+def test_pebbles_sweep_up_dust_and_split(tmp_path):
+    """With LIPAD_DUST_ACCRETION, pebbles sweep up the dust of the tracers still to come in LIPAD_GEN_FILE, and a tracer
+    whose mass has doubled is split into copies, each paid for by cancelling an entry still to come. The mass the
+    tracers stand for (their mass times their growth by dust) plus the dust left in the reservoir does not change. The
+    copies are booked in the ledger and the energy budget closes; the run does not depend on the number of threads or on
+    a restart.
+    """
+    simdir = _dust_disk(tmp_path / "dust")
+    four = tmp_path / "four"
+    split = tmp_path / "split"
+    shutil.copytree(simdir, four)
+    shutil.copytree(simdir, split)
+    run = _run(simdir, "param.in", threads=1)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _run(four, "param.in", threads=4).returncode == 0
+    _patch(split / "param.in", {"TSTOP": "4.5"})
+    assert _run(split, "param.in").returncode == 0
+    _patch(split / "param.restart.in", {"TSTOP": "10.0"})
+    run = _run(split, "param.restart.in")
+    assert run.returncode == 0, run.stdout + run.stderr
+
+    out = simdir / "data.swiftest"
+    frames = _read(out / "frames.arrows").to_pydict()
+    states = _read(out / "pl_states.arrows")
+    mass = np.array(states["Gmass"].to_pylist())
+    growth = np.array(states["dust_growth"].to_pylist())
+    radius_ps = np.array(states["radius_ps"].to_pylist())
+    first = slice(frames["pl_offset"][0], frames["pl_offset"][0] + frames["npl"][0])
+    last = slice(frames["pl_offset"][-1], frames["pl_offset"][-1] + frames["npl"][-1])
+    ncopy = frames["npl"][-1] - 100
+    assert ncopy > 0
+    assert radius_ps[last].max() > 1.2 * radius_ps[first].max()
+
+    reservoir, cancel = _dust_reservoir(simdir / "param.restart.in")
+    gm_tr = mass[first][0]
+    assert cancel == ncopy
+    swarm0 = mass[first].sum() + 2000 * gm_tr
+    swarm1 = np.sum(mass[last] * growth[last]) + reservoir * gm_tr / 1e-9
+    np.testing.assert_allclose(swarm1, swarm0, rtol=1e-12)
+    assert reservoir < 2000 * 1e-9
+
+    assert _energy_closure(out) < 1e-10
+    E, _ = _ledger(out, "dust_accretion")
+    assert E[-1] != 0
+
+    for name in ("pl_states.arrows", "ledger.arrows"):
+        assert _read(four / "data.swiftest" / name).equals(_read(out / name))
+    assert _read(split / "data.swiftest" / "pl_states.arrows").equals(_read(out / "pl_states.arrows"))

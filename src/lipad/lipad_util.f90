@@ -249,6 +249,12 @@ contains
       !! | LIPAD_TAUS_CUT | Largest mean Stokes number Omega t_s of a size bin that moves with the gas (LIPAD's tauscut) | 1 |
       !! | LIPAD_BONDI | Let embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric one (LIPAD's lbondi); turns LIPAD_SHORT_TSTOP on | F |
       !! | LIPAD_GEN_FILE | File of tracers to generate during the run (LIPAD's lgen): one line per tracer with its time, planetesimal radius, and heliocentric position and velocity, in system units; times nondecreasing; lines starting with # are skipped | none |
+      !! | LIPAD_DUST_ACCRETION | Pebbles with planetesimals below LIPAD_RADIUS_COLLIDE_MIN sweep up dust from a reservoir seeded by the tracers of LIPAD_GEN_FILE still to come, and tracers that double their mass are split (LIPAD's lpgrowd) | F |
+      !! | LIPAD_DUST_SCALE_RATIO | Scale height of the dust over that of the gas (LIPAD's hdtog) | 1 |
+      !! | LIPAD_DUST_SPLIT_SIGMA_A | Relative spread of the semimajor axes of the copies a tracer is split into (LIPAD's fsigmxfer) | 0 |
+      !! | LIPAD_DUST_RESERVOIR_<n> | Mass of dust in each annulus of the disk grid, in blocks of 16; written by the code to restart files | from LIPAD_GEN_FILE |
+      !! | LIPAD_DUST_SEEDED | T once the dust reservoir has been seeded; written by the code to restart files | none |
+      !! | LIPAD_GEN_CANCEL_<n> | Number of cancelled entries of LIPAD_GEN_FILE still to come in each annulus, in blocks of 32; written by the code to restart files | 0 |
       !! | LIPAD_GEN_MASS | Mass of a generated tracer; written by the code to restart files | last tracer of the initial conditions |
       !! | LIPAD_GEN_NEXT | Index of the next entry of LIPAD_GEN_FILE; written by the code to restart files | 1 |
       !! | LIPAD_TURBULENCE | Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD's lturb); turns LIPAD_SHORT_TSTOP on and needs LIPAD_TURB_SHEAR or LIPAD_TURB_ALPHA | F |
@@ -369,6 +375,9 @@ contains
          case("LIPAD_GEN_FILE");          self%gen_file = trim(adjustl(val))
          case("LIPAD_GEN_NEXT");          read(val, *, iostat=ios) self%gen_next
          case("LIPAD_GEN_MASS");          read(val, *, iostat=ios) self%gen_mass
+         case("LIPAD_DUST_ACCRETION");    call read_switch(val, self%ldust_accretion, ios)
+         case("LIPAD_DUST_SCALE_RATIO");  read(val, *, iostat=ios) self%dust_scale_ratio
+         case("LIPAD_DUST_SPLIT_SIGMA_A"); read(val, *, iostat=ios) self%dust_split_sigma_a
          case("LIPAD_TURBULENCE");        call read_switch(val, self%lturbulence, ios)
          case("LIPAD_TURB_SHEAR");        call read_switch(val, self%lturb_shear, ios)
          case("LIPAD_TURB_DENSITY_RATIO"); read(val, *, iostat=ios) self%turb_density_ratio
@@ -402,8 +411,12 @@ contains
                ios = 1
             end select
          case default
-            write(*,*) "Unknown LIPAD parameter: ", trim(name)
-            call base_util_exit(FAILURE, param%display_unit)
+            ! Blocks of the dust reservoir and the cancelled entries, read with the generation file (lipad_gen_read_system)
+            if ((index(name, "LIPAD_DUST_RESERVOIR_") /= 1) .and. (index(name, "LIPAD_GEN_CANCEL_") /= 1) &
+                .and. (trim(name) /= "LIPAD_DUST_SEEDED")) then
+               write(*,*) "Unknown LIPAD parameter: ", trim(name)
+               call base_util_exit(FAILURE, param%display_unit)
+            end if
          end select
          if (ios /= 0) then
             write(*,*) "Invalid value for LIPAD parameter ", trim(name), ": ", trim(val)
@@ -505,6 +518,14 @@ contains
             call base_util_exit(FAILURE, param%display_unit)
          end if
          self%lshort_tstop = .true.
+      end if
+      if (self%ldust_accretion) then
+         if ((len_trim(self%gen_file) == 0) .or. (self%radius_collide_min <= 0.0_DP) .or. (self%gas_density0 <= 0.0_DP) &
+             .or. (self%dust_scale_ratio <= 0.0_DP) .or. (self%dust_split_sigma_a < 0.0_DP)) then
+            write(*,*) "LIPAD_DUST_ACCRETION needs LIPAD_GEN_FILE, which seeds the dust, a positive LIPAD_RADIUS_COLLIDE_MIN,"
+            write(*,*) "a gas disk, a positive LIPAD_DUST_SCALE_RATIO, and LIPAD_DUST_SPLIT_SIGMA_A not negative"
+            call base_util_exit(FAILURE, param%display_unit)
+         end if
       end if
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
          write(*,*) "LIPAD_DRAG_TS_SPLIT and LIPAD_DRAG_TS_TERMINAL must be positive"
@@ -704,6 +725,7 @@ contains
       !! - "embryo_fragmentation": the changes in energy, angular momentum, and mass when bounced pairs exchange mass,
       !!   tracers are generated from the ejecta, and disrupted bodies become tracers (lipad_emfrag_update_system and
       !!   lipad_emfrag_collide_system). The bounces themselves are collisions, booked with them
+      !! - "dust_accretion": the tracers that pebbles grown by dust are split into
       !! - "tracer_generation": the energy, angular momentum and mass of the tracers added from LIPAD_GEN_FILE
       !! - "turbulence": the turbulent kicks on tracers, in the statistical step and within the drift (lipad_gas)
       !! - "pebble_angmom": the angular momentum that sub-embryos receive, a little at each statistical step, in place of
@@ -737,6 +759,7 @@ contains
       if (self%lipad_param%lemfrag) id = self%register_ledger("embryo_fragmentation")
       if (self%lipad_param%lturbulence) id = self%register_ledger("turbulence")
       if (len_trim(self%lipad_param%gen_file) > 0) id = self%register_ledger("tracer_generation")
+      if (self%lipad_param%ldust_accretion) id = self%register_ledger("dust_accretion")
       if (self%lipad_param%lshort_tstop .and. (self%lipad_param%GMEMBRYO > param%GMTINY)) &
          id = self%register_ledger("pebble_angmom")
 
@@ -1052,6 +1075,7 @@ contains
       allocate(self%drag_regime(n))
       allocate(self%tstop(n))
       allocate(self%lz_pending(n))
+      allocate(self%dust_growth(n))
       allocate(self%mass_ps(n))
       allocate(self%mass_ps_comp(n))
       allocate(self%radius_ps(n))
@@ -1067,6 +1091,7 @@ contains
       self%drag_regime(:) = LIPAD_DRAG_SPLIT
       self%tstop(:) = LIPAD_TSTOP_NONE
       self%lz_pending(:) = 0.0_DP
+      self%dust_growth(:) = 1.0_DP
       self%mass_ps(:) = 0.0_DP
       self%mass_ps_comp(:) = 0.0_DP
       self%radius_ps(:) = 0.0_DP
@@ -1095,6 +1120,7 @@ contains
       if (allocated(self%drag_regime)) deallocate(self%drag_regime)
       if (allocated(self%tstop)) deallocate(self%tstop)
       if (allocated(self%lz_pending)) deallocate(self%lz_pending)
+      if (allocated(self%dust_growth)) deallocate(self%dust_growth)
       if (allocated(self%mass_ps)) deallocate(self%mass_ps)
       if (allocated(self%mass_ps_comp)) deallocate(self%mass_ps_comp)
       if (allocated(self%radius_ps)) deallocate(self%radius_ps)
@@ -1132,6 +1158,7 @@ contains
          call util_append(self%drag_regime, source%drag_regime, lsource_mask=lsource_mask)
          call util_append(self%tstop, source%tstop, lsource_mask=lsource_mask)
          call util_append(self%lz_pending, source%lz_pending, lsource_mask=lsource_mask)
+         call util_append(self%dust_growth, source%dust_growth, lsource_mask=lsource_mask)
          call util_append(self%mass_ps, source%mass_ps, lsource_mask=lsource_mask)
          call util_append(self%mass_ps_comp, source%mass_ps_comp, lsource_mask=lsource_mask)
          call util_append(self%radius_ps, source%radius_ps, lsource_mask=lsource_mask)
@@ -1173,6 +1200,7 @@ contains
             call util_fill(keeps%drag_regime, inserts%drag_regime, lfill_list)
             call util_fill(keeps%tstop, inserts%tstop, lfill_list)
             call util_fill(keeps%lz_pending, inserts%lz_pending, lfill_list)
+            call util_fill(keeps%dust_growth, inserts%dust_growth, lfill_list)
             call util_fill(keeps%mass_ps, inserts%mass_ps, lfill_list)
             call util_fill(keeps%mass_ps_comp, inserts%mass_ps_comp, lfill_list)
             call util_fill(keeps%radius_ps, inserts%radius_ps, lfill_list)
@@ -1209,6 +1237,7 @@ contains
       call util_resize(self%drag_regime, nnew)
       call util_resize(self%tstop, nnew)
       call util_resize(self%lz_pending, nnew)
+      call util_resize(self%dust_growth, nnew)
       call util_resize(self%mass_ps, nnew)
       call util_resize(self%mass_ps_comp, nnew)
       call util_resize(self%radius_ps, nnew)
@@ -1288,6 +1317,7 @@ contains
          call util_sort_rearrange(pl%drag_regime, ind, npl)
          call util_sort_rearrange(pl%tstop, ind, npl)
          call util_sort_rearrange(pl%lz_pending, ind, npl)
+         call util_sort_rearrange(pl%dust_growth, ind, npl)
          call util_sort_rearrange(pl%mass_ps, ind, npl)
          call util_sort_rearrange(pl%mass_ps_comp, ind, npl)
          call util_sort_rearrange(pl%radius_ps, ind, npl)
@@ -1420,6 +1450,7 @@ contains
             call util_spill(keeps%drag_regime, discards%drag_regime, lspill_list, ldestructive)
             call util_spill(keeps%tstop, discards%tstop, lspill_list, ldestructive)
             call util_spill(keeps%lz_pending, discards%lz_pending, lspill_list, ldestructive)
+            call util_spill(keeps%dust_growth, discards%dust_growth, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps, discards%mass_ps, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps_comp, discards%mass_ps_comp, lspill_list, ldestructive)
             call util_spill(keeps%radius_ps, discards%radius_ps, lspill_list, ldestructive)
@@ -1458,6 +1489,8 @@ contains
       !!
       !! With LIPAD_SHORT_TSTOP on, the angular momentum each sub-embryo has yet to receive from accreted pebbles follows
       !! (lz_pending), which LIPAD does not save.
+      !!
+      !! With LIPAD_DUST_ACCRETION on, the growth of each tracer by dust since it was last split follows (dust_growth).
       implicit none
       ! Arguments
       class(lipad_pl), intent(in) :: self
@@ -1465,7 +1498,7 @@ contains
       integer(I4B)                :: n
          !! Number of extra per-body state values
 
-      n = 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state
+      n = 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state
 
       return
    end function lipad_util_nextra_state_pl
@@ -1514,6 +1547,8 @@ contains
          end select
       else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state) then
          name = "lz_pending"
+      else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state) then
+         name = "dust_growth"
       else
          name = ""
       end if
@@ -1567,6 +1602,8 @@ contains
             end select
          else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state) then
             val = self%lz_pending(i)
+         else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state) then
+            val = self%dust_growth(i)
          end if
       end select
 
@@ -1619,6 +1656,8 @@ contains
             end select
          else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state) then
             self%lz_pending(i1:i2) = vals(1:i2 - i1 + 1)
+         else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state) then
+            self%dust_growth(i1:i2) = vals(1:i2 - i1 + 1)
          end if
       end select
 
@@ -1643,6 +1682,8 @@ contains
       if (allocated(self%gen_t)) deallocate(self%gen_t)
       if (allocated(self%gen_radius_ps)) deallocate(self%gen_radius_ps)
       if (allocated(self%gen_rv)) deallocate(self%gen_rv)
+      if (allocated(self%dust_reservoir)) deallocate(self%dust_reservoir)
+      if (allocated(self%gen_cancel)) deallocate(self%gen_cancel)
       self%istat_step = 0
       self%lfield_current = .false.
 
@@ -1694,6 +1735,11 @@ contains
          lipad_nlz_state = 1
       else
          lipad_nlz_state = 0
+      end if
+      if (self%lipad_param%ldust_accretion) then
+         lipad_ndust_state = 1
+      else
+         lipad_ndust_state = 0
       end if
       if (any(self%lipad_param%rng_key(:) < 0_I8B)) then
          ! A new run: take the key from SEED, and keep it with the LIPAD_* keys so that it is written to restart files

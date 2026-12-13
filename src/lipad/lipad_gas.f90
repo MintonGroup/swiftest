@@ -1279,6 +1279,113 @@ contains
       return
    end subroutine lipad_gas_pebble_lz_kick_system
 
+   module subroutine lipad_gas_dust_sweep_system(self, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Pebbles sweep up dust (LIPAD_DUST_ACCRETION). Each planetesimal of a tracer below LIPAD_RADIUS_COLLIDE_MIN gains
+      !!
+      !! \( \Delta m = \rho_d \, \pi s^2 \, u \, \Delta t \),
+      !!
+      !! geometric sweep-up at its speed u relative to the gas, with which the dust moves. The dust of each annulus of the disk
+      !! grid lies in a layer \( \rho_d = \Sigma_d \exp(-z^2/z_d^2) / (\sqrt{\pi} z_d) \), with \( \Sigma_d \) its reservoir over
+      !! the annulus area and \( z_d \) LIPAD_DUST_SCALE_RATIO times the gas scale length. No pebble takes more than the
+      !! reservoir holds: if together the pebbles of an annulus would, each takes the same fraction of its share. The
+      !! tracer's mass stays the same, so the number of planetesimals it stands for falls; the growth of the mass it stands
+      !! for is kept in dust_growth, and the tracer is split once that reaches 2 (lipad_gen_dust_split_system).
+      !!
+      !! Adapted from Hal Levison's LIPAD routine dust_acc (swift_lipadBC.f). LIPAD's midplane dust density,
+      !! \( \Sigma_d / \sqrt{2 z_d} \), is not a density; the one used here is that of the layer above. LIPAD lets the reservoir
+      !! go below zero and then resets it to zero, creating mass; here the pebbles take no more than it holds. LIPAD also
+      !! takes from the reservoir only what the planetesimals in the tracer's own mass sweep up, though the tracer stands
+      !! for dust_growth times as many; here the reservoir pays for all of them, so that the mass the tracers stand for
+      !! plus the dust is conserved. LIPAD also
+      !! takes from the reservoir only what the planetesimals in the tracer's own mass sweep up, though the tracer stands
+      !! for dust_growth times as many; here the reservoir pays for all of them, so that the mass the tracers stand for
+      !! plus the dust is conserved.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      real(DP),                   intent(in)    :: dt
+         !! Step
+      ! Internals
+      integer(I4B) :: i, npl, ir, nr
+      real(DP) :: fac, GMcb, rcyl, zs, zd, rho_g, cs, mfp, rho_d, area, s, m_ps
+      real(DP), dimension(NDIM) :: vgas
+      real(DP), dimension(:), allocatable :: dm, total, frac
+      integer(I4B), dimension(:), allocatable :: iann
+      logical :: ok
+      type(lipad_parameters) :: gas
+
+      if (.not. self%lipad_param%ldust_accretion) return
+      if (.not. allocated(self%dust_reservoir)) return
+      fac = self%lipad_param%gas_factor(t)
+      if (fac <= 0.0_DP) return
+      select type(pl => self%pl)
+      class is (lipad_pl)
+         npl = pl%nbody
+         if (npl == 0) return
+         nr = self%disk%nbin_r
+         gas = self%lipad_param
+         GMcb = self%cb%Gmass
+         allocate(dm(npl), iann(npl), total(nr), frac(nr))
+         dm(:) = 0.0_DP
+         iann(:) = 0
+         !$omp parallel do default(shared) schedule(static) &
+         !$omp private(i, rcyl, ir, zs, zd, rho_g, cs, mfp, vgas, ok, area, rho_d, s, m_ps)
+         do i = 1, npl
+            if (pl%status(i) == INACTIVE) cycle
+            if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
+            s = pl%radius_ps(i)
+            if ((s <= 0.0_DP) .or. (s >= gas%radius_collide_min)) cycle
+            rcyl = hypot(pl%rh(1, i), pl%rh(2, i))
+            ir = self%disk%bin_r(rcyl)
+            if (ir == 0) cycle
+            if (self%dust_reservoir(ir) <= 0.0_DP) cycle
+            call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, ok)
+            if (.not. ok) cycle
+            zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, rcyl, gas%gas_r_ref, gas%gas_flare)
+            zd = gas%dust_scale_ratio * zs
+            area = PI * (self%disk%r_edge(ir)**2 - self%disk%r_edge(ir - 1)**2)
+            rho_d = self%dust_reservoir(ir) / area / (sqrt(PI) * zd) * exp(-(pl%rh(3, i) / zd)**2)
+            m_ps = pl%mass_ps(i) - pl%mass_ps_comp(i)
+            ! Mass swept up by all the planetesimals the tracer stands for, including those its growth by dust has added
+            dm(i) = (pl%mass(i) * pl%dust_growth(i) / m_ps) * rho_d * PI * s**2 * norm2(pl%vh(:, i) - vgas(:)) * dt
+            iann(i) = ir
+         end do
+         !$omp end parallel do
+         if (.not. any(dm(:) > 0.0_DP)) return
+
+         ! Shares of the reservoir, summed in body order so that they do not depend on the number of threads
+         total(:) = 0.0_DP
+         do i = 1, npl
+            if (iann(i) > 0) total(iann(i)) = total(iann(i)) + dm(i)
+         end do
+         frac(:) = 1.0_DP
+         where (total(:) > self%dust_reservoir(:)) frac(:) = self%dust_reservoir(:) / total(:)
+         do i = 1, npl
+            if (iann(i) == 0) cycle
+            ir = iann(i)
+            m_ps = pl%mass_ps(i) - pl%mass_ps_comp(i)
+            ! Growth of each planetesimal. It is added plainly, leaving the compensation of the collisions as it is: a
+            ! restart keeps only the compensated sum, so a compensated add here would depart from it in the last bits
+            pl%mass_ps(i) = pl%mass_ps(i) + frac(ir) * dm(i) * m_ps / (pl%mass(i) * pl%dust_growth(i))
+            pl%dust_growth(i) = pl%dust_growth(i) * (pl%mass_ps(i) - pl%mass_ps_comp(i)) / m_ps
+            pl%radius_ps(i) = (3 * (pl%mass_ps(i) - pl%mass_ps_comp(i)) / (4 * PI * pl%density(i)))**THIRD
+         end do
+         where (total(:) > 0.0_DP) self%dust_reservoir(:) = max(self%dust_reservoir(:) - frac(:) * total(:), 0.0_DP)
+         call self%store_dust(param)
+         self%lfield_current = .false.
+      end select
+
+      return
+   end subroutine lipad_gas_dust_sweep_system
+
+
    module subroutine lipad_gas_turbulence_field_system(self, param, t)
       !! author: David A. Minton
       !!

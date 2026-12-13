@@ -90,6 +90,9 @@ module lipad
    integer(I4B) :: lipad_nlz_state = 0
       !! Number of values of withheld angular momentum saved per body in pl_states.arrows: 0, or 1 when LIPAD_SHORT_TSTOP is
       !! on (a module variable for the same reason as lipad_nmigr_state)
+   integer(I4B) :: lipad_ndust_state = 0
+      !! Number of values of growth by dust saved per body in pl_states.arrows: 0, or 1 when LIPAD_DUST_ACCRETION is on (a
+      !! module variable for the same reason as lipad_nmigr_state)
 
    !> Copy of the parts of the disk field that the N-body collision test needs for the gas-assisted (Bondi) capture of
    !> pebbles: the grids and the mean flow of each cell. Refreshed at the end of each statistical step
@@ -280,6 +283,14 @@ module lipad
       real(DP)     :: gen_mass             = -1.0_DP
          !! Mass of a generated tracer (LIPAD_GEN_MASS). Unless given, that of the last tracer of the initial conditions, or
          !! just under the tracer limit if there is none (LIPAD's mtracer); written by the code to restart files
+      logical      :: ldust_accretion      = .false.
+         !! Pebbles below LIPAD_RADIUS_COLLIDE_MIN sweep up dust from a reservoir seeded by the generation file
+         !! (LIPAD_DUST_ACCRETION; LIPAD's lpgrowd)
+      real(DP)     :: dust_scale_ratio     = 1.0_DP
+         !! Scale height of the dust over that of the gas (LIPAD_DUST_SCALE_RATIO; LIPAD's hdtog)
+      real(DP)     :: dust_split_sigma_a   = 0.0_DP
+         !! Relative spread of the semimajor axes of the copies a tracer is split into (LIPAD_DUST_SPLIT_SIGMA_A; LIPAD's
+         !! fsigmxfer)
       logical      :: lturbulence          = .false.
          !! Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD_TURBULENCE; LIPAD's lturb). Turns
          !! LIPAD_SHORT_TSTOP on, and needs LIPAD_TURB_SHEAR or LIPAD_TURB_ALPHA
@@ -382,6 +393,9 @@ module lipad
          !! Stopping time of each tracer's planetesimals in the gas at its current position and velocity (LIPAD's tstopg),
          !! updated before each build of the disk field; huge where there is no gas or LIPAD_SHORT_TSTOP is off
       real(DP),     dimension(:), allocatable :: lz_pending
+      real(DP),     dimension(:), allocatable :: dust_growth
+         !! Factor by which the mass a tracer stands for has grown by sweeping up dust since it was last split (LIPAD's
+         !! fracdm); at 2 or more the tracer is split
          !! z angular momentum that a sub-embryo did not receive from the pebbles it accreted, released a little at each
          !! statistical step (lipad_gas_pebble_lz_kick_system; LIPAD's lzbmiss)
       integer(I4B), dimension(:), allocatable :: migr_count
@@ -622,6 +636,11 @@ module lipad
          !! Planetesimal radii of the entries of the generation file
       real(DP), dimension(:,:), allocatable :: gen_rv
          !! Heliocentric positions and velocities (6, n) of the entries of the generation file
+      real(DP), dimension(:), allocatable :: dust_reservoir
+         !! Mass of dust in each annulus of the disk grid (LIPAD's mdustf; LIPAD_DUST_RESERVOIR in restart files)
+      integer(I4B), dimension(:), allocatable :: gen_cancel
+         !! Number of entries of the generation file still to come in each annulus that are cancelled, because their mass
+         !! was swept up as dust and has gone into copies of tracers (LIPAD's lkillgen; LIPAD_GEN_CANCEL in restart files)
       real(DP), dimension(:), allocatable :: turb_sqrt_diff
          !! Square root of the diffusion coefficient of the shear turbulence in each annulus of the disk field, or -1 where
          !! there is none (LIPAD_TURB_SHEAR; LIPAD's sqrcapdg). Found with the disk field
@@ -649,6 +668,12 @@ module lipad
          !! Reads the generation file (LIPAD_GEN_FILE)
       procedure :: generate         => lipad_gen_tracers_system
          !! Adds the tracers of the generation file whose time has come
+      procedure :: dust_sweep       => lipad_gas_dust_sweep_system
+         !! Pebbles sweep up dust from the reservoir
+      procedure :: dust_split       => lipad_gen_dust_split_system
+         !! Splits tracers that have doubled their mass with dust
+      procedure :: store_dust       => lipad_gen_store_dust_system
+         !! Keeps the dust reservoir with the LIPAD_* keys written to restart files
       procedure :: turbulence_field => lipad_gas_turbulence_field_system
          !! Finds the strength of the shear turbulence in each annulus of the disk field (LIPAD_TURB_SHEAR)
       procedure :: turbulence_kick  => lipad_gas_turbulence_kick_system
@@ -794,6 +819,36 @@ module lipad
          real(DP),                   intent(in)    :: t
             !! Simulation time
       end subroutine lipad_gas_stopping_times_system
+
+      module subroutine lipad_gas_dust_sweep_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Step
+      end subroutine lipad_gas_dust_sweep_system
+
+      module subroutine lipad_gen_dust_split_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_gen_dust_split_system
+
+      module subroutine lipad_gen_store_dust_system(self, param)
+         implicit none
+         class(lipad_nbody_system),  intent(in)    :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine lipad_gen_store_dust_system
 
       module subroutine lipad_gen_read_system(self, param)
          implicit none
