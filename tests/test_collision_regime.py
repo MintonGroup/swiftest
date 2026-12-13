@@ -66,42 +66,69 @@ def near_threshold(expected, rtol=1e-6):
     return any(k in expected and abs(expected["Vimp"] / expected[k] - 1.0) < rtol for k in keys)
 
 
-@pytest.mark.parametrize("Mtarg,ratio,b,speed", CASES)
-def test_regime_matches_reference(Mtarg, ratio, b, speed):
-    """The Fortran regime model gives the same regime, remnant masses and energy loss as the Python reference."""
+def _check_every_case(check):
+    """
+    Run check(Mtarg, ratio, b, speed) on every geometry in CASES and fail once, listing every geometry that failed. The
+    945 geometries are one test rather than 945, so the test log stays short. check returns False for a geometry it
+    skips, which must stay rare.
+    """
+    failures, nskipped = [], 0
+    for case in CASES:
+        try:
+            if check(*case) is False:
+                nskipped += 1
+        except AssertionError as err:
+            detail = " ".join(str(err).split())[:300]
+            failures.append(f"Mtarg={case[0]:g} ratio={case[1]:g} b={case[2]:g} v/vesc={case[3]:g}: {detail}")
+    assert not failures, f"{len(failures)} of {len(CASES)} geometries fail:\n" + "\n".join(failures[:25])
+    assert nskipped <= len(CASES) // 100, f"{nskipped} of {len(CASES)} geometries were skipped"
+
+
+def _matches_reference(Mtarg, ratio, b, speed):
     kw = geometry(Mtarg, ratio * Mtarg, b, speed)
     expected = ref.regime(**kw)
     if near_threshold(expected):
-        pytest.skip("impact speed is at a regime boundary")
+        return False  # The impact speed is at a regime boundary, where round-off can flip the regime
     got = core.collision_regime(**kw)
-    assert got["regime"] == expected["regime"], (got["regime_name"], expected)
+    assert got["regime"] == expected["regime"], (got["regime_name"], expected["regime"])
     np.testing.assert_allclose(got["mass_dist"], expected["mass_dist"], rtol=1e-8, atol=1e-12 * sum(kw["mass"]))
     np.testing.assert_allclose(got["Qloss"], expected["Qloss"], rtol=1e-8, atol=1e-12 * abs(expected["Qloss"]))
     np.testing.assert_allclose(got["hr_orbit"], expected["hr_orbit"], rtol=1e-9, atol=1e-12)
 
 
-@pytest.mark.parametrize("Mtarg,ratio,b,speed", CASES)
-def test_regime_independent_of_body_order(Mtarg, ratio, b, speed):
-    """Which of the two bodies is listed first must not change the outcome."""
+def test_regime_matches_reference():
+    """The Fortran regime model gives the same regime, remnant masses and energy loss as the Python reference."""
+    _check_every_case(_matches_reference)
+
+
+def _independent_of_body_order(Mtarg, ratio, b, speed):
     first = core.collision_regime(**geometry(Mtarg, ratio * Mtarg, b, speed))
     second = core.collision_regime(**geometry(Mtarg, ratio * Mtarg, b, speed, swap=True))
-    assert first["regime"] == second["regime"]
+    assert first["regime"] == second["regime"], (first["regime_name"], second["regime_name"])
     np.testing.assert_allclose(first["mass_dist"], second["mass_dist"], rtol=1e-12)
     assert first["Qloss"] == pytest.approx(second["Qloss"], rel=1e-9)  # Merger Qloss is a difference of large terms
 
 
-@pytest.mark.parametrize("Mtarg,ratio,b,speed", CASES)
-def test_mass_distribution_is_consistent(Mtarg, ratio, b, speed):
-    """The remnant masses are non-negative, ordered, and add up to the total mass."""
+def test_regime_independent_of_body_order():
+    """Which of the two bodies is listed first must not change the outcome."""
+    _check_every_case(_independent_of_body_order)
+
+
+def _mass_distribution_is_consistent(Mtarg, ratio, b, speed):
     kw = geometry(Mtarg, ratio * Mtarg, b, speed)
     got = core.collision_regime(**kw)
     mlr, mslr, mrem = got["mass_dist"]
     mtot = sum(kw["mass"])
-    assert min(mlr, mslr, mrem) >= 0.0
-    assert mlr >= mslr
+    assert min(mlr, mslr, mrem) >= 0.0, got["mass_dist"]
+    assert mlr >= mslr, got["mass_dist"]
     assert mlr + mslr + mrem == pytest.approx(mtot, rel=1e-12)
     if got["regime"] == ref.MERGE:
         assert mlr == pytest.approx(mtot, rel=1e-12)
+
+
+def test_mass_distribution_is_consistent():
+    """The remnant masses are non-negative, ordered, and add up to the total mass."""
+    _check_every_case(_mass_distribution_is_consistent)
 
 
 def test_regime_sequence_with_speed():
