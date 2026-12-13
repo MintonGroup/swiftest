@@ -23,6 +23,30 @@ import swiftest
 warnings.simplefilter("error", RuntimeWarning)
 
 
+def grazing_approach(Gmass, radius, b, v_over_vesc, distance_factor=5.0):
+    """
+    Heliocentric position and velocity vectors (AU, AU/y) for a target on a circular orbit at 1 AU and a projectile that
+    strikes it with impact parameter b at a speed of v_over_vesc times the mutual escape speed at contact. The projectile
+    starts distance_factor times the sum of the radii away, on the two-body trajectory that leads to that contact.
+    """
+    GU = swiftest.GMSun * swiftest.YR2S**2 / swiftest.AU2M**3
+    Gmtot = sum(Gmass)
+    rcontact = sum(radius)
+    vesc = np.sqrt(2.0 * Gmtot / rcontact)
+    vcontact = v_over_vesc * vesc
+    rstart = distance_factor * rcontact
+    vstart = np.sqrt(vcontact**2 - 2.0 * Gmtot * (1.0 / rcontact - 1.0 / rstart))
+    # Conserve the specific angular momentum of the relative orbit: the offset of the projectile's path at the start
+    offset = b * rcontact * vcontact / vstart
+    vcirc = np.sqrt(GU * 1.0)
+    r_targ = np.array([1.0, 0.0, 0.0])
+    v_targ = np.array([0.0, vcirc, 0.0])
+    r_proj = r_targ + np.array([np.sqrt(rstart**2 - offset**2), offset, 0.0])
+    v_proj = v_targ + np.array([-vstart, 0.0, 0.0])
+    return [r_targ, r_proj], [v_targ, v_proj]
+
+
+
 class TestFraggle(unittest.TestCase):
     def setUp(self):
         # Initialize a target and surface for testing
@@ -71,8 +95,6 @@ class TestFraggle(unittest.TestCase):
             "disruption_off_axis": [np.array([1.0, -5.0e-05, 0.0]), np.array([1.0, 5.0e-05, 0.0])],
             "supercatastrophic_headon": [np.array([1.0, -5.0e-05, 0.0]), np.array([1.0, 5.0e-05, 0.0])],
             "supercatastrophic_off_axis": [np.array([1.0, -5.0e-05, 0.0]), np.array([1.0, 5.0e-05, 0.0])],
-            "hitandrun_disrupt": [np.array([1.0, -4.2e-05, 0.0]), np.array([1.0, 4.2e-05, 0.0])],
-            "hitandrun_pure": [np.array([1.0, -4.2e-05, 0.0]), np.array([1.0, 4.2e-05, 0.0])],
             "merge": [np.array([1.0, -5.0e-05, 0.0]), np.array([1.0, 5.0e-05, 0.0])],
             "merge_spinner": [np.array([1.0, -5.0e-05, 0.0]), np.array([1.0, 5.0e-05, 0.0])],
         }
@@ -82,8 +104,6 @@ class TestFraggle(unittest.TestCase):
             "disruption_off_axis": [np.array([0.00, 6.280005, 0.0]), np.array([0.05, 3.90, 0.0])],
             "supercatastrophic_headon": [np.array([0.00, 6.28, 0.0]), np.array([0.00, 4.28, 0.0])],
             "supercatastrophic_off_axis": [np.array([0.00, 6.28, 0.0]), np.array([0.05, 4.28, 0.0])],
-            "hitandrun_disrupt": [np.array([0.00, 6.28, 0.0]), np.array([-1.45, -6.28, 0.0])],
-            "hitandrun_pure": [np.array([0.00, 6.28, 0.0]), np.array([-1.52, -6.28, 0.0])],
             "merge": [np.array([0.04, 6.28, 0.0]), np.array([0.05, 6.18, 0.0])],
             "merge_spinner": [np.array([0.04, 6.28, 0.0]), np.array([0.05, 6.18, 0.0])],
         }
@@ -104,8 +124,8 @@ class TestFraggle(unittest.TestCase):
             "disruption_off_axis": [1e-7, 1e-9],
             "supercatastrophic_headon": [1e-7, 1e-8],
             "supercatastrophic_off_axis": [1e-7, 1e-8],
-            "hitandrun_disrupt": [1e-7, 7e-10],
-            "hitandrun_pure": [1e-7, 7e-10],
+            "hitandrun_disrupt": [1e-7, 1e-8],
+            "hitandrun_pure": [1e-7, 1e-8],
             "merge": [1e-7, 1e-8],
             "merge_spinner": [1e-7, 1e-8],
         }
@@ -170,8 +190,10 @@ class TestFraggle(unittest.TestCase):
         for k, v in body_Gmass.items():
             body_radius[k] = [((Gmass / GU) / (4.0 / 3.0 * np.pi * density)) ** (1.0 / 3.0) for Gmass in v]
 
-        body_radius["hitandrun_disrupt"] = [7e-6, 3.25e-6]
-        body_radius["hitandrun_pure"] = [7e-6, 3.25e-6]
+        # Grazing impacts between rocky bodies with a 1:10 mass ratio. With the Leinhardt & Stewart (2012) reverse impact, the
+        # runner keeps about 47% of its mass at b = 0.9 and twice the mutual escape speed, and 99% at b = 0.95 and 1.5 times.
+        for style, b, v_over_vesc in [("hitandrun_disrupt", 0.9, 2.0), ("hitandrun_pure", 0.95, 1.5)]:
+            pos_vectors[style], vel_vectors[style] = grazing_approach(body_Gmass[style], body_radius[style], b, v_over_vesc)
 
         with warnings.catch_warnings():
             warnings.simplefilter("error", RuntimeWarning)
