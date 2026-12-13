@@ -129,7 +129,7 @@ contains
       logical,                      intent(in)    :: lterminal !! Indicates whether to output information to the terminal screen
       ! Internals
       real(DP), dimension(NDIM)       :: L_total_now,  L_orbit_now,  L_rot_now
-      real(DP)                        :: ke_orbit_now,  ke_rot_now,  pe_now,  E_orbit_now, be_now, be_cb_now, be_cb_orig, te_now
+      real(DP)                        :: ke_orbit_now,  ke_rot_now,  pe_now,  E_orbit_now, be_now, be_cb_now, te_now
       real(DP)                        :: GMtot_now, GMbodies_now
       real(DP)                        :: E_ledger, GM_ledger
       real(DP), dimension(NDIM)       :: L_ledger
@@ -178,9 +178,7 @@ contains
             nbody_system%ke_rot_error = (ke_rot_now - nbody_system%ke_rot_orig) / abs(nbody_system%te_orig)
             nbody_system%pe_error = (pe_now - nbody_system%pe_orig) / abs(nbody_system%te_orig)
 
-            be_cb_orig = -(3 * cb%GM0**2 / param%GU) / (5 * cb%R0)
-            nbody_system%be_error = (be_now - nbody_system%be_orig) / abs(nbody_system%te_orig) + (be_cb_now - be_cb_orig) & 
-                                    / abs(nbody_system%te_orig)
+            nbody_system%be_error = (be_now - nbody_system%be_orig + nbody_system%dbe_cb) / abs(nbody_system%te_orig)
 
             if (abs(nbody_system%E_orbit_orig) < 10*tiny(1.0_DP)) then
                nbody_system%E_orbit_error = 0.0_DP
@@ -190,7 +188,7 @@ contains
             nbody_system%Ecoll_error = nbody_system%E_collisions / abs(nbody_system%te_orig)
             nbody_system%E_untracked_error = nbody_system%E_untracked / abs(nbody_system%te_orig)
             nbody_system%te_error = (nbody_system%te - nbody_system%te_orig - nbody_system%E_collisions - nbody_system%E_untracked &
-                                     - E_ledger) / abs(nbody_system%te_orig) + (be_cb_now - be_cb_orig) / abs(nbody_system%te_orig)
+                                     - E_ledger) / abs(nbody_system%te_orig) + nbody_system%dbe_cb / abs(nbody_system%te_orig)
 
             nbody_system%L_orbit_error = norm2(L_orbit_now(:) - nbody_system%L_orbit_orig(:)) / norm2(nbody_system%L_total_orig(:))
             nbody_system%L_rot_error = norm2(L_rot_now(:) - nbody_system%L_rot_orig(:)) / norm2(nbody_system%L_total_orig(:))

@@ -126,7 +126,7 @@ contains
       logical,                   intent(in)         :: lescape_body
       ! Internals
       real(DP), dimension(NDIM) :: Lpl, L_total, Lcb, xcom, vcom, drot0, drot1
-      real(DP)                  :: pe, be, ke_orbit, ke_rot, becb0, becb1, u, acbrt
+      real(DP)                  :: pe, be, ke_orbit, ke_rot, GMcb0, Rcb0, dRcb, u, acbrt
       integer(I4B)              :: i, oldstat
    
       select type(cb => nbody_system%cb)
@@ -182,21 +182,21 @@ contains
             Lcb(:) = cb%mass * ((cb%rb(:) - xcom(:)) .cross. (cb%vb(:) - vcom(:)))
    
             ke_orbit = ke_orbit + 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:)) 
-            ke_rot = ke_rot + 0.5_DP * cb%mass * cb%radius**2 * cb%Ip(3) * dot_product(cb%rot(:), cb%rot(:)) * DEG2RAD**2
             ! Update mass of central body to be consistent with its total mass
-            becb0 = -(3 * cb%Gmass * cb%mass) / (5 * cb%radius)
+            GMcb0 = cb%Gmass
+            Rcb0 = cb%radius
             cb%dGM = cb%dGM + pl%Gmass(ipl)
             ! The merged volume is the sum of the volumes: R_new = R * (1 + u)**(1/3), u = (r/R)**3. With a = (1 + u)**(1/3), 
             ! the increment R * (a - 1) is written as R * u / (a**2 + a + 1), which has no cancellation when r << R
             u = (pl%radius(ipl) / cb%radius)**3
             acbrt = (1.0_DP + u)**(1.0_DP / 3.0_DP)
-            cb%dR = cb%dR + cb%radius * u / (acbrt**2 + acbrt + 1.0_DP)
+            dRcb = cb%radius * u / (acbrt**2 + acbrt + 1.0_DP)
+            cb%dR = cb%dR + dRcb
             cb%Gmass = cb%GM0 + cb%dGM
             cb%mass = cb%Gmass / param%GU
             cb%radius = cb%R0 + cb%dR
             ! rmin follows a central body that grows past it, but a larger rmin set by the user is kept
             param%rmin = max(param%rmin, cb%radius)
-            becb1 = -(3 * cb%Gmass * cb%mass) / (5 * cb%radius)
 
             ! Add planet angular momentum to central body accumulator
             cb%dL(:) = Lpl(:) + cb%dL(:) + Lcb(:)
@@ -204,13 +204,13 @@ contains
             drot0(:) = cb%L0(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)  
             drot1(:) = cb%dL(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
             cb%rot(:) = drot0(:) + drot1(:)
-            ke_rot  = ke_rot - 0.5_DP * cb%mass * cb%radius**2 * cb%Ip(3) * dot_product(cb%rot(:), cb%rot(:)) * DEG2RAD**2
             cb%rb(:) = xcom(:)
             cb%vb(:) = vcom(:)
             ke_orbit = ke_orbit - 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:)) 
 
             ! Add the change in central body binding energy to the collision energy tracker
-            nbody_system%E_collisions  = nbody_system%E_collisions + (becb1 - becb0)
+            nbody_system%E_collisions  = nbody_system%E_collisions &
+                                       + swiftest_util_binding_energy_change(GMcb0, Rcb0, pl%Gmass(ipl), dRcb, param%GU)
          end if
          call pl%b2h(cb)
    

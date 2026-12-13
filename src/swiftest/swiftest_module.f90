@@ -629,6 +629,13 @@ module swiftest
       real(DP)                        :: be_cb   = 0.0_DP       
          !! Binding energy of central body (usually orders of magnitude larger than the rest of the system, and therefore tracked 
          !! seperately)
+      real(DP)                        :: dbe_cb  = 0.0_DP
+         !! Change in the binding energy of the central body since the start, computed from cb%dGM and cb%dR without the 
+         !! round-off of a difference between two large numbers
+      real(DP)                        :: ke_rot_cb0 = 0.0_DP
+         !! Spin energy of the central body at the start, |cb%L0|**2 / (2 I0). Like be_cb it is usually orders of magnitude 
+         !! larger than the energy of the rest of the system, so ke_rot and te leave it out and hold only its change since 
+         !! the start (from cb%dL, cb%dGM and cb%dR). The conservation output adds it back to KE_rot and TE
       real(DP)                        :: E_orbit_orig = 0.0_DP  
          !! Initial orbital energy
       real(DP)                        :: GMtot_orig = 0.0_DP    
@@ -2136,6 +2143,25 @@ module swiftest
          logical              :: linteract
             !! True if the two bodies attract each other
       end function swiftest_util_pair_interacts
+
+      pure module function swiftest_util_binding_energy_change(GM, R, dGM, dR, GU) result(dbe)
+         implicit none
+         real(DP), intent(in) :: GM  !! G*mass of the body before the change
+         real(DP), intent(in) :: R   !! Radius of the body before the change
+         real(DP), intent(in) :: dGM !! Change in G*mass
+         real(DP), intent(in) :: dR  !! Change in radius
+         real(DP), intent(in) :: GU  !! Gravitational constant
+         real(DP)             :: dbe !! Change in the self-gravitational binding energy -3 G M**2 / (5 R)
+      end function swiftest_util_binding_energy_change
+
+      pure module function swiftest_util_spin_energy_change(L, dL, I, dI) result(dke)
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: L   !! Spin angular momentum before the change
+         real(DP), dimension(NDIM), intent(in) :: dL  !! Change in spin angular momentum
+         real(DP),                  intent(in) :: I   !! Moment of inertia (about the spin axis) before the change
+         real(DP),                  intent(in) :: dI  !! Change in the moment of inertia
+         real(DP)                              :: dke !! Change in the spin energy |L|**2 / (2 I)
+      end function swiftest_util_spin_energy_change
 
       module subroutine swiftest_util_register_ledger_entries_system(self, param)
          implicit none
