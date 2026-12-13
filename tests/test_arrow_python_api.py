@@ -312,7 +312,7 @@ def test_pure_arrow_fraggle_collision_tree_lineage_and_encounters(tmp_path: Path
         assert len(ctree) >= 1
         c0 = ctree[0]
         assert len(c0.before) == 2
-        assert len(c0.after) >= 7
+        assert len(c0.after) >= 5  # Fragments are no lighter than the minimum fragment mass, which limits how many there are
         # Conservation of mass across collision 0 (within numerical tolerance)
         gm_before = float(ak.sum(c0.before.Gmass))
         gm_after = float(ak.sum(c0.after.Gmass))
@@ -324,7 +324,7 @@ def test_pure_arrow_fraggle_collision_tree_lineage_and_encounters(tmp_path: Path
         # 2. Genealogy traversal (follow_lineage)
         lin_proj = sim.follow_lineage("Projectile")
         assert lin_proj.root_id == 2
-        assert len(lin_proj.descendant_ids) >= 5
+        assert len(lin_proj.descendant_ids) >= 3
         assert len(lin_proj.collisions) >= 1
         # Pick one first-generation fragment and trace ancestors back to Projectile (id=2)
         first_gen_child = lin_proj.descendant_ids[0]

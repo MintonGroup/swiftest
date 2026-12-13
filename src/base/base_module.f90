@@ -114,6 +114,9 @@ module base
          !! Smallest G*mass that can be produced in a fragmentation event 
       real(DP)          :: nfrag_reduction      =  30.0_DP        
          !! Reduction factor for limiting the number of collision fragments  
+      real(DP)          :: restitution          =  1.0_DP
+         !! Coefficient of restitution of bouncing collisions: the ratio of the separation speed to the approach speed along
+         !! the line joining the centers
       integer(I4B), dimension(:), allocatable :: seed             
          !! Random seeds for fragmentation modeling 
       logical           :: lmtiny_pl            = .false.         

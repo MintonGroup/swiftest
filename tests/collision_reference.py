@@ -37,6 +37,9 @@ Swiftest departs from LS12 in these documented ways, which the reference follows
    the collresolve library (Apache License 2.0); the tests check them against the SPH results that E20 tabulates.
 5. Projectiles less massive than 1/500 of the target use the HG20 cratering model.
 6. A merger that would spin the merged body faster than the Holsapple (2007) cohesionless limit becomes a hit and run.
+7. The energy lost in a fragmenting collision is the fraction 1 - 1/c* of the impact kinetic energy in the center of
+   mass frame. At the catastrophic disruption threshold of a head-on impact between equal masses this equals the
+   (c* - 1) times the binding energy implied by LS12 Equation (28), and it can never exceed the energy of the impact.
 """
 
 import numpy as np
@@ -62,6 +65,14 @@ def c_star(rc1):
     if rc1 > hi:
         return 1.9
     return 5.0 + (1.9 - 5.0) * np.log(rc1 / lo) / np.log(hi / lo)
+
+
+def energy_loss(cstar, mu, Vimp):
+    """
+    Energy lost in a fragmenting collision: the fraction 1 - 1/c* of the impact kinetic energy in the center of mass
+    frame (departure 7).
+    """
+    return (1.0 - 1.0 / cstar) * 0.5 * mu * Vimp**2
 
 
 def impact_parameter(r_targ, v_targ, r_proj, v_proj):
@@ -170,12 +181,11 @@ def ls12(Mcb, Mtarg, Mp, Rtarg, Rp, r_targ, r_proj, v_targ, v_proj, rho_targ, rh
     if Mslr > Mlr:
         Mlr, Mslr = Mslr, Mlr
 
-    U = 3.0 * G * Mtot / (5.0 * rc1)  # LS12 Equation (27): specific gravitational binding energy
     return {
         "regime": regime,
         "Mlr": Mlr,
         "Mslr": Mslr,
-        "Qloss": (cstar - 1.0) * U * Mtot,
+        "Qloss": energy_loss(cstar, mu, Vimp),
         "b": b,
         "bcrit": bcrit,
         "alpha": alpha,
@@ -447,12 +457,11 @@ def hg20(Mtarg, Mp, Rtarg, r_targ, r_proj, v_targ, v_proj, min_mfrag=0.0):
     if Mslr > Mlr:
         Mlr, Mslr = Mslr, Mlr
     rc1 = (3.0 * Mtot / (4.0 * np.pi * DENSITY1)) ** (1.0 / 3.0)
-    U = 3.0 * G * Mtot / (5.0 * rc1)
     return {
         "regime": regime,
         "Mlr": Mlr,
         "Mslr": Mslr,
-        "Qloss": (c_star(rc1) - 1.0) * U * Mtot,
+        "Qloss": energy_loss(c_star(rc1), Mtarg * Mp / Mtot, Vimp),
         "theta": theta_deg,
         "M_esc": M_esc * Mp,
     }

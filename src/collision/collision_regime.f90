@@ -258,7 +258,7 @@ contains
 
       ! Internals
       real(DP) :: M_tot, M_esc_tar_HG20, M_esc_tar_HH11, M_esc_tar, M_esc_imp, M_acc_imp, M_esc_total, M_tmp
-      real(DP) :: Rc1, c_star, U_binding
+      real(DP) :: Rc1, c_star
       real(DP) :: V_imp, V_esc
       real(DP) :: theta_rad, theta
       real(DP) :: C_HH11, C_HG20_tar, C_HG20_imp, mu_HG20_tar, mu_HG20_imp
@@ -273,7 +273,6 @@ contains
       V_esc = sqrt(2 * GC * M_tar / rad_tar) ! Escape velocity of the target body
 
       ! Specific binding energy
-      U_binding = (3 * GC * M_tot) / (5 * Rc1) ! LS12 eq. 27
 
       ! Calculate target body ejecta mass that escapes from the target body 
 
@@ -335,7 +334,9 @@ contains
          Mslr = M_tmp
       end if
       
-      Qloss = (c_star - 1.0_DP) * U_binding * M_tot ! Convert specific energy loss to total energy loss in the system
+      ! Energy lost: the fraction 1 - 1/c* of the impact kinetic energy in the center of mass frame. At the catastrophic 
+      ! disruption threshold of a head-on impact between equal masses this is (c* - 1) times the binding energy (LS12 eq. 28).
+      Qloss = (1.0_DP - 1.0_DP / c_star) * 0.5_DP * (M_tar * M_imp / M_tot) * V_imp**2
 
       return
       
@@ -466,7 +467,6 @@ contains
       real(DP)           :: Mtot, Mtmp
       real(DP)           :: Rc1, rhill 
       real(DP)           :: Mresidual
-      real(DP)           :: U_binding
 
       Vimp = norm2(vb2(:) - vb1(:))
       b = calc_b(rh2, vb2, rh1, vb1)
@@ -527,7 +527,6 @@ contains
       Vhr = Vesc_mutual * (C1 * zeta**2 * theta**(2.5_DP) + C2 * zeta**2 + C3 * theta**(2.5_DP) + C4) ! KG10 eq. (3)
       bcrit = rad1 / (rad1 + rad2)
       ! Specific binding energy
-      U_binding = (3 * GC * Mtot) / (5 * Rc1) ! LS12 eq. 27
 
       if ((m1 < min_mfrag).or.(m2 < min_mfrag)) then 
          regime = COLLRESOLVE_REGIME_MERGE !perfect merging regime
@@ -580,7 +579,9 @@ contains
          Mslr = Mtmp
       end if
 
-      Qloss = (c_star - 1.0_DP) * U_binding * Mtot ! Convert specific energy loss to total energy loss in the system
+      ! Energy lost: the fraction 1 - 1/c* of the impact kinetic energy in the center of mass frame. At the catastrophic 
+      ! disruption threshold of a head-on impact between equal masses this is (c* - 1) times the binding energy (LS12 eq. 28).
+      Qloss = (1.0_DP - 1.0_DP / c_star) * 0.5_DP * mu * Vimp**2
          
       return 
 
