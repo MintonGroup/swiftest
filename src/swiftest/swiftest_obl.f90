@@ -12,111 +12,6 @@ submodule (swiftest) s_swiftest_obl
 
 contains
 
-   pure function matinv3(A) result(B)
-      !! Performs a direct calculation of the inverse of a 3×3 matrix.
-      !!
-      !! from https://fortranwiki.org/fortran/show/Matrix+inversion
-      !!
-
-      real(DP), intent(in) :: A(3,3)   !! Matrix
-      real(DP)             :: B(3,3)   !! Inverse matrix
-      real(DP)             :: detinv
-
-      ! Calculate the inverse determinant of the matrix
-      detinv = 1.0_DP/(A(1,1)*A(2,2)*A(3,3) - A(1,1)*A(2,3)*A(3,2)&
-               - A(1,2)*A(2,1)*A(3,3) + A(1,2)*A(2,3)*A(3,1)&
-               + A(1,3)*A(2,1)*A(3,2) - A(1,3)*A(2,2)*A(3,1))
-
-      ! Calculate the inverse of the matrix
-      B(1,1) = +detinv * (A(2,2)*A(3,3) - A(2,3)*A(3,2))
-      B(2,1) = -detinv * (A(2,1)*A(3,3) - A(2,3)*A(3,1))
-      B(3,1) = +detinv * (A(2,1)*A(3,2) - A(2,2)*A(3,1))
-      B(1,2) = -detinv * (A(1,2)*A(3,3) - A(1,3)*A(3,2))
-      B(2,2) = +detinv * (A(1,1)*A(3,3) - A(1,3)*A(3,1))
-      B(3,2) = -detinv * (A(1,1)*A(3,2) - A(1,2)*A(3,1))
-      B(1,3) = +detinv * (A(1,2)*A(2,3) - A(1,3)*A(2,2))
-      B(2,3) = -detinv * (A(1,1)*A(2,3) - A(1,3)*A(2,1))
-      B(3,3) = +detinv * (A(1,1)*A(2,2) - A(1,2)*A(2,1))
-   end function
-
-
-   module subroutine swiftest_obl_rot_matrix(n, rot, rot_matrix, rot_matrix_inv)
-      !! author: Kaustub P. Anand
-      !! 
-      !! Generate a rotation matrix and its inverse to rotate the coordinate frame to align the rotation axis along the z axis for 
-      !! correct rotation calculation
-      !! 
-
-      implicit none
-      ! Arguments
-      integer(I4B),             intent(in)           :: n               !! Number of bodies
-      real(DP), dimension(NDIM), intent(in)          :: rot             !! Central body rotation vector
-      real(DP), dimension(NDIM, NDIM), intent(inout) :: rot_matrix      !! rotation matrix
-      real(DP), dimension(NDIM, NDIM), intent(inout) :: rot_matrix_inv  !! inverse of the rotation matrix
-
-      ! Internals
-      real(DP)     :: theta !! angle to rotate it through
-      real(DP), dimension(3) :: u, z_hat, check !! unit vector about which we rotate, z_hat, and a check variable
-      real(DP), dimension(3, 3) :: S_matrix, temp !! rotation matrices, and a temporary variable
-      integer        :: i, j !! dummy variable
-
-      ! Assumed that NDIM = 3
-      
-      rot_matrix(:, :) = 0.0_DP
-      rot_matrix_inv(:, :) = 0.0_DP
-      z_hat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
-
-      if (n == 0) return
-
-      if ((abs(rot(1)) < 10*tiny(1.0_DP)) .and. (abs(rot(2)) < 10*tiny(1.0_DP))) then
-         do i = 1, NDIM
-            rot_matrix_inv(i, i) = 1.0_DP
-            rot_matrix(i, i) = 1.0_DP
-         end do
-
-         return ! rotation axis is about the z-axis, no need to change
-      end if
-      
-      u(:) = rot(:) .cross. z_hat(:)
-      u(:) = .unit. u(:)
-      theta = acos(dot_product((.unit. rot(:)), z_hat(:)))
-      
-      ! S_matrix(:, :) = [[0.0_DP, -u(3), u(2)], [u(3), 0.0_DP, -u(1)], [-u(2), u(1), 0.0_DP]] ! skew-symmetric matrix
-      S_matrix(1, :) = [0.0_DP, -u(3), u(2)]
-      S_matrix(2, :) = [u(3), 0.0_DP, -u(1)]
-      S_matrix(3, :) = [-u(2), u(1), 0.0_DP]
-      ! assuming NDIM = 3
-      ! CHECK for a general formula for the skew-symmetric matrix
-
-      do j = 1, NDIM
-         do i = 1, NDIM
-            if (i == j) then
-               rot_matrix_inv(i, j) = rot_matrix_inv(i, j) + cos(theta) ! identity matrix
-               continue
-            end if
-
-            ! Skew-symmetric matrix + Tensor product matrix
-            rot_matrix_inv(i, j) = rot_matrix_inv(i, j) + u(i) * u(j) * (1 - cos(theta)) + S_matrix(i, j) * sin(theta) 
-
-         end do
-      end do
-
-      rot_matrix = matinv3(rot_matrix_inv)
-      
-      ! Check that the correct rotation matrix is used
-      ! rot_matrix * rot should be in the z_hat direction
-      check = matmul(rot, rot_matrix) ! 1x3 matrix x 3x3 matrix
-      check = .unit. check(:)
-      
-      if((abs(check(1)) > epsilon(0.0_DP)) .or. (abs(check(2)) > epsilon(0.0_DP))) then
-         temp = rot_matrix
-         rot_matrix = rot_matrix_inv
-         rot_matrix_inv = temp
-      end if
-      
-      return
-   end subroutine swiftest_obl_rot_matrix
-
    
    module subroutine swiftest_obl_acc(n, GMcb, j2rp2, j4rp4, rh, lmask, aobl, rot, GMpl, aoblcb)
       !! author: David A. Minton, Kaustub Anand (2023)
@@ -135,73 +30,44 @@ contains
       real(DP), dimension(:,:), intent(in)            :: rh     !! Heliocentric positions of bodies
       logical,  dimension(:),   intent(in)            :: lmask  !! Logical mask of bodies to compute aobl
       real(DP), dimension(:,:), intent(out)           :: aobl   !! Barycentric acceleration of bodies due to central body oblateness
-      real(DP), dimension(NDIM), intent(in)           :: rot    !! Central body rotation matrix
+      real(DP), dimension(NDIM), intent(in)           :: rot    !! Central body spin vector (any units), which sets the pole
       real(DP), dimension(:),   intent(in),  optional :: GMpl   !! Masses of input bodies if they are not test particles
       real(DP), dimension(:),   intent(out), optional :: aoblcb 
          !! Barycentric acceleration of central body (only needed if input bodies are massive)
    
       ! Internals
       integer(I4B) :: i
-      real(DP)     :: r2, irh, rinv2, t0, t1, t2, t3, fac1, fac2
-      real(DP), dimension(NDIM)       :: rh_transformed ! rotated position vector
-      real(DP), dimension(NDIM, NDIM) :: rot_matrix, rot_matrix_inv ! rotation matrix and its inverse
+      real(DP)     :: r2, irh, rinv2, t0, t1, t2, t3, fac1, fac2, zh
+      real(DP), dimension(NDIM) :: spin_hat ! unit vector along the spin axis
 
       if (n == 0) return
 
       aobl(:,:) = 0.0_DP
 
-      ! If the rotation axis is along the z-axis, skip calculating the rotation matrix
-      if ((abs(rot(1)) < 10*tiny(1.0_DP)) .and. (abs(rot(2)) < 10*tiny(1.0_DP))) then
+      ! The field is symmetric about the spin axis s (the z axis if the central body does not spin). In a frame with s along
+      ! z the acceleration is fac1 * r + fac2 * z * z_hat, so in any frame it is fac1 * r + fac2 * (r . s) * s
+      spin_hat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
+      if (norm2(rot(:)) > 0.0_DP) spin_hat(:) = rot(:) / norm2(rot(:))
 #ifdef DOCONLOC
-         do concurrent(i = 1:n) shared(lmask,rh,aobl,j2rp2,j4rp4) &
-                                          local(r2,irh,rinv2,t0,t1,t2,t3,fac1,fac2)
+      do concurrent(i = 1:n) shared(lmask,rh,aobl,j2rp2,j4rp4,spin_hat) &
+                                       local(r2,irh,rinv2,t0,t1,t2,t3,fac1,fac2,zh)
 #else
-         do concurrent(i = 1:n)
+      do concurrent(i = 1:n)
 #endif
-            if (lmask(i)) then
-               r2 = dot_product(rh(:, i), rh(:, i))
-               irh = 1.0_DP / sqrt(r2)
-               rinv2 = irh**2
-               t0 = -GMcb * rinv2 * rinv2 * irh
-               t1 = 1.5_DP * j2rp2
-               t2 = rh(3, i) * rh(3, i) * rinv2
-               t3 = 1.875_DP * j4rp4 * rinv2
-               fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
-               fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
-               aobl(:, i) = fac1 * rh(:, i)
-               aobl(3, i) = fac2 * rh(3, i) + aobl(3, i)
-            end if
-         end do
-      else 
-         ! generate the rotation matrix
-         call swiftest_obl_rot_matrix(n, rot, rot_matrix, rot_matrix_inv)
-
-#ifdef DOCONLOC
-         do concurrent(i = 1:n) shared(lmask,rh,aobl,rot_matrix,rot_matrix_inv,j2rp2,j4rp4) &
-                                          local(r2,irh,rinv2,t0,t1,t2,t3,fac1,fac2,rh_transformed)
-#else
-         do concurrent(i = 1:n)
-#endif
-            if (lmask(i)) then
-               ! rotate the position vectors
-               rh_transformed = matmul(rh(:, i), rot_matrix) ! 1x3 vector * 3x3 matrix
-               r2 = dot_product(rh_transformed, rh_transformed)
-               irh = 1.0_DP / sqrt(r2)
-               rinv2 = irh**2
-               t0 = -GMcb * rinv2 * rinv2 * irh
-               t1 = 1.5_DP * j2rp2
-               t2 = rh_transformed(3) * rh_transformed(3) * rinv2
-               t3 = 1.875_DP * j4rp4 * rinv2
-               fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
-               fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
-               aobl(:, i) = fac1 * rh_transformed(:)
-               aobl(3, i) = fac2 * rh_transformed(3) + aobl(3, i)
-
-               ! rotate the acceleration and position vectors back to the original coordinate frame
-               aobl(:, i) = matmul(aobl(:, i), rot_matrix_inv)
-            end if
-         end do
-      end if
+         if (lmask(i)) then
+            r2 = dot_product(rh(:, i), rh(:, i))
+            irh = 1.0_DP / sqrt(r2)
+            rinv2 = irh**2
+            zh = dot_product(rh(:, i), spin_hat(:))
+            t0 = -GMcb * rinv2 * rinv2 * irh
+            t1 = 1.5_DP * j2rp2
+            t2 = zh * zh * rinv2
+            t3 = 1.875_DP * j4rp4 * rinv2
+            fac1 = t0 * (t1 - t3 - (5 * t1 - (14.0_DP - 21.0_DP * t2) * t3) * t2)
+            fac2 = 2 * t0 * (t1 - (2.0_DP - (14.0_DP * t2 / 3.0_DP)) * t3)
+            aobl(:, i) = fac1 * rh(:, i) + (fac2 * zh) * spin_hat(:)
+         end if
+      end do
 
       if (present(GMpl) .and. present(aoblcb)) then
          aoblcb(:) = 0.0_DP
@@ -268,6 +134,71 @@ contains
 
       return
    end subroutine swiftest_non_spherical_cb_acc_pl
+
+
+   module function swiftest_obl_spin_turns(nbody_system, param) result(lturns)
+      !! author: David A. Minton
+      !!
+      !! Whether the central body's spin, and with it the axis of its non-spherical field, can turn during a step (see
+      !! swiftest_obl_kick_cb_spin)
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in) :: param
+         !! Current run configuration parameters
+      logical :: lturns
+
+      lturns = param%lnon_spherical_cb .and. param%lrotation
+      if (lturns) lturns = (norm2(nbody_system%cb%rot(:)) > 0.0_DP) .and. (nbody_system%pl%nbody > 0)
+
+      return
+   end function swiftest_obl_spin_turns
+
+
+   module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, dt)
+      !! author: David A. Minton
+      !!
+      !! Apply to the central body's spin the reaction to the torque its non-spherical gravity exerts on the massive bodies.
+      !! The force m_i * aobl_i on body i comes from the central body's shape, so the central body feels the opposite force at
+      !! its centre and the torque -sum_i rh_i x (m_i * aobl_i) about it. Without this the bodies' orbital angular momentum
+      !! changes and nothing balances it, unless the field is symmetric about the axis of total angular momentum. Called
+      !! after each kick of the massive bodies with the accelerations of that kick, so the change in spin matches the change
+      !! in orbital angular momentum to round-off. The spin changes direction, so the axis of the field precesses. Test
+      !! particles have no mass and exert no torque. Does nothing unless rotation is tracked and the central body spins.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
+         !! Time step of the kick
+      ! Internals
+      integer(I4B) :: i
+      real(DP)     :: Icb
+      real(DP), dimension(NDIM) :: torque
+
+      if (.not. (param%lnon_spherical_cb .and. param%lrotation)) return
+
+      associate(cb => nbody_system%cb, pl => nbody_system%pl)
+         if (pl%nbody == 0) return
+         if (.not. allocated(pl%aobl)) return
+         ! The pole of the field is the spin axis, so a central body that does not spin has no axis to turn: its field keeps
+         ! its pole on the z axis and takes no torque
+         if (.not. (norm2(cb%rot(:)) > 0.0_DP)) return
+         Icb = cb%Ip(3) * cb%mass * cb%radius**2
+         if (Icb <= 0.0_DP) return
+         torque(:) = 0.0_DP
+         do i = 1, pl%nbody
+            if (pl%lmask(i)) torque(:) = torque(:) - pl%mass(i) * (pl%rh(:,i) .cross. pl%aobl(:,i))
+         end do
+         ! The spin is kept as its value at the start plus the change since then, as for discards (see symba_discard_pl)
+         cb%dL(:) = cb%dL(:) + torque(:) * dt
+         cb%rot(:) = cb%L0(:) * RAD2DEG / Icb + cb%dL(:) * RAD2DEG / Icb
+      end associate
+
+      return
+   end subroutine swiftest_obl_kick_cb_spin
 
 
    module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, lreflex)
@@ -340,6 +271,7 @@ contains
       ! Internals
       integer(I4B) :: i, npl
       real(DP), dimension(self%pl%nbody) :: oblpot_arr
+      real(DP), dimension(NDIM) :: spin_hat
 
       associate(nbody_system => self, pl => self%pl, cb => self%cb)
          nbody_system%oblpot = 0.0_DP
@@ -352,13 +284,19 @@ contains
             return
          end if ! else (make compatible with coarray syntax below)
 
+         ! The pole of the field is the spin axis, as in swiftest_obl_acc (the z axis if the central body does not spin)
+         spin_hat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
+         if (norm2(cb%rot(:)) > 0.0_DP) spin_hat(:) = cb%rot(:) / norm2(cb%rot(:))
+
 #ifdef DOCONLOC
-         do concurrent (i = 1:npl) shared(cb,pl,oblpot_arr)
+         do concurrent (i = 1:npl) shared(cb,pl,oblpot_arr,spin_hat)
 #else
          do concurrent (i = 1:npl)
 #endif
             if (pl%lmask(i)) then
-               oblpot_arr(i) = swiftest_obl_pot_one(cb%Gmass, pl%mass(i), cb%j2rp2, cb%j4rp4, pl%rh(3,i), 1.0_DP / norm2(pl%rh(:,i)))
+               ! The field is symmetric about the spin axis, so the height above the equator is the component along it
+               oblpot_arr(i) = swiftest_obl_pot_one(cb%Gmass, pl%mass(i), cb%j2rp2, cb%j4rp4, dot_product(pl%rh(:,i), spin_hat), &
+                                                    1.0_DP / norm2(pl%rh(:,i)))
             end if
          end do
        
@@ -388,7 +326,7 @@ contains
       real(DP),     intent(in)  :: Mpl    !! mass of the massive body
       real(DP),     intent(in)  :: j2rp2  !! J_2 / R**2 of the central body
       real(DP),     intent(in)  :: j4rp4  !! J_2 / R**4 of the central body
-      real(DP),     intent(in)  :: zh     !! z-component of the heliocentric distance vector of the massive body
+      real(DP),     intent(in)  :: zh     !! Component of the heliocentric position of the massive body along the spin axis
       real(DP),     intent(in)  :: irh    !! Inverse of the heliocentric distance magnitude of the massive body
       ! Result
       real(DP)                  :: oblpot !! Gravitational potential

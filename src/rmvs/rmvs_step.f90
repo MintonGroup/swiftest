@@ -112,9 +112,9 @@ contains
          do i = 1, npl
             if (.not. pl%lmask(i)) cycle
             call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase*DEG2RAD, rbeg(:,i), cb%c_lm, g_sph, &
-                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblbeg)
-            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase*DEG2RAD, rend(:,i), cb%c_lm, g_sph, &
-                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblend)
+                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblbeg, rot=cb%rot)
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase_end*DEG2RAD, rend(:,i), cb%c_lm, g_sph, &
+                                  GMpl=pl%Gmass(i), aoblcb=cb%aoblend, rot=cb%rot)
          end do
       else
          allocate(aobl(NDIM, npl))

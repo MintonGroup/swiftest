@@ -17,7 +17,15 @@ module shgrav
     public
 
     interface
-        module subroutine shgrav_g_acc_one(GMcb, r_0, phi_cb, rh, c_lm, g_sph, GMpl, aoblcb)
+        module function shgrav_body_frame(rot) result(E)
+            implicit none
+            real(DP), dimension(NDIM), intent(in) :: rot
+                !! Spin vector of the central body (any units)
+            real(DP), dimension(NDIM, NDIM) :: E
+                !! Rows: the node of the equator, the direction 90 degrees ahead of it, and the spin axis
+        end function shgrav_body_frame
+
+        module subroutine shgrav_g_acc_one(GMcb, r_0, phi_cb, rh, c_lm, g_sph, GMpl, aoblcb, rot)
         !! author: Kaustub P. Anand
         !!
         !! Calculate the acceleration terms for one pair of bodies given c_lm, theta, phi, r
@@ -39,6 +47,8 @@ module shgrav
             !! Mass of input body if it is not a test particle
         real(DP), dimension(:), intent(inout), optional :: aoblcb
             !! Barycentric acceleration of central body (only for massive input b
+        real(DP), dimension(:), intent(in), optional :: rot
+            !! Spin vector of the central body, which sets its pole
 
         end subroutine shgrav_g_acc_one
         
