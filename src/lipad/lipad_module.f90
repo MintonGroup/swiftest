@@ -432,6 +432,7 @@ module lipad
       procedure :: get_nembryo       => lipad_kick_get_nembryo
          !! Number of full embryos, which lead the mass-sorted body arrays
       procedure :: collision_radius  => lipad_util_collision_radius
+      procedure :: shell_radius      => lipad_util_shell_radius
          !! Tracers collide at the radius of one of their planetesimals rather than at the superparticle radius
       procedure :: bondi_radius      => lipad_util_bondi_radius
          !! Gas-assisted capture radius of a pebble tracer by an embryo or sub-embryo (LIPAD_BONDI)
@@ -745,6 +746,16 @@ module lipad
          integer(I4B)                :: nemb 
             !! Number of full embryos
       end function lipad_kick_get_nembryo
+
+      pure module function lipad_util_shell_radius(self, i) result(r)
+         implicit none
+         class(lipad_pl), intent(in) :: self
+            !! LIPAD massive body object
+         integer(I4B),    intent(in) :: i
+            !! Index of the body
+         real(DP)                    :: r
+            !! The body's share of the outermost encounter radius of a pair
+      end function lipad_util_shell_radius
 
       pure module function lipad_util_collision_radius(self, i, j) result(rlim)
          implicit none

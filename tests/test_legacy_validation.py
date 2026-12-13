@@ -17,7 +17,9 @@ The fixtures in ``tests/fixtures/legacy_validation`` were produced by the legacy
 Each test converts a legacy run with :meth:`swiftest.Simulation.from_legacy`, which also migrates the legacy output,
 re-runs it with Swiftest, and compares:
 
-* every output frame and every discard (body, status and time) with Swifter;
+* every output frame and every discard (body, status and time) with Swifter. In SyMBA runs with close encounters,
+  Swiftest's free-fall encounter shells differ from Swifter's Hill-sphere shells (``encounter_shells``), so those
+  frames only have to stay within a band;
 * the designed fate of every body;
 * Swift's final double precision dump, its single precision ``bin.dat`` frames and its discarded test particles
   (``mode: exact``), or, where Swift differs for a documented reason (``mode: behavior``), the overall outcome: the same
@@ -207,6 +209,7 @@ class TestSwiftestVsSwifter:
         run = runs(scenario, "swifter")
         ref, new = run.legacy, run.swiftest
 
+        shells = sc.get("encounter_shells")
         assert len(ref) == round((sc["tstop"] - sc["t0"]) / (sc["dt"] * sc["istep_out"])) + 1
         assert len(new) == len(ref)
         kd_diff = 0.0
@@ -222,12 +225,17 @@ class TestSwiftestVsSwifter:
                 ("tp vh", a.tp_vh, b.tp_vh),
             ):
                 d = _maxdiff(x, y)
+                if shells is not None:
+                    # Swiftest's encounter shells differ from Swifter's (see scenarios.json and README.md): the same
+                    # bodies with the same masses, but the trajectories only have to stay close
+                    assert d < shells["max"], f"{scenario} t={a.time}: {label} differs from Swifter by {d:.3e}"
+                    continue
                 if kd is not None and label.startswith(kd["bodies"]):
                     kd_diff = max(kd_diff, d) if label.endswith("rh") else kd_diff
                     assert d < kd["max"], f"{scenario} t={a.time}: {label} differs from Swifter by {d:.3e}"
                     continue
                 assert d < tol, f"{scenario} t={a.time}: {label} differs from Swifter by {d:.3e} (tol {tol:.0e})"
-        if kd is not None:
+        if kd is not None and shells is None:
             # A documented Swifter difference (see scenarios.json and README.md): it must stay inside its band.
             # Falling below ``min`` means the cause changed and the manifest needs revisiting.
             assert kd["min"] < kd_diff < kd["max"], (
@@ -349,4 +357,11 @@ class TestSwiftestVsSwift:
         if dump_tp is not None:
             np.testing.assert_array_equal(last.tp_id, dump_tp["id"])
             d = max(d, _maxdiff(last.tp_rh, dump_tp["rh"]))
-        assert kd["min"] < d < kd["max"], f"{scenario}: Swift difference {d:.3e} outside [{kd['min']:.0e}, {kd['max']:.0e}]"
+        shells = sc.get("encounter_shells")
+        if shells is not None and kd["max"] < shells["max"]:
+            # The difference in the encounter shells outweighs the documented one, which can no longer be told apart
+            assert d < shells["max"], f"{scenario}: Swift difference {d:.3e} above {shells['max']:.0e}"
+        else:
+            assert kd["min"] < d < kd["max"], (
+                f"{scenario}: Swift difference {d:.3e} outside [{kd['min']:.0e}, {kd['max']:.0e}]"
+            )

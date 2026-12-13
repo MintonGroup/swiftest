@@ -1319,6 +1319,7 @@ contains
             
          kecb = cb%mass * dot_product(cb%vb(:), cb%vb(:))
          nbody_system%be_cb = -3*cb%Gmass * cb%mass / (5 * cb%radius) 
+         nbody_system%dbe_cb = swiftest_util_binding_energy_change(cb%GM0, cb%R0, cb%dGM, cb%dR, param%GU)
          Lcborbit(:) = cb%mass * (cb%rb(:) .cross. cb%vb(:))
          if (npl > 0) then
 
@@ -1342,7 +1343,14 @@ contains
          end if
 
          if (param%lrotation) then
-            kerotcb = cb%mass * cb%Ip(3) * cb%radius**2 * dot_product(cb%rot(:), cb%rot(:)) * DEG2RAD**2
+            ! The spin energy of the central body is its spin energy at the start, ke_rot_cb0, which is left out, and the change
+            ! since then, from the changes in its spin angular momentum and moment of inertia (see ke_rot_cb0)
+            associate(m0 => cb%GM0 / param%GU, dm => cb%dGM / param%GU)
+               nbody_system%ke_rot_cb0 = 0.0_DP
+               if (m0 * cb%R0 > 0.0_DP) nbody_system%ke_rot_cb0 = dot_product(cb%L0, cb%L0) / (2 * cb%Ip(3) * m0 * cb%R0**2)
+               kerotcb = 2 * swiftest_util_spin_energy_change(cb%L0, cb%dL, cb%Ip(3) * m0 * cb%R0**2, &
+                                                     cb%Ip(3) * (dm * cb%radius**2 + m0 * cb%dR * (2 * cb%R0 + cb%dR)))
+            end associate
 
             ! For simplicity, we always assume that the rotation pole is the 3rd principal axis
             Lcbrot(:) = cb%Ip(3) * cb%mass * cb%radius**2 * cb%rot(:) * DEG2RAD
@@ -1383,6 +1391,7 @@ contains
             end if
          else
             nbody_system%ke_rot = 0.0_DP
+            nbody_system%ke_rot_cb0 = 0.0_DP
             nbody_system%L_rot(:) = 0.0_DP
          end if
  
@@ -3453,10 +3462,11 @@ contains
       snapshot%t                 = nbody_system%t
       snapshot%GMtot             = nbody_system%GMtot
       snapshot%ke_orbit          = nbody_system%ke_orbit
-      snapshot%ke_rot            = nbody_system%ke_rot
+      ! The output holds the whole spin energy, including the central body's spin energy at the start (see ke_rot_cb0)
+      snapshot%ke_rot            = nbody_system%ke_rot + nbody_system%ke_rot_cb0
       snapshot%pe                = nbody_system%pe
       snapshot%be                = nbody_system%be
-      snapshot%te                = nbody_system%te
+      snapshot%te                = nbody_system%te + nbody_system%ke_rot_cb0
       snapshot%oblpot            = nbody_system%oblpot
       snapshot%L_orbit           = nbody_system%L_orbit
       snapshot%L_rot             = nbody_system%L_rot
@@ -4202,6 +4212,61 @@ contains
 
       return
    end function swiftest_util_pair_interacts
+
+
+   pure module function swiftest_util_binding_energy_change(GM, R, dGM, dR, GU) result(dbe)
+      !! author: David A. Minton
+      !!
+      !! Change in the self-gravitational binding energy -3 G M**2 / (5 R) of a uniform sphere when G*M changes by dGM and R by
+      !! dR. It is written in the changes themselves: the binding energy of the central body is usually orders of magnitude
+      !! larger than the energy of the rest of the system, so a difference of the two totals would lose the change in its 
+      !! round-off.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: GM  !! G*mass of the body before the change
+      real(DP), intent(in) :: R   !! Radius of the body before the change
+      real(DP), intent(in) :: dGM !! Change in G*mass
+      real(DP), intent(in) :: dR  !! Change in radius
+      real(DP), intent(in) :: GU  !! Gravitational constant
+      ! Result
+      real(DP)             :: dbe !! Change in the binding energy
+
+      if ((R <= 0.0_DP) .or. (R + dR <= 0.0_DP)) then
+         dbe = 0.0_DP
+         return
+      end if
+      ! M1**2 / R1 - M0**2 / R0 = ((2 M0 dM + dM**2) R0 - M0**2 dR) / (R0 R1)
+      dbe = -3 * ((2 * GM * dGM + dGM**2) * R - GM**2 * dR) / (5 * GU * R * (R + dR))
+
+      return
+   end function swiftest_util_binding_energy_change
+
+
+   pure module function swiftest_util_spin_energy_change(L, dL, I, dI) result(dke)
+      !! author: David A. Minton
+      !!
+      !! Change in the spin energy |L|**2 / (2 I) of a body when its spin angular momentum changes by dL and its moment of 
+      !! inertia by dI, written in the changes themselves so that a small change in a large spin keeps its precision.
+      implicit none
+      ! Arguments
+      real(DP), dimension(NDIM), intent(in) :: L   !! Spin angular momentum before the change
+      real(DP), dimension(NDIM), intent(in) :: dL  !! Change in spin angular momentum
+      real(DP),                  intent(in) :: I   !! Moment of inertia (about the spin axis) before the change
+      real(DP),                  intent(in) :: dI  !! Change in the moment of inertia
+      ! Result
+      real(DP)                              :: dke !! Change in the spin energy
+
+      if (I + dI <= 0.0_DP) then
+         dke = 0.0_DP
+      else if (I <= 0.0_DP) then
+         dke = dot_product(L + dL, L + dL) / (2 * (I + dI))
+      else
+         ! |L1|**2 / I1 - |L0|**2 / I0 = dL . (2 L0 + dL) / I1 - |L0|**2 dI / (I0 I1)
+         dke = (dot_product(dL, 2 * L + dL) - dot_product(L, L) * dI / I) / (2 * (I + dI))
+      end if
+
+      return
+   end function swiftest_util_spin_energy_change
 
 
    module subroutine swiftest_util_register_ledger_entries_system(self, param)

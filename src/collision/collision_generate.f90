@@ -448,23 +448,18 @@ contains
                   fragments%Gmass(1) =sum(impactors%Gmass(:))
                   fragments%density(1) = fragments%mass(1) / volume
                   fragments%radius(1) = (3._DP * volume / (4._DP * PI))**(THIRD)
-                  if (param%lrotation) then
 #ifdef DOCONLOC
-                     do concurrent(i = 1:NDIM) shared(impactors, fragments, L_rot_new)
+                  do concurrent(i = 1:NDIM) shared(impactors, fragments, L_rot_new)
 #else
-                     do concurrent(i = 1:NDIM)
+                  do concurrent(i = 1:NDIM)
 #endif
-                        fragments%Ip(i,1) = sum(impactors%mass(:) * impactors%Ip(i,:)) 
-                        L_rot_new(i) = sum(impactors%L_orbit(i,:) + impactors%L_rot(i,:))
-                     end do
-                     fragments%Ip(:,1) = fragments%Ip(:,1) / fragments%mass(1)
-                     ! The merger happens in the units of the run, where rotation rates are in degrees per unit time
-                     fragments%rot(:,1) = L_rot_new(:) / (fragments%Ip(3,1) * fragments%mass(1) * fragments%radius(1)**2) & 
-                                          * RAD2DEG
-                  else ! If rotation is not enabled, we will consider the lost pre-collision angular momentum as "escaped" and add 
-                       ! it to our bookkeeping variable
-                     nbody_system%L_escape(:) = nbody_system%L_escape(:) + impactors%L_orbit(:,1) + impactors%L_orbit(:,2) 
-                  end if
+                     fragments%Ip(i,1) = sum(impactors%mass(:) * impactors%Ip(i,:)) 
+                     L_rot_new(i) = sum(impactors%L_orbit(i,:) + impactors%L_rot(i,:))
+                  end do
+                  fragments%Ip(:,1) = fragments%Ip(:,1) / fragments%mass(1)
+                  ! The merger happens in the units of the run, where rotation rates are in degrees per unit time
+                  fragments%rot(:,1) = L_rot_new(:) / (fragments%Ip(3,1) * fragments%mass(1) * fragments%radius(1)**2) & 
+                                       * RAD2DEG
 
                   ! The fragment trajectory will be the barycentric trajectory
                   fragments%rb(:,1) = impactors%rbcom(:)

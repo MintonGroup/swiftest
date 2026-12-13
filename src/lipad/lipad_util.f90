@@ -17,6 +17,33 @@ submodule(lipad) s_lipad_util
    use swiftest
 contains
 
+   pure module function lipad_util_shell_radius(self, i) result(r)
+      !! author: David A. Minton
+      !!
+      !! The share of body i of the outermost encounter radius of a pair: RHSCALE = 6.5 Hill radii, as in LIPAD, in place of
+      !! the free-fall radius of SyMBA (symba_util_shell_radius). A pebble is tested for capture at the gas-assisted radius 
+      !! (lipad_util_bondi_radius), which can reach the Hill radius, only while it is in an encounter, so the shells must 
+      !! enclose the Hill sphere at every step size; the free-fall radius falls below the Hill radius for short steps.
+      !!
+      !! Adapted from Hal Levison's LIPAD (swift_lipadBC.f), whose encounter radii are RHSCALE * rhill * RSHELL**irec.
+      implicit none
+      ! Arguments
+      class(lipad_pl), intent(in) :: self
+         !! LIPAD massive body object
+      integer(I4B),    intent(in) :: i
+         !! Index of the body
+      ! Result
+      real(DP)                    :: r
+         !! The body's share of the outermost encounter radius of a pair
+      ! Internals
+      real(DP), parameter :: RHSCALE = 6.5_DP
+         !! Encounter radius in Hill radii (LIPAD's RHSCALE)
+
+      r = RHSCALE * self%rhill(i)
+
+   end function lipad_util_shell_radius
+
+
    pure module function lipad_util_collision_radius(self, i, j) result(rlim)
       !! author: David A. Minton
       !!

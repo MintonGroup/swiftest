@@ -45,7 +45,10 @@ contains
          lcollision = .false.
          vdotr = xr * vxr + yr * vyr + zr * vzr
          if (lvdotr .and. (vdotr > 0.0_DP)) then 
-            tcr2 = r2 / (vxr**2 + vyr**2 + vzr**2)
+            ! The pair passed its closest approach during this step. It moved at most v dt since then, so it can have been 
+            ! within rlim only if r**2 <= rlim**2 + (v dt)**2. Swift's test, r <= v dt, misses a grazing pass whose overlap 
+            ! falls between two checks when the step covers less than rlim.
+            tcr2 = (r2 - rlim2) / (vxr**2 + vyr**2 + vzr**2)
             dt2 = dt**2
             if (tcr2 <= dt2) then
                call swiftest_orbel_xv2aeq(Gmtot, xr, yr, zr, vxr, vyr, vzr, a, e, q)

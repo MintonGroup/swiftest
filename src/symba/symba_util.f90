@@ -382,6 +382,50 @@ contains
    end subroutine symba_util_pl_at_level
 
 
+   elemental module function symba_util_shell_radius(Gmass, dt) result(r)
+      !! author: David A. Minton
+      !!
+      !! The body's share of the outermost encounter radius of a pair, (G m)**(1/3) (SHELL_G1 dt)**(2/3). A pair is in an 
+      !! encounter at level L when its separation is below (r1 + r2) RSHELL**L. As (G m1)**(1/3) + (G m2)**(1/3) is at least 
+      !! (G (m1 + m2))**(1/3), the free-fall time sqrt(r**3 / G(m1 + m2)) at that separation is at least SHELL_G1 times the step 
+      !! size of the level (Hernandez & Dehnen 2024). Unlike the Hill radius, this does not depend on the body's orbit, which
+      !! made the encounter radius of a body on a nearly parabolic orbit so large that the recursion went many levels deeper
+      !! than the encounter needed.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: Gmass
+         !! G * mass of the body
+      real(DP), intent(in) :: dt
+         !! Step size of the outermost level
+      ! Result
+      real(DP)             :: r
+         !! The body's share of the outermost encounter radius of a pair
+
+      r = max(Gmass, 0.0_DP)**THIRD * (SHELL_G1 * abs(dt))**(2 * THIRD)
+
+   end function symba_util_shell_radius
+
+
+   pure module function symba_util_shell_radius_pl(self, i) result(r)
+      !! author: David A. Minton
+      !!
+      !! The share of body i of the outermost encounter radius of a pair: the free-fall radius of symba_util_shell_radius at
+      !! the step size dt_shell. Integrators built on SyMBA may override it to size the encounter shells another way.
+      implicit none
+      ! Arguments
+      class(symba_pl), intent(in) :: self
+         !! SyMBA massive body object
+      integer(I4B),    intent(in) :: i
+         !! Index of the body
+      ! Result
+      real(DP)                    :: r
+         !! The body's share of the outermost encounter radius of a pair
+
+      r = symba_util_shell_radius(self%Gmass(i), self%dt_shell)
+
+   end function symba_util_shell_radius_pl
+
+
    module subroutine symba_util_set_renc(self, scale)
       !! author: David A. Minton
       !!
@@ -403,7 +447,9 @@ contains
          do i = 1, scale
             rshell_irec = rshell_irec * RSHELL
          end do
-         pl%renc(1:npl) = pl%rhill(1:npl) * RHSCALE * rshell_irec
+         do i = 1, npl
+            pl%renc(i) = pl%shell_radius(i) * rshell_irec
+         end do
       end associate
 
       return

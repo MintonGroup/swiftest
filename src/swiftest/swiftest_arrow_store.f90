@@ -341,6 +341,9 @@ contains
       call get_vector("L_orbit",      nbody_system%L_orbit)
       call get_vector("L_rot",        nbody_system%L_rot)
       call get_vector("L_escape",     nbody_system%L_escape)
+      ! The output holds the central body's spin energy at the start, which ke_rot and te leave out (see ke_rot_cb0)
+      nbody_system%ke_rot = nbody_system%ke_rot - cb_spin_energy0(nbody_system)
+      nbody_system%te = nbody_system%te - cb_spin_energy0(nbody_system)
    contains
       subroutine get_scalar(name, val)
          character(len=*), intent(in) :: name
@@ -3795,6 +3798,9 @@ contains
          call ereader%get_col("PE",       er_buf, "arrow_get_t0 PE");       self%pe_orig       = er_buf(e_row)
          call ereader%get_col("BE",       er_buf, "arrow_get_t0 BE");       self%be_orig       = er_buf(e_row)
          call ereader%get_col("TE",       er_buf, "arrow_get_t0 TE");       self%te_orig       = er_buf(e_row)
+         ! The output holds the central body's spin energy at the start, which ke_rot and te leave out (see ke_rot_cb0)
+         self%ke_rot_orig = self%ke_rot_orig - cb_spin_energy0(self)
+         self%te_orig = self%te_orig - cb_spin_energy0(self)
          self%E_orbit_orig = self%ke_orbit_orig + self%pe_orig
 
          ! Baseline of the bodies-only mass balance. Output of format version 2 has none, and the frames table does not
@@ -4066,5 +4072,23 @@ contains
       end do
       seed%maxid = max(seed%maxid, maxval(seed%id(1:nseed)))
    end subroutine swiftest_arrow_read_ring_and_seed
+
+
+   pure function cb_spin_energy0(nbody_system) result(ke0)
+      !! The spin energy of the central body at the start, |cb%L0|**2 / (2 I0), which the output adds to KE_rot and TE but
+      !! ke_rot and te leave out (see swiftest_nbody_system%ke_rot_cb0)
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+      real(DP) :: ke0
+      real(DP) :: I0
+
+      ke0 = 0.0_DP
+      if (.not. allocated(nbody_system%cb)) return
+      associate(cb => nbody_system%cb)
+         if ((cb%Gmass <= 0.0_DP) .or. (cb%mass <= 0.0_DP)) return
+         I0 = cb%Ip(3) * (cb%GM0 * cb%mass / cb%Gmass) * cb%R0**2
+         if (I0 > 0.0_DP) ke0 = dot_product(cb%L0, cb%L0) / (2 * I0)
+      end associate
+   end function cb_spin_energy0
 
 end module swiftest_arrow_store

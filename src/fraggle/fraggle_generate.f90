@@ -85,6 +85,9 @@ contains
                return
             end if
 
+            ! Match the energy lost to the change in the energy of the whole system
+            call fraggle_util_refine_energy(self, nbody_system, param, istart=1)
+
             associate (fragments => self%fragments)
                nfrag = fragments%nbody
                select case(impactors%regime)
@@ -280,6 +283,9 @@ contains
                call self%collision_basic%hitandrun(nbody_system, param, t)
                return
             end if
+
+            ! Match the energy lost to the change in the energy of the whole system. The target is left as it was.
+            call fraggle_util_refine_energy(self, nbody_system, param, istart=2)
 
             nfrag = self%fragments%nbody
 
@@ -934,11 +940,8 @@ contains
             call swiftest_io_log_one_message(COLLISION_LOG_OUT,"Fraggle velocity calculation converged after " &
                                                               // trim(adjustl(message)) // " steps.")
 
-            call collider%get_energy_and_momentum(nbody_system, param, phase="after")
-            L_mag_factor = .mag.(collider%L_total(:,1) + collider%L_total(:,2))
-            L_residual(:) = (collider%L_total(:,2) - collider%L_total(:,1)) / L_mag_factor
-            call collision_util_velocity_torque(-L_residual(:) * L_mag_factor, collider%fragments%mtot, &
-                                                impactors%rbcom, impactors%vbcom)
+            ! Remove the angular momentum the solver left, to within its tolerance, exactly
+            call fraggle_util_remove_angular_momentum(collider, nbody_system, param, istart)
             nfrag = collider%fragments%nbody
 
 #ifdef DOCONLOC

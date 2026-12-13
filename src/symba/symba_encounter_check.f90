@@ -46,6 +46,7 @@ contains
          nplm = pl%nplm
          nplt = npl - nplm
 
+         pl%dt_shell = param%dt
          call pl%set_renc(irec)
 
          if (nplt == 0) then
@@ -147,7 +148,8 @@ contains
             j = self%index2(k)
             xr(:) = pl%rh(:,j) - pl%rh(:,i)
             vr(:) = pl%vb(:,j) - pl%vb(:,i)
-            rcrit12 = pl%rhill(i) * RHSCALE * rshell_irec + pl%rhill(j) * RHSCALE * rshell_irec
+            rcrit12 = (pl%shell_radius(i) + pl%shell_radius(j)) &
+                    * rshell_irec
             call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), rcrit12, dt, lencounter(lidx), self%lvdotr(k))
             if (lencounter(lidx)) then
                ! Check to see if these are physically overlapping bodies first, which we should ignore. Overlap is measured
@@ -236,7 +238,7 @@ contains
             j = self%index2(k)
             xr(:) = tp%rh(:,j) - pl%rh(:,i)
             vr(:) = tp%vb(:,j) - pl%vb(:,i)
-            call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%rhill(i) * RHSCALE * rshell_irec, dt, &
+            call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%shell_radius(i) * rshell_irec, dt, &
                                        lencounter(lidx), self%lvdotr(k))
             if (lencounter(lidx)) then
                rlim2 = (pl%radius(i))**2
@@ -298,6 +300,10 @@ contains
       if (self%nbody == 0 .or. nbody_system%pl%nbody == 0) return
 
       associate(tp => self, ntp => self%nbody, pl => nbody_system%pl, npl => nbody_system%pl%nbody, cb => nbody_system%cb)
+         select type(pl)
+         class is (symba_pl)
+            pl%dt_shell = param%dt
+         end select
          call pl%set_renc(irec)
          call encounter_check_all_pltp(param, npl, ntp, pl%rh, pl%vb, tp%rh, tp%vb, pl%renc, dt, &
                                        nenc, index1, index2, lvdotr)

@@ -442,6 +442,7 @@ contains
                pl%lcollision(1:npl) = .false.
                pl%ldiscard(1:npl) = .false.
                pl%lmask(1:npl) = .true.
+               pl%dt_shell = param%dt
                call pl%set_renc(0)
                
                ! This resizes the pl-pl encounter list to be the same size as it was the last step, to decrease the number of 

@@ -19,8 +19,13 @@ module symba
 
    integer(I4B), private, parameter :: NENMAX  = 32767
    integer(I4B), private, parameter :: NTENC   = 3
-   real(DP),     private, parameter :: RHSCALE = 6.5_DP
-   real(DP),     private, parameter :: RSHELL  = 0.48075_DP
+   real(DP),     private, parameter :: RSHELL  = 0.48075_DP 
+      !! Ratio of the encounter radii of successive recursion levels, NTENC**(-2/3), so that the free-fall time across a 
+      !! shell keeps the same ratio to the step size of its level
+   real(DP),     private, parameter :: SHELL_G1 = 30.0_DP
+      !! Ratio of the free-fall time to the step size at the outermost encounter shell (Hernandez & Dehnen 2024, MNRAS 530, 
+      !! 3870). A pair enters the encounter at level L when sqrt(r**3 / G(m1 + m2)) < SHELL_G1 * dt / NTENC**L. With a step 
+      !! of 1/20 of an orbit this matches the 6.5 mutual Hill radii that SyMBA used before (Duncan et al. 1998)
 
    !> SyMBA central body particle class
    type, extends(helio_cb) :: symba_cb
@@ -33,6 +38,8 @@ module symba
          !! level at which this body should be moved
       integer(I4B),              dimension(:), allocatable :: levelm     
          !! deepest encounter level achieved this time step
+      real(DP)                                             :: dt_shell = 0.0_DP
+         !! Step size that sets the encounter radii (see symba_util_shell_radius)
    contains
       procedure :: flatten         => symba_util_flatten_eucl_plpl      
          !! Sets up the (i, j) -> k indexing used for the single-loop blocking Euclidean distance matrix
@@ -50,6 +57,8 @@ module symba
       procedure :: accel           => symba_kick_getacch_pl             
          !! Compute heliocentric accelerations of massive bodies
       procedure :: collision_radius => symba_util_collision_radius
+      procedure :: shell_radius     => symba_util_shell_radius_pl
+         !! The body's share of the outermost encounter radius of a pair. Extended integrators may override it
          !! Returns the separation at which an encountering pair of massive bodies is considered to collide 
          !! (the sum of the physical radii in SyMBA)
       procedure :: encounter_pair_gm => symba_util_encounter_pair_gm
@@ -301,6 +310,26 @@ module symba
          integer(I4B),                            intent(out)   :: m 
             !! Number of massive bodies at the level
       end subroutine symba_util_pl_at_level
+
+      elemental module function symba_util_shell_radius(Gmass, dt) result(r)
+         implicit none
+         real(DP), intent(in) :: Gmass
+            !! G * mass of the body
+         real(DP), intent(in) :: dt
+            !! Step size of the outermost level
+         real(DP)             :: r
+            !! The body's share of the outermost encounter radius of a pair
+      end function symba_util_shell_radius
+
+      pure module function symba_util_shell_radius_pl(self, i) result(r)
+         implicit none
+         class(symba_pl), intent(in) :: self
+            !! SyMBA massive body object
+         integer(I4B),    intent(in) :: i
+            !! Index of the body
+         real(DP)                    :: r
+            !! The body's share of the outermost encounter radius of a pair
+      end function symba_util_shell_radius_pl
 
       module subroutine symba_util_set_renc(self, scale)
          implicit none
