@@ -187,6 +187,7 @@ class Simulation:
             "ENCOUNTER_SAVE": "encounter_save",
             "MIN_GMFRAG": "minimum_fragment_gmass",
             "NFRAG_REDUCTION": "nfrag_reduction",
+            "COEFFICIENT_OF_RESTITUTION": "coefficient_of_restitution",
             "ROTATION": "rotation",
             "GR": "general_relativity",
             "ENERGY": "compute_conservation_values",
@@ -1122,6 +1123,12 @@ class Simulation:
             For instance, if the SFD of the collision would generated 300 fragments above the `minimum_fragment_mass`, then a value
             of `nfrag_reduction = 30.0` would reduce it to 10.
             Currently only used by the Fraggle collision model.
+        coefficient_of_restitution : float, optional
+            Ratio of the speed at which two bodies separate to the speed at which they approach, along the line joining
+            their centers, when the bounce collision model bounces them (or when Fraggle bounces bodies whose debris would
+            be smaller than the minimum fragment mass). A value of 1.0 (the default) is an elastic bounce, and 0.0 removes
+            all of the approach speed. Must be between 0 and 1. Parameter input file equivalent is
+            `COEFFICIENT_OF_RESTITUTION`
         rotation : bool, default True
             If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
             must be included in the initial conditions.
@@ -1401,6 +1408,7 @@ class Simulation:
         minimum_fragment_gmass: float | None = None,
         minimum_fragment_mass: float | None = None,
         nfrag_reduction: float | None = None,
+        coefficient_of_restitution: float | None = None,
         rotation: bool | None = None,
         compute_conservation_values: bool | None = None,
         extra_force: bool | None = None,
@@ -1453,6 +1461,12 @@ class Simulation:
             For instance, if the SFD of the collision would generated 300 fragments above the `minimum_fragment_mass`, then a value
             of `nfrag_reduction = 30.0` would reduce it to 10.
             Currently only used by the Fraggle collision model.
+        coefficient_of_restitution : float, optional
+            Ratio of the speed at which two bodies separate to the speed at which they approach, along the line joining
+            their centers, when the bounce collision model bounces them (or when Fraggle bounces bodies whose debris would
+            be smaller than the minimum fragment mass). A value of 1.0 (the default) is an elastic bounce, and 0.0 removes
+            all of the approach speed. Must be between 0 and 1. Parameter input file equivalent is
+            `COEFFICIENT_OF_RESTITUTION`
         rotation : bool, optional
             If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
             must be included in the initial conditions.
@@ -1584,6 +1598,13 @@ class Simulation:
             if nfrag_reduction is not None:
                 self.param["NFRAG_REDUCTION"] = nfrag_reduction
                 update_list.append("nfrag_reduction")
+
+            if coefficient_of_restitution is not None:
+                coefficient_of_restitution = float(coefficient_of_restitution)
+                if not 0.0 <= coefficient_of_restitution <= 1.0:
+                    raise ValueError("coefficient_of_restitution must be between 0 and 1")
+                self.param["COEFFICIENT_OF_RESTITUTION"] = coefficient_of_restitution
+                update_list.append("coefficient_of_restitution")
 
             if yarkovsky is not None:
                 self.param["YARKOVSKY"] = yarkovsky
@@ -1723,6 +1744,7 @@ class Simulation:
             "encounter_save",
             "minimum_fragment_gmass",
             "nfrag_reduction",
+            "coefficient_of_restitution",
             "rotation",
             "general_relativity",
             "compute_conservation_values",

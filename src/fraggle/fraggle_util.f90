@@ -151,6 +151,20 @@ contains
                nfrag = NFRAGMIN
             end if
 
+            ! The remainder is shared among fragments 3 to nfrag in a power law below Mslr. Reduce the number of fragments 
+            ! until the smallest of them is at least the minimum fragment mass.
+            if (abs(Mslr - min_mfrag) < epsilon(min_mfrag) * min_mfrag) Mslr = Mslr + mremaining / nfrag
+            Mrat = (mremaining + Mslr) / Mslr
+            do while (nfrag > NFRAGMIN)
+               if (smallest_fragment(nfrag) >= min_mfrag) exit
+               nfrag = nfrag - 1
+            end do
+            if (smallest_fragment(nfrag) < min_mfrag) then
+               ! The debris is too small to resolve into fragments, so the two bodies keep their original masses. A hit and 
+               ! run becomes a pure hit and run, and a disruption becomes a bounce.
+               nfrag = iMslr
+            end if
+
             call self%setup_fragments(nfrag)
 
          case (COLLRESOLVE_REGIME_MERGE, COLLRESOLVE_REGIME_GRAZE_AND_MERGE) 
@@ -177,19 +191,15 @@ contains
             mass(1) = impactors%mass_dist(iMlr) 
             mass(2) = impactors%mass_dist(iMslr)
 
-            ! Recompute the slope parameter beta so that we span the complete size range
-            if (abs(Mslr - min_mfrag) < epsilon(min_mfrag) * min_mfrag) Mslr = Mslr + impactors%mass_dist(iMrem) / nfrag
-            mremaining = impactors%mass_dist(iMrem)
-
             ! The mass will be distributed in a power law where N>M=(M/Mslr)**(-beta/3)
             ! Use Brent's method solver to get the logspace slope of the mass function
-            Mrat = (mremaining + Mslr) / Mslr
-            beta = 3.0_DP
-            call solve_roots(fraggle_util_sfd_function,beta)
-
-            do i = iMrem,nfrag
-               mass(i) = Mslr * (i-1)**(-beta/3.0_DP)
-            end do
+            if (nfrag >= iMrem) then
+               beta = 3.0_DP
+               call solve_roots(fraggle_util_sfd_function,beta)
+               do i = iMrem,nfrag
+                  mass(i) = Mslr * (i-1)**(-beta/3.0_DP)
+               end do
+            end if
 
             ! There may still be some small residual due to round-off error. If so, simply add it to the last bin of the mass 
             ! distribution.
@@ -258,6 +268,24 @@ contains
 
       call ieee_set_halting_mode(IEEE_ALL,fpe_halting_modes)
       return
+
+      contains
+
+         function smallest_fragment(n) result(mmin)
+            !! Mass of the smallest of fragments 3 to n when the remainder is shared among them in the power law
+            implicit none
+            integer(I4B), intent(in) :: n
+            real(DP) :: mmin
+            real(DP) :: b
+            integer(I4B) :: nsave
+
+            nsave = nfrag
+            nfrag = n
+            b = 3.0_DP
+            call solve_roots(fraggle_util_sfd_function, b)
+            nfrag = nsave
+            mmin = Mslr * min(2.0_DP**(-b / 3.0_DP), real(n - 1, DP)**(-b / 3.0_DP))
+         end function smallest_fragment
 
    end subroutine fraggle_util_set_mass_dist
 
