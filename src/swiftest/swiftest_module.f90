@@ -612,6 +612,9 @@ module swiftest
          !! nbody_system rotational kinetic energy
       real(DP)                        :: pe = 0.0_DP            
          !! nbody_system potential energy
+      real(DP)                        :: pe_pairs = 0.0_DP
+         !! The part of pe from pairs of massive bodies, without the central body and oblateness terms. A discard changes it only
+         !! by the pairs that include a discarded body, since the distances between the other bodies stay the same
       real(DP)                        :: be = 0.0_DP            
          !! nbody_system binding energy of all bodies
       real(DP)                        :: te = 0.0_DP            
@@ -2136,12 +2139,15 @@ module swiftest
             !! Current run configuration parameters
       end subroutine
 
-      module subroutine swiftest_util_get_energy_and_momentum_system(self, param)
+      module subroutine swiftest_util_get_energy_and_momentum_system(self, param, pe_pairs)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self     
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(in)    :: param    
             !! Current run configuration parameters
+         real(DP), optional,                intent(in)    :: pe_pairs
+            !! The pair potential energy of the massive bodies, when the caller already knows it. The O(N^2) pair sum is then
+            !! skipped
       end subroutine swiftest_util_get_energy_and_momentum_system
 
       module subroutine swiftest_util_get_idvalues_system(self, idvals)
@@ -2155,7 +2161,7 @@ module swiftest
 
    interface swiftest_util_get_potential_energy
       module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe, &
-                                                                GMtiny, GMfull)
+                                                                GMtiny, GMfull, pe_pairs)
          implicit none
          integer(I4B),                 intent(in)  :: npl
          integer(I8B),                 intent(in)  :: nplpl
@@ -2168,9 +2174,11 @@ module swiftest
          real(DP),                     intent(out) :: pe
          real(DP),     optional,       intent(in)  :: GMtiny
          real(DP),     optional,       intent(in)  :: GMfull
+         real(DP),     optional,       intent(out) :: pe_pairs
       end subroutine swiftest_util_get_potential_energy_flat
    
-      module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull)
+      module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull, &
+                                                                      pe_pairs)
          implicit none
          integer(I4B),                 intent(in)  :: npl
          logical,      dimension(:),   intent(in)  :: lmask
@@ -2181,6 +2189,7 @@ module swiftest
          real(DP),                     intent(out) :: pe
          real(DP),     optional,       intent(in)  :: GMtiny
          real(DP),     optional,       intent(in)  :: GMfull
+         real(DP),     optional,       intent(out) :: pe_pairs
       end subroutine swiftest_util_get_potential_energy_triangular
    end interface
 
