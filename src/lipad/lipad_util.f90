@@ -261,9 +261,9 @@ contains
       !! | LIPAD_TURB_SHEAR | Turbulence from the shear of a settled particle layer (LIPAD's lturbs) | F |
       !! | LIPAD_TURB_DENSITY_RATIO | Midplane solid-to-gas density ratio the shear turbulence maintains (LIPAD's rdenturb) | none |
       !! | LIPAD_TURB_TAUS_MAX | Largest mean Stokes number of the size bins that drive the shear turbulence (LIPAD's tausumax) | 1 |
-      !! | LIPAD_TURB_CUT | No shear turbulence where the midplane solid-to-gas ratio already reaches LIPAD_TURB_DENSITY_RATIO (LIPAD's ltcut) | T |
+      !! | LIPAD_TURB_CUT | No shear turbulence where the midplane solid-to-gas ratio already reaches LIPAD_TURB_DENSITY_RATIO (LIPAD's ltcut) | F |
       !! | LIPAD_TURB_STOG_MAX | No shear turbulence where the solid-to-gas surface density ratio exceeds this (LIPAD's stogmax) | no limit |
-      !! | LIPAD_TURB_FACTOR | Scale factor of the shear turbulence (LIPAD's turbfac) | 1 |
+      !! | LIPAD_TURB_FACTOR | Scale factor of the shear turbulence (LIPAD's turbfac; 1/sqrt(6) reproduces LIPAD) | 1 |
       !! | LIPAD_TURB_ALPHA | Alpha of the turbulent diffusion coefficient alpha c_s H (LIPAD's alphat); 0 for none | 0 |
       !! | LIPAD_BONDI_RADIUS_MIN | With LIPAD_BONDI, smallest planetesimal radius of a tracer that captures smaller planetesimals at the Bondi radius (LIPAD's rbondmin, with lbondit); system distance units | off |
       !! | LIPAD_RADIUS_COLLIDE_MIN | Planetesimals smaller than this neither damp nor fragment in collisions but grow by sweeping up smaller ones, and their size bins do not stir (LIPAD's rcmin); system distance units | 0 |

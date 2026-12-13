@@ -165,14 +165,19 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
     "turb_cut": (
         "LIPAD_TURB_CUT",
         bool,
-        "No shear turbulence where the midplane solid-to-gas ratio already reaches turb_density_ratio (LIPAD's ltcut; default on)",
+        "No shear turbulence where the midplane solid-to-gas ratio already reaches turb_density_ratio (LIPAD's ltcut; default off)",
     ),
     "turb_stog_max": (
         "LIPAD_TURB_STOG_MAX",
         float,
         "No shear turbulence where the solid-to-gas surface density ratio exceeds this (LIPAD's stogmax; default no limit)",
     ),
-    "turb_factor": ("LIPAD_TURB_FACTOR", float, "Scale factor of the shear turbulence (LIPAD's turbfac; default 1)"),
+    "turb_factor": (
+        "LIPAD_TURB_FACTOR",
+        float,
+        "Scale factor of the shear turbulence (LIPAD's turbfac; default 1; 1/sqrt(6) reproduces LIPAD, whose layers settle "
+        "about sqrt(6) thinner than its target)",
+    ),
     "turb_alpha": (
         "LIPAD_TURB_ALPHA",
         float,

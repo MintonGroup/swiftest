@@ -1400,11 +1400,16 @@ contains
       !! annulus, and Sigma_k, t_s,k and tau_k the surface density, mean stopping time and mean Stokes number of size bin k.
       !! A layer of scale height \( h_k = \sqrt{D / (\Omega \tau_k f_k)} \), with \( f_k = (1+\tau_k^2)/(1+4\tau_k^2) \)
       !! (close to the form of Youdin & Lithwick 2007), has a midplane density Sigma_k / (sqrt(pi) h_k), so
-      !! this D gives the layers together the density epsilon rho_g. There is none where there are no such solids, where
+      !! this D gives the layers together the density epsilon rho_g. The kicks (lipad_gas_turbulence_kick_system) are
+      !! isotropic, so they diffuse each direction with D/6, and the factor \( \sqrt6 \) here makes the vertical diffusion
+      !! the D the layers need. There is none where there are no such solids, where
       !! (with LIPAD_TURB_CUT) their midplane density already reaches epsilon rho_g, or where their surface density exceeds
       !! LIPAD_TURB_STOG_MAX times that of the gas.
       !!
-      !! Adapted from Hal Levison's LIPAD routine build_disk (swift_lipadBC.f).
+      !! Adapted from Hal Levison's LIPAD routine build_disk (swift_lipadBC.f), with this difference: LIPAD has no factor
+      !! \( \sqrt6 \), so its layers settle past the target ratio, about \( \sqrt6 \) thinner than intended (and with
+      !! LIPAD_TURB_CUT the turbulence then switches off and the layers collapse). LIPAD_TURB_FACTOR = 1/sqrt(6)
+      !! reproduces LIPAD.
       implicit none
       ! Arguments
       class(lipad_nbody_system),  intent(inout) :: self
@@ -1414,6 +1419,8 @@ contains
       real(DP),                   intent(in)    :: t
          !! Simulation time
       ! Internals
+      real(DP), parameter :: SQRT6 = 2.449489742783178_DP
+         !! Makes the vertical diffusion of the isotropic kicks the D the layers need
       integer(I4B) :: ir, k, nr
       real(DP) :: fac, GMcb, rc, omega, turbsum, solidden, sdtot, surf, tsl, tau, zs, rho_g, sig_g
 
@@ -1447,7 +1454,7 @@ contains
             if (rho_g <= 0.0_DP) cycle
             sig_g = sqrt(PI) * zs * rho_g
             if ((lp%lturb_cut .and. (solidden / rho_g >= lp%turb_density_ratio)) .or. (sdtot / sig_g > lp%turb_stog_max)) cycle
-            self%turb_sqrt_diff(ir) = lp%turb_factor * turbsum * omega / (sqrt(PI) * lp%turb_density_ratio * rho_g)
+            self%turb_sqrt_diff(ir) = SQRT6 * lp%turb_factor * turbsum * omega / (sqrt(PI) * lp%turb_density_ratio * rho_g)
          end do
       end associate
 

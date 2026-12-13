@@ -302,7 +302,7 @@ module lipad
       real(DP)     :: turb_taus_max        = 1.0_DP
          !! Largest mean Stokes number of the size bins that drive the shear turbulence (LIPAD_TURB_TAUS_MAX; LIPAD's
          !! tausumax)
-      logical      :: lturb_cut            = .true.
+      logical      :: lturb_cut            = .false.
          !! No shear turbulence where the midplane solid-to-gas ratio already reaches LIPAD_TURB_DENSITY_RATIO
          !! (LIPAD_TURB_CUT; LIPAD's ltcut)
       real(DP)     :: turb_stog_max        = huge(1.0_DP)

@@ -491,7 +491,7 @@ def test_turbulence_holds_up_the_pebble_layer(tmp_path):
     runs = {
         "alpha": {"LIPAD_TURBULENCE": "T", "LIPAD_TURB_ALPHA": "1e-3"},
         "shear": {"LIPAD_TURBULENCE": "T", "LIPAD_TURB_SHEAR": "T", "LIPAD_TURB_DENSITY_RATIO": "1.0", "LIPAD_TURB_CUT": "F"},
-        "cut": {"LIPAD_TURBULENCE": "T", "LIPAD_TURB_SHEAR": "T", "LIPAD_TURB_DENSITY_RATIO": "1.0"},
+        "cut": {"LIPAD_TURBULENCE": "T", "LIPAD_TURB_SHEAR": "T", "LIPAD_TURB_DENSITY_RATIO": "1.0", "LIPAD_TURB_CUT": "T"},
     }
     dirs = {"lam": lam}
     for name, keys in runs.items():
