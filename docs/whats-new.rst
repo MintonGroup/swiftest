@@ -4,10 +4,10 @@ What's New
 ==========
 
 
-.. _whats-new.unreleased:
+.. _whats-new.2026.12.4:
 
-Unreleased
-----------
+:release:`v2026.12.4`
+---------------------
 
 New Features
 ~~~~~~~~~~~~
