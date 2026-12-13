@@ -36,6 +36,7 @@ Bug Fixes
 - Fixed Fraggle's potential energy counting a different set of pairs than the system energy, because the thresholds for fully gravitating bodies were not converted to Fraggle's units.
 - Fixed the collision record of a pure hit and run or a bounce keeping the energy loss of the regime, and leaving out the energy after the collision.
 - Fixed the ``BOUNCE`` collision model bouncing the bodies off the barycenter of the system instead of their own center of mass, and changing only the barycentric positions and velocities, which SyMBA overwrites during a step. The bounced bodies now start from the positions at which they just touch, so they are not detected as colliding again.
+- Fixed restarted runs differing from the original in the last bits when bodies have equal masses. Bodies are ordered by mass (by distance in WHM), and the order of bodies with equal masses depended on whether the body list had been rearranged in memory or read back in id order on a restart. Bodies are now sorted by id before they are sorted by mass.
 
 Internal Changes
 ~~~~~~~~~~~~~~~~
