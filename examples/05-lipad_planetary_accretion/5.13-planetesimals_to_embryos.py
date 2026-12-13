@@ -62,9 +62,10 @@ def disk_mass(a_out, a_in=A_IN):
 # embryo mass, 100 times a tracer, separates sub-embryos from embryos.
 
 
-def run(simdir, ntracer=N_TRACER, a_out=A_OUT, tstop=2.0e6, tstep_out=1.0e4, dt=0.02, seed=1):
+def run(simdir, ntracer=N_TRACER, a_out=A_OUT, tstop=2.0e6, tstep_out=1.0e4, dt=0.02, seed=1, e_hill=2.0, i_hill=1.0):
     """Builds and runs the Nominal simulation of Walsh & Levison (2019) in simdir, with ntracer tracers between 0.7 AU
-    and a_out at the Nominal surface density.
+    and a_out at the Nominal surface density. The initial eccentricities and inclinations have Rayleigh distributions
+    with rms values of e_hill and i_hill reduced Hill radii of a planetesimal.
     """
     rng = np.random.default_rng(seed)
     mtr = disk_mass(a_out) / ntracer
@@ -121,8 +122,8 @@ def run(simdir, ntracer=N_TRACER, a_out=A_OUT, tstop=2.0e6, tstep_out=1.0e4, dt=
     sim.add_body(
         name=[f"T{i:05d}" for i in range(ntracer)],
         a=u**2,
-        e=rng.rayleigh(2 * hill / np.sqrt(2), ntracer),
-        inc=np.rad2deg(rng.rayleigh(hill / np.sqrt(2), ntracer)),
+        e=rng.rayleigh(e_hill * hill / np.sqrt(2), ntracer),
+        inc=np.rad2deg(rng.rayleigh(i_hill * hill / np.sqrt(2), ntracer)),
         capom=rng.uniform(0, 360, ntracer),
         omega=rng.uniform(0, 360, ntracer),
         capm=rng.uniform(0, 360, ntracer),
