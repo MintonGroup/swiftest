@@ -1489,6 +1489,59 @@ contains
    end subroutine swiftest_util_get_energy_and_momentum_system
 
 
+   function swiftest_util_pe_pairs_semi(npl, lmask, Gmass, mass, rb, GMt, GMf, pe) result(lused)
+      !! author: David A. Minton
+      !!
+      !! Pair potential energy of a system with semi-interacting bodies, summed over the pairs that include a fully interacting
+      !! body. Two bodies below GMtiny never attract each other, so every pair that does includes at least one body at or above
+      !! GMtiny, and the sum costs O(nfull * N) instead of O(N^2). It is used, and returns true, only when fewer than half of
+      !! the active bodies are at or above GMtiny; otherwise the caller's sum over all pairs is no slower
+      implicit none
+      ! Arguments
+      integer(I4B),               intent(in)  :: npl   !! Number of massive bodies
+      logical,      dimension(:), intent(in)  :: lmask !! Logical mask indicating which bodies to include
+      real(DP),     dimension(:), intent(in)  :: Gmass !! G*mass of the bodies
+      real(DP),     dimension(:), intent(in)  :: mass  !! Mass of the bodies
+      real(DP),   dimension(:,:), intent(in)  :: rb    !! Position vectors of the bodies
+      real(DP),                   intent(in)  :: GMt   !! G*mass below which a body is semi-interacting
+      real(DP),                   intent(in)  :: GMf   !! G*mass at or above which a body interacts with semi-interacting ones
+      real(DP),                   intent(out) :: pe    !! Pair potential energy (set only when the result is true)
+      ! Result
+      logical                                 :: lused !! True if the sum was done here
+      ! Internals
+      integer(I4B) :: i, j, m, nfull, nactive, nt
+      integer(I4B), dimension(:), allocatable :: ifull
+
+      lused = .false.
+      if (GMt <= 0.0_DP) return
+      nactive = count(lmask(1:npl))
+      nfull = count(lmask(1:npl) .and. (Gmass(1:npl) >= GMt))
+      if (2 * nfull >= nactive) return
+      lused = .true.
+      ifull = pack([(i, i = 1, npl)], lmask(1:npl) .and. (Gmass(1:npl) >= GMt))
+
+      pe = 0.0_DP
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(int(nfull, I8B) * npl)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(dynamic) &
+      !$omp shared(ifull, lmask, Gmass, mass, rb) &
+      !$omp firstprivate(npl, nfull, GMt, GMf) &
+      !$omp reduction(+:pe)
+      do m = 1, nfull
+         i = ifull(m)
+         do j = 1, npl
+            if ((j == i) .or. (.not. lmask(j))) cycle
+            if ((Gmass(j) >= GMt) .and. (j < i)) cycle ! A pair of fully interacting bodies is counted once
+            if ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf)) cycle
+            pe = pe - Gmass(min(i, j)) * mass(max(i, j)) / norm2(rb(:, i) - rb(:, j))
+         end do
+      end do
+      !$omp end parallel do
+
+      return
+   end function swiftest_util_pe_pairs_semi
+
+
    module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe, &
                                                              GMtiny, GMfull, pe_pairs)
       !! author: David A. Minton
@@ -1546,6 +1599,12 @@ contains
       if (present(GMtiny)) GMt = GMtiny
       GMf = GMt
       if (present(GMfull)) GMf = max(GMfull, GMt)
+
+      if (swiftest_util_pe_pairs_semi(npl, lmask, Gmass, mass, rb, GMt, GMf, pe)) then
+         if (present(pe_pairs)) pe_pairs = pe
+         pe = pe + sum(pecb(1:npl), lmask(1:npl))
+         return
+      end if
 
       nt = 1 ! team size for this loop's work (1: serial)
       !$ nt = omp_tuning_nthreads(nplpl)
@@ -1625,6 +1684,12 @@ contains
       if (present(GMtiny)) GMt = GMtiny
       GMf = GMt
       if (present(GMfull)) GMf = max(GMfull, GMt)
+
+      if (swiftest_util_pe_pairs_semi(npl, lmask, Gmass, mass, rb, GMt, GMf, pe)) then
+         if (present(pe_pairs)) pe_pairs = pe
+         pe = pe + sum(pecb(1:npl), lmask(1:npl))
+         return
+      end if
 
       pe = 0.0_DP
       nt = 1 ! team size for this loop's work (1: serial)
