@@ -15,7 +15,8 @@ def _yarkovsky_displacement(simdir, integrator):
     """
     The asteroid's heliocentric position after one year with the Yarkovsky force, minus its position without it. The
     integrators' own errors are almost the same in both runs, so the difference is the displacement the force caused.
-    A companion of 0.01 solar masses at 1 AU puts the asteroid's Jacobi position about 0.01 AU from its heliocentric one.
+    A companion of 0.01 solar masses at 1 AU puts the asteroid's Jacobi position about 0.01 AU from its heliocentric one,
+    and moves the Sun by about 0.06 AU/y relative to the barycenter.
     """
     rh = []
     for yarkovsky in (False, True):
@@ -40,7 +41,7 @@ def _yarkovsky_displacement(simdir, integrator):
             radius=1e-3,  # Far above the Yarkovsky radius threshold, so only the asteroid feels the force
             a=1.0,
             e=0.0,
-            inc=0.0,
+            inc=30.0,  # Out of the asteroid's plane, so the Sun's reflex velocity tilts a barycentric orbit normal
             capom=0.0,
             omega=0.0,
             capm=0.0,
@@ -63,8 +64,8 @@ def _yarkovsky_displacement(simdir, integrator):
 @pytest.mark.parametrize("integrator", ["whm", "rmvs", "symba"])
 def test_yarkovsky_displacement_matches_helio(tmp_path, integrator):
     """
-    Every integrator moves the asteroid by the same amount. Before WHM passed heliocentric coordinates to the force, it
-    differed from helio by 2.6e-3 of the displacement, whatever the step.
+    Every integrator moves the asteroid by the same amount. The force needs the heliocentric position and velocity: WHM
+    used to pass Jacobi coordinates, and helio and SyMBA barycentric velocities.
     """
     reference = _yarkovsky_displacement(tmp_path, "helio")
     displacement = _yarkovsky_displacement(tmp_path, integrator)

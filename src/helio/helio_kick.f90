@@ -249,9 +249,23 @@ contains
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: i
+      real(DP), dimension(NDIM) :: vbcb
+      real(DP), dimension(:,:), allocatable :: vh
 
-      associate(pl => self)
-         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), pl%vb(:, :), pl%ah(:, :), pl%rot(:, :), pl%a(:), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
+      ! The force depends on the body's position and motion relative to the Sun. Helio carries barycentric velocities, so
+      ! subtract the Sun's barycentric velocity (as swiftest_util_coord_vb2vh_pl does, without changing the bodies' vh)
+      associate(pl => self, cb => nbody_system%cb)
+         vbcb(:) = 0.0_DP
+         do i = pl%nbody, 1, -1
+            if (pl%status(i) /= INACTIVE) vbcb(:) = vbcb(:) - pl%Gmass(i) * pl%vb(:, i) / cb%Gmass
+         end do
+         allocate(vh(NDIM, pl%nbody))
+         do i = 1, pl%nbody
+            vh(:, i) = pl%vb(:, i) - vbcb(:)
+         end do
+         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
       end associate
       
       return
