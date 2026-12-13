@@ -14,13 +14,10 @@ import os
 import tempfile
 import unittest
 
+import collision_reference as ref_model
 import numpy as np
 
 import swiftest
-
-from collision_reference import MERGE
-from collision_reference import G as ref_G
-from collision_reference import hg20
 
 
 class TestCollisions(unittest.TestCase):
@@ -75,7 +72,7 @@ class TestCollisions(unittest.TestCase):
                 r_hat = -vhat_deimos
                 r = r_mag * r_hat
 
-                # impactor velocity, at "angle" from the horizontal plane at the impactor's position, toward Deimos: 
+                # impactor velocity, at "angle" from the horizontal plane at the impactor's position, toward Deimos:
                 # v_hat = -sin(angle) r_hat + cos(angle) t_hat, with t_hat perpendicular to r_hat in Deimos's orbital plane
                 v_mag = float(velocity * deimos_v_esc)
                 pole = np.cross(np.asarray(deimos_rh, dtype=float), vhat_deimos)
@@ -149,19 +146,19 @@ class TestCollisions(unittest.TestCase):
                 # HG20 model at the speed and angle of the impact at contact
                 to_si = 1e9 / 86400.0**2  # km^3/day^2 to m^3/s^2
                 theta = np.radians(float(impact_angle))
-                ref = hg20(
-                    Gmass_before * to_si / ref_G,
-                    impactor_gmass * to_si / ref_G,
+                ref = ref_model.hg20(
+                    Gmass_before * to_si / ref_model.G,
+                    impactor_gmass * to_si / ref_model.G,
                     float(col_body.radius) * 1e3,
                     np.zeros(3),
                     np.array([rcontact * 1e3, 0.0, 0.0]),
                     np.zeros(3),
                     vmag * 1e3 / 86400.0 * np.array([-np.sin(theta), np.cos(theta), 0.0]),
                 )
-                if ref["regime"] == MERGE:  # Less than the impactor's mass escapes, and Deimos keeps all of it
+                if ref["regime"] == ref_model.MERGE:  # Less than the impactor's mass escapes, and Deimos keeps all of it
                     expected_mass_change = 1.0
                 else:
-                    expected_mass_change = (ref["Mlr"] - Gmass_before * to_si / ref_G) / (impactor_gmass * to_si / ref_G)
+                    expected_mass_change = (ref["Mlr"] - Gmass_before * to_si / ref_model.G) / (impactor_gmass * to_si / ref_model.G)
                 self.assertAlmostEqual(
                     impact_mass_change, expected_mass_change, places=2, msg=f"Mass change due to impact not as expected at {angle} deg, {velocity} vesc"
                 )
