@@ -18,6 +18,7 @@ import os
 import shutil
 import tempfile
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, Union
 
@@ -1443,6 +1444,82 @@ class Simulation:
                     print(f"{arg:<{self._getter_column_width}} NOT SET")
 
         return integrator_dict
+
+    def set_yorp_tables(
+        self,
+        tables: Mapping[str, npt.ArrayLike],
+        *,
+        efficiency: float | Mapping[str, float] = 1.0,
+        enabled: bool = True,
+    ) -> Path:
+        """
+        Configure tabulated YORP torques for named massive bodies.
+
+        Parameters
+        ----------
+        tables : mapping of str to array-like
+            Each body name maps to an array with columns for obliquity in degrees,
+            axial rate, and obliquity torque divided by the polar moment of inertia.
+            The last two columns are in rad/s² for a body at 2.5 au with radius
+            1 km and bulk density 2500 kg/m³. Each table must have at least two
+            rows with strictly increasing obliquities from 0 to 180 degrees.
+        efficiency : float or mapping of str to float, optional
+            Nonnegative torque multiplier. A scalar applies to every table.
+            A mapping can override individual bodies, with a default of 1 for
+            omitted bodies.
+        enabled : bool, optional
+            Enable YORP after writing the tables. Default is True.
+
+        Returns
+        -------
+        pathlib.Path
+            Path to the generated table file in the simulation directory.
+
+        Notes
+        -----
+        This replaces the generated ``yorp.python.in`` file and selects it for the
+        current simulation. Keep it alongside the parameters when restarting.
+        Use ``set_feature(yorp=False)`` to disable the torque while retaining the
+        tables or ``set_feature(yorp=True, yorp_file=...)`` to use an external file.
+        """
+        if not tables:
+            raise ValueError("Supply at least one YORP table")
+        if isinstance(efficiency, Mapping) and efficiency.keys() - tables.keys():
+            raise ValueError("YORP efficiency names must also appear in tables")
+
+        validated = {}
+        for name, rows in tables.items():
+            if (
+                not isinstance(name, str)
+                or not name
+                or name != name.strip()
+                or any(not char.isprintable() or char == '"' for char in name)
+            ):
+                raise ValueError("YORP table names must match body names and contain no double quotes")
+            table = np.asarray(rows, dtype=np.float64)
+            if table.ndim != 2 or table.shape[1] != 3 or table.shape[0] < 2 or not np.isfinite(table).all():
+                raise ValueError(f"YORP table for {name} must have at least two finite rows with three columns")
+            angles = table[:, 0]
+            if angles[0] != 0 or angles[-1] != 180 or np.any(np.diff(angles) <= 0):
+                raise ValueError(f"YORP obliquities for {name} must increase strictly from 0 to 180 degrees")
+            multiplier = float(efficiency.get(name, 1.0) if isinstance(efficiency, Mapping) else efficiency)
+            if not np.isfinite(multiplier) or multiplier < 0:
+                raise ValueError(f"YORP efficiency for {name} must be finite and nonnegative")
+            validated[name] = (multiplier, table)
+
+        self.simdir.mkdir(parents=True, exist_ok=True)
+        path = self.simdir / "yorp.python.in"
+        with tempfile.TemporaryDirectory(dir=self.simdir) as temp_dir:
+            temp_path = Path(temp_dir) / path.name
+            with temp_path.open("w", encoding="utf-8") as out:
+                out.write(f"{len(validated)}\n")
+                for name, (multiplier, table) in validated.items():
+                    out.write(f'"{name}" {multiplier:.17g} {len(table)}\n')
+                    np.savetxt(out, table, fmt="%.17g")
+            temp_path.replace(path)
+
+        self.set_feature(yorp=enabled, yorp_file=path.name, verbose=False)
+        return path
 
     def set_feature(
         self,

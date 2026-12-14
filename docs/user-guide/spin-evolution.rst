@@ -1,6 +1,6 @@
-#####################
+######################
 Secular spin evolution
-#####################
+######################
 
 Swiftest can evolve the rotation vector of an orbiting massive body with
 gravitational precession and tabulated YORP torques. Both options default
@@ -9,7 +9,7 @@ The spin update brackets each outer orbital step. The orbital integrator
 supplies the heliocentric position and velocity at each endpoint.
 
 Gravitational precession
-=======================
+========================
 
 Set ``spin_precession=True`` in Python or ``SPIN_PRECESSION YES`` in
 ``param.in``. Supply ``rot`` in degrees per time unit and the normalized
@@ -49,6 +49,20 @@ from the simulation directory. Python enables rotation with either spin
 option. Native input also requires ``ROTATION YES``, and YORP requires
 ``CHK_CLOSE YES`` to retain the body radii. Supply mass, radius, a nonzero
 spin and a positive polar moment for each target.
+
+In Python, supply the tables as arrays to create and select the input
+file directly. The keys are the names used in ``add_body``.
+
+.. code-block:: python
+
+    sim.set_yorp_tables(
+        {"Example asteroid": [[0, 7e-20, 0], [60, 7e-20, -1e-18], [180, 7e-20, 0]]},
+        efficiency={"Example asteroid": 0.33},
+    )
+
+A scalar efficiency applies to every supplied table. Use
+``sim.set_feature(yorp=False)`` to disable YORP and retain the tables.
+The generated ``yorp.python.in`` file belongs with the restart parameters.
 
 The YORP file begins with the number of tables. Each table starts with a body
 name, an efficiency multiplier and the number of rows. Quote names that

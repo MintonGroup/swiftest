@@ -51,12 +51,12 @@ and non-Yarkovsky integrations of a 20-meter near-Earth asteroid over 1,000 year
 
 Configure Prograde, Retrograde, and Control Runs
 ------------------------------------------------
-Following Swiftest's Yarkovsky convention (based on Ferich et al. 2022), massive bodies require
+This example explicitly uses the Veras model (Ferich et al. 2022). Massive bodies require
 a spin vector ``rot`` along with Bond ``albedo``, ``emissivity``, rotational parameter ``rot_k``,
 and thermal inertia ``gamma`` converted into simulation units via
 :math:`\Gamma_{\rm sim} = \Gamma_{\rm SI} \cdot \mathrm{TU2S}^{5/2} / \mathrm{MU2KG}`.
 
-.. GENERATED FROM PYTHON SOURCE LINES 27-91
+.. GENERATED FROM PYTHON SOURCE LINES 27-92
 
 .. code-block:: Python
 
@@ -84,6 +84,7 @@ and thermal inertia ``gamma`` converted into simulation units via
             MU="kg",
             rotation=True,
             yarkovsky=yarkovsky,
+            yarkovsky_model="VERAS",
             verbose=False,
         )
         sim.add_solar_system_body(["Sun"])
@@ -140,12 +141,12 @@ and thermal inertia ``gamma`` converted into simulation units via
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 92-94
+.. GENERATED FROM PYTHON SOURCE LINES 93-95
 
 Plot Outward (Prograde) vs. Inward (Retrograde) Semi-Major Axis Drift
 ---------------------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 94-107
+.. GENERATED FROM PYTHON SOURCE LINES 95-108
 
 .. code-block:: Python
 
@@ -177,7 +178,7 @@ Plot Outward (Prograde) vs. Inward (Retrograde) Semi-Major Axis Drift
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.702 seconds)
+   **Total running time of the script:** (0 minutes 0.792 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.4-yarkovsky_effect.py:

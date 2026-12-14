@@ -67,13 +67,21 @@ def test_secular_precession(tmp_path, integrator):
 
 def test_yorp_precession_and_restart(tmp_path):
     # Near 60 degrees the two neighboring Hermite polynomials share the tabulated value and slope.
-    table = tmp_path / "yorp.in"
-    table.write_text(
-        f'1\n"Test asteroid" 0.33 5\n'
-        f"0 {AXIAL_RATE} 0\n30 {AXIAL_RATE} {TILT_RATE}\n60 {AXIAL_RATE} {TILT_RATE}\n"
-        f"90 {AXIAL_RATE} {TILT_RATE}\n180 {AXIAL_RATE} 0\n"
-    )
-    sim = _setup(tmp_path, spin_precession=True, yorp=True, yorp_file=table.name)
+    sim = _setup(tmp_path, spin_precession=True)
+    rows = [
+        [0, AXIAL_RATE, 0],
+        [30, AXIAL_RATE, TILT_RATE],
+        [60, AXIAL_RATE, TILT_RATE],
+        [90, AXIAL_RATE, TILT_RATE],
+        [180, AXIAL_RATE, 0],
+    ]
+    table = sim.set_yorp_tables({"Test asteroid": rows}, efficiency={"Test asteroid": 0.33}, enabled=False)
+    assert not sim.param["YORP"]
+    sim.set_feature(yorp=True)
+    saved_table = table.read_bytes()
+    with pytest.raises(ValueError, match="increase strictly"):
+        sim.set_yorp_tables({"Test asteroid": rows[::-1]})
+    assert table.read_bytes() == saved_table
     sim.run()
     data = sim.to_xarray("data").sel(name="Test asteroid")
     time = data.time.values * float(sim.TU2S)
