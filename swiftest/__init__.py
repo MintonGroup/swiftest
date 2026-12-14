@@ -29,5 +29,6 @@ from .migrate import (
     find_legacy_simulations,
     migrate_simulation,
 )
+from .physical_properties import PhysicalProperties, get_physical_properties
 from .shgrav import clm_from_ellipsoid, clm_from_relief
 from .simulation import Simulation

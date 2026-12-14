@@ -28,6 +28,7 @@ import xarray as xr
 
 from . import constants, init_cond, io, legacy, tool
 from .arrow_data import (
+    BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
     SwiftestArrowStore,
     SwiftestEncounterLog,
@@ -660,6 +661,13 @@ class Simulation:
         self._close_arrow_store()
 
         self._run_swiftest_driver(verbose=verbose)
+        # The compiled solver consumes only the active central field. Retain the
+        # other fields for a later Python reload or change of central body.
+        gravity_input = self.simdir / self.param["NC_IN"] / BODY_GRAVITY_FILENAME
+        gravity_output = self.simdir / self.param["BIN_OUT"] / BODY_GRAVITY_FILENAME
+        if gravity_input.is_file() and gravity_output.parent.is_dir() and gravity_input != gravity_output:
+            shutil.copyfile(gravity_input, gravity_output)
+
         if verbose:
             print("\nRun complete.")
 
@@ -2890,9 +2898,12 @@ class Simulation:
     def add_solar_system_body(
         self,
         name: str | list[str] | None = None,
-        ephemeris_id: int | list[int] | None = None,
+        ephemeris_id: str | int | list[str | int] | None = None,
         date: str | None = None,
         align_to_central_body_rotation: bool = False,
+        *,
+        gravity_model: Literal["j2j4", "shtools"] = "j2j4",
+        horizons_physical_fallback: bool = False,
         **kwargs: Any,
     ) -> None:
         """
@@ -2908,7 +2919,7 @@ class Simulation:
         ----------
         name : str, optional | List[str]
             Add solar system body by name. This will be the name used in the Swiftest initial conditions Dataset unless not supplied
-        ephemeris_id : int | List[int], optional but must be the same length as `name` if passed.
+        ephemeris_id : str, int, or array-like, optional
             In that case, the id is passed to the ephemeris service and the name is used.
         date : str, optional
             ISO-formatted date sto use when obtaining the ephemerides in the format YYYY-MM-DD. Defaults to value
@@ -2918,6 +2929,10 @@ class Simulation:
             rotation is enabled.
         verbose : bool, default True
             If True, then warnings will be printed if the name is already in use in the Dataset.
+        gravity_model : {"j2j4", "shtools"}, default "j2j4"
+            Store catalog zonals as J2 R² and J4 R⁴ or as equivalent normalized spherical harmonics.
+        horizons_physical_fallback : bool, default False
+            Read physical properties from Horizons text for bodies with no GM in the catalog.
         **kwargs : Any
             Additional keyword arguments to pass to the query method (i.e. astroquery.Horizons)
 
@@ -2970,33 +2985,31 @@ class Simulation:
         else:
             cbname = "Sun"
 
-        # Check to make sure we don't already have a body with the same name
+        # Keep each label paired with its Horizons target when skipping duplicates.
+        requested = list(zip(name, ephemeris_id, strict=True))
         if "name" in self.data:
-            bad_names = [n for n in name if n in self.data.name.values]
-            if len(bad_names) > 0:
-                name = [n for n in name if n not in bad_names]
-                bad_names = ", ".join(bad_names)
-                if verbose:
-                    warnings.warn(
-                        f"The following names are already in use and will not be added: {bad_names}",
-                        stacklevel=2,
-                    )
+            existing = set(self.data.name.values)
+            duplicates = [str(label) for label, _ in requested if label in existing]
+            requested = [(label, target) for label, target in requested if label not in existing]
+            if duplicates and verbose:
+                warnings.warn(
+                    f"The following names are already in use and will not be added: {', '.join(duplicates)}",
+                    stacklevel=2,
+                )
 
-        if verbose:
-            if None not in name:
-                name_str = ", ".join(name)
-                print(f"Adding solar system bodies by name: {name_str}")
-            else:
-                eph_str = ", ".join(ephemeris_id)
-                print(f"Adding solar system bodies by id: {eph_str}")
+        if verbose and requested:
+            labels = ", ".join(str(label if label is not None else target) for label, target in requested)
+            print(f"Adding solar system bodies: {labels}")
         body_list = []
-        for i, n in enumerate(name):
+        for n, target in requested:
             body = init_cond.get_solar_system_body(
                 name=n,
                 ephemerides_start_date=date,
-                ephemeris_id=ephemeris_id[i],
+                ephemeris_id=target,
                 central_body_name=cbname,
                 verbose=verbose,
+                gravity_model=gravity_model,
+                horizons_physical_fallback=horizons_physical_fallback,
                 **kwargs,
             )
             if body is None:
@@ -3030,6 +3043,10 @@ class Simulation:
                         vec2xr_kwargs[key] = [value]
                     else:
                         vec2xr_kwargs[key].append(value)
+
+        if "c_lm" in vec2xr_kwargs:
+            missing = np.full_like(vec2xr_kwargs["c_lm"][0], np.nan)
+            vec2xr_kwargs["c_lm"] = np.stack([body.get("c_lm", missing) for body in body_list])
 
         scalar_floats = ["Gmass", "mass", "radius", "rhill", "j2rp2", "j4rp4"]
         vector_floats = ["rh", "vh", "Ip", "rot"]
@@ -3281,11 +3298,11 @@ class Simulation:
         rotphase : float, optional
             rotation phase angle in degreesif these are massive bodies with rotation enabled
         j2rp2 : float, optional
-            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) if this is a central body (only one of J2 or c_lm can be passed)
+            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
-            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) if this is a central body (only one of J4 or c_lm can be passed)
+            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients if this is a central body (only one of J2/J4 or c_lm can be passed)
+            Spherical harmonics coefficients for a massive body (applied only while it is central)
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -3368,19 +3385,15 @@ class Simulation:
             return val, n
 
         def input_to_clm_array(val, n):
-            # Create function to convert c_lm array to numpy array
             if val is None:
                 return None, n
-            elif isinstance(val, np.ndarray):
-                pass
-            else:
-                try:
-                    val = np.array(val, dtype=np.float64)
-                except Exception as exc:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
-                ndims = len(val.shape)
-                if ndims != 3 or val.shape[0] != 2 or val.shape[1] != val.shape[2]:
-                    raise ValueError(f"C_lm is an incorrect shape. Expected (2, l_max + 1, l_max + 1). got {val.shape} instead.")
+            val = np.asarray(val, dtype=float)
+            if val.ndim not in (3, 4) or val.shape[-3] != 2 or val.shape[-2] != val.shape[-1]:
+                raise ValueError("c_lm must have shape (2, lmax+1, lmax+1) or (nbody, 2, lmax+1, lmax+1)")
+            if val.ndim == 4:
+                if n is not None and val.shape[0] != n:
+                    raise ValueError("c_lm must have one coefficient array per body")
+                n = val.shape[0]
             return val, n
 
         nbodies = None
@@ -3530,11 +3543,11 @@ class Simulation:
         rotphase : float, optional
             rotation phase angle in degreesif these are massive bodies with rotation enabled
         j2rp2 : float, optional
-            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) if this is a central body (only one of J2 or c_lm can be passed)
+            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
-            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) if this is a central body (only one of J4 or c_lm can be passed)
+            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients if this is a central body (only one of J2/J4 or c_lm can be passed)
+            Spherical harmonics coefficients for a massive body (applied only while it is central)
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -4223,25 +4236,31 @@ class Simulation:
                 "space": (["space"], space_coords),
             },
         )
-        # create a C_lm Dataset and combine
         if c_lm is not None:
-            clm_xr = xr.DataArray(
-                data=c_lm,
-                coords={
-                    "sign": (["sign"], [1, -1]),
-                    "l": (["l"], range(0, c_lm.shape[1])),
-                    "m": (["m"], range(0, c_lm.shape[2])),
-                },
-            ).to_dataset(name="c_lm")
-            clm_xr = clm_xr.expand_dims(dim={"name": nbody}, axis=0)
-
-            ds = xr.combine_by_coords([ds, clm_xr])
+            coeff = np.asarray(c_lm, dtype=float)
+            if coeff.ndim == 3:
+                coeff = np.broadcast_to(coeff, (nbody, *coeff.shape))
+            if coeff.ndim != 4 or coeff.shape[:2] != (nbody, 2) or coeff.shape[2] != coeff.shape[3]:
+                raise ValueError("c_lm must have shape (2, lmax+1, lmax+1) or (nbody, 2, lmax+1, lmax+1)")
+            ds["c_lm"] = xr.DataArray(
+                coeff,
+                dims=["name", "sign", "l", "m"],
+                coords={"name": name, "sign": [1, -1], "l": np.arange(coeff.shape[2]), "m": np.arange(coeff.shape[3])},
+            )
 
         time_vars = [v for v in time_vars if v in ds]
         for v in time_vars:
             ds[v] = ds[v].expand_dims(dim={"time": 1}, axis=0).assign_coords({"time": time})
 
         return SwiftestDataset(ds)
+
+    def _attribute_central_gravity(self) -> None:
+        """Associate scalar gravity fields from older datasets with their central body."""
+        if "id" not in self.data:
+            return
+        for key in ("j2rp2", "j4rp4", "c_lm"):
+            if key in self.data and not {"name", "id"} & set(self.data[key].dims):
+                self.data[key] = self.data[key].where(self.data["id"] == 0)
 
     def _set_id_number(self, ds: SwiftestDataset) -> SwiftestDataset:
         """
@@ -4264,6 +4283,7 @@ class Simulation:
         If a body from the new Dataset is found to be more massive than one from the existing Dataset, then the id of the old central
         body will be modified to no longer be id==0.
         """
+        self._attribute_central_gravity()
         # Make sure neither the old nor the new Dataset is indexed by id, as these will shift
         if "id" in ds.dims:
             ds = ds.swap_dims({"id": "name"})
@@ -4474,7 +4494,11 @@ class Simulation:
             warnings.warn("No bodies found that can be removed from the Dataset.", stacklevel=2)
             return
 
+        removing_central_body = np.any(self.data.id.sel(name=names) == 0)
+        self._attribute_central_gravity()
         self.data = self.data.sel(name=keepnames)
+        if removing_central_body and "Gmass" in self.data and np.any(self.data.Gmass.isel(time=0) > 0):
+            self._set_central_body()
 
         self.data = self._get_nvals(self.data)
 
@@ -4572,11 +4596,11 @@ class Simulation:
         rotphase : float, optional
             rotation phase angle in degreesif these are massive bodies with rotation enabled
         j2rp2 : float, optional
-            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) if this is a central body (only one of J2 or c_lm can be passed)
+            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
-            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) if this is a central body (only one of J4 or c_lm can be passed)
+            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients if this is a central body (only one of J2/J4 or c_lm can be passed)
+            Spherical harmonics coefficients for a massive body (applied only while it is central)
         albedo : float or array-like of float, optional
             Albedo values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         emissivity : float or array-like of float, optional
@@ -4633,6 +4657,7 @@ class Simulation:
         name_str = ", ".join(modnames)
         if verbose:
             print(f"Modifying bodies: {name_str}")
+        self._attribute_central_gravity()
         dsnew = self.data.sel(name=modnames).isel(time=[framenum])
 
         if new_id_arr is not None:
@@ -4665,6 +4690,7 @@ class Simulation:
 
         arguments["name"] = np.array(modnames)
         arguments["id"] = new_id_arr
+        arguments["time"] = dsnew.time.values
 
         if arguments["f"] is not None:
             e_eff = arguments["e"] if arguments["e"] is not None else dsnew["e"].isel(time=0).values
@@ -4694,6 +4720,9 @@ class Simulation:
             dsmod["mass"] = dsnew["mass"]
         if set_spin and "rot" in dsnew:
             dsmod["rot"] = dsnew["rot"]
+        if "c_lm" in dsmod and "c_lm" in dsnew:
+            coords = {dim: np.union1d(dsnew[dim], dsmod[dim]) for dim in ("l", "m")}
+            dsnew = dsnew.reindex(coords)
         dsnew.update(dsmod)
         if arguments["mass"] is not None or arguments["Gmass"] is not None:
             dsnew = self._set_particle_type(dsnew)
@@ -4829,6 +4858,11 @@ class Simulation:
                 # newdata = xr.concat([self.data, dsnew], dim="name", data_vars="all", coords="all", join="outer")q
                 self.data = xr.merge([self.data, dsnew], compat="no_conflicts", join="outer")
             else:  # Modify the values corresponding to the overlapping names.
+                if "c_lm" in dsnew and "c_lm" in self.data:
+                    coords = {dim: np.union1d(self.data[dim], dsnew[dim]) for dim in ("l", "m")}
+                    self.data = self.data.reindex(coords)
+                    dsnew = dsnew.reindex(coords)
+
                 for name in overlap:
                     for time in dsnew.coords["time"].values:
                         # Create a selector for the combination of name and time
@@ -5464,7 +5498,7 @@ class Simulation:
 
     def _scrub_init_cond(self):
         """
-        Drops the oblateness terms from all bodies except the central body.
+        Select the variables needed for input while preserving each body's gravity field.
         """
         ds = self.init_cond
         ds.load()
@@ -5511,41 +5545,10 @@ class Simulation:
 
         vars = [k for k in ic_vars if k in ds]
         ds = ds[vars]
+        if "c_lm" in ds and ds.c_lm.isnull().all():
+            ds = ds.drop_vars(["c_lm", "sign", "l", "m"])
         iscb = ds["particle_type"].compute() == constants.CB_TYPE_NAME
         cbname = ds["name"].where(iscb, drop=True).values[0]
-        if "j2rp2" in ds:
-            if "name" in ds.j2rp2.dims:
-                j2rp2 = ds.j2rp2.sel(name=cbname)
-            elif "id" in ds.j2rp2.dims:
-                j2rp2 = ds.j2rp2.sel(id=0)
-            else:
-                j2rp2 = ds.j2rp2
-            if np.isnan(j2rp2.values[0]):
-                ds = ds.drop_vars("j2rp2")
-            else:
-                ds["j2rp2"] = j2rp2
-        if "j4rp4" in ds:
-            if "name" in ds.j4rp4.dims:
-                j4rp4 = ds.j4rp4.sel(name=cbname)
-            elif "id" in ds.j4rp4.dims:
-                j4rp4 = ds.j4rp4.sel(id=0)
-            else:
-                j4rp4 = ds.j4rp4
-            if np.isnan(j4rp4.values[0]):
-                ds = ds.drop_vars("j4rp4")
-            else:
-                ds["j4rp4"] = j4rp4
-        if "c_lm" in ds:
-            if "name" in ds.c_lm.dims:
-                c_lm = ds.c_lm.sel(name=cbname)
-            elif "id" in ds.c_lm.dims:
-                c_lm = ds.c_lm.sel(id=0)
-            else:
-                c_lm = ds.c_lm
-            if np.any(np.isnan(c_lm.values)):
-                ds = ds.drop_vars(["c_lm", "sign", "l", "m"], errors="ignore")
-            else:
-                ds["c_lm"] = c_lm
         if "rotphase" in ds:
             if "name" in ds.rotphase.dims:
                 rotphase = ds.rotphase.sel(name=cbname)
@@ -5975,6 +5978,7 @@ class Simulation:
                     self.data["id"].loc[{"id": 0}] = cbid
                 self.data["id"].loc[{"id": cbid}] = 0
                 self.data["particle_type"].loc[{"id": cbid}] = constants.CB_TYPE_NAME
+            self.data = self._set_particle_type(self.data)
 
         # Ensure that the central body is at the origin
         if "name" in self.data.dims:
@@ -6010,7 +6014,8 @@ class Simulation:
         if recompute_el:
             self.data = self.data.xv2el()
 
-        self._set_rmin_from_central_body(float(cbda.radius.values.item()), verbose=verbose)
+        radius = cbda.radius.isel(time=0) if "time" in cbda.radius.dims else cbda.radius
+        self._set_rmin_from_central_body(float(radius.item()), verbose=verbose)
 
         return
 

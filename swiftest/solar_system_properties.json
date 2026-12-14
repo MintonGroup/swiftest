@@ -1,0 +1,4005 @@
+{
+  "version": 1,
+  "sources": {
+    "de440": {
+      "citation": "NAIF GM kernel gm_de440.tpc (DE440 and satellite solutions identified in kernel header)",
+      "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc"
+    },
+    "iau2015": {
+      "citation": "IAU WGCCRE 2015 rotational elements and radii, NAIF pck00011.tpc",
+      "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc"
+    },
+    "satellites": {
+      "citation": "JPL Solar System Dynamics planetary satellite physical parameters; uncertainties from the listed satellite solutions",
+      "url": "https://ssd.jpl.nasa.gov/sats/phys_par/"
+    },
+    "planets": {
+      "citation": "JPL Solar System Dynamics planetary physical parameters",
+      "url": "https://ssd.jpl.nasa.gov/planets/phys_par.html"
+    },
+    "md": {
+      "citation": "Murray and Dermott (1999), Solar System Dynamics, Table A.4 (legacy approximate zonal parameters; equatorial radius)",
+      "url": "https://doi.org/10.1017/CBO9781139174817"
+    },
+    "sun": {
+      "citation": "Mecheri et al. (2004), Table II, Corbard (b) differential rotation model",
+      "url": "https://arxiv.org/abs/0911.5055"
+    },
+    "gmm3": {
+      "citation": "Genova et al. (2016), GMM-3 fully normalized degree 2 and 4 zonals at 3396 km",
+      "url": "https://doi.org/10.1016/j.icarus.2016.02.050"
+    },
+    "egm2008": {
+      "citation": "Pavlis et al. (2012), EGM2008 fully normalized degree 2 and 4 zonals",
+      "url": "https://doi.org/10.1029/2011JB008916"
+    },
+    "juno": {
+      "citation": "Iess et al. (2018), Jupiter gravity, Table 1",
+      "url": "https://doi.org/10.1038/nature25776"
+    },
+    "cassini": {
+      "citation": "Iess et al. (2019), Saturn gravity, Table 1",
+      "url": "https://doi.org/10.1126/science.aat2965"
+    },
+    "ice": {
+      "citation": "Helled et al. (2011), gravity zonals rescaled to the one-bar equatorial radii, Table 1",
+      "url": "https://doi.org/10.1088/0004-637X/726/1/15"
+    },
+    "zeebe": {
+      "citation": "Zeebe and Lantink (2024), Table 1, terrestrial dynamical ellipticity",
+      "url": "https://doi.org/10.1029/2024PA004861"
+    },
+    "iausun": {
+      "citation": "IAU 2015 nominal solar radius",
+      "url": "https://arxiv.org/abs/1510.07674"
+    },
+    "ceres_mean_radius": {
+      "citation": "Nature vol. 537, pp515-517 (22 September 2016)",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=1&phys-par=1"
+    },
+    "ceres_gm": {
+      "citation": "Nature vol. 537, pp515-517 (22 September 2016)",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=1&phys-par=1"
+    },
+    "ceres_rotation_period": {
+      "citation": "Nature vol. 537, pp515-517 (22 September 2016)",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=1&phys-par=1"
+    },
+    "ceres_pole": {
+      "citation": "Nature vol. 537, pp515-517 (22 September 2016)",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=1&phys-par=1"
+    },
+    "pallas_mean_radius": {
+      "citation": "Marsset et al., Nature Astronomy 4, 569-576 (2020)",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=2&phys-par=1"
+    },
+    "pallas_gm": {
+      "citation": "Vernazza et al., A&A 654, A56 (2021)",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=2&phys-par=1"
+    },
+    "pallas_rotation_period": {
+      "citation": "Carry et al., Icarus 205, 460-472 (2010)",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=2&phys-par=1"
+    },
+    "pallas_pole": {
+      "citation": "Carry et al., Icarus 205, 460-472 (2010)",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=2&phys-par=1"
+    },
+    "vesta_mean_radius": {
+      "citation": "Park, R.S. et al. 2025, Nat Astron, DOI: 10.1038/s41550-025-02533-7",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=4&phys-par=1"
+    },
+    "vesta_gm": {
+      "citation": "Park, R.S. et al. 2025, Nat Astron, DOI: 10.1038/s41550-025-02533-7",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=4&phys-par=1"
+    },
+    "vesta_rotation_period": {
+      "citation": "Park, R.S. et al. 2025, Nat Astron, DOI: 10.1038/s41550-025-02533-7",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=4&phys-par=1"
+    },
+    "vesta_pole": {
+      "citation": "Park, R.S. et al. 2025, Nat Astron, DOI: 10.1038/s41550-025-02533-7",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=4&phys-par=1"
+    },
+    "hygiea_mean_radius": {
+      "citation": "IRAS-A-FPA-3-RDR-IMPS-V6.0",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=10&phys-par=1"
+    },
+    "hygiea_gm": {
+      "citation": "Scholl et al., A&A, v.179, p.311, 1987",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=10&phys-par=1"
+    },
+    "hygiea_rotation_period": {
+      "citation": "LCDB (Rev. 2023-October); Warner et al., 2009",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=10&phys-par=1"
+    },
+    "hygiea_vernazza": {
+      "citation": "Vernazza et al. (2020), preferred mass and volume-equivalent radius",
+      "url": "https://doi.org/10.1038/s41550-019-0915-8"
+    },
+    "eris_rotation_period": {
+      "citation": "LCDB (Rev. 2023-October); Warner et al., 2009",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=136199&phys-par=1"
+    },
+    "eris_binary": {
+      "citation": "Holler et al. (2021), Eris\u2013Dysnomia system mass; Sicardy et al. (2011), occultation radius",
+      "url": "https://ssd.jpl.nasa.gov/planets/phys_par.html"
+    },
+    "haumea_rotation_period": {
+      "citation": "LCDB (Rev. 2023-October); Warner et al., 2009",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=136108&phys-par=1"
+    },
+    "haumea_binary": {
+      "citation": "Ragozzine & Brown (2009), Haumea system mass; JPL physical parameters, mean radius",
+      "url": "https://ssd.jpl.nasa.gov/planets/phys_par.html"
+    },
+    "makemake_rotation_period": {
+      "citation": "LCDB (Rev. 2023-October); Warner et al., 2009",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=136472&phys-par=1"
+    },
+    "gonggong_rotation_period": {
+      "citation": "LCDB (Rev. 2023-October); Warner et al., 2009",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=225088&phys-par=1"
+    },
+    "gonggong_binary": {
+      "citation": "Kiss et al. (2019), Gonggong\u2013Xiangliu system mass and radiometric radius",
+      "url": "https://doi.org/10.1016/j.icarus.2019.03.013"
+    },
+    "quaoar_rotation_period": {
+      "citation": "LCDB (Rev. 2023-October); Warner et al., 2009",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=50000&phys-par=1"
+    },
+    "quaoar_binary": {
+      "citation": "Fraser et al. (2013), Quaoar\u2013Weywot system mass; Brown and Butler (2017), radiometry",
+      "url": "https://doi.org/10.1016/j.icarus.2012.12.014"
+    },
+    "sedna_rotation_period": {
+      "citation": "LCDB (Rev. 2023-October); Warner et al., 2009",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=90377&phys-par=1"
+    },
+    "sedna_radius": {
+      "citation": "P\u00e1l et al. (2012), radiometric diameter",
+      "url": "https://doi.org/10.1051/0004-6361/201218874"
+    },
+    "orcus_rotation_period": {
+      "citation": "LCDB (Rev. 2023-October); Warner et al., 2009",
+      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=90482&phys-par=1"
+    },
+    "orcus_binary": {
+      "citation": "Brown et al. (2010), Orcus\u2013Vanth system mass; Brown and Butler (2017), adopted radius",
+      "url": "https://doi.org/10.1088/0004-6256/139/6/2700"
+    },
+    "grail": {
+      "citation": "GRAIL GRGM1200A lunar gravity coefficients (fully normalized zonals)",
+      "url": "https://pds-geosciences.wustl.edu/grail/grail-l-lgrs-5-rdr-v1/grail_1001/shadr/gggrx_1200a_sha.tab"
+    },
+    "ceres18d": {
+      "citation": "Dawn CER18D Ceres gravity coefficients (fully normalized zonals)",
+      "url": "https://sbnarchive.psi.edu/pds4/dawn/gravity/dawn-rss-der-ceres/data-shadr/JGDWN_CER18D_SHA.TAB"
+    },
+    "vesta20h": {
+      "citation": "Dawn VES20H Vesta gravity coefficients (fully normalized zonals)",
+      "url": "https://sbnarchive.psi.edu/pds4/dawn/gravity/dawn-rss-der-vesta_v1.0/data-shadr/JGDWN_VES20H_SHA.TAB"
+    },
+    "pijpers": {
+      "citation": "Pijpers (1998), effective polar moment from the measured angular momentum and IAU rotation rate",
+      "url": "https://doi.org/10.1046/j.1365-8711.1998.01801.x"
+    },
+    "margot": {
+      "citation": "Margot et al. (2012), Mercury polar moment of inertia",
+      "url": "https://doi.org/10.1029/2012JE004161"
+    },
+    "williams": {
+      "citation": "Williams (1994), Earth polar moment of inertia",
+      "url": "https://doi.org/10.1086/117108"
+    },
+    "konopliv": {
+      "citation": "Konopliv et al. (2011), Mars polar moment of inertia",
+      "url": "https://doi.org/10.1016/j.icarus.2010.10.030"
+    },
+    "militzer": {
+      "citation": "Militzer and Hubbard (2023), five-layer models constrained by spacecraft gravity, Table 3",
+      "url": "https://doi.org/10.3847/PSJ/acd2cd"
+    },
+    "de430_moon": {
+      "citation": "JPL DE430 lunar moments of inertia, Table 4 (1738 km)",
+      "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de430_moon_coord.pdf"
+    },
+    "park_ceres": {
+      "citation": "Park et al. (2016), hydrostatic estimate of Ceres polar moment of inertia (470 km)",
+      "url": "https://doi.org/10.1038/nature18955"
+    }
+  },
+  "bodies": {
+    "10": {
+      "name": "Sun",
+      "gm": 1.3271244004127942e+20,
+      "mean_radius": 695700000,
+      "equatorial_radius": 695700000,
+      "pole_ra": [
+        286.13,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        63.87,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        84.176,
+        14.1844,
+        0.0
+      ],
+      "j2": 2.198e-07,
+      "j4": -4.805e-09,
+      "gravity_radius": 695700000,
+      "polar_moment": 0.07,
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iausun",
+        "equatorial_radius": "iausun",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "j2": "sun",
+        "j4": "sun",
+        "gravity_radius": "sun",
+        "polar_moment": "pijpers"
+      }
+    },
+    "199": {
+      "name": "Mercury",
+      "gm": 22031868551400.004,
+      "mean_radius": 2439773.0986136273,
+      "equatorial_radius": 2440530.0,
+      "pole_ra": [
+        281.0103,
+        -0.0328,
+        0.0
+      ],
+      "pole_dec": [
+        61.4155,
+        -0.0049,
+        0.0
+      ],
+      "prime_meridian": [
+        329.5988,
+        6.1385108,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          174.7910857,
+          149472.53587500003
+        ],
+        [
+          349.5821714,
+          298945.07175000006
+        ],
+        [
+          164.3732571,
+          448417.60762500006
+        ],
+        [
+          339.1643429,
+          597890.1435000001
+        ],
+        [
+          153.9554286,
+          747362.679375
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_pm": [
+        0.01067257,
+        -0.00112309,
+        -0.0001104,
+        -2.539e-05,
+        -5.71e-06
+      ],
+      "j2": 6e-05,
+      "gravity_radius": 2439700.0,
+      "polar_moment": 0.346,
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015",
+        "j2": "md",
+        "gravity_radius": "md",
+        "polar_moment": "margot"
+      }
+    },
+    "299": {
+      "name": "Venus",
+      "gm": 324858592000000.0,
+      "mean_radius": 6051799.999999997,
+      "equatorial_radius": 6051800.0,
+      "pole_ra": [
+        272.76,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        67.16,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        160.2,
+        -1.4813688,
+        0.0
+      ],
+      "j2": 4e-06,
+      "j4": 2e-06,
+      "gravity_radius": 6051800.0,
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "j2": "md",
+        "j4": "md",
+        "gravity_radius": "md"
+      }
+    },
+    "399": {
+      "name": "Earth",
+      "gm": 398600435507022.7,
+      "mean_radius": 6371000.385249618,
+      "equatorial_radius": 6378136.6,
+      "pole_ra": [
+        0.0,
+        -0.641,
+        0.0
+      ],
+      "pole_dec": [
+        90.0,
+        -0.557,
+        0.0
+      ],
+      "prime_meridian": [
+        190.147,
+        360.9856235,
+        0.0
+      ],
+      "j2": 0.0010826261738522227,
+      "j4": -1.6198975999169731e-06,
+      "gravity_radius": 6378136.3,
+      "polar_moment": 0.3307,
+      "dynamical_ellipticity": 0.00327381,
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "j2": "egm2008",
+        "j4": "egm2008",
+        "gravity_radius": "egm2008",
+        "polar_moment": "williams",
+        "dynamical_ellipticity": "zeebe"
+      }
+    },
+    "499": {
+      "name": "Mars",
+      "gm": 42828373620699.086,
+      "mean_radius": 3389513.5502710794,
+      "equatorial_radius": 3396190.0,
+      "pole_ra": [
+        317.269202,
+        -0.10927547,
+        0.0
+      ],
+      "pole_dec": [
+        54.432516,
+        -0.05827105,
+        0.0
+      ],
+      "prime_meridian": [
+        176.049863,
+        350.891982443297,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          190.72646643,
+          15917.10818695,
+          0.0
+        ],
+        [
+          21.4689247,
+          31834.27934054,
+          0.0
+        ],
+        [
+          332.86082793,
+          19139.89694742,
+          0.0
+        ],
+        [
+          394.93256437,
+          38280.79631835,
+          0.0
+        ],
+        [
+          189.6327156,
+          41215158.1842005,
+          12.711923222
+        ],
+        [
+          121.46893664,
+          660.22803474,
+          0.0
+        ],
+        [
+          231.05028581,
+          660.9912354,
+          0.0
+        ],
+        [
+          251.37314025,
+          1320.50145245,
+          0.0
+        ],
+        [
+          217.98635955,
+          38279.9612555,
+          0.0
+        ],
+        [
+          196.19729402,
+          19139.83628608,
+          0.0
+        ],
+        [
+          198.991226,
+          19139.4819985,
+          0.0
+        ],
+        [
+          226.292679,
+          38280.8511281,
+          0.0
+        ],
+        [
+          249.663391,
+          57420.7251593,
+          0.0
+        ],
+        [
+          266.18351,
+          76560.636795,
+          0.0
+        ],
+        [
+          79.398797,
+          0.5042615,
+          0.0
+        ],
+        [
+          122.433576,
+          19139.9407476,
+          0.0
+        ],
+        [
+          43.058401,
+          38280.8753272,
+          0.0
+        ],
+        [
+          57.663379,
+          57420.7517205,
+          0.0
+        ],
+        [
+          79.476401,
+          76560.6495004,
+          0.0
+        ],
+        [
+          166.325722,
+          0.5042615,
+          0.0
+        ],
+        [
+          129.071773,
+          19140.0328244,
+          0.0
+        ],
+        [
+          36.352167,
+          38281.0473591,
+          0.0
+        ],
+        [
+          56.668646,
+          57420.929536,
+          0.0
+        ],
+        [
+          67.364003,
+          76560.2552215,
+          0.0
+        ],
+        [
+          104.79268,
+          95700.4387578,
+          0.0
+        ],
+        [
+          95.391654,
+          0.5042615,
+          0.0
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        6.8e-05,
+        0.000238,
+        5.2e-05,
+        9e-06,
+        0.419057
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        5.1e-05,
+        0.000141,
+        3.1e-05,
+        5e-06,
+        1.591274
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.000145,
+        0.000157,
+        4e-05,
+        1e-06,
+        1e-06,
+        0.584542
+      ],
+      "j2": 0.0019566067329008165,
+      "j4": -1.53882219e-05,
+      "gravity_radius": 3396000,
+      "polar_moment": 0.3644,
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015",
+        "j2": "gmm3",
+        "j4": "gmm3",
+        "gravity_radius": "gmm3",
+        "polar_moment": "konopliv"
+      }
+    },
+    "599": {
+      "name": "Jupiter",
+      "gm": 1.266865319003704e+17,
+      "mean_radius": 69911308.40807077,
+      "equatorial_radius": 71492000.0,
+      "pole_ra": [
+        268.056595,
+        -0.006499,
+        0.0
+      ],
+      "pole_dec": [
+        64.495303,
+        0.002413,
+        0.0
+      ],
+      "prime_meridian": [
+        284.95,
+        870.536,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          73.32,
+          91472.9
+        ],
+        [
+          24.62,
+          45137.2
+        ],
+        [
+          283.9,
+          4850.7
+        ],
+        [
+          355.8,
+          1191.3
+        ],
+        [
+          119.9,
+          262.1
+        ],
+        [
+          229.8,
+          64.3
+        ],
+        [
+          352.25,
+          2382.6
+        ],
+        [
+          113.35,
+          6070.0
+        ],
+        [
+          146.64,
+          182945.8
+        ],
+        [
+          49.24,
+          90274.4
+        ],
+        [
+          99.360714,
+          4850.4046
+        ],
+        [
+          175.895369,
+          1191.9605
+        ],
+        [
+          300.323162,
+          262.5475
+        ],
+        [
+          114.012305,
+          6070.2476
+        ],
+        [
+          49.511251,
+          64.3
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.000117,
+        0.000938,
+        0.001432,
+        3e-05,
+        0.00215
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        5e-05,
+        0.000404,
+        0.000617,
+        -1.3e-05,
+        0.000926
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "j2": 0.014696572,
+      "j4": -0.000586609,
+      "gravity_radius": 71492000,
+      "polar_moment": 0.26393,
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015",
+        "j2": "juno",
+        "j4": "juno",
+        "gravity_radius": "juno",
+        "polar_moment": "militzer"
+      }
+    },
+    "699": {
+      "name": "Saturn",
+      "gm": 3.793120623436167e+16,
+      "mean_radius": 58231993.02231827,
+      "equatorial_radius": 60268000.0,
+      "pole_ra": [
+        40.589,
+        -0.036,
+        0.0
+      ],
+      "pole_dec": [
+        83.537,
+        -0.004,
+        0.0
+      ],
+      "prime_meridian": [
+        38.9,
+        810.7939024,
+        0.0
+      ],
+      "j2": 0.016290573,
+      "j4": -0.000935314,
+      "gravity_radius": 60330000,
+      "polar_moment": 0.2181,
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "j2": "cassini",
+        "j4": "cassini",
+        "gravity_radius": "cassini",
+        "polar_moment": "militzer"
+      }
+    },
+    "799": {
+      "name": "Uranus",
+      "gm": 5793951256527211.0,
+      "mean_radius": 25362154.53144497,
+      "equatorial_radius": 25559000.0,
+      "pole_ra": [
+        257.311,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        -15.175,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        203.81,
+        -501.1600928,
+        0.0
+      ],
+      "j2": 0.00351068,
+      "j4": -3.417e-05,
+      "gravity_radius": 25559000,
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "j2": "ice",
+        "j4": "ice",
+        "gravity_radius": "ice"
+      }
+    },
+    "899": {
+      "name": "Neptune",
+      "gm": 6835103145462294.0,
+      "mean_radius": 24622189.47512359,
+      "equatorial_radius": 24764000.0,
+      "pole_ra": [
+        299.36,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        43.46,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        249.978,
+        541.1397757,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          357.85,
+          52.316
+        ],
+        [
+          323.92,
+          62606.6
+        ],
+        [
+          220.51,
+          55064.2
+        ],
+        [
+          354.27,
+          46564.5
+        ],
+        [
+          75.31,
+          26109.4
+        ],
+        [
+          35.36,
+          14325.4
+        ],
+        [
+          142.61,
+          2824.6
+        ],
+        [
+          177.85,
+          52.316
+        ],
+        [
+          647.84,
+          125213.2
+        ],
+        [
+          355.7,
+          104.632
+        ],
+        [
+          533.55,
+          156.948
+        ],
+        [
+          711.4,
+          209.264
+        ],
+        [
+          889.25,
+          261.58
+        ],
+        [
+          1067.1,
+          313.896
+        ],
+        [
+          1244.95,
+          366.212
+        ],
+        [
+          1422.8,
+          418.528
+        ],
+        [
+          1600.65,
+          470.844
+        ]
+      ],
+      "nutation_ra": [
+        0.7,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_dec": [
+        -0.51,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_pm": [
+        -0.48,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "j2": 0.00340843,
+      "j4": -3.34e-05,
+      "gravity_radius": 24764000,
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015",
+        "j2": "ice",
+        "j4": "ice",
+        "gravity_radius": "ice"
+      }
+    },
+    "999": {
+      "name": "Pluto",
+      "gm": 869613817760.8748,
+      "mean_radius": 1188299.9999999995,
+      "equatorial_radius": 1188300.0,
+      "pole_ra": [
+        132.993,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        -6.163,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        302.695,
+        56.3625225,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015"
+      }
+    },
+    "301": {
+      "name": "Moon",
+      "gm": 4902800118457.55,
+      "gm_sigma": 1000000.0,
+      "mean_radius": 1737399.9999999993,
+      "equatorial_radius": 1737400.0,
+      "pole_ra": [
+        269.9949,
+        0.0031,
+        0.0
+      ],
+      "pole_dec": [
+        66.5392,
+        0.013,
+        0.0
+      ],
+      "prime_meridian": [
+        38.3213,
+        13.17635815,
+        -1.4e-12
+      ],
+      "nutation_angles": [
+        [
+          125.045,
+          -1935.5364525
+        ],
+        [
+          250.089,
+          -3871.072905
+        ],
+        [
+          260.008,
+          475263.3328725
+        ],
+        [
+          176.625,
+          487269.629985
+        ],
+        [
+          357.529,
+          35999.0509575
+        ],
+        [
+          311.589,
+          964468.49931
+        ],
+        [
+          134.963,
+          477198.869325
+        ],
+        [
+          276.617,
+          12006.300765
+        ],
+        [
+          34.226,
+          63863.5132425
+        ],
+        [
+          15.134,
+          -5806.6093575
+        ],
+        [
+          119.743,
+          131.84064
+        ],
+        [
+          239.961,
+          6003.1503825
+        ],
+        [
+          25.053,
+          473327.79642
+        ]
+      ],
+      "nutation_ra": [
+        -3.8787,
+        -0.1204,
+        0.07,
+        -0.0172,
+        0.0,
+        0.0072,
+        0.0,
+        0.0,
+        0.0,
+        -0.0052,
+        0.0,
+        0.0,
+        0.0043
+      ],
+      "nutation_dec": [
+        1.5419,
+        0.0239,
+        -0.0278,
+        0.0068,
+        0.0,
+        -0.0029,
+        0.0009,
+        0.0,
+        0.0,
+        0.0008,
+        0.0,
+        0.0,
+        -0.0009
+      ],
+      "nutation_pm": [
+        3.561,
+        0.1208,
+        -0.0642,
+        0.0158,
+        0.0252,
+        -0.0066,
+        -0.0047,
+        -0.0046,
+        0.0028,
+        0.0052,
+        0.004,
+        0.0019,
+        -0.0044
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015",
+        "j2": "grail",
+        "j4": "grail",
+        "gravity_radius": "grail",
+        "polar_moment": "de430_moon",
+        "moment_radius": "de430_moon"
+      },
+      "gravity_radius": 1738000.0,
+      "j2": 0.00020322356087099962,
+      "j4": -9.70434253277103e-06,
+      "polar_moment": 0.393142,
+      "moment_radius": 1738000
+    },
+    "401": {
+      "name": "Phobos",
+      "gm": 708754.6066894452,
+      "gm_sigma": 600.0,
+      "mean_radius": 11048.327313131487,
+      "equatorial_radius": 13000.0,
+      "pole_ra": [
+        317.67071657,
+        -0.10844326,
+        0.0
+      ],
+      "pole_dec": [
+        52.88627266,
+        -0.06134706,
+        0.0
+      ],
+      "prime_meridian": [
+        35.1877444,
+        1128.84475928,
+        9.536137031212154e-09
+      ],
+      "nutation_angles": [
+        [
+          190.72646643,
+          15917.10818695,
+          0.0
+        ],
+        [
+          21.4689247,
+          31834.27934054,
+          0.0
+        ],
+        [
+          332.86082793,
+          19139.89694742,
+          0.0
+        ],
+        [
+          394.93256437,
+          38280.79631835,
+          0.0
+        ],
+        [
+          189.6327156,
+          41215158.1842005,
+          12.711923222
+        ],
+        [
+          121.46893664,
+          660.22803474,
+          0.0
+        ],
+        [
+          231.05028581,
+          660.9912354,
+          0.0
+        ],
+        [
+          251.37314025,
+          1320.50145245,
+          0.0
+        ],
+        [
+          217.98635955,
+          38279.9612555,
+          0.0
+        ],
+        [
+          196.19729402,
+          19139.83628608,
+          0.0
+        ],
+        [
+          198.991226,
+          19139.4819985,
+          0.0
+        ],
+        [
+          226.292679,
+          38280.8511281,
+          0.0
+        ],
+        [
+          249.663391,
+          57420.7251593,
+          0.0
+        ],
+        [
+          266.18351,
+          76560.636795,
+          0.0
+        ],
+        [
+          79.398797,
+          0.5042615,
+          0.0
+        ],
+        [
+          122.433576,
+          19139.9407476,
+          0.0
+        ],
+        [
+          43.058401,
+          38280.8753272,
+          0.0
+        ],
+        [
+          57.663379,
+          57420.7517205,
+          0.0
+        ],
+        [
+          79.476401,
+          76560.6495004,
+          0.0
+        ],
+        [
+          166.325722,
+          0.5042615,
+          0.0
+        ],
+        [
+          129.071773,
+          19140.0328244,
+          0.0
+        ],
+        [
+          36.352167,
+          38281.0473591,
+          0.0
+        ],
+        [
+          56.668646,
+          57420.929536,
+          0.0
+        ],
+        [
+          67.364003,
+          76560.2552215,
+          0.0
+        ],
+        [
+          104.79268,
+          95700.4387578,
+          0.0
+        ],
+        [
+          95.391654,
+          0.5042615,
+          0.0
+        ]
+      ],
+      "nutation_ra": [
+        -1.78428399,
+        0.02212824,
+        -0.01028251,
+        -0.00475595
+      ],
+      "nutation_dec": [
+        -1.07516537,
+        0.00668626,
+        -0.0064874,
+        0.00281576
+      ],
+      "nutation_pm": [
+        1.42421769,
+        -0.02273783,
+        0.00410711,
+        0.00631964,
+        -1.143
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "402": {
+      "name": "Deimos",
+      "gm": 96155.69648120314,
+      "gm_sigma": 2800.0,
+      "mean_radius": 6203.050874487247,
+      "equatorial_radius": 7800.0,
+      "pole_ra": [
+        316.65705808,
+        -0.10518014,
+        0.0
+      ],
+      "pole_dec": [
+        53.50992033,
+        -0.05979094,
+        0.0
+      ],
+      "prime_meridian": [
+        79.39932954,
+        285.16188899,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          190.72646643,
+          15917.10818695,
+          0.0
+        ],
+        [
+          21.4689247,
+          31834.27934054,
+          0.0
+        ],
+        [
+          332.86082793,
+          19139.89694742,
+          0.0
+        ],
+        [
+          394.93256437,
+          38280.79631835,
+          0.0
+        ],
+        [
+          189.6327156,
+          41215158.1842005,
+          12.711923222
+        ],
+        [
+          121.46893664,
+          660.22803474,
+          0.0
+        ],
+        [
+          231.05028581,
+          660.9912354,
+          0.0
+        ],
+        [
+          251.37314025,
+          1320.50145245,
+          0.0
+        ],
+        [
+          217.98635955,
+          38279.9612555,
+          0.0
+        ],
+        [
+          196.19729402,
+          19139.83628608,
+          0.0
+        ],
+        [
+          198.991226,
+          19139.4819985,
+          0.0
+        ],
+        [
+          226.292679,
+          38280.8511281,
+          0.0
+        ],
+        [
+          249.663391,
+          57420.7251593,
+          0.0
+        ],
+        [
+          266.18351,
+          76560.636795,
+          0.0
+        ],
+        [
+          79.398797,
+          0.5042615,
+          0.0
+        ],
+        [
+          122.433576,
+          19139.9407476,
+          0.0
+        ],
+        [
+          43.058401,
+          38280.8753272,
+          0.0
+        ],
+        [
+          57.663379,
+          57420.7517205,
+          0.0
+        ],
+        [
+          79.476401,
+          76560.6495004,
+          0.0
+        ],
+        [
+          166.325722,
+          0.5042615,
+          0.0
+        ],
+        [
+          129.071773,
+          19140.0328244,
+          0.0
+        ],
+        [
+          36.352167,
+          38281.0473591,
+          0.0
+        ],
+        [
+          56.668646,
+          57420.929536,
+          0.0
+        ],
+        [
+          67.364003,
+          76560.2552215,
+          0.0
+        ],
+        [
+          104.79268,
+          95700.4387578,
+          0.0
+        ],
+        [
+          95.391654,
+          0.5042615,
+          0.0
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3.09217726,
+        0.22980637,
+        0.06418655,
+        0.02533537,
+        0.00778695
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.83936004,
+        0.1432532,
+        0.01911409,
+        -0.0148259,
+        0.0019243
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -2.73954829,
+        -0.39968606,
+        -0.06563259,
+        -0.0291294,
+        0.0169916
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "501": {
+      "name": "Io",
+      "gm": 5959915466180.539,
+      "gm_sigma": 1350000.0,
+      "mean_radius": 1821490.8175629496,
+      "equatorial_radius": 1829400.0,
+      "pole_ra": [
+        268.05,
+        -0.009,
+        0.0
+      ],
+      "pole_dec": [
+        64.5,
+        0.003,
+        0.0
+      ],
+      "prime_meridian": [
+        200.39,
+        203.4889538,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          73.32,
+          91472.9
+        ],
+        [
+          24.62,
+          45137.2
+        ],
+        [
+          283.9,
+          4850.7
+        ],
+        [
+          355.8,
+          1191.3
+        ],
+        [
+          119.9,
+          262.1
+        ],
+        [
+          229.8,
+          64.3
+        ],
+        [
+          352.25,
+          2382.6
+        ],
+        [
+          113.35,
+          6070.0
+        ],
+        [
+          146.64,
+          182945.8
+        ],
+        [
+          49.24,
+          90274.4
+        ],
+        [
+          99.360714,
+          4850.4046
+        ],
+        [
+          175.895369,
+          1191.9605
+        ],
+        [
+          300.323162,
+          262.5475
+        ],
+        [
+          114.012305,
+          6070.2476
+        ],
+        [
+          49.511251,
+          64.3
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.094,
+        0.024
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.04,
+        0.011
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        -0.085,
+        -0.022
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "502": {
+      "name": "Europa",
+      "gm": 3202712099607.295,
+      "gm_sigma": 1810000.0,
+      "mean_radius": 1560799.4470247512,
+      "equatorial_radius": 1562600.0,
+      "pole_ra": [
+        268.08,
+        -0.009,
+        0.0
+      ],
+      "pole_dec": [
+        64.51,
+        0.003,
+        0.0
+      ],
+      "prime_meridian": [
+        36.022,
+        101.3747235,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          73.32,
+          91472.9
+        ],
+        [
+          24.62,
+          45137.2
+        ],
+        [
+          283.9,
+          4850.7
+        ],
+        [
+          355.8,
+          1191.3
+        ],
+        [
+          119.9,
+          262.1
+        ],
+        [
+          229.8,
+          64.3
+        ],
+        [
+          352.25,
+          2382.6
+        ],
+        [
+          113.35,
+          6070.0
+        ],
+        [
+          146.64,
+          182945.8
+        ],
+        [
+          49.24,
+          90274.4
+        ],
+        [
+          99.360714,
+          4850.4046
+        ],
+        [
+          175.895369,
+          1191.9605
+        ],
+        [
+          300.323162,
+          262.5475
+        ],
+        [
+          114.012305,
+          6070.2476
+        ],
+        [
+          49.511251,
+          64.3
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        1.086,
+        0.06,
+        0.015,
+        0.009
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.468,
+        0.026,
+        0.007,
+        0.002
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        -0.98,
+        -0.054,
+        -0.014,
+        -0.008
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "503": {
+      "name": "Ganymede",
+      "gm": 9887832752719.639,
+      "gm_sigma": 2470000.0,
+      "mean_radius": 2631199.999999999,
+      "equatorial_radius": 2631200.0,
+      "pole_ra": [
+        268.2,
+        -0.009,
+        0.0
+      ],
+      "pole_dec": [
+        64.57,
+        0.003,
+        0.0
+      ],
+      "prime_meridian": [
+        44.064,
+        50.3176081,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          73.32,
+          91472.9
+        ],
+        [
+          24.62,
+          45137.2
+        ],
+        [
+          283.9,
+          4850.7
+        ],
+        [
+          355.8,
+          1191.3
+        ],
+        [
+          119.9,
+          262.1
+        ],
+        [
+          229.8,
+          64.3
+        ],
+        [
+          352.25,
+          2382.6
+        ],
+        [
+          113.35,
+          6070.0
+        ],
+        [
+          146.64,
+          182945.8
+        ],
+        [
+          49.24,
+          90274.4
+        ],
+        [
+          99.360714,
+          4850.4046
+        ],
+        [
+          175.895369,
+          1191.9605
+        ],
+        [
+          300.323162,
+          262.5475
+        ],
+        [
+          114.012305,
+          6070.2476
+        ],
+        [
+          49.511251,
+          64.3
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        -0.037,
+        0.431,
+        0.091
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        -0.016,
+        0.186,
+        0.039
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.033,
+        -0.389,
+        -0.082
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "504": {
+      "name": "Callisto",
+      "gm": 7179283402579.837,
+      "gm_sigma": 3240000.0,
+      "mean_radius": 2410299.999999999,
+      "equatorial_radius": 2410300.0,
+      "pole_ra": [
+        268.72,
+        -0.009,
+        0.0
+      ],
+      "pole_dec": [
+        64.83,
+        0.003,
+        0.0
+      ],
+      "prime_meridian": [
+        259.51,
+        21.5710715,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          73.32,
+          91472.9
+        ],
+        [
+          24.62,
+          45137.2
+        ],
+        [
+          283.9,
+          4850.7
+        ],
+        [
+          355.8,
+          1191.3
+        ],
+        [
+          119.9,
+          262.1
+        ],
+        [
+          229.8,
+          64.3
+        ],
+        [
+          352.25,
+          2382.6
+        ],
+        [
+          113.35,
+          6070.0
+        ],
+        [
+          146.64,
+          182945.8
+        ],
+        [
+          49.24,
+          90274.4
+        ],
+        [
+          99.360714,
+          4850.4046
+        ],
+        [
+          175.895369,
+          1191.9605
+        ],
+        [
+          300.323162,
+          262.5475
+        ],
+        [
+          114.012305,
+          6070.2476
+        ],
+        [
+          49.511251,
+          64.3
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.068,
+        0.59,
+        0.0,
+        0.01
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.029,
+        0.254,
+        0.0,
+        -0.004
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.061,
+        -0.533,
+        0.0,
+        -0.009
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "505": {
+      "name": "Amalthea",
+      "gm": 164563453.4798259,
+      "gm_sigma": 8670000.0,
+      "mean_radius": 83586.78392762462,
+      "equatorial_radius": 125000.0,
+      "pole_ra": [
+        268.05,
+        -0.009,
+        0.0
+      ],
+      "pole_dec": [
+        64.49,
+        0.003,
+        0.0
+      ],
+      "prime_meridian": [
+        231.67,
+        722.631456,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          73.32,
+          91472.9
+        ],
+        [
+          24.62,
+          45137.2
+        ],
+        [
+          283.9,
+          4850.7
+        ],
+        [
+          355.8,
+          1191.3
+        ],
+        [
+          119.9,
+          262.1
+        ],
+        [
+          229.8,
+          64.3
+        ],
+        [
+          352.25,
+          2382.6
+        ],
+        [
+          113.35,
+          6070.0
+        ],
+        [
+          146.64,
+          182945.8
+        ],
+        [
+          49.24,
+          90274.4
+        ],
+        [
+          99.360714,
+          4850.4046
+        ],
+        [
+          175.895369,
+          1191.9605
+        ],
+        [
+          300.323162,
+          262.5475
+        ],
+        [
+          114.012305,
+          6070.2476
+        ],
+        [
+          49.511251,
+          64.3
+        ]
+      ],
+      "nutation_ra": [
+        -0.84,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.01,
+        0.0
+      ],
+      "nutation_dec": [
+        -0.36,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_pm": [
+        0.76,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.01,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "601": {
+      "name": "Mimas",
+      "gm": 2503488768.152587,
+      "gm_sigma": 140000.0,
+      "mean_radius": 198239.83755148872,
+      "equatorial_radius": 207800.0,
+      "pole_ra": [
+        40.66,
+        -0.036,
+        0.0
+      ],
+      "pole_dec": [
+        83.52,
+        -0.004,
+        0.0
+      ],
+      "prime_meridian": [
+        333.46,
+        381.994555,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          353.32,
+          75706.7
+        ],
+        [
+          28.72,
+          75706.7
+        ],
+        [
+          177.4,
+          -36505.5
+        ],
+        [
+          300.0,
+          -7225.9
+        ],
+        [
+          316.45,
+          506.2
+        ],
+        [
+          345.2,
+          -1016.3
+        ],
+        [
+          706.64,
+          151413.4
+        ],
+        [
+          57.44,
+          151413.4
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        13.56,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        -1.53,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        -13.48,
+        0.0,
+        -44.85,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "602": {
+      "name": "Enceladus",
+      "gm": 7210366688.598896,
+      "gm_sigma": 90000.0,
+      "mean_radius": 252076.80267996926,
+      "equatorial_radius": 256600.00000000003,
+      "pole_ra": [
+        40.66,
+        -0.036,
+        0.0
+      ],
+      "pole_dec": [
+        83.52,
+        -0.004,
+        0.0
+      ],
+      "prime_meridian": [
+        6.32,
+        262.7318996,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015"
+      }
+    },
+    "603": {
+      "name": "Tethys",
+      "gm": 41213528854.89587,
+      "gm_sigma": 310000.0,
+      "mean_radius": 530973.700422152,
+      "equatorial_radius": 538400.0,
+      "pole_ra": [
+        40.66,
+        -0.036,
+        0.0
+      ],
+      "pole_dec": [
+        83.52,
+        -0.004,
+        0.0
+      ],
+      "prime_meridian": [
+        8.95,
+        190.6979085,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          353.32,
+          75706.7
+        ],
+        [
+          28.72,
+          75706.7
+        ],
+        [
+          177.4,
+          -36505.5
+        ],
+        [
+          300.0,
+          -7225.9
+        ],
+        [
+          316.45,
+          506.2
+        ],
+        [
+          345.2,
+          -1016.3
+        ],
+        [
+          706.64,
+          151413.4
+        ],
+        [
+          57.44,
+          151413.4
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        9.66,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        -1.09,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        -9.6,
+        2.23,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "604": {
+      "name": "Dione",
+      "gm": 73116071724.82066,
+      "gm_sigma": 50000.0,
+      "mean_radius": 561431.1825935977,
+      "equatorial_radius": 563400.0,
+      "pole_ra": [
+        40.66,
+        -0.036,
+        0.0
+      ],
+      "pole_dec": [
+        83.52,
+        -0.004,
+        0.0
+      ],
+      "prime_meridian": [
+        357.6,
+        131.5349316,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015"
+      }
+    },
+    "605": {
+      "name": "Rhea",
+      "gm": 153941751914.65628,
+      "gm_sigma": 410000.0,
+      "mean_radius": 763499.2101561091,
+      "equatorial_radius": 765000.0,
+      "pole_ra": [
+        40.38,
+        -0.036,
+        0.0
+      ],
+      "pole_dec": [
+        83.55,
+        -0.004,
+        0.0
+      ],
+      "prime_meridian": [
+        235.16,
+        79.6900478,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          353.32,
+          75706.7
+        ],
+        [
+          28.72,
+          75706.7
+        ],
+        [
+          177.4,
+          -36505.5
+        ],
+        [
+          300.0,
+          -7225.9
+        ],
+        [
+          316.45,
+          506.2
+        ],
+        [
+          345.2,
+          -1016.3
+        ],
+        [
+          706.64,
+          151413.4
+        ],
+        [
+          57.44,
+          151413.4
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3.1,
+        0.0,
+        0.0
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.35,
+        0.0,
+        0.0
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -3.08,
+        0.0,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "606": {
+      "name": "Titan",
+      "gm": 8978137095521.047,
+      "gm_sigma": 250000.0,
+      "mean_radius": 2574799.984995713,
+      "equatorial_radius": 2575150.0,
+      "pole_ra": [
+        39.4827,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        83.4279,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        186.5855,
+        22.5769768,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          353.32,
+          75706.7
+        ],
+        [
+          28.72,
+          75706.7
+        ],
+        [
+          177.4,
+          -36505.5
+        ],
+        [
+          300.0,
+          -7225.9
+        ],
+        [
+          316.45,
+          506.2
+        ],
+        [
+          345.2,
+          -1016.3
+        ],
+        [
+          706.64,
+          151413.4
+        ],
+        [
+          57.44,
+          151413.4
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "607": {
+      "name": "Hyperion",
+      "gm": 370491374.79322654,
+      "gm_sigma": 50000.0,
+      "mean_radius": 134993.2124616678,
+      "equatorial_radius": 180100.0,
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015"
+      }
+    },
+    "608": {
+      "name": "Iapetus",
+      "gm": 120515106013.76419,
+      "gm_sigma": 2420000.0,
+      "mean_radius": 734327.4404996202,
+      "equatorial_radius": 745700.0,
+      "pole_ra": [
+        318.16,
+        -3.949,
+        0.0
+      ],
+      "pole_dec": [
+        75.03,
+        -1.143,
+        0.0
+      ],
+      "prime_meridian": [
+        355.2,
+        4.5379572,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015"
+      }
+    },
+    "609": {
+      "name": "Phoebe",
+      "gm": 554786005.2791678,
+      "gm_sigma": 1080000.0,
+      "mean_radius": 106511.93618192611,
+      "equatorial_radius": 109400.0,
+      "pole_ra": [
+        356.9,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        77.8,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        178.58,
+        931.639,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015"
+      }
+    },
+    "701": {
+      "name": "Ariel",
+      "gm": 83463444317.70477,
+      "gm_sigma": 1400000000.0,
+      "mean_radius": 578897.9066892538,
+      "equatorial_radius": 581100.0,
+      "pole_ra": [
+        257.43,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        -15.1,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        156.22,
+        -142.8356681,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          115.75,
+          54991.87
+        ],
+        [
+          141.69,
+          41887.66
+        ],
+        [
+          135.03,
+          29927.35
+        ],
+        [
+          61.77,
+          25733.59
+        ],
+        [
+          249.32,
+          24471.46
+        ],
+        [
+          43.86,
+          22278.41
+        ],
+        [
+          77.66,
+          20289.42
+        ],
+        [
+          157.36,
+          16652.76
+        ],
+        [
+          101.81,
+          12872.63
+        ],
+        [
+          138.64,
+          8061.81
+        ],
+        [
+          102.23,
+          -2024.22
+        ],
+        [
+          316.41,
+          2863.96
+        ],
+        [
+          304.01,
+          -51.94
+        ],
+        [
+          308.71,
+          -93.17
+        ],
+        [
+          340.82,
+          -75.32
+        ],
+        [
+          259.14,
+          -504.81
+        ],
+        [
+          204.46,
+          -4048.44
+        ],
+        [
+          632.82,
+          5727.92
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.29
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.28
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.05,
+        0.08
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "702": {
+      "name": "Umbriel",
+      "gm": 85093380944.89388,
+      "gm_sigma": 1900000000.0,
+      "mean_radius": 584699.9999999998,
+      "equatorial_radius": 584700.0,
+      "pole_ra": [
+        257.43,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        -15.1,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        108.05,
+        -86.8688923,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          115.75,
+          54991.87
+        ],
+        [
+          141.69,
+          41887.66
+        ],
+        [
+          135.03,
+          29927.35
+        ],
+        [
+          61.77,
+          25733.59
+        ],
+        [
+          249.32,
+          24471.46
+        ],
+        [
+          43.86,
+          22278.41
+        ],
+        [
+          77.66,
+          20289.42
+        ],
+        [
+          157.36,
+          16652.76
+        ],
+        [
+          101.81,
+          12872.63
+        ],
+        [
+          138.64,
+          8061.81
+        ],
+        [
+          102.23,
+          -2024.22
+        ],
+        [
+          316.41,
+          2863.96
+        ],
+        [
+          304.01,
+          -51.94
+        ],
+        [
+          308.71,
+          -93.17
+        ],
+        [
+          340.82,
+          -75.32
+        ],
+        [
+          259.14,
+          -504.81
+        ],
+        [
+          204.46,
+          -4048.44
+        ],
+        [
+          632.82,
+          5727.92
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.21
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.09,
+        0.0,
+        0.06
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "703": {
+      "name": "Titania",
+      "gm": 226943700374.12482,
+      "gm_sigma": 4099999999.9999995,
+      "mean_radius": 788899.9999999997,
+      "equatorial_radius": 788900.0,
+      "pole_ra": [
+        257.43,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        -15.1,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        77.74,
+        -41.3514316,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          115.75,
+          54991.87
+        ],
+        [
+          141.69,
+          41887.66
+        ],
+        [
+          135.03,
+          29927.35
+        ],
+        [
+          61.77,
+          25733.59
+        ],
+        [
+          249.32,
+          24471.46
+        ],
+        [
+          43.86,
+          22278.41
+        ],
+        [
+          77.66,
+          20289.42
+        ],
+        [
+          157.36,
+          16652.76
+        ],
+        [
+          101.81,
+          12872.63
+        ],
+        [
+          138.64,
+          8061.81
+        ],
+        [
+          102.23,
+          -2024.22
+        ],
+        [
+          316.41,
+          2863.96
+        ],
+        [
+          304.01,
+          -51.94
+        ],
+        [
+          308.71,
+          -93.17
+        ],
+        [
+          340.82,
+          -75.32
+        ],
+        [
+          259.14,
+          -504.81
+        ],
+        [
+          204.46,
+          -4048.44
+        ],
+        [
+          632.82,
+          5727.92
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.29
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.28
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.08
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "704": {
+      "name": "Oberon",
+      "gm": 205323430253.5623,
+      "gm_sigma": 5800000000.0,
+      "mean_radius": 761399.9999999998,
+      "equatorial_radius": 761400.0,
+      "pole_ra": [
+        257.43,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        -15.1,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        6.77,
+        -26.7394932,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          115.75,
+          54991.87
+        ],
+        [
+          141.69,
+          41887.66
+        ],
+        [
+          135.03,
+          29927.35
+        ],
+        [
+          61.77,
+          25733.59
+        ],
+        [
+          249.32,
+          24471.46
+        ],
+        [
+          43.86,
+          22278.41
+        ],
+        [
+          77.66,
+          20289.42
+        ],
+        [
+          157.36,
+          16652.76
+        ],
+        [
+          101.81,
+          12872.63
+        ],
+        [
+          138.64,
+          8061.81
+        ],
+        [
+          102.23,
+          -2024.22
+        ],
+        [
+          316.41,
+          2863.96
+        ],
+        [
+          304.01,
+          -51.94
+        ],
+        [
+          308.71,
+          -93.17
+        ],
+        [
+          340.82,
+          -75.32
+        ],
+        [
+          259.14,
+          -504.81
+        ],
+        [
+          204.46,
+          -4048.44
+        ],
+        [
+          632.82,
+          5727.92
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.16
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.16
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.04
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "705": {
+      "name": "Miranda",
+      "gm": 4319516899.2321,
+      "gm_sigma": 200000000.0,
+      "mean_radius": 235810.75794484332,
+      "equatorial_radius": 240400.0,
+      "pole_ra": [
+        257.43,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        -15.08,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        30.7,
+        -254.6906892,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          115.75,
+          54991.87
+        ],
+        [
+          141.69,
+          41887.66
+        ],
+        [
+          135.03,
+          29927.35
+        ],
+        [
+          61.77,
+          25733.59
+        ],
+        [
+          249.32,
+          24471.46
+        ],
+        [
+          43.86,
+          22278.41
+        ],
+        [
+          77.66,
+          20289.42
+        ],
+        [
+          157.36,
+          16652.76
+        ],
+        [
+          101.81,
+          12872.63
+        ],
+        [
+          138.64,
+          8061.81
+        ],
+        [
+          102.23,
+          -2024.22
+        ],
+        [
+          316.41,
+          2863.96
+        ],
+        [
+          304.01,
+          -51.94
+        ],
+        [
+          308.71,
+          -93.17
+        ],
+        [
+          340.82,
+          -75.32
+        ],
+        [
+          259.14,
+          -504.81
+        ],
+        [
+          204.46,
+          -4048.44
+        ],
+        [
+          632.82,
+          5727.92
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        4.41,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.04,
+        0.0
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        4.25,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.02,
+        0.0
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.15,
+        -1.27,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -0.09,
+        0.15
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "801": {
+      "name": "Triton",
+      "gm": 1428495462910.464,
+      "gm_sigma": 616030000.0,
+      "mean_radius": 1352599.9999999995,
+      "equatorial_radius": 1352600.0,
+      "pole_ra": [
+        299.36,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        41.17,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        296.53,
+        -61.2572637,
+        0.0
+      ],
+      "nutation_angles": [
+        [
+          357.85,
+          52.316
+        ],
+        [
+          323.92,
+          62606.6
+        ],
+        [
+          220.51,
+          55064.2
+        ],
+        [
+          354.27,
+          46564.5
+        ],
+        [
+          75.31,
+          26109.4
+        ],
+        [
+          35.36,
+          14325.4
+        ],
+        [
+          142.61,
+          2824.6
+        ],
+        [
+          177.85,
+          52.316
+        ],
+        [
+          647.84,
+          125213.2
+        ],
+        [
+          355.7,
+          104.632
+        ],
+        [
+          533.55,
+          156.948
+        ],
+        [
+          711.4,
+          209.264
+        ],
+        [
+          889.25,
+          261.58
+        ],
+        [
+          1067.1,
+          313.896
+        ],
+        [
+          1244.95,
+          366.212
+        ],
+        [
+          1422.8,
+          418.528
+        ],
+        [
+          1600.65,
+          470.844
+        ]
+      ],
+      "nutation_ra": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -32.35,
+        0.0,
+        -6.28,
+        -2.08,
+        -0.74,
+        -0.28,
+        -0.11,
+        -0.07,
+        -0.02,
+        -0.01
+      ],
+      "nutation_dec": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        22.55,
+        0.0,
+        2.1,
+        0.55,
+        0.16,
+        0.05,
+        0.02,
+        0.01,
+        0.0,
+        0.0
+      ],
+      "nutation_pm": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        22.25,
+        0.0,
+        6.73,
+        2.05,
+        0.74,
+        0.28,
+        0.11,
+        0.05,
+        0.02,
+        0.01
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015",
+        "nutation_angles": "iau2015",
+        "nutation_ra": "iau2015",
+        "nutation_dec": "iau2015",
+        "nutation_pm": "iau2015"
+      }
+    },
+    "802": {
+      "name": "Nereid",
+      "gm_sigma": 0.0,
+      "mean_radius": 169999.99999999994,
+      "equatorial_radius": 170000.0,
+      "sources": {
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015"
+      }
+    },
+    "901": {
+      "name": "Charon",
+      "gm": 105879988860.18811,
+      "gm_sigma": 300000000.0,
+      "mean_radius": 605999.9999999998,
+      "equatorial_radius": 606000.0,
+      "pole_ra": [
+        132.993,
+        0.0,
+        0.0
+      ],
+      "pole_dec": [
+        -6.163,
+        0.0,
+        0.0
+      ],
+      "prime_meridian": [
+        122.695,
+        56.3625225,
+        0.0
+      ],
+      "sources": {
+        "gm": "de440",
+        "gm_sigma": "satellites",
+        "mean_radius": "iau2015",
+        "equatorial_radius": "iau2015",
+        "pole_ra": "iau2015",
+        "pole_dec": "iau2015",
+        "prime_meridian": "iau2015"
+      }
+    },
+    "1": {
+      "name": "Mercury system barycenter",
+      "primary_id": "199",
+      "gm": 22031868551400.004,
+      "sources": {
+        "gm": "de440",
+        "primary_id": "de440"
+      }
+    },
+    "2": {
+      "name": "Venus system barycenter",
+      "primary_id": "299",
+      "gm": 324858592000000.0,
+      "sources": {
+        "gm": "de440",
+        "primary_id": "de440"
+      }
+    },
+    "3": {
+      "name": "Earth system barycenter",
+      "primary_id": "399",
+      "gm": 403503235625480.2,
+      "sources": {
+        "gm": "de440",
+        "primary_id": "de440"
+      }
+    },
+    "4": {
+      "name": "Mars system barycenter",
+      "primary_id": "499",
+      "gm": 42828375815756.1,
+      "sources": {
+        "gm": "de440",
+        "primary_id": "de440"
+      }
+    },
+    "5": {
+      "name": "Jupiter system barycenter",
+      "primary_id": "599",
+      "gm": 1.2671276409999998e+17,
+      "sources": {
+        "gm": "de440",
+        "primary_id": "de440"
+      }
+    },
+    "6": {
+      "name": "Saturn system barycenter",
+      "primary_id": "699",
+      "gm": 3.79405848418e+16,
+      "sources": {
+        "gm": "de440",
+        "primary_id": "de440"
+      }
+    },
+    "7": {
+      "name": "Uranus system barycenter",
+      "primary_id": "799",
+      "gm": 5794556399999999.0,
+      "sources": {
+        "gm": "de440",
+        "primary_id": "de440"
+      }
+    },
+    "8": {
+      "name": "Neptune system barycenter",
+      "primary_id": "899",
+      "gm": 6836527100580399.0,
+      "sources": {
+        "gm": "de440",
+        "primary_id": "de440"
+      }
+    },
+    "9": {
+      "name": "Pluto system barycenter",
+      "primary_id": "999",
+      "gm": 975500000000.0,
+      "sources": {
+        "gm": "de440",
+        "primary_id": "de440"
+      }
+    },
+    "2000001": {
+      "name": "Ceres",
+      "designation": "1",
+      "sources": {
+        "mean_radius": "ceres_mean_radius",
+        "gm": "ceres_gm",
+        "gm_sigma": "ceres_gm",
+        "rotation_period": "ceres_rotation_period",
+        "pole_ra": "ceres_pole",
+        "pole_dec": "ceres_pole",
+        "j2": "ceres18d",
+        "j4": "ceres18d",
+        "gravity_radius": "ceres18d",
+        "polar_moment": "park_ceres",
+        "moment_radius": "park_ceres"
+      },
+      "mean_radius": 469700.0,
+      "gm": 62628400000.0,
+      "gm_sigma": 900000.0,
+      "rotation_period": 32667.012000000002,
+      "pole_ra": [
+        291.421
+      ],
+      "pole_dec": [
+        66.758
+      ],
+      "gravity_radius": 470000.0,
+      "j2": 0.02649973652469408,
+      "j4": -0.0017189160181887001,
+      "polar_moment": 0.39,
+      "moment_radius": 470000
+    },
+    "2000002": {
+      "name": "Pallas",
+      "designation": "2",
+      "sources": {
+        "mean_radius": "pallas_mean_radius",
+        "gm": "pallas_gm",
+        "gm_sigma": "pallas_gm",
+        "rotation_period": "pallas_rotation_period",
+        "pole_ra": "pallas_pole",
+        "pole_dec": "pallas_pole"
+      },
+      "mean_radius": 256500.0,
+      "gm": 13630000000.0,
+      "gm_sigma": 180000000.0,
+      "rotation_period": 28127.59704,
+      "pole_ra": [
+        33.0
+      ],
+      "pole_dec": [
+        -3.0
+      ]
+    },
+    "2000004": {
+      "name": "Vesta",
+      "designation": "4",
+      "sources": {
+        "mean_radius": "vesta_mean_radius",
+        "gm": "vesta_gm",
+        "gm_sigma": "vesta_gm",
+        "rotation_period": "vesta_rotation_period",
+        "pole_ra": "vesta_pole",
+        "pole_dec": "vesta_pole",
+        "j2": "vesta20h",
+        "j4": "vesta20h",
+        "gravity_radius": "vesta20h"
+      },
+      "mean_radius": 261385.0,
+      "gm": 17288284400.0,
+      "gm_sigma": 3000.0,
+      "rotation_period": 19231.65947592,
+      "pole_ra": [
+        309.0611
+      ],
+      "pole_dec": [
+        42.232386
+      ],
+      "gravity_radius": 265000.0,
+      "j2": 0.07106089195444192,
+      "j4": -0.009796799698008
+    },
+    "2000010": {
+      "name": "Hygiea",
+      "designation": "10",
+      "sources": {
+        "mean_radius": "hygiea_vernazza",
+        "gm": "hygiea_vernazza",
+        "rotation_period": "hygiea_rotation_period",
+        "gm_sigma": "hygiea_vernazza"
+      },
+      "mean_radius": 217000,
+      "gm": 5553017599.999999,
+      "rotation_period": 49780.799999999996,
+      "gm_sigma": 533943999.99999994
+    },
+    "2136199": {
+      "name": "Eris",
+      "designation": "136199",
+      "sources": {
+        "rotation_period": "eris_rotation_period",
+        "gm": "eris_binary",
+        "mean_radius": "eris_binary",
+        "gm_sigma": "eris_binary"
+      },
+      "rotation_period": 93240.0,
+      "gm": 1098990237999.9999,
+      "mean_radius": 1163000,
+      "gm_is_system": true,
+      "gm_sigma": 5673154999.999999
+    },
+    "2136108": {
+      "name": "Haumea",
+      "designation": "136108",
+      "sources": {
+        "rotation_period": "haumea_rotation_period",
+        "gm": "haumea_binary",
+        "mean_radius": "haumea_binary",
+        "gm_sigma": "haumea_binary"
+      },
+      "rotation_period": 14095.44,
+      "gm": 267372457999.99997,
+      "mean_radius": 798000,
+      "gm_is_system": true,
+      "gm_sigma": 2669719999.9999995
+    },
+    "2136472": {
+      "name": "Makemake",
+      "designation": "136472",
+      "sources": {
+        "rotation_period": "makemake_rotation_period",
+        "mean_radius": "planets"
+      },
+      "rotation_period": 82175.76,
+      "mean_radius": 715000
+    },
+    "2225088": {
+      "name": "Gonggong",
+      "designation": "225088",
+      "sources": {
+        "rotation_period": "gonggong_rotation_period",
+        "gm": "gonggong_binary",
+        "mean_radius": "gonggong_binary",
+        "gm_sigma": "gonggong_binary"
+      },
+      "rotation_period": 80640.0,
+      "gm": 116800249999.99998,
+      "mean_radius": 615000,
+      "gm_is_system": true,
+      "gm_sigma": 4672010000.0
+    },
+    "2050000": {
+      "name": "Quaoar",
+      "designation": "50000",
+      "sources": {
+        "rotation_period": "quaoar_rotation_period",
+        "gm": "quaoar_binary",
+        "mean_radius": "quaoar_binary"
+      },
+      "rotation_period": 31824.0,
+      "gm": 80759030000.0,
+      "mean_radius": 555000,
+      "gm_is_system": true
+    },
+    "2090377": {
+      "name": "Sedna",
+      "designation": "90377",
+      "sources": {
+        "rotation_period": "sedna_rotation_period",
+        "mean_radius": "sedna_radius"
+      },
+      "rotation_period": 36982.799999999996,
+      "mean_radius": 497500
+    },
+    "2090482": {
+      "name": "Orcus",
+      "designation": "90482",
+      "sources": {
+        "rotation_period": "orcus_rotation_period",
+        "gm": "orcus_binary",
+        "mean_radius": "orcus_binary",
+        "gm_sigma": "orcus_binary"
+      },
+      "rotation_period": 47476.8,
+      "gm": 42181575999.99999,
+      "mean_radius": 455000,
+      "gm_is_system": true,
+      "gm_sigma": 66742999.99999999
+    }
+  }
+}

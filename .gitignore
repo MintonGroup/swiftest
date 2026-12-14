@@ -26,6 +26,7 @@
 !setup.py
 !swiftest/
 !swiftest/*.py
+!swiftest/solar_system_properties.json
 !swiftest/core.pyx
 !swiftest/core.h
 !swiftest/CMakeLists.txt
