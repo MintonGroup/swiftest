@@ -1,0 +1,121 @@
+"""Verify secular spin torques against fixed-orbit solutions."""
+
+import numpy as np
+import pytest
+from scipy.integrate import solve_ivp
+
+import swiftest
+
+IP = [0.2, 0.3, 0.4]
+OMEGA = 2 * np.pi / 21600
+RADIUS = 1000
+DENSITY = 2500
+TILT = np.deg2rad(60)
+AXIAL_RATE = 7e-20
+TILT_RATE = -1e-18
+
+
+def _setup(simdir, integrator="rmvs", **kwargs):
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator=integrator,
+        DU="AU",
+        TU="y",
+        MU="Msun",
+        tstop=10.0,
+        dt=0.025,
+        istep_out=100,
+        dump_cadence=1,
+        general_relativity=False,
+        verbose=False,
+        **kwargs,
+    )
+    sim.add_solar_system_body(name=["Sun"])
+    sim.add_body(
+        name="Test asteroid",
+        mass=4 * np.pi / 3 * RADIUS**3 * DENSITY / sim.MU2KG,
+        radius=RADIUS / sim.DU2M,
+        a=2.5,
+        e=0.2,
+        inc=0,
+        capom=0,
+        omega=0,
+        capm=0,
+        Ip=IP,
+        rot=np.degrees(OMEGA * sim.TU2S) * np.array([np.sin(TILT), 0, np.cos(TILT)]),
+    )
+    return sim
+
+
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba"])
+def test_secular_precession(tmp_path, integrator):
+    sim = _setup(tmp_path, integrator=integrator, spin_precession=True)
+    sim.run()
+    data = sim.to_xarray("data").sel(name="Test asteroid")
+    spin = np.deg2rad(data.rot.values)
+    shape = (IP[2] - np.mean(IP[:2])) / IP[2]
+    mu = float(sim.init_cond.Gmass.isel(name=0).item())
+    alpha = 1.5 * mu * shape / (2.5**3 * (1 - 0.2**2) ** 1.5 * OMEGA * sim.TU2S)
+    phase = -alpha * np.cos(TILT) * data.time.values
+    expected = (
+        OMEGA
+        * sim.TU2S
+        * np.column_stack([np.sin(TILT) * np.cos(phase), np.sin(TILT) * np.sin(phase), np.full_like(phase, np.cos(TILT))])
+    )
+    np.testing.assert_allclose(spin, expected, rtol=1e-9, atol=1e-8)
+
+
+def test_yorp_precession_and_restart(tmp_path):
+    # Near 60 degrees the two neighboring Hermite polynomials share the tabulated value and slope.
+    table = tmp_path / "yorp.in"
+    table.write_text(
+        f'1\n"Test asteroid" 0.33 5\n'
+        f"0 {AXIAL_RATE} 0\n30 {AXIAL_RATE} {TILT_RATE}\n60 {AXIAL_RATE} {TILT_RATE}\n"
+        f"90 {AXIAL_RATE} {TILT_RATE}\n180 {AXIAL_RATE} 0\n"
+    )
+    sim = _setup(tmp_path, spin_precession=True, yorp=True, yorp_file=table.name)
+    sim.run()
+    data = sim.to_xarray("data").sel(name="Test asteroid")
+    time = data.time.values * float(sim.TU2S)
+    shape = (IP[2] - np.mean(IP[:2])) / IP[2]
+    mu = float(sim.init_cond.Gmass.isel(name=0).item()) / float(sim.TU2S) ** 2
+    coefficient = 1.5 * mu * shape / (2.5**3 * (1 - 0.2**2) ** 1.5)
+
+    def rhs(_, state):
+        omega, tilt, _ = state
+        return [0.33 * AXIAL_RATE, 0.33 * TILT_RATE / omega, -coefficient * np.cos(tilt) / omega]
+
+    omega, tilt, phase = solve_ivp(rhs, (0, time[-1]), [OMEGA, TILT, 0], t_eval=time, rtol=1e-12, atol=1e-14).y
+    expected = omega[:, None] * np.column_stack([np.sin(tilt) * np.cos(phase), np.sin(tilt) * np.sin(phase), np.cos(tilt)])
+    spin = np.deg2rad(data.rot.values) / float(sim.TU2S)
+    np.testing.assert_allclose(spin, expected, rtol=1e-9, atol=3e-15)
+
+    # The angular impulse ledger must include both contributions to the observed spin change.
+    ledger = sim.ledger
+    delta_L = []
+    for name in ("yorp", "spin_precession"):
+        last = ledger[ledger.name == name].L[-1]
+        delta_L.append([last.x, last.y, last.z])
+    inertia = IP[2] * float(data.mass.values[0]) * (RADIUS / sim.DU2M) ** 2
+    np.testing.assert_allclose(np.sum(delta_L, axis=0) / (inertia * sim.TU2S), spin[-1] - spin[0], rtol=2e-7, atol=1e-16)
+
+    restart = swiftest.Simulation(simdir=tmp_path, read_data=True, param_file=f"param.{200:020d}.in", verbose=False)
+    assert restart.param["YORP"] and restart.param["SPIN_PRECESSION"]
+    assert restart.param["YORP_FILE"] == table.name
+    restart.run()
+    actual = restart.to_xarray("data").sel(name="Test asteroid").rot.values
+    np.testing.assert_allclose(actual, data.rot.values, rtol=1e-12, atol=1e-8)
+
+
+def test_yorp_stall_with_yarkovsky(tmp_path):
+    # A deliberately large negative axial rate crosses zero within the first spin update.
+    table = tmp_path / "yorp.in"
+    table.write_text('1\n"Test asteroid" 1 2\n0 -1e-8 0\n180 -1e-8 0\n')
+    sim = _setup(tmp_path, yorp=True, yorp_file=table.name, spin_precession=True)
+    sim.modify_body(name="Test asteroid", albedo=0.1, emissivity=0.9, gamma=40 * sim.TU2S**2.5 / sim.MU2KG)
+    sim.set_feature(yarkovsky=True)
+    sim.run()
+    data = sim.to_xarray("data").sel(name="Test asteroid")
+    np.testing.assert_array_equal(data.rot.values[1:], 0.0)
+    assert np.isfinite(data.rh.values).all()
+    assert np.isfinite(data.vh.values).all()

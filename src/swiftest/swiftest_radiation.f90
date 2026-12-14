@@ -13,7 +13,6 @@
 !!  - PR drag + Radiation Pressure
 !!  - Yarkovsky effect
 !!  - Planetary Yarkovsky + Yarkovsky-Schach effects
-!!  - YORP effect
 
 submodule (swiftest) s_swiftest_radiation
 
@@ -369,28 +368,5 @@ contains
 
         return
     end subroutine swiftest_radiation_getacch_pl
-
-    ! module subroutine swiftest_yorp_getacch_pl(self, nbody_system, param)
-    !     !! author: Kaustub P. Anand and David A. Minton
-    !     !!
-    !     !! Calculate the Yorp effect on massive bodies. 
-    !     !! Based on << >>
-    !     implicit none
-    !     ! Arguments
-    !     class(swiftest_pl),         intent(inout) :: self
-    !         !! Swiftest body object
-    !     class(swiftest_nbody_system), intent(inout) :: nbody_system
-    !         !! Swiftest nbody system object
-    !     class(swiftest_parameters),   intent(in)    :: param
-    !         !! Current run configuration parameters
-    !     ! Internals
-
-
-    !     associate(pl => self)
-
-    !     end associate
-
-    !     return
-    ! end subroutine swiftest_yorp_getacch_pl
 
 end submodule s_swiftest_radiation

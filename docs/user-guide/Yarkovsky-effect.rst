@@ -74,8 +74,8 @@ The thermal properties and pole direction are illustrative.
 For a Veras comparison, use a separate simulation directory, add
 ``yarkovsky_model="VERAS"`` to the constructor and ``rot_k=0.25`` to
 ``add_body``. The energy ledger records either model under ``yarkovsky``.
-These recoil models read the spin at each kick. They do not evolve it
-through YORP.
+These recoil models read the spin at each kick. See
+:doc:`spin-evolution` for gravitational precession and YORP.
 
 See `Vokrouhlický (1998) <https://astro.mff.cuni.cz/davok/papers/v98_aaI.pdf>`__
 and the `Brož RMVS3 implementation <https://github.com/miroslavbroz/swift_rmvs3_fp_ye_yorp>`__

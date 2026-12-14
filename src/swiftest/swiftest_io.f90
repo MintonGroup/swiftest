@@ -951,8 +951,16 @@ contains
                   else if (param_value == "YES" .or. param_value == 'T') then
                      param%lrestart = .true.
                   end if 
-               ! Ignore SyMBA-specific, not-yet-implemented, or obsolete input parameters
-               case ("NPLMAX", "NTPMAX", "YORP")
+               case ("YORP")
+                  call swiftest_io_toupper(param_value)
+                  param%lyorp = param_value == "YES" .or. param_value == "T"
+               case ("YORP_FILE")
+                  param%yorp_file = param_value
+               case ("SPIN_PRECESSION")
+                  call swiftest_io_toupper(param_value)
+                  param%lspin_precession = param_value == "YES" .or. param_value == "T"
+               ! Ignore obsolete capacity parameters.
+               case ("NPLMAX", "NTPMAX")
                case default
                   write(*,*) "Ignoring unknown parameter -> ",param_name
                end select
@@ -1065,6 +1073,16 @@ contains
          end if
          if (.not. (param%yarkovsky_rho_cp > 0.0_DP .and. param%yarkovsky_rho_cp <= huge(1.0_DP))) then
             write(iomsg,*) 'YARKOVSKY_RHO_CP must be finite and positive'
+            iostat = -1
+            return
+         end if
+         if ((param%lyorp .or. param%lspin_precession) .and. .not. param%lrotation) then
+            iomsg = 'YORP and SPIN_PRECESSION require ROTATION'
+            iostat = -1
+            return
+         end if
+         if (param%lyorp .and. (.not. param%lclose .or. len_trim(param%yorp_file) == 0)) then
+            iomsg = 'YORP requires CHK_CLOSE and YORP_FILE'
             iostat = -1
             return
          end if
@@ -1387,6 +1405,9 @@ contains
          call io_param_writer_one("ROTATION", param%lrotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
+         call io_param_writer_one("SPIN_PRECESSION", param%lspin_precession, unit)
+         call io_param_writer_one("YORP", param%lyorp, unit)
+         if (len_trim(param%yorp_file) > 0) call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
          call io_param_writer_one("YARKOVSKY", param%lyarkovsky, unit)
          call io_param_writer_one("YARKOVSKY_MODEL", param%yarkovsky_model, unit)
          call io_param_writer_one("YARKOVSKY_RHO_CP", param%yarkovsky_rho_cp, unit)

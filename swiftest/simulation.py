@@ -220,6 +220,9 @@ class Simulation:
             "CHK_QMIN": "qmin",
             "CHK_QMIN_RANGE": "qminR",
             "SEED": "seed",
+            "YORP": "yorp",
+            "YORP_FILE": "yorp_file",
+            "SPIN_PRECESSION": "spin_precession",
             "YARKOVSKY": "yarkovsky",
             "YARKOVSKY_MODEL": "yarkovsky_model",
             "YARKOVSKY_RHO_CP": "yarkovsky_rho_cp",
@@ -273,6 +276,9 @@ class Simulation:
             "RESTART": False,
             "ENCOUNTER_SAVE": "NONE",
             "TIDES": False,
+            "YORP": False,
+            "YORP_FILE": "",
+            "SPIN_PRECESSION": False,
             "YARKOVSKY": False,
             "YARKOVSKY_MODEL": "VOKROUHLICKY",
             "YARKOVSKY_RHO_CP": 1.02e6,
@@ -622,6 +628,15 @@ class Simulation:
                     stacklevel=2,
                 )
             return
+
+        if self.param["YORP"]:
+            if not self.param["CHK_CLOSE"]:
+                raise ValueError("YORP requires close_encounter_check to retain body radii")
+            if not self.param["YORP_FILE"]:
+                raise ValueError("YORP requires yorp_file")
+            table_path = self.simdir / self.param["YORP_FILE"]
+            if not table_path.is_file():
+                raise FileNotFoundError(f"YORP table file does not exist at {table_path}")
 
         # Save initial conditions
         if not self.restart:
@@ -1459,6 +1474,9 @@ class Simulation:
         seed: int | list[int] | npt.NDArray[np.int_] | None = None,
         yarkovsky_model: Literal["VOKROUHLICKY", "VERAS"] | None = None,
         yarkovsky_rho_cp: float | None = None,
+        spin_precession: bool | None = None,
+        yorp: bool | None = None,
+        yorp_file: str | os.PathLike | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -1571,8 +1589,12 @@ class Simulation:
             Turns on Yarkovsky-Schach model
         radiation : bool, optional
             Turns on radiation pressure + PR drag model (IN DEVELOPMENT - IGNORED)
-        YORP : bool, optional
-            Turns on YORP model (IN DEVELOPMENT - IGNORED)
+        spin_precession : bool, optional
+            Enable orbit-averaged gravitational spin precession of massive orbiting bodies.
+        yorp : bool, optional
+            Enable tabulated secular YORP torques for the bodies listed in yorp_file.
+        yorp_file : str or PathLike, optional
+            Path to the YORP tables. Relative paths are interpreted from the simulation directory.
         simdir : PathLike, optional
             Directory where simulation data will be stored, including the parameter file, initial conditions file, output file,
             dump files, and log files.
@@ -1691,6 +1713,24 @@ class Simulation:
                     raise ValueError("nfrag_max must be a positive integer")
                 self.param["NFRAG_MAX"] = int(nfrag_max)
                 update_list.append("nfrag_max")
+
+            if yorp_file is not None:
+                path = os.fsdecode(yorp_file)
+                if any(char.isspace() or char == "!" for char in path):
+                    raise ValueError("yorp_file must be a path without whitespace or '!'")
+                self.param["YORP_FILE"] = path
+                update_list.append("yorp_file")
+
+            if yorp is not None:
+                self.param["YORP"] = yorp
+                update_list.append("yorp")
+
+            if spin_precession is not None:
+                self.param["SPIN_PRECESSION"] = spin_precession
+                update_list.append("spin_precession")
+
+            if self.param["YORP"] or self.param["SPIN_PRECESSION"]:
+                self.param["ROTATION"] = True
 
             if yarkovsky_model is not None:
                 model = str(yarkovsky_model).strip().upper()
@@ -1858,6 +1898,9 @@ class Simulation:
             "encounter_check_loops",
             "coarray",
             "seed",
+            "yorp",
+            "yorp_file",
+            "spin_precession",
             "yarkovsky",
             "yarkovsky_model",
             "yarkovsky_rho_cp",

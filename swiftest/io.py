@@ -58,6 +58,8 @@ newfeaturelist = (
     "YARKOVSKY_SCHACH",
     "RADIATION",
     "YORP",
+    "YORP_FILE",
+    "SPIN_PRECESSION",
     "IN_FORM",
     "NC_IN",
     "SEED",
@@ -90,6 +92,7 @@ bool_param = [
     "YARKOVSKY_SCHACH",
     "RADIATION",
     "YORP",
+    "SPIN_PRECESSION",
     "COARRAY",
 ]
 

@@ -108,6 +108,7 @@ contains
 #endif 
          if (param%log_output) flush(param%display_unit)
 
+         if (param%lyorp) call swiftest_spin_read_yorp(param)
          call nbody_system%initialize(system_history, param)
          nbody_system%t = t0 + iloop * dt
 #ifdef COARRAY
@@ -164,7 +165,9 @@ contains
          call integration_timer%start()
          do iloop = istart, nloops
             !> Step the nbody_system forward in time
+            if (param%lspin_precession .or. param%lyorp) call swiftest_spin_step_system(nbody_system, param, 0.5_DP * dt)
             call nbody_system%step(param, nbody_system%t, dt)
+            if (param%lspin_precession .or. param%lyorp) call swiftest_spin_step_system(nbody_system, param, 0.5_DP * dt)
             nsteps_interval = nsteps_interval + 1
 
             nbody_system%t = t0 + iloop * dt

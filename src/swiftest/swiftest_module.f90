@@ -82,9 +82,20 @@ module swiftest
    end type swiftest_storage
 
 
-   ! The following extended types or their children should be used, where possible, as the base of any types defined in additional 
-   ! modules, such as new integrators. 
+   type :: swiftest_yorp_table
+      character(STRMAX) :: name             !! Body name in the initial conditions
+      real(DP) :: efficiency                !! Multiplier for the tabulated rates
+      real(DP), allocatable :: tilt(:)      !! Obliquity nodes in radians
+      real(DP), allocatable :: rate(:,:)    !! Axial and obliquity torque divided by polar inertia in SI
+      real(DP), allocatable :: slope(:,:)   !! Derivative of rate with respect to obliquity
+   end type swiftest_yorp_table
+
+   ! The following extended types or their children should be used, where possible, as the base of any types defined in additional
+   ! modules, such as new integrators.
    type, extends(base_parameters) :: swiftest_parameters
+      logical :: lspin_precession = .false.
+      character(STRMAX) :: yorp_file = ""
+      type(swiftest_yorp_table), allocatable :: yorp_tables(:)
    contains
       procedure :: dump        => swiftest_io_dump_param
       procedure :: reader      => swiftest_io_param_reader
@@ -1735,6 +1746,16 @@ module swiftest
    end interface
 
    interface 
+      module subroutine swiftest_spin_read_yorp(param)
+         type(swiftest_parameters), intent(inout) :: param
+      end subroutine swiftest_spin_read_yorp
+
+      module subroutine swiftest_spin_step_system(self, param, dt)
+         class(swiftest_nbody_system), intent(inout) :: self
+         type(swiftest_parameters), intent(in) :: param
+         real(DP), intent(in) :: dt
+      end subroutine swiftest_spin_step_system
+
       module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
         !! author: Kaustub P. Anand and David A. Minton
         !! Calculate the Yarkovsky effect on one body 
