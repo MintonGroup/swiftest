@@ -48,45 +48,28 @@ and `Zeebe (2017) <https://doi.org/10.3847/1538-3881/aa8cce>`_.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 22-32
+.. GENERATED FROM PYTHON SOURCE LINES 22-27
 
 Initial Conditions and Effective Spin Precession
 ------------------------------------------------
-Use the J2000 rows of the
-`JPL approximate elements <https://ssd.jpl.nasa.gov/planets/approx_pos.html>`_
-as initial conditions and the
-`DE440 gravitational parameters <https://ssd.jpl.nasa.gov/astro_par.html>`_
-for planetary masses. The table lists GM in km³/s² followed by semimajor
-axis, eccentricity, inclination, mean longitude, perihelion longitude
-and longitude of the ascending node. The Earth orbit is the Earth–Moon
-barycenter.
+Use Swiftest's :meth:`~swiftest.Simulation.add_solar_system_body` to fetch
+the planetary states and Earth's spin from JPL Horizons at a fixed epoch. The name
+``"Earth"`` selects the Earth–Moon barycenter and the combined mass.
 
-.. GENERATED FROM PYTHON SOURCE LINES 32-103
+.. GENERATED FROM PYTHON SOURCE LINES 27-85
 
 .. code-block:: Python
 
 
-    planets = {
-        "Mercury": (22031.868551, 0.38709927, 0.20563593, 7.00497902, 252.25032350, 77.45779628, 48.33076593),
-        "Venus": (324858.592000, 0.72333566, 0.00677672, 3.39467605, 181.97909950, 131.60246718, 76.67984255),
-        "Earth": (403503.235625, 1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0),
-        "Mars": (42828.375816, 1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891),
-        "Jupiter": (126712764.100000, 5.20288700, 0.04838624, 1.30439695, 34.39644051, 14.72847983, 100.47390909),
-        "Saturn": (37940584.841800, 9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448),
-        "Uranus": (5794556.400000, 19.18916464, 0.04725744, 0.77263783, 313.23810451, 170.95427630, 74.01692503),
-        "Neptune": (6836527.100580, 30.06992276, 0.00859048, 1.77004347, -55.12002969, 44.96476227, 131.78422574),
-    }
-    sun_gm_si = 1.32712440041279419e20
-    tilt0 = np.radians(23.4392911)
-    sidereal_day = 86164.0905
+    epoch = "2000-01-01"
+    bodies = ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
 
     # Calibrate the *effective* oblateness so the initial spin precesses at
     # 50.384815 arcseconds/year, the present-day rate used by
     # `Zeebe (2022), Table 1 <https://doi.org/10.3847/1538-3881/ac80f8>`_.
     # This folds the lunar contribution into a constant coefficient. The
     # moments below encode that coefficient, and the Moon's mass is included
-    # in the barycenter. This is a period benchmark with approximate initial
-    # conditions and a fixed lunar contribution.
+    # in the barycenter. This is a period benchmark with a fixed lunar contribution.
 
     with (
         tempfile.TemporaryDirectory() as tmpdir,
@@ -103,38 +86,37 @@ barycenter.
             verbose=False,
         ) as sim,
     ):
-        gm_conversion = float(sim.TU2S**2 / sim.DU2M**3)
-        sun_gm = sun_gm_si * gm_conversion
-        sim.add_body(name="Sun", Gmass=sun_gm, radius=695700000 / sim.DU2M, rh=[0, 0, 0], vh=[0, 0, 0])
-        for body, (gm, a, e, inc, longitude, peri, node) in planets.items():
-            if inc < 0.0:
-                inc = -inc
-                node += 180.0
-            spin_state = {}
-            if body == "Earth":
-                spin_speed = 2 * np.pi * float(sim.TU2S) / sidereal_day
-                precession_rate = np.radians(50.384815 / 3600)
-                effective_h = 2 * spin_speed * a**3 * (1 - e**2) ** 1.5 * precession_rate / (3 * sun_gm * np.cos(tilt0))
-                spin_state = {
-                    "Ip": [0.4 * (1 - effective_h), 0.4 * (1 - effective_h), 0.4],
-                    "rot": np.degrees(spin_speed) * np.array([0, np.sin(tilt0), np.cos(tilt0)]),
-                }
-            sim.add_body(
-                name=body,
-                Gmass=gm * 1e9 * gm_conversion,
-                a=a,
-                e=e,
-                inc=inc,
-                capom=node,
-                omega=(peri - node) % 360,
-                capm=(longitude - peri) % 360,
-                **spin_state,
-            )
+        sim.add_solar_system_body(name=bodies, date=epoch)
+        missing = set(bodies) - set(sim.init_cond.name.values)
+        if missing:
+            raise RuntimeError(f"Horizons did not initialize {', '.join(sorted(missing))} at {epoch}")
+
+        initial = sim.init_cond.isel(time=0)
+        earth = initial.sel(name="Earth")
+        sun_gm = initial.Gmass.sel(name="Sun").item()
+        mu = sun_gm + earth.Gmass.item()
+        spin0 = np.deg2rad(earth.rot.values)
+        spin_speed = np.linalg.norm(spin0)
+        precession_rate = np.radians(50.384815 / 3600)
+        r0, v0 = earth.rh.values, earth.vh.values
+        h0 = np.cross(r0, v0)
+        a = 1 / (2 / np.linalg.norm(r0) - np.dot(v0, v0) / mu)
+        semiminor_axis = np.linalg.norm(h0) / np.sqrt(mu / a)
+        normal0 = h0 / np.linalg.norm(h0)
+        pole0 = spin0 / spin_speed
+        effective_h = 2 * spin_speed * semiminor_axis**3 * precession_rate / (3 * sun_gm * np.dot(pole0, normal0))
+
+        # Only Earth's spin is part of this benchmark. Use equal principal moments for
+        # the other planets so the secular torque acts only on Earth.
+        other_planets = [name for name in bodies if name not in {"Sun", "Earth"}]
+        polar_moments = initial.Ip.sel(name=other_planets).values[:, 2]
+        sim.modify_body(name=other_planets, Ip=np.repeat(polar_moments[:, None], 3, axis=1))
+        polar_moment = earth.Ip.values[2]
+        sim.modify_body(name="Earth", Ip=polar_moment * np.array([1 - effective_h, 1 - effective_h, 1.0]))
         sim.run(tstop=1_200_000.0, dt=0.08, tstep_out=200.0, dump_cadence=0)
         frame = sim.to_xarray("data").sel(name="Earth")
         time = frame.time.values / 1000
         r, v, spin = frame.rh.values, frame.vh.values, frame.rot.values
-        mu = sun_gm + planets["Earth"][0] * 1e9 * gm_conversion
 
 
 
@@ -143,7 +125,7 @@ barycenter.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 104-110
+.. GENERATED FROM PYTHON SOURCE LINES 86-92
 
 Extract the Orbital and Spin Signals
 ------------------------------------
@@ -152,7 +134,7 @@ orbital plane. The projection of the eccentricity vector onto that
 direction is a climatic precession index. This convention makes the
 index positive when northern summer is near perihelion.
 
-.. GENERATED FROM PYTHON SOURCE LINES 110-121
+.. GENERATED FROM PYTHON SOURCE LINES 92-103
 
 .. code-block:: Python
 
@@ -174,7 +156,7 @@ index positive when northern summer is near perihelion.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 122-130
+.. GENERATED FROM PYTHON SOURCE LINES 104-112
 
 Check the Characteristic Periods
 --------------------------------
@@ -185,7 +167,7 @@ Halving the orbital step from 0.08 to 0.04 yr gives the same peak locations
 at the plotted resolution. The long eccentricity peak is near 418 kyr in
 this finite window. The published solution gives about 405 kyr.
 
-.. GENERATED FROM PYTHON SOURCE LINES 130-166
+.. GENERATED FROM PYTHON SOURCE LINES 112-148
 
 .. code-block:: Python
 
@@ -222,7 +204,7 @@ this finite window. The published solution gives about 405 kyr.
 
     axes[0, 0].set_title("Solar System integration")
     axes[0, 1].set_title("Normalized spectral power")
-    axes[-1, 0].set_xlabel("Time from J2000 (kyr)")
+    axes[-1, 0].set_xlabel(f"Time from {epoch} (kyr)")
     axes[-1, 1].set(xlabel="Period (kyr)", xlim=(10, 650))
     plt.show()
 
@@ -250,7 +232,7 @@ this finite window. The published solution gives about 405 kyr.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 17.368 seconds)
+   **Total running time of the script:** (0 minutes 28.762 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.6-milankovitch_cycles.py:
