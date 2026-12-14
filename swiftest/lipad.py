@@ -80,6 +80,28 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         float,
         "Type I is off within this many Hill radii of an embryo or sub-embryo (default 0)",
     ),
+    "gaps": ("LIPAD_GAPS", bool, "Let embryos and sub-embryos open gaps in the gas disk (default off)"),
+    "gaps_alpha": ("LIPAD_GAPS_ALPHA", float, "Viscosity parameter alpha used by the gap-opening criterion; required with gaps"),
+    "gaps_repulsive": (
+        "LIPAD_GAPS_REPULSIVE",
+        bool,
+        "Reverse the gas pressure gradient just outside each gap, trapping drifting solids (default off)",
+    ),
+    "gaps_edamp": (
+        "LIPAD_GAPS_EDAMP",
+        bool,
+        "Keep Type I damping, but not migration, in a gap; if off there is no Type I in a gap (default on)",
+    ),
+    "self_gravity": (
+        "LIPAD_SELF_GRAVITY",
+        bool,
+        "Radial self-gravity of the tracer disk on tracers and sub-embryos, by the particle-mesh method (default off)",
+    ),
+    "self_gravity_nphi": (
+        "LIPAD_SELF_GRAVITY_NPHI",
+        int,
+        "Cells around a ring in the particle-mesh Green's function; 0 makes them as wide as the annuli are in ln r (default 0)",
+    ),
     "gas_density0": ("LIPAD_GAS_DENSITY0", float, "Midplane gas density at gas_r_ref; zero for no gas disk (default 0)"),
     "gas_density_index": ("LIPAD_GAS_DENSITY_INDEX", float, "Midplane density power-law index (default 2.75)"),
     "gas_scale_height0": ("LIPAD_GAS_SCALE_HEIGHT0", float, "Gas scale height at gas_r_ref (default 0.047 AU)"),
@@ -101,6 +123,87 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         "LIPAD_DRAG_TS_TERMINAL",
         float,
         "Stopping time, in N-body steps, below which bodies move at their terminal velocity (default 0.03)",
+    ),
+    "short_tstop": (
+        "LIPAD_SHORT_TSTOP",
+        bool,
+        "Treat size bins whose planetesimals have short stopping times as moving with the gas, at their drift velocity, "
+        "in the collision and friction operators (LIPAD's ltstop; default off; needs a gas disk)",
+    ),
+    "taus_cut": (
+        "LIPAD_TAUS_CUT",
+        float,
+        "Largest mean Stokes number Omega t_s of a size bin that moves with the gas (LIPAD's tauscut; default 1)",
+    ),
+    "bondi": (
+        "LIPAD_BONDI",
+        bool,
+        "Let embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric "
+        "one (LIPAD's lbondi; default off; turns short_tstop on)",
+    ),
+    "turbulence": (
+        "LIPAD_TURBULENCE",
+        bool,
+        "Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD's lturb; default off; turns "
+        "short_tstop on, and needs turb_shear or turb_alpha)",
+    ),
+    "turb_shear": (
+        "LIPAD_TURB_SHEAR",
+        bool,
+        "Turbulence from the shear of a settled particle layer (LIPAD's lturbs; default off)",
+    ),
+    "turb_density_ratio": (
+        "LIPAD_TURB_DENSITY_RATIO",
+        float,
+        "Midplane solid-to-gas density ratio the shear turbulence maintains (LIPAD's rdenturb; no default)",
+    ),
+    "turb_taus_max": (
+        "LIPAD_TURB_TAUS_MAX",
+        float,
+        "Largest mean Stokes number of the size bins that drive the shear turbulence (LIPAD's tausumax; default 1)",
+    ),
+    "turb_cut": (
+        "LIPAD_TURB_CUT",
+        bool,
+        "No shear turbulence where the midplane solid-to-gas ratio already reaches turb_density_ratio (LIPAD's ltcut; default off)",
+    ),
+    "turb_stog_max": (
+        "LIPAD_TURB_STOG_MAX",
+        float,
+        "No shear turbulence where the solid-to-gas surface density ratio exceeds this (LIPAD's stogmax; default no limit)",
+    ),
+    "turb_factor": (
+        "LIPAD_TURB_FACTOR",
+        float,
+        "Scale factor of the shear turbulence (LIPAD's turbfac; default 1; 1/sqrt(6) reproduces LIPAD, whose layers settle "
+        "about sqrt(6) thinner than its target)",
+    ),
+    "turb_alpha": (
+        "LIPAD_TURB_ALPHA",
+        float,
+        "Alpha of the turbulent diffusion coefficient alpha c_s H (LIPAD's alphat; default 0, none)",
+    ),
+    "bondi_radius_min": (
+        "LIPAD_BONDI_RADIUS_MIN",
+        float,
+        "With bondi, smallest planetesimal radius of a tracer that captures smaller planetesimals at the Bondi radius "
+        "(LIPAD's rbondmin; default off)",
+    ),
+    "radius_collide_min": (
+        "LIPAD_RADIUS_COLLIDE_MIN",
+        float,
+        "Planetesimals smaller than this neither damp nor fragment in collisions but grow by sweeping up smaller ones, "
+        "and their size bins do not stir (LIPAD's rcmin; default 0)",
+    ),
+    "pebble_growth": (
+        "LIPAD_PEBBLE_GROWTH",
+        bool,
+        "Planetesimals below radius_collide_min grow by sweeping up smaller ones (LIPAD's lpgrow; default on)",
+    ),
+    "pebble_friction": (
+        "LIPAD_PEBBLE_FRICTION",
+        bool,
+        "Size bins below radius_collide_min exert dynamical friction on larger tracers (LIPAD's ldyfrict; default on)",
     ),
     "dust": ("LIPAD_DUST", str, '"DYNAMIC" to follow dust tracers, or "DISCARD" to remove them as LIPAD does'),
     "collision_kernel": (
@@ -126,10 +229,79 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         int,
         "Number of evaluations the migration rate is averaged over, at most 50 (LIPAD's nde; default 15)",
     ),
+    "dust_accretion": (
+        "LIPAD_DUST_ACCRETION",
+        bool,
+        "Pebbles below radius_collide_min sweep up dust from a reservoir seeded by the tracers of gen_file still to come, "
+        "and tracers that double their mass are split (LIPAD's lpgrowd; default off)",
+    ),
+    "dust_scale_ratio": (
+        "LIPAD_DUST_SCALE_RATIO",
+        float,
+        "Scale height of the dust over that of the gas (LIPAD's hdtog; default 1)",
+    ),
+    "dust_split_sigma_a": (
+        "LIPAD_DUST_SPLIT_SIGMA_A",
+        float,
+        "Relative spread of the semimajor axes of the copies a tracer is split into (LIPAD's fsigmxfer; default 0)",
+    ),
+    "gen_file": (
+        "LIPAD_GEN_FILE",
+        str,
+        "File, relative to the simulation directory, of tracers to add during the run: one line per tracer with its time, "
+        "planetesimal radius, and heliocentric position and velocity, in system units (LIPAD's lgen; default none)",
+    ),
+    "gen_mass": (
+        "LIPAD_GEN_MASS",
+        float,
+        "Mass of a generated tracer (default that of the last tracer of the initial conditions); kept in restart files",
+    ),
+    "gen_next": (
+        "LIPAD_GEN_NEXT",
+        int,
+        "Index of the next entry of gen_file; set by the code and kept in restart files",
+    ),
     "migration_tnext": (
         "LIPAD_MIGRATION_TNEXT",
         float,
         "Time of the next evaluation of the migration rates; set when a run starts and kept in restart files",
+    ),
+    "embryo_fragmentation": (
+        "LIPAD_EMBRYO_FRAGMENTATION",
+        bool,
+        "Let collisions of embryos and sub-embryos, with each other and with tracers, bounce or fragment instead of always "
+        "merging (LIPAD's lemfrag; default off; needs collision_model='merge')",
+    ),
+    "emfrag_gmmax": (
+        "LIPAD_EMFRAG_GMMAX",
+        float,
+        "G*mass above which a body always merges in a collision (LIPAD's mmaxfrac; default G * 1e-3 solar masses)",
+    ),
+    "emfrag_rhill": (
+        "LIPAD_EMFRAG_RHILL",
+        float,
+        "A bound colliding pair closer than this fraction of the mutual Hill radius always merges (LIPAD's rhfrac; default 0.1)",
+    ),
+    "emfrag_restitution_n": (
+        "LIPAD_EMFRAG_RESTITUTION_N",
+        float,
+        "Coefficient of restitution of a bounce along the line of centers (LIPAD's coefrest(1); default 1)",
+    ),
+    "emfrag_restitution_t": (
+        "LIPAD_EMFRAG_RESTITUTION_T",
+        float,
+        "Coefficient of restitution of a bounce across the line of centers (LIPAD's coefrest(2); default 1)",
+    ),
+    "emfrag_generate": (
+        "LIPAD_EMFRAG_GENERATE",
+        bool,
+        "Turn the mass ejected in a collision into new tracers; if off, the impactor carries it away (LIPAD's lemgenfrag; "
+        "default on)",
+    ),
+    "emfrag_vfrag": (
+        "LIPAD_EMFRAG_VFRAG",
+        float,
+        "Dispersion of the velocities of generated tracers, in units of the circular speed (LIPAD's fvfrag; default 0)",
     ),
 }
 
@@ -153,7 +325,8 @@ def coerce_lipad_value(arg: str, value: Any) -> Any:
 
     Returns
     -------
-    The value as a float, int, bool, or upper-case str
+    The value as a float, int, or bool; a str for the rest, in upper case for the settings that take one of a set of
+    words, and as given for a file name
     """
     key, kind, _ = LIPAD_SETTINGS[arg]
     if kind is bool:
@@ -162,7 +335,10 @@ def coerce_lipad_value(arg: str, value: Any) -> Any:
         return int(float(value)) if isinstance(value, str) else int(value)
     if kind is float:
         return float(str(value).replace("d", "e").replace("D", "E")) if isinstance(value, str) else float(value)
-    text = str(value).strip().upper()
+    text = str(value).strip()
+    if arg not in ("dust", "collision_kernel"):
+        return text
+    text = text.upper()
     if arg == "dust" and text not in _DUST_VALUES:
         raise ValueError(f"{key} must be one of {', '.join(_DUST_VALUES)}, not {value!r}")
     if arg == "collision_kernel" and text not in _KERNEL_VALUES:

@@ -152,9 +152,12 @@ contains
                     * rshell_irec
             call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), rcrit12, dt, lencounter(lidx), self%lvdotr(k))
             if (lencounter(lidx)) then
-               rlim2 = (pl%radius(i) + pl%radius(j))**2
-               rji2 = dot_product(xr(:), xr(:)) ! Check to see if these are physically overlapping bodies first, 
-                                                ! which we should ignore
+               ! Check to see if these are physically overlapping bodies first, which we should ignore. Overlap is measured
+               ! at the separation at which the pair collides (symba_pl%collision_radius), so that the bodies that the 
+               ! collision check lets pass (LIPAD tracers, which collide at the radius of one of their planetesimals, and
+               ! pairs that have just bounced) keep their mutual force at the deeper levels
+               rlim2 = pl%collision_radius(i, j)**2
+               rji2 = dot_product(xr(:), xr(:))
                lencounter(lidx) = rji2 > rlim2
             end if
          end do

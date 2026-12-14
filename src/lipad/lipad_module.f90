@@ -57,6 +57,10 @@ module lipad
       !! Tracer: represents many planetesimals of one size
    integer(I4B), parameter :: LIPAD_CLASS_DUST       = 4
       !! Dust tracer: planetesimals below the smallest fragment size
+   real(DP),     parameter :: LIPAD_TSTOP_NONE       = 1.0e30_DP
+      !! Stopping time of a body that feels no gas drag (large but finite, so that sums and products of it stay finite)
+   real(DP),     parameter :: LIPAD_LZ_RELEASE_RATE  = 0.1_DP
+      !! Fraction of its withheld angular momentum that a sub-embryo receives per local orbital period (LIPAD's FLZ)
 
    integer(I4B), parameter :: LIPAD_DRAG_SPLIT       = 0
       !! Gas drag acts in the statistical step: the stopping time is long compared to the statistical step
@@ -68,15 +72,77 @@ module lipad
    integer(I4B), parameter :: LIPAD_KERNEL_PHYSICAL  = 0
       !! Collision rates from the encounter speeds, cross-sections and gravitational focusing of the disk field
    integer(I4B), parameter :: LIPAD_KERNEL_PRODUCT   = 1
+      !! Test kernel A_ij = gamma (m_i / m0) (m_j / m0) of Wetherill (1990), with perfect merging and no dependence on position
 
    integer(I4B), parameter :: LIPAD_MIGR_NAVG_MAX    = 50
       !! Most migration rates a sub-embryo's average may cover (LIPAD's NDEMAX)
+
+   integer(I4B), parameter :: LIPAD_EMFRAG_NSTATE    = 4
+      !! Number of values of the pending exchange saved per body when embryo fragmentation is on
 
    integer(I4B) :: lipad_nmigr_state = 0
       !! Number of migration state values saved per body in pl_states.arrows: 0, or 2 + LIPAD_MIGRATION_NAVG when migration
       !! is on. A module variable rather than a component of lipad_pl, because the output writer asks a body object made
       !! with mold= (whose components are not set) for its columns
-      !! Test kernel A_ij = gamma (m_i / m0) (m_j / m0) of Wetherill (1990), with perfect merging and no dependence on position
+   integer(I4B) :: lipad_nemfrag_state = 0
+      !! Number of values of the pending exchange of mass after an embryo collision saved per body in pl_states.arrows: 0,
+      !! or LIPAD_EMFRAG_NSTATE when embryo fragmentation is on (a module variable for the same reason as lipad_nmigr_state)
+   integer(I4B) :: lipad_nlz_state = 0
+      !! Number of values of withheld angular momentum saved per body in pl_states.arrows: 0, or 1 when LIPAD_SHORT_TSTOP is
+      !! on (a module variable for the same reason as lipad_nmigr_state)
+   integer(I4B) :: lipad_ndust_state = 0
+      !! Number of values of growth by dust saved per body in pl_states.arrows: 0, or 1 when LIPAD_DUST_ACCRETION is on (a
+      !! module variable for the same reason as lipad_nmigr_state)
+
+   !> Copy of the parts of the disk field that the N-body collision test needs for the gas-assisted (Bondi) capture of
+   !> pebbles: the grids and the mean flow of each cell. Refreshed at the end of each statistical step
+   type :: lipad_flow_field
+      logical      :: lbondi = .false.
+         !! .true. if pebbles are captured at the Bondi radius (LIPAD_BONDI) and the field below is filled
+      real(DP)     :: GMcb = 0.0_DP
+         !! G * mass of the central body
+      real(DP), dimension(NDIM) :: vbcb = 0.0_DP
+         !! Barycentric velocity of the central body at the end of the last statistical step, which turns the barycentric
+         !! velocities of the N-body step into heliocentric ones
+      integer(I4B) :: nbin_r = 0
+         !! Number of annuli
+      integer(I4B) :: nbin_s = 0
+         !! Number of size bins
+      real(DP)     :: r_lo = 0.0_DP
+         !! Inner edge of the annulus grid
+      real(DP)     :: r_hi = 0.0_DP
+         !! Outer edge of the annulus grid
+      real(DP)     :: ln_r_min = 0.0_DP
+         !! Natural log of the inner edge of the annulus grid
+      real(DP)     :: dlnr_inv = 0.0_DP
+         !! Inverse of the logarithmic annulus width
+      real(DP)     :: s_lo = 0.0_DP
+         !! Lower edge of the size grid
+      real(DP)     :: ln_s_min = 0.0_DP
+         !! Natural log of the lower edge of the size grid
+      real(DP)     :: dlns_inv = 0.0_DP
+         !! Inverse of the logarithmic size-bin width
+      real(DP), dimension(:,:), allocatable :: vr_mean
+         !! Mean radial velocity of each cell (lipad_disk%vr_mean)
+      real(DP), dimension(:,:), allocatable :: vz_mean
+         !! Mean vertical velocity times the sign of z (lipad_disk%vz_mean)
+      real(DP), dimension(:,:), allocatable :: eta_mean
+         !! Mean fractional departure from circular speed (lipad_disk%eta_mean)
+      real(DP), dimension(:,:), allocatable :: vdisp
+         !! Velocity dispersion about the mean flow (lipad_disk%vdisp)
+   end type lipad_flow_field
+
+   !> Gaps that massive bodies have opened in the gas disk, found at each statistical step (lipad_gas_find_gaps_system)
+   type :: lipad_gas_gaps
+      integer(I4B) :: n = 0
+         !! Number of gaps
+      real(DP), dimension(:), allocatable :: rin
+         !! Inner edge of each gap
+      real(DP), dimension(:), allocatable :: rout
+         !! Outer edge of each gap
+      real(DP), dimension(:), allocatable :: rrepul
+         !! Outer end of the repulsive region beyond each gap
+   end type lipad_gas_gaps
 
    !> Run configuration specific to LIPAD. All values are in the simulation's system of units once set_defaults is called.
    type :: lipad_parameters
@@ -174,10 +240,88 @@ module lipad
          !! Type I acts on bodies with G * mass at most this (LIPAD's mtypeIu)
       real(DP)     :: type1_rhill_off      = 0.0_DP
          !! Type I is switched off for a body within this many Hill radii of an embryo or sub-embryo (LIPAD's frhdragI)
+      logical      :: lgaps                = .false.
+         !! Let massive bodies open gaps in the gas disk (LIPAD_GAPS; LIPAD's lgaps)
+      real(DP)     :: gaps_alpha           = -1.0_DP
+         !! Viscosity parameter of the gas disk used by the gap-opening criterion (LIPAD_GAPS_ALPHA; LIPAD's alphagap).
+         !! Required when LIPAD_GAPS is on
+      logical      :: lgaps_repulsive      = .false.
+         !! Reverse the pressure gradient of the gas just outside each gap (LIPAD_GAPS_REPULSIVE; LIPAD's lgrepul)
+      logical      :: lgaps_edamp          = .true.
+         !! In a gap, keep Type I damping of eccentricity and inclination but not migration (LIPAD_GAPS_EDAMP; LIPAD's 
+         !! lgedamp). If false, there is no Type I at all in a gap
+      type(lipad_gas_gaps) :: gaps
+         !! The gaps in the gas disk now (not a parameter: found at each statistical step and not written to files)
+      logical      :: lself_gravity        = .false.
+         !! Radial self-gravity of the tracer disk, felt by tracers and sub-embryos, by the particle-mesh method 
+         !! (LIPAD_SELF_GRAVITY; LIPAD's lpm)
+      integer(I4B) :: self_gravity_nphi    = 0
+         !! Cells around a ring in the Green's function of the particle-mesh method (LIPAD_SELF_GRAVITY_NPHI); 0 makes the
+         !! cells as wide in azimuth as they are in ln r
       real(DP)     :: drag_ts_split        = 10.0_DP
          !! Bodies whose stopping time is at least this many statistical steps feel drag in the statistical step
       real(DP)     :: drag_ts_terminal     = 0.03_DP
          !! Bodies whose stopping time is less than this many N-body steps move at their terminal velocity
+      logical      :: lshort_tstop         = .false.
+         !! Treat size bins whose planetesimals have short stopping times as moving with the gas: their mean flow is the
+         !! drift velocity of solids in the gas rather than circular Keplerian motion (LIPAD_SHORT_TSTOP; LIPAD's ltstop).
+         !! Only when there is a gas disk
+      real(DP)     :: taus_cut             = 1.0_DP
+         !! Largest mean Stokes number Omega t_s of a size bin treated as moving with the gas (LIPAD_TAUS_CUT; LIPAD's
+         !! tauscut)
+      logical      :: lbondi               = .false.
+         !! Embryos and sub-embryos capture pebbles at the gas-assisted (Bondi) radius when it exceeds the geometric one 
+         !! (LIPAD_BONDI; LIPAD's lbondi). Turns LIPAD_SHORT_TSTOP on
+      real(DP)     :: radius_bondi_min     = -1.0_DP
+         !! Smallest planetesimal radius of a tracer that captures smaller planetesimals at the Bondi radius, with 
+         !! LIPAD_BONDI (LIPAD_BONDI_RADIUS_MIN; LIPAD's rbondmin, read when lbondit is set). Negative: tracers do not
+      character(STRMAX) :: gen_file        = ""
+         !! File of tracers to generate during the run, one per line: time, planetesimal radius, heliocentric position and
+         !! velocity (LIPAD_GEN_FILE; LIPAD's lgen and its generation file). Empty for none
+      integer(I4B) :: gen_next             = 1
+         !! Index of the next entry of the generation file (LIPAD_GEN_NEXT; written by the code to restart files)
+      real(DP)     :: gen_mass             = -1.0_DP
+         !! Mass of a generated tracer (LIPAD_GEN_MASS). Unless given, that of the last tracer of the initial conditions, or
+         !! just under the tracer limit if there is none (LIPAD's mtracer); written by the code to restart files
+      logical      :: ldust_accretion      = .false.
+         !! Pebbles below LIPAD_RADIUS_COLLIDE_MIN sweep up dust from a reservoir seeded by the generation file
+         !! (LIPAD_DUST_ACCRETION; LIPAD's lpgrowd)
+      real(DP)     :: dust_scale_ratio     = 1.0_DP
+         !! Scale height of the dust over that of the gas (LIPAD_DUST_SCALE_RATIO; LIPAD's hdtog)
+      real(DP)     :: dust_split_sigma_a   = 0.0_DP
+         !! Relative spread of the semimajor axes of the copies a tracer is split into (LIPAD_DUST_SPLIT_SIGMA_A; LIPAD's
+         !! fsigmxfer)
+      logical      :: lturbulence          = .false.
+         !! Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD_TURBULENCE; LIPAD's lturb). Turns
+         !! LIPAD_SHORT_TSTOP on, and needs LIPAD_TURB_SHEAR or LIPAD_TURB_ALPHA
+      logical      :: lturb_shear          = .false.
+         !! Turbulence from the shear of a settled particle layer, as strong as needed for the layer to reach the
+         !! solid-to-gas density ratio LIPAD_TURB_DENSITY_RATIO (LIPAD_TURB_SHEAR; LIPAD's lturbs)
+      real(DP)     :: turb_density_ratio   = -1.0_DP
+         !! Midplane solid-to-gas density ratio the shear turbulence maintains (LIPAD_TURB_DENSITY_RATIO; LIPAD's rdenturb)
+      real(DP)     :: turb_taus_max        = 1.0_DP
+         !! Largest mean Stokes number of the size bins that drive the shear turbulence (LIPAD_TURB_TAUS_MAX; LIPAD's
+         !! tausumax)
+      logical      :: lturb_cut            = .false.
+         !! No shear turbulence where the midplane solid-to-gas ratio already reaches LIPAD_TURB_DENSITY_RATIO
+         !! (LIPAD_TURB_CUT; LIPAD's ltcut)
+      real(DP)     :: turb_stog_max        = huge(1.0_DP)
+         !! No shear turbulence where the solid-to-gas surface density ratio exceeds this (LIPAD_TURB_STOG_MAX; LIPAD's
+         !! stogmax)
+      real(DP)     :: turb_factor          = 1.0_DP
+         !! Scale factor of the shear turbulence (LIPAD_TURB_FACTOR; LIPAD's turbfac)
+      real(DP)     :: turb_alpha           = 0.0_DP
+         !! Alpha of a turbulent viscosity, which gives the diffusion coefficient alpha c_s H; 0 for none
+         !! (LIPAD_TURB_ALPHA; LIPAD's alphat, with lturba)
+      real(DP)     :: radius_collide_min   = 0.0_DP
+         !! Planetesimals smaller than this neither damp nor fragment in collisions, but grow by sweeping up smaller ones, 
+         !! and their size bins do not stir (LIPAD_RADIUS_COLLIDE_MIN; LIPAD's rcmin)
+      logical      :: lpebble_growth       = .true.
+         !! Planetesimals below LIPAD_RADIUS_COLLIDE_MIN grow by sweeping up smaller ones (LIPAD_PEBBLE_GROWTH; LIPAD's 
+         !! lpgrow)
+      logical      :: lpebble_friction     = .true.
+         !! Size bins below LIPAD_RADIUS_COLLIDE_MIN exert dynamical friction on larger tracers (LIPAD_PEBBLE_FRICTION;
+         !! LIPAD's ldyfrict)
       integer(I8B), dimension(2) :: rng_key = -1_I8B
          !! Key of the counter-based random number generator (LIPAD_RNG_KEY). Unless the parameter file gives it, it is
          !! taken from the first two words of SEED when the run starts, and it is written to every parameter file the run
@@ -202,6 +346,23 @@ module lipad
       real(DP)     :: migration_tnext      = -huge(1.0_DP)
          !! Time of the next evaluation of the migration rates (LIPAD_MIGRATION_TNEXT). Set when a run starts and written to
          !! every parameter file the run writes
+      logical      :: lemfrag              = .false.
+         !! Collisions between embryos and sub-embryos, and of tracers with them, can fragment or bounce instead of always
+         !! merging (LIPAD_EMBRYO_FRAGMENTATION; LIPAD's lemfrag)
+      real(DP)     :: emfrag_gmmax         = -1.0_DP
+         !! G * mass above which a body always merges in a collision (LIPAD_EMFRAG_GMMAX; LIPAD's mmaxfrac)
+      real(DP)     :: emfrag_rhill         = 0.1_DP
+         !! A colliding pair that is bound, with an apocenter separation below this fraction of the mutual Hill radius,
+         !! always merges (LIPAD_EMFRAG_RHILL; LIPAD's rhfrac)
+      real(DP), dimension(2) :: emfrag_restitution = [1.0_DP, 1.0_DP]
+         !! Coefficients of restitution of a bounce, along the line of centers and across it (LIPAD_EMFRAG_RESTITUTION_N
+         !! and LIPAD_EMFRAG_RESTITUTION_T; LIPAD's coefrest)
+      logical      :: lemfrag_generate     = .true.
+         !! Turn the mass ejected in a collision into new tracers (LIPAD_EMFRAG_GENERATE; LIPAD's lemgenfrag). If false, the
+         !! impactor alone carries the ejecta away
+      real(DP)     :: emfrag_vfrag         = 0.0_DP
+         !! Dispersion of the velocities of generated tracers about the impactor's, in units of the circular speed
+         !! (LIPAD_EMFRAG_VFRAG; LIPAD's fvfrag)
    contains
       procedure :: read_param   => lipad_util_read_param
          !! Reads the LIPAD_* keys of the parameter file
@@ -228,6 +389,15 @@ module lipad
       integer(I4B), dimension(:), allocatable :: drag_regime
          !! How gas drag is integrated for each body (LIPAD_DRAG_SPLIT, LIPAD_DRAG_SUBCYCLE, or LIPAD_DRAG_TERMINAL), set at 
          !! each statistical step from the body's stopping time
+      real(DP),     dimension(:), allocatable :: tstop
+         !! Stopping time of each tracer's planetesimals in the gas at its current position and velocity (LIPAD's tstopg),
+         !! updated before each build of the disk field; huge where there is no gas or LIPAD_SHORT_TSTOP is off
+      real(DP),     dimension(:), allocatable :: lz_pending
+      real(DP),     dimension(:), allocatable :: dust_growth
+         !! Factor by which the mass a tracer stands for has grown by sweeping up dust since it was last split (LIPAD's
+         !! fracdm); at 2 or more the tracer is split
+         !! z angular momentum that a sub-embryo did not receive from the pebbles it accreted, released a little at each
+         !! statistical step (lipad_gas_pebble_lz_kick_system; LIPAD's lzbmiss)
       integer(I4B), dimension(:), allocatable :: migr_count
          !! Number of migration rates of a sub-embryo kept in migr_dadt since its history was last reset (LIPAD's ide and
          !! lde1st). Kept below twice the length of the history
@@ -235,12 +405,25 @@ module lipad
          !! Tangential acceleration that drives a sub-embryo's planetesimal-driven migration (LIPAD's dvelm)
       real(DP),   dimension(:,:), allocatable :: migr_dadt
          !! Recent rates of change of a sub-embryo's semimajor axis, (LIPAD_MIGRATION_NAVG, n), used circularly (LIPAD's dadt)
+      integer(I4B), dimension(:), allocatable :: emfrag_partner
+         !! Embryo fragmentation: id of the target that this body, the impactor of a bounce, will exchange mass with once 
+         !! the two have separated, or 0. The exchange is kept by the impactor alone, so a target can have several
+         !! (LIPAD's iefid)
+      real(DP),     dimension(:), allocatable :: emfrag_mass
+         !! Mass the impactor carries away in the pending exchange, the ejecta (LIPAD's efmass)
+      real(DP),     dimension(:), allocatable :: emfrag_radius_ps
+         !! Planetesimal radius the impactor gets if it ends as a tracer, or less than zero (LIPAD's efrsm16)
+      real(DP),     dimension(:), allocatable :: emfrag_q
+         !! Ratio of the specific impact energy to Q*_D of the bounce, which sets the sizes of generated tracers (LIPAD's 
+         !! efratq)
       real(DP)                                :: GMEMBRYO = 0.0_DP
          !! G*mass threshold for a full embryo, copied from lipad_parameters at initialization. Bodies between GMTINY and 
          !! GMEMBRYO are sub-embryos, which feel no force from tracers, and pull on tracers only during close encounters. 
          !! The default of zero makes every body above GMTINY a full embryo, which gives the same forces as plain SyMBA
       integer(I4B)                            :: id_ledger_encounter = 0
          !! Ledger entry ("subembryo_encounters") of the one-way pull of sub-embryos on tracers in close encounters, or 0
+      type(lipad_flow_field)                  :: flow
+         !! Mean flow of the disk field, for the Bondi capture of pebbles in the N-body collision test
    contains
       procedure :: drift             => lipad_gas_drift_pl
          !! Kepler drift, with gas drag for bodies whose stopping time is shorter than the statistical step
@@ -248,10 +431,11 @@ module lipad
          !! Direct pairwise accelerations, skipping sub-embryo-tracer and tracer-tracer pairs
       procedure :: get_nembryo       => lipad_kick_get_nembryo
          !! Number of full embryos, which lead the mass-sorted body arrays
-      procedure :: shell_radius      => lipad_util_shell_radius
-         !! Use LIPAD encounter shells of 6.5 Hill radii
       procedure :: collision_radius  => lipad_util_collision_radius
+      procedure :: shell_radius      => lipad_util_shell_radius
          !! Tracers collide at the radius of one of their planetesimals rather than at the superparticle radius
+      procedure :: bondi_radius      => lipad_util_bondi_radius
+         !! Gas-assisted capture radius of a pebble tracer by an embryo or sub-embryo (LIPAD_BONDI)
       procedure :: encounter_pair_gm => lipad_kick_encounter_pair_gm
          !! In close encounters, a sub-embryo pulls a tracer but feels no pull from it, as in LIPAD
       procedure :: classify          => lipad_util_classify_pl
@@ -292,6 +476,35 @@ module lipad
       procedure :: set_extra_state   => lipad_util_set_extra_state_pl
          !! Sets the planetesimal mass or radius of a range of bodies
    end type lipad_pl
+
+
+   !> The grid of the particle-mesh (PM) self-gravity of the tracer disk: the annuli of the disk field, evenly spaced in
+   !> u = ln r, and the Green's function of the axisymmetric convolution (lipad_pm.f90)
+   type :: lipad_pm_grid
+      integer(I4B) :: n = 0
+         !! Number of annuli
+      integer(I4B) :: nphi = 0
+         !! Number of cells around a ring in the Green's function
+      real(DP)     :: uin = 0.0_DP
+         !! ln r of the inner edge of the grid
+      real(DP)     :: du = 0.0_DP
+         !! Width of the annuli in ln r
+      real(DP), dimension(:), allocatable :: ucent
+         !! ln r of the annulus centers, indexed 0:n+1 (the two outside the grid extrapolated)
+      real(DP), dimension(:), allocatable :: po
+         !! Radius of the annulus centers
+      real(DP), dimension(:), allocatable :: scale
+         !! Reduced mass of an annulus per unit G * mass in it (Levison, Duncan & Thommes 2012, Equation 23)
+      real(DP), dimension(:), allocatable :: sqrpoi
+         !! 1 / sqrt(po), which turns the reduced potential into the potential
+      real(DP), dimension(:), allocatable :: gt
+         !! Green's function at separations of 0 to n - 1 annuli
+      real(DP), dimension(:), allocatable :: pot_field
+         !! Potential of the tracers alone at the annulus centers, found by the last self-gravity kick, which sets the mean
+         !! flow of dynamical friction on tracers
+      logical      :: lfield = .false.
+         !! .true. once pot_field has been found
+   end type lipad_pm_grid
 
 
    !> The statistical state of the planetesimal disk on a grid of annuli (index ir) and planetesimal sizes (index is).
@@ -345,6 +558,23 @@ module lipad
          !! Midplane number density
       integer(I4B), dimension(:,:), allocatable :: ntracer
          !! Number of distinct tracers contributing to each cell (a measure of how well the cell is resolved)
+      real(DP),     dimension(:,:), allocatable :: taus_mean
+         !! Number-weighted mean Stokes number Omega t_s (LIPAD's tausm). Huge unless LIPAD_SHORT_TSTOP is on
+      real(DP),     dimension(:,:), allocatable :: vr_mean
+         !! Number-weighted mean radial velocity (LIPAD's vpom)
+      real(DP),     dimension(:,:), allocatable :: vz_mean
+         !! Number-weighted mean of the vertical velocity times the sign of z, negative for settling (LIPAD's vzm)
+      real(DP),     dimension(:,:), allocatable :: eta_mean
+         !! Number-weighted mean of (v_phi - v_c) / v_c, the fractional departure from circular speed (LIPAD's etam)
+      real(DP),     dimension(:,:), allocatable :: z_mean
+         !! Number-weighted mean of |z| (LIPAD's zm); the scale height of size bins that move with the gas
+      real(DP),     dimension(:,:), allocatable :: vdisp
+         !! One-dimensional velocity dispersion about the mean flow, from the radial and vertical velocities (LIPAD's
+         !! vdisp1d)
+      logical      :: lflow = .false.
+         !! .true. if the mean-flow arrays were filled by the last build
+      real(DP)     :: taus_cut = 1.0_DP
+         !! Largest mean Stokes number of a cell that moves with the gas, as given to the last build
       integer(I4B), dimension(:),   allocatable :: cell_start
          !! Members of cell (ir, is), with cell index c = (is - 1) * nbin_r + ir, are member(cell_start(c):cell_start(c+1)-1)
       integer(I4B), dimension(:),   allocatable :: member
@@ -368,6 +598,8 @@ module lipad
          !! Zeros the accumulated field
       procedure :: build   => lipad_disk_build
          !! Rebuilds the field from the current tracer orbits
+      procedure :: coupled => lipad_disk_coupled
+         !! .true. if the planetesimals of a cell move with the gas (LIPAD_SHORT_TSTOP)
       procedure :: bin_r   => lipad_disk_bin_r
          !! Annulus index of a heliocentric distance (0 if off the grid)
       procedure :: bin_s   => lipad_disk_bin_s
@@ -394,9 +626,28 @@ module lipad
          !! .true. once the warning that a tracer is too light to be promoted has been written
       logical                        :: lpromoted = .false.
          !! .true. if tracers were promoted in the current statistical half step
+      type(lipad_pm_grid)            :: pm
+         !! Grid and Green's function of the particle-mesh self-gravity of the tracer disk (built when first needed)
       integer(I4B)                   :: stat_phase = 0
          !! 0 for the half step that opens a block of N-body steps, 1 for the one that closes it. With the time, it names the
          !! statistical half step in the counter of the random number generator
+      real(DP), dimension(:), allocatable :: gen_t
+         !! Times of the entries of the generation file
+      real(DP), dimension(:), allocatable :: gen_radius_ps
+         !! Planetesimal radii of the entries of the generation file
+      real(DP), dimension(:,:), allocatable :: gen_rv
+         !! Heliocentric positions and velocities (6, n) of the entries of the generation file
+      real(DP), dimension(:), allocatable :: dust_reservoir
+         !! Mass of dust in each annulus of the disk grid (LIPAD's mdustf; LIPAD_DUST_RESERVOIR in restart files)
+      integer(I4B), dimension(:), allocatable :: gen_cancel
+         !! Number of entries of the generation file still to come in each annulus that are cancelled, because their mass
+         !! was swept up as dust and has gone into copies of tracers (LIPAD's lkillgen; LIPAD_GEN_CANCEL in restart files)
+      real(DP), dimension(:), allocatable :: turb_sqrt_diff
+         !! Square root of the diffusion coefficient of the shear turbulence in each annulus of the disk field, or -1 where
+         !! there is none (LIPAD_TURB_SHEAR; LIPAD's sqrcapdg). Found with the disk field
+      logical                        :: lemfrag_reclassify = .false.
+         !! .true. after a collision has turned embryos or sub-embryos into tracers in place, which the next
+         !! lipad_emfrag_update_system reclassifies
    contains
       procedure :: dealloc    => lipad_util_dealloc_system
          !! Deallocates all allocatables
@@ -410,6 +661,28 @@ module lipad
          !! Apply aerodynamic gas drag over a time interval and book its work in the energy ledger
       procedure :: set_drag_regimes => lipad_gas_set_drag_regimes_system
          !! Chooses how gas drag is integrated for each body from its stopping time
+      procedure :: stopping_times   => lipad_gas_stopping_times_system
+         !! Finds the stopping time of each tracer's planetesimals (LIPAD_SHORT_TSTOP)
+      procedure :: pebble_lz_kick   => lipad_gas_pebble_lz_kick_system
+         !! Releases part of the angular momentum that sub-embryos did not receive from the pebbles they accreted
+      procedure :: read_gen         => lipad_gen_read_system
+         !! Reads the generation file (LIPAD_GEN_FILE)
+      procedure :: generate         => lipad_gen_tracers_system
+         !! Adds the tracers of the generation file whose time has come
+      procedure :: dust_sweep       => lipad_gas_dust_sweep_system
+         !! Pebbles sweep up dust from the reservoir
+      procedure :: dust_split       => lipad_gen_dust_split_system
+         !! Splits tracers that have doubled their mass with dust
+      procedure :: store_dust       => lipad_gen_store_dust_system
+         !! Keeps the dust reservoir with the LIPAD_* keys written to restart files
+      procedure :: turbulence_field => lipad_gas_turbulence_field_system
+         !! Finds the strength of the shear turbulence in each annulus of the disk field (LIPAD_TURB_SHEAR)
+      procedure :: turbulence_kick  => lipad_gas_turbulence_kick_system
+         !! Turbulent velocity kicks on tracers whose drag acts in the statistical step (LIPAD_TURBULENCE)
+      procedure :: set_flow         => lipad_util_set_flow_system
+         !! Copies the mean flow of the disk field to the massive bodies, for the Bondi capture of pebbles
+      procedure :: find_gaps  => lipad_gas_find_gaps_system
+         !! Finds the gaps that massive bodies open in the gas disk
       procedure :: type1      => lipad_gas_type1_system
          !! Apply Type I migration and eccentricity and inclination damping by the gas disk over a time interval
       procedure :: discard_dust => lipad_util_discard_dust_system
@@ -426,10 +699,16 @@ module lipad
          !! Decelerates tracers and sub-embryos relative to the planetesimals of smaller sizes around them
       procedure :: migrate => lipad_migrate_system
          !! Planetesimal-driven migration of sub-embryos, from statistical encounters with the planetesimals of the tracers
+      procedure :: self_gravity => lipad_pm_kick_system
+         !! Radial self-gravity of the tracer disk on tracers and sub-embryos, by the particle-mesh method
       procedure :: apply_kicks => lipad_util_apply_kicks_system
          !! Adds velocity changes to bodies and books the change in energy and angular momentum to a ledger entry
       procedure :: generate_collision => lipad_util_generate_collision_system
          !! Resolves a collision: tracers always merge, and a sub-embryo keeps its velocity when it accretes one
+      procedure :: emfrag_collide => lipad_emfrag_collide_system
+         !! Embryo fragmentation: decides whether a colliding pair merges, bounces, or is disrupted, and does the latter two
+      procedure :: emfrag_update => lipad_emfrag_update_system
+         !! Embryo fragmentation: exchanges the mass of bounced pairs once they have separated, and generates tracers
       procedure :: rng_counter => lipad_util_rng_counter_system
          !! Counter word that names the current statistical half step for the random number generator
       procedure :: register_ledger_entries => lipad_util_register_ledger_entries_system
@@ -488,6 +767,24 @@ module lipad
             !! Separation at which the pair is considered to collide
       end function lipad_util_collision_radius
 
+      pure module subroutine lipad_util_bondi_radius(self, i, j, rcap, latm)
+         implicit none
+         class(lipad_pl), intent(in)  :: self
+            !! LIPAD massive body object
+         integer(I4B),    intent(in)  :: i, j
+            !! Indices of the pair of bodies: one embryo or sub-embryo and one tracer, in either order
+         logical,         intent(out) :: latm
+            !! .true. if the capture radius exceeds the geometric collision radius of the pair
+         real(DP),        intent(out) :: rcap
+            !! Capture radius, or the geometric collision radius when the pair is not an embryo and a tracer
+      end subroutine lipad_util_bondi_radius
+
+      module subroutine lipad_util_set_flow_system(self)
+         implicit none
+         class(lipad_nbody_system), intent(inout) :: self
+            !! LIPAD nbody system object
+      end subroutine lipad_util_set_flow_system
+
       module subroutine lipad_util_read_param(self, param)
          implicit none
          class(lipad_parameters),    intent(inout) :: self
@@ -524,6 +821,132 @@ module lipad
             !! Simulation time
       end subroutine lipad_gas_set_drag_regimes_system
 
+      module subroutine lipad_gas_stopping_times_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_gas_stopping_times_system
+
+      module subroutine lipad_gas_dust_sweep_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Step
+      end subroutine lipad_gas_dust_sweep_system
+
+      module subroutine lipad_gen_dust_split_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_gen_dust_split_system
+
+      module subroutine lipad_gen_store_dust_system(self, param)
+         implicit none
+         class(lipad_nbody_system),  intent(in)    :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine lipad_gen_store_dust_system
+
+      module subroutine lipad_gen_read_system(self, param)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine lipad_gen_read_system
+
+      module subroutine lipad_gen_tracers_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_gen_tracers_system
+
+      module subroutine lipad_gas_turbulence_field_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_gas_turbulence_field_system
+
+      module subroutine lipad_gas_turbulence_kick_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval
+      end subroutine lipad_gas_turbulence_kick_system
+
+      module subroutine lipad_gas_pebble_lz_kick_system(self, param, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: dt
+            !! Time interval
+      end subroutine lipad_gas_pebble_lz_kick_system
+
+      pure module subroutine lipad_gas_flow(lp, GMcb, fac, rh, vh, s, rho_p, tstop, vphi, vr)
+         implicit none
+         type(lipad_parameters),    intent(in)  :: lp
+            !! LIPAD parameters, which hold the gas disk model
+         real(DP),                  intent(in)  :: GMcb
+            !! G * mass of the central body
+         real(DP),                  intent(in)  :: fac
+            !! Gas density relative to its initial value
+         real(DP), dimension(NDIM), intent(in)  :: rh, vh
+            !! Heliocentric position and velocity of the body
+         real(DP),                  intent(in)  :: s, rho_p
+            !! Radius and bulk density of the body
+         real(DP),                  intent(out) :: tstop
+            !! Stopping time (huge where there is no gas)
+         real(DP),                  intent(out) :: vphi, vr
+            !! Azimuthal and radial velocity of the steady drift of such bodies in the gas
+      end subroutine lipad_gas_flow
+
+      pure module subroutine lipad_gas_bin_flow(lp, GMcb, fac, rcyl, hvel2, vvel2, s, rho_p, vphi, vr)
+         implicit none
+         type(lipad_parameters), intent(in)  :: lp
+            !! LIPAD parameters, which hold the gas disk model
+         real(DP),               intent(in)  :: GMcb
+            !! G * mass of the central body
+         real(DP),               intent(in)  :: fac
+            !! Gas density relative to its initial value
+         real(DP),               intent(in)  :: rcyl
+            !! Distance from the central body, in the midplane
+         real(DP),               intent(in)  :: hvel2, vvel2
+            !! Mean square horizontal and vertical random speeds of the size bin
+         real(DP),               intent(in)  :: s, rho_p
+            !! Radius and bulk density of the bin's planetesimals
+         real(DP),               intent(out) :: vphi, vr
+            !! Azimuthal and radial velocity of the steady drift of the bin's planetesimals in the gas
+      end subroutine lipad_gas_bin_flow
+
       module subroutine lipad_gas_drift_pl(self, nbody_system, param, dt)
          implicit none
          class(lipad_pl),              intent(inout) :: self
@@ -535,6 +958,27 @@ module lipad
          real(DP),                     intent(in)    :: dt
             !! Stepsize
       end subroutine lipad_gas_drift_pl
+
+      pure module subroutine lipad_collide_bondi_radius_tracer(disk, ir, k, GMcb, rcyl, vr, vp, vz, z, Gm_t, s_t, wenc, &
+                                                               rcap, latm)
+         implicit none
+         class(lipad_disk), intent(in)    :: disk
+            !! Disk field, with its mean flow
+         integer(I4B),      intent(in)    :: ir, k
+            !! Annulus of the target and size bin of the impactors
+         real(DP),          intent(in)    :: GMcb
+            !! G * mass of the central body
+         real(DP),          intent(in)    :: rcyl, vr, vp, vz, z
+            !! Target's distance from the axis, cylindrical velocity components and height
+         real(DP),          intent(in)    :: Gm_t, s_t
+            !! G * mass and radius of the target planetesimal
+         real(DP),          intent(inout) :: wenc
+            !! Encounter speed with the size bin; on return, the one measured from the bin's mean flow if it moves with gas
+         real(DP),          intent(out)   :: rcap
+            !! Capture radius, at least s_t
+         logical,           intent(out)   :: latm
+            !! .true. if the capture radius exceeds s_t (a gas-assisted capture: perfect sticking)
+      end subroutine lipad_collide_bondi_radius_tracer
 
       module subroutine lipad_collide_damping_system(self, param, t, dt)
          implicit none
@@ -681,6 +1125,28 @@ module lipad
             !! Time of the collision
       end subroutine lipad_util_generate_collision_system
 
+      module subroutine lipad_emfrag_collide_system(self, param, t, lmerge)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Time of the collision
+         logical,                    intent(out)   :: lmerge
+            !! .true. if the pair is to merge, which the caller then does
+      end subroutine lipad_emfrag_collide_system
+
+      module subroutine lipad_emfrag_update_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_emfrag_update_system
+
       module subroutine lipad_util_apply_kicks_system(self, param, dv, lkicked, ledger_name)
          implicit none
          class(lipad_nbody_system),  intent(inout) :: self
@@ -730,6 +1196,36 @@ module lipad
          class(swiftest_parameters), intent(inout) :: param
             !! Current run configuration parameters
       end subroutine lipad_util_discard_dust_system
+
+      module subroutine lipad_pm_kick_system(self, param, t, dt)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+         real(DP),                   intent(in)    :: dt
+            !! Time interval over which the kick acts
+      end subroutine lipad_pm_kick_system
+
+      pure module function lipad_pm_field_accel(pm, rcyl) result(ar)
+         implicit none
+         type(lipad_pm_grid), intent(in) :: pm
+            !! Particle-mesh grid, with the potential of the tracers
+         real(DP),            intent(in) :: rcyl
+            !! Cylindrical radius
+         real(DP)                        :: ar
+            !! Radial acceleration (negative inward)
+      end function lipad_pm_field_accel
+
+      module subroutine lipad_gas_find_gaps_system(self, param)
+         implicit none
+         class(lipad_nbody_system),  intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine lipad_gas_find_gaps_system
 
       module subroutine lipad_gas_type1_system(self, param, t, dt)
          implicit none
@@ -980,13 +1476,27 @@ module lipad
             !! LIPAD disk field object
       end subroutine lipad_disk_reset
 
-      module subroutine lipad_disk_build(self, pl)
+      module subroutine lipad_disk_build(self, pl, GMcb, taus_cut)
          implicit none
-         class(lipad_disk), intent(inout) :: self
+         class(lipad_disk), intent(inout)        :: self
             !! LIPAD disk field object
-         class(lipad_pl),   intent(in)    :: pl
+         class(lipad_pl),   intent(in)           :: pl
             !! LIPAD massive body object, with current orbital elements
+         real(DP),          intent(in), optional :: GMcb
+            !! G * mass of the central body. If present, the mean flow of each cell is also found (LIPAD_SHORT_TSTOP)
+         real(DP),          intent(in), optional :: taus_cut
+            !! Largest mean Stokes number of a cell that moves with the gas (default 1)
       end subroutine lipad_disk_build
+
+      pure module function lipad_disk_coupled(self, ir, is) result(lcoupled)
+         implicit none
+         class(lipad_disk), intent(in) :: self
+            !! LIPAD disk field object
+         integer(I4B),      intent(in) :: ir, is
+            !! Annulus and size-bin indices
+         logical                       :: lcoupled
+            !! .true. if the planetesimals of the cell move with the gas
+      end function lipad_disk_coupled
 
       pure module function lipad_disk_bin_r(self, r) result(ir)
          implicit none

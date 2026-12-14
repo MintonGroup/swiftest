@@ -81,6 +81,12 @@ contains
          allocate(self%scale_height(nr, ns))
          allocate(self%n0(nr, ns))
          allocate(self%ntracer(nr, ns))
+         allocate(self%taus_mean(nr, ns))
+         allocate(self%vr_mean(nr, ns))
+         allocate(self%vz_mean(nr, ns))
+         allocate(self%eta_mean(nr, ns))
+         allocate(self%z_mean(nr, ns))
+         allocate(self%vdisp(nr, ns))
          allocate(self%bmin_iso(nr, ns))
          allocate(self%liso(nr, ns))
          allocate(self%cell_start(nr * ns + 1))
@@ -126,6 +132,12 @@ contains
       if (allocated(self%scale_height)) deallocate(self%scale_height)
       if (allocated(self%n0)) deallocate(self%n0)
       if (allocated(self%ntracer)) deallocate(self%ntracer)
+      if (allocated(self%taus_mean)) deallocate(self%taus_mean)
+      if (allocated(self%vr_mean)) deallocate(self%vr_mean)
+      if (allocated(self%vz_mean)) deallocate(self%vz_mean)
+      if (allocated(self%eta_mean)) deallocate(self%eta_mean)
+      if (allocated(self%z_mean)) deallocate(self%z_mean)
+      if (allocated(self%vdisp)) deallocate(self%vdisp)
       if (allocated(self%bmin_iso)) deallocate(self%bmin_iso)
       if (allocated(self%liso)) deallocate(self%liso)
       if (allocated(self%cell_start)) deallocate(self%cell_start)
@@ -158,6 +170,12 @@ contains
             self%scale_height(rlo:rhi, slo:shi) = 0.0_DP
             self%n0(rlo:rhi, slo:shi) = 0.0_DP
             self%ntracer(rlo:rhi, slo:shi) = 0
+            self%taus_mean(rlo:rhi, slo:shi) = 0.0_DP
+            self%vr_mean(rlo:rhi, slo:shi) = 0.0_DP
+            self%vz_mean(rlo:rhi, slo:shi) = 0.0_DP
+            self%eta_mean(rlo:rhi, slo:shi) = 0.0_DP
+            self%z_mean(rlo:rhi, slo:shi) = 0.0_DP
+            self%vdisp(rlo:rhi, slo:shi) = 0.0_DP
             self%bmin_iso(rlo:rhi, slo:shi) = 0.0_DP
             self%liso(rlo:rhi, slo:shi) = .false.
          end if
@@ -168,12 +186,13 @@ contains
       self%is_used_hi = 0
       if (allocated(self%cell_start)) self%cell_start(:) = 1
       self%nmember = 0
+      self%lflow = .false.
 
       return
    end subroutine lipad_disk_reset
 
 
-   module subroutine lipad_disk_build(self, pl)
+   module subroutine lipad_disk_build(self, pl, GMcb, taus_cut)
       !! author: David A. Minton
       !!
       !! Rebuilds the disk field from the current orbits of the tracers. Each tracer is spread over the annuli between its
@@ -191,6 +210,23 @@ contains
       !!
       !! The caller must update the tracer orbital elements (pl%xv2aei) before calling this method.
       !!
+      !! Mean flow (LIPAD_SHORT_TSTOP): if GMcb is given, each cell also gets the number-weighted means of the Stokes number
+      !! \( \tau_s = \Omega t_s \) of its planetesimals (from pl%tstop and the tracer's semimajor axis), of their radial
+      !! velocity, of their vertical velocity times the sign of z, of their fractional departure from circular speed, and of
+      !! |z|, and the one-dimensional velocity dispersion about that mean flow. Cells whose mean Stokes number is at most
+      !! taus_cut move with the gas (lipad_disk_coupled): their scale height is the mean |z| of their planetesimals rather
+      !! than \( r\, i_{rms} / \sqrt{2} \), and the operators take their mean flow from these moments, as in LIPAD's
+      !! build_disk.
+      !!
+      !! A tracer whose own Stokes number is at most taus_cut moves with the gas, and its osculating Kepler orbit (eccentric
+      !! by about 2 eta, since the gas holds it below the circular speed) does not describe its path: all its weight goes
+      !! to the annulus at its current distance from the axis, for every moment. LIPAD samples the positions and velocities
+      !! of such a tracer along one orbit integrated with drag (bondi_drift_one), over which it stays near that distance,
+      !! drifting inward and settling. Its drag-relaxed state is already the current one, since the N-body step integrates
+      !! the drag (lipad_gas_drift_pl), so the current position and velocity stand in for the samples; the many tracers of
+      !! a cell, at random phases, sample the averages along the orbit. Other tracers contribute their current velocity to
+      !! every cell their orbit crosses, with the same weights as the other moments.
+      !!
       !! Cost: the deposit is proportional to the number of (tracer, annulus) crossings, and the reset and finalize steps to 
       !! the block of annuli and size bins the tracers reach, so empty parts of the grid cost nothing.
       !!
@@ -202,16 +238,32 @@ contains
          !! LIPAD disk field object
       class(lipad_pl),   intent(in)    :: pl
          !! LIPAD massive body object, with current orbital elements
+      real(DP),          intent(in), optional :: GMcb
+         !! G * mass of the central body. If present, the mean flow of each cell is also found
+      real(DP),          intent(in), optional :: taus_cut
+         !! Largest mean Stokes number of a cell that moves with the gas (default 1)
       ! Internals
       real(DP), parameter :: H_FLOOR_FACTOR = 1.0_DP
          !! Scale height floor in units of the mean planetesimal radius (LIPAD's default "zscale > this X radius")
       integer(I4B) :: i, ir, is, ir_lo, ir_hi, ir_min, ir_max, is_min, is_max, ncross, c, k
       real(DP)     :: frac, cdf_in, cdf_out, wnum, wmass, nps, rps, rps2, e2, inc2
+      real(DP)     :: rcyl, vcl, vr, vp, vzs, zabs, taus, vr2, vz2, deta
       integer(I4B), dimension(:), allocatable :: cross_cell, cross_body, next
       real(DP),     dimension(:), allocatable :: cross_frac
+      real(DP),     dimension(:,:), allocatable :: sum_vr2, sum_vz2
+      logical      :: lflow, lpoint
 
       call self%reset()
+      lflow = present(GMcb)
+      self%lflow = lflow
+      self%taus_cut = 1.0_DP
+      if (present(taus_cut)) self%taus_cut = taus_cut
       if (pl%nbody == 0) return
+      if (lflow) then
+         allocate(sum_vr2(self%nbin_r, self%nbin_s), sum_vz2(self%nbin_r, self%nbin_s))
+         sum_vr2(:,:) = 0.0_DP
+         sum_vz2(:,:) = 0.0_DP
+      end if
       ncross = 0
       allocate(cross_cell(pl%nbody), cross_body(pl%nbody), cross_frac(pl%nbody))
 
@@ -224,15 +276,6 @@ contains
             if (pl%lipad_class(i) /= LIPAD_CLASS_TRACER) cycle
             if ((pl%a(i) <= 0.0_DP) .or. (pl%e(i) >= 1.0_DP)) cycle ! Unbound orbits are not part of the disk
 
-            ! Range of annuli crossed by the orbit
-            ir_lo = annulus_index(pl%a(i) * (1.0_DP - pl%e(i)))
-            ir_hi = annulus_index(pl%a(i) * (1.0_DP + pl%e(i)))
-            if ((ir_hi < 1) .or. (ir_lo > nr)) cycle
-            ir_lo = max(ir_lo, 1)
-            ir_hi = min(ir_hi, nr)
-            ir_min = min(ir_min, ir_lo)
-            ir_max = max(ir_max, ir_hi)
-
             ! Per-tracer quantities, hoisted out of the annulus loop
             if (pl%mass_ps(i) > 0.0_DP) then
                nps = pl%mass(i) / pl%mass_ps(i)
@@ -244,16 +287,56 @@ contains
             e2 = pl%e(i)**2
             inc2 = pl%inc(i)**2
             is = disk%bin_s(rps)
+            lpoint = .false.
+            if (lflow) then
+               ! Current velocity in cylindrical coordinates, relative to circular motion where it is
+               rcyl = hypot(pl%rh(1, i), pl%rh(2, i))
+               if (rcyl > 0.0_DP) then
+                  vcl = sqrt(GMcb / rcyl)
+                  vr = (pl%vh(1, i) * pl%rh(1, i) + pl%vh(2, i) * pl%rh(2, i)) / rcyl
+                  vp = (pl%vh(2, i) * pl%rh(1, i) - pl%vh(1, i) * pl%rh(2, i)) / rcyl
+                  deta = (vp - vcl) / vcl
+               else
+                  vr = 0.0_DP
+                  deta = 0.0_DP
+               end if
+               vzs = sign(1.0_DP, pl%rh(3, i)) * pl%vh(3, i)
+               zabs = abs(pl%rh(3, i))
+               vr2 = vr**2
+               vz2 = pl%vh(3, i)**2
+               taus = pl%tstop(i) * sqrt(GMcb / pl%a(i)**3)
+               ! A tracer that moves with the gas stays near its distance from the axis: its osculating Kepler orbit, 
+               ! eccentric by about 2 eta for a body held below the circular speed, does not describe its path
+               lpoint = (taus <= self%taus_cut) .and. (rcyl > 0.0_DP)
+            end if
+
+            ! Range of annuli crossed by the orbit, or the one annulus of a tracer that moves with the gas
+            if (lpoint) then
+               ir_lo = annulus_index(rcyl)
+               ir_hi = ir_lo
+            else
+               ir_lo = annulus_index(pl%a(i) * (1.0_DP - pl%e(i)))
+               ir_hi = annulus_index(pl%a(i) * (1.0_DP + pl%e(i)))
+            end if
+            if ((ir_hi < 1) .or. (ir_lo > nr)) cycle
+            ir_lo = max(ir_lo, 1)
+            ir_hi = min(ir_hi, nr)
+            ir_min = min(ir_min, ir_lo)
+            ir_max = max(ir_max, ir_hi)
             is_min = min(is_min, is)
             is_max = max(is_max, is)
 
             ! The fraction of the orbit in each annulus is a difference of the radial CDF at its edges. Each edge is shared 
             ! by two neighboring annuli, so the CDF is evaluated once per edge
-            cdf_in = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir_lo-1))
+            if (.not. lpoint) cdf_in = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir_lo-1))
             do ir = ir_lo, ir_hi
-               cdf_out = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir))
-               frac = cdf_out - cdf_in
-               cdf_in = cdf_out
+               if (lpoint) then
+                  frac = 1.0_DP
+               else
+                  cdf_out = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir))
+                  frac = cdf_out - cdf_in
+                  cdf_in = cdf_out
+               end if
                if (frac <= 0.0_DP) cycle
                wnum = frac * nps
                wmass = frac * pl%Gmass(i)
@@ -264,6 +347,15 @@ contains
                disk%e_rms(ir, is) = disk%e_rms(ir, is) + wmass * e2
                disk%inc_rms(ir, is) = disk%inc_rms(ir, is) + wmass * inc2
                disk%ntracer(ir, is) = disk%ntracer(ir, is) + 1
+               if (lflow) then
+                  disk%taus_mean(ir, is) = disk%taus_mean(ir, is) + wnum * taus
+                  disk%vr_mean(ir, is) = disk%vr_mean(ir, is) + wnum * vr
+                  disk%vz_mean(ir, is) = disk%vz_mean(ir, is) + wnum * vzs
+                  disk%eta_mean(ir, is) = disk%eta_mean(ir, is) + wnum * deta
+                  disk%z_mean(ir, is) = disk%z_mean(ir, is) + wnum * zabs
+                  sum_vr2(ir, is) = sum_vr2(ir, is) + wnum * vr2
+                  sum_vz2(ir, is) = sum_vz2(ir, is) + wnum * vz2
+               end if
                call add_crossing(disk%cell(ir, is), i, frac)
             end do
          end do
@@ -309,6 +401,19 @@ contains
                disk%e_rms(lo:hi,slo:shi) = sqrt(disk%e_rms(lo:hi,slo:shi) / disk%Gmass(lo:hi,slo:shi))
                disk%inc_rms(lo:hi,slo:shi) = sqrt(disk%inc_rms(lo:hi,slo:shi) / disk%Gmass(lo:hi,slo:shi))
             end where
+            if (lflow) then
+               where(disk%number(lo:hi,slo:shi) > 0.0_DP)
+                  disk%taus_mean(lo:hi,slo:shi) = disk%taus_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
+                  disk%vr_mean(lo:hi,slo:shi) = disk%vr_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
+                  disk%vz_mean(lo:hi,slo:shi) = disk%vz_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
+                  disk%eta_mean(lo:hi,slo:shi) = disk%eta_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
+                  disk%z_mean(lo:hi,slo:shi) = disk%z_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
+                  disk%vdisp(lo:hi,slo:shi) = sqrt((2 * max(sum_vr2(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi) &
+                                                            - disk%vr_mean(lo:hi,slo:shi)**2, 0.0_DP) &
+                                                      + max(sum_vz2(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi) &
+                                                            - disk%vz_mean(lo:hi,slo:shi)**2, 0.0_DP)) / 3)
+               end where
+            end if
             do is = slo, shi
                where(disk%number(lo:hi, is) > 0.0_DP)
                   disk%scale_height(lo:hi, is) = max(disk%r_center(lo:hi) * disk%inc_rms(lo:hi, is) / sqrt(2.0_DP), &
@@ -316,6 +421,13 @@ contains
                elsewhere
                   disk%scale_height(lo:hi, is) = 0.0_DP
                end where
+               if (lflow) then
+                  ! Cells that move with the gas: the scale height is the mean |z| (LIPAD's build_disk)
+                  where((disk%number(lo:hi, is) > 0.0_DP) .and. (disk%taus_mean(lo:hi, is) <= disk%taus_cut))
+                     disk%scale_height(lo:hi, is) = max(disk%z_mean(lo:hi, is), &
+                                                        H_FLOOR_FACTOR * disk%radius_mean(lo:hi, is))
+                  end where
+               end if
                disk%n0(lo:hi, is) = lipad_kernel_midplane_number_density(disk%number(lo:hi, is), disk%area(lo:hi), &
                                                                          disk%scale_height(lo:hi, is))
             end do
@@ -436,6 +548,32 @@ contains
 
       return
    end subroutine lipad_disk_find_isolation
+
+
+   pure module function lipad_disk_coupled(self, ir, is) result(lcoupled)
+      !! author: David A. Minton
+      !!
+      !! .true. if the planetesimals of a cell move with the gas: the last build found the mean flow (LIPAD_SHORT_TSTOP),
+      !! the cell holds planetesimals, and their mean Stokes number is at most taus_cut (LIPAD's test
+      !! tausm(iu,k) <= tauscut).
+      implicit none
+      ! Arguments
+      class(lipad_disk), intent(in) :: self
+         !! LIPAD disk field object
+      integer(I4B),      intent(in) :: ir, is
+         !! Annulus and size-bin indices
+      ! Result
+      logical                       :: lcoupled
+         !! .true. if the planetesimals of the cell move with the gas
+
+      lcoupled = .false.
+      if (.not. self%lflow) return
+      if ((ir < 1) .or. (ir > self%nbin_r) .or. (is < 1) .or. (is > self%nbin_s)) return
+      if (self%number(ir, is) <= 0.0_DP) return
+      lcoupled = (self%taus_mean(ir, is) <= self%taus_cut)
+
+      return
+   end function lipad_disk_coupled
 
 
    pure module function lipad_disk_bin_r(self, r) result(ir)

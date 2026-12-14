@@ -33,9 +33,11 @@ def _sim(simdir: Path, **kwargs) -> swiftest.Simulation:
 
 
 def test_set_lipad_writes_keys(tmp_path):
-    """set_lipad, the lipad_ prefix of the constructor, and mass_embryo all land in the parameter file, typed."""
+    """set_lipad, the lipad_ prefix of the constructor, and mass_embryo all land in the parameter file, typed. A file name
+    keeps its case.
+    """
     sim = _sim(tmp_path / "sim", lipad_nstat_ratio="4")
-    sim.set_lipad(gas_density0=1e-9, fragmentation=False, dust="discard", mass_embryo=1e-7)
+    sim.set_lipad(gas_density0=1e-9, fragmentation=False, dust="discard", mass_embryo=1e-7, gen_file="Gen.in")
     assert sim.param["LIPAD_NSTAT_RATIO"] == 4
     assert sim.param["LIPAD_GMEMBRYO"] == pytest.approx(sim.GU * 1e-7)
     assert sim.param["LIPAD_DUST"] == "DISCARD"
@@ -44,6 +46,7 @@ def test_set_lipad_writes_keys(tmp_path):
     lines = {ln.split()[0]: ln.split()[1] for ln in text if ln.split()}
     assert lines["LIPAD_FRAGMENTATION"] == "NO"
     assert lines["LIPAD_GAS_DENSITY0"] == "1e-09"
+    assert lines["LIPAD_GEN_FILE"] == "Gen.in"
 
     # Read back as an existing run: the integrator and every LIPAD value come back with their types
     again = swiftest.Simulation(simdir=sim.simdir, read_param=True, verbose=False)

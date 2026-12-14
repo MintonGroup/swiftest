@@ -33,6 +33,10 @@ SET(STRICT_MATH_FILES
             ${SRC}/lipad/lipad_kernels_stirring.f90
             ${SRC}/lipad/lipad_kernels_migration.f90
             ${SRC}/lipad/lipad_kernels_threebody.f90
+            ${SRC}/lipad/lipad_kernels_pm.f90
+            ${SRC}/lipad/lipad_pm.f90
+            ${SRC}/lipad/lipad_emfrag.f90
+            ${SRC}/lipad/lipad_gen.f90
             ${SRC}/lipad/lipad_collide.f90
             ${SRC}/lipad/lipad_disk.f90
             ${SRC}/lipad/lipad_dynfric.f90

@@ -27,7 +27,7 @@ import swiftest  # noqa: E402
 AU_CM = 1.495978707e13
 MSUN_G = 1.98847e33
 RHO = 3.0  # g/cm^3
-NB, MB = 8, 1e-8  # heavy bodies and their mass in solar masses
+NB, MB = 16, 1e-8  # heavy bodies and their mass in solar masses
 NT, NPS, MS = 400, 4, 1e-9  # light tracers, planetesimals per tracer and planetesimal mass
 
 
@@ -60,7 +60,7 @@ def _rms_heavy(out: Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _swarm(simdir: Path, gmtiny: float) -> Path:
-    """Eight bodies of 1e-8 solar masses with rms eccentricity and inclination 5e-3 among 400 tracers, each standing for
+    """Sixteen bodies of 1e-8 solar masses with rms eccentricity and inclination 5e-3 among 400 tracers, each standing for
     four planetesimals of 1e-9 solar masses at 1e-3, at 0.95-1.05 AU. Dynamical friction is the only statistical
     process. With gmtiny above the heavy mass every body is a tracer; with it between the two masses the heavy bodies
     are sub-embryos.
@@ -149,8 +149,10 @@ def test_friction_cools_the_heavy_bodies(swarm, request, tmp_path):
         assert run.returncode == 0, run.stdout + run.stderr
     e_rms, i_rms = _rms_heavy(simdir / "data.swiftest")
     e_free, i_free = _rms_heavy(nofric / "data.swiftest")
-    # With only eight heavy bodies, less those that accrete a tracer, how much they cool varies a lot between initial
-    # conditions (e_rms falls to 0.2-0.9 of its start); the comparison with the run without friction is the sharper test
+    # With a few heavy bodies, less those that accrete a tracer, how much they cool varies a lot between initial
+    # conditions: with eight, a single close encounter between two of them could decide the test (e_rms fell to 0.2-1.0
+    # of its start). Sixteen give 0.57-0.74 over three sets of initial conditions. The comparison with the run without
+    # friction is the sharper test
     assert e_rms[-1] < 0.9 * e_rms[0]
     assert i_rms[-1] < 0.9 * i_rms[0]
     assert e_rms[-1] < 0.9 * e_free[-1]

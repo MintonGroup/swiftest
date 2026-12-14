@@ -226,4 +226,36 @@ contains
       return
    end function lipad_kernel_fragment_mass_icdf
 
+
+   pure module function lipad_kernel_restitution_bounce(xr, vr, cn, ct) result(vrn)
+      !! author: David A. Minton
+      !!
+      !! Relative velocity of two bodies after they bounce: the component of the relative velocity along the line of
+      !! centers is reversed and multiplied by the coefficient of restitution cn, and the component across it is 
+      !! multiplied by ct. With cn = ct = 1 the bounce is elastic.
+      !!
+      !! Adapted from Hal Levison's LIPAD routine emfrac_bounce (swift_lipadBC.f)
+      implicit none
+      ! Arguments
+      real(DP), dimension(NDIM), intent(in) :: xr
+         !! Relative position of the impactor with respect to the target
+      real(DP), dimension(NDIM), intent(in) :: vr
+         !! Relative velocity of the impactor with respect to the target before the bounce
+      real(DP),                  intent(in) :: cn
+         !! Coefficient of restitution along the line of centers
+      real(DP),                  intent(in) :: ct
+         !! Coefficient of restitution across the line of centers
+      ! Result
+      real(DP), dimension(NDIM)             :: vrn
+         !! Relative velocity after the bounce
+      ! Internals
+      real(DP), dimension(NDIM) :: u, vpar
+
+      u(:) = xr(:) / norm2(xr(:))
+      vpar(:) = dot_product(vr(:), u(:)) * u(:)
+      vrn(:) = ct * (vr(:) - vpar(:)) - cn * vpar(:)
+
+      return
+   end function lipad_kernel_restitution_bounce
+
 end submodule s_lipad_kernels_fragmentation

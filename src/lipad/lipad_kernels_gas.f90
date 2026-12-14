@@ -248,6 +248,100 @@ contains
    end function lipad_kernel_gas_velocity
 
 
+   elemental module subroutine lipad_kernel_gas_drift_velocity(vk, rcyl, eta, tstop, vphi, vr)
+      !! author: David A. Minton
+      !!
+      !! Steady drift of a solid body through the nebular gas: the azimuthal and radial velocities of a body with stopping
+      !! time t_s in gas that orbits at \( v_K (1 - \eta) \),
+      !!
+      !! \[ v_\phi = v_K \left(1 - \frac{\eta}{1 + \tau_s^2}\right), \qquad
+      !!    v_r = -\frac{2 \eta v_K \tau_s}{1 + \tau_s^2}, \qquad \tau_s = \Omega t_s, \]
+      !!
+      !! the first-order solution of Adachi et al. (1976) and Weidenschilling (1977) without the gas's own radial motion.
+      !! Tightly coupled bodies move with the gas; loosely coupled ones stay on circular Keplerian orbits.
+      !!
+      !! Adapted from Hal Levison's LIPAD routine bondi_getAll_1 (Levison, Duncan & Thommes 2012; swift_lipadBC.f), which
+      !! takes v_K at the body's distance from the central body and Omega = v_K / r_cyl, as here.
+      !!
+      !! References:
+      !!
+      !!    Weidenschilling, S. J., 1977. Aerodynamics of solid bodies in the solar nebula. MNRAS 180, 57-70.
+      implicit none
+      ! Arguments
+      real(DP), intent(in)  :: vk
+         !! Keplerian speed at the body's distance from the central body
+      real(DP), intent(in)  :: rcyl
+         !! Distance from the z axis
+      real(DP), intent(in)  :: eta
+         !! Pressure-support parameter of the gas
+      real(DP), intent(in)  :: tstop
+         !! Stopping time
+      real(DP), intent(out) :: vphi
+         !! Azimuthal velocity of the drift
+      real(DP), intent(out) :: vr
+         !! Radial velocity of the drift (negative inward)
+      ! Internals
+      real(DP) :: taus, trat
+
+      taus = vk / rcyl * tstop
+      trat = 1.0_DP / (1.0_DP + taus**2)
+      vphi = vk * (1.0_DP - eta * trat)
+      vr = -2 * eta * vk * taus * trat
+
+      return
+   end subroutine lipad_kernel_gas_drift_velocity
+
+
+   elemental module function lipad_kernel_bondi_radius(Gm, vrel, tstop) result(rcap)
+      !! author: David A. Minton
+      !!
+      !! Gas-assisted capture radius of pebbles by a massive body in the settling regime: a pebble that passes within
+      !! r_cap is dragged onto the body before it can leave,
+      !!
+      !! \[ r_{cap} = \sqrt{4 t_s r_B v} \, \exp\left[-\left(\frac{t_s}{4 t_B}\right)^{0.65}\right],
+      !!    \qquad r_B = \frac{G M}{v^2}, \quad t_B = \frac{r_B}{v}, \]
+      !!
+      !! with v the body's speed relative to the pebbles' mean flow. The square root is the radius at which the pebble's
+      !! settling time onto the body equals its encounter time (Ormel & Klahr 2010). The exponential cuts the capture off
+      !! for pebbles whose stopping time exceeds the Bondi time t_B, which are too loosely coupled to settle; since
+      !! \( 4^{-0.65} = 0.41 \), it is the cutoff \( \exp[-0.4 (t_s/t_B)^{0.65}] \) of Ormel & Klahr (2010) in their
+      !! headwind regime. The limits (no smaller than the body, no larger than its Hill radius) are left to the caller.
+      !!
+      !! Adapted from Hal Levison's LIPAD routines bondi_rpl and bondi_rpl_tr (swift_lipadBC.f).
+      !!
+      !! References:
+      !!
+      !!    Ormel, C. W., Klahr, H. H., 2010. The effect of gas drag on the growth of protoplanets. Analytical expressions
+      !!       for the accretion of small bodies in laminar disks. A&A 520, A43.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: Gm
+         !! G * mass of the accreting body
+      real(DP), intent(in) :: vrel
+         !! Speed of the accreting body relative to the mean flow of the pebbles
+      real(DP), intent(in) :: tstop
+         !! Stopping time of the pebbles
+      real(DP)             :: rcap
+         !! Capture radius in the settling regime, before any limits
+      ! Internals
+      real(DP) :: rbondi, tbondi
+
+      if (tstop <= 0.0_DP) then
+         rcap = 0.0_DP
+         return
+      else if (vrel <= 0.0_DP) then
+         ! The limit of a body at rest in the flow: every pebble that reaches it settles onto it
+         rcap = huge(1.0_DP)
+         return
+      end if
+      rbondi = Gm / vrel**2
+      tbondi = rbondi / vrel
+      rcap = sqrt(4.0_DP * tstop * rbondi * vrel) * exp(-(tstop / (4.0_DP * tbondi))**0.65_DP)
+
+      return
+   end function lipad_kernel_bondi_radius
+
+
    elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
                                                             spower, ledge, ta, te, ti)
       !! author: David A. Minton
@@ -370,5 +464,94 @@ contains
 
       return
    end function lipad_kernel_typeI_accel
+
+   pure module subroutine lipad_kernel_gas_gap(GMcb, Gm, r, zs, gamma, alpha, lopen, dgap, drepul)
+      !! author: David A. Minton
+      !!
+      !! Whether a body opens a gap in the gas disk, and the gap's half-width and repulsive outer edge, as LIPAD finds them.
+      !!
+      !! A body of mass ratio \( q \) on a circular orbit at r opens a gap if
+      !! \[ \frac{3}{4} \frac{H}{r_H} + \frac{50}{q \mathcal{R}} < 1, \]
+      !! where \( H = z_s/\sqrt{2} \) is the scale height, \( r_H = r (q/3)^{1/3} \) the Hill radius and
+      !! \( \mathcal{R} = (v_K/c_s)^2 / \alpha \) the Reynolds number of a disk with viscosity parameter \( \alpha \) and sound
+      !! speed \( c_s = \sqrt{\gamma} H \Omega \). The gap runs from \( r - \Delta \) to \( r + \Delta \), with
+      !! \( \Delta = 0.29 \, q^{2/3} \mathcal{R}^{1/3} r \). Beyond it, the pressure gradient of the gas is reversed out to
+      !! \( r + \Delta_{rep} \), with \( \Delta_{rep} = 0.8265 \, r \sqrt{q r / H} \, \alpha^{-1/4} \)
+      !! (see lipad_kernel_gas_gap_eta_factor).
+      !!
+      !! Adapted from LIPAD routine gaps_gen (swift_lipadBC.f), which writes the sound speed as 1.183 H Omega: that is
+      !! \( \sqrt{\gamma} H \Omega \) for LIPAD's \( \gamma = 1.4 \), which this reproduces.
+      implicit none
+      ! Arguments
+      real(DP), intent(in)  :: GMcb
+         !! G * mass of the central body
+      real(DP), intent(in)  :: Gm
+         !! G * mass of the body
+      real(DP), intent(in)  :: r
+         !! Cylindrical distance of the body from the central body
+      real(DP), intent(in)  :: zs
+         !! Gas scale height at r, in the convention rho ~ exp(-z**2 / zs**2)
+      real(DP), intent(in)  :: gamma
+         !! Adiabatic index of the gas
+      real(DP), intent(in)  :: alpha
+         !! Viscosity parameter of the gas disk
+      logical,  intent(out) :: lopen
+         !! True if the body opens a gap
+      real(DP), intent(out) :: dgap
+         !! Half-width of the gap
+      real(DP), intent(out) :: drepul
+         !! Distance from the body to the outer end of the repulsive region
+      ! Internals
+      real(DP) :: height, cs, q, vk, capr, rhill
+
+      lopen = .false.
+      dgap = 0.0_DP
+      drepul = 0.0_DP
+      if ((GMcb <= 0.0_DP) .or. (Gm <= 0.0_DP) .or. (r <= 0.0_DP) .or. (zs <= 0.0_DP) .or. (alpha <= 0.0_DP)) return
+
+      height = zs / sqrt(2.0_DP)
+      cs = sqrt(gamma) * height * sqrt(GMcb / r**3)
+      q = Gm / GMcb
+      vk = sqrt(GMcb / r)
+      capr = (vk / cs)**2 / alpha
+      rhill = r * (q / 3.0_DP)**(1.0_DP / 3.0_DP)
+      lopen = (0.75_DP * height / rhill + 50.0_DP / (q * capr)) < 1.0_DP
+      dgap = 0.29_DP * q**(2.0_DP / 3.0_DP) * capr**(1.0_DP / 3.0_DP) * r
+      drepul = 0.8265168_DP * r * sqrt(q * r / height) / alpha**0.25_DP
+
+      return
+   end subroutine lipad_kernel_gas_gap
+
+
+   elemental module function lipad_kernel_gas_gap_eta_factor(r, rgap_out, rrepul) result(f)
+      !! author: David A. Minton
+      !!
+      !! Factor on the pressure-support parameter eta of the gas just outside a gap. With \( x = (r - r_{out}) /
+      !! (2 (r_{rep} - r_{out})) \), it is \( 6x^2 - 4x^3 - 1 \) for \( 0 < x < 1 \): -1 at the gap's outer edge, where the
+      !! gas then orbits faster than Keplerian (a pressure maximum that traps drifting solids), rising smoothly to 1.
+      !! Elsewhere it is 1.
+      !!
+      !! Adapted from LIPAD function gaps_replu (swift_lipadBC.f).
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: r
+         !! Cylindrical distance from the central body
+      real(DP), intent(in) :: rgap_out
+         !! Outer edge of the gap
+      real(DP), intent(in) :: rrepul
+         !! Outer end of the repulsive region of the gap
+      ! Result
+      real(DP)             :: f
+         !! Factor on eta
+      ! Internals
+      real(DP) :: x
+
+      f = 1.0_DP
+      if (rrepul <= rgap_out) return
+      x = 0.5_DP * (r - rgap_out) / (rrepul - rgap_out)
+      if ((x > 0.0_DP) .and. (x < 1.0_DP)) f = 6 * x**2 - 4 * x**3 - 1.0_DP
+
+      return
+   end function lipad_kernel_gas_gap_eta_factor
 
 end submodule s_lipad_kernels_gas

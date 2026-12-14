@@ -268,6 +268,20 @@ module lipad_kernels
          real(DP)             :: mfrag
             !! Fragment mass fraction drawn by mass (zero if the distribution is degenerate)
       end function lipad_kernel_fragment_mass_icdf
+
+      pure module function lipad_kernel_restitution_bounce(xr, vr, cn, ct) result(vrn)
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: xr
+            !! Relative position of the impactor with respect to the target
+         real(DP), dimension(NDIM), intent(in) :: vr
+            !! Relative velocity of the impactor with respect to the target before the bounce
+         real(DP),                  intent(in) :: cn
+            !! Coefficient of restitution along the line of centers
+         real(DP),                  intent(in) :: ct
+            !! Coefficient of restitution across the line of centers
+         real(DP), dimension(NDIM)             :: vrn
+            !! Relative velocity after the bounce
+      end function lipad_kernel_restitution_bounce
    end interface
 
    ! Velocity evolution: impulse-approximation stirring kicks and dynamical friction
@@ -416,6 +430,40 @@ module lipad_kernels
             !! Drag deceleration divided by the relative speed: the inverse stopping time
       end function lipad_kernel_gas_drag_rate
 
+      pure module subroutine lipad_kernel_gas_gap(GMcb, Gm, r, zs, gamma, alpha, lopen, dgap, drepul)
+         implicit none
+         real(DP), intent(in)  :: GMcb
+            !! G * mass of the central body
+         real(DP), intent(in)  :: Gm
+            !! G * mass of the body
+         real(DP), intent(in)  :: r
+            !! Cylindrical distance of the body from the central body
+         real(DP), intent(in)  :: zs
+            !! Gas scale height at r, in the convention rho ~ exp(-z**2 / zs**2)
+         real(DP), intent(in)  :: gamma
+            !! Adiabatic index of the gas
+         real(DP), intent(in)  :: alpha
+            !! Viscosity parameter of the gas disk
+         logical,  intent(out) :: lopen
+            !! True if the body opens a gap
+         real(DP), intent(out) :: dgap
+            !! Half-width of the gap
+         real(DP), intent(out) :: drepul
+            !! Distance from the body to the outer end of the repulsive region
+      end subroutine lipad_kernel_gas_gap
+
+      elemental module function lipad_kernel_gas_gap_eta_factor(r, rgap_out, rrepul) result(f)
+         implicit none
+         real(DP), intent(in) :: r
+            !! Cylindrical distance from the central body
+         real(DP), intent(in) :: rgap_out
+            !! Outer edge of the gap
+         real(DP), intent(in) :: rrepul
+            !! Outer end of the repulsive region of the gap
+         real(DP)             :: f
+            !! Factor on eta
+      end function lipad_kernel_gas_gap_eta_factor
+
       pure module function lipad_kernel_gas_velocity(rh, GMcb, eta) result(vgas)
          implicit none
          real(DP), dimension(NDIM), intent(in) :: rh
@@ -427,6 +475,34 @@ module lipad_kernels
          real(DP), dimension(NDIM)             :: vgas
             !! Heliocentric velocity of the gas at rh
       end function lipad_kernel_gas_velocity
+
+      elemental module subroutine lipad_kernel_gas_drift_velocity(vk, rcyl, eta, tstop, vphi, vr)
+         implicit none
+         real(DP), intent(in)  :: vk
+            !! Keplerian speed at the body's distance from the central body
+         real(DP), intent(in)  :: rcyl
+            !! Distance from the z axis
+         real(DP), intent(in)  :: eta
+            !! Pressure-support parameter of the gas
+         real(DP), intent(in)  :: tstop
+            !! Stopping time
+         real(DP), intent(out) :: vphi
+            !! Azimuthal velocity of the drift
+         real(DP), intent(out) :: vr
+            !! Radial velocity of the drift (negative inward)
+      end subroutine lipad_kernel_gas_drift_velocity
+
+      elemental module function lipad_kernel_bondi_radius(Gm, vrel, tstop) result(rcap)
+         implicit none
+         real(DP), intent(in) :: Gm
+            !! G * mass of the accreting body
+         real(DP), intent(in) :: vrel
+            !! Speed of the accreting body relative to the mean flow of the pebbles
+         real(DP), intent(in) :: tstop
+            !! Stopping time of the pebbles
+         real(DP)             :: rcap
+            !! Capture radius in the settling regime, before any limits
+      end function lipad_kernel_bondi_radius
 
       elemental module subroutine lipad_kernel_typeI_timescales(GMcb, Gm, a, e, h_over_a, sigma_a2_over_mcb, c_a, c_e, &
                                                                spower, ledge, ta, te, ti)
@@ -617,6 +693,120 @@ module lipad_kernels
          real(DP)             :: rhp
             !! Encounter radius
       end function lipad_kernel_migr_hp_radius
+   end interface
+
+   ! Particle-mesh self-gravity of the tracer disk (lipad_kernels_pm.f90)
+   real(DP), parameter :: PM_DELTAPO = 1.01_DP
+      !! Ratio of the radii at which the potential is differenced for the radial force of the tracer disk (LIPAD's DELTAPO)
+
+   interface
+      pure module subroutine lipad_kernel_pm_grid(uin, du, ucent, po, scale, sqrpoi)
+         implicit none
+         real(DP),                intent(in)  :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(out) :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         real(DP), dimension(:),  intent(out) :: po, scale, sqrpoi
+            !! Radius of the annulus centers, reduced mass per unit G * mass, and 1 / sqrt(po)
+      end subroutine lipad_kernel_pm_grid
+
+      pure module subroutine lipad_kernel_pm_deposit(sgn, Gm, u, uin, du, ucent, scale, mb)
+         implicit none
+         real(DP),                intent(in)    :: sgn, Gm, u
+            !! Sign, G * mass, and ln r of the body
+         real(DP),                intent(in)    :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(in)    :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         real(DP), dimension(:),  intent(in)    :: scale
+            !! Reduced mass per unit G * mass of each annulus
+         real(DP), dimension(:),  intent(inout) :: mb
+            !! Reduced mass of each annulus
+      end subroutine lipad_kernel_pm_deposit
+
+      pure module subroutine lipad_kernel_pm_potential(gt, sqrpoi, mb, pot)
+         implicit none
+         real(DP), dimension(0:), intent(in)  :: gt
+            !! Green's function at separations of 0 to n - 1 annuli
+         real(DP), dimension(:),  intent(in)  :: sqrpoi
+            !! 1 / sqrt(r) at the annulus centers
+         real(DP), dimension(:),  intent(in)  :: mb
+            !! Reduced mass of each annulus
+         real(DP), dimension(:),  intent(out) :: pot
+            !! Potential at the annulus centers
+      end subroutine lipad_kernel_pm_potential
+
+      pure module function lipad_kernel_pm_radial_accel(x, y, Gm, u0, uin, du, ucent, scale, sqrpoi, gt, pot) result(ar)
+         implicit none
+         real(DP),                intent(in) :: x, y
+            !! Position in the plane
+         real(DP),                intent(in) :: Gm, u0
+            !! G * mass and ln r of the body itself, if it is in pot (else Gm = 0)
+         real(DP),                intent(in) :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(in) :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         real(DP), dimension(:),  intent(in) :: scale, sqrpoi
+            !! Reduced mass per unit G * mass, and 1 / sqrt(r), at the annulus centers
+         real(DP), dimension(0:), intent(in) :: gt
+            !! Green's function at separations of 0 to n - 1 annuli
+         real(DP), dimension(:),  intent(in) :: pot
+            !! Potential at the annulus centers
+         real(DP)                            :: ar
+            !! Radial acceleration (negative inward)
+      end function lipad_kernel_pm_radial_accel
+
+      pure module subroutine lipad_kernel_pm_green(du, nphi, gt)
+         implicit none
+         real(DP),                intent(in)  :: du
+            !! Width of the annuli in u = ln r
+         integer(I4B),            intent(in)  :: nphi
+            !! Number of cells around a ring
+         real(DP), dimension(0:), intent(out) :: gt
+            !! Green's function at separations of 0, 1, 2, ... annuli
+      end subroutine lipad_kernel_pm_green
+
+      pure module subroutine lipad_kernel_pm_weights(u, uin, du, ucent, iul, iuu, fm, lin)
+         implicit none
+         real(DP),                intent(in)  :: u
+            !! ln r of the body
+         real(DP),                intent(in)  :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(in)  :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         integer(I4B),            intent(out) :: iul, iuu
+            !! The two annuli the mass goes to
+         real(DP),                intent(out) :: fm
+            !! Fraction of the mass that goes to iuu
+         logical,                 intent(out) :: lin
+            !! .false. if the body is off the grid
+      end subroutine lipad_kernel_pm_weights
+
+      pure module subroutine lipad_kernel_pm_stencil(u, uin, du, ucent, iu1, delu, lin)
+         implicit none
+         real(DP),                intent(in)  :: u
+            !! ln r of the point
+         real(DP),                intent(in)  :: uin, du
+            !! ln r of the inner edge of the grid, and the width of the annuli in ln r
+         real(DP), dimension(0:), intent(in)  :: ucent
+            !! ln r of the annulus centers, 0 to n + 1
+         integer(I4B),            intent(out) :: iu1
+            !! First annulus of the stencil
+         real(DP),                intent(out) :: delu
+            !! Position between the middle two centers of the stencil, from 0 to 1
+         logical,                 intent(out) :: lin
+            !! .false. if the point is off the grid
+      end subroutine lipad_kernel_pm_stencil
+
+      pure module function lipad_kernel_pm_interp(y, delu) result(p)
+         implicit none
+         real(DP), dimension(0:3), intent(in) :: y
+            !! Values at four consecutive, evenly spaced points
+         real(DP),                 intent(in) :: delu
+            !! Position between the middle two, from 0 to 1
+         real(DP)                             :: p
+            !! Interpolated value
+      end function lipad_kernel_pm_interp
    end interface
 
 end module lipad_kernels

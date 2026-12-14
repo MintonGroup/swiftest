@@ -115,13 +115,14 @@ with tempfile.TemporaryDirectory() as tmpdir:
     mps_out = data.mass_ps.values
     gm_out = data.Gmass.values
     gmtiny = sim.param["GMTINY"]
+    is_cb = data.particle_type.values == "Central Body"
 
 
 def cumulative(k):
     """Cumulative number of bodies N(>m) in output frame k: a tracer counts the planetesimals it stands for, and a
-    sub-embryo counts one.
+    sub-embryo counts one. The central body is left out.
     """
-    ok = np.isfinite(mass_out[:, k]) & (mass_out[:, k] > 0)
+    ok = np.isfinite(mass_out[:, k]) & (mass_out[:, k] > 0) & ~is_cb
     sub = ok & (gm_out[:, k] >= gmtiny)
     m = np.where(sub, mass_out[:, k], mps_out[:, k])[ok] * MSUN_G
     num = np.where(sub, 1.0, mass_out[:, k] / mps_out[:, k])[ok]
@@ -184,7 +185,7 @@ for ax, t in zip(axes.flat, SNAPSHOTS, strict=True):
         ax.step(m0, np.arange(1, NBODY + 1), where="post", color="#d62728", lw=1.5, label="the 4000 bodies")
     else:
         ax.plot(*SYMBA_FIG12[t], "-", color="#d62728", lw=1.5, label="SyMBA, 4000 bodies (LDT12 Fig. 12)")
-    ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest LIPAD")
+    ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest-LIPAD")
     ax.plot(m[sub], n[sub], "o", color="k", ms=4, label="sub-embryos")
     ax.axvline(MTR * MSUN_G, color="#17becf", lw=1.5, label="tracer mass (promotion)")
     ax.set_xscale("log")

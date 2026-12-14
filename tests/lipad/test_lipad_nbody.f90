@@ -20,7 +20,12 @@ program test_lipad_nbody
    !! 3. lipad_disk%build: mass conservation, agreement with a direct two-edge evaluation of the orbit fractions, and no
    !!    stale values left behind when the tracers move to a different part of the grid;
    !! 4. lipad_disk%find_isolation against a direct evaluation of the isolation criterion (Levison, Duncan & Thommes 2012,
-   !!    Eqs. 12 and 13), summing over the larger size bins explicitly.
+   !!    Eqs. 12 and 13), summing over the larger size bins explicitly;
+   !! 5. the mean flow of the disk field (LIPAD_SHORT_TSTOP): for tracers that all move at the drift velocity of their size
+   !!    in the gas and settle at one speed, the cell's mean Stokes number, radial velocity, settling speed, departure from
+   !!    circular speed and |z| are those of the tracers, its velocity dispersion is zero, it moves with the gas, and its
+   !!    scale height is the mean |z|. Such tracers are deposited at their distance from the axis, not along their
+   !!    osculating orbits.
    !!
    !! Exits with a nonzero status if any test fails.
    use swiftest
@@ -38,6 +43,8 @@ program test_lipad_nbody
    real(DP), dimension(NDIM, NPL) :: ah_ref
    real(DP), dimension(NDIM) :: dx
    real(DP) :: x(3), r2, maxrel, expect, mass_in, mass_dep, frac
+   real(DP) :: vk, vphi_d, vr_d, phi, err_flow, z
+   real(DP), parameter :: TS_FLOW = 0.02_DP, ETA_FLOW = 3.0e-3_DP, Z_FLOW = 1.0e-3_DP, VZ_FLOW = 2.0e-4_DP
    integer(I4B) :: i, j, ir, is, nfail, seed_size
    integer(I4B), parameter :: NBIN_ISO = 5
    real(DP),     parameter :: GM_ISO = 39.47841760435743_DP
@@ -231,6 +238,47 @@ program test_lipad_nbody
    end do
    call disk%build(pl)
    call check_isolation("4. isolation, sparse field", .true.)
+
+   ! ---------------------------------------------------------------------------------------------------------------------
+   ! 5. Mean flow of the disk field
+   ! ---------------------------------------------------------------------------------------------------------------------
+   vk = sqrt(GM_ISO)
+   call lipad_kernel_gas_drift_velocity(vk, 1.0_DP, ETA_FLOW, TS_FLOW, vphi_d, vr_d)
+   do i = pl%nplm + 1, NPL
+      phi = 2 * PI * (i - pl%nplm) / real(NPL - pl%nplm, DP)
+      pl%a(i) = 1.0_DP
+      pl%e(i) = 0.0_DP
+      pl%inc(i) = 1.0e-3_DP
+      pl%radius_ps(i) = 1.0e-10_DP
+      z = Z_FLOW * merge(1.0_DP, -1.0_DP, mod(i, 2) == 0)
+      pl%rh(:, i) = [cos(phi), sin(phi), z]
+      pl%vh(:, i) = [vr_d * cos(phi) - vphi_d * sin(phi), vr_d * sin(phi) + vphi_d * cos(phi), -sign(VZ_FLOW, z)]
+      pl%tstop(i) = TS_FLOW
+   end do
+   call disk%build(pl, GM_ISO, 1.0_DP)
+   ir = disk%bin_r(1.0_DP)
+   is = disk%bin_s(1.0e-10_DP)
+   err_flow = max(abs(disk%taus_mean(ir, is) / (TS_FLOW * vk) - 1), abs(disk%vr_mean(ir, is) / vr_d - 1), &
+                  abs(disk%vz_mean(ir, is) / (-VZ_FLOW) - 1), abs(disk%eta_mean(ir, is) / ((vphi_d - vk) / vk) - 1), &
+                  abs(disk%z_mean(ir, is) / Z_FLOW - 1), abs(disk%scale_height(ir, is) / Z_FLOW - 1), &
+                  disk%vdisp(ir, is) / abs(vr_d))
+   call check("5. mean flow of a cell moving with the gas, max rel error", err_flow, 1.0e-12_DP)
+   call check("5. that cell moves with the gas (mismatches)", &
+              merge(0.0_DP, 1.0_DP, disk%coupled(ir, is)), 0.0_DP)
+   call disk%build(pl, GM_ISO, 0.5_DP * TS_FLOW * vk)
+   call check("5. a cell above taus_cut does not move with the gas (mismatches)", merge(1.0_DP, 0.0_DP, disk%coupled(ir, is)), &
+              0.0_DP)
+   call check("5. and its scale height is r i_rms / sqrt(2), rel error", &
+              abs(disk%scale_height(ir, is) / (disk%r_center(ir) * 1.0e-3_DP / sqrt(2.0_DP)) - 1), 1.0e-12_DP)
+   ! Give the tracers osculating orbits that cross several annuli: tracers that move with the gas stay in the annulus of
+   ! their distance from the axis, while the others are spread along their orbits
+   pl%e(pl%nplm + 1:NPL) = 0.05_DP
+   call disk%build(pl, GM_ISO, 1.0_DP)
+   call check("5. tracers that move with the gas are deposited at their distance from the axis, fraction elsewhere", &
+              1 - disk%number(ir, is) / sum(disk%number(:, is)), 1.0e-14_DP)
+   call disk%build(pl, GM_ISO, 0.5_DP * TS_FLOW * vk)
+   call check("5. the others along their orbits, fraction outside that annulus above 0.1 (mismatches)", &
+              merge(0.0_DP, 1.0_DP, 1 - disk%number(ir, is) / sum(disk%number(:, is)) > 0.1_DP), 0.0_DP)
 
    if (nfail > 0) then
       write(*,'(i0,a)') nfail, " test(s) FAILED"

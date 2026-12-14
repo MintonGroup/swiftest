@@ -121,7 +121,7 @@ The LIPAD Run
 Tracers sit just below ``gmtiny``, so a tracer whose planetesimals reach its whole mass is promoted to a sub-embryo.
 ``mass_embryo`` is set high so that, as in the paper, every body that grows stays a sub-embryo.
 
-.. GENERATED FROM PYTHON SOURCE LINES 73-132
+.. GENERATED FROM PYTHON SOURCE LINES 73-133
 
 .. code-block:: Python
 
@@ -170,13 +170,14 @@ Tracers sit just below ``gmtiny``, so a tracer whose planetesimals reach its who
         mps_out = data.mass_ps.values
         gm_out = data.Gmass.values
         gmtiny = sim.param["GMTINY"]
+        is_cb = data.particle_type.values == "Central Body"
 
 
     def cumulative(k):
         """Cumulative number of bodies N(>m) in output frame k: a tracer counts the planetesimals it stands for, and a
-        sub-embryo counts one.
+        sub-embryo counts one. The central body is left out.
         """
-        ok = np.isfinite(mass_out[:, k]) & (mass_out[:, k] > 0)
+        ok = np.isfinite(mass_out[:, k]) & (mass_out[:, k] > 0) & ~is_cb
         sub = ok & (gm_out[:, k] >= gmtiny)
         m = np.where(sub, mass_out[:, k], mps_out[:, k])[ok] * MSUN_G
         num = np.where(sub, 1.0, mass_out[:, k] / mps_out[:, k])[ok]
@@ -191,7 +192,7 @@ Tracers sit just below ``gmtiny``, so a tracer whose planetesimals reach its who
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 133-138
+.. GENERATED FROM PYTHON SOURCE LINES 134-139
 
 The Direct N-body Integration
 -----------------------------
@@ -199,7 +200,7 @@ The cumulative mass distributions of the direct SyMBA integration of the 4000 bo
 Levison et al. (2012), digitized from the figure (good to about 5% in m and N).
 fmt: off
 
-.. GENERATED FROM PYTHON SOURCE LINES 138-174
+.. GENERATED FROM PYTHON SOURCE LINES 139-175
 
 .. code-block:: Python
 
@@ -246,12 +247,12 @@ fmt: off
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 175-177
+.. GENERATED FROM PYTHON SOURCE LINES 176-178
 
 Results
 -------
 
-.. GENERATED FROM PYTHON SOURCE LINES 177-207
+.. GENERATED FROM PYTHON SOURCE LINES 178-208
 
 .. code-block:: Python
 
@@ -298,15 +299,15 @@ Results
 
  .. code-block:: none
 
-    t =      0 yr  bodies  4001.0  sub-embryos   1  largest 1.99e+33 g
-    t =    500 yr  bodies  3853.4  sub-embryos   4  largest 1.99e+33 g
-    t =   5000 yr  bodies  3529.2  sub-embryos  14  largest 1.99e+33 g
-    t =  10000 yr  bodies  3412.1  sub-embryos  15  largest 1.99e+33 g
+    t =      0 yr  bodies  4000.0  sub-embryos   0  largest 1.99e+24 g
+    t =    500 yr  bodies  3852.4  sub-embryos   3  largest 3.86e+24 g
+    t =   5000 yr  bodies  3528.2  sub-embryos  13  largest 1.16e+25 g
+    t =  10000 yr  bodies  3411.1  sub-embryos  14  largest 2.31e+25 g
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 208-218
+.. GENERATED FROM PYTHON SOURCE LINES 209-219
 
 The distributions of the two codes agree while the bodies are tracers, which the statistical routines alone evolve.
 Once bodies reach the tracer mass and become sub-embryos, they can grow only by whole tracers, so they pile up at one
@@ -319,7 +320,7 @@ References:
 - Levison, H. F., Duncan, M. J., Thommes, E., 2012. A Lagrangian integrator for planetary accretion and dynamics
   (LIPAD). AJ 144, 119.
 
-.. GENERATED FROM PYTHON SOURCE LINES 218-220
+.. GENERATED FROM PYTHON SOURCE LINES 219-221
 
 .. code-block:: Python
 
@@ -335,7 +336,7 @@ References:
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (8 minutes 47.958 seconds)
+   **Total running time of the script:** (7 minutes 37.109 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.8-accretion_with_velocity_evolution.py:

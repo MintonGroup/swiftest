@@ -272,14 +272,14 @@ program verify_lipad_kernels
       integer, parameter :: NMIG = 20000
       real(DP), parameter :: APL = 1.0_DP, MPL = 2.0e-9_DP, AK = 7.0_DP
       real(DP) :: am, em, im, ruse, den_l, den_s, prob_l, prob_s, xl(3), vl(3), xs(3), vs(3), maxden, maxprob, maxxv
-      real(DP) :: vx_l(4), vy_l(4), vz_l(4), vx_s(4), vy_s(4), vz_s(4), max4v, useq(LIPAD_MIGR_NDEV), pt(3)
+      real(DP) :: vx_l(4), vy_l(4), vz_l(4), vx_s(4), vy_s(4), vz_s(4), max4v, useq(LIPAD_MIGR_NDEV), pt(3), probmax, dprobmax
       logical :: lov_l, lov_s, lbad_l, lbad_s
       integer :: nov, n4v, nprob, iret
 
       call set_migr(APL, MPL, 1.0e-5_DP, AK)
       ruse = AK * AK * APL * (MPL / 3)**(1.0_DP / 3)
       nov = 0; n4v = 0; nprob = 0
-      maxden = 0; max4v = 0; maxprob = 0; maxxv = 0
+      maxden = 0; max4v = 0; maxprob = 0; maxxv = 0; probmax = 0; dprobmax = 0
       do k = 1, NMIG
          call random_number(x(1:6))
          am = APL + (2 * x(1) - 1) * 0.06_DP
@@ -315,6 +315,8 @@ program verify_lipad_kernels
             if ((prob_l > 0) .neqv. (prob_s > 0)) nprob = nprob + 1
             if (prob_l > 0) then
                maxprob = max(maxprob, abs(prob_s / prob_l - 1))
+               probmax = max(probmax, prob_l)
+               dprobmax = max(dprobmax, abs(prob_s - prob_l))
                maxxv = max(maxxv, maxval(abs(xs - xl)) / APL, maxval(abs(vs - vl)) / sqrt(1 / APL))
             end if
          end if
@@ -322,12 +324,261 @@ program verify_lipad_kernels
       call set_script(0.0_DP, 0)
       write(*,'(a,i0,a,es10.3,a,i0,a,es10.3)') '9. migration: overlap mismatches ', nov, '; density max rel diff ', &
          maxden, '; 4v mismatches ', n4v, ', max diff ', max4v
-      write(*,'(a,i0,a,es10.3,a,es10.3)') '   entry: rate zero/nonzero mismatches ', nprob, '; rate max rel diff ', &
-         maxprob, '; entry state max diff ', maxxv
+      write(*,'(a,i0,a,es10.3,a,es10.3,a,es10.3)') '   entry: rate zero/nonzero mismatches ', nprob, &
+         '; rate max rel diff ', maxprob, ' (max diff / largest rate ', dprobmax / probmax, '); entry state max diff ', maxxv
       ! Near the orbit's turning points the density is the inverse square root of a difference of nearly equal numbers,
-      ! so rounding differences between the two builds (contracted multiply-adds) are amplified there
+      ! so rounding differences between the two builds (contracted multiply-adds) are amplified there. For the same
+      ! reason the entry rate of an orbit that only grazes the encounter sphere is a small difference of large terms, so
+      ! its relative error can reach a few 1e-5 (2.3e-5 at a rate 100 times below the largest) while its absolute error
+      ! stays below 2e-7 of the largest rate in the sample: the rate is compared on that absolute scale. The entry state comes out of a
+      ! Bulirsch-Stoer integration of the encounter (per-step tolerance 1e-12) whose close approach amplifies rounding
+      ! differences to a few 1e-9, hence the tolerance of 1e-7 (in units of the orbit's size and circular speed)
       call check((nov == 0) .and. (maxden < 1e-5_DP) .and. (n4v == 0) .and. (max4v < 1e-12_DP) .and. (nprob == 0) &
-                 .and. (maxprob < 1e-5_DP) .and. (maxxv < 1e-10_DP))
+                 .and. (dprobmax < 1e-6_DP * probmax) .and. (maxxv < 1e-7_DP))
+   end block
+
+   ! 10. Gaps in the gas disk: which bodies open gaps, the gap edges and the repulsive extent (LIPAD's gaps_gen), and the
+   ! factor on eta beyond a gap (gaps_replu), for random gas disks and random sets of embryos. LIPAD writes the sound speed
+   ! as 1.183 H Omega, the kernel as sqrt(gamma) H Omega, 2e-4 apart, so bodies within 1e-3 of the gap criterion's
+   ! threshold may be classified differently and are not counted.
+   block
+      interface
+         subroutine set_gaps(alpha, lrep)
+            real(8) :: alpha
+            logical :: lrep
+         end subroutine
+         subroutine get_gaps(n, ain, aout, arep)
+            integer :: n
+            real(8) :: ain(*), aout(*), arep(*)
+         end subroutine
+         subroutine ref_gaps_gen(t, nbod, nbodm, mass, xh, yh)
+            integer :: nbod, nbodm
+            real(8) :: t, mass(*), xh(*), yh(*)
+         end subroutine
+         real(8) function ref_gaps_replu(id, po)
+            integer :: id
+            real(8) :: po
+         end function
+      end interface
+      integer, parameter :: NB = 8
+      real(DP) :: mass(NB + 1), xh(NB + 1), yh(NB + 1), ain(NB), aout(NB), arep(NB), alpha, rb, phi
+      real(DP) :: kin(NB), kout(NB), krep(NB), dgap, drep, test, hgt, q, f_l, f_k, maxgap, maxeta
+      integer :: ngl, ngk, j, nskip, nmis
+      logical :: lopen, lnear
+
+      maxgap = 0; maxeta = 0; nskip = 0; nmis = 0
+      do k = 1, 20000
+         call random_number(x)
+         dg0 = 1.4e-9_DP * 10**(-1 + 2*x(1)) * 1.6832e6_DP * GMSUN
+         gp = 2.0_DP + x(2); zs0 = 0.03_DP + 0.04_DP*x(3); fl = 1.0_DP + 0.3_DP*x(4)
+         call set_gas(dg0, gp, zs0, fl, 0.3_DP, 50.0_DP, 1e6_DP, -1.0_DP, 1.0_DP, 3.0_DP)
+         alpha = 10**(-4 + 2*x(5))
+         call set_gaps(alpha, .true.)
+         mass(1) = GMSUN
+         lnear = .false.
+         ngk = 0
+         do j = 1, NB
+            call random_number(x)
+            mass(j + 1) = GMSUN * 10**(-6 + 4*x(1))
+            rb = 0.2_DP * 10**(2.5_DP*x(2))      ! some outside the gas disk (0.3 to 50 AU)
+            phi = TWOPI * x(3)
+            xh(j + 1) = rb * cos(phi); yh(j + 1) = rb * sin(phi)
+            zs = lipad_kernel_gas_scale_height(zs0, rb, 1.0_DP, fl)
+            if ((rb < 0.3_DP) .or. (rb > 50.0_DP)) cycle
+            call lipad_kernel_gas_gap(GMSUN, mass(j + 1), rb, zs, LIPAD_GAMMA_GAS, alpha, lopen, dgap, drep)
+            ! The criterion, to find bodies at its threshold
+            hgt = zs / sqrt(2.0_DP); q = mass(j + 1) / GMSUN
+            test = 0.75_DP * hgt / (rb * (q/3)**(1.0_DP/3)) + 50 / (q * (1/(LIPAD_GAMMA_GAS * (hgt/rb)**2)) / alpha)
+            if (abs(test - 1) < 1e-3_DP) lnear = .true.
+            if (lopen) then
+               ngk = ngk + 1
+               kin(ngk) = rb - dgap; kout(ngk) = rb + dgap; krep(ngk) = rb + drep
+            end if
+         end do
+         call ref_gaps_gen(0.0_DP, NB + 1, NB + 1, mass, xh, yh)
+         call get_gaps(ngl, ain, aout, arep)
+         if (lnear) then
+            nskip = nskip + 1
+            cycle
+         end if
+         if (ngl /= ngk) then
+            nmis = nmis + 1
+            cycle
+         end if
+         do j = 1, ngk
+            maxgap = max(maxgap, abs(kin(j) - ain(j)) / aout(j), abs(kout(j) - aout(j)) / aout(j), &
+                         abs(krep(j) - arep(j)) / arep(j))
+         end do
+         do j = 1, 20
+            call random_number(x)
+            po = 0.3_DP * 10**(2*x(1))
+            f_l = ref_gaps_replu(-1, po)
+            f_k = 1.0_DP
+            ! On LIPAD's own edges, since the edges themselves are compared above
+            if (ngl > 0) f_k = minval(lipad_kernel_gas_gap_eta_factor(po, aout(1:ngl), arep(1:ngl)))
+            maxeta = max(maxeta, abs(f_k - f_l))
+         end do
+      end do
+      write(*,'(a,es10.3,a,es10.3,a,i0,a,i0,a)') '10. gaps_gen/gaps_replu: max rel diff of edges = ', maxgap, &
+         '; max abs diff of eta factor = ', maxeta, '; ', nmis, ' mismatched gap counts (', nskip, ' trials at threshold)'
+      call check((maxgap < 1e-3_DP) .and. (maxeta < 1e-12_DP) .and. (nmis == 0))
+   end block
+
+   ! 11. Self-gravity of the tracer disk by the particle-mesh method: LIPAD's pm_kick, replayed with its own fill_mbin_pm,
+   ! getpo_pm and getar_pm on the kernels' grid and Green's function, against the kernels, for random grids and random
+   ! sets of tracers and sub-embryos (some off the grid). Sub-embryos feel the tracers; each tracer feels the tracers and
+   ! sub-embryos, with its own mass moved to each of the two radii of the difference.
+   block
+      interface
+         subroutine ref_pm_set(uin0, du0, n, ucent0, greenin)
+            integer :: n
+            real(8) :: uin0, du0, ucent0(*), greenin(n, n)
+         end subroutine
+         subroutine ref_fill_mbin_pm(sign, mass, u, mbpm, iuml, iumu)
+            integer :: iuml, iumu
+            real(8) :: sign, mass, u, mbpm(*)
+         end subroutine
+         subroutine ref_getpo_pm(u, mbpm, iuml, iumu, potip)
+            integer :: iuml, iumu
+            real(8) :: u, mbpm(*), potip
+         end subroutine
+         subroutine ref_getar_pm(xb, yb, iuml, iumu, mbpm, ar)
+            integer :: iuml, iumu
+            real(8) :: xb, yb, mbpm(*), ar
+         end subroutine
+      end interface
+      integer, parameter :: NREF = 500, NTR = 300, NSUB = 6
+      real(DP), allocatable :: ucent(:), po(:), scl(:), sqrpoi(:), gt(:), green(:, :), mb(:), pot_tr(:), pot_all(:)
+      real(DP) :: mbpm(NREF), xb(NTR + NSUB), yb(NTR + NSUB), gm(NTR + NSUB), ui(NTR + NSUB), ar_k(NTR + NSUB)
+      real(DP) :: ar_l(NTR + NSUB), rmin, rmax, uin, du, rb, phi, po1, po2, pot1, pot2, xl, yl, u, maxdiff, armax
+      integer :: n, nphi, j, iuml, iumu, itrial
+
+      maxdiff = 0
+      do itrial = 1, 40
+         call random_number(x)
+         n = 20 + int(380 * x(1))
+         rmin = 0.3_DP + 0.7_DP * x(2); rmax = 20 + 40 * x(3)
+         uin = log(rmin); du = log(rmax / rmin) / n
+         nphi = max(1, int((0.5_DP + 1.5_DP * x(4)) * TWOPI / du))
+         allocate(ucent(0:n+1), po(n), scl(n), sqrpoi(n), gt(0:n-1), green(n, n), mb(n), pot_tr(n), pot_all(n))
+         call lipad_kernel_pm_grid(uin, du, ucent, po, scl, sqrpoi)
+         call lipad_kernel_pm_green(du, nphi, gt)
+         do j = 1, n
+            do i = 1, n
+               green(i, j) = gt(abs(i - j))
+            end do
+         end do
+         call ref_pm_set(uin, du, n, ucent(1:n), green)
+
+         ! Tracers (1:NTR) and sub-embryos, some just off the grid
+         do j = 1, NTR + NSUB
+            call random_number(x)
+            rb = rmin * (rmax / rmin)**(-0.05_DP + 1.1_DP * x(1))
+            phi = TWOPI * x(2)
+            xb(j) = rb * cos(phi); yb(j) = rb * sin(phi)
+            ui(j) = log(sqrt(xb(j)**2 + yb(j)**2))
+            gm(j) = GMSUN * 1e-9_DP * 10**(2 * x(3))
+            if (j > NTR) gm(j) = gm(j) * 1e3_DP
+         end do
+
+         ! LIPAD (pm_kick)
+         mbpm(:) = 0; iuml = n + 1; iumu = 0
+         do j = 1, NTR
+            call ref_fill_mbin_pm(1.0_DP, gm(j), ui(j), mbpm, iuml, iumu)
+         end do
+         ar_l(:) = 0
+         do j = NTR + 1, NTR + NSUB
+            rb = sqrt(xb(j)**2 + yb(j)**2)
+            if ((rb < po(1)) .or. (rb > po(n))) cycle
+            call ref_getar_pm(xb(j), yb(j), iuml, iumu, mbpm, ar_l(j))
+         end do
+         do j = NTR + 1, NTR + NSUB
+            call ref_fill_mbin_pm(1.0_DP, gm(j), ui(j), mbpm, iuml, iumu)
+         end do
+         do j = 1, NTR
+            rb = sqrt(xb(j)**2 + yb(j)**2)
+            if ((rb < po(1)) .or. (rb > po(n))) cycle
+            call ref_fill_mbin_pm(-1.0_DP, gm(j), ui(j), mbpm, iuml, iumu)
+            xl = xb(j) / PM_DELTAPO; yl = yb(j) / PM_DELTAPO
+            po1 = sqrt(xl**2 + yl**2); u = log(po1)
+            call ref_fill_mbin_pm(1.0_DP, gm(j), u, mbpm, iuml, iumu)
+            call ref_getpo_pm(u, mbpm, iuml, iumu, pot1)
+            call ref_fill_mbin_pm(-1.0_DP, gm(j), u, mbpm, iuml, iumu)
+            xl = xb(j) * PM_DELTAPO; yl = yb(j) * PM_DELTAPO
+            po2 = sqrt(xl**2 + yl**2); u = log(po2)
+            call ref_fill_mbin_pm(1.0_DP, gm(j), u, mbpm, iuml, iumu)
+            call ref_getpo_pm(u, mbpm, iuml, iumu, pot2)
+            call ref_fill_mbin_pm(-1.0_DP, gm(j), u, mbpm, iuml, iumu)
+            ar_l(j) = -(pot2 - pot1) / (po2 - po1)
+            call ref_fill_mbin_pm(1.0_DP, gm(j), ui(j), mbpm, iuml, iumu)
+         end do
+
+         ! Kernels
+         mb(:) = 0
+         do j = 1, NTR
+            call lipad_kernel_pm_deposit(1.0_DP, gm(j), ui(j), uin, du, ucent, scl, mb)
+         end do
+         call lipad_kernel_pm_potential(gt, sqrpoi, mb, pot_tr)
+         ar_k(:) = 0
+         do j = NTR + 1, NTR + NSUB
+            rb = sqrt(xb(j)**2 + yb(j)**2)
+            if ((rb < po(1)) .or. (rb > po(n))) cycle
+            ar_k(j) = lipad_kernel_pm_radial_accel(xb(j), yb(j), 0.0_DP, 0.0_DP, uin, du, ucent, scl, sqrpoi, gt, pot_tr)
+         end do
+         do j = NTR + 1, NTR + NSUB
+            call lipad_kernel_pm_deposit(1.0_DP, gm(j), ui(j), uin, du, ucent, scl, mb)
+         end do
+         call lipad_kernel_pm_potential(gt, sqrpoi, mb, pot_all)
+         do j = 1, NTR
+            rb = sqrt(xb(j)**2 + yb(j)**2)
+            if ((rb < po(1)) .or. (rb > po(n))) cycle
+            ar_k(j) = lipad_kernel_pm_radial_accel(xb(j), yb(j), gm(j), ui(j), uin, du, ucent, scl, sqrpoi, gt, pot_all)
+         end do
+
+         armax = maxval(abs(ar_l))
+         if (armax > 0) maxdiff = max(maxdiff, maxval(abs(ar_k - ar_l)) / armax)
+         deallocate(ucent, po, scl, sqrpoi, gt, green, mb, pot_tr, pot_all)
+      end do
+      write(*,'(a,es10.3)') '11. pm_kick (fill_mbin_pm/getpo_pm/getar_pm): max diff of radial force / max force = ', maxdiff
+      call check(maxdiff < 1e-10_DP)
+   end block
+
+   ! 12. Gas-assisted (Bondi) capture radius of pebbles: the kernel, kept between the body's radius and its Hill radius as
+   ! lipad_util_bondi_radius does, against LIPAD's bondi_rpl_tr, the explicit-argument twin of bondi_rpl, over relative
+   ! speeds, masses and stopping times that span the settling regime, its cutoff and both limits; also whether the
+   ! capture counts as a gas-assisted one. LIPAD writes the exponent 0.65 and the margin 1.0001 as default-real
+   ! constants, which put it 4e-7 from the kernel; the reference is compiled with default reals promoted to double
+   block
+      interface
+         real(8) function bondi_rpl_tr(vr, mpl, rpl, rhill, tstopgl, ofreq, latm)
+            real(8) :: vr, mpl, rpl, rhill, tstopgl, ofreq
+            logical :: latm
+         end function
+      end interface
+      real(DP), parameter :: RS = 1.0001_DP
+      real(DP) :: gm, vrel, ts, rpl, rhl, rc_l, rc_k, ofreq
+      logical :: latm_l, latm_k
+      integer :: nlatm, nmid
+      maxrel = 0; nlatm = 0; nmid = 0
+      do k = 1, NTRIAL
+         call random_number(x)
+         gm = GMSUN * 10**(-10 + 6*x(1))           ! 1e-10 to 1e-4 solar masses
+         vrel = 2*PI * 10**(-4 + 2*x(2))           ! 1e-4 to 1e-2 of the circular speed at 1 AU
+         ts = 10**(-5 + 4*x(3))                    ! stopping times from 1e-5 to 0.1 yr
+         rpl = (gm / GMSUN)**THIRD * 4.6e-3_DP * 10**(x(4) - 0.5_DP)
+         rhl = (gm / (3 * GMSUN))**THIRD
+         ofreq = 2*PI
+         latm_l = .false.
+         rc_l = bondi_rpl_tr(vrel, gm, rpl, rhl, ts, ofreq, latm_l)
+         rc_k = min(max(lipad_kernel_bondi_radius(gm, vrel, ts), rpl), rhl)
+         latm_k = (rc_k >= RS * rpl)
+         maxrel = max(maxrel, abs(rc_k - rc_l) / rc_l)
+         if (latm_k .neqv. latm_l) nlatm = nlatm + 1
+         if ((rc_k > rpl) .and. (rc_k < rhl)) nmid = nmid + 1
+      end do
+      write(*,'(a,es10.3,a,i0,a,i0,a,i0)') '12. bondi_rpl_tr: max rel diff = ', maxrel, '; latm mismatches = ', nlatm, &
+                                           '; unclamped cases = ', nmid, ' of ', NTRIAL
+      call check((maxrel < 1e-13_DP) .and. (nlatm == 0) .and. (nmid > NTRIAL / 10))
    end block
 
    if (nfail > 0) then
