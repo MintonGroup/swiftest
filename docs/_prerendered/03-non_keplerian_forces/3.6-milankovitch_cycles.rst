@@ -48,28 +48,30 @@ and `Zeebe (2017) <https://doi.org/10.3847/1538-3881/aa8cce>`_.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 22-27
+.. GENERATED FROM PYTHON SOURCE LINES 22-29
 
 Initial Conditions and Effective Spin Precession
 ------------------------------------------------
-Use Swiftest's :meth:`~swiftest.Simulation.add_solar_system_body` to fetch
-the planetary states and Earth's spin from JPL Horizons at a fixed epoch. The name
-``"Earth"`` selects the Earth–Moon barycenter and the combined mass.
+Use :meth:`~swiftest.Simulation.add_solar_system_body` to load positions and
+velocities from JPL Horizons at a fixed epoch and physical properties from
+Swiftest's catalog. The name ``"Earth"`` selects the Earth–Moon barycenter and
+combined GM, with Earth's measured spin and figure. The catalog also supplies
+the default physical properties of the other planets.
 
-.. GENERATED FROM PYTHON SOURCE LINES 27-85
+.. GENERATED FROM PYTHON SOURCE LINES 29-86
 
 .. code-block:: Python
 
 
     epoch = "2000-01-01"
     bodies = ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
+    earth_properties = swiftest.get_physical_properties("Earth")
 
-    # Calibrate the *effective* oblateness so the initial spin precesses at
-    # 50.384815 arcseconds/year, the present-day rate used by
-    # `Zeebe (2022), Table 1 <https://doi.org/10.3847/1538-3881/ac80f8>`_.
-    # This folds the lunar contribution into a constant coefficient. The
-    # moments below encode that coefficient, and the Moon's mass is included
-    # in the barycenter. This is a period benchmark with a fixed lunar contribution.
+    # Estimate the solar contribution from Earth's catalog dynamical ellipticity
+    # :math:`H = [C - (A+B)/2]/C`. The difference between the solar rate and
+    # 50.384815 arcseconds per year, the present-day rate used by
+    # `Zeebe (2022), Table 1 <https://doi.org/10.3847/1538-3881/ac80f8>`_,
+    # supplies a constant effective lunar contribution for this period benchmark.
 
     with (
         tempfile.TemporaryDirectory() as tmpdir,
@@ -103,13 +105,12 @@ the planetary states and Earth's spin from JPL Horizons at a fixed epoch. The na
         h0 = np.cross(r0, v0)
         a = 1 / (2 / np.linalg.norm(r0) - np.dot(v0, v0) / mu)
         semiminor_axis = np.linalg.norm(h0) / np.sqrt(mu / a)
-        effective_h = 2 * spin_speed * semiminor_axis**3 * precession_rate / (3 * sun_gm * np.cos(tilt))
+        precession_per_h = 3 * sun_gm * np.cos(tilt) / (2 * spin_speed * semiminor_axis**3)
+        solar_precession_rate = precession_per_h * earth_properties.dynamical_ellipticity
+        effective_lunar_h = (precession_rate - solar_precession_rate) / precession_per_h
+        effective_h = earth_properties.dynamical_ellipticity + effective_lunar_h
+        print(f"Solar-only precession at the initial epoch: {np.rad2deg(solar_precession_rate) * 3600:.2f} arcsec/yr")
 
-        # Only Earth's spin is part of this benchmark. Use equal principal moments for
-        # the other planets so the secular torque acts only on Earth.
-        other_planets = [name for name in bodies if name not in {"Sun", "Earth"}]
-        polar_moments = initial.Ip.sel(name=other_planets).values[:, 2]
-        sim.modify_body(name=other_planets, Ip=np.repeat(polar_moments[:, None], 3, axis=1))
         polar_moment = earth.Ip.values[2]
         sim.modify_body(name="Earth", Ip=polar_moment * np.array([1 - effective_h, 1 - effective_h, 1.0]))
         sim.run(tstop=1_200_000.0, dt=0.08, tstep_out=200.0, dump_cadence=0)
@@ -122,10 +123,16 @@ the planetary states and Earth's spin from JPL Horizons at a fixed epoch. The na
 
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    Solar-only precession at the initial epoch: 15.95 arcsec/yr
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 86-92
+
+.. GENERATED FROM PYTHON SOURCE LINES 87-93
 
 Extract the Orbital and Spin Signals
 ------------------------------------
@@ -134,7 +141,7 @@ orbital plane. The projection of the eccentricity vector onto that
 direction is a climatic precession index. This convention makes the
 index positive when northern summer is near perihelion.
 
-.. GENERATED FROM PYTHON SOURCE LINES 92-102
+.. GENERATED FROM PYTHON SOURCE LINES 93-103
 
 .. code-block:: Python
 
@@ -155,16 +162,15 @@ index positive when northern summer is near perihelion.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 103-111
+.. GENERATED FROM PYTHON SOURCE LINES 104-111
 
 Check the Characteristic Periods
 --------------------------------
 A Hann window limits spectral leakage. Locate peaks in broad bands around
 the expected cycles. The frequency resolution is set by the 1.2 Myr span.
 Zero-padding samples the windowed spectrum more finely between FFT bins.
-Halving the orbital step from 0.08 to 0.04 yr gives the same peak locations
-at the plotted resolution. The long eccentricity peak is near 418 kyr in
-this finite window. The published solution gives about 405 kyr.
+The long eccentricity peak can shift within this short window. The
+published solution gives about 405 kyr.
 
 .. GENERATED FROM PYTHON SOURCE LINES 111-147
 
@@ -231,7 +237,7 @@ this finite window. The published solution gives about 405 kyr.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 28.160 seconds)
+   **Total running time of the script:** (0 minutes 31.014 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.6-milankovitch_cycles.py:

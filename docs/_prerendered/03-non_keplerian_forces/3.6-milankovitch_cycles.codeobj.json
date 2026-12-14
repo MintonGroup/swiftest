@@ -1316,6 +1316,31 @@
    "name": "DataArrayOpsMixin.values"
   }
  ],
+ "earth_properties": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.physical_properties",
+   "module_short": "swiftest",
+   "name": "PhysicalProperties"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "PhysicalProperties"
+  }
+ ],
+ "earth_properties.dynamical_ellipticity": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "ecc_vector": [
   {
    "is_class": false,
@@ -1335,6 +1360,15 @@
   }
  ],
  "effective_h": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
+ "effective_lunar_h": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -2964,253 +2998,6 @@
    "name": "DataArrayOpsMixin.sel"
   }
  ],
- "initial.Ip.sel": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.data",
-   "module_short": "swiftest",
-   "name": "SwiftestDataArray.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "SwiftestDataArray.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.dataarray",
-   "module_short": "xarray.core.dataarray",
-   "name": "DataArray.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataArray.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArray.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "AbstractArray.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "AbstractArray.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "AbstractArray.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "DataWithCoords.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataWithCoords.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataWithCoords.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation.arithmetic",
-   "module_short": "xarray.computation.arithmetic",
-   "name": "DataArrayArithmetic.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation",
-   "module_short": "xarray.computation",
-   "name": "DataArrayArithmetic.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayArithmetic.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core._aggregations",
-   "module_short": "xarray.core._aggregations",
-   "name": "DataArrayAggregations.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataArrayAggregations.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayAggregations.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.accessors",
-   "module_short": "xarray.accessors",
-   "name": "DataArrayExternalAccessorMixin.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayExternalAccessorMixin.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "typing",
-   "module_short": "typing",
-   "name": "Generic.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "AttrAccessMixin.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "AttrAccessMixin.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "AttrAccessMixin.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core.common",
-   "module_short": "xarray.core.common",
-   "name": "ImplementsArrayReduce.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "ImplementsArrayReduce.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "ImplementsArrayReduce.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation.ops",
-   "module_short": "xarray.computation.ops",
-   "name": "IncludeNumpySameMethods.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation",
-   "module_short": "xarray.computation",
-   "name": "IncludeNumpySameMethods.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "IncludeNumpySameMethods.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation.arithmetic",
-   "module_short": "xarray.computation.arithmetic",
-   "name": "SupportsArithmetic.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.computation",
-   "module_short": "xarray.computation",
-   "name": "SupportsArithmetic.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "SupportsArithmetic.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core._typed_ops",
-   "module_short": "xarray.core._typed_ops",
-   "name": "DataArrayOpsMixin.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray.core",
-   "module_short": "xarray.core",
-   "name": "DataArrayOpsMixin.sel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "xarray",
-   "module_short": "xarray",
-   "name": "DataArrayOpsMixin.sel"
-  }
- ],
  "initial.sel": [
   {
    "is_class": false,
@@ -3702,6 +3489,22 @@
    "name": "pi"
   }
  ],
+ "np.rad2deg": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "rad2deg"
+  }
+ ],
  "np.radians": [
   {
    "is_class": false,
@@ -3716,22 +3519,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "radians"
-  }
- ],
- "np.repeat": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "repeat"
   }
  ],
  "np.sqrt": [
@@ -3773,15 +3560,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
-  }
- ],
- "other_planets": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "list"
   }
  ],
  "peak": [
@@ -3859,15 +3637,6 @@
    "name": "float64"
   }
  ],
- "polar_moments": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
  "pole": [
   {
    "is_class": false,
@@ -3884,6 +3653,15 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
+  }
+ ],
+ "precession_per_h": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
   }
  ],
  "precession_rate": [
@@ -4059,6 +3837,15 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "Simulation.to_xarray"
+  }
+ ],
+ "solar_precession_rate": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
   }
  ],
  "spectrum": [
@@ -4834,6 +4621,22 @@
    "module": "swiftest.Simulation",
    "module_short": "swiftest.Simulation",
    "name": "add_solar_system_body"
+  }
+ ],
+ "swiftest.get_physical_properties": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "get_physical_properties"
   }
  ],
  "tempfile.TemporaryDirectory": [
