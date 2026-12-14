@@ -18,6 +18,7 @@ import os
 import shutil
 import tempfile
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, Union
 
@@ -27,6 +28,7 @@ import xarray as xr
 
 from . import constants, init_cond, io, legacy, tool
 from .arrow_data import (
+    BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
     SwiftestArrowStore,
     SwiftestEncounterLog,
@@ -37,6 +39,7 @@ from .arrow_data import (
 )
 from .data import SwiftestDataset
 from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
+from .physical_properties import get_physical_properties
 
 FloatLike = float | int | np.number
 
@@ -167,6 +170,7 @@ class Simulation:
         self._DU2M = None
         self._M2DU = None
         self._GU = None
+        self._solar_system_targets: dict[str, str | int] = {}
         self._ephemeris_date = constants.MINTON_BCL
         self._codename = None
         self._integrator = None
@@ -220,7 +224,11 @@ class Simulation:
             "CHK_QMIN": "qmin",
             "CHK_QMIN_RANGE": "qminR",
             "SEED": "seed",
+            "YORP": "yorp",
+            "YORP_FILE": "yorp_file",
             "YARKOVSKY": "yarkovsky",
+            "YARKOVSKY_MODEL": "yarkovsky_model",
+            "YARKOVSKY_RHO_CP": "yarkovsky_rho_cp",
             "YARKOVSKY_SCHACH": "yarkovsky_schach",
         }
 
@@ -271,7 +279,11 @@ class Simulation:
             "RESTART": False,
             "ENCOUNTER_SAVE": "NONE",
             "TIDES": False,
+            "YORP": False,
+            "YORP_FILE": "",
             "YARKOVSKY": False,
+            "YARKOVSKY_MODEL": "VOKROUHLICKY",
+            "YARKOVSKY_RHO_CP": 1.02e6,
             "YARKOVSKY_SCHACH": False,
         }
 
@@ -619,6 +631,15 @@ class Simulation:
                 )
             return
 
+        if self.param.get("YORP", False):
+            if not self.param["CHK_CLOSE"]:
+                raise ValueError("YORP requires close_encounter_check to retain body radii")
+            if not self.param["YORP_FILE"]:
+                raise ValueError("YORP requires yorp_file")
+            table_path = self.simdir / self.param["YORP_FILE"]
+            if not table_path.is_file():
+                raise FileNotFoundError(f"YORP table file does not exist at {table_path}")
+
         # Save initial conditions
         if not self.restart:
             self.clean(verbose=verbose)
@@ -640,6 +661,13 @@ class Simulation:
         self._close_arrow_store()
 
         self._run_swiftest_driver(verbose=verbose)
+        # The compiled solver consumes only the active central field. Retain the
+        # other fields for a later Python reload or change of central body.
+        gravity_input = self.simdir / self.param["NC_IN"] / BODY_GRAVITY_FILENAME
+        gravity_output = self.simdir / self.param["BIN_OUT"] / BODY_GRAVITY_FILENAME
+        if gravity_input.is_file() and gravity_output.parent.is_dir() and gravity_input != gravity_output:
+            shutil.copyfile(gravity_input, gravity_output)
+
         if verbose:
             print("\nRun complete.")
 
@@ -1154,9 +1182,10 @@ class Simulation:
             any collision makes. Used only when ``nfrag_reference_mass`` is set. Default 100. Parameter input file
             equivalent is `NFRAG_MAX`
         rotation : bool, default True
-            If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
-            must be included in the initial conditions. SyMBA always tracks rotation, since collisions exchange orbital and
-            spin angular momentum, so rotation=False is ignored for SyMBA.
+            Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
+            nonspherical massive bodies on bound orbits. Supply radii, spin vectors, and moments of inertia.
+            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum.
+            See :ref:`gravitational-spin-precession`.
             Parameter input file equivalent is `ROTATION`
         compute_conservation_values : bool, default True for SyMBA, otherwise False
             Turns on the computation of energy, angular momentum, and mass conservation and reports the values
@@ -1425,6 +1454,82 @@ class Simulation:
 
         return integrator_dict
 
+    def set_yorp_tables(
+        self,
+        tables: Mapping[str, npt.ArrayLike],
+        *,
+        efficiency: float | Mapping[str, float] = 1.0,
+        enabled: bool = True,
+    ) -> Path:
+        """
+        Configure tabulated YORP torques for named massive bodies.
+
+        Parameters
+        ----------
+        tables : mapping of str to array-like
+            Each body name maps to an array with columns for obliquity in degrees,
+            axial rate, and obliquity torque divided by the polar moment of inertia.
+            The last two columns are in rad/s² for a body at 2.5 au with radius
+            1 km and bulk density 2500 kg/m³. Each table must have at least two
+            rows with strictly increasing obliquities from 0 to 180 degrees.
+        efficiency : float or mapping of str to float, optional
+            Nonnegative torque multiplier. A scalar applies to every table.
+            A mapping can override individual bodies, with a default of 1 for
+            omitted bodies.
+        enabled : bool, optional
+            Enable YORP after writing the tables. Default is True.
+
+        Returns
+        -------
+        pathlib.Path
+            Path to the generated table file in the simulation directory.
+
+        Notes
+        -----
+        This replaces the generated ``yorp.python.in`` file and selects it for the
+        current simulation. Keep it alongside the parameters when restarting.
+        Use ``set_feature(yorp=False)`` to disable the torque while retaining the
+        tables or ``set_feature(yorp=True, yorp_file=...)`` to use an external file.
+        """
+        if not tables:
+            raise ValueError("Supply at least one YORP table")
+        if isinstance(efficiency, Mapping) and efficiency.keys() - tables.keys():
+            raise ValueError("YORP efficiency names must also appear in tables")
+
+        validated = {}
+        for name, rows in tables.items():
+            if (
+                not isinstance(name, str)
+                or not name
+                or name != name.strip()
+                or any(not char.isprintable() or char == '"' for char in name)
+            ):
+                raise ValueError("YORP table names must match body names and contain no double quotes")
+            table = np.asarray(rows, dtype=np.float64)
+            if table.ndim != 2 or table.shape[1] != 3 or table.shape[0] < 2 or not np.isfinite(table).all():
+                raise ValueError(f"YORP table for {name} must have at least two finite rows with three columns")
+            angles = table[:, 0]
+            if angles[0] != 0 or angles[-1] != 180 or np.any(np.diff(angles) <= 0):
+                raise ValueError(f"YORP obliquities for {name} must increase strictly from 0 to 180 degrees")
+            multiplier = float(efficiency.get(name, 1.0) if isinstance(efficiency, Mapping) else efficiency)
+            if not np.isfinite(multiplier) or multiplier < 0:
+                raise ValueError(f"YORP efficiency for {name} must be finite and nonnegative")
+            validated[name] = (multiplier, table)
+
+        self.simdir.mkdir(parents=True, exist_ok=True)
+        path = self.simdir / "yorp.python.in"
+        with tempfile.TemporaryDirectory(dir=self.simdir) as temp_dir:
+            temp_path = Path(temp_dir) / path.name
+            with temp_path.open("w", encoding="utf-8") as out:
+                out.write(f"{len(validated)}\n")
+                for name, (multiplier, table) in validated.items():
+                    out.write(f'"{name}" {multiplier:.17g} {len(table)}\n')
+                    np.savetxt(out, table, fmt="%.17g")
+            temp_path.replace(path)
+
+        self.set_feature(yorp=enabled, yorp_file=path.name, verbose=False)
+        return path
+
     def set_feature(
         self,
         close_encounter_check: bool | None = None,
@@ -1453,6 +1558,10 @@ class Simulation:
         coarray: bool | None = None,
         simdir: str | os.PathLike = None,
         seed: int | list[int] | npt.NDArray[np.int_] | None = None,
+        yarkovsky_model: Literal["VOKROUHLICKY", "VERAS"] | None = None,
+        yarkovsky_rho_cp: float | None = None,
+        yorp: bool | None = None,
+        yorp_file: str | os.PathLike | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -1518,9 +1627,10 @@ class Simulation:
             any collision makes. Used only when ``nfrag_reference_mass`` is set. Default 100. Parameter input file
             equivalent is `NFRAG_MAX`
         rotation : bool, optional
-            If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
-            must be included in the initial conditions. SyMBA always tracks rotation, since collisions exchange orbital and
-            spin angular momentum, so rotation=False is ignored for SyMBA.
+            Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
+            nonspherical massive bodies on bound orbits. Supply radii, spin vectors, and moments of inertia.
+            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum.
+            See :ref:`gravitational-spin-precession`.
         compute_conservation_values : bool, optional
             Turns on the computation of energy, angular momentum, and mass conservation and reports the values
             every output step of a running simulation.
@@ -1554,13 +1664,21 @@ class Simulation:
         tides : bool, optional
             Turns on tidal model (IN DEVELOPMENT - IGNORED)
         yarkovsky : bool, optional
-            Turns on Yarkovsky model
+            Enable thermal recoil on rotating massive bodies (default False).
+        yarkovsky_model : {"VOKROUHLICKY", "VERAS"}, optional
+            Select the linear finite-sphere model (default) or the original Veras rotation model.
+            This option alone does not enable the force. Only VERAS requires rot_k.
+        yarkovsky_rho_cp : float, optional
+            Surface volumetric heat capacity in J/(m³ K) for VOKROUHLICKY, common to all bodies.
+            Defaults to 1.02e6. Thermal inertia gamma is still supplied per body in simulation units.
         yarkovsky_schach : bool, optional
             Turns on Yarkovsky-Schach model
         radiation : bool, optional
             Turns on radiation pressure + PR drag model (IN DEVELOPMENT - IGNORED)
-        YORP : bool, optional
-            Turns on YORP model (IN DEVELOPMENT - IGNORED)
+        yorp : bool, optional
+            Enable tabulated secular YORP torques for the bodies listed in yorp_file.
+        yorp_file : str or PathLike, optional
+            Path to the YORP tables. Relative paths are interpreted from the simulation directory.
         simdir : PathLike, optional
             Directory where simulation data will be stored, including the parameter file, initial conditions file, output file,
             dump files, and log files.
@@ -1577,6 +1695,13 @@ class Simulation:
             A dictionary containing the requested features.
         """
         verbose = kwargs.pop("verbose", self.verbose)
+
+        if "spin_precession" in kwargs:
+            warnings.warn(
+                "Use rotation to control gravitational spin precession. spin_precession is ignored.",
+                FutureWarning,
+                stacklevel=2,
+            )
 
         update_list = []
         if close_encounter_check is not None:
@@ -1679,6 +1804,34 @@ class Simulation:
                     raise ValueError("nfrag_max must be a positive integer")
                 self.param["NFRAG_MAX"] = int(nfrag_max)
                 update_list.append("nfrag_max")
+
+            if yorp_file is not None:
+                path = os.fsdecode(yorp_file)
+                if any(char.isspace() or char == "!" for char in path):
+                    raise ValueError("yorp_file must be a path without whitespace or '!'")
+                self.param["YORP_FILE"] = path
+                update_list.append("yorp_file")
+
+            if yorp is not None:
+                self.param["YORP"] = yorp
+                update_list.append("yorp")
+
+            if self.param.get("YORP", False):
+                self.param["ROTATION"] = True
+
+            if yarkovsky_model is not None:
+                model = str(yarkovsky_model).strip().upper()
+                if model not in ("VOKROUHLICKY", "VERAS"):
+                    raise ValueError("yarkovsky_model must be VOKROUHLICKY or VERAS")
+                self.param["YARKOVSKY_MODEL"] = model
+                update_list.append("yarkovsky_model")
+
+            if yarkovsky_rho_cp is not None:
+                rho_cp = float(yarkovsky_rho_cp)
+                if not np.isfinite(rho_cp) or rho_cp <= 0:
+                    raise ValueError("yarkovsky_rho_cp must be finite and positive")
+                self.param["YARKOVSKY_RHO_CP"] = rho_cp
+                update_list.append("yarkovsky_rho_cp")
 
             if yarkovsky is not None:
                 self.param["YARKOVSKY"] = yarkovsky
@@ -1832,7 +1985,11 @@ class Simulation:
             "encounter_check_loops",
             "coarray",
             "seed",
+            "yorp",
+            "yorp_file",
             "yarkovsky",
+            "yarkovsky_model",
+            "yarkovsky_rho_cp",
             "yarkovsky_schach",
             "radiation",
         ]
@@ -2742,41 +2899,64 @@ class Simulation:
     def add_solar_system_body(
         self,
         name: str | list[str] | None = None,
-        ephemeris_id: int | list[int] | None = None,
+        ephemeris_id: str | int | list[str | int] | None = None,
         date: str | None = None,
         align_to_central_body_rotation: bool = False,
+        *,
+        include_moons: bool = True,
+        gravity_model: Literal["j2j4", "shtools"] = "j2j4",
+        horizons_physical_fallback: bool = False,
         **kwargs: Any,
     ) -> None:
         """
-        Adds a solar system body to an existing simulation Dataset from the JPL Horizons ephemeris service.
-
-        The JPL Horizons service will be searched for a body matching the string passed by `name`, or alternatively `ephemeris_id` if passed. Bodies will be named in the Swiftest initial conditions Dataset using `name`. Use `ephemeris_id` to have finer control over which body is searched in Horizons while using a custom name.
-
-        If `name` is not passed, then the target name property is used as the name. You must pass either `name` and/or `ephemeris_id`.
-
-        When passing `name` == "Earth" or `name` == "Pluto", it a body is generated that has initial conditions matching the system barycenter and mass equal to the sum of Earth+Moon or Pluto+Charon. To obtain initial conditions for either Earth or Pluto alone, pass `ephemeris_id` == "399" for Earth or `ephemeris_id` == "999" for Pluto.
+        Add Solar System bodies using JPL Horizons states and cataloged physical properties.
 
         Parameters
         ----------
-        name : str, optional | List[str]
-            Add solar system body by name. This will be the name used in the Swiftest initial conditions Dataset unless not supplied
-        ephemeris_id : int | List[int], optional but must be the same length as `name` if passed.
-            In that case, the id is passed to the ephemeris service and the name is used.
+        name : str or sequence of str, optional
+            Body names and labels for the initial conditions. Supply ``name``,
+            ``ephemeris_id``, or both.
+        ephemeris_id : str, int, or sequence of str or int, optional
+            Horizons target identifiers. Supply one per name when passing both.
+            With ``name`` omitted, Swiftest uses the resolved target's name.
+            For a cataloged planet and its system barycenter, ``include_moons``
+            selects the state and GM even when a numeric ID is supplied.
         date : str, optional
-            ISO-formatted date sto use when obtaining the ephemerides in the format YYYY-MM-DD. Defaults to value
-            set by `ephemeris_date`.
+            Horizons epoch in YYYY-MM-DD format. Defaults to ``ephemeris_date``.
         align_to_central_body_rotation : bool, default False
-            If True, the cartesian coordinates will be aligned to the rotation pole of the central body. Otherwise, the This is only valid for when
+            Align the Cartesian coordinates to the central body's spin pole when
             rotation is enabled.
-        verbose : bool, default True
-            If True, then warnings will be printed if the name is already in use in the Dataset.
+        include_moons : bool, default True
+            With ``True``, an orbiting body with a cataloged system uses the system
+            barycenter and combined GM. If a secular satellite model is available,
+            Swiftest initializes effective equatorial moments for use when
+            ``rotation=True``. With ``False``, use the individual body-center
+            state, GM, and physical figure. A body chosen as central during
+            initialization uses its individual state, GM, and figure in either mode.
+        gravity_model : {"j2j4", "shtools"}, default "j2j4"
+            Store catalog zonals as J2 R² and J4 R⁴ or as equivalent normalized spherical harmonics.
+        horizons_physical_fallback : bool, default False
+            Read physical properties from Horizons text for bodies with no GM in the catalog.
         **kwargs : Any
             Additional keyword arguments to pass to the query method (i.e. astroquery.Horizons)
 
         Returns
         -------
         None
-            initial conditions data stored as a SwiftestDataset in the init_cond instance variable
+            Updates the simulation's initial conditions.
+
+        Raises
+        ------
+        ValueError
+            If a cataloged system overlaps an explicitly added primary or moon,
+            or if body-center initialization requires an individual GM and
+            ephemeris that the catalog does not provide.
+
+        Notes
+        -----
+        The averaged torques represent the modern satellite configuration.
+        For an explicit Earth–Moon model, add both bodies with
+        ``include_moons=False``. See :ref:`averaged-satellite-torques`.
         """
         from .constants import CB_TYPE_NAME
 
@@ -2822,35 +3002,39 @@ class Simulation:
         else:
             cbname = "Sun"
 
-        # Check to make sure we don't already have a body with the same name
+        # Keep each label paired with its Horizons target when skipping duplicates.
+        requested = list(zip(name, ephemeris_id, strict=True))
         if "name" in self.data:
-            bad_names = [n for n in name if n in self.data.name.values]
-            if len(bad_names) > 0:
-                name = [n for n in name if n not in bad_names]
-                bad_names = ", ".join(bad_names)
-                if verbose:
-                    warnings.warn(
-                        f"The following names are already in use and will not be added: {bad_names}",
-                        stacklevel=2,
-                    )
+            existing = set(self.data.name.values)
+            duplicates = [str(label) for label, _ in requested if label in existing]
+            requested = [(label, target) for label, target in requested if label not in existing]
+            if duplicates and verbose:
+                warnings.warn(
+                    f"The following names are already in use and will not be added: {', '.join(duplicates)}",
+                    stacklevel=2,
+                )
 
-        if verbose:
-            if None not in name:
-                name_str = ", ".join(name)
-                print(f"Adding solar system bodies by name: {name_str}")
-            else:
-                eph_str = ", ".join(ephemeris_id)
-                print(f"Adding solar system bodies by id: {eph_str}")
-        body_list = []
-        for i, n in enumerate(name):
-            body = init_cond.get_solar_system_body(
-                name=n,
+        if verbose and requested:
+            labels = ", ".join(str(label if label is not None else target) for label, target in requested)
+            print(f"Adding solar system bodies: {labels}")
+        central_target = self._solar_system_targets.get(cbname, cbname)
+
+        def fetch(label, target, use_system):
+            return init_cond.get_solar_system_body(
+                name=label,
                 ephemerides_start_date=date,
-                ephemeris_id=ephemeris_id[i],
-                central_body_name=cbname,
+                ephemeris_id=target,
+                central_body_name=central_target,
                 verbose=verbose,
+                gravity_model=gravity_model,
+                horizons_physical_fallback=horizons_physical_fallback,
+                include_moons=use_system,
                 **kwargs,
             )
+
+        body_list = []
+        for n, target in requested:
+            body = fetch(n, target, include_moons)
             if body is None:
                 if verbose:
                     warnings.warn(
@@ -2867,21 +3051,57 @@ class Simulation:
                 continue
             body_list.append(body)
 
-        # Convert the list receieved from the get_solar_system_body output and turn it into arguments to vec2xr
-        if len(body_list) == 0:
+        if not body_list:
             if verbose:
                 print("No valid bodies found")
             return
-        else:
-            vec2xr_kwargs = {}
-            for d in body_list:
-                if d is None:
-                    continue
-                for key, value in d.items():
-                    if key not in vec2xr_kwargs:
-                        vec2xr_kwargs[key] = [value]
-                    else:
-                        vec2xr_kwargs[key].append(value)
+
+        # A prospective central body must use its individual mass and ephemeris.
+        candidate_index = max(range(len(body_list)), key=lambda i: body_list[i]["Gmass"] or 0.0)
+        candidate = body_list[candidate_index]
+        candidate_properties = get_physical_properties(candidate["ephemeris_id"])
+        old_gm = 0.0
+        if "Gmass" in self.data and self.data.Gmass.size:
+            old_gm = self.data.Gmass.isel(time=0).max().item() * self.S2TU**2 / self.M2DU**3
+        if candidate_properties is not None and candidate_properties.gm_is_system:
+            primary = get_physical_properties(candidate_properties.primary_id)
+            if primary is None and candidate["Gmass"] > old_gm:
+                raise ValueError(f"The catalog has no body-center ephemeris and GM for central body {candidate['name']}.")
+            if primary is not None and (primary.gm or 0.0) > old_gm:
+                center = fetch(candidate["name"], primary.id, False)
+                if center is None:
+                    raise ValueError(f"Could not initialize {candidate['name']} at its body center")
+                body_list[candidate_index] = center
+            elif candidate["Gmass"] > old_gm:
+                raise ValueError(
+                    "An unresolved satellite system would become central by its combined mass. "
+                    "Add the primary with include_moons=False to choose its body center."
+                )
+
+        targets = {body["name"]: body["ephemeris_id"] for body in body_list}
+        # Combining a system with one of its moons would count that moon twice.
+        active_targets = set(targets.values())
+        if "name" in self.data:
+            active_targets.update(self._solar_system_targets[n] for n in self.data.name.values if n in self._solar_system_targets)
+        for target in active_targets:
+            system = get_physical_properties(target)
+            if system is None or not system.gm_is_system:
+                continue
+            satellites = {str(moon[0]) for moon in system.satellite_orbits}
+            if system.id == "3":
+                satellites.add("301")
+            if satellites & active_targets or system.primary_id in active_targets:
+                raise ValueError(f"{system.name} overlaps an explicitly added body. Use include_moons=False for its primary.")
+
+        vec2xr_kwargs = {}
+        for body in body_list:
+            for key, value in body.items():
+                if key != "ephemeris_id":
+                    vec2xr_kwargs.setdefault(key, []).append(value)
+
+        if "c_lm" in vec2xr_kwargs:
+            missing = np.full_like(vec2xr_kwargs["c_lm"][0], np.nan)
+            vec2xr_kwargs["c_lm"] = np.stack([body.get("c_lm", missing) for body in body_list])
 
         scalar_floats = ["Gmass", "mass", "radius", "rhill", "j2rp2", "j4rp4"]
         vector_floats = ["rh", "vh", "Ip", "rot"]
@@ -2942,7 +3162,7 @@ class Simulation:
         if (
             align_to_central_body_rotation and cbname not in dsnew["name"]
         ):  # If a new central body is being added, then the rotation occurs after the two datasets are merged
-            rot = init_cond.get_solar_system_body_mass_rotation(cbname, ephemerides_start_date=date, verbose=verbose)["rot"]
+            rot = init_cond.get_solar_system_body_mass_rotation(central_target, ephemerides_start_date=date, verbose=verbose)["rot"]
             if rot is not None and not np.isnan(rot).any():
                 rot *= self.param["TU2S"]
                 dsnew = dsnew.rotate(pole=rot)
@@ -2952,6 +3172,7 @@ class Simulation:
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
         self.save(verbose=verbose)
 
+        self._solar_system_targets.update(targets)
         return
 
     def get_ephemeris_date(self, arg_list: str | list[str] | None = None, **kwargs: Any) -> str:
@@ -3133,11 +3354,11 @@ class Simulation:
         rotphase : float, optional
             rotation phase angle in degreesif these are massive bodies with rotation enabled
         j2rp2 : float, optional
-            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) if this is a central body (only one of J2 or c_lm can be passed)
+            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
-            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) if this is a central body (only one of J4 or c_lm can be passed)
+            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients if this is a central body (only one of J2/J4 or c_lm can be passed)
+            Spherical harmonics coefficients for a massive body (applied only while it is central)
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -3146,7 +3367,7 @@ class Simulation:
         emissivity : float or array-like of float, optional
             Emissivity values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         rot_k : float or array-like of float, optional
-            Rotational constant K values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
             Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         k2 : float or array-like of float, optional
@@ -3220,19 +3441,15 @@ class Simulation:
             return val, n
 
         def input_to_clm_array(val, n):
-            # Create function to convert c_lm array to numpy array
             if val is None:
                 return None, n
-            elif isinstance(val, np.ndarray):
-                pass
-            else:
-                try:
-                    val = np.array(val, dtype=np.float64)
-                except Exception as exc:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
-                ndims = len(val.shape)
-                if ndims != 3 or val.shape[0] != 2 or val.shape[1] != val.shape[2]:
-                    raise ValueError(f"C_lm is an incorrect shape. Expected (2, l_max + 1, l_max + 1). got {val.shape} instead.")
+            val = np.asarray(val, dtype=float)
+            if val.ndim not in (3, 4) or val.shape[-3] != 2 or val.shape[-2] != val.shape[-1]:
+                raise ValueError("c_lm must have shape (2, lmax+1, lmax+1) or (nbody, 2, lmax+1, lmax+1)")
+            if val.ndim == 4:
+                if n is not None and val.shape[0] != n:
+                    raise ValueError("c_lm must have one coefficient array per body")
+                n = val.shape[0]
             return val, n
 
         nbodies = None
@@ -3323,6 +3540,10 @@ class Simulation:
         gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
         k2: float | list[float] | npt.NDArray[np.float_] | None = None,
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
+        *,
+        obliquity: npt.ArrayLike | None = None,
+        precession_angle: npt.ArrayLike | None = None,
+        rotation_period: npt.ArrayLike | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -3364,16 +3585,25 @@ class Simulation:
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
             Rotation rate vectors if these are massive bodies with rotation enabled.
+        obliquity : float or array-like of float, optional
+            Angle between the spin axis and the osculating orbit normal in degrees, in [0, 180].
+        precession_angle : float or array-like of float, optional
+            Angle of the projected spin axis in the orbital plane, in degrees from the ascending node
+            toward the direction of orbital motion. Coplanar orbits use the simulation's positive x axis.
+        rotation_period : float or array-like of float, optional
+            Positive rotation period in simulation time units. Spin elements apply to orbiting massive
+            bodies and cannot be combined with rot. Scalars apply to every selected body.
+            Required when specifying obliquity or precession_angle. Omitted angles default to zero.
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
         rotphase : float, optional
             rotation phase angle in degreesif these are massive bodies with rotation enabled
         j2rp2 : float, optional
-            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) if this is a central body (only one of J2 or c_lm can be passed)
+            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
-            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) if this is a central body (only one of J4 or c_lm can be passed)
+            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients if this is a central body (only one of J2/J4 or c_lm can be passed)
+            Spherical harmonics coefficients for a massive body (applied only while it is central)
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -3382,7 +3612,7 @@ class Simulation:
         emissivity : float or array-like of float, optional
             Emissivity values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         rot_k : float or array-like of float, optional
-            Rotational constant K values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
             Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         k2 : float or array-like of float, optional
@@ -3402,6 +3632,10 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
+        set_spin = any(value is not None for value in spin_elements.values())
+        if set_spin and rot is not None:
+            raise ValueError("Pass rot or spin elements, not both")
         arguments = self._validate_body_arguments(**arguments)
         name = arguments["name"]
         a = arguments["a"]
@@ -3470,8 +3704,8 @@ class Simulation:
                 raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
             if emissivity is None:
                 raise ValueError("Yarkovsky effect modeling requires emissivity values for all bodies")
-            if rot_k is None:
-                raise ValueError("Yarkovsky effect modeling requires rot_k values for all bodies")
+            if self.param["YARKOVSKY_MODEL"] == "VERAS" and rot_k is None:
+                raise ValueError("The Veras Yarkovsky model requires rot_k values for all bodies")
             if gamma is None:
                 raise ValueError("Yarkovsky effect modeling requires thermal inertia (gamma) values for all bodies")
 
@@ -3543,6 +3777,9 @@ class Simulation:
             dsnew = dsnew.el2xv(GMcb)
         if a is None:
             dsnew = dsnew.xv2el(GMcb)
+
+        if set_spin:
+            self._apply_spin_elements(dsnew, **spin_elements)
 
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
         self.save(verbose=verbose)
@@ -3939,7 +4176,7 @@ class Simulation:
         emissivity : float or array-like of float, optional
             Emissivity values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         rot_k : float or array-like of float, optional
-            Rotational constant K values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
             Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         k2 : float or array-like of float, optional
@@ -4055,25 +4292,31 @@ class Simulation:
                 "space": (["space"], space_coords),
             },
         )
-        # create a C_lm Dataset and combine
         if c_lm is not None:
-            clm_xr = xr.DataArray(
-                data=c_lm,
-                coords={
-                    "sign": (["sign"], [1, -1]),
-                    "l": (["l"], range(0, c_lm.shape[1])),
-                    "m": (["m"], range(0, c_lm.shape[2])),
-                },
-            ).to_dataset(name="c_lm")
-            clm_xr = clm_xr.expand_dims(dim={"name": nbody}, axis=0)
-
-            ds = xr.combine_by_coords([ds, clm_xr])
+            coeff = np.asarray(c_lm, dtype=float)
+            if coeff.ndim == 3:
+                coeff = np.broadcast_to(coeff, (nbody, *coeff.shape))
+            if coeff.ndim != 4 or coeff.shape[:2] != (nbody, 2) or coeff.shape[2] != coeff.shape[3]:
+                raise ValueError("c_lm must have shape (2, lmax+1, lmax+1) or (nbody, 2, lmax+1, lmax+1)")
+            ds["c_lm"] = xr.DataArray(
+                coeff,
+                dims=["name", "sign", "l", "m"],
+                coords={"name": name, "sign": [1, -1], "l": np.arange(coeff.shape[2]), "m": np.arange(coeff.shape[3])},
+            )
 
         time_vars = [v for v in time_vars if v in ds]
         for v in time_vars:
             ds[v] = ds[v].expand_dims(dim={"time": 1}, axis=0).assign_coords({"time": time})
 
         return SwiftestDataset(ds)
+
+    def _attribute_central_gravity(self) -> None:
+        """Associate scalar gravity fields from older datasets with their central body."""
+        if "id" not in self.data:
+            return
+        for key in ("j2rp2", "j4rp4", "c_lm"):
+            if key in self.data and not {"name", "id"} & set(self.data[key].dims):
+                self.data[key] = self.data[key].where(self.data["id"] == 0)
 
     def _set_id_number(self, ds: SwiftestDataset) -> SwiftestDataset:
         """
@@ -4096,6 +4339,7 @@ class Simulation:
         If a body from the new Dataset is found to be more massive than one from the existing Dataset, then the id of the old central
         body will be modified to no longer be id==0.
         """
+        self._attribute_central_gravity()
         # Make sure neither the old nor the new Dataset is indexed by id, as these will shift
         if "id" in ds.dims:
             ds = ds.swap_dims({"id": "name"})
@@ -4306,7 +4550,11 @@ class Simulation:
             warnings.warn("No bodies found that can be removed from the Dataset.", stacklevel=2)
             return
 
+        removing_central_body = np.any(self.data.id.sel(name=names) == 0)
+        self._attribute_central_gravity()
         self.data = self.data.sel(name=keepnames)
+        if removing_central_body and "Gmass" in self.data and np.any(self.data.Gmass.isel(time=0) > 0):
+            self._set_central_body()
 
         self.data = self._get_nvals(self.data)
 
@@ -4344,6 +4592,10 @@ class Simulation:
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
         align_to_central_body_rotation: bool = False,
         framenum: int = -1,
+        *,
+        obliquity: npt.ArrayLike | None = None,
+        precession_angle: npt.ArrayLike | None = None,
+        rotation_period: npt.ArrayLike | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -4385,22 +4637,32 @@ class Simulation:
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
             Rotation rate vectors if these are massive bodies with rotation enabled.
+        obliquity : float or array-like of float, optional
+            Angle between the spin axis and the osculating orbit normal in degrees, in [0, 180].
+        precession_angle : float or array-like of float, optional
+            Angle of the projected spin axis in the orbital plane, in degrees from the ascending node
+            toward the direction of orbital motion. Coplanar orbits use the simulation's positive x axis.
+        rotation_period : float or array-like of float, optional
+            Positive rotation period in simulation time units. Spin elements apply to orbiting massive
+            bodies and cannot be combined with rot. Scalars apply to every selected body.
+            Omitted elements retain their current values in the updated orbital plane. A body without
+            spin requires a rotation period, and undefined angles default to zero when omitted.
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
         rotphase : float, optional
             rotation phase angle in degreesif these are massive bodies with rotation enabled
         j2rp2 : float, optional
-            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) if this is a central body (only one of J2 or c_lm can be passed)
+            Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
-            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) if this is a central body (only one of J4 or c_lm can be passed)
+            Non-normalized J4 values (e.g. J4*R**4, where R is the body radius) for a massive body (applied only while it is central)
         c_lm : (2,l_max+1,l_max+1) array-like of float, optional
-            Spherical harmonics coefficients if this is a central body (only one of J2/J4 or c_lm can be passed)
+            Spherical harmonics coefficients for a massive body (applied only while it is central)
         albedo : float or array-like of float, optional
             Albedo values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         emissivity : float or array-like of float, optional
             Emissivity values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         rot_k : float or array-like of float, optional
-            Rotational constant K values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
             Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         k2 : float or array-like of float, optional
@@ -4425,6 +4687,10 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
+        set_spin = any(value is not None for value in spin_elements.values())
+        if set_spin and rot is not None:
+            raise ValueError("Pass rot or spin elements, not both")
         raw_new_id = arguments.pop("new_id")
         arguments = self._validate_body_arguments(**arguments)
         name = arguments["name"]
@@ -4447,6 +4713,7 @@ class Simulation:
         name_str = ", ".join(modnames)
         if verbose:
             print(f"Modifying bodies: {name_str}")
+        self._attribute_central_gravity()
         dsnew = self.data.sel(name=modnames).isel(time=[framenum])
 
         if new_id_arr is not None:
@@ -4479,6 +4746,7 @@ class Simulation:
 
         arguments["name"] = np.array(modnames)
         arguments["id"] = new_id_arr
+        arguments["time"] = dsnew.time.values
 
         if arguments["f"] is not None:
             e_eff = arguments["e"] if arguments["e"] is not None else dsnew["e"].isel(time=0).values
@@ -4489,8 +4757,8 @@ class Simulation:
                 raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
             if arguments["emissivity"] is None:
                 raise ValueError("Yarkovsky effect modeling requires emissivity values for all bodies")
-            if arguments["rot_k"] is None:
-                raise ValueError("Yarkovsky effect modeling requires rot_k values for all bodies")
+            if self.param["YARKOVSKY_MODEL"] == "VERAS" and arguments["rot_k"] is None:
+                raise ValueError("The Veras Yarkovsky model requires rot_k values for all bodies")
             if arguments["gamma"] is None:
                 raise ValueError("Yarkovsky effect modeling requires thermal inertia (gamma) values for all bodies")
 
@@ -4506,6 +4774,11 @@ class Simulation:
         if "Gmass" in dsnew and arguments["Gmass"] is None and arguments["mass"] is None:
             dsmod["Gmass"] = dsnew["Gmass"]
             dsmod["mass"] = dsnew["mass"]
+        if set_spin and "rot" in dsnew:
+            dsmod["rot"] = dsnew["rot"]
+        if "c_lm" in dsmod and "c_lm" in dsnew:
+            coords = {dim: np.union1d(dsnew[dim], dsmod[dim]) for dim in ("l", "m")}
+            dsnew = dsnew.reindex(coords)
         dsnew.update(dsmod)
         if arguments["mass"] is not None or arguments["Gmass"] is not None:
             dsnew = self._set_particle_type(dsnew)
@@ -4537,10 +4810,67 @@ class Simulation:
         if any(arguments[var] is not None for var in ["mass", "Gmass"]):
             dsnew = dsnew.xv2el(GMcb)
 
+        if set_spin:
+            self._apply_spin_elements(dsnew, **spin_elements)
+
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
         self.save(verbose=verbose)
 
         return
+
+    def _apply_spin_elements(
+        self,
+        frame: SwiftestDataset,
+        *,
+        obliquity: npt.ArrayLike | None,
+        precession_angle: npt.ArrayLike | None,
+        rotation_period: npt.ArrayLike | None,
+    ) -> None:
+        """Set the spin vector of a selected frame using its osculating orbital plane."""
+        if bool((frame["particle_type"] == constants.CB_TYPE_NAME).any()) or not bool((frame["Gmass"] > 0).all()):
+            raise ValueError("Spin elements require orbiting massive bodies")
+        r = frame["rh"].isel(time=0).transpose("name", "space")
+        v = frame["vh"].isel(time=0).transpose("name", "space")
+        h = np.cross(r.values, v.values)
+        length = np.linalg.norm(h, axis=-1)
+        if np.any(~np.isfinite(length) | (length <= 0)):
+            raise ValueError("Spin elements require an orbit with a defined normal")
+
+        if "rot" in frame:
+            previous = frame["rot"].isel(time=0).transpose("name", "space").values
+        else:
+            previous = np.zeros_like(h)
+        tilt, angle, period = tool._spin_elements(h, previous)
+        values = []
+        for name, supplied, default in (
+            ("obliquity", obliquity, np.nan_to_num(tilt)),
+            ("precession_angle", precession_angle, np.nan_to_num(angle)),
+            ("rotation_period", rotation_period, period),
+        ):
+            try:
+                value = np.broadcast_to(np.asarray(supplied if supplied is not None else default, dtype=float), length.shape)
+            except ValueError as exc:
+                raise ValueError(f"{name} must be a scalar or have one value per body") from exc
+            if not np.isfinite(value).all():
+                if name == "rotation_period" and supplied is None:
+                    raise ValueError("Supply rotation_period for a body without spin")
+                raise ValueError(f"{name} must be finite")
+            values.append(value)
+        tilt, angle, period = values
+        if np.any((tilt < 0) | (tilt > 180)):
+            raise ValueError("obliquity must be between 0 and 180 degrees")
+        if np.any(period <= 0):
+            raise ValueError("rotation_period must be positive")
+
+        if np.any(period < 360 / np.finfo(float).max):
+            raise ValueError("rotation_period is too small to represent the spin rate")
+        rot = tool._rotation_from_spin_elements(h, tilt, angle, period)
+        frame["rot"] = r.copy(data=rot).expand_dims(time=frame.time)
+        if "Ip" not in frame:
+            frame["Ip"] = xr.full_like(frame["rot"], 0.4)
+        else:
+            frame["Ip"] = frame["Ip"].fillna(0.4)
+        self.param["ROTATION"] = True
 
     def _combine_and_fix_dsnew(
         self,
@@ -4584,6 +4914,11 @@ class Simulation:
                 # newdata = xr.concat([self.data, dsnew], dim="name", data_vars="all", coords="all", join="outer")q
                 self.data = xr.merge([self.data, dsnew], compat="no_conflicts", join="outer")
             else:  # Modify the values corresponding to the overlapping names.
+                if "c_lm" in dsnew and "c_lm" in self.data:
+                    coords = {dim: np.union1d(self.data[dim], dsnew[dim]) for dim in ("l", "m")}
+                    self.data = self.data.reindex(coords)
+                    dsnew = dsnew.reindex(coords)
+
                 for name in overlap:
                     for time in dsnew.coords["time"].values:
                         # Create a selector for the combination of name and time
@@ -5219,7 +5554,7 @@ class Simulation:
 
     def _scrub_init_cond(self):
         """
-        Drops the oblateness terms from all bodies except the central body.
+        Select the variables needed for input while preserving each body's gravity field.
         """
         ds = self.init_cond
         ds.load()
@@ -5266,41 +5601,10 @@ class Simulation:
 
         vars = [k for k in ic_vars if k in ds]
         ds = ds[vars]
+        if "c_lm" in ds and ds.c_lm.isnull().all():
+            ds = ds.drop_vars(["c_lm", "sign", "l", "m"])
         iscb = ds["particle_type"].compute() == constants.CB_TYPE_NAME
         cbname = ds["name"].where(iscb, drop=True).values[0]
-        if "j2rp2" in ds:
-            if "name" in ds.j2rp2.dims:
-                j2rp2 = ds.j2rp2.sel(name=cbname)
-            elif "id" in ds.j2rp2.dims:
-                j2rp2 = ds.j2rp2.sel(id=0)
-            else:
-                j2rp2 = ds.j2rp2
-            if np.isnan(j2rp2.values[0]):
-                ds = ds.drop_vars("j2rp2")
-            else:
-                ds["j2rp2"] = j2rp2
-        if "j4rp4" in ds:
-            if "name" in ds.j4rp4.dims:
-                j4rp4 = ds.j4rp4.sel(name=cbname)
-            elif "id" in ds.j4rp4.dims:
-                j4rp4 = ds.j4rp4.sel(id=0)
-            else:
-                j4rp4 = ds.j4rp4
-            if np.isnan(j4rp4.values[0]):
-                ds = ds.drop_vars("j4rp4")
-            else:
-                ds["j4rp4"] = j4rp4
-        if "c_lm" in ds:
-            if "name" in ds.c_lm.dims:
-                c_lm = ds.c_lm.sel(name=cbname)
-            elif "id" in ds.c_lm.dims:
-                c_lm = ds.c_lm.sel(id=0)
-            else:
-                c_lm = ds.c_lm
-            if np.any(np.isnan(c_lm.values)):
-                ds = ds.drop_vars(["c_lm", "sign", "l", "m"], errors="ignore")
-            else:
-                ds["c_lm"] = c_lm
         if "rotphase" in ds:
             if "name" in ds.rotphase.dims:
                 rotphase = ds.rotphase.sel(name=cbname)
@@ -5459,12 +5763,20 @@ class Simulation:
         *,
         include_encounters: bool = False,
         compute_elements: bool = False,
+        compute_spin_elements: bool = False,
     ) -> Any:
         """
         Extract the time-ordered trajectory of a single body (by ``id`` or ``name``) directly from Arrow IPC streams.
+
+        Set ``compute_spin_elements=True`` to include obliquity and precession angle
+        in degrees and rotation period in simulation time units. See
+        :meth:`SwiftestDataset.spin_elements` for the angle conventions.
         """
         return self._require_arrow_store().trajectory(
-            body, include_encounters=include_encounters, compute_elements=compute_elements
+            body,
+            include_encounters=include_encounters,
+            compute_elements=compute_elements,
+            compute_spin_elements=compute_spin_elements,
         )
 
     def follow_lineage(
@@ -5722,6 +6034,7 @@ class Simulation:
                     self.data["id"].loc[{"id": 0}] = cbid
                 self.data["id"].loc[{"id": cbid}] = 0
                 self.data["particle_type"].loc[{"id": cbid}] = constants.CB_TYPE_NAME
+            self.data = self._set_particle_type(self.data)
 
         # Ensure that the central body is at the origin
         if "name" in self.data.dims:
@@ -5757,7 +6070,8 @@ class Simulation:
         if recompute_el:
             self.data = self.data.xv2el()
 
-        self._set_rmin_from_central_body(float(cbda.radius.values.item()), verbose=verbose)
+        radius = cbda.radius.isel(time=0) if "time" in cbda.radius.dims else cbda.radius
+        self._set_rmin_from_central_body(float(radius.item()), verbose=verbose)
 
         return
 

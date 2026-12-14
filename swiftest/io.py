@@ -53,9 +53,12 @@ newfeaturelist = (
     "ENERGY",
     "GR",
     "YARKOVSKY",
+    "YARKOVSKY_MODEL",
+    "YARKOVSKY_RHO_CP",
     "YARKOVSKY_SCHACH",
     "RADIATION",
     "YORP",
+    "YORP_FILE",
     "IN_FORM",
     "NC_IN",
     "SEED",
@@ -93,6 +96,7 @@ bool_param = [
 
 int_param = ["ISTEP_OUT", "DUMP_CADENCE", "NFRAG_MAX"]
 float_param = [
+    "YARKOVSKY_RHO_CP",
     "T0",
     "TSTART",
     "TSTOP",
@@ -110,7 +114,7 @@ float_param = [
 ]
 quad_param = ["DU2M", "MU2KG", "TU2S"]
 
-upper_str_param = ["OUT_TYPE", "OUT_FORM", "OUT_STAT", "IN_TYPE", "IN_FORM", "ENCOUNTER_SAVE", "CHK_QMIN_COORD"]
+upper_str_param = ["YARKOVSKY_MODEL", "OUT_TYPE", "OUT_FORM", "OUT_STAT", "IN_TYPE", "IN_FORM", "ENCOUNTER_SAVE", "CHK_QMIN_COORD"]
 lower_str_param = ["NC_IN", "PL_IN", "TP_IN", "CB_IN", "CHK_QMIN_RANGE"]
 
 param_keys = ["! VERSION"] + int_param + float_param + quad_param + upper_str_param + lower_str_param + bool_param
@@ -258,7 +262,8 @@ def read_swiftest_param(param_file_name: os.PathLike, param: dict, verbose: bool
                 if len(fields) > 0:
                     if fields[0][0] != "!":
                         key = fields[0].upper()
-                        param[key] = fields[1]
+                        if key != "SPIN_PRECESSION":
+                            param[key] = fields[1]
                     # Special case of CHK_QMIN_RANGE requires a second input
                     if fields[0].upper() == "CHK_QMIN_RANGE":
                         alo = _real2float(fields[1])

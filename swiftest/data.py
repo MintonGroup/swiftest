@@ -5,6 +5,7 @@ import xarray as xr
 from scipy.spatial.transform import Rotation as R  # noqa: N817
 
 from .constants import CB_TYPE_NAME
+from .tool import _SPIN_ELEMENT_NAMES, _angular_momentum_direction, _spin_elements
 
 
 class SwiftestDataArray(xr.DataArray):
@@ -252,6 +253,71 @@ class SwiftestDataset(xr.Dataset):
                 self[var] = self[var].rotate(rotvec)
 
         return self
+
+    def spin_elements(self) -> SwiftestDataset:
+        """
+        Compute the spin elements from the current state of each body.
+
+        Returns
+        -------
+        SwiftestDataset
+            The obliquity and precession angle in degrees and rotation period in
+            simulation time units. Obliquity is the angle between the spin axis
+            and the orbit normal. Precession angle is measured in the orbital
+            plane from the ascending node toward the direction of motion. For
+            coplanar orbits, the simulation's positive x axis is the origin.
+            Undefined quantities are NaN.
+
+        Notes
+        -----
+        The two angles are undefined for a central body or a zero spin. The
+        precession angle is also undefined when the spin is parallel or
+        antiparallel to the orbit normal.
+        """
+        h = None
+        if "rh" in self and "vh" in self:
+            h = xr.apply_ufunc(
+                np.cross,
+                self["rh"],
+                self["vh"],
+                input_core_dims=[["space"], ["space"]],
+                output_core_dims=[["space"]],
+                dask="parallelized",
+                output_dtypes=[float],
+            )
+        if "inc" in self and "capom" in self:
+            normal = xr.apply_ufunc(
+                _angular_momentum_direction,
+                self["inc"],
+                self["capom"],
+                output_core_dims=[["space"]],
+                dask="parallelized",
+                output_dtypes=[float],
+                dask_gufunc_kwargs={"output_sizes": {"space": 3}},
+            ).assign_coords(space=["x", "y", "z"])
+            h = normal if h is None else h.where(np.isfinite(h).all("space"), normal)
+        if h is None:
+            if "rot" not in self:
+                raise ValueError("Spin elements require orbital states or rotation vectors")
+            h = xr.full_like(self["rot"], np.nan, dtype=float)
+
+        if "particle_type" in self:
+            h = h.where(self["particle_type"] != CB_TYPE_NAME)
+        rot = self["rot"] if "rot" in self else xr.full_like(h, np.nan, dtype=float)
+        elements = xr.apply_ufunc(
+            _spin_elements,
+            h,
+            rot,
+            input_core_dims=[["space"], ["space"]],
+            output_core_dims=[[], [], []],
+            dask="parallelized",
+            output_dtypes=[float, float, float],
+        )
+        result = SwiftestDataset(data_vars=dict(zip(_SPIN_ELEMENT_NAMES, elements, strict=True)))
+        result["obliquity"].attrs["units"] = "degree"
+        result["precession_angle"].attrs["units"] = "degree"
+        result["rotation_period"].attrs["units"] = "TU"
+        return result
 
     def el2xv(self, GMcb: xr.DataArray | float | None = None) -> SwiftestDataset:
         """

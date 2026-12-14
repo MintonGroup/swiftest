@@ -162,9 +162,9 @@ coarsely (every 0.25 yr).
  .. code-block:: none
 
     Regular output frames      : 14
-    Spliced encounter substeps : 1458
+    Spliced encounter substeps : 31
     Closest-approach records   : 1
-    Minimum separation d_min   : 0.1291 AU (0.36 R_Hill) at t = 0.9653 yr
+    Minimum separation d_min   : 0.1291 AU (0.36 R_Hill) at t = 0.9654 yr
 
 
 
@@ -227,7 +227,7 @@ Compare Coarse Output Frames vs High-Cadence Encounter Trajectory
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.453 seconds)
+   **Total running time of the script:** (0 minutes 0.398 seconds)
 
 
 .. _sphx_glr_download_auto_examples_02-collisions_and_fragmentation_2.2-close_encounters.py:

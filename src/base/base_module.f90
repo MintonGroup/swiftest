@@ -181,6 +181,11 @@ module base
          !! Include radiation effects (PR-drag + radiation pressure) on massive bodies
       logical :: lyarkovsky = .false. 
          !! Turn on Yarkovsky effect
+      character(STRMAX) :: yarkovsky_model = "VOKROUHLICKY"
+      real(DP) :: yarkovsky_rho_cp = 1.02e6_DP
+         !! Surface volumetric heat capacity in J/(m^3 K), independent of bulk density
+      real(DP) :: yark_rho_cp_sys = -1.0_DP
+         !! Volumetric heat capacity in simulation units
       logical :: lyarkovsky_schach = .false.
          !! Turn on Yarkovsky-Schach effect 
       character(STRMAX) :: ring_file            = RING_FILE

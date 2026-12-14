@@ -25,6 +25,7 @@ import requests
 import swiftest
 
 from . import constants
+from .physical_properties import get_physical_properties
 
 if TYPE_CHECKING:
     from astroquery.jplhorizons import HorizonsClass
@@ -76,18 +77,6 @@ def _horizons_vectors_text(jpl: HorizonsClass) -> str:
     return response.text
 
 
-def _get_sun_physical_properties() -> dict[str, Any]:
-    """Return physical properties and ICRS-aligned spin vector for the Sun."""
-    ra_rad = np.deg2rad(286.13)
-    dec_rad = np.deg2rad(63.87)
-    rotpole_sun = np.array([np.cos(dec_rad) * np.cos(ra_rad), np.cos(dec_rad) * np.sin(ra_rad), np.sin(dec_rad)])
-    rot = (360.0 / 25.05) / constants.JD2S * rotpole_sun
-    Gmass = swiftest.GMSun
-    mass = Gmass / swiftest.GC
-    Rpl = swiftest.RSun
-    return {"Gmass": Gmass, "mass": mass, "radius": Rpl, "rot": rot}
-
-
 def _is_sun_identifier(body_id: Any) -> bool:
     """Return True if ``body_id`` identifies the Sun (``'Sun'``, ``'0'``, ``0``, or ``'10'``)."""
     candidate = body_id[0] if isinstance(body_id, list) and len(body_id) == 1 else body_id
@@ -99,7 +88,30 @@ def _is_sun_identifier(body_id: Any) -> bool:
 
 
 def get_solar_system_body_mass_rotation(
-    id: str | list[str],
+    id: str | int | list[str | int],
+    jpl: HorizonsClass | None = None,
+    ephemerides_start_date: str = constants.MINTON_BCL,
+    verbose: bool = False,
+    *,
+    horizons_physical_fallback: bool = False,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Return the catalog GM, mass, mean radius, and ecliptic spin in SI units.
+
+    Set ``horizons_physical_fallback=True`` to parse Horizons text for uncataloged bodies.
+    """
+    identifier = (id[0] if id else None) if isinstance(id, list) else id
+    entry = get_physical_properties("Sun" if _is_sun_identifier(identifier) else identifier) if identifier is not None else None
+    epoch = ephemerides_start_date or constants.MINTON_BCL
+    if entry is not None and (entry.gm is not None or not horizons_physical_fallback):
+        return {"Gmass": entry.gm, "mass": entry.mass, "radius": entry.mean_radius, "rot": entry.rotation_vector(epoch)}
+    if horizons_physical_fallback and identifier is not None:
+        return _read_horizons_physical(id, jpl, epoch, verbose, **kwargs)
+    return {"Gmass": None, "mass": None, "radius": None, "rot": np.zeros(3)}
+
+
+def _read_horizons_physical(
+    id: str | int | list[str | int],
     jpl: HorizonsClass | None = None,
     ephemerides_start_date: str = constants.MINTON_BCL,
     verbose: bool = True,
@@ -247,15 +259,11 @@ def get_solar_system_body_mass_rotation(
     if ephemerides_start_date is None:
         ephemerides_start_date = constants.MINTON_BCL
 
-    if jpl is None and _is_sun_identifier(id):
-        sun_props = _get_sun_physical_properties()
-        if verbose:
-            print("Physical properties found for Sun")
-        return sun_props
-
     if jpl is None:
         id_list = [id] if not isinstance(id, list) else id
-        jpl, altid, namelist = horizons_query(id=id_list[0], ephemerides_start_date=ephemerides_start_date, verbose=verbose, **kwargs)
+        jpl, altid, namelist = horizons_query(
+            id=id_list[0], ephemerides_start_date=ephemerides_start_date, verbose=verbose, **kwargs
+        )
     else:
         altid = [id] if not isinstance(id, list) else id
         namelist = None
@@ -304,7 +312,12 @@ def get_solar_system_body_mass_rotation(
 
 
 def horizons_query(
-    id: str | int, ephemerides_start_date: str, exclude_spacecraft: bool = True, verbose: bool = False, **kwargs: Any
+    id: str | int,
+    ephemerides_start_date: str,
+    exclude_spacecraft: bool = True,
+    verbose: bool = False,
+    vectors_only: bool = False,
+    **kwargs: Any,
 ) -> tuple[HorizonsClass | None, list[Any] | None, list[Any] | None]:
     """
     Queries JPL/Horizons for a body matching the id.
@@ -382,7 +395,7 @@ def horizons_query(
             epochs={"start": ephemerides_start_date, "stop": ephemerides_end_date, "step": ephemerides_step},
             **kwargs,
         )
-        _ = _horizons_request(jpl.ephemerides)
+        _ = _horizons_request(jpl.vectors if vectors_only else jpl.ephemerides)
         altid = [id]
         altname = [jpl.table["targetname"][0]]
     except Exception as e:
@@ -395,8 +408,9 @@ def horizons_query(
                 id=id,
                 location="@sun",
                 epochs={"start": ephemerides_start_date, "stop": ephemerides_end_date, "step": ephemerides_step},
+                **kwargs,
             )
-            _ = _horizons_request(jpl.ephemerides)
+            _ = _horizons_request(jpl.vectors if vectors_only else jpl.ephemerides)
         else:
             if verbose:
                 warnings.warn(f"Could not find {id} in the JPL/Horizons system", stacklevel=2)
@@ -418,24 +432,42 @@ def get_solar_system_body(
     ephemerides_start_date: str = constants.MINTON_BCL,
     central_body_name: str = "Sun",
     verbose: bool = True,
+    *,
+    gravity_model: str = "j2j4",
+    horizons_physical_fallback: bool = False,
+    include_moons: bool | None = None,
     **kwargs: Any,
 ) -> dict | None:
     """
-    Initializes a Swiftest dataset containing the major planets of the Solar System at a particular data from JPL/Horizons.
+    Return one Solar System body's initial state and physical properties.
 
     Parameters
     ----------
-    name  : string
-        Name of body to add to Dataset. If `id` is not supplied, this is also what will be searched for in the JPL/Horizon's database.
-        The first matching body is found (for major planets, this is the barycenter of a planet-satellite system)
-    ephemeris_id : string (optional)
-        If passed, this is passed to Horizons instead of `name`. This can be used to find a more precise body than given by `name`.
+    name : str
+        Name used for the returned body. Also identifies the target when
+        ``ephemeris_id`` is omitted.
+    ephemeris_id : str or int, optional
+        Horizons target identifier. An explicit target is passed through when
+        ``include_moons=None``. The boolean modes resolve cataloged primary
+        and system IDs to the representation selected by ``include_moons``.
     ephemerides_start_date : string
         Date to use when obtaining the ephemerides in the format YYYY-MM-DD. Default is constants.MINTON_BCL
     central_body_name : string
-        Name of the central body to use when calculating the relative position and velocity vectors. Default is "Sun"
+        Origin for the relative position and velocity. The boolean modes use the
+        physical center of this origin. Defaults to the Sun.
     verbose : bool
         Indicates whether to print messages about the query or not. Default is True
+    gravity_model : {"j2j4", "shtools"}, default "j2j4"
+        Representation for the catalog's zonal gravity coefficients.
+    horizons_physical_fallback : bool, default False
+        Allow physical properties to be read from Horizons text when the catalog lacks GM.
+    include_moons : bool or None, default None
+        ``True`` selects a cataloged system barycenter, combined GM, and
+        effective spin-precession moments where available. ``False`` selects
+        the physical center, individual GM, and physical figure. ``None``
+        preserves the low-level lookup behavior. A bare planet name selects
+        the system barycenter and combined GM with the primary's figure, and
+        an explicit ``ephemeris_id`` selects that target.
     **kwargs: Any
         Additional keyword arguments to pass to the query method (see https://astroquery.readthedocs.io/en/latest/jplhorizons/jplhorizons.html)
 
@@ -443,8 +475,10 @@ def get_solar_system_body(
     -------
     A dictionary containing the following elements
 
-    name : string
-        Name of the body
+    name : str
+        Label of the body.
+    ephemeris_id : str or int
+        Resolved ephemeris target.
     rh : (3,) array of np.float64
         Position vector array relative to the central body in m.
     vh : (3,) array of np.float64
@@ -458,7 +492,9 @@ def get_solar_system_body(
     rhill : np.float64
         The Hill's radius values if these are massive bodies in m
     Ip : (3,) array of np.float64
-        Principal axes moments of inertia vectors if these are massive bodies.
+        Moments of inertia in units of body mass times squared mean radius.
+        With ``include_moons=True``, the equatorial moments can encode the
+        averaged precession torque. The polar moment represents the primary's spin.
     rot : (3,) array of np.float
         Rotation rate vectors if these are massive bodies in deg/s
     j2rp2 : np.float64
@@ -468,156 +504,128 @@ def get_solar_system_body(
 
     Notes
     -----
-    When passing `name` == "Earth" or `name` == "Pluto", it a body is generated that has initial conditions matching the system
-    barycenter and mass equal to the sum of Earth+Moon or Pluto+Charon. To obtain initial conditions for either Earth or Pluto alone,
-    pass `ephemeris_id` == "399" for Earth or `id` == "999" for Pluto.
+    This helper resolves one target at a time. :meth:`~swiftest.Simulation.add_solar_system_body`
+    chooses a central body from the simulation and initializes it at its
+    physical center even when ``include_moons=True``.
     """
-    planetIpz = {  # Only the polar moments of inertia are used currently. Where the quantity is unkown, we just use the value of a sphere = 0.4
-        "Sun": np.longdouble(0.070),
-        "Mercury": np.longdouble(0.346),
-        "Venus": np.longdouble(0.4),
-        "Earth": np.longdouble(0.3307),
-        "Mars": np.longdouble(0.3644),
-        "Jupiter": np.longdouble(0.2756),
-        "Saturn": np.longdouble(0.22),
-        "Uranus": np.longdouble(0.23),
-        "Neptune": np.longdouble(0.23),
-        "Pluto": np.longdouble(0.4),
-    }
+    if gravity_model not in {"j2j4", "shtools"}:
+        raise ValueError("gravity_model must be 'j2j4' or 'shtools'")
 
-    # J2 and J4 for the major planets are from From Murray & Dermott (1999) Table A.4.
-    # The Sun is from Mecheri et al. (2004), using Corbard (b) 2002 values (Table II)
-    planetJ2 = {
-        "Sun": np.longdouble(2.198e-7),
-        "Mercury": np.longdouble(60.0 * 1e-6),
-        "Venus": np.longdouble(4.0 * 1e-6),
-        "Earth": np.longdouble(1083.0 * 1e-6),
-        "Mars": np.longdouble(1960.0 * 1e-6),
-        "Jupiter": np.longdouble(14736.0 * 1e-6),
-        "Saturn": np.longdouble(16298.0 * 1e-6),
-        "Uranus": np.longdouble(3343.0 * 1e-6),
-        "Neptune": np.longdouble(3411.0 * 1e-6),
-    }
-    planetJ4 = {
-        "Sun": np.longdouble(-4.805e-9),
-        "Mercury": np.longdouble(0.0),
-        "Venus": np.longdouble(2.0 * 1e-6),
-        "Earth": np.longdouble(-2.0 * 1e-6),
-        "Mars": np.longdouble(-19.0 * 1e-6),
-        "Jupiter": np.longdouble(-587.0 * 1e-6),
-        "Saturn": np.longdouble(-915.0 * 1e-6),
-        "Uranus": np.longdouble(-29.0 * 1e-6),
-        "Neptune": np.longdouble(-35.0 * 1e-6),
-    }
+    def lookup(identifier, id_type=None):
+        if id_type == "smallbody" and str(identifier).isdigit():
+            return get_physical_properties(f"({identifier})")
+        return get_physical_properties(identifier)
 
-    # Unit conversion factors
-    DCONV = swiftest.AU2M
-    VCONV = swiftest.AU2M / swiftest.JD2S
+    def resolve(identifier, use_system, *, id_type=None):
+        if id_type == "smallbody":
+            return identifier
+        if _is_sun_identifier(identifier):
+            return "10"
+        entry = lookup(identifier)
+        if entry is None:
+            return identifier
+        if entry.gm_is_system and entry.primary_id is None:
+            return identifier
+        primary = lookup(entry.primary_id) if entry.gm_is_system else entry
+        system = lookup(f"{primary.name} system barycenter")
+        if use_system and system is not None:
+            return system.id
+        if not use_system and system is not None:
+            return primary.id
+        return entry.id if entry.gm_is_system else identifier
 
-    rh = np.full(3, np.nan)
-    vh = np.full(3, np.nan)
-    Ip = np.full(3, np.nan)
-    rot = np.full(3, np.nan)
-    rhill = None
-    Gmass = None
-    mass = None
-    Rpl = None
-    j2rp2 = None
-    j4rp4 = None
-
-    if name == "Sun" or ephemeris_id == "0":  # Create central body
-        if verbose:
-            print("Creating the Sun as a central body")
-        sun_props = _get_sun_physical_properties()
-        rot = sun_props["rot"]
-        Gmass = sun_props["Gmass"]
-        mass = sun_props["mass"]
-        Rpl = sun_props["radius"]
-        rh = np.array([0.0, 0.0, 0.0])
-        vh = np.array([0.0, 0.0, 0.0])
-    else:  # Fetch solar system ephemerides from Horizons
-        if ephemeris_id is None:
-            ephemeris_id = name
-
-        if verbose:
-            print(f"Fetching ephemerides data for {ephemeris_id} from JPL/Horizons")
-
-        jpl, altid, altname = horizons_query(ephemeris_id, ephemerides_start_date, verbose=verbose, **kwargs)
-        if jpl is not None and altid is not None and altname is not None:
-            if verbose:
-                print(f"Found ephemerides data for {altname[0]} ({altid[0]}) from JPL/Horizons")
-            if name is None:
-                name = altname[0]
-        else:
-            return None
-
-        if central_body_name != "Sun":
-            jplcb, altidcb, _ = horizons_query(central_body_name, ephemerides_start_date, verbose=verbose, **kwargs)
-            if jplcb is None or altidcb is None:
-                return None
-            GMcb = get_solar_system_body_mass_rotation(altidcb, jplcb)["Gmass"]
-            cbvectors = _horizons_request(jplcb.vectors)
-            cbrx = cbvectors["x"][0] * DCONV
-            cbry = cbvectors["y"][0] * DCONV
-            cbrz = cbvectors["z"][0] * DCONV
-            cbvx = cbvectors["vx"][0] * VCONV
-            cbvy = cbvectors["vy"][0] * VCONV
-            cbvz = cbvectors["vz"][0] * VCONV
-            cbrh = np.array([cbrx, cbry, cbrz])
-            cbvh = np.array([cbvx, cbvy, cbvz])
-        else:
-            GMcb = swiftest.GMSun
-            cbrh = np.zeros(3)
-            cbvh = np.zeros(3)
-
-        vectors = _horizons_request(jpl.vectors)
-        rx = vectors["x"][0] * DCONV
-        ry = vectors["y"][0] * DCONV
-        rz = vectors["z"][0] * DCONV
-        vx = vectors["vx"][0] * VCONV
-        vy = vectors["vy"][0] * VCONV
-        vz = vectors["vz"][0] * VCONV
-
-        rh = np.array([rx, ry, rz]) - cbrh
-        vh = np.array([vx, vy, vz]) - cbvh
-
-        Gmass, _, Rpl, rot = get_solar_system_body_mass_rotation(altid, jpl, verbose=verbose, **kwargs).values()
-        # If the user inputs "Earth" or Pluto, then the Earth-Moon or Pluto-Charon barycenter and combined mass is used.
-        # To use the Earth or Pluto alone, simply pass "399" or "999", respectively to name
-        if name == "Earth":
-            if verbose:
-                print("Combining mass of Earth and the Moon")
-            Gmass_moon = get_solar_system_body_mass_rotation(["301"], verbose=verbose, **kwargs)["Gmass"]
-            Gmass += Gmass_moon
-        elif name == "Pluto":
-            if verbose:
-                print("Combining mass of Pluto and Charon")
-            Gmass_charon = get_solar_system_body_mass_rotation(["901"], verbose=verbose, **kwargs)["Gmass"]
-            Gmass += Gmass_charon
-
-        if Gmass is not None:
-            rhill = _horizons_request(jpl.elements)["a"][0] * DCONV * (Gmass / (3 * GMcb)) ** (1.0 / 3.0)
-            mass = Gmass / swiftest.GC
-
-    if name in planetIpz:
-        Ip = np.array([0.0, 0.0, planetIpz[name]])
+    id_type = kwargs.get("id_type")
+    identifier = name if ephemeris_id is None else ephemeris_id
+    if include_moons is None and ephemeris_id is not None:
+        target = "10" if id_type != "smallbody" and _is_sun_identifier(identifier) else identifier
     else:
-        Ip = np.array([0.4, 0.4, 0.4])
+        target = resolve(identifier, include_moons is not False, id_type=id_type)
+    epoch = ephemerides_start_date or constants.MINTON_BCL
 
-    if name in planetJ2:
-        j2rp2 = planetJ2[name] * Rpl**2
-        j4rp4 = planetJ4[name] * Rpl**4
+    entry = lookup(target, id_type)
+    if include_moons is False and entry is not None and entry.gm_is_system and entry.primary_id is None:
+        raise ValueError(f"The catalog has only a system GM and ephemeris for {entry.name}; its body center is unavailable.")
+    rh = np.zeros(3)
+    vh = np.zeros(3)
+    jpl = None
+    matched_ids = None
+    if entry is None or entry.id != "10":
+        jpl, matched_ids, matched_names = horizons_query(target, epoch, verbose=verbose, vectors_only=True, **kwargs)
+        if jpl is None or not matched_ids or not matched_names:
+            return None
+        entry = entry or lookup(matched_ids[0], id_type)
+        if name is None:
+            name = entry.name if entry is not None else matched_names[0]
+        vectors = _horizons_request(jpl.vectors)
+        rh = np.array([vectors[k][0] for k in ("x", "y", "z")], dtype=float) * swiftest.AU2M
+        vh = np.array([vectors[k][0] for k in ("vx", "vy", "vz")], dtype=float) * swiftest.AU2M / swiftest.JD2S
+    elif name is None:
+        name = "Sun"
 
+    # These are heliocentric states. Subtract the selected central body's
+    # position and velocity when initializing a planetocentric system.
+    heliocentric_rh, heliocentric_vh = rh.copy(), vh.copy()
+    central_target = resolve(central_body_name, include_moons is None)
+    central = get_physical_properties(central_target)
+    central_gm = central.gm if central is not None else None
+    if not _is_sun_identifier(central_target):
+        central_kwargs = {key: value for key, value in kwargs.items() if key != "id_type"}
+        central_jpl, central_ids, _ = horizons_query(central_target, epoch, verbose=verbose, vectors_only=True, **central_kwargs)
+        if central_jpl is None or not central_ids:
+            return None
+        vectors = _horizons_request(central_jpl.vectors)
+        rh -= np.array([vectors[k][0] for k in ("x", "y", "z")], dtype=float) * swiftest.AU2M
+        vh -= np.array([vectors[k][0] for k in ("vx", "vy", "vz")], dtype=float) * swiftest.AU2M / swiftest.JD2S
+        if central_gm is None and horizons_physical_fallback:
+            central_gm = _read_horizons_physical(central_ids, central_jpl, epoch, verbose, **kwargs)["Gmass"]
+
+    gm = entry.gm if entry is not None else None
+    radius = entry.mean_radius if entry is not None else None
+    spin = entry.rotation_vector(epoch) if entry is not None else np.zeros(3)
+    if gm is None and horizons_physical_fallback and jpl is not None and matched_ids is not None:
+        headers = _read_horizons_physical(matched_ids, jpl, epoch, verbose, **kwargs)
+        gm = headers["Gmass"]
+        if radius is None:
+            radius = headers["radius"]
+        if not np.any(spin):
+            spin = headers["rot"]
+    if gm is None:
+        warnings.warn(
+            f"No physical GM is available for {name}. Swiftest will add it as a test particle. "
+            "Set its mass explicitly or enable horizons_physical_fallback.",
+            stacklevel=2,
+        )
+
+    hill = None
+    distance = np.linalg.norm(rh)
+    if gm is not None and central_gm is not None and distance > 0:
+        inv_a = 2 / distance - np.dot(vh, vh) / (central_gm + gm)
+        if inv_a > 0:
+            hill = (gm / (3 * central_gm)) ** (1 / 3) / inv_a
+
+    j2, j4, clm = None, None, None
+    if entry is not None and gm is not None:
+        if gravity_model == "j2j4":
+            j2, j4 = entry.zonal_moments()
+        elif radius is not None:
+            clm = entry.spherical_harmonics(radius)
+    ip = entry.principal_moments() if entry is not None else np.full(3, 0.4)
+    if include_moons and entry is not None and entry.gm_is_system and entry.primary_id is not None:
+        sun = get_physical_properties("Sun")
+        if sun is not None:
+            ip = entry.spin_precession_moments(heliocentric_rh, heliocentric_vh, sun.gm, spin)
     return {
         "name": name,
+        "ephemeris_id": entry.id if entry is not None else target,
         "rh": rh,
         "vh": vh,
-        "Gmass": Gmass,
-        "mass": mass,
-        "radius": Rpl,
-        "rhill": rhill,
-        "Ip": Ip,
-        "rot": rot,
-        "j2rp2": j2rp2,
-        "j4rp4": j4rp4,
+        "Gmass": gm,
+        "mass": gm / swiftest.GC if gm is not None else None,
+        "radius": radius,
+        "rhill": hill,
+        "Ip": ip,
+        "rot": spin,
+        "j2rp2": j2,
+        "j4rp4": j4,
+        **({"c_lm": clm} if clm is not None else {}),
     }
