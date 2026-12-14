@@ -75,6 +75,10 @@ contains
          write(LUN, *) "Regime: Hit and run"
       end select
       write(LUN, *) "Expected energy change       : ", -impactors%Qloss
+      write(LUN, *) "Masses of the bodies         : ", impactors%mass(:)
+      write(LUN, *) "Largest remnant mass         : ", impactors%mass_dist(1)
+      write(LUN, *) "Second largest remnant mass  : ", impactors%mass_dist(2)
+      write(LUN, *) "Mass of the rest of the debris: ", impactors%mass_dist(3)
       write(LUN, *) "--------------------------------------------------------------------"
       close(LUN)
 

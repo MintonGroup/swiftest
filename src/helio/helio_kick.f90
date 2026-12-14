@@ -31,6 +31,9 @@ contains
       logical,                      intent(in)    :: lbeg   
          !! Logical flag that determines whether or not this is the beginning or end of the step
 
+      ! Which rotation phase of the central body the kick uses (see shgrav_acc)
+      nbody_system%lbeg = lbeg
+
       if (self%nbody == 0) then
          if (param%lnon_spherical_cb) then
             nbody_system%cb%aobl = 0.0_DP
@@ -173,6 +176,8 @@ contains
                pl%vb(3, i) = pl%vb(3, i) + pl%ah(3, i) * dt
             end if
          end do
+         ! The central body's spin takes the reaction to the torque of its non-spherical gravity on the bodies
+         if (param%lnon_spherical_cb) call swiftest_obl_kick_cb_spin(nbody_system, param, dt)
          if (param%lenergy .and. allocated(nbody_system%ledger_accel)) then
             call nbody_system%book_ledger_kick(pl, pl%vb, dt, lbarycentric=.true.)
          end if
@@ -244,9 +249,23 @@ contains
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: i
+      real(DP), dimension(NDIM) :: vbcb
+      real(DP), dimension(:,:), allocatable :: vh
 
-      associate(pl => self)
-         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), pl%vb(:, :), pl%ah(:, :), pl%rot(:, :), pl%a(:), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
+      ! The force depends on the body's position and motion relative to the Sun. Helio carries barycentric velocities, so
+      ! subtract the Sun's barycentric velocity (as swiftest_util_coord_vb2vh_pl does, without changing the bodies' vh)
+      associate(pl => self, cb => nbody_system%cb)
+         vbcb(:) = 0.0_DP
+         do i = pl%nbody, 1, -1
+            if (pl%status(i) /= INACTIVE) vbcb(:) = vbcb(:) - pl%Gmass(i) * pl%vb(:, i) / cb%Gmass
+         end do
+         allocate(vh(NDIM, pl%nbody))
+         do i = 1, pl%nbody
+            vh(:, i) = pl%vb(:, i) - vbcb(:)
+         end do
+         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
       end associate
       
       return

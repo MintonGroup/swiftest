@@ -456,8 +456,8 @@ contains
 
    module subroutine swiftest_drift_cb_rotphase_update(self, param, dt)
       !! Author : Kaustub Anand
-      !! subroutine to update the rotation phase of the central body
-      !! Units: radians
+      !! Compute the rotation phase of the central body at the end of a step of length dt, before the step is taken
+      !! Units: degrees
       !!
       !! initial 0 is set at the x-axis 
       !! phase is stored and calculated in radians. Converted to degrees for output
@@ -470,7 +470,8 @@ contains
       real(DP),                     intent(in)    :: dt     
          !! Stepsize
 
-      self%rotphase = MOD(self%rotphase + (.mag. self%rot(:)) * dt, 360.0_DP) ! phase angle calculated in degrees
+      ! The phase at the end of the step, for the kicks at its end; the step stores it in rotphase when it is done
+      self%rotphase_end = MOD(self%rotphase + (.mag. self%rot(:)) * dt, 360.0_DP) ! phase angle calculated in degrees
 
    end subroutine swiftest_drift_cb_rotphase_update
 

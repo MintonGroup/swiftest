@@ -91,8 +91,23 @@ bool_param = [
     "COARRAY",
 ]
 
-int_param = ["ISTEP_OUT", "DUMP_CADENCE"]
-float_param = ["T0", "TSTART", "TSTOP", "DT", "CHK_RMIN", "CHK_RMAX", "CHK_EJECT", "CHK_QMIN", "MIN_GMFRAG", "GMTINY"]
+int_param = ["ISTEP_OUT", "DUMP_CADENCE", "NFRAG_MAX"]
+float_param = [
+    "T0",
+    "TSTART",
+    "TSTOP",
+    "DT",
+    "CHK_RMIN",
+    "CHK_RMAX",
+    "CHK_EJECT",
+    "CHK_QMIN",
+    "MIN_GMFRAG",
+    "GMTINY",
+    "NFRAG_REDUCTION",
+    "COEFFICIENT_OF_RESTITUTION",
+    "BOUNCE_MASS_RATIO",
+    "NFRAG_REF_GMASS",
+]
 quad_param = ["DU2M", "MU2KG", "TU2S"]
 
 upper_str_param = ["OUT_TYPE", "OUT_FORM", "OUT_STAT", "IN_TYPE", "IN_FORM", "ENCOUNTER_SAVE", "CHK_QMIN_COORD"]

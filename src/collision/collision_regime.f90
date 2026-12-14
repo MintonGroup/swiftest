@@ -9,14 +9,42 @@
 
 submodule(collision) s_collision_regime
    use swiftest
+
+   ! The machine-learned models of Cambioni et al. (2019) and Emsenhuber et al. (2020), vendored from collresolve in 
+   ! src/collision/vendor/collresolve. Each takes the predictors x = [log10(target mass / Earth mass), projectile to target
+   ! mass ratio, impact angle (degrees), impact speed / mutual escape speed].
+   interface
+      subroutine c2019_collision_classifier(x, label, score) bind(c, name="collision_classifier")
+         !! Classifies a collision: label is 1 for a hit and run, 0 for accretion, and -1 for erosion
+         import :: c_double, c_int
+         real(c_double), dimension(4), intent(in)  :: x
+         integer(c_int),               intent(out) :: label
+         real(c_double), dimension(3), intent(out) :: score
+      end subroutine c2019_collision_classifier
+
+      subroutine c2019_accretion_efficiency(x, y) bind(c, name="accretion_efficiency")
+         !! Accretion efficiencies of the largest and second largest remnants
+         import :: c_double
+         real(c_double), dimension(4), intent(in)  :: x
+         real(c_double), dimension(2), intent(out) :: y
+      end subroutine c2019_accretion_efficiency
+
+      subroutine c2019_orbital_hnr(x, y) bind(c, name="orbital_hnr")
+         !! Relative orbit of the two remnants of a hit and run: the specific orbital energy in units of half the square of the 
+         !! mutual escape speed, the impact parameter, and the shift of the pericenter (radians, in the direction of motion)
+         import :: c_double
+         real(c_double), dimension(4), intent(in)  :: x
+         real(c_double), dimension(3), intent(out) :: y
+      end subroutine c2019_orbital_hnr
+   end interface
+
 contains
 
    module subroutine collision_regime_collider(self, nbody_system, param)
       !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton 
       !!
-      !! Determine which fragmentation regime the set of impactors will be. This subroutine is a wrapper for the non-polymorphic 
-      !! fraggle_regime_collresolve subroutine.
-      !! It converts to SI units prior to calling
+      !! Determine which fragmentation regime the set of impactors will be. This subroutine is a wrapper that converts the 
+      !! impactors to SI units and calls collision_regime_SI, which holds all of the regime physics.
       implicit none 
       ! Arguments
       class(collision_basic),   intent(inout) :: self         
@@ -26,8 +54,12 @@ contains
       class(base_parameters),   intent(in)    :: param        
          !! Current Swiftest run configuration parameters
       ! Internals
-      real (DP) :: mtot
-      integer(I4B) :: i,jtarg, jproj
+      real(DP), dimension(2) :: mass_si, radius_si
+      real(DP), dimension(NDIM,2) :: rb_si, vb_si
+      real(DP), dimension(NDIM,2) :: Lrot_si
+      real(DP), dimension(NMASS_DIST) :: mass_dist_si
+      real(DP) :: Mcb_si, min_mfrag_si, max_rot_si, Qloss_si
+      logical :: lbelow_min
       
       associate(impactors => self%impactors)
       select type (nbody_system)
@@ -40,23 +72,28 @@ contains
             impactors%regime = COLLRESOLVE_REGIME_MERGE
             if (allocated(impactors%mass_dist)) deallocate(impactors%mass_dist)
             allocate(impactors%mass_dist(1))
-            impactors%mass_dist(1) = mtot
+            impactors%mass_dist(1) = sum(impactors%mass(1:2))
          case default
-            if (impactors%mass(1) > impactors%mass(2)) then
-               jtarg = 1
-               jproj = 2
-            else
-               jtarg = 2
-               jproj = 1
-            end if
+            mass_si(:)     = impactors%mass(1:2) * param%MU2KG 
+            radius_si(:)   = impactors%radius(1:2) * param%DU2M 
+            rb_si(:,:)     = impactors%rb(:,1:2) * param%DU2M
+            vb_si(:,:)     = impactors%vb(:,1:2) * param%DU2M / param%TU2S
+            Lrot_si(:,:)   = impactors%L_rot(:,1:2) * param%MU2KG * param%DU2M**2 / param%TU2S
+            Mcb_si         = nbody_system%cb%mass * param%MU2KG           
+            min_mfrag_si   = (param%min_GMfrag / param%GU) * param%MU2KG 
+            max_rot_si     = self%max_rot / param%TU2S
 
-            if (impactors%mass(jtarg) / impactors%mass(jproj) > 500.0_DP) then
-               call collision_regime_HG20(self, nbody_system, param) ! Cratering collisions. Mass ratio (proj:target) <~ 1:500 
-            else 
-               call collision_regime_LS12(self, nbody_system, param) ! Large planetary collisions. Mass ratio (proj:target) >= 1:500
-            end if
+            call collision_regime_SI(mass_si, radius_si, impactors%Ip(:,1:2), rb_si, vb_si, Lrot_si, Mcb_si, &
+                                     min_mfrag_si, max_rot_si, impactors%regime, mass_dist_si, Qloss_si, lbelow_min, &
+                                     impactors%hr_orbit)
+            if (lbelow_min) call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                 "Fragments would have mass below the minimum. Converting this collision into a merger.")
+
+            if (allocated(impactors%mass_dist)) deallocate(impactors%mass_dist)
+            allocate(impactors%mass_dist(NMASS_DIST))
+            impactors%mass_dist(:) = mass_dist_si(:) / param%MU2KG
+            impactors%Qloss = Qloss_si * (param%TU2S / param%DU2M)**2 / param%MU2KG
             call collision_io_log_regime(self%impactors)
-            
          end select
       end select
       end select
@@ -65,127 +102,123 @@ contains
       return
    end subroutine collision_regime_collider
 
-   subroutine collision_regime_HG20(collider, nbody_system, param)
-      !! Author: Kaustub P. Anand, David A. Minton
-      !!
-      !! Determine the collisional regime of two colliding bodies based on the model by Hyodo and Genda (2020)
-      !!
-      !! This is a wrapper subroutine that converts quantities to SI units and calls the main HG20 subroutine
-      !! NOTE: Impact angle is converted to degrees
-      !! structured similar to collision_regime_LS12
 
+   module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
+                                         lbelow_min, hr_orbit)
+      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, Kaustub P. Anand, and David A. Minton 
+      !!
+      !! Determine the collisional regime of a pair of impactors. All dimensional quantities are in SI units. The two bodies may 
+      !! be given in either order: the more massive one is the target. Collisions with a projectile to target mass ratio below
+      !! 1:500 use the cratering model of Hyodo & Genda (2020); all others use Leinhardt & Stewart (2012). A merger that would
+      !! spin the merged body past max_rot is reclassified as a hit and run.
       implicit none
       ! Arguments
-      class(collision_basic),       intent(inout) :: collider     
-         !! The impactors to determine the regime for
-      class(swiftest_nbody_system), intent(in)    :: nbody_system
-         !! Swiftest n-body system object
-      class(swiftest_parameters),   intent(in)    :: param        
-         !! The current parameters
-
+      real(DP), dimension(:),   intent(in)  :: mass      
+         !! Masses of the two impactors (kg)
+      real(DP), dimension(:),   intent(in)  :: radius    
+         !! Radii of the two impactors (m)
+      real(DP), dimension(:,:), intent(in)  :: Ip        
+         !! Principal moments of inertia of the two impactors (dimensionless, in units of mass * radius**2)
+      real(DP), dimension(:,:), intent(in)  :: rb        
+         !! Barycentric positions of the two impactors (m)
+      real(DP), dimension(:,:), intent(in)  :: vb        
+         !! Barycentric velocities of the two impactors (m/s)
+      real(DP), dimension(:,:), intent(in)  :: Lrot      
+         !! Spin angular momenta of the two impactors (kg m**2 rad/s)
+      real(DP),                 intent(in)  :: Mcb       
+         !! Mass of the central body (kg)
+      real(DP),                 intent(in)  :: min_mfrag 
+         !! Minimum fragment mass (kg)
+      real(DP),                 intent(in)  :: max_rot   
+         !! Maximum rotation rate of a merged body (deg/s)
+      integer(I4B),             intent(out) :: regime    
+         !! The collisional regime
+      real(DP), dimension(:),   intent(out) :: mass_dist 
+         !! Largest remnant, second-largest remnant, and the remainder (kg)
+      real(DP),                 intent(out) :: Qloss     
+         !! Energy lost in the collision (J)
+      logical,                  intent(out) :: lbelow_min
+         !! True if one of the impactors is below the minimum fragment mass, which forces a merger
+      real(DP), dimension(:),   intent(out) :: hr_orbit
+         !! Relative orbit of the two bodies if they leave as a hit and run (Cambioni et al. 2019): the specific orbital energy in
+         !! units of half the square of the mutual escape speed, the impact parameter, and the shift of the pericenter (radians).
+         !! All zero when no orbit was predicted.
       ! Internals
-      integer(I4B) :: i,jtarg, jproj
-      real(DP), dimension(2) :: radius_si, mass_si
-      real(DP) :: min_mfrag_si
-      real(DP), dimension(NDIM)  :: x_tar_si, v_tar_si, x_imp_si, v_imp_si
-      real(DP) :: mlr, mslr, mtot, Qloss, Qmerge
-      integer(I4B), parameter :: NMASS_DIST = 3   ! Number of mass bins returned by the regime calculation (largest fragment, second
-                                                ! largest, and remainder)  
-      real(DP), dimension(NDIM) :: Ip, rot, L_rot
-      real(DP) :: radius, volume
+      integer(I4B) :: jtarg, jproj
+      integer(I4B) :: j
+      real(DP) :: mtot, mlr, mslr, mslr_hr, Qloss_frag, Qmerge, radius_merge, mu, E_before, E_after
+      real(DP), dimension(2) :: density
+      real(DP), dimension(NDIM) :: Ip_merge, rot, rrel, vrel, Ltot
 
+      if (mass(1) >= mass(2)) then
+         jtarg = 1
+         jproj = 2
+      else
+         jtarg = 2
+         jproj = 1
+      end if
+      mtot = mass(1) + mass(2)
+      density(:) = mass(1:2) / (4.0_DP / 3._DP * PI * radius(1:2)**3) 
+      lbelow_min = (mass(jproj) < min_mfrag)
+      hr_orbit(:) = 0.0_DP
 
-      associate(impactors => collider%impactors)
+      if (mass(jtarg) / mass(jproj) > 500.0_DP) then
+         ! Cratering collisions. Mass ratio (proj:target) <~ 1:500 
+         call collision_regime_HG20_SI(mass(jtarg), mass(jproj), radius(jtarg), rb(:,jtarg), rb(:,jproj), vb(:,jtarg), &
+                                       vb(:,jproj), min_mfrag, regime, mlr, mslr, Qloss_frag)
+      else 
+         ! Large planetary collisions. Mass ratio (proj:target) >= 1:500
+         call collision_regime_LS12_SI(Mcb, mass(jtarg), mass(jproj), radius(jtarg), radius(jproj), rb(:,jtarg), rb(:,jproj), &
+                                       vb(:,jtarg), vb(:,jproj), density(jtarg), density(jproj), min_mfrag, regime, mlr, mslr, &
+                                       mslr_hr, Qloss_frag, hr_orbit)
+      end if
 
-         ! Convert all quantities to SI units and determine which of the pair is the projectile vs. target before sending them to 
-         ! the regime determination subroutine
-         if (impactors%mass(1) > impactors%mass(2)) then
-            jtarg = 1
-            jproj = 2
+      ! If this is came back as a merger, check to make sure that the rotation of the merged body doesn't exceed the rotation 
+      ! barrier
+      if (regime == COLLRESOLVE_REGIME_MERGE) then
+         rrel(:) = rb(:,2) - rb(:,1)
+         vrel(:) = vb(:,2) - vb(:,1)
+         mu = mass(1) * mass(2) / mtot
+         Ltot(:) = mu * (rrel(:) .cross. vrel(:)) + Lrot(:,1) + Lrot(:,2)
+         radius_merge = (sum(radius(1:2)**3))**THIRD
+         Ip_merge(:) = (mass(1) * Ip(:,1) + mass(2) * Ip(:,2)) / mtot
+         rot(:) = Ltot(:) * RAD2DEG / (Ip_merge(3) * mtot * radius_merge**2)
+
+         ! Energy lost in a perfect merger: the kinetic energy of the relative motion, the mutual potential energy, the 
+         ! self-gravitational binding energy of uniform spheres, and the spin energy, before and after the merger.
+         E_before = 0.5_DP * mu * dot_product(vrel, vrel) - GC * mass(1) * mass(2) / norm2(rrel) &
+                  - 3 * GC * sum(mass(1:2)**2 / radius(1:2)) / 5
+         do j = 1, 2
+            if (Ip(3,j) > 0.0_DP) E_before = E_before + dot_product(Lrot(:,j), Lrot(:,j)) &
+                                                                    / (2 * Ip(3,j) * mass(j) * radius(j)**2)
+         end do
+         E_after = - 3 * GC * mtot**2 / (5 * radius_merge) + dot_product(Ltot, Ltot) / (2 * Ip_merge(3) * mtot * radius_merge**2)
+         Qmerge = E_before - E_after
+
+         if (.mag.rot(:) > max_rot) then ! The merged body would rotate too fast, so reclassify this as a hit and run
+            mlr = mass(jtarg)
+            mslr = mass(jproj)
+            regime = COLLRESOLVE_REGIME_HIT_AND_RUN
+            Qloss = 0.0_DP
          else
-            jtarg = 2
-            jproj = 1
+            mlr = mtot
+            mslr = 0.0_DP
+            Qloss = Qmerge
          end if
-         ! The two-body equivalent masses of the collider system
-         mass_si(:)    = impactors%mass([jtarg, jproj]) * param%MU2KG 
-         
-         ! The two-body equivalent radii of the collider system
-         radius_si(:)  = impactors%radius([jtarg, jproj]) * param%DU2M 
+      else
+         Qloss = Qloss_frag
+      end if
 
-         ! The first body of the two-body equivalent position vector the collider system
-         x_tar_si(:)      = impactors%rb(:,jtarg) * param%DU2M                   
-
-         ! The first body of the two-body equivalent velocity vector the collider system
-         v_tar_si(:)      = impactors%vb(:,jtarg) * param%DU2M / param%TU2S      
-
-         ! The second body of the two-body equivalent position vector the collider system
-         x_imp_si(:)      = impactors%rb(:,jproj) * param%DU2M                   
-
-         ! The second body of the two-body equivalent velocity vector the collider system
-         v_imp_si(:)      = impactors%vb(:,jproj) * param%DU2M / param%TU2S           
-         
-         ! The minimum fragment mass to generate. Collider systems that would otherwise generate less massive fragments than this 
-         ! value will be forced to merge instead
-         min_mfrag_si  = (param%min_GMfrag / param%GU) * param%MU2KG 
-      
-         mtot = sum(mass_si(:)) 
-
-         ! Use the positions and velocities of the parents from indside the step (at collision) to calculate the collisional regime
-         call collision_regime_HG20_SI(mass_si(jtarg), mass_si(jproj), radius_si(jtarg), &
-                                       x_tar_si(:), x_imp_si(:), v_tar_si(:), v_imp_si(:), &
-                                       min_mfrag_si, impactors%regime, mlr, mslr, Qloss, Qmerge)
-
-         ! Convert back from SI to system units
-         mlr = mlr / param%MU2KG
-         mslr = mslr / param%MU2kg
-         Qloss = Qloss * (param%TU2S / param%DU2M)**2 / param%MU2KG
-         Qmerge = Qmerge * (param%TU2S / param%DU2M)**2 / param%MU2KG
-         mtot = mtot / param%MU2kg
-
-         ! If this is came back as a merger, check to make sure that the rotation of the merged body doesn't exceed the rotation 
-         ! barrier
-         if (impactors%regime == COLLRESOLVE_REGIME_MERGE) then
-            volume = 4._DP / 3._DP * PI * sum(impactors%radius(:)**3)
-            radius = (3._DP * volume / (4._DP * PI))**(THIRD)
-#ifdef DOCONLOC
-            do concurrent(i = 1:NDIM) shared(impactors,Ip,L_rot)
-#else
-            do concurrent(i = 1:NDIM)
-#endif
-               Ip(i) = sum(impactors%mass(:) * impactors%Ip(i,:)) 
-               L_rot(i) = sum(impactors%L_orbit(i,:) + impactors%L_rot(i,:))
-            end do
-            Ip(:) = Ip(:) / mtot
-            rot(:) = L_rot(:) * RAD2DEG / (Ip(3) * mtot * radius**2)
-            if (.mag.rot(:) > collider%max_rot) then ! The merged body would rotation too fast, so reclasify this as a hit and run
-               mlr = impactors%mass(jtarg)
-               mslr = impactors%mass(jproj)
-               impactors%regime = COLLRESOLVE_REGIME_HIT_AND_RUN
-               impactors%Qloss = 0.0_DP
-            else
-               mlr =  mtot
-               mslr = 0.0_DP
-               impactors%Qloss = Qmerge
-            end if
-         else
-            impactors%Qloss = Qloss
-         end if
-
-         if (allocated(impactors%mass_dist)) deallocate(impactors%mass_dist)
-         allocate(impactors%mass_dist(NMASS_DIST))
-         impactors%mass_dist(1) = min(max(mlr, 0.0_DP), mtot)
-         impactors%mass_dist(2) = min(max(mslr, 0.0_DP), mtot)
-         impactors%mass_dist(3) = min(max(mtot - mlr - mslr, 0.0_DP), mtot)
-
-      end associate
+      mass_dist(1) = min(max(mlr, 0.0_DP), mtot)
+      mass_dist(2) = min(max(mslr, 0.0_DP), mtot)
+      mass_dist(3) = min(max(mtot - mlr - mslr, 0.0_DP), mtot)
 
       return
-
-   end subroutine collision_regime_HG20
+   end subroutine collision_regime_SI
 
    subroutine collision_regime_HG20_SI(M_tar, M_imp, rad_tar, & 
                                           rh_tar, rh_imp, vb_tar, vb_imp, &
-                                          min_mfrag, regime, Mlr, Mslr, Qloss, Qmerge)
+                                          min_mfrag, regime, Mlr, Mslr, Qloss)
       !! Author: Kaustub P. Anand, David A. Minton
       !!
       !! Determine the collisional regime of two colliding bodies when projectile mass is very small compared to target mass
@@ -207,8 +240,6 @@ contains
          !! Largest and second-largest remnant defined for various regimes
       real(DP), intent(out)          :: Qloss
          !! The energy lost in the collision if it was a fragmentation event
-      real(DP), intent(out)          :: Qmerge 
-         !! The energy lost in the collision if it was a perfect merger
       integer(I4B), intent(out) :: regime
          !! The collisional regime
 
@@ -262,7 +293,7 @@ contains
 
       ! Internals
       real(DP) :: M_tot, M_esc_tar_HG20, M_esc_tar_HH11, M_esc_tar, M_esc_imp, M_acc_imp, M_esc_total, M_tmp
-      real(DP) :: Rc1, c_star, ke, pe, U_binding
+      real(DP) :: Rc1, c_star
       real(DP) :: V_imp, V_esc
       real(DP) :: theta_rad, theta
       real(DP) :: C_HH11, C_HG20_tar, C_HG20_imp, mu_HG20_tar, mu_HG20_imp
@@ -277,9 +308,6 @@ contains
       V_esc = sqrt(2 * GC * M_tar / rad_tar) ! Escape velocity of the target body
 
       ! Specific binding energy
-      U_binding = (3 * GC * M_tot) / (5 * Rc1) ! LS12 eq. 27
-      ke = 0.5_DP * V_imp**2
-      pe = - GC * M_tar * M_imp / (M_tot * norm2(rh_imp - rh_tar))
 
       ! Calculate target body ejecta mass that escapes from the target body 
 
@@ -313,8 +341,6 @@ contains
 
       if ((M_tar < min_mfrag).or.(M_imp < min_mfrag)) then 
          regime = COLLRESOLVE_REGIME_MERGE !perfect merging regime
-         call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
-                                 "Fragments would have mass below the minimum. Converting this collision into a merger.")
       else 
          if (M_esc_total < 1.0_DP) then 
             regime = COLLRESOLVE_REGIME_MERGE ! Net accretion regime       ! does partial accretion need a separate check?
@@ -343,8 +369,9 @@ contains
          Mslr = M_tmp
       end if
       
-      Qloss = (c_star - 1.0_DP) * U_binding * M_tot ! Convert specific energy loss to total energy loss in the system
-      Qmerge = (ke + pe + U_binding) * M_tot ! The  energy lost if this were a perfect merger
+      ! Energy lost: the fraction 1 - 1/c* of the impact kinetic energy in the center of mass frame. At the catastrophic 
+      ! disruption threshold of a head-on impact between equal masses this is (c* - 1) times the binding energy (LS12 eq. 28).
+      Qloss = (1.0_DP - 1.0_DP / c_star) * 0.5_DP * (M_tar * M_imp / M_tot) * V_imp**2
 
       return
       
@@ -410,134 +437,55 @@ contains
    end subroutine collision_regime_HG20_SI
 
 
-   subroutine collision_regime_LS12(collider, nbody_system, param) 
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton 
+
+   pure function collision_regime_c2019_predictors(Mtarg, gamma, theta, vratio) result(x)
+      !! author: David A. Minton
       !!
-      !! Determine the collisional regime of two colliding bodies based on the model by Leinhard and Stewart (2012)
-      !!
-      !! This is a wrapper subroutine that converts quantities to SI units and calls the main LS12 subroutine
+      !! Predictors of the machine-learned collision models of Cambioni et al. (2019) and Emsenhuber et al. (2020), clamped to 
+      !! the ranges of their training data: targets of 0.01 to 1 Earth mass, projectile to target mass ratios of 0.1 to 0.7, 
+      !! impact angles of 0.1 to 89.5 degrees, and impact speeds of 1 to 4 times the mutual escape speed. For the target mass,
+      !! this assumes that outcomes in the gravity regime depend on the impact speed only through its ratio to the escape speed.
       implicit none
       ! Arguments
-      class(collision_basic),       intent(inout) :: collider     
-         !! The impactors to determine the regime for
-      class(swiftest_nbody_system), intent(in)    :: nbody_system 
-         !! Swiftest n-body system object
-      class(swiftest_parameters),   intent(in)    :: param        
-         !! The current parameters
+      real(DP), intent(in) :: Mtarg  
+         !! Mass of the target (kg)
+      real(DP), intent(in) :: gamma  
+         !! Projectile to target mass ratio
+      real(DP), intent(in) :: theta  
+         !! Impact angle (degrees, 0 is head on)
+      real(DP), intent(in) :: vratio 
+         !! Impact speed in units of the mutual escape speed
+      ! Result
+      real(DP), dimension(4) :: x
+         !! log10(target mass / Earth mass), mass ratio, impact angle (degrees), and impact speed / mutual escape speed
       ! Internals
-      integer(I4B) :: i,jtarg, jproj
-      real(DP), dimension(2) :: radius_si, mass_si, density_si
-      real(DP) :: min_mfrag_si, Mcb_si
-      real(DP), dimension(NDIM)  :: x1_si, v1_si, x2_si, v2_si
-      real(DP) :: mlr, mslr, mslr_hr, mtot, dentot, Qloss, Qmerge
-      integer(I4B), parameter :: NMASS_DIST = 3 ! Number of mass bins returned by the regime calculation (largest fragment, second
-                                                ! largest, and remainder)  
-      real(DP), dimension(NDIM) :: Ip, rot, L_rot
-      real(DP) :: radius, volume
-      
-      associate(impactors => collider%impactors)
+      real(DP), parameter :: MEARTH = 3.986004e14_DP / 6.67408e-11_DP 
+         !! Earth mass used by collresolve (kg)
+      real(DP), dimension(4), parameter :: XMIN = [-2.0_DP, 0.1_DP, 0.1_DP, 1.0_DP]
+      real(DP), dimension(4), parameter :: XMAX = [0.0_DP, 0.7_DP, 89.5_DP, 4.0_DP]
 
-         ! Convert all quantities to SI units and determine which of the pair is the projectile vs. target before sending them to 
-         ! the regime determination subroutine
-         if (impactors%mass(1) > impactors%mass(2)) then
-            jtarg = 1
-            jproj = 2
-         else
-            jtarg = 2
-            jproj = 1
-         end if
-         ! The two-body equivalent masses of the collider system
-         mass_si(:)    = impactors%mass([jtarg, jproj]) * param%MU2KG 
-         
-         ! The two-body equivalent radii of the collider system
-         radius_si(:)  = impactors%radius([jtarg, jproj]) * param%DU2M 
-
-         ! The two-body equivalent density of the collider system
-         density_si(:) = mass_si(:) / (4.0_DP / 3._DP * PI * radius_si(:)**3) 
-
-         ! The first body of the two-body equivalent position vector the collider system
-         x1_si(:)      = impactors%rb(:,jtarg) * param%DU2M                   
-
-         ! The first body of the two-body equivalent velocity vector the collider system
-         v1_si(:)      = impactors%vb(:,jtarg) * param%DU2M / param%TU2S      
-
-         ! The second body of the two-body equivalent position vector the collider system
-         x2_si(:)      = impactors%rb(:,jproj) * param%DU2M                   
-
-         ! The second body of the two-body equivalent velocity vector the collider system
-         v2_si(:)      = impactors%vb(:,jproj) * param%DU2M / param%TU2S      
-
-         ! The central body mass of the system
-         Mcb_si        = nbody_system%cb%mass * param%MU2KG           
-         
-         ! The minimum fragment mass to generate. Collider systems that would otherwise generate less massive fragments than this 
-         ! value will be forced to merge instead
-         min_mfrag_si  = (param%min_GMfrag / param%GU) * param%MU2KG 
-      
-         mtot = sum(mass_si(:)) 
-         dentot = sum(mass_si(:) * density_si(:)) / mtot 
-
-         ! Use the positions and velocities of the parents from indside the step (at collision) to calculate the collisional regime
-         call collision_regime_LS12_SI(Mcb_si, mass_si(jtarg), mass_si(jproj), radius_si(jtarg), radius_si(jproj), &
-                                       x1_si(:), x2_si(:), v1_si(:), v2_si(:), density_si(jtarg), density_si(jproj), &
-                                       min_mfrag_si, impactors%regime, mlr, mslr, mslr_hr, Qloss, Qmerge)
-
-         ! Convert back from SI to system units
-         mlr = mlr / param%MU2KG
-         mslr = mslr / param%MU2kg
-         mslr_hr = mslr_hr / param%MU2kg
-         Qloss = Qloss * (param%TU2S / param%DU2M)**2 / param%MU2KG
-         Qmerge = Qmerge * (param%TU2S / param%DU2M)**2 / param%MU2KG
-         mtot = mtot / param%MU2kg
-
-         ! If this is came back as a merger, check to make sure that the rotation of the merged body doesn't exceed the rotation 
-         ! barrier
-         if (impactors%regime == COLLRESOLVE_REGIME_MERGE) then
-            volume = 4._DP / 3._DP * PI * sum(impactors%radius(:)**3)
-            radius = (3._DP * volume / (4._DP * PI))**(THIRD)
-#ifdef DOCONLOC
-            do concurrent(i = 1:NDIM) shared(impactors,Ip,L_rot)
-#else
-            do concurrent(i = 1:NDIM)
-#endif
-               Ip(i) = sum(impactors%mass(:) * impactors%Ip(i,:)) 
-               L_rot(i) = sum(impactors%L_orbit(i,:) + impactors%L_rot(i,:))
-            end do
-            Ip(:) = Ip(:) / mtot
-            rot(:) = L_rot(:) * RAD2DEG / (Ip(3) * mtot * radius**2)
-            if (.mag.rot(:) > collider%max_rot) then ! The merged body would rotation too fast, so reclasify this as a hit and run
-               mlr = impactors%mass(jtarg)
-               mslr = impactors%mass(jproj)
-               impactors%regime = COLLRESOLVE_REGIME_HIT_AND_RUN
-               impactors%Qloss = 0.0_DP
-            else
-               mlr =  mtot
-               mslr = 0.0_DP
-               impactors%Qloss = Qmerge
-            end if
-         else
-            impactors%Qloss = Qloss
-         end if
-
-         if (allocated(impactors%mass_dist)) deallocate(impactors%mass_dist)
-         allocate(impactors%mass_dist(NMASS_DIST))
-         impactors%mass_dist(1) = min(max(mlr, 0.0_DP), mtot)
-         impactors%mass_dist(2) = min(max(mslr, 0.0_DP), mtot)
-         impactors%mass_dist(3) = min(max(mtot - mlr - mslr, 0.0_DP), mtot)
-
-      end associate
+      x(:) = [log10(Mtarg / MEARTH), gamma, theta, vratio]
+      x(:) = max(XMIN(:), min(x(:), XMAX(:)))
 
       return
-   end subroutine collision_regime_LS12
+   end function collision_regime_c2019_predictors
 
 
    subroutine collision_regime_LS12_SI(Mcb, m1, m2, rad1, rad2, rh1, rh2, vb1, vb2, den1, den2, min_mfrag, &
-                                                regime, Mlr, Mslr, Mslr_hitandrun, Qloss, Qmerge)
+                                                regime, Mlr, Mslr, Mslr_hitandrun, Qloss, hr_orbit)
       !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Determine the collisional regime of two colliding bodies. 
-      !! Current version requires all values to be converted to SI units prior to calling the function
+      !! Current version requires all values to be converted to SI units prior to calling the function.
+      !! Where LS12 gives a merger or a hit and run, the classifier of Cambioni et al. (2019) decides between the two, and a hit 
+      !! and run whose remnants would be bound to each other (Cambioni et al. 2019 orbit model) is a merger instead.
       !!       References:
+      !!       Cambioni, S., Asphaug, E., Emsenhuber, A., Gabriel, T.S.J., Furfaro, R., Schwartz, S.R., 2019. Realistic On-the-fly
+      !!          Outcomes of Planetary Collisions: Machine Learning Applied to Simulations of Giant Impacts. ApJ 875, 40.
+      !!          https://doi.org/10.3847/1538-4357/ab0e8a
+      !!       Emsenhuber, A., Cambioni, S., Asphaug, E., Gabriel, T.S.J., Schwartz, S.R., Furfaro, R., 2020. Realistic 
+      !!          On-the-fly Outcomes of Planetary Collisions. II. Bringing Machine Learning to N-body Simulations. ApJ 891, 6.
+      !!          https://doi.org/10.3847/1538-4357/ab6de5
       !!       Kokubo, E., Genda, H., 2010. Formation of Terrestrial Planets from Protoplanets Under a Realistic Accretion 
       !!          Condition. ApJL 714, L21. https://doi.org/10.1088/2041-8205/714/1/L21
       !!       Leinhardt, Z.M., Stewart, S.T., 2012. Collisions between Gravity-dominated Bodies. I. Outcome Regimes and Scaling 
@@ -558,8 +506,8 @@ contains
          !! Largest and second-largest remnant defined for various regimes
       real(DP), intent(out)          :: Qloss  
          !! The energy lost in the collision if it was a fragmentation event
-      real(DP), intent(out)          :: Qmerge 
-         !! The energy lost in the collision if it was a perfect merger
+      real(DP), dimension(:), intent(out) :: hr_orbit
+         !! Relative orbit of the remnants if the bodies leave as a hit and run (Cambioni et al. 2019)
       ! Constants
       integer(I4B), parameter :: N1 = 1 
          !! number of objects with mass equal to the largest remnant from LS12
@@ -586,51 +534,60 @@ contains
       real(DP), parameter   :: SUPERCAT_QRATIO = 1.8_DP 
          !! See Section 4.1 of LS12
       ! Internals
-      real(DP)           :: a1, alpha, aint, b, bcrit, c_star, egy, zeta, l, lint, mu, phi, theta, ke, pe
+      real(DP)           :: a1, alpha, b, bcrit, c_star, egy, zeta, l, mu, theta
+      real(DP), dimension(NDIM) :: rcom, vcom
       real(DP)           :: Qr, Qrd_pstar, Qr_erosion, Qr_supercat
-      real(DP)           :: Vhr, Verosion, Vescp, Vhill, Vimp, Vsupercat
-      real(DP)           :: Mint, Mtot, Mtmp, Mbig, Msmall
+      real(DP), dimension(2) :: xi
+      real(DP), dimension(4) :: x_c2019
+      real(DP), dimension(3) :: score
+      integer(c_int)         :: label
+      real(DP)           :: Vhr, Verosion, Vesc_mutual, Vesc_merge, Vhill, Vimp, Vsupercat, Mprime, Rprime
+      real(DP)           :: Mtot, Mtmp
       real(DP)           :: Rc1, rhill 
       real(DP)           :: Mresidual
-      real(DP)           :: U_binding
 
       Vimp = norm2(vb2(:) - vb1(:))
       b = calc_b(rh2, vb2, rh1, vb1)
       l = (rad1 + rad2) * (1 - b)
-      egy = 0.5_DP * dot_product(vb1, vb1) - GC * Mcb / norm2(rh1)
-      a1 = - GC * Mcb / 2.0_DP / egy
       Mtot = m1 + m2 
       mu = (m1 * m2) / Mtot
+      ! Semimajor axis of the pair's center of mass about the central body, used in the Rufu & Aharonson (2019) correction.
+      ! Using the center of mass rather than the target keeps the result independent of which body is the target when the 
+      ! masses are equal.
+      rcom(:) = (m1 * rh1(:) + m2 * rh2(:)) / Mtot
+      vcom(:) = (m1 * vb1(:) + m2 * vb2(:)) / Mtot
+      egy = 0.5_DP * dot_product(vcom, vcom) - GC * Mcb / norm2(rcom)
+      a1 = - GC * Mcb / 2.0_DP / egy
+      ! Interacting fraction of the projectile (LS12 eq. 11)
       if (l < 2 * rad2) then
-         !calculate Mint
-         phi = 2 * acos((l - rad2) / rad2)
-         aint = rad2**2 * (PI - (phi - sin(phi)) / 2.0_DP)
-         lint = 2 * sqrt(rad2**2 - (rad2 - l / 2.0_DP) ** 2) 
-         Mint = aint * lint  ![kg]
          alpha = (l**2) * (3 * rad2 - l) / (4 * (rad2**3))
       else
          alpha = 1.0_DP
-         Mint = m2
       end if 
       Rc1 = (3 * Mtot / (4 * PI * DENSITY1))**THIRD ! Stewart and Leinhardt (2009) 
       c_star = calc_c_star(Rc1)
 
-      !calculate Vescp
-      Vescp = sqrt(2 * GC * Mtot / Rc1) ! Steward and Leinhardt (2012) e.g. Fig. 7 caption.
+      ! Mutual surface escape velocity (Kokubo & Genda 2010; Rufu & Aharonson 2019)
+      Vesc_mutual = sqrt(2 * GC * Mtot / (rad1 + rad2))
 
-      !calculate rhill
-      rhill = a1 * (m1 / (3 *(Mcb + m1)))**(1.0_DP/3.0_DP)
+      ! Merging threshold: the escape velocity from the target plus the interacting mass of the projectile (LS12 eq. 53). The 
+      ! radius is that of a sphere with the combined volume, which allows the two bodies to have different densities.
+      Mprime = m1 + alpha * m2
+      Rprime = (3 * (m1 / den1 + alpha * m2 / den2) / (4 * PI))**THIRD
+      Vesc_merge = sqrt(2 * GC * Mprime / Rprime)
 
-      !calculate Vhill
+      ! Escape velocity from the mutual Hill sphere (Rufu & Aharonson 2019 eq. 1, with sin**2(zeta) averaged to 1/2). It equals 
+      ! the mutual escape velocity far from the central body.
+      rhill = a1 * (Mtot / (3 * (Mcb + Mtot)))**THIRD
       if ((rad2 + rad1) < rhill) then 
-         Vhill = sqrt(2 * GC * m1 * ((rhill**2 - rhill * (rad1 + rad2)) / &
+         Vhill = sqrt(2 * GC * Mtot * ((rhill**2 - rhill * (rad1 + rad2)) / &
          (rhill**2 - 0.5_DP * (rad1 + rad2)**2)) / (rad1 + rad2))
       else
-         Vhill = Vescp
+         Vhill = Vesc_mutual
       end if 
 
       !calculate Qr_pstar
-      Qrd_pstar = calc_Qrd_pstar(m1, m2, alpha, c_star) * (Vhill / Vescp)**CRUFU !Rufu and Aharaonson eq (3)
+      Qrd_pstar = calc_Qrd_pstar(m1, m2, alpha, c_star) * (Vhill / Vesc_mutual)**CRUFU !Rufu and Aharaonson eq (3)
 
       !calculate Verosion
       Qr_erosion = 2 * (1.0_DP - m1 / Mtot) * Qrd_pstar
@@ -645,19 +602,14 @@ contains
       !calculate Vhr
       zeta = (m1 - m2) / Mtot
       theta = 1.0_DP - b
-      Vhr = Vescp * (C1 * zeta**2 * theta**(2.5_DP) + C2 * zeta**2 + C3 * theta**(2.5_DP) + C4) ! Kokubo & Genda (2010) eq. (3)
+      Vhr = Vesc_mutual * (C1 * zeta**2 * theta**(2.5_DP) + C2 * zeta**2 + C3 * theta**(2.5_DP) + C4) ! KG10 eq. (3)
       bcrit = rad1 / (rad1 + rad2)
       ! Specific binding energy
-      U_binding = (3 * GC * Mtot) / (5 * Rc1) ! LS12 eq. 27
-      ke = 0.5_DP * Vimp**2
-      pe = - GC * m1 * m2 / (Mtot * norm2(rh2 - rh1))
 
       if ((m1 < min_mfrag).or.(m2 < min_mfrag)) then 
          regime = COLLRESOLVE_REGIME_MERGE !perfect merging regime
-         call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
-                                 "Fragments would have mass below the minimum. Converting this collision into a merger.")
       else 
-         if( Vimp < Vescp) then
+         if( Vimp < Vesc_merge) then
             regime = COLLRESOLVE_REGIME_MERGE !perfect merging regime
          else if (Vimp < Verosion) then 
             if (b < bcrit) then
@@ -676,19 +628,42 @@ contains
          end if 
       end if 
 
+      ! The machine-learned models of Cambioni et al. (2019): the relative orbit of the remnants if this is a hit and run, and 
+      ! the choice between a merger and a hit and run
+      x_c2019(:) = collision_regime_c2019_predictors(m1, m2 / m1, asin(min(b, 1.0_DP)) * RAD2DEG, Vimp / Vesc_mutual)
+      call c2019_orbital_hnr(x_c2019, hr_orbit)
+      ! Above the fastest training impacts (4 times the mutual escape speed), keep the predicted fraction of the incoming 
+      ! orbital energy, (v/v_esc)**2 - 1 in the same units, rather than the energy predicted for the fastest impacts
+      if (Vimp / Vesc_mutual > x_c2019(4)) hr_orbit(1) = hr_orbit(1) * ((Vimp / Vesc_mutual)**2 - 1.0_DP) / (x_c2019(4)**2 - 1.0_DP)
+      if (((regime == COLLRESOLVE_REGIME_MERGE) .or. (regime == COLLRESOLVE_REGIME_HIT_AND_RUN)) &
+            .and. (m1 >= min_mfrag) .and. (m2 >= min_mfrag) .and. (Vimp >= Vesc_mutual)) then
+         call c2019_collision_classifier(x_c2019, label, score)
+         if (label == 1) then 
+            if (hr_orbit(1) > 0.0_DP) then
+               regime = COLLRESOLVE_REGIME_HIT_AND_RUN
+            else ! The remnants would be bound to each other (see collresolve_resolve_c2019)
+               regime = COLLRESOLVE_REGIME_MERGE
+            end if
+         else if (label == 0) then
+            regime = COLLRESOLVE_REGIME_MERGE
+         end if
+      end if
+
       if (regime == COLLRESOLVE_REGIME_SUPERCATASTROPHIC) then
          Mlr  = max(Mtot * 0.1_DP * (Qr / (Qrd_pstar * SUPERCAT_QRATIO))**(ETA), min_mfrag)   !LS12 eq (44)
       else if (regime == COLLRESOLVE_REGIME_HIT_AND_RUN) then
-         Mlr = m1
+         ! Hit and run: the target and the runner keep a fraction of the projectile given by the accretion efficiencies of 
+         ! Emsenhuber et al. (2020). Material that is not part of either goes into debris.
+         xi(:) = calc_accretion_efficiency_E20(m1, m2 / m1, asin(min(b, 1.0_DP)) * RAD2DEG, Vimp / Vesc_mutual)
+         Mlr = m1 + xi(1) * m2
+         Mslr_hitandrun = max(m2 * (1.0_DP + xi(2)), min_mfrag)
       else 
          Mlr = max((1.0_DP - Qr / Qrd_pstar / 2.0_DP) * Mtot, min_mfrag) ! [kg] # LS12 eq (5)
       end if
-      Mbig = max(m1,Mlr)
-      Msmall = mtot - Mbig
-      Mslr_hitandrun = max(calc_Qrd_rev(Msmall, Mbig, Mint, den1, den2, Vimp, c_star), min_mfrag)
       if (regime == COLLRESOLVE_REGIME_HIT_AND_RUN ) then
          Mslr = Mslr_hitandrun
       else
+         Mslr_hitandrun = 0.0_DP
          Mslr = max(Mtot * (3.0_DP - BETA) * (1.0_DP - N1 * Mlr / Mtot) / (N2 * BETA), min_mfrag)  !LS12 eq (37)
       end if
 
@@ -703,8 +678,9 @@ contains
          Mslr = Mtmp
       end if
 
-      Qloss = (c_star - 1.0_DP) * U_binding * Mtot ! Convert specific energy loss to total energy loss in the system
-      Qmerge = (ke + pe + U_binding) * Mtot ! The  energy lost if this were a perfect merger
+      ! Energy lost: the fraction 1 - 1/c* of the impact kinetic energy in the center of mass frame. At the catastrophic 
+      ! disruption threshold of a head-on impact between equal masses this is (c* - 1) times the binding energy (LS12 eq. 28).
+      Qloss = (1.0_DP - 1.0_DP / c_star) * 0.5_DP * mu * Vimp**2
          
       return 
 
@@ -740,48 +716,47 @@ contains
             return
          end function calc_Qrd_pstar
 
-         function calc_Qrd_rev(Mp, Mtarg, Mint, den1, den2, Vimp, c_star) result(Mslr)
-            !! author: Jennifer L.L. Pouplin and Carlisle A. Wishard
+         function calc_accretion_efficiency_E20(Mtarg, gamma, theta, vratio) result(xi)
+            !! author: David A. Minton
             !!
-            !! Calculates mass of second largest fragment.
+            !! Accretion efficiencies of the largest and second-largest remnants of a giant impact, predicted by the neural network
+            !! of Emsenhuber et al. (2020), which was trained on the SPH simulations of Cambioni et al. (2019). The network is
+            !! vendored from collresolve (src/collision/vendor/collresolve).
             !! 
+            !! The accretion efficiencies are xi_L = (M_L - M_T) / M_P and xi_S = M_S / M_P - 1 (Emsenhuber et al. 2020, eqs. 1 and 
+            !! 4). They are limited so that mass is conserved and the debris mass is not negative.
+            !!
+            !! References:
+            !!    Emsenhuber, A., Cambioni, S., Asphaug, E., Gabriel, T.S.J., Schwartz, S.R., Furfaro, R., 2020. Realistic 
+            !!       On-the-fly Outcomes of Planetary Collisions. II. Bringing Machine Learning to N-body Simulations. ApJ 891, 6.
+            !!       https://doi.org/10.3847/1538-4357/ab6de5
             implicit none
             ! Arguments
-            real(DP),intent(in) :: Mp, Mtarg, Mint, den1, den2, Vimp, c_star
+            real(DP), intent(in) :: Mtarg  
+               !! Mass of the target (kg)
+            real(DP), intent(in) :: gamma  
+               !! Projectile to target mass ratio
+            real(DP), intent(in) :: theta  
+               !! Impact angle (degrees, 0 is head on)
+            real(DP), intent(in) :: vratio 
+               !! Impact speed in units of the mutual escape speed
             ! Result
-            real(DP) :: Mslr
-            ! Internals
-            real(DP) :: mtot_rev, mu_rev, gamma_rev, Qrd_star1, Qrd_star, mu_alpha_rev
-            real(DP) :: Qrd_pstar, Rc1, Qr_rev, Qrd_pstar_rev, Qr_supercat_rev
+            real(DP), dimension(2) :: xi   
+               !! Accretion efficiencies of the largest and second-largest remnants
 
-            ! calc Mslr, Rc1, mu, gammalr
-            mtot_rev =  Mint + Mp
-            Rc1 = (3 * (Mint / den1 + Mp / den2) / (4 * PI))**(1.0_DP/3.0_DP) ! [m] Mustill et al 2018
-            mu_rev = (Mint * Mp) / mtot_rev ! [kg] eq 49 LS12
-            mu_alpha_rev = (Mtarg * alpha * Mp) / (Mtarg + alpha * Mp)
-            gamma_rev = Mint / Mp ! eq 50 LS12
-            !calc Qr_rev
-            Qr_rev = mu_rev * (Vimp**2) / (2 * mtot_rev)
-            ! calc Qrd_star1, v_star1
-            Qrd_star1 = (c_star * 4 * PI * mtot_rev * GC ) / Rc1 / 5.0_DP
-            ! calc Qrd_pstar_rev
-            Qrd_star = Qrd_star1 * (((gamma_rev + 1.0_DP)**2) / (4 * gamma_rev)) ** (2.0_DP / (3 * MU_BAR) - 1.0_DP) !(eq 52)
-            Qrd_pstar = Qrd_star * ((mu_rev / mu_alpha_rev)**(2.0_DP - 3 * MU_BAR / 2.0_DP))
-            Qrd_pstar_rev = Qrd_pstar * (Vhill / Vescp)**CRUFU !Rufu and Aharaonson eq (3)
-            !calc Qr_supercat_rev
-            Qr_supercat_rev = 1.8_DP * Qrd_pstar_rev 
-            if (Qr_rev > Qr_supercat_rev ) then 
-               Mslr = mtot_rev * (0.1_DP * ((Qr_rev / (Qrd_pstar_rev * 1.8_DP))**(-1.5_DP)))   !eq (44)
-            else if ( Qr_rev < Qrd_pstar_rev ) then 
-               Mslr = Mp 
-            else 
-               Mslr = (1.0_DP - Qr_rev / Qrd_pstar_rev / 2.0_DP) * (mtot_rev)  ! [kg] #(eq 5)
-            end if 
+            call c2019_accretion_efficiency(collision_regime_c2019_predictors(Mtarg, gamma, theta, vratio), xi)
 
-            if ( Mslr > Mp ) Mslr = Mp !check conservation of mass
+            ! Mass conservation (see collresolve_resolve_c2019)
+            if (xi(1) > 1.0_DP) then
+               xi(1) = 1.0_DP
+               xi(2) = -1.0_DP
+            else if (xi(1) + xi(2) > 0.0_DP) then
+               xi(2) = -xi(1)
+            end if
+            xi(2) = max(xi(2), -1.0_DP)
 
             return
-         end function calc_Qrd_rev
+         end function calc_accretion_efficiency_E20
 
          function calc_b(proj_pos, proj_vel, targ_pos, targ_vel) result(sintheta)
             !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
