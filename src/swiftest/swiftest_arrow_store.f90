@@ -169,6 +169,8 @@ contains
       write(iu, '(A)') '  "lrotation": ' // bool_json(param%lrotation) // ','
       write(iu, '(A)') '  "ltides": ' // bool_json(param%ltides) // ','
       write(iu, '(A)') '  "lyarkovsky": ' // bool_json(param%lyarkovsky) // ','
+      write(iu, '(A)') '  "yarkovsky_model": "' // trim(param%yarkovsky_model) // '",'
+      write(iu, '(A,ES25.17E3,A)') '  "yarkovsky_rho_cp": ', param%yarkovsky_rho_cp, ','
       write(iu, '(A)') '  "lyarkovsky_schach": ' // bool_json(param%lyarkovsky_schach) // ','
       write(iu, '(A)') '  "lmtiny_pl": ' // bool_json(param%lmtiny_pl) // ','
       write(iu, '(A)') '  "lrhill_present": ' // bool_json(param%lrhill_present) // ','

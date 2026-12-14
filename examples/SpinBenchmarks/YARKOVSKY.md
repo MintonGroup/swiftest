@@ -1,6 +1,8 @@
 # Why the Yarkovsky drift differs
 
-**Swiftest predicts 23.2% less outward drift in this case.** The discrepancy persists when both compiled acceleration routines evaluate identical positions and velocities, with no gravitational integration or spin evolution. The main difference is how each model converts thermal inertia and spin into transverse recoil. A single change to the efficiency cannot reconcile the models across conductivities.
+**Swiftest's original Veras model predicts 23.2% less outward drift than Brož in this case.** The discrepancy persists when both compiled acceleration routines evaluate identical positions and velocities, with no gravitational integration or spin evolution. The main difference is how each model converts thermal inertia and spin into transverse recoil. A single change to the efficiency cannot reconcile the models across conductivities.
+
+Throughout the historical comparison below, “Swiftest” means the Veras model at `rot_k=0.25`. The benchmark explicitly selects it. The new default when Yarkovsky is enabled is `VOKROUHLICKY`.
 
 ## Matched force experiment
 
@@ -46,9 +48,11 @@ The original 100 yr fit used only eleven epochs. These are least-squares slopes 
 
 The original scripts supplied `M`, which the tested Python API ignored. The initial state was at perihelion. The scripts now say `capm=0` explicitly to preserve the original runs and test `capm=19` independently. The dense results agree with direct orbit averaging to within 0.002%. The remaining gap is intrinsic to the two recoil laws for this configuration.
 
-## Recommendation
+## Swiftest linear model
 
-Preserve the existing model for reproducibility. For comparisons to Brož or asteroid-family migration calculations, evaluate a separately selectable linear thermal model with explicit diurnal and seasonal terms. Validate against circular-orbit limits, both spin senses and a range of Θ and sizes. A model comparison alone cannot establish observational accuracy.
+With the same inputs, the new default gives **+0.012837800 au/Myr**, compared with +0.012837798 for Brož. The 1,000 yr RMVS fit at 0.05 yr cadence from perihelion gives +0.012838036 and +0.012838034 respectively. The driver tests both force vectors and orbit-averaged work. At exact alignment of the solar direction with the spin pole, Swiftest retains the continuous axial limit while the reference zeros the diurnal vector. This difference contributes zero work in the circular test.
+
+The linear implementation uses the finite-sphere response for the spin frequency and seven seasonal harmonics. It evaluates the eccentricity coefficients with Bessel functions. The reference uses polynomials through sixth order. Agreement at low eccentricity should not be extrapolated to highly eccentric orbits. The shared surface heat capacity defaults to 1.02 × 10⁶ J/(m³ K). See the [user guide](../../docs/user-guide/Yarkovsky-effect.rst) for the selector, unit conventions and restart behavior.
 
 ## Reproduce
 

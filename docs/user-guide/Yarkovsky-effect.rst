@@ -1,70 +1,82 @@
-##########################################
-User guide for using the Yarkovsky effect
-##########################################
+####################
+The Yarkovsky effect
+####################
 
 .. rubric:: by Kaustub Anand
 
-The Yarkovsky effect is a well known radiation-based force that alters the orbits of :math:`10` cm - :math:`10` km sized bodies, primarily asteroids, as they orbit around the Sun. 
-We can now model the Yarkovsky effect as an added force in Swiftest simulations. This is only applicable to massive particles and our implementation is based on that of REBOUNDx, described in  
-`Ferich et al. (2022) <https://doi.org/10.3847/1538-4365/ac8d60>`__. 
+Thermal recoil changes the orbit of a rotating asteroid. Swiftest applies
+the force to active massive bodies with radii up to 25 km. WHM, RMVS,
+HELIO and SyMBA all use heliocentric positions and velocities. The central
+body supplies one solar luminosity. The force is off by default.
 
-Set the Yarkovsky parameter flag
-====================================
-Let's start by setting up a simulation object and turning on the Yarkovsky effect in ``swiftest.Simulation()``. We will set the unit system, time parameters, and then add the Sun as the central body.
+Choose a model
+==============
+
+* **VOKROUHLICKY** is the default when you enable Yarkovsky. The linear
+  conducting sphere responds to rotation and seasonal heating. Its thermal
+  inertia, spin rate and finite radius affect both amplitude and phase.
+  The seasonal term uses seven orbital harmonics for bound orbits.
+  Treat strongly eccentric orbits with caution because higher harmonics
+  can be important.
+* **VERAS** retains the original Swiftest rotation model described by
+  `Ferich et al. (2022) <https://doi.org/10.3847/1538-4365/ac8d60>`__.
+  Specify the dimensionless efficiency ``rot_k`` for each body, typically
+  in the range 0 to 0.25.
+
+To reproduce an earlier calculation, set ``yarkovsky_model="VERAS"``
+explicitly. This also applies when restarting from an older parameter
+file without a model selector. New parameter files record both
+``YARKOVSKY_MODEL`` and ``YARKOVSKY_RHO_CP``. Choosing a model alone
+leaves the on/off switch unchanged. In a native input file, set
+``YARKOVSKY YES`` and ``ROTATION YES`` to enable the force.
+
+Set the physical inputs
+=======================
+
+Supply the spin vector in degrees per time unit, Bond albedo, thermal
+emissivity and thermal inertia. The spin vector points along the spin
+axis. Its angle with the orbit normal gives the obliquity. A zero spin
+or zero thermal inertia gives no Yarkovsky kick.
+
+Thermal inertia in SI is the square root of conductivity times surface
+volumetric heat capacity, in J m⁻² K⁻¹ s⁻¹ᐟ². Convert it to simulation
+units as shown below. The Vokrouhlický model also uses a common surface
+volumetric heat capacity, ``yarkovsky_rho_cp``, supplied in **SI** even
+when the simulation uses other units. Its default of 1.02 million
+J/(m³ K) corresponds to a surface density of 1500 kg/m³ and specific
+heat of 680 J/(kg K). The bulk density used to calculate mass can differ.
+
+Worked example
+==============
+
+This example assumes a six-hour spin period for asteroid 11470 Davidminton.
+The thermal properties and pole direction are illustrative.
 
 .. code-block:: python
 
     import swiftest
 
-    sim = swiftest.Simulation(tstop = 1e6, dt = 0.01, tstep_out = 1e3, rotation = True, yarkovsky = True, DU = 'AU', TU = 'yr', MU = 'kg')
-    sim.add_solar_system_body(name = ["Sun"])
-
-Necessary characteristics
-============================================================
-For the Yarkovsky effect, massive particles need to be added with a rotation vector and 4 additional characteristics. They are as follows with the Swiftest parameter name in brackets:
-
-- Rotation Vector (``rot``): The rotation vector of the body in degrees/TU. 
-    - Note: there is no restriction on the direction of the rotation vector. It does not have to be aligned to the z-axis.
-    - Example: ``rot =`` :math:`[sin(\gamma), 0, cos(\gamma)] * 360/T_{rot}` where :math:`\gamma` is the obliquity of the body and :math:`T_{rot}` is the rotation period of the body.
-- Emissivity (``emissivity``): The emissivity of the body.
-- Albedo (``albedo``): The bond albedo of the body.
-- Thermal Inertia (``gamma``): The thermal inertia of the body where :math:`\Gamma = \sqrt{k \rho C}`.
-    - :math:`\Gamma` is the thermal inertia
-    - :math:`k` is the thermal conductivity
-    - :math:`\rho` is the density
-    - :math:`C` is the specific heat capacity
-- Rotational Constant (``rot_k``): A rotational constant between 0 and 0.25 that depends on its rotation rate.
-    - If the rotation rate approaches the critical break-up spin, :math:`rot_k -> 0`
-    - If the rotation period approaches the orbital period, :math:`rot_k -> 0.25`
-    - A potential equation to calculate :math:`rot_k = [1 - (\omega_{critical}/\omega)^2] * 0.25`
-
-Except for ``gamma``, all the quantities above are unitless. The thermal inertia has SI units of :math:`Jm^{-2}K^{-1}s^{-1/2}`. 
-We do not have a unit conversion for Kelvin (:math:`K`) in Swiftest. To convert the thermal inertia from SI to `sim` units we can follow
-:math:`\Gamma_{sim} = \Gamma_{SI} *` ``(sim.TU2S)``:math:`^{2.5} /` ``sim.MU2KG``
-
-Add in massive bodies 
-================================================
-Now that we know our required characteristics and the units are correct, we can add bodies to the simulation. For our example, we will add asteroid 11470 Davidminton and assume typical values for some it's physical properties because of lack of data. 
-We will assume a rotation period of 6 hours, rotation in the z-direction (obliquity of :math:`0^\circ`), an albedo of 0.07, emissivity of 0.9, rot_k of 0.25, density of 1300 :math:`kg/m^3`, and a thermal inertia of 100 :math:`Jm^{-2}K^{-1}s^{-1/2}`.
-
-.. code-block:: python
-
-    sim.add_body(name = '11470 Davidminton', radius = 2.007e3 / sim.DU2M,       # m to AU
-                            mass = 4.4022e13,                                   # kg
-                            rot = np.array([0.0, 0.0, 5.2596e5]),               # deg/yr
-                            a = 2.556363849,                                    # AU
-                            e = 0.2087687, 
-                            inc = 6.007875886,                                  # deg
-                            capom = 0.0, omega = 0.0, capm = 0.0,               # deg
-                            albedo = 0.07, 
-                            emissivity = 0.9, 
-                            gamma = 100.0 * (sim.TU2S**(5.0/2)) / sim.MU2KG,    # sim units 
-                            rot_k = rot_k)
-
-Run the simulation
-==========================
-Set any other relevant parameters or add in more bodies. We can now run the simulation.
-
-.. code-block:: python
-
+    sim = swiftest.Simulation(
+        tstop=1000, dt=0.01, istep_out=100, DU="AU", TU="y", MU="kg",
+        yarkovsky=True, yarkovsky_rho_cp=1.02e6,
+    )
+    sim.add_solar_system_body(name=["Sun"])
+    sim.add_body(
+        name="11470 Davidminton", radius=2007 / sim.DU2M, mass=4.4022e13,
+        rot=[0, 0, 360 * sim.TU2S / (6 * 3600)],
+        a=2.556363849, e=0.2087687, inc=6.007875886,
+        capom=0, omega=0, capm=0,
+        albedo=0.07, emissivity=0.9,
+        gamma=100 * sim.TU2S**2.5 / sim.MU2KG,
+    )
     sim.run()
+
+For a Veras comparison, use a separate simulation directory, add
+``yarkovsky_model="VERAS"`` to the constructor and ``rot_k=0.25`` to
+``add_body``. The energy ledger records either model under ``yarkovsky``.
+These recoil models read the spin at each kick. They do not evolve it
+through YORP.
+
+See `Vokrouhlický (1998) <https://astro.mff.cuni.cz/davok/papers/v98_aaI.pdf>`__
+and the `Brož RMVS3 implementation <https://github.com/miroslavbroz/swift_rmvs3_fp_ye_yorp>`__
+for the linear model and reference calculations.

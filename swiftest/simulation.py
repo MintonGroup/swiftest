@@ -221,6 +221,8 @@ class Simulation:
             "CHK_QMIN_RANGE": "qminR",
             "SEED": "seed",
             "YARKOVSKY": "yarkovsky",
+            "YARKOVSKY_MODEL": "yarkovsky_model",
+            "YARKOVSKY_RHO_CP": "yarkovsky_rho_cp",
             "YARKOVSKY_SCHACH": "yarkovsky_schach",
         }
 
@@ -272,6 +274,8 @@ class Simulation:
             "ENCOUNTER_SAVE": "NONE",
             "TIDES": False,
             "YARKOVSKY": False,
+            "YARKOVSKY_MODEL": "VOKROUHLICKY",
+            "YARKOVSKY_RHO_CP": 1.02e6,
             "YARKOVSKY_SCHACH": False,
         }
 
@@ -1453,6 +1457,8 @@ class Simulation:
         coarray: bool | None = None,
         simdir: str | os.PathLike = None,
         seed: int | list[int] | npt.NDArray[np.int_] | None = None,
+        yarkovsky_model: Literal["VOKROUHLICKY", "VERAS"] | None = None,
+        yarkovsky_rho_cp: float | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -1554,7 +1560,13 @@ class Simulation:
         tides : bool, optional
             Turns on tidal model (IN DEVELOPMENT - IGNORED)
         yarkovsky : bool, optional
-            Turns on Yarkovsky model
+            Enable thermal recoil on rotating massive bodies (default False).
+        yarkovsky_model : {"VOKROUHLICKY", "VERAS"}, optional
+            Select the linear finite-sphere model (default) or the original Veras rotation model.
+            This option alone does not enable the force. Only VERAS requires rot_k.
+        yarkovsky_rho_cp : float, optional
+            Surface volumetric heat capacity in J/(m³ K) for VOKROUHLICKY, common to all bodies.
+            Defaults to 1.02e6. Thermal inertia gamma is still supplied per body in simulation units.
         yarkovsky_schach : bool, optional
             Turns on Yarkovsky-Schach model
         radiation : bool, optional
@@ -1679,6 +1691,20 @@ class Simulation:
                     raise ValueError("nfrag_max must be a positive integer")
                 self.param["NFRAG_MAX"] = int(nfrag_max)
                 update_list.append("nfrag_max")
+
+            if yarkovsky_model is not None:
+                model = str(yarkovsky_model).strip().upper()
+                if model not in ("VOKROUHLICKY", "VERAS"):
+                    raise ValueError("yarkovsky_model must be VOKROUHLICKY or VERAS")
+                self.param["YARKOVSKY_MODEL"] = model
+                update_list.append("yarkovsky_model")
+
+            if yarkovsky_rho_cp is not None:
+                rho_cp = float(yarkovsky_rho_cp)
+                if not np.isfinite(rho_cp) or rho_cp <= 0:
+                    raise ValueError("yarkovsky_rho_cp must be finite and positive")
+                self.param["YARKOVSKY_RHO_CP"] = rho_cp
+                update_list.append("yarkovsky_rho_cp")
 
             if yarkovsky is not None:
                 self.param["YARKOVSKY"] = yarkovsky
@@ -1833,6 +1859,8 @@ class Simulation:
             "coarray",
             "seed",
             "yarkovsky",
+            "yarkovsky_model",
+            "yarkovsky_rho_cp",
             "yarkovsky_schach",
             "radiation",
         ]
@@ -3146,7 +3174,7 @@ class Simulation:
         emissivity : float or array-like of float, optional
             Emissivity values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         rot_k : float or array-like of float, optional
-            Rotational constant K values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
             Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         k2 : float or array-like of float, optional
@@ -3382,7 +3410,7 @@ class Simulation:
         emissivity : float or array-like of float, optional
             Emissivity values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         rot_k : float or array-like of float, optional
-            Rotational constant K values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
             Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         k2 : float or array-like of float, optional
@@ -3470,8 +3498,8 @@ class Simulation:
                 raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
             if emissivity is None:
                 raise ValueError("Yarkovsky effect modeling requires emissivity values for all bodies")
-            if rot_k is None:
-                raise ValueError("Yarkovsky effect modeling requires rot_k values for all bodies")
+            if self.param["YARKOVSKY_MODEL"] == "VERAS" and rot_k is None:
+                raise ValueError("The Veras Yarkovsky model requires rot_k values for all bodies")
             if gamma is None:
                 raise ValueError("Yarkovsky effect modeling requires thermal inertia (gamma) values for all bodies")
 
@@ -3939,7 +3967,7 @@ class Simulation:
         emissivity : float or array-like of float, optional
             Emissivity values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         rot_k : float or array-like of float, optional
-            Rotational constant K values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
             Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         k2 : float or array-like of float, optional
@@ -4400,7 +4428,7 @@ class Simulation:
         emissivity : float or array-like of float, optional
             Emissivity values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         rot_k : float or array-like of float, optional
-            Rotational constant K values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
             Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
         k2 : float or array-like of float, optional
@@ -4489,8 +4517,8 @@ class Simulation:
                 raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
             if arguments["emissivity"] is None:
                 raise ValueError("Yarkovsky effect modeling requires emissivity values for all bodies")
-            if arguments["rot_k"] is None:
-                raise ValueError("Yarkovsky effect modeling requires rot_k values for all bodies")
+            if self.param["YARKOVSKY_MODEL"] == "VERAS" and arguments["rot_k"] is None:
+                raise ValueError("The Veras Yarkovsky model requires rot_k values for all bodies")
             if arguments["gamma"] is None:
                 raise ValueError("Yarkovsky effect modeling requires thermal inertia (gamma) values for all bodies")
 

@@ -55,7 +55,7 @@ def _potential_energy(GMcb: float, G: float, rh: np.ndarray, Gm: np.ndarray, GMt
     return pe
 
 
-def _add_veritas(sim: swiftest.Simulation, e: float = 0.1) -> None:
+def _add_veritas(sim: swiftest.Simulation, e: float = 0.1, gamma_si: float = 4000.0) -> None:
     """A 100 m asteroid on a Veritas-like orbit, with Yarkovsky parameters from Ferich et al. (2022)."""
     density, radius = 1300.0, 100.0  # kg/m^3, m
     mass = 4.0 / 3.0 * np.pi * density * radius**3
@@ -73,7 +73,7 @@ def _add_veritas(sim: swiftest.Simulation, e: float = 0.1) -> None:
         capm=0.0,
         albedo=0.07,
         emissivity=0.9,
-        gamma=4000.0 * (sim.TU2S**2.5) / sim.MU2KG,
+        gamma=gamma_si * (sim.TU2S**2.5) / sim.MU2KG,
         rot_k=0.25,
     )
 
@@ -247,6 +247,7 @@ class TestEnergyLedger(unittest.TestCase):
             istep_out=2000,
             dump_cadence=0,
             yarkovsky=True,
+            yarkovsky_model="VERAS",
             general_relativity=False,
             verbose=False,
         )
@@ -294,6 +295,7 @@ class TestEnergyLedger(unittest.TestCase):
             "istep_out": 100,
             "dump_cadence": 1,
             "yarkovsky": True,
+            "yarkovsky_rho_cp": 850000.0,
             "general_relativity": False,
             "verbose": False,
         }
@@ -308,6 +310,8 @@ class TestEnergyLedger(unittest.TestCase):
         sim_restart = swiftest.Simulation(
             simdir=self.simdir, read_data=True, param_file=f"param.{restart_iout:020d}.in", verbose=False
         )
+        self.assertEqual(sim_restart.param["YARKOVSKY_MODEL"], "VOKROUHLICKY")
+        self.assertEqual(sim_restart.param["YARKOVSKY_RHO_CP"], 850000.0)
         sim_restart.run()
         e_restart = np.asarray(_ledger_entry(sim_restart, "yarkovsky").E)
         np.testing.assert_array_equal(e_restart, e_full)

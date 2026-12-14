@@ -18,7 +18,7 @@ S0 = np.array([np.sqrt(0.75), 0, 0.5])
 MP = 1e-8
 
 
-def integrate(reference, mode, years, steps, span=100, *, capm=0.0, sample_years=None):
+def integrate(reference, mode, years, steps, span=100, *, capm=0.0, sample_years=None, model="VERAS"):
     """Reinitialize Swiftest at each spin boundary. Pass the same starting states to Brož."""
     # For the fixed-spin diagnostic, sample a single continuous Swiftest run more frequently.
     if sample_years is None:
@@ -42,6 +42,7 @@ def integrate(reference, mode, years, steps, span=100, *, capm=0.0, sample_years
                 rotation=True,
                 general_relativity=False,
                 yarkovsky=mode > 0,
+                yarkovsky_model=model,
                 tstop=years * YEAR,
                 dt=YEAR / steps,
                 istep_out=output_steps,

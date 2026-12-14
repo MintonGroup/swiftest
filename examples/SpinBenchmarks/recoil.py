@@ -33,9 +33,7 @@ def norm(x):
 def rotate(v, axis, theta):
     """Vector rotation, positive by the right-hand rule."""
     return (
-        v * np.cos(theta)[:, None]
-        + np.cross(axis, v) * np.sin(theta)[:, None]
-        + np.outer((v @ axis) * (1 - np.cos(theta)), axis)
+        v * np.cos(theta)[:, None] + np.cross(axis, v) * np.sin(theta)[:, None] + np.outer((v @ axis) * (1 - np.cos(theta)), axis)
     )
 
 
@@ -58,19 +56,29 @@ def evaluate(exe, tilt=60.0, ecc=0.03, inc=1.0, peri=21.0, radius=5.0, conductiv
     dist = norm(r)
     radial = r / dist[:, None]
     # Reference common block order is a, e, i, argument of periapse, node, mean anomaly.
-    header = [n, MU, radius, conductivity, omega, *spin, A, ecc, i, arg, 0.0]
-    data = (
-        " ".join(map(str, header))
-        + "\n"
-        + "\n".join(" ".join(map(str, row)) for row in np.column_stack((mean, r, v)))
-        + "\n"
-    )
+    header = [n, MU, radius, conductivity, omega, *spin, A, ecc, i, arg, 0.0, RHO, 1 - ABS, EPS]
+    data = " ".join(map(str, header)) + "\n" + "\n".join(" ".join(map(str, row)) for row in np.column_stack((mean, r, v))) + "\n"
     response = subprocess.run([exe], input=data, text=True, check=True, capture_output=True)
-    sw, bd, bs = np.fromstring(response.stdout, sep=" ").reshape(n, 3, 3).transpose(1, 0, 2)
+    sw, bd, bs, linear = np.fromstring(response.stdout, sep=" ").reshape(n, 4, 3).transpose(1, 0, 2)
     # Independent form of Swiftest's two rotations with solar flux and thermal parameters in SI.
     flux = L / (4 * np.pi * (dist * AU) ** 2)
     tstar = (ABS * flux / (EPS * SIGMA)) ** 0.25
     scale = 3 * ABS * flux / (4 * RHO * radius * C) * DAY**2 / AU
+    if ecc <= 0.03:
+        # The reference sets the diurnal vector to zero at exact solar pole alignment.
+        # Our projection has a continuous limit there. Keep all samples for the work integral.
+        regular = np.abs(radial @ spin) < 1 - 1e-14
+        np.testing.assert_allclose(linear[regular], (bd + bs)[regular], atol=2e-6 * norm(bd + bs).max(), rtol=0)
+        if not regular.all():
+            np.testing.assert_allclose(
+                linear[~regular],
+                bs[~regular]
+                + (4 / 9)
+                * scale[~regular, None]
+                * radial[~regular]
+                / (1 + conductivity / (np.sqrt(2) * radius * EPS * SIGMA * tstar[~regular, None] ** 3)),
+                atol=1e-19,
+            )
     theta = gamma * np.sqrt(omega) / (EPS * SIGMA * tstar**3)
     seasonal_theta = theta * np.sqrt(MEAN_MOTION / (DAY * omega))
     phi = np.arctan(theta / (theta + 2))
@@ -89,16 +97,18 @@ def evaluate(exe, tilt=60.0, ecc=0.03, inc=1.0, peri=21.0, radius=5.0, conductiv
     def work(f):
         return (2 * A**2 / MU) * (v * f).sum(axis=1).mean() * YEAR * 1e6
 
-    return np.array([work(f) for f in (diurnal, sw - diurnal, sw, bd, bs, bd + bs, large, with_vc - sw)])
+    return np.array([work(f) for f in (diurnal, sw - diurnal, sw, bd, bs, bd + bs, large, with_vc - sw, linear)])
 
 
 def sweep(exe):
     print(
-        "case      Swift_diurnal  Swift_residual Swift_total Broz_diurnal Broz_seasonal Broz_total large_diurnal vc_change"
+        "case      Veras_diurnal Veras_residual Veras_total Broz_diurnal Broz_seasonal Broz_total large_diurnal vc_change Vok_total"
     )
 
     def show(name, **kwargs):
         x = evaluate(exe, **kwargs)
+        # Brož uses a truncated eccentricity series and mixed precision.
+        np.testing.assert_allclose(x[8], x[5], rtol=5e-6, atol=1e-10)
         print(f"{name:12s}", " ".join(f"{a: .9f}" for a in x))
         return x
 
@@ -128,19 +138,47 @@ def sampling(reference, expected):
     """Fit the same gravity-subtracted trajectory at different sampling intervals."""
     for phase in (0.0, 19.0):
         values = []
-        for mode in (0, 1):
-            mu, x = integrate(reference, mode, 1000, 200, span=1000, capm=phase, sample_years=0.05)
+        for mode, model in ((0, "VERAS"), (1, "VERAS"), (1, "VOKROUHLICKY")):
+            mu, x = integrate(reference, mode, 1000, 200, span=1000, capm=phase, sample_years=0.05, model=model)
             np.testing.assert_allclose(mu, MU, rtol=1e-12, atol=0)
             assert x.shape == (2, 20001, 10)
             values.append(1 / (2 / norm(x[:, :, :3]) - norm(x[:, :, 3:6]) ** 2 / mu))
-        delta = (values[1] - values[0]) * 1e6
+        delta = np.vstack([values[1] - values[0], values[2][0] - values[0][0]]) * 1e6
         for span, cadence in ((100, 10), (100, 0.05), (1000, 10), (1000, 0.05)):
             index = np.arange(0, span * 20 + 1, round(20 * cadence))
             slopes = np.polyfit(index / 20, delta[:, index].T, 1)[0]
             print(
-                f"M0={phase:g} deg, {span} yr every {cadence:g} yr, Swiftest {slopes[0]:.9f}, Broz {slopes[1]:.9f}, gap {100 * (1 - slopes[0] / slopes[1]):.4f}%"
+                f"M0={phase:g} deg, {span} yr every {cadence:g} yr, Veras {slopes[0]:.9f}, "
+                f"Broz {slopes[1]:.9f}, Vokrouhlicky {slopes[2]:.9f}"
             )
         np.testing.assert_allclose(slopes, expected, rtol=1e-4, atol=0)
+
+
+def compile_forces(broz, sw, work):
+    """Build a comparison driver using the local Swiftest library and a temporary reference copy."""
+    build(broz, work, True)
+    exe = work / "forces"
+    subprocess.run(
+        [
+            "gfortran",
+            "-O2",
+            "-std=legacy",
+            "-I.",
+            f"-I{sw / 'mod'}",
+            Path(__file__).resolve().with_name("forces.f"),
+            "yarko/yarko_omega.f",
+            "yarko/yarko_seasonal.f",
+            "yarko/getacc_yarko.f",
+            f"-L{sw / 'bin'}",
+            f"-Wl,-rpath,{sw / 'bin'}",
+            "-lswiftest",
+            "-o",
+            exe,
+        ],
+        cwd=work,
+        check=True,
+    )
+    return exe
 
 
 if __name__ == "__main__":
@@ -151,27 +189,6 @@ if __name__ == "__main__":
     sw = args.build.resolve()
     with TemporaryDirectory() as d:
         work = Path(d)
-        build(args.broz.resolve(), work, True)
-        exe = work / "forces"
-        subprocess.run(
-            [
-                "gfortran",
-                "-O2",
-                "-std=legacy",
-                "-I.",
-                f"-I{sw / 'mod'}",
-                Path(__file__).resolve().with_name("forces.f"),
-                "yarko/yarko_omega.f",
-                "yarko/yarko_seasonal.f",
-                "yarko/getacc_yarko.f",
-                f"-L{sw / 'bin'}",
-                f"-Wl,-rpath,{sw / 'bin'}",
-                "-lswiftest",
-                "-o",
-                exe,
-            ],
-            cwd=work,
-            check=True,
-        )
+        exe = compile_forces(args.broz.resolve(), sw, work)
         sweep(exe)
-        sampling(Reference(args.broz.resolve(), work), evaluate(exe)[[2, 5]])
+        sampling(Reference(args.broz.resolve(), work), evaluate(exe)[[2, 5, 8]])

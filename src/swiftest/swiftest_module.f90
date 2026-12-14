@@ -1756,7 +1756,9 @@ module swiftest
 
       end subroutine swiftest_yarkovsky_getacch_pl_one
 
-      module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys)
+      module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, &
+                                                          gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, &
+                                                          yark_radius_threshold_sys, model, rho_cp)
         !! author: Kaustub P. Anand and David A. Minton
         !! Loop over all bodies to calculate the Yarkovsky effect. 
         !!
@@ -1767,6 +1769,8 @@ module swiftest
         logical, dimension(:), intent(in)          :: lmask
             !! logical mask for active bodies in the system
         real(DP), intent(in)                            :: L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys
+        character(*), intent(in)                       :: model
+        real(DP), intent(in)                            :: rho_cp
             !! constants and parameters needed for Yarkovsky calculations
         real(DP), dimension(:), intent(in)              :: emissivity, gamma, albedo, rot_k
             !! particle characteristics for Yarkovsky calculations

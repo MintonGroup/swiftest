@@ -2308,6 +2308,8 @@ def write_arrow_init_cond(
         "lrotation": lrot,
         "ltides": ltides,
         "lyarkovsky": lyark,
+        "yarkovsky_model": param.get("YARKOVSKY_MODEL", "VOKROUHLICKY"),
+        "yarkovsky_rho_cp": float(param.get("YARKOVSKY_RHO_CP", 1.02e6)),
         "lyarkovsky_schach": lyark_schach,
         "lc_lm_exists": has_clm,
     }

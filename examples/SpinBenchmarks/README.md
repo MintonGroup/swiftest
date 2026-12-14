@@ -37,7 +37,7 @@ A second test uses a 100 m radius tracer on an inclined orbit integrated by Swif
 
 ### Independent RMVS integrations
 
-The 100 yr comparison uses a 5 m radius body at 2.5 au with a 6 h period and a weak outer perturber. Brož’s RMVS3 uses a massless tracer. Swiftest currently needs a small positive mass for Yarkovsky, so the prototype uses the mass of a sphere at 2500 kg/m³ and updates spin in Python between Swiftest segments. Both sides start with identical heliocentric states. The reference driver recomputes the thermal coefficients at the segment boundaries. Mode 0 is gravity alone, mode 1 adds fixed-spin Yarkovsky and mode 2 also evolves spin. Each drift is a linear fit to the change in osculating semimajor axis relative to that code's gravity-only control, sampled every 10 yr.
+The historical 100 yr comparison explicitly selects Swiftest’s Veras model. It uses a 5 m radius body at 2.5 au with a 6 h period and a weak outer perturber. Brož’s RMVS3 uses a massless tracer. Swiftest currently needs a small positive mass for Yarkovsky, so the prototype uses the mass of a sphere at 2500 kg/m³ and updates spin in Python between Swiftest segments. Both sides start with identical heliocentric states. The reference driver recomputes the thermal coefficients at the segment boundaries. Mode 0 is gravity alone, mode 1 adds fixed-spin Yarkovsky and mode 2 also evolves spin. Each drift is a linear fit to the change in osculating semimajor axis relative to that code's gravity-only control, sampled every 10 yr.
 
 | Drift in au/Myr at 200 orbital steps/yr | Swiftest | Brož, original flux | Brož, matched flux |
 | --- | ---: | ---: | ---: |
