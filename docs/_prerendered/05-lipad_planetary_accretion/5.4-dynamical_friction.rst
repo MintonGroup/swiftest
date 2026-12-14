@@ -221,9 +221,9 @@ Every planetesimal is an N-body particle with its physical radius. The few that 
 
     RUNS = {
         "symba": ("Swiftest symba", "#ff7f0e", "-", run_direct),
-        "tracer": ("LIPAD, heavy bodies as tracers", "#1f77b4", "-", lambda d: run_lipad(d, subembryo=False)),
-        "subembryo": ("LIPAD, heavy bodies as sub-embryos", "#2ca02c", "-", lambda d: run_lipad(d, subembryo=True)),
-        "nofric": ("LIPAD, tracers, no friction", "#7f7f7f", "--", lambda d: run_lipad(d, False, friction=False)),
+        "tracer": ("Swiftest-LIPAD, heavy bodies as tracers", "#1f77b4", "-", lambda d: run_lipad(d, subembryo=False)),
+        "subembryo": ("Swiftest-LIPAD, heavy bodies as sub-embryos", "#2ca02c", "-", lambda d: run_lipad(d, subembryo=True)),
+        "nofric": ("Swiftest-LIPAD, tracers, no friction", "#7f7f7f", "--", lambda d: run_lipad(d, False, friction=False)),
     }
     results = {}
     for key, (_, _, _, run) in RUNS.items():
@@ -244,10 +244,10 @@ Every planetesimal is an N-body particle with its physical radius. The few that 
  .. code-block:: none
 
     After 300 years (rms e / rms i):
-      Swiftest symba                       heavy 3.96e-03 / 2.59e-03   swarm 5.35e-03 / 2.42e-03
-      LIPAD, heavy bodies as tracers       heavy 3.89e-03 / 3.14e-03   swarm 6.07e-03 / 3.03e-03
-      LIPAD, heavy bodies as sub-embryos   heavy 4.28e-03 / 3.16e-03   swarm 6.21e-03 / 3.17e-03
-      LIPAD, tracers, no friction          heavy 6.32e-03 / 4.79e-03   swarm 6.11e-03 / 3.10e-03
+      Swiftest symba                       heavy 3.06e-03 / 2.31e-03   swarm 5.17e-03 / 2.47e-03
+      Swiftest-LIPAD, heavy bodies as tracers heavy 4.01e-03 / 3.23e-03   swarm 6.13e-03 / 3.11e-03
+      Swiftest-LIPAD, heavy bodies as sub-embryos heavy 4.41e-03 / 3.30e-03   swarm 6.03e-03 / 3.05e-03
+      Swiftest-LIPAD, tracers, no friction heavy 6.29e-03 / 4.79e-03   swarm 6.05e-03 / 3.03e-03
 
 
 
@@ -298,7 +298,7 @@ direct run.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (4 minutes 45.579 seconds)
+   **Total running time of the script:** (1 minutes 20.299 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.4-dynamical_friction.py:

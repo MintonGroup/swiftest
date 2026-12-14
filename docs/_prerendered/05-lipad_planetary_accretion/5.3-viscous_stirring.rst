@@ -259,13 +259,13 @@ do merge.
  .. code-block:: none
 
     Dispersion-dominated (LDT12 Fig. 9), after 2000 years:
-      lipad   e_rms 5.40e-03   i_rms 3.07e-03
-      direct  e_rms 5.51e-03   i_rms 2.57e-03
+      lipad   e_rms 5.50e-03   i_rms 3.12e-03
+      direct  e_rms 5.31e-03   i_rms 2.51e-03
       796 of 800 planetesimals left unmerged in the direct run
     Shear-dominated (LDT12 Fig. 10), after 2000 years:
-      lipad   e_rms 3.92e-04   i_rms 1.06e-04
-      direct  e_rms 3.08e-04   i_rms 4.97e-05
-      610 of 610 planetesimals left unmerged in the direct run
+      lipad   e_rms 3.01e-04   i_rms 5.93e-05
+      direct  e_rms 2.98e-04   i_rms 4.39e-05
+      608 of 610 planetesimals left unmerged in the direct run
 
 
 
@@ -303,10 +303,10 @@ The points below were read by eye from Figures 9 and 10 of the paper, for their 
         ref = LDT12[key]
         for row, (label, idx) in enumerate(((r"$e_{rms}$", 1), (r"$i_{rms}$", 2))):
             ax = axes[row, col]
-            ax.plot(results[key]["lipad"][0], results[key]["lipad"][idx], "-", color="#1f77b4", lw=2, label="Swiftest LIPAD")
+            ax.plot(results[key]["lipad"][0], results[key]["lipad"][idx], "-", color="#1f77b4", lw=2, label="Swiftest-LIPAD")
             ax.plot(results[key]["direct"][0], results[key]["direct"][idx], "-", color="#ff7f0e", lw=2, label="Swiftest symba")
             name = "e" if idx == 1 else "i"
-            ax.plot(ref["t"], ref[f"{name}_lipad"], "o:", color="#1f77b4", ms=4, mfc="none", label="LDT12 LIPAD (approx.)")
+            ax.plot(ref["t"], ref[f"{name}_lipad"], "o:", color="#1f77b4", ms=4, mfc="none", label="LIPAD (legacy), LDT12 (approx.)")
             ax.plot(ref["t"], ref[f"{name}_symba"], "s:", color="#ff7f0e", ms=4, mfc="none", label="LDT12 SyMBA (approx.)")
             ax.set_ylabel(label)
             ax.set_ylim(0, None)
@@ -333,7 +333,7 @@ The points below were read by eye from Figures 9 and 10 of the paper, for their 
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (4 minutes 29.284 seconds)
+   **Total running time of the script:** (3 minutes 19.755 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.3-viscous_stirring.py:

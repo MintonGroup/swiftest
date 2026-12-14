@@ -303,8 +303,8 @@ Results
         k = int(np.argmin(np.abs(t_out - t)))
         m, n, sub = cumulative(k)
         ax.plot(*MBNL09_FIG14[t], "-", color="#d62728", lw=1.5, label="MBNL09 (LDT12 Fig. 14)")
-        ax.plot(*LIPAD_FIG14[t], "--", color="0.45", lw=1.5, label="original LIPAD (LDT12 Fig. 14)")
-        ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest LIPAD")
+        ax.plot(*LIPAD_FIG14[t], "--", color="0.45", lw=1.5, label="LIPAD (legacy), LDT12 Fig. 14")
+        ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest-LIPAD")
         ax.plot(m[sub], n[sub], "o", color="k", ms=4, label="sub-embryos")
         ax.axvline(MTR * MSUN_G, color="#17becf", lw=1.5, label="tracer mass (promotion)")
         ax.set_xscale("log")
@@ -338,10 +338,10 @@ Results
 
  .. code-block:: none
 
-    t =   1000 yr  sub-embryos   0  N(>1e23 g)    0.0  largest 1.23e+21 g
-    t =   5000 yr  sub-embryos   0  N(>1e23 g)   29.3  largest 1.36e+23 g
-    t =  10000 yr  sub-embryos   0  N(>1e23 g)   68.1  largest 2.58e+24 g
-    t =  50000 yr  sub-embryos   8  N(>1e23 g)   38.0  largest 6.37e+25 g
+    t =   1000 yr  sub-embryos   0  N(>1e23 g)    0.0  largest 1.31e+21 g
+    t =   5000 yr  sub-embryos   0  N(>1e23 g)    0.0  largest 3.60e+22 g
+    t =  10000 yr  sub-embryos   1  N(>1e23 g)  127.8  largest 3.98e+24 g
+    t =  50000 yr  sub-embryos   8  N(>1e23 g)   79.0  largest 6.37e+25 g
 
 
 
@@ -382,7 +382,7 @@ References:
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (46 minutes 17.569 seconds)
+   **Total running time of the script:** (39 minutes 6.373 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.9-final_combined_test.py:

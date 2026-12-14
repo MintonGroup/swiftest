@@ -232,8 +232,8 @@ so that one whose planetesimals reach its mass is promoted.
 
  .. code-block:: none
 
-    1000 tracers: first promotion at eta = 0.955; promoted mass fraction at eta = 1.05: 0.103 (analytic 0.094)
-    5000 tracers: first promotion at eta = 1.010; promoted mass fraction at eta = 1.05: 0.043 (analytic 0.094)
+    1000 tracers: first promotion at eta = 0.935; promoted mass fraction at eta = 1.05: 0.090 (analytic 0.094)
+    5000 tracers: first promotion at eta = 1.018; promoted mass fraction at eta = 1.05: 0.033 (analytic 0.094)
 
 
 
@@ -258,7 +258,7 @@ resolve, where the bodies of one size hold a tracer's mass (thin).
     for ntracer, (eta, mps, promoted) in RUNS.items():
         mtr_g = MTOT_G / ntracer
         largest = np.where(promoted.any(axis=1), mtr_g, np.nanmax(mps, axis=1))
-        ax.plot(eta, largest, "-", color=COLORS[ntracer], lw=1.5, label=f"LIPAD, {ntracer} tracers")
+        ax.plot(eta, largest, "-", color=COLORS[ntracer], lw=1.5, label=f"Swiftest-LIPAD, {ntracer} tracers")
         ax.plot(
             eta_line,
             [largest_resolved(e, mtr_g) for e in eta_line],
@@ -291,7 +291,7 @@ resolve, where the bodies of one size hold a tracer's mass (thin).
  .. code-block:: none
 
 
-    <matplotlib.legend.Legend object at 0x1224fae40>
+    <matplotlib.legend.Legend object at 0x11be41010>
 
 
 
@@ -324,7 +324,7 @@ one mass that the 5000 tracers can show.
                 where="post",
                 color=COLORS[ntracer],
                 lw=1.2,
-                label=f"LIPAD, {ntracer} tracers",
+                label=f"Swiftest-LIPAD, {ntracer} tracers",
             )
         ax.plot(m_line, MTOT_G / 5000 / m_line, "-", color="#17becf", lw=1, label="one of 5000 tracers")
         ax.set_xscale("log")
@@ -353,7 +353,7 @@ one mass that the 5000 tracers can show.
  .. code-block:: none
 
 
-    <matplotlib.legend.Legend object at 0x122a94ad0>
+    <matplotlib.legend.Legend object at 0x11aa34c20>
 
 
 
@@ -376,7 +376,7 @@ the mass of the runaway, :math:`g(\eta)`.
     eta_gel = np.linspace(0.9, 1.1, 201)
     ax2.plot(eta_gel, gel_fraction(eta_gel), "-", color="#d62728", lw=2, label="W90 runaway")
     for ntracer, (eta, mps, promoted) in RUNS.items():
-        ax1.plot(eta, np.nanmean(mps, axis=1), "-", color=COLORS[ntracer], lw=1.5, label=f"LIPAD, {ntracer} tracers")
+        ax1.plot(eta, np.nanmean(mps, axis=1), "-", color=COLORS[ntracer], lw=1.5, label=f"Swiftest-LIPAD, {ntracer} tracers")
         ax2.plot(eta, promoted.mean(axis=1), "-", color=COLORS[ntracer], lw=1.5, label=f"promoted, {ntracer} tracers")
     ax1.set_yscale("log")
     ax1.set_xlim(0, 1.0)
@@ -444,7 +444,7 @@ References:
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 21.370 seconds)
+   **Total running time of the script:** (0 minutes 31.881 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.6-runaway_growth.py:

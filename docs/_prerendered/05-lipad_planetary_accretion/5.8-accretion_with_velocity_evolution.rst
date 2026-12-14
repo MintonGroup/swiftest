@@ -266,7 +266,7 @@ Results
             ax.step(m0, np.arange(1, NBODY + 1), where="post", color="#d62728", lw=1.5, label="the 4000 bodies")
         else:
             ax.plot(*SYMBA_FIG12[t], "-", color="#d62728", lw=1.5, label="SyMBA, 4000 bodies (LDT12 Fig. 12)")
-        ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest LIPAD")
+        ax.step(m, n, where="post", color="k", lw=1.5, label="Swiftest-LIPAD")
         ax.plot(m[sub], n[sub], "o", color="k", ms=4, label="sub-embryos")
         ax.axvline(MTR * MSUN_G, color="#17becf", lw=1.5, label="tracer mass (promotion)")
         ax.set_xscale("log")
@@ -300,9 +300,9 @@ Results
  .. code-block:: none
 
     t =      0 yr  bodies  4000.0  sub-embryos   0  largest 1.99e+24 g
-    t =    500 yr  bodies  3852.4  sub-embryos   3  largest 3.86e+24 g
-    t =   5000 yr  bodies  3528.2  sub-embryos  13  largest 1.16e+25 g
-    t =  10000 yr  bodies  3411.1  sub-embryos  14  largest 2.31e+25 g
+    t =    500 yr  bodies  3828.2  sub-embryos   1  largest 3.86e+24 g
+    t =   5000 yr  bodies  3578.3  sub-embryos  14  largest 1.16e+25 g
+    t =  10000 yr  bodies  3445.5  sub-embryos  13  largest 2.70e+25 g
 
 
 
@@ -336,7 +336,7 @@ References:
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (7 minutes 37.109 seconds)
+   **Total running time of the script:** (6 minutes 44.804 seconds)
 
 
 .. _sphx_glr_download_auto_examples_05-lipad_planetary_accretion_5.8-accretion_with_velocity_evolution.py:
