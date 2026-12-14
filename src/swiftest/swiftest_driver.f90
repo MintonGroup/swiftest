@@ -38,6 +38,8 @@ contains
       class(swiftest_storage),      allocatable :: system_history    !! Stores the system history between output dumps
       type(walltimer)                           :: integration_timer !! Object used for computing elapsed wall time
       integer(I4B)                              :: nsteps_interval   !! Steps taken since the last output
+      logical                                   :: lfuse_spin, lwrite_frame
+      real(DP)                                  :: spin_dt
 
       ! Underflow is harmless here (e.g. norm2 and the Kepler solvers underflow by design), so never halt on it. Debug builds
       ! compiled with -ffpe-trap=underflow would otherwise stop. This used to be switched off inside every .mag., .cross. and
@@ -159,15 +161,38 @@ contains
          end if
 #endif
 
+         ! In WHM, pure precession at a shared orbital endpoint is a rotation
+         ! about the same axis at the same rate. Leave a half-kick pending only
+         ! when the next step can combine the two. Discards flush it before
+         ! changing the bodies or recording the event.
+         lfuse_spin = param%lrotation .and. param%integrator == INT_WHM .and. &
+                      .not. (param%lyorp .or. param%lyarkovsky .or. param%lyarkovsky_schach .or. &
+                             param%lextra_force .or. param%ltides .or. param%lradiation .or. param%lcoarray)
+
          ! The timer covers each whole output interval (steps and discards, but not output) rather than being paused and
          ! resumed around every step: reading the clock twice a step costs more than a small system's step itself.
          nsteps_interval = 0
          call integration_timer%start()
          do iloop = istart, nloops
-            !> Step the nbody_system forward in time
-            if (param%lrotation) call swiftest_spin_step_system(nbody_system, param, 0.5_DP * dt)
+            lwrite_frame = istep_out > 0 .and. (iout + 1 == istep .or. iloop == nloops)
+            if (param%lrotation) then
+               spin_dt = 0.5_DP*dt + nbody_system%pending_spin_dt
+               nbody_system%pending_spin_dt = 0.0_DP
+               call swiftest_spin_step_system(nbody_system, param, spin_dt)
+            end if
             call nbody_system%step(param, nbody_system%t, dt)
-            if (param%lrotation) call swiftest_spin_step_system(nbody_system, param, 0.5_DP * dt)
+            if (param%lrotation) then
+               nbody_system%pending_spin_dt = 0.5_DP*dt
+               if (.not. lfuse_spin .or. lwrite_frame .or. iloop == nloops) then
+                  call swiftest_spin_finish_pending(nbody_system, param)
+               else if (nbody_system%pl%nbody > 0) then
+                  ! A previous encounter or a failed drift may have left flags
+                  ! that the discard pass will clear or use to remove a body.
+                  if (any(nbody_system%pl%ldiscard(:nbody_system%pl%nbody))) then
+                     call swiftest_spin_finish_pending(nbody_system, param)
+                  end if
+               end if
+            end if
             nsteps_interval = nsteps_interval + 1
 
             nbody_system%t = t0 + iloop * dt
@@ -178,7 +203,7 @@ contains
             !> If the loop counter is at the output cadence value, append the data file with a single frame
             if (istep_out > 0) then
                iout = iout + 1
-               if ((iout == istep) .or. (iloop == nloops)) then
+               if (lwrite_frame) then
                   iout = 0
                   idump = idump + 1
                   call integration_timer%stop()

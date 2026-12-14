@@ -114,6 +114,16 @@ contains
       updated = updated * (omega/norm2(updated))
    end function spin_precess
 
+   module procedure swiftest_spin_finish_pending
+      !! Synchronize the spin at an endpoint before saving it or changing the bodies.
+      real(DP) :: dt
+
+      dt = self%pending_spin_dt
+      if (dt == 0.0_DP) return
+      self%pending_spin_dt = 0.0_DP
+      call swiftest_spin_step_system(self, param, dt)
+   end procedure swiftest_spin_finish_pending
+
    module procedure swiftest_spin_step_system
       !! Advance the orbit-averaged spin at one endpoint of the outer orbital step.
       !! The orbit and its harmonics determine the forcing through the heliocentric state.

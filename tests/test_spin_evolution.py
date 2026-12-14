@@ -65,9 +65,10 @@ def test_secular_precession(tmp_path, integrator):
     np.testing.assert_allclose(spin, expected, rtol=1e-9, atol=1e-8)
 
 
-def test_yorp_precession_and_restart(tmp_path):
+@pytest.mark.parametrize("integrator", ["rmvs", "whm"])
+def test_yorp_precession_and_restart(tmp_path, integrator):
     # Near 60 degrees the two neighboring Hermite polynomials share the tabulated value and slope.
-    sim = _setup(tmp_path, rotation=True)
+    sim = _setup(tmp_path, integrator=integrator, rotation=True)
     rows = [
         [0, AXIAL_RATE, 0],
         [30, AXIAL_RATE, TILT_RATE],
@@ -136,3 +137,48 @@ def test_rotation_disabled_skips_spin_precession(tmp_path):
     assert "rot" not in sim.to_xarray("data")
     if sim.ledger is not None:
         assert "spin_precession" not in sim.ledger.name.to_list()
+
+
+@pytest.mark.parametrize("event", ["ejection", "test_particle_impact"])
+def test_whm_fused_precession_at_output_and_discard(tmp_path, event):
+    def run(cadence):
+        sim = _setup(tmp_path / str(cadence), integrator="whm", rotation=True, compute_conservation_values=True)
+        sim.modify_body(name="Test asteroid", rot=[30.0, 0.0, 20.0], radius=0.001)
+        if event == "ejection":
+            sim.add_body(name="Escaper", a=3.0, e=0.2, mass=1e-8, radius=1e-4, Ip=IP, rot=[30.0, 0.0, 20.0])
+            sim.set_parameter(rmax=3.2, verbose=False)
+        else:
+            asteroid = sim.data.sel(name="Test asteroid").isel(time=0)
+            sim.add_body(name="Tracer", rh=asteroid.rh.values + [0.0001, 0, 0], vh=asteroid.vh.values)
+        sim.run(istep_out=cadence)
+        return sim
+
+    # Output every step forces synchronized half-kicks throughout the reference.
+    # Sparse output allows fusion, except where the unsynchronized spin would
+    # be recorded in a discard or impact snapshot.
+    dense, sparse = run(1), run(80)
+    sparse_data = sparse.to_xarray("data")
+    dense_data = dense.to_xarray("data").sel(time=sparse_data.time)
+    for field in ("rh", "vh"):
+        np.testing.assert_array_equal(sparse_data[field], dense_data[field])
+    np.testing.assert_allclose(sparse_data.rot, dense_data.rot, rtol=1e-11, atol=1e-11)
+
+    def impulse(sim):
+        ledger = sim.ledger[sim.ledger.name == "spin_precession"]
+        sample = ledger.L[np.isin(ledger.time.to_numpy(), sparse_data.time.values)]
+        return np.column_stack([sample[component].to_numpy() for component in ("x", "y", "z")])
+
+    dense_impulse = impulse(dense)
+    np.testing.assert_allclose(impulse(sparse), dense_impulse, rtol=1e-10, atol=np.abs(dense_impulse).max() * 1e-12)
+
+    sparse_events = sparse.to_xarray("collisions")
+    dense_events = dense.to_xarray("collisions")
+    assert sparse_events.sizes["collision_id"] == 1
+    assert sparse_events.time.item() not in sparse_data.time.values
+    assert np.isfinite(sparse_events.rot).any()
+    np.testing.assert_array_equal(sparse_events.name, dense_events.name)
+    np.testing.assert_allclose(sparse_events.rot, dense_events.rot, rtol=1e-11, atol=1e-11)
+
+    restart = swiftest.Simulation(simdir=sparse.simdir, read_data=True, param_file=f"param.{80:020d}.in", verbose=False)
+    restart.run()
+    np.testing.assert_array_equal(restart.to_xarray("data").rot, sparse_data.rot)
