@@ -165,9 +165,9 @@ contains
          call integration_timer%start()
          do iloop = istart, nloops
             !> Step the nbody_system forward in time
-            if (param%lspin_precession .or. param%lyorp) call swiftest_spin_step_system(nbody_system, param, 0.5_DP * dt)
+            if (param%lrotation) call swiftest_spin_step_system(nbody_system, param, 0.5_DP * dt)
             call nbody_system%step(param, nbody_system%t, dt)
-            if (param%lspin_precession .or. param%lyorp) call swiftest_spin_step_system(nbody_system, param, 0.5_DP * dt)
+            if (param%lrotation) call swiftest_spin_step_system(nbody_system, param, 0.5_DP * dt)
             nsteps_interval = nsteps_interval + 1
 
             nbody_system%t = t0 + iloop * dt

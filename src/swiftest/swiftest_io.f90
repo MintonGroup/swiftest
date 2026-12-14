@@ -956,11 +956,8 @@ contains
                   param%lyorp = param_value == "YES" .or. param_value == "T"
                case ("YORP_FILE")
                   param%yorp_file = param_value
-               case ("SPIN_PRECESSION")
-                  call swiftest_io_toupper(param_value)
-                  param%lspin_precession = param_value == "YES" .or. param_value == "T"
-               ! Ignore obsolete capacity parameters.
-               case ("NPLMAX", "NTPMAX")
+               ! Accept obsolete settings in existing parameter and restart files.
+               case ("NPLMAX", "NTPMAX", "SPIN_PRECESSION")
                case default
                   write(*,*) "Ignoring unknown parameter -> ",param_name
                end select
@@ -1076,8 +1073,8 @@ contains
             iostat = -1
             return
          end if
-         if ((param%lyorp .or. param%lspin_precession) .and. .not. param%lrotation) then
-            iomsg = 'YORP and SPIN_PRECESSION require ROTATION'
+         if (param%lyorp .and. .not. param%lrotation) then
+            iomsg = 'YORP requires ROTATION'
             iostat = -1
             return
          end if
@@ -1405,7 +1402,6 @@ contains
          call io_param_writer_one("ROTATION", param%lrotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
-         call io_param_writer_one("SPIN_PRECESSION", param%lspin_precession, unit)
          call io_param_writer_one("YORP", param%lyorp, unit)
          if (len_trim(param%yorp_file) > 0) call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
          call io_param_writer_one("YARKOVSKY", param%lyarkovsky, unit)

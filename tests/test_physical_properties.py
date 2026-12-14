@@ -139,7 +139,7 @@ def test_include_moons(tmp_path, monkeypatch, name, primary_id, system_id):
     primary = swiftest.get_physical_properties(primary_id)
     system = swiftest.get_physical_properties(system_id)
     for include_moons, entry in ((False, primary), (True, system)):
-        sim = swiftest.Simulation(simdir=tmp_path / str(include_moons), spin_precession=True, verbose=False)
+        sim = swiftest.Simulation(simdir=tmp_path / str(include_moons), rotation=True, verbose=False)
         sim.add_solar_system_body(["Sun", name], include_moons=include_moons, date="2000-01-01")
         body = sim.init_cond.sel(name=name)
         np.testing.assert_allclose(body.Gmass, entry.gm * sim.M2DU**3 / sim.S2TU**2)

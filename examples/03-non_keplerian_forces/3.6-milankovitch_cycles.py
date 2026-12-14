@@ -23,7 +23,7 @@ import swiftest
 # ------------------------------------------------
 # Use :meth:`~swiftest.Simulation.add_solar_system_body` at a fixed epoch.
 # With ``include_moons=True``, Swiftest uses the system barycenter and combined
-# GM for orbiting planets. With ``spin_precession=True``, it also applies
+# GM for orbiting planets. With ``rotation=True``, it also applies
 # averaged satellite torques, including Earth's lunar contribution calibrated
 # to the modern precession rate in
 # `Zeebe (2022), Table 1 <https://doi.org/10.3847/1538-3881/ac80f8>`_.
@@ -39,7 +39,7 @@ with (
         DU="AU",
         TU="y",
         MU="Msun",
-        spin_precession=True,
+        rotation=True,
         general_relativity=True,
         compute_conservation_values=False,
         close_encounter_check=False,

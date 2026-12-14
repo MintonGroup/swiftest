@@ -89,15 +89,23 @@ class PhysicalProperties:
         sense = np.sign(self.prime_meridian[1]) if len(self.prime_meridian) > 1 else 1.0
         return sense * (360 / period) * np.array([x, y * np.cos(eps) + z * np.sin(eps), z * np.cos(eps) - y * np.sin(eps)])
 
+    def _primary_mass_fraction(self) -> float:
+        if self.primary_id is None:
+            return 1.0
+        primary_gm = _catalog()[self.primary_id].gm
+        if self.gm is None or primary_gm is None:
+            raise ValueError(f"Missing primary or system GM for {self.name}")
+        return primary_gm / self.gm
+
     def zonal_moments(self) -> tuple[float | None, float | None]:
         """Return J2 R² and J4 R⁴ in SI, referenced to this entry's GM."""
         if self.gravity_radius is None:
             return None, None
-        scale = 1.0
-        if self.primary_id is not None:
-            # The zonal moment GM J_l R^l belongs to the primary's figure.
-            scale = get_physical_properties(self.primary_id).gm / self.gm
-        return tuple(None if j is None else scale * j * self.gravity_radius**degree for j, degree in ((self.j2, 2), (self.j4, 4)))
+        # The zonal moment GM J_l R^l belongs to the primary's figure.
+        scale = self._primary_mass_fraction()
+        j2r2 = None if self.j2 is None else scale * self.j2 * self.gravity_radius**2
+        j4r4 = None if self.j4 is None else scale * self.j4 * self.gravity_radius**4
+        return j2r2, j4r4
 
     def spherical_harmonics(self, radius: float | None = None) -> np.ndarray | None:
         """Return equivalent 4π-normalized SHTOOLS zonals at radius in metres."""
@@ -122,18 +130,18 @@ class PhysicalProperties:
         moment is unavailable.
         """
         if self.primary_id is not None:
-            primary = get_physical_properties(self.primary_id)
-            return primary.principal_moments() * primary.gm / self.gm
-        if self.polar_moment is None:
-            return np.full(3, 0.4)
+            primary = _catalog()[self.primary_id]
+            return primary.principal_moments() * self._primary_mass_fraction()
         reference_radius = self.moment_radius or self.equatorial_radius
+        if self.polar_moment is None or self.mean_radius is None or reference_radius is None:
+            return np.full(3, 0.4)
         polar = self.polar_moment * (reference_radius / self.mean_radius) ** 2
         shape = self.dynamical_ellipticity
         if shape is None:
             shape = (self.j2 or 0.0) * (self.gravity_radius or reference_radius) ** 2 / (reference_radius**2 * self.polar_moment)
         return polar * np.array([1 - shape, 1 - shape, 1.0])
 
-    def spin_precession_moments(self, rh: np.ndarray, vh: np.ndarray, central_gm: float, spin: np.ndarray) -> np.ndarray:
+    def spin_precession_moments(self, rh: np.ndarray, vh: np.ndarray, central_gm: float | None, spin: np.ndarray) -> np.ndarray:
         """Moments for the secular spin equation with unresolved satellites.
 
         The physical polar moment is retained. The equatorial moments encode the
@@ -146,17 +154,20 @@ class PhysicalProperties:
         normal = np.cross(rh, vh)
         h = np.linalg.norm(normal)
         rate = np.deg2rad(np.linalg.norm(spin))
-        if h == 0 or rate == 0 or central_gm is None:
+        gm = self.gm
+        if h == 0 or rate == 0 or central_gm is None or gm is None:
             return ip
         cos_tilt = np.clip(np.dot(normal, np.deg2rad(spin)) / (h * rate), -1.0, 1.0)
         tilt = np.arccos(cos_tilt)
-        semimajor_inverse = 2 / np.linalg.norm(rh) - np.dot(vh, vh) / (central_gm + self.gm)
+        semimajor_inverse = 2 / np.linalg.norm(rh) - np.dot(vh, vh) / (central_gm + gm)
         if semimajor_inverse <= 0:
             return ip
 
         if self.precession_rate_j2000 is not None:
             # Use the observed luni-solar rate at a fixed modern Earth orbit.
-            gm_sun = get_physical_properties("Sun").gm
+            gm_sun = _catalog()["10"].gm
+            if gm_sun is None or self.rotation_period is None:
+                return ip
             obliquity = np.deg2rad(23.4393)
             semiminor = AU2M * sqrt(1 - 0.01671**2)
             ellipticity = (
@@ -170,18 +181,24 @@ class PhysicalProperties:
         else:
             # Average solar torque on the satellite orbits and include their
             # angular momentum in the precessing system (Ćuk et al. 2024, Eq. 17).
-            primary = get_physical_properties(self.primary_id)
-            inertia = primary.principal_moments() * primary.gm / self.gm
+            if self.primary_id is None:
+                return ip
+            primary = _catalog()[self.primary_id]
             mean_radius = primary.mean_radius
+            if mean_radius is None:
+                return ip
+            inertia = primary.principal_moments() * self._primary_mass_fraction()
             polar = inertia[2]
             quadrupole = polar - inertia[:2].mean()
             angular_momentum = polar
-            semiminor = h / sqrt((central_gm + self.gm) * semimajor_inverse)
-            laplace_radius5 = 2 * quadrupole * self.gm / central_gm * mean_radius**2 * semiminor**3
+            semiminor = h / sqrt((central_gm + gm) * semimajor_inverse)
+            laplace_radius5 = 2 * quadrupole * gm / central_gm * mean_radius**2 * semiminor**3
 
             for moon_id, axis, inclination in self.satellite_orbits:
-                moon = get_physical_properties(moon_id)
-                mass_ratio = moon.gm / self.gm
+                moon = _catalog()[str(moon_id)]
+                if moon.gm is None:
+                    continue
+                mass_ratio = moon.gm / gm
                 orbit_moment = mass_ratio * (1 - mass_ratio) * (axis / mean_radius) ** 2
                 if inclination:
                     # Triton's pole circulates around Neptune's nearly
@@ -204,7 +221,7 @@ class PhysicalProperties:
                     # common pole. Its orbital angular momentum dominates.
                     torque_factor = momentum_factor = 1.0
                 quadrupole += 0.5 * orbit_moment * torque_factor
-                angular_momentum += orbit_moment * sqrt(self.gm / axis**3) / rate * momentum_factor
+                angular_momentum += orbit_moment * sqrt(gm / axis**3) / rate * momentum_factor
             ellipticity = quadrupole / angular_momentum
 
         return ip[2] * np.array([1 - ellipticity, 1 - ellipticity, 1.0])

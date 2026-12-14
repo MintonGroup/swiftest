@@ -52,13 +52,22 @@ angle are undefined for the central body, a radial orbit, or a body without
 spin. Precession angle is also undefined at 0° and 180° obliquity. Swiftest
 returns NaN for undefined values.
 
+.. _gravitational-spin-precession:
+
 Gravitational precession
 ========================
 
-Set ``spin_precession=True`` in Python or ``SPIN_PRECESSION YES`` in
-``param.in``. Supply ``rot`` in degrees per time unit and the normalized
-principal moments ``Ip=[A, B, C]``, with spin along the third principal axis.
-For a sphere with equal moments the precession torque vanishes.
+``rotation=True`` in Python or ``ROTATION YES`` in ``param.in`` enables
+gravitational spin precession for massive orbiting bodies. Supply ``rot`` in
+degrees per time unit and the normalized principal moments ``Ip=[A, B, C]``,
+with spin along the third principal axis. For a sphere with equal moments
+the precession torque vanishes. A run that tracks both rotation and
+conservation values records the secular spin impulse in the
+``spin_precession`` ledger channel.
+
+When restarting an older run, ``ROTATION`` controls precession. Swiftest
+accepts legacy ``SPIN_PRECESSION`` entries in parameter files and uses the
+rotation setting.
 
 Let :math:`\boldsymbol{s}` be the spin direction and :math:`\boldsymbol{n}`
 the instantaneous osculating orbit normal. The obliquity is the angle
@@ -168,7 +177,7 @@ binaries with only a system ephemeris and GM available, the catalog provides
 those values in the default mode. The body-center mode requires a separate
 ephemeris and GM for the primary.
 
-Set ``spin_precession=True`` to evolve the spin with these torques. The
+These torques contribute to spin evolution when ``rotation=True``. The
 integrator uses effective equatorial moments to represent the solar torque on
 the unresolved moon orbits and their orbital angular momentum. The polar
 moment represents the primary's spin inertia, and the gravitational zonals

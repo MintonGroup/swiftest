@@ -4398,7 +4398,7 @@ contains
       if (.not. param%lenergy) return
       if (param%lyarkovsky) id = self%register_ledger("yarkovsky")
       if (param%lyorp) id = self%register_ledger("yorp")
-      if (param%lspin_precession) id = self%register_ledger("spin_precession")
+      if (param%lrotation) id = self%register_ledger("spin_precession")
       if (param%lextra_force) id = self%register_ledger("user_force")
 
       return

@@ -93,7 +93,6 @@ module swiftest
    ! The following extended types or their children should be used, where possible, as the base of any types defined in additional
    ! modules, such as new integrators.
    type, extends(base_parameters) :: swiftest_parameters
-      logical :: lspin_precession = .false.
       character(STRMAX) :: yorp_file = ""
       type(swiftest_yorp_table), allocatable :: yorp_tables(:)
    contains

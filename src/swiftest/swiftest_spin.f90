@@ -126,13 +126,18 @@ contains
       id_prec = 0
       id_yorp = 0
       if (param%lenergy) then
-         if (param%lspin_precession) id_prec = self%get_ledger_id("spin_precession")
+         id_prec = self%get_ledger_id("spin_precession")
          if (param%lyorp) id_yorp = self%get_ledger_id("yorp")
       end if
 
       associate(pl => self%pl)
          do i = 1, pl%nbody
             if (pl%status(i) /= ACTIVE .or. pl%ldiscard(i)) cycle
+            shape = 0.0_DP
+            if (all(ieee_is_finite(pl%Ip(:,i)))) then
+               if (pl%Ip(3,i) > 0.0_DP) shape = 1.0_DP - 0.5_DP * sum(pl%Ip(:2,i)) / pl%Ip(3,i)
+            end if
+            if (shape == 0.0_DP .and. .not. param%lyorp) cycle
             spin = pl%rot(:,i) * DEG2RAD
             if (.not. all(ieee_is_finite(spin))) cycle
             omega = norm2(spin)
@@ -152,13 +157,10 @@ contains
             if (.not. ieee_is_finite(inertia)) inertia = 0.0_DP
 
             coefficient = 0.0_DP
-            if (param%lspin_precession .and. all(ieee_is_finite(pl%Ip(:,i)))) then
-               if (pl%Ip(3,i) > 0.0_DP) then
-                  shape = 1.0_DP - 0.5_DP * sum(pl%Ip(:2,i)) / pl%Ip(3,i)
-                  ! a_eta = a sqrt(1-e^2), obtained without subtracting e^2 from 1.
-                  a_eta = hn / sqrt(mu*a_inv)
-                  coefficient = 1.5_DP * self%cb%Gmass / a_eta**3 * shape
-               end if
+            if (shape /= 0.0_DP) then
+               ! a_eta = a sqrt(1-e^2), obtained without subtracting e^2 from 1.
+               a_eta = hn / sqrt(mu*a_inv)
+               coefficient = 1.5_DP * self%cb%Gmass / a_eta**3 * shape
             end if
 
             precession_dt = dt

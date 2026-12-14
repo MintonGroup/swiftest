@@ -59,7 +59,6 @@ newfeaturelist = (
     "RADIATION",
     "YORP",
     "YORP_FILE",
-    "SPIN_PRECESSION",
     "IN_FORM",
     "NC_IN",
     "SEED",
@@ -92,7 +91,6 @@ bool_param = [
     "YARKOVSKY_SCHACH",
     "RADIATION",
     "YORP",
-    "SPIN_PRECESSION",
     "COARRAY",
 ]
 
@@ -264,7 +262,8 @@ def read_swiftest_param(param_file_name: os.PathLike, param: dict, verbose: bool
                 if len(fields) > 0:
                     if fields[0][0] != "!":
                         key = fields[0].upper()
-                        param[key] = fields[1]
+                        if key != "SPIN_PRECESSION":
+                            param[key] = fields[1]
                     # Special case of CHK_QMIN_RANGE requires a second input
                     if fields[0].upper() == "CHK_QMIN_RANGE":
                         alo = _real2float(fields[1])

@@ -226,7 +226,6 @@ class Simulation:
             "SEED": "seed",
             "YORP": "yorp",
             "YORP_FILE": "yorp_file",
-            "SPIN_PRECESSION": "spin_precession",
             "YARKOVSKY": "yarkovsky",
             "YARKOVSKY_MODEL": "yarkovsky_model",
             "YARKOVSKY_RHO_CP": "yarkovsky_rho_cp",
@@ -282,7 +281,6 @@ class Simulation:
             "TIDES": False,
             "YORP": False,
             "YORP_FILE": "",
-            "SPIN_PRECESSION": False,
             "YARKOVSKY": False,
             "YARKOVSKY_MODEL": "VOKROUHLICKY",
             "YARKOVSKY_RHO_CP": 1.02e6,
@@ -633,7 +631,7 @@ class Simulation:
                 )
             return
 
-        if self.param["YORP"]:
+        if self.param.get("YORP", False):
             if not self.param["CHK_CLOSE"]:
                 raise ValueError("YORP requires close_encounter_check to retain body radii")
             if not self.param["YORP_FILE"]:
@@ -1184,9 +1182,10 @@ class Simulation:
             any collision makes. Used only when ``nfrag_reference_mass`` is set. Default 100. Parameter input file
             equivalent is `NFRAG_MAX`
         rotation : bool, default True
-            If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
-            must be included in the initial conditions. SyMBA always tracks rotation, since collisions exchange orbital and
-            spin angular momentum, so rotation=False is ignored for SyMBA.
+            Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
+            nonspherical massive bodies on bound orbits. Supply radii, spin vectors, and moments of inertia.
+            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum.
+            See :ref:`gravitational-spin-precession`.
             Parameter input file equivalent is `ROTATION`
         compute_conservation_values : bool, default True for SyMBA, otherwise False
             Turns on the computation of energy, angular momentum, and mass conservation and reports the values
@@ -1561,7 +1560,6 @@ class Simulation:
         seed: int | list[int] | npt.NDArray[np.int_] | None = None,
         yarkovsky_model: Literal["VOKROUHLICKY", "VERAS"] | None = None,
         yarkovsky_rho_cp: float | None = None,
-        spin_precession: bool | None = None,
         yorp: bool | None = None,
         yorp_file: str | os.PathLike | None = None,
         **kwargs: Any,
@@ -1629,9 +1627,10 @@ class Simulation:
             any collision makes. Used only when ``nfrag_reference_mass`` is set. Default 100. Parameter input file
             equivalent is `NFRAG_MAX`
         rotation : bool, optional
-            If set to True, this turns on rotation tracking and radius, rotation vector, and moments of inertia values
-            must be included in the initial conditions. SyMBA always tracks rotation, since collisions exchange orbital and
-            spin angular momentum, so rotation=False is ignored for SyMBA.
+            Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
+            nonspherical massive bodies on bound orbits. Supply radii, spin vectors, and moments of inertia.
+            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum.
+            See :ref:`gravitational-spin-precession`.
         compute_conservation_values : bool, optional
             Turns on the computation of energy, angular momentum, and mass conservation and reports the values
             every output step of a running simulation.
@@ -1676,8 +1675,6 @@ class Simulation:
             Turns on Yarkovsky-Schach model
         radiation : bool, optional
             Turns on radiation pressure + PR drag model (IN DEVELOPMENT - IGNORED)
-        spin_precession : bool, optional
-            Enable orbit-averaged gravitational spin precession of massive orbiting bodies.
         yorp : bool, optional
             Enable tabulated secular YORP torques for the bodies listed in yorp_file.
         yorp_file : str or PathLike, optional
@@ -1698,6 +1695,13 @@ class Simulation:
             A dictionary containing the requested features.
         """
         verbose = kwargs.pop("verbose", self.verbose)
+
+        if "spin_precession" in kwargs:
+            warnings.warn(
+                "Use rotation to control gravitational spin precession. spin_precession is ignored.",
+                FutureWarning,
+                stacklevel=2,
+            )
 
         update_list = []
         if close_encounter_check is not None:
@@ -1812,11 +1816,7 @@ class Simulation:
                 self.param["YORP"] = yorp
                 update_list.append("yorp")
 
-            if spin_precession is not None:
-                self.param["SPIN_PRECESSION"] = spin_precession
-                update_list.append("spin_precession")
-
-            if self.param["YORP"] or self.param["SPIN_PRECESSION"]:
+            if self.param.get("YORP", False):
                 self.param["ROTATION"] = True
 
             if yarkovsky_model is not None:
@@ -1987,7 +1987,6 @@ class Simulation:
             "seed",
             "yorp",
             "yorp_file",
-            "spin_precession",
             "yarkovsky",
             "yarkovsky_model",
             "yarkovsky_rho_cp",
@@ -2931,7 +2930,7 @@ class Simulation:
             With ``True``, an orbiting body with a cataloged system uses the system
             barycenter and combined GM. If a secular satellite model is available,
             Swiftest initializes effective equatorial moments for use when
-            ``spin_precession=True``. With ``False``, use the individual body-center
+            ``rotation=True``. With ``False``, use the individual body-center
             state, GM, and physical figure. A body chosen as central during
             initialization uses its individual state, GM, and figure in either mode.
         gravity_model : {"j2j4", "shtools"}, default "j2j4"

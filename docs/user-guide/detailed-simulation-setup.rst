@@ -66,12 +66,12 @@ With ``include_moons=True`` (the default), an orbiting planet with a cataloged
 satellite system uses the system barycenter and combined GM. For example,
 ``"Earth"`` in a Sun-centered simulation uses the Earth–Moon barycenter
 (Horizons 3), and ``"Pluto"`` uses the Pluto system barycenter (Horizons 9).
-Turn on ``spin_precession=True`` to apply the :ref:`averaged satellite torques
+Turn on ``rotation=True`` to apply the :ref:`averaged satellite torques
 <averaged-satellite-torques>` where the catalog supports them.
 
 .. code-block:: python
 
-   sim = swiftest.Simulation(spin_precession=True)
+   sim = swiftest.Simulation(rotation=True)
    sim.add_solar_system_body(["Sun", "Earth", "Pluto"], include_moons=True)
 
 Use ``include_moons=False`` to load the individual body's center, GM, and

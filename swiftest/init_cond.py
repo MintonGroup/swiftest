@@ -88,7 +88,7 @@ def _is_sun_identifier(body_id: Any) -> bool:
 
 
 def get_solar_system_body_mass_rotation(
-    id: str | int | list,
+    id: str | int | list[str | int],
     jpl: HorizonsClass | None = None,
     ephemerides_start_date: str = constants.MINTON_BCL,
     verbose: bool = False,
@@ -100,18 +100,18 @@ def get_solar_system_body_mass_rotation(
 
     Set ``horizons_physical_fallback=True`` to parse Horizons text for uncataloged bodies.
     """
-    identifier = id[0] if isinstance(id, list) and id else id
-    entry = get_physical_properties("Sun" if _is_sun_identifier(identifier) else identifier)
+    identifier = (id[0] if id else None) if isinstance(id, list) else id
+    entry = get_physical_properties("Sun" if _is_sun_identifier(identifier) else identifier) if identifier is not None else None
     epoch = ephemerides_start_date or constants.MINTON_BCL
     if entry is not None and (entry.gm is not None or not horizons_physical_fallback):
         return {"Gmass": entry.gm, "mass": entry.mass, "radius": entry.mean_radius, "rot": entry.rotation_vector(epoch)}
-    if horizons_physical_fallback:
+    if horizons_physical_fallback and identifier is not None:
         return _read_horizons_physical(id, jpl, epoch, verbose, **kwargs)
     return {"Gmass": None, "mass": None, "radius": None, "rot": np.zeros(3)}
 
 
 def _read_horizons_physical(
-    id: str | list[str],
+    id: str | int | list[str | int],
     jpl: HorizonsClass | None = None,
     ephemerides_start_date: str = constants.MINTON_BCL,
     verbose: bool = True,
@@ -548,9 +548,10 @@ def get_solar_system_body(
     rh = np.zeros(3)
     vh = np.zeros(3)
     jpl = None
+    matched_ids = None
     if entry is None or entry.id != "10":
         jpl, matched_ids, matched_names = horizons_query(target, epoch, verbose=verbose, vectors_only=True, **kwargs)
-        if jpl is None:
+        if jpl is None or not matched_ids or not matched_names:
             return None
         entry = entry or lookup(matched_ids[0], id_type)
         if name is None:
@@ -570,7 +571,7 @@ def get_solar_system_body(
     if not _is_sun_identifier(central_target):
         central_kwargs = {key: value for key, value in kwargs.items() if key != "id_type"}
         central_jpl, central_ids, _ = horizons_query(central_target, epoch, verbose=verbose, vectors_only=True, **central_kwargs)
-        if central_jpl is None:
+        if central_jpl is None or not central_ids:
             return None
         vectors = _horizons_request(central_jpl.vectors)
         rh -= np.array([vectors[k][0] for k in ("x", "y", "z")], dtype=float) * swiftest.AU2M
@@ -581,7 +582,7 @@ def get_solar_system_body(
     gm = entry.gm if entry is not None else None
     radius = entry.mean_radius if entry is not None else None
     spin = entry.rotation_vector(epoch) if entry is not None else np.zeros(3)
-    if gm is None and horizons_physical_fallback and jpl is not None:
+    if gm is None and horizons_physical_fallback and jpl is not None and matched_ids is not None:
         headers = _read_horizons_physical(matched_ids, jpl, epoch, verbose, **kwargs)
         gm = headers["Gmass"]
         if radius is None:
@@ -610,7 +611,9 @@ def get_solar_system_body(
             clm = entry.spherical_harmonics(radius)
     ip = entry.principal_moments() if entry is not None else np.full(3, 0.4)
     if include_moons and entry is not None and entry.gm_is_system and entry.primary_id is not None:
-        ip = entry.spin_precession_moments(heliocentric_rh, heliocentric_vh, get_physical_properties("Sun").gm, spin)
+        sun = get_physical_properties("Sun")
+        if sun is not None:
+            ip = entry.spin_precession_moments(heliocentric_rh, heliocentric_vh, sun.gm, spin)
     return {
         "name": name,
         "ephemeris_id": entry.id if entry is not None else target,

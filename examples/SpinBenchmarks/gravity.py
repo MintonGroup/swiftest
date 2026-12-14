@@ -16,7 +16,6 @@ def simulate(field, dt, tracer, *, orbiting_spin=False):
             TU="y",
             MU="Msun",
             rotation=True,
-            spin_precession=orbiting_spin,
             general_relativity=False,
             tstop=0.2,
             dt=dt,

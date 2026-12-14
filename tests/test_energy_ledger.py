@@ -256,7 +256,7 @@ class TestEnergyLedger(unittest.TestCase):
         sim.run()
 
         cons = sim.conservation
-        self.assertEqual(sorted(set(sim.ledger.name.to_list())), ["yarkovsky"])
+        self.assertEqual(sorted(set(sim.ledger.name.to_list())), ["spin_precession", "yarkovsky"])
         yark = _ledger_entry(sim, "yarkovsky")
         np.testing.assert_array_equal(np.asarray(yark.frame_id), np.asarray(sim.frames.frame_id))
         self.assertNotIn("TE", sim.frames.fields)
@@ -279,7 +279,7 @@ class TestEnergyLedger(unittest.TestCase):
 
         # The xarray view exposes the ledger as one variable per entry and quantity
         ds = sim.to_xarray("data")
-        self.assertEqual(ledger_names(list(ds.data_vars)), ["yarkovsky"])
+        self.assertEqual(sorted(ledger_names(list(ds.data_vars))), ["spin_precession", "yarkovsky"])
         np.testing.assert_array_equal(ds["E_yarkovsky"].values, e_yark)
         np.testing.assert_array_equal(ds["L_yarkovsky"].values, L_yark)
 
@@ -332,13 +332,13 @@ class TestEnergyLedger(unittest.TestCase):
                 sim.run()
                 ds = sim.data
 
-                self.assertEqual(ledger_names(list(ds.data_vars)), ["discards"])
+                self.assertEqual(sorted(ledger_names(list(ds.data_vars))), ["discards", "spin_precession"])
                 Gm_removed = float(ds["Gmass"].sel(name=["escaper", "plunger"]).isel(time=0).sum())
                 self.assertAlmostEqual(float(ds["GM_discards"][-1]) / -Gm_removed, 1.0, delta=1e-14)
                 self.assertLess(np.abs(_bodies_mass_balance(ds)).max(), 1e-14)
 
                 E = np.asarray(ds["TE"]) - np.asarray(ds["E_discards"])
-                L = np.asarray(ds["L_orbit"]) + np.asarray(ds["L_rot"]) - np.asarray(ds["L_discards"])
+                L = np.asarray(ds["L_orbit"]) + np.asarray(ds["L_rot"]) - np.asarray(ds["L_discards"]) - np.asarray(ds["L_spin_precession"])
                 self.assertLess(np.abs((E - E[0]) / E[0]).max(), 1e-7)
                 self.assertLess(np.linalg.norm(L - L[0], axis=1).max() / np.linalg.norm(L[0]), 1e-6)
 

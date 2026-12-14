@@ -54,7 +54,7 @@ Initial Conditions and Effective Spin Precession
 ------------------------------------------------
 Use :meth:`~swiftest.Simulation.add_solar_system_body` at a fixed epoch.
 With ``include_moons=True``, Swiftest uses the system barycenter and combined
-GM for orbiting planets. With ``spin_precession=True``, it also applies
+GM for orbiting planets. With ``rotation=True``, it also applies
 averaged satellite torques, including Earth's lunar contribution calibrated
 to the modern precession rate in
 `Zeebe (2022), Table 1 <https://doi.org/10.3847/1538-3881/ac80f8>`_.
@@ -75,7 +75,7 @@ to the modern precession rate in
             DU="AU",
             TU="y",
             MU="Msun",
-            spin_precession=True,
+            rotation=True,
             general_relativity=True,
             compute_conservation_values=False,
             close_encounter_check=False,
@@ -209,7 +209,7 @@ published solution gives about 405 kyr.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 31.568 seconds)
+   **Total running time of the script:** (0 minutes 31.722 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.6-milankovitch_cycles.py:

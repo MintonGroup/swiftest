@@ -2400,7 +2400,6 @@ def write_arrow_init_cond(
         "lgr": lgr,
         "lrotation": lrot,
         "ltides": ltides,
-        "lspin_precession": bool(param.get("SPIN_PRECESSION", False)),
         "lyorp": bool(param.get("YORP", False)),
         "lyarkovsky": lyark,
         "yarkovsky_model": param.get("YARKOVSKY_MODEL", "VOKROUHLICKY"),

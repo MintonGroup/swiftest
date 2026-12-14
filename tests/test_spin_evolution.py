@@ -49,7 +49,7 @@ def _setup(simdir, integrator="rmvs", **kwargs):
 
 @pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba"])
 def test_secular_precession(tmp_path, integrator):
-    sim = _setup(tmp_path, integrator=integrator, spin_precession=True)
+    sim = _setup(tmp_path, integrator=integrator, rotation=True)
     sim.run()
     data = sim.to_xarray("data").sel(name="Test asteroid")
     spin = np.deg2rad(data.rot.values)
@@ -67,7 +67,7 @@ def test_secular_precession(tmp_path, integrator):
 
 def test_yorp_precession_and_restart(tmp_path):
     # Near 60 degrees the two neighboring Hermite polynomials share the tabulated value and slope.
-    sim = _setup(tmp_path, spin_precession=True)
+    sim = _setup(tmp_path, rotation=True)
     rows = [
         [0, AXIAL_RATE, 0],
         [30, AXIAL_RATE, TILT_RATE],
@@ -108,7 +108,7 @@ def test_yorp_precession_and_restart(tmp_path):
     np.testing.assert_allclose(np.sum(delta_L, axis=0) / (inertia * sim.TU2S), spin[-1] - spin[0], rtol=2e-7, atol=1e-16)
 
     restart = swiftest.Simulation(simdir=tmp_path, read_data=True, param_file=f"param.{200:020d}.in", verbose=False)
-    assert restart.param["YORP"] and restart.param["SPIN_PRECESSION"]
+    assert restart.param["YORP"] and restart.param["ROTATION"]
     assert restart.param["YORP_FILE"] == table.name
     restart.run()
     actual = restart.to_xarray("data").sel(name="Test asteroid").rot.values
@@ -119,7 +119,7 @@ def test_yorp_stall_with_yarkovsky(tmp_path):
     # A deliberately large negative axial rate crosses zero within the first spin update.
     table = tmp_path / "yorp.in"
     table.write_text('1\n"Test asteroid" 1 2\n0 -1e-8 0\n180 -1e-8 0\n')
-    sim = _setup(tmp_path, yorp=True, yorp_file=table.name, spin_precession=True)
+    sim = _setup(tmp_path, yorp=True, yorp_file=table.name, rotation=True)
     sim.modify_body(name="Test asteroid", albedo=0.1, emissivity=0.9, gamma=40 * sim.TU2S**2.5 / sim.MU2KG)
     sim.set_feature(yarkovsky=True)
     sim.run()
@@ -127,3 +127,12 @@ def test_yorp_stall_with_yarkovsky(tmp_path):
     np.testing.assert_array_equal(data.rot.values[1:], 0.0)
     assert np.isfinite(data.rh.values).all()
     assert np.isfinite(data.vh.values).all()
+
+
+def test_rotation_disabled_skips_spin_precession(tmp_path):
+    sim = _setup(tmp_path, rotation=False, collision_model="MERGE", compute_conservation_values=True)
+    assert not sim.param["ROTATION"]
+    sim.run()
+    assert "rot" not in sim.to_xarray("data")
+    if sim.ledger is not None:
+        assert "spin_precession" not in sim.ledger.name.to_list()
