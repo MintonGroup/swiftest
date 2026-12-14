@@ -2910,33 +2910,30 @@ class Simulation:
         **kwargs: Any,
     ) -> None:
         """
-        Adds a solar system body to an existing simulation Dataset from the JPL Horizons ephemeris service.
-
-        The JPL Horizons service will be searched for a body matching the string passed by `name`, or alternatively `ephemeris_id` if passed. Bodies will be named in the Swiftest initial conditions Dataset using `name`. Use `ephemeris_id` to have finer control over which body is searched in Horizons while using a custom name.
-
-        If `name` is not passed, then the target name property is used as the name. You must pass either `name` and/or `ephemeris_id`.
-
-        The central body uses its body center and individual physical properties.
+        Add Solar System bodies using JPL Horizons states and cataloged physical properties.
 
         Parameters
         ----------
-        name : str, optional | List[str]
-            Add solar system body by name. This will be the name used in the Swiftest initial conditions Dataset unless not supplied
-        ephemeris_id : str, int, or array-like, optional
-            In that case, the id is passed to the ephemeris service and the name is used.
+        name : str or sequence of str, optional
+            Body names and labels for the initial conditions. Supply ``name``,
+            ``ephemeris_id``, or both.
+        ephemeris_id : str, int, or sequence of str or int, optional
+            Horizons target identifiers. Supply one per name when passing both.
+            With ``name`` omitted, Swiftest uses the resolved target's name.
+            For a cataloged planet and its system barycenter, ``include_moons``
+            selects the state and GM even when a numeric ID is supplied.
         date : str, optional
-            ISO-formatted date sto use when obtaining the ephemerides in the format YYYY-MM-DD. Defaults to value
-            set by `ephemeris_date`.
+            Horizons epoch in YYYY-MM-DD format. Defaults to ``ephemeris_date``.
         align_to_central_body_rotation : bool, default False
-            If True, the cartesian coordinates will be aligned to the rotation pole of the central body. Otherwise, the This is only valid for when
+            Align the Cartesian coordinates to the central body's spin pole when
             rotation is enabled.
-        verbose : bool, default True
-            If True, then warnings will be printed if the name is already in use in the Dataset.
         include_moons : bool, default True
-            Use the system barycenter and total GM for an orbiting body that has
-            a cataloged satellite system. Its spin precession uses averaged
-            satellite torques when spin_precession is enabled. False uses the
-            body center, individual GM, and the primary's physical shape.
+            With ``True``, an orbiting body with a cataloged system uses the system
+            barycenter and combined GM. If a secular satellite model is available,
+            Swiftest initializes effective equatorial moments for use when
+            ``spin_precession=True``. With ``False``, use the individual body-center
+            state, GM, and physical figure. A body chosen as central during
+            initialization uses its individual state, GM, and figure in either mode.
         gravity_model : {"j2j4", "shtools"}, default "j2j4"
             Store catalog zonals as J2 R² and J4 R⁴ or as equivalent normalized spherical harmonics.
         horizons_physical_fallback : bool, default False
@@ -2947,7 +2944,20 @@ class Simulation:
         Returns
         -------
         None
-            initial conditions data stored as a SwiftestDataset in the init_cond instance variable
+            Updates the simulation's initial conditions.
+
+        Raises
+        ------
+        ValueError
+            If a cataloged system overlaps an explicitly added primary or moon,
+            or if body-center initialization requires an individual GM and
+            ephemeris that the catalog does not provide.
+
+        Notes
+        -----
+        The averaged torques represent the modern satellite configuration.
+        For an explicit Earth–Moon model, add both bodies with
+        ``include_moons=False``. See :ref:`averaged-satellite-torques`.
         """
         from .constants import CB_TYPE_NAME
 

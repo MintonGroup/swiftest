@@ -59,17 +59,40 @@ We can add other small bodies too:
    # Add in some Centaurs
    sim.add_solar_system_body(name=["Chiron", "Chariklo"], horizons_physical_fallback=True)
 
-.. note::
-   With ``include_moons=True`` (the default), orbiting bodies with a cataloged
-   system barycenter use that state and the total system GM. When spin
-   precession is enabled, their effective equatorial moments include averaged
-   satellite torques. Use ``include_moons=False`` to initialize a physical body
-   and its own GM and figure. The central body always uses its physical center.
+Satellite systems
+-----------------
+
+With ``include_moons=True`` (the default), an orbiting planet with a cataloged
+satellite system uses the system barycenter and combined GM. For example,
+``"Earth"`` in a Sun-centered simulation uses the Earth–Moon barycenter
+(Horizons 3), and ``"Pluto"`` uses the Pluto system barycenter (Horizons 9).
+Turn on ``spin_precession=True`` to apply the :ref:`averaged satellite torques
+<averaged-satellite-torques>` where the catalog supports them.
 
 .. code-block:: python
 
-   sim.add_solar_system_body(name="Sun")
-   sim.add_solar_system_body(name="Sun", ephemeris_id="0")
+   sim = swiftest.Simulation(spin_precession=True)
+   sim.add_solar_system_body(["Sun", "Earth", "Pluto"], include_moons=True)
+
+Use ``include_moons=False`` to load the individual body's center, GM, and
+physical figure. The option applies to the whole call. It also selects the
+representation when you pass an explicit ``ephemeris_id`` for a cataloged
+planet or its barycenter. For example, use ID 399 with ``include_moons=False``
+to load Earth alone.
+
+When adding a moon explicitly, load its primary with ``include_moons=False``
+so that each body contributes its own mass.
+
+.. code-block:: python
+
+   sim = swiftest.Simulation()
+   sim.add_solar_system_body(["Sun", "Earth", "Moon"], include_moons=False)
+
+The body selected as central at initialization always uses its individual
+state, GM, and figure. For example, Mars uses its body center when it is the
+central body in a Mars–Phobos simulation. A small-body binary with only a
+published system ephemeris and GM can be initialized as an orbiting system.
+Body-center mode requires an individual ephemeris and GM.
 
 The catalog includes the Sun, planets, selected satellites and small bodies. The available properties vary by body.
 Use :func:`~swiftest.get_physical_properties` to inspect the physical body, its SI values, and its references offline.

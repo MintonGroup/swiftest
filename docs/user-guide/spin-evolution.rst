@@ -156,6 +156,8 @@ and the scripts in ``examples/SpinBenchmarks`` for verification against
 reference torque coefficients and with time-dependent SHTOOLS orbits.
 
 
+.. _averaged-satellite-torques:
+
 Averaged satellite torques
 --------------------------
 
@@ -164,12 +166,14 @@ barycenter and GM wherever they are available in the catalog. The averaged
 model covers Earth, Mars, the four giant planets, and Pluto. For small-body
 binaries with only a system ephemeris and GM available, the catalog provides
 those values in the default mode. The body-center mode requires a separate
-ephemeris and GM for the primary. The spin
-precession calculation uses effective equatorial moments with the solar torque
-on the unresolved moon orbits and their orbital angular momentum included.
-The spin polar moment and the primary's gravitational zonals retain their
-physical values. The central body's initialization uses its own mass, figure,
-and body-center state.
+ephemeris and GM for the primary.
+
+Set ``spin_precession=True`` to evolve the spin with these torques. The
+integrator uses effective equatorial moments to represent the solar torque on
+the unresolved moon orbits and their orbital angular momentum. The polar
+moment represents the primary's spin inertia, and the gravitational zonals
+describe the primary's figure. The central body initializes with its own mass,
+figure, and body-center state.
 
 Earth uses a constant effective ellipticity calibrated to the J2000 lunisolar
 precession rate in `Zeebe and Lantink (2024)

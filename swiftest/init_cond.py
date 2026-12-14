@@ -439,29 +439,35 @@ def get_solar_system_body(
     **kwargs: Any,
 ) -> dict | None:
     """
-    Initializes a Swiftest dataset containing the major planets of the Solar System at a particular data from JPL/Horizons.
+    Return one Solar System body's initial state and physical properties.
 
     Parameters
     ----------
-    name  : string
-        Name of the body in the simulation. Planet names resolve to system barycenters.
-        Use a numeric Horizons ID for an individual planet.
-    ephemeris_id : string (optional)
-        If passed, this is passed to Horizons instead of `name`. This can be used to find a more precise body than given by `name`.
+    name : str
+        Name used for the returned body. Also identifies the target when
+        ``ephemeris_id`` is omitted.
+    ephemeris_id : str or int, optional
+        Horizons target identifier. An explicit target is passed through when
+        ``include_moons=None``. The boolean modes resolve cataloged primary
+        and system IDs to the representation selected by ``include_moons``.
     ephemerides_start_date : string
         Date to use when obtaining the ephemerides in the format YYYY-MM-DD. Default is constants.MINTON_BCL
     central_body_name : string
-        Name of the central body to use when calculating the relative position and velocity vectors. Default is "Sun"
+        Origin for the relative position and velocity. The boolean modes use the
+        physical center of this origin. Defaults to the Sun.
     verbose : bool
         Indicates whether to print messages about the query or not. Default is True
     gravity_model : {"j2j4", "shtools"}, default "j2j4"
         Representation for the catalog's zonal gravity coefficients.
     horizons_physical_fallback : bool, default False
         Allow physical properties to be read from Horizons text when the catalog lacks GM.
-    include_moons : bool or None, optional
-        Select a known system barycenter and averaged satellite torques when True,
-        or the individual body when False. None preserves the low-level lookup
-        behavior, including explicit Horizons targets.
+    include_moons : bool or None, default None
+        ``True`` selects a cataloged system barycenter, combined GM, and
+        effective spin-precession moments where available. ``False`` selects
+        the physical center, individual GM, and physical figure. ``None``
+        preserves the low-level lookup behavior. A bare planet name selects
+        the system barycenter and combined GM with the primary's figure, and
+        an explicit ``ephemeris_id`` selects that target.
     **kwargs: Any
         Additional keyword arguments to pass to the query method (see https://astroquery.readthedocs.io/en/latest/jplhorizons/jplhorizons.html)
 
@@ -469,8 +475,10 @@ def get_solar_system_body(
     -------
     A dictionary containing the following elements
 
-    name : string
-        Name of the body
+    name : str
+        Label of the body.
+    ephemeris_id : str or int
+        Resolved ephemeris target.
     rh : (3,) array of np.float64
         Position vector array relative to the central body in m.
     vh : (3,) array of np.float64
@@ -484,7 +492,9 @@ def get_solar_system_body(
     rhill : np.float64
         The Hill's radius values if these are massive bodies in m
     Ip : (3,) array of np.float64
-        Principal axes moments of inertia vectors if these are massive bodies.
+        Moments of inertia in units of body mass times squared mean radius.
+        With ``include_moons=True``, the equatorial moments can encode the
+        averaged precession torque. The polar moment represents the primary's spin.
     rot : (3,) array of np.float
         Rotation rate vectors if these are massive bodies in deg/s
     j2rp2 : np.float64
@@ -494,8 +504,9 @@ def get_solar_system_body(
 
     Notes
     -----
-    Earth and Pluto use their system barycenters and combined system masses by default. Pass
-    ``ephemeris_id="399"`` for Earth alone or ``ephemeris_id="999"`` for Pluto alone.
+    This helper resolves one target at a time. :meth:`~swiftest.Simulation.add_solar_system_body`
+    chooses a central body from the simulation and initializes it at its
+    physical center even when ``include_moons=True``.
     """
     if gravity_model not in {"j2j4", "shtools"}:
         raise ValueError("gravity_model must be 'j2j4' or 'shtools'")
