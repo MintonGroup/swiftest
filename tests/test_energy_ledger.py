@@ -55,7 +55,7 @@ def _potential_energy(GMcb: float, G: float, rh: np.ndarray, Gm: np.ndarray, GMt
     return pe
 
 
-def _add_veritas(sim: swiftest.Simulation, e: float = 0.1) -> None:
+def _add_veritas(sim: swiftest.Simulation, e: float = 0.1, gamma_si: float = 4000.0) -> None:
     """A 100 m asteroid on a Veritas-like orbit, with Yarkovsky parameters from Ferich et al. (2022)."""
     density, radius = 1300.0, 100.0  # kg/m^3, m
     mass = 4.0 / 3.0 * np.pi * density * radius**3
@@ -73,7 +73,7 @@ def _add_veritas(sim: swiftest.Simulation, e: float = 0.1) -> None:
         capm=0.0,
         albedo=0.07,
         emissivity=0.9,
-        gamma=4000.0 * (sim.TU2S**2.5) / sim.MU2KG,
+        gamma=gamma_si * (sim.TU2S**2.5) / sim.MU2KG,
         rot_k=0.25,
     )
 
@@ -247,6 +247,7 @@ class TestEnergyLedger(unittest.TestCase):
             istep_out=2000,
             dump_cadence=0,
             yarkovsky=True,
+            yarkovsky_model="VERAS",
             general_relativity=False,
             verbose=False,
         )
@@ -255,7 +256,7 @@ class TestEnergyLedger(unittest.TestCase):
         sim.run()
 
         cons = sim.conservation
-        self.assertEqual(sorted(set(sim.ledger.name.to_list())), ["yarkovsky"])
+        self.assertEqual(sorted(set(sim.ledger.name.to_list())), ["spin_precession", "yarkovsky"])
         yark = _ledger_entry(sim, "yarkovsky")
         np.testing.assert_array_equal(np.asarray(yark.frame_id), np.asarray(sim.frames.frame_id))
         self.assertNotIn("TE", sim.frames.fields)
@@ -278,7 +279,7 @@ class TestEnergyLedger(unittest.TestCase):
 
         # The xarray view exposes the ledger as one variable per entry and quantity
         ds = sim.to_xarray("data")
-        self.assertEqual(ledger_names(list(ds.data_vars)), ["yarkovsky"])
+        self.assertEqual(sorted(ledger_names(list(ds.data_vars))), ["spin_precession", "yarkovsky"])
         np.testing.assert_array_equal(ds["E_yarkovsky"].values, e_yark)
         np.testing.assert_array_equal(ds["L_yarkovsky"].values, L_yark)
 
@@ -294,6 +295,7 @@ class TestEnergyLedger(unittest.TestCase):
             "istep_out": 100,
             "dump_cadence": 1,
             "yarkovsky": True,
+            "yarkovsky_rho_cp": 850000.0,
             "general_relativity": False,
             "verbose": False,
         }
@@ -308,6 +310,8 @@ class TestEnergyLedger(unittest.TestCase):
         sim_restart = swiftest.Simulation(
             simdir=self.simdir, read_data=True, param_file=f"param.{restart_iout:020d}.in", verbose=False
         )
+        self.assertEqual(sim_restart.param["YARKOVSKY_MODEL"], "VOKROUHLICKY")
+        self.assertEqual(sim_restart.param["YARKOVSKY_RHO_CP"], 850000.0)
         sim_restart.run()
         e_restart = np.asarray(_ledger_entry(sim_restart, "yarkovsky").E)
         np.testing.assert_array_equal(e_restart, e_full)
@@ -328,13 +332,13 @@ class TestEnergyLedger(unittest.TestCase):
                 sim.run()
                 ds = sim.data
 
-                self.assertEqual(ledger_names(list(ds.data_vars)), ["discards"])
+                self.assertEqual(sorted(ledger_names(list(ds.data_vars))), ["discards", "spin_precession"])
                 Gm_removed = float(ds["Gmass"].sel(name=["escaper", "plunger"]).isel(time=0).sum())
                 self.assertAlmostEqual(float(ds["GM_discards"][-1]) / -Gm_removed, 1.0, delta=1e-14)
                 self.assertLess(np.abs(_bodies_mass_balance(ds)).max(), 1e-14)
 
                 E = np.asarray(ds["TE"]) - np.asarray(ds["E_discards"])
-                L = np.asarray(ds["L_orbit"]) + np.asarray(ds["L_rot"]) - np.asarray(ds["L_discards"])
+                L = np.asarray(ds["L_orbit"]) + np.asarray(ds["L_rot"]) - np.asarray(ds["L_discards"]) - np.asarray(ds["L_spin_precession"])
                 self.assertLess(np.abs((E - E[0]) / E[0]).max(), 1e-7)
                 self.assertLess(np.linalg.norm(L - L[0], axis=1).max() / np.linalg.norm(L[0]), 1e-6)
 

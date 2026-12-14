@@ -82,9 +82,19 @@ module swiftest
    end type swiftest_storage
 
 
-   ! The following extended types or their children should be used, where possible, as the base of any types defined in additional 
-   ! modules, such as new integrators. 
+   type :: swiftest_yorp_table
+      character(STRMAX) :: name             !! Body name in the initial conditions
+      real(DP) :: efficiency                !! Multiplier for the tabulated rates
+      real(DP), allocatable :: tilt(:)      !! Obliquity nodes in radians
+      real(DP), allocatable :: rate(:,:)    !! Axial and obliquity torque divided by polar inertia in SI
+      real(DP), allocatable :: slope(:,:)   !! Derivative of rate with respect to obliquity
+   end type swiftest_yorp_table
+
+   ! The following extended types or their children should be used, where possible, as the base of any types defined in additional
+   ! modules, such as new integrators.
    type, extends(base_parameters) :: swiftest_parameters
+      character(STRMAX) :: yorp_file = ""
+      type(swiftest_yorp_table), allocatable :: yorp_tables(:)
    contains
       procedure :: dump        => swiftest_io_dump_param
       procedure :: reader      => swiftest_io_param_reader
@@ -1735,6 +1745,16 @@ module swiftest
    end interface
 
    interface 
+      module subroutine swiftest_spin_read_yorp(param)
+         type(swiftest_parameters), intent(inout) :: param
+      end subroutine swiftest_spin_read_yorp
+
+      module subroutine swiftest_spin_step_system(self, param, dt)
+         class(swiftest_nbody_system), intent(inout) :: self
+         type(swiftest_parameters), intent(in) :: param
+         real(DP), intent(in) :: dt
+      end subroutine swiftest_spin_step_system
+
       module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
         !! author: Kaustub P. Anand and David A. Minton
         !! Calculate the Yarkovsky effect on one body 
@@ -1756,7 +1776,9 @@ module swiftest
 
       end subroutine swiftest_yarkovsky_getacch_pl_one
 
-      module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys)
+      module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, &
+                                                          gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, &
+                                                          yark_radius_threshold_sys, model, rho_cp)
         !! author: Kaustub P. Anand and David A. Minton
         !! Loop over all bodies to calculate the Yarkovsky effect. 
         !!
@@ -1767,6 +1789,8 @@ module swiftest
         logical, dimension(:), intent(in)          :: lmask
             !! logical mask for active bodies in the system
         real(DP), intent(in)                            :: L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys
+        character(*), intent(in)                       :: model
+        real(DP), intent(in)                            :: rho_cp
             !! constants and parameters needed for Yarkovsky calculations
         real(DP), dimension(:), intent(in)              :: emissivity, gamma, albedo, rot_k
             !! particle characteristics for Yarkovsky calculations

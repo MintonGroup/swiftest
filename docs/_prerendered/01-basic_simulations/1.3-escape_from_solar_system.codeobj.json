@@ -786,6 +786,107 @@
    "name": "str"
   }
  ],
+ "cons": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Array"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array"
+  }
+ ],
+ "cons.L_escape": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends.awkward",
+   "module_short": "vector.backends.awkward",
+   "name": "VectorArray3D"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends",
+   "module_short": "vector.backends",
+   "name": "VectorArray3D"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorArray3D"
+  }
+ ],
+ "cons.L_orbit": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends.awkward",
+   "module_short": "vector.backends.awkward",
+   "name": "VectorArray3D"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends",
+   "module_short": "vector.backends",
+   "name": "VectorArray3D"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorArray3D"
+  }
+ ],
+ "cons.L_rot": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends.awkward",
+   "module_short": "vector.backends.awkward",
+   "name": "VectorArray3D"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector.backends",
+   "module_short": "vector.backends",
+   "name": "VectorArray3D"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "vector",
+   "module_short": "vector",
+   "name": "VectorArray3D"
+  }
+ ],
+ "cons.TE": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward.highlevel",
+   "module_short": "awkward",
+   "name": "Array"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "awkward",
+   "module_short": "awkward",
+   "name": "Array"
+  }
+ ],
  "density": [
   {
    "is_class": false,
@@ -852,91 +953,6 @@
    "module": "swiftest._ensure_behaviors_registered.<locals>",
    "module_short": "swiftest._ensure_behaviors_registered.<locals>",
    "name": "SwiftestFrameArray"
-  }
- ],
- "frames.L_escape": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "vector.backends.awkward",
-   "module_short": "vector.backends.awkward",
-   "name": "VectorArray3D"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "vector.backends",
-   "module_short": "vector.backends",
-   "name": "VectorArray3D"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "vector",
-   "module_short": "vector",
-   "name": "VectorArray3D"
-  }
- ],
- "frames.L_orbit": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "vector.backends.awkward",
-   "module_short": "vector.backends.awkward",
-   "name": "VectorArray3D"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "vector.backends",
-   "module_short": "vector.backends",
-   "name": "VectorArray3D"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "vector",
-   "module_short": "vector",
-   "name": "VectorArray3D"
-  }
- ],
- "frames.L_rot": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "vector.backends.awkward",
-   "module_short": "vector.backends.awkward",
-   "name": "VectorArray3D"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "vector.backends",
-   "module_short": "vector.backends",
-   "name": "VectorArray3D"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "vector",
-   "module_short": "vector",
-   "name": "VectorArray3D"
-  }
- ],
- "frames.TE": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "awkward.highlevel",
-   "module_short": "awkward",
-   "name": "Array"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "awkward",
-   "module_short": "awkward",
-   "name": "Array"
   }
  ],
  "frames.time": [
@@ -1317,6 +1333,22 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "Simulation.bodies"
+  }
+ ],
+ "sim.conservation": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.conservation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.conservation"
   }
  ],
  "sim.frames": [

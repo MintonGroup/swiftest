@@ -787,22 +787,6 @@
    "name": "SwiftestFrameArray"
   }
  ],
- "frames.TE": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "awkward.highlevel",
-   "module_short": "awkward",
-   "name": "Array"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "awkward",
-   "module_short": "awkward",
-   "name": "Array"
-  }
- ],
  "frames.time": [
   {
    "is_class": false,
@@ -1182,6 +1166,22 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "Simulation.bodies"
+  }
+ ],
+ "sim.conservation.TE": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.conservation"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.conservation"
   }
  ],
  "sim.frames": [
