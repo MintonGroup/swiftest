@@ -59,16 +59,15 @@ with (
     earth = initial.sel(name="Earth")
     sun_gm = initial.Gmass.sel(name="Sun").item()
     mu = sun_gm + earth.Gmass.item()
-    spin0 = np.deg2rad(earth.rot.values)
-    spin_speed = np.linalg.norm(spin0)
+    spin_elements = earth.spin_elements()
+    spin_speed = 2 * np.pi / spin_elements.rotation_period.item()
+    tilt = np.deg2rad(spin_elements.obliquity.item())
     precession_rate = np.radians(50.384815 / 3600)
     r0, v0 = earth.rh.values, earth.vh.values
     h0 = np.cross(r0, v0)
     a = 1 / (2 / np.linalg.norm(r0) - np.dot(v0, v0) / mu)
     semiminor_axis = np.linalg.norm(h0) / np.sqrt(mu / a)
-    normal0 = h0 / np.linalg.norm(h0)
-    pole0 = spin0 / spin_speed
-    effective_h = 2 * spin_speed * semiminor_axis**3 * precession_rate / (3 * sun_gm * np.dot(pole0, normal0))
+    effective_h = 2 * spin_speed * semiminor_axis**3 * precession_rate / (3 * sun_gm * np.cos(tilt))
 
     # Only Earth's spin is part of this benchmark. Use equal principal moments for
     # the other planets so the secular torque acts only on Earth.
@@ -80,6 +79,7 @@ with (
     sim.run(tstop=1_200_000.0, dt=0.08, tstep_out=200.0, dump_cadence=0)
     frame = sim.to_xarray("data").sel(name="Earth")
     time = frame.time.values / 1000
+    obliquity = frame.spin_elements().obliquity.values
     r, v, spin = frame.rh.values, frame.vh.values, frame.rot.values
 
 # %%
@@ -93,7 +93,6 @@ with (
 h = np.cross(r, v)
 normal = h / np.linalg.norm(h, axis=1, keepdims=True)
 pole = spin / np.linalg.norm(spin, axis=1, keepdims=True)
-obliquity = np.degrees(np.arctan2(np.linalg.norm(np.cross(normal, pole), axis=1), np.sum(normal * pole, axis=1)))
 ecc_vector = np.cross(v, h) / mu - r / np.linalg.norm(r, axis=1, keepdims=True)
 eccentricity = np.linalg.norm(ecc_vector, axis=1)
 summer = np.cross(normal, np.cross(normal, pole))

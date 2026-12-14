@@ -8,6 +8,50 @@ to off. They use the same ``rot`` field as :doc:`Yarkovsky <Yarkovsky-effect>`.
 The spin update brackets each outer orbital step. The orbital integrator
 supplies the heliocentric position and velocity at each endpoint.
 
+Spin elements in Python
+=======================
+
+For an orbiting massive body, specify its spin axis and period through
+``add_body`` or ``modify_body``. Swiftest uses the body's osculating
+orbit for the reference plane. These inputs enable rotation and store
+the equivalent angular velocity vector in ``rot``.
+
+* **Obliquity** :math:`\epsilon` is the angle between the spin axis and the
+  orbit normal, from 0° to 180°. An angle above 90° describes retrograde spin.
+* **Precession angle** is the azimuth of the spin pole in the orbital plane.
+  Swiftest measures it from the ascending node of that plane on the simulation
+  xy plane, positive in the direction of orbital motion. For a coplanar orbit
+  the simulation's positive x axis is the reference. Output is wrapped to
+  the interval [0°, 360°).
+* **Rotation period** is positive and expressed in simulation time units.
+  ``rotphase`` is the central body's rotational phase about its own spin axis.
+
+.. code-block:: python
+
+    # For a simulation with TU="d", a period of 0.25 means six hours.
+    sim.add_body(
+        name="Asteroid", a=2.5, e=0.02, inc=10, capom=30, omega=0, capm=0,
+        mass=1e-15, radius=1e-8,
+        obliquity=60, precession_angle=25, rotation_period=0.25,
+    )
+    sim.modify_body(name="Asteroid", obliquity=75)
+
+When adding a body, omitted angles default to zero. When editing a body,
+omitted spin elements keep their current values relative to the updated
+orbital plane. Supply a period when initializing a body without spin.
+
+Use either output view to get the elements after running the simulation.
+
+.. code-block:: python
+
+    traj = sim.trajectory("Asteroid", compute_spin_elements=True)
+    elements = sim.to_xarray("data").spin_elements()
+
+The dense method also works on ``sim.init_cond``. Obliquity and precession
+angle are undefined for the central body, a radial orbit, or a body without
+spin. Precession angle is also undefined at 0° and 180° obliquity. Swiftest
+returns NaN for undefined values.
+
 Gravitational precession
 ========================
 

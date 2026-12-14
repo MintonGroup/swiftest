@@ -30,6 +30,7 @@ import xarray as xr
 from . import core
 from .constants import CB_TYPE_NAME, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
 from .data import SwiftestDataset
+from .tool import _SPIN_ELEMENT_NAMES, _angular_momentum_direction, _spin_elements
 
 #: Oldest pyarrow that Swiftest's Arrow stack works with. Awkward >= 2.10 needs pyarrow >= 17 for its Arrow
 #: conversions but does not declare it (pyarrow is optional for Awkward): with an older pyarrow it silently disables
@@ -229,6 +230,21 @@ def _vector3d_to_numpy(vec: Any) -> np.ndarray:
         out[:, 2] = np.asarray(vec["z"], dtype=np.float64)
         return out
     return np.ascontiguousarray(ak.to_numpy(vec), dtype=np.float64)
+
+
+def _with_spin_elements(traj: Any) -> Any:
+    """Attach orbital-frame spin elements to a flat trajectory."""
+    missing = np.full((len(traj), 3), np.nan)
+    if "rh" in traj.fields and "vh" in traj.fields:
+        h = np.cross(_vector3d_to_numpy(traj["rh"]), _vector3d_to_numpy(traj["vh"]))
+    elif "inc" in traj.fields and "capom" in traj.fields:
+        h = _angular_momentum_direction(ak.to_numpy(traj["inc"]), ak.to_numpy(traj["capom"]))
+    else:
+        h = missing
+    spin = _vector3d_to_numpy(traj["rot"]) if "rot" in traj.fields else missing
+    for name, value in zip(_SPIN_ELEMENT_NAMES, _spin_elements(h, spin), strict=True):
+        traj = ak.with_field(traj, value, name)
+    return traj
 
 
 def _compute_xv2el_flat(mu: np.ndarray, rh: np.ndarray, vh: np.ndarray) -> Any:
@@ -1324,6 +1340,7 @@ class SwiftestArrowStore:
         *,
         include_encounters: bool = False,
         compute_elements: bool = False,
+        compute_spin_elements: bool = False,
     ) -> Any:
         """
         Extract the full time-ordered trajectory of a single body (by integer ``id`` or ``name``)
@@ -1337,6 +1354,10 @@ class SwiftestArrowStore:
             If True, merge and time-sort high-cadence substep states from ``encounter_frames.arrows``.
         compute_elements : bool, default False
             If True, attach osculating orbital elements (``a, e, inc, ...``) computed via ``core.xv2el``.
+
+        compute_spin_elements : bool, default False
+            Include obliquity and precession angle in degrees and rotation period
+            in simulation time units. Undefined values are NaN.
 
         Returns
         -------
@@ -1370,7 +1391,8 @@ class SwiftestArrowStore:
             if "cb_Ip" in frames_tbl.schema.names:
                 contents.append(_arrow_col_to_layout(frames_tbl["cb_Ip"], as_vector3d=True))
                 fields.append("Ip")
-            return ak.Array(ak.contents.RecordArray(contents, fields, length=frames_tbl.num_rows))
+            traj = ak.Array(ak.contents.RecordArray(contents, fields, length=frames_tbl.num_rows))
+            return _with_spin_elements(traj) if compute_spin_elements else traj
 
         # Check massive bodies first, then test particles (including Coarray shards)
         pl_tbl = self._read_stream_table("pl_states.arrows")
@@ -1438,7 +1460,8 @@ class SwiftestArrowStore:
                 length=0,
                 parameters={"__record__": "SwiftestBodyState", **cb_param},
             )
-            return ak.Array(empty_rec)
+            traj = ak.Array(empty_rec)
+            return _with_spin_elements(traj) if compute_spin_elements else traj
 
         sources = np.full(len(times), "frame", dtype=object)
 
@@ -1500,7 +1523,7 @@ class SwiftestArrowStore:
                 traj = ak.with_field(traj, el[el_field], el_field)
             traj = ak.with_parameter(traj, "__record__", "SwiftestBodyState")
 
-        return traj
+        return _with_spin_elements(traj) if compute_spin_elements else traj
 
     def follow_lineage(
         self,

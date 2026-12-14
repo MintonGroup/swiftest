@@ -27,13 +27,14 @@ Swiftest's spin against an analytic solution on a circular orbit. The
 table has a constant axial rate and a flat tilt-torque segment. The
 flat segment gives an exact solution while the spin remains within it.
 
-.. GENERATED FROM PYTHON SOURCE LINES 11-19
+.. GENERATED FROM PYTHON SOURCE LINES 11-20
 
 .. code-block:: Python
 
 
     import tempfile
 
+    import awkward as ak
     import matplotlib.pyplot as plt
     import numpy as np
 
@@ -46,7 +47,7 @@ flat segment gives an exact solution while the spin remains within it.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-28
+.. GENERATED FROM PYTHON SOURCE LINES 21-29
 
 Configure the Torque Table
 --------------------------
@@ -57,15 +58,17 @@ rates to the orbit and body and applies the supplied efficiency. The
 rates here illustrate the calculation. A physical prediction needs rates
 for the asteroid's shape and thermal properties.
 
-.. GENERATED FROM PYTHON SOURCE LINES 28-83
+.. GENERATED FROM PYTHON SOURCE LINES 29-83
 
 .. code-block:: Python
 
 
     radius_m = 100.0
     density = 2500.0
-    initial_tilt = np.radians(60)
-    initial_speed = 2 * np.pi / (6 * 3600)
+    initial_obliquity = 60.0
+    initial_period = 6 * 3600
+    initial_tilt = np.deg2rad(initial_obliquity)
+    initial_speed = 2 * np.pi / initial_period
     efficiency = 0.33
     axial_rate = 7e-20
     tilt_rate = -1e-18
@@ -100,21 +103,18 @@ for the asteroid's shape and thermal properties.
             mass=(4 * np.pi / 3) * density * radius_m**3 / sim.MU2KG,
             radius=radius_m / sim.DU2M,
             Ip=[0.4] * 3,
-            rot=np.degrees(initial_speed * sim.TU2S) * np.array([np.sin(initial_tilt), 0, np.cos(initial_tilt)]),
+            obliquity=initial_obliquity,
+            precession_angle=0.0,
+            rotation_period=initial_period / sim.TU2S,
         )
         sim.run(tstop=1000.0, dt=0.1, tstep_out=5.0, dump_cadence=0)
-        frame = sim.to_xarray("data").sel(name="Asteroid")
-        years = frame.time.values
+        trajectory = sim.trajectory("Asteroid", compute_spin_elements=True)
+        years = ak.to_numpy(trajectory.time)
         seconds = years * float(sim.TU2S)
-        rotation = np.deg2rad(frame.rot.values) / float(sim.TU2S)
-        normal = np.cross(frame.rh.values, frame.vh.values)
-        normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+        period = ak.to_numpy(trajectory.rotation_period) * float(sim.TU2S)
+        tilt = np.deg2rad(ak.to_numpy(trajectory.obliquity))
 
-    speed = np.linalg.norm(rotation, axis=1)
-    tilt = np.arctan2(
-        np.linalg.norm(np.cross(normal, rotation), axis=1),
-        np.sum(normal * rotation, axis=1),
-    )
+    speed = 2 * np.pi / period
 
 
 
@@ -152,7 +152,7 @@ tilt derivative is :math:`g/\omega`. Integrating gives
 
     fig, (a, b) = plt.subplots(1, 2, figsize=(9.4, 4), layout="constrained")
     for ax, predicted, exact, ylabel in (
-        (a, 2 * np.pi / speed - 21600, 2 * np.pi / expected_speed - 21600, "Rotation-period change (s)"),
+        (a, period - initial_period, 2 * np.pi / expected_speed - initial_period, "Rotation-period change (s)"),
         (b, np.degrees(tilt), np.degrees(expected_tilt), "Obliquity (degrees)"),
     ):
         ax.plot(years, exact, color="0.25", label="Analytic")
@@ -182,7 +182,7 @@ tilt derivative is :math:`g/\omega`. Integrating gives
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.257 seconds)
+   **Total running time of the script:** (0 minutes 0.259 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.5-yorp_spin_evolution.py:

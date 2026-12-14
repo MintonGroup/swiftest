@@ -3471,6 +3471,10 @@ class Simulation:
         gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
         k2: float | list[float] | npt.NDArray[np.float_] | None = None,
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
+        *,
+        obliquity: npt.ArrayLike | None = None,
+        precession_angle: npt.ArrayLike | None = None,
+        rotation_period: npt.ArrayLike | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -3512,6 +3516,15 @@ class Simulation:
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
             Rotation rate vectors if these are massive bodies with rotation enabled.
+        obliquity : float or array-like of float, optional
+            Angle between the spin axis and the osculating orbit normal in degrees, in [0, 180].
+        precession_angle : float or array-like of float, optional
+            Angle of the projected spin axis in the orbital plane, in degrees from the ascending node
+            toward the direction of orbital motion. Coplanar orbits use the simulation's positive x axis.
+        rotation_period : float or array-like of float, optional
+            Positive rotation period in simulation time units. Spin elements apply to orbiting massive
+            bodies and cannot be combined with rot. Scalars apply to every selected body.
+            Required when specifying obliquity or precession_angle. Omitted angles default to zero.
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
         rotphase : float, optional
@@ -3550,6 +3563,10 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
+        set_spin = any(value is not None for value in spin_elements.values())
+        if set_spin and rot is not None:
+            raise ValueError("Pass rot or spin elements, not both")
         arguments = self._validate_body_arguments(**arguments)
         name = arguments["name"]
         a = arguments["a"]
@@ -3691,6 +3708,9 @@ class Simulation:
             dsnew = dsnew.el2xv(GMcb)
         if a is None:
             dsnew = dsnew.xv2el(GMcb)
+
+        if set_spin:
+            self._apply_spin_elements(dsnew, **spin_elements)
 
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
         self.save(verbose=verbose)
@@ -4492,6 +4512,10 @@ class Simulation:
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
         align_to_central_body_rotation: bool = False,
         framenum: int = -1,
+        *,
+        obliquity: npt.ArrayLike | None = None,
+        precession_angle: npt.ArrayLike | None = None,
+        rotation_period: npt.ArrayLike | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -4533,6 +4557,16 @@ class Simulation:
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
             Rotation rate vectors if these are massive bodies with rotation enabled.
+        obliquity : float or array-like of float, optional
+            Angle between the spin axis and the osculating orbit normal in degrees, in [0, 180].
+        precession_angle : float or array-like of float, optional
+            Angle of the projected spin axis in the orbital plane, in degrees from the ascending node
+            toward the direction of orbital motion. Coplanar orbits use the simulation's positive x axis.
+        rotation_period : float or array-like of float, optional
+            Positive rotation period in simulation time units. Spin elements apply to orbiting massive
+            bodies and cannot be combined with rot. Scalars apply to every selected body.
+            Omitted elements retain their current values in the updated orbital plane. A body without
+            spin requires a rotation period, and undefined angles default to zero when omitted.
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
         rotphase : float, optional
@@ -4573,6 +4607,10 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
+        set_spin = any(value is not None for value in spin_elements.values())
+        if set_spin and rot is not None:
+            raise ValueError("Pass rot or spin elements, not both")
         raw_new_id = arguments.pop("new_id")
         arguments = self._validate_body_arguments(**arguments)
         name = arguments["name"]
@@ -4654,6 +4692,8 @@ class Simulation:
         if "Gmass" in dsnew and arguments["Gmass"] is None and arguments["mass"] is None:
             dsmod["Gmass"] = dsnew["Gmass"]
             dsmod["mass"] = dsnew["mass"]
+        if set_spin and "rot" in dsnew:
+            dsmod["rot"] = dsnew["rot"]
         dsnew.update(dsmod)
         if arguments["mass"] is not None or arguments["Gmass"] is not None:
             dsnew = self._set_particle_type(dsnew)
@@ -4685,10 +4725,67 @@ class Simulation:
         if any(arguments[var] is not None for var in ["mass", "Gmass"]):
             dsnew = dsnew.xv2el(GMcb)
 
+        if set_spin:
+            self._apply_spin_elements(dsnew, **spin_elements)
+
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
         self.save(verbose=verbose)
 
         return
+
+    def _apply_spin_elements(
+        self,
+        frame: SwiftestDataset,
+        *,
+        obliquity: npt.ArrayLike | None,
+        precession_angle: npt.ArrayLike | None,
+        rotation_period: npt.ArrayLike | None,
+    ) -> None:
+        """Set the spin vector of a selected frame using its osculating orbital plane."""
+        if bool((frame["particle_type"] == constants.CB_TYPE_NAME).any()) or not bool((frame["Gmass"] > 0).all()):
+            raise ValueError("Spin elements require orbiting massive bodies")
+        r = frame["rh"].isel(time=0).transpose("name", "space")
+        v = frame["vh"].isel(time=0).transpose("name", "space")
+        h = np.cross(r.values, v.values)
+        length = np.linalg.norm(h, axis=-1)
+        if np.any(~np.isfinite(length) | (length <= 0)):
+            raise ValueError("Spin elements require an orbit with a defined normal")
+
+        if "rot" in frame:
+            previous = frame["rot"].isel(time=0).transpose("name", "space").values
+        else:
+            previous = np.zeros_like(h)
+        tilt, angle, period = tool._spin_elements(h, previous)
+        values = []
+        for name, supplied, default in (
+            ("obliquity", obliquity, np.nan_to_num(tilt)),
+            ("precession_angle", precession_angle, np.nan_to_num(angle)),
+            ("rotation_period", rotation_period, period),
+        ):
+            try:
+                value = np.broadcast_to(np.asarray(supplied if supplied is not None else default, dtype=float), length.shape)
+            except ValueError as exc:
+                raise ValueError(f"{name} must be a scalar or have one value per body") from exc
+            if not np.isfinite(value).all():
+                if name == "rotation_period" and supplied is None:
+                    raise ValueError("Supply rotation_period for a body without spin")
+                raise ValueError(f"{name} must be finite")
+            values.append(value)
+        tilt, angle, period = values
+        if np.any((tilt < 0) | (tilt > 180)):
+            raise ValueError("obliquity must be between 0 and 180 degrees")
+        if np.any(period <= 0):
+            raise ValueError("rotation_period must be positive")
+
+        if np.any(period < 360 / np.finfo(float).max):
+            raise ValueError("rotation_period is too small to represent the spin rate")
+        rot = tool._rotation_from_spin_elements(h, tilt, angle, period)
+        frame["rot"] = r.copy(data=rot).expand_dims(time=frame.time)
+        if "Ip" not in frame:
+            frame["Ip"] = xr.full_like(frame["rot"], 0.4)
+        else:
+            frame["Ip"] = frame["Ip"].fillna(0.4)
+        self.param["ROTATION"] = True
 
     def _combine_and_fix_dsnew(
         self,
@@ -5607,12 +5704,20 @@ class Simulation:
         *,
         include_encounters: bool = False,
         compute_elements: bool = False,
+        compute_spin_elements: bool = False,
     ) -> Any:
         """
         Extract the time-ordered trajectory of a single body (by ``id`` or ``name``) directly from Arrow IPC streams.
+
+        Set ``compute_spin_elements=True`` to include obliquity and precession angle
+        in degrees and rotation period in simulation time units. See
+        :meth:`SwiftestDataset.spin_elements` for the angle conventions.
         """
         return self._require_arrow_store().trajectory(
-            body, include_encounters=include_encounters, compute_elements=compute_elements
+            body,
+            include_encounters=include_encounters,
+            compute_elements=compute_elements,
+            compute_spin_elements=compute_spin_elements,
         )
 
     def follow_lineage(

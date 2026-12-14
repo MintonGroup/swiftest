@@ -11,6 +11,7 @@ flat segment gives an exact solution while the spin remains within it.
 
 import tempfile
 
+import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -28,8 +29,10 @@ import swiftest
 
 radius_m = 100.0
 density = 2500.0
-initial_tilt = np.radians(60)
-initial_speed = 2 * np.pi / (6 * 3600)
+initial_obliquity = 60.0
+initial_period = 6 * 3600
+initial_tilt = np.deg2rad(initial_obliquity)
+initial_speed = 2 * np.pi / initial_period
 efficiency = 0.33
 axial_rate = 7e-20
 tilt_rate = -1e-18
@@ -64,21 +67,18 @@ with (
         mass=(4 * np.pi / 3) * density * radius_m**3 / sim.MU2KG,
         radius=radius_m / sim.DU2M,
         Ip=[0.4] * 3,
-        rot=np.degrees(initial_speed * sim.TU2S) * np.array([np.sin(initial_tilt), 0, np.cos(initial_tilt)]),
+        obliquity=initial_obliquity,
+        precession_angle=0.0,
+        rotation_period=initial_period / sim.TU2S,
     )
     sim.run(tstop=1000.0, dt=0.1, tstep_out=5.0, dump_cadence=0)
-    frame = sim.to_xarray("data").sel(name="Asteroid")
-    years = frame.time.values
+    trajectory = sim.trajectory("Asteroid", compute_spin_elements=True)
+    years = ak.to_numpy(trajectory.time)
     seconds = years * float(sim.TU2S)
-    rotation = np.deg2rad(frame.rot.values) / float(sim.TU2S)
-    normal = np.cross(frame.rh.values, frame.vh.values)
-    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    period = ak.to_numpy(trajectory.rotation_period) * float(sim.TU2S)
+    tilt = np.deg2rad(ak.to_numpy(trajectory.obliquity))
 
-speed = np.linalg.norm(rotation, axis=1)
-tilt = np.arctan2(
-    np.linalg.norm(np.cross(normal, rotation), axis=1),
-    np.sum(normal * rotation, axis=1),
-)
+speed = 2 * np.pi / period
 
 # %%
 # Validate Against the Analytic Spin
@@ -103,7 +103,7 @@ print(f"Maximum obliquity error: {np.max(np.abs(tilt - expected_tilt)):.3g} rad"
 
 fig, (a, b) = plt.subplots(1, 2, figsize=(9.4, 4), layout="constrained")
 for ax, predicted, exact, ylabel in (
-    (a, 2 * np.pi / speed - 21600, 2 * np.pi / expected_speed - 21600, "Rotation-period change (s)"),
+    (a, period - initial_period, 2 * np.pi / expected_speed - initial_period, "Rotation-period change (s)"),
     (b, np.degrees(tilt), np.degrees(expected_tilt), "Obliquity (degrees)"),
 ):
     ax.plot(years, exact, color="0.25", label="Analytic")
