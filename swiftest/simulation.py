@@ -39,6 +39,7 @@ from .arrow_data import (
 )
 from .data import SwiftestDataset
 from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
+from .physical_properties import get_physical_properties
 
 FloatLike = float | int | np.number
 
@@ -169,6 +170,7 @@ class Simulation:
         self._DU2M = None
         self._M2DU = None
         self._GU = None
+        self._solar_system_targets: dict[str, str | int] = {}
         self._ephemeris_date = constants.MINTON_BCL
         self._codename = None
         self._integrator = None
@@ -2902,6 +2904,7 @@ class Simulation:
         date: str | None = None,
         align_to_central_body_rotation: bool = False,
         *,
+        include_moons: bool = True,
         gravity_model: Literal["j2j4", "shtools"] = "j2j4",
         horizons_physical_fallback: bool = False,
         **kwargs: Any,
@@ -2913,7 +2916,7 @@ class Simulation:
 
         If `name` is not passed, then the target name property is used as the name. You must pass either `name` and/or `ephemeris_id`.
 
-        When passing `name` == "Earth" or `name` == "Pluto", it a body is generated that has initial conditions matching the system barycenter and mass equal to the sum of Earth+Moon or Pluto+Charon. To obtain initial conditions for either Earth or Pluto alone, pass `ephemeris_id` == "399" for Earth or `ephemeris_id` == "999" for Pluto.
+        The central body uses its body center and individual physical properties.
 
         Parameters
         ----------
@@ -2929,6 +2932,11 @@ class Simulation:
             rotation is enabled.
         verbose : bool, default True
             If True, then warnings will be printed if the name is already in use in the Dataset.
+        include_moons : bool, default True
+            Use the system barycenter and total GM for an orbiting body that has
+            a cataloged satellite system. Its spin precession uses averaged
+            satellite torques when spin_precession is enabled. False uses the
+            body center, individual GM, and the primary's physical shape.
         gravity_model : {"j2j4", "shtools"}, default "j2j4"
             Store catalog zonals as J2 R² and J4 R⁴ or as equivalent normalized spherical harmonics.
         horizons_physical_fallback : bool, default False
@@ -3000,18 +3008,24 @@ class Simulation:
         if verbose and requested:
             labels = ", ".join(str(label if label is not None else target) for label, target in requested)
             print(f"Adding solar system bodies: {labels}")
-        body_list = []
-        for n, target in requested:
-            body = init_cond.get_solar_system_body(
-                name=n,
+        central_target = self._solar_system_targets.get(cbname, cbname)
+
+        def fetch(label, target, use_system):
+            return init_cond.get_solar_system_body(
+                name=label,
                 ephemerides_start_date=date,
                 ephemeris_id=target,
-                central_body_name=cbname,
+                central_body_name=central_target,
                 verbose=verbose,
                 gravity_model=gravity_model,
                 horizons_physical_fallback=horizons_physical_fallback,
+                include_moons=use_system,
                 **kwargs,
             )
+
+        body_list = []
+        for n, target in requested:
+            body = fetch(n, target, include_moons)
             if body is None:
                 if verbose:
                     warnings.warn(
@@ -3028,21 +3042,53 @@ class Simulation:
                 continue
             body_list.append(body)
 
-        # Convert the list receieved from the get_solar_system_body output and turn it into arguments to vec2xr
-        if len(body_list) == 0:
+        if not body_list:
             if verbose:
                 print("No valid bodies found")
             return
-        else:
-            vec2xr_kwargs = {}
-            for d in body_list:
-                if d is None:
-                    continue
-                for key, value in d.items():
-                    if key not in vec2xr_kwargs:
-                        vec2xr_kwargs[key] = [value]
-                    else:
-                        vec2xr_kwargs[key].append(value)
+
+        # A prospective central body must use its individual mass and ephemeris.
+        candidate_index = max(range(len(body_list)), key=lambda i: body_list[i]["Gmass"] or 0.0)
+        candidate = body_list[candidate_index]
+        candidate_properties = get_physical_properties(candidate["ephemeris_id"])
+        old_gm = 0.0
+        if "Gmass" in self.data and self.data.Gmass.size:
+            old_gm = self.data.Gmass.isel(time=0).max().item() * self.S2TU**2 / self.M2DU**3
+        if candidate_properties is not None and candidate_properties.gm_is_system:
+            primary = get_physical_properties(candidate_properties.primary_id)
+            if primary is None and candidate["Gmass"] > old_gm:
+                raise ValueError(f"The catalog has no body-center ephemeris and GM for central body {candidate['name']}.")
+            if primary is not None and (primary.gm or 0.0) > old_gm:
+                center = fetch(candidate["name"], primary.id, False)
+                if center is None:
+                    raise ValueError(f"Could not initialize {candidate['name']} at its body center")
+                body_list[candidate_index] = center
+            elif candidate["Gmass"] > old_gm:
+                raise ValueError(
+                    "An unresolved satellite system would become central by its combined mass. "
+                    "Add the primary with include_moons=False to choose its body center."
+                )
+
+        targets = {body["name"]: body["ephemeris_id"] for body in body_list}
+        # Combining a system with one of its moons would count that moon twice.
+        active_targets = set(targets.values())
+        if "name" in self.data:
+            active_targets.update(self._solar_system_targets[n] for n in self.data.name.values if n in self._solar_system_targets)
+        for target in active_targets:
+            system = get_physical_properties(target)
+            if system is None or not system.gm_is_system:
+                continue
+            satellites = {str(moon[0]) for moon in system.satellite_orbits}
+            if system.id == "3":
+                satellites.add("301")
+            if satellites & active_targets or system.primary_id in active_targets:
+                raise ValueError(f"{system.name} overlaps an explicitly added body. Use include_moons=False for its primary.")
+
+        vec2xr_kwargs = {}
+        for body in body_list:
+            for key, value in body.items():
+                if key != "ephemeris_id":
+                    vec2xr_kwargs.setdefault(key, []).append(value)
 
         if "c_lm" in vec2xr_kwargs:
             missing = np.full_like(vec2xr_kwargs["c_lm"][0], np.nan)
@@ -3107,7 +3153,7 @@ class Simulation:
         if (
             align_to_central_body_rotation and cbname not in dsnew["name"]
         ):  # If a new central body is being added, then the rotation occurs after the two datasets are merged
-            rot = init_cond.get_solar_system_body_mass_rotation(cbname, ephemerides_start_date=date, verbose=verbose)["rot"]
+            rot = init_cond.get_solar_system_body_mass_rotation(central_target, ephemerides_start_date=date, verbose=verbose)["rot"]
             if rot is not None and not np.isnan(rot).any():
                 rot *= self.param["TU2S"]
                 dsnew = dsnew.rotate(pole=rot)
@@ -3117,6 +3163,7 @@ class Simulation:
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
         self.save(verbose=verbose)
 
+        self._solar_system_targets.update(targets)
         return
 
     def get_ephemeris_date(self, arg_list: str | list[str] | None = None, **kwargs: Any) -> str:

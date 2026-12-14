@@ -40,6 +40,7 @@ def test_add_solar_system_body_second_call_sun_aligned(tmp_path: Path) -> None:
     fake_planets = {
         "Earth": {
             "name": "Earth",
+            "ephemeris_id": "399",
             "rh": np.array([1.0 * swiftest.AU2M, 0.2 * swiftest.AU2M, 0.05 * swiftest.AU2M]),
             "vh": np.array([-5000.0, 29000.0, 1000.0]),
             "Gmass": 3.986004418e14,
@@ -53,6 +54,7 @@ def test_add_solar_system_body_second_call_sun_aligned(tmp_path: Path) -> None:
         },
         "Mars": {
             "name": "Mars",
+            "ephemeris_id": "499",
             "rh": np.array([-1.2 * swiftest.AU2M, 0.9 * swiftest.AU2M, -0.04 * swiftest.AU2M]),
             "vh": np.array([-14000.0, -19000.0, 800.0]),
             "Gmass": 4.282837e13,

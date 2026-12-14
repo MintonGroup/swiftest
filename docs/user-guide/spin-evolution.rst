@@ -154,3 +154,29 @@ from the prescribed-orbit torque. In both cases the mass change is zero.
 See the `Brož RMVS3 reference <https://github.com/miroslavbroz/swift_rmvs3_fp_ye_yorp>`__
 and the scripts in ``examples/SpinBenchmarks`` for verification against
 reference torque coefficients and with time-dependent SHTOOLS orbits.
+
+
+Averaged satellite torques
+--------------------------
+
+For orbiting Solar System bodies, ``include_moons=True`` loads the system
+barycenter and GM wherever they are available in the catalog. The averaged
+model covers Earth, Mars, the four giant planets, and Pluto. For small-body
+binaries with only a system ephemeris and GM available, the catalog provides
+those values in the default mode. The body-center mode requires a separate
+ephemeris and GM for the primary. The spin
+precession calculation uses effective equatorial moments with the solar torque
+on the unresolved moon orbits and their orbital angular momentum included.
+The spin polar moment and the primary's gravitational zonals retain their
+physical values. The central body's initialization uses its own mass, figure,
+and body-center state.
+
+Earth uses a constant effective ellipticity calibrated to the J2000 lunisolar
+precession rate in `Zeebe and Lantink (2024)
+<https://doi.org/10.1029/2024PA004861>`__. Other supported systems use mean
+satellite orbits and the secular averaging in `Ćuk et al. (2024)
+<https://doi.org/10.1007/s11214-024-01049-2>`__, with an inclined-ring
+average for Triton and a shared spin and orbit pole for Pluto–Charon.
+The averaged model describes secular precession for the modern satellite
+configuration. Changes in lunar distance due to tides and satellite-driven
+short-period nutations require a time-dependent or explicitly resolved model.

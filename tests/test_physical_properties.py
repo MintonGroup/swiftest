@@ -124,3 +124,81 @@ def test_catalog_gravity_representations_agree(tmp_path):
         return sim.to_xarray().sel(name="Probe").rh.values
 
     np.testing.assert_allclose(run("shtools"), run("j2j4"), rtol=1e-11, atol=1e-13)
+
+
+@pytest.mark.parametrize("name, primary_id, system_id", [("Earth", "399", "3"), ("Pluto", "999", "9"), ("Jupiter", "599", "5")])
+def test_include_moons(tmp_path, monkeypatch, name, primary_id, system_id):
+    states = {primary_id: 1.001, system_id: 1.0}
+
+    def query(target, epoch, **kwargs):
+        x = states[str(target)]
+        vectors = {"x": [x], "y": [0], "z": [0], "vx": [0], "vy": [0.0172], "vz": [0]}
+        return SimpleNamespace(vectors=lambda: vectors), [str(target)], [name]
+
+    monkeypatch.setattr(init_cond, "horizons_query", query)
+    primary = swiftest.get_physical_properties(primary_id)
+    system = swiftest.get_physical_properties(system_id)
+    for include_moons, entry in ((False, primary), (True, system)):
+        sim = swiftest.Simulation(simdir=tmp_path / str(include_moons), spin_precession=True, verbose=False)
+        sim.add_solar_system_body(["Sun", name], include_moons=include_moons, date="2000-01-01")
+        body = sim.init_cond.sel(name=name)
+        np.testing.assert_allclose(body.Gmass, entry.gm * sim.M2DU**3 / sim.S2TU**2)
+        assert body.rh.values[0, 0] == pytest.approx(states[entry.id])
+        ip = body.Ip.values.squeeze()
+        assert ip[2] == pytest.approx(entry.principal_moments()[2])
+        if include_moons:
+            assert ip[0] < entry.principal_moments()[0]
+        else:
+            np.testing.assert_allclose(ip, primary.principal_moments())
+
+    sim = swiftest.Simulation(simdir=tmp_path / "central", verbose=False)
+    sim.add_solar_system_body(name, date="2000-01-01")
+    assert sim.init_cond.id.item() == 0
+    np.testing.assert_allclose(sim.init_cond.Gmass, primary.gm * sim.M2DU**3 / sim.S2TU**2)
+    np.testing.assert_allclose(sim.init_cond.Ip.values.squeeze(), primary.principal_moments())
+    np.testing.assert_allclose(sim.init_cond.rh, 0)
+
+
+@pytest.mark.parametrize(
+    "planet, periods, tilts, expected",
+    [
+        ("Jupiter", 11.86, 3.13, 2.45),
+        ("Saturn", 29.46, 26.73, 0.78),
+        ("Uranus", 84.02, 97.77, 0.045),
+        ("Neptune", 164.8, 28.32, 0.012),
+    ],
+)
+def test_outer_planet_precession_rates(planet, periods, tilts, expected):
+    system = swiftest.get_physical_properties(f"{planet} system barycenter")
+    sun = swiftest.get_physical_properties("Sun")
+    n = 2 * np.pi / (periods * swiftest.YR2S)
+    a = ((sun.gm + system.gm) / n**2) ** (1 / 3)
+    tilt = np.deg2rad(tilts)
+    omega = 2 * np.pi / system.rotation_period
+    spin = np.rad2deg(omega) * np.array([np.sin(tilt), 0, np.cos(tilt)])
+    ip = system.spin_precession_moments(np.array([a, 0, 0]), np.array([0, n * a, 0]), sun.gm, spin)
+    ellipticity = 1 - ip[0] / ip[2]
+    alpha = 1.5 * n**2 / omega * ellipticity
+    assert np.rad2deg(alpha) * 3600 * swiftest.YR2S == pytest.approx(expected, rel=0.08)
+
+
+def test_explicit_moon_and_central_alias(tmp_path, monkeypatch):
+    queried = []
+    positions = {"5": 5.0, "599": 5.001, "501": 5.004}
+
+    def query(target, epoch, **kwargs):
+        target = "501" if target == "Io" else str(target)
+        queried.append(target)
+        vectors = {"x": [positions[target]], "y": [0], "z": [0], "vx": [0], "vy": [0.007], "vz": [0]}
+        return SimpleNamespace(vectors=lambda: vectors), [target], [target]
+
+    monkeypatch.setattr(init_cond, "horizons_query", query)
+    sim = swiftest.Simulation(simdir=tmp_path / "planetocentric", verbose=False)
+    sim.add_solar_system_body("Primary", ephemeris_id=599)
+    sim.add_solar_system_body("Io")
+    assert queried[-2:] == ["501", "599"]
+    assert sim.init_cond.sel(name="Io").rh.values[0, 0] == pytest.approx(0.003)
+
+    sim = swiftest.Simulation(simdir=tmp_path / "combined", verbose=False)
+    with pytest.raises(ValueError, match="overlaps"):
+        sim.add_solar_system_body(["Sun", "Jupiter", "Io"])

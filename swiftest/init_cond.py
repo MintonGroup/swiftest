@@ -435,6 +435,7 @@ def get_solar_system_body(
     *,
     gravity_model: str = "j2j4",
     horizons_physical_fallback: bool = False,
+    include_moons: bool | None = None,
     **kwargs: Any,
 ) -> dict | None:
     """
@@ -457,6 +458,10 @@ def get_solar_system_body(
         Representation for the catalog's zonal gravity coefficients.
     horizons_physical_fallback : bool, default False
         Allow physical properties to be read from Horizons text when the catalog lacks GM.
+    include_moons : bool or None, optional
+        Select a known system barycenter and averaged satellite torques when True,
+        or the individual body when False. None preserves the low-level lookup
+        behavior, including explicit Horizons targets.
     **kwargs: Any
         Additional keyword arguments to pass to the query method (see https://astroquery.readthedocs.io/en/latest/jplhorizons/jplhorizons.html)
 
@@ -495,30 +500,40 @@ def get_solar_system_body(
     if gravity_model not in {"j2j4", "shtools"}:
         raise ValueError("gravity_model must be 'j2j4' or 'shtools'")
 
-    def resolve(label, target=None, *, id_type=None):
-        identifier = label if target is None else target
+    def lookup(identifier, id_type=None):
+        if id_type == "smallbody" and str(identifier).isdigit():
+            return get_physical_properties(f"({identifier})")
+        return get_physical_properties(identifier)
+
+    def resolve(identifier, use_system, *, id_type=None):
         if id_type == "smallbody":
             return identifier
         if _is_sun_identifier(identifier):
             return "10"
-        if isinstance(identifier, str):
-            system = get_physical_properties(f"{identifier} system barycenter")
-            if system is not None:
-                return system.id
-            entry = get_physical_properties(identifier)
-            if entry is not None and entry.gm_is_system:
-                return entry.id
-        return identifier
+        entry = lookup(identifier)
+        if entry is None:
+            return identifier
+        if entry.gm_is_system and entry.primary_id is None:
+            return identifier
+        primary = lookup(entry.primary_id) if entry.gm_is_system else entry
+        system = lookup(f"{primary.name} system barycenter")
+        if use_system and system is not None:
+            return system.id
+        if not use_system and system is not None:
+            return primary.id
+        return entry.id if entry.gm_is_system else identifier
 
-    target = resolve(name, ephemeris_id, id_type=kwargs.get("id_type"))
+    id_type = kwargs.get("id_type")
+    identifier = name if ephemeris_id is None else ephemeris_id
+    if include_moons is None and ephemeris_id is not None:
+        target = "10" if id_type != "smallbody" and _is_sun_identifier(identifier) else identifier
+    else:
+        target = resolve(identifier, include_moons is not False, id_type=id_type)
     epoch = ephemerides_start_date or constants.MINTON_BCL
 
-    def lookup(identifier):
-        if kwargs.get("id_type") == "smallbody" and str(identifier).isdigit():
-            return get_physical_properties(f"({identifier})") or get_physical_properties(identifier)
-        return get_physical_properties(identifier)
-
-    entry = lookup(target)
+    entry = lookup(target, id_type)
+    if include_moons is False and entry is not None and entry.gm_is_system and entry.primary_id is None:
+        raise ValueError(f"The catalog has only a system GM and ephemeris for {entry.name}; its body center is unavailable.")
     rh = np.zeros(3)
     vh = np.zeros(3)
     jpl = None
@@ -526,7 +541,7 @@ def get_solar_system_body(
         jpl, matched_ids, matched_names = horizons_query(target, epoch, verbose=verbose, vectors_only=True, **kwargs)
         if jpl is None:
             return None
-        entry = entry or lookup(matched_ids[0])
+        entry = entry or lookup(matched_ids[0], id_type)
         if name is None:
             name = entry.name if entry is not None else matched_names[0]
         vectors = _horizons_request(jpl.vectors)
@@ -537,7 +552,8 @@ def get_solar_system_body(
 
     # These are heliocentric states. Subtract the selected central body's
     # position and velocity when initializing a planetocentric system.
-    central_target = resolve(central_body_name)
+    heliocentric_rh, heliocentric_vh = rh.copy(), vh.copy()
+    central_target = resolve(central_body_name, include_moons is None)
     central = get_physical_properties(central_target)
     central_gm = central.gm if central is not None else None
     if not _is_sun_identifier(central_target):
@@ -581,15 +597,19 @@ def get_solar_system_body(
             j2, j4 = entry.zonal_moments()
         elif radius is not None:
             clm = entry.spherical_harmonics(radius)
+    ip = entry.principal_moments() if entry is not None else np.full(3, 0.4)
+    if include_moons and entry is not None and entry.gm_is_system and entry.primary_id is not None:
+        ip = entry.spin_precession_moments(heliocentric_rh, heliocentric_vh, get_physical_properties("Sun").gm, spin)
     return {
         "name": name,
+        "ephemeris_id": entry.id if entry is not None else target,
         "rh": rh,
         "vh": vh,
         "Gmass": gm,
         "mass": gm / swiftest.GC if gm is not None else None,
         "radius": radius,
         "rhill": hill,
-        "Ip": entry.principal_moments() if entry is not None else np.full(3, 0.4),
+        "Ip": ip,
         "rot": spin,
         "j2rp2": j2,
         "j4rp4": j4,

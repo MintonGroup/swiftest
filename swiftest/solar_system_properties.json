@@ -208,6 +208,22 @@
     "park_ceres": {
       "citation": "Park et al. (2016), hydrostatic estimate of Ceres polar moment of inertia (470 km)",
       "url": "https://doi.org/10.1038/nature18955"
+    },
+    "satellite_elements": {
+      "citation": "JPL mean satellite semimajor axes; Triton inclination to the equator from Showalter et al. (2019)",
+      "url": "https://ssd.jpl.nasa.gov/sats/elem/sep.html"
+    },
+    "triton_inclination": {
+      "citation": "Showalter et al. (2019), Triton\u2019s inclination to Neptune\u2019s equator",
+      "url": "https://doi.org/10.1038/s41586-019-0909-9"
+    },
+    "uranus_moment": {
+      "citation": "Rogoszinski and Hamilton (2021), adopted polar moment of Uranus",
+      "url": "https://doi.org/10.3847/PSJ/abec4e"
+    },
+    "neptune_moment": {
+      "citation": "Carter and Winn (2010), Table 1, adopted Neptune moment of inertia",
+      "url": "https://doi.org/10.1088/0004-637X/716/1/850"
     }
   },
   "bodies": {
@@ -867,8 +883,10 @@
         "prime_meridian": "iau2015",
         "j2": "ice",
         "j4": "ice",
-        "gravity_radius": "ice"
-      }
+        "gravity_radius": "ice",
+        "polar_moment": "uranus_moment"
+      },
+      "polar_moment": 0.225
     },
     "899": {
       "name": "Neptune",
@@ -1006,8 +1024,10 @@
         "nutation_pm": "iau2015",
         "j2": "ice",
         "j4": "ice",
-        "gravity_radius": "ice"
-      }
+        "gravity_radius": "ice",
+        "polar_moment": "neptune_moment"
+      },
+      "polar_moment": 0.23
     },
     "999": {
       "name": "Pluto",
@@ -3755,8 +3775,10 @@
       "gm": 403503235625480.2,
       "sources": {
         "gm": "de440",
-        "primary_id": "de440"
-      }
+        "primary_id": "de440",
+        "precession_rate_j2000": "zeebe"
+      },
+      "precession_rate_j2000": 50.384815
     },
     "4": {
       "name": "Mars system barycenter",
@@ -3764,8 +3786,21 @@
       "gm": 42828375815756.1,
       "sources": {
         "gm": "de440",
-        "primary_id": "de440"
-      }
+        "primary_id": "de440",
+        "satellite_orbits": "satellite_elements"
+      },
+      "satellite_orbits": [
+        [
+          401,
+          9376000,
+          0
+        ],
+        [
+          402,
+          23463000,
+          0
+        ]
+      ]
     },
     "5": {
       "name": "Jupiter system barycenter",
@@ -3773,8 +3808,31 @@
       "gm": 1.2671276409999998e+17,
       "sources": {
         "gm": "de440",
-        "primary_id": "de440"
-      }
+        "primary_id": "de440",
+        "satellite_orbits": "satellite_elements"
+      },
+      "satellite_orbits": [
+        [
+          501,
+          421800000,
+          0
+        ],
+        [
+          502,
+          671100000,
+          0
+        ],
+        [
+          503,
+          1070400000,
+          0
+        ],
+        [
+          504,
+          1882700000,
+          0
+        ]
+      ]
     },
     "6": {
       "name": "Saturn system barycenter",
@@ -3782,8 +3840,51 @@
       "gm": 3.79405848418e+16,
       "sources": {
         "gm": "de440",
-        "primary_id": "de440"
-      }
+        "primary_id": "de440",
+        "satellite_orbits": "satellite_elements"
+      },
+      "satellite_orbits": [
+        [
+          601,
+          185540000,
+          0
+        ],
+        [
+          602,
+          238040000,
+          0
+        ],
+        [
+          603,
+          294670000,
+          0
+        ],
+        [
+          604,
+          377420000,
+          0
+        ],
+        [
+          605,
+          527070000,
+          0
+        ],
+        [
+          606,
+          1221900000,
+          0
+        ],
+        [
+          607,
+          1481100000,
+          0
+        ],
+        [
+          608,
+          3560800000,
+          0
+        ]
+      ]
     },
     "7": {
       "name": "Uranus system barycenter",
@@ -3791,8 +3892,36 @@
       "gm": 5794556399999999.0,
       "sources": {
         "gm": "de440",
-        "primary_id": "de440"
-      }
+        "primary_id": "de440",
+        "satellite_orbits": "satellite_elements"
+      },
+      "satellite_orbits": [
+        [
+          701,
+          190900000,
+          0
+        ],
+        [
+          702,
+          266000000,
+          0
+        ],
+        [
+          703,
+          436300000,
+          0
+        ],
+        [
+          704,
+          583500000,
+          0
+        ],
+        [
+          705,
+          129900000,
+          0
+        ]
+      ]
     },
     "8": {
       "name": "Neptune system barycenter",
@@ -3800,8 +3929,17 @@
       "gm": 6836527100580399.0,
       "sources": {
         "gm": "de440",
-        "primary_id": "de440"
-      }
+        "primary_id": "de440",
+        "satellite_orbits": "satellite_elements",
+        "satellite_inclination": "triton_inclination"
+      },
+      "satellite_orbits": [
+        [
+          801,
+          354800000,
+          157.4
+        ]
+      ]
     },
     "9": {
       "name": "Pluto system barycenter",
@@ -3809,8 +3947,16 @@
       "gm": 975500000000.0,
       "sources": {
         "gm": "de440",
-        "primary_id": "de440"
-      }
+        "primary_id": "de440",
+        "satellite_orbits": "satellite_elements"
+      },
+      "satellite_orbits": [
+        [
+          901,
+          19600000,
+          0
+        ]
+      ]
     },
     "2000001": {
       "name": "Ceres",

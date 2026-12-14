@@ -60,9 +60,11 @@ We can add other small bodies too:
    sim.add_solar_system_body(name=["Chiron", "Chariklo"], horizons_physical_fallback=True)
 
 .. note::
-   Planet names use their system barycenter and the corresponding system GM by default. This includes the mass of the
-   Moon with Earth and the mass of Charon with Pluto. Supply a numeric Horizons ``ephemeris_id`` for a specific target,
-   such as ``"399"`` for Earth alone and ``"999"`` for Pluto alone. The ``name`` argument labels the body in Swiftest.
+   With ``include_moons=True`` (the default), orbiting bodies with a cataloged
+   system barycenter use that state and the total system GM. When spin
+   precession is enabled, their effective equatorial moments include averaged
+   satellite torques. Use ``include_moons=False`` to initialize a physical body
+   and its own GM and figure. The central body always uses its physical center.
 
 .. code-block:: python
 

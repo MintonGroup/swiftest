@@ -21,21 +21,15 @@ import swiftest
 # %%
 # Initial Conditions and Effective Spin Precession
 # ------------------------------------------------
-# Use :meth:`~swiftest.Simulation.add_solar_system_body` to load positions and
-# velocities from JPL Horizons at a fixed epoch and physical properties from
-# Swiftest's catalog. The name ``"Earth"`` selects the Earth–Moon barycenter and
-# combined GM, with Earth's measured spin and figure. The catalog also supplies
-# the default physical properties of the other planets.
+# Use :meth:`~swiftest.Simulation.add_solar_system_body` at a fixed epoch.
+# With ``include_moons=True``, Swiftest uses the system barycenter and combined
+# GM for orbiting planets. With ``spin_precession=True``, it also applies
+# averaged satellite torques, including Earth's lunar contribution calibrated
+# to the modern precession rate in
+# `Zeebe (2022), Table 1 <https://doi.org/10.3847/1538-3881/ac80f8>`_.
 
 epoch = "2000-01-01"
 bodies = ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
-earth_properties = swiftest.get_physical_properties("Earth")
-
-# Estimate the solar contribution from Earth's catalog dynamical ellipticity
-# :math:`H = [C - (A+B)/2]/C`. The difference between the solar rate and
-# 50.384815 arcseconds per year, the present-day rate used by
-# `Zeebe (2022), Table 1 <https://doi.org/10.3847/1538-3881/ac80f8>`_,
-# supplies a constant effective lunar contribution for this period benchmark.
 
 with (
     tempfile.TemporaryDirectory() as tmpdir,
@@ -52,7 +46,7 @@ with (
         verbose=False,
     ) as sim,
 ):
-    sim.add_solar_system_body(name=bodies, date=epoch)
+    sim.add_solar_system_body(name=bodies, date=epoch, include_moons=True)
     missing = set(bodies) - set(sim.init_cond.name.values)
     if missing:
         raise RuntimeError(f"Horizons did not initialize {', '.join(sorted(missing))} at {epoch}")
@@ -61,22 +55,6 @@ with (
     earth = initial.sel(name="Earth")
     sun_gm = initial.Gmass.sel(name="Sun").item()
     mu = sun_gm + earth.Gmass.item()
-    spin_elements = earth.spin_elements()
-    spin_speed = 2 * np.pi / spin_elements.rotation_period.item()
-    tilt = np.deg2rad(spin_elements.obliquity.item())
-    precession_rate = np.radians(50.384815 / 3600)
-    r0, v0 = earth.rh.values, earth.vh.values
-    h0 = np.cross(r0, v0)
-    a = 1 / (2 / np.linalg.norm(r0) - np.dot(v0, v0) / mu)
-    semiminor_axis = np.linalg.norm(h0) / np.sqrt(mu / a)
-    precession_per_h = 3 * sun_gm * np.cos(tilt) / (2 * spin_speed * semiminor_axis**3)
-    solar_precession_rate = precession_per_h * earth_properties.dynamical_ellipticity
-    effective_lunar_h = (precession_rate - solar_precession_rate) / precession_per_h
-    effective_h = earth_properties.dynamical_ellipticity + effective_lunar_h
-    print(f"Solar-only precession at the initial epoch: {np.rad2deg(solar_precession_rate) * 3600:.2f} arcsec/yr")
-
-    polar_moment = earth.Ip.values[2]
-    sim.modify_body(name="Earth", Ip=polar_moment * np.array([1 - effective_h, 1 - effective_h, 1.0]))
     sim.run(tstop=1_200_000.0, dt=0.08, tstep_out=200.0, dump_cadence=0)
     frame = sim.to_xarray("data").sel(name="Earth")
     time = frame.time.values / 1000

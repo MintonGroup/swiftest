@@ -24,7 +24,7 @@ from types import MappingProxyType
 
 import numpy as np
 
-from .constants import GC, JD2S
+from .constants import AU2M, GC, JD2S, YR2S
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,8 @@ class PhysicalProperties:
     designation: str | None = None
     primary_id: str | None = None
     gm_is_system: bool = False
+    satellite_orbits: tuple[tuple[int, float, float], ...] = ()
+    precession_rate_j2000: float | None = None
 
     @property
     def mass(self) -> float | None:
@@ -119,6 +121,9 @@ class PhysicalProperties:
         A uniform sphere provides the integration default when the polar
         moment is unavailable.
         """
+        if self.primary_id is not None:
+            primary = get_physical_properties(self.primary_id)
+            return primary.principal_moments() * primary.gm / self.gm
         if self.polar_moment is None:
             return np.full(3, 0.4)
         reference_radius = self.moment_radius or self.equatorial_radius
@@ -126,9 +131,83 @@ class PhysicalProperties:
         shape = self.dynamical_ellipticity
         if shape is None:
             shape = (self.j2 or 0.0) * (self.gravity_radius or reference_radius) ** 2 / (reference_radius**2 * self.polar_moment)
-        if self.primary_id is not None:
-            polar *= get_physical_properties(self.primary_id).gm / self.gm
         return polar * np.array([1 - shape, 1 - shape, 1.0])
+
+    def spin_precession_moments(self, rh: np.ndarray, vh: np.ndarray, central_gm: float, spin: np.ndarray) -> np.ndarray:
+        """Moments for the secular spin equation with unresolved satellites.
+
+        The physical polar moment is retained. The equatorial moments encode the
+        effective dynamical ellipticity in the existing integrator input format.
+        """
+        ip = self.principal_moments()
+        if not self.satellite_orbits and self.precession_rate_j2000 is None:
+            return ip
+
+        normal = np.cross(rh, vh)
+        h = np.linalg.norm(normal)
+        rate = np.deg2rad(np.linalg.norm(spin))
+        if h == 0 or rate == 0 or central_gm is None:
+            return ip
+        cos_tilt = np.clip(np.dot(normal, np.deg2rad(spin)) / (h * rate), -1.0, 1.0)
+        tilt = np.arccos(cos_tilt)
+        semimajor_inverse = 2 / np.linalg.norm(rh) - np.dot(vh, vh) / (central_gm + self.gm)
+        if semimajor_inverse <= 0:
+            return ip
+
+        if self.precession_rate_j2000 is not None:
+            # Use the observed luni-solar rate at a fixed modern Earth orbit.
+            gm_sun = get_physical_properties("Sun").gm
+            obliquity = np.deg2rad(23.4393)
+            semiminor = AU2M * sqrt(1 - 0.01671**2)
+            ellipticity = (
+                np.deg2rad(self.precession_rate_j2000 / 3600)
+                / YR2S
+                * 2
+                * (2 * np.pi / self.rotation_period)
+                * semiminor**3
+                / (3 * gm_sun * np.cos(obliquity))
+            )
+        else:
+            # Average solar torque on the satellite orbits and include their
+            # angular momentum in the precessing system (Ćuk et al. 2024, Eq. 17).
+            primary = get_physical_properties(self.primary_id)
+            inertia = primary.principal_moments() * primary.gm / self.gm
+            mean_radius = primary.mean_radius
+            polar = inertia[2]
+            quadrupole = polar - inertia[:2].mean()
+            angular_momentum = polar
+            semiminor = h / sqrt((central_gm + self.gm) * semimajor_inverse)
+            laplace_radius5 = 2 * quadrupole * self.gm / central_gm * mean_radius**2 * semiminor**3
+
+            for moon_id, axis, inclination in self.satellite_orbits:
+                moon = get_physical_properties(moon_id)
+                mass_ratio = moon.gm / self.gm
+                orbit_moment = mass_ratio * (1 - mass_ratio) * (axis / mean_radius) ** 2
+                if inclination:
+                    # Triton's pole circulates around Neptune's nearly
+                    # equatorial Laplace pole. Average the inclined ring.
+                    c = np.cos(np.deg2rad(inclination))
+                    torque_factor = (3 * c**2 - 1) / 2
+                    momentum_factor = c
+                elif laplace_radius5:
+                    # Circular equilibrium Laplace plane. The equivalent
+                    # ratios below remain finite at 0, 90, and 180 degrees.
+                    k = laplace_radius5 / axis**5
+                    d = np.hypot(k + np.cos(2 * tilt), np.sin(2 * tilt))
+                    torque_factor = k / d if d else 0.0
+                    plane_tilt = 0.5 * np.arctan2(k * np.sin(2 * tilt), 1 + k * np.cos(2 * tilt))
+                    if tilt > np.pi / 2:
+                        plane_tilt += np.pi
+                    momentum_factor = np.sin(plane_tilt) / np.sin(tilt) if abs(np.sin(tilt)) > 1e-8 else torque_factor
+                else:
+                    # The doubly synchronous Pluto–Charon binary has a
+                    # common pole. Its orbital angular momentum dominates.
+                    torque_factor = momentum_factor = 1.0
+                quadrupole += 0.5 * orbit_moment * torque_factor
+                angular_momentum += orbit_moment * sqrt(self.gm / axis**3) / rate * momentum_factor
+            ellipticity = quadrupole / angular_momentum
+
+        return ip[2] * np.array([1 - ellipticity, 1 - ellipticity, 1.0])
 
 
 @cache
