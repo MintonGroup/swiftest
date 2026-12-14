@@ -16,9 +16,12 @@ In this user guide, you will find detailed descriptions and examples that descri
 
 - Understanding the :doc:`Gravitational Harmonics capabilities <gravitational-harmonics>`
 
+- Modeling the :doc:`Yarkovsky effect <Yarkovsky-effect>`
+
 - Modeling :doc:`Secular Spin Evolution <spin-evolution>`
 
 - Adding custom forces with :doc:`Including Custom Forces <custom-forces>`
+  and :doc:`Implementing a kick <how-to-add-a-kick>`
 
 .. toctree::
    :maxdepth: 2
@@ -30,5 +33,7 @@ In this user guide, you will find detailed descriptions and examples that descri
    Swiftest Arrow & Scikit-HEP data model <arrow-data-model>
    Using the standalone executable <standalone-executable>
    Using SHTOOLS to model non-spherical central bodies <gravitational-harmonics>
+   The Yarkovsky effect <Yarkovsky-effect>
    Secular spin evolution <spin-evolution>
    Including custom forces <custom-forces>
+   Implementing a kick <how-to-add-a-kick>
