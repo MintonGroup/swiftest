@@ -34,7 +34,7 @@ contains
 
             do i = 1, npl
                 if (pl%lmask(i)) then
-                    oblpot_arr(i) = shgrav_pot_one(cb%Gmass,  pl%mass(i), cb%radius, cb%rotphase*DEG2RAD, pl%rh(:,i), cb%c_lm) 
+                    oblpot_arr(i) = shgrav_pot_one(cb%Gmass,  pl%mass(i), cb%radius, cb%rotphase*DEG2RAD, pl%rh(:,i), cb%c_lm, cb%rot) 
                 endif
             end do
 
@@ -44,7 +44,7 @@ contains
         return
     end subroutine shgrav_pot_system
 
-    function shgrav_pot_one(GMcb, Mpl, r_0, phi_cb, rh, c_lm) result(oblpot)
+    function shgrav_pot_one(GMcb, Mpl, r_0, phi_cb, rh, c_lm, rot) result(oblpot)
         !! author: Kaustub P. Anand
         !!
         !! Calculate the gravitational potential energy for one pair of bodies given c_lm, theta, phi, r
@@ -64,6 +64,8 @@ contains
             !! distance vector of body
         real(DP), intent(in), dimension(:, :, :) :: c_lm
             !! Spherical Harmonic coefficients
+        real(DP), intent(in), dimension(:), optional :: rot
+            !! Spin vector of the central body, which sets its pole (see shgrav_body_frame)
 
         ! Result
         real(DP) :: oblpot
@@ -78,6 +80,8 @@ contains
             !! Length of Legendre polynomials and index at a given l, m
         real(DP) :: r_mag  
             !! magnitude of rh
+        real(DP), dimension(NDIM) :: rl
+            !! Position in the central body's frame
         real(DP) :: phi, phi_bar 
             !! Azimuthal/Phase angle (radians) wrt coordinate axes, and central body rotation phase
         real(DP) :: theta 
@@ -93,10 +97,15 @@ contains
         real(DP) :: r_fac 
             !! calculation factors
 
-        theta = atan2(sqrt(rh(1)**2 + rh(2)**2), rh(3))
-        phi = atan2(rh(2), rh(1)) 
+        if (present(rot)) then
+            rl(:) = matmul(shgrav_body_frame(rot), rh(1:NDIM))
+        else
+            rl(:) = rh(1:NDIM)
+        end if
+        theta = atan2(sqrt(rl(1)**2 + rl(2)**2), rl(3))
+        phi = atan2(rl(2), rl(1)) 
         phi_bar = MOD(phi - phi_cb, 2 * PI) ! represents the phase difference between the central body's and the particle's phase
-        r_mag = sqrt(dot_product(rh(:), rh(:)))
+        r_mag = sqrt(dot_product(rl(:), rl(:)))
         l_max = size(c_lm, 2) - 1
         N = (l_max + 1) * (l_max + 2) / 2
         allocate(p(N))
@@ -124,7 +133,10 @@ contains
                 lmindex = PlmIndex(l, m)  
                 plm = p(lmindex)                  ! p_l,m
 
-                r_fac = GMcb * Mpl * r_0**l / r_mag**(l + 1)
+                ! The potential energy of the degree l terms is -G M m R**l / r**(l+1) * P_lm * (C_lm cos + S_lm sin), the
+                ! potential whose gradient shgrav_g_acc_one evaluates (with C_20 = -J2/sqrt(5) this is +G M m J2 R**2 P_2 / r**3,
+                ! as in swiftest_obl_pot_one)
+                r_fac = -GMcb * Mpl * r_0**l / r_mag**(l + 1)
                 ccss = cos(m * phi_bar) * c_lm(m+1, l+1, 1) &
                         + sin(m * phi_bar) * c_lm(m+1, l+1, 2) ! C_lm * cos(m * phi_bar) + S_lm * sin(m * phi_bar)
                 

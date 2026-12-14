@@ -201,7 +201,6 @@ contains
          associate(npl => pl%nbody, nenc => self%nenc)
             id_book = 0
             if (npl == 0)  return
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
 
             irm1 = irec - 1
 
@@ -242,7 +241,8 @@ contains
             do kk = 1_I8B, ngood
                i = self%index1(good_idx(kk))
                j = self%index2(good_idx(kk))
-               ri = ((pl%rhill(i)  + pl%rhill(j))**2) * (RHSCALE**2) * (RSHELL**(2*irecl))
+               ri = (pl%shell_radius(i) + pl%shell_radius(j))**2 &
+                    * (RSHELL**(2*irecl))
                rim1 = ri * (RSHELL**2)
                dx(:) = pl%rh(:,j) - pl%rh(:,i)
 
@@ -306,7 +306,8 @@ contains
          !! energy, including that of the central body, whose barycentric velocity is -sum(Gm v) / GMcb, is quadratic in 
          !! the velocities, so the share of the kick that anc makes is exactly sum(m (v_mid - w_mid) . dv_nc), with v_mid
          !! the velocity halfway through the kick and w_mid that of the central body (see 
-         !! swiftest_util_book_ledger_kick_system).
+         !! swiftest_util_book_ledger_kick_system). Active bodies are taken by their status, as pl%lmask is scratch space
+         !! inside the recursion (symba_util_pl_at_level).
          implicit none
          class(symba_pl),          intent(in) :: pl
          real(DP), dimension(:,:), intent(in) :: anc, vb0
@@ -317,14 +318,14 @@ contains
 
          w(:) = 0.0_DP
          do n = 1, pl%nbody
-            if (.not. pl%lmask(n)) cycle
+            if (pl%status(n) == INACTIVE) cycle
             w(:) = w(:) - pl%Gmass(n) * 0.5_DP * (vb0(:, n) + pl%vb(:, n))
          end do
          w(:) = w(:) / nbody_system%cb%Gmass
          dE = 0.0_DP
          dL(:) = 0.0_DP
          do n = 1, pl%nbody
-            if (.not. pl%lmask(n)) cycle
+            if (pl%status(n) == INACTIVE) cycle
             if (all(anc(:, n) == 0.0_DP)) cycle
             dv(:) = sgn * dt * anc(:, n)
             dE = dE + pl%mass(n) * dot_product(0.5_DP * (vb0(:, n) + pl%vb(:, n)) - w(:), dv(:))
@@ -375,7 +376,6 @@ contains
       class is (symba_tp)
          associate(npl => pl%nbody, ntp => tp%nbody, nenc => self%nenc)
             if ((npl == 0) .or. (ntp == 0)) return
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
 
             irm1 = irec - 1
 
@@ -417,7 +417,7 @@ contains
                i = self%index1(good_idx(kk))
                j = self%index2(good_idx(kk))
 
-               ri = ((pl%rhill(i))**2) * (RHSCALE**2) * (RSHELL**(2*irecl))
+               ri = pl%shell_radius(i)**2 * (RSHELL**(2*irecl))
                rim1 = ri * (RSHELL**2)
                dx(:) = tp%rh(:,j) - pl%rh(:,i)
                r2 = dot_product(dx(:), dx(:))

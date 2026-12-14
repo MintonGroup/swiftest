@@ -51,6 +51,11 @@ cdef extern from "core.h":
         double dt, int *iflag,
     ) nogil
     double bindings_laplace_coefficient(double alpha, double s, int j, int n) nogil
+    void bindings_collision_regime(
+        const double *mass, const double *radius, const double *Ip, const double *rb, const double *vb,
+        const double *Lrot, double Mcb, double min_mfrag, double max_rot,
+        int *regime, double *mass_dist, double *Qloss, int *lbelow_min, double *hr_orbit,
+    ) nogil
     int bindings_arrow_io_selftest(const char *dirpath, int mode) nogil
     void swiftest_arrow_last_error(char *out_buf, int buf_len) nogil
 
@@ -568,6 +573,94 @@ def laplace_coefficient(double alpha, double s, int j, int n):
     with nogil:
         ans = bindings_laplace_coefficient(alpha, s, j, n)
     return ans
+
+
+COLLISION_REGIME_NAMES = {
+    1: "Merge",
+    2: "Disruption",
+    3: "Supercatastrophic",
+    4: "Graze and Merge",
+    5: "Hit and Run",
+}
+
+
+def collision_regime(mass, radius, rb, vb, Ip=None, Lrot=None, double Mcb=1.98840987e30, double min_mfrag=0.0,
+                     double max_rot=7.108e-4 * 180.0 / np.pi):
+    """
+    Determines the outcome regime of a collision between two bodies using the same Fortran code that Swiftest uses during a
+    run (Leinhardt & Stewart 2012 for projectile to target mass ratios at or above 1:500, Hyodo & Genda 2020 below that).
+    Where Leinhardt & Stewart give a merger or a hit and run, the classifier of Cambioni et al. (2019) chooses between them.
+
+    All quantities are in SI units. The bodies may be given in either order: the more massive one is the target.
+
+    Parameters
+    ----------
+    mass : array_like, shape (2,)
+        Masses of the two bodies (kg).
+    radius : array_like, shape (2,)
+        Radii of the two bodies (m).
+    rb : array_like, shape (2, 3)
+        Barycentric position vectors of the two bodies (m).
+    vb : array_like, shape (2, 3)
+        Barycentric velocity vectors of the two bodies (m/s).
+    Ip : array_like, shape (2, 3), optional
+        Principal moments of inertia, in units of mass * radius**2. Default 0.4 (uniform spheres).
+    Lrot : array_like, shape (2, 3), optional
+        Spin angular momenta of the two bodies (kg m**2 rad/s). Used for the spin of a merged body, which is checked
+        against ``max_rot``, and for the energy lost in a merger. Default: no spin.
+    Mcb : float, optional
+        Mass of the central body (kg). Default: one solar mass.
+    min_mfrag : float, optional
+        Minimum fragment mass (kg). Default 0.
+    max_rot : float, optional
+        Maximum rotation rate of a merged body (deg/s). Default: the cohesionless limit of Holsapple (2007).
+
+    Returns
+    -------
+    dict
+        ``regime`` (int code), ``regime_name``, ``mass_dist`` (largest remnant, second largest remnant, remainder; kg),
+        ``Qloss`` (energy lost in the collision; J), ``below_min`` (True if a body is below ``min_mfrag``, forcing a
+        merger), and ``hr_orbit``: the relative orbit of the two bodies if they leave as a hit and run, from the model of
+        Cambioni et al. (2019). It holds the specific orbital energy in units of half the square of the mutual escape
+        speed, the impact parameter (the sine of the angle between the relative velocity and the line of centers at
+        contact), and the shift of the pericenter in radians. It is all zeros when no orbit was
+        predicted (projectile to target mass ratios below 1:500).
+    """
+    cdef double[::1] c_mass = np.ascontiguousarray(mass, dtype=np.float64).ravel()
+    cdef double[::1] c_radius = np.ascontiguousarray(radius, dtype=np.float64).ravel()
+    rb_arr = np.ascontiguousarray(rb, dtype=np.float64).reshape(2, 3)
+    vb_arr = np.ascontiguousarray(vb, dtype=np.float64).reshape(2, 3)
+    if Ip is None:
+        Ip_arr = np.full((2, 3), 0.4)
+    else:
+        Ip_arr = np.ascontiguousarray(Ip, dtype=np.float64).reshape(2, 3)
+    if Lrot is None:
+        Lrot_arr = np.zeros((2, 3))
+    else:
+        Lrot_arr = np.ascontiguousarray(Lrot, dtype=np.float64).reshape(2, 3)
+    if c_mass.shape[0] != 2 or c_radius.shape[0] != 2:
+        raise ValueError("mass and radius must each have two elements")
+    # A C-ordered (2, 3) array has the same memory layout as a Fortran (3, 2) array
+    cdef double[::1] c_Ip = Ip_arr.ravel()
+    cdef double[::1] c_rb = rb_arr.ravel()
+    cdef double[::1] c_vb = vb_arr.ravel()
+    cdef double[::1] c_Lrot = Lrot_arr.ravel()
+    cdef double[::1] c_mass_dist = np.zeros(3, dtype=np.float64)
+    cdef int regime = 0
+    cdef int lbelow_min = 0
+    cdef double Qloss = 0.0
+    cdef double[::1] c_hr_orbit = np.zeros(3, dtype=np.float64)
+    with nogil:
+        bindings_collision_regime(&c_mass[0], &c_radius[0], &c_Ip[0], &c_rb[0], &c_vb[0], &c_Lrot[0], Mcb, min_mfrag,
+                                  max_rot, &regime, &c_mass_dist[0], &Qloss, &lbelow_min, &c_hr_orbit[0])
+    return {
+        "regime": int(regime),
+        "regime_name": COLLISION_REGIME_NAMES.get(int(regime), "Unknown"),
+        "mass_dist": np.asarray(c_mass_dist).copy(),
+        "Qloss": float(Qloss),
+        "below_min": bool(lbelow_min),
+        "hr_orbit": np.asarray(c_hr_orbit).copy(),
+    }
 
 
 def _arrow_io_selftest(dirpath: str, int mode) -> int:

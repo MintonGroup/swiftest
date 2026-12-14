@@ -17,6 +17,30 @@ submodule(lipad) s_lipad_util
    use swiftest
 contains
 
+   pure module function lipad_util_shell_radius(self, i) result(r)
+      !! author: David A. Minton
+      !!
+      !! Keep LIPAD's Hill-radius encounter shells when SyMBA uses a step-dependent free-fall radius.
+      !!
+      !! Adapted from Hal Levison's LIPAD (swift_lipadBC.f), whose encounter radii are RHSCALE * rhill * RSHELL**irec.
+      implicit none
+      ! Arguments
+      class(lipad_pl), intent(in) :: self
+         !! LIPAD massive body object
+      integer(I4B),    intent(in) :: i
+         !! Index of the body
+      ! Result
+      real(DP)                    :: r
+         !! The body's share of the outermost encounter radius of a pair
+      ! Internals
+      real(DP), parameter :: RHSCALE = 6.5_DP
+         !! Encounter radius in Hill radii (LIPAD's RHSCALE)
+
+      r = RHSCALE * self%rhill(i)
+
+   end function lipad_util_shell_radius
+
+
    pure module function lipad_util_collision_radius(self, i, j) result(rlim)
       !! author: David A. Minton
       !!

@@ -150,6 +150,30 @@ module fraggle
          class(swiftest_parameters),   intent(in)    :: param 
             !! Current Swiftest run configuration parameters
       end subroutine fraggle_util_set_mass_dist
+
+      module subroutine fraggle_util_remove_angular_momentum(self, nbody_system, param, istart)
+         implicit none
+         class(collision_fraggle),     intent(inout) :: self
+            !! Fraggle collision object, in the collision frame and system of units
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current Swiftest run configuration parameters
+         integer(I4B),                 intent(in)    :: istart
+            !! First fragment whose velocity may be changed (2 keeps the target of a hit and run unchanged)
+      end subroutine fraggle_util_remove_angular_momentum
+
+      module subroutine fraggle_util_refine_energy(self, nbody_system, param, istart)
+         implicit none
+         class(collision_fraggle),     intent(inout) :: self
+            !! Fraggle collision object, with the fragments in the units of the run
+         class(swiftest_nbody_system), intent(in)    :: nbody_system
+            !! Swiftest nbody system object, still holding the colliding bodies
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current Swiftest run configuration parameters
+         integer(I4B),                 intent(in)    :: istart
+            !! First fragment whose velocity may be changed (2 keeps the target of a hit and run unchanged)
+      end subroutine fraggle_util_refine_energy
    end interface
    
 end module fraggle

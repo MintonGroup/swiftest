@@ -31,9 +31,12 @@ contains
 
       associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp)
          tp%lfirst = pl%lfirst
+         ! The kicks at the start of the step use the central body's rotation phase at t, and those at its end the phase at
+         ! t + dt, so the phase at the end is computed first
+         call cb%rotphase_update(param, dt)
          call pl%step(nbody_system, param, t, dt)
          call tp%step(nbody_system, param, t, dt)
-         call cb%rotphase_update(param, dt)
+         cb%rotphase = cb%rotphase_end
          ! if (param%ltides) call nbody_system%step_rot(param, t, dt)
 
       end associate

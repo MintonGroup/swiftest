@@ -19,8 +19,13 @@ module symba
 
    integer(I4B), private, parameter :: NENMAX  = 32767
    integer(I4B), private, parameter :: NTENC   = 3
-   real(DP),     private, parameter :: RHSCALE = 6.5_DP
-   real(DP),     private, parameter :: RSHELL  = 0.48075_DP
+   real(DP),     private, parameter :: RSHELL  = 0.48075_DP 
+      !! Ratio of the encounter radii of successive recursion levels, NTENC**(-2/3), so that the free-fall time across a 
+      !! shell keeps the same ratio to the step size of its level
+   real(DP),     private, parameter :: SHELL_G1 = 30.0_DP
+      !! Ratio of the free-fall time to the step size at the outermost encounter shell (Hernandez & Dehnen 2024, MNRAS 530, 
+      !! 3870). A pair enters the encounter at level L when sqrt(r**3 / G(m1 + m2)) < SHELL_G1 * dt / NTENC**L. With a step 
+      !! of 1/20 of an orbit this matches the 6.5 mutual Hill radii that SyMBA used before (Duncan et al. 1998)
 
    !> SyMBA central body particle class
    type, extends(helio_cb) :: symba_cb
@@ -33,6 +38,8 @@ module symba
          !! level at which this body should be moved
       integer(I4B),              dimension(:), allocatable :: levelm     
          !! deepest encounter level achieved this time step
+      real(DP)                                             :: dt_shell = 0.0_DP
+         !! Step size that sets the encounter radii (see symba_util_shell_radius)
    contains
       procedure :: flatten         => symba_util_flatten_eucl_plpl      
          !! Sets up the (i, j) -> k indexing used for the single-loop blocking Euclidean distance matrix
@@ -67,6 +74,8 @@ module symba
          !! Checks the current size of a SyMBA massive body against the requested size and resizes it if it is too small.
       procedure :: set_renc_I4B    => symba_util_set_renc               
          !! Sets the critical radius for encounter given an input recursion depth
+      procedure :: shell_radius    => symba_util_shell_radius_pl
+         !! The body's share of the outermost encounter radius of a pair. Integrators built on SyMBA may override it
       procedure :: sort            => symba_util_sort_pl                
          !! Sorts body arrays by a sortable componen
       procedure :: rearrange       => symba_util_sort_rearrange_pl      
@@ -133,6 +142,12 @@ module symba
    type, extends(helio_nbody_system) :: symba_nbody_system
       integer(I4B)  :: irec = -1 
          !! nbody_system recursion level
+      integer(I4B), dimension(:), allocatable :: pl_deep
+         !! Massive bodies inside the recursion (level >= 0) found after the last collision resolved in it in this step. A 
+         !! collision can leave bodies inside the recursion that are in no encounter list, such as a merged body, which takes 
+         !! the level of the larger impactor. Only pl_deep(1:npl_deep) is meaningful.
+      integer(I4B)  :: npl_deep = 0
+         !! Number of bodies in pl_deep
    contains
       procedure :: dealloc         => symba_util_dealloc_system          
          !! Deallocates all allocatables
@@ -275,6 +290,46 @@ module symba
          real(DP),                     intent(in)    :: dt     
             !! Step size
       end subroutine symba_gr_p4_tp
+
+      pure module subroutine symba_util_pl_at_level(pl, plpl, pltp, extra, nextra, ilev, plist, m)
+         implicit none
+         class(symba_pl),                         intent(inout) :: pl 
+            !! SyMBA massive body object
+         class(encounter_list),                   intent(in)    :: plpl 
+            !! pl-pl encounter list
+         class(encounter_list),                   intent(in)    :: pltp 
+            !! pl-tp encounter list
+         integer(I4B), dimension(:), allocatable, intent(in)    :: extra
+            !! Other massive bodies that may be inside the recursion (symba_nbody_system%pl_deep)
+         integer(I4B),                            intent(in)    :: nextra
+            !! Number of bodies in extra
+         integer(I4B),                            intent(in)    :: ilev 
+            !! Recursion level
+         integer(I4B), dimension(:), allocatable, intent(inout) :: plist 
+            !! Indices of the massive bodies at the level. Only plist(1:m) is meaningful.
+         integer(I4B),                            intent(out)   :: m 
+            !! Number of massive bodies at the level
+      end subroutine symba_util_pl_at_level
+
+      elemental module function symba_util_shell_radius(Gmass, dt) result(r)
+         implicit none
+         real(DP), intent(in) :: Gmass
+            !! G * mass of the body
+         real(DP), intent(in) :: dt
+            !! Step size of the outermost level
+         real(DP)             :: r
+            !! The body's share of the outermost encounter radius of a pair
+      end function symba_util_shell_radius
+
+      pure module function symba_util_shell_radius_pl(self, i) result(r)
+         implicit none
+         class(symba_pl), intent(in) :: self
+            !! SyMBA massive body object
+         integer(I4B),    intent(in) :: i
+            !! Index of the body
+         real(DP)                    :: r
+            !! The body's share of the outermost encounter radius of a pair
+      end function symba_util_shell_radius_pl
 
       module subroutine symba_util_set_renc(self, scale)
          implicit none

@@ -43,7 +43,7 @@ contains
          !! Current run configuration parameters 
 
       call swiftest_util_setup_initialize_system(self, system_history, param)
-      call self%pl%sort("mass", ascending=.false.)
+      call swiftest_util_sort_pl_canonical(self%pl)
       call self%pl%vh2vb(self%cb)
       call self%tp%h2b(self%cb)
 

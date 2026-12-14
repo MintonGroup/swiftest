@@ -1,0 +1,234 @@
+"""Angular momentum and energy conservation with a non-spherical central body whose spin is tilted.
+
+The central body's J2/J4 or spherical harmonic field torques the orbits of the massive bodies, and the central body's spin
+takes the opposite torque, so the spin axis, and with it the axis of the field, precesses. These tests check that
+
+- the total angular momentum (orbits + spins + escaped bodies) is conserved to round-off with every integrator, for J2/J4
+  and for a triaxial spherical harmonic field, while the orbits alone change by much more,
+- the change in the central body's spin is the opposite of the change in the orbits' angular momentum,
+- the energy error converges at second order in the step, so the potential energy matches the acceleration and the kicks
+  use the central body's rotation phase at their own times,
+- rotating the whole system (spin and orbits) gives the same motion, rotated, so the field's pole follows the spin,
+- J2 and the equivalent spherical harmonic coefficient C20 = -J2/sqrt(5) give the same motion,
+- an oblate central body that does not spin keeps its field's pole on the z axis and does not start spinning,
+- the case that first showed the drift: the Sun (J2, J4, and a spin tilted from the z axis) with 50 bodies, where the
+  orbits' angular momentum used to drift linearly in time.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+
+import numpy as np
+
+import swiftest
+
+CB_RADIUS = 0.01  # AU
+J2 = 1.0e-2
+SPIN_RATE = 360.0 * 50  # deg/y
+NMOON = 6
+
+
+def _rotation_matrix(axis, angle):
+    """Rotation by angle (radians) about axis (Rodrigues)."""
+    u = np.asarray(axis, dtype=float)
+    u = u / np.linalg.norm(u)
+    K = np.array([[0.0, -u[2], u[1]], [u[2], 0.0, -u[0]], [-u[1], u[0], 0.0]])
+    return np.eye(3) + np.sin(angle) * K + (1.0 - np.cos(angle)) * (K @ K)
+
+
+TILT = _rotation_matrix([np.cos(1.0), np.sin(1.0), 0.0], np.radians(30.0))
+
+
+def _moons():
+    """Positions and velocities of the moons around an untilted central body, from orbital elements."""
+    rng = np.random.default_rng(3)
+    with tempfile.TemporaryDirectory() as d:
+        sim = swiftest.Simulation(simdir=d, integrator="symba", rotation=True, verbose=False, MU="Msun", DU="AU", TU="y")
+        sim.add_body(name="CB", mass=1.0, radius=CB_RADIUS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+        sim.add_body(
+            name=[f"m{i}" for i in range(NMOON)],
+            a=np.linspace(0.03, 0.08, NMOON),
+            e=rng.uniform(0.0, 0.05, NMOON),
+            inc=rng.uniform(0.0, 10.0, NMOON),
+            capom=rng.uniform(0.0, 360.0, NMOON),
+            omega=rng.uniform(0.0, 360.0, NMOON),
+            M=rng.uniform(0.0, 360.0, NMOON),
+            mass=np.full(NMOON, 1e-5),
+            radius=np.full(NMOON, 1e-5),
+        )
+        rh = np.asarray(sim.init_cond["rh"].isel(time=0))[1:]
+        vh = np.asarray(sim.init_cond["vh"].isel(time=0))[1:]
+    return rh, vh
+
+
+RH0, VH0 = _moons()
+
+
+def _run(simdir, field="j2", integrator="symba", dt=2e-4, tstop=0.5, Q=TILT, C22=0.0, spin=True):
+    """Moons around an oblate central body whose spin is Q times the z axis; the moons' orbits are rotated by Q too."""
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator=integrator,
+        tstop=tstop,
+        dt=dt,
+        tstep_out=tstop / 5,
+        compute_conservation_values=True,
+        rotation=True,
+        verbose=False,
+        MU="Msun",
+        DU="AU",
+        TU="y",
+    )
+    rot = Q @ np.array([0.0, 0.0, SPIN_RATE]) if spin else np.zeros(3)
+    cb = {
+        "name": "CB",
+        "mass": 1.0,
+        "radius": CB_RADIUS,
+        "rot": rot,
+        "Ip": [0.3, 0.3, 0.3],
+        "rh": [0.0, 0.0, 0.0],
+        "vh": [0.0, 0.0, 0.0],
+    }
+    if field == "j2":
+        cb["j2rp2"] = J2 * CB_RADIUS**2
+    else:
+        c_lm = np.zeros((2, 3, 3))
+        c_lm[0, 0, 0] = 1.0
+        c_lm[0, 2, 0] = -J2 / np.sqrt(5.0)
+        c_lm[0, 2, 2] = C22
+        cb["c_lm"] = c_lm
+    sim.add_body(**cb)
+    sim.add_body(
+        name=[f"m{i}" for i in range(NMOON)],
+        rh=RH0 @ Q.T,
+        vh=VH0 @ Q.T,
+        mass=np.full(NMOON, 1e-5),
+        radius=np.full(NMOON, 1e-5),
+        rot=np.zeros((NMOON, 3)),
+        Ip=np.full((NMOON, 3), 0.4),
+    )
+    sim.run()
+    return sim
+
+
+def _vec(c, key):
+    return np.stack([np.asarray(c[key][x], dtype=float) for x in "xyz"], axis=-1)
+
+
+def _conservation(sim):
+    """Largest relative changes of the total angular momentum, the orbits' angular momentum, and the energy."""
+    c = sim.conservation
+    L_orbit = _vec(c, "L_orbit")
+    L = L_orbit + _vec(c, "L_rot") + _vec(c, "L_escape")
+    L0 = np.linalg.norm(L[0])
+    TE = np.asarray(c["TE"], dtype=float)
+    return (
+        np.max(np.linalg.norm(L - L[0], axis=1)) / L0,
+        np.max(np.linalg.norm(L_orbit - L_orbit[0], axis=1)) / L0,
+        np.max(np.abs(TE - TE[0])) / abs(TE[0]),
+    )
+
+
+def _final_rh(sim):
+    return np.asarray(sim.to_xarray("data")["rh"].isel(time=-1))[1:]
+
+
+def _cb_rot(sim):
+    return np.asarray(sim.to_xarray("data")["rot"].isel(name=0))
+
+
+class TestCentralBodySpinTorque(unittest.TestCase):
+    def test_angular_momentum_conserved_with_tilted_j2(self):
+        for integrator in ["symba", "helio", "whm", "rmvs"]:
+            with self.subTest(integrator=integrator), tempfile.TemporaryDirectory() as d:
+                sim = _run(d, "j2", integrator)
+                dL, dL_orbit, dE = _conservation(sim)
+                self.assertGreater(dL_orbit, 1e-5, "the oblateness torque should change the orbits' angular momentum")
+                self.assertLess(dL, 1e-12, "total angular momentum is not conserved")
+                self.assertLess(dE, 1e-7)
+
+    def test_spin_takes_the_opposite_torque(self):
+        with tempfile.TemporaryDirectory() as d:
+            sim = _run(d, "j2", "symba")
+            c = sim.conservation
+            dL_orbit = _vec(c, "L_orbit")[-1] - _vec(c, "L_orbit")[0]
+            dL_rot = _vec(c, "L_rot")[-1] - _vec(c, "L_rot")[0]
+            np.testing.assert_allclose(dL_rot, -dL_orbit, rtol=0, atol=1e-12 * np.linalg.norm(_vec(c, "L_rot")[0]))
+            rot = _cb_rot(sim)
+            turn = np.arccos(np.clip(np.dot(rot[0], rot[-1]) / np.linalg.norm(rot[0]) / np.linalg.norm(rot[-1]), -1, 1))
+            self.assertGreater(turn, 1e-9, "the central body's spin axis should precess")
+
+    def test_triaxial_field_conserves_angular_momentum_and_energy_converges(self):
+        for integrator in ["symba", "whm"]:
+            with self.subTest(integrator=integrator):
+                dE = []
+                for dt in [2e-4, 1e-4]:
+                    with tempfile.TemporaryDirectory() as d:
+                        sim = _run(d, "sh", integrator, dt=dt, C22=1e-3)
+                        dL, dL_orbit, e = _conservation(sim)
+                        self.assertGreater(dL_orbit, 1e-5)
+                        self.assertLess(dL, 1e-12, "total angular momentum is not conserved")
+                        dE.append(e)
+                # Second order: halving the step divides the energy error by about 4 (by 2 if the end-of-step kicks used
+                # the rotation phase of the start of the step, and not at all if the potential did not match the field)
+                self.assertGreater(dE[0] / dE[1], 3.0, f"energy errors {dE} do not converge at second order")
+
+    def test_field_follows_the_spin_axis(self):
+        """Rotating the spin and every orbit by the same rotation gives the same motion, rotated."""
+        for field in ["j2", "sh"]:
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as d0, tempfile.TemporaryDirectory() as d1:
+                r_untilted = _final_rh(_run(d0, field, Q=np.eye(3)))
+                r_tilted = _final_rh(_run(d1, field, Q=TILT)) @ TILT
+                np.testing.assert_allclose(r_tilted, r_untilted, rtol=0, atol=1e-8)
+
+    def test_j2_and_c20_agree(self):
+        with tempfile.TemporaryDirectory() as d0, tempfile.TemporaryDirectory() as d1:
+            sim_j2 = _run(d0, "j2")
+            sim_sh = _run(d1, "sh")
+            np.testing.assert_allclose(_final_rh(sim_sh), _final_rh(sim_j2), rtol=0, atol=1e-8)
+            np.testing.assert_allclose(
+                np.asarray(sim_sh.conservation["TE"], dtype=float),
+                np.asarray(sim_j2.conservation["TE"], dtype=float),
+                rtol=1e-9,
+            )
+
+    def test_non_spinning_oblate_body_stays_still(self):
+        with tempfile.TemporaryDirectory() as d:
+            sim = _run(d, "j2", "symba", spin=False)
+            np.testing.assert_array_equal(_cb_rot(sim), 0.0)
+
+    def test_sun_with_tilted_spin_does_not_drift(self):
+        """The case that showed the drift: (L - L0)/|L0| grew linearly to about 8e-12 in 200 y, in L_x and L_y."""
+        rng = np.random.default_rng(1)
+        with tempfile.TemporaryDirectory() as d:
+            sim = swiftest.Simulation(
+                simdir=d,
+                integrator="symba",
+                tstop=200.0,
+                dt=0.01,
+                tstep_out=50.0,
+                compute_conservation_values=True,
+                verbose=False,
+            )
+            sim.add_solar_system_body("Sun")
+            n = 50
+            sim.add_body(
+                name=[f"p{i}" for i in range(n)],
+                a=rng.uniform(0.9, 1.1, n),
+                e=rng.rayleigh(0.01, n),
+                inc=rng.rayleigh(0.5, n),
+                capom=rng.uniform(0, 360, n),
+                omega=rng.uniform(0, 360, n),
+                M=rng.uniform(0, 360, n),
+                mass=np.full(n, 1e-9 * swiftest.MSun / sim.MU2KG),
+                radius=np.full(n, 1e-6),
+            )
+            sim.run()
+            dL, _, _ = _conservation(sim)
+            self.assertLess(dL, 1e-14)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -275,6 +275,8 @@ def test_migrate_symba_gr_and_fortran_restart(tmp_path: Path):
 
     assert len(sim_part.frames) == 11
     assert len(sim_part.bodies) == 4
+    # GMbodies, which the NetCDF output did not record, is rebuilt from the migrated state
+    assert np.all(np.isfinite(np.asarray(sim_part.conservation.GMbodies, dtype=np.float64)))
     el = sim_part.frames.pl.xv2el()
     assert len(el) == 11
 

@@ -115,7 +115,7 @@ contains
       nnew = nend_orig + nsrc
 
       if (present(lsource_mask)) then
-         arr(nend_orig + 1:nnew) = pack(source(1:nsrc), lsource_mask(1:nsrc))
+         arr(nend_orig + 1:nnew) = pack(source(1:size(lsource_mask)), lsource_mask(:))
       else
          arr(nend_orig + 1:nnew) = source(1:nsrc)
       end if
@@ -1269,7 +1269,7 @@ contains
    end subroutine swiftest_util_flatten_eucl_pltp
 
 
-   module subroutine swiftest_util_get_energy_and_momentum_system(self, param)
+   module subroutine swiftest_util_get_energy_and_momentum_system(self, param, pe_pairs)
       !! author: David A. Minton
       !!
       !! Compute total nbody_system angular momentum vector and kinetic, potential and total nbody_system energy
@@ -1281,6 +1281,9 @@ contains
       implicit none
       class(swiftest_nbody_system), intent(inout) :: self     !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param    !! Current run configuration parameters
+      real(DP), optional,           intent(in)    :: pe_pairs 
+         !! The pair potential energy of the massive bodies, when the caller already knows it. The O(N^2) pair sum is then
+         !! skipped, and only the central body terms are computed
       ! Internals
       integer(I4B) :: i, j, npl
       real(DP) :: kecb, kerotcb, Lzring, Lzseed, keseed, peseed, kering, pering, beseed
@@ -1319,6 +1322,7 @@ contains
             
          kecb = cb%mass * dot_product(cb%vb(:), cb%vb(:))
          nbody_system%be_cb = -3*cb%Gmass * cb%mass / (5 * cb%radius) 
+         nbody_system%dbe_cb = swiftest_util_binding_energy_change(cb%GM0, cb%R0, cb%dGM, cb%dR, param%GU)
          Lcborbit(:) = cb%mass * (cb%rb(:) .cross. cb%vb(:))
          if (npl > 0) then
 
@@ -1342,7 +1346,14 @@ contains
          end if
 
          if (param%lrotation) then
-            kerotcb = cb%mass * cb%Ip(3) * cb%radius**2 * dot_product(cb%rot(:), cb%rot(:)) * DEG2RAD**2
+            ! The spin energy of the central body is its spin energy at the start, ke_rot_cb0, which is left out, and the change
+            ! since then, from the changes in its spin angular momentum and moment of inertia (see ke_rot_cb0)
+            associate(m0 => cb%GM0 / param%GU, dm => cb%dGM / param%GU)
+               nbody_system%ke_rot_cb0 = 0.0_DP
+               if (m0 * cb%R0 > 0.0_DP) nbody_system%ke_rot_cb0 = dot_product(cb%L0, cb%L0) / (2 * cb%Ip(3) * m0 * cb%R0**2)
+               kerotcb = 2 * swiftest_util_spin_energy_change(cb%L0, cb%dL, cb%Ip(3) * m0 * cb%R0**2, &
+                                                     cb%Ip(3) * (dm * cb%radius**2 + m0 * cb%dR * (2 * cb%R0 + cb%dR)))
+            end associate
 
             ! For simplicity, we always assume that the rotation pole is the 3rd principal axis
             Lcbrot(:) = cb%Ip(3) * cb%mass * cb%radius**2 * cb%rot(:) * DEG2RAD
@@ -1383,21 +1394,30 @@ contains
             end if
          else
             nbody_system%ke_rot = 0.0_DP
+            nbody_system%ke_rot_cb0 = 0.0_DP
             nbody_system%L_rot(:) = 0.0_DP
          end if
  
          if (npl > 0) then
             ! Heliocentric positions: the central body term needs each body's distance from the central body, not from the 
             ! barycenter, and the pair terms are the same in either frame
-            if (param%lflatten_interactions) then
+            if (present(pe_pairs)) then
+               nbody_system%pe_pairs = pe_pairs
+               nbody_system%pe = pe_pairs
+               do i = 1, npl
+                  if (pl%lmask(i)) nbody_system%pe = nbody_system%pe - cb%Gmass * pl%mass(i) / norm2(pl%rh(:,i))
+               end do
+            else if (param%lflatten_interactions) then
                call swiftest_util_get_potential_energy(npl, pl%nplpl, pl%k_plpl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rh, &
-                                                      nbody_system%pe, GMtiny=pl%GMtiny, GMfull=pl%GMfull)
+                                                      nbody_system%pe, GMtiny=pl%GMtiny, GMfull=pl%GMfull, &
+                                                      pe_pairs=nbody_system%pe_pairs)
             else
                call swiftest_util_get_potential_energy(npl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rh, nbody_system%pe, &
-                                                      GMtiny=pl%GMtiny, GMfull=pl%GMfull)
+                                                      GMtiny=pl%GMtiny, GMfull=pl%GMfull, pe_pairs=nbody_system%pe_pairs)
             end if
          else
             nbody_system%pe = 0.0_DP
+            nbody_system%pe_pairs = 0.0_DP
          end if
 
          ! Potential energy from the oblateness term
@@ -1470,8 +1490,61 @@ contains
    end subroutine swiftest_util_get_energy_and_momentum_system
 
 
+   function swiftest_util_pe_pairs_semi(npl, lmask, Gmass, mass, rb, GMt, GMf, pe) result(lused)
+      !! author: David A. Minton
+      !!
+      !! Pair potential energy of a system with semi-interacting bodies, summed over the pairs that include a fully interacting
+      !! body. Two bodies below GMtiny never attract each other, so every pair that does includes at least one body at or above
+      !! GMtiny, and the sum costs O(nfull * N) instead of O(N^2). It is used, and returns true, only when fewer than half of
+      !! the active bodies are at or above GMtiny; otherwise the caller's sum over all pairs is no slower
+      implicit none
+      ! Arguments
+      integer(I4B),               intent(in)  :: npl   !! Number of massive bodies
+      logical,      dimension(:), intent(in)  :: lmask !! Logical mask indicating which bodies to include
+      real(DP),     dimension(:), intent(in)  :: Gmass !! G*mass of the bodies
+      real(DP),     dimension(:), intent(in)  :: mass  !! Mass of the bodies
+      real(DP),   dimension(:,:), intent(in)  :: rb    !! Position vectors of the bodies
+      real(DP),                   intent(in)  :: GMt   !! G*mass below which a body is semi-interacting
+      real(DP),                   intent(in)  :: GMf   !! G*mass at or above which a body interacts with semi-interacting ones
+      real(DP),                   intent(out) :: pe    !! Pair potential energy (set only when the result is true)
+      ! Result
+      logical                                 :: lused !! True if the sum was done here
+      ! Internals
+      integer(I4B) :: i, j, m, nfull, nactive, nt
+      integer(I4B), dimension(:), allocatable :: ifull
+
+      lused = .false.
+      if (GMt <= 0.0_DP) return
+      nactive = count(lmask(1:npl))
+      nfull = count(lmask(1:npl) .and. (Gmass(1:npl) >= GMt))
+      if (2 * nfull >= nactive) return
+      lused = .true.
+      ifull = pack([(i, i = 1, npl)], lmask(1:npl) .and. (Gmass(1:npl) >= GMt))
+
+      pe = 0.0_DP
+      nt = 1 ! team size for this loop's work (1: serial)
+      !$ nt = omp_tuning_nthreads(int(nfull, I8B) * npl)
+      !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(dynamic) &
+      !$omp shared(ifull, lmask, Gmass, mass, rb) &
+      !$omp firstprivate(npl, nfull, GMt, GMf) &
+      !$omp reduction(+:pe)
+      do m = 1, nfull
+         i = ifull(m)
+         do j = 1, npl
+            if ((j == i) .or. (.not. lmask(j))) cycle
+            if ((Gmass(j) >= GMt) .and. (j < i)) cycle ! A pair of fully interacting bodies is counted once
+            if ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf)) cycle
+            pe = pe - Gmass(min(i, j)) * mass(max(i, j)) / norm2(rb(:, i) - rb(:, j))
+         end do
+      end do
+      !$omp end parallel do
+
+      return
+   end function swiftest_util_pe_pairs_semi
+
+
    module subroutine swiftest_util_get_potential_energy_flat(npl, nplpl, k_plpl, lmask, GMcb, Gmass, mass, rb, pe, &
-                                                             GMtiny, GMfull)
+                                                             GMtiny, GMfull, pe_pairs)
       !! author: David A. Minton
       !!
       !! Compute total nbody_system potential energy
@@ -1496,6 +1569,8 @@ contains
          !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
       real(DP),     optional,       intent(in)  :: GMfull
          !! G*mass at or above which a body interacts with semi-interacting bodies (default GMtiny)
+      real(DP),     optional,       intent(out) :: pe_pairs
+         !! The part of pe from pairs of bodies, without the central body term
       ! Internals
       integer(I4B) :: nt
       integer(I4B) :: i, j
@@ -1526,6 +1601,12 @@ contains
       GMf = GMt
       if (present(GMfull)) GMf = max(GMfull, GMt)
 
+      if (swiftest_util_pe_pairs_semi(npl, lmask, Gmass, mass, rb, GMt, GMf, pe)) then
+         if (present(pe_pairs)) pe_pairs = pe
+         pe = pe + sum(pecb(1:npl), lmask(1:npl))
+         return
+      end if
+
       nt = 1 ! team size for this loop's work (1: serial)
       !$ nt = omp_tuning_nthreads(nplpl)
       !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
@@ -1544,13 +1625,16 @@ contains
       end do
       !$omp end parallel do 
 
-      pe = sum(pepl(:), lstatpl(:)) + sum(pecb(1:npl), lmask(1:npl))
+      pe = sum(pepl(:), lstatpl(:))
+      if (present(pe_pairs)) pe_pairs = pe
+      pe = pe + sum(pecb(1:npl), lmask(1:npl))
 
       return
    end subroutine swiftest_util_get_potential_energy_flat
 
 
-   module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull)
+   module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull, &
+                                                                   pe_pairs)
       !! author: David A. Minton
       !!
       !! Compute total nbody_system potential energy
@@ -1573,6 +1657,8 @@ contains
          !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
       real(DP),     optional,       intent(in)  :: GMfull
          !! G*mass at or above which a body interacts with semi-interacting bodies (default GMtiny)
+      real(DP),     optional,       intent(out) :: pe_pairs
+         !! The part of pe from pairs of bodies, without the central body term
       ! Internals
       integer(I4B) :: nt
       integer(I4B) :: i, j
@@ -1600,6 +1686,12 @@ contains
       GMf = GMt
       if (present(GMfull)) GMf = max(GMfull, GMt)
 
+      if (swiftest_util_pe_pairs_semi(npl, lmask, Gmass, mass, rb, GMt, GMf, pe)) then
+         if (present(pe_pairs)) pe_pairs = pe
+         pe = pe + sum(pecb(1:npl), lmask(1:npl))
+         return
+      end if
+
       pe = 0.0_DP
       nt = 1 ! team size for this loop's work (1: serial)
       !$ nt = omp_tuning_nthreads(int(npl, I8B) * (npl - 1) / 2_I8B)
@@ -1626,6 +1718,7 @@ contains
          end if
       end do
       !$omp end parallel do
+      if (present(pe_pairs)) pe_pairs = pe
       pe = pe + sum(pecb(1:npl), lmask(1:npl))
 
       return
@@ -1952,13 +2045,8 @@ contains
             pl%GMtiny = param%GMTINY
          end if
 
-         ! Reindex the new list of bodies
-         select type(pl)
-         class is (helio_pl)
-            call pl%sort("mass", ascending=.false.)
-         class is (whm_pl) 
-            call pl%sort("ir3h", ascending=.false.)
-         end select
+         ! Reindex the bodies into the order every run uses, which a restarted run reproduces (see swiftest_util_sort_pl_canonical)
+         call swiftest_util_sort_pl_canonical(pl)
          call pl%flatten(param)
 
          call pl%set_rhill(cb)
@@ -2609,27 +2697,24 @@ contains
                                                                                 !! (-1 if no other body involved)
       integer(I4B),                  intent(in),    optional :: parent_id       !! The id of the parent body (-1 for initial cond)
       integer(I4B),                  intent(in),    optional :: discard_collision_id !! Collision id that discarded this body
-      ! Internals
-      character(len=NAMELEN) :: lenstr
-      character(len=:), allocatable :: fmtlabel
-
-      write(lenstr, *) NAMELEN
-      fmtlabel = "(A" // trim(adjustl(lenstr)) // ")"
+      ! Strings are assigned, which keeps their first NAMELEN characters, and then cut at the first NUL character and
+      ! left-justified. This stores what a formatted write with an A edit descriptor of width NAMELEN followed by the same 
+      ! clean-up did, without the cost of formatted I/O, which dominated copying the information of many bodies
 
       if (present(name)) then
-         write(self%name, fmtlabel) name
+         self%name = name
          call swiftest_io_remove_nul_char(self%name)
       end if
       if (present(particle_type)) then
-         write(self%particle_type, fmtlabel) particle_type
+         self%particle_type = particle_type
          call swiftest_io_remove_nul_char(self%particle_type)
       end if 
       if (present(status)) then
-         write(self%status, fmtlabel) status
+         self%status = status
          call swiftest_io_remove_nul_char(self%status)
       end if
       if (present(origin_type)) then
-         write(self%origin_type, fmtlabel) origin_type
+         self%origin_type = origin_type
          call swiftest_io_remove_nul_char(self%origin_type)
       end if
       if (present(origin_time)) then
@@ -3451,10 +3536,11 @@ contains
       snapshot%t                 = nbody_system%t
       snapshot%GMtot             = nbody_system%GMtot
       snapshot%ke_orbit          = nbody_system%ke_orbit
-      snapshot%ke_rot            = nbody_system%ke_rot
+      ! The output holds the whole spin energy, including the central body's spin energy at the start (see ke_rot_cb0)
+      snapshot%ke_rot            = nbody_system%ke_rot + nbody_system%ke_rot_cb0
       snapshot%pe                = nbody_system%pe
       snapshot%be                = nbody_system%be
-      snapshot%te                = nbody_system%te
+      snapshot%te                = nbody_system%te + nbody_system%ke_rot_cb0
       snapshot%oblpot            = nbody_system%oblpot
       snapshot%L_orbit           = nbody_system%L_orbit
       snapshot%L_rot             = nbody_system%L_rot
@@ -3555,8 +3641,7 @@ contains
             return
          end select
 
-         call body%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call body%rearrange(ind)
       end associate
 
       return
@@ -3615,8 +3700,7 @@ contains
             return
          end select
 
-         call pl%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call pl%rearrange(ind)
       end associate
 
       return
@@ -3655,8 +3739,7 @@ contains
             return
          end select
 
-         call tp%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call tp%rearrange(ind)
       end associate
 
       return
@@ -4164,6 +4247,105 @@ contains
    end subroutine swiftest_util_version
 
 
+   module subroutine swiftest_util_sort_pl_canonical(pl)
+      !! author: David A. Minton
+      !!
+      !! Puts the massive bodies in the order every run uses: by mass (or by ir3h for WHM), largest first, and bodies with equal 
+      !! keys by id. The order depends only on which bodies there are, not on the order they were in, so a restart, which reads 
+      !! the bodies in id order, reproduces the run bit for bit. After bodies are removed (pack keeps their order) or appended
+      !! with larger ids, it nearly always leaves every body where it is, and then the rearrangement, which copies every 
+      !! component of every body, is skipped.
+      use symba
+      implicit none
+      ! Arguments
+      class(swiftest_pl), intent(inout) :: pl
+         !! Swiftest massive body object
+      ! Internals
+      integer(I4B), dimension(:), allocatable :: ind
+
+      if (pl%nbody == 0) return
+      associate(npl => pl%nbody)
+         select type(pl)
+         class is (helio_pl)
+            call swiftest_util_sort_key_then_id(-pl%Gmass(1:npl), pl%id(1:npl), ind)
+         class is (whm_pl) 
+            call swiftest_util_sort_key_then_id(-pl%ir3h(1:npl), pl%id(1:npl), ind)
+         class default
+            call util_sort(pl%id(1:npl), ind)
+         end select
+      end associate
+      if (.not. swiftest_util_sort_is_identity(ind)) call pl%rearrange(ind)
+
+      return
+   end subroutine swiftest_util_sort_pl_canonical
+
+
+   pure module subroutine swiftest_util_sort_key_then_id(key, id, ind)
+      !! author: David A. Minton
+      !!
+      !! Index array that orders bodies by key, ascending, and bodies with equal keys by id, ascending
+      implicit none
+      ! Arguments
+      real(DP),     dimension(:),              intent(in)  :: key
+         !! Sort key of each body
+      integer(I4B), dimension(:),              intent(in)  :: id
+         !! Id of each body
+      integer(I4B), dimension(:), allocatable, intent(out) :: ind
+         !! Index array: key(ind(:)) is in ascending order, and so is id(ind(:)) where keys are equal
+      ! Internals
+      integer(I4B) :: n, k0, k1
+      integer(I4B), dimension(:), allocatable :: idx
+
+      n = size(key)
+      call util_sort(key, ind)
+      k0 = 1
+      do while (k0 < n)
+         k1 = k0
+         do while (k1 < n)
+            if (key(ind(k1 + 1)) /= key(ind(k0))) exit
+            k1 = k1 + 1
+         end do
+         if (k1 > k0) then
+            if (allocated(idx)) deallocate(idx)
+            call util_sort(id(ind(k0:k1)), idx)
+            ind(k0:k1) = ind(k0 - 1 + idx(:))
+         end if
+         k0 = k1 + 1
+      end do
+
+      return
+   end subroutine swiftest_util_sort_key_then_id
+
+
+   pure module function swiftest_util_sort_is_identity(ind) result(lidentity)
+      !! author: David A. Minton
+      !!
+      !! Tells whether a sorted index array is the identity permutation. A sort called after bodies are removed (which keeps 
+      !! their order) or appended to the end nearly always leaves them where they are, and rearranging every component of 
+      !! every body, the particle information strings included, would then only copy them in place
+      implicit none
+      ! Arguments
+      integer(I4B), dimension(:), allocatable, intent(in) :: ind
+         !! Sorted index array from util_sort
+      ! Result
+      logical                                             :: lidentity
+         !! True if ind leaves every body where it is (or is not allocated), so rearranging by it would change nothing
+      ! Internals
+      integer(I4B) :: i
+
+      lidentity = .true.
+      if (.not. allocated(ind)) return
+      do i = 1, size(ind)
+         if (ind(i) /= i) then
+            lidentity = .false.
+            return
+         end if
+      end do
+
+      return
+   end function swiftest_util_sort_is_identity
+
+
    elemental module function swiftest_util_pair_interacts(Gm1, Gm2, GMtiny, GMfull) result(linteract)
       !! author: David A. Minton
       !!
@@ -4200,6 +4382,61 @@ contains
 
       return
    end function swiftest_util_pair_interacts
+
+
+   pure module function swiftest_util_binding_energy_change(GM, R, dGM, dR, GU) result(dbe)
+      !! author: David A. Minton
+      !!
+      !! Change in the self-gravitational binding energy -3 G M**2 / (5 R) of a uniform sphere when G*M changes by dGM and R by
+      !! dR. It is written in the changes themselves: the binding energy of the central body is usually orders of magnitude
+      !! larger than the energy of the rest of the system, so a difference of the two totals would lose the change in its 
+      !! round-off.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: GM  !! G*mass of the body before the change
+      real(DP), intent(in) :: R   !! Radius of the body before the change
+      real(DP), intent(in) :: dGM !! Change in G*mass
+      real(DP), intent(in) :: dR  !! Change in radius
+      real(DP), intent(in) :: GU  !! Gravitational constant
+      ! Result
+      real(DP)             :: dbe !! Change in the binding energy
+
+      if ((R <= 0.0_DP) .or. (R + dR <= 0.0_DP)) then
+         dbe = 0.0_DP
+         return
+      end if
+      ! M1**2 / R1 - M0**2 / R0 = ((2 M0 dM + dM**2) R0 - M0**2 dR) / (R0 R1)
+      dbe = -3 * ((2 * GM * dGM + dGM**2) * R - GM**2 * dR) / (5 * GU * R * (R + dR))
+
+      return
+   end function swiftest_util_binding_energy_change
+
+
+   pure module function swiftest_util_spin_energy_change(L, dL, I, dI) result(dke)
+      !! author: David A. Minton
+      !!
+      !! Change in the spin energy |L|**2 / (2 I) of a body when its spin angular momentum changes by dL and its moment of 
+      !! inertia by dI, written in the changes themselves so that a small change in a large spin keeps its precision.
+      implicit none
+      ! Arguments
+      real(DP), dimension(NDIM), intent(in) :: L   !! Spin angular momentum before the change
+      real(DP), dimension(NDIM), intent(in) :: dL  !! Change in spin angular momentum
+      real(DP),                  intent(in) :: I   !! Moment of inertia (about the spin axis) before the change
+      real(DP),                  intent(in) :: dI  !! Change in the moment of inertia
+      ! Result
+      real(DP)                              :: dke !! Change in the spin energy
+
+      if (I + dI <= 0.0_DP) then
+         dke = 0.0_DP
+      else if (I <= 0.0_DP) then
+         dke = dot_product(L + dL, L + dL) / (2 * (I + dI))
+      else
+         ! |L1|**2 / I1 - |L0|**2 / I0 = dL . (2 L0 + dL) / I1 - |L0|**2 dI / (I0 I1)
+         dke = (dot_product(dL, 2 * L + dL) - dot_product(L, L) * dI / I) / (2 * (I + dI))
+      end if
+
+      return
+   end function swiftest_util_spin_energy_change
 
 
    module subroutine swiftest_util_register_ledger_entries_system(self, param)

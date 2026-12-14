@@ -272,6 +272,160 @@ contains
       return
    end subroutine symba_util_resize_tp
 
+   pure module subroutine symba_util_pl_at_level(pl, plpl, pltp, extra, nextra, ilev, plist, m)
+      !! author: David A. Minton
+      !!
+      !! The massive bodies at recursion level ilev >= 0, each once, in the order they first appear in the encounter lists. Only 
+      !! the encounter checks raise the level of a massive body above -1, and only for the bodies of an entry they add to the 
+      !! pl-pl encounter list or for the massive body of an entry they add to the pl-tp encounter list. So inside the recursion 
+      !! the bodies at a level are found from those lists, instead of by a scan of every massive body. The recursion takes up to
+      !! NTENC**ilev substeps per step, and in a system with many bodies the scans cost far more than the few bodies in 
+      !! encounters.
+      !!
+      !! A collision resolved inside the recursion can leave bodies at a level that are in no list (a merged body takes the level
+      !! of the larger impactor, and the encounter list is rebuilt). symba_step_recur_system lists the bodies inside the 
+      !! recursion after each such collision, and they are passed in extra.
+      !!
+      !! Repeated bodies are skipped by marking them in pl%lmask, which nothing reads inside the recursion; the marks are cleared 
+      !! again here, and symba_step_interp_system resets the mask after the recursion.
+      implicit none
+      ! Arguments
+      class(symba_pl),                         intent(inout) :: pl 
+         !! SyMBA massive body object
+      class(encounter_list),                   intent(in)    :: plpl 
+         !! pl-pl encounter list
+      class(encounter_list),                   intent(in)    :: pltp 
+         !! pl-tp encounter list
+      integer(I4B), dimension(:), allocatable, intent(in)    :: extra
+         !! Other massive bodies that may be inside the recursion (symba_nbody_system%pl_deep)
+      integer(I4B),                            intent(in)    :: nextra
+         !! Number of bodies in extra
+      integer(I4B),                            intent(in)    :: ilev 
+         !! Recursion level
+      integer(I4B), dimension(:), allocatable, intent(inout) :: plist 
+         !! Indices of the massive bodies at the level. Only plist(1:m) is meaningful.
+      integer(I4B),                            intent(out)   :: m 
+         !! Number of massive bodies at the level
+      ! Internals
+      integer(I4B) :: i, j, npl, pass
+      integer(I8B) :: k, nmax
+
+      m = 0
+      npl = pl%nbody
+      if (npl == 0) return
+      nmax = 2_I8B * plpl%nenc + pltp%nenc + nextra
+      if (nmax == 0_I8B) return
+      if (allocated(plist)) then
+         if (size(plist, kind=I8B) < min(nmax, int(npl, kind=I8B))) deallocate(plist)
+      end if
+      if (.not. allocated(plist)) allocate(plist(min(nmax, int(npl, kind=I8B))))
+
+      ! Pass 1 marks every body at the level; pass 2 takes each marked body and clears its mark, so it is taken once
+      do pass = 1, 2
+         do k = 1_I8B, plpl%nenc
+            j = plpl%index1(k)
+            if ((j >= 1) .and. (j <= npl)) then
+               if (pl%levelg(j) == ilev) then
+                  if (pass == 1) then
+                     pl%lmask(j) = .true.
+                  else if (pl%lmask(j)) then
+                     pl%lmask(j) = .false.
+                     m = m + 1
+                     plist(m) = j
+                  end if
+               end if
+            end if
+            j = plpl%index2(k)
+            if ((j >= 1) .and. (j <= npl)) then
+               if (pl%levelg(j) == ilev) then
+                  if (pass == 1) then
+                     pl%lmask(j) = .true.
+                  else if (pl%lmask(j)) then
+                     pl%lmask(j) = .false.
+                     m = m + 1
+                     plist(m) = j
+                  end if
+               end if
+            end if
+         end do
+         do i = 1, nextra
+            j = extra(i)
+            if ((j >= 1) .and. (j <= npl)) then
+               if (pl%levelg(j) == ilev) then
+                  if (pass == 1) then
+                     pl%lmask(j) = .true.
+                  else if (pl%lmask(j)) then
+                     pl%lmask(j) = .false.
+                     m = m + 1
+                     plist(m) = j
+                  end if
+               end if
+            end if
+         end do
+         do k = 1_I8B, pltp%nenc
+            j = pltp%index1(k)
+            if ((j >= 1) .and. (j <= npl)) then
+               if (pl%levelg(j) == ilev) then
+                  if (pass == 1) then
+                     pl%lmask(j) = .true.
+                  else if (pl%lmask(j)) then
+                     pl%lmask(j) = .false.
+                     m = m + 1
+                     plist(m) = j
+                  end if
+               end if
+            end if
+         end do
+      end do
+
+      return
+   end subroutine symba_util_pl_at_level
+
+
+   elemental module function symba_util_shell_radius(Gmass, dt) result(r)
+      !! author: David A. Minton
+      !!
+      !! The body's share of the outermost encounter radius of a pair, (G m)**(1/3) (SHELL_G1 dt)**(2/3). A pair is in an 
+      !! encounter at level L when its separation is below (r1 + r2) RSHELL**L. As (G m1)**(1/3) + (G m2)**(1/3) is at least 
+      !! (G (m1 + m2))**(1/3), the free-fall time sqrt(r**3 / G(m1 + m2)) at that separation is at least SHELL_G1 times the step 
+      !! size of the level (Hernandez & Dehnen 2024). Unlike the Hill radius, this does not depend on the body's orbit, which
+      !! made the encounter radius of a body on a nearly parabolic orbit so large that the recursion went many levels deeper
+      !! than the encounter needed.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: Gmass
+         !! G * mass of the body
+      real(DP), intent(in) :: dt
+         !! Step size of the outermost level
+      ! Result
+      real(DP)             :: r
+         !! The body's share of the outermost encounter radius of a pair
+
+      r = max(Gmass, 0.0_DP)**THIRD * (SHELL_G1 * abs(dt))**(2 * THIRD)
+
+   end function symba_util_shell_radius
+
+
+   pure module function symba_util_shell_radius_pl(self, i) result(r)
+      !! author: David A. Minton
+      !!
+      !! The share of body i of the outermost encounter radius of a pair: the free-fall radius of symba_util_shell_radius at
+      !! the step size dt_shell. Integrators built on SyMBA may override it to size the encounter shells another way.
+      implicit none
+      ! Arguments
+      class(symba_pl), intent(in) :: self
+         !! SyMBA massive body object
+      integer(I4B),    intent(in) :: i
+         !! Index of the body
+      ! Result
+      real(DP)                    :: r
+         !! The body's share of the outermost encounter radius of a pair
+
+      r = symba_util_shell_radius(self%Gmass(i), self%dt_shell)
+
+   end function symba_util_shell_radius_pl
+
+
    module subroutine symba_util_set_renc(self, scale)
       !! author: David A. Minton
       !!
@@ -293,7 +447,9 @@ contains
          do i = 1, scale
             rshell_irec = rshell_irec * RSHELL
          end do
-         pl%renc(1:npl) = pl%rhill(1:npl) * RHSCALE * rshell_irec
+         do i = 1, npl
+            pl%renc(i) = pl%shell_radius(i) * rshell_irec
+         end do
       end associate
 
       return
@@ -512,8 +668,7 @@ contains
             return
          end select
 
-         call pl%rearrange(ind)
-
+         if (.not. swiftest_util_sort_is_identity(ind)) call pl%rearrange(ind)
       end associate
       return
    end subroutine symba_util_sort_pl
@@ -557,7 +712,7 @@ contains
             return
          end select
 
-         call tp%rearrange(ind)
+         if (.not. swiftest_util_sort_is_identity(ind)) call tp%rearrange(ind)
       end associate
 
       return

@@ -341,6 +341,9 @@ contains
       call get_vector("L_orbit",      nbody_system%L_orbit)
       call get_vector("L_rot",        nbody_system%L_rot)
       call get_vector("L_escape",     nbody_system%L_escape)
+      ! The output holds the central body's spin energy at the start, which ke_rot and te leave out (see ke_rot_cb0)
+      nbody_system%ke_rot = nbody_system%ke_rot - cb_spin_energy0(nbody_system)
+      nbody_system%te = nbody_system%te - cb_spin_energy0(nbody_system)
    contains
       subroutine get_scalar(name, val)
          character(len=*), intent(in) :: name
@@ -1259,6 +1262,38 @@ contains
       end do
       call reader%close()
    end subroutine read_max_collision_id
+
+
+   subroutine read_max_collision_body_id(outdir, max_id)
+      !! Largest body id named in `collision_bodies.arrows` (0 if there is none). Output migrated from NetCDF registers
+      !! only the bodies that appear in an output frame, so a fragment made and lost between two frames is named only
+      !! here; a restart must not hand its id to a new body.
+      implicit none
+      character(len=*), intent(in)  :: outdir
+      integer(I4B),     intent(out) :: max_id
+      character(len=:), allocatable :: fpath
+      type(arrow_reader) :: reader
+      logical :: exists
+      integer(I8B) :: nbatches, nrows, b
+      integer(I4B) :: ncols
+      integer(I4B), dimension(:), allocatable :: id_col
+
+      max_id = 0_I4B
+      fpath = join_path(outdir, "collision_bodies.arrows")
+      inquire(file=fpath, exist=exists)
+      if (.not. exists) return
+
+      call reader%open(fpath, nbatches, ncols, "read_max_collision_body_id")
+      do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "read_max_collision_body_id")
+         if (nrows <= 0_I8B) cycle
+         allocate(id_col(nrows))
+         call reader%get_col("id", id_col, "read_max_collision_body_id")
+         max_id = max(max_id, maxval(id_col))
+         deallocate(id_col)
+      end do
+      call reader%close()
+   end subroutine read_max_collision_body_id
 
 
    ! =========================================================================
@@ -3398,7 +3433,7 @@ contains
       character(len=:), allocatable :: fpath, pl_path, tp_path, b_path, spath
       character(len=32) :: part_suffix
       integer(I8B) :: nbatches, nrows, f_batch, f_row, pl_off, tp_off, s_batch, s_row
-      integer(I4B) :: ncols, npl, ntp, shard_idx, nshards, total_shard_tp, dest_pos
+      integer(I4B) :: ncols, npl, ntp, shard_idx, nshards, total_shard_tp, dest_pos, max_coll_id
       integer(I4B), dimension(:), allocatable :: i_buf, shard_ntp
       integer(I8B), dimension(:), allocatable :: i8_buf, shard_off
       real(DP), dimension(:), allocatable :: r_buf
@@ -3667,6 +3702,8 @@ contains
          if (self%body_registry%n > 0) then
             self%maxid = max(self%maxid, maxval(self%body_registry%id(1:self%body_registry%n)))
          end if
+         call read_max_collision_body_id(dataset_dir, max_coll_id)
+         self%maxid = max(self%maxid, max_coll_id)
 
          if (param%in_form == "EL") then
             call pl%el2xv(cb)
@@ -3761,6 +3798,9 @@ contains
          call ereader%get_col("PE",       er_buf, "arrow_get_t0 PE");       self%pe_orig       = er_buf(e_row)
          call ereader%get_col("BE",       er_buf, "arrow_get_t0 BE");       self%be_orig       = er_buf(e_row)
          call ereader%get_col("TE",       er_buf, "arrow_get_t0 TE");       self%te_orig       = er_buf(e_row)
+         ! The output holds the central body's spin energy at the start, which ke_rot and te leave out (see ke_rot_cb0)
+         self%ke_rot_orig = self%ke_rot_orig - cb_spin_energy0(self)
+         self%te_orig = self%te_orig - cb_spin_energy0(self)
          self%E_orbit_orig = self%ke_orbit_orig + self%pe_orig
 
          ! Baseline of the bodies-only mass balance. Output of format version 2 has none, and the frames table does not
@@ -4032,5 +4072,23 @@ contains
       end do
       seed%maxid = max(seed%maxid, maxval(seed%id(1:nseed)))
    end subroutine swiftest_arrow_read_ring_and_seed
+
+
+   pure function cb_spin_energy0(nbody_system) result(ke0)
+      !! The spin energy of the central body at the start, |cb%L0|**2 / (2 I0), which the output adds to KE_rot and TE but
+      !! ke_rot and te leave out (see swiftest_nbody_system%ke_rot_cb0)
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+      real(DP) :: ke0
+      real(DP) :: I0
+
+      ke0 = 0.0_DP
+      if (.not. allocated(nbody_system%cb)) return
+      associate(cb => nbody_system%cb)
+         if ((cb%Gmass <= 0.0_DP) .or. (cb%mass <= 0.0_DP)) return
+         I0 = cb%Ip(3) * (cb%GM0 * cb%mass / cb%Gmass) * cb%R0**2
+         if (I0 > 0.0_DP) ke0 = dot_product(cb%L0, cb%L0) / (2 * I0)
+      end associate
+   end function cb_spin_energy0
 
 end module swiftest_arrow_store

@@ -8,7 +8,6 @@
 ! If not, see: https://www.gnu.org/licenses. 
 
 submodule(operators) s_operator_cross
-   use, intrinsic :: ieee_exceptions
    use swiftest
    !! author: David A. Minton
    !!
@@ -23,7 +22,6 @@ contains
       real(SP), dimension(:), intent(in) :: A, B
       real(SP), dimension(3) :: C
 
-      call ieee_set_halting_mode(ieee_underflow, .false.)
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
       C(3) = A(1) * B(2) - A(2) * B(1)
@@ -35,7 +33,6 @@ contains
       real(DP), dimension(:), intent(in) :: A, B
       real(DP), dimension(3) :: C
 
-      call ieee_set_halting_mode(ieee_underflow, .false.)
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
       C(3) = A(1) * B(2) - A(2) * B(1)
@@ -48,7 +45,6 @@ contains
       real(QP), dimension(:), intent(in) :: A, B
       real(QP), dimension(3) :: C
 
-      call ieee_set_halting_mode(ieee_underflow, .false.)
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
       C(3) = A(1) * B(2) - A(2) * B(1)

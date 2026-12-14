@@ -181,6 +181,18 @@ SET_TARGET_PROPERTIES(swiftest_fenv_compat PROPERTIES
     C_STANDARD_REQUIRED ON
 )
 
+# Machine-learned collision models of Cambioni et al. (2019) and Emsenhuber et al. (2020), vendored from collresolve
+ADD_LIBRARY(swiftest_collresolve_c OBJECT
+    ${SRC}/collision/vendor/collresolve/cambioni2019/accretion_efficiency.c
+    ${SRC}/collision/vendor/collresolve/cambioni2019/collision_classifier.c
+    ${SRC}/collision/vendor/collresolve/cambioni2019/orbital_hnr.c
+)
+SET_TARGET_PROPERTIES(swiftest_collresolve_c PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_STANDARD 99
+    C_STANDARD_REQUIRED ON
+)
+
 ADD_LIBRARY(swiftest_arrow_c OBJECT
     ${SRC}/arrow_io/swiftest_arrow_c.c
     ${SRC}/arrow_io/vendor/nanoarrow.c
@@ -198,9 +210,9 @@ IF (MSVC)
 ENDIF ()
 
 # Create a library from the source files, except the driver
-ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c>)
+ADD_LIBRARY(${SWIFTEST_LIBRARY} ${SWIFTEST_src} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c> $<TARGET_OBJECTS:swiftest_collresolve_c>)
 IF (USE_COARRAY)
-    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c>)
+    ADD_LIBRARY(${SWIFTEST_LIBRARY_CAF} ${SWIFTEST_src} ${COARRAY_FILES} $<TARGET_OBJECTS:swiftest_fenv_compat> $<TARGET_OBJECTS:swiftest_arrow_c> $<TARGET_OBJECTS:swiftest_collresolve_c>)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_LIBRARY_CAF} PUBLIC -DCOARRAY)
     TARGET_COMPILE_DEFINITIONS(${SWIFTEST_EXE_CAF} PUBLIC -DCOARRAY)
     SET_PROPERTY(TARGET ${SWIFTEST_LIBRARY_CAF} PROPERTY Fortran_MODULE_DIRECTORY ${CMAKE_BINARY_DIR}/mod_caf)
