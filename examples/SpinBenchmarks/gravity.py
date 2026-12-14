@@ -49,12 +49,12 @@ def simulate(field, dt, tracer):
             inc=7.0,
             capom=21.0,
             omega=36.0,
-            M=10.0,
+            capm=0.0,
             rot=[0.0, 0.0, 0.0],
             Ip=[0.4] * 3,
         )
         if tracer:
-            sim.add_body(name="TP", a=0.08, e=0.03, inc=11.0, capom=7.0, omega=21.0, M=19.0)
+            sim.add_body(name="TP", a=0.08, e=0.03, inc=11.0, capom=7.0, omega=21.0, capm=0.0)
         sim.run()
         ds = sim.to_xarray("data")
         s = ds.rot.isel(name=0).values

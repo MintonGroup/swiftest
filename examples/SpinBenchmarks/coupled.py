@@ -18,8 +18,15 @@ S0 = np.array([np.sqrt(0.75), 0, 0.5])
 MP = 1e-8
 
 
-def integrate(reference, mode, years, steps, span=100):
+def integrate(reference, mode, years, steps, span=100, *, capm=0.0, sample_years=None):
     """Reinitialize Swiftest at each spin boundary. Pass the same starting states to Brož."""
+    # For the fixed-spin diagnostic, sample a single continuous Swiftest run more frequently.
+    if sample_years is None:
+        sample_years = years
+    if mode == 2 and sample_years != years:
+        raise ValueError("Spin updates require one reference step per segment")
+    output_steps = round(sample_years * steps)
+    assert output_steps > 0 and years * steps % output_steps == 0
     state = None
     s = S0.copy()
     w = W0
@@ -37,7 +44,7 @@ def integrate(reference, mode, years, steps, span=100):
                 yarkovsky=mode > 0,
                 tstop=years * YEAR,
                 dt=YEAR / steps,
-                istep_out=years * steps,
+                istep_out=output_steps,
                 dump_cadence=0,
                 verbose=False,
             )
@@ -59,8 +66,8 @@ def integrate(reference, mode, years, steps, span=100):
             )
             p, t = (
                 (
-                    dict(a=5.2, e=0.02, inc=12.0, capom=7.0, omega=0.0, M=0.0),
-                    dict(a=2.5, e=0.03, inc=1.0, capom=0.0, omega=21.0, M=19.0),
+                    dict(a=5.2, e=0.02, inc=12.0, capom=7.0, omega=0.0, capm=0.0),
+                    dict(a=2.5, e=0.03, inc=1.0, capom=0.0, omega=21.0, capm=capm),
                 )
                 if state is None
                 else [dict(rh=x[:3], vh=x[3:]) for x in state]
@@ -93,8 +100,8 @@ def integrate(reference, mode, years, steps, span=100):
             state = both[-1]
             if mode == 2:
                 s, w = spin_step(reference, state[1], s, w, mu, R, RHO, years)
-            out.append([*state[1], w, *s])
-    header = [mode, span // years, steps * years, years * YEAR, mu, mg, W0, *S0]
+            out.extend([*row, w, *s] for row in both[1:, 1])
+    header = [mode, span * steps // output_steps, output_steps, sample_years * YEAR, mu, mg, W0, *S0]
     inp = "\n".join(" ".join(map(str, row)) for row in [header, *initial]) + "\n"
     proc = subprocess.run(
         [reference.build / "orbit"],

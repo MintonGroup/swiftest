@@ -46,3 +46,5 @@ The 100 yr comparison uses a 5 m radius body at 2.5 au with a 6 h period and a w
 | Evolving spin, 5 yr segments | 0.011122 | 0.014295 | 0.014222 |
 
 The gravity-only orbital positions agreed within 1.1 × 10⁻¹¹ au at the sampled epochs. Matching solar flux changes the reference from 1371 to 1361.1665 W/m² in the temporary build. Swiftest’s fixed-spin drift remains about 21.5% lower. The models differ in thermal response and Swiftest uses rot_k = 0.25. This single experiment cannot establish which recoil prescription is more accurate. Compare the diurnal and seasonal accelerations separately before calibrating an efficiency. Repeat with real finite-size massless tracers when #182 lands.
+
+See the [fixed-spin Yarkovsky investigation](YARKOVSKY.md) for the measured force decomposition, sampling sensitivity and reproducible checks.

@@ -33,3 +33,4 @@
 !SpinBenchmarks/*.py
 !SpinBenchmarks/*.f
 !SpinBenchmarks/README.md
+!SpinBenchmarks/YARKOVSKY.md

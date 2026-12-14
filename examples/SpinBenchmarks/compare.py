@@ -109,9 +109,9 @@ def trajectory():
             inc=12.0,
             capom=7.0,
             omega=0.0,
-            M=0.0,
+            capm=0.0,
         )
-        sim.add_body(name="Tracer", a=2.43, e=0.05, inc=5.0, capom=30.0, omega=41.0, M=17.0)
+        sim.add_body(name="Tracer", a=2.43, e=0.05, inc=5.0, capom=30.0, omega=41.0, capm=0.0)
         mu = float(sim.init_cond.Gmass.isel(name=0).item())
         sim.run()
         ds = sim.to_xarray("data").sel(name="Tracer")
