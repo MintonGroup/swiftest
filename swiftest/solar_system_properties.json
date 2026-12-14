@@ -23,7 +23,7 @@
     },
     "sun": {
       "citation": "Mecheri et al. (2004), Table II, Corbard (b) differential rotation model",
-      "url": "https://arxiv.org/abs/0911.5055"
+      "url": "https://doi.org/10.1023/B:SOLA.0000043563.96766.21"
     },
     "gmm3": {
       "citation": "Genova et al. (2016), GMM-3 fully normalized degree 2 and 4 zonals at 3396 km",
@@ -51,55 +51,55 @@
     },
     "iausun": {
       "citation": "IAU 2015 nominal solar radius",
-      "url": "https://arxiv.org/abs/1510.07674"
+      "url": "https://doi.org/10.48550/arXiv.1510.07674"
     },
     "ceres_mean_radius": {
-      "citation": "Nature vol. 537, pp515-517 (22 September 2016)",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=1&phys-par=1"
+      "citation": "Park et al. (2016)",
+      "url": "https://doi.org/10.1038/nature18955"
     },
     "ceres_gm": {
-      "citation": "Nature vol. 537, pp515-517 (22 September 2016)",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=1&phys-par=1"
+      "citation": "Park et al. (2016)",
+      "url": "https://doi.org/10.1038/nature18955"
     },
     "ceres_rotation_period": {
-      "citation": "Nature vol. 537, pp515-517 (22 September 2016)",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=1&phys-par=1"
+      "citation": "Park et al. (2016)",
+      "url": "https://doi.org/10.1038/nature18955"
     },
     "ceres_pole": {
-      "citation": "Nature vol. 537, pp515-517 (22 September 2016)",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=1&phys-par=1"
+      "citation": "Park et al. (2016)",
+      "url": "https://doi.org/10.1038/nature18955"
     },
     "pallas_mean_radius": {
       "citation": "Marsset et al., Nature Astronomy 4, 569-576 (2020)",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=2&phys-par=1"
+      "url": "https://doi.org/10.1038/s41550-019-1007-5"
     },
     "pallas_gm": {
       "citation": "Vernazza et al., A&A 654, A56 (2021)",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=2&phys-par=1"
+      "url": "https://doi.org/10.1051/0004-6361/202141781"
     },
     "pallas_rotation_period": {
       "citation": "Carry et al., Icarus 205, 460-472 (2010)",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=2&phys-par=1"
+      "url": "https://doi.org/10.1016/j.icarus.2009.08.007"
     },
     "pallas_pole": {
       "citation": "Carry et al., Icarus 205, 460-472 (2010)",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=2&phys-par=1"
+      "url": "https://doi.org/10.1016/j.icarus.2009.08.007"
     },
     "vesta_mean_radius": {
-      "citation": "Park, R.S. et al. 2025, Nat Astron, DOI: 10.1038/s41550-025-02533-7",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=4&phys-par=1"
+      "citation": "Park, R.S. et al. (2025)",
+      "url": "hhttps://doi.org/10.1038/s41550-025-02533-7"
     },
     "vesta_gm": {
       "citation": "Park, R.S. et al. 2025, Nat Astron, DOI: 10.1038/s41550-025-02533-7",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=4&phys-par=1"
+      "url": "https://doi.org/10.1038/s41550-025-02533-7"
     },
     "vesta_rotation_period": {
       "citation": "Park, R.S. et al. 2025, Nat Astron, DOI: 10.1038/s41550-025-02533-7",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=4&phys-par=1"
+      "url": "https://doi.org/10.1038/s41550-025-02533-7"
     },
     "vesta_pole": {
       "citation": "Park, R.S. et al. 2025, Nat Astron, DOI: 10.1038/s41550-025-02533-7",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=4&phys-par=1"
+      "url": "https://doi.org/10.1038/s41550-025-02533-7"
     },
     "hygiea_mean_radius": {
       "citation": "IRAS-A-FPA-3-RDR-IMPS-V6.0",
@@ -123,11 +123,11 @@
     },
     "eris_binary": {
       "citation": "Holler et al. (2021), Eris\u2013Dysnomia system mass; Sicardy et al. (2011), occultation radius",
-      "url": "https://ssd.jpl.nasa.gov/planets/phys_par.html"
+      "url": "https://doi.org/10.1016/j.icarus.2020.114130"
     },
     "haumea_rotation_period": {
       "citation": "LCDB (Rev. 2023-October); Warner et al., 2009",
-      "url": "https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=136108&phys-par=1"
+      "url": "https://doi.org/10.1016/j.icarus.2009.02.003"
     },
     "haumea_binary": {
       "citation": "Ragozzine & Brown (2009), Haumea system mass; JPL physical parameters, mean radius",
