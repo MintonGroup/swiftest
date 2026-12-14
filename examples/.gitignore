@@ -28,3 +28,8 @@
 !Ringmoons/Hesselbrock_and_Minton_2019_Origin_of_Miranda/
 !SHTOOLS/
 !SHTOOLS/spherical_harmonics_cb
+
+!SpinBenchmarks/
+!SpinBenchmarks/*.py
+!SpinBenchmarks/*.f
+!SpinBenchmarks/README.md
