@@ -830,6 +830,11 @@ contains
                case("YARKOVSKY")
                   call swiftest_io_toupper(param_value)
                   if (param_value == "YES" .or. param_value == 'T') param%lyarkovsky = .true.
+               case("YARKOVSKY_MODEL")
+                  call swiftest_io_toupper(param_value)
+                  param%yarkovsky_model = trim(param_value)
+               case("YARKOVSKY_RHO_CP")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%yarkovsky_rho_cp
                case("YARKOVSKY_SCHACH")
                   call swiftest_io_toupper(param_value)
                   if (param_value == "YES" .or. param_value == 'T') param%lyarkovsky_schach = .true.
@@ -946,8 +951,13 @@ contains
                   else if (param_value == "YES" .or. param_value == 'T') then
                      param%lrestart = .true.
                   end if 
-               ! Ignore SyMBA-specific, not-yet-implemented, or obsolete input parameters
-               case ("NPLMAX", "NTPMAX", "YORP")
+               case ("YORP")
+                  call swiftest_io_toupper(param_value)
+                  param%lyorp = param_value == "YES" .or. param_value == "T"
+               case ("YORP_FILE")
+                  param%yorp_file = param_value
+               ! Accept obsolete settings in existing parameter and restart files.
+               case ("NPLMAX", "NTPMAX", "SPIN_PRECESSION")
                case default
                   write(*,*) "Ignoring unknown parameter -> ",param_name
                end select
@@ -1053,6 +1063,26 @@ contains
             return
          end if
 
+         if (param%yarkovsky_model /= "VOKROUHLICKY" .and. param%yarkovsky_model /= "VERAS") then
+            write(iomsg,*) 'YARKOVSKY_MODEL must be VOKROUHLICKY or VERAS'
+            iostat = -1
+            return
+         end if
+         if (.not. (param%yarkovsky_rho_cp > 0.0_DP .and. param%yarkovsky_rho_cp <= huge(1.0_DP))) then
+            write(iomsg,*) 'YARKOVSKY_RHO_CP must be finite and positive'
+            iostat = -1
+            return
+         end if
+         if (param%lyorp .and. .not. param%lrotation) then
+            iomsg = 'YORP requires ROTATION'
+            iostat = -1
+            return
+         end if
+         if (param%lyorp .and. (.not. param%lclose .or. len_trim(param%yorp_file) == 0)) then
+            iomsg = 'YORP requires CHK_CLOSE and YORP_FILE'
+            iostat = -1
+            return
+         end if
          if (param%lyarkovsky .and. .not. param%lrotation) then
             write(iomsg,*) 'Yarkovsky forces require rotation to be turned on'
             iostat = -1
@@ -1152,7 +1182,7 @@ contains
             param%inv_c2 = einsteinC * param%TU2S / param%DU2M
             param%inv_c2 = (param%inv_c2)**(-2)
             param%yark_radius_threshold_sys = YARK_RADIUS_THRESHOLD / param%DU2M
-            ! param%lgr = .true. ! placeholder for if GR is needed by future radiation or Yarkovsky models that we implement
+            param%yark_rho_cp_sys = param%yarkovsky_rho_cp * param%DU2M * param%TU2S**2 / param%MU2KG
          end if
 
          ! Calculate Solar Luminosity, stefan-boltzmann constant, and inv_c2 in system units 
@@ -1372,7 +1402,11 @@ contains
          call io_param_writer_one("ROTATION", param%lrotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
+         call io_param_writer_one("YORP", param%lyorp, unit)
+         if (len_trim(param%yorp_file) > 0) call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
          call io_param_writer_one("YARKOVSKY", param%lyarkovsky, unit)
+         call io_param_writer_one("YARKOVSKY_MODEL", param%yarkovsky_model, unit)
+         call io_param_writer_one("YARKOVSKY_RHO_CP", param%yarkovsky_rho_cp, unit)
          call io_param_writer_one("YARKOVSKY_SCHACH", param%lyarkovsky_schach, unit)
          call io_param_writer_one("INTERACTION_LOOPS", param%interaction_loops, unit)
          call io_param_writer_one("ENCOUNTER_CHECK_PLPL", param%encounter_check_plpl, unit)
