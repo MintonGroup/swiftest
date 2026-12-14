@@ -269,11 +269,20 @@ def test_symplectic_energy_and_angmom_conservation(integrator, gmtiny):
         assert abs(slope_E) * (t[-1] - t[0]) < 1e-7, f"{integrator}: secular energy slope {slope_E:.2e}/yr"
 
 
-def test_openmp_multithread_large_n_consistency():
-    """Multi-threaded OpenMP path (N > OMP_PAIR_THRESHOLD for both PL-PL and PL-TP) must match 1-thread."""
+@pytest.mark.parametrize(
+    "interaction_loops,close_encounter_check",
+    [("TRIANGULAR", True), ("TRIANGULAR", False), ("FLAT", True), ("FLAT", False)],
+)
+def test_openmp_multithread_large_n_consistency(interaction_loops, close_encounter_check):
+    """
+    Multi-threaded OpenMP path (N > OMP_PAIR_THRESHOLD for both PL-PL and PL-TP) must match 1-thread. Each pairing of the
+    interaction layout and close encounter checking uses its own massive-body kernel, so each is run.
+    """
     script = """
 import sys, tempfile, numpy as np, swiftest
 out_path = sys.argv[1]
+interaction_loops = sys.argv[2]
+close_encounter_check = sys.argv[3] == "True"
 with tempfile.TemporaryDirectory() as d:
     sim = swiftest.Simulation(
         simdir=d,
@@ -285,8 +294,9 @@ with tempfile.TemporaryDirectory() as d:
         dump_cadence=0,
         compute_conservation_values=False,
         verbose=False,
-        close_encounter_check=True,
+        close_encounter_check=close_encounter_check,
     )
+    sim.param["INTERACTION_LOOPS"] = interaction_loops
     sim.add_solar_system_body(["Sun"])
     rng = np.random.default_rng(99)
     npl = 400
@@ -327,7 +337,12 @@ with tempfile.TemporaryDirectory() as d:
         for nth, path in [("1", out_1t), ("4", out_4t)]:
             env = os.environ.copy()
             env["OMP_NUM_THREADS"] = nth
-            proc = subprocess.run([sys.executable, "-c", script, str(path)], env=env, capture_output=True, text=True)
+            proc = subprocess.run(
+                [sys.executable, "-c", script, str(path), interaction_loops, str(close_encounter_check)],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
             assert proc.returncode == 0, f"OMP_NUM_THREADS={nth} failed:\n{proc.stdout}\n{proc.stderr}"
 
         with np.load(out_1t) as d1, np.load(out_4t) as d4:

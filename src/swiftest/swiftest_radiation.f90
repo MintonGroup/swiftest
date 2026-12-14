@@ -19,7 +19,7 @@ submodule (swiftest) s_swiftest_radiation
 
 contains
 
-    module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, a, emissivity, &
+    module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, emissivity, &
                                                         gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark) 
         !! author: Kaustub P. Anand and David A. Minton
         !! Calculate the Yarkovsky effect on one body 
@@ -32,10 +32,10 @@ contains
             !! constants and parameters needed for Yarkovsky calculations
         real(DP), intent(in)                        :: emissivity, gamma, albedo, rot_k
             !! particle characteristics for Yarkovsky calculations
-        real(DP), intent(in)                        :: a, mass, radius, mu
-            !! semi-major axis, mass, radius, and mu of the particle
+        real(DP), intent(in)                        :: mass, radius, mu
+            !! mass, radius, and mu (G times the mass of the Sun and the particle) of the particle
         real(DP), dimension(:), intent(in)       :: r_vec, v_vec
-            !! position and velocity vectors of the particle
+            !! heliocentric position and velocity vectors of the particle
         real(DP), dimension(:), intent(in)       :: rot
             !! rotation vector of the particle
         real(DP), dimension(NDIM), intent(out)      :: a_yark 
@@ -50,6 +50,8 @@ contains
             !! magnitude values for respective vectors
         real(DP)                        :: T_orbit, T_rot
             !! orbital and rotation periods
+        real(DP)                        :: a, e, q
+            !! osculating semi-major axis, eccentricity and pericenter distance
         real(DP), dimension(NDIM)       :: h
             !! Specific angular momentum vector
         real(DP), dimension(NDIM)       :: i_rad
@@ -70,13 +72,20 @@ contains
         h_mag = .mag. h(:)
         s_mag = .mag. rot(:)
         T_rot = 2 * PI / s_mag ! TU
-        T_orbit = 2*PI*a**(1.5_DP) / sqrt(mu) ! orbital period
+        ! The orbital period sets the seasonal thermal lag. It comes from the osculating semi-major axis of the current state,
+        ! so it follows the orbit as it evolves
+        call swiftest_orbel_xv2aeq(mu, r_vec(1), r_vec(2), r_vec(3), v_vec(1), v_vec(2), v_vec(3), a, e, q)
         
         ! calculate thermal lag angles from eqn. 19 and 20 in Veras, et. al. (2022)
         phi  = atan2(1.0_DP, 1.0_DP + lag_angle_constants * emissivity**(0.25_DP) * T_rot**(0.5_DP) / gamma &
                                                           * (1 - albedo)**(0.75_DP) / rmag**(1.5_DP))
-        zeta = atan2(1.0_DP, 1.0_DP + lag_angle_constants * emissivity**(0.25_DP) * T_orbit**(0.5_DP) / gamma &
-                                                          * (1 - albedo)**(0.75_DP) / rmag**(1.5_DP))
+        if (e < 1.0_DP .and. a > 0.0_DP) then
+            T_orbit = 2 * PI * a**(1.5_DP) / sqrt(mu) ! orbital period
+            zeta = atan2(1.0_DP, 1.0_DP + lag_angle_constants * emissivity**(0.25_DP) * T_orbit**(0.5_DP) / gamma &
+                                                              * (1 - albedo)**(0.75_DP) / rmag**(1.5_DP))
+        else ! A body on an unbound orbit has no seasons: the limit of the seasonal lag as the orbital period grows without bound
+            zeta = 0.0_DP
+        end if
 
         ! rotation matrices using MATMUL; left for potential future restructuring
         ! R2_s(:, :) = matmul(rot(:), rot(:)) / s_mag**2! rot(:) .cross. rot(:) / s_mag**2
@@ -141,7 +150,7 @@ contains
 
     end subroutine swiftest_yarkovsky_getacch_pl_one
 
-    module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, a, emissivity, &
+    module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, &
                                                         gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, &
                                                         yark_radius_threshold_sys)
         !! author: Kaustub P. Anand and David A. Minton
@@ -159,10 +168,10 @@ contains
             !! constants and parameters needed for Yarkovsky calculations
         real(DP), dimension(:), intent(in)              :: emissivity, gamma, albedo, rot_k
             !! particle characteristics for Yarkovsky calculations
-        real(DP), dimension(:), intent(in)              :: a, mass, radius, mu
-            !! semi-major axis, mass, radius, and mu of the particle
+        real(DP), dimension(:), intent(in)              :: mass, radius, mu
+            !! mass, radius, and mu (G times the mass of the Sun and the particle) of the particle
         real(DP), dimension(:, :), intent(in)           :: r_vec, v_vec
-            !! position and velocity vectors of the particle
+            !! heliocentric position and velocity vectors of the particle
         real(DP), dimension(:, :), intent(in)           :: rot
             !! rotation vector of the particle
         real(DP), dimension(:, :), intent(inout)        :: acc
@@ -180,7 +189,7 @@ contains
 
         ! Check if any bodies have radius <= yarkovsky radius threshold for computational efficiency.
         nyark = count(radius(:) <= yark_radius_threshold_sys .and. lmask(:))
-        if (nyark >= 0) then
+        if (nyark > 0) then
             ! calculate constants
             lag_angle_constants = 0.5_DP * (sigma_sys / PI**5)**(0.25_DP) * (L_SUN_sys)**(0.75_DP)
 
@@ -189,7 +198,7 @@ contains
                 ! (Bottke, et al, 2006; doi:10.1146/annurev.earth.34.031405.125154)
                 if (lmask(i) .and. radius(i) <= yark_radius_threshold_sys) then 
                     call swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu(i), mass(i), radius(i), r_vec(:, i), &
-                                                           v_vec(:, i), rot(:, i) * DEG2RAD, a(i), emissivity(i), gamma(i), &
+                                                           v_vec(:, i), rot(:, i) * DEG2RAD, emissivity(i), gamma(i), &
                                                            albedo(i), rot_k(i), L_SUN_sys, inv_c2, a_yark)
                     acc(:, i) = acc(:, i) + a_yark(:)
                 end if 

@@ -4,10 +4,10 @@ What's New
 ==========
 
 
-.. _whats-new.unreleased:
+.. _whats-new.2026.12.4:
 
-Unreleased
-----------
+:release:`v2026.12.4`
+---------------------
 
 New Features
 ~~~~~~~~~~~~
@@ -34,6 +34,8 @@ Breaking Changes
 
 Bug Fixes
 ~~~~~~~~~
+- The Yarkovsky force now uses the body's heliocentric position and velocity with every integrator. WHM and RMVS used the Jacobi ones, which are measured from the center of mass of the Sun and the bodies inside the orbit, so the force was off by about the mass of the inner bodies relative to the Sun: 2.6e-3 of the Yarkovsky drift with a companion of 0.01 solar masses at 1 AU. Helio and SyMBA used barycentric velocities, which tilt the orbit normal that orients the seasonal part of the force when the Sun's reflex motion is out of the body's orbital plane.
+- The orbital period in the Yarkovsky seasonal thermal lag now comes from the osculating semi-major axis of the current state. It used the stored semi-major axis, which is only updated at setup, after collisions and when Hill radii are recomputed. A body on an unbound orbit has no seasonal lag.
 - The central body's spin now takes the reaction to the torque that its J2/J4 or spherical harmonic field exerts on the massive bodies, when rotation is tracked. Without it the orbits' angular momentum drifted, linearly in time, in the components perpendicular to the spin axis: by 6e-11 of the total in 1500 years for 50 bodies of 1e-9 solar masses around the Sun. The spin axis, and with it the pole of the field, now precesses, and total angular momentum is conserved to round-off with every integrator. An oblate central body that does not spin keeps its pole on the z axis and takes no torque.
 - Fixed the J2/J4 acceleration with a central body whose spin is not along the z axis. Whether the rotation into the spin frame or its inverse was used was decided by a round-off-level test, so for some spin directions (a tilt of 0.1 radians, for example) the pole of the field was mirrored to the other side of the z axis, an error of tens of percent in the J2 acceleration. The acceleration is now computed directly from the height above the equator, without rotation matrices.
 - The J2/J4 potential energy now uses the height above the central body's equator rather than the z coordinate, so the energy is right when the spin is tilted.
@@ -73,6 +75,7 @@ Performance
 
 Internal Changes
 ~~~~~~~~~~~~~~~~
+- Removed ``collision_util_bounce_one``, replaced by ``collision_generate_bounce_pair``, and ``swiftest_gr_pv2vh_body``, whose callers went with the flat binary output (the Arrow writer converts pseudovelocities itself). Fixed ``swiftest_gr_kick_getaccb_ns_body``, kept for future non-symplectic integrators, to multiply by the body's own ``mu`` rather than the whole array.
 - SyMBA reads each body's encounter shell radius through a type-bound procedure, ``symba_pl%shell_radius(i)``, which returns the free-fall radius. Integrators built on SyMBA can override it; LIPAD keeps 6.5 Hill radii this way, because it tests pebbles for capture out to the Hill radius only while the pair is in an encounter.
 - The regime physics moved from two object wrappers into one routine, ``collision_regime_SI``, which takes plain SI arrays. ``tests/test_collision_regime.py`` checks it against an independent Python implementation written from the papers (``tests/collision_reference.py``) over 315 impact geometries, and checks that the result does not depend on the order of the two bodies.
 - The hit and run cases in ``tests/test_fraggle.py`` are now grazing impacts between rocky bodies set up from the impact parameter and speed. The old pure hit and run case, a projectile with a density of 73 kg/m³ at 60 km/s, is disrupted under the corrected regime model.
