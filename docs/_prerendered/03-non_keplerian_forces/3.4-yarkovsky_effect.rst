@@ -178,7 +178,7 @@ Plot Outward (Prograde) vs. Inward (Retrograde) Semi-Major Axis Drift
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.792 seconds)
+   **Total running time of the script:** (0 minutes 0.925 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.4-yarkovsky_effect.py:

@@ -53,7 +53,7 @@ Set Up the Outer Solar System and Hyperbolic Escapee
 We set ``rmax = 50.0`` AU so the unbound body crosses the outer boundary well within the 20-year
 integration window.
 
-.. GENERATED FROM PYTHON SOURCE LINES 24-95
+.. GENERATED FROM PYTHON SOURCE LINES 24-96
 
 .. code-block:: Python
 
@@ -105,8 +105,9 @@ integration window.
         # ------------------------------------------------------------
         frames = sim.frames
         times = ak.to_numpy(frames.time)
-        energy = ak.to_numpy(frames.TE)
-        l_total = ak.to_numpy((frames.L_orbit + frames.L_rot + frames.L_escape).mag)
+        cons = sim.conservation
+        energy = ak.to_numpy(cons.TE)
+        l_total = ak.to_numpy((cons.L_orbit + cons.L_rot + cons.L_escape).mag)
 
         rel_dE = np.abs((energy - energy[0]) / energy[0])
         rel_dL = np.abs((l_total - l_total[0]) / l_total[0])
@@ -138,18 +139,18 @@ integration window.
 
     Escapee status       : DISCARDED_RMAX
     Escape discard time  : 17.70 yr (last active r = 49.77 AU)
-    Max |dE / E0|        : 1.734e-04
-    Max |dL / L0|        : 2.069e-14
+    Max |dE / E0|        : 1.194e-08
+    Max |dL / L0|        : 3.890e-15
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 96-98
+.. GENERATED FROM PYTHON SOURCE LINES 97-99
 
 Visualize the Hyperbolic Escape and Conservation Across Discard
 ---------------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 98-130
+.. GENERATED FROM PYTHON SOURCE LINES 99-131
 
 .. code-block:: Python
 
@@ -200,7 +201,7 @@ Visualize the Hyperbolic Escape and Conservation Across Discard
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.711 seconds)
+   **Total running time of the script:** (0 minutes 0.750 seconds)
 
 
 .. _sphx_glr_download_auto_examples_01-basic_simulations_1.3-escape_from_solar_system.py:
