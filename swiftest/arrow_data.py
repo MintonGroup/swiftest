@@ -1943,6 +1943,7 @@ class SwiftestArrowStore:
             coords["m"] = np.arange(clm.shape[2], dtype=np.int64)
 
         ds = xr.Dataset(data_vars=data_vars, coords=coords)
+        ds = _restore_body_gravity(ds, self.dataset_dir / BODY_GRAVITY_FILENAME, cb_slot)
         return SwiftestDataset(ds)
 
     def _bookkeeping_data_vars(self, frame_ids: np.ndarray) -> dict[str, Any]:
@@ -2216,6 +2217,67 @@ def _extract_str_body_var(ds: xr.Dataset, name: str, default: str = "") -> list[
     return out
 
 
+BODY_GRAVITY_FILENAME = "body_gravity.json"
+_GRAVITY_FIELDS = ("j2rp2", "j4rp4", "c_lm")
+
+
+def _gravity_for_body(frame: xr.Dataset, index: int, *, central: bool = False) -> dict:
+    """Select gravity coefficients for one body at the input frame."""
+    fields = {}
+    for key in _GRAVITY_FIELDS:
+        if key not in frame:
+            continue
+        values = frame[key]
+        if "time" in values.dims:
+            values = values.isel(time=0)
+        body_dim = next((dim for dim in ("name", "id") if dim in values.dims), None)
+        if body_dim is not None:
+            values = values.isel({body_dim: index})
+        elif not central:
+            continue
+        if key == "c_lm":
+            coeff = values.transpose("sign", "l", "m").values
+            if np.isfinite(coeff).any():
+                fields[key] = np.nan_to_num(coeff).tolist()
+        elif np.isfinite(values.item()):
+            fields[key] = float(values.item())
+    return fields
+
+
+def _restore_body_gravity(ds: xr.Dataset, path: Path, central_slot: int) -> xr.Dataset:
+    """Restore dormant fields alongside the central field from the solver."""
+    if not path.is_file():
+        return ds
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    if not stored:
+        return ds
+    indices = {str(int(body_id)): i for i, body_id in enumerate(ds.id.values)}
+    for key in _GRAVITY_FIELDS[:2]:
+        if not any(key in v for v in stored.values()):
+            continue
+        values = np.full((ds.sizes["name"], ds.sizes["time"]), np.nan)
+        if key in ds:
+            values[central_slot] = ds[key].values
+        for body_id, record in stored.items():
+            if body_id in indices and key in record:
+                values[indices[body_id]] = record[key]
+        ds[key] = (("name", "time"), values)
+
+    coefficients = {indices[i]: np.asarray(record["c_lm"]) for i, record in stored.items() if i in indices and "c_lm" in record}
+    if coefficients:
+        if "c_lm" in ds:
+            coefficients[central_slot] = ds["c_lm"].values
+            ds = ds.drop_vars(["c_lm", "sign", "l", "m"])
+        size = max(v.shape[1] for v in coefficients.values())
+        values = np.full((ds.sizes["name"], 2, size, size), np.nan)
+        for index, coeff in coefficients.items():
+            values[index] = 0.0
+            values[index, :, : coeff.shape[1], : coeff.shape[2]] = coeff
+        ds["c_lm"] = (("name", "sign", "l", "m"), values)
+        ds = ds.assign_coords(sign=[1, -1], l=np.arange(size), m=np.arange(size))
+    return ds
+
+
 def write_arrow_init_cond(
     ds: SwiftestDataset,
     param: dict[str, Any],
@@ -2312,7 +2374,15 @@ def write_arrow_init_cond(
     el_all = {c: _extract_1d_body_var(frame, c, default=0.0) for c in el_cols} if lel else {}
 
     # 1. Write metadata.json
-    has_clm = "c_lm" in frame
+    central_gravity = _gravity_for_body(frame, cb_idx, central=True)
+    has_clm = "c_lm" in central_gravity
+    dormant_fields = {}
+    for index in pl_indices:
+        fields = _gravity_for_body(frame, index)
+        if fields:
+            dormant_fields[str(ids[index])] = fields
+    if dormant_fields:
+        (out_path / BODY_GRAVITY_FILENAME).write_text(json.dumps(dormant_fields), encoding="utf-8")
     meta = {
         "format_version": 3,
         "format": "swiftest-arrow-ipc",
@@ -2342,24 +2412,10 @@ def write_arrow_init_cond(
         json.dump(meta, fh, indent=2)
 
     # 2. Write frames.arrows (1 row)
-    j2 = (
-        float(frame["j2rp2"].isel(time=0).values)
-        if "j2rp2" in frame and "time" in frame["j2rp2"].dims
-        else float(frame["j2rp2"].values)
-        if "j2rp2" in frame
-        else 0.0
-    )
-    j4 = (
-        float(frame["j4rp4"].isel(time=0).values)
-        if "j4rp4" in frame and "time" in frame["j4rp4"].dims
-        else float(frame["j4rp4"].values)
-        if "j4rp4" in frame
-        else 0.0
-    )
-    if np.isnan(j2):
-        j2 = 0.0
-    if np.isnan(j4):
-        j4 = 0.0
+    j2 = central_gravity.get("j2rp2", 0.0)
+    j4 = central_gravity.get("j4rp4", 0.0)
+    if has_clm and (j2 != 0.0 or j4 != 0.0):
+        raise ValueError("The central body has both J2/J4 and c_lm. Choose one gravity model.")
 
     is_ringmoons = ring_ds is not None and "ringbin" in ring_ds.dims
     f_cols: list[tuple[str, Any]] = [
@@ -2493,10 +2549,7 @@ def write_arrow_init_cond(
 
     # 6. Write optional c_lm.arrows
     if has_clm:
-        clm_da = frame["c_lm"]
-        if "time" in clm_da.dims:
-            clm_da = clm_da.isel(time=0)
-        clm_vals = np.asarray(clm_da.transpose("sign", "l", "m").values, dtype=np.float64)
+        clm_vals = np.asarray(central_gravity["c_lm"], dtype=float)
         nsign, l_max, m_max = clm_vals.shape
         sign_list, l_list, m_list, v_list = [], [], [], []
         for s_i in range(nsign):

@@ -35,13 +35,15 @@ Solar System Bodies
 =========================
 
 We can add solar system bodies to the simulation using the :meth:`add_solar_system_body <swiftest.Simulation.add_solar_system_body>` method.
-This method uses JPL Horizons to extract the parameters of a particular body given a name:
+Swiftest gets the initial position and velocity from JPL Horizons and loads physical properties from its bundled catalog.
+Set ``date`` to choose the Horizons epoch.
 
 .. code-block:: python
 
    # Add the modern planets and the Sun using the JPL Horizons Database.
    sim.add_solar_system_body(
-       ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
+       ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"],
+       date="2000-01-01",
    )
 
 We can add other small bodies too:
@@ -55,18 +57,36 @@ We can add other small bodies too:
    sim.add_solar_system_body(name=["Pluto", "Eris", "Haumea", "Quaoar"])
 
    # Add in some Centaurs
-   sim.add_solar_system_body(name=["Chiron", "Chariklo"])
+   sim.add_solar_system_body(name=["Chiron", "Chariklo"], horizons_physical_fallback=True)
 
 .. note::
-   The :meth:`add_solar_system_body <swiftest.Simulation.add_solar_system_body>` method is designed for ease of use. If you pass the ``name`` argument alone, it will make a "best guess" as to which body to retrieve, using the ``astroquery.jplhorizons`` module. If you want more control over which body to pass to JPL Horizons, you can supply the optional argument ``ephemeris_id`` in addition to ``name``. The string argument passed to ``name`` is then used internally by Swiftest to identify the body, but the query to JPL Horizons is made with ``ephemeris_id``. Therefore the following two calls are equivalent:
+   Planet names use their system barycenter and the corresponding system GM by default. This includes the mass of the
+   Moon with Earth and the mass of Charon with Pluto. Supply a numeric Horizons ``ephemeris_id`` for a specific target,
+   such as ``"399"`` for Earth alone and ``"999"`` for Pluto alone. The ``name`` argument labels the body in Swiftest.
 
 .. code-block:: python
 
    sim.add_solar_system_body(name="Sun")
    sim.add_solar_system_body(name="Sun", ephemeris_id="0")
 
-.. note::
-   The arguments ``name="Earth"`` and ``name="Pluto"`` are handled as special cases in :meth:`add_solar_system_body <swiftest.Simulation.add_solar_system_body>` due to their unusually massive satellites. When "Earth" (or "Pluto") is requested, then the mass of the Moon (Charon) is added to the body mass and the initial conditions are set to the Earth-Moon (Pluto-Charon) barycenter. If you wish to instead request the planet directly, you should pass ``ephemeris_id`` instead.
+The catalog includes the Sun, planets, selected satellites and small bodies. The available properties vary by body.
+Use :func:`~swiftest.get_physical_properties` to inspect the physical body, its SI values, and its references offline.
+
+.. code-block:: python
+
+   earth = swiftest.get_physical_properties("Earth")
+   print(earth.gm, earth.mean_radius, earth.gravity_radius)
+   print(earth.sources["j2"]["citation"], earth.sources["j2"]["url"])
+
+   earth_moon = swiftest.get_physical_properties(3)
+   print(earth_moon.gm)
+
+If the catalog has no GM, Swiftest warns and adds the body as a test particle. To use a published GM of your own,
+set ``Gmass`` with :meth:`~swiftest.Simulation.modify_body` in simulation units. To try the physical metadata in the
+Horizons response, pass ``horizons_physical_fallback=True``.
+
+When available, Swiftest loads zonals into ``j2rp2`` and ``j4rp4``. Use ``gravity_model="shtools"`` to store
+their equivalent spherical harmonics. The integrator applies the central body's field.
 
 User-defined bodies
 =========================
