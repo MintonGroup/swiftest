@@ -604,44 +604,82 @@ contains
    subroutine rebuild_opik_crossings(cache)
       !! Partition group-2 bodies into "can encounter" (cross_idx2) vs "cannot encounter" using cached Opik [q_lo, q_hi]
       !! envelopes, and build per-planet CSR lists when sparse enough for Path A.
+      !!
+      !! Two closed intervals [a, b] and [c, d] with a <= b and c <= d are disjoint exactly when d < a or c > b. So the number
+      !! of group-2 envelopes that overlap group-1 envelope i comes from binary searches of the group-2 lower and upper
+      !! envelopes, each sorted on its own, and whether group-2 envelope j overlaps any group-1 envelope comes from a binary
+      !! search of the group-1 envelopes sorted by lower envelope, with a running maximum of their upper envelopes. The
+      !! overlapping pairs themselves (needed only for Path A) come from one sweep over the sorted envelope endpoints. This
+      !! takes O((n1 + n2) log(n1 + n2) + cand_total) work instead of comparing all n1 * n2 pairs, and gives the same
+      !! crossing set and the same CSR lists (each planet's list in ascending group-2 index) as the direct comparison. An
+      !! envelope that is not a number overlaps nothing.
       implicit none
       type(encounter_opik_cache), intent(inout) :: cache
       ! Internals
-      integer(I4B) :: i, j, n1, n2, ncross, k
+      integer(I4B) :: nt, i, j, k, n1, n2, nv1, nv2, ncross
       integer(I8B) :: cand_total, pos
-      real(DP)     :: min_q1, max_q1, qlo, qhi
       logical      :: lsame_cross
       integer(I8B), dimension(cache%n1) :: ov_count, cur_pos
       logical,      dimension(cache%n2) :: lcan_enc
-      integer(I4B), dimension(:), allocatable :: new_cross
+      integer(I4B), dimension(:), allocatable :: new_cross, iv1, iv2, ord1, pair_i, pair_j, byj_i
+      integer(I8B), dimension(:), allocatable :: jcount
+      real(DP),     dimension(:), allocatable :: lo1s, hi1max, lo2s, hi2s
 
       n1 = cache%n1
       n2 = cache%n2
 
-      min_q1 = minval(cache%q_lo1(1:n1))
-      max_q1 = maxval(cache%q_hi1(1:n1))
+      ! Envelopes that are numbers, with lower <= upper (always so for envelopes from compute_opik_skin_one)
+      iv1 = pack([(i, i = 1, n1)], cache%q_lo1(1:n1) <= cache%q_hi1(1:n1))
+      iv2 = pack([(j, j = 1, n2)], cache%q_lo2(1:n2) <= cache%q_hi2(1:n2))
+      nv1 = size(iv1)
+      nv2 = size(iv2)
 
       ov_count(:) = 0_I8B
       lcan_enc(:) = .false.
-      ncross = 0
 
-      do j = 1, n2
-         qlo = cache%q_lo2(j)
-         qhi = cache%q_hi2(j)
-         if ((qhi < min_q1) .or. (qlo > max_q1)) cycle
-         do i = 1, n1
-            if ((qlo <= cache%q_hi1(i)) .and. (qhi >= cache%q_lo1(i))) then
-               ov_count(i) = ov_count(i) + 1_I8B
-               if (.not. lcan_enc(j)) then
-                  lcan_enc(j) = .true.
-                  ncross = ncross + 1
-               end if
-            end if
+      if ((nv1 > 0) .and. (nv2 > 0)) then
+         ! Number of group-2 envelopes overlapping each group-1 envelope: (lower <= q_hi1) - (upper < q_lo1)
+         lo2s = cache%q_lo2(iv2)
+         hi2s = cache%q_hi2(iv2)
+         call util_sort(lo2s)
+         call util_sort(hi2s)
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(16_I8B * nv1)
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(cache, iv1, lo2s, hi2s, ov_count) &
+         !$omp firstprivate(nv1) schedule(static)
+         do k = 1, nv1
+            i = iv1(k)
+            ov_count(i) = int(count_le(lo2s, cache%q_hi1(i)) - count_lt(hi2s, cache%q_lo1(i)), kind=I8B)
          end do
-      end do
+         !$omp end parallel do
+
+         ! A group-2 envelope overlaps some group-1 envelope if, among the group-1 envelopes whose lower envelope is at or
+         ! below its upper envelope, the largest upper envelope reaches its lower envelope
+         allocate(ord1(nv1))
+         ord1(:) = [(k, k = 1, nv1)]
+         lo1s = cache%q_lo1(iv1)
+         call util_sort(lo1s, ord1)
+         lo1s = lo1s(ord1)
+         allocate(hi1max(nv1))
+         hi1max(1) = cache%q_hi1(iv1(ord1(1)))
+         do k = 2, nv1
+            hi1max(k) = max(hi1max(k - 1), cache%q_hi1(iv1(ord1(k))))
+         end do
+         nt = 1 ! team size for this loop's work (1: serial)
+         !$ nt = omp_tuning_nthreads(16_I8B * nv2)
+         !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(cache, iv2, lo1s, hi1max, lcan_enc) &
+         !$omp firstprivate(nv2) schedule(static)
+         do k = 1, nv2
+            j = iv2(k)
+            i = count_le(lo1s, cache%q_hi2(j))
+            if (i > 0) lcan_enc(j) = (hi1max(i) >= cache%q_lo2(j))
+         end do
+         !$omp end parallel do
+      end if
 
       cand_total = sum(ov_count(:))
       cache%cand_total = cand_total
+      ncross = count(lcan_enc(:))
 
       allocate(new_cross(ncross))
       k = 0
@@ -682,19 +720,35 @@ contains
          end if
          if (.not. allocated(cache%cand_idx2)) allocate(cache%cand_idx2(cand_total))
 
-         cur_pos(1:n1) = cache%cand_offset(1:n1)
-         do k = 1, ncross
-            j = cache%cross_idx2(k)
-            qlo = cache%q_lo2(j)
-            qhi = cache%q_hi2(j)
-            do i = 1, n1
-               if ((qlo <= cache%q_hi1(i)) .and. (qhi >= cache%q_lo1(i))) then
-                  pos = cur_pos(i)
-                  cache%cand_idx2(pos) = j
-                  cur_pos(i) = pos + 1_I8B
-               end if
+         if (cand_total > 0_I8B) then
+            ! List the overlapping pairs, then place them group-2 index first so each planet's list is in ascending order
+            call list_opik_overlaps(cache, iv1, iv2, cand_total, pair_i, pair_j)
+            allocate(jcount(n2 + 1), byj_i(cand_total))
+            jcount(:) = 0_I8B
+            do pos = 1_I8B, cand_total
+               jcount(pair_j(pos) + 1) = jcount(pair_j(pos) + 1) + 1_I8B
             end do
-         end do
+            jcount(1) = 1_I8B
+            do j = 1, n2
+               jcount(j + 1) = jcount(j + 1) + jcount(j)
+            end do
+            do pos = 1_I8B, cand_total
+               j = pair_j(pos)
+               byj_i(jcount(j)) = pair_i(pos)
+               jcount(j) = jcount(j) + 1_I8B
+            end do
+            ! jcount(j) now points one past group-2 body j's run of pairs, which starts where body j - 1's run ends
+            cur_pos(1:n1) = cache%cand_offset(1:n1)
+            pos = 1_I8B
+            do j = 1, n2
+               do while (pos < jcount(j))
+                  i = byj_i(pos)
+                  cache%cand_idx2(cur_pos(i)) = j
+                  cur_pos(i) = cur_pos(i) + 1_I8B
+                  pos = pos + 1_I8B
+               end do
+            end do
+         end if
       else
          if ((.not. lsame_cross) .or. (.not. cache%lperm_valid)) then
             if (allocated(cache%perm_cross)) deallocate(cache%perm_cross)
@@ -715,6 +769,162 @@ contains
 
       return
    end subroutine rebuild_opik_crossings
+
+
+   pure integer(I4B) function count_le(arr, x) result(n)
+      !! Number of elements of the ascending array arr that are <= x (0 if x is not a number)
+      implicit none
+      real(DP), dimension(:), intent(in) :: arr
+      real(DP),               intent(in) :: x
+      integer(I4B) :: lo, hi, mid
+
+      lo = 0
+      hi = size(arr)
+      if (.not. (x == x)) hi = 0
+      ! Invariant: arr(1:lo) <= x and arr(hi+1:) > x
+      do while (lo < hi)
+         mid = lo + (hi - lo + 1) / 2
+         if (arr(mid) <= x) then
+            lo = mid
+         else
+            hi = mid - 1
+         end if
+      end do
+      n = lo
+   end function count_le
+
+
+   pure integer(I4B) function count_lt(arr, x) result(n)
+      !! Number of elements of the ascending array arr that are < x (0 if x is not a number)
+      implicit none
+      real(DP), dimension(:), intent(in) :: arr
+      real(DP),               intent(in) :: x
+      integer(I4B) :: lo, hi, mid
+
+      lo = 0
+      hi = size(arr)
+      if (.not. (x == x)) hi = 0
+      ! Invariant: arr(1:lo) < x and arr(hi+1:) >= x
+      do while (lo < hi)
+         mid = lo + (hi - lo + 1) / 2
+         if (arr(mid) < x) then
+            lo = mid
+         else
+            hi = mid - 1
+         end if
+      end do
+      n = lo
+   end function count_lt
+
+
+   subroutine list_opik_overlaps(cache, iv1, iv2, npair, pair_i, pair_j)
+      !! List every (group-1, group-2) pair whose cached Opik [q_lo, q_hi] envelopes overlap, by sweeping the sorted envelope
+      !! endpoints and keeping linked lists of the envelopes open at the sweep position. An envelope's start is taken before
+      !! any envelope's end at the same position, so envelopes that only touch count as overlapping, as in
+      !! rebuild_opik_crossings. Each pair is found once, when the later of its two envelopes starts.
+      implicit none
+      type(encounter_opik_cache),              intent(in)  :: cache
+      integer(I4B), dimension(:),              intent(in)  :: iv1, iv2
+         !! Group-1 and group-2 bodies with valid envelopes
+      integer(I8B),                            intent(in)  :: npair
+         !! Number of overlapping pairs (from the counts in rebuild_opik_crossings)
+      integer(I4B), dimension(:), allocatable, intent(out) :: pair_i, pair_j
+      ! Internals
+      integer(I4B) :: nv1, nv2, ns, k, ks, ke, tag, i, j, head1, head2
+      integer(I8B) :: np
+      integer(I4B), dimension(:), allocatable :: tag_s, tag_e, ord_s, ord_e
+      integer(I4B), dimension(cache%n1) :: next1, prev1
+      integer(I4B), dimension(cache%n2) :: next2, prev2
+      real(DP),     dimension(:), allocatable :: key_s, key_e
+
+      nv1 = size(iv1)
+      nv2 = size(iv2)
+      ns = nv1 + nv2
+      allocate(pair_i(npair), pair_j(npair))
+
+      ! Tags: group-1 body i is +i, group-2 body j is -j
+      tag_s = [iv1, -iv2]
+      tag_e = tag_s
+      key_s = [cache%q_lo1(iv1), cache%q_lo2(iv2)]
+      key_e = [cache%q_hi1(iv1), cache%q_hi2(iv2)]
+      allocate(ord_s(ns), ord_e(ns))
+      ord_s(:) = [(k, k = 1, ns)]
+      ord_e(:) = ord_s(:)
+      call util_sort(key_s, ord_s)
+      call util_sort(key_e, ord_e)
+
+      head1 = 0
+      head2 = 0
+      np = 0_I8B
+      ke = 1
+      do ks = 1, ns
+         ! Close every envelope that ends before this one starts
+         do while (key_e(ord_e(ke)) < key_s(ord_s(ks)))
+            tag = tag_e(ord_e(ke))
+            if (tag > 0) then
+               call unlink(tag, head1, next1, prev1)
+            else
+               call unlink(-tag, head2, next2, prev2)
+            end if
+            ke = ke + 1
+         end do
+         tag = tag_s(ord_s(ks))
+         if (tag > 0) then
+            i = tag
+            j = head2
+            do while (j > 0)
+               np = np + 1_I8B
+               if (np <= npair) then
+                  pair_i(np) = i
+                  pair_j(np) = j
+               end if
+               j = next2(j)
+            end do
+            call link(i, head1, next1, prev1)
+         else
+            j = -tag
+            i = head1
+            do while (i > 0)
+               np = np + 1_I8B
+               if (np <= npair) then
+                  pair_i(np) = i
+                  pair_j(np) = j
+               end if
+               i = next1(i)
+            end do
+            call link(j, head2, next2, prev2)
+         end if
+      end do
+
+      if (np /= npair) error stop "list_opik_overlaps: overlap count does not match the counts from binary search"
+
+      return
+
+   contains
+
+      pure subroutine link(n, head, next, prev)
+         integer(I4B),               intent(in)    :: n
+         integer(I4B),               intent(inout) :: head
+         integer(I4B), dimension(:), intent(inout) :: next, prev
+         next(n) = head
+         prev(n) = 0
+         if (head > 0) prev(head) = n
+         head = n
+      end subroutine link
+
+      pure subroutine unlink(n, head, next, prev)
+         integer(I4B),               intent(in)    :: n
+         integer(I4B),               intent(inout) :: head
+         integer(I4B), dimension(:), intent(inout) :: next, prev
+         if (prev(n) > 0) then
+            next(prev(n)) = next(n)
+         else
+            head = next(n)
+         end if
+         if (next(n) > 0) prev(next(n)) = prev(n)
+      end subroutine unlink
+
+   end subroutine list_opik_overlaps
 
 
    subroutine encounter_check_all_sort_and_sweep_plpl(iloop, npl, r, v, renc, dt, nenc, index1, index2, lvdotr)

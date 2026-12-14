@@ -40,7 +40,9 @@ contains
       integer(I4B)                              :: nsteps_interval   !! Steps taken since the last output
 
       ! Underflow is harmless here (e.g. norm2 and the Kepler solvers underflow by design), so never halt on it. Debug builds
-      ! compiled with -ffpe-trap=underflow would otherwise stop; this used to be switched off inside every .mag. call.
+      ! compiled with -ffpe-trap=underflow would otherwise stop. This used to be switched off inside every .mag., .cross. and
+      ! .unit. call, which made gfortran save and restore the floating-point environment around each of them. OpenMP threads
+      ! inherit the setting from this thread.
       call ieee_set_halting_mode(ieee_underflow, .false.)
 
       !> Read in the user-defined parameters file and the initial conditions of the nbody_system

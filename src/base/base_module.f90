@@ -114,6 +114,17 @@ module base
          !! Smallest G*mass that can be produced in a fragmentation event 
       real(DP)          :: nfrag_reduction      =  30.0_DP        
          !! Reduction factor for limiting the number of collision fragments  
+      integer(I4B)      :: nfrag_max            =  100
+         !! The number of fragments Fraggle makes from a collision whose debris has the reference mass nfrag_ref_GM
+      real(DP)          :: nfrag_ref_GM         =  0.0_DP
+         !! G*mass of the debris that makes nfrag_max fragments. When it is positive, the number of fragments grows as the cube
+         !! root of the debris mass, and nfrag_reduction is not used. Zero keeps the logarithmic rule.
+      real(DP)          :: bounce_mass_ratio    =  0.0_DP
+         !! Fraggle resolves a disruption as a bounce when the smaller body has less than this fraction of the larger body's
+         !! mass. Zero turns this off.
+      real(DP)          :: restitution          =  1.0_DP
+         !! Coefficient of restitution of bouncing collisions: the ratio of the separation speed to the approach speed along
+         !! the line joining the centers
       integer(I4B), dimension(:), allocatable :: seed             
          !! Random seeds for fragmentation modeling 
       logical           :: lmtiny_pl            = .false.         
@@ -465,7 +476,7 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(nend_orig + 1:nnew) = pack(source(1:nsrc), lsource_mask(1:nsrc))
+            arr(nend_orig + 1:nnew) = pack(source(1:size(lsource_mask)), lsource_mask(:))
          else
             arr(nend_orig + 1:nnew) = source(1:nsrc)
          end if
@@ -516,7 +527,7 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(nend_orig + 1:nnew) = pack(source(1:nsrc), lsource_mask(1:nsrc))
+            arr(nend_orig + 1:nnew) = pack(source(1:size(lsource_mask)), lsource_mask(:))
          else
             arr(nend_orig + 1:nnew) = source(1:nsrc)
          end if
@@ -567,9 +578,9 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(1, nend_orig + 1:nnew) = pack(source(1,1:nsrc), lsource_mask(1:nsrc))
-            arr(2, nend_orig + 1:nnew) = pack(source(2,1:nsrc), lsource_mask(1:nsrc))
-            arr(3, nend_orig + 1:nnew) = pack(source(3,1:nsrc), lsource_mask(1:nsrc))
+            arr(1, nend_orig + 1:nnew) = pack(source(1,1:size(lsource_mask)), lsource_mask(:))
+            arr(2, nend_orig + 1:nnew) = pack(source(2,1:size(lsource_mask)), lsource_mask(:))
+            arr(3, nend_orig + 1:nnew) = pack(source(3,1:size(lsource_mask)), lsource_mask(:))
          else
             arr(:,nend_orig + 1:nnew) = source(:,1:nsrc)
          end if
@@ -620,7 +631,7 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(nend_orig + 1:nnew) = pack(source(1:nsrc), lsource_mask(1:nsrc))
+            arr(nend_orig + 1:nnew) = pack(source(1:size(lsource_mask)), lsource_mask(:))
          else
             arr(nend_orig + 1:nnew) = source(1:nsrc)
          end if
@@ -671,7 +682,7 @@ module base
          nnew = nend_orig + nsrc
          
          if (present(lsource_mask)) then
-            arr(nend_orig + 1:nnew) = pack(source(1:nsrc), lsource_mask(1:nsrc))
+            arr(nend_orig + 1:nnew) = pack(source(1:size(lsource_mask)), lsource_mask(:))
          else
             arr(nend_orig + 1:nnew) = source(:)
          end if

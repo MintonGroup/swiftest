@@ -34,6 +34,9 @@ contains
       integer(I4B)                                :: i
       real(DP), dimension(NDIM)                   :: ah0
 
+      ! Which rotation phase of the central body the kick uses (see shgrav_acc)
+      nbody_system%lbeg = lbeg
+
       if (self%nbody == 0) then
          if (param%lnon_spherical_cb) then
             nbody_system%cb%aobl = 0.0_DP
@@ -284,8 +287,11 @@ contains
          npl = self%nbody
          if (npl == 0) return
          if (lbeg) then
-            if (pl%lfirst) then
-               call pl%h2j(cb)
+            ! The accelerations at the end of a step are reused for the kick that starts the next one, unless the spin of the
+            ! central body, which sets the axis of its non-spherical field, turned in between: then they are recomputed, so
+            ! that a run restarted at any step is the same as one that was not
+            if (pl%lfirst) call pl%h2j(cb)
+            if (pl%lfirst .or. swiftest_obl_spin_turns(nbody_system, param)) then
                do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
                   pl%ah(1, i) = 0.0_DP
                   pl%ah(2, i) = 0.0_DP
@@ -313,6 +319,9 @@ contains
                pl%vh(:, i) = pl%vh(:, i) + pl%ah(:, i) * dt
             end if
          end do
+         ! The central body's spin takes the reaction to the torque of its non-spherical gravity on the bodies (pl%aobl, from
+         ! the accelerations of this kick)
+         if (param%lnon_spherical_cb) call swiftest_obl_kick_cb_spin(nbody_system, param, dt)
          if (param%lenergy .and. allocated(nbody_system%ledger_accel)) then
             call nbody_system%book_ledger_kick(pl, pl%vh, dt, lbarycentric=.false.)
          end if
@@ -350,7 +359,9 @@ contains
 
       associate(tp => self)
          ntp = self%nbody
-         if (tp%lfirst) then
+         ! Recompute rather than reuse the accelerations at the start of a step if the central body's spin axis turns (see
+         ! whm_kick_vh_pl)
+         if (tp%lfirst .or. (lbeg .and. swiftest_obl_spin_turns(nbody_system, param))) then
 #ifdef DOCONLOC
             do concurrent(i = 1:ntp) shared(tp)
 #else
@@ -408,8 +419,10 @@ contains
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
 
+      ! The force depends on the body's position and motion relative to the Sun, so it uses the heliocentric coordinates (which
+      ! whm_coord_j2h_pl has brought up to date before each kick), not the Jacobi ones
       associate(pl => self)
-         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%muj(:), pl%mass(:), pl%radius(:), pl%xj(:, :), pl%vj(:, :), pl%ah(:, :), pl%rot(:, :), pl%a(:), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
+         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), pl%vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
       end associate
       
       return

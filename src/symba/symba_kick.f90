@@ -199,7 +199,6 @@ contains
       class is (symba_pl)
          associate(npl => pl%nbody, nenc => self%nenc)
             if (npl == 0)  return
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
 
             irm1 = irec - 1
 
@@ -240,7 +239,8 @@ contains
             do kk = 1_I8B, ngood
                i = self%index1(good_idx(kk))
                j = self%index2(good_idx(kk))
-               ri = ((pl%rhill(i)  + pl%rhill(j))**2) * (RHSCALE**2) * (RSHELL**(2*irecl))
+               ri = (pl%shell_radius(i) + pl%shell_radius(j))**2 &
+                    * (RSHELL**(2*irecl))
                rim1 = ri * (RSHELL**2)
                dx(:) = pl%rh(:,j) - pl%rh(:,i)
 
@@ -320,7 +320,6 @@ contains
       class is (symba_tp)
          associate(npl => pl%nbody, ntp => tp%nbody, nenc => self%nenc)
             if ((npl == 0) .or. (ntp == 0)) return
-            pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
 
             irm1 = irec - 1
 
@@ -362,7 +361,7 @@ contains
                i = self%index1(good_idx(kk))
                j = self%index2(good_idx(kk))
 
-               ri = ((pl%rhill(i))**2) * (RHSCALE**2) * (RSHELL**(2*irecl))
+               ri = pl%shell_radius(i)**2 * (RSHELL**(2*irecl))
                rim1 = ri * (RSHELL**2)
                dx(:) = tp%rh(:,j) - pl%rh(:,i)
                r2 = dot_product(dx(:), dx(:))

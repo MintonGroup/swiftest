@@ -46,6 +46,11 @@ The SyMBA comparisons with Swift fall into two buckets, set by `mode` in `scenar
   bodies survive and merge, the masses agree, and the final state differs by an amount inside the scenario's
   `known_difference` band.
 
+SyMBA scenarios with close encounters (`symba_encounters`, `symba_merger`) also carry `encounter_shells`. Swiftest
+sizes its encounter shells by the free-fall time rather than the Hill radius (see "Encounter shells" below), so
+these runs no longer match Swift and Swifter to roundoff. The same bodies must survive, merge and be discarded,
+with the same masses, but positions and velocities only have to stay within the scenario's `encounter_shells.max`.
+
 `scenarios.json` holds every run parameter, the GMTINY given to each SyMBA run, each body's role and designed
 fate, the tolerances, and the documented differences. The tests read it directly.
 
@@ -110,8 +115,8 @@ macOS arm64 machine as the fixtures:
 | `helio_discards` | 1.3e-13 / 3.1e-13 | 1.3e-13 / 3.1e-13 |
 | `rmvs_encounters` | 1.1e-13 / 1.0e-12 | 9.9e-14 / 2.9e-12 |
 | `symba_oblate` | 1.3e-13 / 3.1e-13 | 1.3e-13 / — |
-| `symba_encounters` | 1.3e-10 / 9.3e-5 (known difference) | 2.7e-8 (known difference) / — |
-| `symba_merger` | 1.0e-13 / 4.4e-15 | 7.0e-2 (known difference) / — |
+| `symba_encounters` | 8.8e-3 / 1.1e-3 (encounter shells) | 1.2e-3 (encounter shells) / — |
+| `symba_merger` | 1.9e-6 / 2.6e-10 (encounter shells) | 7.0e-2 (known difference) / — |
 
 These differences come from the Kepler drift. Swift and Swifter use Danby's universal-variable solver; Swiftest
 uses one adapted from REBOUND: the vectorized solver of WHFast512, with WHFast's solver as fallback
@@ -120,10 +125,31 @@ are accurate to roundoff, but they round differently, and Danby's solver is the 
 eccentric orbits (errors up to about 1e-12 of the position, against about 1e-14). With the same solver, the codes
 agreed to about 1e-15.
 
+The SyMBA scenarios with close encounters differ by more because their encounter shells differ (below). Before
+Swiftest adopted free-fall shells, `symba_encounters` agreed with Swifter to 1.3e-10 (massive bodies) and
+`symba_merger` to 1.0e-13.
+
 The tests use 1e-11, except 1e-10 for the Swift RMVS comparison, where the particle with the deep Saturn encounter
-amplifies last-bit differences (2.9e-12 above), and 1e-9 for `symba_encounters` against Swifter, where the
-recursive close encounters amplify them to 1.3e-10. The margin also allows for the build platform: arm64 compilers
+amplifies last-bit differences (2.9e-12 above). The margin also allows for the build platform: arm64 compilers
 fuse multiply-adds by default and generic x86_64 builds do not.
+
+## Encounter shells (Swift and Swifter)
+
+Swift and Swifter give each massive body an encounter radius of 6.5 Hill radii, a (m/3M)^(1/3) times 6.5. A body on a
+wide or nearly parabolic orbit gets a very large Hill radius, so a pair that has just collided or passed can stay
+inside each other's shells for many recursion levels. Swiftest follows Hernandez & Dehnen (2024, MNRAS 530, 3870)
+and sizes the shell by the free-fall time instead: r0 = (G m)^(1/3) (30 dt)^(2/3), with the same RSHELL ratio between
+recursion levels. The two agree for an orbit with a period of 20 steps. In these fixtures the period is longer, so
+Swiftest's shells are smaller and its bodies enter and leave the recursion at different separations. The
+trajectories then differ by the integration error of the shells, not by roundoff:
+
+| scenario | vs Swifter, every frame (position / velocity) | vs Swift, final positions | `encounter_shells.max` |
+|---|---|---|---|
+| `symba_encounters` | 7.3e-4 / 8.8e-3 | 7.4e-4 | 5e-2 |
+| `symba_merger` | 4.3e-7 / 1.9e-6 | 1.3e-2 (merger difference dominates) | 1e-5 |
+
+The documented Swift differences below no longer show up in `symba_encounters`, because the shells outweigh them.
+They still do in `symba_merger`, whose Swift band is unchanged.
 
 ## Known difference with Swifter
 

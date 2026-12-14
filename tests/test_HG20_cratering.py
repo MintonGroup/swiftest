@@ -14,6 +14,7 @@ import os
 import tempfile
 import unittest
 
+import collision_reference as ref_model
 import numpy as np
 
 import swiftest
@@ -38,26 +39,11 @@ class TestCollisions(unittest.TestCase):
         """
         impact_angles = np.array([30, 45, 60, 75, 90])  # degrees
         impact_velocities = np.array([1.0, 3.0, 5.0, 10.0, 15.0])  # v_escape
-        impact_mass_changes = {impact_angle: dict.fromkeys(impact_velocities) for impact_angle in impact_angles}
-        simulation_derived_mass_changes = [
-            [1.0, 1.0, -0.3938, -1.5315, -3.0704],
-            [1.0, 1.0, -0.3082, -3.0934, -6.4454],
-            [1.0, 1.0, 1.0, -3.8059, -8.9207],
-            [1.0, 1.0, 1.0, -3.0412, -10.6972],
-            [1.0, 1.0, 1.0, -2.71889, -11.4195],
-        ]
-
-        impact_mass_changes = {
-            angle: dict(zip(impact_velocities, mass_row, strict=False))
-            for angle, mass_row in zip(impact_angles, simulation_derived_mass_changes, strict=False)
-        }
-
         ###################################################################
         # Setup and run through each set of impact angles and velocities
 
         for angle in impact_angles[:]:
             for velocity in impact_velocities[:]:
-                expected_mass_change = impact_mass_changes[angle][velocity]
 
                 sim = swiftest.Simulation(
                     simdir=self.simdir,
@@ -81,30 +67,24 @@ class TestCollisions(unittest.TestCase):
 
                 # set up impactor "behind" deimos => r_hat = - vh_deimos_hat
                 # we want the impact in the first time step
-                r_mag = 1.07 * deimos_radius  # 1 v_esc * 0.005 days ~ 0.38 deimos radii
-                r_hat = -deimos_vh / deimos_vh.magnitude()
+                r_mag = 1.07 * float(deimos_radius)  # 1 v_esc * 0.005 days ~ 0.38 deimos radii
+                vhat_deimos = np.asarray(deimos_vh, dtype=float) / float(deimos_vh.magnitude())
+                r_hat = -vhat_deimos
                 r = r_mag * r_hat
 
-                # impactor velocity
-                # rotate r_hat by "angle" and keep Z component the same for simplicity
-                v_mag = velocity * deimos_v_esc
-
-                rot_angle = np.radians(90.0 - angle)  # impact angle = 90 - angle between r and v
-                v_hat = -r_hat  # v_hat at 0 degree rotation
-                x_tmp = v_hat[0]
-                y_tmp = v_hat[1]
-
-                x = x_tmp * np.cos(rot_angle) + y_tmp * np.sin(rot_angle)
-                y = x_tmp * -1.0 * np.sin(rot_angle) + y_tmp * np.cos(rot_angle)
-
-                v_hat[0] = x
-                v_hat[1] = y
-                v = v_mag * v_hat
+                # impactor velocity, at "angle" from the horizontal plane at the impactor's position, toward Deimos:
+                # v_hat = -sin(angle) r_hat + cos(angle) t_hat, with t_hat perpendicular to r_hat in Deimos's orbital plane
+                v_mag = float(velocity * deimos_v_esc)
+                pole = np.cross(np.asarray(deimos_rh, dtype=float), vhat_deimos)
+                t_hat = np.cross(pole, r_hat)
+                t_hat /= np.linalg.norm(t_hat)
+                alpha = np.radians(angle)
+                v = v_mag * (-np.sin(alpha) * r_hat + np.cos(alpha) * t_hat)
 
                 impactor_radius = 100.0 * sim.M2DU
                 impactor_mass = [deimos_ds.mass * impactor_radius**3 / deimos_radius**3]  # [] needed for sim.add_body
-                impactor_rh = r + deimos_rh
-                impactor_vh = v + deimos_vh
+                impactor_rh = r + np.asarray(deimos_rh, dtype=float)
+                impactor_vh = v + np.asarray(deimos_vh, dtype=float)
 
                 sim.add_body(name="Impactor", radius=impactor_radius, mass=impactor_mass, rh=impactor_rh, vh=impactor_vh)
 
@@ -143,9 +123,16 @@ class TestCollisions(unittest.TestCase):
                 vmag = float(v_impactor.mag)
                 rmag = float(r_impactor.mag)
 
-                # impact angle
-                impact_angle = float(r_impactor.dot(v_impactor)) / vmag / rmag
-                impact_angle = np.abs(90.0 - np.rad2deg(np.arccos(impact_angle)))  # degrees
+                # The bodies are recorded as they were found, overlapping. The collision is resolved at contact, after moving
+                # them back along their two-body orbit, so measure the speed and angle there from the energy and angular
+                # momentum of the relative orbit
+                rcontact = float(col_body.radius) + float(impactor.radius)
+                GMpair = Gmass_before + impactor_gmass
+                vmag = np.sqrt(vmag**2 + 2.0 * GMpair * (1.0 / rcontact - 1.0 / rmag))
+                hmag = float(r_impactor.cross(v_impactor).mag)
+
+                # impact angle, measured from the horizontal
+                impact_angle = np.rad2deg(np.arccos(min(hmag / (rcontact * vmag), 1.0)))  # degrees
 
                 # append to output arrays
                 impact_velocity = np.array(vmag / float(deimos_v_esc))
@@ -155,8 +142,25 @@ class TestCollisions(unittest.TestCase):
                 self.assertGreater(impact_angle, 0, msg="Impact angle should be positive")
                 self.assertAlmostEqual(impact_angle, angle, delta=7, msg="Impact angle not as expected")
                 self.assertAlmostEqual(impact_velocity, velocity, delta=0.1 * velocity, msg="Impact velocity not as expected")
+                # The mass Deimos gains or loses, in units of the impactor's mass, from the independent implementation of the
+                # HG20 model at the speed and angle of the impact at contact
+                to_si = 1e9 / 86400.0**2  # km^3/day^2 to m^3/s^2
+                theta = np.radians(float(impact_angle))
+                ref = ref_model.hg20(
+                    Gmass_before * to_si / ref_model.G,
+                    impactor_gmass * to_si / ref_model.G,
+                    float(col_body.radius) * 1e3,
+                    np.zeros(3),
+                    np.array([rcontact * 1e3, 0.0, 0.0]),
+                    np.zeros(3),
+                    vmag * 1e3 / 86400.0 * np.array([-np.sin(theta), np.cos(theta), 0.0]),
+                )
+                if ref["regime"] == ref_model.MERGE:  # Less than the impactor's mass escapes, and Deimos keeps all of it
+                    expected_mass_change = 1.0
+                else:
+                    expected_mass_change = (ref["Mlr"] - Gmass_before * to_si / ref_model.G) / (impactor_gmass * to_si / ref_model.G)
                 self.assertAlmostEqual(
-                    impact_mass_change, expected_mass_change, places=1, msg="Mass change due to impact not as expected"
+                    impact_mass_change, expected_mass_change, places=2, msg=f"Mass change due to impact not as expected at {angle} deg, {velocity} vesc"
                 )
 
         return

@@ -129,7 +129,7 @@ contains
       logical,                      intent(in)    :: lterminal !! Indicates whether to output information to the terminal screen
       ! Internals
       real(DP), dimension(NDIM)       :: L_total_now,  L_orbit_now,  L_rot_now
-      real(DP)                        :: ke_orbit_now,  ke_rot_now,  pe_now,  E_orbit_now, be_now, be_cb_now, be_cb_orig, te_now
+      real(DP)                        :: ke_orbit_now,  ke_rot_now,  pe_now,  E_orbit_now, be_now, be_cb_now, te_now
       real(DP)                        :: GMtot_now, GMbodies_now
       real(DP)                        :: E_ledger, GM_ledger
       real(DP), dimension(NDIM)       :: L_ledger
@@ -178,9 +178,7 @@ contains
             nbody_system%ke_rot_error = (ke_rot_now - nbody_system%ke_rot_orig) / abs(nbody_system%te_orig)
             nbody_system%pe_error = (pe_now - nbody_system%pe_orig) / abs(nbody_system%te_orig)
 
-            be_cb_orig = -(3 * cb%GM0**2 / param%GU) / (5 * cb%R0)
-            nbody_system%be_error = (be_now - nbody_system%be_orig) / abs(nbody_system%te_orig) + (be_cb_now - be_cb_orig) & 
-                                    / abs(nbody_system%te_orig)
+            nbody_system%be_error = (be_now - nbody_system%be_orig + nbody_system%dbe_cb) / abs(nbody_system%te_orig)
 
             if (abs(nbody_system%E_orbit_orig) < 10*tiny(1.0_DP)) then
                nbody_system%E_orbit_error = 0.0_DP
@@ -190,7 +188,7 @@ contains
             nbody_system%Ecoll_error = nbody_system%E_collisions / abs(nbody_system%te_orig)
             nbody_system%E_untracked_error = nbody_system%E_untracked / abs(nbody_system%te_orig)
             nbody_system%te_error = (nbody_system%te - nbody_system%te_orig - nbody_system%E_collisions - nbody_system%E_untracked &
-                                     - E_ledger) / abs(nbody_system%te_orig) + (be_cb_now - be_cb_orig) / abs(nbody_system%te_orig)
+                                     - E_ledger) / abs(nbody_system%te_orig) + nbody_system%dbe_cb / abs(nbody_system%te_orig)
 
             nbody_system%L_orbit_error = norm2(L_orbit_now(:) - nbody_system%L_orbit_orig(:)) / norm2(nbody_system%L_total_orig(:))
             nbody_system%L_rot_error = norm2(L_rot_now(:) - nbody_system%L_rot_orig(:)) / norm2(nbody_system%L_total_orig(:))
@@ -674,9 +672,10 @@ contains
       ! Internals
       integer(I4B) :: pos
   
-      pos = index(string, achar(0)) - 1
+      ! Cut at the first NUL character, if there is one (a string that starts with one becomes blank)
+      pos = index(string, achar(0))
       if (pos > 0) then
-         string = trim(adjustl(string(1:pos)))
+         string = trim(adjustl(string(1:pos - 1)))
       else
          string = trim(adjustl(string))
       end if
@@ -900,6 +899,14 @@ contains
                   read(param_value, *) param%min_GMfrag
                case ("NFRAG_REDUCTION")
                   read(param_value, *) param%nfrag_reduction
+               case ("COEFFICIENT_OF_RESTITUTION")
+                  read(param_value, *) param%restitution
+               case ("BOUNCE_MASS_RATIO")
+                  read(param_value, *) param%bounce_mass_ratio
+               case ("NFRAG_MAX")
+                  read(param_value, *) param%nfrag_max
+               case ("NFRAG_REF_GMASS")
+                  read(param_value, *) param%nfrag_ref_GM
                case ("ENCOUNTER_SAVE")
                   call swiftest_io_toupper(param_value)
                   read(param_value, *) param%encounter_save
@@ -1109,6 +1116,26 @@ contains
             call random_seed(put = param%seed)
          else
             call random_seed(get = param%seed)
+         end if
+         if ((param%restitution < 0.0_DP) .or. (param%restitution > 1.0_DP)) then
+            write(iomsg,*) "COEFFICIENT_OF_RESTITUTION must be between 0 and 1"
+            iostat = -1
+            return
+         end if
+         if ((param%bounce_mass_ratio < 0.0_DP) .or. (param%bounce_mass_ratio > 1.0_DP)) then
+            write(iomsg,*) "BOUNCE_MASS_RATIO must be between 0 and 1"
+            iostat = -1
+            return
+         end if
+         if (param%nfrag_max < 1) then
+            write(iomsg,*) "NFRAG_MAX must be at least 1"
+            iostat = -1
+            return
+         end if
+         if (param%nfrag_ref_GM < 0.0_DP) then
+            write(iomsg,*) "NFRAG_REF_GMASS must not be negative"
+            iostat = -1
+            return
          end if
          if (param%collision_model == "FRAGGLE" ) then
             if (param%min_GMfrag < 0.0_DP) param%min_GMfrag = param%GMTINY
@@ -1361,8 +1388,14 @@ contains
          if (param%GMTINY >= 0.0_DP) call io_param_writer_one("GMTINY",param%GMTINY, unit)
          if (param%min_GMfrag >= 0.0_DP) call io_param_writer_one("MIN_GMFRAG",param%min_GMfrag, unit)
          call io_param_writer_one("COLLISION_MODEL",param%collision_model, unit)
+         if ((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) then
+            call io_param_writer_one("COEFFICIENT_OF_RESTITUTION",param%restitution, unit)
+         end if
          if (param%collision_model == "FRAGGLE" ) then
             call io_param_writer_one("NFRAG_REDUCTION",param%nfrag_reduction, unit)
+            call io_param_writer_one("BOUNCE_MASS_RATIO",param%bounce_mass_ratio, unit)
+            call io_param_writer_one("NFRAG_MAX",param%nfrag_max, unit)
+            call io_param_writer_one("NFRAG_REF_GMASS",param%nfrag_ref_GM, unit)
             ! self is intent(in) here (defined output), so capture the current generator state in a local copy
             call random_seed(size = nseeds)
             allocate(seed_now(nseeds))
