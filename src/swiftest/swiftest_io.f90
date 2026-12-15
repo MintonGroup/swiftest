@@ -1264,11 +1264,17 @@ contains
          end if
 
          ! Determine if the GR flag is set correctly for this integrator
+         ! The integrators that split off the Kepler motion carry pseudovelocities with GR (Saha & Tremaine 1994); T+U carries
+         ! true velocities and applies the velocity-dependent acceleration of Quinn et al. (1991)
          select case(param%integrator)
          case(INT_WHM, INT_RMVS, INT_HELIO, INT_SYMBA, INT_RINGMOONS, INT_RINGMOONS_SYMBA)
+            param%lgr_pseudovel = param%lgr
+         case(INT_TU4)
+            param%lgr_pseudovel = .false.
          case default   
             if (param%lgr) write(iomsg, *) 'GR is not yet implemented for this integrator. This parameter will be ignored.'
             param%lgr = .false.
+            param%lgr_pseudovel = .false.
          end select
 
          if (param%lgr) then

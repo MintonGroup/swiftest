@@ -177,6 +177,10 @@ module base
          !! Include rotation states of big bodies 
       logical :: lgr            = .false. 
          !! Turn on GR 
+      logical :: lgr_pseudovel  = .false.
+         !! The velocities the integrator carries are the pseudovelocities of Saha & Tremaine (1994), as they are for the
+         !! integrators that fold general relativity into their Kepler drift. Set from lgr and the integrator when the
+         !! parameters are read. The output, restart files and the user see true velocities either way.
       logical :: ltides         = .false. 
          !! Include tidal dissipation  
       logical :: lradiation     = .false. 

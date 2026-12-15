@@ -172,7 +172,7 @@ The Fortran side of Swiftest is where all the calculations for the simulation ar
         
         .. code-block:: fortran
 
-            module subroutine helio_kick_getacch_pl(self, nbody_system, param, t, lbeg)
+            module subroutine helio_kick_getacch_pl(self, nbody_system, param, t)
                 .
                 .
                 if (param%lyarkovsky) call pl%accel_yarkovsky(nbody_system, param)

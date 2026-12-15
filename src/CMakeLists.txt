@@ -51,6 +51,8 @@ SET(STRICT_MATH_FILES
             ${SRC}/symba/symba_gr.f90
             ${SRC}/symba/symba_kick.f90
             ${SRC}/symba/symba_step.f90
+            ${SRC}/tu4/tu4_kick.f90
+            ${SRC}/tu4/tu4_step.f90
             ${SRC}/whm/whm_coord.f90
             ${SRC}/whm/whm_drift.f90
             ${SRC}/whm/whm_gr.f90
@@ -74,6 +76,7 @@ SET(FAST_MATH_FILES
             ${SRC}/rmvs/rmvs_module.f90
             ${SRC}/helio/helio_module.f90
             ${SRC}/symba/symba_module.f90
+            ${SRC}/tu4/tu4_module.f90
             ${SRC}/shgrav/shgrav_module.f90
             # ${SRC}/dust/dust_module.f90
             ${SRC}/ringmoons/ringmoons_module.f90
@@ -95,6 +98,7 @@ SET(FAST_MATH_FILES
             ${SRC}/symba/symba_util.f90
             ${SRC}/walltime/walltime_implementations.f90
             ${SRC}/whm/whm_util.f90
+            ${SRC}/tu4/tu4_util.f90
             ${SRC}/ringmoons/ringmoons_util.f90
 )
 
