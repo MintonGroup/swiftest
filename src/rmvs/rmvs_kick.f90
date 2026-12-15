@@ -34,7 +34,7 @@ contains
       logical                                   :: lnon_spherical_cb, lextra_force, lgr
       real(DP), dimension(:, :), allocatable    :: rh_original
       real(DP)                                  :: GMcb_original
-      integer(I4B)                              :: i, ntp, inner_index
+      integer(I4B)                              :: i, ntp, inner_index, iext, k
 
       if (self%nbody == 0) return
 
@@ -72,8 +72,26 @@ contains
                         param%lextra_force = lextra_force
                         param%lgr = lgr
 
-                        ! Now compute any heliocentric values of acceleration 
-                        if (tp%lfirst) then
+                        ! The external perturbers pull on the test particles and on the planet. Relative to the planet the
+                        ! difference of the two pulls is the tidal acceleration about the planet, computed exactly from the
+                        ! perturbers' positions relative to it at the start or end of the inner substep
+                        if (allocated(cb%Gmext)) then
+                           if (lbeg) then
+                              iext = inner_index - 1
+                           else
+                              iext = inner_index
+                           end if
+                           do i = 1, ntp
+                              if (.not. tp%lmask(i)) cycle
+                              do k = 1, size(cb%Gmext)
+                                 tp%ah(:, i) = tp%ah(:, i) + swiftest_ext_pert_tidal(cb%Gmext(k), cb%inner(iext)%rext(:, k), &
+                                                                                     tp%rh(:, i))
+                              end do
+                           end do
+                        end if
+
+                        ! Now compute any heliocentric values of acceleration, with the planet where the kick sees it
+                        if (lbeg) then
 #ifdef DOCONLOC
                            do concurrent(i = 1:ntp) shared(tp)
 #else

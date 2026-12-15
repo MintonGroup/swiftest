@@ -229,6 +229,39 @@ class TestCentralBodySpinTorque(unittest.TestCase):
             dL, _, _ = _conservation(sim)
             self.assertLess(dL, 1e-14)
 
+    def test_rmvs_encounter_in_rotating_field_converges(self):
+        """A test particle passing a moon of a fast-spinning triaxial planet converges at second order in RMVS.
+
+        RMVS used to hold the planet's rotation phase still through every step with an encounter, and gave the substeps
+        of an encounter the phases of the whole step, so the error fell only in proportion to the step.
+        """
+        au = swiftest.constants.AU2M
+        m_planet = 6.4171e23 / swiftest.constants.MSun
+        a_moon = 23463e3 / au
+        r_hill = a_moon * (1e-4 / 3) ** (1 / 3)
+        c_lm = np.zeros((2, 3, 3))
+        c_lm[0, 0, 0] = 1.0
+        c_lm[0, 2, 0] = -5e-3 / np.sqrt(5.0)
+        c_lm[0, 2, 2] = 2e-3
+
+        def final_tp(dt):
+            with tempfile.TemporaryDirectory() as d:
+                sim = swiftest.Simulation(simdir=d, integrator="rmvs", MU="Msun", DU="AU", TU="d", tstop=3.0, dt=dt,
+                                          tstep_out=3.0, rotation=True, verbose=False)  # fmt: skip
+                sim.add_body(name="Planet", mass=m_planet, radius=3389.5e3 / au, rh=[0, 0, 0], vh=[0, 0, 0], c_lm=c_lm,
+                             rot=[0, 0, 360.0 / 0.4], Ip=[0.366, 0.366, 0.366])  # fmt: skip
+                sim.add_body(name="Moon", mass=1e-4 * m_planet, radius=50e3 / au, a=a_moon, e=0.0, inc=0.0, capom=0,
+                             omega=0, capm=15.0, rot=[0, 0, 0], Ip=[0.4, 0.4, 0.4])  # fmt: skip
+                sim.add_body(name="Tp", a=a_moon - 2.15 * r_hill, e=0.0, inc=0.0, capom=0, omega=0, capm=0.0)
+                sim.run()
+                return np.asarray(sim.to_xarray("data").rh.sel(name="Tp").isel(time=-1))
+
+        ref = final_tp(0.004 / 32)
+        err = [np.linalg.norm(final_tp(dt) - ref) / np.linalg.norm(ref) for dt in (0.004, 0.002, 0.001)]
+        self.assertLess(err[0], 1e-4, f"errors {err}")
+        self.assertGreater(err[0] / err[1], 3.0, f"errors {err} do not converge at second order")
+        self.assertGreater(err[1] / err[2], 3.0, f"errors {err} do not converge at second order")
+
 
 if __name__ == "__main__":
     unittest.main()
