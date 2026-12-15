@@ -224,6 +224,7 @@ class Simulation:
             "CHK_QMIN": "qmin",
             "CHK_QMIN_RANGE": "qminR",
             "SEED": "seed",
+            "TIDES": "tides",
             "YORP": "yorp",
             "YORP_FILE": "yorp_file",
             "YARKOVSKY": "yarkovsky",
@@ -1662,7 +1663,9 @@ class Simulation:
             can use Coarrays: RMVS, WHM, Helio are all compatible, but SyMBA is not, due to the way tp-pl close encounters
             are handeled.
         tides : bool, optional
-            Turns on tidal model (IN DEVELOPMENT - IGNORED)
+            Enable constant-time-lag tidal dissipation for WHM massive bodies with
+            ``tidal_time_lag`` set. A nonzero lag requires ``rotation=True`` and
+            ``close_encounter_check=True``.
         yarkovsky : bool, optional
             Enable thermal recoil on rotating massive bodies (default False).
         yarkovsky_model : {"VOKROUHLICKY", "VERAS"}, optional
@@ -1932,6 +1935,7 @@ class Simulation:
 
             if tides is not None:
                 self.param["TIDES"] = tides
+                update_list.append("tides")
 
             if seed is not None and self.codename == "Swiftest":
                 if isinstance(seed, (int, np.integer)):
@@ -1985,6 +1989,7 @@ class Simulation:
             "encounter_check_loops",
             "coarray",
             "seed",
+            "tides",
             "yorp",
             "yorp_file",
             "yarkovsky",
@@ -3310,6 +3315,7 @@ class Simulation:
         gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
         k2: float | list[float] | npt.NDArray[np.float_] | None = None,
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
+        tidal_time_lag: float | list[float] | npt.NDArray[np.float_] | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -3374,6 +3380,9 @@ class Simulation:
             Tidal love number k2
         Q : float or array-like of float, optional
             Tidal quality factor Q
+        tidal_time_lag : float or array-like of float, optional
+            Constant tidal time lag in simulation time units. A positive lag enables
+            dissipation in this massive body when using WHM with tides and rotation.
 
         Returns
         -------
@@ -3483,6 +3492,9 @@ class Simulation:
         gamma, nbodies = input_to_array(gamma, "f", nbodies)
         k2, nbodies = input_to_array(k2, "f", nbodies)
         Q, nbodies = input_to_array(Q, "f", nbodies)
+        tidal_time_lag, nbodies = input_to_array(tidal_time_lag, "f", nbodies)
+        if tidal_time_lag is not None and np.any(~np.isfinite(tidal_time_lag) | (tidal_time_lag < 0)):
+            raise ValueError("tidal_time_lag must be finite and nonnegative")
 
         if mass is not None and Gmass is not None:
             raise ValueError("Cannot use mass and Gmass inputs simultaneously!")
@@ -3540,6 +3552,7 @@ class Simulation:
         gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
         k2: float | list[float] | npt.NDArray[np.float_] | None = None,
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
+        tidal_time_lag: float | list[float] | npt.NDArray[np.float_] | None = None,
         *,
         obliquity: npt.ArrayLike | None = None,
         precession_angle: npt.ArrayLike | None = None,
@@ -3619,6 +3632,9 @@ class Simulation:
             Tidal love number k2
         Q : float or array-like of float, optional
             Tidal quality factor Q
+        tidal_time_lag : float or array-like of float, optional
+            Constant tidal time lag in simulation time units. A positive lag enables
+            dissipation in this massive body when using WHM with tides and rotation.
 
         Returns
         -------
@@ -3663,6 +3679,7 @@ class Simulation:
         rot_k = arguments["rot_k"]
         gamma = arguments["gamma"]
         k2 = arguments["k2"]
+        tidal_time_lag = arguments["tidal_time_lag"]
         Q = arguments["Q"]
 
         # Adding new bodies imposes additional constraints on arguments that are not present when modifying existing bodies
@@ -3754,6 +3771,7 @@ class Simulation:
             rot_k=rot_k,
             gamma=gamma,
             k2=k2,
+            tidal_time_lag=tidal_time_lag,
             Q=Q,
         )
 
@@ -4119,6 +4137,7 @@ class Simulation:
         gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
         k2: float | list[float] | npt.NDArray[np.float_] | None = None,
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
+        tidal_time_lag: float | list[float] | npt.NDArray[np.float_] | None = None,
         **kwargs: Any,
     ) -> SwiftestDataset:
         """
@@ -4183,6 +4202,9 @@ class Simulation:
             Tidal love number k2
         Q : float or array-like of float, optional
             Tidal quality factor Q
+        tidal_time_lag : float or array-like of float, optional
+            Constant tidal time lag in simulation time units. A positive lag enables
+            dissipation in this massive body when using WHM with tides and rotation.
         time : array of floats
             Time at start of simulation
         **kwargs : Any
@@ -4227,6 +4249,7 @@ class Simulation:
             "rot_k",
             "gamma",
             "k2",
+            "tidal_time_lag",
             "Q",
         ]
         sph_vars = ["c_lm"]
@@ -4590,6 +4613,7 @@ class Simulation:
         gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
         k2: float | list[float] | npt.NDArray[np.float_] | None = None,
         Q: float | list[float] | npt.NDArray[np.float_] | None = None,
+        tidal_time_lag: float | list[float] | npt.NDArray[np.float_] | None = None,
         align_to_central_body_rotation: bool = False,
         framenum: int = -1,
         *,
@@ -4669,6 +4693,9 @@ class Simulation:
             Tidal love number k2
         Q : float or array-like of float, optional
             Tidal quality factor Q
+        tidal_time_lag : float or array-like of float, optional
+            Constant tidal time lag in simulation time units. Set to zero to turn
+            off dissipation in this body.
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -5596,6 +5623,7 @@ class Simulation:
             "rot_k",
             "gamma",
             "k2",
+            "tidal_time_lag",
             "Q",
         ]
 

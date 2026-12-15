@@ -114,6 +114,45 @@ contains
       updated = updated * (omega/norm2(updated))
    end function spin_precess
 
+   module procedure swiftest_spin_validate_tides
+      !! A nonzero lag opts a body into the dissipative equilibrium tide.
+      integer(I4B) :: i
+      logical :: enabled
+
+      associate(cb => self%cb, pl => self%pl)
+         enabled = cb%tlag /= 0.0_DP
+         if (pl%nbody > 0) enabled = enabled .or. any(pl%tlag(:pl%nbody) /= 0.0_DP)
+         if (.not. enabled) return
+         if (param%integrator /= INT_WHM .or. .not. param%lclose) then
+            write(*,'(A)') "A tidal time lag requires WHM and CHK_CLOSE."
+            call base_util_exit(FAILURE, param%display_unit)
+            return
+         end if
+
+         call validate_body(cb%info%name, cb%tlag, cb%k2, cb%mass, cb%radius, cb%Ip(3), cb%rot)
+         do i = 1, pl%nbody
+            call validate_body(pl%info(i)%name, pl%tlag(i), pl%k2(i), pl%mass(i), pl%radius(i), pl%Ip(3,i), pl%rot(:,i))
+         end do
+      end associate
+
+   contains
+
+      subroutine validate_body(name, lag, love, mass, radius, inertia, spin)
+         character(len=*), intent(in) :: name
+         real(DP), intent(in) :: lag, love, mass, radius, inertia, spin(NDIM)
+
+         if (ieee_is_finite(lag)) then
+            if (lag == 0.0_DP) return
+            if (all(ieee_is_finite([love, mass, radius, inertia, spin]))) then
+               if (min(lag, love, mass, radius, inertia) > 0.0_DP) return
+            end if
+         end if
+         write(*,'(A)') trim(name) // ": tides require a positive time lag, k2, mass, radius and Ip(3), and a finite spin."
+         call base_util_exit(FAILURE, param%display_unit)
+      end subroutine validate_body
+   end procedure swiftest_spin_validate_tides
+
+
    module procedure swiftest_spin_step_system
       !! Advance the orbit-averaged spin at one endpoint of the outer orbital step.
       !! The orbit and its harmonics determine the forcing through the heliocentric state.

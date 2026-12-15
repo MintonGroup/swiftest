@@ -169,6 +169,7 @@ module swiftest
       real(DP),                     dimension(:),   allocatable :: gamma
       real(DP),                     dimension(:),   allocatable :: k2
       real(DP),                     dimension(:),   allocatable :: Q
+      real(DP),                     dimension(:),   allocatable :: tlag
    contains
       procedure :: dealloc => swiftest_util_dealloc_body_registry
       procedure :: upsert  => swiftest_util_upsert_body_registry
@@ -339,7 +340,7 @@ module swiftest
       real(DP)                                    :: Q        = 0.0_DP 
          !! Tidal quality factor
       real(DP)                                    :: tlag     = 0.0_DP 
-         !! Tidal phase lag angle
+         !! Tidal time lag in simulation time units
       real(DP), dimension(NDIM)                   :: L0       = 0.0_DP 
          !! Initial angular momentum of the central body
       real(DP), dimension(NDIM)                   :: dL       = 0.0_DP 
@@ -399,7 +400,7 @@ module swiftest
       real(DP),                dimension(:),   allocatable :: Q       
          !! Tidal quality factor
       real(DP),                dimension(:),   allocatable :: tlag    
-         !! Tidal phase lag
+         !! Tidal time lag in simulation time units
       integer(I4B),            dimension(:,:), allocatable :: k_plpl  
          !! Index array used to convert flattened the body-body comparison upper triangular matrix
       integer(I8B)                                         :: nplpl   
@@ -1749,6 +1750,11 @@ module swiftest
          type(swiftest_parameters), intent(inout) :: param
       end subroutine swiftest_spin_read_yorp
 
+      module subroutine swiftest_spin_validate_tides(self, param)
+         class(swiftest_nbody_system), intent(in) :: self
+         class(swiftest_parameters), intent(in) :: param
+      end subroutine swiftest_spin_validate_tides
+
       module subroutine swiftest_spin_step_system(self, param, dt)
          class(swiftest_nbody_system), intent(inout) :: self
          type(swiftest_parameters), intent(in) :: param
@@ -2554,12 +2560,12 @@ module swiftest
          class(swiftest_body_registry), intent(inout) :: self
       end subroutine swiftest_util_dealloc_body_registry
 
-      module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q)
+      module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag)
          implicit none
          class(swiftest_body_registry), intent(inout) :: self
          integer(I4B),                  intent(in)    :: id
          class(swiftest_particle_info), intent(in)    :: info
-         real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q
+         real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q, tlag
       end subroutine swiftest_util_upsert_body_registry
 
       module subroutine swiftest_util_record_cb_system(self, param)
