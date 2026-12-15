@@ -182,8 +182,12 @@ contains
       id_prec = 0
       id_yorp = 0
       if (param%lenergy) then
-         id_prec = self%get_ledger_id("spin_precession")
-         if (param%lyorp) id_yorp = self%get_ledger_id("yorp")
+         if (self%ledger_id_spin_precession == 0) self%ledger_id_spin_precession = self%get_ledger_id("spin_precession")
+         id_prec = self%ledger_id_spin_precession
+         if (param%lyorp) then
+            if (self%ledger_id_yorp == 0) self%ledger_id_yorp = self%get_ledger_id("yorp")
+            id_yorp = self%ledger_id_yorp
+         end if
       end if
 
       associate(pl => self%pl)
@@ -231,10 +235,28 @@ contains
             if (.not. param%lyorp) cycle
             apply_yorp: block
                if (inertia <= 0.0_DP .or. pl%radius(i) <= 0.0_DP .or. pl%mass(i) <= 0.0_DP) exit apply_yorp
-               do j = 1, size(param%yorp_tables)
-                  if (param%yorp_tables(j)%name == pl%info(i)%name) exit
-               end do
-               if (j > size(param%yorp_tables)) exit apply_yorp
+               ! Body ids are stable through spills, fills and reordering, so the table of each body is found by name once
+               if (.not. allocated(self%yorp_table_of_id)) then
+                  allocate(self%yorp_table_of_id(0:max(pl%id(i), 1023)))
+                  self%yorp_table_of_id(:) = -1
+               else if (pl%id(i) > ubound(self%yorp_table_of_id, 1)) then
+                  block
+                     integer(I4B), allocatable :: grown(:)
+                     allocate(grown(0:2 * pl%id(i)))
+                     grown(:) = -1
+                     grown(0:ubound(self%yorp_table_of_id, 1)) = self%yorp_table_of_id(:)
+                     call move_alloc(grown, self%yorp_table_of_id)
+                  end block
+               end if
+               if (self%yorp_table_of_id(pl%id(i)) < 0) then
+                  do j = 1, size(param%yorp_tables)
+                     if (param%yorp_tables(j)%name == pl%info(i)%name) exit
+                  end do
+                  if (j > size(param%yorp_tables)) j = 0
+                  self%yorp_table_of_id(pl%id(i)) = j
+               end if
+               j = self%yorp_table_of_id(pl%id(i))
+               if (j == 0) exit apply_yorp
 
                associate(table => param%yorp_tables(j))
                   radius_m = pl%radius(i) * param%DU2M

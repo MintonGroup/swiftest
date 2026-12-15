@@ -95,6 +95,8 @@ module swiftest
    type, extends(base_parameters) :: swiftest_parameters
       character(STRMAX) :: yorp_file = ""
       character(STRMAX) :: tide_model = "CONSTANT_TIME_LAG"
+      integer(I4B) :: itide_model = TIDE_MODEL_CONSTANT_TIME_LAG
+         !! Integer code of tide_model, set by the parameter reader
       type(swiftest_yorp_table), allocatable :: yorp_tables(:)
    contains
       procedure :: dump        => swiftest_io_dump_param
@@ -685,6 +687,18 @@ module swiftest
          !! Most recent acceleration of each process booked through a kick operator
       real(DP), dimension(:,:), allocatable :: ah_saved
          !! Work array that holds the other accelerations while a ledger process computes its own
+      integer(I4B) :: ledger_id_yarkovsky = 0
+         !! Cached ledger index of "yarkovsky" (0 until first looked up), so the step does not search names
+      integer(I4B) :: ledger_id_user_force = 0
+         !! Cached ledger index of "user_force"
+      integer(I4B) :: ledger_id_yorp = 0
+         !! Cached ledger index of "yorp"
+      integer(I4B) :: ledger_id_tides = 0
+         !! Cached ledger index of "tides"
+      integer(I4B) :: ledger_id_spin_precession = 0
+         !! Cached ledger index of "spin_precession"
+      integer(I4B), dimension(:), allocatable :: yorp_table_of_id
+         !! YORP table of each body id (0: none, -1: not looked up yet), filled as the spin step meets each body
 
       ! Energy, momentum, and mass errors (used in error reporting)
       real(DP)                        :: ke_orbit_error    = 0.0_DP
@@ -1010,7 +1024,7 @@ module swiftest
             !! Total number of bodies
          real(DP),                   intent(in)  :: inv_c2 
             !! Inverse speed of light squared: 1 / c**2
-         real(DP), dimension(:,:),   intent(out) :: agr    
+         real(DP), dimension(NDIM, n), intent(out) :: agr    
             !! Accelerations
       end subroutine swiftest_gr_kick_getacch
 
@@ -1510,7 +1524,7 @@ module swiftest
             !! Heliocentric positions of bodies
          logical,  dimension(:),   intent(in)            :: lmask  
             !! Logical mask of bodies to compute aobl
-         real(DP), dimension(:,:), intent(out)           :: aobl   
+         real(DP), dimension(NDIM, n), intent(out)       :: aobl   
             !! Barycentric acceleration of bodies due to central body oblateness
          real(DP), dimension(NDIM), intent(in)        :: rot    
             !! Central body rotation matrix
@@ -1843,8 +1857,8 @@ module swiftest
             !! Constants and parameters needed for Yarkovsky calculations
          real(DP),                    intent(in)    :: yark_radius_threshold_sys
             !! Bodies with a larger radius feel no Yarkovsky force
-         character(*),                intent(in)    :: model
-            !! Yarkovsky model (VOKROUHLICKY or VERAS)
+         integer(I4B),                intent(in)    :: model
+            !! Yarkovsky model code (YARKOVSKY_MODEL_VOKROUHLICKY or YARKOVSKY_MODEL_VERAS)
          real(DP),                    intent(in)    :: rho_cp
             !! Volumetric heat capacity of the surface
          real(DP), dimension(:),      intent(in)    :: emissivity, gamma, albedo, rot_k
