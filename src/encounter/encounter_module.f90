@@ -436,7 +436,7 @@ module encounter
             !! Swiftest storage object
          class(base_parameters),    intent(inout)        :: param        
             !! Current run configuration parameters
-         class(base_nbody_system),  intent(inout)        :: nbody_system 
+         class(base_nbody_system),  target, intent(inout)        :: nbody_system 
             !! Swiftest nbody system object to store
          real(DP),                  intent(in), optional :: t            
             !! Time of snapshot if different from system time

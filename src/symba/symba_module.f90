@@ -166,16 +166,34 @@ module symba
          !! Resets pl, tp,and encounter structures at the start of a new step 
       procedure :: register_ledger_entries => symba_util_register_ledger_entries_system
          !! Registers the ledger entries of the processes active in this run, without "discards"
-      procedure :: parts            => symba_util_parts_system
-         !! Pointers to the central body, massive bodies, test particles and encounter lists, as their SyMBA types
    end type symba_nbody_system
+
+   interface
+      module subroutine symba_parts(nbody_system, sys, cb, pl, tp, plpl_encounter, pltp_encounter)
+         implicit none
+         class(base_nbody_system), target, intent(inout) :: nbody_system
+            !! The system, of any type
+         class(symba_nbody_system), pointer, optional, intent(out) :: sys
+            !! The system, as its own type
+         class(symba_cb),           pointer, optional, intent(out) :: cb
+            !! The central body
+         class(symba_pl),           pointer, optional, intent(out) :: pl
+            !! The massive bodies
+         class(symba_tp),           pointer, optional, intent(out) :: tp
+            !! The test particles
+         class(symba_list_plpl),    pointer, optional, intent(out) :: plpl_encounter
+            !! The pl-pl encounter list
+         class(symba_list_pltp),    pointer, optional, intent(out) :: pltp_encounter
+            !! The pl-tp encounter list
+      end subroutine symba_parts
+   end interface
 
    interface
       module subroutine symba_discard_pl(self, nbody_system, param)
          implicit none
          class(symba_pl),              intent(inout) :: self   
             !! SyMBA test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -185,7 +203,7 @@ module symba
          implicit none
          class(symba_pl),              intent(inout) :: self   
             !! Helio massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -197,7 +215,7 @@ module symba
          implicit none
          class(symba_tp),              intent(inout) :: self   
             !! Helio massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -211,7 +229,7 @@ module symba
             !! SyMBA test particle object  
          class(swiftest_parameters), intent(inout) :: param          
             !! Current Swiftest run configuration parameters
-         class(symba_nbody_system),  intent(inout) :: nbody_system         
+         class(symba_nbody_system),  target, intent(inout) :: nbody_system         
             !! SyMBA nbody system object
          real(DP),                   intent(in)    :: dt             
             !! step size
@@ -227,7 +245,7 @@ module symba
             !! SyMBA pl-pl encounter list object
          class(swiftest_parameters), intent(inout) :: param          
             !! Current Swiftest run configuration parameters
-         class(symba_nbody_system),  intent(inout) :: nbody_system         
+         class(symba_nbody_system),  target, intent(inout) :: nbody_system         
             !! SyMBA nbody system object
          real(DP),                   intent(in)    :: dt             
             !! step size
@@ -243,7 +261,7 @@ module symba
             !! SyMBA pl-tp encounter list object
          class(swiftest_parameters), intent(inout) :: param          
             !! Current Swiftest run configuration parameters
-         class(symba_nbody_system),  intent(inout) :: nbody_system         
+         class(symba_nbody_system),  target, intent(inout) :: nbody_system         
             !! SyMBA nbody system object
          real(DP),                   intent(in)    :: dt             
             !! step size
@@ -259,7 +277,7 @@ module symba
             !! SyMBA test particle object  
          class(swiftest_parameters), intent(inout) :: param          
             !! Current Swiftest run configuration parameters
-         class(symba_nbody_system),  intent(inout) :: nbody_system         
+         class(symba_nbody_system),  target, intent(inout) :: nbody_system         
             !! SyMBA nbody system object
          real(DP),                   intent(in)    :: dt             
             !! step size
@@ -273,7 +291,7 @@ module symba
          implicit none
          class(symba_pl),              intent(inout) :: self   
             !! SyMBA massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -285,7 +303,7 @@ module symba
          implicit none
          class(symba_tp),              intent(inout) :: self   
             !! SyMBA test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -368,7 +386,7 @@ module symba
          implicit none
          class(symba_pl),              intent(inout) :: self   
             !! SyMBA massive body particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -382,7 +400,7 @@ module symba
          implicit none
          class(symba_tp),              intent(inout) :: self   
             !! SyMBA test particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -397,7 +415,7 @@ module symba
          implicit none
          class(symba_list_plpl),    intent(in)    :: self   
             !! SyMBA pl-tp encounter list object
-         class(symba_nbody_system), intent(inout) :: nbody_system 
+         class(symba_nbody_system), target, intent(inout) :: nbody_system 
             !! SyMBA nbody system object
          real(DP),                  intent(in)    :: dt     
             !! step size
@@ -414,7 +432,7 @@ module symba
          implicit none
          class(symba_list_pltp),    intent(in)    :: self   
             !! SyMBA pl-tp encounter list object
-         class(symba_nbody_system), intent(inout) :: nbody_system 
+         class(symba_nbody_system), target, intent(inout) :: nbody_system 
             !! SyMBA nbody system object
          real(DP),                  intent(in)    :: dt     
             !! step size
@@ -428,14 +446,14 @@ module symba
 
       module subroutine symba_util_dealloc_system(self)
          implicit none
-         class(symba_nbody_system), intent(inout) :: self
+         class(symba_nbody_system), target, intent(inout) :: self
       end subroutine symba_util_dealloc_system
 
 
       module subroutine symba_util_register_ledger_entries_system(self, param)
          !! Registers the ledger entries of the processes active in a SyMBA run.
          implicit none
-         class(symba_nbody_system),  intent(inout) :: self
+         class(symba_nbody_system),  target, intent(inout) :: self
             !! SyMBA nbody_system object
          class(swiftest_parameters), intent(in)    :: param
             !! Current run configuration parameters
@@ -443,7 +461,7 @@ module symba
 
       module subroutine symba_util_setup_initialize_system(self, system_history, param)
          implicit none
-         class(symba_nbody_system),               intent(inout) :: self           
+         class(symba_nbody_system),               target, intent(inout) :: self           
             !! SyMBA nbody_system object
          class(swiftest_storage),    allocatable, intent(inout) :: system_history 
             !! Stores the system history between output dumps
@@ -482,22 +500,6 @@ module symba
          real(DP),                   intent(in)    :: dt    
             !! Current stepsize
       end subroutine symba_step_orbits
-
-      module subroutine symba_util_parts_system(self, cb, pl, tp, plpl_encounter, pltp_encounter)
-         implicit none
-         class(symba_nbody_system), target, intent(inout) :: self
-            !! SyMBA nbody system object
-         class(symba_cb),         pointer, optional, intent(out) :: cb
-            !! The central body
-         class(symba_pl),         pointer, optional, intent(out) :: pl
-            !! The massive bodies
-         class(symba_tp),         pointer, optional, intent(out) :: tp
-            !! The test particles
-         class(symba_list_plpl),  pointer, optional, intent(out) :: plpl_encounter
-            !! The pl-pl encounter list
-         class(symba_list_pltp),  pointer, optional, intent(out) :: pltp_encounter
-            !! The pl-tp encounter list
-      end subroutine symba_util_parts_system
 
       module subroutine symba_step_interp_system(self, param, t, dt)
          implicit none

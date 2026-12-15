@@ -34,7 +34,7 @@ contains
       class(symba_pl), pointer :: pl
       class(symba_tp), pointer :: tp
 
-      call self%parts(pl=pl, tp=tp)
+      call symba_parts(self, pl=pl, tp=tp)
       call self%reset(param)
       ! Both checks build encounter lists, so both must run: Fortran may skip the second operand of .or. once
       ! the first is true (gfortran does), which would leave every pl-tp encounter undetected whenever a pl-pl
@@ -80,7 +80,7 @@ contains
       class(symba_pl), pointer :: pl
       class(symba_tp), pointer :: tp
 
-      call self%parts(cb=cb, pl=pl, tp=tp)
+      call symba_parts(self, cb=cb, pl=pl, tp=tp)
       associate(nbody_system => self)
          dth = 0.5_DP * dt
          nbody_system%irec = -1
@@ -141,7 +141,7 @@ contains
       class(symba_pl), pointer :: pl
       class(symba_tp), pointer :: tp
 
-      call self%parts(pl=pl, tp=tp)
+      call symba_parts(self, pl=pl, tp=tp)
       associate(nbody_system => self, plpl_encounter => self%plpl_encounter, pltp_encounter => self%pltp_encounter, &
                 npl => pl%nbody, ntp => tp%nbody)
 
@@ -208,7 +208,7 @@ contains
       class(symba_list_plpl), pointer :: plpl_encounter
       class(symba_list_pltp), pointer :: pltp_encounter
 
-      call self%parts(pl=pl, tp=tp, plpl_encounter=plpl_encounter, pltp_encounter=pltp_encounter)
+      call symba_parts(self, pl=pl, tp=tp, plpl_encounter=plpl_encounter, pltp_encounter=pltp_encounter)
       associate(nbody_system => self, lplpl_collision => plpl_encounter%lcollision, &
                 lpltp_collision => pltp_encounter%lcollision)
          nbody_system%irec = ireci
@@ -306,7 +306,7 @@ contains
       class(symba_pl), pointer :: pl
 
       nbody_system%npl_deep = 0
-      call nbody_system%parts(pl=pl)
+      call symba_parts(nbody_system, pl=pl)
       npl = pl%nbody
       if (npl == 0) return
       if (allocated(nbody_system%pl_deep)) then
@@ -399,7 +399,7 @@ contains
       class(symba_pl), pointer :: pl
       class(symba_tp), pointer :: tp
 
-      call self%parts(pl=pl, tp=tp)
+      call symba_parts(self, pl=pl, tp=tp)
       associate(nbody_system => self)
          nbody_system%npl_deep = 0
          associate(npl => pl%nbody, ntp => tp%nbody)

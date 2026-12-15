@@ -52,7 +52,7 @@ contains
       ! Arguments
       class(whm_pl),                intent(inout) :: self   
          !! WHM massive body particle data structure
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody_system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -96,7 +96,7 @@ contains
       ! Arguments
       class(whm_tp),                intent(inout) :: self   
          !! WHM test particle data structure
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody_system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -106,20 +106,19 @@ contains
          !! Current stepsize
       ! Internals
       real(DP)                                    :: dth
+      class(whm_nbody_system), pointer            :: sys
 
       if (self%nbody == 0) return
 
-      select type(nbody_system)
-      class is (whm_nbody_system)
-         associate(tp => self, cb => nbody_system%cb, pl => nbody_system%pl)
-            dth = 0.5_DP * dt
-            call tp%kick(nbody_system, param, t, dth, lbeg=.true.)
-            if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
-            call tp%drift(nbody_system, param, dt)
-            if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
-            call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
-         end associate
-      end select
+      call whm_parts(nbody_system, sys=sys)
+      associate(nbody_system => sys, tp => self)
+         dth = 0.5_DP * dt
+         call tp%kick(nbody_system, param, t, dth, lbeg=.true.)
+         if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
+         call tp%drift(nbody_system, param, dt)
+         if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
+         call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
+      end associate
 
       return
    end subroutine whm_step_tp

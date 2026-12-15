@@ -203,6 +203,22 @@ module ringmoons
             !! Advance the ringmoons nbody system forward in time by one step
     end type ringmoons_nbody_system
 
+   interface
+      module subroutine ringmoons_parts(nbody_system, sys, cb, pl, tp)
+         implicit none
+         class(base_nbody_system), target, intent(inout) :: nbody_system
+            !! The system, of any type
+         class(ringmoons_nbody_system), pointer, optional, intent(out) :: sys
+            !! The system, as its own type
+         class(ringmoons_cb),           pointer, optional, intent(out) :: cb
+            !! The central body
+         class(ringmoons_pl),           pointer, optional, intent(out) :: pl
+            !! The massive bodies
+         class(ringmoons_tp),           pointer, optional, intent(out) :: tp
+            !! The test particles
+      end subroutine ringmoons_parts
+   end interface
+
     interface
         module subroutine ringmoons_step_restructure_seed(self,cb,ring,param)
             implicit none
@@ -274,7 +290,7 @@ module ringmoons
 
         module subroutine ringmoons_util_dealloc_system(self)
             implicit none
-            class(ringmoons_nbody_system), intent(inout) :: self
+            class(ringmoons_nbody_system), target, intent(inout) :: self
                 !! Ringmoons nbody system object to deallocate
         end subroutine ringmoons_util_dealloc_system
 
@@ -335,7 +351,7 @@ module ringmoons
 
         module subroutine ringmoons_util_setup_initialize_system(self, system_history, param)
             implicit none
-            class(ringmoons_nbody_system), intent(inout) :: self 
+            class(ringmoons_nbody_system), target, intent(inout) :: self 
                 !! SyMBA nbody_system object
             class(swiftest_storage),allocatable, intent(inout) :: system_history 
                 !! Stores the system history between output dumps

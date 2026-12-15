@@ -19,7 +19,7 @@ contains
       !! the number of images. 
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system 
       class(swiftest_parameters),   intent(inout) :: param       
          !! Current run configuration parameters 
@@ -442,7 +442,7 @@ contains
       use rmvs, only: rmvs_tp, cocollect
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system 
       class(swiftest_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 
@@ -479,7 +479,7 @@ contains
       use rmvs, only: rmvs_tp, coclone
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system 
       class(swiftest_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 

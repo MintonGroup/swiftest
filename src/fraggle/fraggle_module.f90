@@ -44,7 +44,7 @@ module fraggle
          implicit none
          class(collision_fraggle), intent(inout) :: self         
             !! Fraggle fragment system object 
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -56,7 +56,7 @@ module fraggle
          implicit none
          class(collision_fraggle), intent(inout) :: self         
             !! Fraggle system object
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -70,7 +70,7 @@ module fraggle
          implicit none
          class(collision_fraggle), intent(inout) :: self         
             !! Fraggle system object
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param        
             !! Current run configuration parameters with SyMBA additions
@@ -82,7 +82,7 @@ module fraggle
          implicit none
          class(collision_fraggle), intent(inout) :: self         
             !! Fraggle system object
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -94,7 +94,7 @@ module fraggle
          implicit none
          class(collision_fraggle),     intent(inout) :: collider     
             !! Fraggle collision system object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -106,7 +106,7 @@ module fraggle
          implicit none
          class(collision_fraggle),     intent(inout) :: collider     
             !! Collision system object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -116,7 +116,7 @@ module fraggle
          implicit none
          class(collision_fraggle),     intent(inout) :: collider     
             !! Fraggle collision system object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -135,7 +135,7 @@ module fraggle
          implicit none
          class(collision_fraggle),     intent(inout) :: self         
             !! Fraggle collision system object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -156,7 +156,7 @@ module fraggle
          implicit none
          class(collision_fraggle),     intent(inout) :: self
             !! Fraggle collision object, in the collision frame and system of units
-         class(swiftest_nbody_system), intent(inout) :: nbody_system
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param
             !! Current Swiftest run configuration parameters
@@ -169,7 +169,7 @@ module fraggle
          implicit none
          class(collision_fraggle),     intent(inout) :: self
             !! Fraggle collision object, with the fragments in the units of the run
-         class(swiftest_nbody_system), intent(in)    :: nbody_system
+         class(swiftest_nbody_system), target, intent(in)    :: nbody_system
             !! Swiftest nbody system object, still holding the colliding bodies
          class(swiftest_parameters),   intent(in)    :: param
             !! Current Swiftest run configuration parameters

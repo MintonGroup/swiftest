@@ -19,7 +19,7 @@ contains
       ! Arguments
       class(collision_fraggle),     intent(inout) :: self         
          !! Fraggle collision system object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 
@@ -334,7 +334,7 @@ contains
       ! Arguments
       class(collision_fraggle),     intent(inout) :: self
          !! Fraggle collision object, in the collision frame and system of units
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param
          !! Current Swiftest run configuration parameters
@@ -420,7 +420,7 @@ contains
       ! Arguments
       class(collision_fraggle),     intent(inout) :: self
          !! Fraggle collision object, with the fragments in the units of the run
-      class(swiftest_nbody_system), intent(in)    :: nbody_system
+      class(swiftest_nbody_system), target, intent(in)    :: nbody_system
          !! Swiftest nbody system object, still holding the colliding bodies
       class(swiftest_parameters),   intent(in)    :: param
          !! Current Swiftest run configuration parameters

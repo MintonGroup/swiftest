@@ -481,7 +481,7 @@ contains
          !! Swiftest storage object
       class(base_parameters),    intent(inout)        :: param        
          !! Current run configuration parameters
-      class(base_nbody_system),  intent(inout)        :: nbody_system 
+      class(base_nbody_system),  target, intent(inout)        :: nbody_system 
          !! Swiftest nbody system object to store
       real(DP),                  intent(in), optional :: t            
          !! Time of snapshot if different from system time
@@ -495,6 +495,9 @@ contains
       real(DP) :: Gmtot, a, q, capm, tperi
       real(DP), dimension(NDIM,2) :: rb,vb
       logical, dimension(:), allocatable :: plmask, tpmask
+      class(swiftest_nbody_system), pointer :: sys
+      class(swiftest_pl), pointer :: pl
+      class(swiftest_tp), pointer :: tp
 
       if (.not.present(t)) then
          write(*,*) "encounter_util_snapshot_encounter requires `t` to be passed"
@@ -506,15 +509,10 @@ contains
          return
       end if
 
+      call swiftest_parts(nbody_system, sys=sys, pl=pl, tp=tp)
       select type(param)
       class is (swiftest_parameters)
-      select type (nbody_system)
-      class is (swiftest_nbody_system)
-      select type (pl => nbody_system%pl)
-      class is (swiftest_pl)
-      select type (tp => nbody_system%tp)
-      class is (swiftest_tp)
-         associate(npl => pl%nbody,  ntp => tp%nbody)
+         associate(nbody_system => sys, npl => pl%nbody,  ntp => tp%nbody)
             if (npl + ntp == 0) return
             allocate(encounter_snapshot :: snapshot)
             allocate(snapshot%pl, mold=pl)
@@ -741,9 +739,6 @@ contains
                end select
             end select
          end associate
-      end select
-      end select
-      end select
       end select
 
       return

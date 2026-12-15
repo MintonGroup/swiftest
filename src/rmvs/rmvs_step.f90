@@ -40,7 +40,7 @@ contains
       if ((self%tp%nbody == 0) .or. (self%pl%nbody == 0)) then
          call whm_step_orbits(self, param, t, dt)
       else
-         call self%parts(cb, pl, tp)
+         call rmvs_parts(self, cb=cb, pl=pl, tp=tp)
          associate(nbody_system => self, ntp => tp%nbody, npl => pl%nbody)
             allocate(rbeg, source=pl%rh)
             allocate(vbeg, source=pl%vh)
@@ -257,7 +257,7 @@ contains
       class(rmvs_pl), pointer                   :: pl
       class(rmvs_tp), pointer                   :: tp
 
-      call nbody_system%parts(cb, pl, tp)
+      call rmvs_parts(nbody_system, cb=cb, pl=pl, tp=tp)
       associate(npl => pl%nbody, ntp => tp%nbody)
          dto = dt / NTENC
          where(tp%plencP(1:ntp) == 0)
@@ -342,7 +342,7 @@ contains
       class(rmvs_cb), pointer                   :: cb
       class(rmvs_pl), pointer                   :: pl
 
-      call nbody_system%parts(cb=cb, pl=pl)
+      call rmvs_parts(nbody_system, cb=cb, pl=pl)
       associate (npl => pl%nbody)
          dntphenc = real(NTPHENC, kind=DP)
          ! The central body's field on the planets is evaluated at the rotation phase of each inner substep
@@ -481,13 +481,13 @@ contains
       class(rmvs_pl), pointer                   :: pl, plenci
       class(rmvs_tp), pointer                   :: tp, tpenci
 
-      call nbody_system%parts(cb, pl, tp)
+      call rmvs_parts(nbody_system, cb=cb, pl=pl, tp=tp)
       associate(npl => pl%nbody)
          dti = dto / NTPHENC
          call rmvs_make_planetocentric(param, cb, pl, tp)
          do i = 1, npl
             if (pl%nenc(i) == 0) cycle
-            call pl%planetocentric(i)%parts(cbenci, plenci, tpenci)
+            call rmvs_parts(pl%planetocentric(i), cb=cbenci, pl=plenci, tp=tpenci)
             associate(planetocen_system => pl%planetocentric(i), inner_index => tpenci%index)
                ! The external perturbers act on the encountering test particles relative to the planet (see
                ! rmvs_kick_getacch_tp), so their positions relative to it are stored at each inner substep
@@ -624,7 +624,7 @@ contains
             ! There are inner encounters with this planet
             allocate(rmvs_tp :: pl%planetocentric(i)%tp)
             ! Create encountering test particle structure
-            call pl%planetocentric(i)%parts(cbenci, plenci, tpenci)
+            call rmvs_parts(pl%planetocentric(i), cb=cbenci, pl=plenci, tp=tpenci)
             tpenci%lplanetocentric = .true.
             associate(nenci => pl%nenc(i))
                call tpenci%setup(nenci, param)
@@ -781,7 +781,7 @@ contains
          call rmvs_encounter_order(pl, tp, first, order)
          do i = 1, npl
             if (pl%nenc(i) == 0) cycle
-            call pl%planetocentric(i)%parts(cbenci, plenci, tpenci)
+            call rmvs_parts(pl%planetocentric(i), cb=cbenci, pl=plenci, tp=tpenci)
             associate(nenci => pl%nenc(i), tpind => order(first(i):first(i) + pl%nenc(i) - 1))
 
                ! Copy the results of the integration back over and shift back to heliocentric reference

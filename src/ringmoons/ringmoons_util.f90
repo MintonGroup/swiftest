@@ -12,6 +12,73 @@ submodule(ringmoons) s_ringmoons_util
    use swiftest_arrow_store
 contains
 
+   module subroutine ringmoons_parts(nbody_system, sys, cb, pl, tp)
+      !! author: David A. Minton
+      !!
+      !! Pointers to a ringmoons system and its parts, as their ringmoons types. A system is passed around as its base class,
+      !! and its parts are declared as the base classes of the bodies, so a procedure that needs the ringmoons components
+      !! would otherwise open a select type for each. Ask for only the parts needed. A system or part of another type is
+      !! an error. The pointers stay associated as long as the system does, so the actual argument must have the target
+      !! attribute (as every dummy argument that holds a system does).
+      implicit none
+      ! Arguments
+      class(base_nbody_system), target, intent(inout) :: nbody_system
+         !! The system, of any type
+      class(ringmoons_nbody_system), pointer, optional, intent(out) :: sys
+         !! The system, as its own type
+      class(ringmoons_cb),           pointer, optional, intent(out) :: cb
+         !! The central body
+      class(ringmoons_pl),           pointer, optional, intent(out) :: pl
+         !! The massive bodies
+      class(ringmoons_tp),           pointer, optional, intent(out) :: tp
+         !! The test particles
+
+      select type(s => nbody_system)
+      class is (ringmoons_nbody_system)
+         if (present(sys)) sys => s
+         if (present(cb)) then
+            select type(x => s%cb)
+            class is (ringmoons_cb)
+               cb => x
+            class default
+               call ringmoons_parts_error("central body")
+            end select
+         end if
+         if (present(pl)) then
+            select type(x => s%pl)
+            class is (ringmoons_pl)
+               pl => x
+            class default
+               call ringmoons_parts_error("massive bodies")
+            end select
+         end if
+         if (present(tp)) then
+            select type(x => s%tp)
+            class is (ringmoons_tp)
+               tp => x
+            class default
+               call ringmoons_parts_error("test particles")
+            end select
+         end if
+      class default
+         call ringmoons_parts_error("system")
+      end select
+
+      return
+
+   contains
+
+      subroutine ringmoons_parts_error(what)
+         !! Stop the run: a part of the system is not of the expected type
+         character(len=*), intent(in) :: what
+            !! The part
+         write(*,*) "ringmoons_parts: the " // what // " is not of the ringmoons type"
+         call base_util_exit(FAILURE)
+      end subroutine ringmoons_parts_error
+
+   end subroutine ringmoons_parts
+
+
    module subroutine ringmoons_util_accrete_cb(self,ring,seed,param,dt)
       use, intrinsic :: ieee_exceptions
       implicit none
@@ -155,7 +222,7 @@ contains
       !!
       !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
       implicit none
-      class(ringmoons_nbody_system), intent(inout) :: self
+      class(ringmoons_nbody_system), target, intent(inout) :: self
          !! Ringmoons nbody system object to deallocate
       if (allocated(self%ring)) deallocate(self%ring)
       if (allocated(self%seed)) deallocate(self%seed)
@@ -470,16 +537,17 @@ contains
       !! 
       implicit none
       ! Arguments
-      class(ringmoons_nbody_system), intent(inout) :: self 
+      class(ringmoons_nbody_system), target, intent(inout) :: self 
          !! SyMBA nbody_system object
       class(swiftest_storage),allocatable, intent(inout) :: system_history 
          !! Stores the system history between output dumps
       class(swiftest_parameters), intent(inout) :: param 
          !! Current run configuration parameters 
+      ! Internals
+      class(ringmoons_cb), pointer :: cb
 
       ! Call parent method
-      select type(cb => self%cb)
-      class is (ringmoons_cb)
+      call ringmoons_parts(self, cb=cb)
       associate(nbody_system => self, ring=>self%ring, seed=>self%seed)
          call symba_util_setup_initialize_system(nbody_system, system_history, param)
          if (.not. swiftest_arrow_is_arrow_type(param%in_type)) then
@@ -494,7 +562,6 @@ contains
             call swiftest_arrow_initialize_ring_output(ring, param)
          end if
       end associate
-      end select
 
       return
    end subroutine ringmoons_util_setup_initialize_system

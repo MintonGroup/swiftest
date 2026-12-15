@@ -29,7 +29,7 @@ contains
       end interface
 
       ! Arguments
-      class(swiftest_nbody_system), intent(in) :: self  
+      class(swiftest_nbody_system), target, intent(in) :: self  
          !! Swiftest nbody system object   
       class(swiftest_parameters),   intent(in) :: param 
          !! Input colleciton of user-defined parameters
@@ -124,7 +124,7 @@ contains
       !! Reports the current state of energy, mass, and angular momentum conservation in a run
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self      !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self      !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param     !! Input colleciton of user-defined parameters
       logical,                      intent(in)    :: lterminal !! Indicates whether to output information to the terminal screen
       ! Internals
@@ -232,7 +232,7 @@ contains
       !! Displays helpful information while a run is executing. The format of the output depends on user parameters
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters 
       type(walltimer),              intent(inout) :: integration_timer !! Object used for computing elapsed wall time
       character(len=*), optional,   intent(in)    :: phase !! One of "first" or "last" 
@@ -396,7 +396,7 @@ contains
       !! so that if a dump file gets corrupted during writing, the user can restart from the older one.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self  !! Swiftest nbody_system object
+      class(swiftest_nbody_system), target, intent(inout) :: self  !! Swiftest nbody_system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters 
       class(swiftest_storage),      intent(inout) :: system_history    !! Stores the system history between output dumps
       ! Internals
@@ -654,7 +654,7 @@ contains
       !!
       !! Gets the t0 values of various parameters such as energy and momentum on restart.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
 
       call swiftest_arrow_get_t0_values_system(self, param%outfile, param)
@@ -1814,7 +1814,7 @@ contains
       !! Reads in the nbody_system from input files
       implicit none
       ! Arguments
-      class(swiftest_nbody_system),      intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system),      target, intent(inout) :: self !! Swiftest nbody system object
       class(swiftest_parameters),        intent(inout) :: param !! Current run configuration parameters
       ! Internals
       integer(I4B) :: ierr, i

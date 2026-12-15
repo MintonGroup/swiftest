@@ -41,8 +41,6 @@ module rmvs
          !! Performs RMVS-specific initilization steps, including generating the close encounter planetocentric structures
       procedure :: step_orbits => rmvs_step_orbits                   
          !! Advance the RMVS nbody system forward in time by one step
-      procedure :: parts => rmvs_util_parts_system
-         !! Pointers to the central body, massive bodies and test particles, as their RMVS types
    end type rmvs_nbody_system
 
    type, private :: rmvs_interp
@@ -173,11 +171,27 @@ module rmvs
    end type rmvs_pl
 
    interface
+      module subroutine rmvs_parts(nbody_system, sys, cb, pl, tp)
+         implicit none
+         class(base_nbody_system), target, intent(inout) :: nbody_system
+            !! The system, of any type
+         class(rmvs_nbody_system), pointer, optional, intent(out) :: sys
+            !! The system, as its own type
+         class(rmvs_cb),           pointer, optional, intent(out) :: cb
+            !! The central body
+         class(rmvs_pl),           pointer, optional, intent(out) :: pl
+            !! The massive bodies
+         class(rmvs_tp),           pointer, optional, intent(out) :: tp
+            !! The test particles
+      end subroutine rmvs_parts
+   end interface
+
+   interface
       module subroutine rmvs_discard_tp(self, nbody_system, param)
          implicit none
          class(rmvs_tp),               intent(inout) :: self   
             !! RMVS test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -189,7 +203,7 @@ module rmvs
             !! RMVS test particle object  
          class(swiftest_parameters), intent(inout) :: param      
             !! Current run configuration parameters 
-         class(rmvs_nbody_system),   intent(inout) :: nbody_system     
+         class(rmvs_nbody_system),   target, intent(inout) :: nbody_system     
             !! RMVS nbody system object
          real(DP),                   intent(in)    :: dt         
             !! step size
@@ -201,7 +215,7 @@ module rmvs
          implicit none
          class(rmvs_tp),               intent(inout) :: self   
             !! RMVS test particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest central body particle data structuree 
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters
@@ -223,7 +237,7 @@ module rmvs
 
       module subroutine rmvs_util_setup_initialize_system(self, system_history, param)
          implicit none
-         class(rmvs_nbody_system),                intent(inout) :: self           
+         class(rmvs_nbody_system),                target, intent(inout) :: self           
             !! RMVS system object
          class(swiftest_storage),    allocatable, intent(inout) :: system_history 
             !! Stores the system history between output dumps
@@ -281,7 +295,7 @@ module rmvs
 
       module subroutine rmvs_util_dealloc_system(self)
          implicit none
-         class(rmvs_nbody_system), intent(inout) :: self
+         class(rmvs_nbody_system), target, intent(inout) :: self
       end subroutine rmvs_util_dealloc_system
 
       module subroutine rmvs_util_dealloc_tp(self)
@@ -385,18 +399,6 @@ module rmvs
          logical,               intent(in)    :: ldestructive 
             !! Logical flag indicating whether or not this operation should alter the keeps array or not
       end subroutine rmvs_util_spill_tp
-
-      module subroutine rmvs_util_parts_system(self, cb, pl, tp)
-         implicit none
-         class(rmvs_nbody_system), target, intent(inout) :: self
-            !! RMVS nbody system object
-         class(rmvs_cb), pointer, optional, intent(out)   :: cb
-            !! The central body
-         class(rmvs_pl), pointer, optional, intent(out)   :: pl
-            !! The massive bodies
-         class(rmvs_tp), pointer, optional, intent(out)   :: tp
-            !! The test particles
-      end subroutine rmvs_util_parts_system
 
       module subroutine rmvs_step_orbits(self, param, t, dt)
          implicit none
