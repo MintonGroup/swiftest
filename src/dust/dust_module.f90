@@ -68,7 +68,7 @@ module dust
             ! Arguments
         class(whm_dust),         intent(inout) :: self
             !! Swiftest body object
-        class(whm_nbody_system), intent(inout) :: nbody_system
+        class(whm_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
         class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
@@ -79,7 +79,7 @@ module dust
             ! Arguments
         class(helio_dust),         intent(inout) :: self
             !! Swiftest body object
-        class(helio_nbody_system), intent(inout) :: nbody_system
+        class(helio_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
         class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
@@ -91,7 +91,7 @@ module dust
             ! Arguments
         class(symba_dust),         intent(inout) :: self
             !! Swiftest body object
-        class(symba_nbody_system), intent(inout) :: nbody_system
+        class(symba_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
         class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters

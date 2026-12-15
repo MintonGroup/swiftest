@@ -11,6 +11,73 @@ submodule(helio) s_helio_util
    use swiftest
 contains
 
+   module subroutine helio_parts(nbody_system, sys, cb, pl, tp)
+      !! author: David A. Minton
+      !!
+      !! Pointers to a Helio system and its parts, as their Helio types. A system is passed around as its base class,
+      !! and its parts are declared as the base classes of the bodies, so a procedure that needs the Helio components
+      !! would otherwise open a select type for each. Ask for only the parts needed. A system or part of another type is
+      !! an error. The pointers stay associated as long as the system does, so the actual argument must have the target
+      !! attribute (as every dummy argument that holds a system does).
+      implicit none
+      ! Arguments
+      class(base_nbody_system), target, intent(inout) :: nbody_system
+         !! The system, of any type
+      class(helio_nbody_system), pointer, optional, intent(out) :: sys
+         !! The system, as its own type
+      class(helio_cb),           pointer, optional, intent(out) :: cb
+         !! The central body
+      class(helio_pl),           pointer, optional, intent(out) :: pl
+         !! The massive bodies
+      class(helio_tp),           pointer, optional, intent(out) :: tp
+         !! The test particles
+
+      select type(s => nbody_system)
+      class is (helio_nbody_system)
+         if (present(sys)) sys => s
+         if (present(cb)) then
+            select type(x => s%cb)
+            class is (helio_cb)
+               cb => x
+            class default
+               call helio_parts_error("central body")
+            end select
+         end if
+         if (present(pl)) then
+            select type(x => s%pl)
+            class is (helio_pl)
+               pl => x
+            class default
+               call helio_parts_error("massive bodies")
+            end select
+         end if
+         if (present(tp)) then
+            select type(x => s%tp)
+            class is (helio_tp)
+               tp => x
+            class default
+               call helio_parts_error("test particles")
+            end select
+         end if
+      class default
+         call helio_parts_error("system")
+      end select
+
+      return
+
+   contains
+
+      subroutine helio_parts_error(what)
+         !! Stop the run: a part of the system is not of the expected type
+         character(len=*), intent(in) :: what
+            !! The part
+         write(*,*) "helio_parts: the " // what // " is not of the Helio type"
+         call base_util_exit(FAILURE)
+      end subroutine helio_parts_error
+
+   end subroutine helio_parts
+
+
    module subroutine helio_util_dealloc_cb(self)
       !! author: David A. Minton
       !!
@@ -38,7 +105,7 @@ contains
       !! internal to the massive bodies, but their heliocentric velocities took up the recoil of the central body.
       implicit none
       ! Arguments
-      class(helio_nbody_system),  intent(inout) :: self       !! Helio nbody system object
+      class(helio_nbody_system),  target, intent(inout) :: self       !! Helio nbody system object
       class(swiftest_parameters), intent(inout) :: param      !! Current run configuration parameters
       logical,                    intent(in)    :: lpositions !! True if the positions changed as well as the velocities
 
@@ -56,7 +123,7 @@ contains
       !!
       implicit none
       ! Arguments
-      class(helio_nbody_system),               intent(inout) :: self   
+      class(helio_nbody_system),               target, intent(inout) :: self   
          !! Helio nbody system object
       class(swiftest_storage),    allocatable, intent(inout) :: system_history 
          !! Stores the system history between output dumps

@@ -21,7 +21,7 @@ contains
       ! Arguments
       class(collision_impactors),intent(out) :: self 
          !! Collision impactors object
-      class(base_nbody_system),intent(inout) :: nbody_system 
+      class(base_nbody_system),target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters), intent(in) :: param 
          !! Current run configuration parameters with Swiftest additions
@@ -43,171 +43,171 @@ contains
       real(DP), dimension(NDIM)        :: hvec, tunit
       real(DP), dimension(NDIM)        :: xc, vc, xcom, vcom, xchild, vchild, xcrossv, rrel, vrel, rrel_unit, vrel_unit, dr
       real(DP), dimension(NDIM,2)      :: mxc, vcc
+      class(swiftest_cb), pointer :: cb
+      class(swiftest_pl), pointer :: pl
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
-         associate(impactors => self, pl => nbody_system%pl, cb => nbody_system%cb)
+      call swiftest_parts(nbody_system, cb=cb, pl=pl)
+      associate(impactors => self)
 
-            nchild(:) = pl%kin(idx_parent(:))%nchild 
-            ! If all of these bodies share a parent, but this is still a unique collision, move the last child
-            ! out of the parent's position and make it the secondary body
-            if (idx_parent(1) == idx_parent(2)) then
-               if (nchild(1) == 0) then ! There is only one valid body recorded in this pair (this could happen due to restructuring
-                                        ! of the kinship relationships, though it should be rare)
-                  lflag = .false. 
-                  call pl%reset_kinship([idx_parent(1)])
-                  return
-               end if
-               idx_parent(2) = pl%kin(idx_parent(1))%child(nchild(1))
-               nchild(1) = nchild(1) - 1
-               nchild(2) = 0
-               pl%kin(idx_parent(:))%nchild = nchild(:)
-               pl%kin(idx_parent(2))%parent = idx_parent(1)
+         nchild(:) = pl%kin(idx_parent(:))%nchild 
+         ! If all of these bodies share a parent, but this is still a unique collision, move the last child
+         ! out of the parent's position and make it the secondary body
+         if (idx_parent(1) == idx_parent(2)) then
+            if (nchild(1) == 0) then ! There is only one valid body recorded in this pair (this could happen due to restructuring
+                                     ! of the kinship relationships, though it should be rare)
+               lflag = .false. 
+               call pl%reset_kinship([idx_parent(1)])
+               return
             end if
+            idx_parent(2) = pl%kin(idx_parent(1))%child(nchild(1))
+            nchild(1) = nchild(1) - 1
+            nchild(2) = 0
+            pl%kin(idx_parent(:))%nchild = nchild(:)
+            pl%kin(idx_parent(2))%parent = idx_parent(1)
+         end if
 
-            impactors%Gmass(:) = pl%Gmass(idx_parent(:)) 
-            impactors%mass(:)  = pl%mass(idx_parent(:)) 
-            impactors%radius(:) = pl%radius(idx_parent(:))
-            volume(:) =  (4.0_DP / 3.0_DP) * PI * impactors%radius(:)**3
+         impactors%Gmass(:) = pl%Gmass(idx_parent(:)) 
+         impactors%mass(:)  = pl%mass(idx_parent(:)) 
+         impactors%radius(:) = pl%radius(idx_parent(:))
+         volume(:) =  (4.0_DP / 3.0_DP) * PI * impactors%radius(:)**3
+   
+         ! Group together the ids and indexes of each collisional parent and its children
+         do j = 1, 2
+            allocate(parent_child_index_array(j)%idx(nchild(j)+ 1))
+            allocate(parent_child_index_array(j)%id(nchild(j)+ 1))
+            associate(idx_arr => parent_child_index_array(j)%idx, &
+                     id_arr => parent_child_index_array(j)%id, &
+                     ncj => nchild(j), &
+                     plkinj => pl%kin(idx_parent(j)))
+               idx_arr(1) = idx_parent(j)
+               if (ncj > 0) idx_arr(2:ncj + 1) = plkinj%child(1:ncj)
+               id_arr(:) = pl%id(idx_arr(:))
+            end associate
+         end do
+
+         ! Consolidate the groups of collsional parents with any children they may have into a single "impactors%id" index array
+         nimpactors = 2 + sum(nchild(:))
+         allocate(impactors%id(nimpactors))
+         impactors%id = [parent_child_index_array(1)%idx(:),parent_child_index_array(2)%idx(:)]
+
+         impactors%ncoll = count(pl%lcollision(impactors%id(:)))
+         impactors%id = pack(impactors%id(:), pl%lcollision(impactors%id(:)))
+         impactors%L_rot(:,:) = 0.0_DP
+         impactors%Ip(:,:) = 0.0_DP
+
+         ! Find the barycenter of each body along with its children, if it has any
+         do j = 1, 2
+            impactors%rb(:, j)  = pl%rh(:, idx_parent(j)) + cb%rb(:)
+            impactors%vb(:, j)  = pl%vb(:, idx_parent(j))
+            ! Assume principal axis rotation about axis corresponding to highest moment of inertia (3rd Ip)
+            impactors%Ip(:, j) = impactors%mass(j) * pl%Ip(:, idx_parent(j))
+            impactors%L_rot(:, j) = impactors%Ip(3, j) * impactors%radius(j)**2 * pl%rot(:, idx_parent(j)) * DEG2RAD
+
+            if (nchild(j) > 0) then
+               do i = 1, nchild(j) ! Loop over all children and take the mass weighted mean of the properties
+                  idx_child = parent_child_index_array(j)%idx(i + 1)
+                  if (.not. pl%lcollision(idx_child)) cycle
+                  mchild = pl%mass(idx_child)
+                  xchild(:) = pl%rh(:, idx_child) + cb%rb(:)
+                  vchild(:) = pl%vb(:, idx_child)
+                  volchild = (4.0_DP / 3.0_DP) * PI * pl%radius(idx_child)**3
+                  volume(j) = volume(j) + volchild
+                  ! Get angular momentum of the child-parent pair and add that to the rotation
+                  ! Add the child's rotation
+                  xcom(:) = (impactors%mass(j) * impactors%rb(:,j) + mchild * xchild(:)) / (impactors%mass(j) + mchild)
+                  vcom(:) = (impactors%mass(j) * impactors%vb(:,j) + mchild * vchild(:)) / (impactors%mass(j) + mchild)
+                  xc(:) = impactors%rb(:, j) - xcom(:)
+                  vc(:) = impactors%vb(:, j) - vcom(:)
+                  xcrossv(:) = xc(:) .cross. vc(:) 
+                  impactors%L_rot(:, j) = impactors%L_rot(:, j) + impactors%mass(j) * xcrossv(:)
       
-            ! Group together the ids and indexes of each collisional parent and its children
-            do j = 1, 2
-               allocate(parent_child_index_array(j)%idx(nchild(j)+ 1))
-               allocate(parent_child_index_array(j)%id(nchild(j)+ 1))
-               associate(idx_arr => parent_child_index_array(j)%idx, &
-                        id_arr => parent_child_index_array(j)%id, &
-                        ncj => nchild(j), &
-                        plkinj => pl%kin(idx_parent(j)))
-                  idx_arr(1) = idx_parent(j)
-                  if (ncj > 0) idx_arr(2:ncj + 1) = plkinj%child(1:ncj)
-                  id_arr(:) = pl%id(idx_arr(:))
-               end associate
-            end do
+                  xc(:) = xchild(:) - xcom(:)
+                  vc(:) = vchild(:) - vcom(:)
+                  xcrossv(:) = xc(:) .cross. vc(:) 
+                  impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * xcrossv(:)
 
-            ! Consolidate the groups of collsional parents with any children they may have into a single "impactors%id" index array
-            nimpactors = 2 + sum(nchild(:))
-            allocate(impactors%id(nimpactors))
-            impactors%id = [parent_child_index_array(1)%idx(:),parent_child_index_array(2)%idx(:)]
+                  impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * pl%Ip(3, idx_child)  &
+                                                                           * pl%radius(idx_child)**2 &
+                                                                           * pl%rot(:, idx_child) * DEG2RAD
+                  impactors%Ip(:, j) = impactors%Ip(:, j) + mchild * pl%Ip(:, idx_child)
 
-            impactors%ncoll = count(pl%lcollision(impactors%id(:)))
-            impactors%id = pack(impactors%id(:), pl%lcollision(impactors%id(:)))
-            impactors%L_rot(:,:) = 0.0_DP
-            impactors%Ip(:,:) = 0.0_DP
+                  ! Merge the child and parent
+                  impactors%mass(j) = impactors%mass(j) + mchild
+                  impactors%rb(:, j) = xcom(:)
+                  impactors%vb(:, j) = vcom(:)
+               end do
+            end if
+            density(j) = impactors%mass(j) / volume(j)
+            impactors%radius(j) = (3 * volume(j) / (4 * PI))**(1.0_DP / 3.0_DP)
+            impactors%Ip(:, j) = impactors%Ip(:, j) / impactors%mass(j)
+            impactors%rot(:,j) = impactors%L_rot(:, j) / (impactors%Ip(3,j) * impactors%mass(j) * impactors%radius(j)**2) &
+                                 * RAD2DEG
+         end do
+         lflag = .true.
 
-            ! Find the barycenter of each body along with its children, if it has any
-            do j = 1, 2
-               impactors%rb(:, j)  = pl%rh(:, idx_parent(j)) + cb%rb(:)
-               impactors%vb(:, j)  = pl%vb(:, idx_parent(j))
-               ! Assume principal axis rotation about axis corresponding to highest moment of inertia (3rd Ip)
-               impactors%Ip(:, j) = impactors%mass(j) * pl%Ip(:, idx_parent(j))
-               impactors%L_rot(:, j) = impactors%Ip(3, j) * impactors%radius(j)**2 * pl%rot(:, idx_parent(j)) * DEG2RAD
+         mtot = sum(impactors%mass(:))
+         xcom(:) = (impactors%mass(1) * impactors%rb(:, 1) + impactors%mass(2) * impactors%rb(:, 2)) / mtot
+         vcom(:) = (impactors%mass(1) * impactors%vb(:, 1) + impactors%mass(2) * impactors%vb(:, 2)) / mtot
 
-               if (nchild(j) > 0) then
-                  do i = 1, nchild(j) ! Loop over all children and take the mass weighted mean of the properties
-                     idx_child = parent_child_index_array(j)%idx(i + 1)
-                     if (.not. pl%lcollision(idx_child)) cycle
-                     mchild = pl%mass(idx_child)
-                     xchild(:) = pl%rh(:, idx_child) + cb%rb(:)
-                     vchild(:) = pl%vb(:, idx_child)
-                     volchild = (4.0_DP / 3.0_DP) * PI * pl%radius(idx_child)**3
-                     volume(j) = volume(j) + volchild
-                     ! Get angular momentum of the child-parent pair and add that to the rotation
-                     ! Add the child's rotation
-                     xcom(:) = (impactors%mass(j) * impactors%rb(:,j) + mchild * xchild(:)) / (impactors%mass(j) + mchild)
-                     vcom(:) = (impactors%mass(j) * impactors%vb(:,j) + mchild * vchild(:)) / (impactors%mass(j) + mchild)
-                     xc(:) = impactors%rb(:, j) - xcom(:)
-                     vc(:) = impactors%vb(:, j) - vcom(:)
-                     xcrossv(:) = xc(:) .cross. vc(:) 
-                     impactors%L_rot(:, j) = impactors%L_rot(:, j) + impactors%mass(j) * xcrossv(:)
-         
-                     xc(:) = xchild(:) - xcom(:)
-                     vc(:) = vchild(:) - vcom(:)
-                     xcrossv(:) = xc(:) .cross. vc(:) 
-                     impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * xcrossv(:)
-
-                     impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * pl%Ip(3, idx_child)  &
-                                                                              * pl%radius(idx_child)**2 &
-                                                                              * pl%rot(:, idx_child) * DEG2RAD
-                     impactors%Ip(:, j) = impactors%Ip(:, j) + mchild * pl%Ip(:, idx_child)
-
-                     ! Merge the child and parent
-                     impactors%mass(j) = impactors%mass(j) + mchild
-                     impactors%rb(:, j) = xcom(:)
-                     impactors%vb(:, j) = vcom(:)
-                  end do
-               end if
-               density(j) = impactors%mass(j) / volume(j)
-               impactors%radius(j) = (3 * volume(j) / (4 * PI))**(1.0_DP / 3.0_DP)
-               impactors%Ip(:, j) = impactors%Ip(:, j) / impactors%mass(j)
-               impactors%rot(:,j) = impactors%L_rot(:, j) / (impactors%Ip(3,j) * impactors%mass(j) * impactors%radius(j)**2) &
-                                    * RAD2DEG
-            end do
-            lflag = .true.
-
-            mtot = sum(impactors%mass(:))
-            xcom(:) = (impactors%mass(1) * impactors%rb(:, 1) + impactors%mass(2) * impactors%rb(:, 2)) / mtot
-            vcom(:) = (impactors%mass(1) * impactors%vb(:, 1) + impactors%mass(2) * impactors%vb(:, 2)) / mtot
-
-            ! Shift the impactors so that they are not overlapping
-            rlim = sum(impactors%radius(1:2))
+         ! Shift the impactors so that they are not overlapping
+         rlim = sum(impactors%radius(1:2))
+         rrel = impactors%rb(:,2) - impactors%rb(:,1)
+         rrel_mag = .mag. rrel 
+         rrel_mag_old = rrel_mag
+         vrel = impactors%vb(:,2) - impactors%vb(:,1)
+         vrel_unit = .unit.vrel
+         vdotr = dot_product(vrel_unit, rrel)
+         ! Bodies found overlapping, or found separating after passing through each other within a step, are moved back 
+         ! to the point at which they first touched, where the collision began. The discriminant is negative only for a 
+         ! pair that is separating and never came within rlim of each other along a straight line.
+         if ((rrel_mag < rlim) .or. ((vdotr > 0.0_DP) .and. (rlim**2 - rrel_mag**2 + vdotr**2 >= 0.0_DP))) then
+            rrel_unit = .unit.rrel
+            dr(:) = -(vdotr + sqrt(rlim**2 - rrel_mag**2 + vdotr**2)) * vrel_unit(:)
+            dr(:) = (1.0_DP + 2*epsilon(1.0_DP)) * dr(:)
+            impactors%rb(:,1) = impactors%rb(:,1) - dr(:) *  impactors%mass(2) / mtot
+            impactors%rb(:,2) = impactors%rb(:,2) + dr(:) *  impactors%mass(1) / mtot
             rrel = impactors%rb(:,2) - impactors%rb(:,1)
             rrel_mag = .mag. rrel 
-            rrel_mag_old = rrel_mag
-            vrel = impactors%vb(:,2) - impactors%vb(:,1)
-            vrel_unit = .unit.vrel
-            vdotr = dot_product(vrel_unit, rrel)
-            ! Bodies found overlapping, or found separating after passing through each other within a step, are moved back 
-            ! to the point at which they first touched, where the collision began. The discriminant is negative only for a 
-            ! pair that is separating and never came within rlim of each other along a straight line.
-            if ((rrel_mag < rlim) .or. ((vdotr > 0.0_DP) .and. (rlim**2 - rrel_mag**2 + vdotr**2 >= 0.0_DP))) then
-               rrel_unit = .unit.rrel
-               dr(:) = -(vdotr + sqrt(rlim**2 - rrel_mag**2 + vdotr**2)) * vrel_unit(:)
-               dr(:) = (1.0_DP + 2*epsilon(1.0_DP)) * dr(:)
-               impactors%rb(:,1) = impactors%rb(:,1) - dr(:) *  impactors%mass(2) / mtot
-               impactors%rb(:,2) = impactors%rb(:,2) + dr(:) *  impactors%mass(1) / mtot
-               rrel = impactors%rb(:,2) - impactors%rb(:,1)
-               rrel_mag = .mag. rrel 
 
-               ! Move the pair back along its two-body orbit rather than a straight line: the relative velocity at the new 
-               ! separation has the energy and angular momentum of the relative orbit as the bodies were found. A straight line 
-               ! would add the change in their mutual potential energy to the energy of the collision.
-               select type(param)
-               class is (swiftest_parameters)
-                  GMpair = param%GU * mtot
-                  ! A pair that does not attract each other has no mutual potential energy to keep
-                  if (.not. swiftest_util_pair_interacts(param%GU * impactors%mass(1), param%GU * impactors%mass(2), &
-                                                         pl%GMtiny, pl%GMfull)) GMpair = 0.0_DP
-               class default
-                  GMpair = 0.0_DP
-               end select
-               hvec(:) = rrel(:) .cross. vrel(:) ! rrel moved along vrel, so this is the angular momentum as found
-               hmag = .mag. hvec(:)
-               v2 = dot_product(vrel, vrel) + 2 * GMpair * (1.0_DP / rrel_mag - 1.0_DP / rrel_mag_old)
-               vt = hmag / rrel_mag
-               vr = sqrt(max(v2 - vt**2, 0.0_DP))
-               rrel_unit(:) = rrel(:) / rrel_mag
-               vr = -vr ! The bodies are approaching where they first touch
-               if (hmag > 0.0_DP) then
-                  tunit(:) = (hvec(:) / hmag) .cross. rrel_unit(:)
-               else
-                  tunit(:) = 0.0_DP
-               end if
-               vrel(:) = vr * rrel_unit(:) + vt * tunit(:)
-               impactors%vb(:, 1) = vcom(:) - vrel(:) * impactors%mass(2) / mtot
-               impactors%vb(:, 2) = vcom(:) + vrel(:) * impactors%mass(1) / mtot
+            ! Move the pair back along its two-body orbit rather than a straight line: the relative velocity at the new 
+            ! separation has the energy and angular momentum of the relative orbit as the bodies were found. A straight line 
+            ! would add the change in their mutual potential energy to the energy of the collision.
+            select type(param)
+            class is (swiftest_parameters)
+               GMpair = param%GU * mtot
+               ! A pair that does not attract each other has no mutual potential energy to keep
+               if (.not. swiftest_util_pair_interacts(param%GU * impactors%mass(1), param%GU * impactors%mass(2), &
+                                                      pl%GMtiny, pl%GMfull)) GMpair = 0.0_DP
+            class default
+               GMpair = 0.0_DP
+            end select
+            hvec(:) = rrel(:) .cross. vrel(:) ! rrel moved along vrel, so this is the angular momentum as found
+            hmag = .mag. hvec(:)
+            v2 = dot_product(vrel, vrel) + 2 * GMpair * (1.0_DP / rrel_mag - 1.0_DP / rrel_mag_old)
+            vt = hmag / rrel_mag
+            vr = sqrt(max(v2 - vt**2, 0.0_DP))
+            rrel_unit(:) = rrel(:) / rrel_mag
+            vr = -vr ! The bodies are approaching where they first touch
+            if (hmag > 0.0_DP) then
+               tunit(:) = (hvec(:) / hmag) .cross. rrel_unit(:)
+            else
+               tunit(:) = 0.0_DP
             end if
+            vrel(:) = vr * rrel_unit(:) + vt * tunit(:)
+            impactors%vb(:, 1) = vcom(:) - vrel(:) * impactors%mass(2) / mtot
+            impactors%vb(:, 2) = vcom(:) + vrel(:) * impactors%mass(1) / mtot
+         end if
 
-            mxc(:, 1) = impactors%mass(1) * (impactors%rb(:, 1) - xcom(:))
-            mxc(:, 2) = impactors%mass(2) * (impactors%rb(:, 2) - xcom(:))
-            vcc(:, 1) = impactors%vb(:, 1) - vcom(:)
-            vcc(:, 2) = impactors%vb(:, 2) - vcom(:)
-            impactors%L_orbit(:,:) = mxc(:,:) .cross. vcc(:,:)
+         mxc(:, 1) = impactors%mass(1) * (impactors%rb(:, 1) - xcom(:))
+         mxc(:, 2) = impactors%mass(2) * (impactors%rb(:, 2) - xcom(:))
+         vcc(:, 1) = impactors%vb(:, 1) - vcom(:)
+         vcc(:, 2) = impactors%vb(:, 2) - vcom(:)
+         impactors%L_orbit(:,:) = mxc(:,:) .cross. vcc(:,:)
 
-            ! Destroy the kinship relationships for all members of this impactors%id
-            call pl%reset_kinship(impactors%id(:))
+         ! Destroy the kinship relationships for all members of this impactors%id
+         call pl%reset_kinship(impactors%id(:))
 
-         end associate
-      end select
+      end associate
       return
    end subroutine collision_resolve_consolidate_impactors
 
@@ -221,7 +221,7 @@ contains
       ! Arguments
       class(collision_list_plpl), intent(inout) :: self         
          !! pl-pl encounter list
-      class(base_nbody_system),   intent(inout) :: nbody_system 
+      class(base_nbody_system),   target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),     intent(in)    :: param        
          !! Current run configuration parameters
@@ -232,58 +232,55 @@ contains
       integer(I4B)                            :: nunique_parent
       integer(I8B)                            :: ncollisions, index_coll, k, nplplenc
       integer(I8B), dimension(:), allocatable :: unique_parent_idx, collision_idx
+      class(swiftest_nbody_system), pointer   :: sys
+      class(swiftest_pl), pointer             :: pl
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
-      select type (pl => nbody_system%pl)
-      class is (swiftest_pl)
-         associate(idx1 => self%index1, idx2 => self%index2, plparent => pl%kin%parent)
-            nplplenc = self%nenc
-            allocate(lplpl_collision(nplplenc))
-            lplpl_collision(:) = self%status(1_I8B:nplplenc) == COLLIDED
-            if (.not.any(lplpl_collision)) return 
-            ! Collisions have been detected in this step. So we need to determine which of them are between unique bodies.
+      call swiftest_parts(nbody_system, sys=sys, pl=pl)
+      associate(idx1 => self%index1, idx2 => self%index2, plparent => pl%kin%parent)
+         nplplenc = self%nenc
+         allocate(lplpl_collision(nplplenc))
+         lplpl_collision(:) = self%status(1_I8B:nplplenc) == COLLIDED
+         if (.not.any(lplpl_collision)) return 
+         ! Collisions have been detected in this step. So we need to determine which of them are between unique bodies.
 
-            ! Get the subset of pl-pl encounters that lead to a collision
-            ncollisions = count(lplpl_collision(:))
-            allocate(collision_idx(ncollisions))
-            collision_idx = pack([(k, k=1_I8B, nplplenc)], lplpl_collision)
+         ! Get the subset of pl-pl encounters that lead to a collision
+         ncollisions = count(lplpl_collision(:))
+         allocate(collision_idx(ncollisions))
+         collision_idx = pack([(k, k=1_I8B, nplplenc)], lplpl_collision)
 
-            ! Get the subset of collisions that involve a unique pair of parents
-            allocate(lplpl_unique_parent(ncollisions))
+         ! Get the subset of collisions that involve a unique pair of parents
+         allocate(lplpl_unique_parent(ncollisions))
 
-            lplpl_unique_parent(:) = plparent(idx1(collision_idx(:))) /= plparent(idx2(collision_idx(:)))
-            nunique_parent = count(lplpl_unique_parent(:))
-            allocate(unique_parent_idx(nunique_parent))
-            unique_parent_idx = pack(collision_idx(:), lplpl_unique_parent(:))
+         lplpl_unique_parent(:) = plparent(idx1(collision_idx(:))) /= plparent(idx2(collision_idx(:)))
+         nunique_parent = count(lplpl_unique_parent(:))
+         allocate(unique_parent_idx(nunique_parent))
+         unique_parent_idx = pack(collision_idx(:), lplpl_unique_parent(:))
 
-            ! Scrub all pl-pl collisions involving unique pairs of parents, which will remove all duplicates and leave behind
-            ! all pairs that have themselves as parents but are not part of the unique parent list. This can happen in rare cases
-            ! due to restructuring of parent/child relationships when there are large numbers of multi-body collisions in a single
-            ! step
-            lplpl_unique_parent(:) = .true.
-            do index_coll = 1_I8B, ncollisions
-               associate(ip1 => plparent(idx1(collision_idx(index_coll))), ip2 => plparent(idx2(collision_idx(index_coll))))
-                  lplpl_unique_parent(:) = .not. ( any(plparent(idx1(unique_parent_idx(:))) == ip1) .or. &
-                                                   any(plparent(idx2(unique_parent_idx(:))) == ip1) .or. &
-                                                   any(plparent(idx1(unique_parent_idx(:))) == ip2) .or. &
-                                                   any(plparent(idx2(unique_parent_idx(:))) == ip2) )
-               end associate
-            end do
+         ! Scrub all pl-pl collisions involving unique pairs of parents, which will remove all duplicates and leave behind
+         ! all pairs that have themselves as parents but are not part of the unique parent list. This can happen in rare cases
+         ! due to restructuring of parent/child relationships when there are large numbers of multi-body collisions in a single
+         ! step
+         lplpl_unique_parent(:) = .true.
+         do index_coll = 1_I8B, ncollisions
+            associate(ip1 => plparent(idx1(collision_idx(index_coll))), ip2 => plparent(idx2(collision_idx(index_coll))))
+               lplpl_unique_parent(:) = .not. ( any(plparent(idx1(unique_parent_idx(:))) == ip1) .or. &
+                                                any(plparent(idx2(unique_parent_idx(:))) == ip1) .or. &
+                                                any(plparent(idx1(unique_parent_idx(:))) == ip2) .or. &
+                                                any(plparent(idx2(unique_parent_idx(:))) == ip2) )
+            end associate
+         end do
 
-            ! Reassemble collision index list to include only those containing the unique pairs of parents, plus all the non-unique
-            ! pairs that don't contain a parent body on the unique parent list.
-            ncollisions = nunique_parent + count(lplpl_unique_parent)
-            collision_idx = [unique_parent_idx(:), pack(collision_idx(:), lplpl_unique_parent(:))]
+         ! Reassemble collision index list to include only those containing the unique pairs of parents, plus all the non-unique
+         ! pairs that don't contain a parent body on the unique parent list.
+         ncollisions = nunique_parent + count(lplpl_unique_parent)
+         collision_idx = [unique_parent_idx(:), pack(collision_idx(:), lplpl_unique_parent(:))]
 
-            ! Create a mask that contains only the pl-pl encounters that did not result in a collision, and then discard them
-            lplpl_collision(:) = .false.
-            lplpl_collision(collision_idx(:)) = .true.
-            ! Extract any encounters that are not collisions from the list.
-            call self%spill(nbody_system%plpl_collision, lplpl_collision, ldestructive=.true.) 
-         end associate
-      end select
-      end select
+         ! Create a mask that contains only the pl-pl encounters that did not result in a collision, and then discard them
+         lplpl_collision(:) = .false.
+         lplpl_collision(collision_idx(:)) = .true.
+         ! Extract any encounters that are not collisions from the list.
+         call self%spill(sys%plpl_collision, lplpl_collision, ldestructive=.true.) 
+      end associate
 
       return
    end subroutine collision_resolve_extract_plpl
@@ -293,7 +290,7 @@ contains
       implicit none
       class(collision_list_pltp), intent(inout) :: self   
          !! pl-tp encounter list
-      class(base_nbody_system),   intent(inout) :: nbody_system 
+      class(base_nbody_system),   target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),     intent(in)    :: param  
          !! Current run configuration parameters
@@ -301,34 +298,27 @@ contains
       logical,      dimension(:), allocatable :: lpltp_collision
       integer(I8B)                            :: ncollisions, k, npltpenc
       integer(I8B), dimension(:), allocatable :: collision_idx
+      class(swiftest_nbody_system), pointer   :: sys
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
-      select type (pl => nbody_system%pl)
-      class is (swiftest_pl)
-      select type (tp => nbody_system%tp)
-      class is (swiftest_tp)
-         associate(idx1 => self%index1, idx2 => self%index2)
-            npltpenc = self%nenc
-            allocate(lpltp_collision(npltpenc))
-            lpltp_collision(:) = self%status(1_I8B:npltpenc) == COLLIDED
-            if (.not.any(lpltp_collision)) return 
-            ! Collisions have been detected in this step. So we need to determine which of them are between unique bodies.
+      call swiftest_parts(nbody_system, sys=sys)
+      associate(idx1 => self%index1, idx2 => self%index2)
+         npltpenc = self%nenc
+         allocate(lpltp_collision(npltpenc))
+         lpltp_collision(:) = self%status(1_I8B:npltpenc) == COLLIDED
+         if (.not.any(lpltp_collision)) return 
+         ! Collisions have been detected in this step. So we need to determine which of them are between unique bodies.
 
-            ! Get the subset of pl-tp encounters that lead to a collision
-            ncollisions = count(lpltp_collision(:))
-            allocate(collision_idx(ncollisions))
-            collision_idx = pack([(k, k=1_I8B, npltpenc)], lpltp_collision)
+         ! Get the subset of pl-tp encounters that lead to a collision
+         ncollisions = count(lpltp_collision(:))
+         allocate(collision_idx(ncollisions))
+         collision_idx = pack([(k, k=1_I8B, npltpenc)], lpltp_collision)
 
-            ! Create a mask that contains only the pl-tp encounters that did not result in a collision, and then discard them
-            lpltp_collision(:) = .false.
-            lpltp_collision(collision_idx(:)) = .true.
-            ! Extract any encounters that are not collisions from the list.
-            call self%spill(nbody_system%pltp_collision, lpltp_collision, ldestructive=.true.) 
-         end associate
-      end select
-      end select
-      end select
+         ! Create a mask that contains only the pl-tp encounters that did not result in a collision, and then discard them
+         lpltp_collision(:) = .false.
+         lpltp_collision(collision_idx(:)) = .true.
+         ! Extract any encounters that are not collisions from the list.
+         call self%spill(sys%pltp_collision, lpltp_collision, ldestructive=.true.) 
+      end associate
 
 
       return
@@ -405,10 +395,10 @@ contains
       !!
       !! Fills the pl_discards and pl_adds with removed and added bodies
       !!  
-      use symba, only : symba_pl
+      use symba, only : symba_pl, symba_util_set_rhill_shell
       implicit none
       ! Arguments
-      class(base_nbody_system), intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),   intent(inout) :: param        
          !! Current run configuration parameters with Swiftest additions
@@ -423,14 +413,14 @@ contains
       character(*), parameter :: FRAGFMT = '("Newbody",I0.7)'
       character(len=NAMELEN) :: newname
       real(DP) :: volume
+      class(swiftest_nbody_system), pointer :: sys
   
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
+      call swiftest_parts(nbody_system, sys=sys)
       select type(param)
       class is (swiftest_parameters)
-         associate(pl => nbody_system%pl, pl_discards => nbody_system%pl_discards, info => nbody_system%pl%info, &
-                   pl_adds => nbody_system%pl_adds, cb => nbody_system%cb, collider => nbody_system%collider,  &
-                   impactors => nbody_system%collider%impactors,fragments => nbody_system%collider%fragments)
+         associate(pl => sys%pl, pl_discards => sys%pl_discards, info => sys%pl%info, &
+                   pl_adds => sys%pl_adds, cb => sys%cb, collider => sys%collider,  &
+                   impactors => sys%collider%impactors,fragments => sys%collider%fragments)
 
             ! Add the impactors%id bodies to the subtraction list
             nimpactors = impactors%ncoll
@@ -571,6 +561,7 @@ contains
             class is (symba_pl)
                plnew%levelg(1:nfrag) = pl%levelg(ibiggest)
                plnew%levelm(1:nfrag) = pl%levelm(ibiggest)
+               call symba_util_set_rhill_shell(plnew, cb, [(i, i=1, nfrag)])
             end select
             end select
 
@@ -609,7 +600,6 @@ contains
          end associate
 
       end select
-      end select 
    
       return
    end subroutine collision_resolve_mergeaddsub
@@ -624,7 +614,7 @@ contains
       ! Arguments
       class(collision_list_plpl), intent(inout) :: self   
          !! Swiftest pl-pl encounter list
-      class(base_nbody_system),   intent(inout) :: nbody_system 
+      class(base_nbody_system),   target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),     intent(inout) :: param  
          !! Current run configuration parameters with Swiftest additions
@@ -644,19 +634,17 @@ contains
       integer(I8B) :: k, ncollisions
       integer(I4B), dimension(:), allocatable :: idnew
       integer(I4B), parameter :: MAXCASCADE = 1000
+      class(swiftest_nbody_system), pointer :: sys
   
-      select type (nbody_system)
-      class is (swiftest_nbody_system)
-      select type(pl => nbody_system%pl)
-      class is (swiftest_pl)
+      call swiftest_parts(nbody_system, sys=sys)
       select type(param)
       class is (swiftest_parameters)
-         associate(plpl_collision => nbody_system%plpl_collision, &
-                   collision_history => nbody_system%collision_history, &
-                   pl => nbody_system%pl, cb => nbody_system%cb, &
-                   collider => nbody_system%collider, &
-                   fragments => nbody_system%collider%fragments, &
-                   impactors => nbody_system%collider%impactors)
+         associate(nbody_system => sys, plpl_collision => sys%plpl_collision, &
+                   collision_history => sys%collision_history, &
+                   pl => sys%pl, cb => sys%cb, &
+                   collider => sys%collider, &
+                   fragments => sys%collider%fragments, &
+                   impactors => sys%collider%impactors)
             if (plpl_collision%nenc == 0) return ! No collisions to resolve
 
             ! Make sure that the heliocentric and barycentric coordinates are consistent with each other
@@ -763,8 +751,6 @@ contains
 
          end associate
       end select
-      end select
-      end select
 
       return
    end subroutine collision_resolve_plpl
@@ -778,7 +764,7 @@ contains
       ! Arguments
       class(collision_list_pltp), intent(inout) :: self   
          !! Swiftest pl-pl encounter list
-      class(base_nbody_system),   intent(inout) :: nbody_system 
+      class(base_nbody_system),   target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),     intent(inout) :: param  
          !! Current run configuration parameters with Swiftest additions
@@ -792,19 +778,19 @@ contains
       character(len=STRMAX) :: timestr
       integer(I8B) :: k, ncollisions
       logical, dimension(:), allocatable :: ldiscard_pl, ldiscard_tp
+      class(swiftest_nbody_system), pointer :: sys
      
       ! Make sure coordinate systems are all synced up due to being inside the recursion at this point
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
+      call swiftest_parts(nbody_system, sys=sys)
       select type(param)
       class is (swiftest_parameters)
-         associate(pltp_collision => nbody_system%pltp_collision, &
-            collision_history => nbody_system%collision_history, &
-            pl => nbody_system%pl, &
-            cb => nbody_system%cb, &
-            tp => nbody_system%tp, &
-            collider => nbody_system%collider, &
-            impactors => nbody_system%collider%impactors)
+         associate(nbody_system => sys, pltp_collision => sys%pltp_collision, &
+            collision_history => sys%collision_history, &
+            pl => sys%pl, &
+            cb => sys%cb, &
+            tp => sys%tp, &
+            collider => sys%collider, &
+            impactors => sys%collider%impactors)
 
             ! This runs inside the SyMBA recursion, part way through a step. The heliocentric positions (rh) and
             ! barycentric velocities (vb) are the integrated quantities and the barycentric positions are stale, so
@@ -854,7 +840,6 @@ contains
 
             end associate
          end associate
-      end select
       end select
 
       return

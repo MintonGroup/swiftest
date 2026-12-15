@@ -22,7 +22,7 @@ contains
       ! Arguments
       class(symba_pl),              intent(inout) :: self   
          !! SyMBA massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param  
          !! Current run configuration parameters 
@@ -71,7 +71,7 @@ contains
       ! Arguments
       class(symba_tp),              intent(inout) :: self   
          !! SyMBA test particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param  
          !! Current run configuration parameters 

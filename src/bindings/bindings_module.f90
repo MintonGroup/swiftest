@@ -573,6 +573,27 @@ module bindings_module
          return
    end function bindings_laplace_coefficient
 
+      subroutine bindings_ext_pert_tidal(n, GM, rpert, rbody, acc) bind(c, name="bindings_ext_pert_tidal")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for `swiftest_ext_pert_tidal`: the acceleration of each of n bodies relative to a central
+         !! body, caused by a perturber. Array arguments are in Fortran (column-major) order: rbody and acc are (3,n).
+         implicit none
+         integer(c_int), value,             intent(in)  :: n     !! Number of bodies
+         real(c_double), value,             intent(in)  :: GM    !! G*mass of the perturber
+         real(c_double), dimension(3),      intent(in)  :: rpert !! Position of the perturber relative to the central body
+         real(c_double), dimension(3, n),   intent(in)  :: rbody !! Positions of the bodies relative to the central body
+         real(c_double), dimension(3, n),   intent(out) :: acc   !! Accelerations of the bodies caused by the perturber
+         ! Internals
+         integer(I4B) :: i
+
+         do i = 1, n
+            acc(:, i) = swiftest_ext_pert_tidal(real(GM, DP), real(rpert, DP), real(rbody(:, i), DP))
+         end do
+
+         return
+      end subroutine bindings_ext_pert_tidal
+
       subroutine bindings_collision_regime(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, &
                                            Qloss, lbelow_min, hr_orbit) bind(c, name="bindings_collision_regime")
          !! author: David A. Minton

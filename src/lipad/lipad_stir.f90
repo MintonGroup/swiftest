@@ -92,7 +92,7 @@ contains
       !! on the order of the tracers or the number of threads.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -108,45 +108,44 @@ contains
       real(DP), dimension(:),   allocatable :: sini, dlz
       integer(I4B), dimension(:), allocatable :: tir
       logical, dimension(:), allocatable :: lkicked
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
       if (.not. self%lipad_param%lviscous_stirring) return
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         if (self%disk%nmember == 0) return
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      if (self%disk%nmember == 0) return
 
-         key = self%lipad_param%rng_key
-         step_word = self%rng_counter(param, t)
-         allocate(dv(NDIM, npl), dlzk(self%disk%nbin_s, npl), sini(npl), tir(npl), lkicked(npl))
+      key = self%lipad_param%rng_key
+      step_word = self%rng_counter(param, t)
+      allocate(dv(NDIM, npl), dlzk(self%disk%nbin_s, npl), sini(npl), tir(npl), lkicked(npl))
 
-         do concurrent(i = 1:npl)
-            sini(i) = lipad_collide_sine_inclination(pl%rh(:, i), pl%vh(:, i))
+      do concurrent(i = 1:npl)
+         sini(i) = lipad_collide_sine_inclination(pl%rh(:, i), pl%vh(:, i))
+      end do
+
+      !$omp parallel do default(shared) schedule(dynamic) private(i)
+      do i = 1, npl
+         call stir_one(self, pl, param, i, dt, key, step_word, sini, dv(:, i), tir(i), dlzk(:, i), lkicked(i))
+      end do
+      !$omp end parallel do
+
+      if (.not. any(lkicked(1:npl))) return
+
+      ! The change in the z component of angular momentum, charged to the cell of the stirring bin, whose planetesimals
+      ! take the reaction (serial, so that the sums do not depend on the number of threads)
+      allocate(dlz(self%disk%nbin_r * self%disk%nbin_s))
+      dlz(:) = 0.0_DP
+      do i = 1, npl
+         if ((.not. lkicked(i)) .or. (tir(i) == 0)) cycle
+         do k = 1, self%disk%nbin_s
+            if (dlzk(k, i) /= 0.0_DP) dlz(self%disk%cell(tir(i), k)) = dlz(self%disk%cell(tir(i), k)) + dlzk(k, i)
          end do
-
-         !$omp parallel do default(shared) schedule(dynamic) private(i)
-         do i = 1, npl
-            call stir_one(self, pl, param, i, dt, key, step_word, sini, dv(:, i), tir(i), dlzk(:, i), lkicked(i))
-         end do
-         !$omp end parallel do
-
-         if (.not. any(lkicked(1:npl))) return
-
-         ! The change in the z component of angular momentum, charged to the cell of the stirring bin, whose planetesimals
-         ! take the reaction (serial, so that the sums do not depend on the number of threads)
-         allocate(dlz(self%disk%nbin_r * self%disk%nbin_s))
-         dlz(:) = 0.0_DP
-         do i = 1, npl
-            if ((.not. lkicked(i)) .or. (tir(i) == 0)) cycle
-            do k = 1, self%disk%nbin_s
-               if (dlzk(k, i) /= 0.0_DP) dlz(self%disk%cell(tir(i), k)) = dlz(self%disk%cell(tir(i), k)) + dlzk(k, i)
-            end do
-         end do
-         call lipad_collide_restore_lz(self%disk, pl, dlz, dv, lkicked)
-         call self%apply_kicks(param, dv, lkicked, "viscous_stirring")
-      end select
+      end do
+      call lipad_collide_restore_lz(self%disk, pl, dlz, dv, lkicked)
+      call self%apply_kicks(param, dv, lkicked, "viscous_stirring")
 
       return
    end subroutine lipad_stir_viscous_system
@@ -160,7 +159,7 @@ contains
       !! writes nothing shared, so it can run in parallel over tracers.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(in)  :: self
+      class(lipad_nbody_system),  target, intent(in)  :: self
          !! LIPAD nbody system object
       class(lipad_pl),            intent(in)  :: pl
          !! LIPAD massive body object

@@ -571,6 +571,34 @@ module swiftest
    end type swiftest_ledger_accel
 
 
+   !> The bodies of an external perturber (child) simulation, as seen from the system they perturb: their G*mass and their
+   !> positions and velocities relative to the body that stands for that system in the child simulation (the host), at
+   !> the start and end of the child's current step. Positions between the two ends are interpolated (cubic Hermite by
+   !> default), so the perturbed system can take K = param%ext_pert_nsub steps per step of the child.
+   type :: swiftest_ext_pert
+      integer(I4B)                          :: npert = 0
+         !! Number of perturbers: the child's central body and its massive bodies other than the host
+      integer(I4B)                          :: isub = 0
+         !! Steps this system has taken in the child's current step (from 0 to param%ext_pert_nsub)
+      integer(I4B)                          :: nsub = 1
+         !! Steps this system takes in each step of the child (param%ext_pert_nsub)
+      real(DP)                              :: tbeg = 0.0_DP
+         !! Time at the start of the child's current step
+      real(DP)                              :: dt = 0.0_DP
+         !! Length of the child's step
+      logical                               :: llinear = .false.
+         !! Interpolate the positions linearly rather than with a cubic Hermite spline
+      integer(I4B), dimension(:), allocatable :: id
+         !! Id of each perturber in the child simulation
+      real(DP), dimension(:),   allocatable :: Gmass
+         !! G*mass of each perturber
+      real(DP), dimension(:,:), allocatable :: rbeg, vbeg
+         !! Position and velocity of each perturber relative to the host at the start of the child's step
+      real(DP), dimension(:,:), allocatable :: rend, vend
+         !! Position and velocity of each perturber relative to the host at the end of the child's step
+   end type swiftest_ext_pert
+
+
    !> An abstract class for a basic Swiftest nbody system
    type, abstract, extends(base_nbody_system) :: swiftest_nbody_system
          !! This superclass contains a minimial nbody_system of a set of test particles (tp), massive bodies (pl), and a central 
@@ -699,6 +727,10 @@ module swiftest
          !! Cached ledger index of "spin_precession"
       integer(I4B), dimension(:), allocatable :: yorp_table_of_id
          !! YORP table of each body id (0: none, -1: not looked up yet), filled as the spin step meets each body
+      type(swiftest_ext_pert), allocatable :: ext_pert
+         !! Tidal field of an external perturber simulation (param%lext_pert)
+      integer(I4B) :: ledger_id_ext_pert = 0
+         !! Cached ledger index of "external_perturbers"
 
       ! Energy, momentum, and mass errors (used in error reporting)
       real(DP)                        :: ke_orbit_error    = 0.0_DP
@@ -724,8 +756,12 @@ module swiftest
       logical                         :: lfirst_peri = .true.  
          !! Flag to indicate that this is the first pericenter passage
    contains
-      !> Each integrator will have its own version of the step
-      procedure(abstract_step_system), deferred :: step
+      !> Each integrator has its own orbital step. The step of the system wraps it in what every integrator shares, so
+      !> that none of them has to repeat it (or can leave it out).
+      procedure(abstract_step_orbits), deferred :: step_orbits
+         !! Advance the orbits by one step (the integrator's own method)
+      procedure, non_overridable  :: step => swiftest_step_system
+         !! Advance the system by one step: spins, tides, the central body's rotation phase, the orbits and the time
 
       ! Concrete classes that are common to the basic integrator (only test particles considered for discard)
       procedure :: discard                 => swiftest_discard_system                              
@@ -801,6 +837,26 @@ module swiftest
    end type swiftest_nbody_system
 
 
+   !> An external perturber (child) simulation that the driver steps alongside the system it perturbs. It is an ordinary
+   !> Swiftest simulation in a directory of its own, read, stepped, logged and written from inside that directory.
+   type :: swiftest_ext_pert_child
+      class(swiftest_nbody_system), allocatable :: nbody_system
+         !! The child's nbody system
+      type(swiftest_parameters)                 :: param
+         !! The child's run configuration parameters
+      class(swiftest_storage),      allocatable :: system_history
+         !! The child's output history between dumps
+      character(len=:),             allocatable :: dir
+         !! Directory of the child simulation, relative to the run directory
+      character(len=:),             allocatable :: home
+         !! The run directory (the working directory of the parent)
+      integer(I4B)                              :: iout = 0
+         !! Child steps since its last output frame
+      integer(I4B)                              :: idump = 0
+         !! Output frames since its last dump
+   end type swiftest_ext_pert_child
+
+
    abstract interface
 
       subroutine abstract_accel(self, nbody_system, param, t, lbeg)
@@ -808,7 +864,7 @@ module swiftest
          implicit none
          class(swiftest_body),         intent(inout) :: self   
             !! Swiftest body data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -823,7 +879,7 @@ module swiftest
          implicit none
          class(swiftest_body),              intent(inout) :: self   
             !! Swiftest body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param  
             !! Current run configuration parameters 
@@ -834,7 +890,7 @@ module swiftest
          implicit none
          class(swiftest_body),              intent(inout) :: self   
             !! Swiftest generic body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system objec
          class(swiftest_parameters),        intent(inout) :: param  
             !! Current run configuration parameters 
@@ -860,7 +916,7 @@ module swiftest
          implicit none
          class(swiftest_body),         intent(inout) :: self         
             !! Swiftest body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody_system object
          class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -870,10 +926,10 @@ module swiftest
             !! Current stepsize
       end subroutine abstract_step_body
 
-      subroutine abstract_step_system(self, param, t, dt)
+      subroutine abstract_step_orbits(self, param, t, dt)
          import DP, swiftest_nbody_system, swiftest_parameters
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self  
+         class(swiftest_nbody_system), target, intent(inout) :: self  
             !! Swiftest nbody_system object
          class(swiftest_parameters),        intent(inout) :: param 
             !! Current run configuration parameters 
@@ -881,7 +937,23 @@ module swiftest
             !! Simulation time
          real(DP),                          intent(in)    :: dt    
             !! Current stepsize
-      end subroutine abstract_step_system
+      end subroutine abstract_step_orbits
+   end interface
+
+   interface
+      module subroutine swiftest_parts(nbody_system, sys, cb, pl, tp)
+         implicit none
+         class(base_nbody_system), target, intent(inout) :: nbody_system
+            !! The system, of any type
+         class(swiftest_nbody_system), pointer, optional, intent(out) :: sys
+            !! The system, as its own type
+         class(swiftest_cb),           pointer, optional, intent(out) :: cb
+            !! The central body
+         class(swiftest_pl),           pointer, optional, intent(out) :: pl
+            !! The massive bodies
+         class(swiftest_tp),           pointer, optional, intent(out) :: tp
+            !! The test particles
+      end subroutine swiftest_parts
    end interface
 
    interface
@@ -889,7 +961,7 @@ module swiftest
          implicit none
          class(swiftest_pl),           intent(inout) :: self   
             !! Swiftest massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameter
@@ -897,7 +969,7 @@ module swiftest
 
       module subroutine swiftest_discard_system(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self  
+         class(swiftest_nbody_system), target, intent(inout) :: self  
             !! Swiftest nbody_system object
          class(swiftest_parameters),   intent(inout) :: param 
             !! Current run configuration parameters 
@@ -907,7 +979,7 @@ module swiftest
          implicit none
          class(swiftest_tp),           intent(inout) :: self   
             !! Swiftest test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters
@@ -935,7 +1007,7 @@ module swiftest
          implicit none
          class(swiftest_body),              intent(inout) :: self   
             !! Swiftest particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(in)    :: param  
             !! Current run configuration parameters
@@ -947,7 +1019,7 @@ module swiftest
          implicit none
          class(swiftest_body),         intent(inout) :: self
             !! Swiftest body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
          integer(I4B), dimension(:),   intent(in)    :: iflag
             !! Kepler solver error flag of each body (nonzero = failed)
@@ -1006,7 +1078,7 @@ module swiftest
          implicit none
          class(swiftest_body),              intent(inout) :: self   
             !! Swiftest generic body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(in)    :: param  
             !! Current run configuration parameters 
@@ -1078,7 +1150,7 @@ module swiftest
 
       module subroutine swiftest_io_compact_output(self, param, timer)
          implicit none
-         class(swiftest_nbody_system), intent(in) :: self  
+         class(swiftest_nbody_system), target, intent(in) :: self  
             !! Swiftest nbody system object   
          class(swiftest_parameters),        intent(in) :: param 
             !! Input colleciton of user-defined parameters
@@ -1088,7 +1160,7 @@ module swiftest
 
       module subroutine swiftest_io_conservation_report(self, param, lterminal)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self      
+         class(swiftest_nbody_system), target, intent(inout) :: self      
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param     
             !! Input colleciton of user-defined parameters
@@ -1098,7 +1170,7 @@ module swiftest
 
       module subroutine swiftest_io_display_run_information(self, param, integration_timer, phase)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self 
+         class(swiftest_nbody_system), target, intent(inout) :: self 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param 
             !! Current run configuration parameters 
@@ -1118,7 +1190,7 @@ module swiftest
 
       module subroutine swiftest_io_dump_system(self, param, system_history)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self   
+         class(swiftest_nbody_system), target, intent(inout) :: self   
             !! Swiftest nbody_system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -1181,7 +1253,7 @@ module swiftest
 
       module subroutine swiftest_io_get_t0_values_system(self, param)
          implicit none
-         class(swiftest_nbody_system),      intent(inout) :: self
+         class(swiftest_nbody_system),      target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param
             !! Current run configuration parameters
@@ -1340,7 +1412,7 @@ module swiftest
 
       module subroutine swiftest_io_read_in_system(self, param)
          implicit none
-         class(swiftest_nbody_system),      intent(inout) :: self
+         class(swiftest_nbody_system),      target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param
             !! Current run configuration parameters
@@ -1538,7 +1610,7 @@ module swiftest
          implicit none
          class(swiftest_pl), intent(inout) :: self 
             !! Swiftest massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          logical, intent(in), optional :: lreflex
             !! Subtract the central body's reflex acceleration (default .true.). Use .true. when kicking heliocentric
@@ -1548,7 +1620,7 @@ module swiftest
 
       module function swiftest_obl_spin_turns(nbody_system, param) result(lturns)
          implicit none
-         class(swiftest_nbody_system), intent(in) :: nbody_system
+         class(swiftest_nbody_system), target, intent(in) :: nbody_system
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in) :: param
             !! Current run configuration parameters
@@ -1558,7 +1630,7 @@ module swiftest
 
       module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, dt)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: nbody_system
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
@@ -1570,7 +1642,7 @@ module swiftest
          implicit none
          class(swiftest_tp), intent(inout) :: self  
             !! Swiftest test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          logical, intent(in), optional :: lreflex
             !! Subtract the central body's reflex acceleration (default .true.). Use .true. when kicking heliocentric
@@ -1580,7 +1652,7 @@ module swiftest
 
       module subroutine swiftest_obl_pot_system(self)
          implicit none
-         class(swiftest_nbody_system), intent(inout)  :: self   
+         class(swiftest_nbody_system), target, intent(inout)  :: self   
             !! Swiftest nbody system object
       end subroutine swiftest_obl_pot_system
 
@@ -1713,7 +1785,7 @@ module swiftest
 
       module subroutine swiftest_util_setup_construct_system(nbody_system, param)
          implicit none
-         class(swiftest_nbody_system), allocatable, intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), allocatable, target, intent(inout) :: nbody_system 
             !! Swiftest nbody_system object
          class(swiftest_parameters),                intent(inout) :: param        
             !! Current run configuration parameters
@@ -1721,7 +1793,7 @@ module swiftest
 
       module subroutine swiftest_util_setup_initialize_particle_info_system(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self  
+         class(swiftest_nbody_system), target, intent(inout) :: self  
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param 
             !! Current run configuration parameters
@@ -1729,7 +1801,7 @@ module swiftest
 
       module subroutine swiftest_util_setup_initialize_system(self, system_history, param)
          implicit none
-         class(swiftest_nbody_system),              intent(inout) :: self           
+         class(swiftest_nbody_system),              target, intent(inout) :: self           
             !! Swiftest nbody_system object
          class(swiftest_storage),      allocatable, intent(inout) :: system_history 
             !! Stores the system history between output dumps
@@ -1761,7 +1833,7 @@ module swiftest
          implicit none
          class(swiftest_body),              intent(inout) :: self   
             !! Swiftest massive body particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody_system_object
          class(swiftest_parameters),        intent(inout) :: param  
             !! Current run configuration parameters 
@@ -1770,6 +1842,161 @@ module swiftest
          logical,                           intent(in)    :: lbeg   
             !! Optional argument that determines whether or not this is the beginning or end of the step
       end subroutine swiftest_user_kick_getacch_body
+   end interface
+
+   interface
+      module function swiftest_ext_pert_getcwd() result(dir)
+         !! author: David A. Minton
+         !!
+         !! The working directory of the process
+         implicit none
+         character(len=:), allocatable :: dir
+            !! The working directory
+      end function swiftest_ext_pert_getcwd
+
+      pure module function swiftest_ext_pert_tidal(GM, rpert, rbody) result(acc)
+         implicit none
+         real(DP),                  intent(in) :: GM
+            !! G*mass of the perturber
+         real(DP), dimension(NDIM), intent(in) :: rpert
+            !! Position of the perturber relative to the central body
+         real(DP), dimension(NDIM), intent(in) :: rbody
+            !! Position of the body relative to the central body
+         real(DP), dimension(NDIM)             :: acc
+            !! Acceleration of the body relative to the central body caused by the perturber
+      end function swiftest_ext_pert_tidal
+
+      pure module subroutine swiftest_ext_pert_position(self, t, rpert)
+         implicit none
+         type(swiftest_ext_pert),  intent(in)  :: self
+            !! External perturbers
+         real(DP),                 intent(in)  :: t
+            !! Time
+         real(DP), dimension(:,:), intent(out) :: rpert
+            !! Position of each perturber relative to the host at time t
+      end subroutine swiftest_ext_pert_position
+
+      pure module subroutine swiftest_ext_pert_positions_cb(self, t, GMcb, npl, Gmpl, rpl, rpert)
+         implicit none
+         type(swiftest_ext_pert),  intent(in)  :: self
+            !! External perturbers
+         real(DP),                 intent(in)  :: t
+            !! Time
+         real(DP),                 intent(in)  :: GMcb
+            !! G*mass of the central body
+         integer(I4B),             intent(in)  :: npl
+            !! Number of massive bodies
+         real(DP), dimension(:),   intent(in)  :: Gmpl
+            !! G*mass of the massive bodies
+         real(DP), dimension(:,:), intent(in)  :: rpl
+            !! Heliocentric positions of the massive bodies at time t
+         real(DP), dimension(:,:), intent(out) :: rpert
+            !! Position of each perturber relative to the central body at time t
+      end subroutine swiftest_ext_pert_positions_cb
+
+      module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb, phase)
+         implicit none
+         type(swiftest_ext_pert),  intent(in)    :: self
+            !! External perturbers
+         real(DP),                 intent(in)    :: t
+            !! Time
+         real(DP),                 intent(in)    :: GMcb
+            !! G*mass of the central body
+         integer(I4B),             intent(in)    :: npl
+            !! Number of massive bodies
+         real(DP), dimension(:),   intent(in)    :: Gmpl
+            !! G*mass of the massive bodies
+         real(DP), dimension(:,:), intent(in)    :: rpl
+            !! Heliocentric positions of the massive bodies at time t
+         integer(I4B),             intent(in)    :: n
+            !! Number of bodies to accelerate
+         real(DP), dimension(:,:), intent(in)    :: r
+            !! Heliocentric positions of the bodies to accelerate
+         logical,  dimension(:),   intent(in)    :: lmask
+            !! Bodies to accelerate
+         real(DP), dimension(:,:), intent(inout) :: acc
+            !! Accelerations, to which the perturbers' tidal accelerations are added
+         logical,                  intent(in)    :: lbary
+            !! Subtract the mass-weighted mean of the massive bodies' tidal accelerations, for integrators that kick
+            !! barycentric velocities
+         class(swiftest_cb),       intent(in),   optional :: cb
+            !! Central body, given when its gravity is not spherical: the perturbers then pull on its figure, and every
+            !! body takes the reflex of that pull
+         real(DP),                 intent(in),   optional :: phase
+            !! Rotation phase of the central body (radians), for a spherical harmonic field
+      end subroutine swiftest_ext_pert_acc
+
+      module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Time over which the torque acts
+      end subroutine swiftest_ext_pert_spin_cb
+
+      module subroutine swiftest_ext_pert_accel_pl(nbody_system, param, t, lbary)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the kick
+         logical,                      intent(in)    :: lbary
+            !! The integrator kicks barycentric velocities
+      end subroutine swiftest_ext_pert_accel_pl
+
+      module subroutine swiftest_ext_pert_accel_tp(nbody_system, param, t, lbeg, lbary)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the kick
+         logical,                      intent(in)    :: lbeg
+            !! The kick is at the start of the step (massive bodies at rbeg) rather than its end (rend)
+         logical,                      intent(in)    :: lbary
+            !! The integrator kicks barycentric velocities
+      end subroutine swiftest_ext_pert_accel_tp
+
+      module subroutine swiftest_ext_pert_setup(child, nbody_system, param)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+         class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
+            !! The system it perturbs
+         class(swiftest_parameters),    intent(inout) :: param
+            !! Run configuration parameters of the system it perturbs
+      end subroutine swiftest_ext_pert_setup
+
+      module subroutine swiftest_ext_pert_advance(child, nbody_system, param)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+         class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
+            !! The system it perturbs
+         class(swiftest_parameters),    intent(inout) :: param
+            !! Run configuration parameters of the system it perturbs
+      end subroutine swiftest_ext_pert_advance
+
+      module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+         class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
+            !! The system it perturbs
+         class(swiftest_parameters),    intent(inout) :: param
+            !! Run configuration parameters of the system it perturbs
+      end subroutine swiftest_ext_pert_dump
+
+      module subroutine swiftest_ext_pert_finish(child)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+      end subroutine swiftest_ext_pert_finish
    end interface
 
    interface 
@@ -1781,7 +2008,7 @@ module swiftest
 
       module subroutine swiftest_tides_validate(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(in)    :: self
+         class(swiftest_nbody_system), target, intent(in)    :: self
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
@@ -1789,7 +2016,7 @@ module swiftest
 
       module subroutine swiftest_tides_step_system(self, param, dt, lbeg)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param
             !! Current run configuration parameters
@@ -1799,11 +2026,26 @@ module swiftest
             !! True at the start of the orbital step, false at its end
       end subroutine swiftest_tides_step_system
 
+      module subroutine swiftest_step_system(self, param, t, dt, lsync)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time at the start of the step
+         real(DP),                     intent(in)    :: dt
+            !! Step size
+         logical, optional,            intent(in)    :: lsync
+            !! Whether to finish the spin half-step that closes the step (default). False leaves it pending, to be
+            !! combined with the opening half-step of the next one.
+      end subroutine swiftest_step_system
+
       module subroutine swiftest_spin_step_system(self, param, dt)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
-         type(swiftest_parameters),    intent(in)    :: param
+         class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
          real(DP),                     intent(in)    :: dt
             !! Time over which the spins evolve
@@ -1814,7 +2056,7 @@ module swiftest
          !!
          !! Apply any spin half-kick left pending by the fused WHM spin step
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          type(swiftest_parameters),    intent(in)    :: param
             !! Current run configuration parameters
@@ -1878,7 +2120,7 @@ module swiftest
          ! Arguments
          class(swiftest_pl),           intent(inout) :: self
             !! Swiftest body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
@@ -2075,7 +2317,7 @@ module swiftest
 
       module subroutine swiftest_util_dealloc_system(self)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
       end subroutine swiftest_util_dealloc_system
 
@@ -2228,7 +2470,7 @@ module swiftest
 
       module subroutine swiftest_util_get_energy_and_momentum_system(self, param, pe_pairs)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self     
+         class(swiftest_nbody_system), target, intent(inout) :: self     
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(in)    :: param    
             !! Current run configuration parameters
@@ -2239,7 +2481,7 @@ module swiftest
 
       module subroutine swiftest_util_get_idvalues_system(self, idvals)
          implicit none
-         class(swiftest_nbody_system),       intent(in)  :: self   
+         class(swiftest_nbody_system),       target, intent(in)  :: self   
             !! Encounter snapshot object
          integer(I4B), dimension(:), allocatable, intent(out) :: idvals 
             !! Array of all id values saved in this snapshot
@@ -2362,7 +2604,7 @@ module swiftest
 
       module subroutine swiftest_util_mark_state_changed_system(self, param, lpositions)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_parameters), intent(inout) :: param
             !! Current run configuration parameters
@@ -2372,7 +2614,7 @@ module swiftest
 
       module subroutine swiftest_util_register_ledger_entries_system(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
@@ -2380,7 +2622,7 @@ module swiftest
 
       module subroutine swiftest_util_register_force_ledger_entries_system(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
@@ -2388,7 +2630,7 @@ module swiftest
 
       module function swiftest_util_register_ledger_system(self, name) result(id)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          character(len=*),             intent(in)    :: name
             !! Name of the process
@@ -2398,7 +2640,7 @@ module swiftest
 
       pure module function swiftest_util_get_ledger_id_system(self, name) result(id)
          implicit none
-         class(swiftest_nbody_system), intent(in) :: self
+         class(swiftest_nbody_system), target, intent(in) :: self
             !! Swiftest nbody system object
          character(len=*),             intent(in) :: name
             !! Name of the process
@@ -2408,7 +2650,7 @@ module swiftest
 
       module subroutine swiftest_util_book_ledger_system(self, id, dE, dL, dGM)
          implicit none
-         class(swiftest_nbody_system),        intent(inout) :: self
+         class(swiftest_nbody_system),        target, intent(inout) :: self
             !! Swiftest nbody system object
          integer(I4B),                        intent(in)    :: id
             !! Index of the ledger entry
@@ -2422,7 +2664,7 @@ module swiftest
 
       module subroutine swiftest_util_generate_collision_system(self, param, t)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param
             !! Current run configuration parameters
@@ -2432,7 +2674,7 @@ module swiftest
 
       pure module subroutine swiftest_util_get_ledger_totals_system(self, E, L, GM)
          implicit none
-         class(swiftest_nbody_system), intent(in)  :: self
+         class(swiftest_nbody_system), target, intent(in)  :: self
             !! Swiftest nbody system object
          real(DP),                     intent(out) :: E
             !! Sum of the energy changes over all ledger entries
@@ -2444,7 +2686,7 @@ module swiftest
 
       module subroutine swiftest_util_begin_ledger_accel_system(self, pl)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_pl),           intent(inout) :: pl
             !! Massive bodies whose accelerations are set aside
@@ -2452,7 +2694,7 @@ module swiftest
 
       module subroutine swiftest_util_end_ledger_accel_system(self, pl, id)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_pl),           intent(inout) :: pl
             !! Massive bodies whose accelerations are restored
@@ -2462,7 +2704,7 @@ module swiftest
 
       module subroutine swiftest_util_book_ledger_kick_system(self, pl, v, dt, lbarycentric)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_pl),           intent(in)    :: pl
             !! Massive bodies that were just kicked with their total acceleration pl%ah
@@ -2532,7 +2774,7 @@ module swiftest
          implicit none
          class(swiftest_body),         intent(inout) :: self   
             !! SyMBA massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters
@@ -2542,7 +2784,7 @@ module swiftest
          implicit none
          class(swiftest_pl),           intent(inout) :: self   
             !! Swiftest massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -2552,7 +2794,7 @@ module swiftest
          implicit none
          class(swiftest_tp),           intent(inout) :: self   
             !! Swiftest test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -2560,7 +2802,7 @@ module swiftest
 
       module subroutine swiftest_util_rescale_system(self, param, mscale, dscale, tscale)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self   
+         class(swiftest_nbody_system), target, intent(inout) :: self   
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param  
             !! Current run configuration parameters. Returns with new values of the scale vactors and GU
@@ -2629,9 +2871,9 @@ module swiftest
             !! Swiftest body object
          logical, dimension(:), intent(in) :: ldiscard_mask 
             !! Logical mask indicating which elements to discard
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
-         class(base_nbody_system), intent(inout) :: snapshot
+         class(base_nbody_system), target, intent(inout) :: snapshot
             !! Nbody system object to store the snapshot of the discard system
       end subroutine swiftest_util_save_discard_body
 
@@ -2655,7 +2897,7 @@ module swiftest
 
       module subroutine swiftest_util_set_msys(self)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self 
+         class(swiftest_nbody_system), target, intent(inout) :: self 
             !! Swiftest nbody_system object
       end subroutine swiftest_util_set_msys
 
@@ -2731,7 +2973,7 @@ module swiftest
 
       module subroutine swiftest_util_record_cb_system(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object; its central body is recorded in the body registry
          class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
@@ -2739,7 +2981,7 @@ module swiftest
 
       module subroutine swiftest_util_record_pl_system(self, pl, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object whose body registry is updated
          class(swiftest_pl),           intent(in)    :: pl
             !! Massive bodies to record
@@ -2749,7 +2991,7 @@ module swiftest
 
       module subroutine swiftest_util_record_tp_system(self, tp)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object whose body registry is updated
          class(swiftest_tp),           intent(in)    :: tp
             !! Test particles to record
@@ -2793,7 +3035,7 @@ module swiftest
             !! Swiftest storage object
          class(swiftest_parameters),   intent(inout)        :: param           
             !! Current run configuration parameters
-         class(swiftest_nbody_system), intent(inout)        :: nbody_system    
+         class(swiftest_nbody_system), target, intent(inout)        :: nbody_system    
             !! Swiftest nbody system object to store
          real(DP),                     intent(in), optional :: t               
             !! Time of snapshot if different from nbody_system time
@@ -2951,7 +3193,7 @@ module swiftest
    interface
       module subroutine swiftest_util_valid_id_system(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self  
+         class(swiftest_nbody_system), target, intent(inout) :: self  
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param 
             !! Current run configuration parameters
@@ -2966,7 +3208,7 @@ module swiftest
    interface
       module subroutine swiftest_coarray_balance_system(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system 
          class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -2974,7 +3216,7 @@ module swiftest
 
       module subroutine swiftest_coarray_collect_system(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system 
          class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -2982,7 +3224,7 @@ module swiftest
 
       module subroutine swiftest_coarray_distribute_system(self, param)
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self
+         class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system 
          class(swiftest_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 

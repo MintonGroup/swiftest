@@ -62,7 +62,7 @@ contains
       !! applied together (serial), so the result does not depend on the number of threads.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -77,39 +77,38 @@ contains
       integer(I4B), dimension(:), allocatable :: tir
       logical, dimension(:), allocatable :: lkicked
       real(DP) :: fac
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
       if (.not. self%lipad_param%ldynamical_friction) return
       fac = 0.0_DP
       if (self%lipad_param%lshort_tstop) fac = self%lipad_param%gas_factor(t)
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         if (self%disk%nmember == 0) return
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      if (self%disk%nmember == 0) return
 
-         allocate(dv(NDIM, npl), dlzk(self%disk%nbin_s, npl), tir(npl), lkicked(npl))
+      allocate(dv(NDIM, npl), dlzk(self%disk%nbin_s, npl), tir(npl), lkicked(npl))
 
-         !$omp parallel do default(shared) schedule(dynamic) private(i)
-         do i = 1, npl
-            call dynfric_one(self, pl, param, i, dt, fac, dv(:, i), tir(i), dlzk(:, i), lkicked(i))
+      !$omp parallel do default(shared) schedule(dynamic) private(i)
+      do i = 1, npl
+         call dynfric_one(self, pl, param, i, dt, fac, dv(:, i), tir(i), dlzk(:, i), lkicked(i))
+      end do
+      !$omp end parallel do
+
+      if (.not. any(lkicked(1:npl))) return
+
+      allocate(dlz(self%disk%nbin_r * self%disk%nbin_s))
+      dlz(:) = 0.0_DP
+      do i = 1, npl
+         if ((.not. lkicked(i)) .or. (tir(i) == 0)) cycle
+         do k = 1, self%disk%nbin_s
+            if (dlzk(k, i) /= 0.0_DP) dlz(self%disk%cell(tir(i), k)) = dlz(self%disk%cell(tir(i), k)) + dlzk(k, i)
          end do
-         !$omp end parallel do
-
-         if (.not. any(lkicked(1:npl))) return
-
-         allocate(dlz(self%disk%nbin_r * self%disk%nbin_s))
-         dlz(:) = 0.0_DP
-         do i = 1, npl
-            if ((.not. lkicked(i)) .or. (tir(i) == 0)) cycle
-            do k = 1, self%disk%nbin_s
-               if (dlzk(k, i) /= 0.0_DP) dlz(self%disk%cell(tir(i), k)) = dlz(self%disk%cell(tir(i), k)) + dlzk(k, i)
-            end do
-         end do
-         call lipad_collide_restore_lz(self%disk, pl, dlz, dv, lkicked)
-         call self%apply_kicks(param, dv, lkicked, "dynamical_friction")
-      end select
+      end do
+      call lipad_collide_restore_lz(self%disk, pl, dlz, dv, lkicked)
+      call self%apply_kicks(param, dv, lkicked, "dynamical_friction")
 
       return
    end subroutine lipad_dynfric_system
@@ -123,7 +122,7 @@ contains
       !! shared, so it can run in parallel over bodies.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(in)  :: self
+      class(lipad_nbody_system),  target, intent(in)  :: self
          !! LIPAD nbody system object
       class(lipad_pl),            intent(in)  :: pl
          !! LIPAD massive body object

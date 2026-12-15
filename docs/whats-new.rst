@@ -4,6 +4,34 @@ What's New
 ==========
 
 
+.. _whats-new.2026.12.6:
+
+:release:`v2026.12.6`
+---------------------
+
+New Features
+~~~~~~~~~~~~
+- One-way nested simulations (:issue:`186`). ``Simulation.add_external_perturbers`` lets a satellite system, run at its own short step, be perturbed by the bodies around it (the Sun and planets, say). Those run as a second Swiftest simulation in their own directory, at a step set by their own orbits, and hold the satellite system as a single body at its barycenter. Their positions are interpolated with cubic Hermite splines between their steps, and their tidal force is computed without loss of precision for distant perturbers. The perturbers also torque the spin of a non-spherical central body (for Mars, the Sun precesses its axis once in about 171,000 years) and the figures of the orbiting bodies, and pull on the central body's bulge. Any integrator can be the main simulation, and RMVS test particles feel the perturbers during close encounters. The ``external_perturbers`` ledger entry records the work and torques of the perturbers, and nested runs restart exactly. ``Simulation.suggest_dt`` suggests a step of 1/20 of the shortest orbital period, and ``Simulation.run`` uses it when no step was set. See :doc:`user-guide/external-perturbers` and the new gallery example 4.3 (Laplace plane).
+
+Breaking Changes
+~~~~~~~~~~~~~~~~
+- SyMBA's encounter shells are never smaller than 6.5 Hill radii, as they were before v2026.12.4. The outermost shell is the larger of the free-fall radius, (G m)^(1/3) (30 dt)^(2/3), and 6.5 Hill radii, with the Hill radius taken at the body's distance from the central body at the start of the step. The free-fall radius shrinks with the step size, and with a step shorter than 1/20 of an orbit it fell inside the Hill sphere, where the encountered body's pull is no longer a small perturbation of the orbit about the central body. An encounter that went deep inside it was then integrated to an accuracy set by the free-fall ratio alone, so it did not improve as the step was reduced: a test particle passing 0.3 Hill radii from a moon had an error of 4e-3 at every step from 1/300 to 1/1200 of the moon's orbital period. It now falls as the square of the step (3.5e-4 to 2.3e-5 over the same range). Using the current distance instead of the semi-major axis keeps the shells of bodies on wide or nearly parabolic orbits, such as collision fragments, from growing large, which is why the free-fall shells were adopted. Runs with steps shorter than 1/20 of an orbit and close encounters change.
+
+Bug Fixes
+~~~~~~~~~
+- RMVS: during a close encounter, the time passed to the test particles' inner steps was taken from the wrong loop counter, so the pericenter checks and user-defined forces saw the wrong time.
+- RMVS: when a close-encounter kick recomputed accelerations at the start of an inner substep (as it does when the central body's spin axis turns), the encountered planet's position from the end of the substep was used for the central body's non-spherical gravity and other heliocentric forces.
+- SyMBA and RMVS: on a step with a close encounter, the rotation phase of a central body with a non-axisymmetric gravity field (``c_lm``) did not advance. The step without encounters advances it, but the encounter step goes through a different routine, so the field stopped turning for each such step and fell behind by the time spent in encounters. In SyMBA this was an energy error that did not fall with the step size (2e-6 of the energy with a C22 of 1e-3 in ``tests/test_cb_spin_torque.py``, now 1e-8 and second order).
+- RMVS: inside a close encounter, the substeps used the central body's rotation phases of the whole step instead of those of their own times, and the encountering test particles felt the central body's field with the spin axis, rotation phase and gravity coefficients it had when the run was set up. A test particle passing 0.3 Hill radii from a moon of a fast-spinning triaxial planet now converges at second order, with an error 50 to 160 times smaller.
+- SyMBA: saving encounter trajectories (``encounter_save="trajectory"`` or ``"both"``) changed the integration. The snapshot taken at the start of a step with an encounter overwrote the masks the integrator uses, so the bodies in the encounter missed that step's opening kick from the bodies outside it. Snapshots now leave the integration bit-for-bit unchanged, and the test particle velocities they record are barycentric, like those of the massive bodies.
+
+Internal Changes
+~~~~~~~~~~~~~~~~
+- Every integrator's step now goes through one shared routine, ``swiftest_step_system``, bound to the base system type as the non-overridable ``step``. It applies what all integrators share around the orbital step: the spin and tide half-steps, the central body's rotation phase at the start and end of the step, and the time update. Each integrator supplies only its orbital step, the deferred ``step_orbits`` (the former ``whm_step_system``, ``helio_step_system``, ``rmvs_step_system``, ``symba_step_system`` and ``ringmoons_step_system``). The main loop and the nested perturber simulation previously each repeated this sequence, and the WHM, SyMBA and RMVS steps each advanced the rotation phase themselves, which is how the encounter steps of SyMBA and RMVS came to miss it. Results are bit-for-bit unchanged, and so is the speed.
+- Typed accessors replace most of the ``select type`` boilerplate around systems. ``swiftest_parts``, ``whm_parts``, ``helio_parts``, ``rmvs_parts``, ``symba_parts`` and ``ringmoons_parts`` take a system of any class and return pointers to it and to the parts asked for (central body, massive bodies, test particles and, for SyMBA, the encounter lists) as the integrator's own types, so a routine makes one call where it used to open up to six nested ``select type`` blocks. To keep those pointers valid, every dummy argument that holds a whole system now has the ``target`` attribute; code that overrides a type-bound procedure taking a system (such as a user-defined acceleration, see ``src/user/README.md``) must declare that argument ``target`` as well. A system or part of an unexpected type now stops the run instead of silently skipping the routine. About 50 ``select type`` blocks are gone, including some that narrowed nothing. The ``select type`` blocks that remain are real dispatch on type. Results are bit-for-bit unchanged (including Fraggle collisions with a fixed seed) and so is the speed.
+- ``collision_util_add_fragments_to_collider`` used the number of fragments before setting it. Nothing calls it.
+
+
 .. _whats-new.2026.12.5:
 
 :release:`v2026.12.5`

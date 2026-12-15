@@ -108,7 +108,7 @@ contains
       !! (swift_lipadBC.f)
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -124,10 +124,10 @@ contains
       real(DP) :: qstar, ratq, deficit, ratmf, mej, mlr, vinf2, po2, vc2, vscale, rtot, rnew, mfrag_tot
       real(DP), dimension(NDIM) :: xr, vr, vrn, ptot, vcom
       logical :: ltr, lbound, lgen, lboom
+      class(lipad_pl), pointer :: pl
 
       lmerge = .false.
-      select type(pl => self%pl)
-      class is (lipad_pl)
+      call lipad_parts(self, pl=pl)
       associate(lp => self%lipad_param, idx => self%collider%impactors%id, cb => self%cb)
          i1 = idx(1)
          i2 = idx(2)
@@ -318,7 +318,6 @@ contains
          self%lfield_current = .false.
          call save_snapshot("after")
       end associate
-      end select
 
       return
 
@@ -364,13 +363,12 @@ contains
             !! Planetesimal radius to give the body
          logical,      intent(in) :: lkeep_smaller
             !! .true. to keep the body's own planetesimals if they are not larger than `r`
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            if (lkeep_smaller .and. (pl%radius_ps(i) > 0.0_DP) .and. (pl%radius_ps(i) <= r)) return
-            pl%radius_ps(i) = r
-            pl%mass_ps(i) = 4 * PI * pl%density(i) * r**3 / 3
-            pl%mass_ps_comp(i) = 0.0_DP
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         if (lkeep_smaller .and. (pl%radius_ps(i) > 0.0_DP) .and. (pl%radius_ps(i) <= r)) return
+         pl%radius_ps(i) = r
+         pl%mass_ps(i) = 4 * PI * pl%density(i) * r**3 / 3
+         pl%mass_ps_comp(i) = 0.0_DP
       end subroutine set_radius_ps
 
       subroutine keep_both(status, lencounter)
@@ -388,33 +386,32 @@ contains
          integer(I4B) :: j, ia, ib, n0
          integer(I8B) :: k
          logical, dimension(:), allocatable :: lpair
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            do j = 1, 2
-               ib = self%collider%impactors%id(j)
-               pl%status(ib) = ACTIVE
-               pl%ldiscard(ib) = .false.
-               pl%lcollision(ib) = .false.
-               call pl%info(ib)%set_value(status="ACTIVE")
-            end do
-            if (lencounter) then
-               ia = self%collider%impactors%id(1)
-               ib = self%collider%impactors%id(2)
-               associate(col => self%plpl_collision, enc => self%plpl_encounter)
-                  allocate(lpair(col%nenc))
-                  lpair(:) = .false.
-                  do k = 1_I8B, col%nenc
-                     lpair(k) = ((col%index1(k) == ia) .and. (col%index2(k) == ib)) .or. &
-                                ((col%index1(k) == ib) .and. (col%index2(k) == ia))
-                  end do
-                  if (any(lpair(:))) then
-                     n0 = int(enc%nenc, I4B)
-                     call enc%append(col, lpair)
-                     enc%status(n0 + 1:enc%nenc) = ACTIVE
-                  end if
-               end associate
-            end if
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         do j = 1, 2
+            ib = self%collider%impactors%id(j)
+            pl%status(ib) = ACTIVE
+            pl%ldiscard(ib) = .false.
+            pl%lcollision(ib) = .false.
+            call pl%info(ib)%set_value(status="ACTIVE")
+         end do
+         if (lencounter) then
+            ia = self%collider%impactors%id(1)
+            ib = self%collider%impactors%id(2)
+            associate(col => self%plpl_collision, enc => self%plpl_encounter)
+               allocate(lpair(col%nenc))
+               lpair(:) = .false.
+               do k = 1_I8B, col%nenc
+                  lpair(k) = ((col%index1(k) == ia) .and. (col%index2(k) == ib)) .or. &
+                             ((col%index1(k) == ib) .and. (col%index2(k) == ia))
+               end do
+               if (any(lpair(:))) then
+                  n0 = int(enc%nenc, I4B)
+                  call enc%append(col, lpair)
+                  enc%status(n0 + 1:enc%nenc) = ACTIVE
+               end if
+            end associate
+         end if
          self%collider%status = status
       end subroutine keep_both
 
@@ -427,27 +424,26 @@ contains
          character(len=*), intent(in) :: stage
             !! "before" or "after" the collision
          logical, dimension(:), allocatable :: lmask
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            allocate(lmask(pl%nbody))
-            lmask(:) = .false.
-            lmask(self%collider%impactors%id(:)) = .true.
-            if (stage == "before") then
-               select type(before => self%collider%before)
-               class is (swiftest_nbody_system)
-                  if (allocated(before%pl)) deallocate(before%pl)
-                  allocate(before%pl, mold=pl)
-                  call pl%spill(before%pl, lmask, ldestructive=.false.)
-               end select
-            else
-               select type(after => self%collider%after)
-               class is (swiftest_nbody_system)
-                  if (allocated(after%pl)) deallocate(after%pl)
-                  allocate(after%pl, mold=pl)
-                  call pl%spill(after%pl, lmask, ldestructive=.false.)
-               end select
-            end if
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         allocate(lmask(pl%nbody))
+         lmask(:) = .false.
+         lmask(self%collider%impactors%id(:)) = .true.
+         if (stage == "before") then
+            select type(before => self%collider%before)
+            class is (swiftest_nbody_system)
+               if (allocated(before%pl)) deallocate(before%pl)
+               allocate(before%pl, mold=pl)
+               call pl%spill(before%pl, lmask, ldestructive=.false.)
+            end select
+         else
+            select type(after => self%collider%after)
+            class is (swiftest_nbody_system)
+               if (allocated(after%pl)) deallocate(after%pl)
+               allocate(after%pl, mold=pl)
+               call pl%spill(after%pl, lmask, ldestructive=.false.)
+            end select
+         end if
       end subroutine save_snapshot
 
       subroutine log_pair(what, ia, ib)
@@ -460,11 +456,10 @@ contains
          integer(I4B),     intent(in) :: ia, ib
             !! Indices of the two bodies in `pl`
          character(len=STRMAX) :: message
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            write(message, '(A," ",A," and ",A," (embryo fragmentation)")') what, trim(adjustl(pl%info(ia)%name)), &
-                                                                           trim(adjustl(pl%info(ib)%name))
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         write(message, '(A," ",A," and ",A," (embryo fragmentation)")') what, trim(adjustl(pl%info(ia)%name)), &
+                                                                        trim(adjustl(pl%info(ib)%name))
          call log_message(message)
       end subroutine log_pair
 
@@ -493,7 +488,7 @@ contains
       !! (swift_lipadBC.f)
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -511,10 +506,10 @@ contains
       class(lipad_pl), allocatable :: adds
       character(len=NAMELEN) :: newname
       character(*), parameter :: FRAGFMT = '("Newbody",I0.7)'
+      class(lipad_pl), pointer :: pl
 
       if (.not. self%lipad_param%lemfrag) return
-      select type(pl => self%pl)
-      class is (lipad_pl)
+      call lipad_parts(self, pl=pl)
       associate(lp => self%lipad_param, cb => self%cb)
          npl = pl%nbody
          if (npl == 0) return
@@ -667,7 +662,6 @@ contains
             call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), dGM=GM_after - GM_before)
          end if
       end associate
-      end select
 
       return
 
@@ -684,24 +678,23 @@ contains
          real(DP),     intent(in) :: mej_new
             !! Mass the impactor ends with
          real(DP) :: mt_new
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            mpair = pl%mass(it) + pl%mass(ie)
-            mt_new = mpair - mej_new
-            ptot(:) = pl%mass(it) * pl%vh(:, it) + pl%mass(ie) * pl%vh(:, ie)
-            vr(:) = pl%vh(:, ie) - pl%vh(:, it)
-            pl%vh(:, it) = (ptot(:) - mej_new * vr(:)) / mpair
-            pl%vh(:, ie) = vr(:) + pl%vh(:, it)
-            ! Radii scale as the cube root of the mass (tracers are then given the planetesimal density by set_tracer)
-            pl%radius(it) = pl%radius(it) * (mt_new / pl%mass(it))**THIRD
-            pl%radius(ie) = pl%radius(ie) * (mej_new / pl%mass(ie))**THIRD
-            pl%mass(it) = mt_new
-            pl%Gmass(it) = param%GU * mt_new
-            pl%mass(ie) = mej_new
-            pl%Gmass(ie) = param%GU * mej_new
-            call set_tracer(it)
-            call set_tracer(ie)
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         mpair = pl%mass(it) + pl%mass(ie)
+         mt_new = mpair - mej_new
+         ptot(:) = pl%mass(it) * pl%vh(:, it) + pl%mass(ie) * pl%vh(:, ie)
+         vr(:) = pl%vh(:, ie) - pl%vh(:, it)
+         pl%vh(:, it) = (ptot(:) - mej_new * vr(:)) / mpair
+         pl%vh(:, ie) = vr(:) + pl%vh(:, it)
+         ! Radii scale as the cube root of the mass (tracers are then given the planetesimal density by set_tracer)
+         pl%radius(it) = pl%radius(it) * (mt_new / pl%mass(it))**THIRD
+         pl%radius(ie) = pl%radius(ie) * (mej_new / pl%mass(ie))**THIRD
+         pl%mass(it) = mt_new
+         pl%Gmass(it) = param%GU * mt_new
+         pl%mass(ie) = mej_new
+         pl%Gmass(ie) = param%GU * mej_new
+         call set_tracer(it)
+         call set_tracer(ie)
       end subroutine exchange
 
       subroutine set_tracer(ib)
@@ -711,16 +704,15 @@ contains
          implicit none
          integer(I4B), intent(in) :: ib
             !! Index of the body in `pl`
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            if (pl%Gmass(ib) < GMtiny) then
-               pl%density(ib) = self%lipad_param%density_ps
-               pl%radius(ib) = (3 * pl%mass(ib) / (4 * PI * pl%density(ib)))**THIRD
-               ! A body that has just become a tracer stands for a single planetesimal until it gets a size
-               if (pl%lipad_class(ib) /= LIPAD_CLASS_TRACER .and. pl%lipad_class(ib) /= LIPAD_CLASS_DUST) &
-                  call set_radius_ps(ib, pl%radius(ib))
-            end if
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         if (pl%Gmass(ib) < GMtiny) then
+            pl%density(ib) = self%lipad_param%density_ps
+            pl%radius(ib) = (3 * pl%mass(ib) / (4 * PI * pl%density(ib)))**THIRD
+            ! A body that has just become a tracer stands for a single planetesimal until it gets a size
+            if (pl%lipad_class(ib) /= LIPAD_CLASS_TRACER .and. pl%lipad_class(ib) /= LIPAD_CLASS_DUST) &
+               call set_radius_ps(ib, pl%radius(ib))
+         end if
       end subroutine set_tracer
 
       subroutine set_radius_ps(ib, r)
@@ -732,13 +724,12 @@ contains
             !! Index of the body in `pl`
          real(DP),     intent(in) :: r
             !! Planetesimal radius; nothing changes if it is not positive
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            if (r <= 0.0_DP) return
-            pl%radius_ps(ib) = r
-            pl%mass_ps(ib) = 4 * PI * pl%density(ib) * r**3 / 3
-            pl%mass_ps_comp(ib) = 0.0_DP
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         if (r <= 0.0_DP) return
+         pl%radius_ps(ib) = r
+         pl%mass_ps(ib) = 4 * PI * pl%density(ib) * r**3 / 3
+         pl%mass_ps_comp(ib) = 0.0_DP
       end subroutine set_radius_ps
 
       subroutine mark_done(ib, idt)
@@ -748,12 +739,11 @@ contains
          implicit none
          integer(I4B), intent(in) :: ib, idt
             !! Index of the impactor in `pl`, and id of its target
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            pl%emfrag_partner(ib) = idt
-            pl%emfrag_mass(ib) = -1.0_DP
-            pl%emfrag_radius_ps(ib) = -1.0_DP
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         pl%emfrag_partner(ib) = idt
+         pl%emfrag_mass(ib) = -1.0_DP
+         pl%emfrag_radius_ps(ib) = -1.0_DP
       end subroutine mark_done
 
       subroutine clear(ib)
@@ -763,13 +753,12 @@ contains
          implicit none
          integer(I4B), intent(in) :: ib
             !! Index of the body in `pl`
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            pl%emfrag_partner(ib) = 0
-            pl%emfrag_mass(ib) = 0.0_DP
-            pl%emfrag_radius_ps(ib) = -1.0_DP
-            pl%emfrag_q(ib) = 0.0_DP
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         pl%emfrag_partner(ib) = 0
+         pl%emfrag_mass(ib) = 0.0_DP
+         pl%emfrag_radius_ps(ib) = -1.0_DP
+         pl%emfrag_q(ib) = 0.0_DP
       end subroutine clear
 
       function uniform(n, draw) result(u)
@@ -817,12 +806,11 @@ contains
             !! Index of the generated tracer, and of the draw
          integer(I8B), dimension(4) :: bits
             !! Four random words in [0, 2**32)
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), int(pl%id(j), I8B), &
-                                            int(STREAM_EMFRAG_UPDATE, I8B) * 65536_I8B + int(draw, I8B), &
-                                            ieor(tword, int(n, I8B) * int(DRAW_STRIDE, I8B))], self%lipad_param%rng_key)
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), int(pl%id(j), I8B), &
+                                         int(STREAM_EMFRAG_UPDATE, I8B) * 65536_I8B + int(draw, I8B), &
+                                         ieor(tword, int(n, I8B) * int(DRAW_STRIDE, I8B))], self%lipad_param%rng_key)
       end function philox
 
       subroutine log_pair(what, ia, ib)
@@ -835,11 +823,10 @@ contains
          integer(I4B),     intent(in) :: ia, ib
             !! Indices of the two bodies in `pl`
          character(len=STRMAX) :: message
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            write(message, '(A," ",A," and ",A," (embryo fragmentation)")') what, trim(adjustl(pl%info(ia)%name)), &
-                                                                           trim(adjustl(pl%info(ib)%name))
-         end select
+         class(lipad_pl), pointer :: pl
+         call lipad_parts(self, pl=pl)
+         write(message, '(A," ",A," and ",A," (embryo fragmentation)")') what, trim(adjustl(pl%info(ia)%name)), &
+                                                                        trim(adjustl(pl%info(ib)%name))
          call log_message(message)
       end subroutine log_pair
 

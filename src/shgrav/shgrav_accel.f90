@@ -197,7 +197,7 @@ contains
       ! Arguments
       class(swiftest_body), intent(inout) :: body
          !! Swiftest body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       ! Internals
       integer(I4B)    :: i 
@@ -205,7 +205,7 @@ contains
          !! Rotation phase of the central body (radians)
 
       associate(cb => nbody_system%cb)
-         ! The rotation phase at the time of the kick: the start of the step or its end (see whm_step_system)
+         ! The rotation phase at the time of the kick: the start of the step or its end (see swiftest_step_system)
          if (nbody_system%lbeg) then
             phase = cb%rotphase * DEG2RAD
          else

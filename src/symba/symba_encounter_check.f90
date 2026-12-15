@@ -22,7 +22,7 @@ contains
          !! SyMBA test particle object  
       class(swiftest_parameters), intent(inout)  :: param  
          !! Current Swiftest run configuration parameters
-      class(symba_nbody_system),  intent(inout)  :: nbody_system 
+      class(symba_nbody_system),  target, intent(inout)  :: nbody_system 
          !! SyMBA nbody system object
       real(DP),                   intent(in)     :: dt     
          !! step size
@@ -104,7 +104,7 @@ contains
          !! SyMBA pl-pl encounter list object
       class(swiftest_parameters), intent(inout) :: param          
          !! Current Swiftest run configuration parameters
-      class(symba_nbody_system),  intent(inout) :: nbody_system         
+      class(symba_nbody_system),  target, intent(inout) :: nbody_system         
          !! SyMBA nbody system object
       real(DP),                   intent(in)    :: dt             
          !! step size
@@ -119,69 +119,69 @@ contains
       real(DP)                  :: rlim2, rji2, rcrit12, rshell_irec
       logical, dimension(:), allocatable :: lencmask, lencounter
       integer(I8B), dimension(:), allocatable :: eidx
+      class(symba_pl), pointer :: pl
 
       lany_encounter = .false.
       if (self%nenc == 0) return
 
-      select type(pl => nbody_system%pl)
-      class is (symba_pl)
-         allocate(lencmask(self%nenc))
-         lencmask(:) = (self%status(1:self%nenc) == ACTIVE) .and. (self%level(1:self%nenc) == irec - 1)
-         nenc_enc = count(lencmask(:))
-         if (nenc_enc == 0) return
+      call symba_parts(nbody_system, pl=pl)
+      allocate(lencmask(self%nenc))
+      lencmask(:) = (self%status(1:self%nenc) == ACTIVE) .and. (self%level(1:self%nenc) == irec - 1)
+      nenc_enc = count(lencmask(:))
+      if (nenc_enc == 0) return
 
-         ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as 
-         ! symba_util_set_renc would, rather than for every massive body
-         rshell_irec = 1.0_DP
-         do i = 1, irec
-            rshell_irec = rshell_irec * RSHELL
-         end do
+      ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as 
+      ! symba_util_set_renc would, rather than for every massive body
+      rshell_irec = 1.0_DP
+      do i = 1, irec
+         rshell_irec = rshell_irec * RSHELL
+      end do
 
-         allocate(eidx(nenc_enc))
-         allocate(lencounter(nenc_enc))
-         eidx(:) = pack([(k, k = 1_I8B, self%nenc)], lencmask(:))
-         lencounter(:) = .false.
+      allocate(eidx(nenc_enc))
+      allocate(lencounter(nenc_enc))
+      eidx(:) = pack([(k, k = 1_I8B, self%nenc)], lencmask(:))
+      lencounter(:) = .false.
 
 #ifdef DOCONLOC
-         do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, eidx, lencounter, dt, rshell_irec) local(i, j, k, xr, vr, rcrit12, rlim2, rji2)
+      do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, eidx, lencounter, dt, rshell_irec) &
+                    local(i, j, k, xr, vr, rcrit12, rlim2, rji2)
 #else
-         do concurrent(lidx = 1_I8B:nenc_enc)
+      do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
+         k = eidx(lidx)
+         i = self%index1(k)
+         j = self%index2(k)
+         xr(:) = pl%rh(:,j) - pl%rh(:,i)
+         vr(:) = pl%vb(:,j) - pl%vb(:,i)
+         rcrit12 = (pl%shell_radius(i) + pl%shell_radius(j)) &
+                 * rshell_irec
+         call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), rcrit12, dt, lencounter(lidx), self%lvdotr(k))
+         if (lencounter(lidx)) then
+            ! Check to see if these are physically overlapping bodies first, which we should ignore. Overlap is measured
+            ! at the separation at which the pair collides (symba_pl%collision_radius), so that the bodies that the
+            ! collision check lets pass (LIPAD tracers, which collide at the radius of one of their planetesimals, and
+            ! pairs that have just bounced) keep their mutual force at the deeper levels
+            rlim2 = pl%collision_radius(i, j)**2
+            rji2 = dot_product(xr(:), xr(:))
+            lencounter(lidx) = rji2 > rlim2
+         end if
+      end do
+
+      lany_encounter = any(lencounter(:))
+      if (lany_encounter) then
+         nenc_enc = count(lencounter(:))
+         eidx(1_I8B:nenc_enc) = pack(eidx(:), lencounter(:))
+         do lidx = 1_I8B, nenc_enc
             k = eidx(lidx)
             i = self%index1(k)
             j = self%index2(k)
-            xr(:) = pl%rh(:,j) - pl%rh(:,i)
-            vr(:) = pl%vb(:,j) - pl%vb(:,i)
-            rcrit12 = (pl%shell_radius(i) + pl%shell_radius(j)) &
-                    * rshell_irec
-            call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), rcrit12, dt, lencounter(lidx), self%lvdotr(k))
-            if (lencounter(lidx)) then
-               ! Check to see if these are physically overlapping bodies first, which we should ignore. Overlap is measured
-               ! at the separation at which the pair collides (symba_pl%collision_radius), so that the bodies that the 
-               ! collision check lets pass (LIPAD tracers, which collide at the radius of one of their planetesimals, and
-               ! pairs that have just bounced) keep their mutual force at the deeper levels
-               rlim2 = pl%collision_radius(i, j)**2
-               rji2 = dot_product(xr(:), xr(:))
-               lencounter(lidx) = rji2 > rlim2
-            end if
+            pl%levelg(i) = irec
+            pl%levelm(i) = MAX(irec, pl%levelm(i))
+            pl%levelg(j) = irec
+            pl%levelm(j) = MAX(irec, pl%levelm(j))
+            self%level(k) = irec
          end do
-
-         lany_encounter = any(lencounter(:))
-         if (lany_encounter) then
-            nenc_enc = count(lencounter(:))
-            eidx(1_I8B:nenc_enc) = pack(eidx(:), lencounter(:))
-            do lidx = 1_I8B, nenc_enc
-               k = eidx(lidx)
-               i = self%index1(k)
-               j = self%index2(k)
-               pl%levelg(i) = irec
-               pl%levelm(i) = MAX(irec, pl%levelm(i))
-               pl%levelg(j) = irec
-               pl%levelm(j) = MAX(irec, pl%levelm(j))
-               self%level(k) = irec
-            end do
-         end if   
-      end select
+      end if   
 
       return      
    end function symba_encounter_check_list_plpl
@@ -197,7 +197,7 @@ contains
          !! SyMBA pl-tp encounter list object
       class(swiftest_parameters), intent(inout) :: param          
          !! Current Swiftest run configuration parameters
-      class(symba_nbody_system),  intent(inout) :: nbody_system         
+      class(symba_nbody_system),  target, intent(inout) :: nbody_system         
          !! SyMBA nbody system object
       real(DP),                   intent(in)    :: dt             
          !! step size
@@ -212,67 +212,65 @@ contains
       real(DP)                  :: rlim2, rji2, rshell_irec
       logical, dimension(:), allocatable :: lencmask, lencounter
       integer(I8B), dimension(:), allocatable :: eidx
+      class(symba_pl), pointer :: pl
+      class(symba_tp), pointer :: tp
 
       lany_encounter = .false.
       if (self%nenc == 0) return
 
-      select type(pl => nbody_system%pl)
-      class is (symba_pl)
-      select type(tp => nbody_system%tp)
-      class is (symba_tp)
-         allocate(lencmask(self%nenc))
-         lencmask(:) = (self%status(1:self%nenc) == ACTIVE) .and. (self%level(1:self%nenc) == irec - 1)
-         nenc_enc = count(lencmask(:))
-         if (nenc_enc == 0) return
+      call symba_parts(nbody_system, pl=pl, tp=tp)
+      allocate(lencmask(self%nenc))
+      lencmask(:) = (self%status(1:self%nenc) == ACTIVE) .and. (self%level(1:self%nenc) == irec - 1)
+      nenc_enc = count(lencmask(:))
+      if (nenc_enc == 0) return
 
-         ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as 
-         ! symba_util_set_renc would, rather than for every massive body
-         rshell_irec = 1.0_DP
-         do i = 1, irec
-            rshell_irec = rshell_irec * RSHELL
-         end do
+      ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as 
+      ! symba_util_set_renc would, rather than for every massive body
+      rshell_irec = 1.0_DP
+      do i = 1, irec
+         rshell_irec = rshell_irec * RSHELL
+      end do
 
-         allocate(eidx(nenc_enc))
-         allocate(lencounter(nenc_enc))
-         eidx(:) = pack([(k, k = 1_I8B, self%nenc)], lencmask(:))
-         lencounter(:) = .false.
+      allocate(eidx(nenc_enc))
+      allocate(lencounter(nenc_enc))
+      eidx(:) = pack([(k, k = 1_I8B, self%nenc)], lencmask(:))
+      lencounter(:) = .false.
 #ifdef DOCONLOC
-         do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, tp, eidx, lencounter, dt, rshell_irec) local(i, j, k, xr, vr, rlim2, rji2)
+      do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, tp, eidx, lencounter, dt, rshell_irec) &
+                    local(i, j, k, xr, vr, rlim2, rji2)
 #else
-         do concurrent(lidx = 1_I8B:nenc_enc)
+      do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
+         k = eidx(lidx)
+         i = self%index1(k)
+         j = self%index2(k)
+         xr(:) = tp%rh(:,j) - pl%rh(:,i)
+         vr(:) = tp%vb(:,j) - pl%vb(:,i)
+         call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%shell_radius(i) * rshell_irec, dt, &
+                                    lencounter(lidx), self%lvdotr(k))
+         if (lencounter(lidx)) then
+            rlim2 = (pl%radius(i))**2
+            rji2 = dot_product(xr(:), xr(:)) ! Check to see if these are physically overlapping bodies first, 
+                                             ! which we should ignore
+            lencounter(lidx) = rji2 > rlim2
+         end if
+      end do
+
+      lany_encounter = any(lencounter(:))
+      if (lany_encounter) then
+         nenc_enc = count(lencounter(:))
+         eidx(1_I8B:nenc_enc) = pack(eidx(:), lencounter(:))
+         do lidx = 1_I8B, nenc_enc
             k = eidx(lidx)
             i = self%index1(k)
             j = self%index2(k)
-            xr(:) = tp%rh(:,j) - pl%rh(:,i)
-            vr(:) = tp%vb(:,j) - pl%vb(:,i)
-            call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%shell_radius(i) * rshell_irec, dt, &
-                                       lencounter(lidx), self%lvdotr(k))
-            if (lencounter(lidx)) then
-               rlim2 = (pl%radius(i))**2
-               rji2 = dot_product(xr(:), xr(:)) ! Check to see if these are physically overlapping bodies first, 
-                                                ! which we should ignore
-               lencounter(lidx) = rji2 > rlim2
-            end if
+            pl%levelg(i) = irec
+            pl%levelm(i) = MAX(irec, pl%levelm(i))
+            tp%levelg(j) = irec
+            tp%levelm(j) = MAX(irec, tp%levelm(j))
+            self%level(k) = irec
          end do
-
-         lany_encounter = any(lencounter(:))
-         if (lany_encounter) then
-            nenc_enc = count(lencounter(:))
-            eidx(1_I8B:nenc_enc) = pack(eidx(:), lencounter(:))
-            do lidx = 1_I8B, nenc_enc
-               k = eidx(lidx)
-               i = self%index1(k)
-               j = self%index2(k)
-               pl%levelg(i) = irec
-               pl%levelm(i) = MAX(irec, pl%levelm(i))
-               tp%levelg(j) = irec
-               tp%levelm(j) = MAX(irec, tp%levelm(j))
-               self%level(k) = irec
-            end do
-         end if   
-      end select
-      end select
+      end if   
 
       return
    end function symba_encounter_check_list_pltp
@@ -289,7 +287,7 @@ contains
          !! SyMBA test particle object  
       class(swiftest_parameters), intent(inout) :: param  
          !! Current Swiftest run configuration parameters
-      class(symba_nbody_system),  intent(inout) :: nbody_system 
+      class(symba_nbody_system),  target, intent(inout) :: nbody_system 
          !! SyMBA nbody system object
       real(DP),                   intent(in)    :: dt     
          !! step size
@@ -303,15 +301,14 @@ contains
       integer(I8B)                              :: k, nenc
       logical,      dimension(:),   allocatable :: lvdotr
       integer(I4B), dimension(:),   allocatable :: index1, index2
+      class(symba_pl), pointer :: pl
  
       lany_encounter = .false.
       if (self%nbody == 0 .or. nbody_system%pl%nbody == 0) return
 
-      associate(tp => self, ntp => self%nbody, pl => nbody_system%pl, npl => nbody_system%pl%nbody, cb => nbody_system%cb)
-         select type(pl)
-         class is (symba_pl)
-            pl%dt_shell = param%dt
-         end select
+      call symba_parts(nbody_system, pl=pl)
+      associate(tp => self, ntp => self%nbody, npl => nbody_system%pl%nbody, cb => nbody_system%cb)
+         pl%dt_shell = param%dt
          call pl%set_renc(irec)
          call encounter_check_all_pltp(param, npl, ntp, pl%rh, pl%vb, tp%rh, tp%vb, pl%renc, dt, &
                                        nenc, index1, index2, lvdotr)
@@ -327,22 +324,19 @@ contains
                call move_alloc(lvdotr, pltp_encounter%lvdotr)
                pltp_encounter%id1(1:nenc) = pl%id(pltp_encounter%index1(1:nenc))
                pltp_encounter%id2(1:nenc) = tp%id(pltp_encounter%index2(1:nenc))
-               select type(pl)
-               class is (symba_pl)
-                  ! pl%lencounter is reset at the start of the step (symba_step_reset_system); resetting it here
-                  ! would erase the flags set by the pl-pl check
-                  do k = 1_I8B, nenc
-                     plind = pltp_encounter%index1(k)
-                     tpind = pltp_encounter%index2(k)
-                     pl%lencounter(plind) = .true.
-                     pl%levelg(plind) = irec
-                     pl%levelm(plind) = irec
-                     tp%levelg(tpind) = irec
-                     tp%levelm(tpind) = irec
-                     pl%ntpenc(plind) = pl%ntpenc(plind) + 1
-                     tp%nplenc(tpind) = tp%nplenc(tpind) + 1
-                  end do
-               end select
+               ! pl%lencounter is reset at the start of the step (symba_step_reset_system); resetting it here
+               ! would erase the flags set by the pl-pl check
+               do k = 1_I8B, nenc
+                  plind = pltp_encounter%index1(k)
+                  tpind = pltp_encounter%index2(k)
+                  pl%lencounter(plind) = .true.
+                  pl%levelg(plind) = irec
+                  pl%levelm(plind) = irec
+                  tp%levelg(tpind) = irec
+                  tp%levelm(tpind) = irec
+                  pl%ntpenc(plind) = pl%ntpenc(plind) + 1
+                  tp%nplenc(tpind) = tp%nplenc(tpind) + 1
+               end do
             end associate
          end if
       end associate

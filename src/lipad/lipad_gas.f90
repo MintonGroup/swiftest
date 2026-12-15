@@ -209,7 +209,7 @@ contains
       !! Bodies where there is no gas use LIPAD_DRAG_SPLIT, which then does nothing.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -223,42 +223,41 @@ contains
       real(DP), dimension(NDIM) :: vgas
       logical :: lgas, lsize
       type(lipad_parameters) :: gas
+      class(lipad_pl), pointer :: pl
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         pl%drag_regime(1:npl) = LIPAD_DRAG_SPLIT
-         if (.not. self%lipad_param%lgas_drag) return
-         fac = self%lipad_param%gas_factor(t)
-         if (fac <= 0.0_DP) return
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      pl%drag_regime(1:npl) = LIPAD_DRAG_SPLIT
+      if (.not. self%lipad_param%lgas_drag) return
+      fac = self%lipad_param%gas_factor(t)
+      if (fac <= 0.0_DP) return
 
-         gas = self%lipad_param
-         GMcb = self%cb%Gmass
-         dt_stat = gas%nstat_ratio * param%dt
-         !$omp parallel do default(shared) schedule(static) &
-         !$omp private(i, rho_g, cs, mfp, vgas, lgas, s, rho_p, lsize, rate, ts, omega)
-         do i = 1, npl
-            if (pl%status(i) == INACTIVE) cycle
-            if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
-            call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, lgas)
-            if (.not. lgas) cycle
-            call body_size(pl, i, s, rho_p, lsize)
-            if (.not. lsize) cycle
-            rate = lipad_kernel_gas_drag_rate(norm2(pl%vh(:, i) - vgas(:)), rho_g, cs, mfp, s, rho_p, gas%gas_gamma)
-            if (rate <= 0.0_DP) cycle
-            ts = 1.0_DP / rate
-            omega = sqrt(GMcb / norm2(pl%rh(:, i))**3)
-            if (ts >= gas%drag_ts_split * dt_stat) then
-               pl%drag_regime(i) = LIPAD_DRAG_SPLIT
-            else if ((ts < gas%drag_ts_terminal * param%dt) .and. (omega * ts < STOKES_TERMINAL_MAX)) then
-               pl%drag_regime(i) = LIPAD_DRAG_TERMINAL
-            else
-               pl%drag_regime(i) = LIPAD_DRAG_SUBCYCLE
-            end if
-         end do
-         !$omp end parallel do
-      end select
+      gas = self%lipad_param
+      GMcb = self%cb%Gmass
+      dt_stat = gas%nstat_ratio * param%dt
+      !$omp parallel do default(shared) schedule(static) &
+      !$omp private(i, rho_g, cs, mfp, vgas, lgas, s, rho_p, lsize, rate, ts, omega)
+      do i = 1, npl
+         if (pl%status(i) == INACTIVE) cycle
+         if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
+         call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, lgas)
+         if (.not. lgas) cycle
+         call body_size(pl, i, s, rho_p, lsize)
+         if (.not. lsize) cycle
+         rate = lipad_kernel_gas_drag_rate(norm2(pl%vh(:, i) - vgas(:)), rho_g, cs, mfp, s, rho_p, gas%gas_gamma)
+         if (rate <= 0.0_DP) cycle
+         ts = 1.0_DP / rate
+         omega = sqrt(GMcb / norm2(pl%rh(:, i))**3)
+         if (ts >= gas%drag_ts_split * dt_stat) then
+            pl%drag_regime(i) = LIPAD_DRAG_SPLIT
+         else if ((ts < gas%drag_ts_terminal * param%dt) .and. (omega * ts < STOKES_TERMINAL_MAX)) then
+            pl%drag_regime(i) = LIPAD_DRAG_TERMINAL
+         else
+            pl%drag_regime(i) = LIPAD_DRAG_SUBCYCLE
+         end if
+      end do
+      !$omp end parallel do
 
       return
    end subroutine lipad_gas_set_drag_regimes_system
@@ -364,7 +363,7 @@ contains
       !! is called at each build of the disk field.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -375,27 +374,26 @@ contains
       real(DP) :: fac, GMcb, s, rho_p, vphi, vr
       logical :: lsize
       type(lipad_parameters) :: gas
+      class(lipad_pl), pointer :: pl
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         pl%tstop(1:npl) = LIPAD_TSTOP_NONE
-         if (.not. self%lipad_param%lshort_tstop) return
-         fac = self%lipad_param%gas_factor(t)
-         if (fac <= 0.0_DP) return
-         gas = self%lipad_param
-         GMcb = self%cb%Gmass
-         !$omp parallel do default(shared) schedule(static) private(i, s, rho_p, lsize, vphi, vr)
-         do i = 1, npl
-            if (pl%status(i) == INACTIVE) cycle
-            if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
-            call body_size(pl, i, s, rho_p, lsize)
-            if (.not. lsize) cycle
-            call lipad_gas_flow(gas, GMcb, fac, pl%rh(:, i), pl%vh(:, i), s, rho_p, pl%tstop(i), vphi, vr)
-         end do
-         !$omp end parallel do
-      end select
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      pl%tstop(1:npl) = LIPAD_TSTOP_NONE
+      if (.not. self%lipad_param%lshort_tstop) return
+      fac = self%lipad_param%gas_factor(t)
+      if (fac <= 0.0_DP) return
+      gas = self%lipad_param
+      GMcb = self%cb%Gmass
+      !$omp parallel do default(shared) schedule(static) private(i, s, rho_p, lsize, vphi, vr)
+      do i = 1, npl
+         if (pl%status(i) == INACTIVE) cycle
+         if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
+         call body_size(pl, i, s, rho_p, lsize)
+         if (.not. lsize) cycle
+         call lipad_gas_flow(gas, GMcb, fac, pl%rh(:, i), pl%vh(:, i), s, rho_p, pl%tstop(i), vphi, vr)
+      end do
+      !$omp end parallel do
 
       return
    end subroutine lipad_gas_stopping_times_system
@@ -421,7 +419,7 @@ contains
       !! takes up the momentum change of the bodies).
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -437,40 +435,39 @@ contains
       logical, dimension(:), allocatable :: lkicked
       logical :: lgas, lsize
       type(lipad_parameters) :: gas
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
       if (.not. self%lipad_param%lgas_drag) return
       fac = self%lipad_param%gas_factor(t)
       if (fac <= 0.0_DP) return
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         allocate(dv(NDIM, npl), lkicked(npl))
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      allocate(dv(NDIM, npl), lkicked(npl))
 
-         gas = self%lipad_param
-         GMcb = self%cb%Gmass
-         !$omp parallel do default(shared) schedule(static) &
-         !$omp private(i, rho_g, cs, mfp, vgas, lgas, s, rho_p, lsize, u, umag)
-         do i = 1, npl
-            dv(:, i) = 0.0_DP
-            lkicked(i) = .false.
-            if (pl%status(i) == INACTIVE) cycle
-            if (pl%drag_regime(i) /= LIPAD_DRAG_SPLIT) cycle
-            call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, lgas)
-            if (.not. lgas) cycle
-            call body_size(pl, i, s, rho_p, lsize)
-            if (.not. lsize) cycle
-            u(:) = pl%vh(:, i) - vgas(:)
-            umag = norm2(u)
-            dv(:, i) = (relax_factor(gas, rho_g, cs, mfp, s, rho_p, umag, dt) - 1.0_DP) * u(:)
-            lkicked(i) = any(abs(dv(:, i)) > 0.0_DP)
-         end do
-         !$omp end parallel do
+      gas = self%lipad_param
+      GMcb = self%cb%Gmass
+      !$omp parallel do default(shared) schedule(static) &
+      !$omp private(i, rho_g, cs, mfp, vgas, lgas, s, rho_p, lsize, u, umag)
+      do i = 1, npl
+         dv(:, i) = 0.0_DP
+         lkicked(i) = .false.
+         if (pl%status(i) == INACTIVE) cycle
+         if (pl%drag_regime(i) /= LIPAD_DRAG_SPLIT) cycle
+         call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, lgas)
+         if (.not. lgas) cycle
+         call body_size(pl, i, s, rho_p, lsize)
+         if (.not. lsize) cycle
+         u(:) = pl%vh(:, i) - vgas(:)
+         umag = norm2(u)
+         dv(:, i) = (relax_factor(gas, rho_g, cs, mfp, s, rho_p, umag, dt) - 1.0_DP) * u(:)
+         lkicked(i) = any(abs(dv(:, i)) > 0.0_DP)
+      end do
+      !$omp end parallel do
 
-         call self%apply_kicks(param, dv, lkicked, "gas_drag")
-      end select
+      call self%apply_kicks(param, dv, lkicked, "gas_drag")
 
       return
    end subroutine lipad_gas_drag_system
@@ -521,7 +518,7 @@ contains
       !! Adapted from LIPAD routines gaps_gen and gaps_test (swift_lipadBC.f).
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -530,33 +527,32 @@ contains
       real(DP) :: rcyl, dgap, drepul
       real(DP), dimension(:), allocatable :: rin, rout, rrepul
       logical :: lopen
+      class(lipad_pl), pointer :: pl
 
       associate(gaps => self%lipad_param%gaps)
          gaps%n = 0
          if (.not. self%lipad_param%lgaps) return
          if (self%lipad_param%gas_density0 <= 0.0_DP) return
 
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            npl = pl%nbody
-            allocate(rin(npl), rout(npl), rrepul(npl))
-            n = 0
-            do i = 1, npl
-               if (pl%status(i) == INACTIVE) cycle
-               if (pl%Gmass(i) < param%GMTINY) cycle
-               rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
-               call opens_gap(self%lipad_param, self%cb%Gmass, pl%Gmass(i), rcyl, lopen, dgap, drepul)
-               if (.not. lopen) cycle
-               n = n + 1
-               rin(n) = rcyl - dgap
-               rout(n) = rcyl + dgap
-               rrepul(n) = rcyl + drepul
-            end do
-            gaps%n = n
-            gaps%rin = rin(1:n)
-            gaps%rout = rout(1:n)
-            gaps%rrepul = rrepul(1:n)
-         end select
+         call lipad_parts(self, pl=pl)
+         npl = pl%nbody
+         allocate(rin(npl), rout(npl), rrepul(npl))
+         n = 0
+         do i = 1, npl
+            if (pl%status(i) == INACTIVE) cycle
+            if (pl%Gmass(i) < param%GMTINY) cycle
+            rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
+            call opens_gap(self%lipad_param, self%cb%Gmass, pl%Gmass(i), rcyl, lopen, dgap, drepul)
+            if (.not. lopen) cycle
+            n = n + 1
+            rin(n) = rcyl - dgap
+            rout(n) = rcyl + dgap
+            rrepul(n) = rcyl + drepul
+         end do
+         gaps%n = n
+         gaps%rin = rin(1:n)
+         gaps%rout = rout(1:n)
+         gaps%rrepul = rrepul(1:n)
       end associate
 
       return
@@ -608,7 +604,7 @@ contains
       !!       II. ApJ 602, 388-395.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -626,6 +622,7 @@ contains
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked, lbig
       type(lipad_parameters) :: gas
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
       if (.not. self%lipad_param%ltype1) return
@@ -633,99 +630,97 @@ contains
       fac = self%lipad_param%gas_factor(t)
       if (fac <= 0.0_DP) return
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         allocate(dv(NDIM, npl), lkicked(npl), lbig(npl))
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      allocate(dv(NDIM, npl), lkicked(npl), lbig(npl))
 
-         gas = self%lipad_param
-         GMcb = self%cb%Gmass
-         spow = gas%gas_density_index - gas%gas_flare
-         lbig(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%Gmass(1:npl) >= param%GMTINY)
-         !$omp parallel do default(shared) schedule(static) &
-         !$omp private(i, j, k, Gm, rcyl, sgn, ca, a, e, q, zs, h, sigma, mu, mud, omega, ta, te, ti, erat, rlim, acc) &
-         !$omp private(dgap, drepul, lingap)
-         do i = 1, npl
-            dv(:, i) = 0.0_DP
-            lkicked(i) = .false.
-            if (pl%status(i) == INACTIVE) cycle
+      gas = self%lipad_param
+      GMcb = self%cb%Gmass
+      spow = gas%gas_density_index - gas%gas_flare
+      lbig(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%Gmass(1:npl) >= param%GMTINY)
+      !$omp parallel do default(shared) schedule(static) &
+      !$omp private(i, j, k, Gm, rcyl, sgn, ca, a, e, q, zs, h, sigma, mu, mud, omega, ta, te, ti, erat, rlim, acc) &
+      !$omp private(dgap, drepul, lingap)
+      do i = 1, npl
+         dv(:, i) = 0.0_DP
+         lkicked(i) = .false.
+         if (pl%status(i) == INACTIVE) cycle
 
-            ! What feels the disk: one planetesimal of a tracer, or the body itself
-            if (lbig(i)) then
-               Gm = pl%Gmass(i)
-            else
-               Gm = param%GU * (pl%mass_ps(i) - pl%mass_ps_comp(i))
-            end if
-            if ((Gm <= gas%type1_gmmin) .or. (Gm > gas%type1_gmmax)) cycle
+         ! What feels the disk: one planetesimal of a tracer, or the body itself
+         if (lbig(i)) then
+            Gm = pl%Gmass(i)
+         else
+            Gm = param%GU * (pl%mass_ps(i) - pl%mass_ps_comp(i))
+         end if
+         if ((Gm <= gas%type1_gmmin) .or. (Gm > gas%type1_gmmax)) cycle
 
-            if (gas%type1_rhill_off > 0.0_DP) then
-               do j = 1, npl
-                  if ((j == i) .or. (.not. lbig(j))) cycle
-                  rlim = pl%rhill(j)
-                  if (lbig(i)) rlim = rlim + pl%rhill(i)
-                  if (sum((pl%rh(:, i) - pl%rh(:, j))**2) < (gas%type1_rhill_off * rlim)**2) exit
-               end do
-               if (j <= npl) cycle
-            end if
+         if (gas%type1_rhill_off > 0.0_DP) then
+            do j = 1, npl
+               if ((j == i) .or. (.not. lbig(j))) cycle
+               rlim = pl%rhill(j)
+               if (lbig(i)) rlim = rlim + pl%rhill(i)
+               if (sum((pl%rh(:, i) - pl%rh(:, j))**2) < (gas%type1_rhill_off * rlim)**2) exit
+            end do
+            if (j <= npl) cycle
+         end if
 
-            rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
-            if ((rcyl < gas%gas_rin - gas%type1_edge_width) .or. (rcyl > gas%gas_rout)) cycle
-            ! In a gap, or opening one (LIPAD's gaps_test)
-            lingap = .false.
-            if (gas%lgaps) then
-               if (lbig(i)) call opens_gap(gas, GMcb, Gm, rcyl, lingap, dgap, drepul)
-               do k = 1, gas%gaps%n
-                  if ((rcyl > gas%gaps%rin(k)) .and. (rcyl < gas%gaps%rout(k))) lingap = .true.
-               end do
-               if (lingap .and. (.not. gas%lgaps_edamp)) cycle
-            end if
-            if (rcyl < gas%gas_rin) then
-               sgn = 1.0_DP
-               ca = gas%type1_ca_edge
-            else
-               sgn = -1.0_DP
-               ca = gas%type1_ca
-            end if
-            if (lingap) ca = 0.0_DP   ! Damping only (LIPAD sets catIl = TINY)
+         rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
+         if ((rcyl < gas%gas_rin - gas%type1_edge_width) .or. (rcyl > gas%gas_rout)) cycle
+         ! In a gap, or opening one (LIPAD's gaps_test)
+         lingap = .false.
+         if (gas%lgaps) then
+            if (lbig(i)) call opens_gap(gas, GMcb, Gm, rcyl, lingap, dgap, drepul)
+            do k = 1, gas%gaps%n
+               if ((rcyl > gas%gaps%rin(k)) .and. (rcyl < gas%gaps%rout(k))) lingap = .true.
+            end do
+            if (lingap .and. (.not. gas%lgaps_edamp)) cycle
+         end if
+         if (rcyl < gas%gas_rin) then
+            sgn = 1.0_DP
+            ca = gas%type1_ca_edge
+         else
+            sgn = -1.0_DP
+            ca = gas%type1_ca
+         end if
+         if (lingap) ca = 0.0_DP   ! Damping only (LIPAD sets catIl = TINY)
 
-            call swiftest_orbel_xv2aeq(GMcb + Gm, pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), &
-                                       pl%vh(3, i), a, e, q)
-            if (a <= 0.0_DP) cycle
-            zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, a, gas%gas_r_ref, gas%gas_flare)
-            h = zs / (sqrt(2.0_DP) * a)
-            sigma = sqrt(PI) * zs * fac &
-                  * lipad_kernel_gas_density(gas%gas_density0, a, 0.0_DP, gas%gas_r_ref, gas%gas_density_index, zs)
-            mu = Gm / GMcb
-            mud = sigma * a**2 / self%cb%mass
-            omega = sqrt((GMcb + Gm) / a**3)
-            if (ca > 0.0_DP) then
-               ta = h**2 / (ca * (2.7_DP + 1.1_DP * spow) * mu * mud * omega)
-            else
-               ta = huge(1.0_DP)
-            end if
-            if (gas%type1_ce > 0.0_DP) then
-               te = h**4 / (0.78_DP * gas%type1_ce * mu * mud * omega)
-            else
-               te = huge(1.0_DP)
-            end if
-            if (sgn < 0.0_DP) then
-               erat = e / h
-               ta = ta * (1.0_DP + (erat / 1.3_DP)**5) / (1.0_DP - (erat / 1.1_DP)**4)
-               te = te * (1.0_DP + 0.25_DP * erat**3)
-            end if
-            ti = 1.4_DP * te
+         call swiftest_orbel_xv2aeq(GMcb + Gm, pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), &
+                                    pl%vh(3, i), a, e, q)
+         if (a <= 0.0_DP) cycle
+         zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, a, gas%gas_r_ref, gas%gas_flare)
+         h = zs / (sqrt(2.0_DP) * a)
+         sigma = sqrt(PI) * zs * fac &
+               * lipad_kernel_gas_density(gas%gas_density0, a, 0.0_DP, gas%gas_r_ref, gas%gas_density_index, zs)
+         mu = Gm / GMcb
+         mud = sigma * a**2 / self%cb%mass
+         omega = sqrt((GMcb + Gm) / a**3)
+         if (ca > 0.0_DP) then
+            ta = h**2 / (ca * (2.7_DP + 1.1_DP * spow) * mu * mud * omega)
+         else
+            ta = huge(1.0_DP)
+         end if
+         if (gas%type1_ce > 0.0_DP) then
+            te = h**4 / (0.78_DP * gas%type1_ce * mu * mud * omega)
+         else
+            te = huge(1.0_DP)
+         end if
+         if (sgn < 0.0_DP) then
+            erat = e / h
+            ta = ta * (1.0_DP + (erat / 1.3_DP)**5) / (1.0_DP - (erat / 1.1_DP)**4)
+            te = te * (1.0_DP + 0.25_DP * erat**3)
+         end if
+         ti = 1.4_DP * te
 
-            acc(:) = sgn * pl%vh(:, i) / (2 * ta) &
-                   - 2 * dot_product(pl%vh(:, i), pl%rh(:, i)) * pl%rh(:, i) / (dot_product(pl%rh(:, i), pl%rh(:, i)) * te)
-            acc(3) = acc(3) - 2 * pl%vh(3, i) / ti
-            dv(:, i) = acc(:) * dt
-            lkicked(i) = any(abs(dv(:, i)) > 0.0_DP)
-         end do
-         !$omp end parallel do
+         acc(:) = sgn * pl%vh(:, i) / (2 * ta) &
+                - 2 * dot_product(pl%vh(:, i), pl%rh(:, i)) * pl%rh(:, i) / (dot_product(pl%rh(:, i), pl%rh(:, i)) * te)
+         acc(3) = acc(3) - 2 * pl%vh(3, i) / ti
+         dv(:, i) = acc(:) * dt
+         lkicked(i) = any(abs(dv(:, i)) > 0.0_DP)
+      end do
+      !$omp end parallel do
 
-         call self%apply_kicks(param, dv, lkicked, "type1")
-      end select
+      call self%apply_kicks(param, dv, lkicked, "type1")
 
       return
    end subroutine lipad_gas_type1_system
@@ -1134,7 +1129,7 @@ contains
       ! Arguments
       class(lipad_pl),              intent(inout) :: self
          !! LIPAD massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
@@ -1153,12 +1148,13 @@ contains
       logical :: lturb
       logical,      dimension(:),   allocatable :: lcoupled
       type(lipad_parameters) :: gas
+      class(lipad_nbody_system), pointer :: sys
 
       if (self%nbody == 0) return
       npl = self%nbody
 
-      select type(nbody_system)
-      class is (lipad_nbody_system)
+      call lipad_parts(nbody_system, sys=sys)
+      associate(nbody_system => sys)
          self%lmask(1:npl) = (self%status(1:npl) /= INACTIVE) .and. (self%levelg(1:npl) == nbody_system%irec)
          fac = 0.0_DP
          if (nbody_system%lipad_param%lgas_drag) fac = nbody_system%lipad_param%gas_factor(nbody_system%t)
@@ -1248,7 +1244,7 @@ contains
          end if
 
          self%lmask(1:npl) = self%status(1:npl) /= INACTIVE
-      end select
+      end associate
 
       return
 
@@ -1283,7 +1279,7 @@ contains
       !! half of the statistical step.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -1294,28 +1290,27 @@ contains
       real(DP) :: rcyl, period, dlz, dvphi
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked
+      class(lipad_pl), pointer :: pl
 
       if (lipad_nlz_state == 0) return
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         if (pl%nbody == 0) return
-         if (.not. any(pl%lz_pending(1:pl%nbody) /= 0.0_DP)) return
-         allocate(dv(NDIM, pl%nbody), source=0.0_DP)
-         allocate(lkicked(pl%nbody), source=.false.)
-         do i = 1, pl%nbody
-            if ((pl%lz_pending(i) == 0.0_DP) .or. (pl%Gmass(i) < param%GMTINY) .or. (pl%mass(i) <= 0.0_DP)) cycle
-            rcyl = norm2(pl%rh(1:2, i))
-            if (rcyl <= 0.0_DP) cycle
-            period = TWOPI * sqrt(rcyl**3 / self%cb%Gmass)
-            dlz = LIPAD_LZ_RELEASE_RATE * pl%lz_pending(i) * dt / period
-            dvphi = dlz / (rcyl * pl%mass(i))
-            dv(1, i) = -dvphi * pl%rh(2, i) / rcyl
-            dv(2, i) = dvphi * pl%rh(1, i) / rcyl
-            pl%lz_pending(i) = pl%lz_pending(i) - dlz
-            lkicked(i) = .true.
-         end do
-         if (any(lkicked(:))) call self%apply_kicks(param, dv, lkicked, "pebble_angmom")
-      end select
+      call lipad_parts(self, pl=pl)
+      if (pl%nbody == 0) return
+      if (.not. any(pl%lz_pending(1:pl%nbody) /= 0.0_DP)) return
+      allocate(dv(NDIM, pl%nbody), source=0.0_DP)
+      allocate(lkicked(pl%nbody), source=.false.)
+      do i = 1, pl%nbody
+         if ((pl%lz_pending(i) == 0.0_DP) .or. (pl%Gmass(i) < param%GMTINY) .or. (pl%mass(i) <= 0.0_DP)) cycle
+         rcyl = norm2(pl%rh(1:2, i))
+         if (rcyl <= 0.0_DP) cycle
+         period = TWOPI * sqrt(rcyl**3 / self%cb%Gmass)
+         dlz = LIPAD_LZ_RELEASE_RATE * pl%lz_pending(i) * dt / period
+         dvphi = dlz / (rcyl * pl%mass(i))
+         dv(1, i) = -dvphi * pl%rh(2, i) / rcyl
+         dv(2, i) = dvphi * pl%rh(1, i) / rcyl
+         pl%lz_pending(i) = pl%lz_pending(i) - dlz
+         lkicked(i) = .true.
+      end do
+      if (any(lkicked(:))) call self%apply_kicks(param, dv, lkicked, "pebble_angmom")
 
       return
    end subroutine lipad_gas_pebble_lz_kick_system
@@ -1345,7 +1340,7 @@ contains
       !! plus the dust is conserved.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -1361,67 +1356,66 @@ contains
       integer(I4B), dimension(:), allocatable :: iann
       logical :: lvalid
       type(lipad_parameters) :: gas
+      class(lipad_pl), pointer :: pl
 
       if (.not. self%lipad_param%ldust_accretion) return
       if (.not. allocated(self%dust_reservoir)) return
       fac = self%lipad_param%gas_factor(t)
       if (fac <= 0.0_DP) return
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         nr = self%disk%nbin_r
-         gas = self%lipad_param
-         GMcb = self%cb%Gmass
-         allocate(dm(npl), iann(npl), total(nr), frac(nr))
-         dm(:) = 0.0_DP
-         iann(:) = 0
-         !$omp parallel do default(shared) schedule(static) &
-         !$omp private(i, rcyl, ir, zs, zd, rho_g, cs, mfp, vgas, lvalid, area, rho_d, s, m_ps)
-         do i = 1, npl
-            if (pl%status(i) == INACTIVE) cycle
-            if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
-            s = pl%radius_ps(i)
-            if ((s <= 0.0_DP) .or. (s >= gas%radius_collide_min)) cycle
-            rcyl = hypot(pl%rh(1, i), pl%rh(2, i))
-            ir = self%disk%bin_r(rcyl)
-            if (ir == 0) cycle
-            if (self%dust_reservoir(ir) <= 0.0_DP) cycle
-            call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, lvalid)
-            if (.not. lvalid) cycle
-            zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, rcyl, gas%gas_r_ref, gas%gas_flare)
-            zd = gas%dust_scale_ratio * zs
-            area = PI * (self%disk%r_edge(ir)**2 - self%disk%r_edge(ir - 1)**2)
-            rho_d = self%dust_reservoir(ir) / area / (sqrt(PI) * zd) * exp(-(pl%rh(3, i) / zd)**2)
-            m_ps = pl%mass_ps(i) - pl%mass_ps_comp(i)
-            ! Mass swept up by all the planetesimals the tracer stands for, including those its growth by dust has added
-            dm(i) = (pl%mass(i) * pl%dust_growth(i) / m_ps) * rho_d * PI * s**2 * norm2(pl%vh(:, i) - vgas(:)) * dt
-            iann(i) = ir
-         end do
-         !$omp end parallel do
-         if (.not. any(dm(:) > 0.0_DP)) return
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      nr = self%disk%nbin_r
+      gas = self%lipad_param
+      GMcb = self%cb%Gmass
+      allocate(dm(npl), iann(npl), total(nr), frac(nr))
+      dm(:) = 0.0_DP
+      iann(:) = 0
+      !$omp parallel do default(shared) schedule(static) &
+      !$omp private(i, rcyl, ir, zs, zd, rho_g, cs, mfp, vgas, lvalid, area, rho_d, s, m_ps)
+      do i = 1, npl
+         if (pl%status(i) == INACTIVE) cycle
+         if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
+         s = pl%radius_ps(i)
+         if ((s <= 0.0_DP) .or. (s >= gas%radius_collide_min)) cycle
+         rcyl = hypot(pl%rh(1, i), pl%rh(2, i))
+         ir = self%disk%bin_r(rcyl)
+         if (ir == 0) cycle
+         if (self%dust_reservoir(ir) <= 0.0_DP) cycle
+         call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, lvalid)
+         if (.not. lvalid) cycle
+         zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, rcyl, gas%gas_r_ref, gas%gas_flare)
+         zd = gas%dust_scale_ratio * zs
+         area = PI * (self%disk%r_edge(ir)**2 - self%disk%r_edge(ir - 1)**2)
+         rho_d = self%dust_reservoir(ir) / area / (sqrt(PI) * zd) * exp(-(pl%rh(3, i) / zd)**2)
+         m_ps = pl%mass_ps(i) - pl%mass_ps_comp(i)
+         ! Mass swept up by all the planetesimals the tracer stands for, including those its growth by dust has added
+         dm(i) = (pl%mass(i) * pl%dust_growth(i) / m_ps) * rho_d * PI * s**2 * norm2(pl%vh(:, i) - vgas(:)) * dt
+         iann(i) = ir
+      end do
+      !$omp end parallel do
+      if (.not. any(dm(:) > 0.0_DP)) return
 
-         ! Shares of the reservoir, summed in body order so that they do not depend on the number of threads
-         total(:) = 0.0_DP
-         do i = 1, npl
-            if (iann(i) > 0) total(iann(i)) = total(iann(i)) + dm(i)
-         end do
-         frac(:) = 1.0_DP
-         where (total(:) > self%dust_reservoir(:)) frac(:) = self%dust_reservoir(:) / total(:)
-         do i = 1, npl
-            if (iann(i) == 0) cycle
-            ir = iann(i)
-            m_ps = pl%mass_ps(i) - pl%mass_ps_comp(i)
-            ! Growth of each planetesimal. It is added plainly, leaving the compensation of the collisions as it is: a
-            ! restart keeps only the compensated sum, so a compensated add here would depart from it in the last bits
-            pl%mass_ps(i) = pl%mass_ps(i) + frac(ir) * dm(i) * m_ps / (pl%mass(i) * pl%dust_growth(i))
-            pl%dust_growth(i) = pl%dust_growth(i) * (pl%mass_ps(i) - pl%mass_ps_comp(i)) / m_ps
-            pl%radius_ps(i) = (3 * (pl%mass_ps(i) - pl%mass_ps_comp(i)) / (4 * PI * pl%density(i)))**THIRD
-         end do
-         where (total(:) > 0.0_DP) self%dust_reservoir(:) = max(self%dust_reservoir(:) - frac(:) * total(:), 0.0_DP)
-         call self%store_dust(param)
-         self%lfield_current = .false.
-      end select
+      ! Shares of the reservoir, summed in body order so that they do not depend on the number of threads
+      total(:) = 0.0_DP
+      do i = 1, npl
+         if (iann(i) > 0) total(iann(i)) = total(iann(i)) + dm(i)
+      end do
+      frac(:) = 1.0_DP
+      where (total(:) > self%dust_reservoir(:)) frac(:) = self%dust_reservoir(:) / total(:)
+      do i = 1, npl
+         if (iann(i) == 0) cycle
+         ir = iann(i)
+         m_ps = pl%mass_ps(i) - pl%mass_ps_comp(i)
+         ! Growth of each planetesimal. It is added plainly, leaving the compensation of the collisions as it is: a
+         ! restart keeps only the compensated sum, so a compensated add here would depart from it in the last bits
+         pl%mass_ps(i) = pl%mass_ps(i) + frac(ir) * dm(i) * m_ps / (pl%mass(i) * pl%dust_growth(i))
+         pl%dust_growth(i) = pl%dust_growth(i) * (pl%mass_ps(i) - pl%mass_ps_comp(i)) / m_ps
+         pl%radius_ps(i) = (3 * (pl%mass_ps(i) - pl%mass_ps_comp(i)) / (4 * PI * pl%density(i)))**THIRD
+      end do
+      where (total(:) > 0.0_DP) self%dust_reservoir(:) = max(self%dust_reservoir(:) - frac(:) * total(:), 0.0_DP)
+      call self%store_dust(param)
+      self%lfield_current = .false.
 
       return
    end subroutine lipad_gas_dust_sweep_system
@@ -1453,7 +1447,7 @@ contains
       !! reproduces LIPAD.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -1516,7 +1510,7 @@ contains
       !! same rms size per half step diffuses their velocities in the same way.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -1532,35 +1526,34 @@ contains
       real(DP) :: fac, GMcb, sq
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
       if (.not. self%lipad_param%lturbulence) return
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         if (.not. allocated(pl%tstop)) return
-         fac = self%lipad_param%gas_factor(t)
-         if (fac <= 0.0_DP) return
-         GMcb = self%cb%Gmass
-         key = self%lipad_param%rng_key
-         step_word = self%rng_counter(param, t)
-         allocate(dv(NDIM, npl), source=0.0_DP)
-         allocate(lkicked(npl), source=.false.)
-         do i = 1, npl
-            if (pl%status(i) == INACTIVE) cycle
-            if (pl%lipad_class(i) /= LIPAD_CLASS_TRACER) cycle
-            if (pl%drag_regime(i) /= LIPAD_DRAG_SPLIT) cycle
-            if ((pl%tstop(i) <= 0.0_DP) .or. (pl%tstop(i) >= LIPAD_TSTOP_NONE)) cycle
-            sq = turb_sqrt_diff(self%lipad_param, self%disk, self%turb_sqrt_diff, GMcb, fac, pl%rh(:, i))
-            if (sq <= 0.0_DP) cycle
-            dv(:, i) = sq * sqrt(dt) / pl%tstop(i) &
-                       * turb_direction(key, [iand(int(pl%id(i), kind=I8B), MASK32), step_word, &
-                                              int(STREAM_TURB_STAT, I8B) * 65536_I8B, 0_I8B])
-            lkicked(i) = .true.
-         end do
-         if (any(lkicked)) call self%apply_kicks(param, dv, lkicked, "turbulence")
-      end select
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      if (.not. allocated(pl%tstop)) return
+      fac = self%lipad_param%gas_factor(t)
+      if (fac <= 0.0_DP) return
+      GMcb = self%cb%Gmass
+      key = self%lipad_param%rng_key
+      step_word = self%rng_counter(param, t)
+      allocate(dv(NDIM, npl), source=0.0_DP)
+      allocate(lkicked(npl), source=.false.)
+      do i = 1, npl
+         if (pl%status(i) == INACTIVE) cycle
+         if (pl%lipad_class(i) /= LIPAD_CLASS_TRACER) cycle
+         if (pl%drag_regime(i) /= LIPAD_DRAG_SPLIT) cycle
+         if ((pl%tstop(i) <= 0.0_DP) .or. (pl%tstop(i) >= LIPAD_TSTOP_NONE)) cycle
+         sq = turb_sqrt_diff(self%lipad_param, self%disk, self%turb_sqrt_diff, GMcb, fac, pl%rh(:, i))
+         if (sq <= 0.0_DP) cycle
+         dv(:, i) = sq * sqrt(dt) / pl%tstop(i) &
+                    * turb_direction(key, [iand(int(pl%id(i), kind=I8B), MASK32), step_word, &
+                                           int(STREAM_TURB_STAT, I8B) * 65536_I8B, 0_I8B])
+         lkicked(i) = .true.
+      end do
+      if (any(lkicked)) call self%apply_kicks(param, dv, lkicked, "turbulence")
 
       return
    end subroutine lipad_gas_turbulence_kick_system

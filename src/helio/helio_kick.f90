@@ -22,7 +22,7 @@ contains
       ! Arguments
       class(helio_pl),              intent(inout) :: self   
          !! Helio massive body particle data structure
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -79,6 +79,7 @@ contains
                call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_user_force)
             end if
          end if
+         if (param%lext_pert) call swiftest_ext_pert_accel_pl(nbody_system, param, t, lbary=.true.)
       end associate
 
       return
@@ -96,7 +97,7 @@ contains
       ! Arguments
       class(helio_tp),              intent(inout) :: self   
          !! Helio test particle data structure
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -119,6 +120,7 @@ contains
          if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system, lreflex=.false.)
          if (param%lgr) call tp%accel_gr(param)
          if (param%lextra_force) call tp%accel_user(nbody_system, param, t, lbeg)
+         if (param%lext_pert) call swiftest_ext_pert_accel_tp(nbody_system, param, t, lbeg, lbary=.true.)
       end associate
 
       return
@@ -136,7 +138,7 @@ contains
       ! Arguments
       class(helio_pl),              intent(inout) :: self   
          !! Swiftest generic body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -197,7 +199,7 @@ contains
       ! Arguments
       class(helio_tp),              intent(inout) :: self 
          !! Swiftest generic body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param 
          !! Current run configuration parameters 
@@ -244,7 +246,7 @@ contains
       ! Arguments
       class(helio_pl),           intent(inout) :: self
          !! helio massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters

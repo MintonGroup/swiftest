@@ -17,7 +17,7 @@ contains
       ! Arguments
       class(swiftest_body),         intent(inout) :: self   
          !! Swiftest particle data structure
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody_system_object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters user parameters

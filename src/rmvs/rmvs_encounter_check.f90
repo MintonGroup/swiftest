@@ -24,7 +24,7 @@ contains
          !! RMVS test particle object  
       class(swiftest_parameters), intent(inout) :: param  
          !! Current swiftest run configuration parameters
-      class(rmvs_nbody_system),   intent(inout) :: nbody_system 
+      class(rmvs_nbody_system),   target, intent(inout) :: nbody_system 
          !! RMVS nbody system object
       real(DP),                   intent(in)    :: dt     
          !! step size
@@ -37,6 +37,7 @@ contains
       logical, dimension(:),      allocatable :: lvdotr
       integer(I4B), dimension(:), allocatable :: index1, index2, sub
       real(DP),     dimension(:,:), allocatable :: rsub, vsub
+      class(rmvs_pl),               pointer     :: pl
 
       ! The minimization and linear solvers can sometimes lead to floating point exceptions. Rather than halting the code entirely 
       ! if this occurs, we can simply fail the attempt and try again. So we need to turn off any floating point exception halting 
@@ -45,39 +46,37 @@ contains
       lencounter = .false.
       if (self%nbody == 0) return
 
-      select type(pl => nbody_system%pl)
-      class is (rmvs_pl)
-         associate(tp => self, ntp => self%nbody, npl => pl%nbody, cb => nbody_system%cb)
-            tp%plencP(1:ntp) = 0
-            pl%nenc(1:npl) = 0
-            nsub = count(tp%lmask(1:ntp))
-            if (nsub == ntp) then
-               call encounter_check_all_pltp(param, npl, ntp, pl%rbeg, pl%vbeg, tp%rh, tp%vh, pl%renc, dt, &
-                                             nenc, index1, index2, lvdotr)
-            else
-               ! Only the active test particles are checked. Within an RMVS outer step these are the few that are
-               ! having an encounter (the rest are masked out until they take the whole step at once), as in Swifter's
-               ! rmvs_step_out2. The subset keeps the original order, so the encounter list is unchanged.
-               if (nsub == 0) return
-               allocate(sub(nsub), rsub(NDIM, nsub), vsub(NDIM, nsub))
-               sub(:) = pack([(j, j = 1, ntp)], tp%lmask(1:ntp))
-               rsub(:, :) = tp%rh(:, sub(:))
-               vsub(:, :) = tp%vh(:, sub(:))
-               call encounter_check_all_pltp(param, npl, nsub, pl%rbeg, pl%vbeg, rsub, vsub, pl%renc, dt, &
-                                             nenc, index1, index2, lvdotr, lbrute=.true.)
-               if (nenc > 0_I8B) index2(1_I8B:nenc) = sub(index2(1_I8B:nenc))
-            end if
+      call rmvs_parts(nbody_system, pl=pl)
+      associate(tp => self, ntp => self%nbody, npl => pl%nbody, cb => nbody_system%cb)
+         tp%plencP(1:ntp) = 0
+         pl%nenc(1:npl) = 0
+         nsub = count(tp%lmask(1:ntp))
+         if (nsub == ntp) then
+            call encounter_check_all_pltp(param, npl, ntp, pl%rbeg, pl%vbeg, tp%rh, tp%vh, pl%renc, dt, &
+                                          nenc, index1, index2, lvdotr)
+         else
+            ! Only the active test particles are checked. Within an RMVS outer step these are the few that are
+            ! having an encounter (the rest are masked out until they take the whole step at once), as in Swifter's
+            ! rmvs_step_out2. The subset keeps the original order, so the encounter list is unchanged.
+            if (nsub == 0) return
+            allocate(sub(nsub), rsub(NDIM, nsub), vsub(NDIM, nsub))
+            sub(:) = pack([(j, j = 1, ntp)], tp%lmask(1:ntp))
+            rsub(:, :) = tp%rh(:, sub(:))
+            vsub(:, :) = tp%vh(:, sub(:))
+            call encounter_check_all_pltp(param, npl, nsub, pl%rbeg, pl%vbeg, rsub, vsub, pl%renc, dt, &
+                                          nenc, index1, index2, lvdotr, lbrute=.true.)
+            if (nenc > 0_I8B) index2(1_I8B:nenc) = sub(index2(1_I8B:nenc))
+         end if
 
-            lencounter = (nenc > 0_I8B)
-            if (lencounter) then
-               tp%plencP(index2(1_I8B:nenc)) = index1(1_I8B:nenc)
-               do j = 1, ntp
-                  i = tp%plencP(j)
-                  if (i > 0) pl%nenc(i) = pl%nenc(i) + 1
-               end do
-            end if
-         end associate
-      end select
+         lencounter = (nenc > 0_I8B)
+         if (lencounter) then
+            tp%plencP(index2(1_I8B:nenc)) = index1(1_I8B:nenc)
+            do j = 1, ntp
+               i = tp%plencP(j)
+               if (i > 0) pl%nenc(i) = pl%nenc(i) + 1
+            end do
+         end if
+      end associate
 
       return
    end function rmvs_encounter_check_tp

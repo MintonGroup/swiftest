@@ -19,49 +19,49 @@ contains
       ! Arguments
       class(collision_basic),   intent(in)    :: self      
          !! Collision system system object
-      class(base_nbody_system), intent(inout) :: nbody_system    
+      class(base_nbody_system), target, intent(inout) :: nbody_system    
          !! Swiftest nbody system object
       class(base_parameters),   intent(in)    :: param    
           !! Current Swiftest run configuration parameters
       ! Internals
       integer(I4B) :: i, npl_before, npl_after, nfrag
       logical, dimension(:), allocatable :: lexclude
+      class(swiftest_cb), pointer :: cb
+      class(swiftest_pl), pointer :: pl
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
-         associate(fragments => self%fragments, impactors => self%impactors, pl => nbody_system%pl, cb => nbody_system%cb)
-            npl_after = pl%nbody
-            npl_before = npl_after - nfrag
-            nfrag = self%fragments%nbody
-            allocate(lexclude(npl_after))
+      call swiftest_parts(nbody_system, cb=cb, pl=pl)
+      associate(fragments => self%fragments, impactors => self%impactors)
+         npl_after = pl%nbody
+         nfrag = self%fragments%nbody
+         npl_before = npl_after - nfrag
+         allocate(lexclude(npl_after))
 
-            pl%status(npl_before+1:npl_after) = ACTIVE
-            pl%mass(npl_before+1:npl_after) = fragments%mass(1:nfrag)
-            pl%Gmass(npl_before+1:npl_after) = fragments%mass(1:nfrag) * param%GU
-            pl%radius(npl_before+1:npl_after) = fragments%radius(1:nfrag)
+         pl%status(npl_before+1:npl_after) = ACTIVE
+         pl%mass(npl_before+1:npl_after) = fragments%mass(1:nfrag)
+         pl%Gmass(npl_before+1:npl_after) = fragments%mass(1:nfrag) * param%GU
+         pl%radius(npl_before+1:npl_after) = fragments%radius(1:nfrag)
 #ifdef DOCONLOC
-            do concurrent (i = 1:nfrag) shared(cb,pl,fragments)
+         do concurrent (i = 1:nfrag) shared(cb,pl,fragments)
 #else
-            do concurrent (i = 1:nfrag)
+         do concurrent (i = 1:nfrag)
 #endif
-               pl%rb(:,npl_before+i) =  fragments%rb(:,i) 
-               pl%vb(:,npl_before+i) =  fragments%vb(:,i) 
-               pl%rh(:,npl_before+i) =  fragments%rb(:,i) - cb%rb(:)
-               pl%vh(:,npl_before+i) =  fragments%vb(:,i) - cb%vb(:)
-            end do
-            pl%Ip(:,npl_before+1:npl_after) = fragments%Ip(:,1:nfrag)
-            pl%rot(:,npl_before+1:npl_after) = fragments%rot(:,1:nfrag)
-            ! This will remove the impactors from the system since we've replaced them with fragments
-            lexclude(1:npl_after) = .false.
-            lexclude(impactors%id(1:impactors%ncoll)) = .true.
-            where(lexclude(1:npl_after)) 
-               pl%status(1:npl_after) = INACTIVE
-            elsewhere
-               pl%status(1:npl_after) = ACTIVE
-            endwhere
+            pl%rb(:,npl_before+i) =  fragments%rb(:,i) 
+            pl%vb(:,npl_before+i) =  fragments%vb(:,i) 
+            pl%rh(:,npl_before+i) =  fragments%rb(:,i) - cb%rb(:)
+            pl%vh(:,npl_before+i) =  fragments%vb(:,i) - cb%vb(:)
+         end do
+         pl%Ip(:,npl_before+1:npl_after) = fragments%Ip(:,1:nfrag)
+         pl%rot(:,npl_before+1:npl_after) = fragments%rot(:,1:nfrag)
+         ! This will remove the impactors from the system since we've replaced them with fragments
+         lexclude(1:npl_after) = .false.
+         lexclude(impactors%id(1:impactors%ncoll)) = .true.
+         where(lexclude(1:npl_after)) 
+            pl%status(1:npl_after) = INACTIVE
+         elsewhere
+            pl%status(1:npl_after) = ACTIVE
+         endwhere
 
-         end associate
-      end select
+      end associate
 
       return
    end subroutine collision_util_add_fragments_to_collider
@@ -130,7 +130,7 @@ contains
       ! Arguments
       class(collision_basic),   intent(inout) :: self         
          !! Collision system object
-      class(base_nbody_system), intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),   intent(inout) :: param        
          !! Current Swiftest run configuration parameters
@@ -139,6 +139,7 @@ contains
       ! Internals
       integer(I4B) :: i, phase_val, nfrag
       real(DP) :: Gscale
+      class(swiftest_pl), pointer :: pl
 
       select case(phase)
       case("before")
@@ -150,11 +151,10 @@ contains
          return
       end select
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
+      call swiftest_parts(nbody_system, pl=pl)
       select type(param)
       class is (swiftest_parameters)
-         associate(fragments => self%fragments, impactors => self%impactors, pl => nbody_system%pl, cb => nbody_system%cb)
+         associate(fragments => self%fragments, impactors => self%impactors)
             nfrag = self%fragments%nbody
             ! The GMtiny and GMfull thresholds are in the units of the run. Convert them to the units of the collision system, 
             ! which are natural units while Fraggle works, so that the same pairs are counted as in the system energy.
@@ -225,7 +225,6 @@ contains
             end if
 
          end associate
-      end select
       end select
 
       return
@@ -682,7 +681,7 @@ contains
       ! Arguments
       class(collision_basic),   intent(inout) :: self         
          !! Collision system object
-      class(base_nbody_system), intent(in)    :: nbody_system 
+      class(base_nbody_system), target, intent(in)    :: nbody_system 
          !! Current nbody system. Used as a mold for the before/after snapshots
       class(base_parameters),   intent(inout) :: param        
          !! Current Swiftest run configuration parameters
@@ -778,7 +777,7 @@ contains
          !! Collision storage object
       class(base_parameters),   intent(inout)          :: param  
          !! Current run configuration parameters
-      class(base_nbody_system), intent(inout)          :: nbody_system 
+      class(base_nbody_system), target, intent(inout)          :: nbody_system 
          !! Swiftest nbody system object to store
       real(DP),                 intent(in),   optional :: t      
          !! Time of snapshot if different from nbody_system time
@@ -791,9 +790,7 @@ contains
       integer(I4B) :: i,phase_val
       real(DP) :: snapshot_time
       character(len=STRMAX) :: message, idstr
-#ifdef COARRAY
-      integer(I4B), save :: maxid_collision[*] = 0
-#endif
+      class(swiftest_nbody_system), pointer :: sys
 
       if (present(arg)) then
          stage = arg
@@ -801,35 +798,28 @@ contains
          stage = ""
       end if 
 
-      select type (nbody_system)
-      class is (swiftest_nbody_system)
+      call swiftest_parts(nbody_system, sys=sys)
       select type(param)
       class is (swiftest_parameters)
          if (present(t)) then
             snapshot_time = t
          else
-            snapshot_time = nbody_system%t
+            snapshot_time = sys%t
          end if
 
          if (stage /= "after") then
             ! Advance the collision id number and save it
-            associate(collider => nbody_system%collider)
-               collider%maxid_collision = max(collider%maxid_collision, maxval(nbody_system%pl%info(:)%collision_id))
+            associate(collider => sys%collider)
+               collider%maxid_collision = max(collider%maxid_collision, maxval(sys%pl%info(:)%collision_id))
 #ifdef COARRAY
                ! Make sure all images get updated so that we don't get repeat collision_id numbers
-               critical
-               do i = 1, num_images()
-                  collider%maxid_collision = max(maxid_collision[i], collider%maxid_collision)
-               end do
-#endif
+               call next_collision_id(collider%maxid_collision)
+#else
                collider%maxid_collision = collider%maxid_collision + 1
+#endif
                collider%collision_id = collider%maxid_collision
                write(idstr,*) collider%collision_id
                call swiftest_io_log_one_message(COLLISION_LOG_OUT, "collision_id " // trim(adjustl(idstr)))
-#ifdef COARRAY
-               maxid_collision = collider%maxid_collision
-               end critical
-#endif
             end associate
          end if
 
@@ -838,18 +828,18 @@ contains
             phase_val = 1
 
             allocate(collision_snapshot :: snapshot)
-            allocate(snapshot%collider, source=nbody_system%collider) 
+            allocate(snapshot%collider, source=sys%collider) 
             snapshot%t = snapshot_time
 
          case ("after")
             phase_val = 2
             ! The collision model can change the energy loss after the regime is set (for instance, a hit and run that leaves 
             ! the bodies untouched loses no energy), so record the final value
-            snapshot%collider%impactors%Qloss = nbody_system%collider%impactors%Qloss
+            snapshot%collider%impactors%Qloss = sys%collider%impactors%Qloss
          case ("particle")
             phase_val = -1
             allocate(collision_snapshot :: snapshot)
-            allocate(snapshot%collider, source=nbody_system%collider) 
+            allocate(snapshot%collider, source=sys%collider) 
             snapshot%t = snapshot_time
          case default
             write(*,*) "collision_util_take_snapshot requies either 'before', 'after', or 'particle' passed to 'arg'"
@@ -860,11 +850,10 @@ contains
             if (stage == "after") then
                select type(before_snap => snapshot%collider%before )
                class is (swiftest_nbody_system)
-               select type(before_orig => nbody_system%collider%before)
+               select type(before_orig => sys%collider%before)
                class is (swiftest_nbody_system)
                   if (allocated(before_orig%pl)) then
-                     select type(plsub => before_orig%pl)
-                     class is (swiftest_pl)
+                     associate(plsub => before_orig%pl)
                         ! Log the properties of the old and new bodies
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Removing bodies:")
                         do i = 1, plsub%nbody
@@ -873,13 +862,12 @@ contains
                         end do
                         if (allocated(before_snap%pl)) deallocate(before_snap%pl)
                         allocate(before_snap%pl, source=plsub)
-                     end select
+                     end associate
                      deallocate(before_orig%pl)
                   end if
 
                   if (allocated(before_orig%tp)) then   
-                     select type(tpsub => before_orig%tp)
-                     class is (swiftest_tp)
+                     associate(tpsub => before_orig%tp)
                         ! Log the properties of the old and new bodies
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Removing bodies:")
                         do i = 1, tpsub%nbody
@@ -888,20 +876,19 @@ contains
                         end do
                         if (allocated(before_snap%tp)) deallocate(before_snap%tp)
                         allocate(before_snap%tp, source=tpsub)
-                     end select
+                     end associate
                      deallocate(before_orig%tp)
                   end if
 
                   if (allocated(before_orig%cb)) then
-                     select type(cbsub => before_orig%cb)
-                     class is (swiftest_cb)
+                     associate(cbsub => before_orig%cb)
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Collision with the central body")
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, & 
                            "***********************************************************" // &
                            "***********************************************************")
                         if (allocated(before_snap%cb)) deallocate(before_snap%cb)
                         allocate(before_snap%cb, source=cbsub)
-                     end select
+                     end associate
                      deallocate(before_orig%cb)
                   end if
 
@@ -910,11 +897,10 @@ contains
 
                select type(after_snap => snapshot%collider%after )
                class is (swiftest_nbody_system)
-               select type(after_orig => nbody_system%collider%after)
+               select type(after_orig => sys%collider%after)
                class is (swiftest_nbody_system)
                   if (allocated(after_orig%pl)) then
-                     select type(plnew => after_orig%pl)
-                     class is (swiftest_pl)
+                     associate(plnew => after_orig%pl)
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Adding bodies:")
                         do i = 1, plnew%nbody
                            write(message,*) trim(adjustl(plnew%info(i)%name)), " (", trim(adjustl(plnew%info(i)%particle_type)),")"
@@ -924,14 +910,13 @@ contains
                            "***********************************************************" // &
                            "***********************************************************")
                         allocate(after_snap%pl, source=plnew)
-                     end select
+                     end associate
                      deallocate(after_orig%pl)
                   end if
                   if (allocated(after_orig%cb)) then
-                     select type(cbnew => after_orig%cb)
-                     class is (swiftest_cb)
+                     associate(cbnew => after_orig%cb)
                         allocate(after_snap%cb, source=cbnew)
-                     end select
+                     end associate
                      deallocate(after_orig%cb)
                   end if
                end select
@@ -945,9 +930,35 @@ contains
             deallocate(snapshot)
          end if
       end select
-      end select
 
       return
+#ifdef COARRAY
+
+   contains
+
+      subroutine next_collision_id(maxid)
+         !! Advances the collision id across all images, so that no two images hand out the same id. The critical construct
+         !! sits in its own procedure because gfortran (-fcoarray=lib) leaves the lock token of a critical construct undefined
+         !! when the construct is nested in a single select type or block, which fails at link time.
+         implicit none
+         ! Arguments
+         integer(I4B), intent(inout) :: maxid
+            !! The largest collision id known to this image on entry; the new collision id on return
+         ! Internals
+         integer(I4B), save :: maxid_collision[*] = 0
+         integer(I4B) :: i
+
+         critical
+            do i = 1, num_images()
+               maxid = max(maxid_collision[i], maxid)
+            end do
+            maxid = maxid + 1
+            maxid_collision = maxid
+         end critical
+
+         return
+      end subroutine next_collision_id
+#endif
    end subroutine collision_util_take_snapshot
 
 
@@ -961,7 +972,7 @@ contains
          !! Collision storage object with snapshots
       character(len=*), intent(in) :: stage
          !! Phase of the collision, either 'before' or 'after'
-      class(base_nbody_system), intent(inout) :: nbody_system
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object with energy information stored in it
       integer(I4B), intent(in) :: iframe_start 
          !! Starting frame index to save the snapshot
@@ -969,6 +980,7 @@ contains
          !! Ending frame index to save the snapshot
       ! Internals
       integer(I4B) :: i, phase_val
+      class(swiftest_nbody_system), pointer :: sys
 
       ! Save the energy in the before snapshots
       select case (stage)
@@ -981,25 +993,23 @@ contains
          return
       end select
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
+      call swiftest_parts(nbody_system, sys=sys)
 
-         do i = iframe_start, iframe_end
-            if (allocated(self%frame(i)%item)) then
-               select type(snapshot => self%frame(i)%item)
-               class is (collision_snapshot)
-                  snapshot%collider%L_orbit(:,phase_val) = nbody_system%L_orbit(:)
-                  snapshot%collider%L_rot(:,phase_val) = nbody_system%L_rot(:)
-                  snapshot%collider%L_total(:,phase_val) = nbody_system%L_total(:)
-                  snapshot%collider%ke_orbit(phase_val) = nbody_system%ke_orbit
-                  snapshot%collider%ke_rot(phase_val) = nbody_system%ke_rot
-                  snapshot%collider%pe(phase_val) = nbody_system%pe
-                  snapshot%collider%be(phase_val) = nbody_system%be
-                  snapshot%collider%te(phase_val) = nbody_system%te
-               end select
-            end if
-         end do
-      end select
+      do i = iframe_start, iframe_end
+         if (allocated(self%frame(i)%item)) then
+            select type(snapshot => self%frame(i)%item)
+            class is (collision_snapshot)
+               snapshot%collider%L_orbit(:,phase_val) = sys%L_orbit(:)
+               snapshot%collider%L_rot(:,phase_val) = sys%L_rot(:)
+               snapshot%collider%L_total(:,phase_val) = sys%L_total(:)
+               snapshot%collider%ke_orbit(phase_val) = sys%ke_orbit
+               snapshot%collider%ke_rot(phase_val) = sys%ke_rot
+               snapshot%collider%pe(phase_val) = sys%pe
+               snapshot%collider%be(phase_val) = sys%be
+               snapshot%collider%te(phase_val) = sys%te
+            end select
+         end if
+      end do
 
    end subroutine collision_util_save_energy_snapshot
 

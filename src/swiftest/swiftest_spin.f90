@@ -177,7 +177,8 @@ contains
       real(DP) :: r(NDIM), h(NDIM), normal(NDIM), spin(NDIM), old_spin(NDIM), transverse(NDIM)
       real(DP) :: mu, a_inv, a_eta, rn, hn, omega, tilt, shape, coefficient, inertia, density, radius_m
       real(DP) :: rate(2), scale, tilt_mid, omega_mid, omega_new, tilt_new, dE, precession_dt
-      integer :: i, j, id_yorp, id_prec
+      integer :: i, j, id_yorp, id_prec, id_ext
+      real(DP), dimension(:,:), allocatable :: rpert
 
       id_prec = 0
       id_yorp = 0
@@ -187,6 +188,20 @@ contains
          if (param%lyorp) then
             if (self%ledger_id_yorp == 0) self%ledger_id_yorp = self%get_ledger_id("yorp")
             id_yorp = self%ledger_id_yorp
+         end if
+      end if
+
+      ! External perturbers torque the figures of the bodies too: their positions relative to the central body now
+      id_ext = 0
+      if (allocated(self%ext_pert)) then
+         if (self%ext_pert%npert > 0) then
+            allocate(rpert(NDIM, self%ext_pert%npert))
+            call swiftest_ext_pert_positions_cb(self%ext_pert, self%t, self%cb%Gmass, self%pl%nbody, self%pl%Gmass, &
+                                                self%pl%rh, rpert)
+            if (param%lenergy) then
+               if (self%ledger_id_ext_pert == 0) self%ledger_id_ext_pert = self%get_ledger_id("external_perturbers")
+               id_ext = self%ledger_id_ext_pert
+            end if
          end if
       end if
 
@@ -229,6 +244,7 @@ contains
                old_spin = spin
                spin = spin_precess(spin, normal, coefficient, precession_dt)
                if (id_prec > 0) call self%book_ledger(id_prec, dL=inertia * (spin - old_spin))
+               if (allocated(rpert)) call precess_external(spin)
                pl%rot(:, i) = spin * RAD2DEG
             end if
 
@@ -294,10 +310,44 @@ contains
                old_spin = pl%rot(:, i) * DEG2RAD
                spin = spin_precess(old_spin, normal, coefficient, precession_dt)
                if (id_prec > 0) call self%book_ledger(id_prec, dL=inertia * (spin - old_spin))
+               if (allocated(rpert)) call precess_external(spin)
                pl%rot(:, i) = spin * RAD2DEG
             end if
          end do
       end associate
+
+      ! The perturbers' torque on the central body's figure
+      if (allocated(self%ext_pert)) call swiftest_ext_pert_spin_cb(self, param, dt)
+
+      return
+
+   contains
+
+      subroutine precess_external(spin)
+         !! Precess the spin of body i under the instantaneous torque of each external perturber k on its figure,
+         !! \( 3 G m_k (C - A) (\hat s \cdot \hat d)(\hat d \times \hat s) / d^3 \), with \( d \) the perturber's
+         !! position relative to the body. That is a precession about \( \hat d \) with coefficient
+         !! \( -3 G m_k / d^3 \) times the body's shape factor; its average over a circular orbit is the orbit-averaged
+         !! precession about the orbit normal used for the central body.
+         implicit none
+         real(DP), dimension(NDIM), intent(inout) :: spin
+            !! Spin of body i (rad per time unit)
+         integer(I4B) :: k
+         real(DP) :: dn
+         real(DP), dimension(NDIM) :: d, before
+
+         before(:) = spin(:)
+         do k = 1, self%ext_pert%npert
+            d(:) = rpert(:, k) - self%pl%rh(:, i)
+            dn = norm2(d)
+            if (dn <= 0.0_DP) cycle
+            spin = spin_precess(spin, d / dn, -3.0_DP * self%ext_pert%Gmass(k) / dn**3 * shape, precession_dt)
+         end do
+         if (id_ext > 0) call self%book_ledger(id_ext, dL=inertia * (spin - before))
+
+         return
+      end subroutine precess_external
+
    end procedure swiftest_spin_step_system
 
 end submodule s_swiftest_spin

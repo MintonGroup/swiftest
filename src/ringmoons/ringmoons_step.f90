@@ -255,7 +255,7 @@ contains
 
          ! Keep the mass that left the ring. What crossed the inner edge goes to bin 0, where the central body's 
          ! accretion (ringmoons_util_accrete_cb) collects it. Everything else the step lost, which is the flow across the
-         ! outer edge, goes to bin N+1 for ringmoons_step_system to take out of the ring.
+         ! outer edge, goes to bin N+1 for ringmoons_step_orbits to take out of the ring.
          mass_in = 3 * PI * dt / ring%deltaX * flux_in
          ring%mass(0) = ring%mass(0) + mass_in
          ring%mass(N + 1) = ring%mass(N + 1) + (mass_before - sum(ring%mass(1:N))) - mass_in
@@ -616,7 +616,7 @@ contains
       call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
    end function ringmoons_dMdt_seed
 
-   module subroutine ringmoons_step_system(self, param, t, dt)
+   module subroutine ringmoons_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
       !! Step the full nbody system forward in time and call the SyMBA step
@@ -624,7 +624,7 @@ contains
       !! Adapted from Andrew Hesselbrock's  RING-MOONS Python scripts
       implicit none
       ! Arguments
-      class(ringmoons_nbody_system), intent(inout) :: self   
+      class(ringmoons_nbody_system), target, intent(inout) :: self   
          !! Ringmoons nbody system object
       class(swiftest_parameters), intent(inout)    :: param  
          !! Current run configuration parameters
@@ -639,6 +639,7 @@ contains
       real(DP)                            :: dtring,dtleft
       integer(I4B)                        :: i,loop,subcount,loopcount
       class(ringmoons_nbody_system), allocatable  :: old_system
+      class(ringmoons_cb),           pointer      :: cb
 
 
       allocate(old_system, mold=self)
@@ -650,8 +651,7 @@ contains
       allocate(old_system%seed, source=self%seed)
       allocate(old_system%cb,   source=self%cb)
       do loop = 1, LOOPMAX
-         select type(cb => self%cb)
-         class is (ringmoons_cb)
+         call ringmoons_parts(self, cb=cb)
          associate(ring => self%ring, seed => self%seed)
             if (loop == LOOPMAX) then
                write(*,*) 'LOOPMAX reached in seed evolution. Ringmoons_step failed'
@@ -713,21 +713,20 @@ contains
             allocate(old_system%seed, source=self%seed)
             allocate(old_system%cb,   source=self%cb)
          end associate
-         end select
       end do
 
       self%ring%t = t + dt
 
       ! Step the nbody system like normal
-      call symba_step_system(self, param, t, dt)
+      call symba_step_orbits(self, param, t, dt)
 
       return
-   end subroutine ringmoons_step_system
+   end subroutine ringmoons_step_orbits
 
    subroutine ringmoons_step_restart(system, old_system)
       implicit none
-      class(ringmoons_nbody_system), intent(inout) :: system
-      class(ringmoons_nbody_system), intent(inout) :: old_system
+      class(ringmoons_nbody_system), target, intent(inout) :: system
+      class(ringmoons_nbody_system), target, intent(inout) :: old_system
 
       call move_alloc(old_system%ring, system%ring)
       call move_alloc(old_system%seed, system%seed)

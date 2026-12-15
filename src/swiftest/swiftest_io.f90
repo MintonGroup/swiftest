@@ -29,7 +29,7 @@ contains
       end interface
 
       ! Arguments
-      class(swiftest_nbody_system), intent(in) :: self  
+      class(swiftest_nbody_system), target, intent(in) :: self  
          !! Swiftest nbody system object   
       class(swiftest_parameters),   intent(in) :: param 
          !! Input colleciton of user-defined parameters
@@ -124,7 +124,7 @@ contains
       !! Reports the current state of energy, mass, and angular momentum conservation in a run
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self      !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self      !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param     !! Input colleciton of user-defined parameters
       logical,                      intent(in)    :: lterminal !! Indicates whether to output information to the terminal screen
       ! Internals
@@ -232,7 +232,7 @@ contains
       !! Displays helpful information while a run is executing. The format of the output depends on user parameters
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters 
       type(walltimer),              intent(inout) :: integration_timer !! Object used for computing elapsed wall time
       character(len=*), optional,   intent(in)    :: phase !! One of "first" or "last" 
@@ -396,7 +396,7 @@ contains
       !! so that if a dump file gets corrupted during writing, the user can restart from the older one.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self  !! Swiftest nbody_system object
+      class(swiftest_nbody_system), target, intent(inout) :: self  !! Swiftest nbody_system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters 
       class(swiftest_storage),      intent(inout) :: system_history    !! Stores the system history between output dumps
       ! Internals
@@ -656,7 +656,7 @@ contains
       !!
       !! Gets the t0 values of various parameters such as energy and momentum on restart.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
 
       call swiftest_arrow_get_t0_values_system(self, param%outfile, param)
@@ -927,6 +927,19 @@ contains
                   if (param_value == "YES" .or. param_value == 'T') param%lcoarray = .true. 
                case("RING_FILE")
                   read(param_value, *) param%ring_file
+               case("EXT_PERT_DIR")
+                  ! Assigned rather than read: list-directed input would stop at the first slash of a path
+                  param%ext_pert_dir = trim(adjustl(param_value))
+               case("EXT_PERT_INTEGRATOR")
+                  call swiftest_io_toupper(param_value)
+                  param%ext_pert_integrator = trim(adjustl(param_value))
+               case("EXT_PERT_HOST_ID")
+                  read(param_value, *) param%ext_pert_host_id
+               case("EXT_PERT_NSUB")
+                  read(param_value, *) param%ext_pert_nsub
+               case("EXT_PERT_INTERP")
+                  call swiftest_io_toupper(param_value)
+                  param%ext_pert_interp = trim(adjustl(param_value))
                case("SEED")
                   read(param_value, *) nseeds_from_file
                   ! Because the number of seeds can vary between compilers/systems, we need to make sure we can handle cases in 
@@ -1084,6 +1097,8 @@ contains
          end if
          param%itide_model = merge(TIDE_MODEL_CONSTANT_Q, TIDE_MODEL_CONSTANT_TIME_LAG, param%tide_model == "CONSTANT_Q")
          param%lqmin_bary = (param%qmin_coord == "BARY")
+         param%lext_pert = len_trim(param%ext_pert_dir) > 0
+         param%lext_pert_linear = (param%ext_pert_interp == "LINEAR")
          if (param%ltides .and. param%tide_model == "CONSTANT_Q") then
             if (.not. param%lclose) then
                iomsg = "The CONSTANT_Q tidal model requires CHK_CLOSE"
@@ -1112,6 +1127,28 @@ contains
             iomsg = 'YORP requires CHK_CLOSE and YORP_FILE'
             iostat = -1
             return
+         end if
+         if (len_trim(param%ext_pert_dir) > 0) then
+            if (param%ext_pert_nsub < 1) then
+               iomsg = 'EXT_PERT_NSUB must be at least 1'
+               iostat = -1
+               return
+            end if
+            if (param%ext_pert_host_id < 0) then
+               iomsg = 'EXT_PERT_HOST_ID must give the id of this system in the external perturber simulation'
+               iostat = -1
+               return
+            end if
+            if ((param%ext_pert_interp /= "HERMITE") .and. (param%ext_pert_interp /= "LINEAR")) then
+               iomsg = 'EXT_PERT_INTERP must be HERMITE or LINEAR'
+               iostat = -1
+               return
+            end if
+            if (param%lcoarray) then
+               iomsg = 'External perturbers do not work with COARRAY'
+               iostat = -1
+               return
+            end if
          end if
          if (param%lyarkovsky .and. .not. param%lrotation) then
             write(iomsg,*) 'Yarkovsky forces require rotation to be turned on'
@@ -1475,6 +1512,13 @@ contains
                call io_param_writer_one(trim(param%ext_param_name(i)), param%ext_param_value(i), unit)
             end do
          end if
+         if (len_trim(param%ext_pert_dir) > 0) then
+            call io_param_writer_one("EXT_PERT_DIR", param%ext_pert_dir, unit)
+            call io_param_writer_one("EXT_PERT_INTEGRATOR", param%ext_pert_integrator, unit)
+            call io_param_writer_one("EXT_PERT_HOST_ID", param%ext_pert_host_id, unit)
+            call io_param_writer_one("EXT_PERT_NSUB", param%ext_pert_nsub, unit)
+            call io_param_writer_one("EXT_PERT_INTERP", param%ext_pert_interp, unit)
+         end if
 
    
          iostat = 0
@@ -1788,7 +1832,7 @@ contains
       !! Reads in the nbody_system from input files
       implicit none
       ! Arguments
-      class(swiftest_nbody_system),      intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system),      target, intent(inout) :: self !! Swiftest nbody system object
       class(swiftest_parameters),        intent(inout) :: param !! Current run configuration parameters
       ! Internals
       integer(I4B) :: ierr, i
@@ -1974,8 +2018,9 @@ contains
       class(swiftest_parameters), intent(inout) :: self            !! Current run configuration parameters
       character(*),               intent(in)    :: display_style   !! Style of the output display 
       ! Internals
-      character(STRMAX) :: errmsg
-      logical           :: lfile_exists   
+      character(STRMAX)             :: errmsg
+      character(len=:), allocatable :: log_file
+      logical                       :: lfile_exists
 
       select case(display_style)
       case ('CLASSIC')
@@ -2001,7 +2046,21 @@ contains
          else
             open(unit=SWIFTEST_LOG_OUT, file=SWIFTEST_LOG_FILE, status="REPLACE", err = 667, iomsg = errmsg)
          end if
-         self%display_unit = SWIFTEST_LOG_OUT 
+         self%display_unit = SWIFTEST_LOG_OUT
+         self%log_output = .true.
+      case ('NESTED')
+         ! An external perturber (child) simulation run inside another one: it logs to its own swiftest.log, in its own
+         ! directory, on a unit of its own so that the log of the run that drives it stays open, and shows nothing on
+         ! the terminal. The log is opened by its full path: the run that drives it has a swiftest.log open in its own
+         ! directory, and some runtimes (LLVM Flang) take two files of the same name to be the same file even after a
+         ! change of directory, and refuse to open the second.
+         log_file = swiftest_ext_pert_getcwd() // "/" // SWIFTEST_LOG_FILE
+         inquire(file=log_file, exist=lfile_exists)
+         if (self%lrestart .and. lfile_exists) then
+            open(newunit=self%display_unit, file=log_file, status="OLD", position="APPEND", err=667, iomsg=errmsg)
+         else
+            open(newunit=self%display_unit, file=log_file, status="REPLACE", err=667, iomsg=errmsg)
+         end if
          self%log_output = .true.
       case default
          write(*,*) display_style, " is an unknown display style."

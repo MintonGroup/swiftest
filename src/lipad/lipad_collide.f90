@@ -139,7 +139,7 @@ contains
       !! not depend on the order of the tracers or the number of threads.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -156,65 +156,64 @@ contains
       integer(I4B), dimension(:), allocatable :: tcell
       logical, dimension(:), allocatable :: lkicked, lsize
       real(DP) :: fac
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
       if (.not. (self%lipad_param%lcollisional_damping .or. self%lipad_param%lfragmentation)) return
       if (self%lipad_param%collision_kernel /= LIPAD_KERNEL_PHYSICAL) return
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         if (self%disk%nmember == 0) return
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      if (self%disk%nmember == 0) return
 
-         key = self%lipad_param%rng_key
-         step_word = self%rng_counter(param, t)
-         allocate(dv(NDIM, npl), sini(npl), tcell(npl), lkicked(npl), mps(npl), mps_comp(npl), lsize(npl))
-         fac = 0.0_DP
-         if (self%lipad_param%lshort_tstop) fac = self%lipad_param%gas_factor(t)
+      key = self%lipad_param%rng_key
+      step_word = self%rng_counter(param, t)
+      allocate(dv(NDIM, npl), sini(npl), tcell(npl), lkicked(npl), mps(npl), mps_comp(npl), lsize(npl))
+      fac = 0.0_DP
+      if (self%lipad_param%lshort_tstop) fac = self%lipad_param%gas_factor(t)
 
-         ! Sine of the inclination of each tracer, which limits how far from the midplane it can be met
-         do concurrent(i = 1:npl)
-            sini(i) = lipad_collide_sine_inclination(pl%rh(:, i), pl%vh(:, i))
-         end do
+      ! Sine of the inclination of each tracer, which limits how far from the midplane it can be met
+      do concurrent(i = 1:npl)
+         sini(i) = lipad_collide_sine_inclination(pl%rh(:, i), pl%vh(:, i))
+      end do
 
-         !$omp parallel do default(shared) schedule(dynamic) private(i)
+      !$omp parallel do default(shared) schedule(dynamic) private(i)
+      do i = 1, npl
+         call collide_one(self, pl, param, i, dt, fac, key, step_word, sini, dv(:, i), tcell(i), lkicked(i), mps(i), &
+                          mps_comp(i), lsize(i))
+      end do
+      !$omp end parallel do
+
+      ! New planetesimal sizes. The tracers' masses do not change, so neither does the energy, but the disk field must be
+      ! rebuilt before it is used again
+      if (any(lsize(1:npl))) then
          do i = 1, npl
-            call collide_one(self, pl, param, i, dt, fac, key, step_word, sini, dv(:, i), tcell(i), lkicked(i), mps(i), &
-                             mps_comp(i), lsize(i))
+            if (.not. lsize(i)) cycle
+            ! The compensation carries the small changes of many collisions within the step; it is folded into the
+            ! mass at the end of the step so that the state is exactly what an output frame or a restart holds
+            pl%mass_ps(i) = mps(i) - mps_comp(i)
+            pl%mass_ps_comp(i) = 0.0_DP
          end do
-         !$omp end parallel do
+         ! The radii are computed in lipad_util, built without value-changing optimizations, as they are when a run is
+         ! restarted, so that a restarted run continues exactly
+         call pl%set_radius_ps()
+         self%lfield_current = .false.
+      end if
 
-         ! New planetesimal sizes. The tracers' masses do not change, so neither does the energy, but the disk field must be
-         ! rebuilt before it is used again
-         if (any(lsize(1:npl))) then
-            do i = 1, npl
-               if (.not. lsize(i)) cycle
-               ! The compensation carries the small changes of many collisions within the step; it is folded into the
-               ! mass at the end of the step so that the state is exactly what an output frame or a restart holds
-               pl%mass_ps(i) = mps(i) - mps_comp(i)
-               pl%mass_ps_comp(i) = 0.0_DP
-            end do
-            ! The radii are computed in lipad_util, built without value-changing optimizations, as they are when a run is
-            ! restarted, so that a restarted run continues exactly
-            call pl%set_radius_ps()
-            self%lfield_current = .false.
-         end if
+      if (.not. any(lkicked(1:npl))) return
 
-         if (.not. any(lkicked(1:npl))) return
-
-         ! The change in the z component of angular momentum, by the disk cell of the target (serial, so that the sums do
-         ! not depend on the number of threads)
-         allocate(dlz(self%disk%nbin_r * self%disk%nbin_s))
-         dlz(:) = 0.0_DP
-         do i = 1, npl
-            if (.not. lkicked(i)) cycle
-            if (tcell(i) == 0) cycle
-            dlz(tcell(i)) = dlz(tcell(i)) + pl%mass(i) * (pl%rh(1, i) * dv(2, i) - pl%rh(2, i) * dv(1, i))
-         end do
-         call lipad_collide_restore_lz(self%disk, pl, dlz, dv, lkicked)
-         call self%apply_kicks(param, dv, lkicked, "collisional_damping")
-      end select
+      ! The change in the z component of angular momentum, by the disk cell of the target (serial, so that the sums do
+      ! not depend on the number of threads)
+      allocate(dlz(self%disk%nbin_r * self%disk%nbin_s))
+      dlz(:) = 0.0_DP
+      do i = 1, npl
+         if (.not. lkicked(i)) cycle
+         if (tcell(i) == 0) cycle
+         dlz(tcell(i)) = dlz(tcell(i)) + pl%mass(i) * (pl%rh(1, i) * dv(2, i) - pl%rh(2, i) * dv(1, i))
+      end do
+      call lipad_collide_restore_lz(self%disk, pl, dlz, dv, lkicked)
+      call self%apply_kicks(param, dv, lkicked, "collisional_damping")
 
       return
    end subroutine lipad_collide_damping_system
@@ -247,7 +246,7 @@ contains
       !! masses do not change, so neither does the energy.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -265,122 +264,121 @@ contains
       real(DP) :: m0, gam, h, tdone, wsum, mlo, mhi, dlnm_inv, rate, mabove
       integer(I4B) :: ktop
       logical :: llast
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
       if (self%lipad_param%collision_kernel /= LIPAD_KERNEL_PRODUCT) return
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         itr = pack([(i, i = 1, npl)], (pl%status(1:npl) /= INACTIVE) .and. (pl%lipad_class(1:npl) == LIPAD_CLASS_TRACER) &
-                                       .and. (pl%mass_ps(1:npl) > 0.0_DP))
-         nt = size(itr)
-         if (nt == 0) return
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      itr = pack([(i, i = 1, npl)], (pl%status(1:npl) /= INACTIVE) .and. (pl%lipad_class(1:npl) == LIPAD_CLASS_TRACER) &
+                                    .and. (pl%mass_ps(1:npl) > 0.0_DP))
+      nt = size(itr)
+      if (nt == 0) return
 
-         m0 = self%lipad_param%kernel_mass0
-         gam = self%lipad_param%kernel_gamma
-         key = self%lipad_param%rng_key
-         step_word = self%rng_counter(param, t)
-         allocate(mps(nt), comp(nt), gain(nt), kbin(nt), order(nt), pos(nt), mcum(nt), bin_start(NBIN_PRODUCT + 1), &
-                  fill(NBIN_PRODUCT), mbin(NBIN_PRODUCT), wbin(NBIN_PRODUCT), mmax(NBIN_PRODUCT))
-         mps(:) = pl%mass_ps(itr(:))
-         comp(:) = pl%mass_ps_comp(itr(:))
-         id_word = iand(int(pl%id(itr(:)), kind=I8B), 4294967295_I8B)
+      m0 = self%lipad_param%kernel_mass0
+      gam = self%lipad_param%kernel_gamma
+      key = self%lipad_param%rng_key
+      step_word = self%rng_counter(param, t)
+      allocate(mps(nt), comp(nt), gain(nt), kbin(nt), order(nt), pos(nt), mcum(nt), bin_start(NBIN_PRODUCT + 1), &
+               fill(NBIN_PRODUCT), mbin(NBIN_PRODUCT), wbin(NBIN_PRODUCT), mmax(NBIN_PRODUCT))
+      mps(:) = pl%mass_ps(itr(:))
+      comp(:) = pl%mass_ps_comp(itr(:))
+      id_word = iand(int(pl%id(itr(:)), kind=I8B), 4294967295_I8B)
 
-         tdone = 0.0_DP
-         isub = 0
-         llast = .false.
-         do while (.not. llast)
-            ! Sort the tracers into logarithmic bins of planetesimal mass (a counting sort, which keeps the order of the
-            ! tracers within a bin)
-            mlo = minval(mps(:) - comp(:))
-            mhi = maxval(mps(:) - comp(:))
-            dlnm_inv = 0.0_DP
-            if (mhi > mlo) dlnm_inv = NBIN_PRODUCT / (log(mhi / mlo) * (1.0_DP + 1.0e-12_DP))
-            bin_start(:) = 0
-            do n = 1, nt
-               kbin(n) = min(NBIN_PRODUCT, 1 + int(log((mps(n) - comp(n)) / mlo) * dlnm_inv))
-               bin_start(kbin(n) + 1) = bin_start(kbin(n) + 1) + 1
-            end do
-            bin_start(1) = 1
-            do k = 1, NBIN_PRODUCT
-               bin_start(k + 1) = bin_start(k + 1) + bin_start(k)
-            end do
-            fill(:) = bin_start(1:NBIN_PRODUCT)
-            mbin(:) = 0.0_DP
-            wbin(:) = 0.0_DP
-            mmax(:) = 0.0_DP
-            do n = 1, nt
-               k = kbin(n)
-               mmax(k) = max(mmax(k), mps(n) - comp(n))
-               order(fill(k)) = n
-               pos(n) = fill(k)
-               mbin(k) = mbin(k) + pl%mass(itr(n))
-               mcum(fill(k)) = mbin(k)
-               wbin(k) = wbin(k) + pl%mass(itr(n)) * (mps(n) - comp(n))
-               fill(k) = fill(k) + 1
-            end do
-
-            ! The substep: planetesimals grow by about DLNM_SUB by accreting smaller ones, and meet one of their own or a
-            ! larger bin with probability PMERGE_SUB, except in the largest occupied bin
-            ktop = 0
-            do k = NBIN_PRODUCT, 1, -1
-               if (bin_start(k + 1) > bin_start(k)) then
-                  ktop = k
-                  exit
-               end if
-            end do
-            rate = 0.0_DP
-            wsum = 0.0_DP
-            mabove = sum(mbin(:))
-            do k = 1, ktop
-               if (bin_start(k + 1) == bin_start(k)) cycle
-               rate = max(rate, gam * wsum / (DLNM_SUB * m0**2))
-               if (k < ktop) rate = max(rate, gam * (mmax(k) / m0) * (mabove / m0) / PMERGE_SUB)
-               wsum = wsum + wbin(k)
-               mabove = mabove - mbin(k)
-            end do
-            h = dt - tdone
-            if (rate * h > 1.0_DP) h = 1.0_DP / rate
-            if (tdone + h >= dt * (1.0_DP - 1.0e-12_DP)) then
-               h = dt - tdone
-               llast = .true.
-            end if
-            if (isub * SUB_STRIDE >= 4294967296_I8B) then
-               write(*,*) "LIPAD: the product kernel needs more substeps in one statistical step than the random number" &
-                          // " counter allows; shorten the time step"
-               call base_util_exit(FAILURE, param%display_unit)
-            end if
-
-            ! The collisions of every tracer against the state at the start of the substep
-            !$omp parallel do default(shared) schedule(dynamic) private(n)
-            do n = 1, nt
-               gain(n) = grow_one(n)
-            end do
-            !$omp end parallel do
-            do n = 1, nt
-               if (gain(n) <= 0.0_DP) cycle
-               call lipad_util_kahan_add(mps(n), comp(n), gain(n))
-               ! A planetesimal that has grown to the tracer's whole mass stays there; the tracer is promoted
-               if (mps(n) - comp(n) >= pl%mass(itr(n))) then
-                  mps(n) = pl%mass(itr(n))
-                  comp(n) = 0.0_DP
-               end if
-            end do
-
-            tdone = tdone + h
-            isub = isub + 1
-         end do
-
-         ! The compensation is folded into the mass at the end of the step, as in the physical collisions
+      tdone = 0.0_DP
+      isub = 0
+      llast = .false.
+      do while (.not. llast)
+         ! Sort the tracers into logarithmic bins of planetesimal mass (a counting sort, which keeps the order of the
+         ! tracers within a bin)
+         mlo = minval(mps(:) - comp(:))
+         mhi = maxval(mps(:) - comp(:))
+         dlnm_inv = 0.0_DP
+         if (mhi > mlo) dlnm_inv = NBIN_PRODUCT / (log(mhi / mlo) * (1.0_DP + 1.0e-12_DP))
+         bin_start(:) = 0
          do n = 1, nt
-            pl%mass_ps(itr(n)) = mps(n) - comp(n)
-            pl%mass_ps_comp(itr(n)) = 0.0_DP
+            kbin(n) = min(NBIN_PRODUCT, 1 + int(log((mps(n) - comp(n)) / mlo) * dlnm_inv))
+            bin_start(kbin(n) + 1) = bin_start(kbin(n) + 1) + 1
          end do
-         call pl%set_radius_ps()
-         self%lfield_current = .false.
-      end select
+         bin_start(1) = 1
+         do k = 1, NBIN_PRODUCT
+            bin_start(k + 1) = bin_start(k + 1) + bin_start(k)
+         end do
+         fill(:) = bin_start(1:NBIN_PRODUCT)
+         mbin(:) = 0.0_DP
+         wbin(:) = 0.0_DP
+         mmax(:) = 0.0_DP
+         do n = 1, nt
+            k = kbin(n)
+            mmax(k) = max(mmax(k), mps(n) - comp(n))
+            order(fill(k)) = n
+            pos(n) = fill(k)
+            mbin(k) = mbin(k) + pl%mass(itr(n))
+            mcum(fill(k)) = mbin(k)
+            wbin(k) = wbin(k) + pl%mass(itr(n)) * (mps(n) - comp(n))
+            fill(k) = fill(k) + 1
+         end do
+
+         ! The substep: planetesimals grow by about DLNM_SUB by accreting smaller ones, and meet one of their own or a
+         ! larger bin with probability PMERGE_SUB, except in the largest occupied bin
+         ktop = 0
+         do k = NBIN_PRODUCT, 1, -1
+            if (bin_start(k + 1) > bin_start(k)) then
+               ktop = k
+               exit
+            end if
+         end do
+         rate = 0.0_DP
+         wsum = 0.0_DP
+         mabove = sum(mbin(:))
+         do k = 1, ktop
+            if (bin_start(k + 1) == bin_start(k)) cycle
+            rate = max(rate, gam * wsum / (DLNM_SUB * m0**2))
+            if (k < ktop) rate = max(rate, gam * (mmax(k) / m0) * (mabove / m0) / PMERGE_SUB)
+            wsum = wsum + wbin(k)
+            mabove = mabove - mbin(k)
+         end do
+         h = dt - tdone
+         if (rate * h > 1.0_DP) h = 1.0_DP / rate
+         if (tdone + h >= dt * (1.0_DP - 1.0e-12_DP)) then
+            h = dt - tdone
+            llast = .true.
+         end if
+         if (isub * SUB_STRIDE >= 4294967296_I8B) then
+            write(*,*) "LIPAD: the product kernel needs more substeps in one statistical step than the random number" &
+                       // " counter allows; shorten the time step"
+            call base_util_exit(FAILURE, param%display_unit)
+         end if
+
+         ! The collisions of every tracer against the state at the start of the substep
+         !$omp parallel do default(shared) schedule(dynamic) private(n)
+         do n = 1, nt
+            gain(n) = grow_one(n)
+         end do
+         !$omp end parallel do
+         do n = 1, nt
+            if (gain(n) <= 0.0_DP) cycle
+            call lipad_util_kahan_add(mps(n), comp(n), gain(n))
+            ! A planetesimal that has grown to the tracer's whole mass stays there; the tracer is promoted
+            if (mps(n) - comp(n) >= pl%mass(itr(n))) then
+               mps(n) = pl%mass(itr(n))
+               comp(n) = 0.0_DP
+            end if
+         end do
+
+         tdone = tdone + h
+         isub = isub + 1
+      end do
+
+      ! The compensation is folded into the mass at the end of the step, as in the physical collisions
+      do n = 1, nt
+         pl%mass_ps(itr(n)) = mps(n) - comp(n)
+         pl%mass_ps_comp(itr(n)) = 0.0_DP
+      end do
+      call pl%set_radius_ps()
+      self%lfield_current = .false.
 
       return
 
@@ -473,7 +471,7 @@ contains
       !! Reads the state of other tracers but writes nothing shared, so it can run in parallel over tracers.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(in)  :: self
+      class(lipad_nbody_system),  target, intent(in)  :: self
          !! LIPAD nbody system object
       class(lipad_pl),            intent(in)  :: pl
          !! LIPAD massive body object

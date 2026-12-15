@@ -96,7 +96,7 @@ contains
       !! Adapted from LIPAD routine pm_kick (swift_lipadBC.f).
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -110,85 +110,84 @@ contains
       real(DP), dimension(:),   allocatable :: mb, pot_all, u
       real(DP), dimension(:,:), allocatable :: dv
       logical,  dimension(:),   allocatable :: ltracer, lsub, lkicked
+      class(lipad_pl), pointer :: pl
 
       if (.not. self%lipad_param%lself_gravity) return
       if (dt <= 0.0_DP) return
       if (.not. allocated(self%disk)) return
       if (self%pm%n /= self%disk%nbin_r) call lipad_pm_setup(self%pm, self%disk, self%lipad_param%self_gravity_nphi)
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         n = self%pm%n
-         allocate(mb(n), pot_all(n))
-         mb(:) = 0.0_DP
-         if (npl == 0) then
-            self%pm%pot_field(:) = 0.0_DP
-            self%pm%lfield = .true.
-            return
-         end if
-         allocate(u(npl), dv(NDIM, npl), ltracer(npl), lsub(npl), lkicked(npl))
-         ltracer(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%Gmass(1:npl) < param%GMTINY)
-         lsub(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%Gmass(1:npl) >= param%GMTINY) &
-                       .and. (pl%Gmass(1:npl) < self%lipad_param%GMEMBRYO)
-         dv(:, :) = 0.0_DP
-         lkicked(:) = .false.
-         u(:) = 0.0_DP
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      n = self%pm%n
+      allocate(mb(n), pot_all(n))
+      mb(:) = 0.0_DP
+      if (npl == 0) then
+         self%pm%pot_field(:) = 0.0_DP
+         self%pm%lfield = .true.
+         return
+      end if
+      allocate(u(npl), dv(NDIM, npl), ltracer(npl), lsub(npl), lkicked(npl))
+      ltracer(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%Gmass(1:npl) < param%GMTINY)
+      lsub(1:npl) = (pl%status(1:npl) /= INACTIVE) .and. (pl%Gmass(1:npl) >= param%GMTINY) &
+                    .and. (pl%Gmass(1:npl) < self%lipad_param%GMEMBRYO)
+      dv(:, :) = 0.0_DP
+      lkicked(:) = .false.
+      u(:) = 0.0_DP
 
-         ! The tracers, in order, so that the result does not depend on the number of threads
+      ! The tracers, in order, so that the result does not depend on the number of threads
+      do i = 1, npl
+         if (.not. ltracer(i)) cycle
+         rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
+         if (rcyl <= 0.0_DP) then
+            ltracer(i) = .false.
+            cycle
+         end if
+         u(i) = log(rcyl)
+         call lipad_kernel_pm_deposit(1.0_DP, pl%Gmass(i), u(i), self%pm%uin, self%pm%du, self%pm%ucent, self%pm%scale, mb)
+      end do
+      call lipad_kernel_pm_potential(self%pm%gt, self%pm%sqrpoi, mb, self%pm%pot_field)
+      self%pm%lfield = .true.
+
+      associate(pm => self%pm)
+         ! Sub-embryos feel the tracers
+         !$omp parallel do default(shared) schedule(static) private(i, rcyl, ar)
+         do i = 1, npl
+            if (.not. lsub(i)) cycle
+            rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
+            if ((rcyl < pm%po(1)) .or. (rcyl > pm%po(n))) cycle
+            ar = lipad_kernel_pm_radial_accel(pl%rh(1, i), pl%rh(2, i), 0.0_DP, 0.0_DP, pm%uin, pm%du, pm%ucent, pm%scale, &
+                                              pm%sqrpoi, pm%gt, pm%pot_field)
+            dv(1, i) = ar * pl%rh(1, i) / rcyl * dt
+            dv(2, i) = ar * pl%rh(2, i) / rcyl * dt
+            lkicked(i) = (dv(1, i) /= 0.0_DP) .or. (dv(2, i) /= 0.0_DP)
+         end do
+         !$omp end parallel do
+
+         ! Tracers feel the tracers and the sub-embryos
+         do i = 1, npl
+            if (.not. lsub(i)) cycle
+            rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
+            if (rcyl <= 0.0_DP) cycle
+            call lipad_kernel_pm_deposit(1.0_DP, pl%Gmass(i), log(rcyl), pm%uin, pm%du, pm%ucent, pm%scale, mb)
+         end do
+         call lipad_kernel_pm_potential(pm%gt, pm%sqrpoi, mb, pot_all)
+
+         !$omp parallel do default(shared) schedule(static) private(i, rcyl, ar)
          do i = 1, npl
             if (.not. ltracer(i)) cycle
             rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
-            if (rcyl <= 0.0_DP) then
-               ltracer(i) = .false.
-               cycle
-            end if
-            u(i) = log(rcyl)
-            call lipad_kernel_pm_deposit(1.0_DP, pl%Gmass(i), u(i), self%pm%uin, self%pm%du, self%pm%ucent, self%pm%scale, mb)
+            if ((rcyl < pm%po(1)) .or. (rcyl > pm%po(n))) cycle
+            ar = lipad_kernel_pm_radial_accel(pl%rh(1, i), pl%rh(2, i), pl%Gmass(i), u(i), pm%uin, pm%du, pm%ucent, pm%scale, &
+                                              pm%sqrpoi, pm%gt, pot_all)
+            dv(1, i) = ar * pl%rh(1, i) / rcyl * dt
+            dv(2, i) = ar * pl%rh(2, i) / rcyl * dt
+            lkicked(i) = (dv(1, i) /= 0.0_DP) .or. (dv(2, i) /= 0.0_DP)
          end do
-         call lipad_kernel_pm_potential(self%pm%gt, self%pm%sqrpoi, mb, self%pm%pot_field)
-         self%pm%lfield = .true.
+         !$omp end parallel do
+      end associate
 
-         associate(pm => self%pm)
-            ! Sub-embryos feel the tracers
-            !$omp parallel do default(shared) schedule(static) private(i, rcyl, ar)
-            do i = 1, npl
-               if (.not. lsub(i)) cycle
-               rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
-               if ((rcyl < pm%po(1)) .or. (rcyl > pm%po(n))) cycle
-               ar = lipad_kernel_pm_radial_accel(pl%rh(1, i), pl%rh(2, i), 0.0_DP, 0.0_DP, pm%uin, pm%du, pm%ucent, pm%scale, &
-                                                 pm%sqrpoi, pm%gt, pm%pot_field)
-               dv(1, i) = ar * pl%rh(1, i) / rcyl * dt
-               dv(2, i) = ar * pl%rh(2, i) / rcyl * dt
-               lkicked(i) = (dv(1, i) /= 0.0_DP) .or. (dv(2, i) /= 0.0_DP)
-            end do
-            !$omp end parallel do
-
-            ! Tracers feel the tracers and the sub-embryos
-            do i = 1, npl
-               if (.not. lsub(i)) cycle
-               rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
-               if (rcyl <= 0.0_DP) cycle
-               call lipad_kernel_pm_deposit(1.0_DP, pl%Gmass(i), log(rcyl), pm%uin, pm%du, pm%ucent, pm%scale, mb)
-            end do
-            call lipad_kernel_pm_potential(pm%gt, pm%sqrpoi, mb, pot_all)
-
-            !$omp parallel do default(shared) schedule(static) private(i, rcyl, ar)
-            do i = 1, npl
-               if (.not. ltracer(i)) cycle
-               rcyl = sqrt(pl%rh(1, i)**2 + pl%rh(2, i)**2)
-               if ((rcyl < pm%po(1)) .or. (rcyl > pm%po(n))) cycle
-               ar = lipad_kernel_pm_radial_accel(pl%rh(1, i), pl%rh(2, i), pl%Gmass(i), u(i), pm%uin, pm%du, pm%ucent, pm%scale, &
-                                                 pm%sqrpoi, pm%gt, pot_all)
-               dv(1, i) = ar * pl%rh(1, i) / rcyl * dt
-               dv(2, i) = ar * pl%rh(2, i) / rcyl * dt
-               lkicked(i) = (dv(1, i) /= 0.0_DP) .or. (dv(2, i) /= 0.0_DP)
-            end do
-            !$omp end parallel do
-         end associate
-
-         call self%apply_kicks(param, dv, lkicked, "self_gravity")
-      end select
+      call self%apply_kicks(param, dv, lkicked, "self_gravity")
 
       return
    end subroutine lipad_pm_kick_system

@@ -14,10 +14,11 @@ submodule(lipad) s_lipad_step
    use swiftest
 contains
 
-   module subroutine lipad_step_system(self, param, t, dt)
+   module subroutine lipad_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
-      !! Advance the LIPAD nbody system by one N-body step.
+      !! Advance the orbits of the LIPAD nbody system by one N-body step. The spin and tide half-steps, the central body's
+      !! rotation phase and the time update bracket this whole step, statistical operator included (swiftest_step_system).
       !!
       !! The statistical operator S acts on a longer step, dt_stat = nstat_ratio * dt, than the SyMBA map N. The two are
       !! combined by symmetric operator splitting over each block of nstat_ratio N-body steps:
@@ -35,7 +36,7 @@ contains
       !! swift_lipadBC.f).
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -67,7 +68,7 @@ contains
          call self%stat_step(param, t, 0.5_DP * dt_stat)
       end if
 
-      call symba_step_system(self, param, t, dt)
+      call symba_step_orbits(self, param, t, dt)
       self%lfield_current = .false.
 
       self%istat_step = self%istat_step + 1
@@ -78,7 +79,7 @@ contains
       end if
 
       return
-   end subroutine lipad_step_system
+   end subroutine lipad_step_orbits
 
 
    module subroutine lipad_step_statistical_system(self, param, t, dt)
@@ -124,7 +125,7 @@ contains
       !! remaining energy error measures integration error alone.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -132,6 +133,7 @@ contains
          !! Simulation time
       real(DP),                   intent(in)    :: dt
          !! Time interval covered by this application of the statistical operator
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
 
@@ -147,23 +149,21 @@ contains
       ! called with the disk update)
       call self%dust_sweep(param, t, dt)
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         if (pl%nbody == 0) return
-         if (.not. self%lfield_current) then
-            call pl%classify(param, self%lipad_param)
-            call pl%xv2aei(self%cb)
-            if (self%lipad_param%lshort_tstop) then
-               call self%stopping_times(param, t)
-               call self%disk%build(pl, self%cb%Gmass, self%lipad_param%taus_cut)
-            else
-               call self%disk%build(pl)
-            end if
-            call self%disk%find_isolation(self%cb%Gmass, self%lipad_param%isolation_ch, self%lipad_param%isolation_nbin)
-            call self%turbulence_field(param, t)
-            self%lfield_current = .true.
+      call lipad_parts(self, pl=pl)
+      if (pl%nbody == 0) return
+      if (.not. self%lfield_current) then
+         call pl%classify(param, self%lipad_param)
+         call pl%xv2aei(self%cb)
+         if (self%lipad_param%lshort_tstop) then
+            call self%stopping_times(param, t)
+            call self%disk%build(pl, self%cb%Gmass, self%lipad_param%taus_cut)
+         else
+            call self%disk%build(pl)
          end if
-      end select
+         call self%disk%find_isolation(self%cb%Gmass, self%lipad_param%isolation_ch, self%lipad_param%isolation_nbin)
+         call self%turbulence_field(param, t)
+         self%lfield_current = .true.
+      end if
 
       call self%turbulence_kick(param, t, dt)
 
