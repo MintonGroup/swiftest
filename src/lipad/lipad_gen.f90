@@ -80,7 +80,7 @@ contains
       associate(lp => self%lipad_param)
          open(newunit=unit, file=trim(lp%gen_file), status="old", action="read", iostat=ios)
          if (ios /= 0) then
-            write(*, *) "Cannot open LIPAD_GEN_FILE " // trim(lp%gen_file)
+            write(*,*) "Cannot open LIPAD_GEN_FILE " // trim(lp%gen_file)
             call base_util_exit(FAILURE, param%display_unit)
          end if
          allocate(tl(64), rl(64), xl(6, 64))
@@ -92,15 +92,15 @@ contains
             if ((len_trim(line) == 0) .or. (line(1:1) == "#")) cycle
             read(line, *, iostat=ios) tv, rv, xv(:)
             if (ios /= 0) then
-               write(*, *) "Bad line in LIPAD_GEN_FILE: " // trim(line)
+               write(*,*) "Bad line in LIPAD_GEN_FILE: " // trim(line)
                call base_util_exit(FAILURE, param%display_unit)
             end if
             if ((n > 0) .and. (tv < tl(max(n, 1)))) then
-               write(*, *) "The times in LIPAD_GEN_FILE must not decrease"
+               write(*,*) "The times in LIPAD_GEN_FILE must not decrease"
                call base_util_exit(FAILURE, param%display_unit)
             end if
             if (rv <= 0.0_DP) then
-               write(*, *) "The planetesimal radii in LIPAD_GEN_FILE must be positive"
+               write(*,*) "The planetesimal radii in LIPAD_GEN_FILE must be positive"
                call base_util_exit(FAILURE, param%display_unit)
             end if
             n = n + 1
@@ -118,7 +118,7 @@ contains
          self%gen_radius_ps = rl(1:n)
          self%gen_rv = xl(:, 1:n)
          if ((lp%gen_next < 1) .or. (lp%gen_next > n + 1)) then
-            write(*, *) "LIPAD_GEN_NEXT is outside LIPAD_GEN_FILE"
+            write(*,*) "LIPAD_GEN_NEXT is outside LIPAD_GEN_FILE"
             call base_util_exit(FAILURE, param%display_unit)
          end if
 

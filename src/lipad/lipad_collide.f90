@@ -348,7 +348,7 @@ contains
                llast = .true.
             end if
             if (isub * SUB_STRIDE >= 4294967296_I8B) then
-               write(*, *) "LIPAD: the product kernel needs more substeps in one statistical step than the random number" &
+               write(*,*) "LIPAD: the product kernel needs more substeps in one statistical step than the random number" &
                           // " counter allows; shorten the time step"
                call base_util_exit(FAILURE, param%display_unit)
             end if

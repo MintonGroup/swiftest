@@ -35,15 +35,15 @@ contains
       call self%dealloc()
 
       if ((lipad_param%rmin_disk <= 0.0_DP) .or. (lipad_param%rmax_disk <= lipad_param%rmin_disk)) then
-         write(*, *) "LIPAD: invalid disk field radial range ", lipad_param%rmin_disk, lipad_param%rmax_disk
+         write(*,*) "LIPAD: invalid disk field radial range ", lipad_param%rmin_disk, lipad_param%rmax_disk
          call base_util_exit(FAILURE)
       end if
       if ((lipad_param%radius_frag_min <= 0.0_DP) .or. (lipad_param%radius_ps_max <= lipad_param%radius_frag_min)) then
-         write(*, *) "LIPAD: invalid planetesimal size range ", lipad_param%radius_frag_min, lipad_param%radius_ps_max
+         write(*,*) "LIPAD: invalid planetesimal size range ", lipad_param%radius_frag_min, lipad_param%radius_ps_max
          call base_util_exit(FAILURE)
       end if
       if ((lipad_param%nbin_r < 1) .or. (lipad_param%nbin_s < 1)) then
-         write(*, *) "LIPAD: the disk field needs at least one annulus and one size bin"
+         write(*,*) "LIPAD: the disk field needs at least one annulus and one size bin"
          call base_util_exit(FAILURE)
       end if
 
