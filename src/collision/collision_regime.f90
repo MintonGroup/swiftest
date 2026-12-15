@@ -49,7 +49,7 @@ contains
       ! Arguments
       class(collision_basic),   intent(inout) :: self         
          !! Collision system impactors object
-      class(base_nbody_system), intent(in)    :: nbody_system 
+      class(base_nbody_system), target, intent(in)    :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),   intent(in)    :: param        
          !! Current Swiftest run configuration parameters

@@ -237,7 +237,7 @@ contains
 
          ! Keep the mass that left the ring. What crossed the inner edge goes to bin 0, where the central body's 
          ! accretion (ringmoons_util_accrete_cb) collects it. Everything else the step lost, which is the flow across the
-         ! outer edge, goes to bin N+1 for ringmoons_step_system to take out of the ring.
+         ! outer edge, goes to bin N+1 for ringmoons_step_orbits to take out of the ring.
          mass_in = 3 * PI * dt / ring%deltaX * flux_in
          ring%mass(0) = ring%mass(0) + mass_in
          ring%mass(N+1) = ring%mass(N+1) + (mass_before - sum(ring%mass(1:N))) - mass_in
@@ -680,15 +680,16 @@ contains
       return
    end function ringmoons_dMdt
 
-   module subroutine ringmoons_step_system(self, param, t, dt)
+   module subroutine ringmoons_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
-      !! Step the full nbody system forward in time and call the SyMBA step
+      !! The orbital step of a ringmoons system: the ring and seeds for half a step, the SyMBA orbital step, and the ring
+      !! and seeds for the other half. The shared step (swiftest_step_system) brackets it with the spin and tides.
       !!
       !! Adapted from Andrew Hesselbrock's  RING-MOONS Python scripts
       implicit none
       ! Arguments
-      class(ringmoons_nbody_system), intent(inout) :: self
+      class(ringmoons_nbody_system), target, intent(inout) :: self   
          !! Ringmoons nbody system object
       class(swiftest_parameters), intent(inout)    :: param
          !! Current run configuration parameters
@@ -698,6 +699,8 @@ contains
          !! Current stepsize
       ! Internals
       real(DP)                            :: dth
+      class(ringmoons_cb), pointer        :: cb
+      class(ringmoons_pl), pointer        :: pl
 
       ! Symmetric split around the SyMBA step, similar to Salmon and Canup, 2019 https://doi.org/10.3847/1538-4357/ab2b96
       ! Ring/seed for dt/2, SyMBA for dt, ring/seed for dt/2, so that the ring, seeds, and n-body system are all at t + dt at
@@ -711,7 +714,7 @@ contains
 
       call ringmoons_step_ring_and_particles(self, param, dth)
 
-      call symba_step_system(self, param, t, dt)
+      call symba_step_orbits(self, param, t, dt)
 
       call ringmoons_step_ring_and_particles(self, param, dth)
 
@@ -721,25 +724,21 @@ contains
       ! seeds to SyMBA particles. Neither conversion can undo the other in the same step. Only the ringmoons-symba
       ! integrator converts; plain ringmoons never does.
       if (param%integrator == INT_RINGMOONS_SYMBA) then
-         select type(pl => self%pl)
-         class is (ringmoons_pl)
-            if (pl%nbody > 0) call pl%convert_to_seed(self, param, t + dt)
-         end select
+         call ringmoons_parts(self, pl=pl)
+         if (pl%nbody > 0) call pl%convert_to_seed(self, param, t + dt)
          ! A body that became a seed inside the rigid Roche limit is turned into ring material now, as seed%restructure
          ! does at the end of every sub-step, so that no seed is left inside the rigid Roche limit at the end of the step
          associate(seed => self%seed, ring => self%ring)
             if (any((seed%status(1:seed%nbody) == ACTIVE) .and. (seed%a(1:seed%nbody) <= ring%RRL))) then
-               select type(cb => self%cb)
-               class is (ringmoons_cb)
-                  call seed%restructure(cb, ring, param)
-               end select
+               call ringmoons_parts(self, cb=cb)
+               call seed%restructure(cb, ring, param)
             end if
          end associate
          if (self%seed%nbody > 0) call self%seed%convert_to_symba_pl(self, param, t + dt)
       end if
 
       return
-   end subroutine ringmoons_step_system
+   end subroutine ringmoons_step_orbits
 
    subroutine ringmoons_step_ring_and_particles(self, param, dtstep)
       !! author: David A. Minton
@@ -749,7 +748,7 @@ contains
       !! smaller sub-step size.
       implicit none
       ! Arguments
-      class(ringmoons_nbody_system), intent(inout) :: self
+      class(ringmoons_nbody_system), target, intent(inout) :: self
          !! Ringmoons nbody system object
       class(swiftest_parameters),    intent(inout) :: param
          !! Current run configuration parameters
@@ -765,6 +764,8 @@ contains
       logical                             :: lbodies
       real(DP), dimension(:), allocatable :: apl, mpl, apl_save, mpl_save
       real(DP)                            :: E_before
+      class(ringmoons_cb),           pointer :: cb
+      class(ringmoons_pl),           pointer :: pl
 
       allocate(old_system, mold=self)
 
@@ -781,8 +782,7 @@ contains
       allocate(old_system%seed, source=self%seed)
       allocate(old_system%cb,   source=self%cb)
       do loop = 1, LOOPMAX
-         select type(cb => self%cb)
-         class is (ringmoons_cb)
+         call ringmoons_parts(self, cb=cb)
          associate(ring => self%ring, seed => self%seed)
             if (loop == LOOPMAX) then
                write(*,*) 'LOOPMAX reached in seed evolution. Ringmoons_step failed'
@@ -810,10 +810,8 @@ contains
 
             ! After the seeds, the SyMBA bodies interact with the ring as the seeds left it
             if (lbodies) then
-               select type(pl => self%pl)
-               class is (ringmoons_pl)
-                  call pl%ring_step(cb, ring, dtring, param, apl, mpl, stepfail)
-               end select
+               call ringmoons_parts(self, pl=pl)
+               call pl%ring_step(cb, ring, dtring, param, apl, mpl, stepfail)
                if (stepfail) then
                   dtring = dtring / SUBMAX
                   subcount = 0
@@ -864,7 +862,6 @@ contains
                mpl_save = mpl
             end if
          end associate
-         end select
       end do
 
       ! Kick the SyMBA bodies with the semimajor axis and mass changes from the half-step. The energy change goes into
@@ -874,10 +871,8 @@ contains
             call self%get_energy_and_momentum(param)
             E_before = self%te
          end if
-         select type(pl => self%pl)
-         class is (ringmoons_pl)
-            call pl%ring_kick(self%cb, param, apl, mpl)
-         end select
+         call ringmoons_parts(self, pl=pl)
+         call pl%ring_kick(self%cb, param, apl, mpl)
          if (param%lenergy) then
             call self%get_energy_and_momentum(param)
             self%E_untracked = self%E_untracked + (self%te - E_before)
@@ -1057,8 +1052,8 @@ contains
 
    subroutine ringmoons_step_restart(system, old_system)
       implicit none
-      class(ringmoons_nbody_system), intent(inout) :: system
-      class(ringmoons_nbody_system), intent(inout) :: old_system
+      class(ringmoons_nbody_system), target, intent(inout) :: system
+      class(ringmoons_nbody_system), target, intent(inout) :: old_system
 
       call move_alloc(old_system%ring, system%ring)
       call move_alloc(old_system%seed, system%seed)

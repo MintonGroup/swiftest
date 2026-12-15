@@ -240,11 +240,27 @@ module ringmoons
             !! Deallocates all allocatables
         procedure :: initialize => ringmoons_util_setup_initialize_system 
             !! Performs ringmoons-specific initilization steps
-        procedure :: step       => ringmoons_step_system                  
+        procedure :: step_orbits => ringmoons_step_orbits                  
             !! Advance the ringmoons nbody system forward in time by one step
         final     ::               ringmoons_final_system
             !! Finalizes the ringmoons ring object - deallocates all allocatables
     end type ringmoons_nbody_system
+
+   interface
+      module subroutine ringmoons_parts(nbody_system, sys, cb, pl, tp)
+         implicit none
+         class(base_nbody_system), target, intent(inout) :: nbody_system
+            !! The system, of any type
+         class(ringmoons_nbody_system), pointer, optional, intent(out) :: sys
+            !! The system, as its own type
+         class(ringmoons_cb),           pointer, optional, intent(out) :: cb
+            !! The central body
+         class(ringmoons_pl),           pointer, optional, intent(out) :: pl
+            !! The massive bodies
+         class(ringmoons_tp),           pointer, optional, intent(out) :: tp
+            !! The test particles
+      end subroutine ringmoons_parts
+   end interface
 
     interface
         module subroutine ringmoons_step_restructure_seed(self,cb,ring,param)
@@ -308,16 +324,16 @@ module ringmoons
                 !! 1D mass of each body from ring_step
         end subroutine ringmoons_step_kick_pl
 
-        module subroutine ringmoons_step_system(self, param, t, dt)
+        module subroutine ringmoons_step_orbits(self, param, t, dt)
             implicit none
-            class(ringmoons_nbody_system), intent(inout) :: self   
+            class(ringmoons_nbody_system), target, intent(inout) :: self   
                 !! Ringmoons nbody system object
             class(swiftest_parameters),    intent(inout) :: param  
                 !! Current run configuration parameters
             real(DP),                      intent(in)    :: t      
                 !! Simulation time
             real(DP),                      intent(in)    :: dt   
-        end subroutine ringmoons_step_system
+        end subroutine ringmoons_step_orbits
 
         module function ringmoons_torque_lindblad_ring(self,cb,a,mass,Tbody,param) result(Torque)
             implicit none
@@ -362,7 +378,7 @@ module ringmoons
 
         module subroutine ringmoons_util_dealloc_system(self)
             implicit none
-            class(ringmoons_nbody_system), intent(inout) :: self
+            class(ringmoons_nbody_system), target, intent(inout) :: self
                 !! Ringmoons nbody system object to deallocate
         end subroutine ringmoons_util_dealloc_system
 
@@ -423,7 +439,7 @@ module ringmoons
 
         module subroutine ringmoons_util_setup_initialize_system(self, system_history, param)
             implicit none
-            class(ringmoons_nbody_system), intent(inout) :: self 
+            class(ringmoons_nbody_system), target, intent(inout) :: self 
                 !! SyMBA nbody_system object
             class(swiftest_storage),allocatable, intent(inout) :: system_history 
                 !! Stores the system history between output dumps
@@ -554,7 +570,7 @@ module ringmoons
             implicit none
             class(ringmoons_seed),        intent(inout) :: self
                 !! Ringmoons seed object
-            class(swiftest_nbody_system), intent(inout) :: nbody_system
+            class(swiftest_nbody_system), target, intent(inout) :: nbody_system
                 !! Swiftest nbody system object
             class(swiftest_parameters),   intent(inout) :: param
                 !! Current run configuration parameters
@@ -566,7 +582,7 @@ module ringmoons
             implicit none
             class(ringmoons_pl),          intent(inout) :: self
                 !! Ringmoons massive body object
-            class(swiftest_nbody_system), intent(inout) :: nbody_system
+            class(swiftest_nbody_system), target, intent(inout) :: nbody_system
                 !! Swiftest nbody system object
             class(swiftest_parameters),   intent(inout) :: param
                 !! Current run configuration parameters

@@ -18,6 +18,52 @@ submodule (swiftest) s_swiftest_util
    use omp_tuning, only: omp_tuning_nthreads
 contains
 
+   module subroutine swiftest_parts(nbody_system, sys, cb, pl, tp)
+      !! author: David A. Minton
+      !!
+      !! Pointers to a Swiftest system and its parts, as their Swiftest types. A system is passed around as its base class,
+      !! and its parts are declared as the base classes of the bodies, so a procedure that needs the Swiftest components
+      !! would otherwise open a select type for each. Ask for only the parts needed. A system of another type is an
+      !! error. The pointers stay associated as long as the system does, so the actual argument must have the target
+      !! attribute (as every dummy argument that holds a system does).
+      implicit none
+      ! Arguments
+      class(base_nbody_system), target, intent(inout) :: nbody_system
+         !! The system, of any type
+      class(swiftest_nbody_system), pointer, optional, intent(out) :: sys
+         !! The system, as its own type
+      class(swiftest_cb),           pointer, optional, intent(out) :: cb
+         !! The central body
+      class(swiftest_pl),           pointer, optional, intent(out) :: pl
+         !! The massive bodies
+      class(swiftest_tp),           pointer, optional, intent(out) :: tp
+         !! The test particles
+
+      select type(s => nbody_system)
+      class is (swiftest_nbody_system)
+         if (present(sys)) sys => s
+         if (present(cb)) cb => s%cb
+         if (present(pl)) pl => s%pl
+         if (present(tp)) tp => s%tp
+      class default
+         call swiftest_parts_error("system")
+      end select
+
+      return
+
+   contains
+
+      subroutine swiftest_parts_error(what)
+         !! Stop the run: a part of the system is not of the expected type
+         character(len=*), intent(in) :: what
+            !! The part
+         write(*,*) "swiftest_parts: the " // what // " is not of the Swiftest type"
+         call base_util_exit(FAILURE)
+      end subroutine swiftest_parts_error
+
+   end subroutine swiftest_parts
+
+
 
    module subroutine swiftest_util_append_arr_info(arr, source, nold, lsource_mask)
       !! author: David A. Minton
@@ -862,7 +908,7 @@ contains
       !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
 
       if (allocated(self%cb)) deallocate(self%cb)
       if (allocated(self%pl)) deallocate(self%pl)
@@ -1278,7 +1324,7 @@ contains
       !! Adapted from Martin Duncan's Swift routine anal_energy.f
       use, intrinsic :: ieee_exceptions
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self     !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self     !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param    !! Current run configuration parameters
       real(DP), optional,           intent(in)    :: pe_pairs 
          !! The pair potential energy of the massive bodies, when the caller already knows it. The O(N^2) pair sum is then
@@ -1746,7 +1792,7 @@ contains
       !! Returns an array of all id values saved in this snapshot
       implicit none
       ! Arguments
-      class(swiftest_nbody_system),            intent(in)  :: self   !! Encounter snapshot object
+      class(swiftest_nbody_system),            target, intent(in)  :: self   !! Encounter snapshot object
       integer(I4B), dimension(:), allocatable, intent(out) :: idvals !! Array of all id values saved in this snapshot
       ! Internals
       integer(I4B) :: npl, ntp
@@ -1955,7 +2001,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_body),         intent(inout) :: self   !! SyMBA massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param  !! Current run configuration parameters
       ! Internals
       integer(I4B) :: i
@@ -1986,7 +2032,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_pl),           intent(inout) :: self   !! Swiftest massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters
       ! Internals
       class(swiftest_pl), allocatable :: tmp !! The discarded body list.
@@ -2184,7 +2230,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_tp),           intent(inout) :: self   !! Swiftest test particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters 
       ! Internals
       class(swiftest_tp), allocatable :: tmp !! The discarded body list.
@@ -2278,7 +2324,7 @@ contains
       !! time units (tscale). Rescales all united quantities in the nbody_system, as well as the mass conversion factors, 
       !! gravitational constant, and Einstein's constant in the parameter object.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self   !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self   !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters. Returns with new values of the 
                                                             !! scale vactors and GU
       real(DP),                     intent(in)    :: mscale, dscale, tscale !! Scale factors for mass, distance, and time units 
@@ -2536,9 +2582,9 @@ contains
          !! Swiftest body object
       logical, dimension(:), intent(in) :: ldiscard_mask 
          !! Logical mask indicating which elements to discard
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
-      class(base_nbody_system), intent(inout) :: snapshot
+      class(base_nbody_system), target, intent(inout) :: snapshot
          !! Swiftest nbody system object to store the snapshot of the discard system. Typically this will be something like 
          !! nbody_system%collider%before or nbody_system%collider%after
       ! Internals
@@ -2644,7 +2690,7 @@ contains
       !! Sets the value of msys and the vector mass quantities based on the total mass of the nbody_system
       implicit none
       ! Arguments
-      class(swiftest_nbody_system),  intent(inout) :: self    !! Swiftest nobdy nbody_system object
+      class(swiftest_nbody_system),  target, intent(inout) :: self    !! Swiftest nobdy nbody_system object
 
       self%Gmtot = self%cb%Gmass
       if (self%pl%nbody > 0) self%Gmtot = self%Gmtot + sum(self%pl%Gmass(1:self%pl%nbody), &
@@ -2880,7 +2926,7 @@ contains
       !!
       !! Records the central body, with its tidal properties when tides are on, in the body registry.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
 
       if (.not. allocated(self%cb)) return
@@ -2899,7 +2945,7 @@ contains
       !! Records the massive bodies, with their Yarkovsky and tidal properties when those forces are on, in the
       !! body registry.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
       class(swiftest_pl),           intent(in)    :: pl !! Swiftest massive body object to record
       class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
       integer(I4B) :: i
@@ -2930,7 +2976,7 @@ contains
       !!
       !! Records the test particles in the body registry.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
       class(swiftest_tp),           intent(in)    :: tp !! Swiftest test particle object to record
       integer(I4B) :: i
 
@@ -3026,7 +3072,7 @@ contains
       !! 
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), allocatable, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), allocatable, target, intent(inout) :: nbody_system 
          !! Swiftest nbody_system object
       class(swiftest_parameters),                intent(inout) :: param        
          !! Current run configuration parameters
@@ -3128,7 +3174,7 @@ contains
       !
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self  !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self  !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       ! Internals
       integer(I4B) :: i
@@ -3164,7 +3210,7 @@ contains
       !!
       implicit none
       ! Arguments
-      class(swiftest_nbody_system),              intent(inout) :: self           !! Swiftest nbody_system object
+      class(swiftest_nbody_system),              target, intent(inout) :: self           !! Swiftest nbody_system object
       class(swiftest_storage),      allocatable, intent(inout) :: system_history !! Stores the system history between output dumps
       class(swiftest_parameters),                intent(inout) :: param          !! Current run configuration parameters
       ! Internals
@@ -3423,7 +3469,7 @@ contains
       ! Arguments
       class(swiftest_storage),      intent(inout)        :: self         !! Swiftest storage object
       class(swiftest_parameters),   intent(inout)        :: param        !! Current run configuration parameters
-      class(swiftest_nbody_system), intent(inout)        :: nbody_system !! Swiftest nbody system object to store
+      class(swiftest_nbody_system), target, intent(inout)        :: nbody_system !! Swiftest nbody system object to store
       real(DP),                     intent(in), optional :: t            !! Time of snapshot if different from nbody_system time
       character(*),                 intent(in), optional :: arg          !! Optional argument (needed for extended storage type used
                                                                          !!  in collision snapshots)
@@ -4080,7 +4126,7 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine: util_valid.f90
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self   !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self   !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters
       ! Internals
       integer(I4B) :: i, nid
@@ -4383,7 +4429,7 @@ contains
       !! previous one. Called after an operator outside the orbital step, such as tides, changes the heliocentric state.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self       !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self       !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param      !! Current run configuration parameters
       logical,                      intent(in)    :: lpositions !! True if the positions changed as well as the velocities
 
@@ -4412,7 +4458,7 @@ contains
       !! collisions and escapes, so it leaves out "discards".
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
@@ -4440,7 +4486,7 @@ contains
       !! Nothing is registered unless energy is tracked (param%lenergy).
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
@@ -4466,7 +4512,7 @@ contains
       !! Names may contain letters, digits, and underscores, as they become part of output column names.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       character(len=*),             intent(in)    :: name
          !! Name of the process
@@ -4510,7 +4556,7 @@ contains
       !! Returns the index of the ledger entry with the given name, or 0 if there is none.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(in) :: self
+      class(swiftest_nbody_system), target, intent(in) :: self
          !! Swiftest nbody system object
       character(len=*),             intent(in) :: name
          !! Name of the process
@@ -4540,7 +4586,7 @@ contains
       !! after the process acted minus the value before.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system),        intent(inout) :: self
+      class(swiftest_nbody_system),        target, intent(inout) :: self
          !! Swiftest nbody system object
       integer(I4B),                        intent(in)    :: id
          !! Index of the ledger entry
@@ -4567,7 +4613,7 @@ contains
       !! Sums the energy, angular momentum, and G*mass changes over all ledger entries.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(in)  :: self
+      class(swiftest_nbody_system), target, intent(in)  :: self
          !! Swiftest nbody system object
       real(DP),                     intent(out) :: E
          !! Sum of the energy changes over all ledger entries
@@ -4601,7 +4647,7 @@ contains
       !! after, keeps it accurate when it is many orders of magnitude smaller than gravity.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       class(swiftest_pl),           intent(inout) :: pl
          !! Massive bodies whose accelerations are set aside
@@ -4632,7 +4678,7 @@ contains
       !! same, bit for bit, as if the process had added its acceleration to the total directly.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       class(swiftest_pl),           intent(inout) :: pl
          !! Massive bodies whose accelerations are restored
@@ -4708,7 +4754,7 @@ contains
       !! A recorded acceleration is booked only if the number of bodies has not changed since it was recorded.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       class(swiftest_pl),           intent(in)    :: pl
          !! Massive bodies that were just kicked with their total acceleration pl%ah
