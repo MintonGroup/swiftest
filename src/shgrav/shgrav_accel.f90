@@ -154,9 +154,9 @@ contains
                lmindex = PlmIndex(l, m+1) 
                plm1 = p(lmindex) 
                if(m == 0) then
-                  plm1 = plm1 * sqrt(((l + m + 1) * (l - m)) / 2.0) ! renormalize plm1 to the norm of plm
+                  plm1 = plm1 * sqrt((l + m + 1) * (l - m) / 2.0_DP) ! renormalize plm1 to the norm of plm
                else 
-                  plm1 = plm1 * sqrt((l + m + 1) * (l - m) * 1.0)       ! renormalize plm1 to the norm of plm
+                  plm1 = plm1 * sqrt((l + m + 1) * (l - m) * 1.0_DP)    ! renormalize plm1 to the norm of plm
                end if
             else
                plm1 = 0.0_DP  

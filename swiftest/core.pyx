@@ -57,6 +57,8 @@ cdef extern from "core.h":
         const double *Lrot, double Mcb, double min_mfrag, double max_rot,
         int *regime, double *mass_dist, double *Qloss, int *lbelow_min, double *hr_orbit,
     ) nogil
+    void bindings_accel_total(const char *integrator, const char *param_file_name, int nmax, int *id, double *acc,
+                              double *acb, int *n) nogil
     int bindings_arrow_io_selftest(const char *dirpath, int mode) nogil
     void swiftest_arrow_last_error(char *out_buf, int buf_len) nogil
 
@@ -610,6 +612,50 @@ def ext_pert_tidal(double GM, rpert, rbody):
     with nogil:
         bindings_ext_pert_tidal(n, GM, &rp_v[0], &rb_v[0, 0], &acc_v[0, 0])
     return _acc
+
+
+
+def accel_total(integrator, param_file_name, int nmax):
+    """
+    Total acceleration of every body at the initial time of a run, as an integrator that integrates the equations of
+    motion directly would compute it (the Fortran ``accel_total`` of the system). The run is set up from its parameter
+    file as the driver does, so call this from the simulation directory.
+
+    Parameters
+    ----------
+    integrator : str
+        Integrator name
+    param_file_name : str
+        Parameter file
+    nmax : int
+        Most bodies the run can hold (massive bodies and test particles)
+
+    Returns
+    -------
+    id : (N,) array of ints
+        Id of each body: the massive bodies, then the test particles
+    acc : (N,3) array of floats
+        Acceleration of each body relative to the central body
+    acb : (3,) array of floats
+        Acceleration of the central body relative to the barycenter
+    """
+    b_integrator = bytes(integrator, "ascii") + b"\x00"
+    b_param_file_name = bytes(param_file_name, "ascii") + b"\x00"
+    cdef const char* c_integrator = b_integrator
+    cdef const char* c_param_file_name = b_param_file_name
+    _id = np.zeros(nmax, dtype=np.intc)
+    _acc = np.zeros((nmax, 3), dtype=np.float64)
+    _acb = np.zeros(3, dtype=np.float64)
+    cdef int[::1] id_v = _id
+    cdef double[:, ::1] acc_v = _acc
+    cdef double[::1] acb_v = _acb
+    cdef int n = 0
+    with _driver_lock:
+        with nogil:
+            bindings_accel_total(c_integrator, c_param_file_name, nmax, &id_v[0], &acc_v[0, 0], &acb_v[0], &n)
+    if n < 0:
+        raise ValueError("nmax is smaller than the number of bodies")
+    return _id[:n], _acc[:n], _acb
 
 
 COLLISION_REGIME_NAMES = {

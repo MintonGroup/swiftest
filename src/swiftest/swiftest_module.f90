@@ -392,10 +392,10 @@ module swiftest
          !! Position at end of step
       real(DP),                dimension(:,:), allocatable :: vbeg    
          !! Velocity at beginning of step
-      real(DP)                                             :: tbeg = 0.0_DP
-         !! Time of rbeg
-      real(DP)                                             :: tend = 0.0_DP
-         !! Time of rend
+      real(DP)                                             :: tbeg = -huge(1.0_DP)
+         !! Time of rbeg (none until it is set)
+      real(DP)                                             :: tend = -huge(1.0_DP)
+         !! Time of rend (none until it is set)
       real(DP),                dimension(:,:), allocatable :: Ip      
          !! Unitless principal moments of inertia (I1, I2, I3) / (MR**2). Principal axis rotation assumed. 
       real(DP),                dimension(:,:), allocatable :: rot     
@@ -785,6 +785,8 @@ module swiftest
          !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
       procedure :: get_energy_and_momentum => swiftest_util_get_energy_and_momentum_system         
          !! Calculates the total nbody_system energy and momentum
+      procedure :: accel_total             => swiftest_kick_accel_total_system
+         !! Total acceleration of every body at a given time, from the bodies' current positions and velocities
       procedure :: get_idvals              => swiftest_util_get_idvalues_system                    
          !! Returns an array of all id values in use in the nbody_system
       procedure :: rescale                 => swiftest_util_rescale_system                         
@@ -1474,6 +1476,18 @@ module swiftest
          integer(I4B),               intent(in)    :: npl   
             !! Number of active massive bodies
       end subroutine swiftest_kick_getacch_int_tp
+
+      module subroutine swiftest_kick_accel_total_system(self, param, t, acb)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the bodies' current positions and velocities
+         real(DP), dimension(NDIM),    intent(out),  optional :: acb
+            !! Acceleration of the central body relative to the system's barycenter
+      end subroutine swiftest_kick_accel_total_system
    end interface
 
    interface swiftest_kick_getacch_int_all
