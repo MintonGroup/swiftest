@@ -87,11 +87,17 @@ fixed orbit normal. With a moving orbit normal the spin can also change its
 obliquity. For each spin substep the code integrates precession exactly at
 fixed orbital elements and angular speed. The osculating orbit can include
 any :doc:`central gravity harmonics <gravitational-harmonics>` supported by
-Swiftest. These harmonics change the orbit driving the secular spin. This
-equation uses the central monopole for the direct torque on the orbiting spin
-and prescribes the orbit without a reaction term. It represents solar-only
-forcing for a heliocentric planet. Zeebe's effective lunar term and geodetic
-precession are outside this model.
+Swiftest. These harmonics change the orbit driving the secular spin. The
+direct torque uses the central monopole and prescribes the orbit without a
+reaction term. The :ref:`averaged satellite model <averaged-satellite-torques>`
+can augment this torque for a heliocentric planet.
+
+WHM can combine consecutive precession half-kicks at a shared orbital
+endpoint. The spin is synchronized at saved frames, restarts, and before
+a body is discarded or an impact is recorded. Runs with YORP or
+spin-dependent force options, coarray runs, and other integrators use
+the split spin updates.
+
 
 Tabulated YORP
 ==============
@@ -193,3 +199,71 @@ average for Triton and a shared spin and orbit pole for Pluto–Charon.
 The averaged model describes secular precession for the modern satellite
 configuration. Changes in lunar distance due to tides and satellite-driven
 short-period nutations require a time-dependent or explicitly resolved model.
+
+
+Constant-time-lag tides
+-----------------------
+
+Set ``tides=True`` with ``rotation=True`` and
+``close_encounter_check=True``. Tides work with every integrator. Set ``k2`` and ``tidal_time_lag`` on each
+massive body that dissipates. The lag is in the simulation's time unit. Use
+``lag_seconds / sim.TU2S`` if the physical input is in seconds. The body
+also needs a radius and a positive axial moment-of-inertia coefficient
+``Ip[2]``. A zero or omitted lag gives zero tidal dissipation in that body.
+
+.. code-block:: python
+
+    sim.set_feature(tides=True, rotation=True, close_encounter_check=True)
+    sim.modify_body(name="Primary", k2=0.3, tidal_time_lag=600 / sim.TU2S)
+
+Tides raised on each dissipating body by the other massive bodies change the
+orbit and spin together. Swiftest uses the dissipative force and lag
+normalization of `REBOUNDx tides_spin <https://arxiv.org/abs/2303.00006>`_.
+The update applies equal and opposite linear impulses and transfers angular
+momentum between the orbit and spin. With conservation tracking active, the
+negative of the ``tides`` energy ledger entry is the accumulated heat.
+
+Swiftest uses constant time lag by default when tides are enabled.
+Swiftest's gravity field and precession settings control conservative spin
+dynamics. The lag is stored in the Arrow body table and carried through
+restarts.
+
+Like the spin update, the tidal update brackets each outer orbital step, so
+it uses the positions at the start and end of the step. In SyMBA, this means
+the constant-time-lag tide between two massive bodies is not resolved during
+their close encounters. The tidal acceleration falls off as :math:`r^{-8}`, so
+choose a step that resolves the closest approach of any dissipating pair whose
+encounter tides matter. Bodies made in a collision take ``k2``, ``Q``, and
+``tidal_time_lag`` from the larger impactor.
+
+
+Constant-Q tides
+----------------
+
+Select ``tide_model="CONSTANT_Q"`` to use the orbit-averaged
+constant-phase-lag model. Set the dimensionless quality factor ``Q``
+and Love number ``k2`` on each dissipating body. A zero or omitted ``Q``
+gives zero dissipation. The model reads ``Q`` and ``k2`` independently for
+the central body and each massive orbiter.
+
+.. code-block:: python
+
+    sim.set_feature(tides=True, tide_model="CONSTANT_Q", rotation=True, close_encounter_check=True)
+    sim.modify_body(name="Primary", k2=0.3, Q=100)
+
+The model follows the low-eccentricity expansion of
+`Cheng, Lee & Peale (2014) <https://doi.org/10.1016/j.icarus.2014.01.046>`_
+for bound orbits around the central body. The tidal operator updates
+eccentricity and exchanges orbital and spin angular momentum along the orbital
+normal. It derives the new semimajor axis from angular momentum and
+eccentricity. The axial approximation uses the spin projected on the orbit
+normal and omits transverse tidal torques. Use it for nearly aligned spins
+and eccentricities well below 0.36. The integrator stops if an active bound
+tidal pair reaches eccentricity 0.36 or higher.
+
+Swiftest smooths the phase sign of each harmonic within a frequency interval
+of one percent of the mean motion on either side of the 1:2, 1:1, and 3:2
+commensurabilities. Resolve this interval with the timestep when modeling
+passage through synchronization. The ``tides`` ledger records the change in
+Kepler orbital energy plus spin work from each pair update. The selected
+``TIDE_MODEL`` and per-body ``Q`` values are saved for restarts.

@@ -44,6 +44,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/swiftest/swiftest_orbel.f90
             ${SRC}/swiftest/swiftest_radiation.f90
             ${SRC}/swiftest/swiftest_spin.f90
+            ${SRC}/swiftest/swiftest_tides.f90
             ${SRC}/symba/symba_drift.f90
             ${SRC}/symba/symba_gr.f90
             ${SRC}/symba/symba_kick.f90

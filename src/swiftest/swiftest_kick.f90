@@ -111,19 +111,23 @@ contains
       real(DP)     :: rji2, rlim, rlim2, rx, ry, rz, irij3, faci, facj
       real(DP), dimension(:),   allocatable :: x, y, z, ax, ay, az
       real(DP), dimension(:,:), allocatable :: axt, ayt, azt
+      integer(I4B), parameter :: NSMALL = 256
+         !! Up to this many bodies, the serial kernel works in fixed-size stack buffers: a small system's step is short
+         !! enough that heap allocation is a large part of its cost
+      real(DP), dimension(NSMALL) :: xs, ys, zs, axs, ays, azs
 
       if (npl <= 1_I4B .or. nplpl <= 0_I8B) return
 
-      allocate(x(npl), y(npl), z(npl))
-      do i = 1_I4B, npl
-         x(i) = r(1, i)
-         y(i) = r(2, i)
-         z(i) = r(3, i)
-      end do
 
       nth = pair_nthreads(nplpl) ! team size for this kernel's pair count (1: serial)
 
       if (nth > 1_I4B) then
+         allocate(x(npl), y(npl), z(npl))
+         do i = 1_I4B, npl
+            x(i) = r(1, i)
+            y(i) = r(2, i)
+            z(i) = r(3, i)
+         end do
          npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
          allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
          nthreads = 1_I4B
@@ -171,8 +175,34 @@ contains
             end do
          end do
          deallocate(axt, ayt, azt)
+         deallocate(x, y, z)
+      else if (npl <= NSMALL) then
+         call serial_kernel(xs, ys, zs, axs, ays, azs)
       else
-         allocate(ax(npl), ay(npl), az(npl))
+         allocate(x(npl), y(npl), z(npl), ax(npl), ay(npl), az(npl))
+         call serial_kernel(x, y, z, ax, ay, az)
+      end if
+
+      return
+
+   contains
+
+      subroutine serial_kernel(x, y, z, ax, ay, az)
+         !! author: David A. Minton
+         !!
+         !! Serial pair loop on caller-supplied SoA work arrays (at least npl long)
+         implicit none
+         real(DP), dimension(*), intent(out) :: x, y, z, ax, ay, az
+            !! Work arrays for the position and acceleration components
+         integer(I8B) :: k
+         integer(I4B) :: i, j
+         real(DP)     :: rji2, rlim, rlim2, rx, ry, rz, irij3, faci, facj
+
+         do i = 1_I4B, npl
+            x(i) = r(1, i)
+            y(i) = r(2, i)
+            z(i) = r(3, i)
+         end do
          ax(1:npl) = 0.0_DP
          ay(1:npl) = 0.0_DP
          az(1:npl) = 0.0_DP
@@ -204,11 +234,8 @@ contains
             acc(2, i) = acc(2, i) + ay(i)
             acc(3, i) = acc(3, i) + az(i)
          end do
-         deallocate(ax, ay, az)
-      end if
+      end subroutine serial_kernel
 
-      deallocate(x, y, z)
-      return
    end subroutine swiftest_kick_getacch_int_all_flat_rad_pl
 
 
@@ -239,19 +266,23 @@ contains
       real(DP)     :: rji2, rx, ry, rz, irij3, faci, facj
       real(DP), dimension(:),   allocatable :: x, y, z, ax, ay, az
       real(DP), dimension(:,:), allocatable :: axt, ayt, azt
+      integer(I4B), parameter :: NSMALL = 256
+         !! Up to this many bodies, the serial kernel works in fixed-size stack buffers: a small system's step is short
+         !! enough that heap allocation is a large part of its cost
+      real(DP), dimension(NSMALL) :: xs, ys, zs, axs, ays, azs
 
       if (npl <= 1_I4B .or. nplpl <= 0_I8B) return
 
-      allocate(x(npl), y(npl), z(npl))
-      do i = 1_I4B, npl
-         x(i) = r(1, i)
-         y(i) = r(2, i)
-         z(i) = r(3, i)
-      end do
 
       nth = pair_nthreads(nplpl) ! team size for this kernel's pair count (1: serial)
 
       if (nth > 1_I4B) then
+         allocate(x(npl), y(npl), z(npl))
+         do i = 1_I4B, npl
+            x(i) = r(1, i)
+            y(i) = r(2, i)
+            z(i) = r(3, i)
+         end do
          npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
          allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
          nthreads = 1_I4B
@@ -295,8 +326,34 @@ contains
             end do
          end do
          deallocate(axt, ayt, azt)
+         deallocate(x, y, z)
+      else if (npl <= NSMALL) then
+         call serial_kernel(xs, ys, zs, axs, ays, azs)
       else
-         allocate(ax(npl), ay(npl), az(npl))
+         allocate(x(npl), y(npl), z(npl), ax(npl), ay(npl), az(npl))
+         call serial_kernel(x, y, z, ax, ay, az)
+      end if
+
+      return
+
+   contains
+
+      subroutine serial_kernel(x, y, z, ax, ay, az)
+         !! author: David A. Minton
+         !!
+         !! Serial pair loop on caller-supplied SoA work arrays (at least npl long)
+         implicit none
+         real(DP), dimension(*), intent(out) :: x, y, z, ax, ay, az
+            !! Work arrays for the position and acceleration components
+         integer(I8B) :: k
+         integer(I4B) :: i, j
+         real(DP)     :: rji2, rx, ry, rz, irij3, faci, facj
+
+         do i = 1_I4B, npl
+            x(i) = r(1, i)
+            y(i) = r(2, i)
+            z(i) = r(3, i)
+         end do
          ax(1:npl) = 0.0_DP
          ay(1:npl) = 0.0_DP
          az(1:npl) = 0.0_DP
@@ -324,11 +381,8 @@ contains
             acc(2, i) = acc(2, i) + ay(i)
             acc(3, i) = acc(3, i) + az(i)
          end do
-         deallocate(ax, ay, az)
-      end if
+      end subroutine serial_kernel
 
-      deallocate(x, y, z)
-      return
    end subroutine swiftest_kick_getacch_int_all_flat_norad_pl
 
 
@@ -361,22 +415,26 @@ contains
       real(DP)     :: rx, ry, rz, rji2, rlim, rlim2, r2_safe, irij3, faci, facj
       real(DP), dimension(:),   allocatable :: x, y, z, ax, ay, az
       real(DP), dimension(:,:), allocatable :: axt, ayt, azt
+      integer(I4B), parameter :: NSMALL = 256
+         !! Up to this many bodies, the serial kernel works in fixed-size stack buffers: a small system's step is short
+         !! enough that heap allocation is a large part of its cost
+      real(DP), dimension(NSMALL) :: xs, ys, zs, axs, ays, azs
 
       if (npl <= 1_I4B .or. nplm <= 0_I4B) return
 
       npairs = int(nplm, I8B) * int(npl - nplm, I8B) + int(nplm, I8B) * int(nplm - 1_I4B, I8B) / 2_I8B
       if (npairs <= 0_I8B) return
 
-      allocate(x(npl), y(npl), z(npl))
-      do i = 1_I4B, npl
-         x(i) = r(1, i)
-         y(i) = r(2, i)
-         z(i) = r(3, i)
-      end do
 
       nth = pair_nthreads(npairs) ! team size for this kernel's pair count (1: serial)
 
       if (nth > 1_I4B) then
+         allocate(x(npl), y(npl), z(npl))
+         do i = 1_I4B, npl
+            x(i) = r(1, i)
+            y(i) = r(2, i)
+            z(i) = r(3, i)
+         end do
          npl_pad = ((npl + 15_I4B) / 16_I4B) * 16_I4B
          allocate(axt(npl_pad, nth), ayt(npl_pad, nth), azt(npl_pad, nth))
          nthreads = 1_I4B
@@ -435,8 +493,34 @@ contains
             end do
          end do
          deallocate(axt, ayt, azt)
+         deallocate(x, y, z)
+      else if (npl <= NSMALL) then
+         call serial_kernel(xs, ys, zs, axs, ays, azs)
       else
-         allocate(ax(npl), ay(npl), az(npl))
+         allocate(x(npl), y(npl), z(npl), ax(npl), ay(npl), az(npl))
+         call serial_kernel(x, y, z, ax, ay, az)
+      end if
+
+      return
+
+   contains
+
+      subroutine serial_kernel(x, y, z, ax, ay, az)
+         !! author: David A. Minton
+         !!
+         !! Serial pair loop on caller-supplied SoA work arrays (at least npl long)
+         implicit none
+         real(DP), dimension(*), intent(out) :: x, y, z, ax, ay, az
+            !! Work arrays for the position and acceleration components
+         integer(I4B) :: i, j
+         real(DP)     :: xi, yi, zi, gmi, radi, axi, ayi, azi
+         real(DP)     :: rx, ry, rz, rji2, rlim, rlim2, r2_safe, irij3, faci, facj
+
+         do i = 1_I4B, npl
+            x(i) = r(1, i)
+            y(i) = r(2, i)
+            z(i) = r(3, i)
+         end do
          ax(1:npl) = 0.0_DP
          ay(1:npl) = 0.0_DP
          az(1:npl) = 0.0_DP
@@ -479,11 +563,8 @@ contains
             acc(2, i) = acc(2, i) + ay(i)
             acc(3, i) = acc(3, i) + az(i)
          end do
-         deallocate(ax, ay, az)
-      end if
+      end subroutine serial_kernel
 
-      deallocate(x, y, z)
-      return
    end subroutine swiftest_kick_getacch_int_all_tri_rad_pl
 
 
@@ -600,9 +681,12 @@ contains
    contains
 
       subroutine serial_kernel(x, y, z, ax, ay, az)
+         !! author: David A. Minton
+         !!
          !! Serial pair loop on caller-supplied SoA work arrays (at least npl long)
          implicit none
          real(DP), dimension(*), intent(out) :: x, y, z, ax, ay, az
+            !! Work arrays for the position and acceleration components
          integer(I4B) :: i, j
          real(DP)     :: xi, yi, zi, gmi, axi, ayi, azi, rx, ry, rz, rji2, irij3, faci, facj
 

@@ -37,7 +37,6 @@ contains
          call pl%step(nbody_system, param, t, dt)
          call tp%step(nbody_system, param, t, dt)
          cb%rotphase = cb%rotphase_end
-         ! if (param%ltides) call nbody_system%step_rot(param, t, dt)
 
       end associate
       return
@@ -125,6 +124,6 @@ contains
       end select
 
       return
-   end subroutine whm_step_tp   
+   end subroutine whm_step_tp
 
 end submodule s_whm_step

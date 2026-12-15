@@ -88,6 +88,8 @@ module base
          !! Minimum pericenter distance for test particle 
       character(STRMAX) :: qmin_coord           = "HELIO"         
          !! Coordinate frame to use for qmin (["HELIO"] or "BARY") 
+      logical           :: lqmin_bary           = .false.
+         !! qmin_coord is "BARY". Set by the parameter reader so the step does not compare strings
       real(DP)          :: qmin_alo             = -1.0_DP         
          !! Minimum semimajor axis for qmin 
       real(DP)          :: qmin_ahi             = -1.0_DP         
@@ -182,6 +184,9 @@ module base
       logical :: lyarkovsky = .false. 
          !! Turn on Yarkovsky effect
       character(STRMAX) :: yarkovsky_model = "VOKROUHLICKY"
+         !! Yarkovsky model: ["VOKROUHLICKY"] or "VERAS"
+      integer(I4B) :: iyarkovsky_model = YARKOVSKY_MODEL_VOKROUHLICKY
+         !! Integer code of yarkovsky_model, set by the parameter reader
       real(DP) :: yarkovsky_rho_cp = 1.02e6_DP
          !! Surface volumetric heat capacity in J/(m^3 K), independent of bulk density
       real(DP) :: yark_rho_cp_sys = -1.0_DP
@@ -583,9 +588,9 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(1, nend_orig + 1:nnew) = pack(source(1,1:size(lsource_mask)), lsource_mask(:))
-            arr(2, nend_orig + 1:nnew) = pack(source(2,1:size(lsource_mask)), lsource_mask(:))
-            arr(3, nend_orig + 1:nnew) = pack(source(3,1:size(lsource_mask)), lsource_mask(:))
+            arr(1, nend_orig + 1:nnew) = pack(source(1, 1:size(lsource_mask)), lsource_mask(:))
+            arr(2, nend_orig + 1:nnew) = pack(source(2, 1:size(lsource_mask)), lsource_mask(:))
+            arr(3, nend_orig + 1:nnew) = pack(source(3, 1:size(lsource_mask)), lsource_mask(:))
          else
             arr(:,nend_orig + 1:nnew) = source(:,1:nsrc)
          end if
@@ -755,7 +760,9 @@ module base
          implicit none
          ! Arguments
          integer(I4B), intent(in) :: code
+            !! Exit code: SUCCESS, USAGE, HELP, or any other value for an error
          integer(I4B), intent(in), optional :: unit
+            !! Unit to write the termination message to (default OUTPUT_UNIT)
          ! Internals
          character(*), parameter :: BAR = '("-----------------------------------------------------")'
          character(*), parameter :: SUCCESS_MSG = '(/, "Normal termination of Swiftest (version ", A, ")")'
@@ -920,6 +927,7 @@ module base
          implicit none
          ! Arguments
          class(base_storage), intent(inout) :: self
+            !! Storage object
          ! Internals
          integer(I4B) :: i
  
@@ -1540,6 +1548,7 @@ module base
          implicit none
          ! Arguments
          real(DP), dimension(:), intent(inout) :: arr
+            !! Array to sort in place
 
          call base_util_sort_qsort_DP(arr)
 
@@ -1557,7 +1566,9 @@ module base
          implicit none
          ! Arguments
          real(DP),     dimension(:),              intent(in)    :: arr
+            !! Array to sort (not modified)
          integer(I4B), dimension(:), allocatable, intent(inout) :: ind
+            !! Index array: on return, arr(ind(:)) is in ascending order. If allocated on input, the sort starts from it
          ! Internals
          integer(I4B) :: n, i
          real(DP), dimension(:), allocatable :: tmparr
@@ -1582,7 +1593,9 @@ module base
          implicit none
          ! Arguments
          real(DP), dimension(:), intent(inout)           :: arr
+            !! Array to sort in place
          integer(I4B),dimension(:),intent(out), optional :: ind
+            !! Index array, permuted in step with arr
          
          ! Internals 
          integer :: iq
@@ -1611,8 +1624,11 @@ module base
          implicit none
          ! Arguments
          real(DP),     intent(inout), dimension(:)           :: arr
+            !! Array to partition in place
          integer(I4B), intent(inout), dimension(:), optional :: ind
+            !! Index array, permuted in step with arr
          integer(I4B), intent(out)                           :: marker
+            !! Start of the upper partition: arr(:marker-1) <= arr(marker:)
          ! Internals
          integer(I4B) :: i, j, itmp, narr, ipiv
          real(DP) :: temp
@@ -1668,6 +1684,7 @@ module base
          implicit none
          ! Arguments
          integer(I4B), dimension(:), intent(inout) :: arr
+            !! Array to sort in place
 
          call base_util_sort_qsort_I4B(arr)
 
@@ -1684,7 +1701,9 @@ module base
          implicit none
          ! Arguments
          integer(I4B), dimension(:),              intent(in)  :: arr
+            !! Array to sort (not modified)
          integer(I4B), dimension(:), allocatable, intent(inout) :: ind
+            !! Index array: on return, arr(ind(:)) is in ascending order. If allocated on input, the sort starts from it
          ! Internals
          integer(I4B) :: n, i
          integer(I4B), dimension(:), allocatable :: tmparr
@@ -1711,7 +1730,9 @@ module base
          implicit none
          ! Arguments
          integer(I4B), dimension(:),              intent(in)  :: arr
+            !! Array to sort (not modified)
          integer(I8B), dimension(:), allocatable, intent(inout) :: ind
+            !! Index array: on return, arr(ind(:)) is in ascending order. If allocated on input, the sort starts from it
          ! Internals
          integer(I8B) :: n, i
          integer(I4B), dimension(:), allocatable :: tmparr
@@ -1738,7 +1759,9 @@ module base
          implicit none
          ! Arguments
          integer(I8B), dimension(:),              intent(in)  :: arr
+            !! Array to sort (not modified)
          integer(I8B), dimension(:), allocatable, intent(inout) :: ind
+            !! Index array: on return, arr(ind(:)) is in ascending order. If allocated on input, the sort starts from it
          ! Internals
          integer(I8B) :: n, i
          integer(I8B), dimension(:), allocatable :: tmparr
@@ -1763,7 +1786,9 @@ module base
          implicit none
          ! Arguments
          integer(I4B), dimension(:), intent(inout)          :: arr
+            !! Array to sort in place
          integer(I4B), dimension(:), intent(out),  optional :: ind
+            !! Index array, permuted in step with arr
          ! Internals
          integer(I4B) :: iq
 
@@ -1791,7 +1816,9 @@ module base
          implicit none
          ! Arguments
          integer(I4B), dimension(:), intent(inout)          :: arr
+            !! Array to sort in place
          integer(I8B), dimension(:), intent(out),  optional :: ind
+            !! Index array, permuted in step with arr
          ! Internals
          integer(I8B) :: iq
 
@@ -1818,7 +1845,9 @@ module base
          implicit none
          ! Arguments
          integer(I8B), dimension(:), intent(inout)          :: arr
+            !! Array to sort in place
          integer(I8B), dimension(:), intent(out),  optional :: ind
+            !! Index array, permuted in step with arr
          ! Internals
          integer(I8B) :: iq
 
@@ -1850,8 +1879,11 @@ module base
          implicit none
          ! Arguments
          integer(I4B), intent(inout), dimension(:)           :: arr
+            !! Array to partition in place
          integer(I4B), intent(inout), dimension(:), optional :: ind
+            !! Index array, permuted in step with arr
          integer(I4B), intent(out)                           :: marker
+            !! Start of the upper partition: arr(:marker-1) <= arr(marker:)
          ! Internals
          integer(I4B) :: i, j, itmp, narr, ipiv
          integer(I4B) :: temp
@@ -1906,8 +1938,11 @@ module base
          implicit none
          ! Arguments
          integer(I4B), intent(inout), dimension(:)           :: arr
+            !! Array to partition in place
          integer(I8B), intent(inout), dimension(:), optional :: ind
+            !! Index array, permuted in step with arr
          integer(I8B), intent(out)                           :: marker
+            !! Start of the upper partition: arr(:marker-1) <= arr(marker:)
          ! Internals
          integer(I8B) :: i, j, itmp, narr, ipiv
          integer(I4B) :: temp
@@ -1962,8 +1997,11 @@ module base
          implicit none
          ! Arguments
          integer(I8B), intent(inout), dimension(:)           :: arr
+            !! Array to partition in place
          integer(I8B), intent(inout), dimension(:), optional :: ind
+            !! Index array, permuted in step with arr
          integer(I8B), intent(out)                           :: marker
+            !! Start of the upper partition: arr(:marker-1) <= arr(marker:)
          ! Internals
          integer(I8B) :: i, j, itmp, narr, ipiv
          integer(I8B) :: temp
@@ -2019,6 +2057,7 @@ module base
          implicit none
          ! Arguments
          real(SP), dimension(:), intent(inout) :: arr
+            !! Array to sort in place
 
          call base_util_sort_qsort_SP(arr)
 
@@ -2035,7 +2074,9 @@ module base
          implicit none
          ! Arguments
          real(SP),     dimension(:),              intent(in)    :: arr
+            !! Array to sort (not modified)
          integer(I4B), dimension(:), allocatable, intent(inout) :: ind
+            !! Index array: on return, arr(ind(:)) is in ascending order. If allocated on input, the sort starts from it
          ! Internals
          integer(I4B) :: n, i
          real(SP), dimension(:), allocatable :: tmparr
@@ -2060,7 +2101,9 @@ module base
          implicit none
          ! Arguments
          real(SP), dimension(:), intent(inout)           :: arr
+            !! Array to sort in place
          integer(I4B),dimension(:),intent(out), optional :: ind
+            !! Index array, permuted in step with arr
          
          ! Internals 
          integer :: iq
@@ -2088,8 +2131,11 @@ module base
          implicit none
          ! Arguments
          real(SP),     intent(inout), dimension(:)           :: arr
+            !! Array to partition in place
          integer(I4B), intent(inout), dimension(:), optional :: ind
+            !! Index array, permuted in step with arr
          integer(I4B), intent(out)                           :: marker
+            !! Start of the upper partition: arr(:marker-1) <= arr(marker:)
          ! Internals
          integer(I4B) :: i, j, itmp, narr, ipiv
          real(SP) :: temp
@@ -2391,6 +2437,7 @@ module base
          implicit none
          ! Arguments
          class(base_storage), intent(inout) :: self
+            !! Storage object
 
          call self%dealloc()
          return

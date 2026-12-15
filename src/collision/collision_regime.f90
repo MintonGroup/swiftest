@@ -41,7 +41,7 @@ submodule(collision) s_collision_regime
 contains
 
    module subroutine collision_regime_collider(self, nbody_system, param)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton 
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton 
       !!
       !! Determine which fragmentation regime the set of impactors will be. This subroutine is a wrapper that converts the 
       !! impactors to SI units and calls collision_regime_SI, which holds all of the regime physics.
@@ -55,8 +55,8 @@ contains
          !! Current Swiftest run configuration parameters
       ! Internals
       real(DP), dimension(2) :: mass_si, radius_si
-      real(DP), dimension(NDIM,2) :: rb_si, vb_si
-      real(DP), dimension(NDIM,2) :: Lrot_si
+      real(DP), dimension(NDIM, 2) :: rb_si, vb_si
+      real(DP), dimension(NDIM, 2) :: Lrot_si
       real(DP), dimension(NMASS_DIST) :: mass_dist_si
       real(DP) :: Mcb_si, min_mfrag_si, max_rot_si, Qloss_si
       logical :: lbelow_min
@@ -76,14 +76,14 @@ contains
          case default
             mass_si(:)     = impactors%mass(1:2) * param%MU2KG 
             radius_si(:)   = impactors%radius(1:2) * param%DU2M 
-            rb_si(:,:)     = impactors%rb(:,1:2) * param%DU2M
-            vb_si(:,:)     = impactors%vb(:,1:2) * param%DU2M / param%TU2S
-            Lrot_si(:,:)   = impactors%L_rot(:,1:2) * param%MU2KG * param%DU2M**2 / param%TU2S
+            rb_si(:,:)     = impactors%rb(:, 1:2) * param%DU2M
+            vb_si(:,:)     = impactors%vb(:, 1:2) * param%DU2M / param%TU2S
+            Lrot_si(:,:)   = impactors%L_rot(:, 1:2) * param%MU2KG * param%DU2M**2 / param%TU2S
             Mcb_si         = nbody_system%cb%mass * param%MU2KG           
             min_mfrag_si   = (param%min_GMfrag / param%GU) * param%MU2KG 
             max_rot_si     = self%max_rot / param%TU2S
 
-            call collision_regime_SI(mass_si, radius_si, impactors%Ip(:,1:2), rb_si, vb_si, Lrot_si, Mcb_si, &
+            call collision_regime_SI(mass_si, radius_si, impactors%Ip(:, 1:2), rb_si, vb_si, Lrot_si, Mcb_si, &
                                      min_mfrag_si, max_rot_si, impactors%regime, mass_dist_si, Qloss_si, lbelow_min, &
                                      impactors%hr_orbit)
             if (lbelow_min) call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
@@ -105,7 +105,7 @@ contains
 
    module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
                                          lbelow_min, hr_orbit)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, Kaustub P. Anand, and David A. Minton 
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, Kaustub P. Anand, and David A. Minton 
       !!
       !! Determine the collisional regime of a pair of impactors. All dimensional quantities are in SI units. The two bodies may 
       !! be given in either order: the more massive one is the target. Collisions with a projectile to target mass ratio below
@@ -164,24 +164,24 @@ contains
 
       if (mass(jtarg) / mass(jproj) > 500.0_DP) then
          ! Cratering collisions. Mass ratio (proj:target) <~ 1:500 
-         call collision_regime_HG20_SI(mass(jtarg), mass(jproj), radius(jtarg), rb(:,jtarg), rb(:,jproj), vb(:,jtarg), &
-                                       vb(:,jproj), min_mfrag, regime, mlr, mslr, Qloss_frag)
+         call collision_regime_HG20_SI(mass(jtarg), mass(jproj), radius(jtarg), rb(:, jtarg), rb(:, jproj), vb(:, jtarg), &
+                                       vb(:, jproj), min_mfrag, regime, mlr, mslr, Qloss_frag)
       else 
          ! Large planetary collisions. Mass ratio (proj:target) >= 1:500
-         call collision_regime_LS12_SI(Mcb, mass(jtarg), mass(jproj), radius(jtarg), radius(jproj), rb(:,jtarg), rb(:,jproj), &
-                                       vb(:,jtarg), vb(:,jproj), density(jtarg), density(jproj), min_mfrag, regime, mlr, mslr, &
+         call collision_regime_LS12_SI(Mcb, mass(jtarg), mass(jproj), radius(jtarg), radius(jproj), rb(:, jtarg), rb(:, jproj), &
+                                       vb(:, jtarg), vb(:, jproj), density(jtarg), density(jproj), min_mfrag, regime, mlr, mslr, &
                                        mslr_hr, Qloss_frag, hr_orbit)
       end if
 
       ! If this is came back as a merger, check to make sure that the rotation of the merged body doesn't exceed the rotation 
       ! barrier
       if (regime == COLLRESOLVE_REGIME_MERGE) then
-         rrel(:) = rb(:,2) - rb(:,1)
-         vrel(:) = vb(:,2) - vb(:,1)
+         rrel(:) = rb(:, 2) - rb(:, 1)
+         vrel(:) = vb(:, 2) - vb(:, 1)
          mu = mass(1) * mass(2) / mtot
-         Ltot(:) = mu * (rrel(:) .cross. vrel(:)) + Lrot(:,1) + Lrot(:,2)
+         Ltot(:) = mu * (rrel(:) .cross. vrel(:)) + Lrot(:, 1) + Lrot(:, 2)
          radius_merge = (sum(radius(1:2)**3))**THIRD
-         Ip_merge(:) = (mass(1) * Ip(:,1) + mass(2) * Ip(:,2)) / mtot
+         Ip_merge(:) = (mass(1) * Ip(:, 1) + mass(2) * Ip(:, 2)) / mtot
          rot(:) = Ltot(:) * RAD2DEG / (Ip_merge(3) * mtot * radius_merge**2)
 
          ! Energy lost in a perfect merger: the kinetic energy of the relative motion, the mutual potential energy, the 
@@ -189,8 +189,8 @@ contains
          E_before = 0.5_DP * mu * dot_product(vrel, vrel) - GC * mass(1) * mass(2) / norm2(rrel) &
                   - 3 * GC * sum(mass(1:2)**2 / radius(1:2)) / 5
          do j = 1, 2
-            if (Ip(3,j) > 0.0_DP) E_before = E_before + dot_product(Lrot(:,j), Lrot(:,j)) &
-                                                                    / (2 * Ip(3,j) * mass(j) * radius(j)**2)
+            if (Ip(3, j) > 0.0_DP) E_before = E_before + dot_product(Lrot(:, j), Lrot(:, j)) &
+                                                                    / (2 * Ip(3, j) * mass(j) * radius(j)**2)
          end do
          E_after = - 3 * GC * mtot**2 / (5 * radius_merge) + dot_product(Ltot, Ltot) / (2 * Ip_merge(3) * mtot * radius_merge**2)
          Qmerge = E_before - E_after
@@ -219,7 +219,7 @@ contains
    subroutine collision_regime_HG20_SI(M_tar, M_imp, rad_tar, & 
                                           rh_tar, rh_imp, vb_tar, vb_imp, &
                                           min_mfrag, regime, Mlr, Mslr, Qloss)
-      !! Author: Kaustub P. Anand, David A. Minton
+      !! author: Kaustub P. Anand, David A. Minton
       !!
       !! Determine the collisional regime of two colliding bodies when projectile mass is very small compared to target mass
       !! Current version requires all values to be converted to SI units prior to calling the function
@@ -235,7 +235,9 @@ contains
       implicit none
       ! Arguments
       real(DP), intent(in)           :: M_tar, M_imp, rad_tar, min_mfrag 
+         !! Target mass, impactor mass, target radius, and minimum fragment mass (SI units)
       real(DP), dimension(:), intent(in)  :: rh_tar, rh_imp, vb_tar, vb_imp
+         !! Barycentric positions (m) and velocities (m/s) of the target and impactor
       real(DP), intent(out) :: Mlr, Mslr
          !! Largest and second-largest remnant defined for various regimes
       real(DP), intent(out)          :: Qloss
@@ -473,7 +475,7 @@ contains
 
    subroutine collision_regime_LS12_SI(Mcb, m1, m2, rad1, rad2, rh1, rh2, vb1, vb2, den1, den2, min_mfrag, &
                                                 regime, Mlr, Mslr, Mslr_hitandrun, Qloss, hr_orbit)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Determine the collisional regime of two colliding bodies. 
       !! Current version requires all values to be converted to SI units prior to calling the function.
@@ -500,8 +502,11 @@ contains
       implicit none
       ! Arguments
       real(DP), intent(in)           :: Mcb, m1, m2, rad1, rad2, den1, den2, min_mfrag 
+         !! Central body mass, target and projectile masses, radii, and densities, and minimum fragment mass (SI units)
       real(DP), dimension(:), intent(in)  :: rh1, rh2, vb1, vb2
+         !! Barycentric positions (m) and velocities (m/s) of the target (1) and projectile (2)
       integer(I4B), intent(out)         :: regime
+         !! The collisional regime
       real(DP), intent(out)          :: Mlr, Mslr, Mslr_hitandrun 
          !! Largest and second-largest remnant defined for various regimes
       real(DP), intent(out)          :: Qloss  

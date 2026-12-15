@@ -202,6 +202,7 @@ module encounter
 
    interface
       module subroutine encounter_check_all_plpl(param, npl, r, v, renc, dt, nenc, index1, index2, lvdotr)
+         !! Checks for encounters between massive bodies.
          use base, only: base_parameters
          implicit none
          class(base_parameters),                  intent(inout) :: param  
@@ -228,6 +229,7 @@ module encounter
 
       module subroutine encounter_check_all_plplm(param, nplm, nplt, rplm, vplm, rplt, vplt, rencm, renct, dt, &
                                                   nenc, index1, index2, lvdotr, GMcb)
+         !! Checks for encounters between fully and partially interacting massive bodies.
          use base, only: base_parameters
          implicit none
          class(base_parameters),                  intent(inout) :: param  
@@ -264,6 +266,7 @@ module encounter
 
       module subroutine encounter_check_all_pltp(param, npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr, &
                                                   lbrute)
+         !! Checks for encounters between massive bodies and test particles.
          use base, only: base_parameters
          implicit none
          class(base_parameters),                  intent(inout) :: param  
@@ -330,6 +333,7 @@ module encounter
       end subroutine encounter_check_collapse_ragged_list
 
       module subroutine encounter_io_dump(self, param)
+         !! Dumps the buffered encounter history to the Arrow IPC dataset.
          implicit none
          class(encounter_storage), intent(inout)        :: self   
             !! Encounter storage object
@@ -364,12 +368,14 @@ module encounter
       end subroutine encounter_util_copy_list
 
       module subroutine encounter_util_dealloc_plpl_cache(self)
+         !! Deallocates all allocatables in the pl-pl broad-phase cache.
          implicit none
          class(encounter_plpl_cache), intent(inout) :: self
             !! Single-list broad-phase cache
       end subroutine encounter_util_dealloc_plpl_cache
 
       module subroutine encounter_util_dealloc_opik_cache(self)
+         !! Deallocates all allocatables in the Opik broad-phase cache.
          implicit none
          class(encounter_opik_cache), intent(inout) :: self
             !! Double-list Opik broad-phase cache
@@ -460,7 +466,7 @@ module encounter
          !! Finalize the pl-pl broad-phase cache
          implicit none
          ! Arguments
-         type(encounter_plpl_cache), intent(inout) :: self
+         type(encounter_plpl_cache), intent(inout) :: self !! pl-pl broad-phase cache
 
          call self%dealloc()
 
@@ -473,7 +479,7 @@ module encounter
          !! Finalize the Opik broad-phase cache
          implicit none
          ! Arguments
-         type(encounter_opik_cache), intent(inout) :: self
+         type(encounter_opik_cache), intent(inout) :: self !! Opik broad-phase cache
 
          call self%dealloc()
 

@@ -233,9 +233,9 @@ contains
             dtl = param%dt / (NTENC**ireci)
             dth = 0.5_DP * dtl
             IF (dtl / param%dt < epsilon(1.0_DP)) THEN
-               write(*, *) "SWIFTEST Warning:"
-               write(*, *) "   In symba_step_recur_system, local time step is too small"
-               write(*, *) "   Roundoff error will be important!"
+               write(*,*) "SWIFTEST Warning:"
+               write(*,*) "   In symba_step_recur_system, local time step is too small"
+               write(*,*) "   Roundoff error will be important!"
                call base_util_exit(FAILURE,param%display_unit)
             END IF
             irecp = ireci + 1
@@ -272,7 +272,7 @@ contains
                call tp%drift(nbody_system, param, dtl)
 
                if (lencounter) then
-                  call nbody_system%recursive_step(param, t+(j-1)*dtl, irecp)
+                  call nbody_system%recursive_step(param, t + (j - 1) * dtl, irecp)
                   call symba_step_sublist(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub)
                   call symba_step_sublist(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub)
                end if
