@@ -70,7 +70,6 @@ contains
                         tp%lmask(1:ntp) = .true.
                         pl%lfirst = lfirstpl
                         tp%lfirst = .true.
-                        ! if (param%ltides) call nbody_system%step_rot(param, t, dt)
                      else
                         call whm_step_system(nbody_system, param, t, dt)
                      end if
@@ -111,15 +110,15 @@ contains
       if (allocated(cb%c_lm)) then
          do i = 1, npl
             if (.not. pl%lmask(i)) cycle
-            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase*DEG2RAD, rbeg(:,i), cb%c_lm, g_sph, &
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase * DEG2RAD, rbeg(:, i), cb%c_lm, g_sph, &
                                   GMpl=pl%Gmass(i), aoblcb=cb%aoblbeg, rot=cb%rot)
-            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase_end*DEG2RAD, rend(:,i), cb%c_lm, g_sph, &
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase_end * DEG2RAD, rend(:, i), cb%c_lm, g_sph, &
                                   GMpl=pl%Gmass(i), aoblcb=cb%aoblend, rot=cb%rot)
          end do
       else
          allocate(aobl(NDIM, npl))
-         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rbeg, pl%lmask, aobl, cb%rot*DEG2RAD, pl%Gmass, cb%aoblbeg)
-         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rend, pl%lmask, aobl, cb%rot*DEG2RAD, pl%Gmass, cb%aoblend)
+         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rbeg, pl%lmask, aobl, cb%rot * DEG2RAD, pl%Gmass, cb%aoblbeg)
+         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rend, pl%lmask, aobl, cb%rot * DEG2RAD, pl%Gmass, cb%aoblend)
       end if
 
       return
@@ -336,7 +335,7 @@ contains
          xtmp(:, 1:npl) = pl%inner(0)%x(:, 1:npl)
          vtmp(:, 1:npl) = pl%inner(0)%v(:, 1:npl)
 
-         if ((param%lnon_spherical_cb) .or. (param%ltides)) then
+         if (param%lnon_spherical_cb) then
             allocate(rh_original, source=pl%rh)
             allocate(ah_original, source=pl%ah)
             pl%rh(:, 1:npl) = xtmp(:, 1:npl) ! Temporarily replace heliocentric position with inner substep values to calculate the 
@@ -346,11 +345,6 @@ contains
             call pl%accel_non_spherical_cb(nbody_system)
             pl%inner(0)%aobl(:, 1:npl) = pl%aobl(:, 1:npl) ! Save the oblateness acceleration on the planet for this substep
          end if
-         ! TODO: Implement tides
-         ! if (param%ltides) then
-         !    call pl%accel_tides(nbody_system)
-         !    pl%inner(0)%atide(:, 1:npl) = pl%atide(:, 1:npl) ! Save the oblateness acceleration on the planet for this substep
-         ! end if
 
          do inner_index = 1, NTPHENC - 1
             call swiftest_drift_one(GMcb(1:npl), xtmp(1,1:npl), xtmp(2,1:npl), xtmp(3,1:npl), &
@@ -384,11 +378,11 @@ contains
             if (any(iflag(1:npl) /= 0)) then
                do i = 1, npl
                   if (iflag(i) /=0) then
-                     write(*, *) " Planet ", pl%id(i), " is lost!!!!!!!!!!"
-                     write(*, *) GMcb(i), -dti(i)
-                     write(*, *) xtmp(:,i)
-                     write(*, *) vtmp(:,i)
-                     write(*, *) " STOPPING "
+                     write(*,*) " Planet ", pl%id(i), " is lost!!!!!!!!!!"
+                     write(*,*) GMcb(i), -dti(i)
+                     write(*,*) xtmp(:,i)
+                     write(*,*) vtmp(:,i)
+                     write(*,*) " STOPPING "
                      call base_util_exit(FAILURE,param%display_unit)
                   end if
                end do
@@ -402,11 +396,6 @@ contains
                call pl%accel_non_spherical_cb(nbody_system)
                pl%inner(inner_index)%aobl(:, 1:npl) = pl%aobl(:, 1:npl) 
             end if
-            ! TODO: Implement tides
-            ! if (param%ltides) then 
-            !    call pl%accel_tides(nbody_system)
-            !    pl%inner(inner_index)%atide(:, 1:npl) = pl%atide(:, 1:npl)  
-            ! end if
          end do
          if (param%lnon_spherical_cb) then
             ! Calculate the final value of oblateness accelerations at the final inner substep
@@ -414,11 +403,6 @@ contains
             call pl%accel_non_spherical_cb(nbody_system)
             pl%inner(NTPHENC)%aobl(:, 1:npl) = pl%aobl(:, 1:npl) 
          end if
-         ! TODO: Implement tides
-         ! if (param%ltides) then
-         !    call pl%accel_tides(nbody_system)
-         !    pl%inner(NTPHENC)%atide(:, 1:npl) = pl%atide(:, 1:npl) 
-         ! end if
          ! Put the planet positions and accelerations back into place 
          if (allocated(rh_original)) call move_alloc(rh_original, pl%rh)
          if (allocated(ah_original)) call move_alloc(ah_original, pl%ah)
@@ -477,10 +461,6 @@ contains
                               if (param%lnon_spherical_cb) then
                                  cbenci%aoblbeg = cbenci%inner(inner_index - 1)%aobl(:, 1)
                                  cbenci%aoblend = cbenci%inner(inner_index    )%aobl(:, 1)
-                              end if
-                              if (param%ltides) then
-                                 cbenci%atidebeg = cbenci%inner(inner_index - 1)%atide(:, 1)
-                                 cbenci%atideend = cbenci%inner(inner_index    )%atide(:, 1)
                               end if
 
                               call tpenci%step(planetocen_system, param, inner_time, dti)
@@ -613,12 +593,6 @@ contains
                               allocate(plenci%inner(inner_index)%aobl, mold=pl%inner(inner_index)%aobl)
                               allocate(cbenci%inner(inner_index)%aobl(NDIM,1))
                               cbenci%inner(inner_index)%aobl(:,1) =  pl%inner(inner_index)%aobl(:, i) 
-                           end if
-   
-                           if (param%ltides) then  
-                              allocate(plenci%inner(inner_index)%atide, mold=pl%inner(inner_index)%atide)
-                              allocate(cbenci%inner(inner_index)%atide(NDIM,1))
-                              cbenci%inner(inner_index)%atide(:,1) =  pl%inner(inner_index)%atide(:, i) 
                            end if
    
                            do j = 2, npl
@@ -764,7 +738,6 @@ contains
                            deallocate(plenci%inner(inner_index)%x) 
                            deallocate(plenci%inner(inner_index)%v) 
                            if (allocated(plenci%inner(inner_index)%aobl))  deallocate(plenci%inner(inner_index)%aobl)
-                           if (allocated(plenci%inner(inner_index)%atide)) deallocate(plenci%inner(inner_index)%atide)
                         end do
                      end associate
                   end select

@@ -568,33 +568,33 @@ contains
       ! Result
       character(len=:), allocatable   :: token          !! Returned token string
       ! Internals
-      integer(I4B) :: i,ilength
-   
+      integer(I4B) :: i, ilength
+
       ilength = len(buffer)
-   
+
       if (ifirst > ilength) then
-          ilast = ifirst
-          ierr = -1 !! Bad input
-          token = ''
-          return
+         ilast = ifirst
+         ierr = -1 !! Bad input
+         token = ''
+         return
       end if
       do i = ifirst, ilength
-          if (buffer(i:i) /= ' ') exit
+         if (buffer(i:i) /= ' ') exit
       end do
       if ((i > ilength) .or. (buffer(i:i) == '!')) then
-          ifirst = i
-          ilast = i
-          ierr = -2 !! No valid token
-          token = ''
-          return
+         ifirst = i
+         ilast = i
+         ierr = -2 !! No valid token
+         token = ''
+         return
       end if
       ifirst = i
       do i = ifirst, ilength
-          if ((buffer(i:i) == ' ') .or. (buffer(i:i) == '!')) exit
+         if ((buffer(i:i) == ' ') .or. (buffer(i:i) == '!')) exit
       end do
       ilast = i - 1
       ierr = 0
-   
+
       token = buffer(ifirst:ilast)
 
       return
@@ -608,7 +608,7 @@ contains
       implicit none
       ! Arguments
       character(len=*), intent(in) :: file   !! Name of file to log
-      character(len=*), intent(in) :: message
+      character(len=*), intent(in) :: message !! Message to write to the log file
       ! Internals
       character(STRMAX) :: errmsg
 
@@ -633,10 +633,10 @@ contains
       character(len=*),           intent(in) :: header !! Header to print at top of log file
       ! Internals
       character(STRMAX) :: errmsg
-      logical           :: fileExists
+      logical           :: lfile_exists
 
-      inquire(file=trim(adjustl(file)), exist=fileExists)
-      if (.not.param%lrestart .or. .not.fileExists) then
+      inquire(file=trim(adjustl(file)), exist=lfile_exists)
+      if (.not.param%lrestart .or. .not.lfile_exists) then
          open(unit=LUN, file=file, status="REPLACE", err = 667, iomsg = errmsg)
          write(LUN, '(A)', err = 667, iomsg = errmsg) " " // trim(adjustl(header))
       end if
@@ -654,8 +654,8 @@ contains
       !!
       !! Gets the t0 values of various parameters such as energy and momentum on restart.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
-      class(swiftest_parameters),   intent(inout) :: param
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
 
       call swiftest_arrow_get_t0_values_system(self, param%outfile, param)
       return
@@ -830,6 +830,9 @@ contains
                case("YARKOVSKY")
                   call swiftest_io_toupper(param_value)
                   if (param_value == "YES" .or. param_value == 'T') param%lyarkovsky = .true.
+               case("TIDE_MODEL")
+                  call swiftest_io_toupper(param_value)
+                  param%tide_model = trim(param_value)
                case("YARKOVSKY_MODEL")
                   call swiftest_io_toupper(param_value)
                   param%yarkovsky_model = trim(param_value)
@@ -985,7 +988,7 @@ contains
          end if
          if ((param%in_type /= "ASCII") .and. (.not. swiftest_arrow_is_arrow_type(param%in_type))) then
             if (param%in_type == "NETCDF_FLOAT" .or. param%in_type == "NETCDF_DOUBLE") then
-               write(iomsg,*) 'NetCDF4 input has been retired in Swiftest; run swiftest-migrate to convert legacy .nc runs to ARROW.'
+               write(iomsg, *) 'NetCDF4 input has been retired in Swiftest; run swiftest-migrate to convert legacy .nc runs to ARROW.'
             else
                write(iomsg,*) 'Invalid input file type:',trim(adjustl(param%in_type))
             end if
@@ -1026,7 +1029,7 @@ contains
          if (param%outfile /= "") then
             if (.not. swiftest_arrow_is_arrow_type(param%out_type)) then
                if (param%out_type == "NETCDF_FLOAT" .or. param%out_type == "NETCDF_DOUBLE") then
-                  write(iomsg,*) 'NetCDF4 output has been retired in Swiftest; use OUT_TYPE = ARROW, ARROW_DOUBLE, or ARROW_FLOAT.'
+                  write(iomsg, *) 'NetCDF4 output has been retired in Swiftest; use OUT_TYPE = ARROW, ARROW_DOUBLE, or ARROW_FLOAT.'
                else
                   write(iomsg,*) 'Invalid out_type: ',trim(adjustl(param%out_type))
                end if
@@ -1063,13 +1066,29 @@ contains
             return
          end if
 
-         if (param%yarkovsky_model /= "VOKROUHLICKY" .and. param%yarkovsky_model /= "VERAS") then
-            write(iomsg,*) 'YARKOVSKY_MODEL must be VOKROUHLICKY or VERAS'
+         if (param%tide_model /= "CONSTANT_TIME_LAG" .and. param%tide_model /= "CONSTANT_Q") then
+            iomsg = "TIDE_MODEL must be CONSTANT_TIME_LAG or CONSTANT_Q"
             iostat = -1
             return
          end if
+         param%itide_model = merge(TIDE_MODEL_CONSTANT_Q, TIDE_MODEL_CONSTANT_TIME_LAG, param%tide_model == "CONSTANT_Q")
+         param%lqmin_bary = (param%qmin_coord == "BARY")
+         if (param%ltides .and. param%tide_model == "CONSTANT_Q") then
+            if (.not. param%lclose) then
+               iomsg = "The CONSTANT_Q tidal model requires CHK_CLOSE"
+               iostat = -1
+               return
+            end if
+         end if
+
+         if (param%yarkovsky_model /= "VOKROUHLICKY" .and. param%yarkovsky_model /= "VERAS") then
+            write(iomsg, *) 'YARKOVSKY_MODEL must be VOKROUHLICKY or VERAS'
+            iostat = -1
+            return
+         end if
+         param%iyarkovsky_model = merge(YARKOVSKY_MODEL_VERAS, YARKOVSKY_MODEL_VOKROUHLICKY, param%yarkovsky_model == "VERAS")
          if (.not. (param%yarkovsky_rho_cp > 0.0_DP .and. param%yarkovsky_rho_cp <= huge(1.0_DP))) then
-            write(iomsg,*) 'YARKOVSKY_RHO_CP must be finite and positive'
+            write(iomsg, *) 'YARKOVSKY_RHO_CP must be finite and positive'
             iostat = -1
             return
          end if
@@ -1148,22 +1167,22 @@ contains
             call random_seed(get = param%seed)
          end if
          if ((param%restitution < 0.0_DP) .or. (param%restitution > 1.0_DP)) then
-            write(iomsg,*) "COEFFICIENT_OF_RESTITUTION must be between 0 and 1"
+            write(iomsg, *) "COEFFICIENT_OF_RESTITUTION must be between 0 and 1"
             iostat = -1
             return
          end if
          if ((param%bounce_mass_ratio < 0.0_DP) .or. (param%bounce_mass_ratio > 1.0_DP)) then
-            write(iomsg,*) "BOUNCE_MASS_RATIO must be between 0 and 1"
+            write(iomsg, *) "BOUNCE_MASS_RATIO must be between 0 and 1"
             iostat = -1
             return
          end if
          if (param%nfrag_max < 1) then
-            write(iomsg,*) "NFRAG_MAX must be at least 1"
+            write(iomsg, *) "NFRAG_MAX must be at least 1"
             iostat = -1
             return
          end if
          if (param%nfrag_ref_GM < 0.0_DP) then
-            write(iomsg,*) "NFRAG_REF_GMASS must not be negative"
+            write(iomsg, *) "NFRAG_REF_GMASS must not be negative"
             iostat = -1
             return
          end if
@@ -1401,6 +1420,7 @@ contains
          call io_param_writer_one("GR", param%lgr, unit)
          call io_param_writer_one("ROTATION", param%lrotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
+         call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
          call io_param_writer_one("YORP", param%lyorp, unit)
          if (len_trim(param%yorp_file) > 0) call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
@@ -1423,13 +1443,13 @@ contains
          if (param%min_GMfrag >= 0.0_DP) call io_param_writer_one("MIN_GMFRAG",param%min_GMfrag, unit)
          call io_param_writer_one("COLLISION_MODEL",param%collision_model, unit)
          if ((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) then
-            call io_param_writer_one("COEFFICIENT_OF_RESTITUTION",param%restitution, unit)
+            call io_param_writer_one("COEFFICIENT_OF_RESTITUTION", param%restitution, unit)
          end if
          if (param%collision_model == "FRAGGLE" ) then
             call io_param_writer_one("NFRAG_REDUCTION",param%nfrag_reduction, unit)
-            call io_param_writer_one("BOUNCE_MASS_RATIO",param%bounce_mass_ratio, unit)
-            call io_param_writer_one("NFRAG_MAX",param%nfrag_max, unit)
-            call io_param_writer_one("NFRAG_REF_GMASS",param%nfrag_ref_GM, unit)
+            call io_param_writer_one("BOUNCE_MASS_RATIO", param%bounce_mass_ratio, unit)
+            call io_param_writer_one("NFRAG_MAX", param%nfrag_max, unit)
+            call io_param_writer_one("NFRAG_REF_GMASS", param%nfrag_ref_GM, unit)
             ! self is intent(in) here (defined output), so capture the current generator state in a local copy
             call random_seed(size = nseeds)
             allocate(seed_now(nseeds))
@@ -1750,8 +1770,8 @@ contains
       !! Reads in the nbody_system from input files
       implicit none
       ! Arguments
-      class(swiftest_nbody_system),      intent(inout) :: self
-      class(swiftest_parameters),        intent(inout) :: param
+      class(swiftest_nbody_system),      intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_parameters),        intent(inout) :: param !! Current run configuration parameters
       ! Internals
       integer(I4B) :: ierr, i
       class(swiftest_parameters), allocatable :: tmp_param
@@ -1937,7 +1957,7 @@ contains
       character(*),               intent(in)    :: display_style   !! Style of the output display 
       ! Internals
       character(STRMAX) :: errmsg
-      logical           :: fileExists   
+      logical           :: lfile_exists   
 
       select case(display_style)
       case ('CLASSIC')
@@ -1957,8 +1977,8 @@ contains
             write(SWIFTEST_LOG_FILE,'("swiftest.log")')
          end if
 #endif
-         inquire(file=SWIFTEST_LOG_FILE, exist=fileExists)
-         if (self%lrestart.and.fileExists) then
+         inquire(file=SWIFTEST_LOG_FILE, exist=lfile_exists)
+         if (self%lrestart.and.lfile_exists) then
             open(unit=SWIFTEST_LOG_OUT, file=SWIFTEST_LOG_FILE, status="OLD", position="APPEND", err = 667, iomsg = errmsg)
          else
             open(unit=SWIFTEST_LOG_OUT, file=SWIFTEST_LOG_FILE, status="REPLACE", err = 667, iomsg = errmsg)

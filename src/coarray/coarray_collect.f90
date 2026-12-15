@@ -19,7 +19,8 @@ contains
       implicit none
       ! Arguments
       real(DP), dimension(:), allocatable, intent(inout) :: var
-      integer(I4B), intent(in), optional :: dest_img
+         !! Local array; on exit, all images' arrays concatenated on the destination image (deallocated elsewhere)
+      integer(I4B), intent(in), optional :: dest_img !! Index of the destination image (default 1)
       ! Internals
       real(DP), dimension(:), codimension[:], allocatable :: tmp
       integer(I4B), dimension(:), allocatable :: counts
@@ -89,7 +90,8 @@ contains
       implicit none
       ! Arguments
       real(DP), dimension(:,:), allocatable, intent(inout) :: var
-      integer(I4B), intent(in), optional :: dest_img
+         !! Local array; on exit, all images' arrays concatenated on the destination image (deallocated elsewhere)
+      integer(I4B), intent(in), optional :: dest_img !! Index of the destination image (default 1)
       ! Internals
       real(DP), dimension(:,:), codimension[:], allocatable :: tmp
       integer(I4B), dimension(:), allocatable :: counts
@@ -163,7 +165,8 @@ contains
       implicit none
       ! Arguments
       integer(I4B), dimension(:), allocatable, intent(inout) :: var
-      integer(I4B), intent(in), optional :: dest_img
+         !! Local array; on exit, all images' arrays concatenated on the destination image (deallocated elsewhere)
+      integer(I4B), intent(in), optional :: dest_img !! Index of the destination image (default 1)
       ! Internals
       integer(I4B), dimension(:), codimension[:], allocatable :: tmp
       integer(I4B), dimension(:), allocatable :: counts
@@ -233,7 +236,8 @@ contains
       implicit none
       ! Arguments
       logical, dimension(:), allocatable, intent(inout) :: var
-      integer(I4B), intent(in), optional :: dest_img
+         !! Local array; on exit, all images' arrays concatenated on the destination image (deallocated elsewhere)
+      integer(I4B), intent(in), optional :: dest_img !! Index of the destination image (default 1)
       ! Internals
       logical, dimension(:), codimension[:], allocatable :: tmp
       integer(I4B), dimension(:), allocatable :: counts

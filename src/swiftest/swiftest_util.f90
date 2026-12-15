@@ -151,7 +151,6 @@ contains
       call util_append(self%vb, source%vb, lsource_mask=lsource_mask)
       call util_append(self%ah, source%ah, lsource_mask=lsource_mask)
       call util_append(self%aobl, source%aobl, lsource_mask=lsource_mask)
-      call util_append(self%atide, source%atide, lsource_mask=lsource_mask)
       call util_append(self%agr, source%agr, lsource_mask=lsource_mask)
       call util_append(self%ir3h, source%ir3h, lsource_mask=lsource_mask)
       call util_append(self%isperi, source%isperi, lsource_mask=lsource_mask)
@@ -323,7 +322,7 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb, tp)
 #else
          do concurrent (i = 1:ntp)
 #endif
@@ -359,7 +358,7 @@ contains
       associate(pl => self)
          npl = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:npl) shared(cb,pl)
+         do concurrent (i = 1:npl) shared(cb, pl)
 #else
          do concurrent (i = 1:npl)
 #endif
@@ -395,7 +394,7 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp) shared(cb,tp)
+         do concurrent(i = 1:ntp) shared(cb, tp)
 #else
          do concurrent(i = 1:ntp)
 #endif
@@ -610,7 +609,7 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb, tp)
 #else
          do concurrent (i = 1:ntp)
 #endif
@@ -629,8 +628,8 @@ contains
       !!
       !! Copies one set of information object components into another, component-by-component
       implicit none
-      class(swiftest_particle_info),  intent(inout) :: self
-      class(swiftest_particle_info),  intent(in)    :: source
+      class(swiftest_particle_info),  intent(inout) :: self !! Particle information object to copy into
+      class(swiftest_particle_info),  intent(in)    :: source !! Particle information object to copy from
 
       call self%set_value(&
          name = source%name, &
@@ -721,7 +720,6 @@ contains
       if (allocated(self%ah)) deallocate(self%ah)
       if (allocated(self%aobl)) deallocate(self%aobl)
       if (allocated(self%agr)) deallocate(self%agr)
-      if (allocated(self%atide)) deallocate(self%atide)
       if (allocated(self%ir3h)) deallocate(self%ir3h)
       if (allocated(self%isperi)) deallocate(self%isperi)
       if (allocated(self%peri)) deallocate(self%peri)
@@ -755,11 +753,8 @@ contains
       self%j2rp2    = 0.0_DP 
       self%j4rp4    = 0.0_DP 
       self%aobl     = 0.0_DP 
-      self%atide    = 0.0_DP 
       self%aoblbeg  = 0.0_DP 
       self%aoblend  = 0.0_DP 
-      self%atidebeg = 0.0_DP 
-      self%atideend = 0.0_DP 
       self%rb       = 0.0_DP 
       self%vb       = 0.0_DP 
       self%agr      = 0.0_DP 
@@ -867,7 +862,7 @@ contains
       !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
 
       if (allocated(self%cb)) deallocate(self%cb)
       if (allocated(self%pl)) deallocate(self%pl)
@@ -914,6 +909,12 @@ contains
       if (allocated(self%ledger)) deallocate(self%ledger)
       if (allocated(self%ledger_accel)) deallocate(self%ledger_accel)
       if (allocated(self%ah_saved)) deallocate(self%ah_saved)
+      if (allocated(self%yorp_table_of_id)) deallocate(self%yorp_table_of_id)
+      self%ledger_id_yarkovsky = 0
+      self%ledger_id_user_force = 0
+      self%ledger_id_yorp = 0
+      self%ledger_id_tides = 0
+      self%ledger_id_spin_precession = 0
 
       self%ke_orbit_error    = 0.0_DP
       self%ke_rot_error     = 0.0_DP
@@ -1029,7 +1030,6 @@ contains
          call util_fill(keeps%ah,         inserts%ah,         lfill_list)
          call util_fill(keeps%aobl,       inserts%aobl,       lfill_list)
          call util_fill(keeps%agr,        inserts%agr,        lfill_list)
-         call util_fill(keeps%atide,      inserts%atide,      lfill_list)
          call util_fill(keeps%ir3h,       inserts%ir3h,       lfill_list)
          call util_fill(keeps%isperi,     inserts%isperi,     lfill_list)
          call util_fill(keeps%peri,       inserts%peri,       lfill_list)
@@ -1216,7 +1216,7 @@ contains
 #else
                do concurrent (i=1:npl, j=1:npl)
 #endif
-                  if (j>i) then
+                  if (j > i) then
                      call swiftest_util_flatten_eucl_ij_to_k(npl, i, j, k)
                      self%k_plpl(1, k) = i
                      self%k_plpl(2, k) = j
@@ -1326,7 +1326,7 @@ contains
          if (npl > 0) then
 
 #ifdef DOCONLOC
-            do concurrent (i = 1:npl) shared(pl,Lplorbit,kepl,npl) local(h) 
+            do concurrent (i = 1:npl) shared(pl, Lplorbit, kepl, npl) local(h) 
 #else
             do concurrent (i = 1:npl)
 #endif
@@ -1361,7 +1361,7 @@ contains
             ! have no moment of inertia, and they contribute nothing here
             if ((npl > 0) .and. allocated(pl%radius)) then
 #ifdef DOCONLOC
-               do concurrent (i = 1:npl) shared(pl,Lplrot,kerotpl)
+               do concurrent (i = 1:npl) shared(pl, Lplrot, kerotpl)
 #else
                do concurrent (i = 1:npl)
 #endif
@@ -1404,7 +1404,7 @@ contains
                nbody_system%pe_pairs = pe_pairs
                nbody_system%pe = pe_pairs
                do i = 1, npl
-                  if (pl%lmask(i)) nbody_system%pe = nbody_system%pe - cb%Gmass * pl%mass(i) / norm2(pl%rh(:,i))
+                  if (pl%lmask(i)) nbody_system%pe = nbody_system%pe - cb%Gmass * pl%mass(i) / norm2(pl%rh(:, i))
                end do
             else if (param%lflatten_interactions) then
                call swiftest_util_get_potential_energy(npl, pl%nplpl, pl%k_plpl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rh, &
@@ -1556,14 +1556,23 @@ contains
       implicit none
       ! Arguments
       integer(I4B),                 intent(in)  :: npl
+         !! Number of massive bodies
       integer(I8B),                 intent(in)  :: nplpl
+         !! Number of massive body pairs
       integer(I4B), dimension(:,:), intent(in)  :: k_plpl
+         !! Index pairs (2, nplpl) of the massive body pairs
       logical,      dimension(:),   intent(in)  :: lmask
+         !! Logical mask of the active massive bodies
       real(DP),                     intent(in)  :: GMcb
+         !! G*mass of the central body
       real(DP),     dimension(:),   intent(in)  :: Gmass
+         !! G*mass of the massive bodies
       real(DP),     dimension(:),   intent(in)  :: mass
+         !! Masses of the massive bodies
       real(DP),     dimension(:,:), intent(in)  :: rb
+         !! Positions of the massive bodies (heliocentric when GMcb is nonzero)
       real(DP),                     intent(out) :: pe
+         !! Total potential energy
       real(DP),     optional,       intent(in)  :: GMtiny
          !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
       real(DP),     optional,       intent(in)  :: GMfull
@@ -1585,7 +1594,7 @@ contains
       end where
 
 #ifdef DOCONLOC
-      do concurrent(i = 1:npl) shared(lmask,pecb,GMcb,mass,rb)
+      do concurrent(i = 1:npl) shared(lmask, pecb, GMcb, mass, rb)
 #else
       do concurrent(i = 1:npl)
 #endif
@@ -1646,12 +1655,19 @@ contains
       implicit none
       ! Arguments
       integer(I4B),                 intent(in)  :: npl
+         !! Number of massive bodies
       logical,      dimension(:),   intent(in)  :: lmask
+         !! Logical mask of the active massive bodies
       real(DP),                     intent(in)  :: GMcb
+         !! G*mass of the central body
       real(DP),     dimension(:),   intent(in)  :: Gmass
+         !! G*mass of the massive bodies
       real(DP),     dimension(:),   intent(in)  :: mass
+         !! Masses of the massive bodies
       real(DP),     dimension(:,:), intent(in)  :: rb
+         !! Positions of the massive bodies (heliocentric when GMcb is nonzero)
       real(DP),                     intent(out) :: pe
+         !! Total potential energy
       real(DP),     optional,       intent(in)  :: GMtiny
          !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
       real(DP),     optional,       intent(in)  :: GMfull
@@ -1701,9 +1717,9 @@ contains
       do i = 1, npl
          if (lmask(i)) then
 #ifdef DOCONLOC
-            do concurrent(j = i+1:npl) shared(lmask, pepl, rb, mass, Gmass, GMt, GMf) 
+            do concurrent(j = i + 1:npl) shared(lmask, pepl, rb, mass, Gmass, GMt, GMf) 
 #else
-            do concurrent(j = i+1:npl)
+            do concurrent(j = i + 1:npl)
 #endif
                if (lmask(i) .and. lmask(j)) then
                   if ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf)) then
@@ -1951,7 +1967,7 @@ contains
          if (self%lfirst) self%isperi(:) = 0
       end select
 
-      if (param%qmin_coord == "HELIO") then
+      if (.not. param%lqmin_bary) then
          call swiftest_util_peri(self%nbody, self%mu, self%rh, self%vh, self%atp, self%peri, self%isperi)
       else 
          call swiftest_util_peri(self%nbody, [(nbody_system%Gmtot,i=1,self%nbody)], self%rb, self%vb, self%atp, self%peri, &
@@ -1963,7 +1979,7 @@ contains
 
 
    module subroutine swiftest_util_rearray_pl(self, nbody_system, param)
-      !! Author: the Purdue Swiftest Team -  David A. Minton, Carlisle A. Wishard, Jennifer L.L. Pouplin, and Jacob R. Elliott
+      !! author: the Purdue Swiftest Team -  David A. Minton, Carlisle A. Wishard, Jennifer L.L. Pouplin, and Jacob R. Elliott
       !!
       !! Clean up the massive body structures to remove discarded bodies and add new bodies
       use symba
@@ -2161,7 +2177,7 @@ contains
 
 
    module subroutine swiftest_util_rearray_tp(self, nbody_system, param)
-      !! Author: David A. Minton
+      !! author: David A. Minton
       !!
       !! Clean up the test particle structures to remove discarded bodies
       use symba
@@ -2434,7 +2450,6 @@ contains
       call util_resize(self%vb, nnew)
       call util_resize(self%ah, nnew)
       call util_resize(self%aobl, nnew)
-      call util_resize(self%atide, nnew)
       call util_resize(self%agr, nnew)
       call util_resize(self%ir3h, nnew)
       call util_resize(self%a, nnew)
@@ -2562,6 +2577,7 @@ contains
       ! Arguments
       class(swiftest_pl),       intent(inout)          :: self !! Swiftest massive body object
       real(DP), dimension(:,:), intent(in),   optional :: rbeg, rend, vbeg
+         !! Positions at the beginning and end of the step, and velocities at the beginning
 
       ! The arrays are reused when their shape is unchanged: this is called several times every step.
       if (present(rbeg)) call set_one(self%rbeg, rbeg)
@@ -2573,9 +2589,14 @@ contains
    contains
 
       subroutine set_one(dest, src)
+         !! author: David A. Minton
+         !!
+         !! Copies src into dest, reallocating dest only if its shape differs.
          implicit none
          real(DP), dimension(:,:), allocatable, intent(inout) :: dest
+            !! Array to set
          real(DP), dimension(:,:),              intent(in)    :: src
+            !! Values to copy
          integer(I4B) :: i, j
 
          if (allocated(dest)) then
@@ -2672,7 +2693,7 @@ contains
       !! Sets one or more values of the particle information metadata object
       implicit none
       ! Arguments
-      class(swiftest_particle_info), intent(inout)           :: self
+      class(swiftest_particle_info), intent(inout)           :: self !! Particle information object
       character(len=*),              intent(in),    optional :: name            !! Non-unique name
       character(len=*),              intent(in),    optional :: particle_type   !! String containing a description of the particle 
                                                                                 !!  type (Central Body, Massive Body, Test Particle)
@@ -2752,8 +2773,11 @@ contains
 
 
    module subroutine swiftest_util_dealloc_body_registry(self)
+      !! author: David A. Minton
+      !!
+      !! Deallocates all allocatables of the body registry and resets its counts to zero.
       implicit none
-      class(swiftest_body_registry), intent(inout) :: self
+      class(swiftest_body_registry), intent(inout) :: self !! Body registry
 
       self%n = 0
       self%cap = 0
@@ -2765,15 +2789,21 @@ contains
       if (allocated(self%gamma)) deallocate(self%gamma)
       if (allocated(self%k2)) deallocate(self%k2)
       if (allocated(self%Q)) deallocate(self%Q)
+      if (allocated(self%tlag)) deallocate(self%tlag)
    end subroutine swiftest_util_dealloc_body_registry
 
 
-   module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q)
+   module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag)
+      !! author: David A. Minton
+      !!
+      !! Inserts a body into the registry, or updates it if its id is already there, growing the
+      !! registry as needed.
       implicit none
-      class(swiftest_body_registry), intent(inout) :: self
-      integer(I4B),                  intent(in)    :: id
-      class(swiftest_particle_info), intent(in)    :: info
-      real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q
+      class(swiftest_body_registry), intent(inout) :: self !! Body registry
+      integer(I4B),                  intent(in)    :: id !! Id of the body
+      class(swiftest_particle_info), intent(in)    :: info !! Particle information of the body
+      real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q, tlag
+         !! Yarkovsky and tidal properties of the body to store
 
       integer(I4B) :: idx, new_cap, i
       integer(I4B),                 dimension(:), allocatable :: id_tmp
@@ -2823,6 +2853,10 @@ contains
             if (self%n > 0) r_tmp(1:self%n) = self%Q(1:self%n)
             call move_alloc(r_tmp, self%Q)
 
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%tlag(1:self%n)
+            call move_alloc(r_tmp, self%tlag)
+
             self%cap = new_cap
          end if
          self%n = self%n + 1
@@ -2837,18 +2871,22 @@ contains
       if (present(gamma))      self%gamma(idx)      = gamma
       if (present(k2))         self%k2(idx)         = k2
       if (present(Q))          self%Q(idx)          = Q
+      if (present(tlag))       self%tlag(idx)       = tlag
    end subroutine swiftest_util_upsert_body_registry
 
 
    module subroutine swiftest_util_record_cb_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Records the central body, with its tidal properties when tides are on, in the body registry.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
-      class(swiftest_parameters),   intent(in)    :: param
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
 
       if (.not. allocated(self%cb)) return
       if (.not. allocated(self%cb%info)) return
       if (param%ltides) then
-         call self%body_registry%upsert(self%cb%id, self%cb%info, k2=self%cb%k2, Q=self%cb%Q)
+         call self%body_registry%upsert(self%cb%id, self%cb%info, k2=self%cb%k2, Q=self%cb%Q, tlag=self%cb%tlag)
       else
          call self%body_registry%upsert(self%cb%id, self%cb%info)
       end if
@@ -2856,16 +2894,20 @@ contains
 
 
    module subroutine swiftest_util_record_pl_system(self, pl, param)
+      !! author: David A. Minton
+      !!
+      !! Records the massive bodies, with their Yarkovsky and tidal properties when those forces are on, in the
+      !! body registry.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
-      class(swiftest_pl),           intent(in)    :: pl
-      class(swiftest_parameters),   intent(in)    :: param
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_pl),           intent(in)    :: pl !! Swiftest massive body object to record
+      class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
       integer(I4B) :: i
-      real(DP) :: alb, emis, rk, gam, k2v, qv
+      real(DP) :: alb, emis, rk, gam, k2v, qv, tlagv
 
       if (pl%nbody <= 0) return
       do i = 1, pl%nbody
-         alb = 0.0_DP; emis = 0.0_DP; rk = 0.0_DP; gam = 0.0_DP; k2v = 0.0_DP; qv = 0.0_DP
+         alb = 0.0_DP; emis = 0.0_DP; rk = 0.0_DP; gam = 0.0_DP; k2v = 0.0_DP; qv = 0.0_DP; tlagv = 0.0_DP
          if (param%lyarkovsky) then
             if (allocated(pl%albedo))     alb  = pl%albedo(i)
             if (allocated(pl%emissivity)) emis = pl%emissivity(i)
@@ -2875,17 +2917,21 @@ contains
          if (param%ltides) then
             if (allocated(pl%k2)) k2v = pl%k2(i)
             if (allocated(pl%Q))  qv  = pl%Q(i)
+            if (allocated(pl%tlag)) tlagv = pl%tlag(i)
          end if
          call self%body_registry%upsert(pl%id(i), pl%info(i), &
-                                        albedo=alb, emissivity=emis, rot_k=rk, gamma=gam, k2=k2v, Q=qv)
+                                        albedo=alb, emissivity=emis, rot_k=rk, gamma=gam, k2=k2v, Q=qv, tlag=tlagv)
       end do
    end subroutine swiftest_util_record_pl_system
 
 
    module subroutine swiftest_util_record_tp_system(self, tp)
+      !! author: David A. Minton
+      !!
+      !! Records the test particles in the body registry.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
-      class(swiftest_tp),           intent(in)    :: tp
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_tp),           intent(in)    :: tp !! Swiftest test particle object to record
       integer(I4B) :: i
 
       if (tp%nbody <= 0) return
@@ -3255,10 +3301,6 @@ contains
          allocate(self%aobl(NDIM, n))
          self%aobl(:,:) = 0.0_DP
       end if
-      if (param%ltides) then
-         allocate(self%atide(NDIM, n))
-         self%atide(:,:) = 0.0_DP
-      end if
       if (param%lgr) then
          allocate(self%agr(NDIM, n))
          self%agr(:,:) = 0.0_DP
@@ -3538,7 +3580,7 @@ contains
             call util_sort(direction * body%peri(1:n), ind)
          case("atp")
             call util_sort(direction * body%atp(1:n), ind)
-         case("info","lfirst","nbody","ldiscard","lcollision","lencounter","rh","vh","rb","vb","ah","aobl","atide","agr","isperi")
+         case("info", "lfirst", "nbody", "ldiscard", "lcollision", "lencounter", "rh", "vh", "rb", "vb", "ah", "aobl", "agr", "isperi")
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not sortable!'
          case default
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not found!'
@@ -3676,7 +3718,6 @@ contains
          call util_sort_rearrange(self%ah,       ind, n)
          call util_sort_rearrange(self%aobl,     ind, n)
          call util_sort_rearrange(self%agr,      ind, n)
-         call util_sort_rearrange(self%atide,    ind, n)
          call util_sort_rearrange(self%ir3h,     ind, n)
          call util_sort_rearrange(self%isperi,   ind, n)
          call util_sort_rearrange(self%peri,     ind, n)
@@ -3935,7 +3976,6 @@ contains
          call util_spill(keeps%ah,         discards%ah,         lspill_list, ldestructive)
          call util_spill(keeps%aobl,       discards%aobl,       lspill_list, ldestructive)
          call util_spill(keeps%agr,        discards%agr,        lspill_list, ldestructive)
-         call util_spill(keeps%atide,      discards%atide,      lspill_list, ldestructive)
          call util_spill(keeps%ir3h,       discards%ir3h,       lspill_list, ldestructive)
          call util_spill(keeps%isperi,     discards%isperi,     lspill_list, ldestructive)
          call util_spill(keeps%peri,       discards%peri,       lspill_list, ldestructive)
@@ -4343,6 +4383,24 @@ contains
    end function swiftest_util_spin_energy_change
 
 
+   module subroutine swiftest_util_mark_state_changed_system(self, param, lpositions)
+      !! author: David A. Minton
+      !!
+      !! Mark the massive bodies and test particles so that the next step rebuilds whatever it carries over from the
+      !! previous one. Called after an operator outside the orbital step, such as tides, changes the heliocentric state.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self       !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param      !! Current run configuration parameters
+      logical,                      intent(in)    :: lpositions !! True if the positions changed as well as the velocities
+
+      self%pl%lfirst = .true.
+      self%tp%lfirst = .true.
+
+      return
+   end subroutine swiftest_util_mark_state_changed_system
+
+
    module subroutine swiftest_util_register_ledger_entries_system(self, param)
       !! author: David A. Minton
       !!
@@ -4398,6 +4456,7 @@ contains
       if (.not. param%lenergy) return
       if (param%lyarkovsky) id = self%register_ledger("yarkovsky")
       if (param%lyorp) id = self%register_ledger("yorp")
+      if (param%ltides) id = self%register_ledger("tides")
       if (param%lrotation) id = self%register_ledger("spin_precession")
       if (param%lextra_force) id = self%register_ledger("user_force")
 

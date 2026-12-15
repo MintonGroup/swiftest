@@ -75,7 +75,7 @@ contains
          !! Total number of bodies
       real(DP),                   intent(in)    :: inv_c2 
          !! Inverse speed of light squared: 1 / c**2
-      real(DP), dimension(:,:),   intent(out)   :: agr    
+      real(DP), dimension(NDIM, n), intent(out) :: agr    
          !! Accelerations
       ! Internals
       integer(I4B)                              :: i
@@ -83,7 +83,7 @@ contains
      
       agr(:,:) = 0.0_DP
 #ifdef DOCONLOC
-      do concurrent (i = 1:n) shared(lmask,x,mu,agr,inv_c2) local(rjmag4,beta)
+      do concurrent (i = 1:n) shared(lmask, x, mu, agr, inv_c2) local(rjmag4, beta)
 #else
       do concurrent (i = 1:n)
 #endif

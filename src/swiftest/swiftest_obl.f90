@@ -29,7 +29,7 @@ contains
       real(DP),                 intent(in)            :: j4rp4  !! J4 * R**4 for the central body
       real(DP), dimension(:,:), intent(in)            :: rh     !! Heliocentric positions of bodies
       logical,  dimension(:),   intent(in)            :: lmask  !! Logical mask of bodies to compute aobl
-      real(DP), dimension(:,:), intent(out)           :: aobl   !! Barycentric acceleration of bodies due to central body oblateness
+      real(DP), dimension(NDIM, n), intent(out)       :: aobl   !! Barycentric acceleration of bodies due to central body oblateness
       real(DP), dimension(NDIM), intent(in)           :: rot    !! Central body spin vector (any units), which sets the pole
       real(DP), dimension(:),   intent(in),  optional :: GMpl   !! Masses of input bodies if they are not test particles
       real(DP), dimension(:),   intent(out), optional :: aoblcb 
@@ -49,8 +49,8 @@ contains
       spin_hat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
       if (norm2(rot(:)) > 0.0_DP) spin_hat(:) = rot(:) / norm2(rot(:))
 #ifdef DOCONLOC
-      do concurrent(i = 1:n) shared(lmask,rh,aobl,j2rp2,j4rp4,spin_hat) &
-                                       local(r2,irh,rinv2,t0,t1,t2,t3,fac1,fac2,zh)
+      do concurrent(i = 1:n) shared(lmask, rh, aobl, j2rp2, j4rp4, spin_hat) &
+                                       local(r2, irh, rinv2, t0, t1, t2, t3, fac1, fac2, zh)
 #else
       do concurrent(i = 1:n)
 #endif
@@ -122,7 +122,7 @@ contains
             if (.not. lreflex) aoblcb(:) = 0.0_DP
          end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(aoblcb,pl)
+         do concurrent(i = 1:npl) shared(aoblcb, pl)
 #else
          do concurrent(i = 1:npl)
 #endif
@@ -190,7 +190,7 @@ contains
          if (Icb <= 0.0_DP) return
          torque(:) = 0.0_DP
          do i = 1, pl%nbody
-            if (pl%lmask(i)) torque(:) = torque(:) - pl%mass(i) * (pl%rh(:,i) .cross. pl%aobl(:,i))
+            if (pl%lmask(i)) torque(:) = torque(:) - pl%mass(i) * (pl%rh(:, i) .cross. pl%aobl(:, i))
          end do
          ! The spin is kept as its value at the start plus the change since then, as for discards (see symba_discard_pl)
          cb%dL(:) = cb%dL(:) + torque(:) * dt
@@ -240,7 +240,7 @@ contains
          end if
 
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp) shared(tp,aoblcb)
+         do concurrent(i = 1:ntp) shared(tp, aoblcb)
 #else
          do concurrent(i = 1:ntp)
 #endif
@@ -289,14 +289,14 @@ contains
          if (norm2(cb%rot(:)) > 0.0_DP) spin_hat(:) = cb%rot(:) / norm2(cb%rot(:))
 
 #ifdef DOCONLOC
-         do concurrent (i = 1:npl) shared(cb,pl,oblpot_arr,spin_hat)
+         do concurrent (i = 1:npl) shared(cb, pl, oblpot_arr, spin_hat)
 #else
          do concurrent (i = 1:npl)
 #endif
             if (pl%lmask(i)) then
                ! The field is symmetric about the spin axis, so the height above the equator is the component along it
-               oblpot_arr(i) = swiftest_obl_pot_one(cb%Gmass, pl%mass(i), cb%j2rp2, cb%j4rp4, dot_product(pl%rh(:,i), spin_hat), &
-                                                    1.0_DP / norm2(pl%rh(:,i)))
+               oblpot_arr(i) = swiftest_obl_pot_one(cb%Gmass, pl%mass(i), cb%j2rp2, cb%j4rp4, dot_product(pl%rh(:, i), spin_hat), &
+                                                    1.0_DP / norm2(pl%rh(:, i)))
             end if
          end do
        

@@ -95,6 +95,10 @@ contains
 
 
    module function symba_encounter_check_list_plpl(self, param, nbody_system, dt, irec) result(lany_encounter)
+      !! author: David A. Minton
+      !!
+      !! Checks the active pl-pl encounters of the previous recursion level for encounters at level `irec`, and
+      !! raises the recursion levels of the bodies and pairs that have one.
       implicit none
       class(symba_list_plpl),     intent(inout) :: self           
          !! SyMBA pl-pl encounter list object
@@ -139,7 +143,7 @@ contains
          lencounter(:) = .false.
 
 #ifdef DOCONLOC
-         do concurrent(lidx = 1_I8B:nenc_enc) shared(self,pl,eidx,lencounter,dt,rshell_irec) local(i,j,k,xr,vr,rcrit12,rlim2,rji2)
+         do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, eidx, lencounter, dt, rshell_irec) local(i, j, k, xr, vr, rcrit12, rlim2, rji2)
 #else
          do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
@@ -181,6 +185,10 @@ contains
 
 
    module function symba_encounter_check_list_pltp(self, param, nbody_system, dt, irec) result(lany_encounter)
+      !! author: David A. Minton
+      !!
+      !! Checks the active pl-tp encounters of the previous recursion level for encounters at level `irec`, and
+      !! raises the recursion levels of the bodies and pairs that have one.
       implicit none
       class(symba_list_pltp),     intent(inout) :: self           
          !! SyMBA pl-tp encounter list object
@@ -226,7 +234,7 @@ contains
          eidx(:) = pack([(k, k = 1_I8B, self%nenc)], lencmask(:))
          lencounter(:) = .false.
 #ifdef DOCONLOC
-         do concurrent(lidx = 1_I8B:nenc_enc) shared(self,pl,tp,eidx,lencounter,dt,rshell_irec) local(i,j,k,xr,vr,rlim2,rji2)
+         do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, tp, eidx, lencounter, dt, rshell_irec) local(i, j, k, xr, vr, rlim2, rji2)
 #else
          do concurrent(lidx = 1_I8B:nenc_enc)
 #endif

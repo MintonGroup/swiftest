@@ -94,6 +94,9 @@ module swiftest
    ! modules, such as new integrators.
    type, extends(base_parameters) :: swiftest_parameters
       character(STRMAX) :: yorp_file = ""
+      character(STRMAX) :: tide_model = "CONSTANT_TIME_LAG"
+      integer(I4B) :: itide_model = TIDE_MODEL_CONSTANT_TIME_LAG
+         !! Integer code of tide_model, set by the parameter reader
       type(swiftest_yorp_table), allocatable :: yorp_tables(:)
    contains
       procedure :: dump        => swiftest_io_dump_param
@@ -169,6 +172,7 @@ module swiftest
       real(DP),                     dimension(:),   allocatable :: gamma
       real(DP),                     dimension(:),   allocatable :: k2
       real(DP),                     dimension(:),   allocatable :: Q
+      real(DP),                     dimension(:),   allocatable :: tlag
    contains
       procedure :: dealloc => swiftest_util_dealloc_body_registry
       procedure :: upsert  => swiftest_util_upsert_body_registry
@@ -212,8 +216,6 @@ module swiftest
          !! Barycentric accelerations of bodies due to central body oblatenes
       real(DP),                      dimension(:,:), allocatable :: agr             
          !! Acceleration due to post-Newtonian correction
-      real(DP),                      dimension(:,:), allocatable :: atide           
-         !! Tanngential component of acceleration of bodies due to tides
       real(DP),                      dimension(:),   allocatable :: ir3h            
          !! Inverse heliocentric radius term (1/rh**3)
       integer(I4B),                  dimension(:),   allocatable :: isperi          
@@ -309,15 +311,9 @@ module swiftest
          !! Spherical Harmonics coefficients for the central body
       real(DP), dimension(NDIM)                   :: aobl     = 0.0_DP 
          !! Barycentric acceleration due to central body oblatenes
-      real(DP), dimension(NDIM)                   :: atide    = 0.0_DP 
-         !! Barycentric acceleration due to central body oblatenes
       real(DP), dimension(NDIM)                   :: aoblbeg  = 0.0_DP 
          !! Barycentric acceleration due to central body oblatenes at beginning of step
       real(DP), dimension(NDIM)                   :: aoblend  = 0.0_DP 
-         !! Barycentric acceleration due to central body oblatenes at end of step
-      real(DP), dimension(NDIM)                   :: atidebeg = 0.0_DP 
-         !! Barycentric acceleration due to central body oblatenes at beginning of step
-      real(DP), dimension(NDIM)                   :: atideend = 0.0_DP 
          !! Barycentric acceleration due to central body oblatenes at end of step
       real(DP), dimension(NDIM)                   :: rb       = 0.0_DP 
          !! Barycentric position (units DU)
@@ -339,7 +335,7 @@ module swiftest
       real(DP)                                    :: Q        = 0.0_DP 
          !! Tidal quality factor
       real(DP)                                    :: tlag     = 0.0_DP 
-         !! Tidal phase lag angle
+         !! Tidal time lag in simulation time units
       real(DP), dimension(NDIM)                   :: L0       = 0.0_DP 
          !! Initial angular momentum of the central body
       real(DP), dimension(NDIM)                   :: dL       = 0.0_DP 
@@ -399,7 +395,7 @@ module swiftest
       real(DP),                dimension(:),   allocatable :: Q       
          !! Tidal quality factor
       real(DP),                dimension(:),   allocatable :: tlag    
-         !! Tidal phase lag
+         !! Tidal time lag in simulation time units
       integer(I4B),            dimension(:,:), allocatable :: k_plpl  
          !! Index array used to convert flattened the body-body comparison upper triangular matrix
       integer(I8B)                                         :: nplpl   
@@ -441,8 +437,6 @@ module swiftest
       !    !! Compute the heliocentric accelerations of bodies due to radiation pressure and Poynting-Robertson drag
       procedure :: setup => swiftest_util_setup_pl          
          !! A base constructor that sets the number of bodies and allocates and initializes all arrays  
-      ! procedure :: accel_tides    => tides_kick_getacch_pl           
-         !! Compute the accelerations of bodies due to tidal interactions with the central body
       procedure :: append => swiftest_util_append_pl         
          !! Appends elements from one structure to another
       procedure :: h2b  => swiftest_util_coord_h2b_pl      
@@ -607,6 +601,8 @@ module swiftest
          !! The current maximum particle id number 
       real(DP)                        :: t = -1.0_DP            
          !! Integration current time
+      real(DP)                        :: pending_spin_dt = 0.0_DP
+         !! Unapplied end-of-step spin half-kick. Always zero in a snapshot.
       real(DP)                        :: GMtot = 0.0_DP         
          !! Total nbody_system mass - used for barycentric coordinate conversion
       real(DP)                        :: ke_orbit = 0.0_DP      
@@ -683,6 +679,18 @@ module swiftest
          !! Most recent acceleration of each process booked through a kick operator
       real(DP), dimension(:,:), allocatable :: ah_saved
          !! Work array that holds the other accelerations while a ledger process computes its own
+      integer(I4B) :: ledger_id_yarkovsky = 0
+         !! Cached ledger index of "yarkovsky" (0 until first looked up), so the step does not search names
+      integer(I4B) :: ledger_id_user_force = 0
+         !! Cached ledger index of "user_force"
+      integer(I4B) :: ledger_id_yorp = 0
+         !! Cached ledger index of "yorp"
+      integer(I4B) :: ledger_id_tides = 0
+         !! Cached ledger index of "tides"
+      integer(I4B) :: ledger_id_spin_precession = 0
+         !! Cached ledger index of "spin_precession"
+      integer(I4B), dimension(:), allocatable :: yorp_table_of_id
+         !! YORP table of each body id (0: none, -1: not looked up yet), filled as the spin step meets each body
 
       ! Energy, momentum, and mass errors (used in error reporting)
       real(DP)                        :: ke_orbit_error    = 0.0_DP
@@ -740,8 +748,6 @@ module swiftest
          !! Initialize the nbody_system from input files
       procedure :: init_particle_info      => swiftest_util_setup_initialize_particle_info_system  
          !! Initialize the nbody_system from input files
-    ! procedure :: step_rot               => tides_step_rot_system                               
-         !! Steps the rotations of the massive & central bodies due to tides.
       procedure :: set_msys                => swiftest_util_set_msys                               
          !! Sets the value of msys from the masses of nbody_system bodies.
       procedure :: validate_ids            => swiftest_util_valid_id_system                        
@@ -752,6 +758,8 @@ module swiftest
          !! Upserts massive body metadata and static parameters into body_registry
       procedure :: record_tp               => swiftest_util_record_tp_system
          !! Upserts test particle metadata into body_registry
+      procedure :: mark_state_changed      => swiftest_util_mark_state_changed_system
+         !! Tells the integrator that an operator outside its step changed the heliocentric state of the bodies
       procedure :: register_ledger_entries => swiftest_util_register_ledger_entries_system
          !! Registers the ledger entries of every process active in this run. Extended integrators override it to add or 
          !! leave out their own
@@ -786,6 +794,7 @@ module swiftest
 
       subroutine abstract_accel(self, nbody_system, param, t, lbeg)
          import swiftest_body, swiftest_nbody_system, swiftest_parameters, DP
+         implicit none
          class(swiftest_body),         intent(inout) :: self   
             !! Swiftest body data structure
          class(swiftest_nbody_system), intent(inout) :: nbody_system 
@@ -800,6 +809,7 @@ module swiftest
 
       subroutine abstract_discard_body(self, nbody_system, param) 
          import swiftest_body, swiftest_nbody_system, swiftest_parameters
+         implicit none
          class(swiftest_body),              intent(inout) :: self   
             !! Swiftest body object
          class(swiftest_nbody_system), intent(inout) :: nbody_system 
@@ -827,6 +837,7 @@ module swiftest
 
       subroutine abstract_set_mu(self, cb) 
          import swiftest_body, swiftest_cb
+         implicit none
          class(swiftest_body), intent(inout) :: self 
             !! Swiftest body object
          class(swiftest_cb),   intent(inout) :: cb   
@@ -1002,7 +1013,7 @@ module swiftest
             !! Total number of bodies
          real(DP),                   intent(in)  :: inv_c2 
             !! Inverse speed of light squared: 1 / c**2
-         real(DP), dimension(:,:),   intent(out) :: agr    
+         real(DP), dimension(NDIM, n), intent(out) :: agr    
             !! Accelerations
       end subroutine swiftest_gr_kick_getacch
 
@@ -1144,6 +1155,7 @@ module swiftest
          character(len=*), intent(in) :: file   
             !! Name of file to log
          character(len=*), intent(in) :: message
+            !! Message to write to the log file
       end subroutine swiftest_io_log_one_message
    
       module subroutine swiftest_io_log_start(param, file, header)
@@ -1318,7 +1330,9 @@ module swiftest
       module subroutine swiftest_io_read_in_system(self, param)
          implicit none
          class(swiftest_nbody_system),      intent(inout) :: self
+            !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param
+            !! Current run configuration parameters
       end subroutine swiftest_io_read_in_system
 
       module function swiftest_io_read_frame_body(self, iu, param) result(ierr)
@@ -1499,7 +1513,7 @@ module swiftest
             !! Heliocentric positions of bodies
          logical,  dimension(:),   intent(in)            :: lmask  
             !! Logical mask of bodies to compute aobl
-         real(DP), dimension(:,:), intent(out)           :: aobl   
+         real(DP), dimension(NDIM, n), intent(out)       :: aobl   
             !! Barycentric acceleration of bodies due to central body oblateness
          real(DP), dimension(NDIM), intent(in)        :: rot    
             !! Central body rotation matrix
@@ -1528,6 +1542,7 @@ module swiftest
          class(swiftest_parameters),   intent(in) :: param
             !! Current run configuration parameters
          logical :: lturns
+            !! True if the central body's spin axis can turn during a step
       end function swiftest_obl_spin_turns
 
       module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, dt)
@@ -1593,7 +1608,9 @@ module swiftest
          !$omp declare simd(swiftest_orbel_scget)
          implicit none
          real(DP), intent(in)  :: angle
+            !! Angle (radians)
          real(DP), intent(out) :: sx, cx
+            !! Sine and cosine of `angle`
       end subroutine swiftest_orbel_scget
 
       pure elemental module subroutine swiftest_orbel_xv2aeq(mu, rx, ry, rz, vx, vy, vz, a, e, q)
@@ -1746,74 +1763,114 @@ module swiftest
 
    interface 
       module subroutine swiftest_spin_read_yorp(param)
+         implicit none
          type(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters. The YORP torque tables are read into it
       end subroutine swiftest_spin_read_yorp
 
-      module subroutine swiftest_spin_step_system(self, param, dt)
+      module subroutine swiftest_tides_validate(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(in)    :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_tides_validate
+
+      module subroutine swiftest_tides_step_system(self, param, dt, lbeg)
+         implicit none
          class(swiftest_nbody_system), intent(inout) :: self
-         type(swiftest_parameters), intent(in) :: param
-         real(DP), intent(in) :: dt
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Time over which the tides act
+         logical,                      intent(in)    :: lbeg
+            !! True at the start of the orbital step, false at its end
+      end subroutine swiftest_tides_step_system
+
+      module subroutine swiftest_spin_step_system(self, param, dt)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         type(swiftest_parameters),    intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Time over which the spins evolve
       end subroutine swiftest_spin_step_system
 
-      module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
-        !! author: Kaustub P. Anand and David A. Minton
-        !! Calculate the Yarkovsky effect on one body 
-        !!
-        implicit none
-        ! Arguments
-        real(DP), intent(in)                        :: lag_angle_constants, L_SUN_sys, inv_c2
-            !! constants and parameters needed for Yarkovsky calculations
-        real(DP), intent(in)                        :: emissivity, gamma, albedo, rot_k
-            !! particle characteristics for Yarkovsky calculations
-        real(DP), intent(in)                        :: mass, radius, mu
-            !! mass, radius, and mu of the particle
-        real(DP), dimension(:), intent(in)       :: r_vec, v_vec
-            !! position and velocity vectors of the particle
-        real(DP), dimension(:), intent(in)       :: rot
-            !! rotation vector of the particle
-        real(DP), dimension(NDIM), intent(out)      :: a_yark 
-            !! Yarkovsky acceleration vector
+      module subroutine swiftest_spin_finish_pending(self, param)
+         !! author: David A. Minton
+         !!
+         !! Apply any spin half-kick left pending by the fused WHM spin step
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         type(swiftest_parameters),    intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_spin_finish_pending
 
+      module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, &
+                                                          emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
+         !! author: Kaustub P. Anand and David A. Minton
+         !!
+         !! Calculate the Yarkovsky effect on one body
+         implicit none
+         ! Arguments
+         real(DP),                  intent(in)  :: lag_angle_constants, L_SUN_sys, inv_c2
+            !! Constants and parameters needed for Yarkovsky calculations
+         real(DP),                  intent(in)  :: emissivity, gamma, albedo, rot_k
+            !! Particle characteristics for Yarkovsky calculations
+         real(DP),                  intent(in)  :: mass, radius, mu
+            !! Mass, radius, and mu of the particle
+         real(DP), dimension(:),    intent(in)  :: r_vec, v_vec
+            !! Position and velocity vectors of the particle
+         real(DP), dimension(:),    intent(in)  :: rot
+            !! Rotation vector of the particle
+         real(DP), dimension(NDIM), intent(out) :: a_yark
+            !! Yarkovsky acceleration vector
       end subroutine swiftest_yarkovsky_getacch_pl_one
 
       module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, &
                                                           gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, &
                                                           yark_radius_threshold_sys, model, rho_cp)
-        !! author: Kaustub P. Anand and David A. Minton
-        !! Loop over all bodies to calculate the Yarkovsky effect. 
-        !!
-        implicit none
-        ! Arguments
-        integer(I4B), intent(in)                        :: nbody
-            !! number of bodies in the system)
-        logical, dimension(:), intent(in)          :: lmask
-            !! logical mask for active bodies in the system
-        real(DP), intent(in)                            :: L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys
-        character(*), intent(in)                       :: model
-        real(DP), intent(in)                            :: rho_cp
-            !! constants and parameters needed for Yarkovsky calculations
-        real(DP), dimension(:), intent(in)              :: emissivity, gamma, albedo, rot_k
-            !! particle characteristics for Yarkovsky calculations
-        real(DP), dimension(:), intent(in)              :: mass, radius, mu
-            !! mass, radius, and mu of the particle
-        real(DP), dimension(:, :), intent(in)           :: r_vec, v_vec
-            !! position and velocity vectors of the particle
-        real(DP), dimension(:, :), intent(in)           :: rot
-            !! rotation vector of the particle
-        real(DP), dimension(:, :), intent(inout)        :: acc
+         !! author: Kaustub P. Anand and David A. Minton
+         !!
+         !! Loop over all bodies to calculate the Yarkovsky effect
+         implicit none
+         ! Arguments
+         integer(I4B),                intent(in)    :: nbody
+            !! Number of bodies in the system
+         logical,  dimension(:),      intent(in)    :: lmask
+            !! Logical mask for active bodies in the system
+         real(DP),                    intent(in)    :: L_SUN_sys, inv_c2, sigma_sys
+            !! Constants and parameters needed for Yarkovsky calculations
+         real(DP),                    intent(in)    :: yark_radius_threshold_sys
+            !! Bodies with a larger radius feel no Yarkovsky force
+         integer(I4B),                intent(in)    :: model
+            !! Yarkovsky model code (YARKOVSKY_MODEL_VOKROUHLICKY or YARKOVSKY_MODEL_VERAS)
+         real(DP),                    intent(in)    :: rho_cp
+            !! Volumetric heat capacity of the surface
+         real(DP), dimension(:),      intent(in)    :: emissivity, gamma, albedo, rot_k
+            !! Particle characteristics for Yarkovsky calculations
+         real(DP), dimension(:),      intent(in)    :: mass, radius, mu
+            !! Mass, radius, and mu of the particle
+         real(DP), dimension(:, :),   intent(in)    :: r_vec, v_vec
+            !! Position and velocity vectors of the particle
+         real(DP), dimension(:, :),   intent(in)    :: rot
+            !! Rotation vector of the particle
+         real(DP), dimension(:, :),   intent(inout) :: acc
             !! Acceleration vector for all bodies
       end subroutine swiftest_yarkovsky_getacch_pl_all
 
       module subroutine swiftest_radiation_getacch_pl(self, nbody_system, param)
          implicit none
          ! Arguments
-      class(swiftest_pl),         intent(inout) :: self
-         !! Swiftest body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
-         !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in)    :: param
-         !! Current run configuration parameters
-
+         class(swiftest_pl),           intent(inout) :: self
+            !! Swiftest body object
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
       end subroutine swiftest_radiation_getacch_pl
 
    end interface
@@ -1960,7 +2017,9 @@ module swiftest
       module subroutine swiftest_util_copy_particle_info(self, source)
          implicit none
          class(swiftest_particle_info),  intent(inout) :: self
+            !! Particle information object to copy into
          class(swiftest_particle_info),  intent(in)    :: source
+            !! Particle information object to copy from
       end subroutine swiftest_util_copy_particle_info
 
       module subroutine swiftest_util_copy_particle_info_arr(source, dest, idx)
@@ -1976,6 +2035,7 @@ module swiftest
       module subroutine swiftest_util_dealloc_body(self)
          implicit none
          class(swiftest_body),  intent(inout) :: self
+            !! Swiftest body object
       end subroutine swiftest_util_dealloc_body
 
       module subroutine swiftest_util_dealloc_kin(self)
@@ -1993,6 +2053,7 @@ module swiftest
       module subroutine swiftest_util_dealloc_pl(self)
          implicit none
          class(swiftest_pl), intent(inout) :: self
+            !! Swiftest massive body object
       end subroutine swiftest_util_dealloc_pl
 
       module subroutine swiftest_util_dealloc_storage(self)
@@ -2004,11 +2065,13 @@ module swiftest
       module subroutine swiftest_util_dealloc_system(self)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
       end subroutine swiftest_util_dealloc_system
 
       module subroutine swiftest_util_dealloc_tp(self)
          implicit none
          class(swiftest_tp), intent(inout) :: self
+            !! Swiftest test particle object
       end subroutine swiftest_util_dealloc_tp
 
       module subroutine swiftest_util_fill_body(self, inserts, lfill_list)
@@ -2133,32 +2196,54 @@ module swiftest
                                                                 GMtiny, GMfull, pe_pairs)
          implicit none
          integer(I4B),                 intent(in)  :: npl
+            !! Number of massive bodies
          integer(I8B),                 intent(in)  :: nplpl
+            !! Number of massive body pairs in `k_plpl`
          integer(I4B), dimension(:,:), intent(in)  :: k_plpl
+            !! Index pairs of the massive bodies, shape (2, `nplpl`)
          logical,      dimension(:),   intent(in)  :: lmask
+            !! Mask of the bodies that contribute
          real(DP),                     intent(in)  :: GMcb
+            !! G*mass of the central body
          real(DP),     dimension(:),   intent(in)  :: Gmass
+            !! G*mass of each body
          real(DP),     dimension(:),   intent(in)  :: mass
+            !! Mass of each body
          real(DP),     dimension(:,:), intent(in)  :: rb
+            !! Position vectors of the bodies, shape (NDIM, `npl`); measured from the central body when `GMcb` is nonzero
          real(DP),                     intent(out) :: pe
+            !! Total potential energy
          real(DP),     optional,       intent(in)  :: GMtiny
+            !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
          real(DP),     optional,       intent(in)  :: GMfull
+            !! G*mass at or above which a body interacts with semi-interacting bodies (default `GMtiny`)
          real(DP),     optional,       intent(out) :: pe_pairs
+            !! The part of `pe` from pairs of bodies, without the central body term
       end subroutine swiftest_util_get_potential_energy_flat
    
       module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull, &
                                                                       pe_pairs)
          implicit none
          integer(I4B),                 intent(in)  :: npl
+            !! Number of massive bodies
          logical,      dimension(:),   intent(in)  :: lmask
+            !! Mask of the bodies that contribute
          real(DP),                     intent(in)  :: GMcb
+            !! G*mass of the central body
          real(DP),     dimension(:),   intent(in)  :: Gmass
+            !! G*mass of each body
          real(DP),     dimension(:),   intent(in)  :: mass
+            !! Mass of each body
          real(DP),     dimension(:,:), intent(in)  :: rb
+            !! Position vectors of the bodies, shape (NDIM, `npl`); measured from the central body when `GMcb` is nonzero
          real(DP),                     intent(out) :: pe
+            !! Total potential energy
          real(DP),     optional,       intent(in)  :: GMtiny
+            !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
          real(DP),     optional,       intent(in)  :: GMfull
+            !! G*mass at or above which a body interacts with semi-interacting bodies (default `GMtiny`)
          real(DP),     optional,       intent(out) :: pe_pairs
+            !! The part of `pe` from pairs of bodies, without the central body term
       end subroutine swiftest_util_get_potential_energy_triangular
    end interface
 
@@ -2219,6 +2304,16 @@ module swiftest
          real(DP),                  intent(in) :: dI  !! Change in the moment of inertia
          real(DP)                              :: dke !! Change in the spin energy |L|**2 / (2 I)
       end function swiftest_util_spin_energy_change
+
+      module subroutine swiftest_util_mark_state_changed_system(self, param, lpositions)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         logical, intent(in) :: lpositions
+            !! True if the positions changed as well as the velocities
+      end subroutine swiftest_util_mark_state_changed_system
 
       module subroutine swiftest_util_register_ledger_entries_system(self, param)
          implicit none
@@ -2318,6 +2413,7 @@ module swiftest
 
    interface
       module subroutine swiftest_util_get_vals_storage(self, idvals, tvals)
+         implicit none
          class(swiftest_storage),              intent(in)  :: self   
             !! Swiftest storage object
          integer(I4B), dimension(:), allocatable, intent(out) :: idvals 
@@ -2519,6 +2615,7 @@ module swiftest
                                                parent_id, discard_collision_id)
          implicit none
          class(swiftest_particle_info), intent(inout)           :: self
+            !! Particle information object
          character(len=*),              intent(in),    optional :: name            
             !! Non-unique name
          character(len=*),              intent(in),    optional :: particle_type   
@@ -2552,33 +2649,45 @@ module swiftest
       module subroutine swiftest_util_dealloc_body_registry(self)
          implicit none
          class(swiftest_body_registry), intent(inout) :: self
+            !! Body registry object
       end subroutine swiftest_util_dealloc_body_registry
 
-      module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q)
+      module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag)
          implicit none
          class(swiftest_body_registry), intent(inout) :: self
+            !! Body registry object
          integer(I4B),                  intent(in)    :: id
+            !! Id of the body to insert or update
          class(swiftest_particle_info), intent(in)    :: info
-         real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q
+            !! Particle information of the body
+         real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q, tlag
+            !! Static properties of the body to store (Yarkovsky and tidal parameters); those absent are left unchanged
       end subroutine swiftest_util_upsert_body_registry
 
       module subroutine swiftest_util_record_cb_system(self, param)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object; its central body is recorded in the body registry
          class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
       end subroutine swiftest_util_record_cb_system
 
       module subroutine swiftest_util_record_pl_system(self, pl, param)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object whose body registry is updated
          class(swiftest_pl),           intent(in)    :: pl
+            !! Massive bodies to record
          class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
       end subroutine swiftest_util_record_pl_system
 
       module subroutine swiftest_util_record_tp_system(self, tp)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object whose body registry is updated
          class(swiftest_tp),           intent(in)    :: tp
+            !! Test particles to record
       end subroutine swiftest_util_record_tp_system
 
       module subroutine swiftest_util_set_rhill(self,cb)
@@ -2819,18 +2928,23 @@ module swiftest
       module subroutine swiftest_coarray_component_clone_info(var,src_img)
          implicit none
          type(swiftest_particle_info), intent(inout) :: var
+            !! Variable to be cloned
          integer(I4B), intent(in),optional :: src_img
+            !! Source image to clone from (default 1)
       end subroutine swiftest_coarray_component_clone_info
 
       module subroutine swiftest_coarray_component_clone_info_arr1D(var,src_img)
          implicit none
          type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: var
+            !! Variable to be cloned
          integer(I4B), intent(in),optional :: src_img
+            !! Source image to clone from (default 1)
       end subroutine swiftest_coarray_component_clone_info_arr1D
 
       module subroutine swiftest_coarray_coclone_param(param)
          implicit none
          type(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters, broadcast from image 1
       end subroutine swiftest_coarray_coclone_param
    end interface
 
@@ -2838,7 +2952,9 @@ module swiftest
       module subroutine swiftest_coarray_component_collect_info_arr1D(var,dest_img)
          implicit none
          type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: var
+            !! Variable to be collected
          integer(I4B), intent(in),optional :: dest_img
+            !! Destination image to collect to (default 1)
       end subroutine
    end interface
 
