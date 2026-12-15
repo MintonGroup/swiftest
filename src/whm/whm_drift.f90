@@ -22,7 +22,7 @@ contains
       ! Arguments
       class(whm_pl),                 intent(inout) :: self   
          !! WHM massive body particle data structure
-      class(swiftest_nbody_system),  intent(inout) :: nbody_system 
+      class(swiftest_nbody_system),  target, intent(inout) :: nbody_system 
          !! WHM nbody system object
       class(swiftest_parameters),    intent(in)    :: param  
          !! Current run configuration parameters 

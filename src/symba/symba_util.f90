@@ -12,6 +12,94 @@ submodule(symba) s_symba_util
    use fraggle
 contains
 
+   module subroutine symba_parts(nbody_system, sys, cb, pl, tp, plpl_encounter, pltp_encounter)
+      !! author: David A. Minton
+      !!
+      !! Pointers to a SyMBA system and its parts, as their SyMBA types. A system is passed around as its base class,
+      !! and its parts are declared as the base classes of the bodies, so a procedure that needs the SyMBA components
+      !! would otherwise open a select type for each. Ask for only the parts needed. A system or part of another type is
+      !! an error. The pointers stay associated as long as the system does, so the actual argument must have the target
+      !! attribute (as every dummy argument that holds a system does).
+      implicit none
+      ! Arguments
+      class(base_nbody_system), target, intent(inout) :: nbody_system
+         !! The system, of any type
+      class(symba_nbody_system), pointer, optional, intent(out) :: sys
+         !! The system, as its own type
+      class(symba_cb),           pointer, optional, intent(out) :: cb
+         !! The central body
+      class(symba_pl),           pointer, optional, intent(out) :: pl
+         !! The massive bodies
+      class(symba_tp),           pointer, optional, intent(out) :: tp
+         !! The test particles
+      class(symba_list_plpl),    pointer, optional, intent(out) :: plpl_encounter
+         !! The pl-pl encounter list
+      class(symba_list_pltp),    pointer, optional, intent(out) :: pltp_encounter
+         !! The pl-tp encounter list
+
+      select type(s => nbody_system)
+      class is (symba_nbody_system)
+         if (present(sys)) sys => s
+         if (present(cb)) then
+            select type(x => s%cb)
+            class is (symba_cb)
+               cb => x
+            class default
+               call symba_parts_error("central body")
+            end select
+         end if
+         if (present(pl)) then
+            select type(x => s%pl)
+            class is (symba_pl)
+               pl => x
+            class default
+               call symba_parts_error("massive bodies")
+            end select
+         end if
+         if (present(tp)) then
+            select type(x => s%tp)
+            class is (symba_tp)
+               tp => x
+            class default
+               call symba_parts_error("test particles")
+            end select
+         end if
+         if (present(plpl_encounter)) then
+            select type(x => s%plpl_encounter)
+            class is (symba_list_plpl)
+               plpl_encounter => x
+            class default
+               call symba_parts_error("pl-pl encounter list")
+            end select
+         end if
+         if (present(pltp_encounter)) then
+            select type(x => s%pltp_encounter)
+            class is (symba_list_pltp)
+               pltp_encounter => x
+            class default
+               call symba_parts_error("pl-tp encounter list")
+            end select
+         end if
+      class default
+         call symba_parts_error("system")
+      end select
+
+      return
+
+   contains
+
+      subroutine symba_parts_error(what)
+         !! Stop the run: a part of the system is not of the expected type
+         character(len=*), intent(in) :: what
+            !! The part
+         write(*,*) "symba_parts: the " // what // " is not of the SyMBA type"
+         call base_util_exit(FAILURE)
+      end subroutine symba_parts_error
+
+   end subroutine symba_parts
+
+
+
    module subroutine symba_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
@@ -96,7 +184,7 @@ contains
       !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
       implicit none
       ! Arguments
-      class(symba_nbody_system), intent(inout) :: self
+      class(symba_nbody_system), target, intent(inout) :: self
          !! SyMBA nbody_system object
 
       self%irec = -1
@@ -505,7 +593,7 @@ contains
       !! "discards" entry.
       implicit none
       ! Arguments
-      class(symba_nbody_system),  intent(inout) :: self
+      class(symba_nbody_system),  target, intent(inout) :: self
          !! SyMBA nbody_system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -523,7 +611,7 @@ contains
       !! 
       implicit none
       ! Arguments
-      class(symba_nbody_system), intent(inout) :: self 
+      class(symba_nbody_system), target, intent(inout) :: self 
          !! SyMBA nbody_system object
       class(swiftest_storage),allocatable, intent(inout) :: system_history 
          !! Stores the system history between output dumps

@@ -28,7 +28,7 @@ contains
       !! needs a positive Love number, mass, radius and polar moment of inertia, and a finite spin.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(in) :: self  !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(in) :: self  !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in) :: param !! Current run configuration parameters
       ! Internals
       integer(I4B)                             :: i
@@ -110,7 +110,7 @@ contains
       !! two half-step applications are symmetric. Afterward the integrator is told which parts of its state are stale.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self  !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: self  !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       real(DP),                     intent(in)    :: dt    !! Time over which the tides act
       logical,                      intent(in)    :: lbeg  !! True at the start of the orbital step, false at its end

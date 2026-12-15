@@ -17,7 +17,7 @@ contains
       !!
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self   
+      class(swiftest_nbody_system), target, intent(inout) :: self   
          !! Swiftest nbody_system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters
@@ -84,7 +84,7 @@ contains
       ! Arguments
       class(swiftest_pl),           intent(inout) :: self   
          !! Swiftest massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameter
@@ -123,7 +123,7 @@ contains
       ! Arguments
       class(swiftest_tp),           intent(inout) :: self   
          !! Swiftest test particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameter
@@ -164,7 +164,7 @@ contains
       ! Arguments
       class(swiftest_body),         intent(inout) :: body   
          !! Swiftest body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters
@@ -264,7 +264,7 @@ contains
       ! Arguments
       class(swiftest_body),         intent(inout) :: body 
          !! Swiftest body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameterss
@@ -341,7 +341,7 @@ contains
       ! Arguments
       class(swiftest_tp),           intent(inout) :: tp     
          !! Swiftest test particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters

@@ -19,7 +19,7 @@ contains
       ! Arguments
       class(symba_pl),              intent(inout) :: self   
          !! Helio massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param  
          !! Current run configuration parameters 
@@ -32,11 +32,12 @@ contains
       real(DP),     dimension(:),   allocatable :: mu
       real(DP),     dimension(:,:), allocatable :: rh, vb
       logical,      dimension(:),   allocatable :: lmask
+      class(symba_nbody_system), pointer :: sys
 
       if (self%nbody == 0) return
+      call symba_parts(nbody_system, sys=sys)
       associate(pl => self, npl => self%nbody)
-         select type(nbody_system)
-         class is (symba_nbody_system)
+         associate(nbody_system => sys)
             if (nbody_system%irec < 0) then
                pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE .and. pl%levelg(1:npl) == nbody_system%irec
                call helio_drift_body(pl, nbody_system, param, dt)
@@ -75,7 +76,7 @@ contains
                iflag_all(plist(1:nact)) = iflag(:)
                call swiftest_drift_discard_errors(pl, nbody_system, iflag_all)
             end if
-         end select
+         end associate
       end associate
 
       return
@@ -93,7 +94,7 @@ contains
       implicit none
       ! Arguments
       class(symba_tp),              intent(inout) :: self   !! SyMBA test particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param  !! Current run configuration parameters 
       real(DP),                     intent(in)    :: dt     !! Stepsize
       ! Internals
@@ -103,11 +104,12 @@ contains
       real(DP),     dimension(:),   allocatable :: mu
       real(DP),     dimension(:,:), allocatable :: rh, vb
       logical,      dimension(:),   allocatable :: lmask
+      class(symba_nbody_system), pointer :: sys
 
       if (self%nbody == 0) return
+      call symba_parts(nbody_system, sys=sys)
       associate (tp => self, ntp => self%nbody)
-         select type(nbody_system)
-         class is (symba_nbody_system)
+         associate(nbody_system => sys)
             if (nbody_system%irec < 0) then
                tp%lmask(1:ntp) = tp%status(1:ntp) /= INACTIVE .and. tp%levelg(1:ntp) == nbody_system%irec
                call helio_drift_body(tp, nbody_system, param, dt)
@@ -160,7 +162,7 @@ contains
                   call swiftest_drift_discard_errors(tp, nbody_system, iflag_all)
                end if
             end associate
-         end select
+         end associate
       end associate
 
       return

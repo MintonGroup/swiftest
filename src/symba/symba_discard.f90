@@ -25,7 +25,7 @@ contains
       ! Arguments
       class(symba_pl),              intent(inout) :: pl     
          !! SyMBA massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param  
          !! Current run configuration parameters
@@ -120,7 +120,7 @@ contains
       implicit none
       ! Arguments
       class(symba_pl),           intent(inout) :: pl !! SyMBA massive body object
-      class(symba_nbody_system), intent(inout) :: nbody_system !! SyMBA nbody system object
+      class(symba_nbody_system), target, intent(inout) :: nbody_system !! SyMBA nbody system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       integer(I4B),              intent(in)    :: ipl !! Index of the body that is lost
       logical,                   intent(in)         :: lescape_body
@@ -129,93 +129,92 @@ contains
       real(DP), dimension(NDIM) :: Lpl, L_total, Lcb, xcom, vcom, drot0, drot1
       real(DP)                  :: pe, be, ke_orbit, ke_rot, GMcb0, Rcb0, dRcb, u, acbrt
       integer(I4B)              :: i, oldstat
+      class(symba_cb), pointer  :: cb
    
-      select type(cb => nbody_system%cb)
-      class is (symba_cb)
+      call symba_parts(nbody_system, cb=cb)
    
-         ! Add the potential, binding, and kinetic energy of the lost body to the records
-         pe = -cb%Gmass * pl%mass(ipl) / norm2(pl%rb(:, ipl) - cb%rb(:))
-         be = -3*pl%Gmass(ipl) * pl%mass(ipl) / (5 * pl%radius(ipl))
-         ke_orbit = 0.5_DP * pl%mass(ipl) * dot_product(pl%vb(:, ipl), pl%vb(:, ipl)) 
-         ke_rot  = 0.5_DP * pl%mass(ipl) * pl%radius(ipl)**2 * pl%Ip(3, ipl) * dot_product(pl%rot(:, ipl), pl%rot(:, ipl)) & 
-                                                                                                                  * DEG2RAD**2
+      ! Add the potential, binding, and kinetic energy of the lost body to the records
+      pe = -cb%Gmass * pl%mass(ipl) / norm2(pl%rb(:, ipl) - cb%rb(:))
+      be = -3*pl%Gmass(ipl) * pl%mass(ipl) / (5 * pl%radius(ipl))
+      ke_orbit = 0.5_DP * pl%mass(ipl) * dot_product(pl%vb(:, ipl), pl%vb(:, ipl)) 
+      ke_rot  = 0.5_DP * pl%mass(ipl) * pl%radius(ipl)**2 * pl%Ip(3, ipl) * dot_product(pl%rot(:, ipl), pl%rot(:, ipl)) & 
+                                                                                                               * DEG2RAD**2
    
-         if (lescape_body) then
-            nbody_system%GMescape = nbody_system%GMescape + pl%Gmass(ipl)
-            do i = 1, pl%nbody
-               if (i == ipl) cycle
-               ! Only pairs that interact are part of the nbody_system potential energy
-               if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(ipl), pl%GMtiny, pl%GMfull)) cycle
-               pe = pe - pl%Gmass(i) * pl%mass(ipl) / norm2(pl%rb(:, ipl) - pl%rb(:, i))
-            end do
+      if (lescape_body) then
+         nbody_system%GMescape = nbody_system%GMescape + pl%Gmass(ipl)
+         do i = 1, pl%nbody
+            if (i == ipl) cycle
+            ! Only pairs that interact are part of the nbody_system potential energy
+            if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(ipl), pl%GMtiny, pl%GMfull)) cycle
+            pe = pe - pl%Gmass(i) * pl%mass(ipl) / norm2(pl%rb(:, ipl) - pl%rb(:, i))
+         end do
 
-            nbody_system%E_collisions  = nbody_system%E_collisions + ke_orbit + ke_rot + pe + be
-            nbody_system%E_untracked  = nbody_system%E_untracked - (ke_orbit + ke_rot + pe + be)
+         nbody_system%E_collisions  = nbody_system%E_collisions + ke_orbit + ke_rot + pe + be
+         nbody_system%E_untracked  = nbody_system%E_untracked - (ke_orbit + ke_rot + pe + be)
    
-            L_total(:) = 0.0_DP
-            do i = 1, pl%nbody
-               Lpl(:) = pL%mass(i) * (pl%rb(:,i) .cross. pl%vb(:, i))
-               L_total(:) = L_total(:) + Lpl(:)
-            end do
-            L_total(:) = L_total(:) + cb%mass * (cb%rb(:) .cross. cb%vb(:))
-            call pl%b2h(cb)
-            oldstat = pl%status(ipl)
-            pl%status(ipl) = INACTIVE
-            call pl%h2b(cb)
-            pl%status(ipl) = oldstat
-            do i = 1, pl%nbody
-               if (i == ipl) cycle
-               Lpl(:) = pl%mass(i) * (pl%rb(:,i) .cross. pl%vb(:, i))
-               L_total(:) = L_total(:) - Lpl(:) 
-            end do 
-            L_total(:) = L_total(:) - cb%mass * (cb%rb(:) .cross. cb%vb(:))
-            nbody_system%L_escape(:) = nbody_system%L_escape(:) + L_total(:)
-            nbody_system%L_escape(:) = nbody_system%L_escape + pl%mass(ipl) * pl%radius(ipl)**2 &
-                                                                 * pl%Ip(3, ipl) * pl%rot(:, ipl) * DEG2RAD
-   
-         else
-            xcom(:) = (pl%mass(ipl) * pl%rb(:, ipl) + cb%mass * cb%rb(:)) / (cb%mass + pl%mass(ipl))
-            vcom(:) = (pl%mass(ipl) * pl%vb(:, ipl) + cb%mass * cb%vb(:)) / (cb%mass + pl%mass(ipl))
-            Lpl(:) = (pl%rb(:,ipl) - xcom(:)) .cross. (pL%vb(:,ipl) - vcom(:))
-            Lpl(:) = Lpl(:) + pl%radius(ipl)**2 * pl%Ip(3,ipl) * pl%rot(:, ipl) * DEG2RAD
-            Lpl(:) = pl%mass(ipl) * Lpl(:)
-     
-            Lcb(:) = cb%mass * ((cb%rb(:) - xcom(:)) .cross. (cb%vb(:) - vcom(:)))
-   
-            ke_orbit = ke_orbit + 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:)) 
-            ! Update mass of central body to be consistent with its total mass
-            GMcb0 = cb%Gmass
-            Rcb0 = cb%radius
-            cb%dGM = cb%dGM + pl%Gmass(ipl)
-            ! The merged volume is the sum of the volumes: R_new = R * (1 + u)**(1/3), u = (r/R)**3. With a = (1 + u)**(1/3), 
-            ! the increment R * (a - 1) is written as R * u / (a**2 + a + 1), which has no cancellation when r << R
-            u = (pl%radius(ipl) / cb%radius)**3
-            acbrt = (1.0_DP + u)**(1.0_DP / 3.0_DP)
-            dRcb = cb%radius * u / (acbrt**2 + acbrt + 1.0_DP)
-            cb%dR = cb%dR + dRcb
-            cb%Gmass = cb%GM0 + cb%dGM
-            cb%mass = cb%Gmass / param%GU
-            cb%radius = cb%R0 + cb%dR
-            ! rmin follows a central body that grows past it, but a larger rmin set by the user is kept
-            param%rmin = max(param%rmin, cb%radius)
-
-            ! Add planet angular momentum to central body accumulator
-            cb%dL(:) = Lpl(:) + cb%dL(:) + Lcb(:)
-            ! Update rotation of central body to by consistent with its angular momentum 
-            drot0(:) = cb%L0(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)  
-            drot1(:) = cb%dL(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
-            cb%rot(:) = drot0(:) + drot1(:)
-            cb%rb(:) = xcom(:)
-            cb%vb(:) = vcom(:)
-            ke_orbit = ke_orbit - 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:)) 
-
-            ! Add the change in central body binding energy to the collision energy tracker
-            nbody_system%E_collisions  = nbody_system%E_collisions &
-                                       + swiftest_util_binding_energy_change(GMcb0, Rcb0, pl%Gmass(ipl), dRcb, param%GU)
-         end if
+         L_total(:) = 0.0_DP
+         do i = 1, pl%nbody
+            Lpl(:) = pL%mass(i) * (pl%rb(:,i) .cross. pl%vb(:, i))
+            L_total(:) = L_total(:) + Lpl(:)
+         end do
+         L_total(:) = L_total(:) + cb%mass * (cb%rb(:) .cross. cb%vb(:))
          call pl%b2h(cb)
+         oldstat = pl%status(ipl)
+         pl%status(ipl) = INACTIVE
+         call pl%h2b(cb)
+         pl%status(ipl) = oldstat
+         do i = 1, pl%nbody
+            if (i == ipl) cycle
+            Lpl(:) = pl%mass(i) * (pl%rb(:,i) .cross. pl%vb(:, i))
+            L_total(:) = L_total(:) - Lpl(:) 
+         end do 
+         L_total(:) = L_total(:) - cb%mass * (cb%rb(:) .cross. cb%vb(:))
+         nbody_system%L_escape(:) = nbody_system%L_escape(:) + L_total(:)
+         nbody_system%L_escape(:) = nbody_system%L_escape + pl%mass(ipl) * pl%radius(ipl)**2 &
+                                                              * pl%Ip(3, ipl) * pl%rot(:, ipl) * DEG2RAD
    
-      end select
+      else
+         xcom(:) = (pl%mass(ipl) * pl%rb(:, ipl) + cb%mass * cb%rb(:)) / (cb%mass + pl%mass(ipl))
+         vcom(:) = (pl%mass(ipl) * pl%vb(:, ipl) + cb%mass * cb%vb(:)) / (cb%mass + pl%mass(ipl))
+         Lpl(:) = (pl%rb(:,ipl) - xcom(:)) .cross. (pL%vb(:,ipl) - vcom(:))
+         Lpl(:) = Lpl(:) + pl%radius(ipl)**2 * pl%Ip(3,ipl) * pl%rot(:, ipl) * DEG2RAD
+         Lpl(:) = pl%mass(ipl) * Lpl(:)
+     
+         Lcb(:) = cb%mass * ((cb%rb(:) - xcom(:)) .cross. (cb%vb(:) - vcom(:)))
+   
+         ke_orbit = ke_orbit + 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:)) 
+         ! Update mass of central body to be consistent with its total mass
+         GMcb0 = cb%Gmass
+         Rcb0 = cb%radius
+         cb%dGM = cb%dGM + pl%Gmass(ipl)
+         ! The merged volume is the sum of the volumes: R_new = R * (1 + u)**(1/3), u = (r/R)**3. With a = (1 + u)**(1/3), 
+         ! the increment R * (a - 1) is written as R * u / (a**2 + a + 1), which has no cancellation when r << R
+         u = (pl%radius(ipl) / cb%radius)**3
+         acbrt = (1.0_DP + u)**(1.0_DP / 3.0_DP)
+         dRcb = cb%radius * u / (acbrt**2 + acbrt + 1.0_DP)
+         cb%dR = cb%dR + dRcb
+         cb%Gmass = cb%GM0 + cb%dGM
+         cb%mass = cb%Gmass / param%GU
+         cb%radius = cb%R0 + cb%dR
+         ! rmin follows a central body that grows past it, but a larger rmin set by the user is kept
+         param%rmin = max(param%rmin, cb%radius)
+
+         ! Add planet angular momentum to central body accumulator
+         cb%dL(:) = Lpl(:) + cb%dL(:) + Lcb(:)
+         ! Update rotation of central body to by consistent with its angular momentum 
+         drot0(:) = cb%L0(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)  
+         drot1(:) = cb%dL(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
+         cb%rot(:) = drot0(:) + drot1(:)
+         cb%rb(:) = xcom(:)
+         cb%vb(:) = vcom(:)
+         ke_orbit = ke_orbit - 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:)) 
+
+         ! Add the change in central body binding energy to the collision energy tracker
+         nbody_system%E_collisions  = nbody_system%E_collisions &
+                                    + swiftest_util_binding_energy_change(GMcb0, Rcb0, pl%Gmass(ipl), dRcb, param%GU)
+      end if
+      call pl%b2h(cb)
+   
       return
    end subroutine symba_discard_conserve_energy_and_momentum
 
@@ -232,7 +231,7 @@ contains
       ! Arguments
       class(symba_pl),              intent(inout) :: pl     
          !! SyMBA test particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param  
          !! Current run configuration parameters 
@@ -259,7 +258,7 @@ contains
       ! Arguments
       class(symba_pl),           intent(inout) :: pl     
          !! SyMBA test particle object
-      class(symba_nbody_system), intent(inout) :: nbody_system 
+      class(symba_nbody_system), target, intent(inout) :: nbody_system 
          !! SyMBA nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -304,7 +303,7 @@ contains
       ! Arguments
       class(symba_pl),              intent(inout) :: pl     
          !! SyMBA massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param  
          !! Current run configuration parameters
@@ -354,7 +353,7 @@ contains
       ! Arguments
       class(symba_pl),              intent(inout) :: self   
          !! SyMBA test particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -362,83 +361,81 @@ contains
       integer(I4B) :: i, j
       real(DP) :: E_orbit_before, E_orbit_after, pe_pairs_after
       logical, dimension(:), allocatable :: ldiscard
+      class(symba_nbody_system), pointer :: sys
    
-      select type(nbody_system)
-      class is (symba_nbody_system)
-         select type(param)
-         class is (swiftest_parameters)
-            associate(pl => self, &
-                      npl => self%nbody, &
-                      t => nbody_system%t, &
-                      plpl_encounter => nbody_system%plpl_encounter, &
-                      plpl_collision => nbody_system%plpl_collision, &
-                      collider => nbody_system%collider, &
-                      impactors => nbody_system%collider%impactors, &
-                      collision_history => nbody_system%collision_history, &
-                      pl_discards => nbody_system%pl_discards)
-               call pl%vb2vh(nbody_system%cb) 
-               call pl%rh2rb(nbody_system%cb)
+      call symba_parts(nbody_system, sys=sys)
+      associate(nbody_system => sys)
+         associate(pl => self, &
+                   npl => self%nbody, &
+                   t => nbody_system%t, &
+                   plpl_encounter => nbody_system%plpl_encounter, &
+                   plpl_collision => nbody_system%plpl_collision, &
+                   collider => nbody_system%collider, &
+                   impactors => nbody_system%collider%impactors, &
+                   collision_history => nbody_system%collision_history, &
+                   pl_discards => nbody_system%pl_discards)
+            call pl%vb2vh(nbody_system%cb) 
+            call pl%rh2rb(nbody_system%cb)
 
-               call symba_discard_nonplpl(self, nbody_system, param)
+            call symba_discard_nonplpl(self, nbody_system, param)
 
-               if (.not.any(pl%ldiscard(:))) return
+            if (.not.any(pl%ldiscard(:))) return
 
-               ! Save the before snapshots
-               if (param%lenergy) then
-                  call nbody_system%get_energy_and_momentum(param)
-                  E_orbit_before = nbody_system%te
-                  ! A discard leaves the distances between the other bodies unchanged (the central body may move, but it moves
-                  ! them all with it), so the pair potential energy after it is this one without the pairs that include a 
-                  ! discarded body. Taking those away costs O(N * ndiscard) instead of a second O(N^2) sum
-                  pe_pairs_after = nbody_system%pe_pairs
-                  do i = 1, npl
-                     if (.not. pl%ldiscard(i) .or. (pl%status(i) == INACTIVE)) cycle
-                     do j = 1, npl
-                        if ((j == i) .or. (pl%status(j) == INACTIVE)) cycle
-                        if (pl%ldiscard(j) .and. (j < i)) cycle ! A pair of discarded bodies is counted once
-                        if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), pl%GMtiny, pl%GMfull)) cycle
-                        pe_pairs_after = pe_pairs_after &
-                                       + pl%Gmass(min(i, j)) * pl%mass(max(i, j)) / norm2(pl%rh(:, i) - pl%rh(:, j))
-                     end do
+            ! Save the before snapshots
+            if (param%lenergy) then
+               call nbody_system%get_energy_and_momentum(param)
+               E_orbit_before = nbody_system%te
+               ! A discard leaves the distances between the other bodies unchanged (the central body may move, but it moves
+               ! them all with it), so the pair potential energy after it is this one without the pairs that include a 
+               ! discarded body. Taking those away costs O(N * ndiscard) instead of a second O(N^2) sum
+               pe_pairs_after = nbody_system%pe_pairs
+               do i = 1, npl
+                  if (.not. pl%ldiscard(i) .or. (pl%status(i) == INACTIVE)) cycle
+                  do j = 1, npl
+                     if ((j == i) .or. (pl%status(j) == INACTIVE)) cycle
+                     if (pl%ldiscard(j) .and. (j < i)) cycle ! A pair of discarded bodies is counted once
+                     if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), pl%GMtiny, pl%GMfull)) cycle
+                     pe_pairs_after = pe_pairs_after &
+                                    + pl%Gmass(min(i, j)) * pl%mass(max(i, j)) / norm2(pl%rh(:, i) - pl%rh(:, j))
                   end do
-               end if
-
-               allocate(ldiscard, source=pl%ldiscard(:))
-               if (any(pl%status(:) == DISCARDED_RMIN) .or. any(pl%status(:) == DISCARDED_PERI)) then
-                  impactors%regime = REGIME_CB_IMPACT
-               else
-                  impactors%regime = REGIME_EJECTED
-               end if
-               call pl%save_discard(ldiscard,nbody_system,collider%before)
-               call collision_history%take_snapshot(param,nbody_system, t, "before") 
-               do i = 1, pl%nbody
-                  if (ldiscard(i)) call pl%info(i)%set_value(discard_collision_id=collider%collision_id)
                end do
+            end if
 
-               call symba_discard_nonplpl_conservation(self, nbody_system, param)
+            allocate(ldiscard, source=pl%ldiscard(:))
+            if (any(pl%status(:) == DISCARDED_RMIN) .or. any(pl%status(:) == DISCARDED_PERI)) then
+               impactors%regime = REGIME_CB_IMPACT
+            else
+               impactors%regime = REGIME_EJECTED
+            end if
+            call pl%save_discard(ldiscard,nbody_system,collider%before)
+            call collision_history%take_snapshot(param,nbody_system, t, "before") 
+            do i = 1, pl%nbody
+               if (ldiscard(i)) call pl%info(i)%set_value(discard_collision_id=collider%collision_id)
+            end do
 
-               call pl%rearray(nbody_system, param)
+            call symba_discard_nonplpl_conservation(self, nbody_system, param)
 
-               deallocate(ldiscard)
-               allocate(ldiscard(pl%nbody))
-               ldiscard(:) = .false.
-               call pl%save_discard(ldiscard,nbody_system,collider%after) ! This ensures that the Sun gets saved in the "after" slot
-               call collision_history%take_snapshot(param,nbody_system, t, "after") 
-               
-               deallocate(ldiscard)
+            call pl%rearray(nbody_system, param)
 
-               if (param%lenergy) then
-                  call collision_history%save_energy_snapshot("before", nbody_system, &
-                                                              collision_history%iframe,collision_history%iframe)
-                  call nbody_system%get_energy_and_momentum(param, pe_pairs=pe_pairs_after)
-                  E_orbit_after = nbody_system%te
-                  nbody_system%E_collisions = nbody_system%E_collisions + (E_orbit_after - E_orbit_before)
-                  call collision_history%save_energy_snapshot("after", nbody_system, &
-                                                               collision_history%iframe,collision_history%iframe)
-               end if
-            end associate
-         end select 
-      end select
+            deallocate(ldiscard)
+            allocate(ldiscard(pl%nbody))
+            ldiscard(:) = .false.
+            call pl%save_discard(ldiscard,nbody_system,collider%after) ! This ensures that the Sun gets saved in the "after" slot
+            call collision_history%take_snapshot(param,nbody_system, t, "after") 
+            
+            deallocate(ldiscard)
+
+            if (param%lenergy) then
+               call collision_history%save_energy_snapshot("before", nbody_system, &
+                                                           collision_history%iframe,collision_history%iframe)
+               call nbody_system%get_energy_and_momentum(param, pe_pairs=pe_pairs_after)
+               E_orbit_after = nbody_system%te
+               nbody_system%E_collisions = nbody_system%E_collisions + (E_orbit_after - E_orbit_before)
+               call collision_history%save_energy_snapshot("after", nbody_system, &
+                                                            collision_history%iframe,collision_history%iframe)
+            end if
+         end associate
+      end associate
 
       return
    end subroutine symba_discard_pl

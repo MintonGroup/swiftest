@@ -81,7 +81,7 @@ contains
       ! Arguments
       class(whm_pl),                intent(inout) :: self   
          !! Swiftest particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system
       class(swiftest_parameters),   intent(in)    :: param 
          !! Current run configuration parameters 
@@ -120,7 +120,7 @@ contains
       ! Arguments
       class(whm_tp),                intent(inout) :: self  
          !! Swiftest particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system
       class(swiftest_parameters),   intent(in)    :: param 
          !! Current run configuration parameters 

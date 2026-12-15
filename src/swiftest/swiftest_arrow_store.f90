@@ -172,7 +172,7 @@ contains
       implicit none
       character(len=*), intent(in) :: outdir
          !! Arrow dataset directory
-      class(swiftest_nbody_system), intent(in) :: nbody_system
+      class(swiftest_nbody_system), target, intent(in) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters), intent(in) :: param
          !! Current run configuration parameters
@@ -387,7 +387,7 @@ contains
       implicit none
       type(arrow_reader),           intent(inout) :: reader
          !! Reader of conservation.arrows with the batch holding `row` loaded
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object that receives the values
       integer(I8B),                 intent(in)    :: row
          !! Row index within the current batch
@@ -454,7 +454,7 @@ contains
          !! Time to read and step size (sets the time-matching tolerance)
       logical,                      intent(in)    :: lfrom_end
          !! Search from the end of the stream (for times near the end of the run)
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object that receives the values
       character(len=*),             intent(in)    :: call_identifier
          !! Identifier of the caller for error messages
@@ -491,7 +491,7 @@ contains
          !! Arrow dataset directory
       real(DP),                     intent(in)    :: t, dt
          !! Time to read and step size (sets the time-matching tolerance)
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object whose ledger entries receive the values
       character(len=*),             intent(in)    :: call_identifier
          !! Identifier of the caller for error messages
@@ -590,7 +590,7 @@ contains
       !!
       !! Names of the ledger entries of an nbody_system, in order (an empty array if it has none)
       implicit none
-      class(swiftest_nbody_system), intent(in) :: nbody_system
+      class(swiftest_nbody_system), target, intent(in) :: nbody_system
          !! Swiftest nbody system object
       character(len=NAMELEN), dimension(:), allocatable :: names
          !! Ledger entry names
@@ -1510,7 +1510,7 @@ contains
       !! Initializes the normalized Arrow IPC dataset directory `<param%outfile>/`
       !! and enforces OUT_STAT semantics (NEW, REPLACE, UNKNOWN, APPEND).
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_storage),      intent(inout) :: system_history
          !! Stored snapshot history of the nbody system
@@ -1666,7 +1666,7 @@ contains
       !! Truncates trailing frames >= tstart and trailing events > tstart before the initial
       !! restart dump so that restarting (end-of-run or mid-run) never duplicates tstart frames.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_storage),      intent(inout) :: system_history
          !! Stored snapshot history of the nbody system
@@ -1936,7 +1936,7 @@ contains
          !! Stored snapshot history of the nbody system
       class(swiftest_parameters),   intent(inout)           :: param
          !! Current run configuration parameters
-      class(swiftest_nbody_system), intent(inout), optional :: nbody_system_live
+      class(swiftest_nbody_system), target, intent(inout), optional :: nbody_system_live
          !! Live Swiftest nbody system object
 
       type(arrow_schema) :: schema
@@ -2633,7 +2633,7 @@ contains
       !!
       !! Counts the bodies (central body, massive bodies, and test particles) in a collision stage's nbody system.
       implicit none
-      class(base_nbody_system), intent(in) :: sys_obj
+      class(base_nbody_system), target, intent(in) :: sys_obj
          !! Before- or after-collision nbody system
       integer(I4B), intent(out) :: ncount
          !! Number of bodies
@@ -2655,7 +2655,7 @@ contains
       !! Appends the bodies of a collision stage's nbody system to the collision_bodies column buffers: the central body,
       !! then massive bodies by decreasing mass, then test particles by id.
       implicit none
-      class(base_nbody_system), intent(in) :: sys_obj
+      class(base_nbody_system), target, intent(in) :: sys_obj
          !! Before- or after-collision nbody system
       integer(I4B), intent(in) :: cid, stage_code
          !! Collision id, and stage code (0 for before, 1 for after)
@@ -3606,7 +3606,7 @@ contains
       !! Copies particle info (and Yarkovsky and tidal properties, when enabled) from the body registry to the central
       !! body, massive bodies, and test particles, marking them active. Bodies not in the registry get default info.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
@@ -3686,7 +3686,7 @@ contains
       !! Reads a single simulation frame matching `self%t` from an Arrow IPC dataset directory
       !! (`init_cond.swiftest/` or `data.swiftest/`), restoring full state, genealogy, and GR pseudovelocities.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       character(len=*),             intent(in)    :: dataset_dir
          !! Arrow dataset directory
@@ -4001,7 +4001,7 @@ contains
       !! the massive bodies' initial mass come from `frames.arrows` and `pl_states.arrows`.
       use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       character(len=*),             intent(in)    :: dataset_dir
          !! Arrow dataset directory
@@ -4359,7 +4359,7 @@ contains
       !! The spin energy of the central body at the start, |cb%L0|**2 / (2 I0), which the output adds to KE_rot and TE but
       !! ke_rot and te leave out (see swiftest_nbody_system%ke_rot_cb0)
       implicit none
-      class(swiftest_nbody_system), intent(in) :: nbody_system
+      class(swiftest_nbody_system), target, intent(in) :: nbody_system
          !! Swiftest nbody system object
       real(DP) :: ke0
          !! Initial spin energy of the central body
