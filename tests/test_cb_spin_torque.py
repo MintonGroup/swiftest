@@ -187,7 +187,8 @@ class TestCentralBodySpinTorque(unittest.TestCase):
         """IAS15 integrates the spin and the rotation phase with the orbits: angular momentum is conserved to round-off, and
         energy to the 4e-11 by which the field turns as the spin axis moves: the phase is measured from the node of the
         equator (see shgrav_body_frame), which moves with the axis without the field doing work. The error does not change
-        with the step."""
+        with the step.
+        """
         with tempfile.TemporaryDirectory() as d:
             sim = _run(d, "sh", "ias15", dt=2e-3, C22=1e-3)
             dL, dL_orbit, dE = _conservation(sim)
