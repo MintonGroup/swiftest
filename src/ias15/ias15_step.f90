@@ -144,7 +144,7 @@ contains
          tdone = tdone + dt_try
       end do
       ! The rotation phase at the end of the step is the one integrated with the spin
-      if (lphase) self%cb%rotphase_end = modulo(self%cb%rotphase_at(t + tdone + dt_try), 360.0_DP)
+      if (lphase) self%cb%rotphase_end = modulo(self%cb%rotphase, 360.0_DP)
 
       return
 

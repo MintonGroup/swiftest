@@ -45,6 +45,9 @@ contains
       end if
       if (param%ltides) call swiftest_tides_step_system(self, param, 0.5_DP * dt, lbeg=.true.)
 
+      ! The rotation phase is measured from the node of the spin axis at the start and at the end of the step; within the
+      ! step it is measured from that at the start (see swiftest_drift_cb_phase_twist)
+      call self%cb%rotphase_commit()
       call self%cb%rotphase_update(param, t, dt)
       call self%step_orbits(param, t, dt)
       self%cb%rotphase = self%cb%rotphase_end
@@ -61,6 +64,9 @@ contains
          if ((.not. lfinish) .and. (self%pl%nbody > 0)) lfinish = any(self%pl%ldiscard(1:self%pl%nbody))
          if (lfinish) call swiftest_spin_finish_pending(self, param)
       end if
+      ! What is saved and output is measured from the node of the spin axis at the end, so a restart, which measures
+      ! from the axis it starts with, takes the same steps
+      call self%cb%rotphase_commit()
 
       return
    end subroutine swiftest_step_system
