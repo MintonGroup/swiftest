@@ -304,7 +304,7 @@ module helio
 
       module subroutine helio_step_orbits(self, param, t, dt)
          implicit none
-         class(helio_nbody_system),  intent(inout) :: self  
+         class(helio_nbody_system),  target, intent(inout) :: self  
             !! Helio nbody system object
          class(swiftest_parameters), intent(inout) :: param 
             !! Current run configuration parameters

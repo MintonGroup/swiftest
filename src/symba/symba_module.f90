@@ -166,6 +166,8 @@ module symba
          !! Resets pl, tp,and encounter structures at the start of a new step 
       procedure :: register_ledger_entries => symba_util_register_ledger_entries_system
          !! Registers the ledger entries of the processes active in this run, without "discards"
+      procedure :: parts            => symba_util_parts_system
+         !! Pointers to the central body, massive bodies, test particles and encounter lists, as their SyMBA types
    end type symba_nbody_system
 
    interface
@@ -471,7 +473,7 @@ module symba
 
       module subroutine symba_step_orbits(self, param, t, dt)
          implicit none
-         class(symba_nbody_system),  intent(inout) :: self  
+         class(symba_nbody_system),  target, intent(inout) :: self  
             !! SyMBA nbody system object
          class(swiftest_parameters), intent(inout) :: param 
             !! Current run configuration parameters 
@@ -481,9 +483,25 @@ module symba
             !! Current stepsize
       end subroutine symba_step_orbits
 
+      module subroutine symba_util_parts_system(self, cb, pl, tp, plpl_encounter, pltp_encounter)
+         implicit none
+         class(symba_nbody_system), target, intent(inout) :: self
+            !! SyMBA nbody system object
+         class(symba_cb),         pointer, optional, intent(out) :: cb
+            !! The central body
+         class(symba_pl),         pointer, optional, intent(out) :: pl
+            !! The massive bodies
+         class(symba_tp),         pointer, optional, intent(out) :: tp
+            !! The test particles
+         class(symba_list_plpl),  pointer, optional, intent(out) :: plpl_encounter
+            !! The pl-pl encounter list
+         class(symba_list_pltp),  pointer, optional, intent(out) :: pltp_encounter
+            !! The pl-tp encounter list
+      end subroutine symba_util_parts_system
+
       module subroutine symba_step_interp_system(self, param, t, dt)
          implicit none
-         class(symba_nbody_system),  intent(inout) :: self  
+         class(symba_nbody_system),  target, intent(inout) :: self  
             !! SyMBA nbody system object
          class(swiftest_parameters), intent(inout) :: param 
             !! Current run configuration parameters 
@@ -495,7 +513,7 @@ module symba
 
       module subroutine symba_step_set_recur_levels_system(self, ireci)
          implicit none
-         class(symba_nbody_system),  intent(inout) :: self  
+         class(symba_nbody_system),  target, intent(inout) :: self  
             !! SyMBA nbody system objec
          integer(I4B),               intent(in)    :: ireci 
             !! Input recursion level
@@ -503,7 +521,7 @@ module symba
 
       recursive module subroutine symba_step_recur_system(self, param, t, ireci)
          implicit none
-         class(symba_nbody_system),  intent(inout) :: self  
+         class(symba_nbody_system),  target, intent(inout) :: self  
             !! SyMBA nbody system object
          class(swiftest_parameters), intent(inout) :: param 
             !! Current run configuration parameters 
@@ -515,7 +533,7 @@ module symba
 
       module subroutine symba_step_reset_system(self, param)
          implicit none
-         class(symba_nbody_system), intent(inout) :: self  
+         class(symba_nbody_system), target, intent(inout) :: self  
             !! SyMBA nbody system object
          class(swiftest_parameters),   intent(in)    :: param 
             !! Current run configuration parameters with SyMBA additions

@@ -20,7 +20,7 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_step.f90
       implicit none
       ! Arguments
-      class(whm_nbody_system),    intent(inout) :: self  
+      class(whm_nbody_system),    target, intent(inout) :: self  
          !! WHM nbody system object
       class(swiftest_parameters), intent(inout) :: param 
          !! Current run configuration parameters 

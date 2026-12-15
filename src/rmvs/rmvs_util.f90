@@ -11,6 +11,57 @@ submodule(rmvs) s_rmvs_util
    use swiftest
 contains
 
+   module subroutine rmvs_util_parts_system(self, cb, pl, tp)
+      !! author: David A. Minton
+      !!
+      !! Pointers to the parts of an RMVS system as their RMVS types. The components of the system are declared with
+      !! the base classes, so a procedure that needs the RMVS components of the parts would otherwise open a select type
+      !! for each. An RMVS system holds only RMVS parts, so a part of any other type is an error. The pointers stay
+      !! associated as long as the system does, which requires the actual argument to have the target attribute (a
+      !! dummy argument of the calling procedure declared with target, for instance).
+      implicit none
+      ! Arguments
+      class(rmvs_nbody_system), target, intent(inout) :: self
+         !! RMVS nbody system object
+      class(rmvs_cb), pointer, optional, intent(out)   :: cb
+         !! The central body
+      class(rmvs_pl), pointer, optional, intent(out)   :: pl
+         !! The massive bodies
+      class(rmvs_tp), pointer, optional, intent(out)   :: tp
+         !! The test particles
+
+      if (present(cb)) then
+         select type(c => self%cb)
+         class is (rmvs_cb)
+            cb => c
+         class default
+            write(*,*) "RMVS system with a central body of another type"
+            call base_util_exit(FAILURE)
+         end select
+      end if
+      if (present(pl)) then
+         select type(p => self%pl)
+         class is (rmvs_pl)
+            pl => p
+         class default
+            write(*,*) "RMVS system with massive bodies of another type"
+            call base_util_exit(FAILURE)
+         end select
+      end if
+      if (present(tp)) then
+         select type(t => self%tp)
+         class is (rmvs_tp)
+            tp => t
+         class default
+            write(*,*) "RMVS system with test particles of another type"
+            call base_util_exit(FAILURE)
+         end select
+      end if
+
+      return
+   end subroutine rmvs_util_parts_system
+
+
    module subroutine rmvs_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
