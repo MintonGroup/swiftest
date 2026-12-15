@@ -1814,6 +1814,15 @@ module swiftest
    end interface
 
    interface
+      module function swiftest_ext_pert_getcwd() result(dir)
+         !! author: David A. Minton
+         !!
+         !! The working directory of the process
+         implicit none
+         character(len=:), allocatable :: dir
+            !! The working directory
+      end function swiftest_ext_pert_getcwd
+
       pure module function swiftest_ext_pert_tidal(GM, rpert, rbody) result(acc)
          implicit none
          real(DP),                  intent(in) :: GM

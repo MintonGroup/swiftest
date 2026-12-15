@@ -552,14 +552,11 @@ contains
    end subroutine ext_pert_chdir
 
 
-   function ext_pert_getcwd() result(dir)
+   module procedure swiftest_ext_pert_getcwd
       !! author: David A. Minton
       !!
-      !! The working directory
+      !! The working directory of the process
       implicit none
-      ! Result
-      character(len=:), allocatable :: dir
-         !! The working directory
       ! Internals
       character(kind=c_char, len=4096) :: buf
       integer(I4B) :: i
@@ -573,7 +570,7 @@ contains
       dir = buf(1:i - 1)
 
       return
-   end function ext_pert_getcwd
+   end procedure swiftest_ext_pert_getcwd
 
 
    function ext_pert_find(nbody_system, id) result(i)
@@ -737,7 +734,7 @@ contains
 
       unit = param%display_unit
       child%dir = trim(adjustl(param%ext_pert_dir))
-      child%home = ext_pert_getcwd()
+      child%home = swiftest_ext_pert_getcwd()
 
       call ext_pert_chdir(child%dir, unit)
       integrator = trim(adjustl(param%ext_pert_integrator))

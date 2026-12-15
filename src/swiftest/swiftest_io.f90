@@ -2000,8 +2000,9 @@ contains
       class(swiftest_parameters), intent(inout) :: self            !! Current run configuration parameters
       character(*),               intent(in)    :: display_style   !! Style of the output display 
       ! Internals
-      character(STRMAX) :: errmsg
-      logical           :: lfile_exists   
+      character(STRMAX)             :: errmsg
+      character(len=:), allocatable :: log_file
+      logical                       :: lfile_exists
 
       select case(display_style)
       case ('CLASSIC')
@@ -2032,12 +2033,15 @@ contains
       case ('NESTED')
          ! An external perturber (child) simulation run inside another one: it logs to its own swiftest.log, in its own
          ! directory, on a unit of its own so that the log of the run that drives it stays open, and shows nothing on
-         ! the terminal
-         inquire(file=SWIFTEST_LOG_FILE, exist=lfile_exists)
+         ! the terminal. The log is opened by its full path: the run that drives it has a swiftest.log open in its own
+         ! directory, and some runtimes (LLVM Flang) take two files of the same name to be the same file even after a
+         ! change of directory, and refuse to open the second.
+         log_file = swiftest_ext_pert_getcwd() // "/" // SWIFTEST_LOG_FILE
+         inquire(file=log_file, exist=lfile_exists)
          if (self%lrestart .and. lfile_exists) then
-            open(newunit=self%display_unit, file=SWIFTEST_LOG_FILE, status="OLD", position="APPEND", err=667, iomsg=errmsg)
+            open(newunit=self%display_unit, file=log_file, status="OLD", position="APPEND", err=667, iomsg=errmsg)
          else
-            open(newunit=self%display_unit, file=SWIFTEST_LOG_FILE, status="REPLACE", err=667, iomsg=errmsg)
+            open(newunit=self%display_unit, file=log_file, status="REPLACE", err=667, iomsg=errmsg)
          end if
          self%log_output = .true.
       case default
