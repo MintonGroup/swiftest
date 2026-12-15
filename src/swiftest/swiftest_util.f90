@@ -4481,7 +4481,7 @@ contains
       if (id > 0) return
 
       if ((len_trim(name) == 0) .or. (len_trim(name) > NAMELEN) .or. (verify(trim(name), VALID) /= 0)) then
-         write(*, *) "Invalid ledger entry name: '" // trim(name) // "'. Names must be 1 to ", NAMELEN, &
+         write(*,*) "Invalid ledger entry name: '" // trim(name) // "'. Names must be 1 to ", NAMELEN, &
                     " letters, digits, or underscores"
          call base_util_exit(FAILURE)
       end if

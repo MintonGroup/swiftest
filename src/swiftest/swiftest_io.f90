@@ -215,7 +215,7 @@ contains
 #endif 
 
             if (abs(nbody_system%Mtot_error) > MASS_ERROR_TOLERANCE) then
-               write(*, *) "Severe error! Mass not conserved! Halting! DM/M0 = ", nbody_system%Mtot_error
+               write(*,*) "Severe error! Mass not conserved! Halting! DM/M0 = ", nbody_system%Mtot_error
                ! Save the frame of data to the bin file in the slot just after the present one for diagnostics
                call base_util_exit(FAILURE,param%display_unit)
             end if
@@ -533,7 +533,7 @@ contains
             integrator = INT_RINGMOONS
          case default
             integrator = UNKNOWN_INTEGRATOR
-            write(*, *) trim(adjustl(arg(1))) // ' is not a valid integrator.'
+            write(*,*) trim(adjustl(arg(1))) // ' is not a valid integrator.'
             call base_util_exit(USAGE)
          end select
          param_file_name = trim(adjustl(arg(2)))
@@ -618,7 +618,7 @@ contains
 
       return
       667 continue
-      write(*, *) "Error writing message to log file: " // trim(adjustl(errmsg))
+      write(*,*) "Error writing message to log file: " // trim(adjustl(errmsg))
    end subroutine swiftest_io_log_one_message
 
 
@@ -645,7 +645,7 @@ contains
       return
 
       667 continue
-      write(*, *) "Error writing log file: " // trim(adjustl(errmsg))
+      write(*,*) "Error writing log file: " // trim(adjustl(errmsg))
    end subroutine swiftest_io_log_start
 
 
@@ -1245,7 +1245,7 @@ contains
          case default
             write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLPL: -> ",trim(adjustl(param%encounter_check_plpl))
             write(*,*) "Must be one of the following: TRIANGULAR or SORTSWEEP"
-            write(*, *) "Using default value of SORTSWEEP"
+            write(*,*) "Using default value of SORTSWEEP"
             param%encounter_check_plpl = "SORTSWEEP"
             param%lencounter_sas_plpl = .true.
          end select
@@ -1258,7 +1258,7 @@ contains
          case default
             write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLTP: -> ",trim(adjustl(param%encounter_check_pltp))
             write(*,*) "Must be one of the following: TRIANGULAR or SORTSWEEP"
-            write(*, *) "Using default value of SORTSWEEP"
+            write(*,*) "Using default value of SORTSWEEP"
             param%encounter_check_pltp = "SORTSWEEP"
             param%lencounter_sas_pltp = .true.
          end select

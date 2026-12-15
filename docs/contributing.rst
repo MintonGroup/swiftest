@@ -231,6 +231,10 @@ Declarations should be aligned into tidy visual columns containing:
 
 * Place a single space around binary arithmetic operators (``+``, ``-``, ``*``, ``/``), relational operators (``==``, ``/=``, ``<``, ``>``, ``<=``, ``>=``), and logical operators (``.and.``, ``.or.``, ``.not.``).
 * Place a single space after commas in argument lists and subscripts: ``call compute(x, y, z)``.
+
+  * Exception: list-directed I/O keeps its idiomatic compact form, ``write(*,*)`` and ``read(*,*)``. A named unit still
+    takes the space: ``write(param%display_unit, *)``.
+
 * Do not put spaces between procedure names and opening parentheses: use ``sqrt(r2)``, never ``sqrt (r2)``.
 
 ----------------------------------
