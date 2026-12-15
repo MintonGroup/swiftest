@@ -12,7 +12,7 @@ submodule(rmvs) s_rmvs_step
    use shgrav
 contains
 
-   module subroutine rmvs_step_system(self, param, t, dt)
+   module subroutine rmvs_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
       !! Step massive bodies and and active test particles ahead in heliocentric coordinates
@@ -35,7 +35,7 @@ contains
       real(DP) :: phase0, phase1
 
       if ((self%tp%nbody == 0) .or. (self%pl%nbody == 0)) then
-         call whm_step_system(self, param, t, dt)
+         call whm_step_orbits(self, param, t, dt)
       else
          select type(cb => self%cb)
          class is (rmvs_cb)
@@ -51,11 +51,9 @@ contains
                      call pl%set_renc(RHSCALE)
                      lencounter = tp%encounter_check(param, nbody_system, dt)
                      if (lencounter) then
-                        ! As in whm_step_system, which the step without encounters goes through: the kicks at the end of
-                        ! the step use the central body's rotation phase at t + dt. The substeps of the encounter set the
-                        ! phases of their own times, so those of the step are kept to restore.
+                        ! The substeps of the encounter set the central body's rotation phases of their own times, so
+                        ! those of the step (t and t + dt, set by swiftest_step_system) are kept to restore.
                         phase0 = cb%rotphase
-                        call cb%rotphase_update(param, dt)
                         phase1 = cb%rotphase_end
                         lfirstpl = pl%lfirst
                         pl%outer(0)%x(:, 1:npl) = rbeg(:, 1:npl)
@@ -79,9 +77,8 @@ contains
                         tp%lmask(1:ntp) = .true.
                         pl%lfirst = lfirstpl
                         tp%lfirst = .true.
-                        cb%rotphase = phase1
                      else
-                        call whm_step_system(nbody_system, param, t, dt)
+                        call whm_step_orbits(nbody_system, param, t, dt)
                      end if
                   end associate
                end select
@@ -90,7 +87,7 @@ contains
       end if
 
       return
-   end subroutine rmvs_step_system 
+   end subroutine rmvs_step_orbits 
 
 
    subroutine rmvs_set_cb_reflex(cb, pl, rbeg, rend)

@@ -1,0 +1,67 @@
+! Copyright 2026 - The Minton Group at Purdue University
+! This file is part of Swiftest.
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
+
+submodule(swiftest) s_swiftest_step
+   !! The step of an nbody system. Every integrator supplies its orbital step (step_orbits); this wraps it in what they
+   !! all share, so that each of them gets it the same way.
+   implicit none
+
+contains
+
+   module subroutine swiftest_step_system(self, param, t, dt, lsync)
+      !! author: David A. Minton
+      !!
+      !! Advance the system by one step. The spin evolution and the tides bracket the orbital step in half steps. The
+      !! central body's rotation phase at the end of the step is set before the orbital step, whose closing kicks use it,
+      !! and is kept after it. The time is then that of the end of the step, t0 + iloop dt (param%iloop is the number of
+      !! the step being taken), which the closing tides and spin half-step see.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time at the start of the step
+      real(DP),                     intent(in)    :: dt
+         !! Step size
+      logical, optional,            intent(in)    :: lsync
+         !! Whether to finish the spin half-step that closes the step (default). False leaves it pending, to be combined
+         !! with the opening half-step of the next one. It is finished anyway when a body is about to be discarded.
+      ! Internals
+      real(DP) :: spin_dt
+      logical  :: lfinish
+
+      if (param%lrotation) then
+         spin_dt = 0.5_DP * dt + self%pending_spin_dt
+         self%pending_spin_dt = 0.0_DP
+         call swiftest_spin_step_system(self, param, spin_dt)
+      end if
+      if (param%ltides) call swiftest_tides_step_system(self, param, 0.5_DP * dt, lbeg=.true.)
+
+      call self%cb%rotphase_update(param, dt)
+      call self%step_orbits(param, t, dt)
+      self%cb%rotphase = self%cb%rotphase_end
+      self%t = param%t0 + param%iloop * dt
+
+      if (param%ltides) call swiftest_tides_step_system(self, param, 0.5_DP * dt, lbeg=.false.)
+      if (param%lrotation) then
+         self%pending_spin_dt = 0.5_DP * dt
+         lfinish = .true.
+         if (present(lsync)) lfinish = lsync
+         ! A previous encounter or a failed drift may have left flags that the discard pass will clear or use to remove
+         ! a body, which needs its spin up to date
+         if ((.not. lfinish) .and. (self%pl%nbody > 0)) lfinish = any(self%pl%ldiscard(1:self%pl%nbody))
+         if (lfinish) call swiftest_spin_finish_pending(self, param)
+      end if
+
+      return
+   end subroutine swiftest_step_system
+
+end submodule s_swiftest_step

@@ -11,7 +11,7 @@ submodule(helio) s_helio_step
    use swiftest
 contains
 
-   module subroutine helio_step_system(self, param, t, dt)
+   module subroutine helio_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
       !! Step massive bodies and and active test particles ahead in heliocentric coordinates.
@@ -32,10 +32,10 @@ contains
       real(DP),                   intent(in)    :: dt     
          !! Current stepsize
 
-      call whm_step_system(self, param, t, dt)
+      call whm_step_orbits(self, param, t, dt)
 
       return
-   end subroutine helio_step_system 
+   end subroutine helio_step_orbits 
 
 
    module subroutine helio_step_pl(self, nbody_system, param, t, dt)

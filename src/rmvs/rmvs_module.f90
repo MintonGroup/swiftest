@@ -39,7 +39,7 @@ module rmvs
          !! Performs RMVS-specific deallocation
       procedure :: initialize => rmvs_util_setup_initialize_system  
          !! Performs RMVS-specific initilization steps, including generating the close encounter planetocentric structures
-      procedure :: step       => rmvs_step_system                   
+      procedure :: step_orbits => rmvs_step_orbits                   
          !! Advance the RMVS nbody system forward in time by one step
    end type rmvs_nbody_system
 
@@ -384,7 +384,7 @@ module rmvs
             !! Logical flag indicating whether or not this operation should alter the keeps array or not
       end subroutine rmvs_util_spill_tp
 
-      module subroutine rmvs_step_system(self, param, t, dt)
+      module subroutine rmvs_step_orbits(self, param, t, dt)
          implicit none
          class(rmvs_nbody_system),   intent(inout) :: self    
             !! RMVS nbody system object
@@ -394,7 +394,7 @@ module rmvs
             !! Simulation time
          real(DP),                   intent(in)    :: dt     
             !! Current stepsize
-      end subroutine rmvs_step_system
+      end subroutine rmvs_step_orbits
 
    end interface
 

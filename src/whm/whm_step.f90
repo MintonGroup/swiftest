@@ -11,7 +11,7 @@ submodule(whm) s_whm_step
    use swiftest
 contains
 
-   module subroutine whm_step_system(self, param, t, dt)
+   module subroutine whm_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
       !! Step massive bodies and and active test particles ahead in heliocentric coordinates
@@ -31,16 +31,14 @@ contains
 
       associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp)
          tp%lfirst = pl%lfirst
-         ! The kicks at the start of the step use the central body's rotation phase at t, and those at its end the phase at
-         ! t + dt, so the phase at the end is computed first
-         call cb%rotphase_update(param, dt)
+         ! The kicks at the start of the step use the central body's rotation phase at t (cb%rotphase), and those at its end
+         ! the phase at t + dt (cb%rotphase_end), which swiftest_step_system has set
          call pl%step(nbody_system, param, t, dt)
          call tp%step(nbody_system, param, t, dt)
-         cb%rotphase = cb%rotphase_end
 
       end associate
       return
-   end subroutine whm_step_system 
+   end subroutine whm_step_orbits 
 
 
    module subroutine whm_step_pl(self, nbody_system, param, t, dt)

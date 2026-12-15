@@ -25,6 +25,10 @@ Bug Fixes
 - RMVS: inside a close encounter, the substeps used the central body's rotation phases of the whole step instead of those of their own times, and the encountering test particles felt the central body's field with the spin axis, rotation phase and gravity coefficients it had when the run was set up. A test particle passing 0.3 Hill radii from a moon of a fast-spinning triaxial planet now converges at second order, with an error 50 to 160 times smaller.
 - SyMBA: saving encounter trajectories (``encounter_save="trajectory"`` or ``"both"``) changed the integration. The snapshot taken at the start of a step with an encounter overwrote the masks the integrator uses, so the bodies in the encounter missed that step's opening kick from the bodies outside it. Snapshots now leave the integration bit-for-bit unchanged, and the test particle velocities they record are barycentric, like those of the massive bodies.
 
+Internal Changes
+~~~~~~~~~~~~~~~~
+- Every integrator's step now goes through one shared routine, ``swiftest_step_system``, bound to the base system type as the non-overridable ``step``. It applies what all integrators share around the orbital step: the spin and tide half-steps, the central body's rotation phase at the start and end of the step, and the time update. Each integrator supplies only its orbital step, the deferred ``step_orbits`` (the former ``whm_step_system``, ``helio_step_system``, ``rmvs_step_system``, ``symba_step_system`` and ``ringmoons_step_system``). The main loop and the nested perturber simulation previously each repeated this sequence, and the WHM, SyMBA and RMVS steps each advanced the rotation phase themselves, which is how the encounter steps of SyMBA and RMVS came to miss it. Results are bit-for-bit unchanged, and so is the speed.
+
 
 .. _whats-new.2026.12.5:
 

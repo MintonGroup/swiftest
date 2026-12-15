@@ -748,8 +748,12 @@ module swiftest
       logical                         :: lfirst_peri = .true.  
          !! Flag to indicate that this is the first pericenter passage
    contains
-      !> Each integrator will have its own version of the step
-      procedure(abstract_step_system), deferred :: step
+      !> Each integrator has its own orbital step. The step of the system wraps it in what every integrator shares, so
+      !> that none of them has to repeat it (or can leave it out).
+      procedure(abstract_step_orbits), deferred :: step_orbits
+         !! Advance the orbits by one step (the integrator's own method)
+      procedure, non_overridable  :: step => swiftest_step_system
+         !! Advance the system by one step: spins, tides, the central body's rotation phase, the orbits and the time
 
       ! Concrete classes that are common to the basic integrator (only test particles considered for discard)
       procedure :: discard                 => swiftest_discard_system                              
@@ -911,7 +915,7 @@ module swiftest
             !! Current stepsize
       end subroutine abstract_step_body
 
-      subroutine abstract_step_system(self, param, t, dt)
+      subroutine abstract_step_orbits(self, param, t, dt)
          import DP, swiftest_nbody_system, swiftest_parameters
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self  
@@ -922,7 +926,7 @@ module swiftest
             !! Simulation time
          real(DP),                          intent(in)    :: dt    
             !! Current stepsize
-      end subroutine abstract_step_system
+      end subroutine abstract_step_orbits
    end interface
 
    interface
@@ -1995,11 +1999,26 @@ module swiftest
             !! True at the start of the orbital step, false at its end
       end subroutine swiftest_tides_step_system
 
+      module subroutine swiftest_step_system(self, param, t, dt, lsync)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time at the start of the step
+         real(DP),                     intent(in)    :: dt
+            !! Step size
+         logical, optional,            intent(in)    :: lsync
+            !! Whether to finish the spin half-step that closes the step (default). False leaves it pending, to be
+            !! combined with the opening half-step of the next one.
+      end subroutine swiftest_step_system
+
       module subroutine swiftest_spin_step_system(self, param, dt)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self
             !! Swiftest nbody system object
-         type(swiftest_parameters),    intent(in)    :: param
+         class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
          real(DP),                     intent(in)    :: dt
             !! Time over which the spins evolve

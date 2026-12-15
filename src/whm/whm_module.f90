@@ -109,7 +109,7 @@ module whm
          !! Performs WHM-specific initilization steps, like calculating the Jacobi masses
       procedure :: mark_state_changed => whm_util_mark_state_changed_system
          !! Recomputes the Jacobi state and accelerations only when the changed state invalidates them
-      procedure :: step         => whm_step_system             
+      procedure :: step_orbits => whm_step_orbits             
          !! Advance the WHM nbody system forward in time by one step
       final     ::                 whm_final_system       
          !! Finalizes the WHM nbody_system object - deallocates all allocatables 
@@ -317,7 +317,7 @@ module whm
             !! Current stepsize
       end subroutine whm_step_pl
 
-      module subroutine whm_step_system(self, param, t, dt)
+      module subroutine whm_step_orbits(self, param, t, dt)
          implicit none
          class(whm_nbody_system),    intent(inout) :: self    
             !! WHM nbody_system object
@@ -327,7 +327,7 @@ module whm
             !! Simulation time
          real(DP),                   intent(in)    :: dt     
             !! Current stepsize
-      end subroutine whm_step_system
+      end subroutine whm_step_orbits
 
       module subroutine whm_step_tp(self, nbody_system, param, t, dt)
          implicit none

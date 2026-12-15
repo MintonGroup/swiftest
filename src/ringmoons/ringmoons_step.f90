@@ -255,7 +255,7 @@ contains
 
          ! Keep the mass that left the ring. What crossed the inner edge goes to bin 0, where the central body's 
          ! accretion (ringmoons_util_accrete_cb) collects it. Everything else the step lost, which is the flow across the
-         ! outer edge, goes to bin N+1 for ringmoons_step_system to take out of the ring.
+         ! outer edge, goes to bin N+1 for ringmoons_step_orbits to take out of the ring.
          mass_in = 3 * PI * dt / ring%deltaX * flux_in
          ring%mass(0) = ring%mass(0) + mass_in
          ring%mass(N + 1) = ring%mass(N + 1) + (mass_before - sum(ring%mass(1:N))) - mass_in
@@ -616,7 +616,7 @@ contains
       call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
    end function ringmoons_dMdt_seed
 
-   module subroutine ringmoons_step_system(self, param, t, dt)
+   module subroutine ringmoons_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
       !! Step the full nbody system forward in time and call the SyMBA step
@@ -719,10 +719,10 @@ contains
       self%ring%t = t + dt
 
       ! Step the nbody system like normal
-      call symba_step_system(self, param, t, dt)
+      call symba_step_orbits(self, param, t, dt)
 
       return
-   end subroutine ringmoons_step_system
+   end subroutine ringmoons_step_orbits
 
    subroutine ringmoons_step_restart(system, old_system)
       implicit none

@@ -685,18 +685,9 @@ contains
          !! External perturber simulation
 
       associate(sys => child%nbody_system, param => child%param, dt => child%param%dt)
-         if (param%lrotation) then
-            call swiftest_spin_step_system(sys, param, 0.5_DP * dt)
-         end if
-         if (param%ltides) call swiftest_tides_step_system(sys, param, 0.5_DP * dt, lbeg=.true.)
-         call sys%step(param, sys%t, dt)
-         if (param%ltides) call swiftest_tides_step_system(sys, param, 0.5_DP * dt, lbeg=.false.)
-         if (param%lrotation) then
-            sys%pending_spin_dt = 0.5_DP * dt
-            call swiftest_spin_finish_pending(sys, param)
-         end if
+         ! As in the driver, param%iloop is the number of the step being taken
          param%iloop = param%iloop + 1
-         sys%t = param%t0 + param%iloop * dt
+         call sys%step(param, sys%t, dt)
          call sys%discard(param)
 
          if (param%istep_out > 0) then
