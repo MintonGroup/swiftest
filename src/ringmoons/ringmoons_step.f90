@@ -414,14 +414,21 @@ contains
       ! Internals
       !Runge-Kutta-Fehlberg parameters
       integer(I4B),parameter                      :: rkfo = 6
-      real(DP),dimension(6,5),parameter           :: rkf45_btab = reshape( & ! Butcher tableau for Runge-Kutta-Fehlberg method
-          [         1./4.,       1./4.,          0.,            0.,           0.,           0.,&
-                      3./8.,      3./32.,      9./32.,            0.,           0.,           0.,&
-                  12./13., 1932./2197., -7200./2197.,  7296./2197.,           0.,           0.,&
-                      1.,   439./216.,          -8.,   3680./513.,   -845./4104.,          0.,&
-                      1./2.,     -8./27.,           2., -3544./2565.,   1859./4104.,    -11./40.], shape(rkf45_btab))
-      real(DP),dimension(6),parameter           :: rkf5_coeff =  [ 16./135., 0., 6656./12825., 28561./56430., -9./50., 2./55. ]
-      real(DP),dimension(6),parameter           :: rkf4_coeff =  [ 25./216., 0., 1408./2565. ,  2197./4104. , -1./5. ,     0. ]
+      real(DP), dimension(6,5), parameter :: rkf45_btab = reshape([ &  ! Butcher tableau for Runge-Kutta-Fehlberg method
+                                1.0_DP /  4.0_DP,     1.0_DP / 4.0_DP,       0.0_DP,                 0.0_DP,   &
+                                0.0_DP,               0.0_DP,                                                  &
+                                3.0_DP /  8.0_DP,     3.0_DP / 32.0_DP,      9.0_DP / 32.0_DP,       0.0_DP,   &
+                                0.0_DP,               0.0_DP,                                                  &
+                               12.0_DP / 13.0_DP,  1932.0_DP / 2197.0_DP, -7200.0_DP / 2197.0_DP, 7296.0_DP / 2197.0_DP, &
+                                0.0_DP,               0.0_DP,                                                  &
+                                1.0_DP,             439.0_DP / 216.0_DP,    -8.0_DP,              3680.0_DP / 513.0_DP, &
+                             -845.0_DP / 4104.0_DP,   0.0_DP,                                                  &
+                                1.0_DP /  2.0_DP,    -8.0_DP / 27.0_DP,      2.0_DP,             -3544.0_DP / 2565.0_DP, &
+                             1859.0_DP / 4104.0_DP, -11.0_DP / 40.0_DP], shape(rkf45_btab))
+      real(DP), dimension(6), parameter :: rkf5_coeff = [16.0_DP / 135.0_DP, 0.0_DP, 6656.0_DP / 12825.0_DP, &
+                                                         28561.0_DP / 56430.0_DP, -9.0_DP / 50.0_DP, 2.0_DP / 55.0_DP]
+      real(DP), dimension(6), parameter :: rkf4_coeff = [25.0_DP / 216.0_DP, 0.0_DP, 1408.0_DP / 2565.0_DP, &
+                                                         2197.0_DP / 4104.0_DP, -1.0_DP / 5.0_DP, 0.0_DP]
       integer(I4B)                              :: i, rkn, loop, nloops, Ns
       real(DP)                                  :: dti,dtleft,dtmin,sarr,maxE
       class(ringmoons_ring), allocatable        :: iring
