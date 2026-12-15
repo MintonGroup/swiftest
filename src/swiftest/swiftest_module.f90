@@ -1738,7 +1738,9 @@ module swiftest
 
    interface 
       module subroutine swiftest_spin_read_yorp(param)
+         implicit none
          type(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters. The YORP torque tables are read into it
       end subroutine swiftest_spin_read_yorp
 
       module subroutine swiftest_tides_validate(self, param)
@@ -1762,70 +1764,77 @@ module swiftest
       end subroutine swiftest_tides_step_system
 
       module subroutine swiftest_spin_step_system(self, param, dt)
+         implicit none
          class(swiftest_nbody_system), intent(inout) :: self
-         type(swiftest_parameters), intent(in) :: param
-         real(DP), intent(in) :: dt
+            !! Swiftest nbody system object
+         type(swiftest_parameters),    intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Time over which the spins evolve
       end subroutine swiftest_spin_step_system
 
-      module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
-        !! author: Kaustub P. Anand and David A. Minton
-        !! Calculate the Yarkovsky effect on one body 
-        !!
-        implicit none
-        ! Arguments
-        real(DP), intent(in)                        :: lag_angle_constants, L_SUN_sys, inv_c2
-            !! constants and parameters needed for Yarkovsky calculations
-        real(DP), intent(in)                        :: emissivity, gamma, albedo, rot_k
-            !! particle characteristics for Yarkovsky calculations
-        real(DP), intent(in)                        :: mass, radius, mu
-            !! mass, radius, and mu of the particle
-        real(DP), dimension(:), intent(in)       :: r_vec, v_vec
-            !! position and velocity vectors of the particle
-        real(DP), dimension(:), intent(in)       :: rot
-            !! rotation vector of the particle
-        real(DP), dimension(NDIM), intent(out)      :: a_yark 
+      module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, &
+                                                          emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
+         !! author: Kaustub P. Anand and David A. Minton
+         !!
+         !! Calculate the Yarkovsky effect on one body
+         implicit none
+         ! Arguments
+         real(DP),                  intent(in)  :: lag_angle_constants, L_SUN_sys, inv_c2
+            !! Constants and parameters needed for Yarkovsky calculations
+         real(DP),                  intent(in)  :: emissivity, gamma, albedo, rot_k
+            !! Particle characteristics for Yarkovsky calculations
+         real(DP),                  intent(in)  :: mass, radius, mu
+            !! Mass, radius, and mu of the particle
+         real(DP), dimension(:),    intent(in)  :: r_vec, v_vec
+            !! Position and velocity vectors of the particle
+         real(DP), dimension(:),    intent(in)  :: rot
+            !! Rotation vector of the particle
+         real(DP), dimension(NDIM), intent(out) :: a_yark
             !! Yarkovsky acceleration vector
-
       end subroutine swiftest_yarkovsky_getacch_pl_one
 
       module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, &
                                                           gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, &
                                                           yark_radius_threshold_sys, model, rho_cp)
-        !! author: Kaustub P. Anand and David A. Minton
-        !! Loop over all bodies to calculate the Yarkovsky effect. 
-        !!
-        implicit none
-        ! Arguments
-        integer(I4B), intent(in)                        :: nbody
-            !! number of bodies in the system)
-        logical, dimension(:), intent(in)          :: lmask
-            !! logical mask for active bodies in the system
-        real(DP), intent(in)                            :: L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys
-        character(*), intent(in)                       :: model
-        real(DP), intent(in)                            :: rho_cp
-            !! constants and parameters needed for Yarkovsky calculations
-        real(DP), dimension(:), intent(in)              :: emissivity, gamma, albedo, rot_k
-            !! particle characteristics for Yarkovsky calculations
-        real(DP), dimension(:), intent(in)              :: mass, radius, mu
-            !! mass, radius, and mu of the particle
-        real(DP), dimension(:, :), intent(in)           :: r_vec, v_vec
-            !! position and velocity vectors of the particle
-        real(DP), dimension(:, :), intent(in)           :: rot
-            !! rotation vector of the particle
-        real(DP), dimension(:, :), intent(inout)        :: acc
+         !! author: Kaustub P. Anand and David A. Minton
+         !!
+         !! Loop over all bodies to calculate the Yarkovsky effect
+         implicit none
+         ! Arguments
+         integer(I4B),                intent(in)    :: nbody
+            !! Number of bodies in the system
+         logical,  dimension(:),      intent(in)    :: lmask
+            !! Logical mask for active bodies in the system
+         real(DP),                    intent(in)    :: L_SUN_sys, inv_c2, sigma_sys
+            !! Constants and parameters needed for Yarkovsky calculations
+         real(DP),                    intent(in)    :: yark_radius_threshold_sys
+            !! Bodies with a larger radius feel no Yarkovsky force
+         character(*),                intent(in)    :: model
+            !! Yarkovsky model (VOKROUHLICKY or VERAS)
+         real(DP),                    intent(in)    :: rho_cp
+            !! Volumetric heat capacity of the surface
+         real(DP), dimension(:),      intent(in)    :: emissivity, gamma, albedo, rot_k
+            !! Particle characteristics for Yarkovsky calculations
+         real(DP), dimension(:),      intent(in)    :: mass, radius, mu
+            !! Mass, radius, and mu of the particle
+         real(DP), dimension(:, :),   intent(in)    :: r_vec, v_vec
+            !! Position and velocity vectors of the particle
+         real(DP), dimension(:, :),   intent(in)    :: rot
+            !! Rotation vector of the particle
+         real(DP), dimension(:, :),   intent(inout) :: acc
             !! Acceleration vector for all bodies
       end subroutine swiftest_yarkovsky_getacch_pl_all
 
       module subroutine swiftest_radiation_getacch_pl(self, nbody_system, param)
          implicit none
          ! Arguments
-      class(swiftest_pl),         intent(inout) :: self
-         !! Swiftest body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
-         !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in)    :: param
-         !! Current run configuration parameters
-
+         class(swiftest_pl),           intent(inout) :: self
+            !! Swiftest body object
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
       end subroutine swiftest_radiation_getacch_pl
 
    end interface
