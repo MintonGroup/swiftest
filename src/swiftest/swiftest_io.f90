@@ -830,6 +830,9 @@ contains
                case("YARKOVSKY")
                   call swiftest_io_toupper(param_value)
                   if (param_value == "YES" .or. param_value == 'T') param%lyarkovsky = .true.
+               case("TIDE_MODEL")
+                  call swiftest_io_toupper(param_value)
+                  param%tide_model = trim(param_value)
                case("YARKOVSKY_MODEL")
                   call swiftest_io_toupper(param_value)
                   param%yarkovsky_model = trim(param_value)
@@ -1061,6 +1064,19 @@ contains
             write(iomsg,*) 'Tides require rotation to be turned on'
             iostat = -1
             return
+         end if
+
+         if (param%tide_model /= "CONSTANT_TIME_LAG" .and. param%tide_model /= "CONSTANT_Q") then
+            iomsg = "TIDE_MODEL must be CONSTANT_TIME_LAG or CONSTANT_Q"
+            iostat = -1
+            return
+         end if
+         if (param%ltides .and. param%tide_model == "CONSTANT_Q") then
+            if (param%integrator /= INT_WHM .or. .not. param%lclose) then
+               iomsg = "The CONSTANT_Q tidal model requires WHM and CHK_CLOSE"
+               iostat = -1
+               return
+            end if
          end if
 
          if (param%yarkovsky_model /= "VOKROUHLICKY" .and. param%yarkovsky_model /= "VERAS") then
@@ -1401,6 +1417,7 @@ contains
          call io_param_writer_one("GR", param%lgr, unit)
          call io_param_writer_one("ROTATION", param%lrotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
+         call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
          call io_param_writer_one("YORP", param%lyorp, unit)
          if (len_trim(param%yorp_file) > 0) call io_param_writer_one("YORP_FILE", param%yorp_file, unit)

@@ -2765,15 +2765,16 @@ contains
       if (allocated(self%gamma)) deallocate(self%gamma)
       if (allocated(self%k2)) deallocate(self%k2)
       if (allocated(self%Q)) deallocate(self%Q)
+      if (allocated(self%tlag)) deallocate(self%tlag)
    end subroutine swiftest_util_dealloc_body_registry
 
 
-   module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q)
+   module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag)
       implicit none
       class(swiftest_body_registry), intent(inout) :: self
       integer(I4B),                  intent(in)    :: id
       class(swiftest_particle_info), intent(in)    :: info
-      real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q
+      real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q, tlag
 
       integer(I4B) :: idx, new_cap, i
       integer(I4B),                 dimension(:), allocatable :: id_tmp
@@ -2823,6 +2824,10 @@ contains
             if (self%n > 0) r_tmp(1:self%n) = self%Q(1:self%n)
             call move_alloc(r_tmp, self%Q)
 
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%tlag(1:self%n)
+            call move_alloc(r_tmp, self%tlag)
+
             self%cap = new_cap
          end if
          self%n = self%n + 1
@@ -2837,6 +2842,7 @@ contains
       if (present(gamma))      self%gamma(idx)      = gamma
       if (present(k2))         self%k2(idx)         = k2
       if (present(Q))          self%Q(idx)          = Q
+      if (present(tlag))       self%tlag(idx)       = tlag
    end subroutine swiftest_util_upsert_body_registry
 
 
@@ -2848,7 +2854,7 @@ contains
       if (.not. allocated(self%cb)) return
       if (.not. allocated(self%cb%info)) return
       if (param%ltides) then
-         call self%body_registry%upsert(self%cb%id, self%cb%info, k2=self%cb%k2, Q=self%cb%Q)
+         call self%body_registry%upsert(self%cb%id, self%cb%info, k2=self%cb%k2, Q=self%cb%Q, tlag=self%cb%tlag)
       else
          call self%body_registry%upsert(self%cb%id, self%cb%info)
       end if
@@ -2861,11 +2867,11 @@ contains
       class(swiftest_pl),           intent(in)    :: pl
       class(swiftest_parameters),   intent(in)    :: param
       integer(I4B) :: i
-      real(DP) :: alb, emis, rk, gam, k2v, qv
+      real(DP) :: alb, emis, rk, gam, k2v, qv, tlagv
 
       if (pl%nbody <= 0) return
       do i = 1, pl%nbody
-         alb = 0.0_DP; emis = 0.0_DP; rk = 0.0_DP; gam = 0.0_DP; k2v = 0.0_DP; qv = 0.0_DP
+         alb = 0.0_DP; emis = 0.0_DP; rk = 0.0_DP; gam = 0.0_DP; k2v = 0.0_DP; qv = 0.0_DP; tlagv = 0.0_DP
          if (param%lyarkovsky) then
             if (allocated(pl%albedo))     alb  = pl%albedo(i)
             if (allocated(pl%emissivity)) emis = pl%emissivity(i)
@@ -2875,9 +2881,10 @@ contains
          if (param%ltides) then
             if (allocated(pl%k2)) k2v = pl%k2(i)
             if (allocated(pl%Q))  qv  = pl%Q(i)
+            if (allocated(pl%tlag)) tlagv = pl%tlag(i)
          end if
          call self%body_registry%upsert(pl%id(i), pl%info(i), &
-                                        albedo=alb, emissivity=emis, rot_k=rk, gamma=gam, k2=k2v, Q=qv)
+                                        albedo=alb, emissivity=emis, rot_k=rk, gamma=gam, k2=k2v, Q=qv, tlag=tlagv)
       end do
    end subroutine swiftest_util_record_pl_system
 
@@ -4398,6 +4405,7 @@ contains
       if (.not. param%lenergy) return
       if (param%lyarkovsky) id = self%register_ledger("yarkovsky")
       if (param%lyorp) id = self%register_ledger("yorp")
+      if (param%ltides .and. param%integrator == INT_WHM) id = self%register_ledger("tides")
       if (param%lrotation) id = self%register_ledger("spin_precession")
       if (param%lextra_force) id = self%register_ledger("user_force")
 

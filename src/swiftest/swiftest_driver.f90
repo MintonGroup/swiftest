@@ -112,6 +112,7 @@ contains
 
          if (param%lyorp) call swiftest_spin_read_yorp(param)
          call nbody_system%initialize(system_history, param)
+         if (param%ltides) call swiftest_spin_validate_tides(nbody_system, param)
          nbody_system%t = t0 + iloop * dt
 #ifdef COARRAY
          ! Distribute test particles to the various images

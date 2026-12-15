@@ -140,6 +140,7 @@ contains
         call co_broadcast(param%lnon_spherical_cb,1)
         call co_broadcast(param%lrotation,1)
         call co_broadcast(param%ltides,1)
+        call co_broadcast(param%tide_model,1)
         call co_broadcast(param%E_orbit_orig,1)
         call co_broadcast(param%GMtot_orig,1)
         call co_broadcast(param%L_total_orig,1)
