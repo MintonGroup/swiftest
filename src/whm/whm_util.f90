@@ -213,6 +213,27 @@ contains
    end subroutine whm_util_set_mu_eta_pl
 
 
+   module subroutine whm_util_mark_state_changed_system(self, param, lpositions)
+      !! author: David A. Minton
+      !!
+      !! WHM rebuilds the Jacobi velocities from the heliocentric ones every step, but reuses the Jacobi positions and the
+      !! accelerations from the end of the previous step. Recompute them only if the positions changed or an acceleration
+      !! depends on the velocities. The test particles take the flag of the massive bodies at the start of the step.
+      implicit none
+      ! Arguments
+      class(whm_nbody_system),    intent(inout) :: self       !! WHM nbody system object
+      class(swiftest_parameters), intent(inout) :: param      !! Current run configuration parameters
+      logical,                    intent(in)    :: lpositions !! True if the positions changed as well as the velocities
+
+      if (lpositions .or. param%lgr .or. param%lyarkovsky .or. param%lyarkovsky_schach .or. param%lradiation &
+          .or. param%lextra_force) then
+         self%pl%lfirst = .true.
+      end if
+
+      return
+   end subroutine whm_util_mark_state_changed_system
+
+
    module subroutine whm_util_setup_initialize_system(self, system_history, param)
       !! author: David A. Minton
       !!

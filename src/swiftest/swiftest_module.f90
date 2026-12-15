@@ -214,8 +214,6 @@ module swiftest
          !! Barycentric accelerations of bodies due to central body oblatenes
       real(DP),                      dimension(:,:), allocatable :: agr             
          !! Acceleration due to post-Newtonian correction
-      real(DP),                      dimension(:,:), allocatable :: atide           
-         !! Tanngential component of acceleration of bodies due to tides
       real(DP),                      dimension(:),   allocatable :: ir3h            
          !! Inverse heliocentric radius term (1/rh**3)
       integer(I4B),                  dimension(:),   allocatable :: isperi          
@@ -311,15 +309,9 @@ module swiftest
          !! Spherical Harmonics coefficients for the central body
       real(DP), dimension(NDIM)                   :: aobl     = 0.0_DP 
          !! Barycentric acceleration due to central body oblatenes
-      real(DP), dimension(NDIM)                   :: atide    = 0.0_DP 
-         !! Barycentric acceleration due to central body oblatenes
       real(DP), dimension(NDIM)                   :: aoblbeg  = 0.0_DP 
          !! Barycentric acceleration due to central body oblatenes at beginning of step
       real(DP), dimension(NDIM)                   :: aoblend  = 0.0_DP 
-         !! Barycentric acceleration due to central body oblatenes at end of step
-      real(DP), dimension(NDIM)                   :: atidebeg = 0.0_DP 
-         !! Barycentric acceleration due to central body oblatenes at beginning of step
-      real(DP), dimension(NDIM)                   :: atideend = 0.0_DP 
          !! Barycentric acceleration due to central body oblatenes at end of step
       real(DP), dimension(NDIM)                   :: rb       = 0.0_DP 
          !! Barycentric position (units DU)
@@ -443,8 +435,6 @@ module swiftest
       !    !! Compute the heliocentric accelerations of bodies due to radiation pressure and Poynting-Robertson drag
       procedure :: setup => swiftest_util_setup_pl          
          !! A base constructor that sets the number of bodies and allocates and initializes all arrays  
-      ! procedure :: accel_tides    => tides_kick_getacch_pl           
-         !! Compute the accelerations of bodies due to tidal interactions with the central body
       procedure :: append => swiftest_util_append_pl         
          !! Appends elements from one structure to another
       procedure :: h2b  => swiftest_util_coord_h2b_pl      
@@ -742,8 +732,6 @@ module swiftest
          !! Initialize the nbody_system from input files
       procedure :: init_particle_info      => swiftest_util_setup_initialize_particle_info_system  
          !! Initialize the nbody_system from input files
-    ! procedure :: step_rot               => tides_step_rot_system                               
-         !! Steps the rotations of the massive & central bodies due to tides.
       procedure :: set_msys                => swiftest_util_set_msys                               
          !! Sets the value of msys from the masses of nbody_system bodies.
       procedure :: validate_ids            => swiftest_util_valid_id_system                        
@@ -754,6 +742,8 @@ module swiftest
          !! Upserts massive body metadata and static parameters into body_registry
       procedure :: record_tp               => swiftest_util_record_tp_system
          !! Upserts test particle metadata into body_registry
+      procedure :: mark_state_changed      => swiftest_util_mark_state_changed_system
+         !! Tells the integrator that an operator outside its step changed the heliocentric state of the bodies
       procedure :: register_ledger_entries => swiftest_util_register_ledger_entries_system
          !! Registers the ledger entries of every process active in this run. Extended integrators override it to add or 
          !! leave out their own
@@ -1751,10 +1741,25 @@ module swiftest
          type(swiftest_parameters), intent(inout) :: param
       end subroutine swiftest_spin_read_yorp
 
-      module subroutine swiftest_spin_validate_tides(self, param)
-         class(swiftest_nbody_system), intent(in) :: self
-         class(swiftest_parameters), intent(in) :: param
-      end subroutine swiftest_spin_validate_tides
+      module subroutine swiftest_tides_validate(self, param)
+         implicit none
+         class(swiftest_nbody_system), intent(in)    :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_tides_validate
+
+      module subroutine swiftest_tides_step_system(self, param, dt, lbeg)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Time over which the tides act
+         logical,                      intent(in)    :: lbeg
+            !! True at the start of the orbital step, false at its end
+      end subroutine swiftest_tides_step_system
 
       module subroutine swiftest_spin_step_system(self, param, dt)
          class(swiftest_nbody_system), intent(inout) :: self
@@ -2226,6 +2231,16 @@ module swiftest
          real(DP),                  intent(in) :: dI  !! Change in the moment of inertia
          real(DP)                              :: dke !! Change in the spin energy |L|**2 / (2 I)
       end function swiftest_util_spin_energy_change
+
+      module subroutine swiftest_util_mark_state_changed_system(self, param, lpositions)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         logical, intent(in) :: lpositions
+            !! True if the positions changed as well as the velocities
+      end subroutine swiftest_util_mark_state_changed_system
 
       module subroutine swiftest_util_register_ledger_entries_system(self, param)
          implicit none

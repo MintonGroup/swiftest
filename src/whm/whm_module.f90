@@ -107,6 +107,8 @@ module whm
       ! Replace the abstract procedures with concrete ones
       procedure :: initialize   => whm_util_setup_initialize_system 
          !! Performs WHM-specific initilization steps, like calculating the Jacobi masses
+      procedure :: mark_state_changed => whm_util_mark_state_changed_system
+         !! Recomputes the Jacobi state and accelerations only when the changed state invalidates them
       procedure :: step         => whm_step_system             
          !! Advance the WHM nbody system forward in time by one step
       final     ::                 whm_final_system       
@@ -279,6 +281,16 @@ module whm
          class(swiftest_parameters), intent(in)    :: param 
             !! Current run configuration parameters
       end subroutine whm_util_setup_pl
+
+      module subroutine whm_util_mark_state_changed_system(self, param, lpositions)
+         implicit none
+         class(whm_nbody_system), intent(inout) :: self
+            !! WHM nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         logical, intent(in) :: lpositions
+            !! True if the positions changed as well as the velocities
+      end subroutine whm_util_mark_state_changed_system
 
       module subroutine whm_util_setup_initialize_system(self, system_history, param)
          implicit none
@@ -486,7 +498,6 @@ module whm
       call coclone(tp%ah)
       call coclone(tp%aobl)
       call coclone(tp%agr)
-      call coclone(tp%atide)
       call coclone(tp%ir3h)
       call coclone(tp%isperi)
       call coclone(tp%peri)
@@ -529,7 +540,6 @@ module whm
       call cocollect(tp%ah)
       call cocollect(tp%aobl)
       call cocollect(tp%agr)
-      call cocollect(tp%atide)
       call cocollect(tp%ir3h)
       call cocollect(tp%isperi)
       call cocollect(tp%peri)

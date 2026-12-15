@@ -56,15 +56,6 @@ contains
             else
                cb%aoblend = cb%aobl
             end if
-            ! TODO: Implement tides
-            ! if (param%ltides) then
-            !    call pl%accel_tides(nbody_system)
-            !    if (lbeg) then
-            !       cb%atidebeg = cb%atide
-            !    else
-            !       cb%atideend = cb%atide
-            !    end if
-            ! end if
          end if
          if (param%lgr) call pl%accel_gr(param)
          ! Non-gravitational forces are computed on their own and recorded, so that the kick can book the work they do 

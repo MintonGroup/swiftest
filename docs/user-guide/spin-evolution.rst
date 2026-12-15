@@ -198,8 +198,8 @@ short-period nutations require a time-dependent or explicitly resolved model.
 Constant-time-lag tides
 -----------------------
 
-Set ``tides=True`` with the WHM integrator, ``rotation=True``, and
-``close_encounter_check=True``. Set ``k2`` and ``tidal_time_lag`` on each
+Set ``tides=True`` with ``rotation=True`` and
+``close_encounter_check=True``. Tides work with every integrator. Set ``k2`` and ``tidal_time_lag`` on each
 massive body that dissipates. The lag is in the simulation's time unit. Use
 ``lag_seconds / sim.TU2S`` if the physical input is in seconds. The body
 also needs a radius and a positive axial moment-of-inertia coefficient
@@ -217,17 +217,25 @@ The update applies equal and opposite linear impulses and transfers angular
 momentum between the orbit and spin. With conservation tracking active, the
 negative of the ``tides`` energy ledger entry is the accumulated heat.
 
-Swiftest uses constant time lag by default when WHM tides are enabled.
+Swiftest uses constant time lag by default when tides are enabled.
 Swiftest's gravity field and precession settings control conservative spin
 dynamics. The lag is stored in the Arrow body table and carried through
 restarts.
+
+Like the spin update, the tidal update brackets each outer orbital step, so
+it uses the positions at the start and end of the step. In SyMBA, this means
+the constant-time-lag tide between two massive bodies is not resolved during
+their close encounters. The tidal acceleration falls off as :math:`r^{-8}`, so
+choose a step that resolves the closest approach of any dissipating pair whose
+encounter tides matter. Bodies made in a collision take ``k2``, ``Q``, and
+``tidal_time_lag`` from the larger impactor.
 
 
 Constant-Q tides
 ----------------
 
 Select ``tide_model="CONSTANT_Q"`` to use the orbit-averaged
-constant-phase-lag model in WHM. Set the dimensionless quality factor ``Q``
+constant-phase-lag model. Set the dimensionless quality factor ``Q``
 and Love number ``k2`` on each dissipating body. A zero or omitted ``Q``
 gives zero dissipation. The model reads ``Q`` and ``k2`` independently for
 the central body and each massive orbiter.
@@ -239,7 +247,7 @@ the central body and each massive orbiter.
 
 The model follows the low-eccentricity expansion of
 `Cheng, Lee & Peale (2014) <https://doi.org/10.1016/j.icarus.2014.01.046>`_
-for bound orbits around the WHM central body. The tidal operator updates
+for bound orbits around the central body. The tidal operator updates
 eccentricity and exchanges orbital and spin angular momentum along the orbital
 normal. It derives the new semimajor axis from angular momentum and
 eccentricity. The axial approximation uses the spin projected on the orbit

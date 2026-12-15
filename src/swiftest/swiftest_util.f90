@@ -151,7 +151,6 @@ contains
       call util_append(self%vb, source%vb, lsource_mask=lsource_mask)
       call util_append(self%ah, source%ah, lsource_mask=lsource_mask)
       call util_append(self%aobl, source%aobl, lsource_mask=lsource_mask)
-      call util_append(self%atide, source%atide, lsource_mask=lsource_mask)
       call util_append(self%agr, source%agr, lsource_mask=lsource_mask)
       call util_append(self%ir3h, source%ir3h, lsource_mask=lsource_mask)
       call util_append(self%isperi, source%isperi, lsource_mask=lsource_mask)
@@ -721,7 +720,6 @@ contains
       if (allocated(self%ah)) deallocate(self%ah)
       if (allocated(self%aobl)) deallocate(self%aobl)
       if (allocated(self%agr)) deallocate(self%agr)
-      if (allocated(self%atide)) deallocate(self%atide)
       if (allocated(self%ir3h)) deallocate(self%ir3h)
       if (allocated(self%isperi)) deallocate(self%isperi)
       if (allocated(self%peri)) deallocate(self%peri)
@@ -755,11 +753,8 @@ contains
       self%j2rp2    = 0.0_DP 
       self%j4rp4    = 0.0_DP 
       self%aobl     = 0.0_DP 
-      self%atide    = 0.0_DP 
       self%aoblbeg  = 0.0_DP 
       self%aoblend  = 0.0_DP 
-      self%atidebeg = 0.0_DP 
-      self%atideend = 0.0_DP 
       self%rb       = 0.0_DP 
       self%vb       = 0.0_DP 
       self%agr      = 0.0_DP 
@@ -1029,7 +1024,6 @@ contains
          call util_fill(keeps%ah,         inserts%ah,         lfill_list)
          call util_fill(keeps%aobl,       inserts%aobl,       lfill_list)
          call util_fill(keeps%agr,        inserts%agr,        lfill_list)
-         call util_fill(keeps%atide,      inserts%atide,      lfill_list)
          call util_fill(keeps%ir3h,       inserts%ir3h,       lfill_list)
          call util_fill(keeps%isperi,     inserts%isperi,     lfill_list)
          call util_fill(keeps%peri,       inserts%peri,       lfill_list)
@@ -2434,7 +2428,6 @@ contains
       call util_resize(self%vb, nnew)
       call util_resize(self%ah, nnew)
       call util_resize(self%aobl, nnew)
-      call util_resize(self%atide, nnew)
       call util_resize(self%agr, nnew)
       call util_resize(self%ir3h, nnew)
       call util_resize(self%a, nnew)
@@ -3262,10 +3255,6 @@ contains
          allocate(self%aobl(NDIM, n))
          self%aobl(:,:) = 0.0_DP
       end if
-      if (param%ltides) then
-         allocate(self%atide(NDIM, n))
-         self%atide(:,:) = 0.0_DP
-      end if
       if (param%lgr) then
          allocate(self%agr(NDIM, n))
          self%agr(:,:) = 0.0_DP
@@ -3545,7 +3534,7 @@ contains
             call util_sort(direction * body%peri(1:n), ind)
          case("atp")
             call util_sort(direction * body%atp(1:n), ind)
-         case("info","lfirst","nbody","ldiscard","lcollision","lencounter","rh","vh","rb","vb","ah","aobl","atide","agr","isperi")
+         case("info","lfirst","nbody","ldiscard","lcollision","lencounter","rh","vh","rb","vb","ah","aobl","agr","isperi")
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not sortable!'
          case default
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not found!'
@@ -3683,7 +3672,6 @@ contains
          call util_sort_rearrange(self%ah,       ind, n)
          call util_sort_rearrange(self%aobl,     ind, n)
          call util_sort_rearrange(self%agr,      ind, n)
-         call util_sort_rearrange(self%atide,    ind, n)
          call util_sort_rearrange(self%ir3h,     ind, n)
          call util_sort_rearrange(self%isperi,   ind, n)
          call util_sort_rearrange(self%peri,     ind, n)
@@ -3942,7 +3930,6 @@ contains
          call util_spill(keeps%ah,         discards%ah,         lspill_list, ldestructive)
          call util_spill(keeps%aobl,       discards%aobl,       lspill_list, ldestructive)
          call util_spill(keeps%agr,        discards%agr,        lspill_list, ldestructive)
-         call util_spill(keeps%atide,      discards%atide,      lspill_list, ldestructive)
          call util_spill(keeps%ir3h,       discards%ir3h,       lspill_list, ldestructive)
          call util_spill(keeps%isperi,     discards%isperi,     lspill_list, ldestructive)
          call util_spill(keeps%peri,       discards%peri,       lspill_list, ldestructive)
@@ -4350,6 +4337,24 @@ contains
    end function swiftest_util_spin_energy_change
 
 
+   module subroutine swiftest_util_mark_state_changed_system(self, param, lpositions)
+      !! author: David A. Minton
+      !!
+      !! Mark the massive bodies and test particles so that the next step rebuilds whatever it carries over from the
+      !! previous one. Called after an operator outside the orbital step, such as tides, changes the heliocentric state.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self       !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param      !! Current run configuration parameters
+      logical,                      intent(in)    :: lpositions !! True if the positions changed as well as the velocities
+
+      self%pl%lfirst = .true.
+      self%tp%lfirst = .true.
+
+      return
+   end subroutine swiftest_util_mark_state_changed_system
+
+
    module subroutine swiftest_util_register_ledger_entries_system(self, param)
       !! author: David A. Minton
       !!
@@ -4405,7 +4410,7 @@ contains
       if (.not. param%lenergy) return
       if (param%lyarkovsky) id = self%register_ledger("yarkovsky")
       if (param%lyorp) id = self%register_ledger("yorp")
-      if (param%ltides .and. param%integrator == INT_WHM) id = self%register_ledger("tides")
+      if (param%ltides) id = self%register_ledger("tides")
       if (param%lrotation) id = self%register_ledger("spin_precession")
       if (param%lextra_force) id = self%register_ledger("user_force")
 

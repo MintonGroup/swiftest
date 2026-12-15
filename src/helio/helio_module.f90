@@ -24,6 +24,8 @@ module helio
          !! Advance the Helio nbody system forward in time by one step
       procedure :: initialize => helio_util_setup_initialize_system 
          !! Performs Helio-specific initilization steps, including converting to DH coordinates
+      procedure :: mark_state_changed => helio_util_mark_state_changed_system
+         !! Recomputes the barycentric velocities from the changed heliocentric ones
    end type helio_nbody_system
 
 
@@ -264,6 +266,16 @@ module helio
             !! Helio central body object
       end subroutine helio_util_dealloc_cb
 
+      module subroutine helio_util_mark_state_changed_system(self, param, lpositions)
+         implicit none
+         class(helio_nbody_system), intent(inout) :: self
+            !! Helio nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         logical, intent(in) :: lpositions
+            !! True if the positions changed as well as the velocities
+      end subroutine helio_util_mark_state_changed_system
+
       module subroutine helio_util_setup_initialize_system(self, system_history, param)
          implicit none
          class(helio_nbody_system),               intent(inout) :: self           
@@ -348,7 +360,6 @@ contains
       call coclone(tp%ah)
       call coclone(tp%aobl)
       call coclone(tp%agr)
-      call coclone(tp%atide)
       call coclone(tp%ir3h)
       call coclone(tp%isperi)
       call coclone(tp%peri)
@@ -386,7 +397,6 @@ contains
       call cocollect(tp%ah)
       call cocollect(tp%aobl)
       call cocollect(tp%agr)
-      call cocollect(tp%atide)
       call cocollect(tp%ir3h)
       call cocollect(tp%isperi)
       call cocollect(tp%peri)

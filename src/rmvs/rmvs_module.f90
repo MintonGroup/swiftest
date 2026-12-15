@@ -50,8 +50,6 @@ module rmvs
          !! interpolated heliocentric planet velocity for outer encounter
       real(DP), dimension(:, :), allocatable :: aobl  
          !! Encountering planet's oblateness acceleration value
-      real(DP), dimension(:, :), allocatable :: atide 
-         !! Encountering planet's tidal acceleration value
    contains
       procedure :: dealloc => rmvs_util_dealloc_interp 
          !! Deallocates all allocatable arrays
@@ -496,7 +494,6 @@ module rmvs
       call coclone(tp%ah)
       call coclone(tp%aobl)
       call coclone(tp%agr)
-      call coclone(tp%atide)
       call coclone(tp%ir3h)
       call coclone(tp%isperi)
       call coclone(tp%peri)
@@ -543,7 +540,6 @@ module rmvs
       call cocollect(tp%ah)
       call cocollect(tp%aobl)
       call cocollect(tp%agr)
-      call cocollect(tp%atide)
       call cocollect(tp%ir3h)
       call cocollect(tp%isperi)
       call cocollect(tp%peri)

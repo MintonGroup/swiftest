@@ -1072,8 +1072,8 @@ contains
             return
          end if
          if (param%ltides .and. param%tide_model == "CONSTANT_Q") then
-            if (param%integrator /= INT_WHM .or. .not. param%lclose) then
-               iomsg = "The CONSTANT_Q tidal model requires WHM and CHK_CLOSE"
+            if (.not. param%lclose) then
+               iomsg = "The CONSTANT_Q tidal model requires CHK_CLOSE"
                iostat = -1
                return
             end if
