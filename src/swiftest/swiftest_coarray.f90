@@ -159,6 +159,7 @@ contains
       call co_broadcast(param%display_unit,1)
       call co_broadcast(param%log_output ,1)
       call co_broadcast(param%lgr,1)
+      call co_broadcast(param%lgr_pseudovel,1)
       call co_broadcast(param%lradiation, 1)
       call co_broadcast(param%lyarkovsky,1)
       call co_broadcast(param%yarkovsky_model, 1)

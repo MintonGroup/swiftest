@@ -44,6 +44,7 @@ INTEGRATOR_FORTRAN_NAMES = {
     "democratic heliocentric": "helio",
     "symba-ringmoons": "ringmoons",
     "symba-lipad": "lipad",
+    "t+u 4th order": "tu4",
 }
 
 # Integrators built on SyMBA: they share its GMTINY split, rotation, and conservation tracking

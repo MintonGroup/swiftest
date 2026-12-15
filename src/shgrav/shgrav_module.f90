@@ -53,12 +53,14 @@ module shgrav
 
       end subroutine shgrav_g_acc_one
         
-      module subroutine shgrav_acc(body, nbody_system)
+      module subroutine shgrav_acc(body, nbody_system, t)
          implicit none
          class(swiftest_body), intent(inout) :: body
             !! Swiftest body object
          class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
+         real(DP),             intent(in)    :: t
+            !! Time of the accelerations, which sets the central body's rotation phase
       end subroutine shgrav_acc
 
       module subroutine shgrav_pot_system(self)

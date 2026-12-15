@@ -74,6 +74,7 @@ swiftest/_version.py
 !src/swiftest/
 !src/symba/
 !src/tidews/
+!src/tu4/
 !src/user/
 !src/walltime/
 !src/whm/

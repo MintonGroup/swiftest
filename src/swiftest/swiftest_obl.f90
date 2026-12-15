@@ -81,7 +81,7 @@ contains
    end subroutine swiftest_obl_acc
 
 
-   module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system, lreflex)
+   module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system, t, lreflex)
       !! author: David A. Minton
       !!
       !! Add the accelerations of massive bodies due to the oblateness of the central body to pl%ah. When lreflex is
@@ -96,6 +96,7 @@ contains
       ! Arguments
       class(swiftest_pl),           intent(inout) :: self   !! Swiftest massive body object
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system !! Swiftest nbody system object
+      real(DP), intent(in) :: t !! Time of the accelerations, which sets the central body's rotation phase
       logical, intent(in), optional :: lreflex !! Subtract the central body's reflex acceleration (default .true.)
       ! Internals
       integer(I4B) :: i, npl
@@ -109,7 +110,7 @@ contains
       associate(pl => self, cb => nbody_system%cb)
          npl = self%nbody
          if (allocated(cb%c_lm)) then
-            call shgrav_acc(self, nbody_system)
+            call shgrav_acc(self, nbody_system, t)
          else
             cbrot_rad = cb%rot * DEG2RAD
             call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, pl%rh, pl%lmask, pl%aobl, cbrot_rad, pl%Gmass, cb%aobl)
@@ -203,7 +204,7 @@ contains
    end subroutine swiftest_obl_kick_cb_spin
 
 
-   module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, lreflex)
+   module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, t, lreflex)
       !! author: David A. Minton
       !!
       !! Add the accelerations of test particles due to the oblateness of the central body to tp%ah. See
@@ -215,6 +216,7 @@ contains
       ! Arguments
       class(swiftest_tp),           intent(inout) :: self   !! Swiftest test particle object
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system !! Swiftest nbody system object
+      real(DP), intent(in) :: t !! Time of the accelerations, which sets the central body's rotation phase
       logical, intent(in), optional :: lreflex !! Subtract the central body's reflex acceleration (default .true.)
       ! Internals
       real(DP), dimension(NDIM)                   :: aoblcb, cbrot_rad
@@ -226,19 +228,23 @@ contains
       associate(tp => self, cb => nbody_system%cb)
          ntp = self%nbody
          if (allocated(cb%c_lm)) then
-            call shgrav_acc(self, nbody_system)
+            call shgrav_acc(self, nbody_system, t)
          else
             cbrot_rad = cb%rot * DEG2RAD
             call swiftest_obl_acc(ntp, cb%Gmass, cb%j2rp2, cb%j4rp4, tp%rh, tp%lmask, tp%aobl, cbrot_rad)
          end if
          lsubtract = .true.
          if (present(lreflex)) lsubtract = lreflex
+         ! The central body's reflex at time t: that kept with the massive bodies' positions at either end of the step,
+         ! or else the one last computed
          if ((nbody_system%pl%nbody == 0) .or. (.not. lsubtract)) then
             aoblcb = 0.0_DP
-         else if (nbody_system%lbeg) then
+         else if (t == nbody_system%pl%tbeg) then
             aoblcb = cb%aoblbeg
-         else
+         else if (t == nbody_system%pl%tend) then
             aoblcb = cb%aoblend
+         else
+            aoblcb = cb%aobl
          end if
 
 #ifdef DOCONLOC

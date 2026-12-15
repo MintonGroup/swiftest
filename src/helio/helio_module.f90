@@ -199,7 +199,7 @@ module helio
             !! Step size
       end subroutine helio_gr_p4_tp
 
-      module subroutine helio_kick_getacch_pl(self, nbody_system, param, t, lbeg)
+      module subroutine helio_kick_getacch_pl(self, nbody_system, param, t)
          implicit none
          class(helio_pl),              intent(inout) :: self   
             !! Helio massive body object
@@ -209,11 +209,9 @@ module helio
             !! Current run configuration parameters 
          real(DP),                     intent(in)    :: t      
             !! Current simulation time
-         logical,                      intent(in)    :: lbeg   
-            !! Logical flag that determines whether or not this is the beginning or end of the step
       end subroutine helio_kick_getacch_pl
 
-      module subroutine helio_kick_getacch_tp(self, nbody_system, param, t, lbeg)
+      module subroutine helio_kick_getacch_tp(self, nbody_system, param, t)
          implicit none
          class(helio_tp),              intent(inout) :: self   
             !! Helio test particle object
@@ -223,8 +221,6 @@ module helio
             !! Current run configuration parameters
          real(DP),                     intent(in)    :: t      
             !! Current time
-         logical,                      intent(in)    :: lbeg   
-            !! Logical flag that determines whether or not this is the beginning or end of the step
       end subroutine helio_kick_getacch_tp
 
       module subroutine helio_kick_vb_pl(self, nbody_system, param, t, dt, lbeg)

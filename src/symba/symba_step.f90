@@ -105,13 +105,13 @@ contains
          if (tp%nbody > 0) tp%lmask(1:tp%nbody) = tp%status(1:tp%nbody) /= INACTIVE
 
          if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
-         call pl%kick(nbody_system, param, t, dth, lbeg=.false.)
+         call pl%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
          call pl%lindrift(cb, dth, lbeg=.false.)
          call pl%vb2vh(cb)
 
          if (tp%nbody > 0) then
             if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
-            call tp%kick(nbody_system, param, t, dth, lbeg=.false.)
+            call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
             call tp%lindrift(cb, dth, lbeg=.false.)
             call tp%vb2vh(vbcb = -cb%ptend)
          end if

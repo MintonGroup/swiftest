@@ -154,9 +154,9 @@ contains
                lmindex = PlmIndex(l, m+1) 
                plm1 = p(lmindex) 
                if(m == 0) then
-                  plm1 = plm1 * sqrt(((l + m + 1) * (l - m)) / 2.0) ! renormalize plm1 to the norm of plm
+                  plm1 = plm1 * sqrt((l + m + 1) * (l - m) / 2.0_DP) ! renormalize plm1 to the norm of plm
                else 
-                  plm1 = plm1 * sqrt((l + m + 1) * (l - m) * 1.0)       ! renormalize plm1 to the norm of plm
+                  plm1 = plm1 * sqrt((l + m + 1) * (l - m) * 1.0_DP)    ! renormalize plm1 to the norm of plm
                end if
             else
                plm1 = 0.0_DP  
@@ -188,7 +188,7 @@ contains
       return
    end subroutine shgrav_g_acc_one
 
-   module subroutine shgrav_acc(body, nbody_system)
+   module subroutine shgrav_acc(body, nbody_system, t)
       !! author: Kaustub P. Anand
       !!
       !! Calculate the acceleration terms for bodies given c_lm values for the central body
@@ -199,18 +199,15 @@ contains
          !! Swiftest body object
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
+      real(DP),             intent(in)    :: t
+         !! Time of the accelerations, which sets the central body's rotation phase
       ! Internals
       integer(I4B)    :: i 
       real(DP)        :: phase
          !! Rotation phase of the central body (radians)
 
       associate(cb => nbody_system%cb)
-         ! The rotation phase at the time of the kick: the start of the step or its end (see swiftest_step_system)
-         if (nbody_system%lbeg) then
-            phase = cb%rotphase * DEG2RAD
-         else
-            phase = cb%rotphase_end * DEG2RAD
-         end if
+         phase = cb%rotphase_at(t) * DEG2RAD
          cb%aobl(:) = 0.0_DP
          select type(body)
          class is (swiftest_pl)

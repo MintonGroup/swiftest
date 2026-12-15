@@ -32,7 +32,7 @@ contains
       ! Internals
       logical :: lencounter, lfirstpl
       real(DP), dimension(:,:), allocatable :: rbeg, rend, vbeg
-      real(DP) :: phase0, phase1
+      real(DP) :: phase0, phase1, t0, t1
       class(rmvs_cb), pointer :: cb
       class(rmvs_pl), pointer :: pl
       class(rmvs_tp), pointer :: tp
@@ -44,7 +44,7 @@ contains
          associate(nbody_system => self, ntp => tp%nbody, npl => pl%nbody)
             allocate(rbeg, source=pl%rh)
             allocate(vbeg, source=pl%vh)
-            call pl%set_beg_end(rbeg = rbeg, vbeg = vbeg)
+            call pl%set_beg_end(rbeg = rbeg, vbeg = vbeg, tbeg = t)
             ! ****** Check for close encounters ***** !
             call pl%set_renc(RHSCALE)
             lencounter = tp%encounter_check(param, nbody_system, dt)
@@ -53,6 +53,8 @@ contains
                ! those of the step (t and t + dt, set by swiftest_step_system) are kept to restore.
                phase0 = cb%rotphase
                phase1 = cb%rotphase_end
+               t0 = cb%rotphase_t
+               t1 = cb%rotphase_end_t
                lfirstpl = pl%lfirst
                pl%outer(0)%x(:, 1:npl) = rbeg(:, 1:npl)
                pl%outer(0)%v(:, 1:npl) = vbeg(:, 1:npl)
@@ -63,12 +65,14 @@ contains
                call rmvs_step_out(nbody_system, param, t, dt, phase0, phase1) 
                cb%rotphase = phase0
                cb%rotphase_end = phase1
+               cb%rotphase_t = t0
+               cb%rotphase_end_t = t1
                tp%lmask(1:ntp) = .not. tp%lmask(1:ntp)
                ! The test particles that had no encounter take the whole step at once, so the planet positions
                ! and the central body's non-spherical reflex must be those of the start and end of the step,
                ! not of the last outer substep that rmvs_step_out left behind.
                allocate(rend, source=pl%outer(NTENC)%x)
-               call pl%set_beg_end(rbeg = rbeg, rend = rend)
+               call pl%set_beg_end(rbeg = rbeg, rend = rend, tbeg = t, tend = t + dt)
                if (param%lnon_spherical_cb) call rmvs_set_cb_reflex(cb, pl, pl%rbeg, pl%rend)
                tp%lfirst = .true.
                call tp%step(nbody_system, param, t, dt)
@@ -268,20 +272,24 @@ contains
          call pl%set_renc(RHPSCALE)
          do outer_index = 1, NTENC
             outer_time = t + (outer_index - 1) * dto
-            ! The kicks of this outer substep see the central body at the rotation phases of its start and end
+            ! The kicks of this outer substep see the central body at the rotation phases of its start and end, at the
+            ! times the test particle step gives them
             cb%rotphase = rmvs_phase(phase0, cb%rot, (outer_index - 1) * dto)
             if (outer_index == NTENC) then
                cb%rotphase_end = phase1
             else
                cb%rotphase_end = rmvs_phase(phase0, cb%rot, outer_index * dto)
             end if
+            cb%rotphase_t = outer_time
+            cb%rotphase_end_t = outer_time + dto
             call pl%set_beg_end(rbeg = pl%outer(outer_index - 1)%x(:, 1:npl), &
                                 vbeg = pl%outer(outer_index - 1)%v(:, 1:npl), &
-                                rend = pl%outer(outer_index    )%x(:, 1:npl))
+                                rend = pl%outer(outer_index    )%x(:, 1:npl), &
+                                tbeg = outer_time, tend = outer_time + dto)
             lencounter = tp%encounter_check(param, nbody_system, dto) 
             if (lencounter) then
                ! Interpolate planets in inner encounter region
-               call rmvs_interp_in(nbody_system, param, dto, outer_index, phase0) 
+               call rmvs_interp_in(nbody_system, param, outer_time, dto, outer_index, phase0)
                ! Step through the inner region
                call rmvs_step_in(nbody_system, param, outer_time, dto, outer_index, phase0)
             end if
@@ -312,7 +320,7 @@ contains
    end subroutine rmvs_step_out
 
 
-   subroutine rmvs_interp_in(nbody_system, param, dt, outer_index, phase0)
+   subroutine rmvs_interp_in(nbody_system, param, outer_time, dt, outer_index, phase0)
       !! author: David A. Minton
       !!
       !! Interpolate planet positions between two Keplerian orbits in inner encounter regio
@@ -326,6 +334,8 @@ contains
          !! RMVS nbody system object
       class(swiftest_parameters), intent(in)    :: param       
          !! Swiftest parameters file
+      real(DP),                   intent(in)    :: outer_time
+         !! Time at the start of the outer substep
       real(DP),                   intent(in)    :: dt          
          !! Step size
       integer(I4B),               intent(in)    :: outer_index 
@@ -334,7 +344,8 @@ contains
          !! Rotation phase of the central body at the start of the whole step (degrees)
       ! Internals
       integer(I4B)                              :: i, inner_index
-      real(DP)                                  :: frac, dntphenc, rotphase_saved, rotphase_end_saved
+      real(DP)                                  :: frac, dntphenc, rotphase_saved, rotphase_end_saved, tk
+      real(DP)                                  :: rotphase_t_saved, rotphase_end_t_saved
       real(DP),     dimension(:,:), allocatable :: xtmp, vtmp, rh_original, ah_original
       real(DP),     dimension(:),   allocatable :: GMcb, dti
       integer(I4B), dimension(:),   allocatable :: iflag
@@ -348,6 +359,8 @@ contains
          ! The central body's field on the planets is evaluated at the rotation phase of each inner substep
          rotphase_saved = cb%rotphase
          rotphase_end_saved = cb%rotphase_end
+         rotphase_t_saved = cb%rotphase_t
+         rotphase_end_t_saved = cb%rotphase_end_t
 
          ! Set the endpoints of the inner region from the outer region values in the current outer step index
          pl%inner(0)%x(:, 1:npl) = pl%outer(outer_index - 1)%x(:, 1:npl)
@@ -373,7 +386,7 @@ contains
          end if
          if (param%lnon_spherical_cb) then
             call set_inner_phase(0)
-            call pl%accel_non_spherical_cb(nbody_system)
+            call pl%accel_non_spherical_cb(nbody_system, tk)
             pl%inner(0)%aobl(:, 1:npl) = pl%aobl(:, 1:npl) ! Save the oblateness acceleration on the planet for this substep
          end if
 
@@ -425,7 +438,7 @@ contains
             if (param%lnon_spherical_cb) then
                pl%rh(:,1:npl) = pl%inner(inner_index)%x(:, 1:npl)
                call set_inner_phase(inner_index)
-               call pl%accel_non_spherical_cb(nbody_system)
+               call pl%accel_non_spherical_cb(nbody_system, tk)
                pl%inner(inner_index)%aobl(:, 1:npl) = pl%aobl(:, 1:npl) 
             end if
          end do
@@ -433,7 +446,7 @@ contains
             ! Calculate the final value of oblateness accelerations at the final inner substep
             pl%rh(:, 1:npl) = pl%inner(NTPHENC)%x(:, 1:npl)
             call set_inner_phase(NTPHENC)
-            call pl%accel_non_spherical_cb(nbody_system)
+            call pl%accel_non_spherical_cb(nbody_system, tk)
             pl%inner(NTPHENC)%aobl(:, 1:npl) = pl%aobl(:, 1:npl) 
          end if
          ! Put the planet positions and accelerations back into place 
@@ -441,17 +454,21 @@ contains
          if (allocated(ah_original)) call move_alloc(ah_original, pl%ah)
          cb%rotphase = rotphase_saved
          cb%rotphase_end = rotphase_end_saved
+         cb%rotphase_t = rotphase_t_saved
+         cb%rotphase_end_t = rotphase_end_t_saved
       end associate
       return
 
    contains
 
       subroutine set_inner_phase(k)
-         !! Set both rotation phases of the central body to that of inner substep k, so the field does not depend on
-         !! whether the system is at the start or the end of a kick
+         !! Set the time tk of inner substep k, and the central body's rotation phase there
          integer(I4B), intent(in) :: k
+         tk = outer_time + k * (dt / dntphenc)
          cb%rotphase = rmvs_phase(phase0, cb%rot, (outer_index - 1) * dt + k * (dt / dntphenc))
          cb%rotphase_end = cb%rotphase
+         cb%rotphase_t = tk
+         cb%rotphase_end_t = tk
       end subroutine set_inner_phase
 
    end subroutine rmvs_interp_in
@@ -525,7 +542,8 @@ contains
                                            ! systems at each level
                   plenci%rh(:, 1:npl) = plenci%inner(inner_index - 1)%x(:, 1:npl)
                   call plenci%set_beg_end(rbeg = plenci%inner(inner_index - 1)%x, &
-                                          rend = plenci%inner(inner_index)%x)
+                                          rend = plenci%inner(inner_index)%x, &
+                                          tbeg = inner_time, tend = inner_time + dti)
 
                   if (param%lnon_spherical_cb) then
                      cbenci%aoblbeg = cbenci%inner(inner_index - 1)%aobl(:, 1)
@@ -534,6 +552,8 @@ contains
                      cbenci%rotphase = rmvs_phase(phase0, cb%rot, (outer_index - 1) * dto &
                                                                    + (inner_index - 1) * dti)
                      cbenci%rotphase_end = rmvs_phase(phase0, cb%rot, (outer_index - 1) * dto + inner_index * dti)
+                     cbenci%rotphase_t = inner_time
+                     cbenci%rotphase_end_t = inner_time + dti
                   end if
 
                   call tpenci%step(planetocen_system, param, inner_time, dti)
