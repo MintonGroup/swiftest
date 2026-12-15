@@ -11,7 +11,7 @@ submodule(rmvs) s_rmvs_kick
    use swiftest
 contains  
 
-   module subroutine rmvs_kick_getacch_tp(self, nbody_system, param, t, lbeg)
+   module subroutine rmvs_kick_getacch_tp(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
       !! Compute the oblateness acceleration in the inner encounter region with planets 
@@ -28,13 +28,11 @@ contains
          !! Current run configuration parameters
       real(DP),                     intent(in)    :: t      
          !! Current time
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag that determines whether or not this is the beginning or end of the step
       ! Internals
       logical                                   :: lnon_spherical_cb, lextra_force, lgr
       real(DP), dimension(:, :), allocatable    :: rh_original
       real(DP)                                  :: GMcb_original
-      integer(I4B)                              :: i, ntp, inner_index, iext, k
+      integer(I4B)                              :: i, ntp, inner_index, iext, k, kend
       class(rmvs_nbody_system), pointer         :: sys
       class(rmvs_cb),           pointer         :: cb
       class(rmvs_pl),           pointer         :: pl
@@ -50,7 +48,15 @@ contains
             ! outside the normal WHM method call
             call rmvs_parts(nbody_system, cb=cb, pl=pl)
             associate(xpc => pl%rh, xpct => self%rh, apct => self%ah, system_planetocen => sys)
-               system_planetocen%lbeg = lbeg
+               ! The kick is at one end of the inner substep, which runs from pl%tbeg to pl%tend (see rmvs_step_in)
+               if (t == pl%tbeg) then
+                  kend = inner_index - 1
+               else if (t == pl%tend) then
+                  kend = inner_index
+               else
+                  write(*,*) "rmvs_kick_getacch_tp: no inner substep ends at t = ", t
+                  call base_util_exit(FAILURE)
+               end if
 
                ! Save the original heliocentric position for later
                allocate(rh_original, source=tp%rh)
@@ -66,7 +72,7 @@ contains
                param%lgr = .false.
 
                ! Compute the planetocentric values of acceleration
-               call whm_kick_getacch_tp(tp, system_planetocen, param, t, lbeg)
+               call whm_kick_getacch_tp(tp, system_planetocen, param, t)
                param%lnon_spherical_cb = lnon_spherical_cb
                param%lextra_force = lextra_force
                param%lgr = lgr
@@ -75,11 +81,7 @@ contains
                ! difference of the two pulls is the tidal acceleration about the planet, computed exactly from the
                ! perturbers' positions relative to it at the start or end of the inner substep
                if (allocated(cb%Gmext)) then
-                  if (lbeg) then
-                     iext = inner_index - 1
-                  else
-                     iext = inner_index
-                  end if
+                  iext = kend
                   do i = 1, ntp
                      if (.not. tp%lmask(i)) cycle
                      do k = 1, size(cb%Gmext)
@@ -90,27 +92,15 @@ contains
                end if
 
                ! Now compute any heliocentric values of acceleration, with the planet where the kick sees it
-               if (lbeg) then
 #ifdef DOCONLOC
-                  do concurrent(i = 1:ntp) shared(tp)
+               do concurrent(i = 1:ntp) shared(tp)
 #else
-                  do concurrent(i = 1:ntp)
+               do concurrent(i = 1:ntp)
 #endif
-                     if (tp%lmask(i)) then
-                        tp%rheliocentric(:,i) = tp%rh(:,i) + cb%inner(inner_index - 1)%x(:,1)
-                     end if
-                  end do
-               else
-#ifdef DOCONLOC
-                  do concurrent(i = 1:ntp) shared(tp)
-#else
-                  do concurrent(i = 1:ntp)
-#endif
-                     if (tp%lmask(i)) then
-                        tp%rheliocentric(:,i) = tp%rh(:,i) + cb%inner(inner_index    )%x(:,1)
-                     end if
-                  end do
-               end if
+                  if (tp%lmask(i)) then
+                     tp%rheliocentric(:,i) = tp%rh(:,i) + cb%inner(kend)%x(:,1)
+                  end if
+               end do
 
                ! Swap the planetocentric and heliocentric position vectors and central body masses
 #ifdef DOCONLOC
@@ -126,9 +116,9 @@ contains
                cb%Gmass = tp%cb_heliocentric%Gmass
 
                ! If the heliocentric-specifc acceleration terms are requested, compute those now
-               if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(system_planetocen)
+               if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(system_planetocen, t)
                if (param%lgr) call tp%accel_gr(param)
-               if (param%lextra_force) call tp%accel_user(system_planetocen, param, t, lbeg)
+               if (param%lextra_force) call tp%accel_user(system_planetocen, param, t)
 
                ! Put everything back the way we found it
                call move_alloc(rh_original, tp%rh)
@@ -136,7 +126,7 @@ contains
 
             end associate
          else ! Not a close encounter, so just proceded with the standard WHM method
-            call whm_kick_getacch_tp(tp, nbody_system, param, t, lbeg)
+            call whm_kick_getacch_tp(tp, nbody_system, param, t)
          end if
       end associate
 

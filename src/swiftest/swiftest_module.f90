@@ -312,9 +312,9 @@ module swiftest
       real(DP), dimension(NDIM)                   :: aobl     = 0.0_DP 
          !! Barycentric acceleration due to central body oblatenes
       real(DP), dimension(NDIM)                   :: aoblbeg  = 0.0_DP 
-         !! Barycentric acceleration due to central body oblatenes at beginning of step
+         !! Barycentric acceleration due to central body oblatenes at beginning of step (at time pl%tbeg)
       real(DP), dimension(NDIM)                   :: aoblend  = 0.0_DP 
-         !! Barycentric acceleration due to central body oblatenes at end of step
+         !! Barycentric acceleration due to central body oblatenes at end of step (at time pl%tend)
       real(DP), dimension(NDIM)                   :: rb       = 0.0_DP 
          !! Barycentric position (units DU)
       real(DP), dimension(NDIM)                   :: vb       = 0.0_DP 
@@ -330,6 +330,10 @@ module swiftest
          !! plane (see shgrav_body_frame)
       real(DP)                                    :: rotphase_end = 0.0_DP 
          !! Rotation phase at the end of the step being taken, which the kicks at the end of the step use
+      real(DP)                                    :: rotphase_t = 0.0_DP
+         !! Time at which the central body has rotphase (the start of the step or substep being taken)
+      real(DP)                                    :: rotphase_end_t = 0.0_DP
+         !! Time at which the central body has rotphase_end (the end of the step or substep being taken)
       real(DP)                                    :: k2       = 0.0_DP 
          !! Tidal Love number
       real(DP)                                    :: Q        = 0.0_DP 
@@ -350,7 +354,9 @@ module swiftest
          !! Change in the radius of the central body
    contains
       procedure :: rotphase_update => swiftest_drift_cb_rotphase_update 
-         !! updates the central body rotation phase
+         !! Sets the rotation phase at the end of the step about to be taken
+      procedure :: rotphase_at     => swiftest_drift_cb_rotphase_at
+         !! Rotation phase at a given time
       procedure :: dealloc      => swiftest_util_dealloc_cb          
          !! Deallocates all allocatables and resets all values to defaults 
       procedure :: read_in      => swiftest_io_read_in_cb            
@@ -386,6 +392,10 @@ module swiftest
          !! Position at end of step
       real(DP),                dimension(:,:), allocatable :: vbeg    
          !! Velocity at beginning of step
+      real(DP)                                             :: tbeg = 0.0_DP
+         !! Time of rbeg
+      real(DP)                                             :: tend = 0.0_DP
+         !! Time of rend
       real(DP),                dimension(:,:), allocatable :: Ip      
          !! Unitless principal moments of inertia (I1, I2, I3) / (MR**2). Principal axis rotation assumed. 
       real(DP),                dimension(:,:), allocatable :: rot     
@@ -462,7 +472,9 @@ module swiftest
       procedure :: reset_kinship  => swiftest_util_reset_kinship_pl  
          !! Resets the kinship status of bodies
       procedure :: set_beg_end    => swiftest_util_set_beg_end_pl    
-         !! Sets the beginning and ending positions and velocities of planets.
+         !! Sets the beginning and ending positions and velocities of planets, and their times
+      procedure :: r_at           => swiftest_util_r_at_pl
+         !! Positions of the massive bodies at a given time
       procedure :: set_mu         => swiftest_util_set_mu_pl         
          !! Method used to construct the vectorized form of the central body mass
       procedure :: set_rhill      => swiftest_util_set_rhill         
@@ -740,9 +752,6 @@ module swiftest
       real(DP)                        :: Mtot_error        = 0.0_DP
       real(DP)                        :: Mescape_error     = 0.0_DP
 
-      logical                         :: lbeg                 
-         !! True if this is the beginning of a step. This is used so that test particle steps can be calculated separately from 
-         !! massive bodies.  Massive body variables are saved at half steps, and passed to the test particles
       logical                         :: lfirst_io   = .true.  
          !! Flag to indicate that this is the first time to write to a file
       logical                         :: lfirst_peri = .true.  
@@ -848,7 +857,7 @@ module swiftest
 
    abstract interface
 
-      subroutine abstract_accel(self, nbody_system, param, t, lbeg)
+      subroutine abstract_accel(self, nbody_system, param, t)
          import swiftest_body, swiftest_nbody_system, swiftest_parameters, DP
          implicit none
          class(swiftest_body),         intent(inout) :: self   
@@ -858,9 +867,8 @@ module swiftest
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
          real(DP),                     intent(in)    :: t      
-            !! Current simulation time
-         logical,                      intent(in)    :: lbeg   
-            !! Optional argument that determines whether or not this is the beginning or end of the step
+            !! Time of the accelerations. The state of the rest of the system at t is looked up by it (see
+            !! swiftest_util_r_at_pl and swiftest_drift_cb_rotphase_at)
       end subroutine abstract_accel
 
       subroutine abstract_discard_body(self, nbody_system, param) 
@@ -1042,15 +1050,27 @@ module swiftest
             !! Error status of each body (0 = OK, nonzero = ERROR)
       end subroutine swiftest_drift_kepler_vec
 
-      module subroutine swiftest_drift_cb_rotphase_update(self, param, dt)
+      module subroutine swiftest_drift_cb_rotphase_update(self, param, t, dt)
          implicit none
          class(swiftest_cb),           intent(inout) :: self   
             !! Swiftest central body data structure
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
+         real(DP),                     intent(in)    :: t
+            !! Time at the start of the step
          real(DP),                     intent(in)    :: dt     
             !! Stepsize
       end subroutine
+
+      module function swiftest_drift_cb_rotphase_at(self, t) result(phase)
+         implicit none
+         class(swiftest_cb), intent(in) :: self
+            !! Swiftest central body data structure
+         real(DP),           intent(in) :: t
+            !! Time
+         real(DP)                       :: phase
+            !! Rotation phase (degrees)
+      end function swiftest_drift_cb_rotphase_at
 
       module subroutine swiftest_driver(integrator, param_file_name, display_style)
          implicit none
@@ -1595,12 +1615,14 @@ module swiftest
             !! Barycentric acceleration of central body (only needed if input bodies are massive)
       end subroutine swiftest_obl_acc
 
-      module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system, lreflex)
+      module subroutine swiftest_non_spherical_cb_acc_pl(self, nbody_system, t, lreflex)
          implicit none
          class(swiftest_pl), intent(inout) :: self 
             !! Swiftest massive body object
          class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
+         real(DP),                     intent(in)    :: t
+            !! Time of the accelerations, which sets the central body's rotation phase
          logical, intent(in), optional :: lreflex
             !! Subtract the central body's reflex acceleration (default .true.). Use .true. when kicking heliocentric
             !! velocities (WHM, RMVS) and .false. when kicking barycentric velocities (helio, SyMBA), where the
@@ -1627,12 +1649,14 @@ module swiftest
             !! Time step of the kick
       end subroutine swiftest_obl_kick_cb_spin
 
-      module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, lreflex)
+      module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, t, lreflex)
          implicit none
          class(swiftest_tp), intent(inout) :: self  
             !! Swiftest test particle object
          class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
+         real(DP),                     intent(in)    :: t
+            !! Time of the accelerations, which sets the central body's rotation phase
          logical, intent(in), optional :: lreflex
             !! Subtract the central body's reflex acceleration (default .true.). Use .true. when kicking heliocentric
             !! velocities (WHM, RMVS) and .false. when kicking barycentric velocities (helio, SyMBA), where the
@@ -1818,7 +1842,7 @@ module swiftest
             !! Current run configuration parametersr
       end subroutine swiftest_util_setup_tp
 
-      module subroutine swiftest_user_kick_getacch_body(self, nbody_system, param, t, lbeg)
+      module subroutine swiftest_user_kick_getacch_body(self, nbody_system, param, t)
          implicit none
          class(swiftest_body),              intent(inout) :: self   
             !! Swiftest massive body particle data structure
@@ -1828,8 +1852,6 @@ module swiftest
             !! Current run configuration parameters 
          real(DP),                          intent(in)    :: t      
             !! Current time
-         logical,                           intent(in)    :: lbeg   
-            !! Optional argument that determines whether or not this is the beginning or end of the step
       end subroutine swiftest_user_kick_getacch_body
    end interface
 
@@ -1883,7 +1905,7 @@ module swiftest
             !! Position of each perturber relative to the central body at time t
       end subroutine swiftest_ext_pert_positions_cb
 
-      module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb, phase)
+      module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb)
          implicit none
          type(swiftest_ext_pert),  intent(in)    :: self
             !! External perturbers
@@ -1911,8 +1933,6 @@ module swiftest
          class(swiftest_cb),       intent(in),   optional :: cb
             !! Central body, given when its gravity is not spherical: the perturbers then pull on its figure, and every
             !! body takes the reflex of that pull
-         real(DP),                 intent(in),   optional :: phase
-            !! Rotation phase of the central body (radians), for a spherical harmonic field
       end subroutine swiftest_ext_pert_acc
 
       module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt)
@@ -1937,7 +1957,7 @@ module swiftest
             !! The integrator kicks barycentric velocities
       end subroutine swiftest_ext_pert_accel_pl
 
-      module subroutine swiftest_ext_pert_accel_tp(nbody_system, param, t, lbeg, lbary)
+      module subroutine swiftest_ext_pert_accel_tp(nbody_system, param, t, lbary)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
@@ -1945,8 +1965,6 @@ module swiftest
             !! Current run configuration parameters
          real(DP),                     intent(in)    :: t
             !! Time of the kick
-         logical,                      intent(in)    :: lbeg
-            !! The kick is at the start of the step (massive bodies at rbeg) rather than its end (rend)
          logical,                      intent(in)    :: lbary
             !! The integrator kicks barycentric velocities
       end subroutine swiftest_ext_pert_accel_tp
@@ -2812,7 +2830,7 @@ module swiftest
             !! Nbody system object to store the snapshot of the discard system
       end subroutine swiftest_util_save_discard_body
 
-      module subroutine swiftest_util_set_beg_end_pl(self, rbeg, rend, vbeg)
+      module subroutine swiftest_util_set_beg_end_pl(self, rbeg, rend, vbeg, tbeg, tend)
          implicit none
          class(swiftest_pl),       intent(inout)          :: self 
             !! Swiftest massive body object
@@ -2821,8 +2839,22 @@ module swiftest
          real(DP), dimension(:,:), intent(in),   optional :: rend 
             !! Positions vectors at end of step
          real(DP), dimension(:,:), intent(in),   optional :: vbeg 
-            !! vbeg is an unused variable to keep this method forward compatible with RMVS
+            !! Velocity vectors at the beginning of the step (used by RMVS)
+         real(DP),                 intent(in),   optional :: tbeg
+            !! Time of rbeg (required with rbeg)
+         real(DP),                 intent(in),   optional :: tend
+            !! Time of rend (required with rend)
       end subroutine swiftest_util_set_beg_end_pl
+
+      module function swiftest_util_r_at_pl(self, t) result(r)
+         implicit none
+         class(swiftest_pl), target, intent(in) :: self
+            !! Swiftest massive body object
+         real(DP),                   intent(in) :: t
+            !! Time
+         real(DP), dimension(:,:), pointer      :: r
+            !! Heliocentric positions of the massive bodies at time t
+      end function swiftest_util_r_at_pl
 
       module subroutine swiftest_util_set_ir3h(self)
          implicit none

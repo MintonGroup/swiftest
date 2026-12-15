@@ -11,7 +11,7 @@ submodule(whm) s_whm_kick
    use swiftest
 contains
 
-   module subroutine whm_kick_getacch_pl(self, nbody_system, param, t, lbeg)
+   module subroutine whm_kick_getacch_pl(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
       !! Compute heliocentric accelerations of planets
@@ -28,23 +28,15 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: t       
          !! Current time
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag that determines whether or not this is the beginning or end of the step
       ! Internals
       integer(I4B)                                :: i
       real(DP), dimension(NDIM)                   :: ah0
 
-      ! Which rotation phase of the central body the kick uses (see shgrav_acc)
-      nbody_system%lbeg = lbeg
-
       if (self%nbody == 0) then
          if (param%lnon_spherical_cb) then
             nbody_system%cb%aobl = 0.0_DP
-            if (lbeg) then
-               nbody_system%cb%aoblbeg = 0.0_DP
-            else
-               nbody_system%cb%aoblend = 0.0_DP
-            end if
+            nbody_system%cb%aoblbeg = 0.0_DP
+            nbody_system%cb%aoblend = 0.0_DP
          end if
          return
       end if
@@ -62,12 +54,11 @@ contains
          call pl%accel_int(param) 
 
          if (param%lnon_spherical_cb) then
-            call pl%accel_non_spherical_cb(nbody_system)
-            if (lbeg) then
-               cb%aoblbeg = cb%aobl
-            else
-               cb%aoblend = cb%aobl
-            end if
+            call pl%accel_non_spherical_cb(nbody_system, t)
+            ! The central body's reflex is kept with the positions it was computed at (see whm_kick_vh_pl), for the test
+            ! particles' kicks at the same time (swiftest_non_spherical_cb_acc_tp)
+            if (t == pl%tbeg) cb%aoblbeg = cb%aobl
+            if (t == pl%tend) cb%aoblend = cb%aobl
          end if
 
          if (param%lgr) call pl%accel_gr(param) 
@@ -85,7 +76,7 @@ contains
          if (param%lradiation) call pl%accel_radiation(nbody_system, param)
          if (param%lextra_force) then
             if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
-            call pl%accel_user(nbody_system, param, t, lbeg)
+            call pl%accel_user(nbody_system, param, t)
             if (param%lenergy) then
                if (nbody_system%ledger_id_user_force == 0) &
                   nbody_system%ledger_id_user_force = nbody_system%get_ledger_id("user_force")
@@ -99,7 +90,7 @@ contains
    end subroutine whm_kick_getacch_pl
 
 
-   module subroutine whm_kick_getacch_tp(self, nbody_system, param, t, lbeg)
+   module subroutine whm_kick_getacch_tp(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
       !! Compute heliocentric accelerations of test particles
@@ -116,50 +107,35 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: t      
          !! Current time
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag that determines whether or not this is the beginning or end of the step
       ! Internals
       integer(I4B)                                :: i, npl, ntp
       real(DP), dimension(NDIM)                   :: ah0
+      real(DP), dimension(:,:), pointer           :: rpl
    
       associate(tp => self, pl => nbody_system%pl, cb => nbody_system%cb)
          npl = nbody_system%pl%nbody
          ntp = self%nbody
          if (ntp == 0) return
-         nbody_system%lbeg = lbeg
 
          if(npl > 0) then
-            if (lbeg) then
-               ah0(:) = whm_kick_getacch_ah0(pl%Gmass(1:npl), pl%rbeg(:, 1:npl), npl)
+            rpl => pl%r_at(t)
+            ah0(:) = whm_kick_getacch_ah0(pl%Gmass(1:npl), rpl(:, 1:npl), npl)
 #ifdef DOCONLOC
-               do concurrent(i = 1:ntp) shared(tp, ah0)
+            do concurrent(i = 1:ntp) shared(tp, ah0)
 #else
-               do concurrent(i = 1:ntp)
+            do concurrent(i = 1:ntp)
 #endif
-                  if (tp%lmask(i)) then
-                     tp%ah(:, i) = tp%ah(:, i) + ah0(:)
-                  end if
-               end do
-               call tp%accel_int(param, pl%Gmass(1:npl), pl%rbeg(:, 1:npl), npl)
-            else
-               ah0(:) = whm_kick_getacch_ah0(pl%Gmass(1:npl), pl%rend(:, 1:npl), npl)
-#ifdef DOCONLOC
-               do concurrent(i = 1:ntp) shared(tp, ah0)
-#else
-               do concurrent(i = 1:ntp)
-#endif
-                  if (tp%lmask(i)) then
-                     tp%ah(:, i) = tp%ah(:, i) + ah0(:)
-                  end if
-               end do
-               call tp%accel_int(param, pl%Gmass(1:npl), pl%rend(:, 1:npl), npl)
-            end if
+               if (tp%lmask(i)) then
+                  tp%ah(:, i) = tp%ah(:, i) + ah0(:)
+               end if
+            end do
+            call tp%accel_int(param, pl%Gmass(1:npl), rpl(:, 1:npl), npl)
          end if
 
-         if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system)
+         if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system, t)
          if (param%lgr) call tp%accel_gr(param) 
-         if (param%lextra_force) call tp%accel_user(nbody_system, param, t, lbeg)
-         if (param%lext_pert) call swiftest_ext_pert_accel_tp(nbody_system, param, t, lbeg, lbary=.false.)
+         if (param%lextra_force) call tp%accel_user(nbody_system, param, t)
+         if (param%lext_pert) call swiftest_ext_pert_accel_tp(nbody_system, param, t, lbary=.false.)
       end associate
 
       return
@@ -294,6 +270,9 @@ contains
             ! The accelerations at the end of a step are reused for the kick that starts the next one, unless the spin of the
             ! central body, which sets the axis of its non-spherical field, turned in between: then they are recomputed, so
             ! that a run restarted at any step is the same as one that was not
+            ! The positions at the ends of the step are kept, with their times, before the accelerations are computed from
+            ! them, so that the forces at time t find them (see swiftest_util_r_at_pl)
+            call pl%set_beg_end(rbeg = pl%rh, tbeg = t)
             if (pl%lfirst) call pl%h2j(cb)
             if (pl%lfirst .or. swiftest_obl_spin_turns(nbody_system, param)) then
                do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
@@ -301,18 +280,17 @@ contains
                   pl%ah(2, i) = 0.0_DP
                   pl%ah(3, i) = 0.0_DP
                end do
-               call pl%accel(nbody_system, param, t, lbeg)
+               call pl%accel(nbody_system, param, t)
                pl%lfirst = .false.
             end if
-            call pl%set_beg_end(rbeg = pl%rh)
          else
+            call pl%set_beg_end(rend = pl%rh, tend = t)
             do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
                pl%ah(1, i) = 0.0_DP
                pl%ah(2, i) = 0.0_DP
                pl%ah(3, i) = 0.0_DP
             end do
-            call pl%accel(nbody_system, param, t, lbeg)
-            call pl%set_beg_end(rend = pl%rh)
+            call pl%accel(nbody_system, param, t)
          end if
 #ifdef DOCONLOC
          do concurrent(i = 1:npl) shared(pl, dt)
@@ -377,7 +355,7 @@ contains
                   tp%ah(3, i) = 0.0_DP
                end if
             end do
-            call tp%accel(nbody_system, param, t, lbeg=.true.)
+            call tp%accel(nbody_system, param, t)
             tp%lfirst = .false.
          end if
          if (.not.lbeg) then
@@ -392,7 +370,7 @@ contains
                   tp%ah(3, i) = 0.0_DP
                end if
             end do
-            call tp%accel(nbody_system, param, t, lbeg)
+            call tp%accel(nbody_system, param, t)
          end if
 #ifdef DOCONLOC
          do concurrent(i = 1:ntp) shared(tp)

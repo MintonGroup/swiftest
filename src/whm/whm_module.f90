@@ -169,7 +169,7 @@ module whm
       end subroutine whm_drift_pl
 
       !> Get heliocentric accelration of massive bodies
-      module subroutine whm_kick_getacch_pl(self, nbody_system, param, t, lbeg)
+      module subroutine whm_kick_getacch_pl(self, nbody_system, param, t)
          implicit none
          class(whm_pl),                intent(inout) :: self   
             !! WHM massive body particle data structure
@@ -179,12 +179,10 @@ module whm
             !! Current run configuration parameters 
          real(DP),                     intent(in)    :: t      
             !! Current simulation time
-         logical,                      intent(in)    :: lbeg   
-            !! Logical flag that determines whether or not this is the beginning or end of the step
       end subroutine whm_kick_getacch_pl
 
       !> Get heliocentric accelration of the test particle
-      module subroutine whm_kick_getacch_tp(self, nbody_system, param, t, lbeg)
+      module subroutine whm_kick_getacch_tp(self, nbody_system, param, t)
          implicit none
          class(whm_tp),                intent(inout) :: self   
             !! WHM test particle data structure
@@ -194,8 +192,6 @@ module whm
             !! Current run configuration parameters
          real(DP),                     intent(in)    :: t      
             !! Current time
-         logical,                      intent(in)    :: lbeg   
-            !! Logical flag that determines whether or not this is the beginning or end of the step
       end subroutine whm_kick_getacch_tp
 
       module subroutine whm_kick_vh_pl(self, nbody_system, param, t, dt, lbeg)

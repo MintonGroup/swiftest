@@ -1,12 +1,16 @@
 # Including custom extra acceleration functions
 
-If you wish to include custom user-defined forces, create a file called `swiftest_user.f90` using the following template:
+If you wish to include custom user-defined forces, create a file called `swiftest_user.f90` using the following template.
+The accelerations are those of the bodies in `self` at time `t`. The bodies in `self` are already at `t`; the massive
+bodies' heliocentric positions at `t` are `nbody_system%pl%r_at(t)`, and the central body's rotation phase there (in
+degrees) is `nbody_system%cb%rotphase_at(t)`. Earlier versions also passed a logical argument `lbeg`; remove it from an
+older `swiftest_user.f90`.
 
 ```fortran
 submodule(swiftest) s_swiftest_user
    use swiftest
 contains
-   module subroutine swiftest_user_kick_getacch_body(self, nbody_system, param, t, lbeg)
+   module subroutine swiftest_user_kick_getacch_body(self, nbody_system, param, t)
       !! author: Your Name
       !!
       !! Description of the function
@@ -23,8 +27,6 @@ contains
          !! Current run configuration parameters user parameters
       real(DP),                     intent(in)    :: t      
          !! Current time
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag that determines whether or not this is the beginning or end of the step
 
       ! Internals: Add your own variables here
       integer(I4B) :: i

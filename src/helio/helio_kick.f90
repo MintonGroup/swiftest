@@ -11,7 +11,7 @@ submodule(helio) s_helio_kick
    use swiftest
 contains
 
-   module subroutine helio_kick_getacch_pl(self, nbody_system, param, t, lbeg)
+   module subroutine helio_kick_getacch_pl(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
       !! Compute heliocentric accelerations of massive bodies
@@ -28,21 +28,9 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: t      
          !! Current simulation time
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag that determines whether or not this is the beginning or end of the step
-
-      ! Which rotation phase of the central body the kick uses (see shgrav_acc)
-      nbody_system%lbeg = lbeg
 
       if (self%nbody == 0) then
-         if (param%lnon_spherical_cb) then
-            nbody_system%cb%aobl = 0.0_DP
-            if (lbeg) then
-               nbody_system%cb%aoblbeg = 0.0_DP
-            else
-               nbody_system%cb%aoblend = 0.0_DP
-            end if
-         end if
+         if (param%lnon_spherical_cb) nbody_system%cb%aobl = 0.0_DP
          return
       end if
 
@@ -50,12 +38,7 @@ contains
          call pl%accel_int(param)
          if (param%lnon_spherical_cb) then 
             ! Barycentric velocity kicks: no central body reflex term (see swiftest_non_spherical_cb_acc_pl)
-            call pl%accel_non_spherical_cb(nbody_system, lreflex=.false.)
-            if (lbeg) then
-               cb%aoblbeg = cb%aobl
-            else
-               cb%aoblend = cb%aobl
-            end if
+            call pl%accel_non_spherical_cb(nbody_system, t, lreflex=.false.)
          end if
          if (param%lgr) call pl%accel_gr(param)
          ! Non-gravitational forces are computed on their own and recorded, so that the kick can book the work they do 
@@ -72,7 +55,7 @@ contains
          if (param%lradiation) call pl%accel_radiation(nbody_system, param)
          if (param%lextra_force) then
             if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
-            call pl%accel_user(nbody_system, param, t, lbeg)
+            call pl%accel_user(nbody_system, param, t)
             if (param%lenergy) then
                if (nbody_system%ledger_id_user_force == 0) &
                   nbody_system%ledger_id_user_force = nbody_system%get_ledger_id("user_force")
@@ -86,7 +69,7 @@ contains
    end subroutine helio_kick_getacch_pl
 
 
-   module subroutine helio_kick_getacch_tp(self, nbody_system, param, t, lbeg)
+   module subroutine helio_kick_getacch_tp(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
       !! Compute heliocentric accelerations of test particles
@@ -103,24 +86,20 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: t      
          !! Current time
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag that determines whether or not this is the beginning or end of the step
+      ! Internals
+      real(DP), dimension(:,:), pointer :: rpl
    
       if (self%nbody == 0) return
 
       associate(tp => self, cb => nbody_system%cb, pl => nbody_system%pl, npl => nbody_system%pl%nbody)
-         nbody_system%lbeg = lbeg
          if (npl > 0) then
-            if (nbody_system%lbeg) then
-               call tp%accel_int(param, pl%Gmass(1:npl), pl%rbeg(:,1:npl), npl)
-            else
-               call tp%accel_int(param, pl%Gmass(1:npl), pl%rend(:,1:npl), npl)
-            end if
+            rpl => pl%r_at(t)
+            call tp%accel_int(param, pl%Gmass(1:npl), rpl(:, 1:npl), npl)
          end if
-         if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system, lreflex=.false.)
+         if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system, t, lreflex=.false.)
          if (param%lgr) call tp%accel_gr(param)
-         if (param%lextra_force) call tp%accel_user(nbody_system, param, t, lbeg)
-         if (param%lext_pert) call swiftest_ext_pert_accel_tp(nbody_system, param, t, lbeg, lbary=.true.)
+         if (param%lextra_force) call tp%accel_user(nbody_system, param, t)
+         if (param%lext_pert) call swiftest_ext_pert_accel_tp(nbody_system, param, t, lbary=.true.)
       end associate
 
       return
@@ -160,11 +139,11 @@ contains
             pl%ah(2, i) = 0.0_DP
             pl%ah(3, i) = 0.0_DP
          end do
-         call pl%accel(nbody_system, param, t, lbeg)
+         call pl%accel(nbody_system, param, t)
          if (lbeg) then
-            call pl%set_beg_end(rbeg = pl%rh)
+            call pl%set_beg_end(rbeg = pl%rh, tbeg = t)
          else
-            call pl%set_beg_end(rend = pl%rh)
+            call pl%set_beg_end(rend = pl%rh, tend = t)
          end if
 #ifdef DOCONLOC
          do concurrent(i = 1:npl) shared(pl, dt)
@@ -221,7 +200,7 @@ contains
             tp%ah(2, i) = 0.0_DP
             tp%ah(3, i) = 0.0_DP
          end do
-         call tp%accel(nbody_system, param, t, lbeg)
+         call tp%accel(nbody_system, param, t)
 #ifdef DOCONLOC
          do concurrent(i = 1:ntp) shared(tp, dt)
 #else

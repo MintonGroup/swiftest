@@ -230,7 +230,7 @@ contains
    end subroutine ext_pert_figure_acc
 
 
-   module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb, phase)
+   module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb)
       !! author: David A. Minton
       !!
       !! Adds the perturbers' tidal acceleration to n bodies, with the perturbers placed relative to the central body by
@@ -272,9 +272,7 @@ contains
       logical,                  intent(in)    :: lbary
          !! Subtract the mass-weighted mean of the massive bodies' tidal accelerations
       class(swiftest_cb),       intent(in),   optional :: cb
-         !! Central body, given when its gravity is not spherical
-      real(DP),                 intent(in),   optional :: phase
-         !! Rotation phase of the central body (radians), for a spherical harmonic field
+         !! Central body, given when its gravity is not spherical. Its field is turned to its rotation phase at t.
       ! Internals
       integer(I4B) :: i, k
       real(DP)     :: GMtot
@@ -287,11 +285,7 @@ contains
 
       reflex(:) = 0.0_DP
       if (present(cb)) then
-         if (present(phase)) then
-            call ext_pert_figure_acc(cb, phase, rp, afig)
-         else
-            call ext_pert_figure_acc(cb, cb%rotphase * DEG2RAD, rp, afig)
-         end if
+         call ext_pert_figure_acc(cb, cb%rotphase_at(t) * DEG2RAD, rp, afig)
          do k = 1, self%npert
             reflex(:) = reflex(:) + (self%Gmass(k) / GMcb) * afig(:, k)
          end do
@@ -430,7 +424,7 @@ contains
          if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
          if (param%lnon_spherical_cb) then
             call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, pl%lmask, &
-                                       pl%ah, lbary, cb=cb, phase=ext_pert_phase(cb, nbody_system%lbeg))
+                                       pl%ah, lbary, cb=cb)
          else
             call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, pl%lmask, &
                                        pl%ah, lbary)
@@ -446,7 +440,7 @@ contains
    end subroutine swiftest_ext_pert_accel_pl
 
 
-   module subroutine swiftest_ext_pert_accel_tp(nbody_system, param, t, lbeg, lbary)
+   module subroutine swiftest_ext_pert_accel_tp(nbody_system, param, t, lbary)
       !! author: David A. Minton
       !!
       !! Adds the external perturbers' tidal acceleration to the test particles. The massive bodies, which set the offset of
@@ -459,8 +453,6 @@ contains
          !! Current run configuration parameters
       real(DP),                     intent(in)    :: t
          !! Time of the kick
-      logical,                      intent(in)    :: lbeg
-         !! The kick is at the start of the step
       logical,                      intent(in)    :: lbary
          !! The integrator kicks barycentric velocities
       ! Internals
@@ -473,10 +465,8 @@ contains
          if (ntp == 0) return
          if (npl == 0) then
             call tp_acc(0, gnone, rnone)
-         else if (lbeg) then
-            call tp_acc(npl, pl%Gmass, pl%rbeg)
          else
-            call tp_acc(npl, pl%Gmass, pl%rend)
+            call tp_acc(npl, pl%Gmass, pl%r_at(t))
          end if
       end associate
 
@@ -496,7 +486,7 @@ contains
          associate(tp => nbody_system%tp, cb => nbody_system%cb)
             if (param%lnon_spherical_cb) then
                call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, nmassive, Gmpl, rpl, tp%nbody, tp%rh, &
-                                          tp%lmask, tp%ah, lbary, cb=cb, phase=ext_pert_phase(cb, lbeg))
+                                          tp%lmask, tp%ah, lbary, cb=cb)
             else
                call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, nmassive, Gmpl, rpl, tp%nbody, tp%rh, &
                                           tp%lmask, tp%ah, lbary)
@@ -505,31 +495,6 @@ contains
       end subroutine tp_acc
 
    end subroutine swiftest_ext_pert_accel_tp
-
-
-   pure function ext_pert_phase(cb, lbeg) result(phase)
-      !! author: David A. Minton
-      !!
-      !! Rotation phase of the central body (radians) at the start (lbeg) or the end of the step, as the kicks use it (see
-      !! shgrav_acc)
-      implicit none
-      ! Arguments
-      class(swiftest_cb), intent(in) :: cb
-         !! Central body
-      logical,            intent(in) :: lbeg
-         !! At the start of the step
-      ! Result
-      real(DP)                       :: phase
-         !! Rotation phase (radians)
-
-      if (lbeg) then
-         phase = cb%rotphase * DEG2RAD
-      else
-         phase = cb%rotphase_end * DEG2RAD
-      end if
-
-      return
-   end function ext_pert_phase
 
 
    subroutine ext_pert_chdir(dir, unit)
