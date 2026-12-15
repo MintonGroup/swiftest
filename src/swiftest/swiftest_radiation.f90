@@ -151,10 +151,13 @@ contains
    end subroutine swiftest_yarkovsky_getacch_pl_one
 
    pure function sphere_response(scaled_radius, lambda) result(response)
+      !! author: Kaustub P. Anand and David A. Minton
+      !!
       !! Linear l=1 thermal response of a conducting sphere (Vokrouhlický 1998, 1999).
       !! scaled_radius = radius / skin depth. The log derivative is z j1'(z) / j1(z).
       implicit none
       real(DP), intent(in) :: scaled_radius, lambda
+         !! Radius in units of the thermal skin depth, and thermal parameter
       complex(DP) :: response, z, z2, derivative, cot_z, w
       complex(DP), parameter :: eye = (0.0_DP, 1.0_DP)
 
@@ -176,14 +179,19 @@ contains
    end function sphere_response
 
    subroutine yarkovsky_vokrouhlicky(mu, mass, radius, r, v, rot, emissivity, gamma, albedo, rho_cp, lum, inv_c2, sigma, acc)
+      !! author: Kaustub P. Anand and David A. Minton
+      !!
       !! Linear finite-sphere diurnal and seasonal recoil, following the conventions of
       !! Brož's swift_rmvs3_fp_ye_yorp. See Vokrouhlický (1998, A&A 335, 1093)
       !! and Vokrouhlický & Farinella (1999, AJ 118, 3049).
       !! All inputs in simulation units, spin in radians/TU.
       implicit none
       real(DP), intent(in) :: mu, mass, radius, r(NDIM), v(NDIM), rot(NDIM)
+         !! G*(central mass + body mass), mass, radius, heliocentric position and velocity, and spin vector (rad/TU)
       real(DP), intent(in) :: emissivity, gamma, albedo, rho_cp, lum, inv_c2, sigma
+         !! Emissivity, thermal inertia, albedo, volumetric heat capacity, solar luminosity, $1/c^2$, and Stefan-Boltzmann constant
       real(DP), intent(out) :: acc(NDIM)
+         !! Yarkovsky acceleration
       integer, parameter :: harmonics = 7
       integer :: k
       real(DP) :: distance, omega, flux, scale, lambda, size_factor, projection
@@ -253,6 +261,8 @@ contains
    module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, &
                                                        gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, &
                                                        yark_radius_threshold_sys, model, rho_cp)
+      !! author: Kaustub P. Anand and David A. Minton
+      !!
       !! Apply the selected recoil law to active massive bodies below the radius cutoff.
       implicit none
       ! Arguments
@@ -261,7 +271,9 @@ contains
       logical, dimension(:), intent(in)               :: lmask
          !! logical mask for active bodies in the system
       real(DP), intent(in)                            :: L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys
+         !! Solar luminosity, $1/c^2$, Stefan-Boltzmann constant, and largest radius to apply the force to (system units)
       character(*), intent(in)                       :: model
+         !! Yarkovsky model: "VOKROUHLICKY" or "VERAS"
       real(DP), intent(in)                            :: rho_cp
          !! constants and parameters needed for Yarkovsky calculations
       real(DP), dimension(:), intent(in)              :: emissivity, gamma, albedo, rot_k

@@ -115,7 +115,7 @@ contains
 
 
    module subroutine fraggle_generate_disrupt(self, nbody_system, param, t, lfailure)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Generates a nbody_system of fragments in barycentric coordinates that conserves energy and momentum.
       use, intrinsic :: ieee_exceptions
@@ -367,7 +367,7 @@ contains
 
 
    module subroutine fraggle_generate_pos_vec(collider, nbody_system, param, lfailure)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Initializes the position vectors of the fragments around the center of mass based on the collision style.
       !! - Hit and run with disruption: the fragments are generated in a random cloud around the smallest of the two colliders 
@@ -572,10 +572,12 @@ contains
    contains
 
       pure subroutine fraggle_generate_perpendicular_basis(n, e1, e2)
+         !! author: David A. Minton
+         !!
          !! Returns two unit vectors that are perpendicular to the unit vector n and to each other
          implicit none
-         real(DP), dimension(NDIM), intent(in)  :: n
-         real(DP), dimension(NDIM), intent(out) :: e1, e2
+         real(DP), dimension(NDIM), intent(in)  :: n !! Unit vector
+         real(DP), dimension(NDIM), intent(out) :: e1, e2 !! Unit vectors perpendicular to n and to each other
          real(DP), dimension(NDIM) :: a
 
          if (abs(n(1)) < 0.9_DP) then
@@ -592,7 +594,7 @@ contains
 
 
    module subroutine fraggle_generate_rot_vec(collider, nbody_system, param)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Computes an initial "guess" for the rotation states of fragments based on angular momentum and energy constraints.
       !! These will be adjusted later when the final fragment velocities are computed in fraggle_generate_vel_vec
@@ -666,7 +668,7 @@ contains
 
 
    module subroutine fraggle_generate_vel_vec(collider, nbody_system, param, lfailure)
-      !! Author:  David A. Minton
+      !! author:  David A. Minton
       !!
       !! Generates an initial velocity distribution. For disruptions, the velocity magnitude is set to be
       !! 2x the escape velocity of the colliding pair. For hit and runs the velocity magnitude is set to be

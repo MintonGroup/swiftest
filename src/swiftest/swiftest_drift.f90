@@ -182,11 +182,12 @@ contains
       !! solver, swiftest_drift_one. The update uses the f - 1, g, fdot, gdot - 1 increments, as WHFast does.
       implicit none
       ! Arguments
-      integer(I4B),               intent(in)    :: n
-      real(DP),     dimension(:), contiguous, intent(in)    :: mu
+      integer(I4B),               intent(in)    :: n !! Number of bodies
+      real(DP),     dimension(:), contiguous, intent(in)    :: mu !! G*(central mass + body mass) of each orbit
       real(DP),     dimension(:), contiguous, intent(inout) :: rx, ry, rz, vx, vy, vz
-      real(DP),     dimension(:), contiguous, intent(in)    :: dt
-      integer(I4B), dimension(:), contiguous, intent(out)   :: iflag
+         !! Position and velocity components (updated in place)
+      real(DP),     dimension(:), contiguous, intent(in)    :: dt !! Time to drift each body
+      integer(I4B), dimension(:), contiguous, intent(out)   :: iflag !! Error flag of each body: nonzero where the solve failed
       ! Internals
       integer(I4B), parameter :: NWIDE = 64, NMID = 8, NNARROW = 4 !! Lane counts of the groups, widest first
       integer(I4B), parameter :: NHALLEY = 2
@@ -256,10 +257,10 @@ contains
       !! kernel does not settle.
       implicit none
       ! Arguments
-      real(DP),     intent(in)    :: mu
-      real(DP),     intent(inout) :: rx, ry, rz, vx, vy, vz
-      real(DP),     intent(in)    :: dt
-      integer(I4B), intent(out)   :: iflag
+      real(DP),     intent(in)    :: mu !! G*(central mass + body mass)
+      real(DP),     intent(inout) :: rx, ry, rz, vx, vy, vz !! Position and velocity components (updated in place)
+      real(DP),     intent(in)    :: dt !! Time to drift (either sign)
+      integer(I4B), intent(out)   :: iflag !! Error flag: nonzero if the new state is not finite
       ! Internals
       integer(I4B), parameter :: NMAX_QUART = 64, NMAX_NEWT = 32, NMAX_BISECT = 200
       real(DP) :: x0, y0, z0, u0, w0, s0
@@ -419,8 +420,8 @@ contains
       !! Stumpff functions c0..c3 of z: Horner series to 1/13! after quartering z until |z| <= 0.1, then the
       !! double-angle formulas back up. As stumpff_cs3 in REBOUND's integrator_whfast.c (Rein & Tamayo 2015, sec. 3.5).
       implicit none
-      real(DP), intent(in)  :: z0
-      real(DP), intent(out) :: c0, c1, c2, c3
+      real(DP), intent(in)  :: z0 !! Argument $z$ of the Stumpff functions
+      real(DP), intent(out) :: c0, c1, c2, c3 !! Stumpff functions $c_0(z)$ to $c_3(z)$
       integer(I4B) :: n, k, np
       real(DP) :: z, c_odd, c_even
 
@@ -450,10 +451,12 @@ contains
 
 
    pure subroutine stiefel_gs3(beta, x, g0, g1, g2, g3)
+      !! author: David A. Minton
+      !!
       !! Stiefel functions G_n(beta, X) = X**n c_n(beta X**2), n = 0..3
       implicit none
-      real(DP), intent(in)  :: beta, x
-      real(DP), intent(out) :: g0, g1, g2, g3
+      real(DP), intent(in)  :: beta, x !! $\beta$ and universal anomaly $X$
+      real(DP), intent(out) :: g0, g1, g2, g3 !! Stiefel functions $G_0$ to $G_3$
       real(DP) :: x2
       x2 = x * x
       call stumpff_cs3(beta * x2, g0, g1, g2, g3)
@@ -464,7 +467,8 @@ contains
 
 
    module subroutine swiftest_drift_cb_rotphase_update(self, param, dt)
-      !! Author : Kaustub Anand
+      !! author: Kaustub Anand
+      !!
       !! Compute the rotation phase of the central body at the end of a step of length dt, before the step is taken
       !! Units: degrees
       !!

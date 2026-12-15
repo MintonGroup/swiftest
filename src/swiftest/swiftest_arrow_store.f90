@@ -41,9 +41,14 @@ module swiftest_arrow_store
 contains
 
    pure function to_upper_local(str) result(out)
+      !! author: David A. Minton
+      !!
+      !! Returns a copy of a string with its ASCII lowercase letters converted to uppercase.
       implicit none
       character(len=*), intent(in) :: str
+         !! String to convert
       character(len=len(str)) :: out
+         !! Uppercase copy of `str`
       integer(I4B) :: i, ic
 
       out = str
@@ -57,10 +62,14 @@ contains
 
 
    pure function swiftest_arrow_is_arrow_type(type_str) result(lis_arrow)
+      !! author: David A. Minton
+      !!
       !! Returns .true. when IN_TYPE or OUT_TYPE selects Swiftest Arrow IPC storage.
       implicit none
       character(len=*), intent(in) :: type_str
+         !! Value of IN_TYPE or OUT_TYPE (case-insensitive)
       logical :: lis_arrow
+         !! .true. if `type_str` is ARROW, ARROW_DOUBLE, or ARROW_FLOAT
       character(len=STRMAX) :: up
 
       up = trim(adjustl(to_upper_local(type_str)))
@@ -69,10 +78,16 @@ contains
 
 
    pure subroutine arrow_float_types(out_type_str, s_type, v3_type, v_list_type)
+      !! author: David A. Minton
+      !!
+      !! Selects the Arrow column types for floating-point data: 32-bit for ARROW_FLOAT output, 64-bit otherwise.
       implicit none
       character(len=*), intent(in) :: out_type_str
+         !! Value of OUT_TYPE (case-insensitive)
       integer(I4B), intent(out) :: s_type, v3_type
+         !! Arrow type codes for scalar columns and for fixed-size 3-vector list columns
       integer(I4B), intent(out), optional :: v_list_type
+         !! Arrow type code for fixed-size list columns of other lengths
       character(len=STRMAX) :: up
 
       up = trim(adjustl(to_upper_local(out_type_str)))
@@ -89,9 +104,14 @@ contains
 
 
    pure function join_path(dir, fname) result(fullpath)
+      !! author: David A. Minton
+      !!
+      !! Joins a directory and a file name with a `/` separator unless the directory is empty or already ends in one.
       implicit none
       character(len=*), intent(in) :: dir, fname
+         !! Directory path and file name to join
       character(len=:), allocatable :: fullpath
+         !! Joined path
       character(len=:), allocatable :: dtrim
       integer(I4B) :: n
 
@@ -108,10 +128,17 @@ contains
 
 
    pure function time_tol(t_ref, dt_opt) result(tol)
+      !! author: David A. Minton
+      !!
+      !! Returns the tolerance used to match output times: `TIME_REL_TOL` relative to `t_ref` (at least 1), raised to
+      !! $10^{-7}$ of the step size when one is given.
       implicit none
       real(DP), intent(in) :: t_ref
+         !! Reference time
       real(DP), intent(in), optional :: dt_opt
+         !! Step size; ignored when not positive
       real(DP) :: tol
+         !! Time-matching tolerance
 
       tol = TIME_REL_TOL * max(1.0_DP, abs(t_ref))
       if (present(dt_opt)) then
@@ -121,9 +148,14 @@ contains
 
 
    pure function bool_json(lflag) result(s)
+      !! author: David A. Minton
+      !!
+      !! Returns the JSON literal for a logical value.
       implicit none
       logical, intent(in) :: lflag
+         !! Logical value to convert
       character(len=:), allocatable :: s
+         !! "true" or "false"
 
       if (lflag) then
          s = "true"
@@ -134,10 +166,16 @@ contains
 
 
    subroutine write_metadata_json(outdir, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Writes metadata.json to the dataset directory, recording the format version, units, and run options.
       implicit none
       character(len=*), intent(in) :: outdir
+         !! Arrow dataset directory
       class(swiftest_nbody_system), intent(in) :: nbody_system
+         !! Swiftest nbody system object
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       character(len=:), allocatable :: fpath
       character(len=STRMAX) :: errmsg
       integer(I4B) :: iu
@@ -189,9 +227,14 @@ contains
 
 
    subroutine init_empty_stream(filepath, schema, call_id)
+      !! author: David A. Minton
+      !!
+      !! Creates (or replaces) an Arrow IPC stream file that holds only a schema and no rows.
       implicit none
       character(len=*), intent(in) :: filepath, call_id
+         !! Path of the stream file, and identifier of the caller for error messages
       type(arrow_schema), intent(in) :: schema
+         !! Schema of the stream
       type(arrow_writer) :: writer
 
       call writer%open(filepath, schema, lappend=.false., call_identifier=call_id)
@@ -204,10 +247,17 @@ contains
    ! =========================================================================
 
    subroutine build_frames_schema(schema, param, lringmoons, lenergy_cols)
+      !! author: David A. Minton
+      !!
+      !! Schema of frames.arrows: one row per output frame with the body counts, offsets into the body streams, and the
+      !! central body's state. Optional columns depend on the run options.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       logical, intent(in) :: lringmoons
+         !! Whether to include the ring seed count and offset columns
       logical, intent(in) :: lenergy_cols
          !! Whether to include the conservation columns of format version 2 (see swiftest_storage%larrow_frames_energy)
       integer(I4B) :: s_type, v3_type, ncols, c
@@ -273,11 +323,15 @@ contains
 
 
    subroutine build_conservation_schema(schema, param)
+      !! author: David A. Minton
+      !!
       !! Schema of conservation.arrows: one row per output frame with the nbody_system's energy, angular momentum, and mass
       !! totals, and the accumulated changes from collisions and escapes
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -301,12 +355,16 @@ contains
 
 
    subroutine build_ledger_schema(schema, param)
+      !! author: David A. Minton
+      !!
       !! Schema of ledger.arrows: one row per output frame and ledger entry, with the energy, angular momentum, and mass 
       !! the entry's process has changed since the start of the run. The layout does not depend on which processes a run 
       !! has, so restarts that add or drop one keep a single schema
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -322,13 +380,19 @@ contains
 
 
    subroutine read_conservation_row(reader, nbody_system, row, call_identifier)
+      !! author: David A. Minton
+      !!
       !! Reads the conservation values of one row of the open stream's current batch into an nbody_system. Columns the 
       !! stream does not have leave their values unchanged.
       implicit none
       type(arrow_reader),           intent(inout) :: reader
+         !! Reader of conservation.arrows with the batch holding `row` loaded
       class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object that receives the values
       integer(I8B),                 intent(in)    :: row
+         !! Row index within the current batch
       character(len=*),             intent(in)    :: call_identifier
+         !! Identifier of the caller for error messages
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
 
@@ -350,15 +414,27 @@ contains
       nbody_system%te = nbody_system%te - cb_spin_energy0(nbody_system)
    contains
       subroutine get_scalar(name, val)
+         !! author: David A. Minton
+         !!
+         !! Reads one scalar column's value at `row` into `val`, if the stream has the column.
+         implicit none
          character(len=*), intent(in) :: name
+            !! Column name
          real(DP), intent(inout) :: val
+            !! Value to set; left unchanged when the column is missing
          if (.not. reader%has_col(name)) return
          call reader%get_col(name, r_buf, call_identifier // " " // name)
          val = r_buf(row)
       end subroutine get_scalar
       subroutine get_vector(name, val)
+         !! author: David A. Minton
+         !!
+         !! Reads one 3-vector column's value at `row` into `val`, if the stream has the column.
+         implicit none
          character(len=*), intent(in) :: name
+            !! Column name
          real(DP), dimension(NDIM), intent(inout) :: val
+            !! Vector to set; left unchanged when the column is missing
          if (.not. reader%has_col(name)) return
          call reader%get_col(name, v_buf, call_identifier // " " // name)
          val(:) = v_buf(:, row)
@@ -367,15 +443,21 @@ contains
 
 
    subroutine read_conservation_at(dataset_dir, t, dt, lfrom_end, nbody_system, call_identifier)
+      !! author: David A. Minton
+      !!
       !! Reads the conservation values and ledger entries recorded at time t from conservation.arrows and ledger.arrows.
       !! Values with no record at t (for instance, when the run did not track energy then) are left unchanged.
       implicit none
       character(len=*),             intent(in)    :: dataset_dir
+         !! Arrow dataset directory
       real(DP),                     intent(in)    :: t, dt
+         !! Time to read and step size (sets the time-matching tolerance)
       logical,                      intent(in)    :: lfrom_end
          !! Search from the end of the stream (for times near the end of the run)
       class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object that receives the values
       character(len=*),             intent(in)    :: call_identifier
+         !! Identifier of the caller for error messages
       type(arrow_reader) :: reader
       character(len=:), allocatable :: fpath
       integer(I8B) :: nbatches, b, row
@@ -400,13 +482,19 @@ contains
 
 
    subroutine read_ledger_at(dataset_dir, t, dt, nbody_system, call_identifier)
+      !! author: David A. Minton
+      !!
       !! Reads the ledger rows recorded at time t from ledger.arrows into the matching entries of an nbody_system. Entries 
       !! with no row at t keep their values.
       implicit none
       character(len=*),             intent(in)    :: dataset_dir
+         !! Arrow dataset directory
       real(DP),                     intent(in)    :: t, dt
+         !! Time to read and step size (sets the time-matching tolerance)
       class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object whose ledger entries receive the values
       character(len=*),             intent(in)    :: call_identifier
+         !! Identifier of the caller for error messages
       type(arrow_reader) :: reader
       character(len=:), allocatable :: fpath
       integer(I8B) :: nbatches, nrows, b, r
@@ -459,11 +547,15 @@ contains
 
 
    subroutine truncate_by_time(fpath, tcut, tol, call_identifier)
+      !! author: David A. Minton
+      !!
       !! Removes the rows of a stream with a time column from the first one at or after tcut - tol to the end. The rows 
       !! must be in time order.
       implicit none
       character(len=*), intent(in) :: fpath, call_identifier
+         !! Path of the stream file (nothing is done if it does not exist), and identifier of the caller for error messages
       real(DP),         intent(in) :: tcut, tol
+         !! Cut time and time-matching tolerance
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, r, keep
       integer(I4B) :: ncols
@@ -494,10 +586,14 @@ contains
 
 
    pure function ledger_names_of(nbody_system) result(names)
+      !! author: David A. Minton
+      !!
       !! Names of the ledger entries of an nbody_system, in order (an empty array if it has none)
       implicit none
       class(swiftest_nbody_system), intent(in) :: nbody_system
+         !! Swiftest nbody system object
       character(len=NAMELEN), dimension(:), allocatable :: names
+         !! Ledger entry names
       integer(I4B) :: k
 
       if (allocated(nbody_system%ledger)) then
@@ -514,9 +610,15 @@ contains
 
 
    subroutine build_tp_frames_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of the per-image tp_frames shards of Coarray runs: frame id, time, test particle count, and offset into
+      !! the image's tp_states shard.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -529,9 +631,15 @@ contains
 
 
    subroutine build_pl_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of pl_states.arrows: one row per massive body per output frame. Columns for positions/velocities,
+      !! orbital elements, radius, GR pseudovelocity, and rotation depend on the run options.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, ncols, c
       logical :: lxv, lel
 
@@ -586,9 +694,15 @@ contains
 
 
    subroutine build_tp_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of tp_states.arrows: one row per test particle per output frame. Columns for positions/velocities,
+      !! orbital elements, and GR pseudovelocity depend on the run options.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, ncols, c
       logical :: lxv, lel
 
@@ -631,9 +745,15 @@ contains
 
 
    subroutine build_bodies_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of bodies.arrows: one row per body in the genealogy registry, with its identity, origin, and discard
+      !! records, plus Yarkovsky and tidal properties when those are enabled.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -673,9 +793,15 @@ contains
 
 
    subroutine build_collisions_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of collisions.arrows: one row per collision with its regime, energy loss, and offsets into
+      !! collision_bodies.arrows, plus before/after energy and angular momentum when energy is tracked.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -712,9 +838,14 @@ contains
 
 
    subroutine build_coll_bodies_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of collision_bodies.arrows: one row per body in a collision's before or after stage.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -740,9 +871,15 @@ contains
 
 
    subroutine build_closest_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of closest_encounters.arrows: one row per encounter pair at closest approach, with the state of
+      !! both bodies.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -777,9 +914,15 @@ contains
 
 
    subroutine build_enc_frames_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of encounter_frames.arrows: one row per encounter snapshot with its time, loop counter, body
+      !! counts, and offsets into the encounter state streams.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -796,9 +939,14 @@ contains
 
 
    subroutine build_enc_pl_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of encounter_pl_states.arrows: one row per massive body per encounter snapshot.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -823,9 +971,14 @@ contains
 
 
    subroutine build_enc_tp_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of encounter_tp_states.arrows: one row per test particle per encounter snapshot.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -837,10 +990,17 @@ contains
 
 
    subroutine build_ring_schema(schema, nbins, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of ring_states.arrows: one row per output frame with the Ringmoons ring's radial profiles as fixed-size
+      !! list columns, plus Schach Yarkovsky columns when that model is enabled.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       integer(I4B), intent(in) :: nbins
+         !! Number of ring radial bins (length of the list columns)
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type, vlist_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type, vlist_type)
@@ -875,9 +1035,14 @@ contains
 
 
    subroutine build_seed_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of seed_states.arrows: one row per Ringmoons satellite seed per output frame.
       implicit none
       type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I4B) :: s_type, v3_type
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -893,9 +1058,15 @@ contains
 
 
    subroutine write_c_lm_arrow(filepath, c_lm)
+      !! author: David A. Minton
+      !!
+      !! Writes the central body's spherical harmonic coefficients to an Arrow stream with one row per (sign, l, m)
+      !! entry. Nothing is written when `c_lm` is empty.
       implicit none
       character(len=*), intent(in) :: filepath
+         !! Path of the output stream file
       real(DP), dimension(:,:,:), intent(in) :: c_lm
+         !! Spherical harmonic coefficients, indexed (m + 1, l + 1, sign index)
       type(arrow_schema) :: schema
       type(arrow_writer) :: writer
       integer(I4B) :: m_max, l_max, nsign, im, il, isgn, idx
@@ -941,10 +1112,17 @@ contains
 
 
    subroutine read_c_lm_arrow(filepath, cb, param)
+      !! author: David A. Minton
+      !!
+      !! Reads the central body's spherical harmonic coefficients from an Arrow stream written by `write_c_lm_arrow`.
+      !! Deallocates `cb%c_lm` if the file does not exist, and stops if `c_lm` is combined with nonzero J2 or J4.
       implicit none
       character(len=*), intent(in) :: filepath
+         !! Path of the c_lm stream file
       class(swiftest_cb), intent(inout) :: cb
+         !! Swiftest central body object that receives `c_lm`
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       type(arrow_reader) :: reader
       logical :: lexists
       integer(I8B) :: nbatches, nrows, b, r
@@ -1014,10 +1192,16 @@ contains
 
 
    subroutine write_bodies_table(filepath, reg, param)
+      !! author: David A. Minton
+      !!
+      !! Writes the body genealogy registry to a bodies table, one row per body sorted by id, replacing the file.
       implicit none
       character(len=*), intent(in) :: filepath
+         !! Path of the output stream file
       type(swiftest_body_registry), intent(in) :: reg
+         !! Body genealogy registry to write
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       type(arrow_schema) :: schema
       type(arrow_writer) :: writer
       integer(I4B) :: n, i, j, c
@@ -1107,11 +1291,19 @@ contains
 
 
    subroutine read_bodies_into_registry(filepath, reg, param, t_cut_opt)
+      !! author: David A. Minton
+      !!
+      !! Reads a bodies table into the body genealogy registry, filling defaults for columns the file lacks. With a cut
+      !! time, bodies that originate after it are skipped and discards after it are reset to active.
       implicit none
       character(len=*), intent(in) :: filepath
+         !! Path of the bodies stream file (nothing is done if it does not exist)
       type(swiftest_body_registry), intent(inout) :: reg
+         !! Body genealogy registry that receives the entries
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       real(DP), intent(in), optional :: t_cut_opt
+         !! Cut time for restarts
       type(arrow_reader) :: reader
       logical :: lexists, lhas_parent, lhas_ocid, lhas_otype, lhas_otime, lhas_orh, lhas_ovh
       logical :: lhas_dcid, lhas_dbid, lhas_dtime, lhas_drh, lhas_dvh, lhas_stat, lhas_yark, lhas_tides, lhas_tlag
@@ -1229,10 +1421,16 @@ contains
 
 
    subroutine read_max_collision_id(outdir, t_cut, dt, max_cid)
+      !! author: David A. Minton
+      !!
+      !! Returns the largest collision id in collisions.arrows among collisions at or before a cut time (0 if none).
       implicit none
       character(len=*), intent(in) :: outdir
+         !! Arrow dataset directory
       real(DP), intent(in) :: t_cut, dt
+         !! Cut time and step size (sets the time-matching tolerance)
       integer(I4B), intent(out) :: max_cid
+         !! Largest collision id found
       character(len=:), allocatable :: fpath
       type(arrow_reader) :: reader
       logical :: lexists
@@ -1267,12 +1465,16 @@ contains
 
 
    subroutine read_max_collision_body_id(outdir, max_id)
+      !! author: David A. Minton
+      !!
       !! Largest body id named in `collision_bodies.arrows` (0 if there is none). Output migrated from NetCDF registers
       !! only the bodies that appear in an output frame, so a fragment made and lost between two frames is named only
       !! here; a restart must not hand its id to a new body.
       implicit none
       character(len=*), intent(in)  :: outdir
+         !! Arrow dataset directory
       integer(I4B),     intent(out) :: max_id
+         !! Largest body id found
       character(len=:), allocatable :: fpath
       type(arrow_reader) :: reader
       logical :: lexists
@@ -1303,12 +1505,17 @@ contains
    ! =========================================================================
 
    subroutine swiftest_arrow_initialize_output(nbody_system, system_history, param)
+      !! author: David A. Minton
+      !!
       !! Initializes the normalized Arrow IPC dataset directory `<param%outfile>/`
       !! and enforces OUT_STAT semantics (NEW, REPLACE, UNKNOWN, APPEND).
       implicit none
       class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
       class(swiftest_storage),      intent(inout) :: system_history
+         !! Stored snapshot history of the nbody system
       class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
       type(arrow_schema) :: schema
       character(len=:), allocatable :: outdir, frames_path
       logical :: ldir_exists, lringmoons
@@ -1431,10 +1638,14 @@ contains
 
 
    subroutine swiftest_arrow_initialize_ring_output(ring, param)
+      !! author: David A. Minton
+      !!
       !! Initializes `ring_states.arrows` once `ring%nbins` is known on new Ringmoons runs.
       implicit none
       class(ringmoons_ring),      intent(in) :: ring
+         !! Ringmoons ring object
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       type(arrow_schema) :: schema
       character(len=:), allocatable :: rpath
 
@@ -1450,12 +1661,17 @@ contains
 
 
    subroutine swiftest_arrow_prepare_restart(nbody_system, system_history, param)
+      !! author: David A. Minton
+      !!
       !! Truncates trailing frames >= tstart and trailing events > tstart before the initial
       !! restart dump so that restarting (end-of-run or mid-run) never duplicates tstart frames.
       implicit none
       class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
       class(swiftest_storage),      intent(inout) :: system_history
+         !! Stored snapshot history of the nbody system
       class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
       character(len=:), allocatable :: outdir, fpath
       type(arrow_reader) :: reader
       logical :: lexists, lhas_seed
@@ -1709,14 +1925,19 @@ contains
    ! =========================================================================
 
    subroutine swiftest_arrow_dump_storage(system_history, param, nbody_system_live)
+      !! author: David A. Minton
+      !!
       !! Flushes all buffered snapshots in `system_history` as contiguous Arrow RecordBatches
       !! into `<param%outfile>/frames.arrows`, `pl_states.arrows`, `tp_states.arrows`,
       !! `ring_states.arrows`, `seed_states.arrows`, `conservation.arrows`, and `ledger.arrows`, and atomically refreshes 
       !! `bodies.arrows`.
       implicit none
       class(swiftest_storage),      intent(inout)           :: system_history
+         !! Stored snapshot history of the nbody system
       class(swiftest_parameters),   intent(inout)           :: param
+         !! Current run configuration parameters
       class(swiftest_nbody_system), intent(inout), optional :: nbody_system_live
+         !! Live Swiftest nbody system object
 
       type(arrow_schema) :: schema
       type(arrow_writer) :: writer
@@ -2408,9 +2629,14 @@ contains
 
 
    subroutine count_stage_bodies(sys_obj, ncount)
+      !! author: David A. Minton
+      !!
+      !! Counts the bodies (central body, massive bodies, and test particles) in a collision stage's nbody system.
       implicit none
       class(base_nbody_system), intent(in) :: sys_obj
+         !! Before- or after-collision nbody system
       integer(I4B), intent(out) :: ncount
+         !! Number of bodies
 
       ncount = 0
       select type(s => sys_obj)
@@ -2424,16 +2650,29 @@ contains
 
    subroutine pack_stage_bodies(sys_obj, cid, stage_code, param, pos, &
                                 b_cid, b_stage, b_id, b_name, b_ptype, b_Gmass, b_rad, b_rh, b_vh, b_Ip, b_rot)
+      !! author: David A. Minton
+      !!
+      !! Appends the bodies of a collision stage's nbody system to the collision_bodies column buffers: the central body,
+      !! then massive bodies by decreasing mass, then test particles by id.
       implicit none
       class(base_nbody_system), intent(in) :: sys_obj
+         !! Before- or after-collision nbody system
       integer(I4B), intent(in) :: cid, stage_code
+         !! Collision id, and stage code (0 for before, 1 for after)
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       integer(I8B), intent(inout) :: pos
+         !! Last filled row of the buffers; advanced by the number of bodies appended
       integer(I4B), dimension(:), intent(inout) :: b_cid, b_stage, b_id
+         !! Collision id, stage code, and body id columns
       character(len=NAMELEN), dimension(:), intent(inout) :: b_name, b_ptype
+         !! Body name and particle type columns
       real(DP), dimension(:), intent(inout) :: b_Gmass, b_rad
+         !! G * mass and radius columns
       real(DP), dimension(:,:), intent(inout) :: b_rh, b_vh
+         !! Heliocentric position and velocity columns $(3, N)$
       real(DP), dimension(:,:), allocatable, intent(inout) :: b_Ip, b_rot
+         !! Principal moments of inertia and rotation vector columns $(3, N)$; filled only when `param%lrotation`
       integer(I4B) :: i, j, n
       integer(I4B), dimension(:), allocatable :: ind
 
@@ -2522,11 +2761,15 @@ contains
 
 
    subroutine swiftest_arrow_dump_collisions(collision_history, param)
+      !! author: David A. Minton
+      !!
       !! Flushes buffered collision/discard events as jagged RecordBatches into
       !! `<param%outfile>/collisions.arrows` and `<param%outfile>/collision_bodies.arrows`.
       implicit none
       class(collision_storage),   intent(inout) :: collision_history
+         !! Buffered collision snapshots
       class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
       type(arrow_schema) :: schema
       type(arrow_writer) :: writer
       character(len=:), allocatable :: outdir
@@ -2707,11 +2950,15 @@ contains
 
 
    subroutine swiftest_arrow_dump_encounters(encounter_history, param)
+      !! author: David A. Minton
+      !!
       !! Routes buffered encounter snapshots into normalized `closest_encounters.arrows` (flat pairwise)
       !! and `encounter_frames.arrows` + `encounter_pl_states.arrows` + `encounter_tp_states.arrows` (ragged trajectory).
       implicit none
       class(encounter_storage),   intent(inout) :: encounter_history
+         !! Buffered encounter snapshots
       class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
       type(arrow_schema) :: schema
       type(arrow_writer) :: writer
       character(len=:), allocatable :: outdir
@@ -2998,13 +3245,23 @@ contains
    ! =========================================================================
 
    subroutine find_time_row(reader, target_t, dt, out_batch, out_row, out_time, lfrom_end, lfound)
+      !! author: David A. Minton
+      !!
+      !! Finds the first row of a time-ordered stream with time at or after `target_t` (within tolerance), or the last
+      !! row if there is none, and leaves its batch loaded in the reader.
       implicit none
       type(arrow_reader), intent(inout) :: reader
+         !! Open reader of a stream with a time column
       real(DP),           intent(in)    :: target_t, dt
+         !! Time to find and step size (sets the time-matching tolerance)
       integer(I8B),       intent(out)   :: out_batch, out_row
+         !! Batch index and row index within that batch of the row found
       real(DP),           intent(out)   :: out_time
+         !! Time of the row found
       logical,            intent(in)    :: lfrom_end
+         !! Search from the last batch backwards instead of from the first batch forwards
       logical,            intent(out)   :: lfound
+         !! .true. if a row was found (.false. only when the stream has no rows)
       integer(I8B) :: b, r, nrows, last_b, last_r
       real(DP) :: tol, last_t
       real(DP), dimension(:), allocatable :: t_col
@@ -3089,13 +3346,23 @@ contains
 
 
    subroutine read_pl_slice(filepath, row_offset, npl, pl, param, lpseudo_found)
+      !! author: David A. Minton
+      !!
+      !! Reads one frame's massive body rows from pl_states.arrows into a massive body object. Velocities come from
+      !! `gr_pseudo_vh` when GR is on and the column exists.
       implicit none
       character(len=*),           intent(in)    :: filepath
+         !! Path of the pl_states stream file
       integer(I8B),               intent(in)    :: row_offset
+         !! Number of rows before the frame's first row (0-based offset)
       integer(I4B),               intent(in)    :: npl
+         !! Number of massive bodies in the frame
       class(swiftest_pl),         intent(inout) :: pl
+         !! Swiftest massive body object that receives the values
       class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
       logical,                    intent(out)   :: lpseudo_found
+         !! .true. if the velocities read are GR pseudovelocities
 
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
@@ -3223,13 +3490,23 @@ contains
 
 
    subroutine read_tp_slice(filepath, row_offset, ntp, dest_start, tp, param, lpseudo_found)
+      !! author: David A. Minton
+      !!
+      !! Reads one frame's test particle rows from a tp_states stream (or a Coarray shard) into a test particle object,
+      !! starting at a given index. Velocities come from `gr_pseudo_vh` when GR is on and the column exists.
       implicit none
       character(len=*),           intent(in)    :: filepath
+         !! Path of the tp_states stream file or shard
       integer(I8B),               intent(in)    :: row_offset
+         !! Number of rows before the frame's first row (0-based offset)
       integer(I4B),               intent(in)    :: ntp, dest_start
+         !! Number of test particle rows to read, and index in `tp` of the first one
       class(swiftest_tp),         intent(inout) :: tp
+         !! Swiftest test particle object that receives the values
       class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
       logical,                    intent(out)   :: lpseudo_found
+         !! .true. if the velocities read are GR pseudovelocities
 
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
@@ -3324,9 +3601,15 @@ contains
 
 
    subroutine apply_registry_to_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Copies particle info (and Yarkovsky and tidal properties, when enabled) from the body registry to the central
+      !! body, massive bodies, and test particles, marking them active. Bodies not in the registry get default info.
       implicit none
       class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
       integer(I4B) :: i, idx
       character(len=NAMELEN) :: def_name
 
@@ -3398,13 +3681,19 @@ contains
 
 
    function swiftest_arrow_read_frame_system(self, dataset_dir, param) result(ierr)
+      !! author: David A. Minton
+      !!
       !! Reads a single simulation frame matching `self%t` from an Arrow IPC dataset directory
       !! (`init_cond.swiftest/` or `data.swiftest/`), restoring full state, genealogy, and GR pseudovelocities.
       implicit none
       class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
       character(len=*),             intent(in)    :: dataset_dir
+         !! Arrow dataset directory
       class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
       integer(I4B) :: ierr
+         !! Error code: 0 on success
 
       type(arrow_reader) :: reader, shard_reader
       character(len=:), allocatable :: fpath, pl_path, tp_path, b_path, spath
@@ -3704,6 +3993,8 @@ contains
 
 
    subroutine swiftest_arrow_get_t0_values_system(self, dataset_dir, param)
+      !! author: David A. Minton
+      !!
       !! Restores t = t0 energy/momentum/mass conservation baselines and t = tstart escape, collision, and ledger
       !! accumulators on RESTART = T. The conservation values come from `<dataset_dir>/conservation.arrows` and 
       !! `ledger.arrows`, or from `frames.arrows` for output of format version 2; the central body's initial values and
@@ -3711,8 +4002,11 @@ contains
       use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
       implicit none
       class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
       character(len=*),             intent(in)    :: dataset_dir
+         !! Arrow dataset directory
       class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
 
       type(arrow_reader) :: reader, ereader, pl_reader
       character(len=:), allocatable :: fpath, epath, pl_path
@@ -3883,14 +4177,22 @@ contains
 
 
    subroutine swiftest_arrow_read_ring_and_seed(ring, seed, t, dataset_dir, param, reg_opt)
+      !! author: David A. Minton
+      !!
       !! Reads Ringmoons `ring_states.arrows` and `seed_states.arrows` at time `t` from an Arrow dataset directory.
       implicit none
       class(ringmoons_ring),                 intent(inout) :: ring
+         !! Ringmoons ring object that receives the ring state
       class(ringmoons_seed),                 intent(inout) :: seed
+         !! Ringmoons seed object that receives the seed states
       real(DP),                              intent(in)    :: t
+         !! Time to read
       character(len=*),                      intent(in)    :: dataset_dir
+         !! Arrow dataset directory
       class(swiftest_parameters),            intent(in)    :: param
+         !! Current run configuration parameters
       type(swiftest_body_registry), optional, intent(in)   :: reg_opt
+         !! Body genealogy registry
 
       type(arrow_reader) :: reader
       character(len=:), allocatable :: rpath, fpath, spath
@@ -4052,11 +4354,15 @@ contains
 
 
    pure function cb_spin_energy0(nbody_system) result(ke0)
+      !! author: David A. Minton
+      !!
       !! The spin energy of the central body at the start, |cb%L0|**2 / (2 I0), which the output adds to KE_rot and TE but
       !! ke_rot and te leave out (see swiftest_nbody_system%ke_rot_cb0)
       implicit none
       class(swiftest_nbody_system), intent(in) :: nbody_system
+         !! Swiftest nbody system object
       real(DP) :: ke0
+         !! Initial spin energy of the central body
       real(DP) :: I0
 
       ke0 = 0.0_DP

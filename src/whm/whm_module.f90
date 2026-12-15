@@ -283,6 +283,7 @@ module whm
       end subroutine whm_util_setup_pl
 
       module subroutine whm_util_mark_state_changed_system(self, param, lpositions)
+         !! Marks the cached Jacobi positions and accelerations for recomputation after the state changes outside a step.
          implicit none
          class(whm_nbody_system), intent(inout) :: self
             !! WHM nbody system object

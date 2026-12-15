@@ -548,12 +548,16 @@ module bindings_module
       end subroutine bindings_drift_kepler
 
       function bindings_laplace_coefficient(alpha, s, j, n) result(ans) bind(c, name="bindings_laplace_coefficient")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for `compute_laplace_coefficient`: returns the Laplace coefficient $b_s^{(j)}(\alpha)$ or its
+         !! `n`th derivative with respect to $\alpha$.
          implicit none
-         real(c_double),value,  intent(in) :: alpha
-         real(c_double),value,  intent(in) :: s
-         integer(c_int), value,  intent(in) :: j
-         integer(c_int), value,  intent(in) :: n
-         real(c_double)                    :: ans
+         real(c_double),value,  intent(in) :: alpha !! Ratio of the inner to outer semimajor axis
+         real(c_double),value,  intent(in) :: s     !! Order $s$ of the Laplace coefficient
+         integer(c_int), value,  intent(in) :: j    !! Index $j$ of the Laplace coefficient
+         integer(c_int), value,  intent(in) :: n    !! Order of the derivative (0 gives the coefficient itself)
+         real(c_double)                    :: ans   !! Laplace coefficient or its `n`th derivative
 
          real(DP) :: falpha,fs,fans
          integer(I4B) :: fj,fn
@@ -576,20 +580,20 @@ module bindings_module
          !! Determines the collisional regime of a pair of impactors using collision_regime_SI. All dimensional quantities are
          !! in SI units. Array arguments are in Fortran (column-major) order: Ip, rb and vb are (3,2).
          implicit none
-         real(c_double), dimension(2),   intent(in)  :: mass
-         real(c_double), dimension(2),   intent(in)  :: radius
-         real(c_double), dimension(3, 2), intent(in)  :: Ip
-         real(c_double), dimension(3, 2), intent(in)  :: rb
-         real(c_double), dimension(3, 2), intent(in)  :: vb
-         real(c_double), dimension(3, 2), intent(in)  :: Lrot
-         real(c_double), value,          intent(in)  :: Mcb
-         real(c_double), value,          intent(in)  :: min_mfrag
-         real(c_double), value,          intent(in)  :: max_rot
-         integer(c_int),                 intent(out) :: regime
-         real(c_double), dimension(3),   intent(out) :: mass_dist
-         real(c_double),                 intent(out) :: Qloss
-         integer(c_int),                 intent(out) :: lbelow_min
-         real(c_double), dimension(3),   intent(out) :: hr_orbit
+         real(c_double), dimension(2),   intent(in)  :: mass !! Masses of the two impactors (kg)
+         real(c_double), dimension(2),   intent(in)  :: radius !! Radii of the two impactors (m)
+         real(c_double), dimension(3, 2), intent(in)  :: Ip !! Principal moments of inertia of the two impactors (units of $mR^2$)
+         real(c_double), dimension(3, 2), intent(in)  :: rb !! Barycentric positions of the two impactors (m)
+         real(c_double), dimension(3, 2), intent(in)  :: vb !! Barycentric velocities of the two impactors (m/s)
+         real(c_double), dimension(3, 2), intent(in)  :: Lrot !! Spin angular momenta of the two impactors (kg m^2 rad/s)
+         real(c_double), value,          intent(in)  :: Mcb !! Mass of the central body (kg)
+         real(c_double), value,          intent(in)  :: min_mfrag !! Minimum fragment mass (kg)
+         real(c_double), value,          intent(in)  :: max_rot !! Maximum rotation rate of a merged body (deg/s)
+         integer(c_int),                 intent(out) :: regime !! The collisional regime
+         real(c_double), dimension(3),   intent(out) :: mass_dist !! Largest remnant, second-largest remnant, and remainder (kg)
+         real(c_double),                 intent(out) :: Qloss !! Energy lost in the collision (J)
+         integer(c_int),                 intent(out) :: lbelow_min !! 1 if an impactor is below the minimum fragment mass, else 0
+         real(c_double), dimension(3),   intent(out) :: hr_orbit !! Predicted hit-and-run orbit (see `collision_regime_SI`)
          ! Internals
          integer(I4B) :: fregime
          real(DP), dimension(NMASS_DIST) :: fmass_dist
@@ -610,13 +614,15 @@ module bindings_module
       end subroutine bindings_collision_regime
 
       function bindings_arrow_io_selftest(c_dirpath, mode) result(rc) bind(c, name="bindings_arrow_io_selftest")
+         !! author: David A. Minton
+         !!
          !! Exercises Fortran arrow_io stream creation, zero-copy scalar/vector/UTF8 batch writing,
          !! incremental append, batch truncation, O(1) random-access batch seeking, Python->Fortran
          !! IPC readback, and float32 precision conversion.
          implicit none
-         character(kind=c_char), dimension(*), intent(in) :: c_dirpath
-         integer(c_int), value, intent(in) :: mode
-         integer(c_int) :: rc
+         character(kind=c_char), dimension(*), intent(in) :: c_dirpath !! Null-terminated path of the test directory
+         integer(c_int), value, intent(in) :: mode !! Test stage to run (1 to 4)
+         integer(c_int) :: rc !! Return code: 0 on success, otherwise a code identifying the failed check
 
          character(len=:), allocatable :: dirpath, ds_dir, frames_file, pl_file, tp_file, py_file, f32_file
          type(arrow_schema) :: sch_frames, sch_pl, sch_tp, sch_f32

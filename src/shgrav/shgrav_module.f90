@@ -18,6 +18,7 @@ module shgrav
 
    interface
       module function shgrav_body_frame(rot) result(E)
+         !! Returns the body-fixed frame of the central body from its spin vector.
          implicit none
          real(DP), dimension(NDIM), intent(in) :: rot
             !! Spin vector of the central body (any units)

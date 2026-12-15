@@ -154,14 +154,23 @@ contains
    end subroutine ringmoons_step_restructure_seed
 
    module subroutine ringmoons_step_ring(self,cb,dt,param,stepfail)
+      !! author: David A. Minton
+      !!
+      !! Evolves the ring surface density over one step by viscous spreading and satellite torques, keeping the mass that
+      !! leaves the ring in the ghost bins.
       use, intrinsic :: ieee_exceptions
       implicit none
       ! Arguments
       class(ringmoons_ring),      intent(inout) :: self
+         !! Ringmoons ring object
       class(ringmoons_cb),        intent(in)    :: cb
+         !! Ringmoons central body object
       real(DP),                   intent(in)    :: dt
+         !! Stepsize
       class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
       logical,                    intent(out)   :: stepfail
+         !! True if the step failed
       ! Internals
       real(DP),dimension(0:self%nbins+1) :: S,Snew,Sn1,Sn2,fac,artnu,L,dM1,dM2
       integer(I4B)                       :: i,N,j,loop
@@ -267,11 +276,17 @@ contains
       implicit none
       ! Arguments
       class(ringmoons_seed),      intent(inout) :: self
+         !! Ringmoons seed object
       class(ringmoons_cb),        intent(inout) :: cb
+         !! Ringmoons central body object
       class(ringmoons_ring),      intent(inout) :: ring
+         !! Ringmoons ring object
       real(DP),                   intent(in)    :: dt
+         !! Stepsize
       class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
       logical,                    intent(out)   :: stepfail
+         !! True if the step failed to converge
       ! Internals
       !Runge-Kutta-Fehlberg parameters
       integer(I4B),parameter                      :: rkfo = 6
@@ -616,6 +631,7 @@ contains
       real(DP),                   intent(in)       :: t      
          !! Simulation time
       real(DP),                   intent(in)       :: dt   
+         !! Stepsize
       ! Internals
       real(DP),     parameter             :: DTMIN_FAC = 1e-16_DP
       integer(I4B), parameter             :: SUBMAX = 2

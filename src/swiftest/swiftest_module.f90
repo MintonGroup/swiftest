@@ -778,6 +778,7 @@ module swiftest
 
       subroutine abstract_accel(self, nbody_system, param, t, lbeg)
          import swiftest_body, swiftest_nbody_system, swiftest_parameters, DP
+         implicit none
          class(swiftest_body),         intent(inout) :: self   
             !! Swiftest body data structure
          class(swiftest_nbody_system), intent(inout) :: nbody_system 
@@ -792,6 +793,7 @@ module swiftest
 
       subroutine abstract_discard_body(self, nbody_system, param) 
          import swiftest_body, swiftest_nbody_system, swiftest_parameters
+         implicit none
          class(swiftest_body),              intent(inout) :: self   
             !! Swiftest body object
          class(swiftest_nbody_system), intent(inout) :: nbody_system 
@@ -819,6 +821,7 @@ module swiftest
 
       subroutine abstract_set_mu(self, cb) 
          import swiftest_body, swiftest_cb
+         implicit none
          class(swiftest_body), intent(inout) :: self 
             !! Swiftest body object
          class(swiftest_cb),   intent(inout) :: cb   
@@ -1136,6 +1139,7 @@ module swiftest
          character(len=*), intent(in) :: file   
             !! Name of file to log
          character(len=*), intent(in) :: message
+            !! Message to write to the log file
       end subroutine swiftest_io_log_one_message
    
       module subroutine swiftest_io_log_start(param, file, header)
@@ -1310,7 +1314,9 @@ module swiftest
       module subroutine swiftest_io_read_in_system(self, param)
          implicit none
          class(swiftest_nbody_system),      intent(inout) :: self
+            !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param
+            !! Current run configuration parameters
       end subroutine swiftest_io_read_in_system
 
       module function swiftest_io_read_frame_body(self, iu, param) result(ierr)
@@ -1520,6 +1526,7 @@ module swiftest
          class(swiftest_parameters),   intent(in) :: param
             !! Current run configuration parameters
          logical :: lturns
+            !! True if the central body's spin axis can turn during a step
       end function swiftest_obl_spin_turns
 
       module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, dt)
@@ -1585,7 +1592,9 @@ module swiftest
          !$omp declare simd(swiftest_orbel_scget)
          implicit none
          real(DP), intent(in)  :: angle
+            !! Angle (radians)
          real(DP), intent(out) :: sx, cx
+            !! Sine and cosine of `angle`
       end subroutine swiftest_orbel_scget
 
       pure elemental module subroutine swiftest_orbel_xv2aeq(mu, rx, ry, rz, vx, vy, vz, a, e, q)
@@ -1981,7 +1990,9 @@ module swiftest
       module subroutine swiftest_util_copy_particle_info(self, source)
          implicit none
          class(swiftest_particle_info),  intent(inout) :: self
+            !! Particle information object to copy into
          class(swiftest_particle_info),  intent(in)    :: source
+            !! Particle information object to copy from
       end subroutine swiftest_util_copy_particle_info
 
       module subroutine swiftest_util_copy_particle_info_arr(source, dest, idx)
@@ -1997,6 +2008,7 @@ module swiftest
       module subroutine swiftest_util_dealloc_body(self)
          implicit none
          class(swiftest_body),  intent(inout) :: self
+            !! Swiftest body object
       end subroutine swiftest_util_dealloc_body
 
       module subroutine swiftest_util_dealloc_kin(self)
@@ -2014,6 +2026,7 @@ module swiftest
       module subroutine swiftest_util_dealloc_pl(self)
          implicit none
          class(swiftest_pl), intent(inout) :: self
+            !! Swiftest massive body object
       end subroutine swiftest_util_dealloc_pl
 
       module subroutine swiftest_util_dealloc_storage(self)
@@ -2025,11 +2038,13 @@ module swiftest
       module subroutine swiftest_util_dealloc_system(self)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
       end subroutine swiftest_util_dealloc_system
 
       module subroutine swiftest_util_dealloc_tp(self)
          implicit none
          class(swiftest_tp), intent(inout) :: self
+            !! Swiftest test particle object
       end subroutine swiftest_util_dealloc_tp
 
       module subroutine swiftest_util_fill_body(self, inserts, lfill_list)
@@ -2154,32 +2169,54 @@ module swiftest
                                                                 GMtiny, GMfull, pe_pairs)
          implicit none
          integer(I4B),                 intent(in)  :: npl
+            !! Number of massive bodies
          integer(I8B),                 intent(in)  :: nplpl
+            !! Number of massive body pairs in `k_plpl`
          integer(I4B), dimension(:,:), intent(in)  :: k_plpl
+            !! Index pairs of the massive bodies, shape (2, `nplpl`)
          logical,      dimension(:),   intent(in)  :: lmask
+            !! Mask of the bodies that contribute
          real(DP),                     intent(in)  :: GMcb
+            !! G*mass of the central body
          real(DP),     dimension(:),   intent(in)  :: Gmass
+            !! G*mass of each body
          real(DP),     dimension(:),   intent(in)  :: mass
+            !! Mass of each body
          real(DP),     dimension(:,:), intent(in)  :: rb
+            !! Position vectors of the bodies, shape (NDIM, `npl`); measured from the central body when `GMcb` is nonzero
          real(DP),                     intent(out) :: pe
+            !! Total potential energy
          real(DP),     optional,       intent(in)  :: GMtiny
+            !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
          real(DP),     optional,       intent(in)  :: GMfull
+            !! G*mass at or above which a body interacts with semi-interacting bodies (default `GMtiny`)
          real(DP),     optional,       intent(out) :: pe_pairs
+            !! The part of `pe` from pairs of bodies, without the central body term
       end subroutine swiftest_util_get_potential_energy_flat
    
       module subroutine swiftest_util_get_potential_energy_triangular(npl, lmask, GMcb, Gmass, mass, rb, pe, GMtiny, GMfull, &
                                                                       pe_pairs)
          implicit none
          integer(I4B),                 intent(in)  :: npl
+            !! Number of massive bodies
          logical,      dimension(:),   intent(in)  :: lmask
+            !! Mask of the bodies that contribute
          real(DP),                     intent(in)  :: GMcb
+            !! G*mass of the central body
          real(DP),     dimension(:),   intent(in)  :: Gmass
+            !! G*mass of each body
          real(DP),     dimension(:),   intent(in)  :: mass
+            !! Mass of each body
          real(DP),     dimension(:,:), intent(in)  :: rb
+            !! Position vectors of the bodies, shape (NDIM, `npl`); measured from the central body when `GMcb` is nonzero
          real(DP),                     intent(out) :: pe
+            !! Total potential energy
          real(DP),     optional,       intent(in)  :: GMtiny
+            !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
          real(DP),     optional,       intent(in)  :: GMfull
+            !! G*mass at or above which a body interacts with semi-interacting bodies (default `GMtiny`)
          real(DP),     optional,       intent(out) :: pe_pairs
+            !! The part of `pe` from pairs of bodies, without the central body term
       end subroutine swiftest_util_get_potential_energy_triangular
    end interface
 
@@ -2349,6 +2386,7 @@ module swiftest
 
    interface
       module subroutine swiftest_util_get_vals_storage(self, idvals, tvals)
+         implicit none
          class(swiftest_storage),              intent(in)  :: self   
             !! Swiftest storage object
          integer(I4B), dimension(:), allocatable, intent(out) :: idvals 
@@ -2550,6 +2588,7 @@ module swiftest
                                                parent_id, discard_collision_id)
          implicit none
          class(swiftest_particle_info), intent(inout)           :: self
+            !! Particle information object
          character(len=*),              intent(in),    optional :: name            
             !! Non-unique name
          character(len=*),              intent(in),    optional :: particle_type   
@@ -2583,33 +2622,45 @@ module swiftest
       module subroutine swiftest_util_dealloc_body_registry(self)
          implicit none
          class(swiftest_body_registry), intent(inout) :: self
+            !! Body registry object
       end subroutine swiftest_util_dealloc_body_registry
 
       module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag)
          implicit none
          class(swiftest_body_registry), intent(inout) :: self
+            !! Body registry object
          integer(I4B),                  intent(in)    :: id
+            !! Id of the body to insert or update
          class(swiftest_particle_info), intent(in)    :: info
+            !! Particle information of the body
          real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q, tlag
+            !! Static properties of the body to store (Yarkovsky and tidal parameters); those absent are left unchanged
       end subroutine swiftest_util_upsert_body_registry
 
       module subroutine swiftest_util_record_cb_system(self, param)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object; its central body is recorded in the body registry
          class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
       end subroutine swiftest_util_record_cb_system
 
       module subroutine swiftest_util_record_pl_system(self, pl, param)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object whose body registry is updated
          class(swiftest_pl),           intent(in)    :: pl
+            !! Massive bodies to record
          class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
       end subroutine swiftest_util_record_pl_system
 
       module subroutine swiftest_util_record_tp_system(self, tp)
          implicit none
          class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object whose body registry is updated
          class(swiftest_tp),           intent(in)    :: tp
+            !! Test particles to record
       end subroutine swiftest_util_record_tp_system
 
       module subroutine swiftest_util_set_rhill(self,cb)
@@ -2850,18 +2901,23 @@ module swiftest
       module subroutine swiftest_coarray_component_clone_info(var,src_img)
          implicit none
          type(swiftest_particle_info), intent(inout) :: var
+            !! Variable to be cloned
          integer(I4B), intent(in),optional :: src_img
+            !! Source image to clone from (default 1)
       end subroutine swiftest_coarray_component_clone_info
 
       module subroutine swiftest_coarray_component_clone_info_arr1D(var,src_img)
          implicit none
          type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: var
+            !! Variable to be cloned
          integer(I4B), intent(in),optional :: src_img
+            !! Source image to clone from (default 1)
       end subroutine swiftest_coarray_component_clone_info_arr1D
 
       module subroutine swiftest_coarray_coclone_param(param)
          implicit none
          type(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters, broadcast from image 1
       end subroutine swiftest_coarray_coclone_param
    end interface
 
@@ -2869,7 +2925,9 @@ module swiftest
       module subroutine swiftest_coarray_component_collect_info_arr1D(var,dest_img)
          implicit none
          type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: var
+            !! Variable to be collected
          integer(I4B), intent(in),optional :: dest_img
+            !! Destination image to collect to (default 1)
       end subroutine
    end interface
 

@@ -219,11 +219,16 @@ contains
 
 
    pure subroutine bucket_push(b, i1, i2, lv)
+      !! author: David A. Minton
+      !!
       !! Append a single encounter pair to a dynamic bucket, growing capacity exponentially as needed.
       implicit none
       type(enc_bucket), intent(inout) :: b
+         !! Encounter bucket to append to
       integer(I4B),     intent(in)    :: i1, i2
+         !! Indices of the two bodies in the encounter pair
       logical,          intent(in)    :: lv
+         !! Logical flag indicating the sign of v .dot. x for the pair
       integer(I4B) :: newcap
       integer(I4B), dimension(:), allocatable :: itmp
       logical,      dimension(:), allocatable :: ltmp
@@ -255,12 +260,18 @@ contains
 
 
    subroutine sort_pairs_canonical(nenc, index1, index2, lvdotr)
+      !! author: David A. Minton
+      !!
       !! Sort encounter pairs lexicographically by (index1, index2) so output ordering matches triangular loops bit-for-bit.
       implicit none
       integer(I8B),                            intent(in)    :: nenc
+         !! Number of encounter pairs
       integer(I4B), dimension(:), allocatable, intent(inout) :: index1
+         !! First body index of each pair (sorted in place)
       integer(I4B), dimension(:), allocatable, intent(inout) :: index2
+         !! Second body index of each pair (sorted in place)
       logical,      dimension(:), allocatable, intent(inout) :: lvdotr
+         !! Logical flag indicating the sign of v .dot. x of each pair (sorted in place)
       ! Internals
       integer(I8B) :: k, j, key_cur
       integer(I4B) :: i1_cur, i2_cur
@@ -307,15 +318,23 @@ contains
 
 
    subroutine collapse_buckets(buckets, nbuckets, nenc, index1, index2, lvdotr)
+      !! author: David A. Minton
+      !!
       !! Collapse an array of per-body encounter buckets into flat canonically-sorted output arrays,
       !! and explicitly deallocate bucket components for portability across Fortran compilers.
       implicit none
       type(enc_bucket), dimension(:),              intent(inout) :: buckets
+         !! Per-body encounter buckets (emptied on return)
       integer(I4B),                                intent(in)    :: nbuckets
+         !! Number of buckets to collapse
       integer(I8B),                                intent(out)   :: nenc
+         !! Total number of encounter pairs
       integer(I4B),     dimension(:), allocatable, intent(out)   :: index1
+         !! First body index of each pair
       integer(I4B),     dimension(:), allocatable, intent(out)   :: index2
+         !! Second body index of each pair
       logical,          dimension(:), allocatable, intent(out)   :: lvdotr
+         !! Logical flag indicating the sign of v .dot. x of each pair
       ! Internals
       integer(I4B) :: i
       integer(I8B) :: j0, j1, ni
@@ -354,12 +373,16 @@ contains
 
    pure subroutine compute_step_radial_aabb_one(x, y, z, vx, vy, vz, renc, dt, &
                                                 rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax)
+      !! author: David A. Minton
+      !!
       !! Compute exact linear-step radial interval [rmin, rmax] and 3D step AABB for r(s) = r + s*v over s in [0, dt].
       !! Guaranteed conservative (zero false negatives) for any orbit (circular, eccentric, retrograde, parabolic, hyperbolic)
       !! and either sign of dt, with unit-invariant relative floating-point padding.
       implicit none
       real(DP), intent(in)  :: x, y, z, vx, vy, vz, renc, dt
+         !! Position and velocity components, encounter radius, and step size
       real(DP), intent(out) :: rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax
+         !! Padded radial interval and Cartesian bounding box of the step
       ! Internals
       real(DP) :: x1, y1, z1, r0_2, r1_2, r0, r1, r_lo, r_hi
       real(DP) :: v2, rv, rv_dt, v2_dt2, r_pad
@@ -401,10 +424,14 @@ contains
 
 
    pure subroutine compute_step_radial_only_one(x, y, z, vx, vy, vz, renc, dt, rmin, rmax)
+      !! author: David A. Minton
+      !!
       !! Compute exact linear-step radial interval [rmin, rmax] for r(s) = r + s*v over s in [0, dt].
       implicit none
       real(DP), intent(in)  :: x, y, z, vx, vy, vz, renc, dt
+         !! Position and velocity components, encounter radius, and step size
       real(DP), intent(out) :: rmin, rmax
+         !! Padded radial interval of the step
       ! Internals
       real(DP) :: x1, y1, z1, r0_2, r1_2, r0, r1, r_lo, r_hi
       real(DP) :: v2, rv, rv_dt, v2_dt2, r_pad
@@ -439,12 +466,16 @@ contains
 
 
    pure subroutine compute_opik_skin_one(x, y, z, vx, vy, vz, renc, dt, GMcb, r_in2, r_out2, renc_c, q_lo, q_hi)
+      !! author: David A. Minton
+      !!
       !! Compute trig-free Opik [q, Q] Verlet-skin radial guard [r_in, r_out] and outer encounter envelope [q_lo, q_hi]
       !! for a single body. Automatically falls back to a tight local radial Verlet skin for hyperbolic, near-parabolic,
       !! very high eccentricity (e >= 0.92), or non-positive GMcb cases.
       implicit none
       real(DP), intent(in)  :: x, y, z, vx, vy, vz, renc, dt, GMcb
+         !! Position and velocity components, encounter radius, step size, and central body $G M$
       real(DP), intent(out) :: r_in2, r_out2, renc_c, q_lo, q_hi
+         !! Squared inner and outer skin radii, cached encounter radius, and outer encounter envelope [q_lo, q_hi]
       ! Internals
       real(DP) :: x1, y1, z1, r0_2, r1_2, r0, r1, v2, rv, rv_dt, v2_dt2
       real(DP) :: r_lo_now, r_hi_now, r_in, r_out, dr_now
@@ -529,10 +560,13 @@ contains
 
 
    pure logical function check_radial_guard_one(x, y, z, vx, vy, vz, renc, dt, r_in2, r_out2, renc_c) result(ltripped)
+      !! author: David A. Minton
+      !!
       !! Exact zero-sqrt, zero-division guard verifying that the entire linear segment r(s) = r + s*v over s in [0, dt]
       !! remains within the cached spherical shell [sqrt(r_in2), sqrt(r_out2)] and that renc <= renc_c.
       implicit none
       real(DP), intent(in) :: x, y, z, vx, vy, vz, renc, dt, r_in2, r_out2, renc_c
+         !! Position and velocity components, encounter radius, step size, and cached squared skin radii and encounter radius
       real(DP) :: r2, v2, rv, rv_dt, v2_dt2, r1_2
 
       ltripped = .true.
@@ -561,13 +595,18 @@ contains
 
 
    subroutine sort_perm_adaptive(key, perm, n)
+      !! author: David A. Minton
+      !!
       !! Sort permutation perm(1:n) in ascending order of key(perm(:)).
       !! Uses O(N) incremental insertion sort to exploit orbital temporal coherence, with an automatic fallback
       !! to O(N log N) quicksort if inversions exceed 16 * n.
       implicit none
       real(DP),     dimension(:),              intent(in)    :: key
+         !! Sort keys
       integer(I4B), dimension(:), allocatable, intent(inout) :: perm
+         !! Permutation of key indices, reordered in place
       integer(I4B),                            intent(in)    :: n
+         !! Number of entries of perm to sort
       ! Internals
       integer(I4B) :: i, j, p
       integer(I8B) :: nswaps, max_swaps
@@ -602,6 +641,8 @@ contains
 
 
    subroutine rebuild_opik_crossings(cache)
+      !! author: David A. Minton
+      !!
       !! Partition group-2 bodies into "can encounter" (cross_idx2) vs "cannot encounter" using cached Opik [q_lo, q_hi]
       !! envelopes, and build per-planet CSR lists when sparse enough for Path A.
       !!
@@ -615,6 +656,7 @@ contains
       !! envelope that is not a number overlaps nothing.
       implicit none
       type(encounter_opik_cache), intent(inout) :: cache
+         !! Opik encounter cache
       ! Internals
       integer(I4B) :: nt, i, j, k, n1, n2, nv1, nv2, ncross
       integer(I8B) :: cand_total, pos
@@ -772,10 +814,14 @@ contains
 
 
    pure integer(I4B) function count_le(arr, x) result(n)
+      !! author: David A. Minton
+      !!
       !! Number of elements of the ascending array arr that are <= x (0 if x is not a number)
       implicit none
       real(DP), dimension(:), intent(in) :: arr
+         !! Array sorted in ascending order
       real(DP),               intent(in) :: x
+         !! Value to compare against
       integer(I4B) :: lo, hi, mid
 
       lo = 0
@@ -795,10 +841,14 @@ contains
 
 
    pure integer(I4B) function count_lt(arr, x) result(n)
+      !! author: David A. Minton
+      !!
       !! Number of elements of the ascending array arr that are < x (0 if x is not a number)
       implicit none
       real(DP), dimension(:), intent(in) :: arr
+         !! Array sorted in ascending order
       real(DP),               intent(in) :: x
+         !! Value to compare against
       integer(I4B) :: lo, hi, mid
 
       lo = 0
@@ -818,17 +868,21 @@ contains
 
 
    subroutine list_opik_overlaps(cache, iv1, iv2, npair, pair_i, pair_j)
+      !! author: David A. Minton
+      !!
       !! List every (group-1, group-2) pair whose cached Opik [q_lo, q_hi] envelopes overlap, by sweeping the sorted envelope
       !! endpoints and keeping linked lists of the envelopes open at the sweep position. An envelope's start is taken before
       !! any envelope's end at the same position, so envelopes that only touch count as overlapping, as in
       !! rebuild_opik_crossings. Each pair is found once, when the later of its two envelopes starts.
       implicit none
       type(encounter_opik_cache),              intent(in)  :: cache
+         !! Opik encounter cache
       integer(I4B), dimension(:),              intent(in)  :: iv1, iv2
          !! Group-1 and group-2 bodies with valid envelopes
       integer(I8B),                            intent(in)  :: npair
          !! Number of overlapping pairs (from the counts in rebuild_opik_crossings)
       integer(I4B), dimension(:), allocatable, intent(out) :: pair_i, pair_j
+         !! Group-1 and group-2 body indices of each overlapping pair
       ! Internals
       integer(I4B) :: nv1, nv2, ns, k, ks, ke, tag, i, j, head1, head2
       integer(I8B) :: np

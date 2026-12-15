@@ -628,8 +628,8 @@ contains
       !!
       !! Copies one set of information object components into another, component-by-component
       implicit none
-      class(swiftest_particle_info),  intent(inout) :: self
-      class(swiftest_particle_info),  intent(in)    :: source
+      class(swiftest_particle_info),  intent(inout) :: self !! Particle information object to copy into
+      class(swiftest_particle_info),  intent(in)    :: source !! Particle information object to copy from
 
       call self%set_value(&
          name = source%name, &
@@ -862,7 +862,7 @@ contains
       !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
 
       if (allocated(self%cb)) deallocate(self%cb)
       if (allocated(self%pl)) deallocate(self%pl)
@@ -1550,14 +1550,23 @@ contains
       implicit none
       ! Arguments
       integer(I4B),                 intent(in)  :: npl
+         !! Number of massive bodies
       integer(I8B),                 intent(in)  :: nplpl
+         !! Number of massive body pairs
       integer(I4B), dimension(:,:), intent(in)  :: k_plpl
+         !! Index pairs (2, nplpl) of the massive body pairs
       logical,      dimension(:),   intent(in)  :: lmask
+         !! Logical mask of the active massive bodies
       real(DP),                     intent(in)  :: GMcb
+         !! G*mass of the central body
       real(DP),     dimension(:),   intent(in)  :: Gmass
+         !! G*mass of the massive bodies
       real(DP),     dimension(:),   intent(in)  :: mass
+         !! Masses of the massive bodies
       real(DP),     dimension(:,:), intent(in)  :: rb
+         !! Positions of the massive bodies (heliocentric when GMcb is nonzero)
       real(DP),                     intent(out) :: pe
+         !! Total potential energy
       real(DP),     optional,       intent(in)  :: GMtiny
          !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
       real(DP),     optional,       intent(in)  :: GMfull
@@ -1640,12 +1649,19 @@ contains
       implicit none
       ! Arguments
       integer(I4B),                 intent(in)  :: npl
+         !! Number of massive bodies
       logical,      dimension(:),   intent(in)  :: lmask
+         !! Logical mask of the active massive bodies
       real(DP),                     intent(in)  :: GMcb
+         !! G*mass of the central body
       real(DP),     dimension(:),   intent(in)  :: Gmass
+         !! G*mass of the massive bodies
       real(DP),     dimension(:),   intent(in)  :: mass
+         !! Masses of the massive bodies
       real(DP),     dimension(:,:), intent(in)  :: rb
+         !! Positions of the massive bodies (heliocentric when GMcb is nonzero)
       real(DP),                     intent(out) :: pe
+         !! Total potential energy
       real(DP),     optional,       intent(in)  :: GMtiny
          !! G*mass below which a body is semi-interacting (default 0: no semi-interacting bodies)
       real(DP),     optional,       intent(in)  :: GMfull
@@ -1957,7 +1973,7 @@ contains
 
 
    module subroutine swiftest_util_rearray_pl(self, nbody_system, param)
-      !! Author: the Purdue Swiftest Team -  David A. Minton, Carlisle A. Wishard, Jennifer L.L. Pouplin, and Jacob R. Elliott
+      !! author: the Purdue Swiftest Team -  David A. Minton, Carlisle A. Wishard, Jennifer L.L. Pouplin, and Jacob R. Elliott
       !!
       !! Clean up the massive body structures to remove discarded bodies and add new bodies
       use symba
@@ -2155,7 +2171,7 @@ contains
 
 
    module subroutine swiftest_util_rearray_tp(self, nbody_system, param)
-      !! Author: David A. Minton
+      !! author: David A. Minton
       !!
       !! Clean up the test particle structures to remove discarded bodies
       use symba
@@ -2555,6 +2571,7 @@ contains
       ! Arguments
       class(swiftest_pl),       intent(inout)          :: self !! Swiftest massive body object
       real(DP), dimension(:,:), intent(in),   optional :: rbeg, rend, vbeg
+         !! Positions at the beginning and end of the step, and velocities at the beginning
 
       ! The arrays are reused when their shape is unchanged: this is called several times every step.
       if (present(rbeg)) call set_one(self%rbeg, rbeg)
@@ -2566,9 +2583,14 @@ contains
    contains
 
       subroutine set_one(dest, src)
+         !! author: David A. Minton
+         !!
+         !! Copies src into dest, reallocating dest only if its shape differs.
          implicit none
          real(DP), dimension(:,:), allocatable, intent(inout) :: dest
+            !! Array to set
          real(DP), dimension(:,:),              intent(in)    :: src
+            !! Values to copy
          integer(I4B) :: i, j
 
          if (allocated(dest)) then
@@ -2665,7 +2687,7 @@ contains
       !! Sets one or more values of the particle information metadata object
       implicit none
       ! Arguments
-      class(swiftest_particle_info), intent(inout)           :: self
+      class(swiftest_particle_info), intent(inout)           :: self !! Particle information object
       character(len=*),              intent(in),    optional :: name            !! Non-unique name
       character(len=*),              intent(in),    optional :: particle_type   !! String containing a description of the particle 
                                                                                 !!  type (Central Body, Massive Body, Test Particle)
@@ -2745,8 +2767,11 @@ contains
 
 
    module subroutine swiftest_util_dealloc_body_registry(self)
+      !! author: David A. Minton
+      !!
+      !! Deallocates all allocatables of the body registry and resets its counts to zero.
       implicit none
-      class(swiftest_body_registry), intent(inout) :: self
+      class(swiftest_body_registry), intent(inout) :: self !! Body registry
 
       self%n = 0
       self%cap = 0
@@ -2763,11 +2788,16 @@ contains
 
 
    module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag)
+      !! author: David A. Minton
+      !!
+      !! Inserts a body into the registry, or updates it if its id is already there, growing the
+      !! registry as needed.
       implicit none
-      class(swiftest_body_registry), intent(inout) :: self
-      integer(I4B),                  intent(in)    :: id
-      class(swiftest_particle_info), intent(in)    :: info
+      class(swiftest_body_registry), intent(inout) :: self !! Body registry
+      integer(I4B),                  intent(in)    :: id !! Id of the body
+      class(swiftest_particle_info), intent(in)    :: info !! Particle information of the body
       real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q, tlag
+         !! Yarkovsky and tidal properties of the body to store
 
       integer(I4B) :: idx, new_cap, i
       integer(I4B),                 dimension(:), allocatable :: id_tmp
@@ -2840,9 +2870,12 @@ contains
 
 
    module subroutine swiftest_util_record_cb_system(self, param)
+      !! author: David A. Minton
+      !!
+      !! Records the central body, with its tidal properties when tides are on, in the body registry.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
-      class(swiftest_parameters),   intent(in)    :: param
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
 
       if (.not. allocated(self%cb)) return
       if (.not. allocated(self%cb%info)) return
@@ -2855,10 +2888,14 @@ contains
 
 
    module subroutine swiftest_util_record_pl_system(self, pl, param)
+      !! author: David A. Minton
+      !!
+      !! Records the massive bodies, with their Yarkovsky and tidal properties when those forces are on, in the
+      !! body registry.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
-      class(swiftest_pl),           intent(in)    :: pl
-      class(swiftest_parameters),   intent(in)    :: param
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_pl),           intent(in)    :: pl !! Swiftest massive body object to record
+      class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
       integer(I4B) :: i
       real(DP) :: alb, emis, rk, gam, k2v, qv, tlagv
 
@@ -2883,9 +2920,12 @@ contains
 
 
    module subroutine swiftest_util_record_tp_system(self, tp)
+      !! author: David A. Minton
+      !!
+      !! Records the test particles in the body registry.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
-      class(swiftest_tp),           intent(in)    :: tp
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_tp),           intent(in)    :: tp !! Swiftest test particle object to record
       integer(I4B) :: i
 
       if (tp%nbody <= 0) return

@@ -19,8 +19,8 @@ contains
       !! The default source image is 1.
       implicit none
       ! Arguments
-      character(len=*), intent(inout) :: var
-      integer(I4B), intent(in), optional :: src_img
+      character(len=*), intent(inout) :: var !! Variable to broadcast; overwritten on all images with the source image's value
+      integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       ! Internals
       integer(I4B) :: si
 
@@ -44,7 +44,8 @@ contains
       implicit none
       ! Arguments
       real(DP), dimension(:), allocatable, intent(inout) :: var
-      integer(I4B), intent(in), optional :: src_img
+         !! Array to broadcast; overwritten on all images with the source image's array
+      integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       ! Internals
       integer(I4B) :: si, n
       logical :: lalloc
@@ -87,7 +88,8 @@ contains
       implicit none
       ! Arguments
       real(DP), dimension(:,:), allocatable, intent(inout) :: var
-      integer(I4B), intent(in), optional :: src_img
+         !! Array to broadcast; overwritten on all images with the source image's array
+      integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       ! Internals
       integer(I4B) :: si, n1, n2
       logical :: lalloc
@@ -133,7 +135,8 @@ contains
       implicit none
       ! Arguments
       integer(I4B), dimension(:), allocatable, intent(inout) :: var
-      integer(I4B), intent(in), optional :: src_img
+         !! Array to broadcast; overwritten on all images with the source image's array
+      integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       ! Internals
       integer(I4B) :: si, n
       logical :: lalloc
@@ -176,7 +179,8 @@ contains
       implicit none
       ! Arguments
       logical, dimension(:), allocatable, intent(inout) :: var
-      integer(I4B), intent(in), optional :: src_img
+         !! Array to broadcast; overwritten on all images with the source image's array
+      integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       ! Internals
       integer(I4B) :: si, n
       logical :: lalloc

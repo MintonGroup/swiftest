@@ -600,9 +600,12 @@ contains
    contains
 
       subroutine serial_kernel(x, y, z, ax, ay, az)
+         !! author: David A. Minton
+         !!
          !! Serial pair loop on caller-supplied SoA work arrays (at least npl long)
          implicit none
          real(DP), dimension(*), intent(out) :: x, y, z, ax, ay, az
+            !! Work arrays for the position and acceleration components
          integer(I4B) :: i, j
          real(DP)     :: xi, yi, zi, gmi, axi, ayi, azi, rx, ry, rz, rji2, irij3, faci, facj
 

@@ -41,7 +41,7 @@ submodule(collision) s_collision_regime
 contains
 
    module subroutine collision_regime_collider(self, nbody_system, param)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton 
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton 
       !!
       !! Determine which fragmentation regime the set of impactors will be. This subroutine is a wrapper that converts the 
       !! impactors to SI units and calls collision_regime_SI, which holds all of the regime physics.
@@ -105,7 +105,7 @@ contains
 
    module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
                                          lbelow_min, hr_orbit)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, Kaustub P. Anand, and David A. Minton 
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, Kaustub P. Anand, and David A. Minton 
       !!
       !! Determine the collisional regime of a pair of impactors. All dimensional quantities are in SI units. The two bodies may 
       !! be given in either order: the more massive one is the target. Collisions with a projectile to target mass ratio below
@@ -219,7 +219,7 @@ contains
    subroutine collision_regime_HG20_SI(M_tar, M_imp, rad_tar, & 
                                           rh_tar, rh_imp, vb_tar, vb_imp, &
                                           min_mfrag, regime, Mlr, Mslr, Qloss)
-      !! Author: Kaustub P. Anand, David A. Minton
+      !! author: Kaustub P. Anand, David A. Minton
       !!
       !! Determine the collisional regime of two colliding bodies when projectile mass is very small compared to target mass
       !! Current version requires all values to be converted to SI units prior to calling the function
@@ -235,7 +235,9 @@ contains
       implicit none
       ! Arguments
       real(DP), intent(in)           :: M_tar, M_imp, rad_tar, min_mfrag 
+         !! Target mass, impactor mass, target radius, and minimum fragment mass (SI units)
       real(DP), dimension(:), intent(in)  :: rh_tar, rh_imp, vb_tar, vb_imp
+         !! Barycentric positions (m) and velocities (m/s) of the target and impactor
       real(DP), intent(out) :: Mlr, Mslr
          !! Largest and second-largest remnant defined for various regimes
       real(DP), intent(out)          :: Qloss
@@ -473,7 +475,7 @@ contains
 
    subroutine collision_regime_LS12_SI(Mcb, m1, m2, rad1, rad2, rh1, rh2, vb1, vb2, den1, den2, min_mfrag, &
                                                 regime, Mlr, Mslr, Mslr_hitandrun, Qloss, hr_orbit)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Determine the collisional regime of two colliding bodies. 
       !! Current version requires all values to be converted to SI units prior to calling the function.
@@ -500,8 +502,11 @@ contains
       implicit none
       ! Arguments
       real(DP), intent(in)           :: Mcb, m1, m2, rad1, rad2, den1, den2, min_mfrag 
+         !! Central body mass, target and projectile masses, radii, and densities, and minimum fragment mass (SI units)
       real(DP), dimension(:), intent(in)  :: rh1, rh2, vb1, vb2
+         !! Barycentric positions (m) and velocities (m/s) of the target (1) and projectile (2)
       integer(I4B), intent(out)         :: regime
+         !! The collisional regime
       real(DP), intent(out)          :: Mlr, Mslr, Mslr_hitandrun 
          !! Largest and second-largest remnant defined for various regimes
       real(DP), intent(out)          :: Qloss  

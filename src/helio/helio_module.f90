@@ -261,12 +261,14 @@ module helio
       end subroutine helio_kick_yarkovsky_getacch_pl
 
       module subroutine helio_util_dealloc_cb(self)
+         !! Deallocates all allocatables of the Helio central body object and resets values to defaults.
          implicit none
          class(helio_cb), intent(inout) :: self
             !! Helio central body object
       end subroutine helio_util_dealloc_cb
 
       module subroutine helio_util_mark_state_changed_system(self, param, lpositions)
+         !! Rebuilds the barycentric velocities after the heliocentric state changes outside a step.
          implicit none
          class(helio_nbody_system), intent(inout) :: self
             !! Helio nbody system object
@@ -339,9 +341,11 @@ module helio
 contains
 
    subroutine helio_coarray_coclone_tp(tp)
+      !! author: David A. Minton
+      !!
       !! Broadcasts the image 1 helio_tp object to all other images
       implicit none
-      type(helio_tp), intent(inout) :: tp
+      type(helio_tp), intent(inout) :: tp !! Helio test particle object
 
       call co_broadcast(tp%lfirst, 1)
       call co_broadcast(tp%nbody, 1)
@@ -375,9 +379,11 @@ contains
    end subroutine helio_coarray_coclone_tp
 
    subroutine helio_coarray_cocollect_tp(tp)
+      !! author: David A. Minton
+      !!
       !! Collects all helio_tp array components from all images into image 1
       implicit none
-      type(helio_tp), intent(inout) :: tp
+      type(helio_tp), intent(inout) :: tp !! Helio test particle object
 
       call co_sum(tp%npltp, 1)
       call cocollect(tp%nplenc)

@@ -282,10 +282,14 @@ contains
       contains
 
          function smallest_fragment(n) result(mmin)
+            !! author: David A. Minton
+            !!
             !! Mass of the smallest of fragments 3 to n when the remainder is shared among them in the power law
             implicit none
             integer(I4B), intent(in) :: n
+               !! Number of fragments
             real(DP) :: mmin
+               !! Mass of the smallest fragment
             real(DP) :: b
             integer(I4B) :: nsave
 
@@ -518,12 +522,17 @@ contains
    contains
 
       function body_energy(mass, Gmass, radius, Ip3, rh, vb, rot) result(E)
+         !! author: David A. Minton
+         !!
          !! Kinetic, spin and self-binding energy of one body, and its potential energy with the central body and with the 
          !! other bodies of the system
          implicit none
          real(DP),                  intent(in) :: mass, Gmass, radius, Ip3
+            !! Mass, G*mass, radius, and polar principal moment of inertia of the body
          real(DP), dimension(NDIM), intent(in) :: rh, vb, rot
+            !! Heliocentric position, barycentric velocity, and rotation vector (deg/time) of the body
          real(DP) :: E
+            !! Energy of the body
          integer(I4B) :: m
 
          associate(pl => nbody_system%pl, cb => nbody_system%cb)
@@ -538,11 +547,16 @@ contains
       end function body_energy
 
       function pair_energy(Gmass, mass, rh) result(E)
+         !! author: David A. Minton
+         !!
          !! Mutual potential energy of a set of bodies
          implicit none
          real(DP), dimension(:),   intent(in) :: Gmass, mass
+            !! G*mass and mass of each body
          real(DP), dimension(:,:), intent(in) :: rh
+            !! Heliocentric positions of the bodies
          real(DP) :: E
+            !! Mutual potential energy
          integer(I4B) :: m, n
 
          E = 0.0_DP
@@ -554,10 +568,14 @@ contains
       end function pair_energy
 
       pure function interacts(GM1, GM2) result(l)
+         !! author: David A. Minton
+         !!
          !! The pair rule of swiftest_util_get_potential_energy: a pair of semi-interacting bodies does not count
          implicit none
          real(DP), intent(in) :: GM1, GM2
+            !! G*mass of the two bodies
          logical :: l
+            !! True if the pair contributes to the potential energy
          real(DP) :: GMf
 
          GMf = max(nbody_system%pl%GMfull, nbody_system%pl%GMtiny)

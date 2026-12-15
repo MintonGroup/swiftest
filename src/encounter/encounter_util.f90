@@ -87,7 +87,7 @@ contains
       !! Deallocates all allocatables in the pl-pl broad-phase cache
       implicit none
       ! Arguments
-      class(encounter_plpl_cache), intent(inout) :: self
+      class(encounter_plpl_cache), intent(inout) :: self !! pl-pl broad-phase cache
 
       self%n = 0
       self%last_iloop = -1_I8B
@@ -103,7 +103,7 @@ contains
       !! Deallocates all allocatables in the Opik broad-phase cache
       implicit none
       ! Arguments
-      class(encounter_opik_cache), intent(inout) :: self
+      class(encounter_opik_cache), intent(inout) :: self !! Opik broad-phase cache
 
       self%linitialized = .false.
       self%luse_csr = .true.

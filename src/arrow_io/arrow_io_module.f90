@@ -290,8 +290,12 @@ module arrow_io
 contains
 
    pure function to_c_str(f_str) result(c_arr)
-      character(len=*), intent(in) :: f_str
-      character(kind=c_char, len=1), dimension(:), allocatable :: c_arr
+      !! author: David A. Minton
+      !!
+      !! Converts a Fortran string to a null-terminated C character array, removing leading and trailing blanks.
+      implicit none
+      character(len=*), intent(in) :: f_str !! Fortran string to convert
+      character(kind=c_char, len=1), dimension(:), allocatable :: c_arr !! Null-terminated C character array
       character(len=:), allocatable :: trimmed
       integer :: i, n
 
@@ -306,8 +310,11 @@ contains
 
 
    function arrow_io_last_error() result(f_err)
+      !! author: David A. Minton
+      !!
+      !! Returns the most recent error message recorded by the C Arrow library.
       implicit none
-      character(len=:), allocatable :: f_err
+      character(len=:), allocatable :: f_err !! Error message, with trailing blanks removed
       character(kind=c_char, len=1), dimension(512) :: c_err
       character(len=512) :: buf
       integer :: i
@@ -321,10 +328,14 @@ contains
 
 
    subroutine arrow_io_check(status, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Checks a C Arrow library status code. Returns it in `iostat` if present; otherwise, on a nonzero status,
+      !! prints the library error message and terminates the program.
       implicit none
-      integer(I4B), intent(in) :: status
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      integer(I4B), intent(in) :: status !! Status code returned by a C Arrow library call
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       character(len=:), allocatable :: f_err
 
       if (present(iostat)) then
@@ -346,10 +357,13 @@ contains
 
 
    subroutine arrow_io_mkdir_p(dirpath, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Creates a directory and any missing parent directories.
       implicit none
-      character(len=*), intent(in) :: dirpath
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      character(len=*), intent(in) :: dirpath !! Path of the directory to create
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(I4B) :: rc
 
       rc = c_arrow_mkdir_p(to_c_str(dirpath))
@@ -358,11 +372,14 @@ contains
 
 
    subroutine arrow_io_truncate_batches(filepath, keep_nbatches, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Truncates an Arrow IPC stream file in place, keeping only its first `keep_nbatches` record batches.
       implicit none
-      character(len=*), intent(in) :: filepath
-      integer(I8B), intent(in) :: keep_nbatches
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      character(len=*), intent(in) :: filepath !! Path of the Arrow IPC stream file
+      integer(I8B), intent(in) :: keep_nbatches !! Number of record batches to keep
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(I4B) :: rc
 
       rc = c_arrow_stream_truncate_batches(to_c_str(filepath), int(keep_nbatches, c_int64_t))
@@ -371,11 +388,14 @@ contains
 
 
    subroutine arrow_io_truncate_rows(filepath, keep_nrows, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Truncates an Arrow IPC stream file in place, keeping only its first `keep_nrows` rows.
       implicit none
-      character(len=*), intent(in) :: filepath
-      integer(I8B), intent(in) :: keep_nrows
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      character(len=*), intent(in) :: filepath !! Path of the Arrow IPC stream file
+      integer(I8B), intent(in) :: keep_nrows !! Number of rows to keep
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(I4B) :: rc
 
       rc = c_arrow_stream_truncate_rows(to_c_str(filepath), int(keep_nrows, c_int64_t))
@@ -384,11 +404,14 @@ contains
 
 
    subroutine arrow_io_schema_init(self, ncols, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Creates a new, empty schema with `ncols` columns, releasing any schema previously held.
       implicit none
-      class(arrow_schema), intent(inout) :: self
-      integer(I4B), intent(in) :: ncols
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_schema), intent(inout) :: self !! Arrow schema object
+      integer(I4B), intent(in) :: ncols !! Number of columns in the schema
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(I4B) :: rc
 
       call self%destroy()
@@ -399,14 +422,17 @@ contains
 
 
    subroutine arrow_io_schema_set_col(self, col_idx, name, col_type, list_size, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Sets the name, type, and fixed-list size of one column of the schema.
       implicit none
-      class(arrow_schema), intent(inout) :: self
-      integer(I4B), intent(in) :: col_idx
-      character(len=*), intent(in) :: name
-      integer(I4B), intent(in) :: col_type
-      integer(I4B), intent(in), optional :: list_size
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_schema), intent(inout) :: self !! Arrow schema object
+      integer(I4B), intent(in) :: col_idx !! Column index (1-based)
+      character(len=*), intent(in) :: name !! Column name
+      integer(I4B), intent(in) :: col_type !! Column type tag (one of the `ARROW_*` type parameters)
+      integer(I4B), intent(in), optional :: list_size !! Number of elements per row for fixed-size-list columns (default 1)
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(I4B) :: lsize, rc
 
       lsize = 1_I4B
@@ -419,8 +445,11 @@ contains
 
 
    subroutine arrow_io_schema_destroy(self)
+      !! author: David A. Minton
+      !!
+      !! Releases the C schema handle and resets the column count.
       implicit none
-      class(arrow_schema), intent(inout) :: self
+      class(arrow_schema), intent(inout) :: self !! Arrow schema object
 
       if (c_associated(self%handle)) then
          call c_arrow_schema_free(self%handle)
@@ -431,20 +460,27 @@ contains
 
 
    subroutine arrow_io_final_schema(self)
+      !! author: David A. Minton
+      !!
+      !! Finalizer for `arrow_schema`: releases the C schema handle.
       implicit none
-      type(arrow_schema), intent(inout) :: self
+      type(arrow_schema), intent(inout) :: self !! Arrow schema object
       call self%destroy()
    end subroutine arrow_io_final_schema
 
 
    subroutine arrow_io_writer_open(self, filepath, schema, lappend, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Opens an Arrow IPC stream file for writing with the given schema, closing any stream already open.
+      !! The file is replaced unless `lappend` is true.
       implicit none
-      class(arrow_writer), intent(inout) :: self
-      character(len=*), intent(in) :: filepath
-      type(arrow_schema), intent(in) :: schema
-      logical, intent(in), optional :: lappend
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_writer), intent(inout) :: self !! Arrow stream writer object
+      character(len=*), intent(in) :: filepath !! Path of the Arrow IPC stream file
+      type(arrow_schema), intent(in) :: schema !! Schema of the stream
+      logical, intent(in), optional :: lappend !! If true, append to an existing file instead of replacing it (default false)
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(I4B) :: mode, rc
 
       call self%close()
@@ -463,11 +499,14 @@ contains
 
 
    subroutine arrow_io_writer_begin_batch(self, nrows, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Starts a new record batch with `nrows` rows.
       implicit none
-      class(arrow_writer), intent(inout) :: self
-      integer(I8B), intent(in) :: nrows
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_writer), intent(inout) :: self !! Arrow stream writer object
+      integer(I8B), intent(in) :: nrows !! Number of rows in the batch
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(I4B) :: rc
 
       rc = c_arrow_batch_begin(self%handle, int(nrows, c_int64_t))
@@ -477,12 +516,15 @@ contains
 
 
    subroutine arrow_io_writer_set_col_i4b(self, col_idx, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies 32-bit integer data into a column of the current record batch.
       implicit none
-      class(arrow_writer), intent(inout) :: self
-      integer(I4B), intent(in) :: col_idx
-      integer(I4B), dimension(:), contiguous, target, intent(in) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_writer), intent(inout) :: self !! Arrow stream writer object
+      integer(I4B), intent(in) :: col_idx !! Column index (1-based)
+      integer(I4B), dimension(:), contiguous, target, intent(in) :: data !! Column values, one per row
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       type(c_ptr) :: ptr
       integer(I8B) :: n
       integer(I4B) :: rc
@@ -499,12 +541,15 @@ contains
 
 
    subroutine arrow_io_writer_set_col_i8b(self, col_idx, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies 64-bit integer data into a column of the current record batch.
       implicit none
-      class(arrow_writer), intent(inout) :: self
-      integer(I4B), intent(in) :: col_idx
-      integer(I8B), dimension(:), contiguous, target, intent(in) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_writer), intent(inout) :: self !! Arrow stream writer object
+      integer(I4B), intent(in) :: col_idx !! Column index (1-based)
+      integer(I8B), dimension(:), contiguous, target, intent(in) :: data !! Column values, one per row
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       type(c_ptr) :: ptr
       integer(I8B) :: n
       integer(I4B) :: rc
@@ -521,12 +566,15 @@ contains
 
 
    subroutine arrow_io_writer_set_col_dp_1d(self, col_idx, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies double-precision data into a column of the current record batch.
       implicit none
-      class(arrow_writer), intent(inout) :: self
-      integer(I4B), intent(in) :: col_idx
-      real(DP), dimension(:), contiguous, target, intent(in) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_writer), intent(inout) :: self !! Arrow stream writer object
+      integer(I4B), intent(in) :: col_idx !! Column index (1-based)
+      real(DP), dimension(:), contiguous, target, intent(in) :: data !! Column values, one per row
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       type(c_ptr) :: ptr
       integer(I8B) :: n
       integer(I4B) :: rc
@@ -543,12 +591,16 @@ contains
 
 
    subroutine arrow_io_writer_set_col_dp_2d(self, col_idx, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies a 2D double-precision array into a fixed-size-list column of the current record batch,
+      !! one row per column of `data`.
       implicit none
-      class(arrow_writer), intent(inout) :: self
-      integer(I4B), intent(in) :: col_idx
-      real(DP), dimension(:,:), contiguous, target, intent(in) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_writer), intent(inout) :: self !! Arrow stream writer object
+      integer(I4B), intent(in) :: col_idx !! Column index (1-based)
+      real(DP), dimension(:,:), contiguous, target, intent(in) :: data !! Column values with shape (list size, number of rows)
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       type(c_ptr) :: ptr
       integer(I8B) :: nrows
       integer(I4B) :: rc
@@ -565,12 +617,15 @@ contains
 
 
    subroutine arrow_io_writer_set_col_utf8(self, col_idx, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies fixed-length strings into a UTF-8 column of the current record batch.
       implicit none
-      class(arrow_writer), intent(inout) :: self
-      integer(I4B), intent(in) :: col_idx
-      character(len=*), dimension(:), intent(in) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_writer), intent(inout) :: self !! Arrow stream writer object
+      integer(I4B), intent(in) :: col_idx !! Column index (1-based)
+      character(len=*), dimension(:), intent(in) :: data !! Column values, one string per row
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       character(kind=c_char, len=1), dimension(:), allocatable, target :: cbuf
       type(c_ptr) :: ptr
       integer(I8B) :: nrows, r, base_idx
@@ -597,10 +652,13 @@ contains
 
 
    subroutine arrow_io_writer_write_batch(self, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Writes the current record batch to the stream.
       implicit none
-      class(arrow_writer), intent(inout) :: self
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_writer), intent(inout) :: self !! Arrow stream writer object
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(I4B) :: rc
 
       rc = c_arrow_batch_write(self%handle)
@@ -609,10 +667,13 @@ contains
 
 
    subroutine arrow_io_writer_close(self, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Closes the stream and releases the C writer handle. Does nothing if no stream is open.
       implicit none
-      class(arrow_writer), intent(inout) :: self
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_writer), intent(inout) :: self !! Arrow stream writer object
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(I4B) :: rc
 
       if (c_associated(self%handle)) then
@@ -628,8 +689,11 @@ contains
 
 
    subroutine arrow_io_final_writer(self)
+      !! author: David A. Minton
+      !!
+      !! Finalizer for `arrow_writer`: closes the stream if open, ignoring errors.
       implicit none
-      type(arrow_writer), intent(inout) :: self
+      type(arrow_writer), intent(inout) :: self !! Arrow stream writer object
       integer(I4B) :: rc
 
       if (c_associated(self%handle)) then
@@ -641,13 +705,17 @@ contains
 
 
    subroutine arrow_io_reader_open(self, filepath, nbatches, ncols, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Opens an Arrow IPC stream file for reading, closing any stream already open, and reports its
+      !! number of record batches and columns.
       implicit none
-      class(arrow_reader), intent(inout) :: self
-      character(len=*), intent(in) :: filepath
-      integer(I8B), intent(out), optional :: nbatches
-      integer(I4B), intent(out), optional :: ncols
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_reader), intent(inout) :: self !! Arrow stream reader object
+      character(len=*), intent(in) :: filepath !! Path of the Arrow IPC stream file
+      integer(I8B), intent(out), optional :: nbatches !! Number of record batches in the stream (0 on failure)
+      integer(I4B), intent(out), optional :: ncols !! Number of columns in the stream schema (0 on failure)
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(c_int64_t) :: c_nbatches
       integer(c_int32_t) :: c_ncols
       integer(I4B) :: rc
@@ -670,12 +738,15 @@ contains
 
 
    function arrow_io_reader_has_col(self, name, col_type, list_size) result(lexists)
+      !! author: David A. Minton
+      !!
+      !! Returns whether the stream schema contains the named column, and optionally its type and list size.
       implicit none
-      class(arrow_reader), intent(in) :: self
-      character(len=*), intent(in) :: name
-      integer(I4B), intent(out), optional :: col_type
-      integer(I4B), intent(out), optional :: list_size
-      logical :: lexists
+      class(arrow_reader), intent(in) :: self !! Arrow stream reader object
+      character(len=*), intent(in) :: name !! Column name
+      integer(I4B), intent(out), optional :: col_type !! Column type tag (one of the `ARROW_*` type parameters)
+      integer(I4B), intent(out), optional :: list_size !! Number of elements per row for fixed-size-list columns
+      logical :: lexists !! True if the column exists
       integer(c_int32_t) :: c_type, c_lsize, found
 
       found = c_arrow_reader_has_col(self%handle, to_c_str(name), c_type, c_lsize)
@@ -686,12 +757,15 @@ contains
 
 
    subroutine arrow_io_reader_read_batch(self, batch_idx, nrows, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Loads one record batch from the stream into the reader.
       implicit none
-      class(arrow_reader), intent(inout) :: self
-      integer(I8B), intent(in) :: batch_idx
-      integer(I8B), intent(out), optional :: nrows
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_reader), intent(inout) :: self !! Arrow stream reader object
+      integer(I8B), intent(in) :: batch_idx !! Batch index (1-based)
+      integer(I8B), intent(out), optional :: nrows !! Number of rows in the batch (0 on failure)
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       integer(c_int64_t) :: c_nrows
       integer(I4B) :: rc
 
@@ -708,12 +782,15 @@ contains
 
 
    subroutine arrow_io_reader_get_col_i4b(self, name, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies a 32-bit integer column of the current record batch into `data`.
       implicit none
-      class(arrow_reader), intent(in) :: self
-      character(len=*), intent(in) :: name
-      integer(I4B), dimension(:), contiguous, target, intent(out) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_reader), intent(in) :: self !! Arrow stream reader object
+      character(len=*), intent(in) :: name !! Column name
+      integer(I4B), dimension(:), contiguous, target, intent(out) :: data !! Column values, one per row
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       type(c_ptr) :: ptr
       integer(I8B) :: n
       integer(I4B) :: rc
@@ -730,12 +807,15 @@ contains
 
 
    subroutine arrow_io_reader_get_col_i8b(self, name, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies a 64-bit integer column of the current record batch into `data`.
       implicit none
-      class(arrow_reader), intent(in) :: self
-      character(len=*), intent(in) :: name
-      integer(I8B), dimension(:), contiguous, target, intent(out) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_reader), intent(in) :: self !! Arrow stream reader object
+      character(len=*), intent(in) :: name !! Column name
+      integer(I8B), dimension(:), contiguous, target, intent(out) :: data !! Column values, one per row
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       type(c_ptr) :: ptr
       integer(I8B) :: n
       integer(I4B) :: rc
@@ -752,12 +832,15 @@ contains
 
 
    subroutine arrow_io_reader_get_col_dp_1d(self, name, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies a double-precision column of the current record batch into `data`.
       implicit none
-      class(arrow_reader), intent(in) :: self
-      character(len=*), intent(in) :: name
-      real(DP), dimension(:), contiguous, target, intent(out) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_reader), intent(in) :: self !! Arrow stream reader object
+      character(len=*), intent(in) :: name !! Column name
+      real(DP), dimension(:), contiguous, target, intent(out) :: data !! Column values, one per row
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       type(c_ptr) :: ptr
       integer(I8B) :: n
       integer(I4B) :: rc
@@ -774,12 +857,16 @@ contains
 
 
    subroutine arrow_io_reader_get_col_dp_2d(self, name, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies a double-precision fixed-size-list column of the current record batch into a 2D array,
+      !! one row per column of `data`.
       implicit none
-      class(arrow_reader), intent(in) :: self
-      character(len=*), intent(in) :: name
-      real(DP), dimension(:,:), contiguous, target, intent(out) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_reader), intent(in) :: self !! Arrow stream reader object
+      character(len=*), intent(in) :: name !! Column name
+      real(DP), dimension(:,:), contiguous, target, intent(out) :: data !! Column values with shape (list size, number of rows)
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       type(c_ptr) :: ptr
       integer(I8B) :: nelems
       integer(I4B) :: rc
@@ -796,12 +883,15 @@ contains
 
 
    subroutine arrow_io_reader_get_col_utf8(self, name, data, call_identifier, iostat)
+      !! author: David A. Minton
+      !!
+      !! Copies a UTF-8 column of the current record batch into fixed-length strings, blank-padded.
       implicit none
-      class(arrow_reader), intent(in) :: self
-      character(len=*), intent(in) :: name
-      character(len=*), dimension(:), intent(out) :: data
-      character(len=*), intent(in), optional :: call_identifier
-      integer(I4B), intent(out), optional :: iostat
+      class(arrow_reader), intent(in) :: self !! Arrow stream reader object
+      character(len=*), intent(in) :: name !! Column name
+      character(len=*), dimension(:), intent(out) :: data !! Column values, one string per row
+      character(len=*), intent(in), optional :: call_identifier !! Caller label printed with any error message
+      integer(I4B), intent(out), optional :: iostat !! If present, receives the status (0 = success) and errors do not halt
       character(kind=c_char, len=1), dimension(:), allocatable, target :: cbuf
       integer(I8B) :: nrows, r, base_idx
       integer(I4B) :: elem_len, j, rc
@@ -829,8 +919,11 @@ contains
 
 
    subroutine arrow_io_reader_close(self)
+      !! author: David A. Minton
+      !!
+      !! Closes the stream, releases the C reader handle, and resets the reader state.
       implicit none
-      class(arrow_reader), intent(inout) :: self
+      class(arrow_reader), intent(inout) :: self !! Arrow stream reader object
 
       if (c_associated(self%handle)) then
          call c_arrow_reader_close(self%handle)
@@ -844,8 +937,11 @@ contains
 
 
    subroutine arrow_io_final_reader(self)
+      !! author: David A. Minton
+      !!
+      !! Finalizer for `arrow_reader`: closes the stream and releases the C reader handle.
       implicit none
-      type(arrow_reader), intent(inout) :: self
+      type(arrow_reader), intent(inout) :: self !! Arrow stream reader object
       call self%close()
    end subroutine arrow_io_final_reader
 

@@ -608,7 +608,7 @@ contains
       implicit none
       ! Arguments
       character(len=*), intent(in) :: file   !! Name of file to log
-      character(len=*), intent(in) :: message
+      character(len=*), intent(in) :: message !! Message to write to the log file
       ! Internals
       character(STRMAX) :: errmsg
 
@@ -654,8 +654,8 @@ contains
       !!
       !! Gets the t0 values of various parameters such as energy and momentum on restart.
       implicit none
-      class(swiftest_nbody_system), intent(inout) :: self
-      class(swiftest_parameters),   intent(inout) :: param
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
 
       call swiftest_arrow_get_t0_values_system(self, param%outfile, param)
       return
@@ -1767,8 +1767,8 @@ contains
       !! Reads in the nbody_system from input files
       implicit none
       ! Arguments
-      class(swiftest_nbody_system),      intent(inout) :: self
-      class(swiftest_parameters),        intent(inout) :: param
+      class(swiftest_nbody_system),      intent(inout) :: self !! Swiftest nbody system object
+      class(swiftest_parameters),        intent(inout) :: param !! Current run configuration parameters
       ! Internals
       integer(I4B) :: ierr, i
       class(swiftest_parameters), allocatable :: tmp_param

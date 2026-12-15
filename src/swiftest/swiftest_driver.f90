@@ -15,7 +15,6 @@ submodule(swiftest) s_swiftest_driver
 contains
 
    module subroutine swiftest_driver(integrator, param_file_name, display_style)
-
       !! author: David A. Minton
       !!
       !! Driver program for the Swiftest integrators. Unlike the earlier Swift and Swifter drivers, in Swiftest all integrators 

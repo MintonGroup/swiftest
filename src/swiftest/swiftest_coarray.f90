@@ -177,13 +177,19 @@ contains
 
 
    subroutine pack_info_array(info_arr, n, c_buf, r_buf, i_buf)
+      !! author: David A. Minton
+      !!
       !! Pack an array of swiftest_particle_info into intrinsic integer/real buffers
       !! so Coarray transfers never pass derived types across MPI/OpenCoarrays.
       implicit none
       type(swiftest_particle_info), dimension(:), intent(in) :: info_arr
+         !! Particle information objects
       integer(I4B), intent(in) :: n
+         !! Number of particle information objects
       integer(I4B), dimension(:), allocatable, intent(out) :: c_buf, i_buf
+         !! Character (as character codes) and integer component buffers
       real(DP), dimension(:), allocatable, intent(out) :: r_buf
+         !! Real component buffer
       integer(I4B) :: k, j, cbase, rbase, ibase
 
       allocate(c_buf(4 * NAMELEN * n))
@@ -214,12 +220,18 @@ contains
 
 
    subroutine unpack_info_array(c_buf, r_buf, i_buf, n, info_arr)
+      !! author: David A. Minton
+      !!
       !! Unpack intrinsic integer/real buffers back into an array of swiftest_particle_info.
       implicit none
       integer(I4B), dimension(:), intent(in) :: c_buf, i_buf
+         !! Character (as character codes) and integer component buffers
       real(DP), dimension(:), intent(in) :: r_buf
+         !! Real component buffer
       integer(I4B), intent(in) :: n
+         !! Number of particle information objects
       type(swiftest_particle_info), dimension(:), allocatable, intent(out) :: info_arr
+         !! Particle information objects
       integer(I4B) :: k, j, cbase, rbase, ibase
 
       allocate(info_arr(n))
