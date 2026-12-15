@@ -73,10 +73,14 @@ contains
    contains
 
       pure subroutine mulhilo(a, b, hi, lo)
+         !! author: David A. Minton
+         !!
          !! High and low 32-bit words of the 64-bit product of two 32-bit words
          implicit none
          integer(I8B), intent(in)  :: a, b
+            !! Two 32-bit words, held in 64-bit integers
          integer(I8B), intent(out) :: hi, lo
+            !! High and low 32-bit words of the product
          integer(I8B), parameter :: MASK16 = 65535_I8B
          integer(I8B) :: al, ah, bl, bh, mid, lo_full
 

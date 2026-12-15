@@ -242,7 +242,7 @@ contains
                i = self%index1(good_idx(kk))
                j = self%index2(good_idx(kk))
                ri = (pl%shell_radius(i) + pl%shell_radius(j))**2 &
-                    * (RSHELL**(2*irecl))
+                    * (RSHELL**(2 * irecl))
                rim1 = ri * (RSHELL**2)
                dx(:) = pl%rh(:,j) - pl%rh(:,i)
 
@@ -302,6 +302,8 @@ contains
    contains
 
       subroutine book_nonconservative(pl, anc, vb0, id)
+         !! author: David A. Minton
+         !!
          !! Books the change in energy and angular momentum made by the non-conservative part of the kick, anc. The kinetic
          !! energy, including that of the central body, whose barycentric velocity is -sum(Gm v) / GMcb, is quadratic in 
          !! the velocities, so the share of the kick that anc makes is exactly sum(m (v_mid - w_mid) . dv_nc), with v_mid
@@ -310,8 +312,11 @@ contains
          !! inside the recursion (symba_util_pl_at_level).
          implicit none
          class(symba_pl),          intent(in) :: pl
+            !! SyMBA massive body object, after the kick
          real(DP), dimension(:,:), intent(in) :: anc, vb0
+            !! Non-conservative part of the accelerations, and barycentric velocities before the kick, $(3, N)$
          integer(I4B),             intent(in) :: id
+            !! Ledger entry to book the changes to
          integer(I4B) :: n
          real(DP) :: dE
          real(DP), dimension(NDIM) :: w, dv, dL
@@ -417,7 +422,7 @@ contains
                i = self%index1(good_idx(kk))
                j = self%index2(good_idx(kk))
 
-               ri = pl%shell_radius(i)**2 * (RSHELL**(2*irecl))
+               ri = pl%shell_radius(i)**2 * (RSHELL**(2 * irecl))
                rim1 = ri * (RSHELL**2)
                dx(:) = tp%rh(:,j) - pl%rh(:,i)
                r2 = dot_product(dx(:), dx(:))

@@ -41,7 +41,30 @@ The coefficients can be computed in a number of ways:
 
 - Using a surface relief grid (:func:`clm_from_relief <swiftest.shgrav.clm_from_relief>`). *Note: This function is still in development and may not work as expected.*
 
-- Manually entering the coefficients when adding the central body. (:func:`add_body <swiftest.Simulation.add_body>`)
+- Manually entering the coefficients when adding a massive body. (:func:`add_body <swiftest.Simulation.add_body>`)
+
+- Loading published zonals from the built-in catalog. (:meth:`~swiftest.Simulation.add_solar_system_body`)
+
+Catalog Gravity Fields
+----------------------
+
+Use ``gravity_model="shtools"`` to load available catalog zonals as fully normalized ``c_lm`` coefficients.
+
+.. code-block:: python
+
+    sim = swiftest.Simulation(integrator="symba")
+    sim.add_solar_system_body("Jupiter", ephemeris_id="599", gravity_model="shtools")
+
+For the default ``gravity_model="j2j4"``, Swiftest stores :math:`J_2 R_0^2` and :math:`J_4 R_0^4`
+using the published reference radius :math:`R_0`. When the simulation radius is :math:`R`,
+the equivalent SHTOOLS coefficients are :math:`\bar{C}_{20} = -J_2(R_0/R)^2/\sqrt{5}`
+and :math:`\bar{C}_{40} = -J_4(R_0/R)^4/3`. Other degrees and orders in the equivalent array
+are zero, apart from the monopole. To use tesseral harmonics or additional degrees, supply a
+custom ``c_lm`` array at the same reference radius as the body's simulation radius.
+
+Gravity coefficients can be assigned to any massive body. The force calculation uses the field of the body with ID 0.
+Python saves the other bodies' fields with the Arrow initial conditions and carries them into Python-managed runs.
+If you make another body central by changing the masses, Swiftest uses the field attached to the new central body.
 
 Computing Coefficients from Axes Measurements
 ===============================================

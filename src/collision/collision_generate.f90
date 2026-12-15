@@ -67,8 +67,8 @@ contains
             case (COLLRESOLVE_REGIME_MERGE, COLLRESOLVE_REGIME_GRAZE_AND_MERGE)
                call self%merge(nbody_system, param, t) ! Use the default collision model, which is merge
             case default 
-               call swiftest_io_log_one_message(COLLISION_LOG_OUT,"Error in swiftest_collision, unrecognized collision regime")
-               call base_util_exit(FAILURE,unit=param%display_unit)
+               call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Error in swiftest_collision, unrecognized collision regime")
+               call base_util_exit(FAILURE, unit=param%display_unit)
             end select
             end associate
       end select
@@ -128,21 +128,21 @@ contains
 
             self%status = DISRUPTED
             nimp = size(impactors%id(:))
-            allocate(rb(NDIM,nimp), vb(NDIM,nimp), vn(nimp))
+            allocate(rb(NDIM, nimp), vb(NDIM, nimp), vn(nimp))
             do i = 1, nimp
                j = impactors%id(i)
                if (nimp == 2) then
                   ! Start from the consolidated positions, which have been moved apart along the relative velocity so that the
                   ! bodies just touch. This keeps the center of mass and the angular momentum, and stops the pair from being 
                   ! detected as colliding again.
-                  rb(:,i) = impactors%rb(:,i)
-                  vb(:,i) = impactors%vb(:,i)
+                  rb(:, i) = impactors%rb(:, i)
+                  vb(:, i) = impactors%vb(:, i)
                else
-                  rb(:,i) = pl%rh(:,j) + nbody_system%cb%rb(:)
-                  vb(:,i) = pl%vb(:,j)
+                  rb(:, i) = pl%rh(:, j) + nbody_system%cb%rb(:)
+                  vb(:, i) = pl%vb(:, j)
                end if
                ! Speed toward the center of mass along the line of centers. Only a body moving toward it bounces.
-               vn(i) = min(dot_product(vb(:,i) - impactors%vbcom(:), .unit. (rb(:,i) - impactors%rbcom(:))), 0.0_DP)
+               vn(i) = min(dot_product(vb(:, i) - impactors%vbcom(:), .unit. (rb(:, i) - impactors%rbcom(:))), 0.0_DP)
             end do
             ke_normal = 0.5_DP * sum(pl%mass(impactors%id(:)) * vn(:)**2)
 
@@ -159,17 +159,17 @@ contains
 
             do i = 1, nimp
                j = impactors%id(i)
-               r(:) = rb(:,i)
+               r(:) = rb(:, i)
                rrel(:) = r(:) - impactors%rbcom(:)
-               vrel(:) = vb(:,i) - impactors%vbcom(:)
+               vrel(:) = vb(:, i) - impactors%vbcom(:)
                rnorm(:) = .unit. rrel(:)
                v(:) = impactors%vbcom(:) + vrel(:) - (1.0_DP + e) * vn(i) * rnorm(:)
                if (nimp /= 2) r(:) = r(:) + 0.5_DP * pl%radius(j) * rnorm(:) ! Move the body away from the others
                ! SyMBA advances heliocentric positions and barycentric velocities within a step, so set every representation
-               pl%rb(:,j) = r(:)
-               pl%rh(:,j) = r(:) - nbody_system%cb%rb(:)
-               pl%vb(:,j) = v(:)
-               pl%vh(:,j) = v(:) - nbody_system%cb%vb(:)
+               pl%rb(:, j) = r(:)
+               pl%rh(:, j) = r(:) - nbody_system%cb%rb(:)
+               pl%vb(:, j) = v(:)
+               pl%vh(:, j) = v(:) - nbody_system%cb%vb(:)
                pl%status(j) = ACTIVE
                pl%ldiscard(j) = .false.
                pl%lcollision(j) = .false.
@@ -295,7 +295,7 @@ contains
       integer(I4B), dimension(2) :: j
       real(DP), dimension(2) :: mass, Gmass, radius, inertia
       real(DP), dimension(NDIM) :: rcom, vcom, dr, dv, h, h_unit, ecc, maj, q, rrel, vrel, dL, domega, rcm_t, vcm_t
-      real(DP), dimension(NDIM,2) :: rb, vb, rot
+      real(DP), dimension(NDIM, 2) :: rb, vb, rot
       real(DP) :: mtot, mu_red, GM, rsep, E_orb, b_orb, p, e_af, cf, sf, vscale, srot, crot, E_before, E_after
 
       lorbit = .false.
@@ -311,22 +311,22 @@ contains
          mass(:) = pl%mass(j(:))
          Gmass(:) = pl%Gmass(j(:))
          radius(:) = pl%radius(j(:))
-         inertia(:) = pl%Ip(3,j(:)) * mass(:) * radius(:)**2
+         inertia(:) = pl%Ip(3, j(:)) * mass(:) * radius(:)**2
          mtot = sum(mass(:))
          mu_red = mass(1) * mass(2) / mtot
          GM = sum(Gmass(:))
          rsep = sum(radius(:))
          do k = 1, 2
-            rb(:,k) = pl%rh(:,j(k)) + cb%rb(:)
-            vb(:,k) = pl%vb(:,j(k))
-            rot(:,k) = pl%rot(:,j(k)) * DEG2RAD
+            rb(:, k) = pl%rh(:, j(k)) + cb%rb(:)
+            vb(:, k) = pl%vb(:, j(k))
+            rot(:, k) = pl%rot(:, j(k)) * DEG2RAD
          end do
-         rcom(:) = (mass(1) * rb(:,1) + mass(2) * rb(:,2)) / mtot
-         vcom(:) = (mass(1) * vb(:,1) + mass(2) * vb(:,2)) / mtot
+         rcom(:) = (mass(1) * rb(:, 1) + mass(2) * rb(:, 2)) / mtot
+         vcom(:) = (mass(1) * vb(:, 1) + mass(2) * vb(:, 2)) / mtot
 
          ! Incoming relative orbit of the projectile about the target
-         dr(:) = rb(:,2) - rb(:,1)
-         dv(:) = vb(:,2) - vb(:,1)
+         dr(:) = rb(:, 2) - rb(:, 1)
+         dv(:) = vb(:, 2) - vb(:, 1)
          h(:) = dr(:) .cross. dv(:)
          reason = "the incoming orbit is head on"
          if (.mag. h(:) <= 0.0_DP) return
@@ -358,15 +358,15 @@ contains
          domega(:) = dL(:) / sum(inertia(:))
          reason = "the spins would pass the spin limit"
          do k = 1, 2
-            if (.mag. (rot(:,k) + domega(:)) * RAD2DEG > collider%max_rot) return
+            if (.mag. (rot(:, k) + domega(:)) * RAD2DEG > collider%max_rot) return
          end do
 
          ! Energy of the relative motion and the spins, before and after
          E_before = 0.5_DP * mu_red * dot_product(dv, dv) - Gmass(1) * mass(2) / .mag. dr(:) &
-                  + 0.5_DP * sum(inertia(:) * [dot_product(rot(:,1), rot(:,1)), dot_product(rot(:,2), rot(:,2))])
+                  + 0.5_DP * sum(inertia(:) * [dot_product(rot(:, 1), rot(:, 1)), dot_product(rot(:, 2), rot(:, 2))])
          E_after = 0.5_DP * mu_red * dot_product(vrel, vrel) - Gmass(1) * mass(2) / .mag. rrel(:) &
-                 + 0.5_DP * sum(inertia(:) * [dot_product(rot(:,1) + domega(:), rot(:,1) + domega(:)), &
-                                              dot_product(rot(:,2) + domega(:), rot(:,2) + domega(:))])
+                 + 0.5_DP * sum(inertia(:) * [dot_product(rot(:, 1) + domega(:), rot(:, 1) + domega(:)), &
+                                              dot_product(rot(:, 2) + domega(:), rot(:, 2) + domega(:))])
          reason = "the predicted orbit would gain energy"
          if (E_after > E_before) return
 
@@ -379,11 +379,11 @@ contains
                vcm_t(:) = vcom(:) + mass(1) / mtot * vrel(:)
             end if
             ! SyMBA advances heliocentric positions and barycentric velocities within a step, so set every representation
-            pl%rb(:,j(k)) = rcm_t(:)
-            pl%rh(:,j(k)) = rcm_t(:) - cb%rb(:)
-            pl%vb(:,j(k)) = vcm_t(:)
-            pl%vh(:,j(k)) = vcm_t(:) - cb%vb(:)
-            pl%rot(:,j(k)) = (rot(:,k) + domega(:)) * RAD2DEG
+            pl%rb(:, j(k)) = rcm_t(:)
+            pl%rh(:, j(k)) = rcm_t(:) - cb%rb(:)
+            pl%vb(:, j(k)) = vcm_t(:)
+            pl%vh(:, j(k)) = vcm_t(:) - cb%vb(:)
+            pl%rot(:, j(k)) = (rot(:, k) + domega(:)) * RAD2DEG
          end do
          impactors%Qloss = E_before - E_after
          lorbit = .true.
@@ -458,7 +458,7 @@ contains
                   end do
                   fragments%Ip(:,1) = fragments%Ip(:,1) / fragments%mass(1)
                   ! The merger happens in the units of the run, where rotation rates are in degrees per unit time
-                  fragments%rot(:,1) = L_rot_new(:) / (fragments%Ip(3,1) * fragments%mass(1) * fragments%radius(1)**2) & 
+                  fragments%rot(:, 1) = L_rot_new(:) / (fragments%Ip(3, 1) * fragments%mass(1) * fragments%radius(1)**2) & 
                                        * RAD2DEG
 
                   ! The fragment trajectory will be the barycentric trajectory

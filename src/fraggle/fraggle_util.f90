@@ -185,7 +185,7 @@ contains
                fragments%Gmass(1) = G * impactors%mass_dist(1)
                fragments%radius(1) = impactors%radius(jtarg)
                fragments%density(1) = impactors%mass_dist(1) / volume(jtarg)
-               fragments%Ip(:, 1) = impactors%Ip(:,1)
+               fragments%Ip(:, 1) = impactors%Ip(:, 1)
             end associate
             call ieee_set_halting_mode(IEEE_ALL,fpe_halting_modes)
             return
@@ -282,10 +282,14 @@ contains
       contains
 
          function smallest_fragment(n) result(mmin)
+            !! author: David A. Minton
+            !!
             !! Mass of the smallest of fragments 3 to n when the remainder is shared among them in the power law
             implicit none
             integer(I4B), intent(in) :: n
+               !! Number of fragments
             real(DP) :: mmin
+               !! Mass of the smallest fragment
             real(DP) :: b
             integer(I4B) :: nsave
 
@@ -339,56 +343,56 @@ contains
       ! Internals
       integer(I4B) :: i, nfrag
       real(DP), dimension(NDIM) :: dL, rcom, d, w, rot_new
-      real(DP), dimension(NDIM,NDIM) :: Iten, Iinv
+      real(DP), dimension(NDIM, NDIM) :: Iten, Iinv
       real(DP) :: mmove, det, trI
 
       associate(fragments => self%fragments)
          nfrag = fragments%nbody
          call self%get_energy_and_momentum(nbody_system, param, phase="after")
-         dL(:) = -(self%L_total(:,2) - self%L_total(:,1))
+         dL(:) = -(self%L_total(:, 2) - self%L_total(:, 1))
          if (nfrag < istart) return
          if (all(dL(:) == 0.0_DP)) return
 
          mmove = sum(fragments%mass(istart:nfrag))
          rcom(:) = 0.0_DP
          do i = istart, nfrag
-            rcom(:) = rcom(:) + fragments%mass(i) * fragments%rc(:,i)
+            rcom(:) = rcom(:) + fragments%mass(i) * fragments%rc(:, i)
          end do
          rcom(:) = rcom(:) / mmove
          Iten(:,:) = 0.0_DP
          do i = istart, nfrag
-            d(:) = fragments%rc(:,i) - rcom(:)
+            d(:) = fragments%rc(:, i) - rcom(:)
             Iten(:,:) = Iten(:,:) - fragments%mass(i) * spread(d, 2, NDIM) * spread(d, 1, NDIM)
-            Iten(1,1) = Iten(1,1) + fragments%mass(i) * dot_product(d, d)
-            Iten(2,2) = Iten(2,2) + fragments%mass(i) * dot_product(d, d)
-            Iten(3,3) = Iten(3,3) + fragments%mass(i) * dot_product(d, d)
+            Iten(1, 1) = Iten(1, 1) + fragments%mass(i) * dot_product(d, d)
+            Iten(2, 2) = Iten(2, 2) + fragments%mass(i) * dot_product(d, d)
+            Iten(3, 3) = Iten(3, 3) + fragments%mass(i) * dot_product(d, d)
          end do
-         trI = Iten(1,1) + Iten(2,2) + Iten(3,3)
-         det = Iten(1,1) * (Iten(2,2) * Iten(3,3) - Iten(2,3) * Iten(3,2)) &
-             - Iten(1,2) * (Iten(2,1) * Iten(3,3) - Iten(2,3) * Iten(3,1)) &
-             + Iten(1,3) * (Iten(2,1) * Iten(3,2) - Iten(2,2) * Iten(3,1))
+         trI = Iten(1, 1) + Iten(2, 2) + Iten(3, 3)
+         det = Iten(1, 1) * (Iten(2, 2) * Iten(3, 3) - Iten(2, 3) * Iten(3, 2)) &
+             - Iten(1, 2) * (Iten(2, 1) * Iten(3, 3) - Iten(2, 3) * Iten(3, 1)) &
+             + Iten(1, 3) * (Iten(2, 1) * Iten(3, 2) - Iten(2, 2) * Iten(3, 1))
 
          if ((nfrag - istart >= 2) .and. (det > 1e-6_DP * trI**3)) then
-            Iinv(1,1) =  (Iten(2,2) * Iten(3,3) - Iten(2,3) * Iten(3,2)) / det
-            Iinv(1,2) = -(Iten(1,2) * Iten(3,3) - Iten(1,3) * Iten(3,2)) / det
-            Iinv(1,3) =  (Iten(1,2) * Iten(2,3) - Iten(1,3) * Iten(2,2)) / det
-            Iinv(2,1) = -(Iten(2,1) * Iten(3,3) - Iten(2,3) * Iten(3,1)) / det
-            Iinv(2,2) =  (Iten(1,1) * Iten(3,3) - Iten(1,3) * Iten(3,1)) / det
-            Iinv(2,3) = -(Iten(1,1) * Iten(2,3) - Iten(1,3) * Iten(2,1)) / det
-            Iinv(3,1) =  (Iten(2,1) * Iten(3,2) - Iten(2,2) * Iten(3,1)) / det
-            Iinv(3,2) = -(Iten(1,1) * Iten(3,2) - Iten(1,2) * Iten(3,1)) / det
-            Iinv(3,3) =  (Iten(1,1) * Iten(2,2) - Iten(1,2) * Iten(2,1)) / det
+            Iinv(1, 1) =  (Iten(2, 2) * Iten(3, 3) - Iten(2, 3) * Iten(3, 2)) / det
+            Iinv(1, 2) = -(Iten(1, 2) * Iten(3, 3) - Iten(1, 3) * Iten(3, 2)) / det
+            Iinv(1, 3) =  (Iten(1, 2) * Iten(2, 3) - Iten(1, 3) * Iten(2, 2)) / det
+            Iinv(2, 1) = -(Iten(2, 1) * Iten(3, 3) - Iten(2, 3) * Iten(3, 1)) / det
+            Iinv(2, 2) =  (Iten(1, 1) * Iten(3, 3) - Iten(1, 3) * Iten(3, 1)) / det
+            Iinv(2, 3) = -(Iten(1, 1) * Iten(2, 3) - Iten(1, 3) * Iten(2, 1)) / det
+            Iinv(3, 1) =  (Iten(2, 1) * Iten(3, 2) - Iten(2, 2) * Iten(3, 1)) / det
+            Iinv(3, 2) = -(Iten(1, 1) * Iten(3, 2) - Iten(1, 2) * Iten(3, 1)) / det
+            Iinv(3, 3) =  (Iten(1, 1) * Iten(2, 2) - Iten(1, 2) * Iten(2, 1)) / det
             w(:) = matmul(Iinv, dL)
             do i = istart, nfrag
-               d(:) = fragments%rc(:,i) - rcom(:)
-               fragments%vc(:,i) = fragments%vc(:,i) + (w(:) .cross. d(:))
+               d(:) = fragments%rc(:, i) - rcom(:)
+               fragments%vc(:, i) = fragments%vc(:, i) + (w(:) .cross. d(:))
             end do
             fragments%vmag(:) = .mag.fragments%vc(:,:)
          else
-            rot_new(:) = fragments%rot(:,istart) + dL(:) / (fragments%mass(istart) * fragments%Ip(3,istart) &
+            rot_new(:) = fragments%rot(:, istart) + dL(:) / (fragments%mass(istart) * fragments%Ip(3, istart) &
                                                              * fragments%radius(istart)**2)
             if (.mag.rot_new(:) > self%max_rot) return
-            fragments%rot(:,istart) = rot_new(:)
+            fragments%rot(:, istart) = rot_new(:)
             fragments%rotmag(istart) = .mag.rot_new(:)
          end if
       end associate
@@ -443,7 +447,7 @@ contains
 
          allocate(rh_frag(NDIM, nfrag))
          do i = 1, nfrag
-            rh_frag(:,i) = fragments%rb(:,i) - cb%rb(:)
+            rh_frag(:, i) = fragments%rb(:, i) - cb%rb(:)
          end do
 
          ! The energy of the colliding bodies, as the system holds them
@@ -451,21 +455,21 @@ contains
          P_imp(:) = 0.0_DP
          do i = 1, nimp
             j = impactors%id(i)
-            E_before = E_before + body_energy(pl%mass(j), pl%Gmass(j), pl%radius(j), pl%Ip(3,j), pl%rh(:,j), pl%vb(:,j), &
-                                              pl%rot(:,j))
-            P_imp(:) = P_imp(:) + pl%mass(j) * pl%vb(:,j)
+            E_before = E_before + body_energy(pl%mass(j), pl%Gmass(j), pl%radius(j), pl%Ip(3, j), pl%rh(:, j), pl%vb(:, j), &
+                                              pl%rot(:, j))
+            P_imp(:) = P_imp(:) + pl%mass(j) * pl%vb(:, j)
          end do
-         E_before = E_before + pair_energy(pl%Gmass(impactors%id(:)), pl%mass(impactors%id(:)), pl%rh(:,impactors%id(:)))
+         E_before = E_before + pair_energy(pl%Gmass(impactors%id(:)), pl%mass(impactors%id(:)), pl%rh(:, impactors%id(:)))
 
          ! The energy of the fragments
          E_after = 0.0_DP
          P_frag(:) = 0.0_DP
          do i = 1, nfrag
-            E_after = E_after + body_energy(fragments%mass(i), fragments%Gmass(i), fragments%radius(i), fragments%Ip(3,i), &
-                                            rh_frag(:,i), fragments%vb(:,i), fragments%rot(:,i))
-            P_frag(:) = P_frag(:) + fragments%mass(i) * fragments%vb(:,i)
+            E_after = E_after + body_energy(fragments%mass(i), fragments%Gmass(i), fragments%radius(i), fragments%Ip(3, i), &
+                                            rh_frag(:, i), fragments%vb(:, i), fragments%rot(:, i))
+            P_frag(:) = P_frag(:) + fragments%mass(i) * fragments%vb(:, i)
          end do
-         E_after = E_after + pair_energy(fragments%Gmass(1:nfrag), fragments%mass(1:nfrag), rh_frag(:,1:nfrag))
+         E_after = E_after + pair_energy(fragments%Gmass(1:nfrag), fragments%mass(1:nfrag), rh_frag(:, 1:nfrag))
 
          ! The central body balances the momentum of the other bodies
          vcb_after(:) = cb%vb(:) - (P_frag(:) - P_imp(:)) / cb%mass
@@ -478,16 +482,16 @@ contains
          mmove = sum(fragments%mass(istart:nfrag))
          rcom(:) = 0.0_DP
          do i = istart, nfrag
-            rcom(:) = rcom(:) + fragments%mass(i) * fragments%rb(:,i)
+            rcom(:) = rcom(:) + fragments%mass(i) * fragments%rb(:, i)
          end do
          rcom(:) = rcom(:) / mmove
          allocate(dr(NDIM, nfrag))
          A = 0.0_DP
          B = 0.0_DP
          do i = istart, nfrag
-            dr(:,i) = fragments%rb(:,i) - rcom(:)
-            A = A + fragments%mass(i) * dot_product(dr(:,i), dr(:,i))
-            B = B + fragments%mass(i) * dot_product(fragments%vb(:,i), dr(:,i))
+            dr(:, i) = fragments%rb(:, i) - rcom(:)
+            A = A + fragments%mass(i) * dot_product(dr(:, i), dr(:, i))
+            B = B + fragments%mass(i) * dot_product(fragments%vb(:, i), dr(:, i))
          end do
          if (A <= 0.0_DP) return
          disc = B**2 - 2 * A * E_res
@@ -501,8 +505,8 @@ contains
             k = -B / A
          end if
          do i = istart, nfrag
-            fragments%vb(:,i) = fragments%vb(:,i) + k * dr(:,i)
-            fragments%vc(:,i) = fragments%vc(:,i) + k * dr(:,i)
+            fragments%vb(:, i) = fragments%vb(:, i) + k * dr(:, i)
+            fragments%vc(:, i) = fragments%vc(:, i) + k * dr(:, i)
          end do
 
          write(message, *) "Energy refinement: system dE/Qloss before correction = ", (E_after - E_before) / impactors%Qloss
@@ -518,12 +522,17 @@ contains
    contains
 
       function body_energy(mass, Gmass, radius, Ip3, rh, vb, rot) result(E)
+         !! author: David A. Minton
+         !!
          !! Kinetic, spin and self-binding energy of one body, and its potential energy with the central body and with the 
          !! other bodies of the system
          implicit none
          real(DP),                  intent(in) :: mass, Gmass, radius, Ip3
+            !! Mass, G*mass, radius, and polar principal moment of inertia of the body
          real(DP), dimension(NDIM), intent(in) :: rh, vb, rot
+            !! Heliocentric position, barycentric velocity, and rotation vector (deg/time) of the body
          real(DP) :: E
+            !! Energy of the body
          integer(I4B) :: m
 
          associate(pl => nbody_system%pl, cb => nbody_system%cb)
@@ -532,32 +541,41 @@ contains
             if (param%lclose) E = E - 3 * Gmass * mass / (5 * radius)
             do m = 1, pl%nbody
                if (.not. lother(m)) cycle
-               if (interacts(Gmass, pl%Gmass(m))) E = E - Gmass * pl%mass(m) / norm2(rh(:) - pl%rh(:,m))
+               if (interacts(Gmass, pl%Gmass(m))) E = E - Gmass * pl%mass(m) / norm2(rh(:) - pl%rh(:, m))
             end do
          end associate
       end function body_energy
 
       function pair_energy(Gmass, mass, rh) result(E)
+         !! author: David A. Minton
+         !!
          !! Mutual potential energy of a set of bodies
          implicit none
          real(DP), dimension(:),   intent(in) :: Gmass, mass
+            !! G*mass and mass of each body
          real(DP), dimension(:,:), intent(in) :: rh
+            !! Heliocentric positions of the bodies
          real(DP) :: E
+            !! Mutual potential energy
          integer(I4B) :: m, n
 
          E = 0.0_DP
          do m = 1, size(mass)
             do n = m + 1, size(mass)
-               if (interacts(Gmass(m), Gmass(n))) E = E - Gmass(m) * mass(n) / norm2(rh(:,m) - rh(:,n))
+               if (interacts(Gmass(m), Gmass(n))) E = E - Gmass(m) * mass(n) / norm2(rh(:, m) - rh(:, n))
             end do
          end do
       end function pair_energy
 
       pure function interacts(GM1, GM2) result(l)
+         !! author: David A. Minton
+         !!
          !! The pair rule of swiftest_util_get_potential_energy: a pair of semi-interacting bodies does not count
          implicit none
          real(DP), intent(in) :: GM1, GM2
+            !! G*mass of the two bodies
          logical :: l
+            !! True if the pair contributes to the potential energy
          real(DP) :: GMf
 
          GMf = max(nbody_system%pl%GMfull, nbody_system%pl%GMtiny)

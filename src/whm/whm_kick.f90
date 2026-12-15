@@ -68,12 +68,6 @@ contains
             else
                cb%aoblend = cb%aobl
             end if
-            ! TODO: Implement tides
-            ! if (param%ltides) then
-            !    cb%atidebeg = cb%aobl
-            !    call pl%accel_tides(nbody_system)
-            !    cb%atideend = cb%atide
-            ! end if
          end if
 
          if (param%lgr) call pl%accel_gr(param) 
@@ -129,7 +123,7 @@ contains
             if (lbeg) then
                ah0(:) = whm_kick_getacch_ah0(pl%Gmass(1:npl), pl%rbeg(:, 1:npl), npl)
 #ifdef DOCONLOC
-               do concurrent(i = 1:ntp) shared(tp,ah0)
+               do concurrent(i = 1:ntp) shared(tp, ah0)
 #else
                do concurrent(i = 1:ntp)
 #endif
@@ -141,7 +135,7 @@ contains
             else
                ah0(:) = whm_kick_getacch_ah0(pl%Gmass(1:npl), pl%rend(:, 1:npl), npl)
 #ifdef DOCONLOC
-               do concurrent(i = 1:ntp) shared(tp,ah0)
+               do concurrent(i = 1:ntp) shared(tp, ah0)
 #else
                do concurrent(i = 1:ntp)
 #endif
@@ -208,7 +202,7 @@ contains
 
       npl = pl%nbody
 #ifdef DOCONLOC
-      do concurrent (i = 2:npl) shared(pl,cb) local(ah1j,ah1h)
+      do concurrent (i = 2:npl) shared(pl, cb) local(ah1j, ah1h)
 #else
       do concurrent (i = 2:npl)
 #endif
@@ -311,7 +305,7 @@ contains
             call pl%set_beg_end(rend = pl%rh)
          end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(pl,dt)
+         do concurrent(i = 1:npl) shared(pl, dt)
 #else
          do concurrent(i = 1:npl)
 #endif
@@ -422,7 +416,10 @@ contains
       ! The force depends on the body's position and motion relative to the Sun, so it uses the heliocentric coordinates (which
       ! whm_coord_j2h_pl has brought up to date before each kick), not the Jacobi ones
       associate(pl => self)
-         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), pl%vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
+         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), &
+            pl%vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), &
+            pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
+            param%yarkovsky_model, param%yark_rho_cp_sys)
       end associate
       
       return

@@ -165,7 +165,10 @@ contains
    contains
 
       pure function body_radius(k) result(r)
+         !! author: David A. Minton
+         !!
          !! Collision radius of one body
+         implicit none
          integer(I4B), intent(in) :: k
             !! Index of the body
          real(DP)                 :: r
@@ -489,7 +492,7 @@ contains
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%migration_navg < 1) .or. (self%migration_navg > LIPAD_MIGR_NAVG_MAX)) then
-         write(*,'(A,I0)') " LIPAD_MIGRATION_NAVG must be at least 1 and at most ", LIPAD_MIGR_NAVG_MAX
+         write(*, '(A,I0)') " LIPAD_MIGRATION_NAVG must be at least 1 and at most ", LIPAD_MIGR_NAVG_MAX
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%migration_nhill <= 0.0_DP) then
@@ -568,18 +571,29 @@ contains
    contains
 
       function upper(text) result(word)
+         !! author: David A. Minton
+         !!
          !! Upper-case copy of a value, without surrounding blanks
+         implicit none
          character(len=*), intent(in)  :: text
+            !! Text of the value
          character(len=:), allocatable :: word
+            !! Upper-case value with leading and trailing blanks removed
          word = trim(adjustl(text))
          call swiftest_io_toupper(word)
       end function upper
 
       subroutine read_switch(text, lval, iostat)
+         !! author: David A. Minton
+         !!
          !! Reads a T/F switch the way the Swiftest parameter reader does (T, YES, TRUE, or F, NO, FALSE)
+         implicit none
          character(len=*), intent(in)  :: text
+            !! Text of the value
          logical,          intent(out) :: lval
+            !! Value of the switch (false if the text is not recognized)
          integer(I4B),     intent(out) :: iostat
+            !! 0 on success, 1 if the text is not a recognized switch
          character(len=:), allocatable :: word
 
          word = trim(adjustl(text))
@@ -835,8 +849,8 @@ contains
             if (.not. ldust(i)) cycle
             pl%ldiscard(i) = .true.
             pl%status(i) = INACTIVE
-            call pl%info(i)%set_value(status="DISCARDED_DUST", discard_time=self%t, discard_rh=pl%rh(:,i), &
-                                      discard_vh=pl%vh(:,i))
+            call pl%info(i)%set_value(status="DISCARDED_DUST", discard_time=self%t, discard_rh=pl%rh(:, i), &
+                                      discard_vh=pl%vh(:, i))
          end do
          call pl%rearray(self, param)
          ! The heliocentric velocities are the state between steps; the barycentric ones follow from them
@@ -895,7 +909,7 @@ contains
          if (.not. any(lpromote)) return
          if (any(lpromote(1:npl) .and. (pl%Gmass(1:npl) < param%GMTINY * (1.0_DP - PROMOTE_TOL)))) then
             if (.not. self%lpromote_warned) then
-               write(*,'(A)') " LIPAD: a tracer stands for a single body (its planetesimal mass equals its mass) but is " &
+               write(*, '(A)') " LIPAD: a tracer stands for a single body (its planetesimal mass equals its mass) but is " &
                   // "too light to be promoted to a sub-embryo; give tracers masses just below GMTINY for them to be " &
                   // "promoted."
                self%lpromote_warned = .true.
@@ -1387,11 +1401,11 @@ contains
       associate(pl => self, npl => self%nbody)
          do i = 1, npl
             if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
-            call swiftest_orbel_xv2aeq(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), pl%vh(1,i), pl%vh(2,i), pl%vh(3,i), &
+            call swiftest_orbel_xv2aeq(pl%mu(i), pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), pl%vh(3, i), &
                                        pl%a(i), pl%e(i), q)
-            hx = pl%rh(2,i) * pl%vh(3,i) - pl%rh(3,i) * pl%vh(2,i)
-            hy = pl%rh(3,i) * pl%vh(1,i) - pl%rh(1,i) * pl%vh(3,i)
-            hz = pl%rh(1,i) * pl%vh(2,i) - pl%rh(2,i) * pl%vh(1,i)
+            hx = pl%rh(2, i) * pl%vh(3, i) - pl%rh(3, i) * pl%vh(2, i)
+            hy = pl%rh(3, i) * pl%vh(1, i) - pl%rh(1, i) * pl%vh(3, i)
+            hz = pl%rh(1, i) * pl%vh(2, i) - pl%rh(2, i) * pl%vh(1, i)
             h = sqrt(hx * hx + hy * hy + hz * hz)
             if (h > 0.0_DP) then
                pl%inc(i) = acos(max(-1.0_DP, min(1.0_DP, hz / h)))
@@ -1406,8 +1420,11 @@ contains
    contains
 
       subroutine ensure_size(arr)
+         !! author: David A. Minton
+         !!
          !! Allocates an element array if it is missing or too small. Unlike xv2el, an array that is already large enough 
          !! is reused rather than reallocated on every call
+         implicit none
          real(DP), dimension(:), allocatable, intent(inout) :: arr
             !! Orbital element array
 
@@ -1796,7 +1813,7 @@ contains
                pl%radius_ps(i) = (3 * pl%mass_ps(i) / (4 * PI * pl%density(i)))**THIRD
             end do
             if (nunsized > 0) then
-               write(*,'(A,I0,A)') " LIPAD: ", nunsized, " tracers have no planetesimal size (mass_ps or radius_ps in the " &
+               write(*, '(A,I0,A)') " LIPAD: ", nunsized, " tracers have no planetesimal size (mass_ps or radius_ps in the " &
                   // "initial conditions, or LIPAD_RADIUS_PS_INIT); each represents a single planetesimal."
             end if
 
@@ -1878,7 +1895,7 @@ contains
       integer(I4B) :: j, itr, isub, ibig, inew, id
       real(DP) :: E0, dlz, rcyl, rcap
       real(DP), dimension(NDIM) :: xcom, vcom
-      real(DP), dimension(NDIM,2) :: mxc, vcc
+      real(DP), dimension(NDIM, 2) :: mxc, vcc
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked
       logical :: ltracer, lmerge, lforce_merge, latm

@@ -387,10 +387,14 @@ contains
    contains
 
       function grow_one(n) result(dm)
+         !! author: David A. Minton
+         !!
          !! Mass accreted in one substep by the planetesimals of tracer n
          implicit none
          integer(I4B), intent(in) :: n
+            !! Position of the target tracer in the list `itr` of active tracers
          real(DP)                 :: dm
+            !! Mass accreted by one of the target's planetesimals in this substep
          integer(I4B) :: k, c, ncol, lo, hi, mid
          integer(I8B), dimension(4) :: bits
          real(DP) :: m_t, mk, wk, p, target, w
@@ -440,12 +444,17 @@ contains
       end function grow_one
 
       pure function counter(id, k, c) result(ctr)
+         !! author: David A. Minton
+         !!
          !! Counter of the deviates for collision c of a target with mass bin k in this substep (c = 0 rounds the number of
          !! collisions)
          implicit none
          integer(I8B), intent(in)   :: id
+            !! Low 32 bits of the target tracer's id
          integer(I4B), intent(in)   :: k, c
+            !! Impactor mass bin and collision number (0 for the draw that rounds the number of collisions)
          integer(I8B), dimension(4) :: ctr
+            !! Philox counter for this draw
 
          ctr = [id, step_word, int(STREAM_PRODUCT, I8B) * 65536_I8B + int(k, I8B), &
                 int(c, I8B) + int(isub, I8B) * SUB_STRIDE]
@@ -753,11 +762,15 @@ contains
    contains
 
       pure function counter(k, c, draw) result(ctr)
+         !! author: David A. Minton
+         !!
          !! Counter of deviate set draw for collision c of this target with size bin k (c = 0 decides whether one happens;
          !! k = 0 is the unresolved tail)
          implicit none
          integer(I4B), intent(in)   :: k, c, draw
+            !! Size bin, collision number and deviate set of the draw
          integer(I8B), dimension(4) :: ctr
+            !! Philox counter for this draw
 
          ctr = [id_word, step_word, int(STREAM_COLLIDE, I8B) * 65536_I8B + int(k, I8B), &
                 int(c, I8B) + int(draw, I8B) * DRAW_STRIDE]
@@ -766,6 +779,8 @@ contains
       end function counter
 
       subroutine new_size()
+         !! author: David A. Minton
+         !!
          !! Updates the target's planetesimal mass and radius after a change of mps
          implicit none
 
@@ -911,9 +926,16 @@ contains
    contains
 
       pure function member_weight(m) result(wt)
+         !! author: David A. Minton
+         !!
+         !! Weight with which member m of the cell is drawn: its number of planetesimals in the cell times the geometric
+         !! cross-section $(s_t + s_j)^2$, or zero for the target itself, inactive tracers and those that cannot reach the
+         !! target's height.
          implicit none
          integer(I4B), intent(in) :: m
+            !! Index of the member in the cell's member list `disk%member`
          real(DP)                 :: wt
+            !! Selection weight of the member
          integer(I4B) :: jj
 
          wt = 0.0_DP
@@ -994,10 +1016,14 @@ contains
 
 
    pure module function lipad_collide_sine_inclination(r, v) result(sini)
+      !! author: David A. Minton
+      !!
       !! Sine of the inclination of an orbit, from its angular momentum
       implicit none
       real(DP), dimension(NDIM), intent(in) :: r, v
+         !! Heliocentric position and velocity
       real(DP)                              :: sini
+         !! Sine of the inclination of the orbit (0 if the angular momentum is zero)
       real(DP), dimension(NDIM) :: h
       real(DP) :: hmag
 

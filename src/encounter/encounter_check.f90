@@ -139,17 +139,17 @@ contains
       if (plmplt_nenc > 0_I8B) then ! Consolidate the two lists
          allocate(itmp(nenc + plmplt_nenc))
          if (nenc > 0_I8B) itmp(1_I8B:nenc) = index1(1_I8B:nenc)
-         itmp(nenc+1_I8B:nenc+plmplt_nenc) = plmplt_index1(1_I8B:plmplt_nenc)
+         itmp(nenc + 1_I8B:nenc + plmplt_nenc) = plmplt_index1(1_I8B:plmplt_nenc)
          call move_alloc(itmp, index1)
 
          allocate(itmp(nenc + plmplt_nenc))
          if (nenc > 0_I8B) itmp(1_I8B:nenc) = index2(1_I8B:nenc)
-         itmp(nenc+1_I8B:nenc+plmplt_nenc) = plmplt_index2(1_I8B:plmplt_nenc) + nplm ! Shift back to natural range
+         itmp(nenc + 1_I8B:nenc + plmplt_nenc) = plmplt_index2(1_I8B:plmplt_nenc) + nplm ! Shift back to natural range
          call move_alloc(itmp, index2)
 
          allocate(ltmp(nenc + plmplt_nenc))
          if (nenc > 0_I8B) ltmp(1_I8B:nenc) = lvdotr(1_I8B:nenc)
-         ltmp(nenc+1_I8B:nenc+plmplt_nenc) = plmplt_lvdotr(1_I8B:plmplt_nenc)
+         ltmp(nenc + 1_I8B:nenc + plmplt_nenc) = plmplt_lvdotr(1_I8B:plmplt_nenc)
          call move_alloc(ltmp, lvdotr)
 
          nenc = nenc + plmplt_nenc
@@ -219,11 +219,16 @@ contains
 
 
    pure subroutine bucket_push(b, i1, i2, lv)
+      !! author: David A. Minton
+      !!
       !! Append a single encounter pair to a dynamic bucket, growing capacity exponentially as needed.
       implicit none
       type(enc_bucket), intent(inout) :: b
+         !! Encounter bucket to append to
       integer(I4B),     intent(in)    :: i1, i2
+         !! Indices of the two bodies in the encounter pair
       logical,          intent(in)    :: lv
+         !! Logical flag indicating the sign of v .dot. x for the pair
       integer(I4B) :: newcap
       integer(I4B), dimension(:), allocatable :: itmp
       logical,      dimension(:), allocatable :: ltmp
@@ -255,12 +260,18 @@ contains
 
 
    subroutine sort_pairs_canonical(nenc, index1, index2, lvdotr)
+      !! author: David A. Minton
+      !!
       !! Sort encounter pairs lexicographically by (index1, index2) so output ordering matches triangular loops bit-for-bit.
       implicit none
       integer(I8B),                            intent(in)    :: nenc
+         !! Number of encounter pairs
       integer(I4B), dimension(:), allocatable, intent(inout) :: index1
+         !! First body index of each pair (sorted in place)
       integer(I4B), dimension(:), allocatable, intent(inout) :: index2
+         !! Second body index of each pair (sorted in place)
       logical,      dimension(:), allocatable, intent(inout) :: lvdotr
+         !! Logical flag indicating the sign of v .dot. x of each pair (sorted in place)
       ! Internals
       integer(I8B) :: k, j, key_cur
       integer(I4B) :: i1_cur, i2_cur
@@ -307,15 +318,23 @@ contains
 
 
    subroutine collapse_buckets(buckets, nbuckets, nenc, index1, index2, lvdotr)
+      !! author: David A. Minton
+      !!
       !! Collapse an array of per-body encounter buckets into flat canonically-sorted output arrays,
       !! and explicitly deallocate bucket components for portability across Fortran compilers.
       implicit none
       type(enc_bucket), dimension(:),              intent(inout) :: buckets
+         !! Per-body encounter buckets (emptied on return)
       integer(I4B),                                intent(in)    :: nbuckets
+         !! Number of buckets to collapse
       integer(I8B),                                intent(out)   :: nenc
+         !! Total number of encounter pairs
       integer(I4B),     dimension(:), allocatable, intent(out)   :: index1
+         !! First body index of each pair
       integer(I4B),     dimension(:), allocatable, intent(out)   :: index2
+         !! Second body index of each pair
       logical,          dimension(:), allocatable, intent(out)   :: lvdotr
+         !! Logical flag indicating the sign of v .dot. x of each pair
       ! Internals
       integer(I4B) :: i
       integer(I8B) :: j0, j1, ni
@@ -354,12 +373,16 @@ contains
 
    pure subroutine compute_step_radial_aabb_one(x, y, z, vx, vy, vz, renc, dt, &
                                                 rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax)
+      !! author: David A. Minton
+      !!
       !! Compute exact linear-step radial interval [rmin, rmax] and 3D step AABB for r(s) = r + s*v over s in [0, dt].
       !! Guaranteed conservative (zero false negatives) for any orbit (circular, eccentric, retrograde, parabolic, hyperbolic)
       !! and either sign of dt, with unit-invariant relative floating-point padding.
       implicit none
       real(DP), intent(in)  :: x, y, z, vx, vy, vz, renc, dt
+         !! Position and velocity components, encounter radius, and step size
       real(DP), intent(out) :: rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax
+         !! Padded radial interval and Cartesian bounding box of the step
       ! Internals
       real(DP) :: x1, y1, z1, r0_2, r1_2, r0, r1, r_lo, r_hi
       real(DP) :: v2, rv, rv_dt, v2_dt2, r_pad
@@ -401,10 +424,14 @@ contains
 
 
    pure subroutine compute_step_radial_only_one(x, y, z, vx, vy, vz, renc, dt, rmin, rmax)
+      !! author: David A. Minton
+      !!
       !! Compute exact linear-step radial interval [rmin, rmax] for r(s) = r + s*v over s in [0, dt].
       implicit none
       real(DP), intent(in)  :: x, y, z, vx, vy, vz, renc, dt
+         !! Position and velocity components, encounter radius, and step size
       real(DP), intent(out) :: rmin, rmax
+         !! Padded radial interval of the step
       ! Internals
       real(DP) :: x1, y1, z1, r0_2, r1_2, r0, r1, r_lo, r_hi
       real(DP) :: v2, rv, rv_dt, v2_dt2, r_pad
@@ -439,12 +466,16 @@ contains
 
 
    pure subroutine compute_opik_skin_one(x, y, z, vx, vy, vz, renc, dt, GMcb, r_in2, r_out2, renc_c, q_lo, q_hi)
+      !! author: David A. Minton
+      !!
       !! Compute trig-free Opik [q, Q] Verlet-skin radial guard [r_in, r_out] and outer encounter envelope [q_lo, q_hi]
       !! for a single body. Automatically falls back to a tight local radial Verlet skin for hyperbolic, near-parabolic,
       !! very high eccentricity (e >= 0.92), or non-positive GMcb cases.
       implicit none
       real(DP), intent(in)  :: x, y, z, vx, vy, vz, renc, dt, GMcb
+         !! Position and velocity components, encounter radius, step size, and central body $G M$
       real(DP), intent(out) :: r_in2, r_out2, renc_c, q_lo, q_hi
+         !! Squared inner and outer skin radii, cached encounter radius, and outer encounter envelope [q_lo, q_hi]
       ! Internals
       real(DP) :: x1, y1, z1, r0_2, r1_2, r0, r1, v2, rv, rv_dt, v2_dt2
       real(DP) :: r_lo_now, r_hi_now, r_in, r_out, dr_now
@@ -529,10 +560,13 @@ contains
 
 
    pure logical function check_radial_guard_one(x, y, z, vx, vy, vz, renc, dt, r_in2, r_out2, renc_c) result(ltripped)
+      !! author: David A. Minton
+      !!
       !! Exact zero-sqrt, zero-division guard verifying that the entire linear segment r(s) = r + s*v over s in [0, dt]
       !! remains within the cached spherical shell [sqrt(r_in2), sqrt(r_out2)] and that renc <= renc_c.
       implicit none
       real(DP), intent(in) :: x, y, z, vx, vy, vz, renc, dt, r_in2, r_out2, renc_c
+         !! Position and velocity components, encounter radius, step size, and cached squared skin radii and encounter radius
       real(DP) :: r2, v2, rv, rv_dt, v2_dt2, r1_2
 
       ltripped = .true.
@@ -561,13 +595,18 @@ contains
 
 
    subroutine sort_perm_adaptive(key, perm, n)
+      !! author: David A. Minton
+      !!
       !! Sort permutation perm(1:n) in ascending order of key(perm(:)).
       !! Uses O(N) incremental insertion sort to exploit orbital temporal coherence, with an automatic fallback
       !! to O(N log N) quicksort if inversions exceed 16 * n.
       implicit none
       real(DP),     dimension(:),              intent(in)    :: key
+         !! Sort keys
       integer(I4B), dimension(:), allocatable, intent(inout) :: perm
+         !! Permutation of key indices, reordered in place
       integer(I4B),                            intent(in)    :: n
+         !! Number of entries of perm to sort
       ! Internals
       integer(I4B) :: i, j, p
       integer(I8B) :: nswaps, max_swaps
@@ -602,6 +641,8 @@ contains
 
 
    subroutine rebuild_opik_crossings(cache)
+      !! author: David A. Minton
+      !!
       !! Partition group-2 bodies into "can encounter" (cross_idx2) vs "cannot encounter" using cached Opik [q_lo, q_hi]
       !! envelopes, and build per-planet CSR lists when sparse enough for Path A.
       !!
@@ -615,6 +656,7 @@ contains
       !! envelope that is not a number overlaps nothing.
       implicit none
       type(encounter_opik_cache), intent(inout) :: cache
+         !! Opik encounter cache
       ! Internals
       integer(I4B) :: nt, i, j, k, n1, n2, nv1, nv2, ncross
       integer(I8B) :: cand_total, pos
@@ -772,10 +814,14 @@ contains
 
 
    pure integer(I4B) function count_le(arr, x) result(n)
+      !! author: David A. Minton
+      !!
       !! Number of elements of the ascending array arr that are <= x (0 if x is not a number)
       implicit none
       real(DP), dimension(:), intent(in) :: arr
+         !! Array sorted in ascending order
       real(DP),               intent(in) :: x
+         !! Value to compare against
       integer(I4B) :: lo, hi, mid
 
       lo = 0
@@ -795,10 +841,14 @@ contains
 
 
    pure integer(I4B) function count_lt(arr, x) result(n)
+      !! author: David A. Minton
+      !!
       !! Number of elements of the ascending array arr that are < x (0 if x is not a number)
       implicit none
       real(DP), dimension(:), intent(in) :: arr
+         !! Array sorted in ascending order
       real(DP),               intent(in) :: x
+         !! Value to compare against
       integer(I4B) :: lo, hi, mid
 
       lo = 0
@@ -818,17 +868,21 @@ contains
 
 
    subroutine list_opik_overlaps(cache, iv1, iv2, npair, pair_i, pair_j)
+      !! author: David A. Minton
+      !!
       !! List every (group-1, group-2) pair whose cached Opik [q_lo, q_hi] envelopes overlap, by sweeping the sorted envelope
       !! endpoints and keeping linked lists of the envelopes open at the sweep position. An envelope's start is taken before
       !! any envelope's end at the same position, so envelopes that only touch count as overlapping, as in
       !! rebuild_opik_crossings. Each pair is found once, when the later of its two envelopes starts.
       implicit none
       type(encounter_opik_cache),              intent(in)  :: cache
+         !! Opik encounter cache
       integer(I4B), dimension(:),              intent(in)  :: iv1, iv2
          !! Group-1 and group-2 bodies with valid envelopes
       integer(I8B),                            intent(in)  :: npair
          !! Number of overlapping pairs (from the counts in rebuild_opik_crossings)
       integer(I4B), dimension(:), allocatable, intent(out) :: pair_i, pair_j
+         !! Group-1 and group-2 body indices of each overlapping pair
       ! Internals
       integer(I4B) :: nv1, nv2, ns, k, ks, ke, tag, i, j, head1, head2
       integer(I8B) :: np
@@ -903,9 +957,15 @@ contains
    contains
 
       pure subroutine link(n, head, next, prev)
-         integer(I4B),               intent(in)    :: n
-         integer(I4B),               intent(inout) :: head
-         integer(I4B), dimension(:), intent(inout) :: next, prev
+         !! author: David A. Minton
+         !!
+         !! Insert entry `n` at the head of a doubly linked list
+         implicit none
+         ! Arguments
+         integer(I4B),               intent(in)    :: n    !! Entry to insert
+         integer(I4B),               intent(inout) :: head !! First entry of the list, 0 if empty
+         integer(I4B), dimension(:), intent(inout) :: next !! Next entry of each entry, 0 at the end
+         integer(I4B), dimension(:), intent(inout) :: prev !! Previous entry of each entry, 0 at the head
          next(n) = head
          prev(n) = 0
          if (head > 0) prev(head) = n
@@ -913,9 +973,15 @@ contains
       end subroutine link
 
       pure subroutine unlink(n, head, next, prev)
-         integer(I4B),               intent(in)    :: n
-         integer(I4B),               intent(inout) :: head
-         integer(I4B), dimension(:), intent(inout) :: next, prev
+         !! author: David A. Minton
+         !!
+         !! Remove entry `n` from a doubly linked list
+         implicit none
+         ! Arguments
+         integer(I4B),               intent(in)    :: n    !! Entry to remove
+         integer(I4B),               intent(inout) :: head !! First entry of the list, 0 if empty
+         integer(I4B), dimension(:), intent(inout) :: next !! Next entry of each entry, 0 at the end
+         integer(I4B), dimension(:), intent(inout) :: prev !! Previous entry of each entry, 0 at the head
          if (prev(n) > 0) then
             next(prev(n)) = next(n)
          else
@@ -982,7 +1048,7 @@ contains
       !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r, v, renc, rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax) &
       !$omp firstprivate(npl, dt) schedule(static)
       do i = 1, npl
-         call compute_step_radial_aabb_one(r(1,i), r(2,i), r(3,i), v(1,i), v(2,i), v(3,i), renc(i), dt, &
+         call compute_step_radial_aabb_one(r(1, i), r(2, i), r(3, i), v(1, i), v(2, i), v(3, i), renc(i), dt, &
                                            rmin(i), rmax(i), xmin(i), xmax(i), ymin(i), ymax(i), zmin(i), zmax(i))
       end do
       !$omp end parallel do
@@ -1010,12 +1076,12 @@ contains
          ymaxs(k) = ymax(p)
          zmins(k) = zmin(p)
          zmaxs(k) = zmax(p)
-         xs(k)    = r(1,p)
-         ys(k)    = r(2,p)
-         zs(k)    = r(3,p)
-         vxs(k)   = v(1,p)
-         vys(k)   = v(2,p)
-         vzs(k)   = v(3,p)
+         xs(k)    = r(1, p)
+         ys(k)    = r(2, p)
+         zs(k)    = r(3, p)
+         vxs(k)   = v(1, p)
+         vys(k)   = v(2, p)
+         vzs(k)   = v(3, p)
          rencs(k) = renc(p)
       end do
 
@@ -1105,7 +1171,7 @@ contains
       integer(I4B) :: nt
       integer(I4B) :: i, j, k, m, p, lo, hi, mid, k_lo, k_hi
       integer(I8B) :: ck, ck0, ck1
-      logical      :: lfull_rebuild, lrebuild_csr, any_p1_changed, any_p2_changed, ltrip, lenc_ij, lvdotr_ij
+      logical      :: lfull_rebuild, lrebuild_csr, lany_p1_changed, lany_p2_changed, ltrip, lenc_ij, lvdotr_ij
       real(DP)     :: r2_renc, px, py, pz, pvx, pvy, pvz, prenc
       real(DP)     :: pxmin, pxmax, pymin, pymax, pzmin, pzmax, prmin, prmax
       real(DP)     :: x0, y0, z0, x1, y1, z1, pad_j
@@ -1134,7 +1200,7 @@ contains
          allocate(cache%r_in2_2(n2), cache%r_out2_2(n2), cache%renc_c2(n2), cache%q_lo2(n2), cache%q_hi2(n2))
 
          do i = 1, n1
-            call compute_opik_skin_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, GMcb, &
+            call compute_opik_skin_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, GMcb, &
                                        cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i), cache%q_lo1(i), cache%q_hi1(i))
          end do
 
@@ -1144,47 +1210,47 @@ contains
          !$omp firstprivate(n2, dt, GMcb) schedule(static)
          do j = 1, n2
             r2_renc = renc2(j)
-            call compute_opik_skin_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, GMcb, &
+            call compute_opik_skin_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), r2_renc, dt, GMcb, &
                                        cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j), cache%q_lo2(j), cache%q_hi2(j))
          end do
          !$omp end parallel do
 
          lrebuild_csr = .true.
       else
-         any_p1_changed = .false.
+         lany_p1_changed = .false.
          do i = 1, n1
-            if (check_radial_guard_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, &
+            if (check_radial_guard_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, &
                                        cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i))) then
-               call compute_opik_skin_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, GMcb, &
+               call compute_opik_skin_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, GMcb, &
                                           cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i), cache%q_lo1(i), cache%q_hi1(i))
-               any_p1_changed = .true.
+               lany_p1_changed = .true.
             end if
          end do
 
-         any_p2_changed = .false.
+         lany_p2_changed = .false.
          nt = 1 ! team size for this loop's work (1: serial)
          !$ nt = omp_tuning_nthreads(int(n2, I8B))
          !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r2, v2, renc2, cache, ltripped) &
-         !$omp firstprivate(n2, dt) reduction(.or.:any_p2_changed) schedule(static)
+         !$omp firstprivate(n2, dt) reduction(.or.:lany_p2_changed) schedule(static)
          do j = 1, n2
             r2_renc = renc2(j)
-            ltrip = check_radial_guard_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, &
+            ltrip = check_radial_guard_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), r2_renc, dt, &
                                            cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j))
             ltripped(j) = ltrip
-            if (ltrip) any_p2_changed = .true.
+            if (ltrip) lany_p2_changed = .true.
          end do
          !$omp end parallel do
 
-         if (any_p2_changed) then
+         if (lany_p2_changed) then
             do j = 1, n2
                if (.not. ltripped(j)) cycle
                r2_renc = renc2(j)
-               call compute_opik_skin_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, GMcb, &
+               call compute_opik_skin_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), r2_renc, dt, GMcb, &
                                           cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j), cache%q_lo2(j), cache%q_hi2(j))
             end do
          end if
 
-         lrebuild_csr = any_p1_changed .or. any_p2_changed
+         lrebuild_csr = lany_p1_changed .or. lany_p2_changed
       end if
 
       cache%last_iloop = iloop
@@ -1196,7 +1262,7 @@ contains
 
       ! Exact step radial interval + 3D step AABB for group-1 bodies
       do i = 1, n1
-         call compute_step_radial_aabb_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, &
+         call compute_step_radial_aabb_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, &
                                            p_rmin(i), p_rmax(i), p_xmin(i), p_xmax(i), p_ymin(i), p_ymax(i), p_zmin(i), p_zmax(i))
       end do
 
@@ -1219,8 +1285,8 @@ contains
             ck1 = cache%cand_offset(i + 1) - 1_I8B
             if (ck1 < ck0) cycle
 
-            px    = r1(1,i); py  = r1(2,i); pz  = r1(3,i)
-            pvx   = v1(1,i); pvy = v1(2,i); pvz = v1(3,i)
+            px    = r1(1, i); py  = r1(2, i); pz  = r1(3, i)
+            pvx   = v1(1, i); pvy = v1(2, i); pvz = v1(3, i)
             prenc = renc1(i)
             pxmin = p_xmin(i); pxmax = p_xmax(i)
             pymin = p_ymin(i); pymax = p_ymax(i)
@@ -1229,17 +1295,17 @@ contains
             do ck = ck0, ck1
                j = cache%cand_idx2(ck)
                r2_renc = renc2(j)
-               x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
+               x0 = r2(1, j); x1 = x0 + dt * v2(1, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(x0) + abs(x1))
                if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
-               y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
+               y0 = r2(2, j); y1 = y0 + dt * v2(2, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(y0) + abs(y1))
                if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
-               z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
+               z0 = r2(3, j); z1 = z0 + dt * v2(3, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(z0) + abs(z1))
                if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
                call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
-                                        v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
+                                        v2(1, j) - pvx, v2(2, j) - pvy, v2(3, j) - pvz, &
                                         prenc + r2_renc, dt, lenc_ij, lvdotr_ij)
                if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
             end do
@@ -1256,7 +1322,7 @@ contains
          do k = 1, m
             j = cache%cross_idx2(k)
             r2_renc = renc2(j)
-            call compute_step_radial_only_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, &
+            call compute_step_radial_only_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), r2_renc, dt, &
                                               cache%rmin_c(k), cache%rmax_c(k))
          end do
          !$omp end parallel do
@@ -1321,8 +1387,8 @@ contains
             end do
             k_hi = lo
 
-            px    = r1(1,i); py  = r1(2,i); pz  = r1(3,i)
-            pvx   = v1(1,i); pvy = v1(2,i); pvz = v1(3,i)
+            px    = r1(1, i); py  = r1(2, i); pz  = r1(3, i)
+            pvx   = v1(1, i); pvy = v1(2, i); pvz = v1(3, i)
             prenc = renc1(i)
             pxmin = p_xmin(i); pxmax = p_xmax(i)
             pymin = p_ymin(i); pymax = p_ymax(i)
@@ -1332,17 +1398,17 @@ contains
                if (cache%rmax_s(k) < prmin) cycle
                j = cache%orig_j_s(k)
                r2_renc = renc2(j)
-               x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
+               x0 = r2(1, j); x1 = x0 + dt * v2(1, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(x0) + abs(x1))
                if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
-               y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
+               y0 = r2(2, j); y1 = y0 + dt * v2(2, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(y0) + abs(y1))
                if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
-               z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
+               z0 = r2(3, j); z1 = z0 + dt * v2(3, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(z0) + abs(z1))
                if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
                call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
-                                        v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
+                                        v2(1, j) - pvx, v2(2, j) - pvy, v2(3, j) - pvz, &
                                         prenc + r2_renc, dt, lenc_ij, lvdotr_ij)
                if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
             end do
@@ -1406,7 +1472,7 @@ contains
       ! Step radial interval and AABB of each massive body, then the massive bodies sorted by rmin, with the running
       ! maximum of rmax so that a binary search finds the first one that can reach a given radius
       do i = 1, n1
-         call compute_step_radial_aabb_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, &
+         call compute_step_radial_aabb_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, &
                                            p_rmin(i), p_rmax(i), p_xmin(i), p_xmax(i), p_ymin(i), p_ymax(i), p_zmin(i), p_zmax(i))
       end do
       call util_sort(p_rmin, perm) ! perm is unallocated, so util_sort starts it from the identity
@@ -1433,7 +1499,7 @@ contains
          j1 = min(n2, ib * BLOCK_SIZE)
          ! Radial intervals of the block's test particles first, in a loop of its own so that it vectorizes
          do j = j0, j1
-            call compute_step_radial_only_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), 0.0_DP, dt, &
+            call compute_step_radial_only_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), 0.0_DP, dt, &
                                               b_rmin(j - j0 + 1), b_rmax(j - j0 + 1))
          end do
          do j = j0, j1
@@ -1479,9 +1545,9 @@ contains
                k_hi = lo
             end if
 
-            x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
-            y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
-            z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
+            x0 = r2(1, j); x1 = x0 + dt * v2(1, j)
+            y0 = r2(2, j); y1 = y0 + dt * v2(2, j)
+            z0 = r2(3, j); z1 = z0 + dt * v2(3, j)
             do k = k_lo, k_hi
                if (s_rmax(k) < rmin) cycle
                i = perm(k)
@@ -1491,8 +1557,8 @@ contains
                if ((min(y0, y1) - pad_j > p_ymax(i)) .or. (max(y0, y1) + pad_j < p_ymin(i))) cycle
                pad_j = RSWEEP_PAD_REL * (abs(z0) + abs(z1))
                if ((min(z0, z1) - pad_j > p_zmax(i)) .or. (max(z0, z1) + pad_j < p_zmin(i))) cycle
-               call encounter_check_one(x0 - r1(1,i), y0 - r1(2,i), z0 - r1(3,i), &
-                                        v2(1,j) - v1(1,i), v2(2,j) - v1(2,i), v2(3,j) - v1(3,i), &
+               call encounter_check_one(x0 - r1(1, i), y0 - r1(2, i), z0 - r1(3, i), &
+                                        v2(1, j) - v1(1, i), v2(2, j) - v1(2, i), v2(3, j) - v1(3, i), &
                                         renc1(i), dt, lenc_ij, lvdotr_ij)
                if (lenc_ij) call bucket_push(buckets(ib), i, j, lvdotr_ij)
             end do

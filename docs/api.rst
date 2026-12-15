@@ -34,6 +34,7 @@ SwiftestEncounterLog
 
 .. autoclass:: swiftest.arrow_data.SwiftestEncounterLog
     :members:
+    :exclude-members: closest, trajectory
     :undoc-members:
     :no-index-entry:
 
@@ -42,6 +43,7 @@ SwiftestLineage
 
 .. autoclass:: swiftest.arrow_data.SwiftestLineage
     :members:
+    :exclude-members: root_id, body, ancestor_ids, descendant_ids, all_ids, bodies, collisions
     :undoc-members:
     :no-index-entry:
 
@@ -73,6 +75,8 @@ Initial Conditions Generation Functions
     init_cond.get_solar_system_body
     init_cond.horizons_query
     init_cond.get_solar_system_body_mass_rotation
+    get_physical_properties
+    PhysicalProperties
 
 Gravitional Harmonics Functions
 ===============================

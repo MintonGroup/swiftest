@@ -56,13 +56,16 @@ submodule(lipad) s_lipad_gas
 
 contains
 
-   pure subroutine gas_local(gas, GMcb, fac, rh, rho_g, cs, mfp, vgas, ok, eta_out)
-      !! Local state of the gas at a heliocentric position. ok is false outside the gas disk, in a gap, or where it has no
+   pure subroutine gas_local(gas, GMcb, fac, rh, rho_g, cs, mfp, vgas, lvalid, eta_out)
+      !! author: David A. Minton
+      !!
+      !! Local state of the gas at a heliocentric position. lvalid is false outside the gas disk, in a gap, or where it has no
       !! gas.
       !!
       !! A body that opens a gap sits in its own gap, so it feels no drag, as in LIPAD. LIPAD also knows which body opened
       !! each gap and exempts that body even if it has moved out of the gap since the gaps were found; here only the 
       !! position counts, which differs only for a body whose radial excursion exceeds the half-width of its own gap.
+      implicit none
       type(lipad_parameters),    intent(in)  :: gas
          !! LIPAD parameters, which hold the gas disk model
       real(DP),                  intent(in)  :: GMcb
@@ -79,14 +82,14 @@ contains
          !! Mean free path of the gas molecules
       real(DP), dimension(NDIM), intent(out) :: vgas
          !! Heliocentric velocity of the gas
-      logical,                   intent(out) :: ok
+      logical,                   intent(out) :: lvalid
          !! True if there is gas at rh
       real(DP), optional,        intent(out) :: eta_out
          !! Pressure-support parameter of the gas at rh
       real(DP) :: rcyl, zs, eta
       integer(I4B) :: k
 
-      ok = .false.
+      lvalid = .false.
       rho_g = 0.0_DP; cs = 0.0_DP; mfp = 0.0_DP; vgas(:) = 0.0_DP
       if (present(eta_out)) eta_out = 0.0_DP
       rcyl = sqrt(rh(1)**2 + rh(2)**2)
@@ -111,14 +114,17 @@ contains
       vgas(:) = lipad_kernel_gas_velocity(rh, GMcb, eta)
       if (present(eta_out)) eta_out = eta
       mfp = gas%gas_mfp_coef / rho_g
-      ok = .true.
+      lvalid = .true.
 
       return
    end subroutine gas_local
 
 
-   pure subroutine body_size(pl, i, s, rho_p, ok)
+   pure subroutine body_size(pl, i, s, rho_p, lvalid)
+      !! author: David A. Minton
+      !!
       !! Radius and bulk density of what feels the drag: one planetesimal of a tracer, or the whole body otherwise
+      implicit none
       class(lipad_pl), intent(in)  :: pl
          !! LIPAD massive body object
       integer(I4B),    intent(in)  :: i
@@ -127,7 +133,7 @@ contains
          !! Radius
       real(DP),        intent(out) :: rho_p
          !! Bulk density
-      logical,         intent(out) :: ok
+      logical,         intent(out) :: lvalid
          !! True if the body has a size
       real(DP) :: mps
 
@@ -139,19 +145,22 @@ contains
          s = pl%radius(i)
          mps = pl%mass(i)
       end select
-      ok = (s > 0.0_DP) .and. (mps > 0.0_DP)
+      lvalid = (s > 0.0_DP) .and. (mps > 0.0_DP)
       rho_p = 0.0_DP
-      if (ok) rho_p = 3 * mps / (4 * PI * s**3)
+      if (lvalid) rho_p = 3 * mps / (4 * PI * s**3)
 
       return
    end subroutine body_size
 
 
    pure function relax_factor(gas, rho_g, cs, mfp, s, rho_p, umag0, dt) result(f)
+      !! author: David A. Minton
+      !!
       !! Factor by which drag reduces the speed umag0 of a body relative to the gas over dt, with the gas state fixed.
       !! Integrates \( du/dt = -u / t_s(u) \) on substeps no longer than the stopping time with the update
       !! \( u \leftarrow u \exp(-h / t_s(u_{1/2})) \), where \( u_{1/2} = u \exp(-h / 2 t_s(u)) \) estimates u at the
       !! middle of the substep: second-order accurate, exact for constant t_s, and stable and monotone for any t_s.
+      implicit none
       type(lipad_parameters), intent(in) :: gas
          !! LIPAD parameters, which hold the gas disk model
       real(DP),               intent(in) :: rho_g, cs, mfp
@@ -468,8 +477,11 @@ contains
 
 
    pure subroutine opens_gap(gas, GMcb, Gm, rcyl, lopen, dgap, drepul)
+      !! author: David A. Minton
+      !!
       !! True if a body of G * mass Gm at cylindrical distance rcyl opens a gap in the gas disk, with the half-width and
       !! repulsive extent of the gap (LIPAD's gaps_gen). Only bodies inside the gas disk open gaps.
+      implicit none
       type(lipad_parameters), intent(in)  :: gas
          !! LIPAD parameters, which hold the gas disk model
       real(DP),               intent(in)  :: GMcb, Gm, rcyl
@@ -720,6 +732,8 @@ contains
 
 
    pure function turb_sqrt_diff(gas, disk, sqd, GMcb, fac, rh) result(sq)
+      !! author: David A. Minton
+      !!
       !! Square root of the turbulent diffusion coefficient at a heliocentric position, or a negative number where there
       !! is no turbulence: the larger of the alpha form, \( z_0 \sqrt{\alpha \Omega / 2} \) with z_0 the gas scale height
       !! in the exp(-z**2/z0**2) convention (so \( D = \alpha c_s H \)), and the shear form of the annulus. There is none
@@ -727,6 +741,7 @@ contains
       !!
       !! Adapted from Hal Levison's LIPAD routine turb_kick1_slow (swift_lipadBC.f), with this difference: LIPAD takes the
       !! shear form of the nearest annulus for a body outside its grid; here there is no shear form outside the disk field.
+      implicit none
       type(lipad_parameters),           intent(in) :: gas
          !! LIPAD parameters, which hold the gas disk model
       class(lipad_disk),                intent(in) :: disk
@@ -738,6 +753,7 @@ contains
       real(DP), dimension(NDIM),        intent(in) :: rh
          !! Heliocentric position
       real(DP)                                     :: sq
+         !! Square root of the turbulent diffusion coefficient, or -1 where there is no turbulence
       real(DP) :: rho_g, cs, mfp, rcyl, z0
       real(DP), dimension(NDIM) :: vgas
       integer(I4B) :: ir
@@ -761,12 +777,16 @@ contains
 
 
    pure function turb_direction(key, ctr) result(u)
+      !! author: David A. Minton
+      !!
       !! Unit vector in a random direction, uniform over the sphere, from one draw of the random number generator
+      implicit none
       integer(I8B), dimension(2), intent(in) :: key
          !! Key of the random number generator
       integer(I8B), dimension(4), intent(in) :: ctr
          !! Counter of the draw
       real(DP), dimension(NDIM)              :: u
+         !! Unit vector in a random direction
       integer(I8B), dimension(4) :: bits
       real(DP) :: cth, sth, phi
 
@@ -781,9 +801,12 @@ contains
 
 
    pure subroutine drift_subcycle(pl, gas, GMcb, fac, vbcb, i, dt, dvturb, key, ctr0, r, v, dE, dL, dEt, dLt, iflag)
+      !! author: David A. Minton
+      !!
       !! Kepler drift of body i over dt (democratic heliocentric: heliocentric position, barycentric velocity) in substeps
       !! of at most an eighth of a stopping time, with drag for half a substep on either side of each, and after each a
       !! turbulent kick of dvturb sqrt(h) in a random direction, h being the substep (LIPAD's turb_kick1)
+      implicit none
       class(lipad_pl),           intent(in)  :: pl
          !! LIPAD massive body object
       type(lipad_parameters),    intent(in)  :: gas
@@ -855,7 +878,10 @@ contains
 
 
    pure subroutine drag_kick(mass, gas, GMcb, fac, vbcb, s, rho_p, r, dt, v, dE, dL)
+      !! author: David A. Minton
+      !!
       !! Drag on a body over dt at a fixed position, adding its work and torque to dE and dL
+      implicit none
       real(DP),                  intent(in)    :: mass
          !! Mass of the body
       type(lipad_parameters),    intent(in)    :: gas
@@ -894,10 +920,13 @@ contains
 
 
    pure subroutine drift_terminal(pl, gas, GMcb, fac, vbcb, jemb, i, dt, drturb, key, ctr0, r1, v1, dE, dL, dEt, dLt, iflag)
+      !! author: David A. Minton
+      !!
       !! Moves body i over dt with the gas plus its terminal velocity relative to the gas (see lipad_gas_drift_pl), and
       !! by a turbulent step of length drturb in a random direction. Turbulent kicks of sqrt(D h) / t_s each substep h, as
       !! LIPAD's turb_kick1 gives, are erased by the drag within a stopping time and move the body by sqrt(D dt) over dt;
       !! the body here takes that step directly, with the velocity of the gas where it lands
+      implicit none
       class(lipad_pl),            intent(in)  :: pl
          !! LIPAD massive body object
       type(lipad_parameters),     intent(in)  :: gas
@@ -999,16 +1028,24 @@ contains
 
 
    pure function cartesian(rc, phi, z) result(r)
+      !! author: David A. Minton
+      !!
       !! Cartesian position from cylindrical coordinates
+      implicit none
       real(DP), intent(in) :: rc, phi, z
+         !! Cylindrical distance (negative values are clamped to zero), azimuth in radians, and height
       real(DP), dimension(NDIM) :: r
+         !! Cartesian position
       r = [max(rc, 0.0_DP) * cos(phi), max(rc, 0.0_DP) * sin(phi), z]
    end function cartesian
 
 
    pure subroutine terminal_rates(pl, gas, GMcb, fac, jemb, s, rho_p, r, rates, vg, u, lok)
+      !! author: David A. Minton
+      !!
       !! Gas velocity vg and terminal velocity u relative to it at r, and the resulting rates (dR/dt, dphi/dt, dz/dt).
       !! lok is false where there is no gas.
+      implicit none
       class(lipad_pl),            intent(in)  :: pl
          !! LIPAD massive body object (for the embryo positions and masses)
       type(lipad_parameters),     intent(in)  :: gas
@@ -1218,10 +1255,14 @@ contains
    contains
 
       pure function ctr(i) result(c)
+         !! author: David A. Minton
+         !!
          !! Counter of the turbulent kicks of body i in this drift
          implicit none
          integer(I4B), intent(in)   :: i
+            !! Index of the body
          integer(I8B), dimension(4) :: c
+            !! Counter of the random number generator for the body, with its last word zero
 
          c = [iand(int(self%id(i), kind=I8B), MASK32), step_word, int(STREAM_TURB_DRIFT, I8B) * 65536_I8B, 0_I8B]
 
@@ -1318,7 +1359,7 @@ contains
       real(DP), dimension(NDIM) :: vgas
       real(DP), dimension(:), allocatable :: dm, total, frac
       integer(I4B), dimension(:), allocatable :: iann
-      logical :: ok
+      logical :: lvalid
       type(lipad_parameters) :: gas
 
       if (.not. self%lipad_param%ldust_accretion) return
@@ -1336,7 +1377,7 @@ contains
          dm(:) = 0.0_DP
          iann(:) = 0
          !$omp parallel do default(shared) schedule(static) &
-         !$omp private(i, rcyl, ir, zs, zd, rho_g, cs, mfp, vgas, ok, area, rho_d, s, m_ps)
+         !$omp private(i, rcyl, ir, zs, zd, rho_g, cs, mfp, vgas, lvalid, area, rho_d, s, m_ps)
          do i = 1, npl
             if (pl%status(i) == INACTIVE) cycle
             if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
@@ -1346,8 +1387,8 @@ contains
             ir = self%disk%bin_r(rcyl)
             if (ir == 0) cycle
             if (self%dust_reservoir(ir) <= 0.0_DP) cycle
-            call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, ok)
-            if (.not. ok) cycle
+            call gas_local(gas, GMcb, fac, pl%rh(:, i), rho_g, cs, mfp, vgas, lvalid)
+            if (.not. lvalid) cycle
             zs = lipad_kernel_gas_scale_height(gas%gas_scale_height0, rcyl, gas%gas_r_ref, gas%gas_flare)
             zd = gas%dust_scale_ratio * zs
             area = PI * (self%disk%r_edge(ir)**2 - self%disk%r_edge(ir - 1)**2)

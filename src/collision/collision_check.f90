@@ -123,7 +123,7 @@ contains
             end select
 
 #ifdef DOCONLOC
-            do concurrent(k = 1_I8B:nenc) shared(self,pl,lmask, dt, lcollision, rlim_enc) local(i,j,xr,vr,rlim,Gmtot)
+            do concurrent(k = 1_I8B:nenc) shared(self, pl, lmask, dt, lcollision, rlim_enc) local(i, j, xr, vr, rlim, Gmtot)
 #else
             do concurrent(k = 1_I8B:nenc)
 #endif
@@ -234,7 +234,7 @@ contains
             self%lclosest(:) = .false.
 
 #ifdef DOCONLOC
-            do concurrent(k = 1_I8B:nenc) shared(self,pl,tp,lmask, dt, lcollision) local(i,j,xr,vr)
+            do concurrent(k = 1_I8B:nenc) shared(self, pl, tp, lmask, dt, lcollision) local(i, j, xr, vr)
 #else
             do concurrent(k = 1_I8B:nenc)
 #endif
@@ -274,8 +274,8 @@ contains
                      write(idstri, *) pl%id(i)
                      write(idstrj, *) tp%id(j)
                      write(timestr, *) t
-                     call tp%info(j)%set_value(status="DISCARDED_PLR", discard_time=t, discard_rh=tp%rh(:,j), &
-                                               discard_vh=tp%vh(:,j), discard_body_id=pl%id(i))
+                     call tp%info(j)%set_value(status="DISCARDED_PLR", discard_time=t, discard_rh=tp%rh(:, j), &
+                                               discard_vh=tp%vh(:, j), discard_body_id=pl%id(i))
                      write(message, *) "Particle " // trim(adjustl(tp%info(j)%name)) // " ("  // trim(adjustl(idstrj)) // ")" &
                            //  " collided with massive body " // trim(adjustl(pl%info(i)%name)) // " (" // trim(adjustl(idstri)) &
                            // ")" //  " at t = " // trim(adjustl(timestr))

@@ -325,9 +325,14 @@ contains
    contains
 
       function uniform(draw) result(u)
+         !! author: David A. Minton
+         !!
          !! Uniform deviate number draw of this collision
+         implicit none
          integer(I4B), intent(in) :: draw
+            !! Index of the draw within the random stream of this collision
          real(DP)                 :: u
+            !! Uniform deviate in the open interval (0, 1)
          integer(I8B), dimension(4) :: bits
 
          bits = lipad_kernel_philox4x32([int(id_lo, I8B), int(id_hi, I8B), &
@@ -337,17 +342,28 @@ contains
       end function uniform
 
       function ps_radius(mfrag) result(r)
+         !! author: David A. Minton
+         !!
          !! Planetesimal radius of a fragment of mass mfrag, or the dust radius below the smallest fragment
+         implicit none
          real(DP), intent(in) :: mfrag
+            !! Mass of the fragment
          real(DP)             :: r
+            !! Planetesimal radius
          r = lipad_emfrag_ps_radius(self%lipad_param, mfrag)
       end function ps_radius
 
       subroutine set_radius_ps(i, r, lkeep_smaller)
+         !! author: David A. Minton
+         !!
          !! Gives body i planetesimals of radius r, or keeps its own if they are smaller and lkeep_smaller is set
+         implicit none
          integer(I4B), intent(in) :: i
+            !! Index of the body in `pl`
          real(DP),     intent(in) :: r
+            !! Planetesimal radius to give the body
          logical,      intent(in) :: lkeep_smaller
+            !! .true. to keep the body's own planetesimals if they are not larger than `r`
          select type(pl => self%pl)
          class is (lipad_pl)
             if (lkeep_smaller .and. (pl%radius_ps(i) > 0.0_DP) .and. (pl%radius_ps(i) <= r)) return
@@ -358,12 +374,17 @@ contains
       end subroutine set_radius_ps
 
       subroutine keep_both(status, lencounter)
+         !! author: David A. Minton
+         !!
          !! Both bodies survive the collision. The collision check moved their entry from the encounter list to the list 
          !! of collisions, which ends the kicks between them in the recursion. If lencounter, the entry is put back in the
          !! encounter list, so that a pair that bounces parts under its mutual gravity, as in LIPAD; disrupted bodies lose 
          !! it, as in LIPAD, which removes their encounter
+         implicit none
          integer(I4B), intent(in) :: status
+            !! Collision status given to the collider (`HIT_AND_RUN_PURE` or `DISRUPTED`)
          logical,      intent(in) :: lencounter
+            !! .true. to put the pair back in the encounter list
          integer(I4B) :: j, ia, ib, n0
          integer(I8B) :: k
          logical, dimension(:), allocatable :: lpair
@@ -398,9 +419,13 @@ contains
       end subroutine keep_both
 
       subroutine save_snapshot(stage)
+         !! author: David A. Minton
+         !!
          !! Keeps the states of the pair before and after the collision for the collision history, as the bounce model
          !! of Swiftest does
+         implicit none
          character(len=*), intent(in) :: stage
+            !! "before" or "after" the collision
          logical, dimension(:), allocatable :: lmask
          select type(pl => self%pl)
          class is (lipad_pl)
@@ -426,9 +451,14 @@ contains
       end subroutine save_snapshot
 
       subroutine log_pair(what, ia, ib)
+         !! author: David A. Minton
+         !!
          !! Writes the outcome to the collision log
+         implicit none
          character(len=*), intent(in) :: what
+            !! Outcome that starts the message
          integer(I4B),     intent(in) :: ia, ib
+            !! Indices of the two bodies in `pl`
          character(len=STRMAX) :: message
          select type(pl => self%pl)
          class is (lipad_pl)
@@ -644,10 +674,15 @@ contains
    contains
 
       subroutine exchange(it, ie, mej_new)
+         !! author: David A. Minton
+         !!
          !! The impactor ie takes the mass mej_new from the pair and the target it the rest, conserving momentum and keeping
          !! the relative velocity
+         implicit none
          integer(I4B), intent(in) :: it, ie
+            !! Indices in `pl` of the target and of the impactor
          real(DP),     intent(in) :: mej_new
+            !! Mass the impactor ends with
          real(DP) :: mt_new
          select type(pl => self%pl)
          class is (lipad_pl)
@@ -670,8 +705,12 @@ contains
       end subroutine exchange
 
       subroutine set_tracer(ib)
+         !! author: David A. Minton
+         !!
          !! A body that is now below the tracer threshold gets the density of the planetesimals, as all tracers have
+         implicit none
          integer(I4B), intent(in) :: ib
+            !! Index of the body in `pl`
          select type(pl => self%pl)
          class is (lipad_pl)
             if (pl%Gmass(ib) < GMtiny) then
@@ -685,9 +724,14 @@ contains
       end subroutine set_tracer
 
       subroutine set_radius_ps(ib, r)
+         !! author: David A. Minton
+         !!
          !! Gives body ib planetesimals of radius r
+         implicit none
          integer(I4B), intent(in) :: ib
+            !! Index of the body in `pl`
          real(DP),     intent(in) :: r
+            !! Planetesimal radius; nothing changes if it is not positive
          select type(pl => self%pl)
          class is (lipad_pl)
             if (r <= 0.0_DP) return
@@ -698,8 +742,12 @@ contains
       end subroutine set_radius_ps
 
       subroutine mark_done(ib, idt)
+         !! author: David A. Minton
+         !!
          !! The exchange of body ib with target idt is done, but the pair must not collide while it recedes
+         implicit none
          integer(I4B), intent(in) :: ib, idt
+            !! Index of the impactor in `pl`, and id of its target
          select type(pl => self%pl)
          class is (lipad_pl)
             pl%emfrag_partner(ib) = idt
@@ -709,8 +757,12 @@ contains
       end subroutine mark_done
 
       subroutine clear(ib)
+         !! author: David A. Minton
+         !!
          !! Removes the pending exchange of body ib
+         implicit none
          integer(I4B), intent(in) :: ib
+            !! Index of the body in `pl`
          select type(pl => self%pl)
          class is (lipad_pl)
             pl%emfrag_partner(ib) = 0
@@ -721,18 +773,28 @@ contains
       end subroutine clear
 
       function uniform(n, draw) result(u)
+         !! author: David A. Minton
+         !!
          !! Uniform deviate number draw for generated tracer n of the current pair
+         implicit none
          integer(I4B), intent(in) :: n, draw
+            !! Index of the generated tracer, and of the draw
          real(DP)                 :: u
+            !! Uniform deviate in the open interval (0, 1)
          integer(I8B), dimension(4) :: bits
          bits = philox(n, draw)
          u = lipad_kernel_uniform53(bits(1), bits(2))
       end function uniform
 
       function gaussian(n, draw) result(z)
+         !! author: David A. Minton
+         !!
          !! Three normal deviates for generated tracer n of the current pair (Box-Muller)
+         implicit none
          integer(I4B), intent(in) :: n, draw
+            !! Index of the generated tracer, and of the pair of draws
          real(DP), dimension(NDIM) :: z
+            !! Three standard normal deviates
          integer(I8B), dimension(4) :: bits
          real(DP) :: u1, u2, u3, u4
          bits = philox(n, NFTRY + 1 + 2 * draw)
@@ -747,9 +809,14 @@ contains
       end function gaussian
 
       function philox(n, draw) result(bits)
+         !! author: David A. Minton
+         !!
          !! Random words for deviate draw of generated tracer n of the pair (i, j)
+         implicit none
          integer(I4B), intent(in)   :: n, draw
+            !! Index of the generated tracer, and of the draw
          integer(I8B), dimension(4) :: bits
+            !! Four random words in [0, 2**32)
          select type(pl => self%pl)
          class is (lipad_pl)
             bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), int(pl%id(j), I8B), &
@@ -759,9 +826,14 @@ contains
       end function philox
 
       subroutine log_pair(what, ia, ib)
+         !! author: David A. Minton
+         !!
          !! Writes the event to the collision log
+         implicit none
          character(len=*), intent(in) :: what
+            !! Event that starts the message
          integer(I4B),     intent(in) :: ia, ib
+            !! Indices of the two bodies in `pl`
          character(len=STRMAX) :: message
          select type(pl => self%pl)
          class is (lipad_pl)

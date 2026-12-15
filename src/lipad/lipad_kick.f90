@@ -65,8 +65,8 @@ contains
          if (nemb > 0) call swiftest_kick_getacch_int_all(npl, nemb, self%rh, self%Gmass, self%radius, self%ah)
 
          ! Pairs of sub-embryos
-         if (nsub > 1) call swiftest_kick_getacch_int_all(nsub, nsub, self%rh(:, nemb+1:nplm), self%Gmass(nemb+1:nplm), &
-                                                          self%radius(nemb+1:nplm), self%ah(:, nemb+1:nplm))
+         if (nsub > 1) call swiftest_kick_getacch_int_all(nsub, nsub, self%rh(:, nemb + 1:nplm), self%Gmass(nemb + 1:nplm), &
+                                                          self%radius(nemb + 1:nplm), self%ah(:, nemb + 1:nplm))
       end associate
 
       return
@@ -136,8 +136,12 @@ contains
    contains
 
       pure logical function is_subembryo(Gm)
+         !! author: David A. Minton
+         !!
+         !! Tests whether a body of G*mass `Gm` is a sub-embryo: at least `GMtiny` and less than `GMEMBRYO`.
          implicit none
          real(DP), intent(in) :: Gm
+            !! G*mass of the body
 
          is_subembryo = (Gm >= self%GMtiny) .and. (Gm < self%GMEMBRYO)
 

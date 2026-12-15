@@ -292,6 +292,7 @@ module symba
       end subroutine symba_gr_p4_tp
 
       pure module subroutine symba_util_pl_at_level(pl, plpl, pltp, extra, nextra, ilev, plist, m)
+         !! Lists the massive bodies at recursion level `ilev`, each once.
          implicit none
          class(symba_pl),                         intent(inout) :: pl 
             !! SyMBA massive body object
@@ -312,6 +313,7 @@ module symba
       end subroutine symba_util_pl_at_level
 
       elemental module function symba_util_shell_radius(Gmass, dt) result(r)
+         !! Returns the body's share of the outermost encounter radius of a pair, $(G m)^{1/3} (\mathrm{SHELL\_G1}\, dt)^{2/3}$.
          implicit none
          real(DP), intent(in) :: Gmass
             !! G * mass of the body
@@ -322,6 +324,7 @@ module symba
       end function symba_util_shell_radius
 
       pure module function symba_util_shell_radius_pl(self, i) result(r)
+         !! Returns the share of body `i` of the outermost encounter radius of a pair.
          implicit none
          class(symba_pl), intent(in) :: self
             !! SyMBA massive body object
@@ -400,6 +403,7 @@ module symba
       end subroutine symba_kick_getacch_tp
 
       module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub)
+         !! Kicks the barycentric velocities of massive bodies within SyMBA recursion.
          implicit none
          class(symba_list_plpl),    intent(in)    :: self   
             !! SyMBA pl-tp encounter list object
@@ -416,6 +420,7 @@ module symba
       end subroutine symba_kick_list_plpl
 
       module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub)
+         !! Kicks the barycentric velocities of active test particles within SyMBA recursion.
          implicit none
          class(symba_list_pltp),    intent(in)    :: self   
             !! SyMBA pl-tp encounter list object
@@ -438,6 +443,7 @@ module symba
 
 
       module subroutine symba_util_register_ledger_entries_system(self, param)
+         !! Registers the ledger entries of the processes active in a SyMBA run.
          implicit none
          class(symba_nbody_system),  intent(inout) :: self
             !! SyMBA nbody_system object

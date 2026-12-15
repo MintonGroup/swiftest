@@ -87,7 +87,7 @@ contains
       !! Deallocates all allocatables in the pl-pl broad-phase cache
       implicit none
       ! Arguments
-      class(encounter_plpl_cache), intent(inout) :: self
+      class(encounter_plpl_cache), intent(inout) :: self !! pl-pl broad-phase cache
 
       self%n = 0
       self%last_iloop = -1_I8B
@@ -103,7 +103,7 @@ contains
       !! Deallocates all allocatables in the Opik broad-phase cache
       implicit none
       ! Arguments
-      class(encounter_opik_cache), intent(inout) :: self
+      class(encounter_opik_cache), intent(inout) :: self !! Opik broad-phase cache
 
       self%linitialized = .false.
       self%luse_csr = .true.
@@ -703,15 +703,15 @@ contains
                                     pl_snap%Gmass(1) = pl%Gmass(pii)
                                     if (param%lclose) pl_snap%radius(1) = pl%radius(pii)
                                     if (param%lrotation) then
-                                       pl_snap%Ip(:,1) = pl%Ip(:,pii)
-                                       pl_snap%rot(:,1) = pl%rot(:,pii)
+                                       pl_snap%Ip(:, 1) = pl%Ip(:, pii)
+                                       pl_snap%rot(:, 1) = pl%rot(:, pii)
                                     end if
                                     tp_snap%id(1) = tp%id(pjj)
                                     tp_snap%info(1) = tp%info(pjj)
                                     Gmtot = pl_snap%Gmass(1)
 
-                                    rrel(:) = pltp_encounter%r2(:,k) - pltp_encounter%r1(:,k)
-                                    vrel(:) = pltp_encounter%v2(:,k) - pltp_encounter%v1(:,k)
+                                    rrel(:) = pltp_encounter%r2(:, k) - pltp_encounter%r1(:, k)
+                                    vrel(:) = pltp_encounter%v2(:, k) - pltp_encounter%v1(:, k)
                                     call swiftest_orbel_xv2aqt(Gmtot, rrel(1), rrel(2), rrel(3), &
                                                                       vrel(1), vrel(2), vrel(3), &
                                                                a, q, capm, tperi)
@@ -721,10 +721,10 @@ contains
 
                                     call swiftest_drift_one(Gmtot, rrel(1), rrel(2), rrel(3), &
                                                                    vrel(1), vrel(2), vrel(3), tperi, iflag)
-                                    pl_snap%rh(:,1) = pltp_encounter%r1(:,k) + pltp_encounter%v1(:,k) * tperi
-                                    pl_snap%vh(:,1) = pltp_encounter%v1(:,k)
-                                    tp_snap%rh(:,1) = pl_snap%rh(:,1) + rrel(:)
-                                    tp_snap%vh(:,1) = pl_snap%vh(:,1) + vrel(:)
+                                    pl_snap%rh(:, 1) = pltp_encounter%r1(:, k) + pltp_encounter%v1(:, k) * tperi
+                                    pl_snap%vh(:, 1) = pltp_encounter%v1(:, k)
+                                    tp_snap%rh(:, 1) = pl_snap%rh(:, 1) + rrel(:)
+                                    tp_snap%vh(:, 1) = pl_snap%vh(:, 1) + vrel(:)
                                     call self%save(snapshot)
                                  end if
                               end do

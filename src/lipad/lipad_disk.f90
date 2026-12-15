@@ -60,8 +60,8 @@ contains
          do k = 0, nr
             self%r_edge(k) = lipad_param%rmin_disk * exp(k * dlnr)
          end do
-         self%r_center(:) = sqrt(self%r_edge(0:nr-1) * self%r_edge(1:nr))
-         self%area(:) = PI * (self%r_edge(1:nr)**2 - self%r_edge(0:nr-1)**2)
+         self%r_center(:) = sqrt(self%r_edge(0:nr - 1) * self%r_edge(1:nr))
+         self%area(:) = PI * (self%r_edge(1:nr)**2 - self%r_edge(0:nr - 1)**2)
          self%ln_r_min = log(lipad_param%rmin_disk)
          self%dlnr_inv = 1.0_DP / dlnr
 
@@ -328,7 +328,7 @@ contains
 
             ! The fraction of the orbit in each annulus is a difference of the radial CDF at its edges. Each edge is shared 
             ! by two neighboring annuli, so the CDF is evaluated once per edge
-            if (.not. lpoint) cdf_in = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir_lo-1))
+            if (.not. lpoint) cdf_in = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir_lo - 1))
             do ir = ir_lo, ir_hi
                if (lpoint) then
                   frac = 1.0_DP
@@ -393,25 +393,25 @@ contains
 
          ! Convert accumulated sums to means, and derive the vertical structure, on the block of cells reached by tracers
          associate(lo => ir_min, hi => ir_max, slo => is_min, shi => is_max)
-            where(disk%number(lo:hi,slo:shi) > 0.0_DP)
-               disk%radius_mean(lo:hi,slo:shi) = disk%radius_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-               disk%radius2_mean(lo:hi,slo:shi) = disk%radius2_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
+            where(disk%number(lo:hi, slo:shi) > 0.0_DP)
+               disk%radius_mean(lo:hi, slo:shi) = disk%radius_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+               disk%radius2_mean(lo:hi, slo:shi) = disk%radius2_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
             end where
-            where(disk%Gmass(lo:hi,slo:shi) > 0.0_DP)
-               disk%e_rms(lo:hi,slo:shi) = sqrt(disk%e_rms(lo:hi,slo:shi) / disk%Gmass(lo:hi,slo:shi))
-               disk%inc_rms(lo:hi,slo:shi) = sqrt(disk%inc_rms(lo:hi,slo:shi) / disk%Gmass(lo:hi,slo:shi))
+            where(disk%Gmass(lo:hi, slo:shi) > 0.0_DP)
+               disk%e_rms(lo:hi, slo:shi) = sqrt(disk%e_rms(lo:hi, slo:shi) / disk%Gmass(lo:hi, slo:shi))
+               disk%inc_rms(lo:hi, slo:shi) = sqrt(disk%inc_rms(lo:hi, slo:shi) / disk%Gmass(lo:hi, slo:shi))
             end where
             if (lflow) then
-               where(disk%number(lo:hi,slo:shi) > 0.0_DP)
-                  disk%taus_mean(lo:hi,slo:shi) = disk%taus_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%vr_mean(lo:hi,slo:shi) = disk%vr_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%vz_mean(lo:hi,slo:shi) = disk%vz_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%eta_mean(lo:hi,slo:shi) = disk%eta_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%z_mean(lo:hi,slo:shi) = disk%z_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%vdisp(lo:hi,slo:shi) = sqrt((2 * max(sum_vr2(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi) &
-                                                            - disk%vr_mean(lo:hi,slo:shi)**2, 0.0_DP) &
-                                                      + max(sum_vz2(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi) &
-                                                            - disk%vz_mean(lo:hi,slo:shi)**2, 0.0_DP)) / 3)
+               where(disk%number(lo:hi, slo:shi) > 0.0_DP)
+                  disk%taus_mean(lo:hi, slo:shi) = disk%taus_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%vr_mean(lo:hi, slo:shi) = disk%vr_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%vz_mean(lo:hi, slo:shi) = disk%vz_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%eta_mean(lo:hi, slo:shi) = disk%eta_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%z_mean(lo:hi, slo:shi) = disk%z_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%vdisp(lo:hi, slo:shi) = sqrt((2 * max(sum_vr2(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi) &
+                                                            - disk%vr_mean(lo:hi, slo:shi)**2, 0.0_DP) &
+                                                      + max(sum_vz2(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi) &
+                                                            - disk%vz_mean(lo:hi, slo:shi)**2, 0.0_DP)) / 3)
                end where
             end if
             do is = slo, shi
@@ -439,10 +439,14 @@ contains
    contains
 
       subroutine add_crossing(c, i, frac)
+         !! author: David A. Minton
+         !!
          !! Appends a (cell, tracer, fraction) triple, doubling the buffers when full
          implicit none
          integer(I4B), intent(in) :: c, i
+            !! Cell index in `disk%cell` and index of the tracer in `pl`
          real(DP),     intent(in) :: frac
+            !! Fraction of the tracer's orbit that lies in the cell
          integer(I4B), dimension(:), allocatable :: itmp
          real(DP),     dimension(:), allocatable :: rtmp
 
@@ -467,6 +471,8 @@ contains
 
 
       pure function annulus_index(r) result(ir)
+         !! author: David A. Minton
+         !!
          !! Annulus index of r without discarding points off the grid: 0 below the inner edge, nbin_r + 1 above the outer
          !! edge. Used to find the range of annuli an orbit crosses, which may extend past the grid on either side.
          implicit none

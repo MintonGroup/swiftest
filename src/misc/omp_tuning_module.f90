@@ -183,10 +183,14 @@ contains
 
 
    subroutine tally(work, nt)
+      !! author: David A. Minton
+      !!
       !! Debug histogram of region work and team size
       implicit none
       integer(I8B), intent(in) :: work
+         !! Work in the region, in pair units
       integer(I4B), intent(in) :: nt
+         !! Team size used for the region
       integer(I4B) :: b
       b = 0
       if (work > 0_I8B) b = min(63, int(log(real(work, DP)) / log(2.0_DP)))
@@ -195,10 +199,13 @@ contains
 
 
    subroutine omp_tuning_report(unit)
+      !! author: David A. Minton
+      !!
       !! With SWIFTEST_OMP_DEBUG set, write how many threaded regions ran, by work and team size (serial regions above
       !! the fast-path cutoff are counted as team size 1)
       implicit none
       integer(I4B), intent(in) :: unit
+         !! Fortran unit to write the report to
       integer(I4B) :: b, n
       if (.not. ldebug) return
       write(unit, '(a)') ' OpenMP regions by work (pair units, log2 bin) and team size:'
@@ -212,11 +219,16 @@ contains
 
 
    function env_real(name, val) result(lset)
+      !! author: David A. Minton
+      !!
       !! Read a positive real from environment variable name; .false. (val unchanged) if it is unset or not one
       implicit none
       character(len=*), intent(in)    :: name
+         !! Name of the environment variable
       real(DP),         intent(inout) :: val
+         !! Value read from the variable (unchanged if not set)
       logical :: lset
+         !! True if the variable held a positive real
       character(len=64) :: env
       integer(I4B) :: nchar, ierr
       real(DP) :: x
@@ -231,19 +243,26 @@ contains
 
 
    function omp_tuning_max_threads() result(n)
+      !! author: David A. Minton
+      !!
       !! Largest team size omp_tuning_nthreads can return
       implicit none
       integer(I4B) :: n
+         !! Largest team size
       !$ if (.not. lcalibrated) call omp_tuning_calibrate()
       n = max_threads
    end function omp_tuning_max_threads
 
 
    function omp_tuning_fork_cost(n) result(t)
+      !! author: David A. Minton
+      !!
       !! Effective cost F(n) (s) of a team of n threads
       implicit none
       integer(I4B), intent(in) :: n
+         !! Team size
       real(DP) :: t
+         !! Effective cost F(n) (s)
       t = 0.0_DP
       if (.not. allocated(fork_cost)) return
       t = fork_cost(max(1, min(n, size(fork_cost))))
@@ -251,18 +270,25 @@ contains
 
 
    function omp_tuning_pair_cost() result(t)
+      !! author: David A. Minton
+      !!
       !! Serial time (s) of one pair unit of work
       implicit none
       real(DP) :: t
+         !! Serial time per pair unit (s)
       t = pair_cost
    end function omp_tuning_pair_cost
 
 
    function ladder(nmax) result(sizes)
+      !! author: David A. Minton
+      !!
       !! Team sizes to measure: 2, 3, 4, 6, 8, 12, 16, 24, ... below nmax, then nmax itself
       implicit none
       integer(I4B), intent(in) :: nmax
+         !! Largest team size
       integer(I4B), dimension(:), allocatable :: sizes
+         !! Team sizes to measure
       integer(I4B), dimension(64) :: buf
       integer(I4B) :: n, k
 
@@ -284,6 +310,8 @@ contains
 
 
    subroutine setup_workload()
+      !! author: David A. Minton
+      !!
       !! Positions for the calibration kernel, and the gap loop length that takes about CAL_GAP seconds
       implicit none
       integer(I4B) :: i, j
@@ -321,13 +349,18 @@ contains
 
 
    subroutine kernel_time(n, t, lfastest)
+      !! author: David A. Minton
+      !!
       !! Time (s) of one representative region on n threads (n = 1: serial), not counting the idle gap before it. The
       !! median over batches, so the occasional slow wake-up counts but a rare outlier does not; or, with lfastest, the
       !! fastest batch, for the serial time, which interruptions can only make slower.
       implicit none
       integer(I4B), intent(in)           :: n
+         !! Number of threads
       real(DP),     intent(out)          :: t
+         !! Time of one region (s)
       logical,      intent(in), optional :: lfastest
+         !! Return the fastest batch instead of the median
       integer(I4B), parameter :: NREP = 8, NBATCH = 7
       real(DP), dimension(NBATCH) :: tb
       real(DP) :: t0, t1
@@ -352,6 +385,8 @@ contains
 
 
    subroutine gap()
+      !! author: David A. Minton
+      !!
       !! About CAL_GAP seconds of serial work that does not touch the kernel's data
       implicit none
       integer(I4B) :: i
@@ -365,9 +400,12 @@ contains
 
 
    subroutine pair_kernel(n)
+      !! author: David A. Minton
+      !!
       !! The test particle gravity kernel shape: tiles of particles against CAL_NPL planets, parallel over the tiles
       implicit none
       integer(I4B), intent(in) :: n
+         !! Number of threads
       integer(I4B) :: ib, i, j
       real(DP) :: rx, ry, rz, r2, fac
 
@@ -399,9 +437,12 @@ contains
 
 
    subroutine sort_small(a)
+      !! author: David A. Minton
+      !!
       !! Insertion sort of a short array
       implicit none
       real(DP), dimension(:), intent(inout) :: a
+         !! Array to sort in place in ascending order
       integer(I4B) :: i, j
       real(DP) :: x
       do i = 2, size(a)
@@ -418,9 +459,12 @@ contains
 
 
    subroutine wtime(t)
+      !! author: David A. Minton
+      !!
       !! Wall clock (s): omp_get_wtime with OpenMP, system_clock without
       implicit none
       real(DP), intent(out) :: t
+         !! Wall clock time (s)
       integer(I8B) :: count, rate
       call system_clock(count, rate)
       t = real(count, DP) / real(rate, DP)

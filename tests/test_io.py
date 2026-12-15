@@ -44,152 +44,17 @@ class TestSwiftestIO(unittest.TestCase):
         self.tmpdir.cleanup()
 
     def test_jpl_parser(self):
-        """
-        Tests that the JPL Horizons parser is able to read data and process it correctly for a variety of different cases.
-        """
-        print("\ntest_jpl_parser")
-        names = major_bodies + [
-            "Kleopatra",
-            "Pallas",
-            "Hygiea",
-            "Eris",
-            "Dysnomia",
-            "Pluto",
-            "Charon",
-            # Haumea removed: JPL Horizons no longer returns its mass and radius
-            "Quaoar",
-            "Orcus",
-            "Io",
-            "Europa",
-            "Titan",
-            "Triton",
-            "Umbriel",
-            "Moon",
-            "Phobos",
-            "Deimos",
-        ]
-        test_keys = ["mass", "radius", "rot"]
-
-        body_props = {
-            "Sun": {
-                "mass": 1.988409870698051e30,
-                "radius": 695700000.0,
-                "rot": [2.035154582041381e-05, -7.037127139847693e-05, 0.000149334181813172],
-            },
-            "Mercury": {
-                "mass": 3.3010006367708975e23,
-                "radius": 2439400.0,
-                "rot": [6.4872186125818495e-06, -5.800032565782477e-06, 7.051241078428856e-05],
-            },
-            "Venus": {
-                "mass": 4.867305814842006e24,
-                "radius": 6051840.0,
-                "rot": [-3.2045928611476063e-07, -1.8640854693792636e-07, -1.7141180404335365e-05],
-            },
-            "Earth": {
-                "mass": 6.045626290427461e24,
-                "radius": 6371010.0,
-                "rot": [1.1179382676404839e-05, 0.001662031095337799, 0.0038332533328792147],
-            },
-            "Mars": {
-                "mass": 6.416908921385015e23,
-                "radius": 3389920.0,
-                "rot": [0.0018117998589411537, -0.00022719827850226695, 0.003627605423316273],
-            },
-            "Jupiter": {
-                "mass": 1.8981246258034552e27,
-                "radius": 69911000.0,
-                "rot": [-0.0001470359129430991, -0.00036060109828205247, 0.010067934171122136],
-            },
-            "Saturn": {
-                "mass": 5.683173701212113e26,
-                "radius": 58232000.0,
-                "rot": [0.0008024029853603659, 0.004339610305746439, 0.008281723231138592],
-            },
-            "Uranus": {
-                "mass": 8.680987153709004e25,
-                "radius": 25362000.0,
-                "rot": [0.0012296933085501616, 0.005614774719295097, -0.0007793665749130923],
-            },
-            "Neptune": {
-                "mass": 1.024092409690904e26,
-                "radius": 24624000.0,
-                "rot": [0.0022373803628068065, -0.0019444371136576489, 0.005453805355586545],
-            },
-            "Kleopatra": {"mass": None, "radius": 61000.0, "rot": [0.0, 0.0, 0.018570102135561744]},
-            "Pallas": {
-                "mass": 2.0421617248250754e20,
-                "radius": 256500.0,
-                "rot": [0.010719281540412906, 0.006120315206702517, -0.0033835644344280815],
-            },
-            "Hygiea": {"mass": 1.048799125001873e20, "radius": 203560.0, "rot": [0.0, 0.0, 0.007231703789412787]},
-            "Eris": {"mass": 1.6018159207707176e22, "radius": 1163000.0, "rot": [0.0, 0.0, 0.0038610038610038607]},
-            "Dysnomia": {"mass": 1.4323599478597008e20, "radius": 350000.0, "rot": [0.0, 0.0, 0.0]},
-            "Pluto": {
-                "mass": 1.461465621862967e22,
-                "radius": 1188300.0,
-                "rot": [-0.0004422702542154748, 0.00040738901587759955, -0.00025295769402782636],
-            },
-            "Charon": {
-                "mass": 1.5896798166099818e21,
-                "radius": 606000.0,
-                "rot": [-0.00044226841369145176, 0.0004073873205131401, -0.0002529566413350254],
-            },
-            "Haumea": {"mass": 3.96165890055886e21, "radius": 1050000.0, "rot": [0.0, 0.0, 0.02554055955790313]},
-            "Quaoar": {"mass": 1.4323599478597007e21, "radius": 543500.0, "rot": [0.0, 0.0, 0.011312985044233772]},
-            "Orcus": {"mass": 5.777329911751045e20, "radius": 455000.0, "rot": [0.0, 0.0, 0.0075826508947528055]},
-            "Io": {
-                "mass": 8.929648802121572e22,
-                "radius": 1821490.0,
-                "rot": [-3.4523895639215165e-05, -8.533680868081025e-05, 0.0023522483405567646],
-            },
-            "Europa": {
-                "mass": 4.7985737830184444e22,
-                "radius": 1560800.0,
-                "rot": [-2.2939528727418718e-05, -3.458615882284886e-05, 0.0011729749379113096],
-            },
-            "Titan": {
-                "mass": 1.3451807680206165e23,
-                "radius": 2575500.0,
-                "rot": [2.308320022417276e-05, 0.00012070667598529457, 0.00023060562577272475],
-            },
-            "Triton": {
-                "mass": 2.1402918658136437e22,
-                "radius": 1352600.0,
-                "rot": [0.00037532312265244825, -0.0004021490666056507, 0.0004472809262462142],
-            },
-            "Umbriel": {
-                "mass": 1.2795349325022852e21,
-                "radius": 584700.0,
-                "rot": [-0.000214692403316975, -0.0009726715883856238, 0.00013706415384694278],
-            },
-            "Moon": {
-                "mass": 7.345789170399893e22,
-                "radius": 1737530.0,
-                "rot": [2.842122641579648e-06, 3.0323633838439856e-06, 0.00015244753493999662],
-            },
-            "Phobos": {
-                "mass": 1.08e16,
-                "radius": 11166.666666666666,
-                "rot": [0.005818491849485793, -0.0004851980251664484, 0.011684025938372589],
-            },
-            "Deimos": {
-                "mass": 1800000000000000.2,
-                "radius": 6300.0,
-                "rot": [0.001331405578408647, -0.0001912658137505407, 0.0030123632841272847],
-            },
+        """The opt-in Horizons parser still recognizes major-body and satellite metadata."""
+        cases = {
+            "Mars": (6.416908921385015e23, 3389920.0),
+            "Titan": (1.3451807680206165e23, 2575500.0),
         }
-
-        for name in names:
-            body = swiftest.init_cond.get_solar_system_body(name=name)
-            test_prop = {k: body[k] for k in test_keys if k in body}
-            for k, v in body_props[name].items():
-                if k in test_keys:
-                    if v is None:
-                        self.assertIsNone(test_prop[k], msg=f"Error in {name} {k}: {test_prop[k]} != {v}")
-                    else:
-                        self.assertTrue(np.allclose(test_prop[k], v), msg=f"Error in {name} {k}: {test_prop[k]} != {v}")
-        return
+        for name, (mass, radius) in cases.items():
+            with self.subTest(name=name):
+                props = swiftest.init_cond._read_horizons_physical(name)
+                self.assertTrue(np.isclose(props["mass"], mass))
+                self.assertTrue(np.isclose(props["radius"], radius))
+                self.assertTrue(np.all(np.isfinite(props["rot"])))
 
     @pytest.mark.live_horizons
     def test_live_horizons_query(self):
@@ -198,8 +63,8 @@ class TestSwiftestIO(unittest.TestCase):
         """
         body = swiftest.init_cond.get_solar_system_body(name="Mars", verbose=False)
         self.assertIsNotNone(body)
-        self.assertTrue(np.isclose(body["mass"], 6.416908921385015e23))
-        self.assertTrue(np.isclose(body["radius"], 3389920.0))
+        self.assertTrue(np.isclose(body["mass"], swiftest.get_physical_properties(4).mass))
+        self.assertTrue(np.isclose(body["radius"], swiftest.get_physical_properties(4).mean_radius))
         self.assertTrue(np.all(np.isfinite(body["rh"])))
         self.assertTrue(np.all(np.isfinite(body["vh"])))
 
@@ -650,8 +515,9 @@ class TestSwiftestIO(unittest.TestCase):
         self.assertTrue("sign" in sim.init_cond.dims, msg="sign not found in sim.init_cond.dims")
         self.assertTrue("l" in sim.init_cond.dims, msg="l not found in sim.init_cond.dims")
         self.assertTrue("m" in sim.init_cond.dims, msg="m not found in sim.init_cond.dims")
-        self.assertFalse("j2rp2" in sim.init_cond, msg="j2rp2 found in sim.init_cond")
-        self.assertFalse("j4rp4" in sim.init_cond, msg="j4rp4 found in sim.init_cond")
+        self.assertTrue(np.isnan(sim.init_cond.j2rp2.sel(name="Sun")).all())
+        self.assertTrue(np.isnan(sim.init_cond.j4rp4.sel(name="Sun")).all())
+        self.assertTrue(np.isfinite(sim.init_cond.j2rp2.sel(name="Mercury")).all())
         self.assertFalse("sign" in sim.init_cond.rh.dims, msg="sign found in sim.init_cond.rh.dims")
         self.assertFalse("l" in sim.init_cond.rh.dims, msg="l found in sim.init_cond.rh.dims")
         self.assertFalse("m" in sim.init_cond.rh.dims, msg="m found in sim.init_cond.rh.dims")

@@ -185,16 +185,9 @@ The Fortran side of Swiftest is where all the calculations for the simulation ar
 
     - A kick will typically go under ``STRICT_MATH_FILES``
 
-    .. code-block:: Fortran
+    .. code-block:: cmake
 
-        # Add the source files
-        SET(STRICT_MATH_FILES
-            .
-            .
-            ${SRC}/swiftest/swiftest_yarkovsky.f90
-            .
-            .
-        ) 
+        list(APPEND STRICT_MATH_FILES ${SRC}/swiftest/swiftest_yarkovsky.f90)
 
 - General ``param`` I/O checks in *swiftest_io.f90*:
 
@@ -668,16 +661,11 @@ Now we will navigate to the Python side of Swiftest. The relevant directory is *
 
     .. code-block:: python
 
-     .
-     .
-     dsnew = self._vec2xr(
-        .
-        .
-        albedo = albedo,
-        emissivity = emissivity,
-        .
-        .
-    )
+        dsnew = self._vec2xr(
+            # Other body parameters go here.
+            albedo=albedo,
+            emissivity=emissivity,
+        )
 
     - Next, we move to ``modify_body()`` which modifies any existing particles.
     - The steps are almost the same as those for ``add_body()``. We start with adding them as passable arguments and their descriptions.
@@ -693,21 +681,17 @@ Now we will navigate to the Python side of Swiftest. The relevant directory is *
             .
             .
         ) -> None:
-        """
-        Modifies an existing body in the internal Dataset given a new value of either the orbital elements or cartesian state vectors, or the physical property of the body (mass, radius, etc).
+            """
+            Modify an existing body in the current simulation state.
 
-        Input all angles in degrees and dimensions in the units defined in the current Simulation instance. Currently, this will only modify the last entry of the body in the time dimension.  This method will update the data attribute with the modified body or bodies added to the existing Dataset.
+            Parameters
+            ----------
+            albedo : float or array-like of float, optional
+                Bond albedo of each massive body.
+            emissivity : float or array-like of float, optional
+                Thermal emissivity of each massive body.
+            """
 
-        Parameters
-        ----------
-        .
-        .
-        albedo : float or array-like of float, optional
-            Albedo values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
-        emissivity : float or array-like of float, optional
-            Emissivity values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
-        .
-        .
     - Instead of defining and extracting a separate variable from the validated arguments list, we use the arguments list directly.
     - We can now conduct the same parameter checks as above. The modified xarray dataset is handled in a general way and does not need any explicit call.
 

@@ -32,7 +32,7 @@ module solver
    contains
 
       function solve_linear_system_dp(A,b,n,lerr) result(x)
-         !! Author: David A. Minton
+         !! author: David A. Minton
          !!
          !! Solves the linear equation of the form A*x = b for x. 
          !!   A is an (n,n) arrays
@@ -41,21 +41,21 @@ module solver
          !! Uses quad precision intermidiate values, so works best on small arrays.
          implicit none
          ! Arguments
-         integer(I4B),             intent(in)  :: n
-         real(DP), dimension(:,:), intent(in)  :: A
-         real(DP), dimension(:),   intent(in)  :: b
-         logical,                  intent(out) :: lerr
+         integer(I4B),             intent(in)  :: n !! Number of equations
+         real(DP), dimension(:,:), intent(in)  :: A !! Coefficient matrix (n,n)
+         real(DP), dimension(:),   intent(in)  :: b !! Right-hand side vector (n)
+         logical,                  intent(out) :: lerr !! True if a floating point exception occurred (x is then zero)
          ! Result
-         real(DP), dimension(n)                :: x
+         real(DP), dimension(n)                :: x !! Solution vector (n)
          ! Internals
          real(QP), dimension(:), allocatable :: qx
-         logical, dimension(size(ieee_all)) :: original_fpe_flag
+         logical, dimension(size(ieee_all)) :: loriginal_fpe_flag
          logical, dimension(:), allocatable :: fpe_flag 
          real(QP), dimension(:,:), allocatable :: u
 
          ! Save the floating point exception flags. The halting modes changed in ge_wpp and solve_wbs are restored
          ! by the processor when those procedures return, and the rounding mode is not changed.
-         call ieee_get_flag(ieee_all, original_fpe_flag)
+         call ieee_get_flag(ieee_all, loriginal_fpe_flag)
          call ieee_set_flag(ieee_all, .false.) ! Set all flags to quiet
          allocate(fpe_flag(size(ieee_usual)))
 
@@ -69,14 +69,14 @@ module solver
          else
             x = real(qx, kind=DP)
          end if
-         call ieee_set_flag(ieee_all, original_fpe_flag)
+         call ieee_set_flag(ieee_all, loriginal_fpe_flag)
 
          return
       end function solve_linear_system_dp
 
 #ifdef QUADPREC
       function solve_linear_system_qp(A,b,n,lerr) result(x)
-         !! Author: David A. Minton
+         !! author: David A. Minton
          !!
          !! Solves the linear equation of the form A*x = b for x. 
          !!   A is an (n,n) arrays
@@ -85,20 +85,20 @@ module solver
          !! Uses quad precision intermidiate values, so works best on small arrays.
          implicit none
          ! Arguments
-         integer(I4B),             intent(in) :: n
-         real(QP), dimension(:,:), intent(in) :: A
-         real(QP), dimension(:),   intent(in) :: b
-         logical,                  intent(out) :: lerr
+         integer(I4B),             intent(in) :: n !! Number of equations
+         real(QP), dimension(:,:), intent(in) :: A !! Coefficient matrix (n,n)
+         real(QP), dimension(:),   intent(in) :: b !! Right-hand side vector (n)
+         logical,                  intent(out) :: lerr !! True if a floating point exception occurred (x is then zero)
          ! Result
-         real(QP), dimension(n)  :: x
+         real(QP), dimension(n)  :: x !! Solution vector (n)
          ! Internals
-         logical, dimension(size(ieee_all)) :: original_fpe_flag
+         logical, dimension(size(ieee_all)) :: loriginal_fpe_flag
          logical, dimension(:), allocatable :: fpe_flag 
          real(QP), dimension(:,:), allocatable :: u
 
          ! Save the floating point exception flags. The halting modes changed in ge_wpp and solve_wbs are restored
          ! by the processor when those procedures return, and the rounding mode is not changed.
-         call ieee_get_flag(ieee_all, original_fpe_flag)
+         call ieee_get_flag(ieee_all, loriginal_fpe_flag)
          call ieee_set_flag(ieee_all, .false.) ! Set all flags to quiet
          allocate(fpe_flag(size(ieee_usual)))
 
@@ -108,7 +108,7 @@ module solver
          call ieee_get_flag(ieee_usual, fpe_flag)
          lerr = any(fpe_flag) 
          if (lerr) x = 0.0_DP
-         call ieee_set_flag(ieee_all, original_fpe_flag)
+         call ieee_set_flag(ieee_all, loriginal_fpe_flag)
 
          return
       end function solve_linear_system_qp
