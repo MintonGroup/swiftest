@@ -609,6 +609,8 @@ module swiftest
          !! The current maximum particle id number 
       real(DP)                        :: t = -1.0_DP            
          !! Integration current time
+      real(DP)                        :: pending_spin_dt = 0.0_DP
+         !! Unapplied end-of-step spin half-kick. Always zero in a snapshot.
       real(DP)                        :: GMtot = 0.0_DP         
          !! Total nbody_system mass - used for barycentric coordinate conversion
       real(DP)                        :: ke_orbit = 0.0_DP      
@@ -1761,6 +1763,11 @@ module swiftest
          type(swiftest_parameters), intent(in) :: param
          real(DP), intent(in) :: dt
       end subroutine swiftest_spin_step_system
+
+      module subroutine swiftest_spin_finish_pending(self, param)
+         class(swiftest_nbody_system), intent(inout) :: self
+         type(swiftest_parameters), intent(in) :: param
+      end subroutine swiftest_spin_finish_pending
 
       module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
         !! author: Kaustub P. Anand and David A. Minton

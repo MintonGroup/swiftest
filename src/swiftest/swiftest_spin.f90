@@ -114,6 +114,16 @@ contains
       updated = updated * (omega/norm2(updated))
    end function spin_precess
 
+   module procedure swiftest_spin_finish_pending
+      !! Synchronize the spin at an endpoint before saving it or changing the bodies.
+      real(DP) :: dt
+
+      dt = self%pending_spin_dt
+      if (dt == 0.0_DP) return
+      self%pending_spin_dt = 0.0_DP
+      call swiftest_spin_step_system(self, param, dt)
+   end procedure swiftest_spin_finish_pending
+
    module procedure swiftest_spin_validate_tides
       !! A nonzero dissipation parameter opts a body into the selected equilibrium tide.
       integer(I4B) :: i
