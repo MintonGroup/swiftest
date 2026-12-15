@@ -4,6 +4,70 @@ What's New
 ==========
 
 
+.. _whats-new.2026.12.5:
+
+:release:`v2026.12.5`
+---------------------
+
+New Features
+~~~~~~~~~~~~
+- Tidal dissipation between the central body and its massive orbiters, and between pairs of orbiters, works with every integrator (WHM, RMVS, Helio, SyMBA and RingMoons). Turn it on with ``tides=True`` (``TIDES``), which needs ``rotation=True`` and ``close_encounter_check=True``. Two models are available through ``tide_model`` (``TIDE_MODEL``):
+
+  - ``"CONSTANT_TIME_LAG"``, the default, follows the dissipative force of REBOUNDx ``tides_spin`` (Lu et al. 2023). Set ``k2`` and ``tidal_time_lag`` on each body that dissipates.
+  - ``"CONSTANT_Q"`` is the orbit-averaged, low-eccentricity model of Cheng, Lee & Peale (2014). Set ``k2`` and ``Q`` on each body that dissipates.
+
+  Tides change the orbits and spins together and conserve angular momentum. With conservation tracking on, the ``tides`` energy ledger entry records the heat. ``k2``, ``Q`` and ``tidal_time_lag`` are carried through output and restarts, and a body made in a collision takes them from the larger impactor. See :doc:`user-guide/spin-evolution`.
+- With ``rotation=True``, the spins of orbiting massive bodies now precess under the torques of the central body on their figures, set by the principal moments ``Ip``. The torques applied are recorded in the ``spin_precession`` ledger entry.
+- ``yorp=True`` (``YORP``) applies secular YORP torques to the spins of the bodies listed in the tables of ``yorp_file`` (``YORP_FILE``). The tables can also be set from Python with ``Simulation.set_yorp_tables``.
+- A body's spin can be given and read as obliquity, precession angle and rotation period relative to its osculating orbit:
+
+  - ``add_body`` and ``modify_body`` accept ``obliquity``, ``precession_angle`` and ``rotation_period``.
+  - ``sim.trajectory(..., compute_spin_elements=True)`` returns them for a body over time.
+  - ``SwiftestDataset.spin_elements()`` returns them for every body.
+- Swiftest now includes a catalog of the physical properties of Solar System bodies, with their published sources (``swiftest/solar_system_properties.json``). ``add_solar_system_body`` takes masses, radii, gravitational zonals and spin from it. A body's zonal or spherical harmonic field is kept, so it can be used if the body is later made the central body.
+- ``add_solar_system_body`` has a new ``include_moons`` option. With ``include_moons=True``, the default, a planet that has catalogued moons is added at the barycenter of its system, with the combined GM of the planet and its moons. For Earth, Mars, the four giant planets and Pluto, the averaged torques of the moons are also included in the spin precession. With ``include_moons=False``, the planet's own position, GM and figure are used instead. A body chosen as the central body always uses its own.
+- ``yarkovsky_model`` (``YARKOVSKY_MODEL``) selects the Yarkovsky force model: ``"VOKROUHLICKY"``, a linear model for a finite sphere, or ``"VERAS"``, the earlier rotation model. ``yarkovsky_rho_cp`` sets the surface volumetric heat capacity for the Vokrouhlický model.
+- New gallery examples: YORP spin evolution (3.5) and Milankovitch cycles from spin precession (3.6). The scripts in ``examples/SpinBenchmarks`` compare the spin and Yarkovsky models against the RMVS3 code of Brož.
+- A contribution guide, including a Fortran style guide, is in ``docs/contributing.rst``.
+
+Breaking Changes
+~~~~~~~~~~~~~~~~
+- With ``rotation=True``, the spins of orbiting massive bodies now precess under the torques of the central body. Before, their spins stayed fixed. Runs of non-spherical bodies with rotation on no longer reproduce earlier versions.
+- ``add_solar_system_body`` now adds a planet with moons at the barycenter of its system, with the system's combined GM. Pass ``include_moons=False`` to add the planet itself, as before.
+- The default Yarkovsky model is now ``"VOKROUHLICKY"``. Set ``yarkovsky_model="VERAS"`` to use the earlier model.
+
+Performance
+~~~~~~~~~~~
+- In WHM, when two spin half-kicks fall at the same point between steps, they are now applied as one kick. The spin is brought up to date before every output, restart, discard and impact. A run of the Sun and eight planets with rotation on takes 3.6 s rather than 4.1 s. The orbits are unchanged to the bit, and the saved spin poles differ by at most 2e-5 arcseconds.
+- The steps of the integrators no longer allocate memory or compare strings in their inner loops. These options are now converted to integer codes once, when the parameters are read:
+
+  - the tide model;
+  - the Yarkovsky model;
+  - the ``QMIN_COORD`` setting.
+
+  Other changes:
+
+  - Ledger ids are looked up once per run.
+  - Each body's YORP table is found once rather than at every step.
+  - The tide step reuses its work arrays.
+  - The small-system gravity kernels use buffers on the stack.
+  - The RMVS encounter kick no longer copies the whole parameter set at every substep.
+
+  Results are unchanged, to the bit. On one thread:
+
+  - Jupiter and the Galilean moons with tides: 15% to 32% faster.
+  - Planetary systems with WHM and Helio: about 20% faster.
+  - RMVS with 5000 test particles: 28% faster.
+  - 1000 asteroids with YORP: 4.1 times faster.
+  - 1000 asteroids with Yarkovsky: 1.5 times faster.
+
+Internal Changes
+~~~~~~~~~~~~~~~~
+- The tides moved from the WHM step into the shared submodule ``s_swiftest_tides``, which the driver applies at the start and end of every orbital step with every integrator. ``mark_state_changed`` tells each integrator that the operator changed the heliocentric state. The uncompiled ``src/tides/`` directory and the unused ``atide`` arrays are removed.
+- The Fortran added since December 1 follows the style guide: indentation, spacing, ``l``-prefixed logicals, FORD headers on about 300 procedures, and no ``goto`` in the YORP table reader. ``write(*,*)`` and ``read(*,*)`` stay compact, as an exception to the comma-spacing rule.
+- The arrays ``aobl`` and ``agr`` are now explicit-shape ``(NDIM, n)`` dummies in ``swiftest_obl_acc`` and ``swiftest_gr_kick_getacch``.
+
+
 .. _whats-new.2026.12.4:
 
 :release:`v2026.12.4`
