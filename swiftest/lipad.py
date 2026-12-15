@@ -245,6 +245,25 @@ LIPAD_SETTINGS: dict[str, tuple[str, type, str]] = {
         float,
         "Relative spread of the semimajor axes of the copies a tracer is split into (LIPAD's fsigmxfer; default 0)",
     ),
+    "mass_transfer": (
+        "LIPAD_MASS_TRANSFER",
+        bool,
+        "Tracers whose planetesimals grow by sweeping up planetesimals at least two size bins smaller turn tracers of "
+        "those bins into copies of their size, so that the accreted mass leaves them (LIPAD's lmxfer; default False, "
+        "True in LIPAD's production runs)",
+    ),
+    "mass_transfer_sigma_a": (
+        "LIPAD_MASS_TRANSFER_SIGMA_A",
+        float,
+        "If positive, a tracer turned by mass transfer also moves to the orbit of the tracer it copies, with its "
+        "semimajor axis spread by this fraction (rms) (LIPAD's fsigmxfer; default 0)",
+    ),
+    "mass_transfer_widen": (
+        "LIPAD_MASS_TRANSFER_WIDEN",
+        int,
+        "Annuli by which the search for tracers to turn by mass transfer is widened on each side when the growing "
+        "tracer's orbit holds none (LIPAD's imxferda; default 0)",
+    ),
     "gen_file": (
         "LIPAD_GEN_FILE",
         str,

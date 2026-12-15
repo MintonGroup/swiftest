@@ -152,9 +152,10 @@ contains
       integer(I8B) :: step_word
       integer(I8B), dimension(2) :: key
       real(DP), dimension(:,:), allocatable :: dv
-      real(DP), dimension(:),   allocatable :: sini, dlz, mps, mps_comp
+      real(DP), dimension(:),   allocatable :: sini, dlz, mps, mps_comp, frac
+      real(DP), dimension(:,:), allocatable :: dmx
       integer(I4B), dimension(:), allocatable :: tcell
-      logical, dimension(:), allocatable :: lkicked, lsize
+      logical, dimension(:), allocatable :: lkicked, lsize, lmx_reset
       real(DP) :: fac
       class(lipad_pl), pointer :: pl
 
@@ -169,7 +170,8 @@ contains
 
       key = self%lipad_param%rng_key
       step_word = self%rng_counter(param, t)
-      allocate(dv(NDIM, npl), sini(npl), tcell(npl), lkicked(npl), mps(npl), mps_comp(npl), lsize(npl))
+      allocate(dv(NDIM, npl), sini(npl), tcell(npl), lkicked(npl), mps(npl), mps_comp(npl), lsize(npl), frac(npl), &
+               dmx(self%disk%nbin_s, npl), lmx_reset(npl))
       fac = 0.0_DP
       if (self%lipad_param%lshort_tstop) fac = self%lipad_param%gas_factor(t)
 
@@ -181,7 +183,7 @@ contains
       !$omp parallel do default(shared) schedule(dynamic) private(i)
       do i = 1, npl
          call collide_one(self, pl, param, i, dt, fac, key, step_word, sini, dv(:, i), tcell(i), lkicked(i), mps(i), &
-                          mps_comp(i), lsize(i))
+                          mps_comp(i), lsize(i), frac(i), dmx(:, i), lmx_reset(i))
       end do
       !$omp end parallel do
 
@@ -194,6 +196,14 @@ contains
             ! mass at the end of the step so that the state is exactly what an output frame or a restart holds
             pl%mass_ps(i) = mps(i) - mps_comp(i)
             pl%mass_ps_comp(i) = 0.0_DP
+            if (self%lipad_param%lmass_transfer) then
+               pl%mxfer_frac(i) = frac(i)
+               if (lmx_reset(i)) then
+                  pl%mxfer_dm(:, i) = 0.0_DP
+               else
+                  pl%mxfer_dm(:, i) = pl%mxfer_dm(:, i) + dmx(:, i)
+               end if
+            end if
          end do
          ! The radii are computed in lipad_util, built without value-changing optimizations, as they are when a run is
          ! restarted, so that a restarted run continues exactly
@@ -463,7 +473,8 @@ contains
    end subroutine lipad_collide_product_kernel_system
 
 
-   subroutine collide_one(self, pl, param, i, dt, fac, key, step_word, sini, dv, tcell, lkicked, mps, mps_comp, lsize)
+   subroutine collide_one(self, pl, param, i, dt, fac, key, step_word, sini, dv, tcell, lkicked, mps, mps_comp, lsize, &
+                          frac, dmx, lmx_reset)
       !! author: David A. Minton
       !!
       !! Finds and applies the collisions of one tracer with the planetesimals of each size bin no larger than its own,
@@ -499,6 +510,14 @@ contains
          !! New planetesimal mass of the target and its Kahan compensation
       logical,                    intent(out) :: lsize
          !! .true. if the target's planetesimal mass changed
+      real(DP),                   intent(out) :: frac
+         !! New mass transfer factor of the target (LIPAD's fracm), with LIPAD_MASS_TRANSFER
+      real(DP), dimension(:),     intent(out) :: dmx
+         !! Mass accreted from each size bin at least two bins below the target's, in units of the tracer's mass, to add
+         !! to its mass transfer account (LIPAD's delm)
+      logical,                    intent(out) :: lmx_reset
+         !! .true. if the target's planetesimals ended the step in a smaller size bin, which closes its mass transfer
+         !! account (as in LIPAD)
       ! Internals
       integer(I4B) :: ir, is_t, k, j, ncol, c
       integer(I8B) :: id_word
@@ -516,6 +535,9 @@ contains
       mps = pl%mass_ps(i)
       mps_comp = pl%mass_ps_comp(i)
       lsize = .false.
+      frac = pl%mxfer_frac(i)
+      dmx(:) = 0.0_DP
+      lmx_reset = .false.
       if (pl%status(i) == INACTIVE) return
       if (pl%lipad_class(i) /= LIPAD_CLASS_TRACER) return
 
@@ -599,7 +621,7 @@ contains
                      mps = m_tr
                      mps_comp = 0.0_DP
                   end if
-                  call new_size()
+                  call new_size(k)
                end if
                prob(k) = 0.0_DP
             end if
@@ -643,7 +665,7 @@ contains
                         mps = m_tr
                         mps_comp = 0.0_DP
                      end if
-                     call new_size()
+                     call new_size(k)
                   end if
                   cycle kloop
                end if
@@ -711,12 +733,12 @@ contains
                      mps = m_tr
                      mps_comp = 0.0_DP
                   end if
-                  call new_size()
+                  call new_size(k)
                else if (lfrag) then
                   bits2 = lipad_kernel_philox4x32(counter(k, c, 1), key)
                   call lipad_collide_size_evol(lp, s_t, rho_t, m_tr, m_i, vrel2, lipad_kernel_uniform53(bits(3), bits(4)), &
                                                lipad_kernel_uniform53(bits2(1), bits2(2)), mps, mps_comp, ldust)
-                  call new_size()
+                  call new_size(k)
                   ! Planetesimals that have shrunk out of their size bin no longer meet the remaining bins (as in LIPAD)
                   if (ldust .or. (disk%bin_s(s_t) < is_t)) then
                      ldone = .true.
@@ -745,9 +767,19 @@ contains
                   bits = lipad_kernel_philox4x32(counter(0, c, 0), key)
                   call lipad_collide_size_evol(lp, s_t, rho_t, m_tr, m_i, vrel0**2, lipad_kernel_uniform53(bits(1), bits(2)), &
                                                lipad_kernel_uniform53(bits(3), bits(4)), mps, mps_comp, ldust)
-                  call new_size()
+                  call new_size(0)
                   if (ldust) exit
                end do
+            end if
+         end if
+
+         ! Planetesimals that end the step in a smaller size bin than they started it in close their mass transfer account
+         ! (as in LIPAD's col_disk)
+         if (lp%lmass_transfer .and. lsize) then
+            if (ldust .or. (disk%bin_s(s_t) < is_t)) then
+               lmx_reset = .true.
+               frac = 1.0_DP
+               dmx(:) = 0.0_DP
             end if
          end if
       end associate
@@ -776,16 +808,29 @@ contains
          return
       end function counter
 
-      subroutine new_size()
+      subroutine new_size(kimp)
          !! author: David A. Minton
          !!
-         !! Updates the target's planetesimal mass and radius after a change of mps
+         !! Updates the target's planetesimal mass and radius after a change of mps. With LIPAD_MASS_TRANSFER, growth by
+         !! impactors of a size bin at least two below the one the target started the step in is booked to its mass
+         !! transfer account: the mass its planetesimals stand for grows by the same factor as each of them (LIPAD's fracm),
+         !! and the mass gained is booked to the impactors' bin (LIPAD's delm)
          implicit none
+         integer(I4B), intent(in) :: kimp
+            !! Size bin of the impactors, or 0 for the unresolved fragment tail
+         real(DP) :: m_old, fm
 
          lsize = .true.
+         m_old = m_t
          m_t = mps - mps_comp
          Gm_t = param%GU * m_t
          s_t = (3 * m_t / (4 * PI * rho_t))**THIRD
+         if (self%lipad_param%lmass_transfer .and. (kimp >= 1) .and. (is_t - kimp >= 2) .and. (m_t > m_old) &
+             .and. (m_old > 0.0_DP)) then
+            fm = m_t / m_old
+            dmx(kimp) = dmx(kimp) + frac * (fm - 1.0_DP)
+            frac = frac * fm
+         end if
 
          return
       end subroutine new_size
@@ -1267,5 +1312,379 @@ contains
 
       return
    end subroutine lipad_collide_bondi_radius_tracer
+
+
+   module subroutine lipad_collide_mass_transfer_system(self, param, t)
+      !! author: David A. Minton
+      !!
+      !! Mass transfer between size bins (LIPAD's mxfer). A tracer's mass never changes in a statistical collision, only
+      !! the size of its planetesimals, so when they grow by sweeping up smaller planetesimals the mass they accreted is not
+      !! taken from the tracers of the impactors' size bin. For impactors in the next smaller bin the outcome draws of
+      !! lipad_collide_size_evol stand in for that. For impactors at least two bins smaller, collide_one books the growth
+      !! to the tracer's mass transfer account (lipad_pl%mxfer_frac and mxfer_dm, LIPAD's fracm and delm): the mass its
+      !! planetesimals now stand for, in units of the tracer's mass, and how much of that came from each bin.
+      !!
+      !! Once the account reaches 2 or more tracers' worth, this operator turns int(mxfer_frac) - 1 other tracers into
+      !! copies of the tracer's planetesimal size: their mass leaves the small bins and joins the grown tracer's. Each copy
+      !! is taken from a size bin drawn in proportion to the mass accreted from it, among the tracers whose orbits cross the
+      !! annuli of the grown tracer's orbit (and the annulus where it is now), with probability proportional to the number
+      !! of planetesimals each has there times \( (s_j + s_t)^2 \), as LIPAD's col_ran_r_simp. Its planetesimal radius
+      !! becomes the grown tracer's times \( 1 + 10^{-3} g \), with g a Gaussian deviate (LIPAD's RFAC), and its own
+      !! account is closed. With LIPAD_MASS_TRANSFER_WIDEN, if no tracer of the accreted bins crosses those annuli, the
+      !! search is widened by that many annuli on each side (LIPAD's imxferda). With LIPAD_MASS_TRANSFER_SIGMA_A, a copy
+      !! also moves to the grown tracer's orbit, with its semimajor axis spread by that fraction (rms), unless the two
+      !! semimajor axes already differ by less than twice that fraction; the z angular momentum it gains or loses is taken
+      !! back from the tracers of its old disk cell and the neighboring size bins (lipad_collide_restore_lz), and both
+      !! changes are booked in the ledger entry "mass_transfer". Without it, a copy keeps its orbit, as in LIPAD's
+      !! production runs, and nothing changes but planetesimal sizes, so the energy is unchanged.
+      !!
+      !! Adapted from Hal Levison's LIPAD routines mxfer, col_ran_r_simp, and mxfer_lz_fix (swift_lipadBC.f), with these
+      !! differences:
+      !!
+      !! - Corrected: col_ran_r_simp finds the tracer by bisection of the cumulative weights but then returns the last
+      !!   candidate of its list instead of the one it found, so LIPAD always turns the same tracer of a cell. Here the
+      !!   drawn tracer is turned.
+      !! - Corrected: LIPAD resets the account to 1 after the copies are made, losing the fraction of a tracer's mass left
+      !!   over (up to almost one tracer for each transfer). Here the account keeps it, as lipad_gen_dust_split_system does
+      !!   for growth by dust, and the per-bin masses are scaled down to what is left.
+      !! - Corrected: mxfer_lz_fix takes the size bins around that of rsmallo, which mxfer never sets. Here they are the
+      !!   copy's size bin before it was turned.
+      !! - LIPAD draws a size bin and retries up to NTRYL times if no tracer of it is found, giving up after that. Here the
+      !!   size bin is drawn only among those with candidates, and the search is widened, if allowed, only when none has.
+      !! - A copy must still be in the size bin it was recorded in when the disk field was built (LIPAD's history lists
+      !!   may hold a tracer that has since changed size), and is not one already turned or used as a target in this call.
+      !! - The orbital elements are heliocentric, where LIPAD's are barycentric.
+      !!
+      !! The disk field is rebuilt before its next use when any tracer is turned.
+      implicit none
+      ! Arguments
+      class(lipad_nbody_system),  target, intent(inout) :: self
+         !! LIPAD nbody system object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
+         !! Simulation time
+      ! Internals
+      integer(I4B), parameter :: STREAM_MXFER = 10
+         !! Event stream of the random number counter for mass transfer
+      real(DP), parameter :: RFAC = 1.0e-3_DP
+         !! Relative spread of the planetesimal radius given to a copy (LIPAD's RFAC)
+      integer(I4B) :: i, j, k, npl, ntr, itr, nmade, ns, nr, is_t, ir, irc, ir_lo, ir_hi, kpick, n, cc, nc, id
+      integer(I8B) :: tword
+      integer(I8B), dimension(4) :: bits
+      real(DP) :: frac0, frac1, wk, u, g, mu, a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, a0, lz_old, lz_new
+      real(DP) :: E_before, rcyl
+      real(DP), dimension(NDIM) :: L_before, r, v
+      real(DP), dimension(:),   allocatable :: wbin, cumk, cumw, dlz
+      integer(I4B), dimension(:), allocatable :: kbin, jmem
+      real(DP), dimension(:,:), allocatable :: dv
+      logical,  dimension(:),   allocatable :: lchange, lkicked
+      logical :: lwidened, lany, lmove
+      class(lipad_pl), pointer :: pl
+
+      if (.not. self%lipad_param%lmass_transfer) return
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      if (self%disk%nmember == 0) return
+      if (.not. any((pl%mxfer_frac(1:npl) >= 2.0_DP) .and. (pl%status(1:npl) /= INACTIVE) &
+                    .and. (pl%lipad_class(1:npl) == LIPAD_CLASS_TRACER))) return
+
+      associate(disk => self%disk, lp => self%lipad_param)
+         ns = disk%nbin_s
+         nr = disk%nbin_r
+         nc = nr * ns
+         lmove = (lp%mass_transfer_sigma_a > 0.0_DP)
+         tword = self%rng_counter(param, t)
+         mu = self%cb%Gmass
+         allocate(lchange(npl), wbin(ns), cumk(ns), kbin(ns))
+         lchange(:) = .false.
+         lany = .false.
+         if (lmove) then
+            allocate(dlz(nc), dv(NDIM, npl), lkicked(npl))
+            dlz(:) = 0.0_DP
+            dv(:,:) = 0.0_DP
+            lkicked(:) = .false.
+            if (param%lenergy) then
+               call self%get_energy_and_momentum(param)
+               E_before = self%te
+               L_before(:) = self%L_total(:)
+            end if
+         end if
+
+         ! The bodies are in a fixed order (by mass, then id; lipad_util_rearray_pl), so the result does not depend on the
+         ! number of threads or on a restart
+         do i = 1, npl
+            if ((pl%status(i) == INACTIVE) .or. (pl%lipad_class(i) /= LIPAD_CLASS_TRACER)) cycle
+            if (pl%mxfer_frac(i) < 2.0_DP) cycle
+            frac0 = pl%mxfer_frac(i)
+            ntr = int(min(frac0, real(npl, DP))) - 1
+            is_t = disk%bin_s(pl%radius_ps(i))
+            rcyl = hypot(pl%rh(1, i), pl%rh(2, i))
+            irc = disk%bin_r(rcyl)
+            if ((is_t < 3) .or. (irc == 0)) cycle
+            lchange(i) = .true.
+
+            ! Annuli crossed by the tracer's orbit, and the one it is in now (LIPAD's iui, iuo and iu)
+            ir_lo = disk%bin_r(max(pl%a(i) * (1.0_DP - pl%e(i)), disk%r_edge(0)))
+            if (ir_lo == 0) ir_lo = 1
+            if (pl%a(i) * (1.0_DP + pl%e(i)) >= disk%r_edge(nr)) then
+               ir_hi = nr
+            else
+               ir_hi = max(disk%bin_r(pl%a(i) * (1.0_DP + pl%e(i))), 1)
+            end if
+            ir_lo = min(ir_lo, irc)
+            ir_hi = max(ir_hi, irc)
+
+            ! Weights of the size bins the copies come from: the mass accreted from each (LIPAD's delm)
+            wbin(:) = 0.0_DP
+            wbin(1:is_t - 2) = max(pl%mxfer_dm(1:is_t - 2, i), 0.0_DP)
+            if (all(wbin(:) <= 0.0_DP)) cycle
+
+            lwidened = .false.
+            nmade = 0
+            itr = 0
+            do while (itr < ntr)
+               ! Size bins with at least one candidate, weighted by the mass accreted from each
+               n = 0
+               do k = 1, is_t - 2
+                  if (wbin(k) <= 0.0_DP) cycle
+                  if (candidate_weight(k) <= 0.0_DP) cycle
+                  n = n + 1
+                  kbin(n) = k
+                  if (n == 1) then
+                     cumk(n) = wbin(k)
+                  else
+                     cumk(n) = cumk(n - 1) + wbin(k)
+                  end if
+               end do
+               if (n == 0) then
+                  if ((lp%mass_transfer_widen > 0) .and. (.not. lwidened)) then
+                     ir_lo = max(ir_lo - lp%mass_transfer_widen, 1)
+                     ir_hi = min(ir_hi + lp%mass_transfer_widen, nr)
+                     lwidened = .true.
+                     cycle
+                  end if
+                  write(*, '(A,I0,A,I0,A,I0,A)') " LIPAD: mass transfer found ", nmade, " of ", ntr, &
+                     " tracers to turn for tracer ", pl%id(i), "; the rest of its growth is kept"
+                  exit
+               end if
+               itr = itr + 1
+
+               bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), tword, &
+                                               int(STREAM_MXFER, I8B) * 65536_I8B + int(itr, I8B), 0_I8B], lp%rng_key)
+               u = lipad_kernel_uniform53(bits(1), bits(2))
+               kpick = kbin(pick(cumk, n, u))
+
+               ! A tracer of that size bin, by the weights of LIPAD's col_ran_r_simp
+               call candidate_table(kpick)
+               u = lipad_kernel_uniform53(bits(3), bits(4))
+               j = jmem(pick(cumw, size(cumw), u))
+               lchange(j) = .true.
+               nmade = nmade + 1
+               lany = .true.
+
+               ! The copy gets the grown planetesimal size, spread a little
+               bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), tword, &
+                                               int(STREAM_MXFER, I8B) * 65536_I8B + int(itr, I8B), 1_I8B], lp%rng_key)
+               g = gaussian(bits)
+               pl%mass_ps(j) = min(pl%mass_ps(i) * (1.0_DP + RFAC * g)**3, pl%mass(j))
+               pl%mass_ps_comp(j) = 0.0_DP
+               pl%mxfer_frac(j) = 1.0_DP
+               pl%mxfer_dm(:, j) = 0.0_DP
+
+               if (lmove) then
+                  ! The copy moves to the grown tracer's orbit, with its own semimajor axis if that is already close
+                  lz_old = pl%mass(j) * (pl%rh(1, j) * pl%vh(2, j) - pl%rh(2, j) * pl%vh(1, j))
+                  ir = disk%bin_r(hypot(pl%rh(1, j), pl%rh(2, j)))
+                  call swiftest_orbel_xv2el(mu, pl%rh(1, j), pl%rh(2, j), pl%rh(3, j), pl%vh(1, j), pl%vh(2, j), &
+                                            pl%vh(3, j), a0, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+                  call swiftest_orbel_xv2el(mu, pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), &
+                                            pl%vh(3, i), a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+                  if (abs(a - a0) / a > 2 * lp%mass_transfer_sigma_a) then
+                     bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), tword, &
+                                                     int(STREAM_MXFER, I8B) * 65536_I8B + int(itr, I8B), 2_I8B], &
+                                                     lp%rng_key)
+                     a = a * (1.0_DP + lp%mass_transfer_sigma_a * gaussian(bits))
+                  else
+                     a = a0
+                  end if
+                  call swiftest_orbel_el2xv(mu, a, e, inc, capom, omega, capm, r(1), r(2), r(3), v(1), v(2), v(3))
+                  pl%rh(:, j) = r(:)
+                  pl%vh(:, j) = v(:)
+                  lz_new = pl%mass(j) * (r(1) * v(2) - r(2) * v(1))
+                  if (ir > 0) then
+                     cc = disk%cell(ir, kpick)
+                     dlz(cc) = dlz(cc) + (lz_new - lz_old)
+                  end if
+               end if
+            end do
+
+            ! The account keeps the growth not yet paid for, and the per-bin masses shrink in proportion
+            if (nmade > 0) then
+               frac1 = frac0 - nmade
+               if (frac0 > 1.0_DP) pl%mxfer_dm(:, i) = pl%mxfer_dm(:, i) * (frac1 - 1.0_DP) / (frac0 - 1.0_DP)
+               pl%mxfer_frac(i) = frac1
+            end if
+         end do
+
+         if (.not. lany) return
+         call pl%set_radius_ps()
+         self%lfield_current = .false.
+
+         if (lmove) then
+            call pl%rh2rb(self%cb)
+            call pl%vh2vb(self%cb)
+            if (param%lenergy) then
+               call self%get_energy_and_momentum(param)
+               id = self%get_ledger_id("mass_transfer")
+               call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:))
+            end if
+            call lipad_collide_restore_lz(disk, pl, dlz, dv, lkicked)
+            if (any(lkicked)) call self%apply_kicks(param, dv, lkicked, "mass_transfer")
+         end if
+      end associate
+
+      return
+
+   contains
+
+      function candidate_weight(kb) result(wsum)
+         !! author: David A. Minton
+         !!
+         !! Total weight of the tracers of size bin kb that can be turned (see candidate_table)
+         implicit none
+         integer(I4B), intent(in) :: kb
+            !! Size bin
+         real(DP)                 :: wsum
+            !! Total weight
+         integer(I4B) :: irr, mm, jj
+
+         wsum = 0.0_DP
+         do irr = ir_lo, ir_hi
+            associate(c => self%disk%cell(irr, kb))
+               do mm = self%disk%cell_start(c), self%disk%cell_start(c + 1) - 1
+                  jj = self%disk%member(mm)
+                  wsum = wsum + candidate_one(mm, jj, kb)
+               end do
+            end associate
+         end do
+
+         return
+      end function candidate_weight
+
+      subroutine candidate_table(kb)
+         !! author: David A. Minton
+         !!
+         !! Builds the running sum of the weights of the tracers of size bin kb that can be turned: their share of the
+         !! annuli of the grown tracer's orbit, times their number of planetesimals, times \( (s_j + s_t)^2 \)
+         implicit none
+         integer(I4B), intent(in) :: kb
+            !! Size bin
+         integer(I4B) :: irr, mm, jj, nn
+         real(DP) :: wsum, wt
+
+         if (allocated(cumw)) deallocate(cumw)
+         if (allocated(jmem)) deallocate(jmem)
+         nn = 0
+         do irr = ir_lo, ir_hi
+            associate(c => self%disk%cell(irr, kb))
+               nn = nn + self%disk%cell_start(c + 1) - self%disk%cell_start(c)
+            end associate
+         end do
+         allocate(cumw(nn), jmem(nn))
+         nn = 0
+         wsum = 0.0_DP
+         do irr = ir_lo, ir_hi
+            associate(c => self%disk%cell(irr, kb))
+               do mm = self%disk%cell_start(c), self%disk%cell_start(c + 1) - 1
+                  jj = self%disk%member(mm)
+                  wt = candidate_one(mm, jj, kb)
+                  if (wt <= 0.0_DP) cycle
+                  wsum = wsum + wt
+                  nn = nn + 1
+                  cumw(nn) = wsum
+                  jmem(nn) = jj
+               end do
+            end associate
+         end do
+         cumw = cumw(1:nn)
+         jmem = jmem(1:nn)
+
+         return
+      end subroutine candidate_table
+
+      function candidate_one(mm, jj, kb) result(wt)
+         !! author: David A. Minton
+         !!
+         !! Weight of member mm (tracer jj) of a cell of size bin kb, or 0 if it cannot be turned
+         implicit none
+         integer(I4B), intent(in) :: mm, jj, kb
+            !! Member index, tracer index and size bin
+         real(DP)                 :: wt
+            !! Weight
+
+         wt = 0.0_DP
+         if (lchange(jj)) return
+         if (pl%status(jj) == INACTIVE) return
+         if (pl%lipad_class(jj) /= LIPAD_CLASS_TRACER) return
+         if (pl%mass_ps(jj) <= 0.0_DP) return
+         if (self%disk%bin_s(pl%radius_ps(jj)) /= kb) return
+         wt = self%disk%member_frac(mm) * (pl%mass(jj) / pl%mass_ps(jj)) * (pl%radius_ps(jj) + pl%radius_ps(i))**2
+
+         return
+      end function candidate_one
+
+      pure function pick(cum, nn, uu) result(idx)
+         !! author: David A. Minton
+         !!
+         !! First entry of a running sum that reaches uu times its total, by bisection
+         implicit none
+         real(DP), dimension(:), intent(in) :: cum
+            !! Running sum
+         integer(I4B),           intent(in) :: nn
+            !! Number of entries
+         real(DP),               intent(in) :: uu
+            !! Uniform deviate in (0, 1)
+         integer(I4B)                       :: idx
+            !! Index of the chosen entry
+         integer(I4B) :: lo, hi, mid
+         real(DP) :: tgt
+
+         tgt = uu * cum(nn)
+         lo = 1
+         hi = nn
+         do while (lo < hi)
+            mid = (lo + hi) / 2
+            if (cum(mid) >= tgt) then
+               hi = mid
+            else
+               lo = mid + 1
+            end if
+         end do
+         idx = lo
+
+         return
+      end function pick
+
+      pure function gaussian(b) result(gg)
+         !! author: David A. Minton
+         !!
+         !! Standard Gaussian deviate from four random words (Box-Muller)
+         implicit none
+         integer(I8B), dimension(4), intent(in) :: b
+            !! Random words
+         real(DP)                               :: gg
+            !! Deviate
+         real(DP) :: u1, u2
+
+         u1 = lipad_kernel_uniform53(b(1), b(2))
+         u2 = lipad_kernel_uniform53(b(3), b(4))
+         gg = sqrt(-2 * log(max(u1, tiny(1.0_DP)))) * cos(2 * PI * u2)
+
+         return
+      end function gaussian
+
+   end subroutine lipad_collide_mass_transfer_system
 
 end submodule s_lipad_collide

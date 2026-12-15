@@ -116,6 +116,8 @@ contains
       !!
       !! Last, sub-embryos migrate under the statistical encounters of their planetesimal neighbors
       !! (lipad_migrate_system); the migration rates are evaluated every LIPAD_MIGRATION_DT, and after any promotion.
+      !! With LIPAD_MASS_TRANSFER, tracers whose planetesimals have grown by sweeping up planetesimals at least two size
+      !! bins smaller then turn tracers of those bins into copies of their size (lipad_collide_mass_transfer_system).
       !! With LIPAD_BONDI, the mean flow of the disk field is then copied to the massive bodies for the N-body collision
       !! test (lipad_util_set_flow_system).
       !!
@@ -172,6 +174,10 @@ contains
       call self%viscous_stirring(param, t, dt)
       call self%dynamical_friction(param, t, dt)
       call self%migrate(param, t, dt)
+
+      ! Tracers that have grown by sweeping up much smaller planetesimals take their mass from the tracers of those size
+      ! bins (LIPAD's mxfer, which LIPAD calls just before it rebuilds the disk field)
+      call self%mass_transfer(param, t)
 
       ! The N-body collision test sees the mean flow only through the bodies
       if (self%lipad_param%lbondi) call self%set_flow()

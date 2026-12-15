@@ -628,6 +628,8 @@ contains
                   adds%migr_count(k) = 0
                   adds%migr_accel(k) = 0.0_DP
                   if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, k) = 0.0_DP
+                  adds%mxfer_frac(k) = 1.0_DP
+                  if (size(adds%mxfer_dm, 1) > 0) adds%mxfer_dm(:, k) = 0.0_DP
                   self%maxid = self%maxid + 1
                   adds%id(k) = self%maxid
                   adds%status(k) = ACTIVE

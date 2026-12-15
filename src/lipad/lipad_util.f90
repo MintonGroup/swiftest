@@ -369,6 +369,9 @@ contains
       !! | LIPAD_DUST_ACCRETION | Pebbles with planetesimals below LIPAD_RADIUS_COLLIDE_MIN sweep up dust from a reservoir seeded by the tracers of LIPAD_GEN_FILE still to come, and tracers that double their mass are split (LIPAD's lpgrowd) | F |
       !! | LIPAD_DUST_SCALE_RATIO | Scale height of the dust over that of the gas (LIPAD's hdtog) | 1 |
       !! | LIPAD_DUST_SPLIT_SIGMA_A | Relative spread of the semimajor axes of the copies a tracer is split into (LIPAD's fsigmxfer) | 0 |
+      !! | LIPAD_MASS_TRANSFER | A tracer whose planetesimals grow by sweeping up planetesimals at least two size bins smaller turns tracers of those bins into copies of its size, so that the mass it accreted leaves them (LIPAD's lmxfer; T in LIPAD's production runs) | F |
+      !! | LIPAD_MASS_TRANSFER_SIGMA_A | If positive, a tracer turned by mass transfer also moves to the orbit of the tracer it copies, with the semimajor axis spread by this fraction (rms) (LIPAD's fsigmxfer) | 0 |
+      !! | LIPAD_MASS_TRANSFER_WIDEN | Annuli by which the search for tracers to turn is widened on each side if the growing tracer's orbit holds none (LIPAD's imxferda) | 0 |
       !! | LIPAD_DUST_RESERVOIR_<n> | Mass of dust in each annulus of the disk grid, in blocks of 16; written by the code to restart files | from LIPAD_GEN_FILE |
       !! | LIPAD_DUST_SEEDED | T once the dust reservoir has been seeded; written by the code to restart files | none |
       !! | LIPAD_GEN_CANCEL_<n> | Number of cancelled entries of LIPAD_GEN_FILE still to come in each annulus, in blocks of 32; written by the code to restart files | 0 |
@@ -495,6 +498,9 @@ contains
          case("LIPAD_DUST_ACCRETION");    call read_switch(val, self%ldust_accretion, ios)
          case("LIPAD_DUST_SCALE_RATIO");  read(val, *, iostat=ios) self%dust_scale_ratio
          case("LIPAD_DUST_SPLIT_SIGMA_A"); read(val, *, iostat=ios) self%dust_split_sigma_a
+         case("LIPAD_MASS_TRANSFER");     call read_switch(val, self%lmass_transfer, ios)
+         case("LIPAD_MASS_TRANSFER_SIGMA_A"); read(val, *, iostat=ios) self%mass_transfer_sigma_a
+         case("LIPAD_MASS_TRANSFER_WIDEN"); read(val, *, iostat=ios) self%mass_transfer_widen
          case("LIPAD_TURBULENCE");        call read_switch(val, self%lturbulence, ios)
          case("LIPAD_TURB_SHEAR");        call read_switch(val, self%lturb_shear, ios)
          case("LIPAD_TURB_DENSITY_RATIO"); read(val, *, iostat=ios) self%turb_density_ratio
@@ -643,6 +649,10 @@ contains
             write(*,*) "a gas disk, a positive LIPAD_DUST_SCALE_RATIO, and LIPAD_DUST_SPLIT_SIGMA_A not negative"
             call base_util_exit(FAILURE, param%display_unit)
          end if
+      end if
+      if ((self%mass_transfer_sigma_a < 0.0_DP) .or. (self%mass_transfer_widen < 0)) then
+         write(*,*) "LIPAD_MASS_TRANSFER_SIGMA_A and LIPAD_MASS_TRANSFER_WIDEN must not be negative"
+         call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
          write(*,*) "LIPAD_DRAG_TS_SPLIT and LIPAD_DRAG_TS_TERMINAL must be positive"
@@ -858,6 +868,8 @@ contains
       !! - "turbulence": the turbulent kicks on tracers, in the statistical step and within the drift (lipad_gas)
       !! - "pebble_angmom": the angular momentum that sub-embryos receive, a little at each statistical step, in place of
       !!   what they did not get from the pebbles they accreted (lipad_gas_pebble_lz_kick_system)
+      !! - "mass_transfer": with LIPAD_MASS_TRANSFER_SIGMA_A, the tracers moved to the orbits of the tracers they copy, and
+      !!   the angular momentum given back to their neighbors (lipad_collide_mass_transfer_system)
       !!
       !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
       implicit none
@@ -888,6 +900,8 @@ contains
       if (self%lipad_param%lturbulence) id = self%register_ledger("turbulence")
       if (len_trim(self%lipad_param%gen_file) > 0) id = self%register_ledger("tracer_generation")
       if (self%lipad_param%ldust_accretion) id = self%register_ledger("dust_accretion")
+      if (self%lipad_param%lmass_transfer .and. (self%lipad_param%mass_transfer_sigma_a > 0.0_DP)) &
+         id = self%register_ledger("mass_transfer")
       if (self%lipad_param%lshort_tstop .and. (self%lipad_param%GMEMBRYO > param%GMTINY)) &
          id = self%register_ledger("pebble_angmom")
 
@@ -1017,6 +1031,9 @@ contains
          pl%Gmass(i) = GM_new
          pl%mass(i) = GM_new / param%GU
          pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
+         ! A sub-embryo has no mass transfer account (LIPAD resets fracm and delm on promotion)
+         pl%mxfer_frac(i) = 1.0_DP
+         if (size(pl%mxfer_dm, 1) > 0) pl%mxfer_dm(:, i) = 0.0_DP
       end do
       call pl%classify(param, self%lipad_param)
       ! Re-sorts by mass and rebuilds the lists of interacting pairs, as after a collision
@@ -1202,6 +1219,8 @@ contains
       allocate(self%tstop(n))
       allocate(self%lz_pending(n))
       allocate(self%dust_growth(n))
+      allocate(self%mxfer_frac(n))
+      allocate(self%mxfer_dm(max(lipad_nmxfer_state - 1, 0), n))
       allocate(self%mass_ps(n))
       allocate(self%mass_ps_comp(n))
       allocate(self%radius_ps(n))
@@ -1218,6 +1237,8 @@ contains
       self%tstop(:) = LIPAD_TSTOP_NONE
       self%lz_pending(:) = 0.0_DP
       self%dust_growth(:) = 1.0_DP
+      self%mxfer_frac(:) = 1.0_DP
+      self%mxfer_dm(:,:) = 0.0_DP
       self%mass_ps(:) = 0.0_DP
       self%mass_ps_comp(:) = 0.0_DP
       self%radius_ps(:) = 0.0_DP
@@ -1247,6 +1268,8 @@ contains
       if (allocated(self%tstop)) deallocate(self%tstop)
       if (allocated(self%lz_pending)) deallocate(self%lz_pending)
       if (allocated(self%dust_growth)) deallocate(self%dust_growth)
+      if (allocated(self%mxfer_frac)) deallocate(self%mxfer_frac)
+      if (allocated(self%mxfer_dm)) deallocate(self%mxfer_dm)
       if (allocated(self%mass_ps)) deallocate(self%mass_ps)
       if (allocated(self%mass_ps_comp)) deallocate(self%mass_ps_comp)
       if (allocated(self%radius_ps)) deallocate(self%radius_ps)
@@ -1285,6 +1308,8 @@ contains
          call util_append(self%tstop, source%tstop, lsource_mask=lsource_mask)
          call util_append(self%lz_pending, source%lz_pending, lsource_mask=lsource_mask)
          call util_append(self%dust_growth, source%dust_growth, lsource_mask=lsource_mask)
+         call util_append(self%mxfer_frac, source%mxfer_frac, lsource_mask=lsource_mask)
+         call lipad_util_append_rows(self%mxfer_dm, source%mxfer_dm, lsource_mask)
          call util_append(self%mass_ps, source%mass_ps, lsource_mask=lsource_mask)
          call util_append(self%mass_ps_comp, source%mass_ps_comp, lsource_mask=lsource_mask)
          call util_append(self%radius_ps, source%radius_ps, lsource_mask=lsource_mask)
@@ -1327,6 +1352,8 @@ contains
             call util_fill(keeps%tstop, inserts%tstop, lfill_list)
             call util_fill(keeps%lz_pending, inserts%lz_pending, lfill_list)
             call util_fill(keeps%dust_growth, inserts%dust_growth, lfill_list)
+            call util_fill(keeps%mxfer_frac, inserts%mxfer_frac, lfill_list)
+            call lipad_util_fill_rows(keeps%mxfer_dm, inserts%mxfer_dm, lfill_list)
             call util_fill(keeps%mass_ps, inserts%mass_ps, lfill_list)
             call util_fill(keeps%mass_ps_comp, inserts%mass_ps_comp, lfill_list)
             call util_fill(keeps%radius_ps, inserts%radius_ps, lfill_list)
@@ -1364,6 +1391,8 @@ contains
       call util_resize(self%tstop, nnew)
       call util_resize(self%lz_pending, nnew)
       call util_resize(self%dust_growth, nnew)
+      call util_resize(self%mxfer_frac, nnew)
+      call lipad_util_resize_rows(self%mxfer_dm, nnew)
       call util_resize(self%mass_ps, nnew)
       call util_resize(self%mass_ps_comp, nnew)
       call util_resize(self%radius_ps, nnew)
@@ -1444,6 +1473,8 @@ contains
          call util_sort_rearrange(pl%tstop, ind, npl)
          call util_sort_rearrange(pl%lz_pending, ind, npl)
          call util_sort_rearrange(pl%dust_growth, ind, npl)
+         call util_sort_rearrange(pl%mxfer_frac, ind, npl)
+         if (allocated(pl%mxfer_dm) .and. (npl > 0)) pl%mxfer_dm(:, 1:npl) = pl%mxfer_dm(:, ind(1:npl))
          call util_sort_rearrange(pl%mass_ps, ind, npl)
          call util_sort_rearrange(pl%mass_ps_comp, ind, npl)
          call util_sort_rearrange(pl%radius_ps, ind, npl)
@@ -1575,6 +1606,8 @@ contains
             call util_spill(keeps%tstop, discards%tstop, lspill_list, ldestructive)
             call util_spill(keeps%lz_pending, discards%lz_pending, lspill_list, ldestructive)
             call util_spill(keeps%dust_growth, discards%dust_growth, lspill_list, ldestructive)
+            call util_spill(keeps%mxfer_frac, discards%mxfer_frac, lspill_list, ldestructive)
+            call lipad_util_spill_rows(keeps%mxfer_dm, discards%mxfer_dm, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps, discards%mass_ps, lspill_list, ldestructive)
             call util_spill(keeps%mass_ps_comp, discards%mass_ps_comp, lspill_list, ldestructive)
             call util_spill(keeps%radius_ps, discards%radius_ps, lspill_list, ldestructive)
@@ -1615,6 +1648,9 @@ contains
       !! (lz_pending), which LIPAD does not save.
       !!
       !! With LIPAD_DUST_ACCRETION on, the growth of each tracer by dust since it was last split follows (dust_growth).
+      !!
+      !! With LIPAD_MASS_TRANSFER on, the mass transfer bookkeeping follows (lipad_nmxfer_state values): mxfer_frac, and
+      !! mxfer_dm_1 to mxfer_dm_<LIPAD_NBIN_S>, which LIPAD saves in its dump_mxfer.dat.
       implicit none
       ! Arguments
       class(lipad_pl), intent(in) :: self
@@ -1622,7 +1658,7 @@ contains
       integer(I4B)                :: n
          !! Number of extra per-body state values
 
-      n = 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state
+      n = 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + lipad_nmxfer_state
 
       return
    end function lipad_util_nextra_state_pl
@@ -1673,6 +1709,11 @@ contains
          name = "lz_pending"
       else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state) then
          name = "dust_growth"
+      else if (k == 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + 1) then
+         name = "mxfer_frac"
+      else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + lipad_nmxfer_state) then
+         write(num, '(I0)') k - (2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + 1)
+         name = "mxfer_dm_" // trim(num)
       else
          name = ""
       end if
@@ -1728,6 +1769,10 @@ contains
             val = self%lz_pending(i)
          else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state) then
             val = self%dust_growth(i)
+         else if (k == 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + 1) then
+            val = self%mxfer_frac(i)
+         else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + lipad_nmxfer_state) then
+            if (k - (2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + 1) <= size(self%mxfer_dm, 1)) val = self%mxfer_dm(k - (2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + 1), i)
          end if
       end select
 
@@ -1782,6 +1827,11 @@ contains
             self%lz_pending(i1:i2) = vals(1:i2 - i1 + 1)
          else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state) then
             self%dust_growth(i1:i2) = vals(1:i2 - i1 + 1)
+         else if (k == 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + 1) then
+            self%mxfer_frac(i1:i2) = vals(1:i2 - i1 + 1)
+         else if (k <= 2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + lipad_nmxfer_state) then
+            if (k - (2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + 1) <= size(self%mxfer_dm, 1)) &
+               self%mxfer_dm(k - (2 + lipad_nmigr_state + lipad_nemfrag_state + lipad_nlz_state + lipad_ndust_state + 1), i1:i2) = vals(1:i2 - i1 + 1)
          end if
       end select
 
@@ -1865,6 +1915,11 @@ contains
          lipad_ndust_state = 1
       else
          lipad_ndust_state = 0
+      end if
+      if (self%lipad_param%lmass_transfer) then
+         lipad_nmxfer_state = 1 + self%lipad_param%nbin_s
+      else
+         lipad_nmxfer_state = 0
       end if
       if (any(self%lipad_param%rng_key(:) < 0_I8B)) then
          ! A new run: take the key from SEED, and keep it with the LIPAD_* keys so that it is written to restart files
@@ -2059,6 +2114,16 @@ contains
                adds%migr_count(inew) = pl%migr_count(ibig)
                adds%migr_accel(inew) = pl%migr_accel(ibig)
                if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, inew) = pl%migr_dadt(:, ibig)
+            end select
+         end if
+
+         ! A merged body starts a new mass transfer account (as LIPAD's merge routines reset fracm and delm)
+         if ((self%collider%status == MERGED) .and. (self%pl_adds%nbody > 0) .and. (lipad_nmxfer_state > 0)) then
+            select type(adds => self%pl_adds)
+            class is (lipad_pl)
+               inew = adds%nbody
+               adds%mxfer_frac(inew) = 1.0_DP
+               if (size(adds%mxfer_dm, 1) > 0) adds%mxfer_dm(:, inew) = 0.0_DP
             end select
          end if
 

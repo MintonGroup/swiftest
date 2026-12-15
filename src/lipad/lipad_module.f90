@@ -93,6 +93,9 @@ module lipad
    integer(I4B) :: lipad_ndust_state = 0
       !! Number of values of growth by dust saved per body in pl_states.arrows: 0, or 1 when LIPAD_DUST_ACCRETION is on (a
       !! module variable for the same reason as lipad_nmigr_state)
+   integer(I4B) :: lipad_nmxfer_state = 0
+      !! Number of values of the mass transfer bookkeeping saved per body in pl_states.arrows: 0, or 1 + LIPAD_NBIN_S when
+      !! LIPAD_MASS_TRANSFER is on (a module variable for the same reason as lipad_nmigr_state)
 
    !> Copy of the parts of the disk field that the N-body collision test needs for the gas-assisted (Bondi) capture of
    !> pebbles: the grids and the mean flow of each cell. Refreshed at the end of each statistical step
@@ -291,6 +294,16 @@ module lipad
       real(DP)     :: dust_split_sigma_a   = 0.0_DP
          !! Relative spread of the semimajor axes of the copies a tracer is split into (LIPAD_DUST_SPLIT_SIGMA_A; LIPAD's
          !! fsigmxfer)
+      logical      :: lmass_transfer       = .false.
+         !! A tracer whose planetesimals have grown by sweeping up planetesimals at least two size bins smaller turns tracers
+         !! of those bins into copies of its own size, so that the mass it accreted leaves them (LIPAD_MASS_TRANSFER; LIPAD's
+         !! lmxfer)
+      real(DP)     :: mass_transfer_sigma_a = 0.0_DP
+         !! If positive, a tracer turned by mass transfer is also moved to the orbit of the tracer it copies, with the
+         !! semimajor axis spread by this fraction (rms) (LIPAD_MASS_TRANSFER_SIGMA_A; LIPAD's fsigmxfer)
+      integer(I4B) :: mass_transfer_widen  = 0
+         !! Annuli by which the search for tracers to turn is widened on each side when the orbit of the growing tracer
+         !! holds none (LIPAD_MASS_TRANSFER_WIDEN; LIPAD's imxferda)
       logical      :: lturbulence          = .false.
          !! Turbulent velocity kicks on tracers with a stopping time in the gas (LIPAD_TURBULENCE; LIPAD's lturb). Turns
          !! LIPAD_SHORT_TSTOP on, and needs LIPAD_TURB_SHEAR or LIPAD_TURB_ALPHA
@@ -393,11 +406,18 @@ module lipad
          !! Stopping time of each tracer's planetesimals in the gas at its current position and velocity (LIPAD's tstopg),
          !! updated before each build of the disk field; huge where there is no gas or LIPAD_SHORT_TSTOP is off
       real(DP),     dimension(:), allocatable :: lz_pending
+         !! z angular momentum that a sub-embryo did not receive from the pebbles it accreted, released a little at each
+         !! statistical step (lipad_gas_pebble_lz_kick_system; LIPAD's lzbmiss)
       real(DP),     dimension(:), allocatable :: dust_growth
          !! Factor by which the mass a tracer stands for has grown by sweeping up dust since it was last split (LIPAD's
          !! fracdm); at 2 or more the tracer is split
-         !! z angular momentum that a sub-embryo did not receive from the pebbles it accreted, released a little at each
-         !! statistical step (lipad_gas_pebble_lz_kick_system; LIPAD's lzbmiss)
+      real(DP),     dimension(:), allocatable :: mxfer_frac
+         !! Mass transfer: mass the tracer's planetesimals stand for, in units of the tracer's mass, after their growth by
+         !! sweeping up planetesimals at least two size bins smaller since the tracer last took part in a transfer (LIPAD's
+         !! fracm); at 2 or more, tracers of those bins are turned into copies
+      real(DP),   dimension(:,:), allocatable :: mxfer_dm
+         !! Mass transfer: mass accreted from each size bin, (LIPAD_NBIN_S, n), in units of the tracer's mass (LIPAD's delm),
+         !! which weights the size bins the copies are taken from
       integer(I4B), dimension(:), allocatable :: migr_count
          !! Number of migration rates of a sub-embryo kept in migr_dadt since its history was last reset (LIPAD's ide and
          !! lde1st). Kept below twice the length of the history
@@ -691,6 +711,8 @@ module lipad
          !! Promotes to sub-embryos the tracers whose planetesimals have grown to the tracer's whole mass
       procedure :: collisional_damping => lipad_collide_damping_system
          !! Statistical collisions of tracers: damping of random velocities, growth and fragmentation
+      procedure :: mass_transfer => lipad_collide_mass_transfer_system
+         !! Turns tracers of small size bins into copies of tracers that have grown by sweeping up their planetesimals
       procedure :: coagulate_product => lipad_collide_product_kernel_system
          !! Growth of tracers' planetesimals under the product test kernel (LIPAD_COLLISION_KERNEL = PRODUCT)
       procedure :: viscous_stirring => lipad_stir_viscous_system
@@ -1011,6 +1033,16 @@ module lipad
          real(DP),                   intent(in)    :: dt
             !! Time interval covered by this application of the operator
       end subroutine lipad_collide_damping_system
+
+      module subroutine lipad_collide_mass_transfer_system(self, param, t)
+         implicit none
+         class(lipad_nbody_system),  target, intent(inout) :: self
+            !! LIPAD nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Simulation time
+      end subroutine lipad_collide_mass_transfer_system
 
       module subroutine lipad_collide_product_kernel_system(self, param, t, dt)
          implicit none
