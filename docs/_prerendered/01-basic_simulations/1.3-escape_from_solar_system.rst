@@ -140,7 +140,7 @@ integration window.
     Escapee status       : DISCARDED_RMAX
     Escape discard time  : 17.70 yr (last active r = 49.77 AU)
     Max |dE / E0|        : 1.194e-08
-    Max |dL / L0|        : 1.991e-14
+    Max |dL / L0|        : 3.890e-15
 
 
 
@@ -201,7 +201,7 @@ Visualize the Hyperbolic Escape and Conservation Across Discard
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.746 seconds)
+   **Total running time of the script:** (0 minutes 0.750 seconds)
 
 
 .. _sphx_glr_download_auto_examples_01-basic_simulations_1.3-escape_from_solar_system.py:

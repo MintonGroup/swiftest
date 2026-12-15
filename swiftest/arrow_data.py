@@ -30,6 +30,7 @@ import xarray as xr
 from . import core
 from .constants import CB_TYPE_NAME, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
 from .data import SwiftestDataset
+from .tool import _SPIN_ELEMENT_NAMES, _angular_momentum_direction, _spin_elements
 
 #: Oldest pyarrow that Swiftest's Arrow stack works with. Awkward >= 2.10 needs pyarrow >= 17 for its Arrow
 #: conversions but does not declare it (pyarrow is optional for Awkward): with an older pyarrow it silently disables
@@ -229,6 +230,21 @@ def _vector3d_to_numpy(vec: Any) -> np.ndarray:
         out[:, 2] = np.asarray(vec["z"], dtype=np.float64)
         return out
     return np.ascontiguousarray(ak.to_numpy(vec), dtype=np.float64)
+
+
+def _with_spin_elements(traj: Any) -> Any:
+    """Attach orbital-frame spin elements to a flat trajectory."""
+    missing = np.full((len(traj), 3), np.nan)
+    if "rh" in traj.fields and "vh" in traj.fields:
+        h = np.cross(_vector3d_to_numpy(traj["rh"]), _vector3d_to_numpy(traj["vh"]))
+    elif "inc" in traj.fields and "capom" in traj.fields:
+        h = _angular_momentum_direction(ak.to_numpy(traj["inc"]), ak.to_numpy(traj["capom"]))
+    else:
+        h = missing
+    spin = _vector3d_to_numpy(traj["rot"]) if "rot" in traj.fields else missing
+    for name, value in zip(_SPIN_ELEMENT_NAMES, _spin_elements(h, spin), strict=True):
+        traj = ak.with_field(traj, value, name)
+    return traj
 
 
 def _compute_xv2el_flat(mu: np.ndarray, rh: np.ndarray, vh: np.ndarray) -> Any:
@@ -1335,6 +1351,7 @@ class SwiftestArrowStore:
         *,
         include_encounters: bool = False,
         compute_elements: bool = False,
+        compute_spin_elements: bool = False,
     ) -> Any:
         """
         Extract the full time-ordered trajectory of a single body (by integer ``id`` or ``name``)
@@ -1348,6 +1365,10 @@ class SwiftestArrowStore:
             If True, merge and time-sort high-cadence substep states from ``encounter_frames.arrows``.
         compute_elements : bool, default False
             If True, attach osculating orbital elements (``a, e, inc, ...``) computed via ``core.xv2el``.
+
+        compute_spin_elements : bool, default False
+            Include obliquity and precession angle in degrees and rotation period
+            in simulation time units. Undefined values are NaN.
 
         Returns
         -------
@@ -1381,7 +1402,8 @@ class SwiftestArrowStore:
             if "cb_Ip" in frames_tbl.schema.names:
                 contents.append(_arrow_col_to_layout(frames_tbl["cb_Ip"], as_vector3d=True))
                 fields.append("Ip")
-            return ak.Array(ak.contents.RecordArray(contents, fields, length=frames_tbl.num_rows))
+            traj = ak.Array(ak.contents.RecordArray(contents, fields, length=frames_tbl.num_rows))
+            return _with_spin_elements(traj) if compute_spin_elements else traj
 
         # Check massive bodies first, then test particles (including Coarray shards)
         pl_tbl = self._read_stream_table("pl_states.arrows")
@@ -1449,7 +1471,8 @@ class SwiftestArrowStore:
                 length=0,
                 parameters={"__record__": "SwiftestBodyState", **cb_param},
             )
-            return ak.Array(empty_rec)
+            traj = ak.Array(empty_rec)
+            return _with_spin_elements(traj) if compute_spin_elements else traj
 
         sources = np.full(len(times), "frame", dtype=object)
 
@@ -1511,7 +1534,7 @@ class SwiftestArrowStore:
                 traj = ak.with_field(traj, el[el_field], el_field)
             traj = ak.with_parameter(traj, "__record__", "SwiftestBodyState")
 
-        return traj
+        return _with_spin_elements(traj) if compute_spin_elements else traj
 
     def follow_lineage(
         self,
@@ -1917,6 +1940,7 @@ class SwiftestArrowStore:
                 "rot_k",
                 "gamma",
                 "k2",
+                "tidal_time_lag",
                 "Q",
             ):
                 if col in bodies_sorted.fields:
@@ -1939,6 +1963,7 @@ class SwiftestArrowStore:
             coords["m"] = np.arange(clm.shape[2], dtype=np.int64)
 
         ds = xr.Dataset(data_vars=data_vars, coords=coords)
+        ds = _restore_body_gravity(ds, self.dataset_dir / BODY_GRAVITY_FILENAME, cb_slot)
         return SwiftestDataset(ds)
 
     def _bookkeeping_data_vars(self, frame_ids: np.ndarray) -> dict[str, Any]:
@@ -2216,6 +2241,67 @@ def _extract_str_body_var(ds: xr.Dataset, name: str, default: str = "") -> list[
     return out
 
 
+BODY_GRAVITY_FILENAME = "body_gravity.json"
+_GRAVITY_FIELDS = ("j2rp2", "j4rp4", "c_lm")
+
+
+def _gravity_for_body(frame: xr.Dataset, index: int, *, central: bool = False) -> dict:
+    """Select gravity coefficients for one body at the input frame."""
+    fields = {}
+    for key in _GRAVITY_FIELDS:
+        if key not in frame:
+            continue
+        values = frame[key]
+        if "time" in values.dims:
+            values = values.isel(time=0)
+        body_dim = next((dim for dim in ("name", "id") if dim in values.dims), None)
+        if body_dim is not None:
+            values = values.isel({body_dim: index})
+        elif not central:
+            continue
+        if key == "c_lm":
+            coeff = values.transpose("sign", "l", "m").values
+            if np.isfinite(coeff).any():
+                fields[key] = np.nan_to_num(coeff).tolist()
+        elif np.isfinite(values.item()):
+            fields[key] = float(values.item())
+    return fields
+
+
+def _restore_body_gravity(ds: xr.Dataset, path: Path, central_slot: int) -> xr.Dataset:
+    """Restore dormant fields alongside the central field from the solver."""
+    if not path.is_file():
+        return ds
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    if not stored:
+        return ds
+    indices = {str(int(body_id)): i for i, body_id in enumerate(ds.id.values)}
+    for key in _GRAVITY_FIELDS[:2]:
+        if not any(key in v for v in stored.values()):
+            continue
+        values = np.full((ds.sizes["name"], ds.sizes["time"]), np.nan)
+        if key in ds:
+            values[central_slot] = ds[key].values
+        for body_id, record in stored.items():
+            if body_id in indices and key in record:
+                values[indices[body_id]] = record[key]
+        ds[key] = (("name", "time"), values)
+
+    coefficients = {indices[i]: np.asarray(record["c_lm"]) for i, record in stored.items() if i in indices and "c_lm" in record}
+    if coefficients:
+        if "c_lm" in ds:
+            coefficients[central_slot] = ds["c_lm"].values
+            ds = ds.drop_vars(["c_lm", "sign", "l", "m"])
+        size = max(v.shape[1] for v in coefficients.values())
+        values = np.full((ds.sizes["name"], 2, size, size), np.nan)
+        for index, coeff in coefficients.items():
+            values[index] = 0.0
+            values[index, :, : coeff.shape[1], : coeff.shape[2]] = coeff
+        ds["c_lm"] = (("name", "sign", "l", "m"), values)
+        ds = ds.assign_coords(sign=[1, -1], l=np.arange(size), m=np.arange(size))
+    return ds
+
+
 def write_arrow_init_cond(
     ds: SwiftestDataset,
     param: dict[str, Any],
@@ -2294,6 +2380,15 @@ def write_arrow_init_cond(
         elif pt != SEED_TYPE_NAME:
             pl_indices.append(i)
 
+    tidal_lags = _extract_1d_body_var(frame, "tidal_time_lag", 0.0)
+    quality = _extract_1d_body_var(frame, "Q", 0.0)
+    if ltides:
+        if param.get("TIDE_MODEL") == "CONSTANT_Q":
+            if np.any(quality[tp_indices] > 0.0):
+                raise ValueError("constant-Q tidal dissipation is supported only for massive bodies")
+        elif np.any(tidal_lags[tp_indices] > 0.0):
+            raise ValueError("tidal_time_lag is supported only for massive bodies")
+
     # Extract arrays for all bodies
     gmass_all = _extract_1d_body_var(frame, "Gmass", default=0.0)
     mass_all = _extract_1d_body_var(frame, "mass", default=0.0)
@@ -2312,7 +2407,15 @@ def write_arrow_init_cond(
     el_all = {c: _extract_1d_body_var(frame, c, default=0.0) for c in el_cols} if lel else {}
 
     # 1. Write metadata.json
-    has_clm = "c_lm" in frame
+    central_gravity = _gravity_for_body(frame, cb_idx, central=True)
+    has_clm = "c_lm" in central_gravity
+    dormant_fields = {}
+    for index in pl_indices:
+        fields = _gravity_for_body(frame, index)
+        if fields:
+            dormant_fields[str(ids[index])] = fields
+    if dormant_fields:
+        (out_path / BODY_GRAVITY_FILENAME).write_text(json.dumps(dormant_fields), encoding="utf-8")
     meta = {
         "format_version": 3,
         "format": "swiftest-arrow-ipc",
@@ -2330,7 +2433,11 @@ def write_arrow_init_cond(
         "lgr": lgr,
         "lrotation": lrot,
         "ltides": ltides,
+        "tide_model": param.get("TIDE_MODEL", "CONSTANT_TIME_LAG"),
+        "lyorp": bool(param.get("YORP", False)),
         "lyarkovsky": lyark,
+        "yarkovsky_model": param.get("YARKOVSKY_MODEL", "VOKROUHLICKY"),
+        "yarkovsky_rho_cp": float(param.get("YARKOVSKY_RHO_CP", 1.02e6)),
         "lyarkovsky_schach": lyark_schach,
         "lc_lm_exists": has_clm,
     }
@@ -2338,24 +2445,10 @@ def write_arrow_init_cond(
         json.dump(meta, fh, indent=2)
 
     # 2. Write frames.arrows (1 row)
-    j2 = (
-        float(frame["j2rp2"].isel(time=0).values)
-        if "j2rp2" in frame and "time" in frame["j2rp2"].dims
-        else float(frame["j2rp2"].values)
-        if "j2rp2" in frame
-        else 0.0
-    )
-    j4 = (
-        float(frame["j4rp4"].isel(time=0).values)
-        if "j4rp4" in frame and "time" in frame["j4rp4"].dims
-        else float(frame["j4rp4"].values)
-        if "j4rp4" in frame
-        else 0.0
-    )
-    if np.isnan(j2):
-        j2 = 0.0
-    if np.isnan(j4):
-        j4 = 0.0
+    j2 = central_gravity.get("j2rp2", 0.0)
+    j4 = central_gravity.get("j4rp4", 0.0)
+    if has_clm and (j2 != 0.0 or j4 != 0.0):
+        raise ValueError("The central body has both J2/J4 and c_lm. Choose one gravity model.")
 
     is_ringmoons = ring_ds is not None and "ringbin" in ring_ds.dims
     f_cols: list[tuple[str, Any]] = [
@@ -2484,21 +2577,20 @@ def write_arrow_init_cond(
                 ("gamma", pa.array(_extract_1d_body_var(frame, "gamma", 0.0).astype(np_ftype), type=ftype)),
             ]
         )
-    if ltides or ("k2" in frame and "Q" in frame):
+    if ltides or any(field in frame for field in ("k2", "Q", "tidal_time_lag")):
         b_cols.extend(
             [
                 ("k2", pa.array(_extract_1d_body_var(frame, "k2", 0.0).astype(np_ftype), type=ftype)),
-                ("Q", pa.array(_extract_1d_body_var(frame, "Q", 0.0).astype(np_ftype), type=ftype)),
+                ("Q", pa.array(quality.astype(np_ftype), type=ftype)),
             ]
         )
+    if ltides or "tidal_time_lag" in frame:
+        b_cols.append(("tidal_time_lag", pa.array(tidal_lags, type=ftype)))
     _write_arrow_stream(out_path / "bodies.arrows", pa.table(dict(b_cols)))
 
     # 6. Write optional c_lm.arrows
     if has_clm:
-        clm_da = frame["c_lm"]
-        if "time" in clm_da.dims:
-            clm_da = clm_da.isel(time=0)
-        clm_vals = np.asarray(clm_da.transpose("sign", "l", "m").values, dtype=np.float64)
+        clm_vals = np.asarray(central_gravity["c_lm"], dtype=float)
         nsign, l_max, m_max = clm_vals.shape
         sign_list, l_list, m_list, v_list = [], [], [], []
         for s_i in range(nsign):

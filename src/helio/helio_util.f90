@@ -28,6 +28,27 @@ contains
    end subroutine helio_util_dealloc_cb
 
 
+   module subroutine helio_util_mark_state_changed_system(self, param, lpositions)
+      !! author: David A. Minton
+      !!
+      !! Helio and SyMBA carry the barycentric velocities over from one step to the next and recompute every acceleration
+      !! in each kick. Rebuild the barycentric velocities from the changed heliocentric ones now rather than at the next
+      !! step, because the SyMBA discard and collision passes convert the stored barycentric velocities back to
+      !! heliocentric ones before then. The barycentric velocities of the test particles do not change, as tides are
+      !! internal to the massive bodies, but their heliocentric velocities took up the recoil of the central body.
+      implicit none
+      ! Arguments
+      class(helio_nbody_system),  intent(inout) :: self       !! Helio nbody system object
+      class(swiftest_parameters), intent(inout) :: param      !! Current run configuration parameters
+      logical,                    intent(in)    :: lpositions !! True if the positions changed as well as the velocities
+
+      call self%pl%vh2vb(self%cb)
+      if (self%tp%nbody > 0) call self%tp%vh2vb(vbcb = self%cb%vb)
+
+      return
+   end subroutine helio_util_mark_state_changed_system
+
+
    module subroutine helio_util_setup_initialize_system(self, system_history, param)
       !! author: David A. Minton
       !!

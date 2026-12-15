@@ -193,8 +193,8 @@ contains
                   tunit(:) = 0.0_DP
                end if
                vrel(:) = vr * rrel_unit(:) + vt * tunit(:)
-               impactors%vb(:,1) = vcom(:) - vrel(:) * impactors%mass(2) / mtot
-               impactors%vb(:,2) = vcom(:) + vrel(:) * impactors%mass(1) / mtot
+               impactors%vb(:, 1) = vcom(:) - vrel(:) * impactors%mass(2) / mtot
+               impactors%vb(:, 2) = vcom(:) + vrel(:) * impactors%mass(1) / mtot
             end if
 
             mxc(:, 1) = impactors%mass(1) * (impactors%rb(:, 1) - xcom(:))
@@ -501,7 +501,7 @@ contains
                      iother = ibiggest
                   end if
                   call pl%info(idx_imp)%set_value(status="Supercatastrophic", discard_time=t, &
-                                                  discard_rh=pl%rh(:,idx_imp), discard_vh=pl%vh(:,idx_imp), &
+                                                  discard_rh=pl%rh(:, idx_imp), discard_vh=pl%vh(:, idx_imp), &
                                                   discard_body_id=pl%id(iother), &
                                                   discard_collision_id=collider%maxid_collision)
                end do
@@ -517,7 +517,7 @@ contains
                   idx_imp = impactors%id(i)
                   if (idx_imp == ibiggest) cycle
                   call pl%info(idx_imp)%set_value(status="Disruption", discard_time=t, &
-                                                  discard_rh=pl%rh(:,idx_imp), discard_vh=pl%vh(:,idx_imp), &
+                                                  discard_rh=pl%rh(:, idx_imp), discard_vh=pl%vh(:, idx_imp), &
                                                   discard_body_id=pl%id(ibiggest), &
                                                   discard_collision_id=collider%maxid_collision)
                end do
@@ -539,14 +539,14 @@ contains
                do i = 3, nfrag
                   write(newname, FRAGFMT) fragments%id(i)
                   call plnew%info(i)%set_value(origin_type="Hit and run fragmentation", origin_time=t, name=newname, &
-                                                origin_rh=plnew%rh(:,i), origin_vh=plnew%vh(:,i), &
+                                                origin_rh=plnew%rh(:, i), origin_vh=plnew%vh(:, i), &
                                                 collision_id=collider%maxid_collision, parent_id=pl%id(irunner))
                end do
                do i = 1, nimpactors
                   idx_imp = impactors%id(i)
                   if (idx_imp == ibiggest .or. idx_imp == irunner) cycle
                   call pl%info(idx_imp)%set_value(status="Hit and run fragmentation", discard_time=t, &
-                                                  discard_rh=pl%rh(:,idx_imp), discard_vh=pl%vh(:,idx_imp), &
+                                                  discard_rh=pl%rh(:, idx_imp), discard_vh=pl%vh(:, idx_imp), &
                                                   discard_body_id=pl%id(ibiggest), &
                                                   discard_collision_id=collider%maxid_collision)
                end do
@@ -556,8 +556,8 @@ contains
                   idx_imp = impactors%id(i)
                   if (idx_imp == ibiggest) cycle
 
-                  call pl%info(idx_imp)%set_value(status="MERGED", discard_time=t, discard_rh=pl%rh(:,idx_imp), &
-                                                  discard_vh=pl%vh(:,idx_imp), discard_body_id=pl%id(ibiggest), &
+                  call pl%info(idx_imp)%set_value(status="MERGED", discard_time=t, discard_rh=pl%rh(:, idx_imp), &
+                                                  discard_vh=pl%vh(:, idx_imp), discard_body_id=pl%id(ibiggest), &
                                                   discard_collision_id=collider%maxid_collision)
                end do 
             end select

@@ -95,7 +95,7 @@ contains
       associate(xj => self%xj, vj => self%vj, lmask => self%lmask, inv_c2 => param%inv_c2)
          npl = self%nbody
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(lmask, inv_c2, xj, vj,dt)
+         do concurrent(i = 1:npl) shared(lmask, inv_c2, xj, vj, dt)
 #else
          do concurrent(i = 1:npl)
 #endif

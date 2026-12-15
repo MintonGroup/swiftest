@@ -12,7 +12,7 @@ submodule (collision) s_collision_util
 contains
 
    module subroutine collision_util_add_fragments_to_collider(self, nbody_system, param)
-      !! Author: David A. Minton
+      !! author: David A. Minton
       !!
       !! Adds fragments to the temporary system pl object
       implicit none
@@ -122,7 +122,7 @@ contains
 
 
    module subroutine collision_util_get_energy_and_momentum(self, nbody_system, param, phase)
-      !! Author: David A. Minton
+      !! author: David A. Minton
       !!
       !! Calculates total system energy in either the pre-collision outcome state (phase = "before") or the post-collision outcome 
       !! state (lbefore = .false.)
@@ -736,7 +736,7 @@ contains
 
 
    module subroutine collision_util_shift_vector_to_origin(m_frag, vec_frag)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Adjusts the position or velocity of the fragments as needed to align them with the center of mass origin
       implicit none
@@ -789,6 +789,7 @@ contains
       class(collision_snapshot), allocatable, save :: snapshot
       character(len=:), allocatable :: stage
       integer(I4B) :: i,phase_val
+      real(DP) :: snapshot_time
       character(len=STRMAX) :: message, idstr
 #ifdef COARRAY
       integer(I4B), save :: maxid_collision[*] = 0
@@ -804,6 +805,12 @@ contains
       class is (swiftest_nbody_system)
       select type(param)
       class is (swiftest_parameters)
+         if (present(t)) then
+            snapshot_time = t
+         else
+            snapshot_time = nbody_system%t
+         end if
+
          if (stage /= "after") then
             ! Advance the collision id number and save it
             associate(collider => nbody_system%collider)
@@ -832,7 +839,7 @@ contains
 
             allocate(collision_snapshot :: snapshot)
             allocate(snapshot%collider, source=nbody_system%collider) 
-            snapshot%t = t
+            snapshot%t = snapshot_time
 
          case ("after")
             phase_val = 2
@@ -843,6 +850,7 @@ contains
             phase_val = -1
             allocate(collision_snapshot :: snapshot)
             allocate(snapshot%collider, source=nbody_system%collider) 
+            snapshot%t = snapshot_time
          case default
             write(*,*) "collision_util_take_snapshot requies either 'before', 'after', or 'particle' passed to 'arg'"
             return

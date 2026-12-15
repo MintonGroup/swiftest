@@ -20,7 +20,7 @@ import swiftest
 # %%
 # Configure Prograde, Retrograde, and Control Runs
 # ------------------------------------------------
-# Following Swiftest's Yarkovsky convention (based on Ferich et al. 2022), massive bodies require
+# This example explicitly uses the Veras model (Ferich et al. 2022). Massive bodies require
 # a spin vector ``rot`` along with Bond ``albedo``, ``emissivity``, rotational parameter ``rot_k``,
 # and thermal inertia ``gamma`` converted into simulation units via
 # :math:`\Gamma_{\rm sim} = \Gamma_{\rm SI} \cdot \mathrm{TU2S}^{5/2} / \mathrm{MU2KG}`.
@@ -48,6 +48,7 @@ def run_asteroid(simdir: str, *, yarkovsky: bool, obliquity_deg: float) -> tuple
         MU="kg",
         rotation=True,
         yarkovsky=yarkovsky,
+        yarkovsky_model="VERAS",
         verbose=False,
     )
     sim.add_solar_system_body(["Sun"])

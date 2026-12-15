@@ -56,15 +56,6 @@ contains
             else
                cb%aoblend = cb%aobl
             end if
-            ! TODO: Implement tides
-            ! if (param%ltides) then
-            !    call pl%accel_tides(nbody_system)
-            !    if (lbeg) then
-            !       cb%atidebeg = cb%atide
-            !    else
-            !       cb%atideend = cb%atide
-            !    end if
-            ! end if
          end if
          if (param%lgr) call pl%accel_gr(param)
          ! Non-gravitational forces are computed on their own and recorded, so that the kick can book the work they do 
@@ -166,7 +157,7 @@ contains
             call pl%set_beg_end(rend = pl%rh)
          end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(pl,dt)
+         do concurrent(i = 1:npl) shared(pl, dt)
 #else
          do concurrent(i = 1:npl) 
 #endif
@@ -222,7 +213,7 @@ contains
          end do
          call tp%accel(nbody_system, param, t, lbeg)
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp) shared(tp,dt)
+         do concurrent(i = 1:ntp) shared(tp, dt)
 #else
          do concurrent(i = 1:ntp) 
 #endif
@@ -265,7 +256,10 @@ contains
          do i = 1, pl%nbody
             vh(:, i) = pl%vb(:, i) - vbcb(:)
          end do
-         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys)
+         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), &
+            vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), &
+            pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
+            param%yarkovsky_model, param%yark_rho_cp_sys)
       end associate
       
       return

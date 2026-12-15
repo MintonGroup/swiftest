@@ -1,0 +1,269 @@
+######################
+Secular spin evolution
+######################
+
+Swiftest can evolve the rotation vector of an orbiting massive body with
+gravitational precession and tabulated YORP torques. Both options default
+to off. They use the same ``rot`` field as :doc:`Yarkovsky <Yarkovsky-effect>`.
+The spin update brackets each outer orbital step. The orbital integrator
+supplies the heliocentric position and velocity at each endpoint.
+
+Spin elements in Python
+=======================
+
+For an orbiting massive body, specify its spin axis and period through
+``add_body`` or ``modify_body``. Swiftest uses the body's osculating
+orbit for the reference plane. These inputs enable rotation and store
+the equivalent angular velocity vector in ``rot``.
+
+* **Obliquity** :math:`\epsilon` is the angle between the spin axis and the
+  orbit normal, from 0° to 180°. An angle above 90° describes retrograde spin.
+* **Precession angle** is the azimuth of the spin pole in the orbital plane.
+  Swiftest measures it from the ascending node of that plane on the simulation
+  xy plane, positive in the direction of orbital motion. For a coplanar orbit
+  the simulation's positive x axis is the reference. Output is wrapped to
+  the interval [0°, 360°).
+* **Rotation period** is positive and expressed in simulation time units.
+  ``rotphase`` is the central body's rotational phase about its own spin axis.
+
+.. code-block:: python
+
+    # For a simulation with TU="d", a period of 0.25 means six hours.
+    sim.add_body(
+        name="Asteroid", a=2.5, e=0.02, inc=10, capom=30, omega=0, capm=0,
+        mass=1e-15, radius=1e-8,
+        obliquity=60, precession_angle=25, rotation_period=0.25,
+    )
+    sim.modify_body(name="Asteroid", obliquity=75)
+
+When adding a body, omitted angles default to zero. When editing a body,
+omitted spin elements keep their current values relative to the updated
+orbital plane. Supply a period when initializing a body without spin.
+
+Use either output view to get the elements after running the simulation.
+
+.. code-block:: python
+
+    traj = sim.trajectory("Asteroid", compute_spin_elements=True)
+    elements = sim.to_xarray("data").spin_elements()
+
+The dense method also works on ``sim.init_cond``. Obliquity and precession
+angle are undefined for the central body, a radial orbit, or a body without
+spin. Precession angle is also undefined at 0° and 180° obliquity. Swiftest
+returns NaN for undefined values.
+
+.. _gravitational-spin-precession:
+
+Gravitational precession
+========================
+
+``rotation=True`` in Python or ``ROTATION YES`` in ``param.in`` enables
+gravitational spin precession for massive orbiting bodies. Supply ``rot`` in
+degrees per time unit and the normalized principal moments ``Ip=[A, B, C]``,
+with spin along the third principal axis. For a sphere with equal moments
+the precession torque vanishes. A run that tracks both rotation and
+conservation values records the secular spin impulse in the
+``spin_precession`` ledger channel.
+
+When restarting an older run, ``ROTATION`` controls precession. Swiftest
+accepts legacy ``SPIN_PRECESSION`` entries in parameter files and uses the
+rotation setting.
+
+Let :math:`\boldsymbol{s}` be the spin direction and :math:`\boldsymbol{n}`
+the instantaneous osculating orbit normal. The obliquity is the angle
+between those vectors. The secular equation follows the central point-mass
+term in
+`Zeebe (2022), equations 1 to 5 <https://doi.org/10.3847/1538-3881/ac80f8>`__.
+
+.. math::
+
+    \dot{\boldsymbol{s}} = \alpha (\boldsymbol{n}\cdot\boldsymbol{s})
+        (\boldsymbol{s}\times\boldsymbol{n}),\qquad
+    \alpha = \frac{3GM_c}{2\omega a^3(1-e^2)^{3/2}}
+              \frac{C-(A+B)/2}{C}.
+
+An acute spin tilt therefore precesses in the retrograde direction around a
+fixed orbit normal. With a moving orbit normal the spin can also change its
+obliquity. For each spin substep the code integrates precession exactly at
+fixed orbital elements and angular speed. The osculating orbit can include
+any :doc:`central gravity harmonics <gravitational-harmonics>` supported by
+Swiftest. These harmonics change the orbit driving the secular spin. The
+direct torque uses the central monopole and prescribes the orbit without a
+reaction term. The :ref:`averaged satellite model <averaged-satellite-torques>`
+can augment this torque for a heliocentric planet.
+
+WHM can combine consecutive precession half-kicks at a shared orbital
+endpoint. The spin is synchronized at saved frames, restarts, and before
+a body is discarded or an impact is recorded. Runs with YORP or
+spin-dependent force options, coarray runs, and other integrators use
+the split spin updates.
+
+
+Tabulated YORP
+==============
+
+Set ``yorp=True`` and ``yorp_file="yorp.in"`` in Python. The equivalent input
+keys are ``YORP YES`` and ``YORP_FILE yorp.in``. Relative paths resolve
+from the simulation directory. Python enables rotation with either spin
+option. Native input also requires ``ROTATION YES``, and YORP requires
+``CHK_CLOSE YES`` to retain the body radii. Supply mass, radius, a nonzero
+spin and a positive polar moment for each target.
+
+In Python, supply the tables as arrays to create and select the input
+file directly. The keys are the names used in ``add_body``.
+
+.. code-block:: python
+
+    sim.set_yorp_tables(
+        {"Example asteroid": [[0, 7e-20, 0], [60, 7e-20, -1e-18], [180, 7e-20, 0]]},
+        efficiency={"Example asteroid": 0.33},
+    )
+
+A scalar efficiency applies to every supplied table. Use
+``sim.set_feature(yorp=False)`` to disable YORP and retain the tables.
+The generated ``yorp.python.in`` file belongs with the restart parameters.
+
+The YORP file begins with the number of tables. Each table starts with a body
+name, an efficiency multiplier and the number of rows. Quote names that
+contain spaces. Each row contains obliquity in degrees, the signed axial
+torque divided by the polar moment, and the signed tilt torque divided by the
+polar moment. Both rates are in rad/s² at a **2.5 au** semimajor axis, **1 km**
+radius and **2500 kg/m³** bulk density, the convention used for the Brož
+comparison. Rows must increase strictly from 0° to 180°. A positive tilt
+torque increases obliquity. Swiftest takes the tilt torque to be zero at the
+two poles. Untabulated bodies receive zero YORP torque.
+
+This illustrative file gives a 60° prograde asteroid a positive spin
+acceleration and a negative tilt acceleration. The numbers illustrate the
+file format. Use coefficients for the actual shape and thermal properties
+when interpreting a physical run.
+
+.. code-block:: text
+
+    1
+    "Example asteroid" 0.33 5
+      0  7.0e-20  0.0
+     30  7.0e-20 -1.0e-18
+     60  7.0e-20 -1.0e-18
+     90  7.0e-20 -1.0e-18
+    180  7.0e-20  0.0
+
+Swiftest uses cubic Hermite interpolation in obliquity, with slopes estimated
+from neighboring nodes. It multiplies the rates by the efficiency and by
+:math:`(2.5\,\mathrm{au}/a)^2(1\,\mathrm{km}/R)^2(2500\,\mathrm{kg\,m^{-3}}/\rho)`.
+The midpoint update evolves the angular speed with the scaled axial rate and
+the tilt with the scaled tilt rate divided by the angular speed. It is
+centered between precession half steps when both options are enabled.
+Choose a step that resolves the spin changes in addition to the orbital
+dynamics. A spin that reaches zero stalls and stays zero. Tumbling, fission
+and new post-collision shapes require physical inputs beyond the tabulated
+law. Tables are associated by body name, so any remnant carrying a tabulated
+name uses that table with its current size and density.
+
+Both models act on bound orbits. Save the YORP file with the simulation. A
+restart uses the saved spin and reopens the table path from the restart
+parameters. With conservation tracking active, ``yorp`` records rotational
+work and spin angular impulse. ``spin_precession`` records the spin impulse
+from the prescribed-orbit torque. In both cases the mass change is zero.
+
+See the `Brož RMVS3 reference <https://github.com/miroslavbroz/swift_rmvs3_fp_ye_yorp>`__
+and the scripts in ``examples/SpinBenchmarks`` for verification against
+reference torque coefficients and with time-dependent SHTOOLS orbits.
+
+
+.. _averaged-satellite-torques:
+
+Averaged satellite torques
+--------------------------
+
+For orbiting Solar System bodies, ``include_moons=True`` loads the system
+barycenter and GM wherever they are available in the catalog. The averaged
+model covers Earth, Mars, the four giant planets, and Pluto. For small-body
+binaries with only a system ephemeris and GM available, the catalog provides
+those values in the default mode. The body-center mode requires a separate
+ephemeris and GM for the primary.
+
+These torques contribute to spin evolution when ``rotation=True``. The
+integrator uses effective equatorial moments to represent the solar torque on
+the unresolved moon orbits and their orbital angular momentum. The polar
+moment represents the primary's spin inertia, and the gravitational zonals
+describe the primary's figure. The central body initializes with its own mass,
+figure, and body-center state.
+
+Earth uses a constant effective ellipticity calibrated to the J2000 lunisolar
+precession rate in `Zeebe and Lantink (2024)
+<https://doi.org/10.1029/2024PA004861>`__. Other supported systems use mean
+satellite orbits and the secular averaging in `Ćuk et al. (2024)
+<https://doi.org/10.1007/s11214-024-01049-2>`__, with an inclined-ring
+average for Triton and a shared spin and orbit pole for Pluto–Charon.
+The averaged model describes secular precession for the modern satellite
+configuration. Changes in lunar distance due to tides and satellite-driven
+short-period nutations require a time-dependent or explicitly resolved model.
+
+
+Constant-time-lag tides
+-----------------------
+
+Set ``tides=True`` with ``rotation=True`` and
+``close_encounter_check=True``. Tides work with every integrator. Set ``k2`` and ``tidal_time_lag`` on each
+massive body that dissipates. The lag is in the simulation's time unit. Use
+``lag_seconds / sim.TU2S`` if the physical input is in seconds. The body
+also needs a radius and a positive axial moment-of-inertia coefficient
+``Ip[2]``. A zero or omitted lag gives zero tidal dissipation in that body.
+
+.. code-block:: python
+
+    sim.set_feature(tides=True, rotation=True, close_encounter_check=True)
+    sim.modify_body(name="Primary", k2=0.3, tidal_time_lag=600 / sim.TU2S)
+
+Tides raised on each dissipating body by the other massive bodies change the
+orbit and spin together. Swiftest uses the dissipative force and lag
+normalization of `REBOUNDx tides_spin <https://arxiv.org/abs/2303.00006>`_.
+The update applies equal and opposite linear impulses and transfers angular
+momentum between the orbit and spin. With conservation tracking active, the
+negative of the ``tides`` energy ledger entry is the accumulated heat.
+
+Swiftest uses constant time lag by default when tides are enabled.
+Swiftest's gravity field and precession settings control conservative spin
+dynamics. The lag is stored in the Arrow body table and carried through
+restarts.
+
+Like the spin update, the tidal update brackets each outer orbital step, so
+it uses the positions at the start and end of the step. In SyMBA, this means
+the constant-time-lag tide between two massive bodies is not resolved during
+their close encounters. The tidal acceleration falls off as :math:`r^{-8}`, so
+choose a step that resolves the closest approach of any dissipating pair whose
+encounter tides matter. Bodies made in a collision take ``k2``, ``Q``, and
+``tidal_time_lag`` from the larger impactor.
+
+
+Constant-Q tides
+----------------
+
+Select ``tide_model="CONSTANT_Q"`` to use the orbit-averaged
+constant-phase-lag model. Set the dimensionless quality factor ``Q``
+and Love number ``k2`` on each dissipating body. A zero or omitted ``Q``
+gives zero dissipation. The model reads ``Q`` and ``k2`` independently for
+the central body and each massive orbiter.
+
+.. code-block:: python
+
+    sim.set_feature(tides=True, tide_model="CONSTANT_Q", rotation=True, close_encounter_check=True)
+    sim.modify_body(name="Primary", k2=0.3, Q=100)
+
+The model follows the low-eccentricity expansion of
+`Cheng, Lee & Peale (2014) <https://doi.org/10.1016/j.icarus.2014.01.046>`_
+for bound orbits around the central body. The tidal operator updates
+eccentricity and exchanges orbital and spin angular momentum along the orbital
+normal. It derives the new semimajor axis from angular momentum and
+eccentricity. The axial approximation uses the spin projected on the orbit
+normal and omits transverse tidal torques. Use it for nearly aligned spins
+and eccentricities well below 0.36. The integrator stops if an active bound
+tidal pair reaches eccentricity 0.36 or higher.
+
+Swiftest smooths the phase sign of each harmonic within a frequency interval
+of one percent of the mean motion on either side of the 1:2, 1:1, and 3:2
+commensurabilities. Resolve this interval with the timestep when modeling
+passage through synchronization. The ``tides`` ledger records the change in
+Kepler orbital energy plus spin work from each pair update. The selected
+``TIDE_MODEL`` and per-body ``Q`` values are saved for restarts.

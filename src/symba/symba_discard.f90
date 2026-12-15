@@ -119,11 +119,12 @@ contains
       !! Conserves nbody_system momentum when a body is lost from the nbody_system or collides with central body
       implicit none
       ! Arguments
-      class(symba_pl),           intent(inout) :: pl
-      class(symba_nbody_system), intent(inout) :: nbody_system
-      class(swiftest_parameters),   intent(inout) :: param
-      integer(I4B),              intent(in)    :: ipl
+      class(symba_pl),           intent(inout) :: pl !! SyMBA massive body object
+      class(symba_nbody_system), intent(inout) :: nbody_system !! SyMBA nbody system object
+      class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
+      integer(I4B),              intent(in)    :: ipl !! Index of the body that is lost
       logical,                   intent(in)         :: lescape_body
+         !! True if the body escapes the system; false if it collides with the central body
       ! Internals
       real(DP), dimension(NDIM) :: Lpl, L_total, Lcb, xcom, vcom, drot0, drot1
       real(DP)                  :: pe, be, ke_orbit, ke_rot, GMcb0, Rcb0, dRcb, u, acbrt

@@ -48,8 +48,11 @@ contains
    contains
 
       subroutine drift(iflag)
+         !! author: David A. Minton
+         !!
+         !! Drifts the massive bodies in Jacobi coordinates, and stops the run if any of them fails to drift.
       implicit none
-      integer(I4B), dimension(:), intent(out) :: iflag
+      integer(I4B), dimension(:), intent(out) :: iflag !! Drift error flag of each massive body (nonzero on failure)
       integer(I4B) :: i
       character(len=STRMAX) :: message
 
