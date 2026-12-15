@@ -918,7 +918,7 @@ module swiftest
       subroutine abstract_step_orbits(self, param, t, dt)
          import DP, swiftest_nbody_system, swiftest_parameters
          implicit none
-         class(swiftest_nbody_system), intent(inout) :: self  
+         class(swiftest_nbody_system), target, intent(inout) :: self  
             !! Swiftest nbody_system object
          class(swiftest_parameters),        intent(inout) :: param 
             !! Current run configuration parameters 

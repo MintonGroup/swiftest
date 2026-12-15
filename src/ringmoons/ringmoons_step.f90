@@ -624,7 +624,7 @@ contains
       !! Adapted from Andrew Hesselbrock's  RING-MOONS Python scripts
       implicit none
       ! Arguments
-      class(ringmoons_nbody_system), intent(inout) :: self   
+      class(ringmoons_nbody_system), target, intent(inout) :: self   
          !! Ringmoons nbody system object
       class(swiftest_parameters), intent(inout)    :: param  
          !! Current run configuration parameters

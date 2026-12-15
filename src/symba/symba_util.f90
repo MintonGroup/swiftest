@@ -12,6 +12,79 @@ submodule(symba) s_symba_util
    use fraggle
 contains
 
+   module subroutine symba_util_parts_system(self, cb, pl, tp, plpl_encounter, pltp_encounter)
+      !! author: David A. Minton
+      !!
+      !! Pointers to the parts of a SyMBA system as their SyMBA types. The components of the system are declared with
+      !! the base classes, so a procedure that needs the SyMBA components of the parts would otherwise open a select type
+      !! for each. A SyMBA system holds only SyMBA parts, so a part of any other type is an error. The pointers stay
+      !! associated as long as the system does, which requires the actual argument to have the target attribute (a
+      !! dummy argument of the calling procedure declared with target, for instance).
+      implicit none
+      ! Arguments
+      class(symba_nbody_system), target, intent(inout) :: self
+         !! SyMBA nbody system object
+      class(symba_cb),         pointer, optional, intent(out) :: cb
+         !! The central body
+      class(symba_pl),         pointer, optional, intent(out) :: pl
+         !! The massive bodies
+      class(symba_tp),         pointer, optional, intent(out) :: tp
+         !! The test particles
+      class(symba_list_plpl),  pointer, optional, intent(out) :: plpl_encounter
+         !! The pl-pl encounter list
+      class(symba_list_pltp),  pointer, optional, intent(out) :: pltp_encounter
+         !! The pl-tp encounter list
+
+      if (present(cb)) then
+         select type(x => self%cb)
+         class is (symba_cb)
+            cb => x
+         class default
+            write(*,*) "SyMBA system with a central body of another type"
+            call base_util_exit(FAILURE)
+         end select
+      end if
+      if (present(pl)) then
+         select type(x => self%pl)
+         class is (symba_pl)
+            pl => x
+         class default
+            write(*,*) "SyMBA system with massive bodies of another type"
+            call base_util_exit(FAILURE)
+         end select
+      end if
+      if (present(tp)) then
+         select type(x => self%tp)
+         class is (symba_tp)
+            tp => x
+         class default
+            write(*,*) "SyMBA system with test particles of another type"
+            call base_util_exit(FAILURE)
+         end select
+      end if
+      if (present(plpl_encounter)) then
+         select type(x => self%plpl_encounter)
+         class is (symba_list_plpl)
+            plpl_encounter => x
+         class default
+            write(*,*) "SyMBA system with a pl-pl encounter list of another type"
+            call base_util_exit(FAILURE)
+         end select
+      end if
+      if (present(pltp_encounter)) then
+         select type(x => self%pltp_encounter)
+         class is (symba_list_pltp)
+            pltp_encounter => x
+         class default
+            write(*,*) "SyMBA system with a pl-tp encounter list of another type"
+            call base_util_exit(FAILURE)
+         end select
+      end if
+
+      return
+   end subroutine symba_util_parts_system
+
+
    module subroutine symba_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!

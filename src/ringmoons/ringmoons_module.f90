@@ -233,7 +233,7 @@ module ringmoons
 
         module subroutine ringmoons_step_orbits(self, param, t, dt)
             implicit none
-            class(ringmoons_nbody_system), intent(inout) :: self   
+            class(ringmoons_nbody_system), target, intent(inout) :: self   
                 !! Ringmoons nbody system object
             class(swiftest_parameters),    intent(inout) :: param  
                 !! Current run configuration parameters
