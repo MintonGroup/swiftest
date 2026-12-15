@@ -337,7 +337,7 @@ contains
       !! whose axis has turned.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
@@ -415,7 +415,7 @@ contains
       !! ledger entry, so the kick can book the work it does.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
@@ -453,7 +453,7 @@ contains
       !! the central body from the barycenter, are taken where the test particle kick sees them (rbeg or rend).
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
@@ -579,7 +579,7 @@ contains
       !! Index of the body with a given id in the child: 0 for the central body, -1 if there is none
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(in) :: nbody_system
+      class(swiftest_nbody_system), target, intent(in) :: nbody_system
          !! The child's nbody system
       integer(I4B),                 intent(in) :: id
          !! Id to look for
@@ -714,7 +714,7 @@ contains
       ! Arguments
       type(swiftest_ext_pert_child), intent(inout) :: child
          !! External perturber simulation
-      class(swiftest_nbody_system),  intent(inout) :: nbody_system
+      class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
          !! The system it perturbs
       class(swiftest_parameters),    intent(inout) :: param
          !! Run configuration parameters of the system it perturbs
@@ -840,7 +840,7 @@ contains
       ! Arguments
       type(swiftest_ext_pert_child), intent(inout) :: child
          !! External perturber simulation
-      class(swiftest_nbody_system),  intent(inout) :: nbody_system
+      class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
          !! The system it perturbs
       class(swiftest_parameters),    intent(inout) :: param
          !! Run configuration parameters of the system it perturbs
@@ -871,7 +871,7 @@ contains
       ! Arguments
       type(swiftest_ext_pert_child), intent(inout) :: child
          !! External perturber simulation
-      class(swiftest_nbody_system),  intent(inout) :: nbody_system
+      class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
          !! The system it perturbs
       class(swiftest_parameters),    intent(inout) :: param
          !! Run configuration parameters of the system it perturbs

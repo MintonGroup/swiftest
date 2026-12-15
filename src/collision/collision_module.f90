@@ -367,7 +367,7 @@ module collision
          implicit none
          class(collision_basic),   intent(inout) :: self          
             !! Merge fragment nbody_system object 
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -379,7 +379,7 @@ module collision
          implicit none
          class(collision_bounce),  intent(inout) :: self         
             !! Bounce fragment nbody_system object 
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -392,7 +392,7 @@ module collision
          implicit none
          class(collision_basic),   intent(inout) :: self         
             !! Collision system object 
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(in)    :: param        
             !! Current run configuration parameters 
@@ -403,7 +403,7 @@ module collision
       module subroutine collision_generate_hitandrun(self, nbody_system, param, t) 
          implicit none
          class(collision_basic),   intent(inout) :: self
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param        
             !! Current run configuration parameters with SyMBA additions
@@ -415,7 +415,7 @@ module collision
          implicit none
          class(collision_basic),   intent(inout) :: self          
             !! Merge fragment nbody_system object 
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param        
             !! Current run configuration parameters 
@@ -452,7 +452,7 @@ module collision
          implicit none 
          class(collision_basic),   intent(inout) :: self         
             !! Collision system object
-         class(base_nbody_system), intent(in)    :: nbody_system 
+         class(base_nbody_system), target, intent(in)    :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(in)    :: param        
             !! Current Swiftest run configuration parameters
@@ -496,7 +496,7 @@ module collision
          implicit none
          class(collision_list_plpl), intent(inout) :: self           
             !! encounter list object
-         class(base_nbody_system),   intent(inout) :: nbody_system   
+         class(base_nbody_system),   target, intent(inout) :: nbody_system   
             !! Swiftest nbody system object
          class(base_parameters),     intent(inout) :: param          
             !! Current run configuration parameters 
@@ -514,7 +514,7 @@ module collision
          implicit none
          class(collision_list_pltp), intent(inout) :: self           
             !!  encounter list object
-         class(base_nbody_system),   intent(inout) :: nbody_system   
+         class(base_nbody_system),   target, intent(inout) :: nbody_system   
             !! Swiftest nbody system object
          class(base_parameters),     intent(inout) :: param          
             !! Current run configuration parameters 
@@ -532,7 +532,7 @@ module collision
          implicit none
          class(collision_impactors),               intent(out)   :: self         
             !! Collision impactors object
-         class(base_nbody_system),                 intent(inout) :: nbody_system 
+         class(base_nbody_system),                 target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),                   intent(in)    :: param       
             !! Current run configuration parameters with Swiftest additions
@@ -546,7 +546,7 @@ module collision
          implicit none
          class(collision_list_plpl), intent(inout) :: self         
             !! pl-pl encounter list
-         class(base_nbody_system),   intent(inout) :: nbody_system 
+         class(base_nbody_system),   target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),     intent(in)    :: param        
             !! Current run configuration parameters
@@ -556,7 +556,7 @@ module collision
          implicit none
          class(collision_list_pltp), intent(inout) :: self   
             !! pl-tp encounter list
-         class(base_nbody_system),   intent(inout) :: nbody_system
+         class(base_nbody_system),   target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
          class(base_parameters),     intent(in)    :: param  
             !! Current run configuration parameters
@@ -571,7 +571,7 @@ module collision
       end subroutine collision_resolve_make_impactors_pl
 
       module subroutine collision_resolve_mergeaddsub(nbody_system, param, t, status)
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param  
             !! Current run configuration parameters with Swiftest additions 
@@ -585,7 +585,7 @@ module collision
          implicit none
          class(collision_list_plpl), intent(inout) :: self   
             !! pl-pl encounter list
-         class(base_nbody_system),   intent(inout) :: nbody_system 
+         class(base_nbody_system),   target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),     intent(inout) :: param  
               !! Current run configuration parameters with Swiftest additions
@@ -602,7 +602,7 @@ module collision
             !! pl-tp encounter list
          class(collision_list_pltp), intent(inout) :: self   
             !! Swiftest nbody system object
-         class(base_nbody_system),   intent(inout) :: nbody_system 
+         class(base_nbody_system),   target, intent(inout) :: nbody_system 
               !! Current run configuration parameters with Swiftest additions
          class(base_parameters),     intent(inout) :: param  
             !! Current simulation time
@@ -617,7 +617,7 @@ module collision
          implicit none
          class(collision_basic),  intent(in)    :: self         
             !! Collision system object
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(in)    :: param        
             !! Current Swiftest run configuration parameters
@@ -662,7 +662,7 @@ module collision
          implicit none
          class(collision_basic),   intent(inout) :: self         
             !! Encounter collision system object
-         class(base_nbody_system), intent(in)    :: nbody_system 
+         class(base_nbody_system), target, intent(in)    :: nbody_system 
             !! Current nbody system. Used as a mold for the before/after snapshots
          class(base_parameters),   intent(inout) :: param        
             !! Current Swiftest run configuration parameters
@@ -703,7 +703,7 @@ module collision
          implicit none
          class(collision_basic),   intent(inout) :: self         
             !! Encounter collision system object
-         class(base_nbody_system), intent(inout) :: nbody_system 
+         class(base_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param        
             !! Current Swiftest run configuration parameters
@@ -735,7 +735,7 @@ module collision
             !! Collision storage object with snapshots
          character(len=*), intent(in) :: stage
             !! Phase of the collision, either 'before' or 'after'
-         class(base_nbody_system), intent(inout) :: nbody_system
+         class(base_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object with energy information stored in it
          integer(I4B), intent(in) :: iframe_start 
             !! Starting frame index to save the snapshot
@@ -749,7 +749,7 @@ module collision
             !! Swiftest storage object
          class(base_parameters),      intent(inout)        :: param        
             !! Current run configuration parameters
-         class(base_nbody_system),    intent(inout)        :: nbody_system 
+         class(base_nbody_system),    target, intent(inout)        :: nbody_system 
             !! Swiftest nbody system object to store
          real(DP),                    intent(in), optional :: t            
             !! Time of snapshot if different from nbody_system time

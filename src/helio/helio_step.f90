@@ -49,7 +49,7 @@ contains
       ! Arguments
       class(helio_pl),              intent(inout) :: self   
          !! Helio massive body particle data structure
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -59,36 +59,33 @@ contains
          !! Stepsize
       ! Internals 
       real(DP) :: dth   !! Half step size 
+      class(helio_cb), pointer :: cb
+
+      call helio_parts(nbody_system, cb=cb)
 
       if (self%nbody == 0) then
-         select type(cb => nbody_system%cb)
-         class is (helio_cb)
-            cb%ptbeg = 0.0_DP
-            cb%ptend = 0.0_DP
-            cb%aobl = 0.0_DP
-            cb%aoblbeg = 0.0_DP
-            cb%aoblend = 0.0_DP
-         end select
+         cb%ptbeg = 0.0_DP
+         cb%ptend = 0.0_DP
+         cb%aobl = 0.0_DP
+         cb%aoblbeg = 0.0_DP
+         cb%aoblend = 0.0_DP
          return
       end if
 
       associate(pl => self)
-         select type(cb => nbody_system%cb)
-         class is (helio_cb)
-            dth = 0.5_DP * dt
-            if (pl%lfirst) then
-               call pl%vh2vb(cb)
-               pl%lfirst = .false.
-            end if
-            call pl%lindrift(cb, dth, lbeg=.true.)
-            call pl%kick(nbody_system, param, t, dth, lbeg=.true.)
-            if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
-            call pl%drift(nbody_system, param, dt)
-            if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
-            call pl%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
-            call pl%lindrift(cb, dth, lbeg=.false.)
-            call pl%vb2vh(cb)
-         end select
+         dth = 0.5_DP * dt
+         if (pl%lfirst) then
+            call pl%vh2vb(cb)
+            pl%lfirst = .false.
+         end if
+         call pl%lindrift(cb, dth, lbeg=.true.)
+         call pl%kick(nbody_system, param, t, dth, lbeg=.true.)
+         if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
+         call pl%drift(nbody_system, param, dt)
+         if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
+         call pl%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
+         call pl%lindrift(cb, dth, lbeg=.false.)
+         call pl%vb2vh(cb)
       end associate
    
       return
@@ -106,7 +103,7 @@ contains
       ! Arguments
       class(helio_tp),              intent(inout) :: self    
          !! Helio test particle data structure
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -116,26 +113,25 @@ contains
          !! Stepsize
       ! Internals
       real(DP) :: dth   !! Half step size 
+      class(helio_cb), pointer :: cb
    
       if (self%nbody == 0) return
 
+      call helio_parts(nbody_system, cb=cb)
       associate(tp => self)
-         select type(cb => nbody_system%cb)
-         class is (helio_cb)
-            dth = 0.5_DP * dt
-            if (tp%lfirst) then
-               call tp%vh2vb(vbcb = -cb%ptbeg)
-               tp%lfirst = .false.
-            end if
-            call tp%lindrift(cb, dth, lbeg=.true.)
-            call tp%kick(nbody_system, param, t, dth, lbeg=.true.)
-            if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
-            call tp%drift(nbody_system, param, dt)
-            if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
-            call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
-            call tp%lindrift(cb, dth, lbeg=.false.)
-            call tp%vb2vh(vbcb = -cb%ptend)
-         end select
+         dth = 0.5_DP * dt
+         if (tp%lfirst) then
+            call tp%vh2vb(vbcb = -cb%ptbeg)
+            tp%lfirst = .false.
+         end if
+         call tp%lindrift(cb, dth, lbeg=.true.)
+         call tp%kick(nbody_system, param, t, dth, lbeg=.true.)
+         if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
+         call tp%drift(nbody_system, param, dt)
+         if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
+         call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
+         call tp%lindrift(cb, dth, lbeg=.false.)
+         call tp%vb2vh(vbcb = -cb%ptend)
       end associate
    
       return

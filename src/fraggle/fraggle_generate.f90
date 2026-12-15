@@ -22,7 +22,7 @@ contains
       ! Arguments
       class(collision_fraggle), intent(inout) :: self
          !! Fraggle collisional system object
-      class(base_nbody_system), intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 
@@ -33,14 +33,13 @@ contains
       real(DP), dimension(NDIM) :: L_residual, vbcom_orig
       character(len=STRMAX) :: message 
       logical               :: lfailure
+      class(swiftest_nbody_system), pointer :: sys
+      class(swiftest_pl), pointer :: pl
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
-      select type(pl => nbody_system%pl)
-      class is (swiftest_pl)
+      call swiftest_parts(nbody_system, sys=sys, pl=pl)
       select type(param)
       class is (swiftest_parameters)
-         associate(impactors => self%impactors, status => self%status, maxid => nbody_system%maxid)
+         associate(nbody_system => sys, impactors => self%impactors, status => self%status, maxid => sys%maxid)
             ! Set the coordinate system of the impactors
             call impactors%set_coordinate_system()
             select case (impactors%regime) 
@@ -108,8 +107,6 @@ contains
             end associate
          end associate
       end select
-      end select
-      end select
       return
    end subroutine fraggle_generate
 
@@ -123,7 +120,7 @@ contains
       ! Arguments
       class(collision_fraggle), intent(inout) :: self         
          !! Fraggle system object the outputs will be the fragmentation 
-      class(base_nbody_system), intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 
@@ -138,6 +135,7 @@ contains
       real(DP), dimension(NDIM)            :: dL
       character(len=STRMAX)                :: message
       integer(I4B)                         :: nfrag_start
+      class(swiftest_nbody_system), pointer :: sys
 
       ! The minimization and linear solvers can sometimes lead to floating point exceptions. Rather than halting the code entirely 
       ! if this occurs, we can simply fail the attempt and try again. So we need to turn off any floating point exception halting 
@@ -146,11 +144,10 @@ contains
       fpe_quiet_modes(:) = .false.
       call ieee_set_halting_mode(IEEE_ALL,fpe_quiet_modes)
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
+      call swiftest_parts(nbody_system, sys=sys)
       select type(param)
       class is (swiftest_parameters)
-      associate(impactors => self%impactors, pl => nbody_system%pl)
+      associate(nbody_system => sys, impactors => self%impactors, pl => sys%pl)
 
          nfrag_start = self%fragments%nbody
          write(message,*) nfrag_start
@@ -217,7 +214,6 @@ contains
          if (lk_plpl) call pl%flatten(param)
       end associate
       end select
-      end select
       call ieee_set_halting_mode(IEEE_ALL,fpe_halting_modes)  ! Restore the original halting modes
 
       return 
@@ -232,7 +228,7 @@ contains
       ! Arguments
       class(collision_fraggle), intent(inout) :: self         
          !! Collision system object
-      class(base_nbody_system), intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 
@@ -245,14 +241,13 @@ contains
       integer(I4B)                            :: i, ibiggest, irunner, jtarg, jproj
       logical                                 :: lpure 
       character(len=STRMAX) :: message
+      class(swiftest_nbody_system), pointer :: sys
+      class(swiftest_pl), pointer :: pl
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
-      select type(pl => nbody_system%pl)
-      class is (swiftest_pl)
+      call swiftest_parts(nbody_system, sys=sys, pl=pl)
       select type(param)
       class is (swiftest_parameters)
-         associate(impactors => self%impactors, maxid => nbody_system%maxid)
+         associate(nbody_system => sys, impactors => self%impactors, maxid => sys%maxid)
             call collision_io_collider_message(nbody_system%pl, impactors%id, message)
             if (impactors%mass(1) > impactors%mass(2)) then
                jtarg = 1
@@ -304,8 +299,6 @@ contains
             call collision_resolve_mergeaddsub(nbody_system, param, t, status)
          end associate
       end select
-      end select
-      end select
 
       return
    end subroutine fraggle_generate_hitandrun
@@ -322,7 +315,7 @@ contains
       implicit none
       class(collision_fraggle), intent(inout) :: self         
          !! Fraggle system object
-      class(base_nbody_system), intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(base_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 
@@ -334,34 +327,31 @@ contains
       real(DP), dimension(NDIM)                 :: L_rot_new, Ip, rot
       real(DP)                                  :: rotmag, mass, volume, radius
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
-         associate(impactors => self%impactors)
-            mass = sum(impactors%mass(:))
-            volume = 4._DP / 3._DP * PI * sum(impactors%radius(:)**3)
-            radius = (3._DP * volume / (4._DP * PI))**(THIRD)
+      associate(impactors => self%impactors)
+         mass = sum(impactors%mass(:))
+         volume = 4._DP / 3._DP * PI * sum(impactors%radius(:)**3)
+         radius = (3._DP * volume / (4._DP * PI))**(THIRD)
 #ifdef DOCONLOC
-            do concurrent(i = 1:NDIM) shared(impactors, Ip, L_rot_new)
+         do concurrent(i = 1:NDIM) shared(impactors, Ip, L_rot_new)
 #else
-            do concurrent(i = 1:NDIM)
+         do concurrent(i = 1:NDIM)
 #endif
-               Ip(i) = sum(impactors%mass(:) * impactors%Ip(i,:)) 
-               L_rot_new(i) = sum(impactors%L_orbit(i,:) + impactors%L_rot(i,:))
-            end do
-            Ip(:) = Ip(:) / mass
-            rot(:) = L_rot_new(:) / (Ip(3) * mass * radius**2) * RAD2DEG ! max_rot is in degrees per unit time
-            rotmag = .mag.rot(:)
-            if (rotmag < self%max_rot) then
-               call self%collision_basic%merge(nbody_system, param, t)
-            else
-               call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
-                                                "Merger would break the rotation barrier. Converting to pure hit and run" )
-               impactors%mass_dist(1:2) = impactors%mass(1:2)
-               call self%hitandrun(nbody_system, param, t)
-            end if
+            Ip(i) = sum(impactors%mass(:) * impactors%Ip(i,:)) 
+            L_rot_new(i) = sum(impactors%L_orbit(i,:) + impactors%L_rot(i,:))
+         end do
+         Ip(:) = Ip(:) / mass
+         rot(:) = L_rot_new(:) / (Ip(3) * mass * radius**2) * RAD2DEG ! max_rot is in degrees per unit time
+         rotmag = .mag.rot(:)
+         if (rotmag < self%max_rot) then
+            call self%collision_basic%merge(nbody_system, param, t)
+         else
+            call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                             "Merger would break the rotation barrier. Converting to pure hit and run" )
+            impactors%mass_dist(1:2) = impactors%mass(1:2)
+            call self%hitandrun(nbody_system, param, t)
+         end if
 
-         end associate
-      end select
+      end associate
       return 
    end subroutine fraggle_generate_merge
 
@@ -382,7 +372,7 @@ contains
       ! Arguments
       class(collision_fraggle),     intent(inout) :: collider     
          !! Fraggle collision system object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 
@@ -602,7 +592,7 @@ contains
       ! Arguments
       class(collision_fraggle),     intent(inout) :: collider     
          !! Fraggle collision system object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 
@@ -677,7 +667,7 @@ contains
       ! Arguments
       class(collision_fraggle),     intent(inout) :: collider     
          !! Fraggle collision system object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param        
          !! Current run configuration parameters 

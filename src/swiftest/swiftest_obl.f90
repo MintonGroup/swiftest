@@ -95,7 +95,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_pl),           intent(inout) :: self   !! Swiftest massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system !! Swiftest nbody system object
       logical, intent(in), optional :: lreflex !! Subtract the central body's reflex acceleration (default .true.)
       ! Internals
       integer(I4B) :: i, npl
@@ -142,7 +142,7 @@ contains
       !! Whether the central body's spin, and with it the axis of its non-spherical field, can turn during a step (see
       !! swiftest_obl_kick_cb_spin)
       implicit none
-      class(swiftest_nbody_system), intent(in) :: nbody_system
+      class(swiftest_nbody_system), target, intent(in) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in) :: param
          !! Current run configuration parameters
@@ -169,7 +169,7 @@ contains
       !! particles have no mass and exert no torque. Does nothing unless rotation is tracked and the central body spins.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
@@ -214,7 +214,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_tp),           intent(inout) :: self   !! Swiftest test particle object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system !! Swiftest nbody system object
       logical, intent(in), optional :: lreflex !! Subtract the central body's reflex acceleration (default .true.)
       ! Internals
       real(DP), dimension(NDIM)                   :: aoblcb, cbrot_rad
@@ -269,7 +269,7 @@ contains
       !! Adapted from Hal Levison's Swift routine obl_pot.f 
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout)  :: self   !! Swiftest nbody system object
+      class(swiftest_nbody_system), target, intent(inout)  :: self   !! Swiftest nbody system object
       ! Internals
       integer(I4B) :: i, npl
       real(DP), dimension(self%pl%nbody) :: oblpot_arr

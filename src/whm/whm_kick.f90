@@ -22,7 +22,7 @@ contains
       ! Arguments
       class(whm_pl),                intent(inout) :: self   
          !! WHM massive body particle data structure
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest central body particle data structure
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -110,7 +110,7 @@ contains
       ! Arguments
       class(whm_tp),                intent(inout) :: self   
          !! WHM test particle data structure
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest central body particle data structure
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -274,7 +274,7 @@ contains
       ! Arguments
       class(whm_pl),                intent(inout) :: self  
          !! WHM massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -346,7 +346,7 @@ contains
       ! Arguments
       class(whm_tp),                intent(inout) :: self   
          !! WHM massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  
          !! Current run configuration parameters 
@@ -418,7 +418,7 @@ contains
       ! Arguments
       class(whm_pl),           intent(inout) :: self
          !! whm massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters

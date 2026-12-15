@@ -639,6 +639,7 @@ contains
       real(DP)                            :: dtring,dtleft
       integer(I4B)                        :: i,loop,subcount,loopcount
       class(ringmoons_nbody_system), allocatable  :: old_system
+      class(ringmoons_cb),           pointer      :: cb
 
 
       allocate(old_system, mold=self)
@@ -650,8 +651,7 @@ contains
       allocate(old_system%seed, source=self%seed)
       allocate(old_system%cb,   source=self%cb)
       do loop = 1, LOOPMAX
-         select type(cb => self%cb)
-         class is (ringmoons_cb)
+         call ringmoons_parts(self, cb=cb)
          associate(ring => self%ring, seed => self%seed)
             if (loop == LOOPMAX) then
                write(*,*) 'LOOPMAX reached in seed evolution. Ringmoons_step failed'
@@ -713,7 +713,6 @@ contains
             allocate(old_system%seed, source=self%seed)
             allocate(old_system%cb,   source=self%cb)
          end associate
-         end select
       end do
 
       self%ring%t = t + dt
@@ -726,8 +725,8 @@ contains
 
    subroutine ringmoons_step_restart(system, old_system)
       implicit none
-      class(ringmoons_nbody_system), intent(inout) :: system
-      class(ringmoons_nbody_system), intent(inout) :: old_system
+      class(ringmoons_nbody_system), target, intent(inout) :: system
+      class(ringmoons_nbody_system), target, intent(inout) :: old_system
 
       call move_alloc(old_system%ring, system%ring)
       call move_alloc(old_system%seed, system%seed)

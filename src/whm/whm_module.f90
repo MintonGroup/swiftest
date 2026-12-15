@@ -116,6 +116,22 @@ module whm
    end type whm_nbody_system
 
    interface
+      module subroutine whm_parts(nbody_system, sys, cb, pl, tp)
+         implicit none
+         class(base_nbody_system), target, intent(inout) :: nbody_system
+            !! The system, of any type
+         class(whm_nbody_system), pointer, optional, intent(out) :: sys
+            !! The system, as its own type
+         class(whm_cb),           pointer, optional, intent(out) :: cb
+            !! The central body
+         class(whm_pl),           pointer, optional, intent(out) :: pl
+            !! The massive bodies
+         class(whm_tp),           pointer, optional, intent(out) :: tp
+            !! The test particles
+      end subroutine whm_parts
+   end interface
+
+   interface
       module subroutine whm_coord_h2j_pl(self, cb)
          implicit none
          class(whm_pl),      intent(inout) :: self   
@@ -144,7 +160,7 @@ module whm
          implicit none
          class(whm_pl),                intent(inout) :: self   
             !! WHM massive body particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! WHM nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -157,7 +173,7 @@ module whm
          implicit none
          class(whm_pl),                intent(inout) :: self   
             !! WHM massive body particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! WHM nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -172,7 +188,7 @@ module whm
          implicit none
          class(whm_tp),                intent(inout) :: self   
             !! WHM test particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! WHM nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters
@@ -186,7 +202,7 @@ module whm
          implicit none
          class(whm_pl),                intent(inout) :: self   
             !! WHM massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -202,7 +218,7 @@ module whm
          implicit none
          class(whm_tp),                intent(inout) :: self   
             !! WHM test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -224,7 +240,7 @@ module whm
       ! Arguments
       class(whm_pl),           intent(inout) :: self
          !! whm massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
@@ -251,7 +267,7 @@ module whm
          implicit none
          class(whm_pl),                intent(inout) :: self  
             !! WHM massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system
          class(swiftest_parameters),   intent(in)    :: param 
             !! Current run configuration parameters 
@@ -263,7 +279,7 @@ module whm
          implicit none
          class(whm_tp),                intent(inout) :: self   
             !! WHM test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -285,7 +301,7 @@ module whm
       module subroutine whm_util_mark_state_changed_system(self, param, lpositions)
          !! Marks the cached Jacobi positions and accelerations for recomputation after the state changes outside a step.
          implicit none
-         class(whm_nbody_system), intent(inout) :: self
+         class(whm_nbody_system), target, intent(inout) :: self
             !! WHM nbody system object
          class(swiftest_parameters), intent(inout) :: param
             !! Current run configuration parameters
@@ -295,7 +311,7 @@ module whm
 
       module subroutine whm_util_setup_initialize_system(self, system_history, param)
          implicit none
-         class(whm_nbody_system),                 intent(inout) :: self            
+         class(whm_nbody_system),                 target, intent(inout) :: self            
             !! WHM nbody system object
          class(swiftest_storage),    allocatable, intent(inout) :: system_history  
             !! Stores the system history between output dumps
@@ -307,7 +323,7 @@ module whm
          implicit none
          class(whm_pl),                intent(inout) :: self   
             !! WHM massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody_system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -333,7 +349,7 @@ module whm
          implicit none
          class(whm_tp),                intent(inout) :: self   
             !! WHM test particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters

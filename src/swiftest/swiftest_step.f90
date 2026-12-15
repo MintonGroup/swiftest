@@ -23,7 +23,7 @@ contains
       !! the step being taken), which the closing tides and spin half-step see.
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
