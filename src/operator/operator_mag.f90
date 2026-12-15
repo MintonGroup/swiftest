@@ -34,9 +34,12 @@ contains
 
 #ifdef QUADPREC
    pure module function operator_mag_qp(A) result(B)
+      !! author: David A. Minton
+      !!
+      !! Computes the magnitude of a quad precision vector.
       implicit none
-      real(QP), dimension(:), intent(in) :: A
-      real(QP)                           :: B
+      real(QP), dimension(:), intent(in) :: A !! Input vector
+      real(QP)                           :: B !! Magnitude of A
       B = norm2(A(:))
       return
    end function operator_mag_qp

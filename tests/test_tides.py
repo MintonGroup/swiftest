@@ -1,15 +1,29 @@
-"""Tidal evolution for both models, conservation, and Arrow restart."""
+"""Tidal evolution for both models under every integrator, conservation, and Arrow restart."""
 
 import numpy as np
 import pytest
 
 import swiftest
 
+INTEGRATORS = ["whm", "rmvs", "helio", "symba"]
 
-def _run(simdir, lags, dt, steps, *, model="CONSTANT_TIME_LAG", quality=(0, 0), eccentricity=0.02, spin_ratio=2.0):
+
+def _run(
+    simdir,
+    lags,
+    dt,
+    steps,
+    *,
+    integrator="whm",
+    model="CONSTANT_TIME_LAG",
+    quality=(0, 0),
+    eccentricity=0.02,
+    spin_ratio=2.0,
+    orbiters=(),
+):
     sim = swiftest.Simulation(
         simdir=simdir,
-        integrator="whm",
+        integrator=integrator,
         dt=dt,
         tstop=steps * dt,
         istep_out=1,
@@ -46,15 +60,18 @@ def _run(simdir, lags, dt, steps, *, model="CONSTANT_TIME_LAG", quality=(0, 0), 
         rot=[100, 0, 200],
         Ip=[0.4] * 3,
     )
+    for orbiter in orbiters:
+        sim.add_body(**orbiter)
     sim.run()
     return sim
 
 
-def test_tide_raised_on_primary(tmp_path):
+@pytest.mark.parametrize("integrator", INTEGRATORS)
+def test_tide_raised_on_primary(tmp_path, integrator):
     dt = 1e-6
     lag = 0.02
-    control = _run(tmp_path / "control", (0, 0), dt, 1)
-    tides = _run(tmp_path / "tides", (lag, 0), dt, 1)
+    control = _run(tmp_path / "control", (0, 0), dt, 1, integrator=integrator)
+    tides = _run(tmp_path / "tides", (lag, 0), dt, 1, integrator=integrator)
     initial = tides.to_xarray("data").isel(time=0)
     r = initial.rh.sel(name="Satellite").values
     v = initial.vh.sel(name="Satellite").values
@@ -74,9 +91,10 @@ def test_tide_raised_on_primary(tmp_path):
     assert dv[1] > 0 and dspin[2] < 0
 
 
-def test_tides_conserve_angular_momentum_and_restart(tmp_path):
+@pytest.mark.parametrize("integrator", INTEGRATORS)
+def test_tides_conserve_angular_momentum_and_restart(tmp_path, integrator):
     lags = (0.02, 0.01)
-    sim = _run(tmp_path, lags, dt=2e-4, steps=40)
+    sim = _run(tmp_path, lags, dt=2e-4, steps=40, integrator=integrator)
     data = sim.to_xarray("data")
     np.testing.assert_array_equal(data.tidal_time_lag, lags)
     c = sim.conservation
@@ -98,16 +116,20 @@ def test_tides_conserve_angular_momentum_and_restart(tmp_path):
     np.testing.assert_allclose(restarted.to_xarray("data").rot, data.rot, rtol=1e-12, atol=1e-10)
 
 
+@pytest.mark.parametrize("integrator", INTEGRATORS)
 @pytest.mark.parametrize(
     "spin_ratio, semidiurnal_sign, semimajor_axis_coefficient, eccentricity_coefficient",
     [(2.0, 1, 51 / 4, 57 / 8), (1.25, 1, -24, -45 / 4), (0.75, -1, -14, -39 / 4)],
 )
-def test_constant_q_secular_rates(tmp_path, spin_ratio, semidiurnal_sign, semimajor_axis_coefficient, eccentricity_coefficient):
+def test_constant_q_secular_rates(
+    tmp_path, integrator, spin_ratio, semidiurnal_sign, semimajor_axis_coefficient, eccentricity_coefficient
+):
     eccentricity = 0.1
     quality = 10.0
     sim = _run(
         tmp_path,
         (0.0, 0.0),
+        integrator=integrator,
         dt=2e-4,
         steps=25,
         model="constant_q",
@@ -127,10 +149,12 @@ def test_constant_q_secular_rates(tmp_path, spin_ratio, semidiurnal_sign, semima
     np.testing.assert_allclose(data.e[-1] - data.e[0], expected_de, rtol=0.002)
 
 
-def test_constant_q_synchronous_circular_orbit(tmp_path):
+@pytest.mark.parametrize("integrator", INTEGRATORS)
+def test_constant_q_synchronous_circular_orbit(tmp_path, integrator):
     sim = _run(
         tmp_path,
         (0.0, 0.0),
+        integrator=integrator,
         dt=2e-4,
         steps=20,
         model="CONSTANT_Q",
@@ -143,8 +167,9 @@ def test_constant_q_synchronous_circular_orbit(tmp_path):
     np.testing.assert_allclose(data.rot.sel(name="Primary").diff("time"), 0.0, atol=1e-10, rtol=0)
 
 
-def test_constant_q_conservation_and_restart(tmp_path):
-    sim = _run(tmp_path, (0.0, 0.0), dt=2e-4, steps=40, model="CONSTANT_Q", quality=(10.0, 30.0))
+@pytest.mark.parametrize("integrator", INTEGRATORS)
+def test_constant_q_conservation_and_restart(tmp_path, integrator):
+    sim = _run(tmp_path, (0.0, 0.0), dt=2e-4, steps=40, model="CONSTANT_Q", quality=(10.0, 30.0), integrator=integrator)
     data = sim.to_xarray("data")
     c = sim.conservation
     ledger = sim.ledger[sim.ledger.name == "tides"]
@@ -162,3 +187,43 @@ def test_constant_q_conservation_and_restart(tmp_path):
     np.testing.assert_array_equal(restarted_data.Q, [10.0, 30.0])
     for field in ("rh", "vh", "rot"):
         np.testing.assert_allclose(restarted_data[field], data[field], rtol=1e-12, atol=1e-10)
+
+
+@pytest.mark.parametrize("integrator", INTEGRATORS)
+def test_tides_between_orbiters_with_test_particle(tmp_path, integrator):
+    # A second dissipating orbiter exercises the time-lag pair update between two orbiters, and a test particle checks
+    # that each integrator carries the central body's tidal recoil into its own coordinates.
+    moon = {
+        "name": "Moon",
+        "mass": 0.005,
+        "radius": 0.08,
+        "k2": 0.3,
+        "tidal_time_lag": 0.01,
+        "a": 1.6,
+        "e": 0.01,
+        "rot": [0, 50, 300],
+        "Ip": [0.4] * 3,
+    }
+    particle = {"name": "Particle", "a": 4.0, "e": 0.05}
+    sim = _run(tmp_path, (0.02, 0.01), dt=2e-4, steps=40, integrator=integrator, orbiters=(moon, particle))
+    data = sim.to_xarray("data")
+    c = sim.conservation
+    angular_momentum = np.column_stack([c.L_orbit[axis] + c.L_rot[axis] for axis in "xyz"])
+    np.testing.assert_allclose(angular_momentum - angular_momentum[0], 0, atol=1e-12)
+    ledger = sim.ledger[sim.ledger.name == "tides"]
+    np.testing.assert_allclose(np.asarray(c.TE) - np.asarray(ledger.E), c.TE[0], atol=1e-9, rtol=0)
+    assert ledger.E[-1] < 0
+    for name in ("Satellite", "Moon"):
+        assert np.linalg.norm(data.rot.sel(name=name).isel(time=-1) - data.rot.sel(name=name).isel(time=0)) > 1e-6
+
+    # Without dissipation the test particle must follow the same orbit: the tides move it only through the recoil
+    reference = _run(
+        tmp_path / "reference",
+        (0.0, 0.0),
+        dt=2e-4,
+        steps=40,
+        integrator=integrator,
+        orbiters=({**moon, "tidal_time_lag": 0.0}, particle),
+    )
+    shift = data.rh.sel(name="Particle") - reference.to_xarray("data").rh.sel(name="Particle")
+    assert float(np.abs(shift).max()) < 1e-6

@@ -272,7 +272,7 @@ contains
                call tp%drift(nbody_system, param, dtl)
 
                if (lencounter) then
-                  call nbody_system%recursive_step(param, t+(j-1)*dtl, irecp)
+                  call nbody_system%recursive_step(param, t + (j - 1) * dtl, irecp)
                   call symba_step_sublist(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub)
                   call symba_step_sublist(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub)
                end if

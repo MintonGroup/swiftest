@@ -1666,11 +1666,11 @@ class Simulation:
             can use Coarrays: RMVS, WHM, Helio are all compatible, but SyMBA is not, due to the way tp-pl close encounters
             are handeled.
         tides : bool, optional
-            Enable tidal dissipation. WHM tides require ``rotation=True`` and
+            Enable tidal dissipation with any integrator. Tides require ``rotation=True`` and
             ``close_encounter_check=True`` when using a dissipating body.
         tide_model : {"CONSTANT_TIME_LAG", "CONSTANT_Q"}, optional
             Select the constant-time-lag model (default) or the orbit-averaged
-            constant-Q model for the WHM central body and its massive orbiters.
+            constant-Q model for the central body and its massive orbiters.
             Supply per-body ``tidal_time_lag`` or ``Q``, respectively, along with ``k2``.
         yarkovsky : bool, optional
             Enable thermal recoil on rotating massive bodies (default False).
@@ -3397,7 +3397,7 @@ class Simulation:
             dissipation in this body.
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
-            dissipation in this massive body when using WHM with tides and rotation.
+            dissipation in this massive body when using tides and rotation.
 
         Returns
         -------
@@ -3650,7 +3650,7 @@ class Simulation:
             dissipation in this body.
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
-            dissipation in this massive body when using WHM with tides and rotation.
+            dissipation in this massive body when using tides and rotation.
 
         Returns
         -------
@@ -4221,7 +4221,7 @@ class Simulation:
             dissipation in this body.
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
-            dissipation in this massive body when using WHM with tides and rotation.
+            dissipation in this massive body when using tides and rotation.
         time : array of floats
             Time at start of simulation
         **kwargs : Any

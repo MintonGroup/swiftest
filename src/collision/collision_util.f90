@@ -12,7 +12,7 @@ submodule (collision) s_collision_util
 contains
 
    module subroutine collision_util_add_fragments_to_collider(self, nbody_system, param)
-      !! Author: David A. Minton
+      !! author: David A. Minton
       !!
       !! Adds fragments to the temporary system pl object
       implicit none
@@ -122,7 +122,7 @@ contains
 
 
    module subroutine collision_util_get_energy_and_momentum(self, nbody_system, param, phase)
-      !! Author: David A. Minton
+      !! author: David A. Minton
       !!
       !! Calculates total system energy in either the pre-collision outcome state (phase = "before") or the post-collision outcome 
       !! state (lbefore = .false.)
@@ -736,7 +736,7 @@ contains
 
 
    module subroutine collision_util_shift_vector_to_origin(m_frag, vec_frag)
-      !! Author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
+      !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Adjusts the position or velocity of the fragments as needed to align them with the center of mass origin
       implicit none

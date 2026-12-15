@@ -106,7 +106,6 @@ contains
       if (allocated(self%x)) deallocate(self%x)
       if (allocated(self%v)) deallocate(self%v)
       if (allocated(self%aobl)) deallocate(self%aobl)
-      if (allocated(self%atide)) deallocate(self%atide)
 
       return
    end subroutine rmvs_util_dealloc_interp
@@ -334,12 +333,6 @@ contains
                allocate(pl%inner(i)%aobl(NDIM, n))
                pl%inner(i)%aobl(:,:) = 0.0_DP
             end do
-            ! if (param%ltides) then
-            !    do i = 0, NTPHENC
-            !       allocate(pl%inner(i)%atide(NDIM, n))
-            !       pl%inner(i)%atide(:,:) = 0.0_DP
-            !    end do
-            ! end if
          end if
       end associate
       return

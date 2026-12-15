@@ -15,7 +15,6 @@ submodule(swiftest) s_swiftest_driver
 contains
 
    module subroutine swiftest_driver(integrator, param_file_name, display_style)
-
       !! author: David A. Minton
       !!
       !! Driver program for the Swiftest integrators. Unlike the earlier Swift and Swifter drivers, in Swiftest all integrators 
@@ -112,7 +111,7 @@ contains
 
          if (param%lyorp) call swiftest_spin_read_yorp(param)
          call nbody_system%initialize(system_history, param)
-         if (param%ltides) call swiftest_spin_validate_tides(nbody_system, param)
+         if (param%ltides) call swiftest_tides_validate(nbody_system, param)
          nbody_system%t = t0 + iloop * dt
 #ifdef COARRAY
          ! Distribute test particles to the various images
@@ -147,7 +146,7 @@ contains
             !$ write(param%display_unit,'(a)')   ' OpenMP parameters:'
             !$ write(param%display_unit,'(a)')   ' ------------------'
             !$ write(param%display_unit,'(a,i4)') ' Maximum number of threads = ', nthreads
-            if (nthreads > 1) write(param%display_unit,'(a,f8.2,a,i4,a,f8.2,a)') ' Effective thread team cost = ', &
+            if (nthreads > 1) write(param%display_unit, '(a,f8.2,a,i4,a,f8.2,a)') ' Effective thread team cost = ', &
                omp_tuning_fork_cost(2) * 1e6_DP, ' us (2 threads), ', nthreads, ' threads: ', &
                omp_tuning_fork_cost(nthreads) * 1e6_DP, ' us' ! nthreads is 1 without OpenMP
             !$ write(param%display_unit,'(a,f8.3,a,/)') ' Serial pair interaction cost = ', omp_tuning_pair_cost() * 1e9_DP, ' ns'
@@ -175,15 +174,18 @@ contains
          nsteps_interval = 0
          call integration_timer%start()
          do iloop = istart, nloops
+            ! Step the nbody_system forward in time. Spin evolution and tides bracket the orbital step of every integrator.
             lwrite_frame = istep_out > 0 .and. (iout + 1 == istep .or. iloop == nloops)
             if (param%lrotation) then
-               spin_dt = 0.5_DP*dt + nbody_system%pending_spin_dt
+               spin_dt = 0.5_DP * dt + nbody_system%pending_spin_dt
                nbody_system%pending_spin_dt = 0.0_DP
                call swiftest_spin_step_system(nbody_system, param, spin_dt)
             end if
+            if (param%ltides) call swiftest_tides_step_system(nbody_system, param, 0.5_DP * dt, lbeg=.true.)
             call nbody_system%step(param, nbody_system%t, dt)
+            if (param%ltides) call swiftest_tides_step_system(nbody_system, param, 0.5_DP * dt, lbeg=.false.)
             if (param%lrotation) then
-               nbody_system%pending_spin_dt = 0.5_DP*dt
+               nbody_system%pending_spin_dt = 0.5_DP * dt
                if (.not. lfuse_spin .or. lwrite_frame .or. iloop == nloops) then
                   call swiftest_spin_finish_pending(nbody_system, param)
                else if (nbody_system%pl%nbody > 0) then

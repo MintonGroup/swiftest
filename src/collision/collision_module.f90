@@ -388,6 +388,7 @@ module collision
       end subroutine collision_generate_bounce 
 
       module subroutine collision_generate_bounce_pair(self, nbody_system, param, Qloss)
+         !! Bounces the impactors off of their center of mass, removing energy set by the coefficient of restitution or `Qloss`.
          implicit none
          class(collision_basic),   intent(inout) :: self         
             !! Collision system object 
@@ -439,6 +440,7 @@ module collision
       end subroutine collision_io_log_regime
 
       module subroutine collision_io_dump(self, param)
+         !! Dumps the buffered collision history to the Arrow IPC dataset.
          implicit none
          class(collision_storage), intent(inout) :: self  
             !! Collision storage object
@@ -458,6 +460,7 @@ module collision
 
       module subroutine collision_regime_SI(mass, radius, Ip, rb, vb, Lrot, Mcb, min_mfrag, max_rot, regime, mass_dist, Qloss, &
                                             lbelow_min, hr_orbit)
+         !! Determines the collisional regime of a pair of impactors given in SI units.
          implicit none
          real(DP), dimension(:),   intent(in)  :: mass      
             !! Masses of the two impactors (kg)

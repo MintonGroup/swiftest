@@ -152,6 +152,7 @@ module fraggle
       end subroutine fraggle_util_set_mass_dist
 
       module subroutine fraggle_util_remove_angular_momentum(self, nbody_system, param, istart)
+         !! Removes the residual angular momentum of the fragments by adjusting their velocities.
          implicit none
          class(collision_fraggle),     intent(inout) :: self
             !! Fraggle collision object, in the collision frame and system of units
@@ -164,6 +165,7 @@ module fraggle
       end subroutine fraggle_util_remove_angular_momentum
 
       module subroutine fraggle_util_refine_energy(self, nbody_system, param, istart)
+         !! Corrects the fragment velocities so that the system energy changes by exactly -Qloss.
          implicit none
          class(collision_fraggle),     intent(inout) :: self
             !! Fraggle collision object, with the fragments in the units of the run
