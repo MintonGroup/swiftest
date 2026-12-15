@@ -150,6 +150,23 @@ contains
       return
    end function spin_precess
 
+   module procedure swiftest_spin_finish_pending
+      !! author: David A. Minton
+      !!
+      !! Synchronize the spin at an endpoint before saving it or changing the bodies.
+      implicit none
+      ! Internals
+      real(DP) :: dt
+
+      dt = self%pending_spin_dt
+      if (dt == 0.0_DP) return
+      self%pending_spin_dt = 0.0_DP
+      call swiftest_spin_step_system(self, param, dt)
+
+      return
+   end procedure swiftest_spin_finish_pending
+
+
    module procedure swiftest_spin_step_system
       !! author: David A. Minton
       !!

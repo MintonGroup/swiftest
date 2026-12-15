@@ -48,6 +48,10 @@ contains
             ldiscard_tp = any(tp%ldiscard(:)) 
          end if
 
+         ! Some bodies may already be inactive after the orbital step. Finish
+         ! the deferred half-kick before bookkeeping or compacting either list.
+         if (ldiscard_pl .or. ldiscard_tp) call swiftest_spin_finish_pending(nbody_system, param)
+
          ! Removing massive bodies takes their energy, angular momentum, and mass out of the nbody_system. Book what the 
          ! removal changes, so the conservation report can tell it from integration error
          id = 0
@@ -185,6 +189,7 @@ contains
             if (body%status(i) == ACTIVE) then
                rh2 = dot_product(body%rh(:, i), body%rh(:, i))
                if ((param%rmax >= 0.0_DP) .and. (rh2 > rmax2)) then
+                  call swiftest_spin_finish_pending(nbody_system, param)
                   body%status(i) = DISCARDED_RMAX
                   write(idstr, *) body%id(i)
                   write(timestr, *) t
@@ -197,6 +202,7 @@ contains
                                             discard_vh=body%vh(:,i))
                   impactors%regime = REGIME_EJECTED 
                else if ((param%rmin >= 0.0_DP) .and. (rh2 < rmin2)) then
+                  call swiftest_spin_finish_pending(nbody_system, param)
                   body%status(i) = DISCARDED_RMIN
                   write(idstr, *) body%id(i)
                   write(timestr, *) t
@@ -213,6 +219,7 @@ contains
                   vb2 = dot_product(body%vb(:, i), body%vb(:, i))
                   energy = 0.5_DP * vb2 - Gmtot / sqrt(rb2)
                   if ((energy > 0.0_DP) .and. (rb2 > rmaxu2)) then
+                     call swiftest_spin_finish_pending(nbody_system, param)
                      body%status(i) = DISCARDED_RMAXU
                      write(idstr, *) body%id(i)
                      write(timestr, *) t
@@ -291,6 +298,7 @@ contains
                      if ((body%atp(i) >= param%qmin_alo) .and.    &
                         (body%atp(i) <= param%qmin_ahi) .and.    &           
                         (body%peri(i) <= param%qmin)) then
+                        call swiftest_spin_finish_pending(nbody_system, param)
                         body%status(i) = DISCARDED_PERI
                         write(idstr, *) body%id(i)
                         write(timestr, *) nbody_system%t
@@ -394,6 +402,7 @@ contains
             if (tp%status(i) == ACTIVE) then
                j = jhit(i)
                if (j > 0) then
+                  call swiftest_spin_finish_pending(nbody_system, param)
                   tp%status(i) = DISCARDED_PLR
                   tp%lmask(i) = .false.
                   pl%ldiscard(j) = .true.

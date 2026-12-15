@@ -87,11 +87,17 @@ fixed orbit normal. With a moving orbit normal the spin can also change its
 obliquity. For each spin substep the code integrates precession exactly at
 fixed orbital elements and angular speed. The osculating orbit can include
 any :doc:`central gravity harmonics <gravitational-harmonics>` supported by
-Swiftest. These harmonics change the orbit driving the secular spin. This
-equation uses the central monopole for the direct torque on the orbiting spin
-and prescribes the orbit without a reaction term. It represents solar-only
-forcing for a heliocentric planet. Zeebe's effective lunar term and geodetic
-precession are outside this model.
+Swiftest. These harmonics change the orbit driving the secular spin. The
+direct torque uses the central monopole and prescribes the orbit without a
+reaction term. The :ref:`averaged satellite model <averaged-satellite-torques>`
+can augment this torque for a heliocentric planet.
+
+WHM can combine consecutive precession half-kicks at a shared orbital
+endpoint. The spin is synchronized at saved frames, restarts, and before
+a body is discarded or an impact is recorded. Runs with YORP or
+spin-dependent force options, coarray runs, and other integrators use
+the split spin updates.
+
 
 Tabulated YORP
 ==============
