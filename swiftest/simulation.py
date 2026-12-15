@@ -225,6 +225,7 @@ class Simulation:
             "CHK_QMIN_RANGE": "qminR",
             "SEED": "seed",
             "TIDES": "tides",
+            "TIDE_MODEL": "tide_model",
             "YORP": "yorp",
             "YORP_FILE": "yorp_file",
             "YARKOVSKY": "yarkovsky",
@@ -280,6 +281,7 @@ class Simulation:
             "RESTART": False,
             "ENCOUNTER_SAVE": "NONE",
             "TIDES": False,
+            "TIDE_MODEL": "CONSTANT_TIME_LAG",
             "YORP": False,
             "YORP_FILE": "",
             "YARKOVSKY": False,
@@ -1553,6 +1555,7 @@ class Simulation:
         yarkovsky_schach: bool | None = None,
         radiation: bool | None = None,
         tides: bool | None = None,
+        tide_model: Literal["CONSTANT_TIME_LAG", "CONSTANT_Q"] | None = None,
         interaction_loops: Literal["TRIANGULAR", "FLAT"] | None = None,
         encounter_check_loops: Literal["TRIANGULAR", "SORTSWEEP"] | None = None,
         encounter_save: Literal["NONE", "TRAJECTORY", "CLOSEST", "BOTH"] | None = None,
@@ -1663,9 +1666,12 @@ class Simulation:
             can use Coarrays: RMVS, WHM, Helio are all compatible, but SyMBA is not, due to the way tp-pl close encounters
             are handeled.
         tides : bool, optional
-            Enable constant-time-lag tidal dissipation for WHM massive bodies with
-            ``tidal_time_lag`` set. A nonzero lag requires ``rotation=True`` and
-            ``close_encounter_check=True``.
+            Enable tidal dissipation. WHM tides require ``rotation=True`` and
+            ``close_encounter_check=True`` when using a dissipating body.
+        tide_model : {"CONSTANT_TIME_LAG", "CONSTANT_Q"}, optional
+            Select the constant-time-lag model (default) or the orbit-averaged
+            constant-Q model for the WHM central body and its massive orbiters.
+            Supply per-body ``tidal_time_lag`` or ``Q``, respectively, along with ``k2``.
         yarkovsky : bool, optional
             Enable thermal recoil on rotating massive bodies (default False).
         yarkovsky_model : {"VOKROUHLICKY", "VERAS"}, optional
@@ -1933,6 +1939,13 @@ class Simulation:
                 self.param["COARRAY"] = coarray
                 update_list.append("coarray")
 
+            if tide_model is not None:
+                model = str(tide_model).strip().upper()
+                if model not in {"CONSTANT_TIME_LAG", "CONSTANT_Q"}:
+                    raise ValueError("tide_model must be CONSTANT_TIME_LAG or CONSTANT_Q")
+                self.param["TIDE_MODEL"] = model
+                update_list.append("tide_model")
+
             if tides is not None:
                 self.param["TIDES"] = tides
                 update_list.append("tides")
@@ -1990,6 +2003,7 @@ class Simulation:
             "coarray",
             "seed",
             "tides",
+            "tide_model",
             "yorp",
             "yorp_file",
             "yarkovsky",
@@ -3379,7 +3393,8 @@ class Simulation:
         k2 : float or array-like of float, optional
             Tidal love number k2
         Q : float or array-like of float, optional
-            Tidal quality factor Q
+            Tidal quality factor for the constant-Q model. Use zero to disable
+            dissipation in this body.
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using WHM with tides and rotation.
@@ -3631,7 +3646,8 @@ class Simulation:
         k2 : float or array-like of float, optional
             Tidal love number k2
         Q : float or array-like of float, optional
-            Tidal quality factor Q
+            Tidal quality factor for the constant-Q model. Use zero to disable
+            dissipation in this body.
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using WHM with tides and rotation.
@@ -4201,7 +4217,8 @@ class Simulation:
         k2 : float or array-like of float, optional
             Tidal love number k2
         Q : float or array-like of float, optional
-            Tidal quality factor Q
+            Tidal quality factor for the constant-Q model. Use zero to disable
+            dissipation in this body.
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using WHM with tides and rotation.
@@ -4692,7 +4709,8 @@ class Simulation:
         k2 : float or array-like of float, optional
             Tidal love number k2
         Q : float or array-like of float, optional
-            Tidal quality factor Q
+            Tidal quality factor for the constant-Q model. Use zero to disable
+            dissipation in this body.
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. Set to zero to turn
             off dissipation in this body.

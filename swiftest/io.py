@@ -50,6 +50,7 @@ newfeaturelist = (
     "FRAGMENTATION",
     "ROTATION",
     "TIDES",
+    "TIDE_MODEL",
     "ENERGY",
     "GR",
     "YARKOVSKY",
@@ -114,7 +115,9 @@ float_param = [
 ]
 quad_param = ["DU2M", "MU2KG", "TU2S"]
 
-upper_str_param = ["YARKOVSKY_MODEL", "OUT_TYPE", "OUT_FORM", "OUT_STAT", "IN_TYPE", "IN_FORM", "ENCOUNTER_SAVE", "CHK_QMIN_COORD"]
+upper_str_param = [
+    "TIDE_MODEL", "YARKOVSKY_MODEL", "OUT_TYPE", "OUT_FORM", "OUT_STAT", "IN_TYPE", "IN_FORM", "ENCOUNTER_SAVE", "CHK_QMIN_COORD"
+]
 lower_str_param = ["NC_IN", "PL_IN", "TP_IN", "CB_IN", "CHK_QMIN_RANGE"]
 
 param_keys = ["! VERSION"] + int_param + float_param + quad_param + upper_str_param + lower_str_param + bool_param

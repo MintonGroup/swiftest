@@ -168,6 +168,7 @@ contains
       write(iu, '(A)') '  "lgr": ' // bool_json(param%lgr) // ','
       write(iu, '(A)') '  "lrotation": ' // bool_json(param%lrotation) // ','
       write(iu, '(A)') '  "ltides": ' // bool_json(param%ltides) // ','
+      write(iu, '(A)') '  "tide_model": "' // trim(param%tide_model) // '",'
       write(iu, '(A)') '  "lyorp": ' // bool_json(param%lyorp) // ','
       write(iu, '(A)') '  "lyarkovsky": ' // bool_json(param%lyarkovsky) // ','
       write(iu, '(A)') '  "yarkovsky_model": "' // trim(param%yarkovsky_model) // '",'

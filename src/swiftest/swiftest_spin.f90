@@ -115,39 +115,54 @@ contains
    end function spin_precess
 
    module procedure swiftest_spin_validate_tides
-      !! A nonzero lag opts a body into the dissipative equilibrium tide.
+      !! A nonzero dissipation parameter opts a body into the selected equilibrium tide.
       integer(I4B) :: i
-      logical :: enabled
+      logical :: enabled, constant_q
+      real(DP) :: central_dissipation, dissipation(self%pl%nbody)
+      character(STRMAX) :: parameter_name
 
+      constant_q = param%tide_model == "CONSTANT_Q"
       associate(cb => self%cb, pl => self%pl)
-         enabled = cb%tlag /= 0.0_DP
-         if (pl%nbody > 0) enabled = enabled .or. any(pl%tlag(:pl%nbody) /= 0.0_DP)
+         if (constant_q) then
+            parameter_name = "Q"
+            central_dissipation = cb%Q
+            if (pl%nbody > 0) dissipation = pl%Q(:pl%nbody)
+         else
+            parameter_name = "tidal_time_lag"
+            central_dissipation = cb%tlag
+            if (pl%nbody > 0) dissipation = pl%tlag(:pl%nbody)
+         end if
+         if (.not. ieee_is_finite(central_dissipation) .or. .not. all(ieee_is_finite(dissipation))) then
+            write(*,'(A)') trim(parameter_name) // " must be finite."
+            call base_util_exit(FAILURE, param%display_unit)
+            return
+         end if
+         enabled = central_dissipation /= 0.0_DP .or. any(dissipation /= 0.0_DP)
          if (.not. enabled) return
          if (param%integrator /= INT_WHM .or. .not. param%lclose) then
-            write(*,'(A)') "A tidal time lag requires WHM and CHK_CLOSE."
+            write(*,'(A)') "N-body tidal dissipation requires WHM and CHK_CLOSE."
             call base_util_exit(FAILURE, param%display_unit)
             return
          end if
 
-         call validate_body(cb%info%name, cb%tlag, cb%k2, cb%mass, cb%radius, cb%Ip(3), cb%rot)
+         call validate_body(cb%info%name, central_dissipation, cb%k2, cb%mass, cb%radius, cb%Ip(3), cb%rot)
          do i = 1, pl%nbody
-            call validate_body(pl%info(i)%name, pl%tlag(i), pl%k2(i), pl%mass(i), pl%radius(i), pl%Ip(3,i), pl%rot(:,i))
+            call validate_body(pl%info(i)%name, dissipation(i), pl%k2(i), pl%mass(i), pl%radius(i), pl%Ip(3,i), pl%rot(:,i))
          end do
       end associate
 
    contains
 
-      subroutine validate_body(name, lag, love, mass, radius, inertia, spin)
+      subroutine validate_body(name, dissipation, love, mass, radius, inertia, spin)
          character(len=*), intent(in) :: name
-         real(DP), intent(in) :: lag, love, mass, radius, inertia, spin(NDIM)
+         real(DP), intent(in) :: dissipation, love, mass, radius, inertia, spin(NDIM)
 
-         if (ieee_is_finite(lag)) then
-            if (lag == 0.0_DP) return
-            if (all(ieee_is_finite([love, mass, radius, inertia, spin]))) then
-               if (min(lag, love, mass, radius, inertia) > 0.0_DP) return
-            end if
+         if (dissipation == 0.0_DP) return
+         if (all(ieee_is_finite([love, mass, radius, inertia, spin]))) then
+            if (min(dissipation, love, mass, radius, inertia) > 0.0_DP) return
          end if
-         write(*,'(A)') trim(name) // ": tides require a positive time lag, k2, mass, radius and Ip(3), and a finite spin."
+         write(*,'(A)') trim(name) // ": tides require positive " // trim(parameter_name) // &
+                        ", k2, mass, radius and Ip(3), and a finite spin."
          call base_util_exit(FAILURE, param%display_unit)
       end subroutine validate_body
    end procedure swiftest_spin_validate_tides

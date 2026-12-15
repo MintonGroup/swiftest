@@ -1,11 +1,12 @@
-"""Constant-time-lag tidal impulses, conservation, and Arrow restart."""
+"""Tidal evolution for both models, conservation, and Arrow restart."""
 
 import numpy as np
+import pytest
 
 import swiftest
 
 
-def _run(simdir, lags, dt, steps):
+def _run(simdir, lags, dt, steps, *, model="CONSTANT_TIME_LAG", quality=(0, 0), eccentricity=0.02, spin_ratio=2.0):
     sim = swiftest.Simulation(
         simdir=simdir,
         integrator="whm",
@@ -14,6 +15,7 @@ def _run(simdir, lags, dt, steps):
         istep_out=1,
         dump_cadence=1,
         tides=True,
+        tide_model=model,
         rotation=True,
         compute_conservation_values=True,
         general_relativity=False,
@@ -26,9 +28,10 @@ def _run(simdir, lags, dt, steps):
         radius=0.2,
         k2=0.3,
         tidal_time_lag=lags[0],
+        Q=quality[0],
         rh=[0, 0, 0],
         vh=[0, 0, 0],
-        rot=[0, 0, 2 * np.rad2deg(n)],
+        rot=[0, 0, spin_ratio * np.rad2deg(n)],
         Ip=[0.4] * 3,
     )
     sim.add_body(
@@ -37,8 +40,9 @@ def _run(simdir, lags, dt, steps):
         radius=0.1,
         k2=0.3,
         tidal_time_lag=lags[1],
+        Q=quality[1],
         a=1.0,
-        e=0.02,
+        e=eccentricity,
         rot=[100, 0, 200],
         Ip=[0.4] * 3,
     )
@@ -92,3 +96,69 @@ def test_tides_conserve_angular_momentum_and_restart(tmp_path):
     restarted_ledger = restarted.ledger[restarted.ledger.name == "tides"]
     np.testing.assert_allclose(restarted_ledger.E, -dissipated, rtol=1e-10, atol=1e-14)
     np.testing.assert_allclose(restarted.to_xarray("data").rot, data.rot, rtol=1e-12, atol=1e-10)
+
+
+@pytest.mark.parametrize(
+    "spin_ratio, semidiurnal_sign, semimajor_axis_coefficient, eccentricity_coefficient",
+    [(2.0, 1, 51 / 4, 57 / 8), (1.25, 1, -24, -45 / 4), (0.75, -1, -14, -39 / 4)],
+)
+def test_constant_q_secular_rates(tmp_path, spin_ratio, semidiurnal_sign, semimajor_axis_coefficient, eccentricity_coefficient):
+    eccentricity = 0.1
+    quality = 10.0
+    sim = _run(
+        tmp_path,
+        (0.0, 0.0),
+        dt=2e-4,
+        steps=25,
+        model="constant_q",
+        quality=(quality, 0.0),
+        eccentricity=eccentricity,
+        spin_ratio=spin_ratio,
+    )
+    data = sim.to_xarray("data").sel(name="Satellite")
+    duration = float(data.time[-1] - data.time[0])
+    mean_motion = np.sqrt(sim.GU * 1.01)
+    frequency = mean_motion * (0.3 / quality) * 0.01 * 0.2**5
+    expected_da = 3 * frequency * (semidiurnal_sign + eccentricity**2 * semimajor_axis_coefficient) * duration
+    expected_de = eccentricity * frequency * eccentricity_coefficient * duration
+    # The semimajor-axis rate is recovered from angular momentum and eccentricity.
+    # Its difference from the independently truncated published rate is O(e**4).
+    np.testing.assert_allclose(data.a[-1] - data.a[0], expected_da, rtol=0.008)
+    np.testing.assert_allclose(data.e[-1] - data.e[0], expected_de, rtol=0.002)
+
+
+def test_constant_q_synchronous_circular_orbit(tmp_path):
+    sim = _run(
+        tmp_path,
+        (0.0, 0.0),
+        dt=2e-4,
+        steps=20,
+        model="CONSTANT_Q",
+        quality=(10.0, 0.0),
+        eccentricity=0.0,
+        spin_ratio=1.0,
+    )
+    data = sim.to_xarray("data")
+    np.testing.assert_allclose(data.a.sel(name="Satellite"), 1.0, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(data.rot.sel(name="Primary").diff("time"), 0.0, atol=1e-10, rtol=0)
+
+
+def test_constant_q_conservation_and_restart(tmp_path):
+    sim = _run(tmp_path, (0.0, 0.0), dt=2e-4, steps=40, model="CONSTANT_Q", quality=(10.0, 30.0))
+    data = sim.to_xarray("data")
+    c = sim.conservation
+    ledger = sim.ledger[sim.ledger.name == "tides"]
+    energy = np.asarray(c.TE) - np.asarray(ledger.E)
+    np.testing.assert_allclose(energy, energy[0], atol=1e-10, rtol=0)
+    assert ledger.E[-1] < 0
+    angular_momentum = np.column_stack([c.L_orbit[axis] + c.L_rot[axis] for axis in "xyz"])
+    np.testing.assert_allclose(angular_momentum - angular_momentum[0], 0, atol=1e-12)
+    assert np.linalg.norm(data.rot.isel(time=-1) - data.rot.isel(time=0)) > 1e-3
+
+    restarted = swiftest.Simulation(simdir=tmp_path, read_data=True, param_file=f"param.{20:020d}.in", verbose=False)
+    assert restarted.param["TIDE_MODEL"] == "CONSTANT_Q"
+    restarted.run()
+    restarted_data = restarted.to_xarray("data")
+    np.testing.assert_array_equal(restarted_data.Q, [10.0, 30.0])
+    for field in ("rh", "vh", "rot"):
+        np.testing.assert_allclose(restarted_data[field], data[field], rtol=1e-12, atol=1e-10)

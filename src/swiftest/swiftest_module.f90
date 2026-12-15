@@ -94,6 +94,7 @@ module swiftest
    ! modules, such as new integrators.
    type, extends(base_parameters) :: swiftest_parameters
       character(STRMAX) :: yorp_file = ""
+      character(STRMAX) :: tide_model = "CONSTANT_TIME_LAG"
       type(swiftest_yorp_table), allocatable :: yorp_tables(:)
    contains
       procedure :: dump        => swiftest_io_dump_param

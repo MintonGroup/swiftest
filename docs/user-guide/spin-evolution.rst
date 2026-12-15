@@ -217,7 +217,39 @@ The update applies equal and opposite linear impulses and transfers angular
 momentum between the orbit and spin. With conservation tracking active, the
 negative of the ``tides`` energy ledger entry is the accumulated heat.
 
-This model uses the per-body time lag. The quality factor ``Q`` is used by
-the Ringmoons prescription. Swiftest's gravity field and precession settings
-control conservative spin dynamics. The lag is stored in the Arrow body table
-and carried through restarts.
+Swiftest uses constant time lag by default when WHM tides are enabled.
+Swiftest's gravity field and precession settings control conservative spin
+dynamics. The lag is stored in the Arrow body table and carried through
+restarts.
+
+
+Constant-Q tides
+----------------
+
+Select ``tide_model="CONSTANT_Q"`` to use the orbit-averaged
+constant-phase-lag model in WHM. Set the dimensionless quality factor ``Q``
+and Love number ``k2`` on each dissipating body. A zero or omitted ``Q``
+gives zero dissipation. The model reads ``Q`` and ``k2`` independently for
+the central body and each massive orbiter.
+
+.. code-block:: python
+
+    sim.set_feature(tides=True, tide_model="CONSTANT_Q", rotation=True, close_encounter_check=True)
+    sim.modify_body(name="Primary", k2=0.3, Q=100)
+
+The model follows the low-eccentricity expansion of
+`Cheng, Lee & Peale (2014) <https://doi.org/10.1016/j.icarus.2014.01.046>`_
+for bound orbits around the WHM central body. The tidal operator updates
+eccentricity and exchanges orbital and spin angular momentum along the orbital
+normal. It derives the new semimajor axis from angular momentum and
+eccentricity. The axial approximation uses the spin projected on the orbit
+normal and omits transverse tidal torques. Use it for nearly aligned spins
+and eccentricities well below 0.36. The integrator stops if an active bound
+tidal pair reaches eccentricity 0.36 or higher.
+
+Swiftest smooths the phase sign of each harmonic within a frequency interval
+of one percent of the mean motion on either side of the 1:2, 1:1, and 3:2
+commensurabilities. Resolve this interval with the timestep when modeling
+passage through synchronization. The ``tides`` ledger records the change in
+Kepler orbital energy plus spin work from each pair update. The selected
+``TIDE_MODEL`` and per-body ``Q`` values are saved for restarts.

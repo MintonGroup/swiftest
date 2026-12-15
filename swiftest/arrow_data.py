@@ -2358,8 +2358,13 @@ def write_arrow_init_cond(
             pl_indices.append(i)
 
     tidal_lags = _extract_1d_body_var(frame, "tidal_time_lag", 0.0)
-    if ltides and np.any(tidal_lags[tp_indices] > 0.0):
-        raise ValueError("tidal_time_lag is supported only for massive bodies")
+    quality = _extract_1d_body_var(frame, "Q", 0.0)
+    if ltides:
+        if param.get("TIDE_MODEL") == "CONSTANT_Q":
+            if np.any(quality[tp_indices] > 0.0):
+                raise ValueError("constant-Q tidal dissipation is supported only for massive bodies")
+        elif np.any(tidal_lags[tp_indices] > 0.0):
+            raise ValueError("tidal_time_lag is supported only for massive bodies")
 
     # Extract arrays for all bodies
     gmass_all = _extract_1d_body_var(frame, "Gmass", default=0.0)
@@ -2405,6 +2410,7 @@ def write_arrow_init_cond(
         "lgr": lgr,
         "lrotation": lrot,
         "ltides": ltides,
+        "tide_model": param.get("TIDE_MODEL", "CONSTANT_TIME_LAG"),
         "lyorp": bool(param.get("YORP", False)),
         "lyarkovsky": lyark,
         "yarkovsky_model": param.get("YARKOVSKY_MODEL", "VOKROUHLICKY"),
@@ -2546,7 +2552,7 @@ def write_arrow_init_cond(
         b_cols.extend(
             [
                 ("k2", pa.array(_extract_1d_body_var(frame, "k2", 0.0).astype(np_ftype), type=ftype)),
-                ("Q", pa.array(_extract_1d_body_var(frame, "Q", 0.0).astype(np_ftype), type=ftype)),
+                ("Q", pa.array(quality.astype(np_ftype), type=ftype)),
             ]
         )
     if ltides or "tidal_time_lag" in frame:
