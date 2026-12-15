@@ -19,6 +19,10 @@ improvements.  Swiftest contains the following numerical integrators:
    every body moves along a straight line between kicks from the total acceleration. It does not assume that the central
    body dominates, but its step must resolve the shortest orbit. See `Gladman, Duncan & Candy (1991)
    <https://ui.adsabs.harvard.edu/abs/1991CeMDA..52..221G/abstract>`__.
+-  **IAS15** - A fifteenth-order integrator with adaptive step-size control, ported from REBOUND. It covers each step of
+   the run with as many sub-steps as it needs to keep its error near round-off, so it suits eccentric orbits and
+   velocity-dependent forces. See `Rein & Spiegel (2015) <https://ui.adsabs.harvard.edu/abs/2015MNRAS.446.1424R/abstract>`__
+   and `Pham, Rein & Spiegel (2024) <https://ui.adsabs.harvard.edu/abs/2024OJAp....7E...1P/abstract>`__.
 
 Swiftest also includes the collisional fragmentation algorithm *Fraggle*, which can be used to model collisional fragmentation when using the SyMBA integrator. 
 Fraggle is designed to resolve collisions between massive bodies by determining the collisional regime, derived from the work of `Leinhardt & Stewart

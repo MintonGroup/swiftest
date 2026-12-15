@@ -735,6 +735,9 @@ module swiftest
          !! Tidal field of an external perturber simulation (param%lext_pert)
       integer(I4B) :: ledger_id_ext_pert = 0
          !! Cached ledger index of "external_perturbers"
+      logical :: lext_pert_spin_in_orbits = .false.
+         !! The orbital step itself applies the perturbers' torque on the central body's spin (T+U and IAS15), so the spin
+         !! steps that bracket it leave it out (see swiftest_ext_pert_spin_cb)
 
       ! Energy, momentum, and mass errors (used in error reporting)
       real(DP)                        :: ke_orbit_error    = 0.0_DP
@@ -1677,6 +1680,18 @@ module swiftest
             !! Time step of the kick
       end subroutine swiftest_obl_kick_cb_spin
 
+      pure module subroutine swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
+         implicit none
+         class(swiftest_nbody_system), target, intent(in)  :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)  :: param
+            !! Current run configuration parameters
+         real(DP), dimension(NDIM),    intent(out) :: torque
+            !! Torque on the central body's spin
+         logical,                      intent(out) :: lactive
+            !! True if the central body's spin takes the torque
+      end subroutine swiftest_obl_cb_spin_torque
+
       module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, t, lreflex)
          implicit none
          class(swiftest_tp), intent(inout) :: self  
@@ -1972,6 +1987,34 @@ module swiftest
          real(DP),                     intent(in)    :: dt
             !! Time over which the torque acts
       end subroutine swiftest_ext_pert_spin_cb
+
+      module subroutine swiftest_ext_pert_torque_cb(nbody_system, param, t, rotphase, torque, lactive)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the torque
+         real(DP),                     intent(in)    :: rotphase
+            !! Rotation phase of the central body at t (degrees)
+         real(DP), dimension(NDIM),    intent(out)   :: torque
+            !! Torque on the central body's spin
+         logical,                      intent(out)   :: lactive
+            !! True if the central body's spin takes the torque
+      end subroutine swiftest_ext_pert_torque_cb
+
+      module subroutine swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP), dimension(NDIM),    intent(in)    :: torque
+            !! Torque on the central body's spin
+         real(DP),                     intent(in)    :: dt
+            !! Time over which the torque acts
+      end subroutine swiftest_ext_pert_apply_torque_cb
 
       module subroutine swiftest_ext_pert_accel_pl(nbody_system, param, t, lbary)
          implicit none

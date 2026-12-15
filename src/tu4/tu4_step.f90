@@ -8,10 +8,12 @@
 ! If not, see: https://www.gnu.org/licenses.
 
 submodule(tu4) s_tu4_step
-   use swiftest
+   implicit none
 contains
 
    module subroutine tu4_step_orbits(self, param, t, dt)
+      !! author: David A. Minton
+      !!
       !! Advances the orbits of every body by one step of the fourth-order scheme of Forest & Ruth (1990) and Candy &
       !! Rozmus (1991): four drifts along straight lines with three kicks between them,
       !!
@@ -64,6 +66,8 @@ contains
 
 
    subroutine tu4_drift_all(nbody_system, dt)
+      !! author: David A. Minton
+      !!
       !! Moves the massive bodies and the test particles along straight lines at their heliocentric velocities
       implicit none
       ! Arguments
@@ -88,6 +92,8 @@ contains
 
 
    module subroutine tu4_step_pl(self, nbody_system, param, t, dt)
+      !! author: David A. Minton
+      !!
       !! The massive bodies cannot be stepped without the test particles: every body drifts and is kicked at the same time
       !! (see tu4_step_orbits)
       implicit none
@@ -103,14 +109,16 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Step size
 
-      write(*,*) "tu4_step_pl: T+U steps every body together; call the system's step instead"
-      call base_util_exit(FAILURE)
+      write(param%display_unit, *) "tu4_step_pl: T+U steps every body together; call the system's step instead"
+      call base_util_exit(FAILURE, param%display_unit)
 
       return
    end subroutine tu4_step_pl
 
 
    module subroutine tu4_step_tp(self, nbody_system, param, t, dt)
+      !! author: David A. Minton
+      !!
       !! The test particles cannot be stepped without the massive bodies: every body drifts and is kicked at the same time
       !! (see tu4_step_orbits)
       implicit none
@@ -126,8 +134,8 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Step size
 
-      write(*,*) "tu4_step_tp: T+U steps every body together; call the system's step instead"
-      call base_util_exit(FAILURE)
+      write(param%display_unit, *) "tu4_step_tp: T+U steps every body together; call the system's step instead"
+      call base_util_exit(FAILURE, param%display_unit)
 
       return
    end subroutine tu4_step_tp
