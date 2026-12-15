@@ -111,16 +111,24 @@ contains
 
 
    pure subroutine bs_step(GMcb, Gm0, Gm1, y, hstep, ynew, lok, hnext)
+      !! author: David A. Minton
+      !!
       !! One Bulirsch-Stoer step of length hstep, with substep sequence 2, 4, ..., 2 * BS_KMAX. The error is measured for
       !! each of the four vectors of the state relative to its own size. Returns lok = .false. and a smaller step if the
       !! extrapolation does not converge.
       implicit none
       real(DP),                       intent(in)  :: GMcb, Gm0, Gm1
+         !! G * mass of the central body and of the two bodies
       real(DP), dimension(4 * NDIM),  intent(in)  :: y
+         !! State (x0, v0, d, w) at the start of the step
       real(DP),                       intent(in)  :: hstep
+         !! Length of the step
       real(DP), dimension(4 * NDIM),  intent(out) :: ynew
+         !! State at the end of the step (y unchanged if the step fails)
       logical,                        intent(out) :: lok
+         !! .true. if the extrapolation converged
       real(DP),                       intent(out) :: hnext
+         !! Step size to try next
       real(DP), dimension(4 * NDIM, BS_KMAX, BS_KMAX) :: tab
       real(DP), dimension(4) :: scale
       real(DP) :: err, ratio, omega, fac
@@ -171,13 +179,20 @@ contains
 
 
    pure subroutine modified_midpoint(GMcb, Gm0, Gm1, y, hstep, nsub, yout)
+      !! author: David A. Minton
+      !!
       !! Gragg's modified midpoint method over hstep with nsub substeps
       implicit none
       real(DP),                      intent(in)  :: GMcb, Gm0, Gm1
+         !! G * mass of the central body and of the two bodies
       real(DP), dimension(4 * NDIM), intent(in)  :: y
+         !! State (x0, v0, d, w) at the start of the step
       real(DP),                      intent(in)  :: hstep
+         !! Length of the step
       integer(I4B),                  intent(in)  :: nsub
+         !! Number of substeps
       real(DP), dimension(4 * NDIM), intent(out) :: yout
+         !! State at the end of the step
       real(DP), dimension(4 * NDIM) :: zm, zn, swap
       real(DP) :: h
       integer(I4B) :: m
@@ -197,14 +212,19 @@ contains
 
 
    pure function three_body_rates(GMcb, Gm0, Gm1, y) result(dydt)
+      !! author: David A. Minton
+      !!
       !! Time derivative of the state (x0, v0, d, w), with d and w the position and velocity of body 1 relative to body 0, in
       !! heliocentric coordinates:
       !! \( \ddot{x}_0 = -G(M + m_0) x_0 / |x_0|^3 + G m_1 (d / |d|^3 - x_1 / |x_1|^3) \),
       !! \( \ddot{d} = -GM (x_1 / |x_1|^3 - x_0 / |x_0|^3) - G(m_0 + m_1) d / |d|^3 \)
       implicit none
       real(DP),                      intent(in) :: GMcb, Gm0, Gm1
+         !! G * mass of the central body and of the two bodies
       real(DP), dimension(4 * NDIM), intent(in) :: y
+         !! State (x0, v0, d, w)
       real(DP), dimension(4 * NDIM)             :: dydt
+         !! Time derivative of the state
       real(DP), dimension(NDIM) :: x0, x1, d, g0, g1, gd
 
       x0(:) = y(1:3)

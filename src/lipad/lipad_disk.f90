@@ -439,10 +439,14 @@ contains
    contains
 
       subroutine add_crossing(c, i, frac)
+         !! author: David A. Minton
+         !!
          !! Appends a (cell, tracer, fraction) triple, doubling the buffers when full
          implicit none
          integer(I4B), intent(in) :: c, i
+            !! Cell index in `disk%cell` and index of the tracer in `pl`
          real(DP),     intent(in) :: frac
+            !! Fraction of the tracer's orbit that lies in the cell
          integer(I4B), dimension(:), allocatable :: itmp
          real(DP),     dimension(:), allocatable :: rtmp
 
@@ -467,6 +471,8 @@ contains
 
 
       pure function annulus_index(r) result(ir)
+         !! author: David A. Minton
+         !!
          !! Annulus index of r without discarding points off the grid: 0 below the inner edge, nbin_r + 1 above the outer
          !! edge. Used to find the range of annuli an orbit crosses, which may extend past the grid on either side.
          implicit none

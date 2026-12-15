@@ -163,10 +163,14 @@ contains
 
 
    subroutine set_tnext_param(param, tnext)
+      !! author: David A. Minton
+      !!
       !! Keeps the time of the next evaluation with the LIPAD_* keys, so that it is written to restart files
       implicit none
       class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters; `LIPAD_MIGRATION_TNEXT` is set in its extra parameter lists
       real(DP),                   intent(in)    :: tnext
+         !! Time of the next migration evaluation
       character(STRMAX) :: val
       integer(I4B) :: k
 
@@ -443,10 +447,16 @@ contains
    contains
 
       function uniform(ic, idraw) result(uval)
+         !! author: David A. Minton
+         !!
          !! The next uniform deviate of clone ic
+         implicit none
          integer(I4B), intent(in)    :: ic
+            !! Clone index
          integer(I4B), intent(inout) :: idraw
+            !! Draw counter of the clone; incremented on return
          real(DP)                    :: uval
+            !! Uniform deviate in the open interval $(0, 1)$
          integer(I8B), dimension(4) :: ctr, bits
 
          ctr = [id_word, step_word, int(STREAM_MIGRATE, I8B) * 65536_I8B + int(ctr_clone(ic), I8B), &

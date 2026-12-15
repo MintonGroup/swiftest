@@ -136,8 +136,12 @@ contains
    contains
 
       pure logical function is_subembryo(Gm)
+         !! author: David A. Minton
+         !!
+         !! Tests whether a body of G*mass `Gm` is a sub-embryo: at least `GMtiny` and less than `GMEMBRYO`.
          implicit none
          real(DP), intent(in) :: Gm
+            !! G*mass of the body
 
          is_subembryo = (Gm >= self%GMtiny) .and. (Gm < self%GMEMBRYO)
 

@@ -351,15 +351,24 @@ contains
 
 
    pure function pm_shifted_potential(u, Gm, u0, uin, du, ucent, scale, sqrpoi, gt, pot) result(p)
+      !! author: David A. Minton
+      !!
       !! Potential at u, interpolated from its values at the annulus centers, after a body of G * mass Gm (if Gm > 0) has
       !! been moved from u0 to u: LIPAD's getpo_pm between two calls of fill_mbin_pm
       implicit none
       real(DP),                intent(in) :: u, Gm, u0, uin, du
+         !! ln r of the evaluation point; G * mass and ln r of the body (Gm = 0 for none); ln r of the inner edge of the
+         !! grid and the width of the annuli in ln r
       real(DP), dimension(0:), intent(in) :: ucent
+         !! ln r of the annulus centers, 0 to n + 1
       real(DP), dimension(:),  intent(in) :: scale, sqrpoi
+         !! Reduced mass per unit G * mass, and 1 / sqrt(r), at the annulus centers
       real(DP), dimension(0:), intent(in) :: gt
+         !! Green's function at separations of 0 to n - 1 annuli
       real(DP), dimension(:),  intent(in) :: pot
+         !! Potential at the annulus centers
       real(DP)                            :: p
+         !! Interpolated potential at u (0 if u is outside the grid)
       integer(I4B) :: iu1, j, l, c, nc, n
       integer(I4B), dimension(4) :: lc
       real(DP), dimension(4) :: dmc
@@ -391,14 +400,23 @@ contains
 
 
    pure subroutine pm_mass_change(sgn, Gm, u, uin, du, ucent, scale, nc, lc, dmc)
+      !! author: David A. Minton
+      !!
       !! Appends to a short list the changes in the reduced masses of the annuli when a body at u is added or removed
       implicit none
       real(DP),                   intent(in)    :: sgn, Gm, u, uin, du
+         !! +1 to add the body or -1 to remove it; its G * mass and ln r; ln r of the inner edge of the grid and the width
+         !! of the annuli in ln r
       real(DP), dimension(0:),    intent(in)    :: ucent
+         !! ln r of the annulus centers, 0 to n + 1
       real(DP), dimension(:),     intent(in)    :: scale
+         !! Reduced mass per unit G * mass at the annulus centers
       integer(I4B),               intent(inout) :: nc
+         !! Number of entries in the list
       integer(I4B), dimension(:), intent(inout) :: lc
+         !! Annulus of each entry
       real(DP),     dimension(:), intent(inout) :: dmc
+         !! Change in the reduced mass of the annulus of each entry
       integer(I4B) :: iul, iuu
       real(DP) :: fm
       logical :: lin

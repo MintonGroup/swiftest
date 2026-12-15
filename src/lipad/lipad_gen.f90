@@ -448,11 +448,16 @@ contains
 
 
    pure function gen_annulus(self, j) result(ir)
+      !! author: David A. Minton
+      !!
       !! Annulus of the disk grid of entry j of the generation file, or 0 off the grid
       implicit none
       class(lipad_nbody_system), intent(in) :: self
+         !! LIPAD nbody system object
       integer(I4B),              intent(in) :: j
+         !! Index of the entry of the generation file
       integer(I4B)                          :: ir
+         !! Annulus of the disk grid holding the entry, or 0 off the grid
 
       ir = self%disk%bin_r(hypot(self%gen_rv(1, j), self%gen_rv(2, j)))
 
@@ -461,14 +466,21 @@ contains
 
 
    subroutine read_blocks(param, nr, reservoir, cancel, lfound)
+      !! author: David A. Minton
+      !!
       !! Reads the dust reservoir and the counts of cancelled entries from the LIPAD_DUST_RESERVOIR_<n> and
       !! LIPAD_GEN_CANCEL_<n> keys of a restart file, if it has them
       implicit none
       class(swiftest_parameters),              intent(in)  :: param
+         !! Current run configuration parameters
       integer(I4B),                            intent(in)  :: nr
+         !! Number of annuli of the disk grid
       real(DP),     dimension(:), allocatable, intent(out) :: reservoir
+         !! Mass of dust in each annulus (nr)
       integer(I4B), dimension(:), allocatable, intent(out) :: cancel
+         !! Number of cancelled entries of the generation file in each annulus (nr)
       logical,                                 intent(out) :: lfound
+         !! .true. if the LIPAD_DUST_SEEDED key is present
       integer(I4B) :: k, ib, i1, i2, ios
       character(STRMAX) :: name
 
@@ -516,13 +528,17 @@ contains
 
 
    subroutine store_blocks(self, param)
+      !! author: David A. Minton
+      !!
       !! Keeps the dust reservoir and the counts of cancelled entries with the LIPAD_* keys, in blocks short enough for a
       !! parameter value, so that they are written to restart files. Only the blocks that hold something, or have held
       !! something, are kept; LIPAD_DUST_SEEDED marks that the reservoir has been seeded, so that it is read back even
       !! when empty.
       implicit none
       class(lipad_nbody_system),  intent(in)    :: self
+         !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
       integer(I4B) :: ib, i1, i2, nr, i
       character(STRMAX) :: name, val
       character(len=32) :: num
@@ -556,11 +572,16 @@ contains
 
 
    function has_ext_param(param, name) result(lhas)
+      !! author: David A. Minton
+      !!
       !! True if the LIPAD_* keys written to restart files hold name
       implicit none
       class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
       character(len=*),           intent(in) :: name
+         !! Name of the key
       logical                                :: lhas
+         !! .true. if `param%ext_param_name` holds the key
       integer(I4B) :: k
 
       lhas = .false.
@@ -577,10 +598,14 @@ contains
 
 
    subroutine set_ext_param(param, name, val)
+      !! author: David A. Minton
+      !!
       !! Keeps a value with the LIPAD_* keys, so that it is written to restart files
       implicit none
       class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
       character(len=*),           intent(in)    :: name, val
+         !! Name of the key and its value, replaced if the key is already present
       integer(I4B) :: k
 
       if (.not. allocated(param%ext_param_name)) allocate(param%ext_param_name(0), param%ext_param_value(0))

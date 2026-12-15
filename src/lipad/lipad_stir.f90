@@ -338,10 +338,14 @@ contains
    contains
 
       pure function counter(k, c, idraw) result(ctr)
+         !! author: David A. Minton
+         !!
          !! Counter of draw idraw of encounter c of this target with size bin k (c = 0: the expected number of encounters)
          implicit none
          integer(I4B), intent(in)   :: k, c, idraw
+            !! Size bin, encounter number and draw number
          integer(I8B), dimension(4) :: ctr
+            !! Philox counter for this draw
 
          ctr = [id_word, step_word, int(STREAM_STIR, I8B) * 65536_I8B + int(k, I8B), &
                 int(c, I8B) * SUB_BITS + int(idraw, I8B)]
@@ -351,10 +355,13 @@ contains
 
 
       subroutine draw_candidates(k, c)
+         !! author: David A. Minton
+         !!
          !! Draws NVTRY candidate interlopers from the members of cell (ir, k), with their velocities at the target. jc(1) is
          !! 0 if no member can meet the target
          implicit none
          integer(I4B), intent(in) :: k, c
+            !! Size bin and encounter number (0 for the expected number of encounters)
          integer(I4B) :: iv
 
          do iv = 1, NVTRY
@@ -371,11 +378,16 @@ contains
 
 
       function circle_focusing(jj, w) result(fgc)
+         !! author: David A. Minton
+         !!
          !! Gravitational focusing of the encounter circle, applied only when the disk is thicker than THILL Hill radii
          implicit none
          integer(I4B), intent(in) :: jj
+            !! Index of the interloper tracer
          real(DP),     intent(in) :: w
+            !! Encounter speed
          real(DP)                 :: fgc
+            !! Focusing factor of the encounter circle (1 if not applied)
 
          if ((zheff >= THILL * rhb) .and. (w > 0.0_DP)) then
             fgc = lipad_kernel_focusing_factor(Gm_t, ruse, param%GU * pl%mass_ps(jj), pl%radius_ps(jj), rcyl, w, GMcb)
@@ -388,14 +400,22 @@ contains
 
 
       subroutine draw_impact_point(k, c, ndraw, bzmax, bmin, bpo, bz, lok)
+         !! author: David A. Minton
+         !!
          !! Draws the point of closest approach uniformly in the allowed part of the encounter circle, with a random sign in
          !! each direction. ndraw is the next unused draw of this encounter
          implicit none
          integer(I4B), intent(in)    :: k, c
+            !! Size bin and encounter number
          integer(I4B), intent(inout) :: ndraw
+            !! Next unused draw of this encounter; advanced past the draws used
          real(DP),     intent(in)    :: bzmax, bmin
+            !! Limit on the out-of-plane offset set by the disk's thickness, and the smallest allowed distance of closest
+            !! approach
          real(DP),     intent(out)   :: bpo, bz
+            !! Point of closest approach in the encounter plane, along its horizontal and its other axis
          logical,      intent(out)   :: lok
+            !! .true. if a point was accepted within NTRY_B tries
          integer(I4B) :: itry
 
          lok = .false.
@@ -420,10 +440,14 @@ contains
 
 
    pure subroutine encounter_plane(u1, u2, u3)
+      !! author: David A. Minton
+      !!
       !! Unit vectors of the encounter plane perpendicular to the unit relative velocity u1: u2 is horizontal and u3 = u1 x u2
       implicit none
       real(DP), dimension(NDIM), intent(in)  :: u1
+         !! Unit relative velocity
       real(DP), dimension(NDIM), intent(out) :: u2, u3
+         !! Unit vectors spanning the encounter plane: u2 horizontal, u3 = u1 x u2
       real(DP) :: hor
 
       hor = hypot(u1(1), u1(2))

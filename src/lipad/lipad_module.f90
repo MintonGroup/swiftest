@@ -1060,9 +1060,13 @@ module lipad
       pure module subroutine lipad_collide_size_evol(lp, s_t, rho_t, m_tr, m_i, vrel2, u1, u2, mps, mps_comp, ldust)
          implicit none
          type(lipad_parameters), intent(in)    :: lp
+            !! LIPAD run configuration parameters
          real(DP),               intent(in)    :: s_t, rho_t, m_tr, m_i, vrel2, u1, u2
+            !! Target planetesimal radius and density, tracer mass, impactor mass, squared impact speed, two uniform deviates
          real(DP),               intent(inout) :: mps, mps_comp
+            !! Mass of the target's planetesimals and its Kahan compensation, updated
          logical,                intent(out)   :: ldust
+            !! .true. if the planetesimals became dust
       end subroutine lipad_collide_size_evol
 
       module subroutine lipad_collide_restore_lz(disk, pl, dlz, dv, lkicked)

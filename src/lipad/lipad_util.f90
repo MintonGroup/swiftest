@@ -165,7 +165,10 @@ contains
    contains
 
       pure function body_radius(k) result(r)
+         !! author: David A. Minton
+         !!
          !! Collision radius of one body
+         implicit none
          integer(I4B), intent(in) :: k
             !! Index of the body
          real(DP)                 :: r
@@ -568,18 +571,29 @@ contains
    contains
 
       function upper(text) result(word)
+         !! author: David A. Minton
+         !!
          !! Upper-case copy of a value, without surrounding blanks
+         implicit none
          character(len=*), intent(in)  :: text
+            !! Text of the value
          character(len=:), allocatable :: word
+            !! Upper-case value with leading and trailing blanks removed
          word = trim(adjustl(text))
          call swiftest_io_toupper(word)
       end function upper
 
       subroutine read_switch(text, lval, iostat)
+         !! author: David A. Minton
+         !!
          !! Reads a T/F switch the way the Swiftest parameter reader does (T, YES, TRUE, or F, NO, FALSE)
+         implicit none
          character(len=*), intent(in)  :: text
+            !! Text of the value
          logical,          intent(out) :: lval
+            !! Value of the switch (false if the text is not recognized)
          integer(I4B),     intent(out) :: iostat
+            !! 0 on success, 1 if the text is not a recognized switch
          character(len=:), allocatable :: word
 
          word = trim(adjustl(text))
@@ -1406,8 +1420,11 @@ contains
    contains
 
       subroutine ensure_size(arr)
+         !! author: David A. Minton
+         !!
          !! Allocates an element array if it is missing or too small. Unlike xv2el, an array that is already large enough 
          !! is reused rather than reallocated on every call
+         implicit none
          real(DP), dimension(:), allocatable, intent(inout) :: arr
             !! Orbital element array
 
