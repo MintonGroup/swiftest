@@ -149,7 +149,9 @@ contains
       logical :: lturns
 
       lturns = param%lnon_spherical_cb .and. param%lrotation
-      if (lturns) lturns = (norm2(nbody_system%cb%rot(:)) > 0.0_DP) .and. (nbody_system%pl%nbody > 0)
+      ! The massive bodies turn it during the kicks, and external perturbers between steps
+      if (lturns) lturns = (norm2(nbody_system%cb%rot(:)) > 0.0_DP) .and. &
+                           ((nbody_system%pl%nbody > 0) .or. allocated(nbody_system%ext_pert))
 
       return
    end function swiftest_obl_spin_turns

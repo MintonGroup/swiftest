@@ -18,7 +18,7 @@ Each test converts a legacy run with :meth:`swiftest.Simulation.from_legacy`, wh
 re-runs it with Swiftest, and compares:
 
 * every output frame and every discard (body, status and time) with Swifter. In SyMBA runs with close encounters,
-  Swiftest's free-fall encounter shells differ from Swifter's Hill-sphere shells (``encounter_shells``), so those
+  Swiftest's encounter shells differ from Swifter's Hill-sphere shells (``encounter_shells``), so those
   frames only have to stay within a band;
 * the designed fate of every body;
 * Swift's final double precision dump, its single precision ``bin.dat`` frames and its discarded test particles

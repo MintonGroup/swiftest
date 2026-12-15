@@ -405,7 +405,7 @@ contains
       !!
       !! Fills the pl_discards and pl_adds with removed and added bodies
       !!  
-      use symba, only : symba_pl
+      use symba, only : symba_pl, symba_util_set_rhill_shell
       implicit none
       ! Arguments
       class(base_nbody_system), intent(inout) :: nbody_system 
@@ -571,6 +571,7 @@ contains
             class is (symba_pl)
                plnew%levelg(1:nfrag) = pl%levelg(ibiggest)
                plnew%levelm(1:nfrag) = pl%levelm(ibiggest)
+               call symba_util_set_rhill_shell(plnew, cb, [(i, i=1, nfrag)])
             end select
             end select
 

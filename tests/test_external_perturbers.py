@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""
+Copyright 2026 - The Minton Group at Purdue University
+This file is part of Swiftest.
+Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+You should have received a copy of the GNU General Public License along with Swiftest.
+If not, see: https://www.gnu.org/licenses.
+
+Tests of nested simulations: a satellite system (Mars, Phobos, Deimos, and a test particle) perturbed by the Sun and
+Jupiter, which are integrated in an external perturber simulation with a longer step.
+"""
+
+from contextlib import chdir
+from decimal import Decimal, getcontext
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy.integrate import solve_ivp
+from swiftest.core import driver, el2xv, ext_pert_tidal
+
+import swiftest
+
+AU = swiftest.constants.AU2M
+MSUN = swiftest.constants.MSun
+GMSUN = swiftest.constants.GMSun * 86400**2 / AU**3  # AU^3 / d^2
+MARS_M = 6.4171e23 / MSUN
+PHOBOS_M = 1.0659e16 / MSUN
+DEIMOS_M = 1.4762e15 / MSUN
+JUPITER_M = 9.5479e-4
+R_MARS = 3389.5e3 / AU
+J2 = 1.9555e-3
+C_MARS = 0.366
+OBLIQUITY = np.deg2rad(25.19)
+P_ROT = 1.025957  # d
+MARS_SPIN = np.array([0.0, np.sin(OBLIQUITY), np.cos(OBLIQUITY)]) * 360.0 / P_ROT  # deg / d
+A_MARS, E_MARS = 1.5237, 0.0934
+DT = 0.004  # d, about 1/80 of Phobos's period, so that the parent's own error stays below the perturbers' effect
+
+
+def _mars_heliocentric():
+    """Heliocentric position and velocity of the Mars system's barycenter."""
+    mu = np.array([GMSUN * (1.0 + MARS_M + PHOBOS_M + DEIMOS_M)])
+    rh, vh = el2xv(mu, np.array([1.5237]), np.array([0.0934]), np.array([1.85]), np.array([49.6]),
+                   np.array([286.5]), np.array([19.4]))  # fmt: skip
+    return np.ravel(rh)[:3], np.ravel(vh)[:3]
+
+
+def _make_simulation(simdir: Path, integrator: str = "whm", tstop: float = 20.0, perturbers: bool = True,
+                     interpolation: str = "hermite", step_multiplier: int | None = None,
+                     child_integrator: str = "whm", oblate: bool = False, **kwargs) -> swiftest.Simulation:  # fmt: skip
+    """
+    Mars, Phobos, Deimos, and a test particle; optionally with the Sun and Jupiter as external perturbers. An oblate Mars
+    spins about an axis tilted by its obliquity, with its J2, and rotation is tracked.
+    """
+    extra = {"rotation": True} if (integrator == "symba" or oblate) else {}
+    sim = swiftest.Simulation(simdir=simdir, integrator=integrator, MU="Msun", DU="AU", TU="d", tstop=tstop, dt=DT,
+                              tstep_out=1.0, compute_conservation_values=True, verbose=False, **extra,
+                              **kwargs)  # fmt: skip
+    if oblate:
+        sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], j2rp2=J2 * R_MARS**2,
+                     rot=MARS_SPIN, Ip=[0.366, 0.366, 0.366])  # fmt: skip
+    else:
+        sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(name="Phobos", mass=PHOBOS_M, radius=11.1e3 / AU, a=9376e3 / AU, e=0.0151, inc=1.08, capom=10,
+                 omega=20, capm=30)  # fmt: skip
+    sim.add_body(name="Deimos", mass=DEIMOS_M, radius=6.2e3 / AU, a=23463e3 / AU, e=0.0003, inc=1.79, capom=40,
+                 omega=50, capm=60)  # fmt: skip
+    sim.add_body(name="Tp", a=15000e3 / AU, e=0.01, inc=5.0, capom=70, omega=80, capm=90)
+    if perturbers:
+        host_rh, host_vh = _mars_heliocentric()
+        child = sim.add_external_perturbers(host_rh=host_rh, host_vh=host_vh, integrator=child_integrator,
+                                            interpolation=interpolation, step_multiplier=step_multiplier,
+                                            verbose=False)  # fmt: skip
+        child.add_body(name="Sun", mass=1.0, radius=6.957e8 / AU, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+        child.add_body(name="Jupiter", mass=JUPITER_M, radius=7e7 / AU, a=5.2, e=0.048, inc=1.3, capom=100, omega=273,
+                       capm=20)  # fmt: skip
+    return sim
+
+
+def _tidal(GM: float, Rk: np.ndarray, r: np.ndarray) -> np.ndarray:
+    """Acceleration of a body at r relative to the central body from a perturber at Rk."""
+    d = Rk - r
+    return GM * (d / np.linalg.norm(d) ** 3 - Rk / np.linalg.norm(Rk) ** 3)
+
+
+def _reference(sim: swiftest.Simulation, satellites: list[str] | None = None) -> dict[str, np.ndarray]:
+    """
+    Integrate the whole system (Sun-centered Mars and the child's other bodies, Mars-centered satellites) with DOP853
+    from the initial conditions of the nested run, and return the satellites' Mars-centered positions at its output
+    times. Test particles are the satellites without a G*mass.
+    """
+    ds = sim.to_xarray("data")
+    init = ds.isel(time=0)
+    cds = sim.external_perturbers.to_xarray("data").isel(time=0)
+    GMS = cds.Gmass.sel(name="Sun").item()
+    planets = [str(n) for n in cds.name.values if str(n) not in ("Sun", "Mars")]
+    GMp = [cds.Gmass.sel(name=n).item() for n in planets]
+    host_r = cds.rh.sel(name="Mars").values
+    host_v = cds.vh.sel(name="Mars").values
+
+    if satellites is None:
+        satellites = ["Phobos", "Deimos", "Tp"]
+    gm = np.array([np.nan_to_num(init.Gmass.sel(name=n).item()) for n in satellites])
+    mM = init.Gmass.sel(name="Mars").item()
+    r0 = np.array([init.rh.sel(name=n).values for n in satellites])
+    v0 = np.array([init.vh.sel(name=n).values for n in satellites])
+    # The host stands at the barycenter of the Mars system
+    gmtot = mM + gm.sum()
+    RM0 = host_r - (gm[:, None] * r0).sum(axis=0) / gmtot
+    VM0 = host_v - (gm[:, None] * v0).sum(axis=0) / gmtot
+    nsat, npla = len(satellites), len(planets)
+
+    def helio(X, m, others):
+        a = -(GMS + m) * X / np.linalg.norm(X) ** 3
+        for Y, mY in others:
+            d = Y - X
+            a += mY * (d / np.linalg.norm(d) ** 3 - Y / np.linalg.norm(Y) ** 3)
+        return a
+
+    def rhs(t, y):
+        s = y.reshape(-1, 3)
+        RM, VM = s[0], s[1]
+        RP, VP = s[2 : 2 + 2 * npla : 2], s[3 : 3 + 2 * npla : 2]
+        r, v = s[2 + 2 * npla :: 2], s[3 + 2 * npla :: 2]
+        X = RM + r
+        aM = helio(RM, mM, [(X[i], gm[i]) for i in range(nsat)] + [(RP[k], GMp[k]) for k in range(npla)])
+        aP = [
+            helio(
+                RP[k], GMp[k], [(RM, mM)] + [(X[i], gm[i]) for i in range(nsat)] + [(RP[j], GMp[j]) for j in range(npla) if j != k]
+            )
+            for k in range(npla)
+        ]
+        a = []
+        for i in range(nsat):
+            ai = -(mM + gm[i]) * r[i] / np.linalg.norm(r[i]) ** 3 + _tidal(GMS, -RM, r[i])
+            for k in range(npla):
+                ai += _tidal(GMp[k], RP[k] - RM, r[i])
+            for j in range(nsat):
+                if j != i and gm[j] > 0:
+                    ai += _tidal(gm[j], r[j], r[i])
+            a.append(ai)
+        out = [VM, aM]
+        for k in range(npla):
+            out += [VP[k], aP[k]]
+        for i in range(nsat):
+            out += [v[i], a[i]]
+        return np.concatenate(out)
+
+    y0 = [RM0, VM0]
+    for n in planets:
+        y0 += [cds.rh.sel(name=n).values, cds.vh.sel(name=n).values]
+    for i in range(nsat):
+        y0 += [r0[i], v0[i]]
+    times = ds.time.values
+    sol = solve_ivp(rhs, (times[0], times[-1]), np.concatenate(y0), method="DOP853", t_eval=times, rtol=1e-13, atol=1e-20)
+    Y = sol.y.T.reshape(len(times), -1, 3)
+    return {n: Y[:, 2 + 2 * npla + 2 * i] for i, n in enumerate(satellites)}
+
+
+def _relative_error(sim: swiftest.Simulation, ref: dict[str, np.ndarray]) -> dict[str, float]:
+    """Largest relative position error of each body over the run."""
+    out = {}
+    for name, r in ref.items():
+        rh = sim.to_xarray("data").rh.sel(name=name).values
+        out[name] = float(np.max(np.linalg.norm(rh - r, axis=1) / np.linalg.norm(r, axis=1)))
+    return out
+
+
+def _tidal_decimal(GM: float, rpert: np.ndarray, rbody: np.ndarray) -> np.ndarray:
+    """The tidal acceleration by direct subtraction, in 50-digit decimal arithmetic."""
+    getcontext().prec = 50
+    R = [Decimal(float(x)) for x in rpert]
+    r = [Decimal(float(x)) for x in rbody]
+    d = [a - b for a, b in zip(R, r, strict=True)]
+    d3 = sum(x * x for x in d) ** Decimal(1.5)
+    R3 = sum(x * x for x in R) ** Decimal(1.5)
+    return np.array([float(Decimal(GM) * (a / d3 - b / R3)) for a, b in zip(d, R, strict=True)])
+
+
+def test_tidal_acceleration_keeps_full_precision():
+    """
+    For bodies up to 1e-6 of the perturber's distance away, the tidal acceleration matches a 50-digit evaluation of the
+    direct difference to a few parts in 1e15, where subtracting in double precision loses up to 6 digits.
+    """
+    rng = np.random.default_rng(186)
+    GM = 2.959122e-4
+    for ratio in [1e-1, 1e-3, 1e-5, 1e-6]:
+        for _ in range(20):
+            rpert = rng.normal(size=3)
+            rpert *= 1.5 / np.linalg.norm(rpert)
+            rbody = rng.normal(size=3)
+            rbody *= ratio * 1.5 / np.linalg.norm(rbody)
+            acc = ext_pert_tidal(GM, rpert, rbody[None, :])[0]
+            ref = _tidal_decimal(GM, rpert, rbody)
+            assert np.linalg.norm(acc - ref) < 4e-15 * np.linalg.norm(ref), f"ratio {ratio}"
+
+
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba"])
+def test_nested_run_matches_full_integration(tmp_path, integrator):
+    """
+    The moons and the test particle of the nested run follow a direct integration of the whole system to the accuracy
+    of the parent's step, while leaving out the perturbers makes errors a thousand times larger.
+    """
+    sim = _make_simulation(tmp_path / "nested", integrator)
+    sim.run()
+    ref = _reference(sim)
+    err = _relative_error(sim, ref)
+    for name, e in err.items():
+        assert e < 5e-7, f"{integrator}: {name} error {e:.3e}"
+
+    bare = _make_simulation(tmp_path / "bare", integrator, perturbers=False)
+    bare.run()
+    err_bare = _relative_error(bare, ref)
+    for name, e in err_bare.items():
+        assert e > 100 * err[name], f"{integrator}: {name} error without perturbers {e:.3e}, with {err[name]:.3e}"
+
+
+def test_hermite_interpolation_beats_linear(tmp_path):
+    """
+    With a long perturber step, cubic Hermite interpolation of the perturbers' positions tracks a run whose perturbers
+    step with the parent (step multiplier 1) much more closely than linear interpolation does.
+    """
+    base = _make_simulation(tmp_path / "k1", step_multiplier=1)
+    base.run()
+    dev = {}
+    for interp in ["hermite", "linear"]:
+        sim = _make_simulation(tmp_path / interp, interpolation=interp, step_multiplier=2000)
+        sim.run()
+        rel = []
+        for name in ["Phobos", "Deimos", "Tp"]:
+            r0 = base.to_xarray("data").rh.sel(name=name).values
+            r = sim.to_xarray("data").rh.sel(name=name).values
+            rel.append(np.max(np.linalg.norm(r - r0, axis=1) / np.linalg.norm(r0, axis=1)))
+        dev[interp] = max(rel)
+    assert dev["hermite"] < 1e-9
+    assert dev["linear"] > 100 * dev["hermite"]
+
+
+def test_default_step_multiplier(tmp_path):
+    """The step multiplier defaults to 1/20 of the shortest perturber period over the parent's step."""
+    sim = _make_simulation(tmp_path / "sim")
+    sim.run()
+    dt_child = sim.external_perturbers.param["DT"]
+    assert sim.param["EXT_PERT_NSUB"] == int(np.floor(sim.external_perturbers.suggest_dt() / DT))
+    assert dt_child == pytest.approx(sim.param["EXT_PERT_NSUB"] * DT, rel=1e-12)
+    assert (Path(sim.simdir) / "external_perturbers" / "swiftest.log").is_file()
+
+
+def test_ledger_books_perturber_work(tmp_path):
+    """
+    The external_perturbers ledger entry accounts for the energy and angular momentum the perturbers put into the
+    satellite system, leaving only integration error.
+    """
+    sim = _make_simulation(tmp_path / "sim", integrator="symba", tstop=50.0)
+    sim.run()
+    assert "external_perturbers" in set(sim.ledger.name.to_list())
+    led = sim.ledger[sim.ledger.name == "external_perturbers"]
+    cons = sim.conservation
+    e_orb = np.asarray(cons["KE_orbit"]) + np.asarray(cons["PE"])
+    de = e_orb - e_orb[0]
+    scale = abs(e_orb[0])
+    assert np.max(np.abs(de)) / scale > 1e-7, "the perturbers' work is too small to test the ledger"
+    assert np.max(np.abs(de - np.asarray(led.E))) / scale < 1e-9
+
+    L = np.array([[v.x, v.y, v.z] for v in cons["L_orbit"]])
+    L_led = np.array([[v.x, v.y, v.z] for v in led.L])
+    L0 = np.linalg.norm(L[0])
+    assert np.linalg.norm(L[-1] - L[0]) / L0 > 1e-6
+    assert np.max(np.linalg.norm(L - L[0] - L_led, axis=1)) / L0 < 1e-12
+
+
+def _total_ledger(sim: swiftest.Simulation):
+    """Energy and angular momentum booked in all ledger entries, frame by frame."""
+    led = sim.ledger
+    E = 0.0
+    L = 0.0
+    for name in set(led.name.to_list()):
+        entry = led[led.name == name]
+        E = E + np.asarray(entry.E)
+        L = L + np.array([[v.x, v.y, v.z] for v in entry.L])
+    return E, L
+
+
+@pytest.mark.parametrize("integrator", ["whm", "symba"])
+def test_ledger_closes_with_oblate_spinning_central_body(tmp_path, integrator):
+    """
+    With an oblate, spinning Mars, the perturbers also torque its figure and pull on its bulge. The ledger accounts for
+    the total energy (orbits, spins, and the oblateness potential, whose axis turns) and angular momentum (orbits and
+    spins) they change.
+    """
+    sim = _make_simulation(tmp_path / "sim", integrator=integrator, tstop=50.0, oblate=True)
+    sim.run()
+    cons = sim.conservation
+    E_led, L_led = _total_ledger(sim)
+    TE = np.asarray(cons["TE"])
+    assert np.max(np.abs(TE - TE[0] - E_led)) / abs(TE[0]) < 1e-12
+    L = np.array([[v.x, v.y, v.z] for v in cons["L_orbit"]]) + np.array([[v.x, v.y, v.z] for v in cons["L_rot"]])
+    L0 = np.linalg.norm(L[0])
+    assert np.linalg.norm(L[-1] - L[0]) / L0 > 1e-8
+    assert np.max(np.linalg.norm(L - L[0] - L_led, axis=1)) / L0 < 1e-14
+
+
+def _add_sun(sim: swiftest.Simulation, step_multiplier: int) -> swiftest.Simulation:
+    """The Sun as the only external perturber, with Mars on its orbit in the reference plane."""
+    mu = np.array([GMSUN * (1.0 + MARS_M)])
+    rh, vh = el2xv(mu, np.array([A_MARS]), np.array([E_MARS]), np.zeros(1), np.zeros(1), np.zeros(1), np.zeros(1))
+    child = sim.add_external_perturbers(host_rh=np.ravel(rh)[:3], host_vh=np.ravel(vh)[:3],
+                                        step_multiplier=step_multiplier, verbose=False)  # fmt: skip
+    child.add_body(name="Sun", mass=1.0, radius=6.957e8 / AU, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    return child
+
+
+@pytest.mark.parametrize(("integrator", "field"), [("whm", "j2"), ("helio", "j2"), ("whm", "c_lm")])
+def test_sun_precesses_mars_spin_axis(tmp_path, integrator, field):
+    """
+    The Sun's torque on Mars's equatorial bulge makes its spin axis precess about the orbit normal at
+    (3/2) (n^2 / omega) (J2 M R^2 / C) (1 - e^2)^(-3/2) cos(obliquity), retrograde: once in about 171,000 years. The
+    obliquity and the length of the spin stay fixed, and the ledger accounts for the spin's change. The field is given
+    either as J2 or as the equivalent spherical harmonic coefficient C20 = -J2 / sqrt(5).
+    """
+    tstop = 1000 * 365.25
+    sim = swiftest.Simulation(simdir=tmp_path / "sim", integrator=integrator, MU="Msun", DU="AU", TU="d", tstop=tstop,
+                              dt=1.0, tstep_out=tstop / 400, rotation=True, compute_conservation_values=True,
+                              verbose=False)  # fmt: skip
+    if field == "j2":
+        figure = {"j2rp2": J2 * R_MARS**2}
+    else:
+        c_lm = np.zeros((2, 3, 3))
+        c_lm[0, 0, 0] = 1.0
+        c_lm[0, 2, 0] = -J2 / np.sqrt(5.0)
+        figure = {"c_lm": c_lm}
+    sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], rot=MARS_SPIN,
+                 Ip=[C_MARS] * 3, **figure)  # fmt: skip
+    sim.add_body(name="Tp", a=10 * R_MARS, e=0.0, inc=25.19, capom=180, omega=0, capm=0)
+    _add_sun(sim, step_multiplier=34)
+    sim.run()
+
+    ds = sim.to_xarray("data")
+    rot = ds.rot.sel(name="Mars").values
+    t = ds.time.values
+    psi = np.unwrap(np.arctan2(rot[:, 1], rot[:, 0]))
+    rate = np.polyfit(t, psi, 1)[0]
+    n2 = GMSUN / A_MARS**3
+    omega = 2 * np.pi / P_ROT
+    expected = -1.5 * n2 / omega * J2 / C_MARS * (1 - E_MARS**2) ** -1.5 * np.cos(OBLIQUITY)
+    assert rate == pytest.approx(expected, rel=1e-4)
+    spin = np.linalg.norm(rot, axis=1)
+    assert np.max(np.abs(spin - spin[0])) / spin[0] < 1e-11
+    obliquity = np.arccos(rot[:, 2] / spin)
+    assert np.max(np.abs(obliquity - OBLIQUITY)) < 1e-5
+
+    cons = sim.conservation
+    _, L_led = _total_ledger(sim)
+    L = np.array([[v.x, v.y, v.z] for v in cons["L_orbit"]]) + np.array([[v.x, v.y, v.z] for v in cons["L_rot"]])
+    L0 = np.linalg.norm(L[0])
+    assert np.linalg.norm(L[-1] - L[0]) / L0 > 1e-3
+    assert np.max(np.linalg.norm(L - L[0] - L_led, axis=1)) / L0 < 1e-14
+
+
+def test_sun_torques_satellite_figure(tmp_path):
+    """
+    A distant moon in Mars's orbital plane, with its spin tilted, precesses about the orbit normal under the torques of
+    Mars and of the Sun on its figure. With the Sun as an external perturber, the extra precession is the Sun's
+    (3/2) (n_sun^2 / omega) (C - A)/C (1 - e^2)^(-3/2) cos(obliquity). (Mars's part is known only to about 1e-4 of the
+    total here, as the Sun forces the moon's eccentricity, which is 1.6% of the Sun's part.)
+    """
+    tstop = 20 * 365.25
+    eps = np.deg2rad(30.0)
+    a_moon = 3.0e8 / AU
+    sim = swiftest.Simulation(simdir=tmp_path / "sim", integrator="whm", MU="Msun", DU="AU", TU="d", tstop=tstop,
+                              dt=0.5, tstep_out=tstop / 4000, rotation=True, verbose=False)  # fmt: skip
+    sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0],
+                 rot=[0.0, 0.0, 360.0 / P_ROT], Ip=[C_MARS] * 3)  # fmt: skip
+    sim.add_body(name="Moon", mass=1e-9 * MARS_M, radius=1e4 / AU, a=a_moon, e=0.0, inc=0.0, capom=0, omega=0, capm=0,
+                 rot=np.array([0.0, np.sin(eps), np.cos(eps)]) * 360.0, Ip=[0.3, 0.3, 0.4])  # fmt: skip
+    _add_sun(sim, step_multiplier=68)
+    sim.run()
+
+    ds = sim.to_xarray("data")
+    rot = ds.rot.sel(name="Moon").values
+    t = ds.time.values
+    rate = np.polyfit(t, np.unwrap(np.arctan2(rot[:, 1], rot[:, 0])), 1)[0]
+    omega, shape = 2 * np.pi, 1 - 0.3 / 0.4
+    GMm = GMSUN * MARS_M
+    mu = GMm * (1 + 1e-9)
+    rh = ds.rh.sel(name="Moon").values
+    vh = ds.vh.sel(name="Moon").values
+    h = np.linalg.norm(np.cross(rh, vh), axis=1)
+    a_inv = 2 / np.linalg.norm(rh, axis=1) - np.sum(vh**2, axis=1) / mu
+    mars_rate = -1.5 * GMm * np.mean((h / np.sqrt(mu * a_inv)) ** -3.0) * shape * np.cos(eps) / omega
+    sun_rate = -1.5 * GMSUN / A_MARS**3 * (1 - E_MARS**2) ** -1.5 * shape * np.cos(eps) / omega
+    assert (rate - mars_rate) / sun_rate == pytest.approx(1.0, abs=0.05)
+
+
+def test_rmvs_encounters_feel_perturbers(tmp_path):
+    """
+    A test particle passing within 0.3 Hill radii of a massive moon is integrated relative to the moon during the
+    encounter, and feels the perturbers' tidal acceleration about the moon there. It follows a direct integration of
+    the whole system to well below the 3e-6 error left when that acceleration was missing.
+    """
+    a_moon = 23463e3 / AU
+    r_hill = a_moon * (1e-4 / 3) ** (1 / 3)
+    sim = swiftest.Simulation(simdir=tmp_path / "sim", integrator="rmvs", MU="Msun", DU="AU", TU="d", tstop=6.0,
+                              dt=0.002, tstep_out=0.02, verbose=False)  # fmt: skip
+    sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(name="Big", mass=1e-4 * MARS_M, radius=5e4 / AU, a=a_moon, e=0.0, inc=0.0, capom=0, omega=0, capm=15)
+    sim.add_body(name="Tp", a=a_moon - 2.15 * r_hill, e=0.0, inc=0.0, capom=0, omega=0, capm=0)
+    host_rh, host_vh = _mars_heliocentric()
+    child = sim.add_external_perturbers(host_rh=host_rh, host_vh=host_vh, verbose=False)
+    child.add_body(name="Sun", mass=1.0, radius=6.957e8 / AU, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    child.add_body(name="Jupiter", mass=JUPITER_M, radius=7e7 / AU, a=5.2, e=0.048, inc=1.3, capom=100, omega=273,
+                   capm=20)  # fmt: skip
+    sim.run()
+
+    ds = sim.to_xarray("data")
+    tp = ds.rh.sel(name="Tp").values
+    assert np.min(np.linalg.norm(tp - ds.rh.sel(name="Big").values, axis=1)) < 0.5 * r_hill
+    ref = _reference(sim, satellites=["Big", "Tp"])["Tp"]
+    assert np.max(np.linalg.norm(tp - ref, axis=1) / np.linalg.norm(ref, axis=1)) < 1e-6
+
+
+def test_restart_is_bit_identical(tmp_path):
+    """A nested run stopped and restarted matches an uninterrupted run bit for bit, perturbers included."""
+    full = _make_simulation(tmp_path / "full", integrator="symba", tstop=4.0, step_multiplier=30, child_integrator="helio")
+    full.run()
+
+    part = _make_simulation(tmp_path / "part", integrator="symba", tstop=2.0, step_multiplier=30, child_integrator="helio")
+    part.run()
+    param_file = Path(part.simdir) / "param.restart.in"
+    text = param_file.read_text().splitlines()
+    text = [("TSTOP 4.0" if line.split() and line.split()[0] == "TSTOP" else line) for line in text]
+    param_file.write_text("\n".join(text) + "\n")
+    with chdir(part.simdir):
+        driver("symba", "param.restart.in", "QUIET")
+
+    full_ds = swiftest.Simulation(simdir=full.simdir, read_data=True, verbose=False).to_xarray("data")
+    part_ds = swiftest.Simulation(simdir=part.simdir, param_file="param.restart.in", read_data=True, verbose=False).to_xarray(
+        "data"
+    )
+    np.testing.assert_array_equal(full_ds.time.values, part_ds.time.values)
+    for name in ["Phobos", "Deimos", "Tp"]:
+        np.testing.assert_array_equal(full_ds.rh.sel(name=name).values, part_ds.rh.sel(name=name).values)
+        np.testing.assert_array_equal(full_ds.vh.sel(name=name).values, part_ds.vh.sel(name=name).values)
+
+    child_full = Path(full.simdir) / "external_perturbers"
+    child_part = Path(part.simdir) / "external_perturbers"
+    full_c = swiftest.Simulation(simdir=child_full, read_data=True, verbose=False).to_xarray("data")
+    part_c = swiftest.Simulation(simdir=child_part, param_file="param.restart.in", read_data=True, verbose=False).to_xarray("data")
+    np.testing.assert_array_equal(full_c.time.values, part_c.time.values)
+    np.testing.assert_array_equal(full_c.rh.values, part_c.rh.values)

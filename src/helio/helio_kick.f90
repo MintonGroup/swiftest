@@ -79,6 +79,7 @@ contains
                call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_user_force)
             end if
          end if
+         if (param%lext_pert) call swiftest_ext_pert_accel_pl(nbody_system, param, t, lbary=.true.)
       end associate
 
       return
@@ -119,6 +120,7 @@ contains
          if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system, lreflex=.false.)
          if (param%lgr) call tp%accel_gr(param)
          if (param%lextra_force) call tp%accel_user(nbody_system, param, t, lbeg)
+         if (param%lext_pert) call swiftest_ext_pert_accel_tp(nbody_system, param, t, lbeg, lbary=.true.)
       end associate
 
       return

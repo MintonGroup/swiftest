@@ -175,6 +175,7 @@ class Simulation:
         self._codename = None
         self._integrator = None
         self._restart = False
+        self._external_perturbers: Simulation | None = None
 
         # Define a dictionary that maps parameter names used in `param.in` files to arguments passed to Simulation() and `set_parameter()`
         self._param_to_argument = {
@@ -643,10 +644,21 @@ class Simulation:
             if not table_path.is_file():
                 raise FileNotFoundError(f"YORP table file does not exist at {table_path}")
 
+        if "DT" not in self.param or self.param["DT"] is None:
+            dt = self.suggest_dt()
+            if verbose:
+                print(f"No step size was set: using dt = {dt:.6g} {self.TU_name}, 1/20 of the shortest orbital period")
+            self.set_parameter(dt=dt, verbose=False)
+        if getattr(self, "_pending_tstep_out", None) is not None:
+            self.set_parameter(tstep_out=self._pending_tstep_out, verbose=False)
+
         # Save initial conditions
         if not self.restart:
             self.clean(verbose=verbose)
             self.save(framenum=0, verbose=verbose)
+
+        # The external perturber simulation sets EXT_PERT_HOST_ID and EXT_PERT_NSUB, so it is written first
+        child = self._write_external_perturbers(verbose=verbose)
 
         # Write out the current parameter set before executing run
         self.write_param(verbose=verbose, **kwargs)
@@ -664,6 +676,8 @@ class Simulation:
         self._close_arrow_store()
 
         self._run_swiftest_driver(verbose=verbose)
+        if child is not None:
+            child.read_output_file(read_encounters=False, read_collisions=False, verbose=False)
         # The compiled solver consumes only the active central field. Retain the
         # other fields for a later Python reload or change of central body.
         gravity_input = self.simdir / self.param["NC_IN"] / BODY_GRAVITY_FILENAME
@@ -678,6 +692,286 @@ class Simulation:
         self.read_output_file(dask=dask, read_encounters=True, read_collisions=True, verbose=verbose)
 
         return
+
+    def _first_frame(self) -> SwiftestDataset:
+        """The bodies at the first time of the simulation's data, read from its output if it has run."""
+        ds = self.to_xarray("data") if len(self._data) == 0 and self._arrow_store is not None else self.data
+        return ds.isel(time=0) if "time" in ds.dims else ds
+
+    def suggest_dt(self, steps_per_orbit: int = 20) -> float:
+        """
+        Suggest a step size: the shortest orbital period of the bodies around the central body, divided by
+        ``steps_per_orbit``.
+
+        For an eccentric orbit the pericenter passage is faster than the average, by a factor of about
+        :math:`(1 - e)^{-3/2}`; with 20 steps per orbit, a Mercury-like eccentricity of 0.2 still leaves about 30 steps
+        per pericenter passage time.
+
+        Parameters
+        ----------
+        steps_per_orbit : int, default 20
+            Number of steps in the shortest orbital period.
+
+        Returns
+        -------
+        float
+            The suggested step size, in the simulation's time unit.
+
+        Raises
+        ------
+        ValueError
+            If there is no central body, or no body on a bound orbit around it.
+        """
+        from .constants import CB_TYPE_NAME
+
+        ds = self._first_frame()
+        if "particle_type" not in ds or CB_TYPE_NAME not in ds.particle_type:
+            raise ValueError("suggest_dt needs a central body")
+        lcb = (ds.particle_type == CB_TYPE_NAME).values
+        GMcb = float(ds.Gmass.values[lcb][0])
+        rh = ds.rh.values[~lcb]
+        vh = ds.vh.values[~lcb]
+        Gm = np.nan_to_num(ds.Gmass.values[~lcb]) if "Gmass" in ds else np.zeros(rh.shape[0])
+        mu = GMcb + Gm
+        r = np.linalg.norm(rh, axis=1)
+        v2 = np.einsum("ij,ij->i", vh, vh)
+        energy = 0.5 * v2 - mu / r
+        bound = energy < 0
+        if not np.any(bound):
+            raise ValueError("suggest_dt needs at least one body on a bound orbit around the central body")
+        a = -mu[bound] / (2 * energy[bound])
+        period = 2 * np.pi * np.sqrt(a**3 / mu[bound])
+        return float(period.min() / steps_per_orbit)
+
+    def add_external_perturbers(
+        self,
+        name: str | list[str] | None = None,
+        integrator: Literal["whm", "helio", "symba", "rmvs"] = "whm",
+        host_name: str | None = None,
+        host_rh: npt.ArrayLike | None = None,
+        host_vh: npt.ArrayLike | None = None,
+        step_multiplier: int | None = None,
+        interpolation: Literal["hermite", "linear"] = "hermite",
+        tstep_out: float | None = None,
+        simdir: str = "external_perturbers",
+        date: str | None = None,
+        **kwargs: Any,
+    ) -> Simulation:
+        """
+        Embed this simulation in a larger one that perturbs it: a one-way nested simulation.
+
+        This simulation (a planet and its satellites, say) stays the main one, at its own short step. An ordinary
+        Swiftest simulation of the bodies around it (the Sun and planets, say) runs alongside as a child, in its own
+        directory inside ``simdir``, with this whole system as a single body, the *host*. The child takes one step for
+        every ``step_multiplier`` (K) steps of this simulation, ahead of it, and its bodies exert a tidal acceleration on
+        this system: the difference between their pull on each body and on the central body, computed without loss of
+        precision for distant perturbers. Between the child's steps the perturbers' positions are interpolated with a
+        cubic Hermite spline. This system does not act back on the child.
+
+        The host is added to the child at the barycenter of this system, with its total mass. Its body-center state is
+        taken from JPL Horizons (``host_name``, by default the name of this simulation's central body) unless
+        ``host_rh`` and ``host_vh`` are given. Both simulations must use the same coordinate axes (both ecliptic when the
+        states come from Horizons, so this simulation must not be aligned to its central body's rotation).
+
+        Parameters
+        ----------
+        name : str or list of str, optional
+            Solar System bodies to add to the child from JPL Horizons (see :meth:`add_solar_system_body`). The most
+            massive becomes the child's central body. Bodies can also be added to the returned child directly.
+        integrator : {"whm", "helio", "symba", "rmvs"}, default "whm"
+            Integrator of the child.
+        host_name : str, optional
+            Name of the host in the child. Defaults to the name of this simulation's central body.
+        host_rh, host_vh : array-like of 3 floats, optional
+            Position and velocity of this simulation's central body relative to the child's central body, in this
+            simulation's units. If omitted, they are taken from JPL Horizons for ``host_name``.
+        step_multiplier : int, optional
+            Number of steps of this simulation per step of the child (K). If omitted, the child's step is about 1/20 of
+            the shortest orbital period among its bodies, P_min: K = max(1, floor(P_min / (20 dt))).
+        interpolation : {"hermite", "linear"}, default "hermite"
+            Interpolation of the perturbers' positions between the child's steps. "linear" is for comparison only.
+        tstep_out : float, optional
+            Time between the child's output frames. Defaults to this simulation's output interval, rounded to whole
+            steps of the child.
+        simdir : str, default "external_perturbers"
+            Directory of the child, inside this simulation's directory.
+        date : str, optional
+            Ephemeris date for the Horizons queries. Defaults to this simulation's ephemeris date.
+        **kwargs : Any
+            Passed to :meth:`add_solar_system_body`.
+
+        Returns
+        -------
+        Simulation
+            The child simulation, also available as :attr:`external_perturbers`.
+        """
+        from .constants import CB_TYPE_NAME, TP_TYPE_NAME
+
+        verbose = kwargs.pop("verbose", self.verbose)
+        ds = self._first_frame()
+        if "particle_type" not in ds or CB_TYPE_NAME not in ds.particle_type:
+            raise ValueError("Add the central body and its satellites before the external perturbers")
+        if "DT" not in self.param or self.param["DT"] is None:
+            self.set_parameter(dt=self.suggest_dt(), verbose=False)
+        dt = float(self.param["DT"])
+        if host_name is None:
+            host_name = str(ds.name.values[(ds.particle_type == CB_TYPE_NAME).values][0])
+        if (host_rh is None) != (host_vh is None):
+            raise ValueError("Give both host_rh and host_vh, or neither")
+        if step_multiplier is not None and int(step_multiplier) < 1:
+            raise ValueError("step_multiplier must be at least 1")
+
+        child = Simulation(
+            simdir=self.simdir / simdir,
+            integrator=integrator,
+            MU2KG=self.MU2KG,
+            DU2M=self.DU2M,
+            TU2S=self.TU2S,
+            MU_name=self.MU_name,
+            DU_name=self.DU_name,
+            TU_name=self.TU_name,
+            t0=self.param["T0"],
+            tstart=self.param["TSTART"],
+            tstop=self.param.get("TSTOP", self.param["TSTART"] + dt),
+            dt=dt,
+            compute_conservation_values=self.param.get("ENERGY", False),
+            verbose=False,
+        )
+        child.ephemeris_date = self.ephemeris_date if date is None else date
+        self._external_perturbers = child
+        self._external_perturbers_tstep_out = tstep_out
+        self._external_perturbers_host = {
+            "name": host_name,
+            "rh": None if host_rh is None else np.asarray(host_rh, dtype=np.float64),
+            "vh": None if host_vh is None else np.asarray(host_vh, dtype=np.float64),
+            "date": date,
+            "kwargs": kwargs,
+        }
+        self.param["EXT_PERT_DIR"] = simdir
+        self.param["EXT_PERT_INTEGRATOR"] = integrator.upper()
+        self.param["EXT_PERT_INTERP"] = interpolation.upper()
+        self.param.pop("EXT_PERT_HOST_ID", None)
+        self.param.pop("EXT_PERT_NSUB", None)
+        self._external_perturbers_nsub = None if step_multiplier is None else int(step_multiplier)
+
+        if name is not None:
+            child.add_solar_system_body(name, date=date, verbose=verbose, **kwargs)
+            self._add_external_perturber_host(verbose=verbose)
+        return child
+
+    def _add_external_perturber_host(self, verbose: bool = False) -> None:
+        """
+        Add this system to the child as a single body, the host, once the child has a central body of its own: at this
+        system's barycenter, with its total mass. Then set the number of steps per step of the child, K, if it was not
+        given.
+        """
+        from .constants import CB_TYPE_NAME, TP_TYPE_NAME
+
+        child = self._external_perturbers
+        host = getattr(self, "_external_perturbers_host", None)
+        if child is None or host is None or self.param.get("EXT_PERT_HOST_ID") is not None:
+            return
+        cds = child._first_frame()
+        if "particle_type" not in cds or CB_TYPE_NAME not in cds.particle_type:
+            raise ValueError("Add the external perturbers' central body (and other bodies) before running")
+
+        ds = self._first_frame()
+        ptype = ds.particle_type.values
+        lcb = ptype == CB_TYPE_NAME
+        lmassive = ptype != TP_TYPE_NAME
+        Gm = np.nan_to_num(ds.Gmass.values)
+        GMtot = float(Gm[lmassive].sum())
+        # Barycenter of this system relative to its central body
+        rbary = (Gm[lmassive, None] * ds.rh.values[lmassive]).sum(axis=0) / GMtot
+        vbary = (Gm[lmassive, None] * ds.vh.values[lmassive]).sum(axis=0) / GMtot
+
+        name = host["name"]
+        if host["rh"] is None:
+            child.add_solar_system_body(name, date=host["date"], include_moons=False, verbose=verbose, **host["kwargs"])
+            cds = child._first_frame()
+            host_rh = cds.rh.sel(name=name).values
+            host_vh = cds.vh.sel(name=name).values
+            child.modify_body(name=name, rh=host_rh + rbary, vh=host_vh + vbary, Gmass=GMtot, verbose=False)
+        else:
+            radius = float(ds.radius.values[lcb][0]) if "radius" in ds and np.isfinite(ds.radius.values[lcb][0]) else None
+            child.add_body(name=name, rh=host["rh"] + rbary, vh=host["vh"] + vbary, Gmass=GMtot, radius=radius)
+        cds = child._first_frame()
+        self.param["EXT_PERT_HOST_ID"] = int(cds.id.sel(name=name).values)
+
+        nsub = self._external_perturbers_nsub
+        if nsub is None:
+            nsub = max(1, int(np.floor(child.suggest_dt() / float(self.param["DT"]))))
+        self.param["EXT_PERT_NSUB"] = nsub
+        self._sync_external_perturbers()
+        if verbose:
+            print(
+                f"External perturbers in {child.simdir}: {child.integrator}, dt = {child.param['DT']:.6g} "
+                f"{self.TU_name} ({nsub} steps of this simulation)"
+            )
+
+    @property
+    def external_perturbers(self) -> Simulation | None:
+        """
+        The external perturber (child) simulation added by :meth:`add_external_perturbers`, or None.
+
+        For a simulation read from disk, the child is read from the directory named by ``EXT_PERT_DIR``.
+        """
+        if self._external_perturbers is None and self.param.get("EXT_PERT_DIR"):
+            childdir = self.simdir / self.param["EXT_PERT_DIR"]
+            if (childdir / "param.in").exists():
+                self._external_perturbers = Simulation(
+                    simdir=childdir,
+                    integrator=str(self.param.get("EXT_PERT_INTEGRATOR", "whm")).lower(),
+                    read_param=True,
+                    read_data=(childdir / "data.swiftest").exists(),
+                    verbose=False,
+                )
+        return self._external_perturbers
+
+    def _sync_external_perturbers(self) -> None:
+        """
+        Keep the child's times and step in step with this simulation's: the child starts when this one does, takes K of
+        its steps per step, runs one step past its end (its states lead this simulation's), and writes frames at about
+        this simulation's output interval.
+        """
+        child = self._external_perturbers
+        if child is None or self.param.get("EXT_PERT_NSUB") is None:
+            return
+        nsub = int(self.param["EXT_PERT_NSUB"])
+        dt = float(self.param["DT"]) * nsub
+        tstop = float(self.param.get("TSTOP", self.param["TSTART"])) + dt
+        tstep_out = getattr(self, "_external_perturbers_tstep_out", None)
+        if tstep_out is None:
+            tstep_out = float(self.param.get("ISTEP_OUT", 1)) * float(self.param["DT"])
+        istep_out = max(1, int(round(tstep_out / dt)))
+        child.set_parameter(
+            t0=self.param["T0"],
+            tstart=self.param["TSTART"],
+            tstop=tstop,
+            dt=dt,
+            istep_out=istep_out,
+            dump_cadence=self.param.get("DUMP_CADENCE", 1),
+            compute_conservation_values=self.param.get("ENERGY", False),
+            verbose=False,
+        )
+
+    def _write_external_perturbers(self, verbose: bool = False) -> Simulation | None:
+        """
+        Write the child's initial conditions and parameters before a run.
+        """
+        if not self.param.get("EXT_PERT_DIR"):
+            return None
+        child = self.external_perturbers
+        if child is None:
+            raise FileNotFoundError(f"No external perturber simulation in {self.simdir / self.param['EXT_PERT_DIR']}")
+        if self.restart:
+            return child
+        self._add_external_perturber_host(verbose=verbose)
+        self._sync_external_perturbers()
+        child.clean(verbose=False)
+        child.save(framenum=0, verbose=False)
+        child.write_param(verbose=False)
+        return child
 
     def _get_valid_arg_list(self, arg_list: str | list[str] | None = None, valid_var: dict | None = None) -> tuple[list[str], dict]:
         """
@@ -861,6 +1155,10 @@ class Simulation:
 
         if tstep_out is not None and dt is not None:
             istep_out = int(tstep_out / dt)
+            self._pending_tstep_out = None
+        elif tstep_out is not None:
+            # Resolved when the step size is known (run() can choose one with suggest_dt)
+            self._pending_tstep_out = tstep_out
 
         if istep_out is not None:
             self.param["ISTEP_OUT"] = int(istep_out)
@@ -6004,6 +6302,7 @@ class Simulation:
             self.simdir / "collisions.log",
             self.simdir / "collisions.nc",
             self.simdir / "encounters.nc",
+            self.simdir / "ext_pert.restart.bin",
         ]
 
         glob_files = [self.simdir.glob("**/param.*.in")]

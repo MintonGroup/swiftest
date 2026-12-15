@@ -26,6 +26,9 @@ module symba
       !! Ratio of the free-fall time to the step size at the outermost encounter shell (Hernandez & Dehnen 2024, MNRAS 530, 
       !! 3870). A pair enters the encounter at level L when sqrt(r**3 / G(m1 + m2)) < SHELL_G1 * dt / NTENC**L. With a step 
       !! of 1/20 of an orbit this matches the 6.5 mutual Hill radii that SyMBA used before (Duncan et al. 1998)
+   real(DP),     private, parameter :: RHSCALE = 6.5_DP
+      !! The smallest outermost encounter radius, in Hill radii (Duncan et al. 1998). It keeps the shells from shrinking 
+      !! inside the Hill sphere when the step is short (see symba_util_shell_radius_pl)
 
    !> SyMBA central body particle class
    type, extends(helio_cb) :: symba_cb
@@ -40,6 +43,9 @@ module symba
          !! deepest encounter level achieved this time step
       real(DP)                                             :: dt_shell = 0.0_DP
          !! Step size that sets the encounter radii (see symba_util_shell_radius)
+      real(DP),                  dimension(:), allocatable :: rhill_shell
+         !! Hill radius at the body's distance from the central body at the start of the step, which sets the smallest 
+         !! encounter radius (see symba_util_shell_radius_pl)
    contains
       procedure :: flatten         => symba_util_flatten_eucl_plpl      
          !! Sets up the (i, j) -> k indexing used for the single-loop blocking Euclidean distance matrix
@@ -327,6 +333,18 @@ module symba
          real(DP)                    :: r
             !! The body's share of the outermost encounter radius of a pair
       end function symba_util_shell_radius_pl
+
+      pure module subroutine symba_util_set_rhill_shell(pl, cb, idx)
+         !! Sets the Hill radii that floor the encounter radii of the bodies `idx` from their current distance from the central 
+         !! body.
+         implicit none
+         class(symba_pl),        intent(inout) :: pl
+            !! SyMBA massive body object
+         class(swiftest_cb),     intent(in)    :: cb
+            !! Central body
+         integer(I4B), dimension(:), intent(in) :: idx
+            !! Indices of the bodies to set
+      end subroutine symba_util_set_rhill_shell
 
       module subroutine symba_util_set_renc(self, scale)
          implicit none

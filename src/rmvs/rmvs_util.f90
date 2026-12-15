@@ -89,6 +89,7 @@ contains
 
       if (allocated(self%outer)) deallocate(self%outer)
       if (allocated(self%inner)) deallocate(self%inner)
+      if (allocated(self%Gmext)) deallocate(self%Gmext)
 
       return
    end subroutine rmvs_util_dealloc_cb
@@ -106,6 +107,7 @@ contains
       if (allocated(self%x)) deallocate(self%x)
       if (allocated(self%v)) deallocate(self%v)
       if (allocated(self%aobl)) deallocate(self%aobl)
+      if (allocated(self%rext)) deallocate(self%rext)
 
       return
    end subroutine rmvs_util_dealloc_interp
