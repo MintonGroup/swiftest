@@ -20,6 +20,8 @@ In this user guide, you will find detailed descriptions and examples that descri
 
 - Modeling :doc:`Secular Spin Evolution <spin-evolution>`
 
+- Perturbing a satellite system with :doc:`External Perturbers <external-perturbers>`
+
 - Adding custom forces with :doc:`Including Custom Forces <custom-forces>`
   and :doc:`Implementing a kick <how-to-add-a-kick>`
 
@@ -35,5 +37,6 @@ In this user guide, you will find detailed descriptions and examples that descri
    Using SHTOOLS to model non-spherical central bodies <gravitational-harmonics>
    The Yarkovsky effect <Yarkovsky-effect>
    Secular spin evolution <spin-evolution>
+   External perturbers <external-perturbers>
    Including custom forces <custom-forces>
    Implementing a kick <how-to-add-a-kick>

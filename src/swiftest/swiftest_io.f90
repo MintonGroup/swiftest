@@ -923,6 +923,19 @@ contains
                   if (param_value == "YES" .or. param_value == 'T') param%lcoarray = .true. 
                case("RING_FILE")
                   read(param_value, *) param%ring_file
+               case("EXT_PERT_DIR")
+                  ! Assigned rather than read: list-directed input would stop at the first slash of a path
+                  param%ext_pert_dir = trim(adjustl(param_value))
+               case("EXT_PERT_INTEGRATOR")
+                  call swiftest_io_toupper(param_value)
+                  param%ext_pert_integrator = trim(adjustl(param_value))
+               case("EXT_PERT_HOST_ID")
+                  read(param_value, *) param%ext_pert_host_id
+               case("EXT_PERT_NSUB")
+                  read(param_value, *) param%ext_pert_nsub
+               case("EXT_PERT_INTERP")
+                  call swiftest_io_toupper(param_value)
+                  param%ext_pert_interp = trim(adjustl(param_value))
                case("SEED")
                   read(param_value, *) nseeds_from_file
                   ! Because the number of seeds can vary between compilers/systems, we need to make sure we can handle cases in 
@@ -1073,6 +1086,8 @@ contains
          end if
          param%itide_model = merge(TIDE_MODEL_CONSTANT_Q, TIDE_MODEL_CONSTANT_TIME_LAG, param%tide_model == "CONSTANT_Q")
          param%lqmin_bary = (param%qmin_coord == "BARY")
+         param%lext_pert = len_trim(param%ext_pert_dir) > 0
+         param%lext_pert_linear = (param%ext_pert_interp == "LINEAR")
          if (param%ltides .and. param%tide_model == "CONSTANT_Q") then
             if (.not. param%lclose) then
                iomsg = "The CONSTANT_Q tidal model requires CHK_CLOSE"
@@ -1101,6 +1116,28 @@ contains
             iomsg = 'YORP requires CHK_CLOSE and YORP_FILE'
             iostat = -1
             return
+         end if
+         if (len_trim(param%ext_pert_dir) > 0) then
+            if (param%ext_pert_nsub < 1) then
+               iomsg = 'EXT_PERT_NSUB must be at least 1'
+               iostat = -1
+               return
+            end if
+            if (param%ext_pert_host_id < 0) then
+               iomsg = 'EXT_PERT_HOST_ID must give the id of this system in the external perturber simulation'
+               iostat = -1
+               return
+            end if
+            if ((param%ext_pert_interp /= "HERMITE") .and. (param%ext_pert_interp /= "LINEAR")) then
+               iomsg = 'EXT_PERT_INTERP must be HERMITE or LINEAR'
+               iostat = -1
+               return
+            end if
+            if (param%lcoarray) then
+               iomsg = 'External perturbers do not work with COARRAY'
+               iostat = -1
+               return
+            end if
          end if
          if (param%lyarkovsky .and. .not. param%lrotation) then
             write(iomsg,*) 'Yarkovsky forces require rotation to be turned on'
@@ -1457,6 +1494,13 @@ contains
             call io_param_writer_one("SEED", [nseeds, seed_now(:)], unit)
          end if
          if (param%integrator == INT_RINGMOONS) call io_param_writer_one("RING_FILE", param%ring_file, unit)
+         if (len_trim(param%ext_pert_dir) > 0) then
+            call io_param_writer_one("EXT_PERT_DIR", param%ext_pert_dir, unit)
+            call io_param_writer_one("EXT_PERT_INTEGRATOR", param%ext_pert_integrator, unit)
+            call io_param_writer_one("EXT_PERT_HOST_ID", param%ext_pert_host_id, unit)
+            call io_param_writer_one("EXT_PERT_NSUB", param%ext_pert_nsub, unit)
+            call io_param_writer_one("EXT_PERT_INTERP", param%ext_pert_interp, unit)
+         end if
 
    
          iostat = 0
@@ -1983,7 +2027,18 @@ contains
          else
             open(unit=SWIFTEST_LOG_OUT, file=SWIFTEST_LOG_FILE, status="REPLACE", err = 667, iomsg = errmsg)
          end if
-         self%display_unit = SWIFTEST_LOG_OUT 
+         self%display_unit = SWIFTEST_LOG_OUT
+         self%log_output = .true.
+      case ('NESTED')
+         ! An external perturber (child) simulation run inside another one: it logs to its own swiftest.log, in its own
+         ! directory, on a unit of its own so that the log of the run that drives it stays open, and shows nothing on
+         ! the terminal
+         inquire(file=SWIFTEST_LOG_FILE, exist=lfile_exists)
+         if (self%lrestart .and. lfile_exists) then
+            open(newunit=self%display_unit, file=SWIFTEST_LOG_FILE, status="OLD", position="APPEND", err=667, iomsg=errmsg)
+         else
+            open(newunit=self%display_unit, file=SWIFTEST_LOG_FILE, status="REPLACE", err=667, iomsg=errmsg)
+         end if
          self%log_output = .true.
       case default
          write(*,*) display_style, " is an unknown display style."

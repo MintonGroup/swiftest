@@ -563,6 +563,34 @@ module swiftest
    end type swiftest_ledger_accel
 
 
+   !> The bodies of an external perturber (child) simulation, as seen from the system they perturb: their G*mass and their
+   !> positions and velocities relative to the body that stands for that system in the child simulation (the host), at
+   !> the start and end of the child's current step. Positions between the two ends are interpolated (cubic Hermite by
+   !> default), so the perturbed system can take K = param%ext_pert_nsub steps per step of the child.
+   type :: swiftest_ext_pert
+      integer(I4B)                          :: npert = 0
+         !! Number of perturbers: the child's central body and its massive bodies other than the host
+      integer(I4B)                          :: isub = 0
+         !! Steps this system has taken in the child's current step (from 0 to param%ext_pert_nsub)
+      integer(I4B)                          :: nsub = 1
+         !! Steps this system takes in each step of the child (param%ext_pert_nsub)
+      real(DP)                              :: tbeg = 0.0_DP
+         !! Time at the start of the child's current step
+      real(DP)                              :: dt = 0.0_DP
+         !! Length of the child's step
+      logical                               :: llinear = .false.
+         !! Interpolate the positions linearly rather than with a cubic Hermite spline
+      integer(I4B), dimension(:), allocatable :: id
+         !! Id of each perturber in the child simulation
+      real(DP), dimension(:),   allocatable :: Gmass
+         !! G*mass of each perturber
+      real(DP), dimension(:,:), allocatable :: rbeg, vbeg
+         !! Position and velocity of each perturber relative to the host at the start of the child's step
+      real(DP), dimension(:,:), allocatable :: rend, vend
+         !! Position and velocity of each perturber relative to the host at the end of the child's step
+   end type swiftest_ext_pert
+
+
    !> An abstract class for a basic Swiftest nbody system
    type, abstract, extends(base_nbody_system) :: swiftest_nbody_system
          !! This superclass contains a minimial nbody_system of a set of test particles (tp), massive bodies (pl), and a central 
@@ -691,6 +719,10 @@ module swiftest
          !! Cached ledger index of "spin_precession"
       integer(I4B), dimension(:), allocatable :: yorp_table_of_id
          !! YORP table of each body id (0: none, -1: not looked up yet), filled as the spin step meets each body
+      type(swiftest_ext_pert), allocatable :: ext_pert
+         !! Tidal field of an external perturber simulation (param%lext_pert)
+      integer(I4B) :: ledger_id_ext_pert = 0
+         !! Cached ledger index of "external_perturbers"
 
       ! Energy, momentum, and mass errors (used in error reporting)
       real(DP)                        :: ke_orbit_error    = 0.0_DP
@@ -788,6 +820,26 @@ module swiftest
          !! Checks whether or not the test particle coarrays need to be rebalanced.
 #endif
    end type swiftest_nbody_system
+
+
+   !> An external perturber (child) simulation that the driver steps alongside the system it perturbs. It is an ordinary
+   !> Swiftest simulation in a directory of its own, read, stepped, logged and written from inside that directory.
+   type :: swiftest_ext_pert_child
+      class(swiftest_nbody_system), allocatable :: nbody_system
+         !! The child's nbody system
+      type(swiftest_parameters)                 :: param
+         !! The child's run configuration parameters
+      class(swiftest_storage),      allocatable :: system_history
+         !! The child's output history between dumps
+      character(len=:),             allocatable :: dir
+         !! Directory of the child simulation, relative to the run directory
+      character(len=:),             allocatable :: home
+         !! The run directory (the working directory of the parent)
+      integer(I4B)                              :: iout = 0
+         !! Child steps since its last output frame
+      integer(I4B)                              :: idump = 0
+         !! Output frames since its last dump
+   end type swiftest_ext_pert_child
 
 
    abstract interface
@@ -1759,6 +1811,152 @@ module swiftest
          logical,                           intent(in)    :: lbeg   
             !! Optional argument that determines whether or not this is the beginning or end of the step
       end subroutine swiftest_user_kick_getacch_body
+   end interface
+
+   interface
+      pure module function swiftest_ext_pert_tidal(GM, rpert, rbody) result(acc)
+         implicit none
+         real(DP),                  intent(in) :: GM
+            !! G*mass of the perturber
+         real(DP), dimension(NDIM), intent(in) :: rpert
+            !! Position of the perturber relative to the central body
+         real(DP), dimension(NDIM), intent(in) :: rbody
+            !! Position of the body relative to the central body
+         real(DP), dimension(NDIM)             :: acc
+            !! Acceleration of the body relative to the central body caused by the perturber
+      end function swiftest_ext_pert_tidal
+
+      pure module subroutine swiftest_ext_pert_position(self, t, rpert)
+         implicit none
+         type(swiftest_ext_pert),  intent(in)  :: self
+            !! External perturbers
+         real(DP),                 intent(in)  :: t
+            !! Time
+         real(DP), dimension(:,:), intent(out) :: rpert
+            !! Position of each perturber relative to the host at time t
+      end subroutine swiftest_ext_pert_position
+
+      pure module subroutine swiftest_ext_pert_positions_cb(self, t, GMcb, npl, Gmpl, rpl, rpert)
+         implicit none
+         type(swiftest_ext_pert),  intent(in)  :: self
+            !! External perturbers
+         real(DP),                 intent(in)  :: t
+            !! Time
+         real(DP),                 intent(in)  :: GMcb
+            !! G*mass of the central body
+         integer(I4B),             intent(in)  :: npl
+            !! Number of massive bodies
+         real(DP), dimension(:),   intent(in)  :: Gmpl
+            !! G*mass of the massive bodies
+         real(DP), dimension(:,:), intent(in)  :: rpl
+            !! Heliocentric positions of the massive bodies at time t
+         real(DP), dimension(:,:), intent(out) :: rpert
+            !! Position of each perturber relative to the central body at time t
+      end subroutine swiftest_ext_pert_positions_cb
+
+      module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb, phase)
+         implicit none
+         type(swiftest_ext_pert),  intent(in)    :: self
+            !! External perturbers
+         real(DP),                 intent(in)    :: t
+            !! Time
+         real(DP),                 intent(in)    :: GMcb
+            !! G*mass of the central body
+         integer(I4B),             intent(in)    :: npl
+            !! Number of massive bodies
+         real(DP), dimension(:),   intent(in)    :: Gmpl
+            !! G*mass of the massive bodies
+         real(DP), dimension(:,:), intent(in)    :: rpl
+            !! Heliocentric positions of the massive bodies at time t
+         integer(I4B),             intent(in)    :: n
+            !! Number of bodies to accelerate
+         real(DP), dimension(:,:), intent(in)    :: r
+            !! Heliocentric positions of the bodies to accelerate
+         logical,  dimension(:),   intent(in)    :: lmask
+            !! Bodies to accelerate
+         real(DP), dimension(:,:), intent(inout) :: acc
+            !! Accelerations, to which the perturbers' tidal accelerations are added
+         logical,                  intent(in)    :: lbary
+            !! Subtract the mass-weighted mean of the massive bodies' tidal accelerations, for integrators that kick
+            !! barycentric velocities
+         class(swiftest_cb),       intent(in),   optional :: cb
+            !! Central body, given when its gravity is not spherical: the perturbers then pull on its figure, and every
+            !! body takes the reflex of that pull
+         real(DP),                 intent(in),   optional :: phase
+            !! Rotation phase of the central body (radians), for a spherical harmonic field
+      end subroutine swiftest_ext_pert_acc
+
+      module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Time over which the torque acts
+      end subroutine swiftest_ext_pert_spin_cb
+
+      module subroutine swiftest_ext_pert_accel_pl(nbody_system, param, t, lbary)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the kick
+         logical,                      intent(in)    :: lbary
+            !! The integrator kicks barycentric velocities
+      end subroutine swiftest_ext_pert_accel_pl
+
+      module subroutine swiftest_ext_pert_accel_tp(nbody_system, param, t, lbeg, lbary)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the kick
+         logical,                      intent(in)    :: lbeg
+            !! The kick is at the start of the step (massive bodies at rbeg) rather than its end (rend)
+         logical,                      intent(in)    :: lbary
+            !! The integrator kicks barycentric velocities
+      end subroutine swiftest_ext_pert_accel_tp
+
+      module subroutine swiftest_ext_pert_setup(child, nbody_system, param)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+         class(swiftest_nbody_system),  intent(inout) :: nbody_system
+            !! The system it perturbs
+         class(swiftest_parameters),    intent(inout) :: param
+            !! Run configuration parameters of the system it perturbs
+      end subroutine swiftest_ext_pert_setup
+
+      module subroutine swiftest_ext_pert_advance(child, nbody_system, param)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+         class(swiftest_nbody_system),  intent(inout) :: nbody_system
+            !! The system it perturbs
+         class(swiftest_parameters),    intent(inout) :: param
+            !! Run configuration parameters of the system it perturbs
+      end subroutine swiftest_ext_pert_advance
+
+      module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+         class(swiftest_nbody_system),  intent(inout) :: nbody_system
+            !! The system it perturbs
+         class(swiftest_parameters),    intent(inout) :: param
+            !! Run configuration parameters of the system it perturbs
+      end subroutine swiftest_ext_pert_dump
+
+      module subroutine swiftest_ext_pert_finish(child)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+      end subroutine swiftest_ext_pert_finish
    end interface
 
    interface 

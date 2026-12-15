@@ -5,6 +5,7 @@ extern void bindings_coord_h2b(int nbody, double GMcb, const double *Gmass, cons
 extern void bindings_coord_b2h(int nbody, const double *rbcb, const double *vbcb, const double *rbx, const double *rby, const double *rbz, const double *vbx, const double *vby, const double *vbz, double *rhx, double *rhy, double *rhz, double *vhx, double *vhy, double *vhz);
 extern void bindings_drift_kepler(int nbody, const double *mu, double *rx, double *ry, double *rz, double *vx, double *vy, double *vz, double dt, int *iflag);
 double bindings_laplace_coefficient(double alpha, double s, int j, int n);
+void bindings_ext_pert_tidal(int n, double GM, const double *rpert, const double *rbody, double *acc);
 void bindings_collision_regime(const double *mass, const double *radius, const double *Ip, const double *rb,
     const double *vb, const double *Lrot, double Mcb, double min_mfrag, double max_rot, int *regime, double *mass_dist,
     double *Qloss, int *lbelow_min, double *hr_orbit);

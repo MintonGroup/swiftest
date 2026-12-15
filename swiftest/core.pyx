@@ -51,6 +51,7 @@ cdef extern from "core.h":
         double dt, int *iflag,
     ) nogil
     double bindings_laplace_coefficient(double alpha, double s, int j, int n) nogil
+    void bindings_ext_pert_tidal(int n, double GM, const double *rpert, const double *rbody, double *acc) nogil
     void bindings_collision_regime(
         const double *mass, const double *radius, const double *Ip, const double *rb, const double *vb,
         const double *Lrot, double Mcb, double min_mfrag, double max_rot,
@@ -573,6 +574,42 @@ def laplace_coefficient(double alpha, double s, int j, int n):
     with nogil:
         ans = bindings_laplace_coefficient(alpha, s, j, n)
     return ans
+
+
+def ext_pert_tidal(double GM, rpert, rbody):
+    """
+    Acceleration of bodies relative to a central body caused by an external perturber, as the nested simulations of
+    :meth:`swiftest.Simulation.add_external_perturbers` compute it: the difference between the perturber's pull on each
+    body and on the central body, in a form that keeps full precision for distant perturbers.
+
+    Parameters
+    ----------
+    GM : float
+        G*mass of the perturber
+    rpert : (3,) array of floats
+        Position of the perturber relative to the central body
+    rbody : (N,3) array of floats
+        Positions of the bodies relative to the central body
+
+    Returns
+    -------
+    acc : (N,3) array of floats
+        Accelerations of the bodies
+    """
+    rp = np.ascontiguousarray(rpert, dtype=np.float64).reshape(3)
+    rb = np.ascontiguousarray(np.atleast_2d(rbody), dtype=np.float64)
+    if rb.ndim != 2 or rb.shape[1] != 3:
+        raise ValueError("rbody must have shape (N, 3)")
+    cdef int n = <int>rb.shape[0]
+    _acc = np.empty((n, 3), dtype=np.float64)
+    if n == 0:
+        return _acc
+    cdef const double[::1] rp_v = rp
+    cdef const double[:, ::1] rb_v = rb
+    cdef double[:, ::1] acc_v = _acc
+    with nogil:
+        bindings_ext_pert_tidal(n, GM, &rp_v[0], &rb_v[0, 0], &acc_v[0, 0])
+    return _acc
 
 
 COLLISION_REGIME_NAMES = {

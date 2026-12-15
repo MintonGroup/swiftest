@@ -46,8 +46,12 @@ contains
          ltpenc = tp%encounter_check(param, self, dt, 0)
          lencounter = lplenc .or. ltpenc
          if (lencounter) then
-            if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t, "trajectory") 
+            if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t, "trajectory")
+            ! As in whm_step_system, which the step without encounters goes through: the kicks at the end of the step use
+            ! the central body's rotation phase at t + dt
+            call self%cb%rotphase_update(param, dt)
             call self%interp(param, t, dt)
+            self%cb%rotphase = self%cb%rotphase_end
             if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t+dt, "trajectory") 
          else
             self%irec = -1
@@ -443,6 +447,7 @@ contains
                pl%ldiscard(1:npl) = .false.
                pl%lmask(1:npl) = .true.
                pl%dt_shell = param%dt
+               call symba_util_set_rhill_shell(pl, nbody_system%cb, [(i, i=1, npl)])
                call pl%set_renc(0)
                
                ! This resizes the pl-pl encounter list to be the same size as it was the last step, to decrease the number of 
