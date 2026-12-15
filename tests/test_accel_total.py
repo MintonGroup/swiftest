@@ -147,3 +147,13 @@ def test_accel_total_spherical_harmonics_match_j2(tmp_path):
         out[field] = dict(zip(ids.tolist(), acc, strict=True))
     for i, a in out["j2"].items():
         assert np.linalg.norm(out["c_lm"][i] - a) / np.linalg.norm(a) < 1e-13, f"body {i}"
+
+
+def test_accel_total_can_be_called_again(tmp_path):
+    """A second call in the same run directory gives the same accelerations (the first leaves its log closed)."""
+    sim = _make_simulation(tmp_path / "sim", "helio", "j2")
+    with chdir(sim.simdir):
+        first = accel_total(sim.integrator, str(sim.param_file), 16)
+        second = accel_total(sim.integrator, str(sim.param_file), 16)
+    for a, b in zip(first, second, strict=True):
+        np.testing.assert_array_equal(a, b)

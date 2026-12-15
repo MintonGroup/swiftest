@@ -709,6 +709,10 @@ module bindings_module
             end if
          end associate
          if (param%lext_pert) call swiftest_ext_pert_finish(child)
+         ! Close the log, as the driver does at the end of a run. The next call opens it again with STATUS="REPLACE",
+         ! which is an error for a unit still connected to it (LLVM Flang takes it to be the same file even in another
+         ! directory).
+         if (param%log_output) close(param%display_unit)
 
          return
       end subroutine bindings_accel_total
