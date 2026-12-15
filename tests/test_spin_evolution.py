@@ -174,6 +174,8 @@ def test_whm_fused_precession_at_output_and_discard(tmp_path, event):
     sparse_events = sparse.to_xarray("collisions")
     dense_events = dense.to_xarray("collisions")
     assert sparse_events.sizes["collision_id"] == 1
+    discard_times = sparse.to_xarray("data").discard_time.values
+    assert sparse_events.time.item() == discard_times.min()
     assert sparse_events.time.item() not in sparse_data.time.values
     assert np.isfinite(sparse_events.rot).any()
     np.testing.assert_array_equal(sparse_events.name, dense_events.name)
