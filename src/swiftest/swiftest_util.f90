@@ -909,6 +909,12 @@ contains
       if (allocated(self%ledger)) deallocate(self%ledger)
       if (allocated(self%ledger_accel)) deallocate(self%ledger_accel)
       if (allocated(self%ah_saved)) deallocate(self%ah_saved)
+      if (allocated(self%yorp_table_of_id)) deallocate(self%yorp_table_of_id)
+      self%ledger_id_yarkovsky = 0
+      self%ledger_id_user_force = 0
+      self%ledger_id_yorp = 0
+      self%ledger_id_tides = 0
+      self%ledger_id_spin_precession = 0
 
       self%ke_orbit_error    = 0.0_DP
       self%ke_rot_error     = 0.0_DP
@@ -1961,7 +1967,7 @@ contains
          if (self%lfirst) self%isperi(:) = 0
       end select
 
-      if (param%qmin_coord == "HELIO") then
+      if (.not. param%lqmin_bary) then
          call swiftest_util_peri(self%nbody, self%mu, self%rh, self%vh, self%atp, self%peri, self%isperi)
       else 
          call swiftest_util_peri(self%nbody, [(nbody_system%Gmtot,i=1,self%nbody)], self%rb, self%vb, self%atp, self%peri, &

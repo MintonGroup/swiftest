@@ -1071,6 +1071,8 @@ contains
             iostat = -1
             return
          end if
+         param%itide_model = merge(TIDE_MODEL_CONSTANT_Q, TIDE_MODEL_CONSTANT_TIME_LAG, param%tide_model == "CONSTANT_Q")
+         param%lqmin_bary = (param%qmin_coord == "BARY")
          if (param%ltides .and. param%tide_model == "CONSTANT_Q") then
             if (.not. param%lclose) then
                iomsg = "The CONSTANT_Q tidal model requires CHK_CLOSE"
@@ -1084,6 +1086,7 @@ contains
             iostat = -1
             return
          end if
+         param%iyarkovsky_model = merge(YARKOVSKY_MODEL_VERAS, YARKOVSKY_MODEL_VOKROUHLICKY, param%yarkovsky_model == "VERAS")
          if (.not. (param%yarkovsky_rho_cp > 0.0_DP .and. param%yarkovsky_rho_cp <= huge(1.0_DP))) then
             write(iomsg, *) 'YARKOVSKY_RHO_CP must be finite and positive'
             iostat = -1

@@ -97,7 +97,7 @@ contains
          pl%ldiscard = pl%status(:) /= ACTIVE
          ! The rmin and rmax checks use heliocentric positions; only the rmaxu (barycentric energy) and barycentric qmin
          ! checks need the barycentric state. Converting every step would cost a sizable fraction of a small system's step.
-         lbary = (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. (param%qmin_coord == "BARY"))
+         lbary = (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. param%lqmin_bary)
          if (lbary) call pl%h2b(cb) 
 
          if ((param%rmin >= 0.0_DP) .or. &
@@ -133,7 +133,7 @@ contains
       associate(tp => self, cb => nbody_system%cb, pl => nbody_system%pl)
          tp%ldiscard = tp%status(:) /= ACTIVE
          if ((param%rmin >= 0.0_DP) .or. (param%rmax >= 0.0_DP) .or. &
-             (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. (param%qmin_coord == "BARY"))) then
+             (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. param%lqmin_bary)) then
             call pl%h2b(cb) 
             call tp%h2b(cb) 
          end if

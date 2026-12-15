@@ -83,6 +83,11 @@ module globals
    integer(I4B), parameter :: USAGE = -2 !! Symbolic name for function return/flag code for printing the usage message
    integer(I4B), parameter :: HELP  = -3 !! Symbolic name for function return/flag code for printing the usage message
 
+   integer(I4B), parameter :: TIDE_MODEL_CONSTANT_TIME_LAG = 1 !! Integer code of the TIDE_MODEL option CONSTANT_TIME_LAG
+   integer(I4B), parameter :: TIDE_MODEL_CONSTANT_Q        = 2 !! Integer code of the TIDE_MODEL option CONSTANT_Q
+   integer(I4B), parameter :: YARKOVSKY_MODEL_VOKROUHLICKY = 1 !! Integer code of the YARKOVSKY_MODEL option VOKROUHLICKY
+   integer(I4B), parameter :: YARKOVSKY_MODEL_VERAS        = 2 !! Integer code of the YARKOVSKY_MODEL option VERAS
+
    integer(I4B), parameter :: ELLIPSE   = -1 !! Symbolic names for orbit types - ellipse
    integer(I4B), parameter :: PARABOLA  =  0 !! Symbolic names for orbit types - parabola
    integer(I4B), parameter :: HYPERBOLA =  1 !! Symbolic names for orbit types - hyperbola

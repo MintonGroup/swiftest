@@ -29,7 +29,7 @@ contains
       real(DP),                 intent(in)            :: j4rp4  !! J4 * R**4 for the central body
       real(DP), dimension(:,:), intent(in)            :: rh     !! Heliocentric positions of bodies
       logical,  dimension(:),   intent(in)            :: lmask  !! Logical mask of bodies to compute aobl
-      real(DP), dimension(:,:), intent(out)           :: aobl   !! Barycentric acceleration of bodies due to central body oblateness
+      real(DP), dimension(NDIM, n), intent(out)       :: aobl   !! Barycentric acceleration of bodies due to central body oblateness
       real(DP), dimension(NDIM), intent(in)           :: rot    !! Central body spin vector (any units), which sets the pole
       real(DP), dimension(:),   intent(in),  optional :: GMpl   !! Masses of input bodies if they are not test particles
       real(DP), dimension(:),   intent(out), optional :: aoblcb 
