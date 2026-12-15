@@ -144,7 +144,7 @@ contains
          if (k < 3) cycle
          err = 0.0_DP
          do g = 1, 4
-            err = max(err, norm2(tab(3*g-2:3*g, k, k) - tab(3*g-2:3*g, k, k-1)) / (BS_RTOL * scale(g)))
+            err = max(err, norm2(tab(3 * g - 2:3 * g, k, k) - tab(3 * g - 2:3 * g, k, k - 1)) / (BS_RTOL * scale(g)))
          end do
          if (err <= 1.0_DP) then
             ynew(:) = tab(:, k, k)

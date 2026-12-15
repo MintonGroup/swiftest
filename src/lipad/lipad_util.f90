@@ -441,92 +441,92 @@ contains
             ! Blocks of the dust reservoir and the cancelled entries, read with the generation file (lipad_gen_read_system)
             if ((index(name, "LIPAD_DUST_RESERVOIR_") /= 1) .and. (index(name, "LIPAD_GEN_CANCEL_") /= 1) &
                 .and. (trim(name) /= "LIPAD_DUST_SEEDED")) then
-               write(*,*) "Unknown LIPAD parameter: ", trim(name)
+               write(*, *) "Unknown LIPAD parameter: ", trim(name)
                call base_util_exit(FAILURE, param%display_unit)
             end if
          end select
          if (ios /= 0) then
-            write(*,*) "Invalid value for LIPAD parameter ", trim(name), ": ", trim(val)
+            write(*, *) "Invalid value for LIPAD parameter ", trim(name), ": ", trim(val)
             call base_util_exit(FAILURE, param%display_unit)
          end if
       end do
 
       if ((lQ0 .neqv. lalpha) .or. (lB .neqv. lbeta)) then
-         write(*,*) "LIPAD_QSTAR_Q0 and LIPAD_QSTAR_ALPHA, and LIPAD_QSTAR_B and LIPAD_QSTAR_BETA, must be given in pairs"
+         write(*, *) "LIPAD_QSTAR_Q0 and LIPAD_QSTAR_ALPHA, and LIPAD_QSTAR_B and LIPAD_QSTAR_BETA, must be given in pairs"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%isolation_nbin < 1) .or. (mod(self%isolation_nbin, 2) == 0)) then
-         write(*,*) "LIPAD_ISOLATION_NBIN must be an odd number of at least 1"
+         write(*, *) "LIPAD_ISOLATION_NBIN must be an odd number of at least 1"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%nstat_ratio < 1) .or. (self%nbin_r < 1) .or. (self%nbin_s < 1)) then
-         write(*,*) "LIPAD_NSTAT_RATIO, LIPAD_NBIN_R and LIPAD_NBIN_S must be at least 1"
+         write(*, *) "LIPAD_NSTAT_RATIO, LIPAD_NBIN_R and LIPAD_NBIN_S must be at least 1"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%rmin_disk > 0.0_DP) .and. (self%rmax_disk > 0.0_DP) .and. (self%rmin_disk >= self%rmax_disk)) then
-         write(*,*) "LIPAD_RMIN_DISK must be smaller than LIPAD_RMAX_DISK"
+         write(*, *) "LIPAD_RMIN_DISK must be smaller than LIPAD_RMAX_DISK"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%collision_kernel == LIPAD_KERNEL_PRODUCT) .and. &
           ((self%kernel_gamma <= 0.0_DP) .or. (self%kernel_mass0 <= 0.0_DP))) then
-         write(*,*) "LIPAD_COLLISION_KERNEL = PRODUCT needs positive LIPAD_KERNEL_GAMMA and LIPAD_KERNEL_MASS0"
+         write(*, *) "LIPAD_COLLISION_KERNEL = PRODUCT needs positive LIPAD_KERNEL_GAMMA and LIPAD_KERNEL_MASS0"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (ltshut .neqv. ldtshut) then
-         write(*,*) "LIPAD_GAS_T_SHUTOFF and LIPAD_GAS_DT_SHUTOFF must be given together"
+         write(*, *) "LIPAD_GAS_T_SHUTOFF and LIPAD_GAS_DT_SHUTOFF must be given together"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (ltshut .and. (self%gas_t_shutoff >= 0.0_DP) .and. (self%gas_dt_shutoff <= 0.0_DP)) then
-         write(*,*) "LIPAD_GAS_DT_SHUTOFF must be positive"
+         write(*, *) "LIPAD_GAS_DT_SHUTOFF must be positive"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%gas_rin < 0.0_DP) .or. (self%gas_rin >= self%gas_rout)) then
-         write(*,*) "LIPAD_GAS_RIN must be at least zero and smaller than LIPAD_GAS_ROUT"
+         write(*, *) "LIPAD_GAS_RIN must be at least zero and smaller than LIPAD_GAS_ROUT"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%gas_gamma <= 0.0_DP) then
-         write(*,*) "LIPAD_GAS_GAMMA must be positive"
+         write(*, *) "LIPAD_GAS_GAMMA must be positive"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%migration_navg < 1) .or. (self%migration_navg > LIPAD_MIGR_NAVG_MAX)) then
-         write(*,'(A,I0)') " LIPAD_MIGRATION_NAVG must be at least 1 and at most ", LIPAD_MIGR_NAVG_MAX
+         write(*, '(A,I0)') " LIPAD_MIGRATION_NAVG must be at least 1 and at most ", LIPAD_MIGR_NAVG_MAX
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%migration_nhill <= 0.0_DP) then
-         write(*,*) "LIPAD_MIGRATION_NHILL must be positive"
+         write(*, *) "LIPAD_MIGRATION_NHILL must be positive"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%type1_ca < 0.0_DP) .or. (self%type1_ce < 0.0_DP) .or. (self%type1_ca_edge < 0.0_DP) .or. &
           (self%type1_edge_width < 0.0_DP) .or. (self%type1_rhill_off < 0.0_DP) .or. &
           (self%type1_gmmin >= self%type1_gmmax)) then
-         write(*,*) "LIPAD_TYPE1_* values must not be negative, and LIPAD_TYPE1_GMMIN must be below LIPAD_TYPE1_GMMAX"
+         write(*, *) "LIPAD_TYPE1_* values must not be negative, and LIPAD_TYPE1_GMMIN must be below LIPAD_TYPE1_GMMAX"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%lgaps .and. (self%gaps_alpha <= 0.0_DP)) then
-         write(*,*) "LIPAD_GAPS needs a positive LIPAD_GAPS_ALPHA"
+         write(*, *) "LIPAD_GAPS needs a positive LIPAD_GAPS_ALPHA"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%lself_gravity .and. ((self%nbin_r < 2) .or. (self%self_gravity_nphi < 0))) then
-         write(*,*) "LIPAD_SELF_GRAVITY needs LIPAD_NBIN_R of at least 2 and a LIPAD_SELF_GRAVITY_NPHI that is not negative"
+         write(*, *) "LIPAD_SELF_GRAVITY needs LIPAD_NBIN_R of at least 2 and a LIPAD_SELF_GRAVITY_NPHI that is not negative"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%lgaps .and. (self%type1_gmmax < huge(1.0_DP))) then
          ! As in LIPAD, which does not read a maximum mass for Type I when gaps are on
-         write(*,*) "LIPAD_TYPE1_GMMAX cannot be used with LIPAD_GAPS: the gaps decide which bodies are too big for Type I"
+         write(*, *) "LIPAD_TYPE1_GMMAX cannot be used with LIPAD_GAPS: the gaps decide which bodies are too big for Type I"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%lemfrag .and. (upper(param%collision_model) /= "MERGE")) then
          ! Embryo fragmentation is LIPAD's own collision model for embryos and sub-embryos; Fraggle and the bounce model 
          ! are the alternatives to it
-         write(*,*) "LIPAD_EMBRYO_FRAGMENTATION needs COLLISION_MODEL = MERGE: it replaces the collision model"
+         write(*, *) "LIPAD_EMBRYO_FRAGMENTATION needs COLLISION_MODEL = MERGE: it replaces the collision model"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if ((self%emfrag_rhill < 0.0_DP) .or. any(self%emfrag_restitution(:) < 0.0_DP) .or. (self%emfrag_vfrag < 0.0_DP)) then
-         write(*,*) "LIPAD_EMFRAG_RHILL, LIPAD_EMFRAG_RESTITUTION_N and _T, and LIPAD_EMFRAG_VFRAG must not be negative"
+         write(*, *) "LIPAD_EMFRAG_RHILL, LIPAD_EMFRAG_RESTITUTION_N and _T, and LIPAD_EMFRAG_VFRAG must not be negative"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%taus_cut <= 0.0_DP) then
-         write(*,*) "LIPAD_TAUS_CUT must be positive"
+         write(*, *) "LIPAD_TAUS_CUT must be positive"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       ! The Bondi radius needs the stopping times and the mean flow of the pebbles, so it turns on the short stopping times,
@@ -535,13 +535,13 @@ contains
       ! Turbulence acts through the stopping times, so it too turns them on (LIPAD)
       if (self%lturbulence) then
          if (.not. (self%lturb_shear .or. (self%turb_alpha > 0.0_DP))) then
-            write(*,*) "LIPAD_TURBULENCE needs LIPAD_TURB_SHEAR or a positive LIPAD_TURB_ALPHA"
+            write(*, *) "LIPAD_TURBULENCE needs LIPAD_TURB_SHEAR or a positive LIPAD_TURB_ALPHA"
             call base_util_exit(FAILURE, param%display_unit)
          end if
          if (self%lturb_shear .and. ((self%turb_density_ratio <= 0.0_DP) .or. (self%turb_taus_max <= 0.0_DP) &
                                      .or. (self%turb_factor <= 0.0_DP) .or. (self%turb_stog_max <= 0.0_DP))) then
-            write(*,*) "LIPAD_TURB_SHEAR needs positive LIPAD_TURB_DENSITY_RATIO, LIPAD_TURB_TAUS_MAX, LIPAD_TURB_FACTOR"
-            write(*,*) "and LIPAD_TURB_STOG_MAX"
+            write(*, *) "LIPAD_TURB_SHEAR needs positive LIPAD_TURB_DENSITY_RATIO, LIPAD_TURB_TAUS_MAX, LIPAD_TURB_FACTOR"
+            write(*, *) "and LIPAD_TURB_STOG_MAX"
             call base_util_exit(FAILURE, param%display_unit)
          end if
          self%lshort_tstop = .true.
@@ -549,17 +549,17 @@ contains
       if (self%ldust_accretion) then
          if ((len_trim(self%gen_file) == 0) .or. (self%radius_collide_min <= 0.0_DP) .or. (self%gas_density0 <= 0.0_DP) &
              .or. (self%dust_scale_ratio <= 0.0_DP) .or. (self%dust_split_sigma_a < 0.0_DP)) then
-            write(*,*) "LIPAD_DUST_ACCRETION needs LIPAD_GEN_FILE, which seeds the dust, a positive LIPAD_RADIUS_COLLIDE_MIN,"
-            write(*,*) "a gas disk, a positive LIPAD_DUST_SCALE_RATIO, and LIPAD_DUST_SPLIT_SIGMA_A not negative"
+            write(*, *) "LIPAD_DUST_ACCRETION needs LIPAD_GEN_FILE, which seeds the dust, a positive LIPAD_RADIUS_COLLIDE_MIN,"
+            write(*, *) "a gas disk, a positive LIPAD_DUST_SCALE_RATIO, and LIPAD_DUST_SPLIT_SIGMA_A not negative"
             call base_util_exit(FAILURE, param%display_unit)
          end if
       end if
       if ((self%drag_ts_split <= 0.0_DP) .or. (self%drag_ts_terminal <= 0.0_DP)) then
-         write(*,*) "LIPAD_DRAG_TS_SPLIT and LIPAD_DRAG_TS_TERMINAL must be positive"
+         write(*, *) "LIPAD_DRAG_TS_SPLIT and LIPAD_DRAG_TS_TERMINAL must be positive"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (self%drag_ts_terminal >= self%drag_ts_split * self%nstat_ratio) then
-         write(*,*) "LIPAD_DRAG_TS_TERMINAL N-body steps must be shorter than LIPAD_DRAG_TS_SPLIT statistical steps"
+         write(*, *) "LIPAD_DRAG_TS_TERMINAL N-body steps must be shorter than LIPAD_DRAG_TS_SPLIT statistical steps"
          call base_util_exit(FAILURE, param%display_unit)
       end if
 
@@ -835,8 +835,8 @@ contains
             if (.not. ldust(i)) cycle
             pl%ldiscard(i) = .true.
             pl%status(i) = INACTIVE
-            call pl%info(i)%set_value(status="DISCARDED_DUST", discard_time=self%t, discard_rh=pl%rh(:,i), &
-                                      discard_vh=pl%vh(:,i))
+            call pl%info(i)%set_value(status="DISCARDED_DUST", discard_time=self%t, discard_rh=pl%rh(:, i), &
+                                      discard_vh=pl%vh(:, i))
          end do
          call pl%rearray(self, param)
          ! The heliocentric velocities are the state between steps; the barycentric ones follow from them
@@ -895,7 +895,7 @@ contains
          if (.not. any(lpromote)) return
          if (any(lpromote(1:npl) .and. (pl%Gmass(1:npl) < param%GMTINY * (1.0_DP - PROMOTE_TOL)))) then
             if (.not. self%lpromote_warned) then
-               write(*,'(A)') " LIPAD: a tracer stands for a single body (its planetesimal mass equals its mass) but is " &
+               write(*, '(A)') " LIPAD: a tracer stands for a single body (its planetesimal mass equals its mass) but is " &
                   // "too light to be promoted to a sub-embryo; give tracers masses just below GMTINY for them to be " &
                   // "promoted."
                self%lpromote_warned = .true.
@@ -1198,7 +1198,7 @@ contains
          call util_append(self%emfrag_q, source%emfrag_q, lsource_mask=lsource_mask)
          call symba_util_append_pl(self, source, lsource_mask)
       class default
-         write(*,*) "Invalid object passed to the append method. Source must be of class lipad_pl or its descendents!"
+         write(*, *) "Invalid object passed to the append method. Source must be of class lipad_pl or its descendents!"
          call base_util_exit(FAILURE)
       end select
 
@@ -1240,7 +1240,7 @@ contains
             call util_fill(keeps%emfrag_q, inserts%emfrag_q, lfill_list)
             call symba_util_fill_pl(keeps, inserts, lfill_list)
          class default
-            write(*,*) "Invalid object passed to the fill method. Source must be of class lipad_pl or its descendents!"
+            write(*, *) "Invalid object passed to the fill method. Source must be of class lipad_pl or its descendents!"
             call base_util_exit(FAILURE)
          end select
       end associate
@@ -1387,11 +1387,11 @@ contains
       associate(pl => self, npl => self%nbody)
          do i = 1, npl
             if ((pl%lipad_class(i) /= LIPAD_CLASS_TRACER) .and. (pl%lipad_class(i) /= LIPAD_CLASS_DUST)) cycle
-            call swiftest_orbel_xv2aeq(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), pl%vh(1,i), pl%vh(2,i), pl%vh(3,i), &
+            call swiftest_orbel_xv2aeq(pl%mu(i), pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), pl%vh(3, i), &
                                        pl%a(i), pl%e(i), q)
-            hx = pl%rh(2,i) * pl%vh(3,i) - pl%rh(3,i) * pl%vh(2,i)
-            hy = pl%rh(3,i) * pl%vh(1,i) - pl%rh(1,i) * pl%vh(3,i)
-            hz = pl%rh(1,i) * pl%vh(2,i) - pl%rh(2,i) * pl%vh(1,i)
+            hx = pl%rh(2, i) * pl%vh(3, i) - pl%rh(3, i) * pl%vh(2, i)
+            hy = pl%rh(3, i) * pl%vh(1, i) - pl%rh(1, i) * pl%vh(3, i)
+            hz = pl%rh(1, i) * pl%vh(2, i) - pl%rh(2, i) * pl%vh(1, i)
             h = sqrt(hx * hx + hy * hy + hz * hz)
             if (h > 0.0_DP) then
                pl%inc(i) = acos(max(-1.0_DP, min(1.0_DP, hz / h)))
@@ -1485,7 +1485,7 @@ contains
             call util_spill(keeps%emfrag_q, discards%emfrag_q, lspill_list, ldestructive)
             call symba_util_spill_pl(keeps, discards, lspill_list, ldestructive)
          class default
-            write(*,*) "Invalid object passed to the spill method. Source must be of class lipad_pl or its descendents!"
+            write(*, *) "Invalid object passed to the spill method. Source must be of class lipad_pl or its descendents!"
             call base_util_exit(FAILURE)
          end select
       end associate
@@ -1796,7 +1796,7 @@ contains
                pl%radius_ps(i) = (3 * pl%mass_ps(i) / (4 * PI * pl%density(i)))**THIRD
             end do
             if (nunsized > 0) then
-               write(*,'(A,I0,A)') " LIPAD: ", nunsized, " tracers have no planetesimal size (mass_ps or radius_ps in the " &
+               write(*, '(A,I0,A)') " LIPAD: ", nunsized, " tracers have no planetesimal size (mass_ps or radius_ps in the " &
                   // "initial conditions, or LIPAD_RADIUS_PS_INIT); each represents a single planetesimal."
             end if
 
@@ -1827,7 +1827,7 @@ contains
          call self%turbulence_field(param, self%t)
          self%lfield_current = .true.
       class default
-         write(*,*) "The SyMBA-LIPAD integrator requires massive bodies of class lipad_pl"
+         write(*, *) "The SyMBA-LIPAD integrator requires massive bodies of class lipad_pl"
          call base_util_exit(FAILURE, param%display_unit)
       end select
 
@@ -1878,7 +1878,7 @@ contains
       integer(I4B) :: j, itr, isub, ibig, inew, id
       real(DP) :: E0, dlz, rcyl, rcap
       real(DP), dimension(NDIM) :: xcom, vcom
-      real(DP), dimension(NDIM,2) :: mxc, vcc
+      real(DP), dimension(NDIM, 2) :: mxc, vcc
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked
       logical :: ltracer, lmerge, lforce_merge, latm

@@ -59,7 +59,7 @@ contains
       if (allocated(pm%sqrpoi)) deallocate(pm%sqrpoi)
       if (allocated(pm%gt)) deallocate(pm%gt)
       if (allocated(pm%pot_field)) deallocate(pm%pot_field)
-      allocate(pm%ucent(0:n+1), pm%po(n), pm%scale(n), pm%sqrpoi(n), pm%gt(0:n-1), pm%pot_field(n))
+      allocate(pm%ucent(0:n + 1), pm%po(n), pm%scale(n), pm%sqrpoi(n), pm%gt(0:n - 1), pm%pot_field(n))
 
       call lipad_kernel_pm_grid(pm%uin, pm%du, pm%ucent, pm%po, pm%scale, pm%sqrpoi)
       call lipad_kernel_pm_green(pm%du, pm%nphi, pm%gt)

@@ -234,7 +234,7 @@ contains
          scale(i) = 2 * po(i)**1.5_DP * du / (r2**2 - r1**2)
       end do
       ucent(0) = 2 * ucent(1) - ucent(2)
-      ucent(n+1) = 2 * ucent(n) - ucent(n-1)
+      ucent(n + 1) = 2 * ucent(n) - ucent(n - 1)
 
       return
    end subroutine lipad_kernel_pm_grid

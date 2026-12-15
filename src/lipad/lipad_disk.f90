@@ -35,15 +35,15 @@ contains
       call self%dealloc()
 
       if ((lipad_param%rmin_disk <= 0.0_DP) .or. (lipad_param%rmax_disk <= lipad_param%rmin_disk)) then
-         write(*,*) "LIPAD: invalid disk field radial range ", lipad_param%rmin_disk, lipad_param%rmax_disk
+         write(*, *) "LIPAD: invalid disk field radial range ", lipad_param%rmin_disk, lipad_param%rmax_disk
          call base_util_exit(FAILURE)
       end if
       if ((lipad_param%radius_frag_min <= 0.0_DP) .or. (lipad_param%radius_ps_max <= lipad_param%radius_frag_min)) then
-         write(*,*) "LIPAD: invalid planetesimal size range ", lipad_param%radius_frag_min, lipad_param%radius_ps_max
+         write(*, *) "LIPAD: invalid planetesimal size range ", lipad_param%radius_frag_min, lipad_param%radius_ps_max
          call base_util_exit(FAILURE)
       end if
       if ((lipad_param%nbin_r < 1) .or. (lipad_param%nbin_s < 1)) then
-         write(*,*) "LIPAD: the disk field needs at least one annulus and one size bin"
+         write(*, *) "LIPAD: the disk field needs at least one annulus and one size bin"
          call base_util_exit(FAILURE)
       end if
 
@@ -60,8 +60,8 @@ contains
          do k = 0, nr
             self%r_edge(k) = lipad_param%rmin_disk * exp(k * dlnr)
          end do
-         self%r_center(:) = sqrt(self%r_edge(0:nr-1) * self%r_edge(1:nr))
-         self%area(:) = PI * (self%r_edge(1:nr)**2 - self%r_edge(0:nr-1)**2)
+         self%r_center(:) = sqrt(self%r_edge(0:nr - 1) * self%r_edge(1:nr))
+         self%area(:) = PI * (self%r_edge(1:nr)**2 - self%r_edge(0:nr - 1)**2)
          self%ln_r_min = log(lipad_param%rmin_disk)
          self%dlnr_inv = 1.0_DP / dlnr
 
@@ -328,7 +328,7 @@ contains
 
             ! The fraction of the orbit in each annulus is a difference of the radial CDF at its edges. Each edge is shared 
             ! by two neighboring annuli, so the CDF is evaluated once per edge
-            if (.not. lpoint) cdf_in = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir_lo-1))
+            if (.not. lpoint) cdf_in = lipad_kernel_orbit_radial_cdf(pl%a(i), pl%e(i), disk%r_edge(ir_lo - 1))
             do ir = ir_lo, ir_hi
                if (lpoint) then
                   frac = 1.0_DP
@@ -393,25 +393,25 @@ contains
 
          ! Convert accumulated sums to means, and derive the vertical structure, on the block of cells reached by tracers
          associate(lo => ir_min, hi => ir_max, slo => is_min, shi => is_max)
-            where(disk%number(lo:hi,slo:shi) > 0.0_DP)
-               disk%radius_mean(lo:hi,slo:shi) = disk%radius_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-               disk%radius2_mean(lo:hi,slo:shi) = disk%radius2_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
+            where(disk%number(lo:hi, slo:shi) > 0.0_DP)
+               disk%radius_mean(lo:hi, slo:shi) = disk%radius_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+               disk%radius2_mean(lo:hi, slo:shi) = disk%radius2_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
             end where
-            where(disk%Gmass(lo:hi,slo:shi) > 0.0_DP)
-               disk%e_rms(lo:hi,slo:shi) = sqrt(disk%e_rms(lo:hi,slo:shi) / disk%Gmass(lo:hi,slo:shi))
-               disk%inc_rms(lo:hi,slo:shi) = sqrt(disk%inc_rms(lo:hi,slo:shi) / disk%Gmass(lo:hi,slo:shi))
+            where(disk%Gmass(lo:hi, slo:shi) > 0.0_DP)
+               disk%e_rms(lo:hi, slo:shi) = sqrt(disk%e_rms(lo:hi, slo:shi) / disk%Gmass(lo:hi, slo:shi))
+               disk%inc_rms(lo:hi, slo:shi) = sqrt(disk%inc_rms(lo:hi, slo:shi) / disk%Gmass(lo:hi, slo:shi))
             end where
             if (lflow) then
-               where(disk%number(lo:hi,slo:shi) > 0.0_DP)
-                  disk%taus_mean(lo:hi,slo:shi) = disk%taus_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%vr_mean(lo:hi,slo:shi) = disk%vr_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%vz_mean(lo:hi,slo:shi) = disk%vz_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%eta_mean(lo:hi,slo:shi) = disk%eta_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%z_mean(lo:hi,slo:shi) = disk%z_mean(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi)
-                  disk%vdisp(lo:hi,slo:shi) = sqrt((2 * max(sum_vr2(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi) &
-                                                            - disk%vr_mean(lo:hi,slo:shi)**2, 0.0_DP) &
-                                                      + max(sum_vz2(lo:hi,slo:shi) / disk%number(lo:hi,slo:shi) &
-                                                            - disk%vz_mean(lo:hi,slo:shi)**2, 0.0_DP)) / 3)
+               where(disk%number(lo:hi, slo:shi) > 0.0_DP)
+                  disk%taus_mean(lo:hi, slo:shi) = disk%taus_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%vr_mean(lo:hi, slo:shi) = disk%vr_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%vz_mean(lo:hi, slo:shi) = disk%vz_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%eta_mean(lo:hi, slo:shi) = disk%eta_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%z_mean(lo:hi, slo:shi) = disk%z_mean(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi)
+                  disk%vdisp(lo:hi, slo:shi) = sqrt((2 * max(sum_vr2(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi) &
+                                                            - disk%vr_mean(lo:hi, slo:shi)**2, 0.0_DP) &
+                                                      + max(sum_vz2(lo:hi, slo:shi) / disk%number(lo:hi, slo:shi) &
+                                                            - disk%vz_mean(lo:hi, slo:shi)**2, 0.0_DP)) / 3)
                end where
             end if
             do is = slo, shi

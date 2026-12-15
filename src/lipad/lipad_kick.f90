@@ -65,8 +65,8 @@ contains
          if (nemb > 0) call swiftest_kick_getacch_int_all(npl, nemb, self%rh, self%Gmass, self%radius, self%ah)
 
          ! Pairs of sub-embryos
-         if (nsub > 1) call swiftest_kick_getacch_int_all(nsub, nsub, self%rh(:, nemb+1:nplm), self%Gmass(nemb+1:nplm), &
-                                                          self%radius(nemb+1:nplm), self%ah(:, nemb+1:nplm))
+         if (nsub > 1) call swiftest_kick_getacch_int_all(nsub, nsub, self%rh(:, nemb + 1:nplm), self%Gmass(nemb + 1:nplm), &
+                                                          self%radius(nemb + 1:nplm), self%ah(:, nemb + 1:nplm))
       end associate
 
       return
