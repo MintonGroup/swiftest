@@ -329,9 +329,9 @@ module swiftest
          !! Body rotation phase about the rotation pole, in degrees, measured from the node of the equator on the reference
          !! plane (see shgrav_body_frame) of the spin axis rotaxis
       real(DP), dimension(NDIM)                   :: rotaxis  = 0.0_DP
-         !! Spin axis (unit vector) for which rotphase is measured: that of the last swiftest_drift_cb_rotphase_commit, or
-         !! zero before the first. When the axis moves from it, the body is turned with it by the shortest rotation, and
-         !! the phase at the new axis is rotphase plus swiftest_drift_cb_phase_twist.
+         !! Spin axis (unit vector) for which rotphase is measured: that of the last swiftest_drift_cb_rotphase_commit,
+         !! or zero before the first. When the axis moves from it, the body is turned with it by the shortest rotation,
+         !! and the phase at the new axis is rotphase plus swiftest_drift_cb_phase_twist.
       real(DP)                                    :: rotphase_end = 0.0_DP 
          !! Rotation phase at the end of the step being taken, which the kicks at the end of the step use
       real(DP)                                    :: rotphase_t = 0.0_DP

@@ -45,8 +45,8 @@ contains
       end if
       if (param%ltides) call swiftest_tides_step_system(self, param, 0.5_DP * dt, lbeg=.true.)
 
-      ! The rotation phase is measured from the node of the spin axis at the start and at the end of the step; within the
-      ! step it is measured from that at the start (see swiftest_drift_cb_phase_twist)
+      ! The rotation phase is measured from the node of the spin axis at the start and at the end of the step; within
+      ! the step it is measured from that at the start (see swiftest_drift_cb_phase_twist)
       call self%cb%rotphase_commit()
       call self%cb%rotphase_update(param, t, dt)
       call self%step_orbits(param, t, dt)

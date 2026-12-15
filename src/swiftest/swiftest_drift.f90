@@ -567,8 +567,8 @@ contains
       !! author: David A. Minton
       !!
       !! Measures the rotation phase from the node of the current spin axis, which becomes rotaxis: the twist since the
-      !! axis was last committed (swiftest_drift_cb_phase_twist) is added to the phase. Nothing changes if the axis has not
-      !! moved.
+      !! axis was last committed (swiftest_drift_cb_phase_twist) is added to the phase. Nothing changes if the axis has
+      !! not moved.
       implicit none
       ! Arguments
       class(swiftest_cb), intent(inout) :: self
