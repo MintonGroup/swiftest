@@ -20,7 +20,7 @@ module helio
 
    type, extends(whm_nbody_system) :: helio_nbody_system
    contains
-      procedure :: step       => helio_step_system             
+      procedure :: step_orbits => helio_step_orbits             
          !! Advance the Helio nbody system forward in time by one step
       procedure :: initialize => helio_util_setup_initialize_system 
          !! Performs Helio-specific initilization steps, including converting to DH coordinates
@@ -83,11 +83,27 @@ module helio
    end type helio_tp
 
    interface
+      module subroutine helio_parts(nbody_system, sys, cb, pl, tp)
+         implicit none
+         class(base_nbody_system), target, intent(inout) :: nbody_system
+            !! The system, of any type
+         class(helio_nbody_system), pointer, optional, intent(out) :: sys
+            !! The system, as its own type
+         class(helio_cb),           pointer, optional, intent(out) :: cb
+            !! The central body
+         class(helio_pl),           pointer, optional, intent(out) :: pl
+            !! The massive bodies
+         class(helio_tp),           pointer, optional, intent(out) :: tp
+            !! The test particles
+      end subroutine helio_parts
+   end interface
+
+   interface
       module subroutine helio_drift_body(self, nbody_system, param, dt)
          implicit none
          class(swiftest_body),         intent(inout) :: self   
             !! Swiftest massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -99,7 +115,7 @@ module helio
          implicit none
          class(helio_pl),              intent(inout) :: self   
             !! Helio massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -111,7 +127,7 @@ module helio
          implicit none
          class(helio_tp),              intent(inout) :: self   
             !! Helio massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -163,7 +179,7 @@ module helio
          implicit none
          class(helio_pl),              intent(inout) :: self   
             !! Swiftest particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -175,7 +191,7 @@ module helio
          implicit none
          class(helio_tp),              intent(inout) :: self   
             !! Swiftest particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param  
             !! Current run configuration parameters 
@@ -187,7 +203,7 @@ module helio
          implicit none
          class(helio_pl),              intent(inout) :: self   
             !! Helio massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -201,7 +217,7 @@ module helio
          implicit none
          class(helio_tp),              intent(inout) :: self   
             !! Helio test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters
@@ -215,7 +231,7 @@ module helio
          implicit none
          class(helio_pl),              intent(inout) :: self   
             !! Helio massive body object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -231,7 +247,7 @@ module helio
          implicit none
          class(helio_tp),              intent(inout) :: self   
             !! Helio test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -253,7 +269,7 @@ module helio
       ! Arguments
       class(helio_pl),           intent(inout) :: self
          !! helio massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
@@ -270,7 +286,7 @@ module helio
       module subroutine helio_util_mark_state_changed_system(self, param, lpositions)
          !! Rebuilds the barycentric velocities after the heliocentric state changes outside a step.
          implicit none
-         class(helio_nbody_system), intent(inout) :: self
+         class(helio_nbody_system), target, intent(inout) :: self
             !! Helio nbody system object
          class(swiftest_parameters), intent(inout) :: param
             !! Current run configuration parameters
@@ -280,7 +296,7 @@ module helio
 
       module subroutine helio_util_setup_initialize_system(self, system_history, param)
          implicit none
-         class(helio_nbody_system),               intent(inout) :: self           
+         class(helio_nbody_system),               target, intent(inout) :: self           
             !! Helio nbody system object
          class(swiftest_storage),    allocatable, intent(inout) :: system_history 
             !! Stores the system history between output dumps
@@ -292,7 +308,7 @@ module helio
          implicit none
          class(helio_pl),              intent(inout) :: self   
             !! Helio massive body particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 
@@ -302,9 +318,9 @@ module helio
             !! Stepsize
       end subroutine helio_step_pl
 
-      module subroutine helio_step_system(self, param, t, dt)
+      module subroutine helio_step_orbits(self, param, t, dt)
          implicit none
-         class(helio_nbody_system),  intent(inout) :: self  
+         class(helio_nbody_system),  target, intent(inout) :: self  
             !! Helio nbody system object
          class(swiftest_parameters), intent(inout) :: param 
             !! Current run configuration parameters
@@ -312,13 +328,13 @@ module helio
             !! Simulation time
          real(DP),                   intent(in)    :: dt    
             !! Current stepsize
-      end subroutine helio_step_system
+      end subroutine helio_step_orbits
 
       module subroutine helio_step_tp(self, nbody_system, param, t, dt)
          implicit none
          class(helio_tp),              intent(inout) :: self   
             !! Helio test particle object
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters 

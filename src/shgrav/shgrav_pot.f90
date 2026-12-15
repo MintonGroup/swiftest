@@ -24,7 +24,7 @@ contains
       !!
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), intent(inout) :: self
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody system object
       ! Internals
       integer(I4B) :: i, npl
