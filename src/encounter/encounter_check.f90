@@ -903,9 +903,15 @@ contains
    contains
 
       pure subroutine link(n, head, next, prev)
-         integer(I4B),               intent(in)    :: n
-         integer(I4B),               intent(inout) :: head
-         integer(I4B), dimension(:), intent(inout) :: next, prev
+         !! author: David A. Minton
+         !!
+         !! Insert entry `n` at the head of a doubly linked list
+         implicit none
+         ! Arguments
+         integer(I4B),               intent(in)    :: n    !! Entry to insert
+         integer(I4B),               intent(inout) :: head !! First entry of the list, 0 if empty
+         integer(I4B), dimension(:), intent(inout) :: next !! Next entry of each entry, 0 at the end
+         integer(I4B), dimension(:), intent(inout) :: prev !! Previous entry of each entry, 0 at the head
          next(n) = head
          prev(n) = 0
          if (head > 0) prev(head) = n
@@ -913,9 +919,15 @@ contains
       end subroutine link
 
       pure subroutine unlink(n, head, next, prev)
-         integer(I4B),               intent(in)    :: n
-         integer(I4B),               intent(inout) :: head
-         integer(I4B), dimension(:), intent(inout) :: next, prev
+         !! author: David A. Minton
+         !!
+         !! Remove entry `n` from a doubly linked list
+         implicit none
+         ! Arguments
+         integer(I4B),               intent(in)    :: n    !! Entry to remove
+         integer(I4B),               intent(inout) :: head !! First entry of the list, 0 if empty
+         integer(I4B), dimension(:), intent(inout) :: next !! Next entry of each entry, 0 at the end
+         integer(I4B), dimension(:), intent(inout) :: prev !! Previous entry of each entry, 0 at the head
          if (prev(n) > 0) then
             next(prev(n)) = next(n)
          else
@@ -1105,7 +1117,7 @@ contains
       integer(I4B) :: nt
       integer(I4B) :: i, j, k, m, p, lo, hi, mid, k_lo, k_hi
       integer(I8B) :: ck, ck0, ck1
-      logical      :: lfull_rebuild, lrebuild_csr, any_p1_changed, any_p2_changed, ltrip, lenc_ij, lvdotr_ij
+      logical      :: lfull_rebuild, lrebuild_csr, lany_p1_changed, lany_p2_changed, ltrip, lenc_ij, lvdotr_ij
       real(DP)     :: r2_renc, px, py, pz, pvx, pvy, pvz, prenc
       real(DP)     :: pxmin, pxmax, pymin, pymax, pzmin, pzmax, prmin, prmax
       real(DP)     :: x0, y0, z0, x1, y1, z1, pad_j
@@ -1151,31 +1163,31 @@ contains
 
          lrebuild_csr = .true.
       else
-         any_p1_changed = .false.
+         lany_p1_changed = .false.
          do i = 1, n1
             if (check_radial_guard_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, &
                                        cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i))) then
                call compute_opik_skin_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, GMcb, &
                                           cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i), cache%q_lo1(i), cache%q_hi1(i))
-               any_p1_changed = .true.
+               lany_p1_changed = .true.
             end if
          end do
 
-         any_p2_changed = .false.
+         lany_p2_changed = .false.
          nt = 1 ! team size for this loop's work (1: serial)
          !$ nt = omp_tuning_nthreads(int(n2, I8B))
          !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r2, v2, renc2, cache, ltripped) &
-         !$omp firstprivate(n2, dt) reduction(.or.:any_p2_changed) schedule(static)
+         !$omp firstprivate(n2, dt) reduction(.or.:lany_p2_changed) schedule(static)
          do j = 1, n2
             r2_renc = renc2(j)
             ltrip = check_radial_guard_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), r2_renc, dt, &
                                            cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j))
             ltripped(j) = ltrip
-            if (ltrip) any_p2_changed = .true.
+            if (ltrip) lany_p2_changed = .true.
          end do
          !$omp end parallel do
 
-         if (any_p2_changed) then
+         if (lany_p2_changed) then
             do j = 1, n2
                if (.not. ltripped(j)) cycle
                r2_renc = renc2(j)
@@ -1184,7 +1196,7 @@ contains
             end do
          end if
 
-         lrebuild_csr = any_p1_changed .or. any_p2_changed
+         lrebuild_csr = lany_p1_changed .or. lany_p2_changed
       end if
 
       cache%last_iloop = iloop

@@ -120,12 +120,12 @@ contains
    end function time_tol
 
 
-   pure function bool_json(flag) result(s)
+   pure function bool_json(lflag) result(s)
       implicit none
-      logical, intent(in) :: flag
+      logical, intent(in) :: lflag
       character(len=:), allocatable :: s
 
-      if (flag) then
+      if (lflag) then
          s = "true"
       else
          s = "false"
@@ -194,7 +194,7 @@ contains
       type(arrow_schema), intent(in) :: schema
       type(arrow_writer) :: writer
 
-      call writer%open(filepath, schema, append=.false., call_identifier=call_id)
+      call writer%open(filepath, schema, lappend=.false., call_identifier=call_id)
       call writer%close(call_identifier=call_id)
    end subroutine init_empty_stream
 
@@ -203,11 +203,11 @@ contains
    ! Schema builders
    ! =========================================================================
 
-   subroutine build_frames_schema(schema, param, is_ringmoons, lenergy_cols)
+   subroutine build_frames_schema(schema, param, lringmoons, lenergy_cols)
       implicit none
       type(arrow_schema), intent(inout) :: schema
       class(swiftest_parameters), intent(in) :: param
-      logical, intent(in) :: is_ringmoons
+      logical, intent(in) :: lringmoons
       logical, intent(in) :: lenergy_cols
          !! Whether to include the conservation columns of format version 2 (see swiftest_storage%larrow_frames_energy)
       integer(I4B) :: s_type, v3_type, ncols, c
@@ -215,7 +215,7 @@ contains
       call arrow_float_types(param%out_type, s_type, v3_type)
       ncols = 14 ! frame_id, time, npl, ntp, pl_offset, tp_offset, cb_id, cb_Gmass, cb_mass, cb_radius, cb_rb, cb_vb, cb_j2rp2, cb_j4rp4
       if (param%lmtiny_pl) ncols = ncols + 1
-      if (is_ringmoons) ncols = ncols + 2
+      if (lringmoons) ncols = ncols + 2
       if (param%lenergy .or. param%lclose) ncols = ncols + 4 ! cb_GM0, cb_dGM, cb_R0, cb_dR
       if (param%lrotation) ncols = ncols + 5 ! cb_Ip, cb_rot, cb_rotphase, cb_L0, cb_dL
       if (lenergy_cols) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
@@ -231,7 +231,7 @@ contains
       if (param%lmtiny_pl) then
          c = c + 1; call schema%set_col(c, "nplm", ARROW_INT32)
       end if
-      if (is_ringmoons) then
+      if (lringmoons) then
          c = c + 1; call schema%set_col(c, "nseed",       ARROW_INT32)
          c = c + 1; call schema%set_col(c, "seed_offset", ARROW_INT64)
       end if
@@ -366,13 +366,13 @@ contains
    end subroutine read_conservation_row
 
 
-   subroutine read_conservation_at(dataset_dir, t, dt, from_end, nbody_system, call_identifier)
+   subroutine read_conservation_at(dataset_dir, t, dt, lfrom_end, nbody_system, call_identifier)
       !! Reads the conservation values and ledger entries recorded at time t from conservation.arrows and ledger.arrows.
       !! Values with no record at t (for instance, when the run did not track energy then) are left unchanged.
       implicit none
       character(len=*),             intent(in)    :: dataset_dir
       real(DP),                     intent(in)    :: t, dt
-      logical,                      intent(in)    :: from_end
+      logical,                      intent(in)    :: lfrom_end
          !! Search from the end of the stream (for times near the end of the run)
       class(swiftest_nbody_system), intent(inout) :: nbody_system
       character(len=*),             intent(in)    :: call_identifier
@@ -381,14 +381,14 @@ contains
       integer(I8B) :: nbatches, b, row
       integer(I4B) :: ncols
       real(DP) :: found_t
-      logical :: exists, lfound
+      logical :: lexists, lfound
 
       fpath = join_path(dataset_dir, "conservation.arrows")
-      inquire(file=fpath, exist=exists)
-      if (exists) then
+      inquire(file=fpath, exist=lexists)
+      if (lexists) then
          call reader%open(fpath, nbatches, ncols, call_identifier // " conservation")
          if (nbatches > 0_I8B) then
-            call find_time_row(reader, t, dt, b, row, found_t, from_end=from_end, lfound=lfound)
+            call find_time_row(reader, t, dt, b, row, found_t, lfrom_end=lfrom_end, lfound=lfound)
             if (lfound .and. abs(found_t - t) <= time_tol(t, dt)) then
                call read_conservation_row(reader, nbody_system, row, call_identifier // " conservation")
             end if
@@ -415,12 +415,12 @@ contains
       real(DP), dimension(:), allocatable :: t_col, e_col, gm_col
       real(DP), dimension(:,:), allocatable :: l_col
       character(len=NAMELEN), dimension(:), allocatable :: names
-      logical :: exists
+      logical :: lexists
 
       if (.not. allocated(nbody_system%ledger)) return
       fpath = join_path(dataset_dir, "ledger.arrows")
-      inquire(file=fpath, exist=exists)
-      if (.not. exists) return
+      inquire(file=fpath, exist=lexists)
+      if (.not. lexists) return
       tol = time_tol(t, dt)
 
       call reader%open(fpath, nbatches, ncols, call_identifier // " ledger")
@@ -468,10 +468,10 @@ contains
       integer(I8B) :: nbatches, nrows, b, r, keep
       integer(I4B) :: ncols
       real(DP), dimension(:), allocatable :: t_col
-      logical :: exists
+      logical :: lexists
 
-      inquire(file=fpath, exist=exists)
-      if (.not. exists) return
+      inquire(file=fpath, exist=lexists)
+      if (.not. lexists) return
       keep = 0_I8B
       call reader%open(fpath, nbatches, ncols, call_identifier)
       outer: do b = 1_I8B, nbatches
@@ -928,7 +928,7 @@ contains
       call schema%set_col(2_I4B, "l",        ARROW_INT32)
       call schema%set_col(3_I4B, "m",        ARROW_INT32)
       call schema%set_col(4_I4B, "c_lm",     ARROW_FLOAT64)
-      call writer%open(filepath, schema, append=.false., call_identifier="write_c_lm_arrow")
+      call writer%open(filepath, schema, lappend=.false., call_identifier="write_c_lm_arrow")
       call writer%begin_batch(nrows, "write_c_lm_arrow")
       call writer%set_col(1_I4B, sign_col, "write_c_lm_arrow")
       call writer%set_col(2_I4B, l_col,    "write_c_lm_arrow")
@@ -946,14 +946,14 @@ contains
       class(swiftest_cb), intent(inout) :: cb
       class(swiftest_parameters), intent(in) :: param
       type(arrow_reader) :: reader
-      logical :: exists
+      logical :: lexists
       integer(I8B) :: nbatches, nrows, b, r
       integer(I4B) :: ncols, l_max, m_max
       integer(I4B), dimension(:), allocatable :: sign_col, l_col, m_col
       real(DP), dimension(:), allocatable :: val_col
 
-      inquire(file=filepath, exist=exists)
-      if (.not. exists) then
+      inquire(file=filepath, exist=lexists)
+      if (.not. lexists) then
          if (allocated(cb%c_lm)) deallocate(cb%c_lm)
          return
       end if
@@ -1071,7 +1071,7 @@ contains
          end if
       end do
 
-      call writer%open(filepath, schema, append=.false., call_identifier="write_bodies_table")
+      call writer%open(filepath, schema, lappend=.false., call_identifier="write_bodies_table")
       call writer%begin_batch(int(n, I8B), "write_bodies_table")
       c = 0
       c = c + 1; call writer%set_col(c, id_col,       "write_bodies_table")
@@ -1113,8 +1113,8 @@ contains
       class(swiftest_parameters), intent(in) :: param
       real(DP), intent(in), optional :: t_cut_opt
       type(arrow_reader) :: reader
-      logical :: exists, has_parent, has_ocid, has_otype, has_otime, has_orh, has_ovh
-      logical :: has_dcid, has_dbid, has_dtime, has_drh, has_dvh, has_stat, has_yark, has_tides, has_tlag
+      logical :: lexists, lhas_parent, lhas_ocid, lhas_otype, lhas_otime, lhas_orh, lhas_ovh
+      logical :: lhas_dcid, lhas_dbid, lhas_dtime, lhas_drh, lhas_dvh, lhas_stat, lhas_yark, lhas_tides, lhas_tlag
       integer(I8B) :: nbatches, nrows, b, r
       integer(I4B) :: ncols
       integer(I4B), dimension(:), allocatable :: id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
@@ -1124,8 +1124,8 @@ contains
       type(swiftest_particle_info) :: pinfo
       real(DP) :: tol
 
-      inquire(file=filepath, exist=exists)
-      if (.not. exists) return
+      inquire(file=filepath, exist=lexists)
+      if (.not. lexists) return
 
       call reader%open(filepath, nbatches, ncols, "read_bodies_into_registry")
       if (nbatches <= 0_I8B) then
@@ -1133,22 +1133,22 @@ contains
          return
       end if
 
-      has_stat   = reader%has_col("status")
-      has_parent = reader%has_col("parent_id")
-      has_ocid   = reader%has_col("origin_collision_id")
-      has_otype  = reader%has_col("origin_type")
-      has_otime  = reader%has_col("origin_time")
-      has_orh    = reader%has_col("origin_rh")
-      has_ovh    = reader%has_col("origin_vh")
-      has_dcid   = reader%has_col("discard_collision_id")
-      has_dbid   = reader%has_col("discard_body_id")
-      has_dtime  = reader%has_col("discard_time")
-      has_drh    = reader%has_col("discard_rh")
-      has_dvh    = reader%has_col("discard_vh")
-      has_yark   = reader%has_col("albedo") .and. reader%has_col("emissivity") .and. &
+      lhas_stat   = reader%has_col("status")
+      lhas_parent = reader%has_col("parent_id")
+      lhas_ocid   = reader%has_col("origin_collision_id")
+      lhas_otype  = reader%has_col("origin_type")
+      lhas_otime  = reader%has_col("origin_time")
+      lhas_orh    = reader%has_col("origin_rh")
+      lhas_ovh    = reader%has_col("origin_vh")
+      lhas_dcid   = reader%has_col("discard_collision_id")
+      lhas_dbid   = reader%has_col("discard_body_id")
+      lhas_dtime  = reader%has_col("discard_time")
+      lhas_drh    = reader%has_col("discard_rh")
+      lhas_dvh    = reader%has_col("discard_vh")
+      lhas_yark   = reader%has_col("albedo") .and. reader%has_col("emissivity") .and. &
                    reader%has_col("rot_k") .and. reader%has_col("gamma")
-      has_tides  = reader%has_col("k2") .and. reader%has_col("Q")
-      has_tlag   = reader%has_col("tidal_time_lag")
+      lhas_tides  = reader%has_col("k2") .and. reader%has_col("Q")
+      lhas_tlag   = reader%has_col("tidal_time_lag")
 
       tol = 0.0_DP
       if (present(t_cut_opt)) tol = time_tol(t_cut_opt, param%dt)
@@ -1172,30 +1172,30 @@ contains
          call reader%get_col("id",            id_col,    "read_bodies_into_registry")
          call reader%get_col("name",          name_col,  "read_bodies_into_registry")
          call reader%get_col("particle_type", ptype_col, "read_bodies_into_registry")
-         if (has_stat)   call reader%get_col("status",               stat_col,     "read_bodies_into_registry")
-         if (has_parent) call reader%get_col("parent_id",            parent_col,   "read_bodies_into_registry")
-         if (has_ocid)   call reader%get_col("origin_collision_id",  orig_cid_col, "read_bodies_into_registry")
-         if (has_otype)  call reader%get_col("origin_type",          otype_col,    "read_bodies_into_registry")
-         if (has_otime)  call reader%get_col("origin_time",          otime_col,    "read_bodies_into_registry")
-         if (has_orh)    call reader%get_col("origin_rh",            orh_col,      "read_bodies_into_registry")
-         if (has_ovh)    call reader%get_col("origin_vh",            ovh_col,      "read_bodies_into_registry")
-         if (has_dcid)   call reader%get_col("discard_collision_id", disc_cid_col, "read_bodies_into_registry")
-         if (has_dbid)   call reader%get_col("discard_body_id",      disc_bid_col, "read_bodies_into_registry")
-         if (has_dtime)  call reader%get_col("discard_time",         dtime_col,    "read_bodies_into_registry")
-         if (has_drh)    call reader%get_col("discard_rh",           drh_col,      "read_bodies_into_registry")
-         if (has_dvh)    call reader%get_col("discard_vh",           dvh_col,      "read_bodies_into_registry")
-         if (has_yark) then
+         if (lhas_stat)   call reader%get_col("status",               stat_col,     "read_bodies_into_registry")
+         if (lhas_parent) call reader%get_col("parent_id",            parent_col,   "read_bodies_into_registry")
+         if (lhas_ocid)   call reader%get_col("origin_collision_id",  orig_cid_col, "read_bodies_into_registry")
+         if (lhas_otype)  call reader%get_col("origin_type",          otype_col,    "read_bodies_into_registry")
+         if (lhas_otime)  call reader%get_col("origin_time",          otime_col,    "read_bodies_into_registry")
+         if (lhas_orh)    call reader%get_col("origin_rh",            orh_col,      "read_bodies_into_registry")
+         if (lhas_ovh)    call reader%get_col("origin_vh",            ovh_col,      "read_bodies_into_registry")
+         if (lhas_dcid)   call reader%get_col("discard_collision_id", disc_cid_col, "read_bodies_into_registry")
+         if (lhas_dbid)   call reader%get_col("discard_body_id",      disc_bid_col, "read_bodies_into_registry")
+         if (lhas_dtime)  call reader%get_col("discard_time",         dtime_col,    "read_bodies_into_registry")
+         if (lhas_drh)    call reader%get_col("discard_rh",           drh_col,      "read_bodies_into_registry")
+         if (lhas_dvh)    call reader%get_col("discard_vh",           dvh_col,      "read_bodies_into_registry")
+         if (lhas_yark) then
             call reader%get_col("albedo",     alb_col,  "read_bodies_into_registry")
             call reader%get_col("emissivity", emis_col, "read_bodies_into_registry")
             call reader%get_col("rot_k",      rk_col,   "read_bodies_into_registry")
             call reader%get_col("gamma",      gam_col,  "read_bodies_into_registry")
          end if
-         if (has_tides) then
+         if (lhas_tides) then
             call reader%get_col("k2", k2_col, "read_bodies_into_registry")
             call reader%get_col("Q",  q_col,  "read_bodies_into_registry")
          end if
 
-         if (has_tlag) call reader%get_col("tidal_time_lag", tlag_col, "read_bodies_into_registry")
+         if (lhas_tlag) call reader%get_col("tidal_time_lag", tlag_col, "read_bodies_into_registry")
 
          do r = 1_I8B, nrows
             if (present(t_cut_opt)) then
@@ -1235,7 +1235,7 @@ contains
       integer(I4B), intent(out) :: max_cid
       character(len=:), allocatable :: fpath
       type(arrow_reader) :: reader
-      logical :: exists
+      logical :: lexists
       integer(I8B) :: nbatches, nrows, b, r
       integer(I4B) :: ncols
       integer(I4B), dimension(:), allocatable :: cid_col
@@ -1244,8 +1244,8 @@ contains
 
       max_cid = 0_I4B
       fpath = join_path(outdir, "collisions.arrows")
-      inquire(file=fpath, exist=exists)
-      if (.not. exists) return
+      inquire(file=fpath, exist=lexists)
+      if (.not. lexists) return
 
       tol = time_tol(t_cut, dt)
       call reader%open(fpath, nbatches, ncols, "read_max_collision_id")
@@ -1275,15 +1275,15 @@ contains
       integer(I4B),     intent(out) :: max_id
       character(len=:), allocatable :: fpath
       type(arrow_reader) :: reader
-      logical :: exists
+      logical :: lexists
       integer(I8B) :: nbatches, nrows, b
       integer(I4B) :: ncols
       integer(I4B), dimension(:), allocatable :: id_col
 
       max_id = 0_I4B
       fpath = join_path(outdir, "collision_bodies.arrows")
-      inquire(file=fpath, exist=exists)
-      if (.not. exists) return
+      inquire(file=fpath, exist=lexists)
+      if (.not. lexists) return
 
       call reader%open(fpath, nbatches, ncols, "read_max_collision_body_id")
       do b = 1_I8B, nbatches
@@ -1311,19 +1311,19 @@ contains
       class(swiftest_parameters),   intent(inout) :: param
       type(arrow_schema) :: schema
       character(len=:), allocatable :: outdir, frames_path
-      logical :: dir_exists, is_ringmoons
+      logical :: ldir_exists, lringmoons
 #ifdef COARRAY
       character(len=32) :: part_suffix
 #endif
 
       outdir = trim(adjustl(param%outfile))
       frames_path = join_path(outdir, "frames.arrows")
-      inquire(file=frames_path, exist=dir_exists)
+      inquire(file=frames_path, exist=ldir_exists)
 
-      is_ringmoons = .false.
+      lringmoons = .false.
       select type(nbody_system)
       class is (ringmoons_nbody_system)
-         is_ringmoons = .true.
+         lringmoons = .true.
       end select
 
       system_history%arrow_frame_count = 0_I8B
@@ -1340,7 +1340,7 @@ contains
 #endif
          select case (trim(adjustl(param%out_stat)))
          case ("APPEND")
-            if (.not. dir_exists) then
+            if (.not. ldir_exists) then
                write(ERROR_UNIT, *) trim(outdir) // " not found! You must specify OUT_STAT = NEW, REPLACE, or UNKNOWN"
                call base_util_exit(FAILURE, param%display_unit)
             end if
@@ -1348,7 +1348,7 @@ contains
                call read_max_collision_id(outdir, param%tstart, param%dt, nbody_system%collider%maxid_collision)
             end if
          case ("NEW")
-            if (dir_exists) then
+            if (ldir_exists) then
                write(ERROR_UNIT, *) trim(outdir) // " already exists! You must specify OUT_STAT = APPEND, REPLACE, or UNKNOWN"
                call base_util_exit(FAILURE, param%display_unit)
             end if
@@ -1365,7 +1365,7 @@ contains
                end if
             end if
 
-            call build_frames_schema(schema, param, is_ringmoons, lenergy_cols=.false.)
+            call build_frames_schema(schema, param, lringmoons, lenergy_cols=.false.)
             call init_empty_stream(frames_path, schema, "init frames.arrows")
 
             if (param%lenergy) then
@@ -1403,7 +1403,7 @@ contains
                call build_enc_tp_schema(schema, param)
                call init_empty_stream(join_path(outdir, "encounter_tp_states.arrows"), schema, "init encounter_tp_states.arrows")
             end if
-            if (is_ringmoons) then
+            if (lringmoons) then
                call build_seed_schema(schema, param)
                call init_empty_stream(join_path(outdir, "seed_states.arrows"), schema, "init seed_states.arrows")
             end if
@@ -1458,7 +1458,7 @@ contains
       class(swiftest_parameters),   intent(inout) :: param
       character(len=:), allocatable :: outdir, fpath
       type(arrow_reader) :: reader
-      logical :: exists, has_seed
+      logical :: lexists, lhas_seed
       integer(I8B) :: nbatches, nrows, b, r, keep_frames, keep_pl, keep_tp, keep_seed
       integer(I8B) :: keep_coll, keep_coll_bodies, keep_closest, keep_ef, keep_epl, keep_etp
       integer(I4B) :: ncols, max_cid
@@ -1486,10 +1486,10 @@ contains
          keep_pl     = 0_I8B
          keep_tp     = 0_I8B
          keep_seed   = 0_I8B
-         inquire(file=fpath, exist=exists)
-         if (exists) then
+         inquire(file=fpath, exist=lexists)
+         if (lexists) then
             call reader%open(fpath, nbatches, ncols, "prepare_restart frames")
-            has_seed = reader%has_col("nseed") .and. reader%has_col("seed_offset")
+            lhas_seed = reader%has_col("nseed") .and. reader%has_col("seed_offset")
             ! Output from before conservation.arrows existed keeps its conservation values in frames.arrows
             system_history%larrow_frames_energy = reader%has_col("KE_orbit")
             outer_frames: do b = 1_I8B, nbatches
@@ -1501,7 +1501,7 @@ contains
                call reader%get_col("ntp",       ntp_col,    "prepare_restart frames")
                call reader%get_col("pl_offset", pl_off_col, "prepare_restart frames")
                call reader%get_col("tp_offset", tp_off_col, "prepare_restart frames")
-               if (has_seed) then
+               if (lhas_seed) then
                   allocate(nseed_col(nrows), seed_off_col(nrows))
                   call reader%get_col("nseed",       nseed_col,    "prepare_restart frames")
                   call reader%get_col("seed_offset", seed_off_col, "prepare_restart frames")
@@ -1511,15 +1511,15 @@ contains
                      keep_frames = keep_frames + 1_I8B
                      keep_pl     = pl_off_col(r) + int(npl_col(r), I8B)
                      keep_tp     = tp_off_col(r) + int(ntp_col(r), I8B)
-                     if (has_seed) keep_seed = seed_off_col(r) + int(nseed_col(r), I8B)
+                     if (lhas_seed) keep_seed = seed_off_col(r) + int(nseed_col(r), I8B)
                   else
                      deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
-                     if (has_seed) deallocate(nseed_col, seed_off_col)
+                     if (lhas_seed) deallocate(nseed_col, seed_off_col)
                      exit outer_frames
                   end if
                end do
                deallocate(t_col, npl_col, ntp_col, pl_off_col, tp_off_col)
-               if (has_seed) deallocate(nseed_col, seed_off_col)
+               if (lhas_seed) deallocate(nseed_col, seed_off_col)
             end do outer_frames
             call reader%close()
 
@@ -1534,30 +1534,30 @@ contains
          system_history%arrow_seed_offset = keep_seed
 
          fpath = join_path(outdir, "pl_states.arrows")
-         inquire(file=fpath, exist=exists)
-         if (exists) call arrow_io_truncate_rows(fpath, keep_pl, "truncate pl_states.arrows")
+         inquire(file=fpath, exist=lexists)
+         if (lexists) call arrow_io_truncate_rows(fpath, keep_pl, "truncate pl_states.arrows")
 
          if (.not. param%lcoarray) then
             fpath = join_path(outdir, "tp_states.arrows")
-            inquire(file=fpath, exist=exists)
-            if (exists) call arrow_io_truncate_rows(fpath, keep_tp, "truncate tp_states.arrows")
+            inquire(file=fpath, exist=lexists)
+            if (lexists) call arrow_io_truncate_rows(fpath, keep_tp, "truncate tp_states.arrows")
          end if
 
          fpath = join_path(outdir, "ring_states.arrows")
-         inquire(file=fpath, exist=exists)
-         if (exists) call arrow_io_truncate_rows(fpath, keep_frames, "truncate ring_states.arrows")
+         inquire(file=fpath, exist=lexists)
+         if (lexists) call arrow_io_truncate_rows(fpath, keep_frames, "truncate ring_states.arrows")
 
          fpath = join_path(outdir, "seed_states.arrows")
-         inquire(file=fpath, exist=exists)
-         if (exists) call arrow_io_truncate_rows(fpath, keep_seed, "truncate seed_states.arrows")
+         inquire(file=fpath, exist=lexists)
+         if (lexists) call arrow_io_truncate_rows(fpath, keep_seed, "truncate seed_states.arrows")
 
          ! 2. Truncate collisions.arrows & collision_bodies.arrows to time <= tstart + tol
          fpath = join_path(outdir, "collisions.arrows")
          keep_coll        = 0_I8B
          keep_coll_bodies = 0_I8B
          max_cid          = 0_I4B
-         inquire(file=fpath, exist=exists)
-         if (exists) then
+         inquire(file=fpath, exist=lexists)
+         if (lexists) then
             call reader%open(fpath, nbatches, ncols, "prepare_restart collisions")
             outer_coll: do b = 1_I8B, nbatches
                call reader%read_batch(b, nrows, "prepare_restart collisions")
@@ -1582,8 +1582,8 @@ contains
             call reader%close()
             call arrow_io_truncate_rows(fpath, keep_coll, "truncate collisions.arrows")
             fpath = join_path(outdir, "collision_bodies.arrows")
-            inquire(file=fpath, exist=exists)
-            if (exists) call arrow_io_truncate_rows(fpath, keep_coll_bodies, "truncate collision_bodies.arrows")
+            inquire(file=fpath, exist=lexists)
+            if (lexists) call arrow_io_truncate_rows(fpath, keep_coll_bodies, "truncate collision_bodies.arrows")
          end if
          if (allocated(nbody_system%collision_history)) then
             nbody_system%collision_history%arrow_coll_body_offset = keep_coll_bodies
@@ -1594,8 +1594,8 @@ contains
 
          ! 3. Truncate closest_encounters.arrows to time <= tstart + tol
          fpath = join_path(outdir, "closest_encounters.arrows")
-         inquire(file=fpath, exist=exists)
-         if (exists) then
+         inquire(file=fpath, exist=lexists)
+         if (lexists) then
             keep_closest = 0_I8B
             call reader%open(fpath, nbatches, ncols, "prepare_restart closest")
             outer_closest: do b = 1_I8B, nbatches
@@ -1622,8 +1622,8 @@ contains
          keep_ef  = 0_I8B
          keep_epl = 0_I8B
          keep_etp = 0_I8B
-         inquire(file=fpath, exist=exists)
-         if (exists) then
+         inquire(file=fpath, exist=lexists)
+         if (lexists) then
             call reader%open(fpath, nbatches, ncols, "prepare_restart enc_frames")
             outer_ef: do b = 1_I8B, nbatches
                call reader%read_batch(b, nrows, "prepare_restart enc_frames")
@@ -1649,11 +1649,11 @@ contains
             call reader%close()
             call arrow_io_truncate_rows(fpath, keep_ef, "truncate encounter_frames.arrows")
             fpath = join_path(outdir, "encounter_pl_states.arrows")
-            inquire(file=fpath, exist=exists)
-            if (exists) call arrow_io_truncate_rows(fpath, keep_epl, "truncate encounter_pl_states.arrows")
+            inquire(file=fpath, exist=lexists)
+            if (lexists) call arrow_io_truncate_rows(fpath, keep_epl, "truncate encounter_pl_states.arrows")
             fpath = join_path(outdir, "encounter_tp_states.arrows")
-            inquire(file=fpath, exist=exists)
-            if (exists) call arrow_io_truncate_rows(fpath, keep_etp, "truncate encounter_tp_states.arrows")
+            inquire(file=fpath, exist=lexists)
+            if (lexists) call arrow_io_truncate_rows(fpath, keep_etp, "truncate encounter_tp_states.arrows")
          end if
          if (allocated(nbody_system%encounter_history)) then
             nbody_system%encounter_history%arrow_enc_frame_count = keep_ef
@@ -1667,8 +1667,8 @@ contains
          fpath = join_path(outdir, "tp_frames" // trim(part_suffix))
          keep_tp_frames = 0_I8B
          keep_tp_local  = 0_I8B
-         inquire(file=fpath, exist=exists)
-         if (exists) then
+         inquire(file=fpath, exist=lexists)
+         if (lexists) then
             call reader%open(fpath, nbatches, ncols, "prepare_restart tp_frames shard")
             outer_tpf: do b = 1_I8B, nbatches
                call reader%read_batch(b, nrows, "prepare_restart tp_frames shard")
@@ -1691,8 +1691,8 @@ contains
             call reader%close()
             call arrow_io_truncate_rows(fpath, keep_tp_frames, "truncate tp_frames shard")
             fpath = join_path(outdir, "tp_states" // trim(part_suffix))
-            inquire(file=fpath, exist=exists)
-            if (exists) call arrow_io_truncate_rows(fpath, keep_tp_local, "truncate tp_states shard")
+            inquire(file=fpath, exist=lexists)
+            if (lexists) call arrow_io_truncate_rows(fpath, keep_tp_local, "truncate tp_states shard")
          end if
          system_history%arrow_frame_count = keep_tp_frames
          system_history%arrow_tp_offset   = keep_tp_local
@@ -1723,7 +1723,7 @@ contains
       character(len=:), allocatable :: outdir, rpath
       integer(I4B) :: nf, iframe, i, j, c, nbins, npl_f, ntp_f, nseed_f
       integer(I8B) :: tot_pl, tot_tp, tot_seed, pos_pl, pos_tp, pos_seed
-      logical :: is_ringmoons, lxv, lel, r_exists
+      logical :: lringmoons, lxv, lel, lr_exists
       integer(I4B), dimension(:), allocatable :: ind
 
       ! Frame-level buffers
@@ -1743,7 +1743,7 @@ contains
       real(DP), dimension(:), allocatable :: l_time, l_E, l_GM
       real(DP), dimension(:,:), allocatable :: l_L
       character(len=NAMELEN), dimension(:), allocatable :: l_name
-      logical :: c_exists
+      logical :: lc_exists
 
       ! Massive-body buffers
       integer(I4B), dimension(:), allocatable :: p_id, p_stat
@@ -1780,7 +1780,7 @@ contains
       tot_pl = 0_I8B
       tot_tp = 0_I8B
       tot_seed = 0_I8B
-      is_ringmoons = .false.
+      lringmoons = .false.
       nbins = 0
 
       do iframe = 1, system_history%iframe
@@ -1792,7 +1792,7 @@ contains
             tot_tp = tot_tp + int(snap%tp%nbody, I8B)
             select type(snap)
             class is (ringmoons_nbody_system)
-               is_ringmoons = .true.
+               lringmoons = .true.
                if (allocated(snap%ring)) nbins = max(nbins, snap%ring%nbins)
                if (allocated(snap%seed)) tot_seed = tot_seed + int(snap%seed%nbody, I8B)
             end select
@@ -1816,7 +1816,7 @@ contains
       allocate(f_cb_id(nf), f_cb_Gmass(nf), f_cb_mass(nf), f_cb_radius(nf))
       allocate(f_cb_rb(NDIM, nf), f_cb_vb(NDIM, nf), f_cb_j2(nf), f_cb_j4(nf))
       if (param%lmtiny_pl) allocate(f_nplm(nf))
-      if (is_ringmoons) allocate(f_nseed(nf), f_seed_off(nf))
+      if (lringmoons) allocate(f_nseed(nf), f_seed_off(nf))
       if (param%lenergy .or. param%lclose) allocate(f_cb_GM0(nf), f_cb_dGM(nf), f_cb_R0(nf), f_cb_dR(nf))
       if (param%lrotation) then
          allocate(f_cb_Ip(NDIM, nf), f_cb_rot(NDIM, nf), f_cb_rotphase(nf), f_cb_L0(NDIM, nf), f_cb_dL(NDIM, nf))
@@ -1860,7 +1860,7 @@ contains
       end if
 
       ! Allocate ring & seed buffers
-      if (is_ringmoons .and. nbins > 0) then
+      if (lringmoons .and. nbins > 0) then
          allocate(r_inner(nf), r_outer(nf))
          allocate(r_r(nbins, nf), r_sig(nbins, nf), r_rp(nbins, nf), r_mp(nbins, nf))
          allocate(r_tau(nbins, nf), r_nu(nbins, nf), r_Q(nbins, nf), r_vrel(nbins, nf))
@@ -1869,7 +1869,7 @@ contains
             allocate(r_Y21(nbins, nf), r_del(nbins, nf))
          end if
       end if
-      if (is_ringmoons .and. tot_seed > 0_I8B) then
+      if (lringmoons .and. tot_seed > 0_I8B) then
          allocate(s_id(tot_seed), s_stat(tot_seed), s_a(tot_seed), s_mass(tot_seed), &
                   s_Gmass(tot_seed), s_rad(tot_seed), s_rhill(tot_seed))
       end if
@@ -2031,7 +2031,7 @@ contains
             end if
 
             ! Pack ring & seeds if ringmoons
-            if (is_ringmoons) then
+            if (lringmoons) then
                select type(snap)
                class is (ringmoons_nbody_system)
                   nseed_f = 0
@@ -2087,8 +2087,8 @@ contains
 #ifdef COARRAY
       if (this_image() == 1 .or. .not. param%lcoarray) then
 #endif
-         call build_frames_schema(schema, param, is_ringmoons, param%lenergy .and. system_history%larrow_frames_energy)
-         call writer%open(join_path(outdir, "frames.arrows"), schema, append=.true., call_identifier="dump frames.arrows")
+         call build_frames_schema(schema, param, lringmoons, param%lenergy .and. system_history%larrow_frames_energy)
+         call writer%open(join_path(outdir, "frames.arrows"), schema, lappend=.true., call_identifier="dump frames.arrows")
          call writer%begin_batch(int(nf, I8B), "dump frames.arrows")
          c = 0
          c = c + 1; call writer%set_col(c, f_id,     "dump frames.arrows")
@@ -2100,7 +2100,7 @@ contains
          if (param%lmtiny_pl) then
             c = c + 1; call writer%set_col(c, f_nplm, "dump frames.arrows")
          end if
-         if (is_ringmoons) then
+         if (lringmoons) then
             c = c + 1; call writer%set_col(c, f_nseed,    "dump frames.arrows")
             c = c + 1; call writer%set_col(c, f_seed_off, "dump frames.arrows")
          end if
@@ -2144,9 +2144,9 @@ contains
          ! Conservation values and ledger entries. They are bookkeeping, not state, so they have their own streams
          if (param%lenergy .and. .not. system_history%larrow_frames_energy) then
             rpath = join_path(outdir, "conservation.arrows")
-            inquire(file=rpath, exist=c_exists)
+            inquire(file=rpath, exist=lc_exists)
             call build_conservation_schema(schema, param)
-            call writer%open(rpath, schema, append=c_exists, call_identifier="dump conservation.arrows")
+            call writer%open(rpath, schema, lappend=lc_exists, call_identifier="dump conservation.arrows")
             call writer%begin_batch(int(nf, I8B), "dump conservation.arrows")
             c = 0
             c = c + 1; call writer%set_col(c, f_id,     "dump conservation.arrows")
@@ -2181,9 +2181,9 @@ contains
                   end do
                end do
                rpath = join_path(outdir, "ledger.arrows")
-               inquire(file=rpath, exist=c_exists)
+               inquire(file=rpath, exist=lc_exists)
                call build_ledger_schema(schema, param)
-               call writer%open(rpath, schema, append=c_exists, call_identifier="dump ledger.arrows")
+               call writer%open(rpath, schema, lappend=lc_exists, call_identifier="dump ledger.arrows")
                call writer%begin_batch(int(nf * nled, I8B), "dump ledger.arrows")
                c = 0
                c = c + 1; call writer%set_col(c, l_id,   "dump ledger.arrows")
@@ -2199,7 +2199,7 @@ contains
 
          if (tot_pl > 0_I8B) then
             call build_pl_schema(schema, param)
-            call writer%open(join_path(outdir, "pl_states.arrows"), schema, append=.true., call_identifier="dump pl_states.arrows")
+            call writer%open(join_path(outdir, "pl_states.arrows"), schema, lappend=.true., call_identifier="dump pl_states.arrows")
             call writer%begin_batch(tot_pl, "dump pl_states.arrows")
             c = 0
             c = c + 1; call writer%set_col(c, p_id,    "dump pl_states.arrows")
@@ -2238,11 +2238,11 @@ contains
             call writer%close("dump pl_states.arrows")
          end if
 
-         if (is_ringmoons .and. nbins > 0) then
+         if (lringmoons .and. nbins > 0) then
             rpath = join_path(outdir, "ring_states.arrows")
             call build_ring_schema(schema, nbins, param)
-            inquire(file=rpath, exist=r_exists)
-            call writer%open(rpath, schema, append=r_exists, call_identifier="dump ring_states.arrows")
+            inquire(file=rpath, exist=lr_exists)
+            call writer%open(rpath, schema, lappend=lr_exists, call_identifier="dump ring_states.arrows")
             call writer%begin_batch(int(nf, I8B), "dump ring_states.arrows")
             c = 0
             c = c + 1; call writer%set_col(c, f_id,    "dump ring_states.arrows")
@@ -2271,9 +2271,9 @@ contains
             call writer%close("dump ring_states.arrows")
          end if
 
-         if (is_ringmoons .and. tot_seed > 0_I8B) then
+         if (lringmoons .and. tot_seed > 0_I8B) then
             call build_seed_schema(schema, param)
-            call writer%open(join_path(outdir, "seed_states.arrows"), schema, append=.true., &
+            call writer%open(join_path(outdir, "seed_states.arrows"), schema, lappend=.true., &
                              call_identifier="dump seed_states.arrows")
             call writer%begin_batch(tot_seed, "dump seed_states.arrows")
             call writer%set_col(1_I4B, s_id,    "dump seed_states.arrows")
@@ -2294,7 +2294,7 @@ contains
       if (.not. param%lcoarray) then
          if (tot_tp > 0_I8B) then
             call build_tp_schema(schema, param)
-            call writer%open(join_path(outdir, "tp_states.arrows"), schema, append=.true., call_identifier="dump tp_states.arrows")
+            call writer%open(join_path(outdir, "tp_states.arrows"), schema, lappend=.true., call_identifier="dump tp_states.arrows")
             call writer%begin_batch(tot_tp, "dump tp_states.arrows")
             c = 0
             c = c + 1; call writer%set_col(c, t_id,   "dump tp_states.arrows")
@@ -2326,7 +2326,7 @@ contains
 #ifdef COARRAY
          write(part_suffix, '(".part_",I0.4,".arrows")') this_image()
          call build_tp_frames_schema(schema, param)
-         call writer%open(join_path(outdir, "tp_frames" // trim(part_suffix)), schema, append=.true., &
+         call writer%open(join_path(outdir, "tp_frames" // trim(part_suffix)), schema, lappend=.true., &
                           call_identifier="dump tp_frames shard")
          call writer%begin_batch(int(nf, I8B), "dump tp_frames shard")
          call writer%set_col(1_I4B, f_id,     "dump tp_frames shard")
@@ -2338,7 +2338,7 @@ contains
 
          if (tot_tp > 0_I8B) then
             call build_tp_schema(schema, param)
-            call writer%open(join_path(outdir, "tp_states" // trim(part_suffix)), schema, append=.true., &
+            call writer%open(join_path(outdir, "tp_states" // trim(part_suffix)), schema, lappend=.true., &
                              call_identifier="dump tp_states shard")
             call writer%begin_batch(tot_tp, "dump tp_states shard")
             c = 0
@@ -2647,7 +2647,7 @@ contains
       end do
 
       call build_collisions_schema(schema, param)
-      call writer%open(join_path(outdir, "collisions.arrows"), schema, append=.true., call_identifier="dump collisions.arrows")
+      call writer%open(join_path(outdir, "collisions.arrows"), schema, lappend=.true., call_identifier="dump collisions.arrows")
       call writer%begin_batch(int(nev, I8B), "dump collisions.arrows")
       c = 0
       c = c + 1; call writer%set_col(c, e_cid,    "dump collisions.arrows")
@@ -2679,7 +2679,7 @@ contains
 
       if (tot_bodies > 0_I8B) then
          call build_coll_bodies_schema(schema, param)
-         call writer%open(join_path(outdir, "collision_bodies.arrows"), schema, append=.true., &
+         call writer%open(join_path(outdir, "collision_bodies.arrows"), schema, lappend=.true., &
                           call_identifier="dump collision_bodies.arrows")
          call writer%begin_batch(tot_bodies, "dump collision_bodies.arrows")
          c = 0
@@ -2905,7 +2905,7 @@ contains
 
       if (nclosest > 0 .and. param%lenc_save_closest) then
          call build_closest_schema(schema, param)
-         call writer%open(join_path(outdir, "closest_encounters.arrows"), schema, append=.true., &
+         call writer%open(join_path(outdir, "closest_encounters.arrows"), schema, lappend=.true., &
                           call_identifier="dump closest_encounters.arrows")
          call writer%begin_batch(int(nclosest, I8B), "dump closest_encounters.arrows")
          c = 0
@@ -2936,7 +2936,7 @@ contains
 
       if (ntraj > 0 .and. param%lenc_save_trajectory) then
          call build_enc_frames_schema(schema, param)
-         call writer%open(join_path(outdir, "encounter_frames.arrows"), schema, append=.true., &
+         call writer%open(join_path(outdir, "encounter_frames.arrows"), schema, lappend=.true., &
                           call_identifier="dump encounter_frames.arrows")
          call writer%begin_batch(int(ntraj, I8B), "dump encounter_frames.arrows")
          call writer%set_col(1_I4B, ef_id,     "dump encounter_frames.arrows")
@@ -2952,7 +2952,7 @@ contains
 
          if (tot_epl > 0_I8B) then
             call build_enc_pl_schema(schema, param)
-            call writer%open(join_path(outdir, "encounter_pl_states.arrows"), schema, append=.true., &
+            call writer%open(join_path(outdir, "encounter_pl_states.arrows"), schema, lappend=.true., &
                              call_identifier="dump encounter_pl_states.arrows")
             call writer%begin_batch(tot_epl, "dump encounter_pl_states.arrows")
             c = 0
@@ -2973,7 +2973,7 @@ contains
 
          if (tot_etp > 0_I8B) then
             call build_enc_tp_schema(schema, param)
-            call writer%open(join_path(outdir, "encounter_tp_states.arrows"), schema, append=.true., &
+            call writer%open(join_path(outdir, "encounter_tp_states.arrows"), schema, lappend=.true., &
                              call_identifier="dump encounter_tp_states.arrows")
             call writer%begin_batch(tot_etp, "dump encounter_tp_states.arrows")
             call writer%set_col(1_I4B, et_id, "dump encounter_tp_states.arrows")
@@ -2997,13 +2997,13 @@ contains
    ! Random-Access Reader & Bitwise-Exact RESTART Routines
    ! =========================================================================
 
-   subroutine find_time_row(reader, target_t, dt, out_batch, out_row, out_time, from_end, lfound)
+   subroutine find_time_row(reader, target_t, dt, out_batch, out_row, out_time, lfrom_end, lfound)
       implicit none
       type(arrow_reader), intent(inout) :: reader
       real(DP),           intent(in)    :: target_t, dt
       integer(I8B),       intent(out)   :: out_batch, out_row
       real(DP),           intent(out)   :: out_time
-      logical,            intent(in)    :: from_end
+      logical,            intent(in)    :: lfrom_end
       logical,            intent(out)   :: lfound
       integer(I8B) :: b, r, nrows, last_b, last_r
       real(DP) :: tol, last_t
@@ -3017,7 +3017,7 @@ contains
 
       tol = time_tol(target_t, dt)
 
-      if (from_end) then
+      if (lfrom_end) then
          do b = reader%nbatches, 1_I8B, -1_I8B
             call reader%read_batch(b, nrows, "find_time_row")
             if (nrows <= 0_I8B) cycle
@@ -3100,7 +3100,7 @@ contains
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
       integer(I4B) :: ncols
-      logical :: has_mass, has_rhill, has_rad, has_rh, has_vh, has_pvh, has_el, has_rot, has_stat
+      logical :: lhas_mass, lhas_rhill, lhas_rad, lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_rot, lhas_stat
       integer(I4B), dimension(:), allocatable :: i_buf
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
@@ -3109,19 +3109,19 @@ contains
       if (npl <= 0) return
 
       call reader%open(filepath, nbatches, ncols, "read_pl_slice")
-      has_stat  = reader%has_col("status")
-      has_mass  = reader%has_col("mass")
-      has_rhill = reader%has_col("rhill")
-      has_rad   = reader%has_col("radius")
-      has_rh    = reader%has_col("rh")
-      has_vh    = reader%has_col("vh")
-      has_pvh   = reader%has_col("gr_pseudo_vh")
-      has_el    = reader%has_col("a") .and. reader%has_col("e") .and. reader%has_col("inc") .and. &
+      lhas_stat  = reader%has_col("status")
+      lhas_mass  = reader%has_col("mass")
+      lhas_rhill = reader%has_col("rhill")
+      lhas_rad   = reader%has_col("radius")
+      lhas_rh    = reader%has_col("rh")
+      lhas_vh    = reader%has_col("vh")
+      lhas_pvh   = reader%has_col("gr_pseudo_vh")
+      lhas_el    = reader%has_col("a") .and. reader%has_col("e") .and. reader%has_col("inc") .and. &
                   reader%has_col("capom") .and. reader%has_col("omega") .and. reader%has_col("capm")
-      has_rot   = reader%has_col("Ip") .and. reader%has_col("rot")
+      lhas_rot   = reader%has_col("Ip") .and. reader%has_col("rot")
 
-      lpseudo_found = param%lgr .and. has_pvh
-      if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. has_el) then
+      lpseudo_found = param%lgr .and. lhas_pvh
+      if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. lhas_el) then
          if (.not. allocated(pl%a))     allocate(pl%a(npl))
          if (.not. allocated(pl%e))     allocate(pl%e(npl))
          if (.not. allocated(pl%inc))   allocate(pl%inc(npl))
@@ -3155,7 +3155,7 @@ contains
          call reader%get_col("id", i_buf, "read_pl_slice")
          pl%id(d1:d2) = i_buf(lo_b:hi_b)
 
-         if (has_stat) then
+         if (lhas_stat) then
             call reader%get_col("status", i_buf, "read_pl_slice")
             pl%status(d1:d2) = i_buf(lo_b:hi_b)
          else
@@ -3165,20 +3165,20 @@ contains
          call reader%get_col("Gmass", r_buf, "read_pl_slice")
          pl%Gmass(d1:d2) = r_buf(lo_b:hi_b)
 
-         if (has_mass) then
+         if (lhas_mass) then
             call reader%get_col("mass", r_buf, "read_pl_slice")
             pl%mass(d1:d2) = r_buf(lo_b:hi_b)
          else
             pl%mass(d1:d2) = pl%Gmass(d1:d2) / param%GU
          end if
 
-         if (has_rhill) then
+         if (lhas_rhill) then
             call reader%get_col("rhill", r_buf, "read_pl_slice")
             pl%rhill(d1:d2) = r_buf(lo_b:hi_b)
          end if
 
          if (param%lclose) then
-            if (has_rad) then
+            if (lhas_rad) then
                call reader%get_col("radius", r_buf, "read_pl_slice")
                pl%radius(d1:d2) = r_buf(lo_b:hi_b)
             else
@@ -3186,19 +3186,19 @@ contains
             end if
          end if
 
-         if ((param%in_form == "XV" .or. param%in_form == "XVEL") .and. has_rh) then
+         if ((param%in_form == "XV" .or. param%in_form == "XVEL") .and. lhas_rh) then
             call reader%get_col("rh", v_buf, "read_pl_slice")
             pl%rh(:, d1:d2) = v_buf(:, lo_b:hi_b)
             if (lpseudo_found) then
                call reader%get_col("gr_pseudo_vh", v_buf, "read_pl_slice")
                pl%vh(:, d1:d2) = v_buf(:, lo_b:hi_b)
-            else if (has_vh) then
+            else if (lhas_vh) then
                call reader%get_col("vh", v_buf, "read_pl_slice")
                pl%vh(:, d1:d2) = v_buf(:, lo_b:hi_b)
             end if
          end if
 
-         if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. has_el) then
+         if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. lhas_el) then
             call reader%get_col("a",     r_buf, "read_pl_slice"); pl%a(d1:d2)     = r_buf(lo_b:hi_b)
             call reader%get_col("e",     r_buf, "read_pl_slice"); pl%e(d1:d2)     = r_buf(lo_b:hi_b)
             call reader%get_col("inc",   r_buf, "read_pl_slice"); pl%inc(d1:d2)   = r_buf(lo_b:hi_b)
@@ -3207,7 +3207,7 @@ contains
             call reader%get_col("capm",  r_buf, "read_pl_slice"); pl%capm(d1:d2)  = r_buf(lo_b:hi_b)
          end if
 
-         if (param%lrotation .and. has_rot) then
+         if (param%lrotation .and. lhas_rot) then
             call reader%get_col("Ip",  v_buf, "read_pl_slice"); pl%Ip(:, d1:d2)  = v_buf(:, lo_b:hi_b)
             call reader%get_col("rot", v_buf, "read_pl_slice"); pl%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
          end if
@@ -3234,7 +3234,7 @@ contains
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
       integer(I4B) :: ncols
-      logical :: has_rh, has_vh, has_pvh, has_el, has_stat
+      logical :: lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_stat
       integer(I4B), dimension(:), allocatable :: i_buf
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
@@ -3243,15 +3243,15 @@ contains
       if (ntp <= 0) return
 
       call reader%open(filepath, nbatches, ncols, "read_tp_slice")
-      has_stat = reader%has_col("status")
-      has_rh   = reader%has_col("rh")
-      has_vh   = reader%has_col("vh")
-      has_pvh  = reader%has_col("gr_pseudo_vh")
-      has_el   = reader%has_col("a") .and. reader%has_col("e") .and. reader%has_col("inc") .and. &
+      lhas_stat = reader%has_col("status")
+      lhas_rh   = reader%has_col("rh")
+      lhas_vh   = reader%has_col("vh")
+      lhas_pvh  = reader%has_col("gr_pseudo_vh")
+      lhas_el   = reader%has_col("a") .and. reader%has_col("e") .and. reader%has_col("inc") .and. &
                  reader%has_col("capom") .and. reader%has_col("omega") .and. reader%has_col("capm")
 
-      lpseudo_found = param%lgr .and. has_pvh
-      if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. has_el) then
+      lpseudo_found = param%lgr .and. lhas_pvh
+      if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. lhas_el) then
          if (.not. allocated(tp%a))     allocate(tp%a(tp%nbody))
          if (.not. allocated(tp%e))     allocate(tp%e(tp%nbody))
          if (.not. allocated(tp%inc))   allocate(tp%inc(tp%nbody))
@@ -3285,26 +3285,26 @@ contains
          call reader%get_col("id", i_buf, "read_tp_slice")
          tp%id(d1:d2) = i_buf(lo_b:hi_b)
 
-         if (has_stat) then
+         if (lhas_stat) then
             call reader%get_col("status", i_buf, "read_tp_slice")
             tp%status(d1:d2) = i_buf(lo_b:hi_b)
          else
             tp%status(d1:d2) = ACTIVE
          end if
 
-         if ((param%in_form == "XV" .or. param%in_form == "XVEL") .and. has_rh) then
+         if ((param%in_form == "XV" .or. param%in_form == "XVEL") .and. lhas_rh) then
             call reader%get_col("rh", v_buf, "read_tp_slice")
             tp%rh(:, d1:d2) = v_buf(:, lo_b:hi_b)
             if (lpseudo_found) then
                call reader%get_col("gr_pseudo_vh", v_buf, "read_tp_slice")
                tp%vh(:, d1:d2) = v_buf(:, lo_b:hi_b)
-            else if (has_vh) then
+            else if (lhas_vh) then
                call reader%get_col("vh", v_buf, "read_tp_slice")
                tp%vh(:, d1:d2) = v_buf(:, lo_b:hi_b)
             end if
          end if
 
-         if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. has_el) then
+         if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. lhas_el) then
             call reader%get_col("a",     r_buf, "read_tp_slice"); tp%a(d1:d2)     = r_buf(lo_b:hi_b)
             call reader%get_col("e",     r_buf, "read_tp_slice"); tp%e(d1:d2)     = r_buf(lo_b:hi_b)
             call reader%get_col("inc",   r_buf, "read_tp_slice"); tp%inc(d1:d2)   = r_buf(lo_b:hi_b)
@@ -3416,7 +3416,7 @@ contains
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
       real(DP) :: found_t, shard_t
-      logical :: lfound, lpseudo_pl, lpseudo_tp, lshard_pseudo, tp_single_exists, shard_exists
+      logical :: lfound, lpseudo_pl, lpseudo_tp, lshard_pseudo, ltp_single_exists, lshard_exists
 
       ierr = -1_I4B
       fpath = join_path(dataset_dir, "frames.arrows")
@@ -3427,7 +3427,7 @@ contains
          return
       end if
 
-      call find_time_row(reader, self%t, param%dt, f_batch, f_row, found_t, from_end=param%lrestart, lfound=lfound)
+      call find_time_row(reader, self%t, param%dt, f_batch, f_row, found_t, lfrom_end=param%lrestart, lfound=lfound)
       if (.not. lfound) then
          call reader%close()
          write(ERROR_UNIT, *) "Error reading Arrow dataset: could not locate time frame in ", trim(fpath)
@@ -3584,9 +3584,9 @@ contains
 
          ! Read test particles (single stream or Coarray shards)
          tp_path = join_path(dataset_dir, "tp_states.arrows")
-         inquire(file=tp_path, exist=tp_single_exists)
+         inquire(file=tp_path, exist=ltp_single_exists)
          lpseudo_tp = .false.
-         if (tp_single_exists) then
+         if (ltp_single_exists) then
             call tp%setup(ntp, param)
             if (ntp > 0) then
                call read_tp_slice(tp_path, tp_off, ntp, 1_I4B, tp, param, lpseudo_tp)
@@ -3599,8 +3599,8 @@ contains
             do
                write(part_suffix, '(".part_",I0.4,".arrows")') nshards + 1
                spath = join_path(dataset_dir, "tp_frames" // trim(part_suffix))
-               inquire(file=spath, exist=shard_exists)
-               if (.not. shard_exists) exit
+               inquire(file=spath, exist=lshard_exists)
+               if (.not. lshard_exists) exit
                nshards = nshards + 1
             end do
             if (nshards > 0) then
@@ -3614,7 +3614,7 @@ contains
                   call shard_reader%open(spath, nbatches, ncols, "read_frame tp_frames shard")
                   if (nbatches > 0_I8B) then
                      call find_time_row(shard_reader, self%t, param%dt, s_batch, s_row, shard_t, &
-                                        from_end=param%lrestart, lfound=lfound)
+                                        lfrom_end=param%lrestart, lfound=lfound)
                      if (lfound) then
                         allocate(i_buf(shard_reader%current_nrows), i8_buf(shard_reader%current_nrows))
                         call shard_reader%get_col("ntp",       i_buf,  "read_frame shard ntp")
@@ -3660,8 +3660,8 @@ contains
          do
             write(part_suffix, '(".part_",I0.4,".arrows")') shard_idx
             spath = join_path(dataset_dir, "bodies_tp" // trim(part_suffix))
-            inquire(file=spath, exist=shard_exists)
-            if (.not. shard_exists) exit
+            inquire(file=spath, exist=lshard_exists)
+            if (.not. lshard_exists) exit
             if (param%lrestart) then
                call read_bodies_into_registry(spath, self%body_registry, param, t_cut_opt=self%t)
             else
@@ -3725,7 +3725,7 @@ contains
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf, ev_buf
       real(DP), dimension(:), allocatable :: er_buf
-      logical :: lfound, lfound_e, legacy, exists
+      logical :: lfound, lfound_e, legacy, lexists
 
       if (.not. param%lenergy) return
 
@@ -3742,8 +3742,8 @@ contains
          epath = fpath
       else
          epath = join_path(dataset_dir, "conservation.arrows")
-         inquire(file=epath, exist=exists)
-         if (.not. exists) then
+         inquire(file=epath, exist=lexists)
+         if (.not. lexists) then
             call reader%close()
             return
          end if
@@ -3753,9 +3753,9 @@ contains
       ! 1. Read t = t0 conservation baselines (O(1) from start of stream)
       lfound_e = .false.
       if (nbatches > 0_I8B) then
-         call find_time_row(ereader, param%t0, param%dt, e_batch, e_row, found_t, from_end=.false., lfound=lfound_e)
+         call find_time_row(ereader, param%t0, param%dt, e_batch, e_row, found_t, lfrom_end=.false., lfound=lfound_e)
       end if
-      call find_time_row(reader, param%t0, param%dt, f_batch, f_row, found_t, from_end=.false., lfound=lfound)
+      call find_time_row(reader, param%t0, param%dt, f_batch, f_row, found_t, lfrom_end=.false., lfound=lfound)
       if (.not. (lfound .and. lfound_e)) then
          call ereader%close()
          call reader%close()
@@ -3864,7 +3864,7 @@ contains
          self%GMtot_orig = cb%GM0 + sum_pl_gm
 
          ! 2. Read t = self%t escape, collision, and ledger accumulators (O(1) from end)
-         call find_time_row(ereader, self%t, param%dt, e_batch, e_row, found_t, from_end=.true., lfound=lfound)
+         call find_time_row(ereader, self%t, param%dt, e_batch, e_row, found_t, lfrom_end=.true., lfound=lfound)
          if (lfound) then
             nrows = ereader%current_nrows
             allocate(r_buf(nrows), v_buf(NDIM, nrows))
@@ -3894,7 +3894,7 @@ contains
 
       type(arrow_reader) :: reader
       character(len=:), allocatable :: rpath, fpath, spath
-      logical :: exists, lfound
+      logical :: lexists, lfound
       integer(I8B) :: nbatches, nrows, f_batch, f_row, seed_off, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
       integer(I4B) :: ncols, ctype, nbins, nseed, i, idx
       real(DP) :: found_t
@@ -3905,12 +3905,12 @@ contains
 
       ! 1. Read ring_states.arrows (check dataset_dir first, fallback to param%ring_file)
       rpath = join_path(dataset_dir, "ring_states.arrows")
-      inquire(file=rpath, exist=exists)
-      if (.not. exists) then
+      inquire(file=rpath, exist=lexists)
+      if (.not. lexists) then
          rpath = join_path(trim(adjustl(param%ring_file)), "ring_states.arrows")
-         inquire(file=rpath, exist=exists)
+         inquire(file=rpath, exist=lexists)
       end if
-      if (.not. exists) then
+      if (.not. lexists) then
          write(ERROR_UNIT, *) "Error reading Arrow Ringmoons dataset: ring_states.arrows not found in ", trim(dataset_dir)
          call base_util_exit(FAILURE, param%display_unit)
       end if
@@ -3922,7 +3922,7 @@ contains
          call base_util_exit(FAILURE, param%display_unit)
       end if
 
-      call find_time_row(reader, t, param%dt, f_batch, f_row, found_t, from_end=param%lrestart, lfound=lfound)
+      call find_time_row(reader, t, param%dt, f_batch, f_row, found_t, lfrom_end=param%lrestart, lfound=lfound)
       if (.not. lfound) then
          call reader%close()
          write(ERROR_UNIT, *) "Error reading Arrow ring_states.arrows: no time rows found"
@@ -3970,11 +3970,11 @@ contains
       nseed = 0
       seed_off = 0_I8B
       fpath = join_path(dataset_dir, "frames.arrows")
-      inquire(file=fpath, exist=exists)
-      if (exists) then
+      inquire(file=fpath, exist=lexists)
+      if (lexists) then
          call reader%open(fpath, nbatches, ncols, "arrow_read_seed frames")
          if (nbatches > 0_I8B .and. reader%has_col("nseed") .and. reader%has_col("seed_offset")) then
-            call find_time_row(reader, t, param%dt, f_batch, f_row, found_t, from_end=param%lrestart, lfound=lfound)
+            call find_time_row(reader, t, param%dt, f_batch, f_row, found_t, lfrom_end=param%lrestart, lfound=lfound)
             if (lfound) then
                nrows = reader%current_nrows
                allocate(i_buf(nrows), i8_buf(nrows))
@@ -3990,8 +3990,8 @@ contains
       if (nseed <= 0) return
 
       spath = join_path(dataset_dir, "seed_states.arrows")
-      inquire(file=spath, exist=exists)
-      if (.not. exists) return
+      inquire(file=spath, exist=lexists)
+      if (.not. lexists) return
 
       call reader%open(spath, nbatches, ncols, "arrow_read_seed")
       cum    = 0_I8B

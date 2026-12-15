@@ -54,7 +54,7 @@ module arrow_io
    type :: arrow_writer
       type(c_ptr)  :: handle        = c_null_ptr
       integer(I8B) :: current_nrows = 0_I8B
-      logical      :: is_open       = .false.
+      logical      :: lopen       = .false.
    contains
       procedure :: open          => arrow_io_writer_open
       procedure :: begin_batch   => arrow_io_writer_begin_batch
@@ -74,7 +74,7 @@ module arrow_io
       integer(I8B) :: nbatches      = 0_I8B
       integer(I4B) :: ncols         = 0_I4B
       integer(I8B) :: current_nrows = 0_I8B
-      logical      :: is_open       = .false.
+      logical      :: lopen       = .false.
    contains
       procedure :: open          => arrow_io_reader_open
       procedure :: has_col       => arrow_io_reader_has_col
@@ -437,26 +437,26 @@ contains
    end subroutine arrow_io_final_schema
 
 
-   subroutine arrow_io_writer_open(self, filepath, schema, append, call_identifier, iostat)
+   subroutine arrow_io_writer_open(self, filepath, schema, lappend, call_identifier, iostat)
       implicit none
       class(arrow_writer), intent(inout) :: self
       character(len=*), intent(in) :: filepath
       type(arrow_schema), intent(in) :: schema
-      logical, intent(in), optional :: append
+      logical, intent(in), optional :: lappend
       character(len=*), intent(in), optional :: call_identifier
       integer(I4B), intent(out), optional :: iostat
       integer(I4B) :: mode, rc
 
       call self%close()
       mode = ARROW_MODE_REPLACE
-      if (present(append)) then
-         if (append) mode = ARROW_MODE_APPEND
+      if (present(lappend)) then
+         if (lappend) mode = ARROW_MODE_APPEND
       end if
 
       rc = c_arrow_writer_open(to_c_str(filepath), schema%handle, int(mode, c_int32_t), self%handle)
       call arrow_io_check(rc, call_identifier, iostat)
       if (rc == 0_I4B) then
-         self%is_open = .true.
+         self%lopen = .true.
          self%current_nrows = 0_I8B
       end if
    end subroutine arrow_io_writer_open
@@ -618,7 +618,7 @@ contains
       if (c_associated(self%handle)) then
          rc = c_arrow_writer_close(self%handle)
          self%handle = c_null_ptr
-         self%is_open = .false.
+         self%lopen = .false.
          self%current_nrows = 0_I8B
          call arrow_io_check(rc, call_identifier, iostat)
       else if (present(iostat)) then
@@ -635,7 +635,7 @@ contains
       if (c_associated(self%handle)) then
          rc = c_arrow_writer_close(self%handle)
          self%handle = c_null_ptr
-         self%is_open = .false.
+         self%lopen = .false.
       end if
    end subroutine arrow_io_final_writer
 
@@ -656,7 +656,7 @@ contains
       rc = c_arrow_reader_open(to_c_str(filepath), self%handle, c_nbatches, c_ncols)
       call arrow_io_check(rc, call_identifier, iostat)
       if (rc == 0_I4B) then
-         self%is_open = .true.
+         self%lopen = .true.
          self%nbatches = int(c_nbatches, I8B)
          self%ncols = int(c_ncols, I4B)
          self%current_nrows = 0_I8B
@@ -836,7 +836,7 @@ contains
          call c_arrow_reader_close(self%handle)
          self%handle = c_null_ptr
       end if
-      self%is_open = .false.
+      self%lopen = .false.
       self%nbatches = 0_I8B
       self%ncols = 0_I4B
       self%current_nrows = 0_I8B

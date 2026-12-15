@@ -47,7 +47,7 @@ contains
       integer(I4B), intent(in), optional :: src_img
       ! Internals
       integer(I4B) :: si, n
-      logical :: isalloc
+      logical :: lalloc
 
       if (present(src_img)) then
          si = src_img
@@ -55,16 +55,16 @@ contains
          si = 1
       end if
 
-      isalloc = allocated(var)
-      if (isalloc) then
+      lalloc = allocated(var)
+      if (lalloc) then
          n = size(var)
       else
          n = 0
       end if
-      call co_broadcast(isalloc, si)
+      call co_broadcast(lalloc, si)
       call co_broadcast(n, si)
 
-      if (.not. isalloc) then
+      if (.not. lalloc) then
          if (this_image() /= si .and. allocated(var)) deallocate(var)
          return
       end if
@@ -90,7 +90,7 @@ contains
       integer(I4B), intent(in), optional :: src_img
       ! Internals
       integer(I4B) :: si, n1, n2
-      logical :: isalloc
+      logical :: lalloc
 
       if (present(src_img)) then
          si = src_img
@@ -98,19 +98,19 @@ contains
          si = 1
       end if
 
-      isalloc = allocated(var)
-      if (isalloc) then
+      lalloc = allocated(var)
+      if (lalloc) then
          n1 = size(var, dim=1)
          n2 = size(var, dim=2)
       else
          n1 = 0
          n2 = 0
       end if
-      call co_broadcast(isalloc, si)
+      call co_broadcast(lalloc, si)
       call co_broadcast(n1, si)
       call co_broadcast(n2, si)
 
-      if (.not. isalloc) then
+      if (.not. lalloc) then
          if (this_image() /= si .and. allocated(var)) deallocate(var)
          return
       end if
@@ -136,7 +136,7 @@ contains
       integer(I4B), intent(in), optional :: src_img
       ! Internals
       integer(I4B) :: si, n
-      logical :: isalloc
+      logical :: lalloc
 
       if (present(src_img)) then
          si = src_img
@@ -144,16 +144,16 @@ contains
          si = 1
       end if
 
-      isalloc = allocated(var)
-      if (isalloc) then
+      lalloc = allocated(var)
+      if (lalloc) then
          n = size(var)
       else
          n = 0
       end if
-      call co_broadcast(isalloc, si)
+      call co_broadcast(lalloc, si)
       call co_broadcast(n, si)
 
-      if (.not. isalloc) then
+      if (.not. lalloc) then
          if (this_image() /= si .and. allocated(var)) deallocate(var)
          return
       end if
@@ -179,7 +179,7 @@ contains
       integer(I4B), intent(in), optional :: src_img
       ! Internals
       integer(I4B) :: si, n
-      logical :: isalloc
+      logical :: lalloc
 
       if (present(src_img)) then
          si = src_img
@@ -187,16 +187,16 @@ contains
          si = 1
       end if
 
-      isalloc = allocated(var)
-      if (isalloc) then
+      lalloc = allocated(var)
+      if (lalloc) then
          n = size(var)
       else
          n = 0
       end if
-      call co_broadcast(isalloc, si)
+      call co_broadcast(lalloc, si)
       call co_broadcast(n, si)
 
-      if (.not. isalloc) then
+      if (.not. lalloc) then
          if (this_image() /= si .and. allocated(var)) deallocate(var)
          return
       end if

@@ -633,10 +633,10 @@ contains
       character(len=*),           intent(in) :: header !! Header to print at top of log file
       ! Internals
       character(STRMAX) :: errmsg
-      logical           :: fileExists
+      logical           :: lfile_exists
 
-      inquire(file=trim(adjustl(file)), exist=fileExists)
-      if (.not.param%lrestart .or. .not.fileExists) then
+      inquire(file=trim(adjustl(file)), exist=lfile_exists)
+      if (.not.param%lrestart .or. .not.lfile_exists) then
          open(unit=LUN, file=file, status="REPLACE", err = 667, iomsg = errmsg)
          write(LUN, '(A)', err = 667, iomsg = errmsg) " " // trim(adjustl(header))
       end if
@@ -1954,7 +1954,7 @@ contains
       character(*),               intent(in)    :: display_style   !! Style of the output display 
       ! Internals
       character(STRMAX) :: errmsg
-      logical           :: fileExists   
+      logical           :: lfile_exists   
 
       select case(display_style)
       case ('CLASSIC')
@@ -1974,8 +1974,8 @@ contains
             write(SWIFTEST_LOG_FILE,'("swiftest.log")')
          end if
 #endif
-         inquire(file=SWIFTEST_LOG_FILE, exist=fileExists)
-         if (self%lrestart.and.fileExists) then
+         inquire(file=SWIFTEST_LOG_FILE, exist=lfile_exists)
+         if (self%lrestart.and.lfile_exists) then
             open(unit=SWIFTEST_LOG_OUT, file=SWIFTEST_LOG_FILE, status="OLD", position="APPEND", err = 667, iomsg = errmsg)
          else
             open(unit=SWIFTEST_LOG_OUT, file=SWIFTEST_LOG_FILE, status="REPLACE", err = 667, iomsg = errmsg)

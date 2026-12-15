@@ -301,7 +301,7 @@ contains
       integer(I4B), dimension(:), allocatable :: c_buf, i_buf
       real(DP), dimension(:), allocatable :: r_buf
       integer(I4B) :: si, n
-      logical :: isalloc
+      logical :: lalloc
 
       if (present(src_img)) then
          si = src_img
@@ -309,16 +309,16 @@ contains
          si = 1
       end if
 
-      isalloc = allocated(var)
-      if (isalloc) then
+      lalloc = allocated(var)
+      if (lalloc) then
          n = size(var)
       else
          n = 0
       end if
-      call co_broadcast(isalloc, si)
+      call co_broadcast(lalloc, si)
       call co_broadcast(n, si)
 
-      if (.not. isalloc) then
+      if (.not. lalloc) then
          if (this_image() /= si .and. allocated(var)) deallocate(var)
          return
       end if

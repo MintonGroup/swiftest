@@ -652,7 +652,7 @@ module bindings_module
             call sch_frames%set_col(3_I4B, "npl",       ARROW_INT32, iostat=ierr)
             call sch_frames%set_col(4_I4B, "pl_offset", ARROW_INT64, iostat=ierr)
 
-            call wr_frames%open(frames_file, sch_frames, append=.false., call_identifier="selftest wr_frames", iostat=ierr)
+            call wr_frames%open(frames_file, sch_frames, lappend=.false., call_identifier="selftest wr_frames", iostat=ierr)
             if (ierr /= 0_I4B) then; rc = 103_c_int; return; end if
             call wr_frames%begin_batch(2_I8B, iostat=ierr)
             call wr_frames%set_col(1_I4B, [0_I8B, 1_I8B], iostat=ierr)
@@ -691,7 +691,7 @@ module bindings_module
                               -6.20_DP, 0.10_DP, 0.02_DP, &
                               -6.35_DP, -0.10_DP, -0.02_DP], [3, 5])
 
-            call wr_pl%open(pl_file, sch_pl, append=.false., call_identifier="selftest wr_pl", iostat=ierr)
+            call wr_pl%open(pl_file, sch_pl, lappend=.false., call_identifier="selftest wr_pl", iostat=ierr)
             if (ierr /= 0_I4B) then; rc = 105_c_int; return; end if
             call wr_pl%begin_batch(5_I8B, iostat=ierr)
             call wr_pl%set_col(1_I4B, id_arr, iostat=ierr)
@@ -710,7 +710,7 @@ module bindings_module
             call sch_tp%set_col(2_I4B, "rh", ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
             deallocate(id_arr, rh_arr)
             allocate(id_arr(0), rh_arr(3, 0))
-            call wr_tp%open(tp_file, sch_tp, append=.false., iostat=ierr)
+            call wr_tp%open(tp_file, sch_tp, lappend=.false., iostat=ierr)
             if (ierr /= 0_I4B) then; rc = 107_c_int; return; end if
             call wr_tp%begin_batch(0_I8B, iostat=ierr)
             call wr_tp%set_col(1_I4B, id_arr, iostat=ierr)
@@ -729,7 +729,7 @@ module bindings_module
             call sch_pl%set_col(4_I4B, "rh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
             call sch_pl%set_col(5_I4B, "vh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
 
-            call wr_pl%open(pl_file, sch_pl, append=.true., call_identifier="selftest clean append", iostat=ierr)
+            call wr_pl%open(pl_file, sch_pl, lappend=.true., call_identifier="selftest clean append", iostat=ierr)
             if (ierr /= 0_I4B) then; rc = 201_c_int; return; end if
             allocate(id_arr(2), name_arr(2), gmass_arr(2), rh_arr(3, 2), vh_arr(3, 2))
             id_arr = [1_I4B, 4_I4B]
@@ -760,7 +760,7 @@ module bindings_module
             call sch_pl%set_col(4_I4B, "rh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
             call sch_pl%set_col(5_I4B, "vh",    ARROW_FIXED_LIST_F64, list_size=3_I4B, iostat=ierr)
 
-            call wr_pl%open(pl_file, sch_pl, append=.true., call_identifier="selftest heal append", iostat=ierr)
+            call wr_pl%open(pl_file, sch_pl, lappend=.true., call_identifier="selftest heal append", iostat=ierr)
             if (ierr /= 0_I4B) then; rc = 301_c_int; return; end if
 
             allocate(id_arr(2), name_arr(2), gmass_arr(2), rh_arr(3, 2), vh_arr(3, 2))
@@ -861,7 +861,7 @@ module bindings_module
             call sch_f32%init(2_I4B, iostat=ierr)
             call sch_f32%set_col(1_I4B, "Gmass", ARROW_FLOAT32, iostat=ierr)
             call sch_f32%set_col(2_I4B, "rh",    ARROW_FIXED_LIST_F32, list_size=3_I4B, iostat=ierr)
-            call wr_f32%open(f32_file, sch_f32, append=.false., iostat=ierr)
+            call wr_f32%open(f32_file, sch_f32, lappend=.false., iostat=ierr)
             if (ierr /= 0_I4B) then; rc = 404_c_int; return; end if
             call wr_f32%begin_batch(3_I8B, iostat=ierr)
             call wr_f32%set_col(1_I4B, gmass_arr, iostat=ierr)

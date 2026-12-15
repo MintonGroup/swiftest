@@ -213,19 +213,28 @@ contains
       contains
 
          subroutine solve_wide(i0, m)
-            !! A group of NWIDE lanes
+            !! author: David A. Minton
+            !!
+            !! Solve Kepler's equation for a group of NWIDE lanes
+            implicit none
             integer(I4B), parameter :: NL = NWIDE
             include "swiftest_drift_kepler_group.inc"
          end subroutine solve_wide
 
          subroutine solve_mid(i0, m)
-            !! A group of NMID lanes
+            !! author: David A. Minton
+            !!
+            !! Solve Kepler's equation for a group of NMID lanes
+            implicit none
             integer(I4B), parameter :: NL = NMID
             include "swiftest_drift_kepler_group.inc"
          end subroutine solve_mid
 
          subroutine solve_narrow(i0, m)
-            !! A group of NNARROW lanes
+            !! author: David A. Minton
+            !!
+            !! Solve Kepler's equation for a group of NNARROW lanes
+            implicit none
             integer(I4B), parameter :: NL = NNARROW
             include "swiftest_drift_kepler_group.inc"
          end subroutine solve_narrow
