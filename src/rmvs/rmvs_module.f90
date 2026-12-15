@@ -211,7 +211,7 @@ module rmvs
             !! Returns true if there is at least one close encounter      
       end function rmvs_encounter_check_tp
 
-      module subroutine rmvs_kick_getacch_tp(self, nbody_system, param, t, lbeg)
+      module subroutine rmvs_kick_getacch_tp(self, nbody_system, param, t)
          implicit none
          class(rmvs_tp),               intent(inout) :: self   
             !! RMVS test particle data structure
@@ -221,8 +221,6 @@ module rmvs
             !! Current run configuration parameters
          real(DP),                     intent(in)    :: t      
             !! Current time
-         logical,                      intent(in)    :: lbeg   
-            !! Logical flag that determines whether or not this is the beginning or end of the step
       end subroutine rmvs_kick_getacch_tp
 
       module subroutine rmvs_util_setup_pl(self, n, param)

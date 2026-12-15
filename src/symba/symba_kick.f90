@@ -36,7 +36,7 @@ contains
    end subroutine symba_kick_getacch_int_pl
 
 
-   module subroutine symba_kick_getacch_pl(self, nbody_system, param, t, lbeg)
+   module subroutine symba_kick_getacch_pl(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
       !! Compute heliocentric accelerations of massive bodies
@@ -53,8 +53,6 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: t      
          !! Current simulation time
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag that determines whether or not this is the beginning or end of the step
       ! Internals
       integer(I4B) :: i, j
       integer(I8B) :: k
@@ -62,21 +60,14 @@ contains
       class(symba_nbody_system), pointer :: sys
 
       if (self%nbody == 0) then
-         if (param%lnon_spherical_cb) then
-            nbody_system%cb%aobl = 0.0_DP
-            if (lbeg) then
-               nbody_system%cb%aoblbeg = 0.0_DP
-            else
-               nbody_system%cb%aoblend = 0.0_DP
-            end if
-         end if
+         if (param%lnon_spherical_cb) nbody_system%cb%aobl = 0.0_DP
          return
       end if
       call symba_parts(nbody_system, sys=sys)
       associate(nbody_system => sys)
          associate(pl => self, npl => self%nbody, plpl_encounter => nbody_system%plpl_encounter)
             ! Apply kicks to all bodies (including those in the encounter list)
-            call helio_kick_getacch_pl(pl, nbody_system, param, t, lbeg)
+            call helio_kick_getacch_pl(pl, nbody_system, param, t)
             if (plpl_encounter%nenc > 0_I8B) then
                ! Directly remove kicks for pairs in the encounter list without allocating O(npl) workspace.
                do k = 1_I8B, plpl_encounter%nenc
@@ -111,7 +102,7 @@ contains
    end subroutine symba_kick_getacch_pl
 
 
-   module subroutine symba_kick_getacch_tp(self, nbody_system, param, t, lbeg)
+   module subroutine symba_kick_getacch_tp(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
       !! Compute heliocentric accelerations of test particles
@@ -128,13 +119,12 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: t      
          !! Current time
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag that determines whether or not this is the beginning or end of the step
       ! Internals
       integer(I4B)              :: i, j
       integer(I8B)              :: k
       real(DP)                  :: rjj, fac
       real(DP), dimension(NDIM) :: dx
+      real(DP), dimension(:,:), pointer :: rpl
       class(symba_nbody_system), pointer :: sys
 
       if (self%nbody == 0) return
@@ -142,19 +132,16 @@ contains
       associate(nbody_system => sys)
          associate(tp => self, cb => nbody_system%cb, pl => nbody_system%pl, &
             pltp_encounter => nbody_system%pltp_encounter, npltpenc => nbody_system%pltp_encounter%nenc)
-            call helio_kick_getacch_tp(tp, nbody_system, param, t, lbeg)
+            call helio_kick_getacch_tp(tp, nbody_system, param, t)
             ! Remove accelerations from encountering pairs
+            rpl => pl%r_at(t)
             do k = 1, npltpenc
                if (pltp_encounter%status(k) /= ACTIVE) cycle
                i = pltp_encounter%index1(k)
                j = pltp_encounter%index2(k)
                if (i <= 0 .or. j <= 0) cycle
                if (tp%lmask(j)) then
-                  if (lbeg) then
-                     dx(:) = tp%rh(:,j) - pl%rbeg(:,i)
-                  else
-                     dx(:) = tp%rh(:,j) - pl%rend(:,i)
-                  end if
+                  dx(:) = tp%rh(:,j) - rpl(:,i)
                   rjj = dot_product(dx(:), dx(:))
                   fac = pl%Gmass(i) / (rjj * sqrt(rjj))
                   tp%ah(:,j) = tp%ah(:,j) + fac * dx(:)

@@ -651,7 +651,7 @@ contains
       if (param%lclose) ncols = ncols + 1
       if (lxv) then
          ncols = ncols + 2
-         if (param%lgr) ncols = ncols + 1
+         if (param%lgr_pseudovel) ncols = ncols + 1
       end if
       if (lel) ncols = ncols + 11
       if (param%lrotation) ncols = ncols + 2
@@ -669,7 +669,7 @@ contains
       if (lxv) then
          c = c + 1; call schema%set_col(c, "rh", v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "vh", v3_type, NDIM)
-         if (param%lgr) then
+         if (param%lgr_pseudovel) then
             c = c + 1; call schema%set_col(c, "gr_pseudo_vh", v3_type, NDIM)
          end if
       end if
@@ -713,7 +713,7 @@ contains
       ncols = 2 ! id, status
       if (lxv) then
          ncols = ncols + 2
-         if (param%lgr) ncols = ncols + 1
+         if (param%lgr_pseudovel) ncols = ncols + 1
       end if
       if (lel) ncols = ncols + 11
 
@@ -724,7 +724,7 @@ contains
       if (lxv) then
          c = c + 1; call schema%set_col(c, "rh", v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "vh", v3_type, NDIM)
-         if (param%lgr) then
+         if (param%lgr_pseudovel) then
             c = c + 1; call schema%set_col(c, "gr_pseudo_vh", v3_type, NDIM)
          end if
       end if
@@ -2058,7 +2058,7 @@ contains
          if (param%lclose) allocate(p_rad(tot_pl))
          if (lxv) then
             allocate(p_rh(NDIM, tot_pl), p_vh(NDIM, tot_pl))
-            if (param%lgr) allocate(p_pvh(NDIM, tot_pl))
+            if (param%lgr_pseudovel) allocate(p_pvh(NDIM, tot_pl))
          end if
          if (lel) then
             allocate(p_a(tot_pl), p_e(tot_pl), p_inc(tot_pl), p_capom(tot_pl), p_omega(tot_pl))
@@ -2072,7 +2072,7 @@ contains
          allocate(t_id(tot_tp), t_stat(tot_tp))
          if (lxv) then
             allocate(t_rh(NDIM, tot_tp), t_vh(NDIM, tot_tp))
-            if (param%lgr) allocate(t_pvh(NDIM, tot_tp))
+            if (param%lgr_pseudovel) allocate(t_pvh(NDIM, tot_tp))
          end if
          if (lel) then
             allocate(t_a(tot_tp), t_e(tot_tp), t_inc(tot_tp), t_capom(tot_tp), t_omega(tot_tp))
@@ -2169,7 +2169,7 @@ contains
                   p_rhill(pos_pl) = snap%pl%rhill(j)
                   if (param%lclose) p_rad(pos_pl) = snap%pl%radius(j)
 
-                  if (param%lgr) then
+                  if (param%lgr_pseudovel) then
                      call swiftest_gr_pseudovel2vel(param, snap%pl%mu(j), snap%pl%rh(:, j), snap%pl%vh(:, j), vh_true(:))
                   else
                      vh_true(:) = snap%pl%vh(:, j)
@@ -2178,7 +2178,7 @@ contains
                   if (lxv) then
                      p_rh(:, pos_pl) = snap%pl%rh(:, j)
                      p_vh(:, pos_pl) = vh_true(:)
-                     if (param%lgr) p_pvh(:, pos_pl) = snap%pl%vh(:, j)
+                     if (param%lgr_pseudovel) p_pvh(:, pos_pl) = snap%pl%vh(:, j)
                   end if
 
                   if (lel) then
@@ -2217,7 +2217,7 @@ contains
                   t_id(pos_tp)   = snap%tp%id(j)
                   t_stat(pos_tp) = snap%tp%status(j)
 
-                  if (param%lgr) then
+                  if (param%lgr_pseudovel) then
                      call swiftest_gr_pseudovel2vel(param, snap%tp%mu(j), snap%tp%rh(:, j), snap%tp%vh(:, j), vh_true(:))
                   else
                      vh_true(:) = snap%tp%vh(:, j)
@@ -2226,7 +2226,7 @@ contains
                   if (lxv) then
                      t_rh(:, pos_tp) = snap%tp%rh(:, j)
                      t_vh(:, pos_tp) = vh_true(:)
-                     if (param%lgr) t_pvh(:, pos_tp) = snap%tp%vh(:, j)
+                     if (param%lgr_pseudovel) t_pvh(:, pos_tp) = snap%tp%vh(:, j)
                   end if
 
                   if (lel) then
@@ -2434,7 +2434,7 @@ contains
             if (lxv) then
                c = c + 1; call writer%set_col(c, p_rh, "dump pl_states.arrows")
                c = c + 1; call writer%set_col(c, p_vh, "dump pl_states.arrows")
-               if (param%lgr) then
+               if (param%lgr_pseudovel) then
                   c = c + 1; call writer%set_col(c, p_pvh, "dump pl_states.arrows")
                end if
             end if
@@ -2523,7 +2523,7 @@ contains
             if (lxv) then
                c = c + 1; call writer%set_col(c, t_rh, "dump tp_states.arrows")
                c = c + 1; call writer%set_col(c, t_vh, "dump tp_states.arrows")
-               if (param%lgr) then
+               if (param%lgr_pseudovel) then
                   c = c + 1; call writer%set_col(c, t_pvh, "dump tp_states.arrows")
                end if
             end if
@@ -2568,7 +2568,7 @@ contains
             if (lxv) then
                c = c + 1; call writer%set_col(c, t_rh, "dump tp_states shard")
                c = c + 1; call writer%set_col(c, t_vh, "dump tp_states shard")
-               if (param%lgr) then
+               if (param%lgr_pseudovel) then
                   c = c + 1; call writer%set_col(c, t_pvh, "dump tp_states shard")
                end if
             end if
@@ -3387,7 +3387,7 @@ contains
                   reader%has_col("capom") .and. reader%has_col("omega") .and. reader%has_col("capm")
       lhas_rot   = reader%has_col("Ip") .and. reader%has_col("rot")
 
-      lpseudo_found = param%lgr .and. lhas_pvh
+      lpseudo_found = param%lgr_pseudovel .and. lhas_pvh
       if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. lhas_el) then
          if (.not. allocated(pl%a))     allocate(pl%a(npl))
          if (.not. allocated(pl%e))     allocate(pl%e(npl))
@@ -3527,7 +3527,7 @@ contains
       lhas_el   = reader%has_col("a") .and. reader%has_col("e") .and. reader%has_col("inc") .and. &
                  reader%has_col("capom") .and. reader%has_col("omega") .and. reader%has_col("capm")
 
-      lpseudo_found = param%lgr .and. lhas_pvh
+      lpseudo_found = param%lgr_pseudovel .and. lhas_pvh
       if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. lhas_el) then
          if (.not. allocated(tp%a))     allocate(tp%a(tp%nbody))
          if (.not. allocated(tp%e))     allocate(tp%e(tp%nbody))
@@ -3976,7 +3976,7 @@ contains
             call tp%el2xv(cb)
          end if
 
-         if (param%lgr) then
+         if (param%lgr_pseudovel) then
             if (pl%nbody > 0 .and. .not. lpseudo_pl) then
                call pl%set_mu(cb)
                call pl%v2pv(param)

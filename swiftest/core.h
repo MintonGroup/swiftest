@@ -9,5 +9,7 @@ void bindings_ext_pert_tidal(int n, double GM, const double *rpert, const double
 void bindings_collision_regime(const double *mass, const double *radius, const double *Ip, const double *rb,
     const double *vb, const double *Lrot, double Mcb, double min_mfrag, double max_rot, int *regime, double *mass_dist,
     double *Qloss, int *lbelow_min, double *hr_orbit);
+void bindings_accel_total(const char *integrator, const char *param_file_name, int nmax, int *id, double *acc,
+    double *acb, int *n);
 int bindings_arrow_io_selftest(const char *dirpath, int mode);
 void swiftest_arrow_last_error(char *out_buf, int buf_len);
