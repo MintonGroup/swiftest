@@ -423,6 +423,38 @@ def test_rmvs_encounters_feel_perturbers(tmp_path):
     assert np.max(np.linalg.norm(tp - ref, axis=1) / np.linalg.norm(ref, axis=1)) < 1e-6
 
 
+def test_symba_encounter_step_kicks_at_its_end(tmp_path):
+    """
+    A test particle passing 0.3 Hill radii from a massive moon puts SyMBA's steps around the encounter through its
+    encounter step. The test particle cannot pull the moon, so the moon must follow the same path as under Helio, whose
+    step SyMBA takes when there is no encounter. The kicks that close the encounter step once saw the perturbers where
+    they were at the start of the step, which moved the moon 7e-9 of its distance away from Helio's path.
+    """
+    a_moon = 23463e3 / AU
+    r_hill = a_moon * (1e-4 / 3) ** (1 / 3)
+    rh = {}
+    for integrator in ("symba", "helio"):
+        sim = swiftest.Simulation(simdir=tmp_path / integrator, integrator=integrator, MU="Msun", DU="AU", TU="d",
+                                  tstop=6.0, dt=0.002, tstep_out=0.02, verbose=False)  # fmt: skip
+        sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+        sim.add_body(name="Big", mass=1e-4 * MARS_M, radius=5e4 / AU, a=a_moon, e=0.0, inc=0.0, capom=0, omega=0,
+                     capm=15)  # fmt: skip
+        sim.add_body(name="Tp", a=a_moon - 2.15 * r_hill, e=0.0, inc=0.0, capom=0, omega=0, capm=0)
+        host_rh, host_vh = _mars_heliocentric()
+        child = sim.add_external_perturbers(host_rh=host_rh, host_vh=host_vh, verbose=False)
+        child.add_body(name="Sun", mass=1.0, radius=6.957e8 / AU, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+        child.add_body(name="Jupiter", mass=JUPITER_M, radius=7e7 / AU, a=5.2, e=0.048, inc=1.3, capom=100, omega=273,
+                       capm=20)  # fmt: skip
+        sim.run()
+        ds = sim.to_xarray("data")
+        rh[integrator] = ds.rh.sel(name="Big").values
+        if integrator == "symba":
+            sep = np.linalg.norm(ds.rh.sel(name="Tp").values - rh[integrator], axis=1)
+            assert np.min(sep) < 0.5 * r_hill
+    err = np.linalg.norm(rh["symba"] - rh["helio"], axis=1) / np.linalg.norm(rh["helio"], axis=1)
+    assert np.max(err) < 1e-11
+
+
 def test_restart_is_bit_identical(tmp_path):
     """A nested run stopped and restarted matches an uninterrupted run bit for bit, perturbers included."""
     full = _make_simulation(tmp_path / "full", integrator="symba", tstop=4.0, step_multiplier=30, child_integrator="helio")

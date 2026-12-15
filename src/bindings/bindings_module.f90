@@ -634,6 +634,89 @@ module bindings_module
          return
       end subroutine bindings_collision_regime
 
+      subroutine bindings_accel_total(c_integrator, c_param_file_name, nmax, id, acc, acb, n) &
+         bind(c, name="bindings_accel_total")
+         !! author: David A. Minton
+         !!
+         !! Sets up the run in a parameter file as the driver does, and returns the total acceleration of every body at the
+         !! initial time from swiftest_kick_accel_total_system: the massive bodies' then the test particles', relative to
+         !! the central body, with their ids, and the central body's acceleration relative to the barycenter. Velocities
+         !! are taken as true velocities. Array arguments are in Fortran (column-major) order: acc is (3,nmax).
+         implicit none
+         character(kind=c_char), dimension(*), intent(in)  :: c_integrator      !! Integrator name
+         character(kind=c_char), dimension(*), intent(in)  :: c_param_file_name !! Parameter file
+         integer(c_int), value,                intent(in)  :: nmax              !! Size of id and acc
+         integer(c_int),  dimension(nmax),     intent(out) :: id                !! Id of each body
+         real(c_double),  dimension(3, nmax),  intent(out) :: acc               !! Acceleration of each body
+         real(c_double),  dimension(3),        intent(out) :: acb               !! Acceleration of the central body
+         integer(c_int),                       intent(out) :: n                 !! Number of bodies returned (-1: nmax too small)
+         ! Internals
+         character(len=:), allocatable :: integrator, param_file_name, display_style
+         class(swiftest_nbody_system), allocatable, target :: nbody_system
+         class(swiftest_storage), allocatable :: system_history
+         type(swiftest_parameters) :: param
+         type(swiftest_ext_pert_child) :: child
+         real(DP), dimension(NDIM) :: acb_f, vtmp
+         integer(I4B) :: npl, ntp, i
+
+         call bindings_c2f_string(c_integrator, integrator)
+         call bindings_c2f_string(c_param_file_name, param_file_name)
+         display_style = "QUIET"
+         call swiftest_io_get_args(integrator, param_file_name, display_style, from_cli=.false.)
+         param%integrator = trim(adjustl(integrator))
+         param%display_style = trim(adjustl(display_style))
+         call param%read_in(param_file_name)
+         param%iloop = 0
+         call swiftest_util_setup_construct_system(nbody_system, param)
+         if (param%lyorp) call swiftest_spin_read_yorp(param)
+         call nbody_system%initialize(system_history, param)
+         nbody_system%t = param%t0
+         if (param%lext_pert) call swiftest_ext_pert_setup(child, nbody_system, param)
+
+         associate(sys => nbody_system, cb => nbody_system%cb, pl => nbody_system%pl, tp => nbody_system%tp)
+            npl = pl%nbody
+            ntp = tp%nbody
+            if (npl > 0) pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
+            if (ntp > 0) tp%lmask(1:ntp) = tp%status(1:ntp) /= INACTIVE
+            ! The splitting integrators carry pseudovelocities with general relativity; this needs the true velocities
+            if (param%lgr) then
+               do i = 1, npl
+                  vtmp(:) = pl%vh(:, i)
+                  call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:, i), vtmp(:), pl%vh(:, i))
+               end do
+               do i = 1, ntp
+                  vtmp(:) = tp%vh(:, i)
+                  call swiftest_gr_pseudovel2vel(param, tp%mu(i), tp%rh(:, i), vtmp(:), tp%vh(:, i))
+               end do
+            end if
+            ! The rotation phase read in is that at the initial time
+            cb%rotphase_t = sys%t
+            cb%rotphase_end_t = sys%t
+            call sys%accel_total(param, sys%t, acb_f)
+            if (npl + ntp > nmax) then
+               n = -1
+            else
+               n = npl + ntp
+               if (npl > 0) then
+                  id(1:npl) = int(pl%id(1:npl), kind=c_int)
+                  acc(:, 1:npl) = real(pl%ah(:, 1:npl), kind=c_double)
+               end if
+               if (ntp > 0) then
+                  id(npl + 1:npl + ntp) = int(tp%id(1:ntp), kind=c_int)
+                  acc(:, npl + 1:npl + ntp) = real(tp%ah(:, 1:ntp), kind=c_double)
+               end if
+               acb(:) = real(acb_f(:), kind=c_double)
+            end if
+         end associate
+         if (param%lext_pert) call swiftest_ext_pert_finish(child)
+         ! Close the log, as the driver does at the end of a run. The next call opens it again with STATUS="REPLACE",
+         ! which is an error for a unit still connected to it (LLVM Flang takes it to be the same file even in another
+         ! directory).
+         if (param%log_output) close(param%display_unit)
+
+         return
+      end subroutine bindings_accel_total
+
       function bindings_arrow_io_selftest(c_dirpath, mode) result(rc) bind(c, name="bindings_arrow_io_selftest")
          !! author: David A. Minton
          !!

@@ -13,7 +13,7 @@ First, create a file called ``swiftest_user.f90`` using the following template:
    submodule(swiftest) s_swiftest_user
       use swiftest
    contains
-      module subroutine swiftest_user_kick_getacch_body(self, nbody_system, param, t, lbeg)
+      module subroutine swiftest_user_kick_getacch_body(self, nbody_system, param, t)
          !! author: Your Name
          !!
          !! Description of the function
@@ -24,14 +24,12 @@ First, create a file called ``swiftest_user.f90`` using the following template:
          ! Arguments
          class(swiftest_body),         intent(inout) :: self   
             !! Swiftest particle data structure
-         class(swiftest_nbody_system), intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
             !! Swiftest nbody_system_object
          class(swiftest_parameters),   intent(inout) :: param  
             !! Current run configuration parameters user parameters
          real(DP),                     intent(in)    :: t      
             !! Current time
-         logical,                      intent(in)    :: lbeg   
-            !! Logical flag that determines whether or not this is the beginning or end of the step
 
          ! Internals: Add your own variables here
          integer(I4B) :: i
@@ -56,9 +54,9 @@ The subroutine ``swiftest_user_kick_getacch_body`` is called during each kick st
 
 - ``param``: Current run configuration parameters user parameters. This contains all of the simulation parameters as set by the user in the input file. For a complete list of all variables and methods athat are part of the ``swiftest_parameters`` class, see the API reference for `swiftest_parameters <../_static/fortran_docs/type/swiftest_parameters.html>`_.
 
-- ``t``: Current time in the simulation.
+- ``t``: The time of the accelerations. The bodies in ``self`` are already at ``t``. The rest of the system may not be: during the test particles' kicks the massive bodies have already moved through the whole step. Their heliocentric positions at ``t`` are ``nbody_system%pl%r_at(t)``, and the central body's rotation phase (in degrees) at ``t`` is ``nbody_system%cb%rotphase_at(t)``.
 
-- ``lbeg``: Logical flag that determines whether or not this is the beginning or end of the step. This can be used if your custom force depends on whether it is being evaluated at the beginning or end of the kick step.
+.. note:: Earlier versions passed a fifth argument, the logical ``lbeg``, which told whether the kick was at the start or the end of the step. Remove it from an older ``swiftest_user.f90``; ``t`` now says when the force acts.
 
 .. note:: Fortran stores arrays in column-major order with 1-indexing, in constrast to C and Numpy which use row-major order with 0-indexing. Therefore, the x, y, and z components of the acceleration of body ``i`` are stored in ``self%ah(1,i)``, ``self%ah(2,i)``, and ``self%ah(3,i)``, respectively. All arrays representing cartesian vectors in Swiftest follow this convention.
 

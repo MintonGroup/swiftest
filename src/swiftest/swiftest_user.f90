@@ -9,7 +9,7 @@
 
 submodule(swiftest) s_swiftest_user
 contains
-   module subroutine swiftest_user_kick_getacch_body(self, nbody_system, param, t, lbeg)
+   module subroutine swiftest_user_kick_getacch_body(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
       !! Add user-supplied heliocentric accelerations to planets.
@@ -28,8 +28,6 @@ contains
          !! Current run configuration parameters user parameters
       real(DP),                     intent(in)    :: t      
          !! Current time
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag that determines whether or not this is the beginning or end of the step
 
       ! THIS SUBROUTINE IS INTENTIALLY LEFT BLANK.
 

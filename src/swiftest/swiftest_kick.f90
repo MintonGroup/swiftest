@@ -955,4 +955,155 @@ contains
       return
    end function pair_nthreads
 
+   module subroutine swiftest_kick_accel_total_system(self, param, t, acb)
+      !! author: David A. Minton
+      !!
+      !! The total acceleration of every body at time t, from the bodies' current positions and velocities, for an
+      !! integrator that is not built on a Kepler drift (one that integrates the equations of motion directly). The kicks of
+      !! the splitting integrators compute only what their drift leaves out; this computes everything, from the same force
+      !! routines. The accelerations of the massive bodies and test particles relative to the central body go to pl%ah and
+      !! tp%ah:
+      !!
+      !! \[ \ddot{\mathbf r}_i = -\frac{G M_0 \mathbf r_i}{r_i^3}
+      !!       + \sum_{j \ne i} \frac{G m_j (\mathbf r_j - \mathbf r_i)}{|\mathbf r_j - \mathbf r_i|^3}
+      !!       - \sum_j \frac{G m_j \mathbf r_j}{r_j^3} + \ldots, \]
+      !!
+      !! with the central body's Kepler term, the pairwise gravity of the massive bodies, and the indirect term (the
+      !! acceleration of the central body that they cause, with the opposite sign), then the central body's non-spherical
+      !! field and the reflex of its figure, general relativity (Quinn et al. 1991, for true velocities), the Yarkovsky
+      !! force, the external perturbers' tidal acceleration and user-defined forces, as the run enables them. The central
+      !! body's field is turned to its rotation phase at t (swiftest_drift_cb_rotphase_at). acb, if asked for, is the
+      !! acceleration of the central body relative to the barycenter, \( -\sum_i G m_i \ddot{\mathbf r}_i / G M \), so a
+      !! body's barycentric acceleration is its ah + acb. 
+      !!
+      !! Everything is taken from the bodies' current state, never from the positions kept at the ends of a step for the
+      !! splitting integrators, so this can be called at any time. The bodies' velocities must be true velocities, not the
+      !! pseudovelocities that the splitting integrators carry with general relativity. Tides and the evolution of the
+      !! bodies' spins are not forces on the orbits here: the shared step (swiftest_step_system) applies them.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the bodies' current positions and velocities
+      real(DP), dimension(NDIM),    intent(out),  optional :: acb
+         !! Acceleration of the central body relative to the system's barycenter
+      ! Internals
+      integer(I4B)              :: i
+      real(DP)                  :: r2, GMtot
+      real(DP), dimension(NDIM) :: aind, aoblcb
+
+      associate(cb => self%cb, pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
+         ! The indirect term: the central body is pulled by every massive body
+         aind(:) = 0.0_DP
+         do i = 1, npl
+            if (.not. pl%lmask(i)) cycle
+            r2 = dot_product(pl%rh(:, i), pl%rh(:, i))
+            aind(:) = aind(:) - pl%Gmass(i) / (r2 * sqrt(r2)) * pl%rh(:, i)
+         end do
+
+         cb%aobl(:) = 0.0_DP
+         if (npl > 0) then
+            ! The Kepler term with the central body's mass alone: the indirect term above includes the body itself, which
+            ! makes up the rest of G(M0 + m_i)
+            do i = 1, npl
+               if (pl%lmask(i)) then
+                  r2 = dot_product(pl%rh(:, i), pl%rh(:, i))
+                  pl%ah(:, i) = -cb%Gmass / (r2 * sqrt(r2)) * pl%rh(:, i) + aind(:)
+               else
+                  pl%ah(:, i) = 0.0_DP
+               end if
+            end do
+            call pl%accel_int(param)
+            ! The bodies' field accelerations, less the central body's reflex (cb%aobl)
+            if (param%lnon_spherical_cb) call pl%accel_non_spherical_cb(self, t)
+            if (param%lgr) then
+               call swiftest_gr_kick_getaccb_ns_body(pl, self, param)
+               do i = 1, npl
+                  if (pl%lmask(i)) pl%ah(:, i) = pl%ah(:, i) + pl%agr(:, i)
+               end do
+            end if
+            ! Non-gravitational forces are recorded on their own, so that the energy ledger can book the work they do (see
+            ! swiftest_util_book_ledger_kick_system)
+            if (param%lyarkovsky) then
+               if (param%lenergy) call self%begin_ledger_accel(pl)
+               call swiftest_yarkovsky_getacch_pl_all(npl, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), &
+                  pl%vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), &
+                  param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
+                  param%iyarkovsky_model, param%yark_rho_cp_sys)
+               if (param%lenergy) then
+                  if (self%ledger_id_yarkovsky == 0) self%ledger_id_yarkovsky = self%get_ledger_id("yarkovsky")
+                  call self%end_ledger_accel(pl, self%ledger_id_yarkovsky)
+               end if
+            end if
+            if (param%lradiation) call pl%accel_radiation(self, param)
+            if (param%lextra_force) then
+               if (param%lenergy) call self%begin_ledger_accel(pl)
+               call pl%accel_user(self, param, t)
+               if (param%lenergy) then
+                  if (self%ledger_id_user_force == 0) self%ledger_id_user_force = self%get_ledger_id("user_force")
+                  call self%end_ledger_accel(pl, self%ledger_id_user_force)
+               end if
+            end if
+            if (param%lext_pert) call swiftest_ext_pert_accel_pl(self, param, t, lbary=.false.)
+         end if
+         ! The reflex of the central body's figure, from the massive bodies just above
+         aoblcb(:) = cb%aobl(:)
+
+         if (ntp > 0) then
+            do i = 1, ntp
+               if (tp%lmask(i)) then
+                  r2 = dot_product(tp%rh(:, i), tp%rh(:, i))
+                  tp%ah(:, i) = -cb%Gmass / (r2 * sqrt(r2)) * tp%rh(:, i) + aind(:)
+               else
+                  tp%ah(:, i) = 0.0_DP
+               end if
+            end do
+            if (npl > 0) call tp%accel_int(param, pl%Gmass(1:npl), pl%rh(:, 1:npl), npl)
+            if (param%lnon_spherical_cb) then
+               ! Without the reflex here, which this subtracts itself: the one the test particle kicks would look up is
+               ! kept for the ends of a splitting step
+               call tp%accel_non_spherical_cb(self, t, lreflex=.false.)
+               if (npl > 0) then
+                  do i = 1, ntp
+                     if (tp%lmask(i)) tp%ah(:, i) = tp%ah(:, i) - aoblcb(:)
+                  end do
+               end if
+            end if
+            if (param%lgr) then
+               call swiftest_gr_kick_getaccb_ns_body(tp, self, param)
+               do i = 1, ntp
+                  if (tp%lmask(i)) tp%ah(:, i) = tp%ah(:, i) + tp%agr(:, i)
+               end do
+            end if
+            if (param%lextra_force) call tp%accel_user(self, param, t)
+            if (param%lext_pert .and. allocated(self%ext_pert)) then
+               if (param%lnon_spherical_cb) then
+                  call swiftest_ext_pert_acc(self%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, ntp, tp%rh, tp%lmask, &
+                                             tp%ah, .false., cb=cb)
+               else
+                  call swiftest_ext_pert_acc(self%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, ntp, tp%rh, tp%lmask, &
+                                             tp%ah, .false.)
+               end if
+            end if
+         end if
+         cb%aobl(:) = aoblcb(:)
+
+         if (present(acb)) then
+            acb(:) = 0.0_DP
+            GMtot = cb%Gmass
+            do i = 1, npl
+               if (.not. pl%lmask(i)) cycle
+               acb(:) = acb(:) - pl%Gmass(i) * pl%ah(:, i)
+               GMtot = GMtot + pl%Gmass(i)
+            end do
+            acb(:) = acb(:) / GMtot
+         end if
+      end associate
+
+      return
+   end subroutine swiftest_kick_accel_total_system
+
 end submodule s_swiftest_kick

@@ -2615,19 +2615,32 @@ contains
    end subroutine swiftest_util_save_discard_body
 
 
-   module subroutine swiftest_util_set_beg_end_pl(self, rbeg, rend, vbeg)
+   module subroutine swiftest_util_set_beg_end_pl(self, rbeg, rend, vbeg, tbeg, tend)
       !! author: David A. Minton
       !! 
-      !! Sets one or more of the values of rbeg, rend, and vbeg
+      !! Sets one or more of the values of rbeg, rend, and vbeg. The positions are kept with their times, by which the
+      !! forces on the test particles find them (see swiftest_util_r_at_pl).
       implicit none
       ! Arguments
       class(swiftest_pl),       intent(inout)          :: self !! Swiftest massive body object
       real(DP), dimension(:,:), intent(in),   optional :: rbeg, rend, vbeg
          !! Positions at the beginning and end of the step, and velocities at the beginning
+      real(DP),                 intent(in),   optional :: tbeg, tend
+         !! Times of rbeg and rend
 
+      if ((present(rbeg) .neqv. present(tbeg)) .or. (present(rend) .neqv. present(tend))) then
+         write(*,*) "swiftest_util_set_beg_end_pl: rbeg and rend must be given with their times tbeg and tend"
+         call base_util_exit(FAILURE)
+      end if
       ! The arrays are reused when their shape is unchanged: this is called several times every step.
-      if (present(rbeg)) call set_one(self%rbeg, rbeg)
-      if (present(rend)) call set_one(self%rend, rend)
+      if (present(rbeg)) then
+         call set_one(self%rbeg, rbeg)
+         self%tbeg = tbeg
+      end if
+      if (present(rend)) then
+         call set_one(self%rend, rend)
+         self%tend = tend
+      end if
       if (present(vbeg)) call set_one(self%vbeg, vbeg)
 
       return
@@ -2658,6 +2671,35 @@ contains
       end subroutine set_one
 
    end subroutine swiftest_util_set_beg_end_pl
+
+
+   module function swiftest_util_r_at_pl(self, t) result(r)
+      !! author: David A. Minton
+      !!
+      !! Heliocentric positions of the massive bodies at time t, for the forces on the test particles: rbeg or rend if t is
+      !! the time of either (the ends of the step or substep being taken), otherwise the current positions, which an
+      !! integrator that moves all the bodies together has at t. The result points into the massive bodies, so the actual
+      !! argument must have the target attribute.
+      implicit none
+      ! Arguments
+      class(swiftest_pl), target, intent(in) :: self
+         !! Swiftest massive body object
+      real(DP),                   intent(in) :: t
+         !! Time
+      ! Result
+      real(DP), dimension(:,:), pointer      :: r
+         !! Heliocentric positions of the massive bodies at time t
+
+      if (allocated(self%rbeg) .and. (t == self%tbeg)) then
+         r => self%rbeg
+      else if (allocated(self%rend) .and. (t == self%tend)) then
+         r => self%rend
+      else
+         r => self%rh
+      end if
+
+      return
+   end function swiftest_util_r_at_pl
 
 
    module subroutine swiftest_util_set_ir3h(self)
@@ -3567,7 +3609,6 @@ contains
       snapshot%L_total_error     = nbody_system%L_total_error    
       snapshot%Mtot_error        = nbody_system%Mtot_error       
       snapshot%Mescape_error     = nbody_system%Mescape_error    
-      snapshot%lbeg              = nbody_system%lbeg
 
 
       ! Store a snapshot of the nbody_system for posterity
