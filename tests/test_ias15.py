@@ -194,7 +194,8 @@ SEPARATION = 0.01
 
 
 def _two_bodies(simdir: Path, model: str = "merge", dt: float = 0.01, tstop: float = 0.02, epsilon: float | None = None,
-                offset: float = 0.0, tp: bool = False, tstep_out: float | None = None) -> swiftest.Simulation:
+                offset: float = 0.0, tp: bool = False, tstep_out: float | None = None,
+                seed: int | None = None) -> swiftest.Simulation:
     """
     Body A on a prograde circular orbit at 1 AU, and body B (or test particle T) 0.01 AU ahead of it on a retrograde
     one, offset by `offset` outward, so that they meet head on (offset 0) or at impact parameter `offset`.
@@ -204,6 +205,8 @@ def _two_bodies(simdir: Path, model: str = "merge", dt: float = 0.01, tstop: flo
                               compute_conservation_values=True, verbose=False)  # fmt: skip
     if epsilon is not None:
         sim.set_parameter(ias15_epsilon=epsilon, verbose=False)
+    if seed is not None:
+        sim.set_parameter(seed=seed, verbose=False)
     sim.add_solar_system_body(["Sun"])
     sim.add_body(name="A", rh=[1.0, 0.0, 0.0], vh=[0.0, V_CIRC, 0.0], mass=M_BODY, radius=R_BODY, Ip=[0.4] * 3,
                  rot=[0.0, 0.0, 0.0])  # fmt: skip
@@ -348,15 +351,20 @@ def test_ias15_bounces_bodies_once(tmp_path):
 
 
 def test_ias15_fragments_are_integrated_from_the_collision(tmp_path):
-    """Fraggle's fragments are added part way through the step, at the collision, and integrated from there."""
-    sim = _two_bodies(tmp_path, model="fraggle")
+    """
+    Fraggle's fragments are added part way through the step, at the collision, and integrated from there. Two of the
+    fragments may meet again soon after, depending on how Fraggle placed them (about one seed in five); those later
+    collisions are resolved too, and every body is accounted for.
+    """
+    sim = _two_bodies(tmp_path, model="fraggle", seed=1)
     events = sim.collision_tree
-    assert len(events) == 1
-    assert events[0].n_after > 2
+    assert len(events) >= 1
+    assert (events[0].n_before, events[0].n_after > 2) == (2, True)
     assert float(events[0].time) < 0.01
+    assert all(float(ev.time) >= float(events[0].time) for ev in events[1:])
     ds = sim.to_xarray("data").isel(time=-1)
     mass = ds.mass.values[np.isfinite(ds.mass.values)]
-    assert len(mass) == 1 + events[0].n_after
+    assert len(mass) == 1 + 2 + sum(int(ev.n_after) - int(ev.n_before) for ev in events)
     assert np.isclose(mass[1:].sum(), 2 * M_BODY, rtol=1e-12)
 
 
