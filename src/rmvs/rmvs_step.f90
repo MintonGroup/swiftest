@@ -378,11 +378,11 @@ contains
             if (any(iflag(1:npl) /= 0)) then
                do i = 1, npl
                   if (iflag(i) /=0) then
-                     write(*, *) " Planet ", pl%id(i), " is lost!!!!!!!!!!"
-                     write(*, *) GMcb(i), -dti(i)
-                     write(*, *) xtmp(:,i)
-                     write(*, *) vtmp(:,i)
-                     write(*, *) " STOPPING "
+                     write(*,*) " Planet ", pl%id(i), " is lost!!!!!!!!!!"
+                     write(*,*) GMcb(i), -dti(i)
+                     write(*,*) xtmp(:,i)
+                     write(*,*) vtmp(:,i)
+                     write(*,*) " STOPPING "
                      call base_util_exit(FAILURE,param%display_unit)
                   end if
                end do

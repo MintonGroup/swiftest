@@ -233,9 +233,9 @@ contains
             dtl = param%dt / (NTENC**ireci)
             dth = 0.5_DP * dtl
             IF (dtl / param%dt < epsilon(1.0_DP)) THEN
-               write(*, *) "SWIFTEST Warning:"
-               write(*, *) "   In symba_step_recur_system, local time step is too small"
-               write(*, *) "   Roundoff error will be important!"
+               write(*,*) "SWIFTEST Warning:"
+               write(*,*) "   In symba_step_recur_system, local time step is too small"
+               write(*,*) "   Roundoff error will be important!"
                call base_util_exit(FAILURE,param%display_unit)
             END IF
             irecp = ireci + 1
