@@ -199,7 +199,7 @@ module ringmoons
             !! Deallocates all allocatables
         procedure :: initialize => ringmoons_util_setup_initialize_system 
             !! Performs ringmoons-specific initilization steps
-        procedure :: step       => ringmoons_step_system                  
+        procedure :: step_orbits => ringmoons_step_orbits                  
             !! Advance the ringmoons nbody system forward in time by one step
     end type ringmoons_nbody_system
 
@@ -231,7 +231,7 @@ module ringmoons
             logical,                    intent(out)   :: stepfail
         end subroutine ringmoons_step_seed
 
-        module subroutine ringmoons_step_system(self, param, t, dt)
+        module subroutine ringmoons_step_orbits(self, param, t, dt)
             implicit none
             class(ringmoons_nbody_system), intent(inout) :: self   
                 !! Ringmoons nbody system object
@@ -240,7 +240,7 @@ module ringmoons
             real(DP),                      intent(in)    :: t      
                 !! Simulation time
             real(DP),                      intent(in)    :: dt   
-        end subroutine ringmoons_step_system
+        end subroutine ringmoons_step_orbits
 
         module function ringmoons_torque_lindblad_ring(self,cb,seed,param) result(Torque)
             implicit none

@@ -39,7 +39,6 @@ contains
       integer(I4B)                              :: nsteps_interval   !! Steps taken since the last output
       logical                                   :: lfuse_spin, lwrite_frame
       type(swiftest_ext_pert_child)             :: ext_pert_child    !! External perturber simulation (param%lext_pert)
-      real(DP)                                  :: spin_dt
 
       ! Underflow is harmless here (e.g. norm2 and the Kepler solvers underflow by design), so never halt on it. Debug builds
       ! compiled with -ffpe-trap=underflow would otherwise stop. This used to be switched off inside every .mag., .cross. and
@@ -177,7 +176,7 @@ contains
          nsteps_interval = 0
          call integration_timer%start()
          do iloop = istart, nloops
-            ! Step the nbody_system forward in time. Spin evolution and tides bracket the orbital step of every integrator.
+            ! Step the nbody_system forward in time
             lwrite_frame = istep_out > 0 .and. (iout + 1 == istep .or. iloop == nloops)
             ! The external perturbers take one step for every param%ext_pert_nsub steps of this system, ahead of it, so
             ! that their positions across this step are interpolated
@@ -186,28 +185,10 @@ contains
                   call swiftest_ext_pert_advance(ext_pert_child, nbody_system, param)
                nbody_system%ext_pert%isub = nbody_system%ext_pert%isub + 1
             end if
-            if (param%lrotation) then
-               spin_dt = 0.5_DP * dt + nbody_system%pending_spin_dt
-               nbody_system%pending_spin_dt = 0.0_DP
-               call swiftest_spin_step_system(nbody_system, param, spin_dt)
-            end if
-            if (param%ltides) call swiftest_tides_step_system(nbody_system, param, 0.5_DP * dt, lbeg=.true.)
-            call nbody_system%step(param, nbody_system%t, dt)
-            ! The bodies are now at the end of the step, and the spin and tides that close it act at that time
-            nbody_system%t = t0 + iloop * dt
-            if (param%ltides) call swiftest_tides_step_system(nbody_system, param, 0.5_DP * dt, lbeg=.false.)
-            if (param%lrotation) then
-               nbody_system%pending_spin_dt = 0.5_DP * dt
-               if (.not. lfuse_spin .or. lwrite_frame .or. iloop == nloops) then
-                  call swiftest_spin_finish_pending(nbody_system, param)
-               else if (nbody_system%pl%nbody > 0) then
-                  ! A previous encounter or a failed drift may have left flags
-                  ! that the discard pass will clear or use to remove a body.
-                  if (any(nbody_system%pl%ldiscard(:nbody_system%pl%nbody))) then
-                     call swiftest_spin_finish_pending(nbody_system, param)
-                  end if
-               end if
-            end if
+            ! Spin evolution, tides and the central body's rotation bracket the orbital step of every integrator (see
+            ! swiftest_step_system). In WHM the closing spin half-step can be left pending, to combine with the next one.
+            call nbody_system%step(param, nbody_system%t, dt, &
+                                   lsync=(.not. lfuse_spin) .or. lwrite_frame .or. (iloop == nloops))
             nsteps_interval = nsteps_interval + 1
 
             !> Evaluate any discards or collisional outcomes

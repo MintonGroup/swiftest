@@ -11,7 +11,7 @@ submodule (symba) s_symba_step
    use swiftest
 contains
 
-   module subroutine symba_step_system(self, param, t, dt)
+   module subroutine symba_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
       !! Step planets and active test particles ahead in democratic heliocentric coordinates, descending the recursive
@@ -47,22 +47,18 @@ contains
          lencounter = lplenc .or. ltpenc
          if (lencounter) then
             if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t, "trajectory")
-            ! As in whm_step_system, which the step without encounters goes through: the kicks at the end of the step use
-            ! the central body's rotation phase at t + dt
-            call self%cb%rotphase_update(param, dt)
             call self%interp(param, t, dt)
-            self%cb%rotphase = self%cb%rotphase_end
             if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t+dt, "trajectory") 
          else
             self%irec = -1
-            call helio_step_system(self, param, t, dt)
+            call helio_step_orbits(self, param, t, dt)
          end if
          param%lfirstkick = pl%lfirst
       end select
       end select
       end select
       return
-   end subroutine symba_step_system
+   end subroutine symba_step_orbits
 
 
    module subroutine symba_step_interp_system(self, param, t, dt)
@@ -249,7 +245,7 @@ contains
                nloops = NTENC
             end if
             do j = 1, nloops
-               ! Evaluate both checks (see symba_step_system): each one updates its own encounter list.
+               ! Evaluate both checks (see symba_step_orbits): each one updates its own encounter list.
                lplenc = plpl_encounter%encounter_check(param, nbody_system, dtl, irecp)
                ltpenc = pltp_encounter%encounter_check(param, nbody_system, dtl, irecp)
                lencounter = lplenc .or. ltpenc

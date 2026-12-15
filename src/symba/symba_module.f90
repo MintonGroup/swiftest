@@ -153,7 +153,7 @@ module symba
          !! Deallocates all allocatables
       procedure :: initialize       => symba_util_setup_initialize_system 
          !! Performs SyMBA-specific initilization steps
-      procedure :: step             => symba_step_system                  
+      procedure :: step_orbits => symba_step_orbits                  
          !! Advance the SyMBA nbody system forward in time by one step
       procedure :: interp           => symba_step_interp_system           
          !! Perform an interpolation step on the SymBA nbody system 
@@ -469,7 +469,7 @@ module symba
             !! Current run configuration parameter
       end subroutine symba_util_setup_tp
 
-      module subroutine symba_step_system(self, param, t, dt)
+      module subroutine symba_step_orbits(self, param, t, dt)
          implicit none
          class(symba_nbody_system),  intent(inout) :: self  
             !! SyMBA nbody system object
@@ -479,7 +479,7 @@ module symba
             !! Simulation time
          real(DP),                   intent(in)    :: dt    
             !! Current stepsize
-      end subroutine symba_step_system
+      end subroutine symba_step_orbits
 
       module subroutine symba_step_interp_system(self, param, t, dt)
          implicit none
