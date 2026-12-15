@@ -8,15 +8,17 @@
 ! If not, see: https://www.gnu.org/licenses.
 
 submodule(ias15) s_ias15_util
+   use fraggle
    implicit none
 contains
 
    module subroutine ias15_util_setup_initialize_system(self, system_history, param)
       !! author: David A. Minton
       !!
-      !! Initializes an IAS15 system: sorts the massive bodies, sets up the interaction lists and the discard lists, and sets
-      !! the gravitational parameters used for orbital elements. The velocities are the bodies' true velocities, also with
-      !! general relativity: IAS15 does not use the pseudovelocities of the integrators built on a Kepler drift.
+      !! Initializes an IAS15 system: sorts the massive bodies, sets up the interaction lists, the discard lists, the
+      !! collision lists and the collision model, and sets the gravitational parameters used for orbital elements. The
+      !! velocities are the bodies' true velocities, also with general relativity: IAS15 does not use the pseudovelocities
+      !! of the integrators built on a Kepler drift.
       implicit none
       ! Arguments
       class(ias15_nbody_system),              target, intent(inout) :: self
@@ -25,12 +27,37 @@ contains
          !! Stores the system history between output dumps
       class(swiftest_parameters),             intent(inout) :: param
          !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: prev_maxid_collision
 
       call swiftest_util_setup_initialize_system(self, system_history, param)
       call swiftest_util_sort_pl_canonical(self%pl)
       call self%pl%flatten(param)
       call self%pl_discards%setup(0, param)
       call self%tp_discards%setup(0, param)
+      call self%pl_adds%setup(0, param)
+      call self%pltp_encounter%setup(0_I8B)
+      call self%plpl_encounter%setup(0_I8B)
+      call self%plpl_collision%setup(0_I8B)
+      call self%pltp_collision%setup(0_I8B)
+
+      ! The collision model, which keeps the number of the last collision of a restarted run
+      prev_maxid_collision = 0
+      if (allocated(self%collider)) then
+         prev_maxid_collision = self%collider%maxid_collision
+         deallocate(self%collider)
+      end if
+      select case(param%collision_model)
+      case("BOUNCE")
+         allocate(collision_bounce :: self%collider)
+      case("FRAGGLE")
+         allocate(collision_fraggle :: self%collider)
+      case default
+         allocate(collision_basic :: self%collider)
+      end select
+      call self%collider%setup(self, param)
+      self%collider%maxid_collision = prev_maxid_collision
+
       call self%pl%set_mu(self%cb)
       call self%tp%set_mu(self%cb)
       ! The step integrates the external perturbers' torque on the central body's spin with the orbits
@@ -68,7 +95,7 @@ contains
       !! author: David A. Minton
       !!
       !! Discards the integrator state carried between steps, so the next step starts afresh with a sub-step the length of
-      !! the step
+      !! the step. The pairs of bodies left overlapping by a collision are forgotten too, as a restarted run does not know them.
       implicit none
       ! Arguments
       class(ias15_nbody_system), intent(inout) :: self
@@ -78,6 +105,7 @@ contains
       self%ntp_ias = -1
       self%dt_proposal = 0.0_DP
       self%dt_last_done = 0.0_DP
+      self%noverlap = 0
 
       return
    end subroutine ias15_util_reset_system

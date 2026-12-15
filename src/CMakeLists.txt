@@ -103,6 +103,7 @@ SET(FAST_MATH_FILES
             ${SRC}/whm/whm_util.f90
             ${SRC}/tu4/tu4_util.f90
             ${SRC}/ias15/ias15_util.f90
+            ${SRC}/ias15/ias15_collision.f90
             ${SRC}/ringmoons/ringmoons_util.f90
 )
 

@@ -989,6 +989,18 @@ module swiftest
             !! Current run configuration parameters
       end subroutine swiftest_discard_tp
 
+      module subroutine swiftest_discard_cb_impact_body(body, nbody_system, param, i)
+         implicit none
+         class(swiftest_body),         intent(inout) :: body
+            !! Swiftest body object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         integer(I4B),                 intent(in)    :: i
+            !! Index of the body that hit the central body
+      end subroutine swiftest_discard_cb_impact_body
+
       module subroutine swiftest_drift_all(mu, x, v, n, param, dt, lmask, iflag)
          implicit none
          real(DP), dimension(:),     intent(in)    :: mu    

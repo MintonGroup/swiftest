@@ -33,6 +33,30 @@ contains
    end subroutine ias15_kick_getacch_pl
 
 
+   module subroutine ias15_kick_getacch_int_pl(self, param)
+      !! author: David A. Minton
+      !!
+      !! The heliocentric accelerations of the massive bodies by each other, as point masses also when two of them overlap.
+      !! The other integrators leave out the attraction of a pair that overlaps (see swiftest_kick_getacch_int_pl), which
+      !! IAS15 cannot do: its sub-steps would shrink without end toward the moment of contact, where that force stops.
+      !! IAS15 finds the overlap after the sub-step instead (see ias15_collision_check).
+      implicit none
+      ! Arguments
+      class(ias15_pl),            intent(inout) :: self
+         !! IAS15 massive body object
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+
+      if (param%lflatten_interactions) then
+         call swiftest_kick_getacch_int_all(self%nbody, self%nplpl, self%k_plpl, self%rh, self%Gmass, self%ah)
+      else
+         call swiftest_kick_getacch_int_all(self%nbody, self%nbody, self%rh, self%Gmass, self%ah)
+      end if
+
+      return
+   end subroutine ias15_kick_getacch_int_pl
+
+
    module subroutine ias15_kick_getacch_tp(self, nbody_system, param, t)
       !! author: David A. Minton
       !!

@@ -1178,6 +1178,20 @@ contains
          param%lenc_save_trajectory = (param%encounter_save == "TRAJECTORY") .or. (param%encounter_save == "BOTH")
          param%lenc_save_closest = (param%encounter_save == "CLOSEST") .or. (param%encounter_save == "BOTH")
 
+         if (param%integrator == INT_IAS15) then
+            if (param%lenc_save_trajectory .or. param%lenc_save_closest) then
+               write(iomsg,*) 'ENCOUNTER_SAVE is not available with IAS15'
+               iostat = -1
+               return
+            end if
+            ! Collisions exchange orbital and spin angular momentum
+            if (param%lclose .and. (.not. param%lrotation)) then
+               write(iomsg,*) 'IAS15 requires ROTATION to be enabled when CHK_CLOSE is (collisions need the spins)'
+               iostat = -1
+               return
+            end if
+         end if
+
          if ((param%integrator == INT_RMVS) .or. (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS)) then
             if (.not.param%lclose) then
                write(iomsg,*) 'This integrator requires CHK_CLOSE to be enabled.'

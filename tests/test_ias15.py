@@ -184,3 +184,196 @@ def test_ias15_yarkovsky_ledger_closes_energy_and_momentum(tmp_path):
     dL = L - L[0]
     assert np.linalg.norm(dL[-1]) / np.linalg.norm(L[0]) > 1e-7
     assert np.max(np.linalg.norm(dL - L_yark, axis=1)) / np.linalg.norm(L[0]) < 1e-12
+
+
+# Two bodies of about the Earth's mass and radius on opposite circular orbits at 1 AU, which meet 0.01 AU from the start
+M_BODY = 3.0e-6
+R_BODY = 4.26e-5
+V_CIRC = 2.0 * np.pi
+SEPARATION = 0.01
+
+
+def _two_bodies(simdir: Path, model: str = "merge", dt: float = 0.01, tstop: float = 0.02, epsilon: float | None = None,
+                offset: float = 0.0, tp: bool = False, tstep_out: float | None = None) -> swiftest.Simulation:
+    """
+    Body A on a prograde circular orbit at 1 AU, and body B (or test particle T) 0.01 AU ahead of it on a retrograde
+    one, offset by `offset` outward, so that they meet head on (offset 0) or at impact parameter `offset`.
+    """
+    sim = swiftest.Simulation(simdir=simdir, integrator="ias15", MU="Msun", DU="AU", TU="y", tstop=tstop, dt=dt,
+                              tstep_out=tstep_out or dt, collision_model=model, general_relativity=False,
+                              compute_conservation_values=True, verbose=False)  # fmt: skip
+    if epsilon is not None:
+        sim.set_parameter(ias15_epsilon=epsilon, verbose=False)
+    sim.add_solar_system_body(["Sun"])
+    sim.add_body(name="A", rh=[1.0, 0.0, 0.0], vh=[0.0, V_CIRC, 0.0], mass=M_BODY, radius=R_BODY, Ip=[0.4] * 3,
+                 rot=[0.0, 0.0, 0.0])  # fmt: skip
+    if tp:
+        sim.add_body(name="T", rh=[1.0 + offset, SEPARATION, 0.0], vh=[0.0, -V_CIRC, 0.0])
+    else:
+        sim.add_body(name="B", rh=[1.0 + offset, SEPARATION, 0.0], vh=[0.0, -V_CIRC, 0.0], mass=M_BODY,
+                     radius=R_BODY, Ip=[0.4] * 3, rot=[0.0, 0.0, 0.0])  # fmt: skip
+    sim.run()
+    return sim
+
+
+def _contact_time(sim: swiftest.Simulation, tp: bool = False) -> float:
+    """
+    The time at which A and B (or A and the test particle T) first touch, from an independent integration of the Sun,
+    A and B (or T).
+    """
+    from scipy.integrate import solve_ivp
+
+    gm = np.ravel(sim.init_cond["Gmass"].values)[:3]
+    rlim = 2 * R_BODY
+    if tp:
+        gm = np.array([gm[0], gm[1], 0.0])
+        rlim = R_BODY
+
+    def deriv(_t, y):
+        r = y[:9].reshape(3, 3)
+        a = np.zeros((3, 3))
+        for i in range(3):
+            for j in range(3):
+                if i != j:
+                    d = r[j] - r[i]
+                    a[i] += gm[j] * d / np.linalg.norm(d) ** 3
+        return np.concatenate([y[9:], a.ravel()])
+
+    def touch(_t, y):
+        return np.linalg.norm(y[3:6] - y[6:9]) - rlim
+
+    touch.terminal = True
+    y0 = np.concatenate([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, SEPARATION, 0.0],
+                         [0.0, 0.0, 0.0, 0.0, V_CIRC, 0.0, 0.0, -V_CIRC, 0.0]])  # fmt: skip
+    sol = solve_ivp(deriv, [0.0, 2 * SEPARATION / V_CIRC], y0, method="DOP853", rtol=1e-13, atol=1e-16, events=touch)
+    return float(sol.t_events[0][0])
+
+
+def test_ias15_merges_bodies_where_they_touch(tmp_path):
+    """
+    A head-on collision is found at the end of the sub-step in which the bodies touch, part way through a step of the
+    run, and the bodies merge. The sub-steps are short in the encounter, so it is found within a microyear of contact.
+    """
+    sim = _two_bodies(tmp_path)
+    events = sim.collision_tree
+    assert len(events) == 1
+    ev = events[0]
+    assert str(ev.regime) == "Merge"
+    assert (ev.n_before, ev.n_after) == (2, 1)
+    delay = float(ev.time) - _contact_time(sim)
+    assert 0.0 <= delay < 1e-6, f"found {delay} after contact"
+    dL = float((ev.L_orbit_after + ev.L_rot_after).mag - (ev.L_orbit_before + ev.L_rot_before).mag)
+    assert abs(dL) < 1e-12 * float((ev.L_orbit_before + ev.L_rot_before).mag)
+    ds = sim.to_xarray("data").isel(time=-1)
+    mass = ds.mass.values[np.isfinite(ds.mass.values)]
+    assert len(mass) == 2  # the Sun and the merged body
+    assert np.isclose(mass[1], 2 * M_BODY, rtol=1e-14)
+
+
+def test_ias15_finds_bodies_that_pass_through_each_other_in_a_sub_step(tmp_path):
+    """
+    With fixed sub-steps as long as the step, the bodies pass through each other within one sub-step. They are found
+    colliding from their closest approach on their two-body orbit, as in SyMBA.
+    """
+    sim = _two_bodies(tmp_path, epsilon=0.0)
+    events = sim.collision_tree
+    assert len(events) == 1
+    assert float(events[0].time) == 0.01
+
+
+def test_ias15_tells_a_graze_from_a_miss(tmp_path):
+    """
+    Bodies whose closest approach is just inside the sum of their radii collide; those whose closest approach is just
+    outside it do not. Their mutual gravity focuses the paths by about 2%.
+    """
+    hit = _two_bodies(tmp_path / "hit", offset=0.95 * 2 * R_BODY)
+    miss = _two_bodies(tmp_path / "miss", offset=1.05 * 2 * R_BODY)
+    assert len(hit.collision_tree) == 1
+    assert len(miss.collision_tree) == 0
+
+
+def test_ias15_discards_a_test_particle_that_hits_a_massive_body(tmp_path):
+    """A test particle that hits a massive body is discarded at the end of the sub-step in which it hits."""
+    sim = _two_bodies(tmp_path, tp=True)
+    events = sim.collision_tree
+    assert len(events) == 1
+    t_hit = float(events[0].time)
+    delay = t_hit - _contact_time(sim, tp=True)
+    assert 0.0 <= delay < 1e-6, f"found {delay} after contact"
+    bodies = sim.bodies
+    names = [str(n) for n in bodies.name.to_list()]
+    assert bodies.status.to_list()[names.index("T")] != "ACTIVE"
+    assert np.asarray(bodies.discard_time)[names.index("T")] == t_hit
+
+
+def test_ias15_discards_bodies_that_hit_the_central_body_when_they_hit(tmp_path):
+    """
+    A test particle and a massive body that fall into the Sun are discarded at the end of the sub-step in which they
+    reach its surface, part way through a step of the run, close to the time of Kepler's equation.
+    """
+    sim = swiftest.Simulation(simdir=tmp_path, integrator="ias15", MU="Msun", DU="AU", TU="y", tstop=0.03, dt=0.01,
+                              tstep_out=0.01, collision_model="merge", general_relativity=False,
+                              verbose=False)  # fmt: skip
+    sim.add_solar_system_body(["Sun"])
+    r_sun = float(np.ravel(sim.init_cond["radius"].values)[0])
+    a = 0.1
+    e = 1.0 - 0.5 * r_sun / a
+    sim.add_body(name="Diver", a=a, e=e, inc=0.0, capom=0.0, omega=0.0, capm=180.0)
+    sim.add_body(name="Big diver", a=a, e=e, inc=0.0, capom=0.0, omega=180.0, capm=180.0, mass=1e-12, radius=1e-7,
+                 Ip=[0.4] * 3, rot=[0.0, 0.0, 0.0])  # fmt: skip
+    sim.run()
+    events = sim.collision_tree
+    assert len(events) == 2
+    assert all(str(ev.regime) == "Central Body Impact" for ev in events)
+    # The time from apocenter to the surface of the Sun, on the orbit of the test particle
+    gm_sun = float(np.ravel(sim.init_cond["Gmass"].values)[0])
+    big_e = np.arccos((1.0 - r_sun / a) / e)
+    t_surface = (np.pi - (big_e - e * np.sin(big_e))) / np.sqrt(gm_sun / a**3)
+    for ev in events:
+        assert abs(float(ev.time) - t_surface) < 1e-6, f"{float(ev.time)} vs {t_surface}"
+
+
+def test_ias15_bounces_bodies_once(tmp_path):
+    """
+    With the bounce model, bodies that touch bounce once and go their own ways: they are not found colliding again as
+    they come apart.
+    """
+    sim = _two_bodies(tmp_path, model="bounce", offset=R_BODY)
+    events = sim.collision_tree
+    assert len(events) == 1
+    assert (events[0].n_before, events[0].n_after) == (2, 2)
+    ds = sim.to_xarray("data").isel(time=-1)
+    rh = ds.rh.sel(name=["A", "B"]).values
+    assert np.linalg.norm(rh[0] - rh[1]) > 100 * R_BODY
+
+
+def test_ias15_fragments_are_integrated_from_the_collision(tmp_path):
+    """Fraggle's fragments are added part way through the step, at the collision, and integrated from there."""
+    sim = _two_bodies(tmp_path, model="fraggle")
+    events = sim.collision_tree
+    assert len(events) == 1
+    assert events[0].n_after > 2
+    assert float(events[0].time) < 0.01
+    ds = sim.to_xarray("data").isel(time=-1)
+    mass = ds.mass.values[np.isfinite(ds.mass.values)]
+    assert len(mass) == 1 + events[0].n_after
+    assert np.isclose(mass[1:].sum(), 2 * M_BODY, rtol=1e-12)
+
+
+def test_ias15_restart_after_a_collision_is_bit_identical(tmp_path):
+    """A run restarted after a collision matches a run that was not stopped, bit for bit."""
+    full = _two_bodies(tmp_path / "full", tstop=0.04, tstep_out=0.02, offset=R_BODY)
+    part = _two_bodies(tmp_path / "part", tstop=0.02, tstep_out=0.02, offset=R_BODY)
+    assert len(part.collision_tree) == 1
+    param_file = Path(part.simdir) / "param.restart.in"
+    text = param_file.read_text().splitlines()
+    text = [("TSTOP 0.04" if line.split() and line.split()[0] == "TSTOP" else line) for line in text]
+    param_file.write_text("\n".join(text) + "\n")
+    with chdir(part.simdir):
+        driver("ias15", "param.restart.in", "QUIET")
+    full_ds = swiftest.Simulation(simdir=full.simdir, read_data=True, verbose=False).to_xarray("data").isel(time=-1)
+    part_ds = swiftest.Simulation(simdir=part.simdir, param_file="param.restart.in", read_data=True,
+                                  verbose=False).to_xarray("data").isel(time=-1)  # fmt: skip
+    np.testing.assert_array_equal(full_ds.time.values, part_ds.time.values)
+    np.testing.assert_array_equal(full_ds.rh.sel(name="A").values, part_ds.rh.sel(name="A").values)
+    np.testing.assert_array_equal(full_ds.vh.sel(name="A").values, part_ds.vh.sel(name="A").values)

@@ -1429,7 +1429,7 @@ class Simulation:
             Parameter input file equivalent is `IAS15_EPSILON`
         close_encounter_check : bool, default True
             Check for close encounters between bodies. If set to True, then the radii of massive bodies must be included
-            in initial conditions.
+            in initial conditions. IAS15 then finds collisions between bodies after each of its adaptive sub-steps.
             Parameter input file equivalent is `CHK_CLOSE`
         encounter_save : {"NONE","TRAJECTORY","CLOSEST", "BOTH"}, default "NONE"
             Indicate if and how encounter data should be saved. If set to "TRAJECTORY", the position and velocity vectors
@@ -1443,7 +1443,8 @@ class Simulation:
             Parameter input file equivalent is "GR"
         collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "MERGE"
             This is used to set the collision/fragmentation model.
-            This argument only applies to Swiftest-SyMBA simulations and will be ignored otherwise.
+            This argument only applies to the Swiftest integrators that find collisions between bodies (SyMBA, Ringmoons
+            and IAS15) and will be ignored otherwise.
             Parameter input file equivalent is "COLLISION_MODEL"
         minimum_fragment_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
@@ -1490,7 +1491,8 @@ class Simulation:
         rotation : bool, default True
             Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
             nonspherical massive bodies on bound orbits. Supply radii, spin vectors, and moments of inertia.
-            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum.
+            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum, and
+            so does IAS15 when it checks for collisions (close_encounter_check=True).
             See :ref:`gravitational-spin-precession`.
             Parameter input file equivalent is `ROTATION`
         compute_conservation_values : bool, default True for SyMBA, otherwise False
@@ -1890,7 +1892,7 @@ class Simulation:
         ----------
         close_encounter_check : bool, optional
             Check for close encounters between bodies. If set to True, then the radii of massive bodies must be included
-            in initial conditions.
+            in initial conditions. IAS15 then finds collisions between bodies after each of its adaptive sub-steps.
         encounter_save : {"NONE","TRAJECTORY","CLOSEST","BOTH"}, default "NONE"
             Indicate if and how encounter data should be saved. If set to "TRAJECTORY", the position and velocity vectors
             of all bodies undergoing close encounter are saved at each intermediate step to the encounter files.
@@ -1901,8 +1903,9 @@ class Simulation:
         general_relativity : bool, optional
             Include the post-Newtonian correction in acceleration calculations.
         collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "MERGE"
-            This is used to set the collision/fragmentation model.  This argument only applies to Swiftest-SyMBA simulations. It
-            will be ignored otherwise. Parameter input file equivalent is `COLLISION_MODEL`
+            This is used to set the collision/fragmentation model. This argument only applies to the Swiftest integrators
+            that find collisions between bodies (SyMBA, Ringmoons and IAS15). It will be ignored otherwise. Parameter input
+            file equivalent is `COLLISION_MODEL`
         minimum_fragment_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
             fragmentation model is enabled. Ignored otherwise.
@@ -1948,7 +1951,8 @@ class Simulation:
         rotation : bool, optional
             Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
             nonspherical massive bodies on bound orbits. Supply radii, spin vectors, and moments of inertia.
-            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum.
+            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum, and
+            so does IAS15 when it checks for collisions (close_encounter_check=True).
             See :ref:`gravitational-spin-precession`.
         compute_conservation_values : bool, optional
             Turns on the computation of energy, angular momentum, and mass conservation and reports the values
@@ -2179,8 +2183,20 @@ class Simulation:
                             stacklevel=2,
                         )
                     self.param["ROTATION"] = True
+                elif self.integrator == "ias15" and self.param.get("CHK_CLOSE", False):
+                    if not rotation:
+                        warnings.warn(
+                            "IAS15 tracks rotation when it checks for collisions (close_encounter_check=True): "
+                            "rotation=False is ignored",
+                            stacklevel=2,
+                        )
+                    self.param["ROTATION"] = True
                 else:
                     self.param["ROTATION"] = rotation
+                update_list.append("rotation")
+            elif self.integrator == "ias15" and self.param.get("CHK_CLOSE", False) and not self.param.get("ROTATION", False):
+                # Collisions exchange orbital and spin angular momentum
+                self.param["ROTATION"] = True
                 update_list.append("rotation")
 
             if self.param["COLLISION_MODEL"] == "FRAGGLE" and not self.param["ROTATION"]:

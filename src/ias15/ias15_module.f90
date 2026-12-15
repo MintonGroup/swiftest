@@ -20,8 +20,13 @@ module ias15
    !! with the orbits, under the torques of its non-spherical field on the orbiting bodies and of the external perturbers
    !! on its figure. Like REBOUND, it predicts the start of
    !! each sub-step from the last, and keeps the round-off of the positions and velocities with compensated summation. It
-   !! starts afresh when the bodies change between steps and at every dump of the restart files, so a restarted run is
-   !! the same, bit for bit, as one that was not stopped.
+   !! starts afresh when the bodies change and at every dump of the restart files, so a restarted run is the same, bit
+   !! for bit, as one that was not stopped.
+   !!
+   !! The sub-steps grow short during a close encounter, so IAS15 finds collisions after each of them (see
+   !! ias15_collision_check): between massive bodies, of test particles with massive bodies, and with the central body.
+   !! A collision is resolved at the end of the sub-step in which it happens, and the step goes on with the bodies that
+   !! result.
    use swiftest
    implicit none
    private
@@ -36,11 +41,13 @@ module ias15
    !> IAS15 massive body class
    type, extends(swiftest_pl) :: ias15_pl
    contains
-      procedure :: accel => ias15_kick_getacch_pl
+      procedure :: accel     => ias15_kick_getacch_pl
          !! Total heliocentric accelerations of every body (see swiftest_kick_accel_total_system)
-      procedure :: kick  => ias15_kick_vh_pl
+      procedure :: accel_int => ias15_kick_getacch_int_pl
+         !! Accelerations of the massive bodies by each other, as point masses also when two of them overlap
+      procedure :: kick      => ias15_kick_vh_pl
          !! Kicks the heliocentric velocities of the massive bodies with their last computed accelerations
-      procedure :: step  => ias15_step_pl
+      procedure :: step      => ias15_step_pl
          !! Not used: every body is integrated at the same time (see ias15_step_orbits)
    end type ias15_pl
 
@@ -61,8 +68,9 @@ module ias15
    !> arrays are the three of each massive body, then of each test particle, then three for the change in the central
    !> body's spin angular momentum (cb%dL), which the torques of its non-spherical field on the massive bodies (see
    !> swiftest_obl_cb_spin_torque) and of the external perturbers on its figure (swiftest_ext_pert_torque_cb) drive. That
-   !> change is a velocity whose acceleration is the torque, so IAS15 integrates it with the orbits and the field turns
-   !> with the spin within the step.
+   !> change is a velocity whose acceleration is the torque, so IAS15 integrates it with the orbits. One more component is
+   !> the central body's rotation phase, a velocity whose acceleration is the spin rate, so the field turns with the spin
+   !> as it changes within the step.
    type, extends(swiftest_nbody_system) :: ias15_nbody_system
       integer(I4B)                                 :: npl_ias = -1
          !! Number of massive bodies the state below was built for (-1 if it has not been built)
@@ -110,6 +118,14 @@ module ias15
          !! Power of each ledger acceleration at each node: (ledger entry, 0:7)
       real(DP),     dimension(:,:,:), allocatable  :: ledger_torque
          !! Torque of each ledger acceleration at each node: (NDIM, ledger entry, 0:7)
+      real(DP),     dimension(:),     allocatable  :: xs
+         !! Positions at the start of the last sub-step, for the collision check
+      real(DP),     dimension(:),     allocatable  :: vs
+         !! Velocities at the start of the last sub-step, for the collision check
+      integer(I4B)                                 :: noverlap = 0
+         !! Number of pairs of massive bodies that a collision left overlapping
+      integer(I4B), dimension(:,:),   allocatable  :: id_overlap
+         !! Ids of those pairs: (2, pair). A pair is not found colliding again until it has come apart.
    contains
       procedure :: step_orbits => ias15_step_orbits
          !! Advances the orbits of every body by one step, in adaptive sub-steps
@@ -134,6 +150,14 @@ module ias15
          real(DP),                     intent(in)    :: t
             !! Time of the accelerations
       end subroutine ias15_kick_getacch_pl
+
+      module subroutine ias15_kick_getacch_int_pl(self, param)
+         implicit none
+         class(ias15_pl),            intent(inout) :: self
+            !! IAS15 massive body object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine ias15_kick_getacch_int_pl
 
       module subroutine ias15_kick_getacch_tp(self, nbody_system, param, t)
          implicit none
@@ -190,6 +214,20 @@ module ias15
          real(DP),                   intent(in)    :: dt
             !! Step size
       end subroutine ias15_step_orbits
+
+      module subroutine ias15_collision_check(self, param, t, dt, lchanged)
+         implicit none
+         class(ias15_nbody_system),  target, intent(inout) :: self
+            !! IAS15 nbody system object
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
+            !! Time at the end of the sub-step
+         real(DP),                   intent(in)    :: dt
+            !! Length of the sub-step
+         logical,                    intent(out)   :: lchanged
+            !! A body was removed, added or moved
+      end subroutine ias15_collision_check
 
       module subroutine ias15_step_pl(self, nbody_system, param, t, dt)
          implicit none

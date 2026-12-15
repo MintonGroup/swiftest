@@ -3141,8 +3141,13 @@ contains
             allocate(ias15_tp :: nbody_system%tp)
             allocate(ias15_pl :: nbody_system%pl_discards)
             allocate(ias15_tp :: nbody_system%tp_discards)
+            ! IAS15 resolves its sub-steps finely enough to find collisions between bodies (see ias15_collision_check)
+            allocate(ias15_pl :: nbody_system%pl_adds)
+            allocate(collision_list_pltp :: nbody_system%pltp_encounter)
+            allocate(collision_list_plpl :: nbody_system%plpl_encounter)
+            allocate(collision_list_plpl :: nbody_system%plpl_collision)
+            allocate(collision_list_pltp :: nbody_system%pltp_collision)
          end select
-         param%collision_model = "MERGE"
       case (INT_TU4)
          allocate(tu4_nbody_system :: nbody_system)
          select type(nbody_system)
