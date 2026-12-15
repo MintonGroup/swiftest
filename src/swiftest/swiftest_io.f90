@@ -515,12 +515,10 @@ contains
       else if (narg >= 2) then
          call swiftest_io_toupper(arg(1))
          select case(arg(1))
-         case('BS')
-            integrator = INT_BS
          case('HELIO')
             integrator = INT_HELIO
-         case('RA15')
-            integrator = INT_RA15
+         case('IAS15')
+            integrator = INT_IAS15
          case('TU4')
             integrator = INT_TU4
          case('WHM')
@@ -903,6 +901,8 @@ contains
                   read(param_value, *) param%collision_model
                case ("GMTINY")
                   read(param_value, *) param%GMTINY
+               case ("IAS15_EPSILON")
+                  read(param_value, *) param%ias15_epsilon
                case ("MIN_GMFRAG")
                   read(param_value, *) param%min_GMfrag
                case ("NFRAG_REDUCTION")
@@ -1117,6 +1117,11 @@ contains
             iostat = -1
             return
          end if
+         if (param%ias15_epsilon < 0.0_DP) then
+            iomsg = 'IAS15_EPSILON must not be negative'
+            iostat = -1
+            return
+         end if
          if (len_trim(param%ext_pert_dir) > 0) then
             if (param%ext_pert_nsub < 1) then
                iomsg = 'EXT_PERT_NSUB must be at least 1'
@@ -1172,6 +1177,20 @@ contains
 
          param%lenc_save_trajectory = (param%encounter_save == "TRAJECTORY") .or. (param%encounter_save == "BOTH")
          param%lenc_save_closest = (param%encounter_save == "CLOSEST") .or. (param%encounter_save == "BOTH")
+
+         if (param%integrator == INT_IAS15) then
+            if (param%lenc_save_trajectory .or. param%lenc_save_closest) then
+               write(iomsg,*) 'ENCOUNTER_SAVE is not available with IAS15'
+               iostat = -1
+               return
+            end if
+            ! Collisions exchange orbital and spin angular momentum
+            if (param%lclose .and. (.not. param%lrotation)) then
+               write(iomsg,*) 'IAS15 requires ROTATION to be enabled when CHK_CLOSE is (collisions need the spins)'
+               iostat = -1
+               return
+            end if
+         end if
 
          if ((param%integrator == INT_RMVS) .or. (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS)) then
             if (.not.param%lclose) then
@@ -1251,12 +1270,12 @@ contains
          end if
 
          ! Determine if the GR flag is set correctly for this integrator
-         ! The integrators that split off the Kepler motion carry pseudovelocities with GR (Saha & Tremaine 1994); T+U carries
-         ! true velocities and applies the velocity-dependent acceleration of Quinn et al. (1991)
+         ! The integrators that split off the Kepler motion carry pseudovelocities with GR (Saha & Tremaine 1994); T+U
+         ! and IAS15 carry true velocities and apply the velocity-dependent acceleration of Quinn et al. (1991)
          select case(param%integrator)
          case(INT_WHM, INT_RMVS, INT_HELIO, INT_SYMBA, INT_RINGMOONS)
             param%lgr_pseudovel = param%lgr
-         case(INT_TU4)
+         case(INT_TU4, INT_IAS15)
             param%lgr_pseudovel = .false.
          case default   
             if (param%lgr) write(iomsg, *) 'GR is not yet implemented for this integrator. This parameter will be ignored.'
@@ -1500,6 +1519,7 @@ contains
             call io_param_writer_one("SEED", [nseeds, seed_now(:)], unit)
          end if
          if (param%integrator == INT_RINGMOONS) call io_param_writer_one("RING_FILE", param%ring_file, unit)
+         if (param%integrator == INT_IAS15) call io_param_writer_one("IAS15_EPSILON", param%ias15_epsilon, unit)
          if (len_trim(param%ext_pert_dir) > 0) then
             call io_param_writer_one("EXT_PERT_DIR", param%ext_pert_dir, unit)
             call io_param_writer_one("EXT_PERT_INTEGRATOR", param%ext_pert_integrator, unit)

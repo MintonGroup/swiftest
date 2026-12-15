@@ -44,6 +44,7 @@ INTEGRATOR_FORTRAN_NAMES = {
     "democratic heliocentric": "helio",
     "symba-ringmoons": "ringmoons",
     "t+u 4th order": "tu4",
+    "ias15": "ias15",
 }
 
 # The default value is Prof. Minton's Brimley/Cocoon line crossing date (aka MBCL)

@@ -565,12 +565,17 @@ contains
             end select
             end select
 
-            plnew%lmtiny(1:nfrag) = plnew%Gmass(1:nfrag) < param%GMTINY
-            where(plnew%lmtiny(1:nfrag))
-               plnew%info(1:nfrag)%particle_type = PL_TINY_TYPE_NAME 
-            elsewhere
-               plnew%info(1:nfrag)%particle_type = PL_TYPE_NAME 
-            end where
+            ! Only the integrators with semi-interacting bodies (SyMBA) keep lmtiny
+            if (param%lmtiny_pl) then
+               plnew%lmtiny(1:nfrag) = plnew%Gmass(1:nfrag) < param%GMTINY
+               where(plnew%lmtiny(1:nfrag))
+                  plnew%info(1:nfrag)%particle_type = PL_TINY_TYPE_NAME 
+               elsewhere
+                  plnew%info(1:nfrag)%particle_type = PL_TYPE_NAME 
+               end where
+            else
+               plnew%info(1:nfrag)%particle_type = PL_TYPE_NAME
+            end if
 
             ! Append the new merged body to the list 
             call pl_adds%append(plnew, lsource_mask=[(.true., i=1, nfrag)])

@@ -15,6 +15,7 @@ submodule (swiftest) s_swiftest_util
    use fraggle
    use ringmoons
    use tu4
+   use ias15
    use swiftest_arrow_store
    use omp_tuning, only: omp_tuning_nthreads
 contains
@@ -3120,8 +3121,6 @@ contains
       class(swiftest_parameters),                intent(inout) :: param        
          !! Current run configuration parameters
       select case(param%integrator)
-      case (INT_BS)
-         write(*,*) 'Bulirsch-Stoer integrator not yet enabled'
        case (INT_HELIO)
          allocate(helio_nbody_system :: nbody_system)
          select type(nbody_system)
@@ -3133,8 +3132,22 @@ contains
             allocate(helio_tp :: nbody_system%tp_discards)
          end select
          param%collision_model = "MERGE"
-      case (INT_RA15)
-         write(*,*) 'Radau integrator not yet enabled'
+      case (INT_IAS15)
+         allocate(ias15_nbody_system :: nbody_system)
+         select type(nbody_system)
+         class is (ias15_nbody_system)
+            allocate(ias15_cb :: nbody_system%cb)
+            allocate(ias15_pl :: nbody_system%pl)
+            allocate(ias15_tp :: nbody_system%tp)
+            allocate(ias15_pl :: nbody_system%pl_discards)
+            allocate(ias15_tp :: nbody_system%tp_discards)
+            ! IAS15 resolves its sub-steps finely enough to find collisions between bodies (see ias15_collision_check)
+            allocate(ias15_pl :: nbody_system%pl_adds)
+            allocate(collision_list_pltp :: nbody_system%pltp_encounter)
+            allocate(collision_list_plpl :: nbody_system%plpl_encounter)
+            allocate(collision_list_plpl :: nbody_system%plpl_collision)
+            allocate(collision_list_pltp :: nbody_system%pltp_collision)
+         end select
       case (INT_TU4)
          allocate(tu4_nbody_system :: nbody_system)
          select type(nbody_system)

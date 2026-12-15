@@ -51,13 +51,14 @@ def _mars_heliocentric():
 
 def _make_simulation(simdir: Path, integrator: str = "whm", tstop: float = 20.0, perturbers: bool = True,
                      interpolation: str = "hermite", step_multiplier: int | None = None,
-                     child_integrator: str = "whm", oblate: bool = False, **kwargs) -> swiftest.Simulation:  # fmt: skip
+                     child_integrator: str = "whm", oblate: bool = False, dt: float = DT,
+                     **kwargs) -> swiftest.Simulation:  # fmt: skip
     """
     Mars, Phobos, Deimos, and a test particle; optionally with the Sun and Jupiter as external perturbers. An oblate Mars
     spins about an axis tilted by its obliquity, with its J2, and rotation is tracked.
     """
     extra = {"rotation": True} if (integrator == "symba" or oblate) else {}
-    sim = swiftest.Simulation(simdir=simdir, integrator=integrator, MU="Msun", DU="AU", TU="d", tstop=tstop, dt=DT,
+    sim = swiftest.Simulation(simdir=simdir, integrator=integrator, MU="Msun", DU="AU", TU="d", tstop=tstop, dt=dt,
                               tstep_out=1.0, compute_conservation_values=True, verbose=False, **extra,
                               **kwargs)  # fmt: skip
     if oblate:
@@ -285,14 +286,15 @@ def _total_ledger(sim: swiftest.Simulation):
     return E, L
 
 
-@pytest.mark.parametrize("integrator", ["whm", "symba"])
+@pytest.mark.parametrize("integrator", ["whm", "symba", "tu4", "ias15"])
 def test_ledger_closes_with_oblate_spinning_central_body(tmp_path, integrator):
     """
     With an oblate, spinning Mars, the perturbers also torque its figure and pull on its bulge. The ledger accounts for
     the total energy (orbits, spins, and the oblateness potential, whose axis turns) and angular momentum (orbits and
-    spins) they change.
+    spins) they change. T+U takes half the step, which keeps its own error in the energy below the tolerance.
     """
-    sim = _make_simulation(tmp_path / "sim", integrator=integrator, tstop=50.0, oblate=True)
+    dt = DT / 2 if integrator == "tu4" else DT
+    sim = _make_simulation(tmp_path / "sim", integrator=integrator, tstop=50.0, oblate=True, dt=dt)
     sim.run()
     cons = sim.conservation
     E_led, L_led = _total_ledger(sim)
@@ -314,7 +316,9 @@ def _add_sun(sim: swiftest.Simulation, step_multiplier: int) -> swiftest.Simulat
     return child
 
 
-@pytest.mark.parametrize(("integrator", "field"), [("whm", "j2"), ("helio", "j2"), ("whm", "c_lm")])
+@pytest.mark.parametrize(
+    ("integrator", "field"), [("whm", "j2"), ("helio", "j2"), ("whm", "c_lm"), ("ias15", "j2"), ("ias15", "c_lm")]
+)
 def test_sun_precesses_mars_spin_axis(tmp_path, integrator, field):
     """
     The Sun's torque on Mars's equatorial bulge makes its spin axis precess about the orbit normal at

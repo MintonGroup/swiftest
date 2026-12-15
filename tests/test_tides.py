@@ -5,7 +5,7 @@ import pytest
 
 import swiftest
 
-INTEGRATORS = ["whm", "rmvs", "helio", "symba"]
+INTEGRATORS = ["whm", "rmvs", "helio", "symba", "tu4", "ias15"]
 
 
 def _run(
