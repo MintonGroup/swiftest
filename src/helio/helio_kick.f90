@@ -157,7 +157,7 @@ contains
             call pl%set_beg_end(rend = pl%rh)
          end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(pl,dt)
+         do concurrent(i = 1:npl) shared(pl, dt)
 #else
          do concurrent(i = 1:npl) 
 #endif
@@ -213,7 +213,7 @@ contains
          end do
          call tp%accel(nbody_system, param, t, lbeg)
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp) shared(tp,dt)
+         do concurrent(i = 1:ntp) shared(tp, dt)
 #else
          do concurrent(i = 1:ntp) 
 #endif

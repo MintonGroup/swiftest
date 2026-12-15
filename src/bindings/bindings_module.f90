@@ -537,11 +537,11 @@ module bindings_module
 
          allocate(dtv(nb), iflagv(nb), state(nb, 6))
          dtv(:) = real(dt, kind=DP)
-         state(:,1) = rx; state(:,2) = ry; state(:,3) = rz; state(:,4) = vx; state(:,5) = vy; state(:,6) = vz
+         state(:, 1) = rx; state(:, 2) = ry; state(:, 3) = rz; state(:, 4) = vx; state(:, 5) = vy; state(:, 6) = vz
          call swiftest_drift_kepler_vec(nb, mu, rx, ry, rz, vx, vy, vz, dtv, iflagv)
          iflag(:) = int(iflagv(:), kind=c_int)
          where(iflagv(:) /= 0) ! A failed solve may leave a partial update: return the body unchanged
-            rx = state(:,1); ry = state(:,2); rz = state(:,3); vx = state(:,4); vy = state(:,5); vz = state(:,6)
+            rx = state(:, 1); ry = state(:, 2); rz = state(:, 3); vx = state(:, 4); vy = state(:, 5); vz = state(:, 6)
          end where
 
          return
@@ -551,8 +551,8 @@ module bindings_module
          implicit none
          real(c_double),value,  intent(in) :: alpha
          real(c_double),value,  intent(in) :: s
-         integer(c_int),value,  intent(in) :: j
-         integer(c_int),value,  intent(in) :: n
+         integer(c_int), value,  intent(in) :: j
+         integer(c_int), value,  intent(in) :: n
          real(c_double)                    :: ans
 
          real(DP) :: falpha,fs,fans
@@ -578,10 +578,10 @@ module bindings_module
          implicit none
          real(c_double), dimension(2),   intent(in)  :: mass
          real(c_double), dimension(2),   intent(in)  :: radius
-         real(c_double), dimension(3,2), intent(in)  :: Ip
-         real(c_double), dimension(3,2), intent(in)  :: rb
-         real(c_double), dimension(3,2), intent(in)  :: vb
-         real(c_double), dimension(3,2), intent(in)  :: Lrot
+         real(c_double), dimension(3, 2), intent(in)  :: Ip
+         real(c_double), dimension(3, 2), intent(in)  :: rb
+         real(c_double), dimension(3, 2), intent(in)  :: vb
+         real(c_double), dimension(3, 2), intent(in)  :: Lrot
          real(c_double), value,          intent(in)  :: Mcb
          real(c_double), value,          intent(in)  :: min_mfrag
          real(c_double), value,          intent(in)  :: max_rot

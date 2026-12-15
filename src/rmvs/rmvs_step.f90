@@ -110,15 +110,15 @@ contains
       if (allocated(cb%c_lm)) then
          do i = 1, npl
             if (.not. pl%lmask(i)) cycle
-            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase*DEG2RAD, rbeg(:,i), cb%c_lm, g_sph, &
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase * DEG2RAD, rbeg(:, i), cb%c_lm, g_sph, &
                                   GMpl=pl%Gmass(i), aoblcb=cb%aoblbeg, rot=cb%rot)
-            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase_end*DEG2RAD, rend(:,i), cb%c_lm, g_sph, &
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, cb%rotphase_end * DEG2RAD, rend(:, i), cb%c_lm, g_sph, &
                                   GMpl=pl%Gmass(i), aoblcb=cb%aoblend, rot=cb%rot)
          end do
       else
          allocate(aobl(NDIM, npl))
-         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rbeg, pl%lmask, aobl, cb%rot*DEG2RAD, pl%Gmass, cb%aoblbeg)
-         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rend, pl%lmask, aobl, cb%rot*DEG2RAD, pl%Gmass, cb%aoblend)
+         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rbeg, pl%lmask, aobl, cb%rot * DEG2RAD, pl%Gmass, cb%aoblbeg)
+         call swiftest_obl_acc(npl, cb%Gmass, cb%j2rp2, cb%j4rp4, rend, pl%lmask, aobl, cb%rot * DEG2RAD, pl%Gmass, cb%aoblend)
       end if
 
       return

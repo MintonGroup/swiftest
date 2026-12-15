@@ -159,10 +159,10 @@ contains
       complex(DP), parameter :: eye = (0.0_DP, 1.0_DP)
 
       z = (1.0_DP - eye) * (scaled_radius / sqrt(2.0_DP))
-      z2 = z*z
+      z2 = z * z
       if (scaled_radius < 0.05_DP) then
          ! The direct denominator 1 - z cot(z) loses precision for small bodies.
-         derivative = 1.0_DP - z2 * (0.2_DP + z2 * (1.0_DP/175 + z2 * (2.0_DP/7875)))
+         derivative = 1.0_DP - z2 * (0.2_DP + z2 * (1.0_DP / 175 + z2 * (2.0_DP / 7875)))
       else
          ! Im(z) < 0. Scale out the growing exponential for large bodies.
          cot_z = eye
@@ -239,10 +239,10 @@ contains
       seasonal = 0.0_DP
       do k = 1, harmonics
          ! Fourier coefficients of (a/r)^2 rhat in the orbital plane.
-         jm = bessel_jn(k-1, k*ecc)
-         jp = bessel_jn(k+1, k*ecc)
+         jm = bessel_jn(k - 1, k * ecc)
+         jp = bessel_jn(k + 1, k * ecc)
          forcing = k * cmplx(sp * (jm - jp), -sq * eta * (jm + jp), kind=DP)
-         g = sphere_response(size_factor * sqrt(k*n), lambda)
+         g = sphere_response(size_factor * sqrt(k * n), lambda)
          phase = phase * step
          seasonal = seasonal + real(g * forcing * phase, DP)
          if (ecc == 0.0_DP) exit

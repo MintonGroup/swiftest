@@ -145,7 +145,7 @@ contains
             !$ write(param%display_unit,'(a)')   ' OpenMP parameters:'
             !$ write(param%display_unit,'(a)')   ' ------------------'
             !$ write(param%display_unit,'(a,i4)') ' Maximum number of threads = ', nthreads
-            if (nthreads > 1) write(param%display_unit,'(a,f8.2,a,i4,a,f8.2,a)') ' Effective thread team cost = ', &
+            if (nthreads > 1) write(param%display_unit, '(a,f8.2,a,i4,a,f8.2,a)') ' Effective thread team cost = ', &
                omp_tuning_fork_cost(2) * 1e6_DP, ' us (2 threads), ', nthreads, ' threads: ', &
                omp_tuning_fork_cost(nthreads) * 1e6_DP, ' us' ! nthreads is 1 without OpenMP
             !$ write(param%display_unit,'(a,f8.3,a,/)') ' Serial pair interaction cost = ', omp_tuning_pair_cost() * 1e9_DP, ' ns'

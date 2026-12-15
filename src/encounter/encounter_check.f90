@@ -139,17 +139,17 @@ contains
       if (plmplt_nenc > 0_I8B) then ! Consolidate the two lists
          allocate(itmp(nenc + plmplt_nenc))
          if (nenc > 0_I8B) itmp(1_I8B:nenc) = index1(1_I8B:nenc)
-         itmp(nenc+1_I8B:nenc+plmplt_nenc) = plmplt_index1(1_I8B:plmplt_nenc)
+         itmp(nenc + 1_I8B:nenc + plmplt_nenc) = plmplt_index1(1_I8B:plmplt_nenc)
          call move_alloc(itmp, index1)
 
          allocate(itmp(nenc + plmplt_nenc))
          if (nenc > 0_I8B) itmp(1_I8B:nenc) = index2(1_I8B:nenc)
-         itmp(nenc+1_I8B:nenc+plmplt_nenc) = plmplt_index2(1_I8B:plmplt_nenc) + nplm ! Shift back to natural range
+         itmp(nenc + 1_I8B:nenc + plmplt_nenc) = plmplt_index2(1_I8B:plmplt_nenc) + nplm ! Shift back to natural range
          call move_alloc(itmp, index2)
 
          allocate(ltmp(nenc + plmplt_nenc))
          if (nenc > 0_I8B) ltmp(1_I8B:nenc) = lvdotr(1_I8B:nenc)
-         ltmp(nenc+1_I8B:nenc+plmplt_nenc) = plmplt_lvdotr(1_I8B:plmplt_nenc)
+         ltmp(nenc + 1_I8B:nenc + plmplt_nenc) = plmplt_lvdotr(1_I8B:plmplt_nenc)
          call move_alloc(ltmp, lvdotr)
 
          nenc = nenc + plmplt_nenc
@@ -982,7 +982,7 @@ contains
       !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(r, v, renc, rmin, rmax, xmin, xmax, ymin, ymax, zmin, zmax) &
       !$omp firstprivate(npl, dt) schedule(static)
       do i = 1, npl
-         call compute_step_radial_aabb_one(r(1,i), r(2,i), r(3,i), v(1,i), v(2,i), v(3,i), renc(i), dt, &
+         call compute_step_radial_aabb_one(r(1, i), r(2, i), r(3, i), v(1, i), v(2, i), v(3, i), renc(i), dt, &
                                            rmin(i), rmax(i), xmin(i), xmax(i), ymin(i), ymax(i), zmin(i), zmax(i))
       end do
       !$omp end parallel do
@@ -1010,12 +1010,12 @@ contains
          ymaxs(k) = ymax(p)
          zmins(k) = zmin(p)
          zmaxs(k) = zmax(p)
-         xs(k)    = r(1,p)
-         ys(k)    = r(2,p)
-         zs(k)    = r(3,p)
-         vxs(k)   = v(1,p)
-         vys(k)   = v(2,p)
-         vzs(k)   = v(3,p)
+         xs(k)    = r(1, p)
+         ys(k)    = r(2, p)
+         zs(k)    = r(3, p)
+         vxs(k)   = v(1, p)
+         vys(k)   = v(2, p)
+         vzs(k)   = v(3, p)
          rencs(k) = renc(p)
       end do
 
@@ -1134,7 +1134,7 @@ contains
          allocate(cache%r_in2_2(n2), cache%r_out2_2(n2), cache%renc_c2(n2), cache%q_lo2(n2), cache%q_hi2(n2))
 
          do i = 1, n1
-            call compute_opik_skin_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, GMcb, &
+            call compute_opik_skin_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, GMcb, &
                                        cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i), cache%q_lo1(i), cache%q_hi1(i))
          end do
 
@@ -1144,7 +1144,7 @@ contains
          !$omp firstprivate(n2, dt, GMcb) schedule(static)
          do j = 1, n2
             r2_renc = renc2(j)
-            call compute_opik_skin_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, GMcb, &
+            call compute_opik_skin_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), r2_renc, dt, GMcb, &
                                        cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j), cache%q_lo2(j), cache%q_hi2(j))
          end do
          !$omp end parallel do
@@ -1153,9 +1153,9 @@ contains
       else
          any_p1_changed = .false.
          do i = 1, n1
-            if (check_radial_guard_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, &
+            if (check_radial_guard_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, &
                                        cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i))) then
-               call compute_opik_skin_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, GMcb, &
+               call compute_opik_skin_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, GMcb, &
                                           cache%r_in2_1(i), cache%r_out2_1(i), cache%renc_c1(i), cache%q_lo1(i), cache%q_hi1(i))
                any_p1_changed = .true.
             end if
@@ -1168,7 +1168,7 @@ contains
          !$omp firstprivate(n2, dt) reduction(.or.:any_p2_changed) schedule(static)
          do j = 1, n2
             r2_renc = renc2(j)
-            ltrip = check_radial_guard_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, &
+            ltrip = check_radial_guard_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), r2_renc, dt, &
                                            cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j))
             ltripped(j) = ltrip
             if (ltrip) any_p2_changed = .true.
@@ -1179,7 +1179,7 @@ contains
             do j = 1, n2
                if (.not. ltripped(j)) cycle
                r2_renc = renc2(j)
-               call compute_opik_skin_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, GMcb, &
+               call compute_opik_skin_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), r2_renc, dt, GMcb, &
                                           cache%r_in2_2(j), cache%r_out2_2(j), cache%renc_c2(j), cache%q_lo2(j), cache%q_hi2(j))
             end do
          end if
@@ -1196,7 +1196,7 @@ contains
 
       ! Exact step radial interval + 3D step AABB for group-1 bodies
       do i = 1, n1
-         call compute_step_radial_aabb_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, &
+         call compute_step_radial_aabb_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, &
                                            p_rmin(i), p_rmax(i), p_xmin(i), p_xmax(i), p_ymin(i), p_ymax(i), p_zmin(i), p_zmax(i))
       end do
 
@@ -1219,8 +1219,8 @@ contains
             ck1 = cache%cand_offset(i + 1) - 1_I8B
             if (ck1 < ck0) cycle
 
-            px    = r1(1,i); py  = r1(2,i); pz  = r1(3,i)
-            pvx   = v1(1,i); pvy = v1(2,i); pvz = v1(3,i)
+            px    = r1(1, i); py  = r1(2, i); pz  = r1(3, i)
+            pvx   = v1(1, i); pvy = v1(2, i); pvz = v1(3, i)
             prenc = renc1(i)
             pxmin = p_xmin(i); pxmax = p_xmax(i)
             pymin = p_ymin(i); pymax = p_ymax(i)
@@ -1229,17 +1229,17 @@ contains
             do ck = ck0, ck1
                j = cache%cand_idx2(ck)
                r2_renc = renc2(j)
-               x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
+               x0 = r2(1, j); x1 = x0 + dt * v2(1, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(x0) + abs(x1))
                if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
-               y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
+               y0 = r2(2, j); y1 = y0 + dt * v2(2, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(y0) + abs(y1))
                if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
-               z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
+               z0 = r2(3, j); z1 = z0 + dt * v2(3, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(z0) + abs(z1))
                if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
                call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
-                                        v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
+                                        v2(1, j) - pvx, v2(2, j) - pvy, v2(3, j) - pvz, &
                                         prenc + r2_renc, dt, lenc_ij, lvdotr_ij)
                if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
             end do
@@ -1256,7 +1256,7 @@ contains
          do k = 1, m
             j = cache%cross_idx2(k)
             r2_renc = renc2(j)
-            call compute_step_radial_only_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), r2_renc, dt, &
+            call compute_step_radial_only_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), r2_renc, dt, &
                                               cache%rmin_c(k), cache%rmax_c(k))
          end do
          !$omp end parallel do
@@ -1321,8 +1321,8 @@ contains
             end do
             k_hi = lo
 
-            px    = r1(1,i); py  = r1(2,i); pz  = r1(3,i)
-            pvx   = v1(1,i); pvy = v1(2,i); pvz = v1(3,i)
+            px    = r1(1, i); py  = r1(2, i); pz  = r1(3, i)
+            pvx   = v1(1, i); pvy = v1(2, i); pvz = v1(3, i)
             prenc = renc1(i)
             pxmin = p_xmin(i); pxmax = p_xmax(i)
             pymin = p_ymin(i); pymax = p_ymax(i)
@@ -1332,17 +1332,17 @@ contains
                if (cache%rmax_s(k) < prmin) cycle
                j = cache%orig_j_s(k)
                r2_renc = renc2(j)
-               x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
+               x0 = r2(1, j); x1 = x0 + dt * v2(1, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(x0) + abs(x1))
                if ((min(x0, x1) - pad_j > pxmax) .or. (max(x0, x1) + pad_j < pxmin)) cycle
-               y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
+               y0 = r2(2, j); y1 = y0 + dt * v2(2, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(y0) + abs(y1))
                if ((min(y0, y1) - pad_j > pymax) .or. (max(y0, y1) + pad_j < pymin)) cycle
-               z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
+               z0 = r2(3, j); z1 = z0 + dt * v2(3, j)
                pad_j = r2_renc + RSWEEP_PAD_REL * (r2_renc + abs(z0) + abs(z1))
                if ((min(z0, z1) - pad_j > pzmax) .or. (max(z0, z1) + pad_j < pzmin)) cycle
                call encounter_check_one(x0 - px, y0 - py, z0 - pz, &
-                                        v2(1,j) - pvx, v2(2,j) - pvy, v2(3,j) - pvz, &
+                                        v2(1, j) - pvx, v2(2, j) - pvy, v2(3, j) - pvz, &
                                         prenc + r2_renc, dt, lenc_ij, lvdotr_ij)
                if (lenc_ij) call bucket_push(buckets(i), i, j, lvdotr_ij)
             end do
@@ -1406,7 +1406,7 @@ contains
       ! Step radial interval and AABB of each massive body, then the massive bodies sorted by rmin, with the running
       ! maximum of rmax so that a binary search finds the first one that can reach a given radius
       do i = 1, n1
-         call compute_step_radial_aabb_one(r1(1,i), r1(2,i), r1(3,i), v1(1,i), v1(2,i), v1(3,i), renc1(i), dt, &
+         call compute_step_radial_aabb_one(r1(1, i), r1(2, i), r1(3, i), v1(1, i), v1(2, i), v1(3, i), renc1(i), dt, &
                                            p_rmin(i), p_rmax(i), p_xmin(i), p_xmax(i), p_ymin(i), p_ymax(i), p_zmin(i), p_zmax(i))
       end do
       call util_sort(p_rmin, perm) ! perm is unallocated, so util_sort starts it from the identity
@@ -1433,7 +1433,7 @@ contains
          j1 = min(n2, ib * BLOCK_SIZE)
          ! Radial intervals of the block's test particles first, in a loop of its own so that it vectorizes
          do j = j0, j1
-            call compute_step_radial_only_one(r2(1,j), r2(2,j), r2(3,j), v2(1,j), v2(2,j), v2(3,j), 0.0_DP, dt, &
+            call compute_step_radial_only_one(r2(1, j), r2(2, j), r2(3, j), v2(1, j), v2(2, j), v2(3, j), 0.0_DP, dt, &
                                               b_rmin(j - j0 + 1), b_rmax(j - j0 + 1))
          end do
          do j = j0, j1
@@ -1479,9 +1479,9 @@ contains
                k_hi = lo
             end if
 
-            x0 = r2(1,j); x1 = x0 + dt * v2(1,j)
-            y0 = r2(2,j); y1 = y0 + dt * v2(2,j)
-            z0 = r2(3,j); z1 = z0 + dt * v2(3,j)
+            x0 = r2(1, j); x1 = x0 + dt * v2(1, j)
+            y0 = r2(2, j); y1 = y0 + dt * v2(2, j)
+            z0 = r2(3, j); z1 = z0 + dt * v2(3, j)
             do k = k_lo, k_hi
                if (s_rmax(k) < rmin) cycle
                i = perm(k)
@@ -1491,8 +1491,8 @@ contains
                if ((min(y0, y1) - pad_j > p_ymax(i)) .or. (max(y0, y1) + pad_j < p_ymin(i))) cycle
                pad_j = RSWEEP_PAD_REL * (abs(z0) + abs(z1))
                if ((min(z0, z1) - pad_j > p_zmax(i)) .or. (max(z0, z1) + pad_j < p_zmin(i))) cycle
-               call encounter_check_one(x0 - r1(1,i), y0 - r1(2,i), z0 - r1(3,i), &
-                                        v2(1,j) - v1(1,i), v2(2,j) - v1(2,i), v2(3,j) - v1(3,i), &
+               call encounter_check_one(x0 - r1(1, i), y0 - r1(2, i), z0 - r1(3, i), &
+                                        v2(1, j) - v1(1, i), v2(2, j) - v1(2, i), v2(3, j) - v1(3, i), &
                                         renc1(i), dt, lenc_ij, lvdotr_ij)
                if (lenc_ij) call bucket_push(buckets(ib), i, j, lvdotr_ij)
             end do

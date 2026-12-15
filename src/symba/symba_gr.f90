@@ -50,8 +50,8 @@ contains
             do i = 1, m
                j = plist(i)
                if (pl%status(j) == INACTIVE) cycle
-               call swiftest_gr_p4_pos_kick(param%inv_c2, pl%rh(1,j), pl%rh(2,j), pl%rh(3,j), &
-                                            pl%vb(1,j), pl%vb(2,j), pl%vb(3,j), dt)
+               call swiftest_gr_p4_pos_kick(param%inv_c2, pl%rh(1, j), pl%rh(2, j), pl%rh(3, j), &
+                                            pl%vb(1, j), pl%vb(2, j), pl%vb(3, j), dt)
             end do
          end select
       end associate
@@ -118,8 +118,8 @@ contains
                end do
                do i = 1, nu
                   j = jlist(i)
-                  call swiftest_gr_p4_pos_kick(param%inv_c2, tp%rh(1,j), tp%rh(2,j), tp%rh(3,j), &
-                                               tp%vb(1,j), tp%vb(2,j), tp%vb(3,j), dt)
+                  call swiftest_gr_p4_pos_kick(param%inv_c2, tp%rh(1, j), tp%rh(2, j), tp%rh(3, j), &
+                                               tp%vb(1, j), tp%vb(2, j), tp%vb(3, j), dt)
                end do
             end associate
          end select

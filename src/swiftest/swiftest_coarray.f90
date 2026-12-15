@@ -33,7 +33,7 @@ contains
       ntp = self%tp%nbody
       sync all
       if (this_image() == 1 .or. param%log_output) then
-         write(param%display_unit,*) "Checking whether test particles need to be rebalanced."
+         write(param%display_unit, *) "Checking whether test particles need to be rebalanced."
       end if
       nsum = ntp
       ndiff = ntp
@@ -117,10 +117,10 @@ contains
       call co_broadcast(param%GMTINY,1)
       call co_broadcast(param%min_GMfrag,1)
       call co_broadcast(param%nfrag_reduction,1)
-      call co_broadcast(param%restitution,1)
-      call co_broadcast(param%bounce_mass_ratio,1)
-      call co_broadcast(param%nfrag_max,1)
-      call co_broadcast(param%nfrag_ref_GM,1)
+      call co_broadcast(param%restitution, 1)
+      call co_broadcast(param%bounce_mass_ratio, 1)
+      call co_broadcast(param%nfrag_max, 1)
+      call co_broadcast(param%nfrag_ref_GM, 1)
       call co_broadcast(param%lmtiny_pl,1)
       call co_broadcast(param%collision_model,1)
       call co_broadcast(param%encounter_save,1)
@@ -140,7 +140,7 @@ contains
       call co_broadcast(param%lnon_spherical_cb,1)
       call co_broadcast(param%lrotation,1)
       call co_broadcast(param%ltides,1)
-      call co_broadcast(param%tide_model,1)
+      call co_broadcast(param%tide_model, 1)
       call co_broadcast(param%E_orbit_orig,1)
       call co_broadcast(param%GMtot_orig,1)
       call co_broadcast(param%L_total_orig,1)
@@ -157,18 +157,18 @@ contains
       call co_broadcast(param%display_unit,1)
       call co_broadcast(param%log_output ,1)
       call co_broadcast(param%lgr,1)
-      call co_broadcast(param%lradiation,1)
+      call co_broadcast(param%lradiation, 1)
       call co_broadcast(param%lyarkovsky,1)
-      call co_broadcast(param%yarkovsky_model,1)
-      call co_broadcast(param%yarkovsky_rho_cp,1)
-      call co_broadcast(param%yark_rho_cp_sys,1)
-      call co_broadcast(param%lyarkovsky_schach,1)
+      call co_broadcast(param%yarkovsky_model, 1)
+      call co_broadcast(param%yarkovsky_rho_cp, 1)
+      call co_broadcast(param%yark_rho_cp_sys, 1)
+      call co_broadcast(param%lyarkovsky_schach, 1)
       call co_broadcast(param%lyorp,1)
-      call co_broadcast(param%yorp_file,1)
-      call co_broadcast(param%L_SUN_sys,1)
-      call co_broadcast(param%sigma_sys,1)
-      call co_broadcast(param%yark_radius_threshold_sys,1)
-      call co_broadcast(param%ring_file,1)
+      call co_broadcast(param%yorp_file, 1)
+      call co_broadcast(param%L_SUN_sys, 1)
+      call co_broadcast(param%sigma_sys, 1)
+      call co_broadcast(param%yark_radius_threshold_sys, 1)
+      call co_broadcast(param%ring_file, 1)
       call coclone(param%seed)
       call co_broadcast(param%lcoarray,1)
 

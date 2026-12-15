@@ -123,7 +123,7 @@ contains
             if (lbeg) then
                ah0(:) = whm_kick_getacch_ah0(pl%Gmass(1:npl), pl%rbeg(:, 1:npl), npl)
 #ifdef DOCONLOC
-               do concurrent(i = 1:ntp) shared(tp,ah0)
+               do concurrent(i = 1:ntp) shared(tp, ah0)
 #else
                do concurrent(i = 1:ntp)
 #endif
@@ -135,7 +135,7 @@ contains
             else
                ah0(:) = whm_kick_getacch_ah0(pl%Gmass(1:npl), pl%rend(:, 1:npl), npl)
 #ifdef DOCONLOC
-               do concurrent(i = 1:ntp) shared(tp,ah0)
+               do concurrent(i = 1:ntp) shared(tp, ah0)
 #else
                do concurrent(i = 1:ntp)
 #endif
@@ -202,7 +202,7 @@ contains
 
       npl = pl%nbody
 #ifdef DOCONLOC
-      do concurrent (i = 2:npl) shared(pl,cb) local(ah1j,ah1h)
+      do concurrent (i = 2:npl) shared(pl, cb) local(ah1j, ah1h)
 #else
       do concurrent (i = 2:npl)
 #endif
@@ -305,7 +305,7 @@ contains
             call pl%set_beg_end(rend = pl%rh)
          end if
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(pl,dt)
+         do concurrent(i = 1:npl) shared(pl, dt)
 #else
          do concurrent(i = 1:npl)
 #endif

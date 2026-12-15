@@ -215,7 +215,7 @@ contains
 #endif 
 
             if (abs(nbody_system%Mtot_error) > MASS_ERROR_TOLERANCE) then
-               write(*,*) "Severe error! Mass not conserved! Halting! DM/M0 = ", nbody_system%Mtot_error
+               write(*, *) "Severe error! Mass not conserved! Halting! DM/M0 = ", nbody_system%Mtot_error
                ! Save the frame of data to the bin file in the slot just after the present one for diagnostics
                call base_util_exit(FAILURE,param%display_unit)
             end if
@@ -533,7 +533,7 @@ contains
             integrator = INT_RINGMOONS
          case default
             integrator = UNKNOWN_INTEGRATOR
-            write(*,*) trim(adjustl(arg(1))) // ' is not a valid integrator.'
+            write(*, *) trim(adjustl(arg(1))) // ' is not a valid integrator.'
             call base_util_exit(USAGE)
          end select
          param_file_name = trim(adjustl(arg(2)))
@@ -568,7 +568,7 @@ contains
       ! Result
       character(len=:), allocatable   :: token          !! Returned token string
       ! Internals
-      integer(I4B) :: i,ilength
+      integer(I4B) :: i, ilength
    
       ilength = len(buffer)
    
@@ -618,7 +618,7 @@ contains
 
       return
       667 continue
-      write(*,*) "Error writing message to log file: " // trim(adjustl(errmsg))
+      write(*, *) "Error writing message to log file: " // trim(adjustl(errmsg))
    end subroutine swiftest_io_log_one_message
 
 
@@ -645,7 +645,7 @@ contains
       return
 
       667 continue
-      write(*,*) "Error writing log file: " // trim(adjustl(errmsg))
+      write(*, *) "Error writing log file: " // trim(adjustl(errmsg))
    end subroutine swiftest_io_log_start
 
 
@@ -988,7 +988,7 @@ contains
          end if
          if ((param%in_type /= "ASCII") .and. (.not. swiftest_arrow_is_arrow_type(param%in_type))) then
             if (param%in_type == "NETCDF_FLOAT" .or. param%in_type == "NETCDF_DOUBLE") then
-               write(iomsg,*) 'NetCDF4 input has been retired in Swiftest; run swiftest-migrate to convert legacy .nc runs to ARROW.'
+               write(iomsg, *) 'NetCDF4 input has been retired in Swiftest; run swiftest-migrate to convert legacy .nc runs to ARROW.'
             else
                write(iomsg,*) 'Invalid input file type:',trim(adjustl(param%in_type))
             end if
@@ -1029,7 +1029,7 @@ contains
          if (param%outfile /= "") then
             if (.not. swiftest_arrow_is_arrow_type(param%out_type)) then
                if (param%out_type == "NETCDF_FLOAT" .or. param%out_type == "NETCDF_DOUBLE") then
-                  write(iomsg,*) 'NetCDF4 output has been retired in Swiftest; use OUT_TYPE = ARROW, ARROW_DOUBLE, or ARROW_FLOAT.'
+                  write(iomsg, *) 'NetCDF4 output has been retired in Swiftest; use OUT_TYPE = ARROW, ARROW_DOUBLE, or ARROW_FLOAT.'
                else
                   write(iomsg,*) 'Invalid out_type: ',trim(adjustl(param%out_type))
                end if
@@ -1080,12 +1080,12 @@ contains
          end if
 
          if (param%yarkovsky_model /= "VOKROUHLICKY" .and. param%yarkovsky_model /= "VERAS") then
-            write(iomsg,*) 'YARKOVSKY_MODEL must be VOKROUHLICKY or VERAS'
+            write(iomsg, *) 'YARKOVSKY_MODEL must be VOKROUHLICKY or VERAS'
             iostat = -1
             return
          end if
          if (.not. (param%yarkovsky_rho_cp > 0.0_DP .and. param%yarkovsky_rho_cp <= huge(1.0_DP))) then
-            write(iomsg,*) 'YARKOVSKY_RHO_CP must be finite and positive'
+            write(iomsg, *) 'YARKOVSKY_RHO_CP must be finite and positive'
             iostat = -1
             return
          end if
@@ -1164,22 +1164,22 @@ contains
             call random_seed(get = param%seed)
          end if
          if ((param%restitution < 0.0_DP) .or. (param%restitution > 1.0_DP)) then
-            write(iomsg,*) "COEFFICIENT_OF_RESTITUTION must be between 0 and 1"
+            write(iomsg, *) "COEFFICIENT_OF_RESTITUTION must be between 0 and 1"
             iostat = -1
             return
          end if
          if ((param%bounce_mass_ratio < 0.0_DP) .or. (param%bounce_mass_ratio > 1.0_DP)) then
-            write(iomsg,*) "BOUNCE_MASS_RATIO must be between 0 and 1"
+            write(iomsg, *) "BOUNCE_MASS_RATIO must be between 0 and 1"
             iostat = -1
             return
          end if
          if (param%nfrag_max < 1) then
-            write(iomsg,*) "NFRAG_MAX must be at least 1"
+            write(iomsg, *) "NFRAG_MAX must be at least 1"
             iostat = -1
             return
          end if
          if (param%nfrag_ref_GM < 0.0_DP) then
-            write(iomsg,*) "NFRAG_REF_GMASS must not be negative"
+            write(iomsg, *) "NFRAG_REF_GMASS must not be negative"
             iostat = -1
             return
          end if
@@ -1245,7 +1245,7 @@ contains
          case default
             write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLPL: -> ",trim(adjustl(param%encounter_check_plpl))
             write(*,*) "Must be one of the following: TRIANGULAR or SORTSWEEP"
-            write(*,*) "Using default value of SORTSWEEP"
+            write(*, *) "Using default value of SORTSWEEP"
             param%encounter_check_plpl = "SORTSWEEP"
             param%lencounter_sas_plpl = .true.
          end select
@@ -1258,7 +1258,7 @@ contains
          case default
             write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLTP: -> ",trim(adjustl(param%encounter_check_pltp))
             write(*,*) "Must be one of the following: TRIANGULAR or SORTSWEEP"
-            write(*,*) "Using default value of SORTSWEEP"
+            write(*, *) "Using default value of SORTSWEEP"
             param%encounter_check_pltp = "SORTSWEEP"
             param%lencounter_sas_pltp = .true.
          end select
@@ -1440,13 +1440,13 @@ contains
          if (param%min_GMfrag >= 0.0_DP) call io_param_writer_one("MIN_GMFRAG",param%min_GMfrag, unit)
          call io_param_writer_one("COLLISION_MODEL",param%collision_model, unit)
          if ((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) then
-            call io_param_writer_one("COEFFICIENT_OF_RESTITUTION",param%restitution, unit)
+            call io_param_writer_one("COEFFICIENT_OF_RESTITUTION", param%restitution, unit)
          end if
          if (param%collision_model == "FRAGGLE" ) then
             call io_param_writer_one("NFRAG_REDUCTION",param%nfrag_reduction, unit)
-            call io_param_writer_one("BOUNCE_MASS_RATIO",param%bounce_mass_ratio, unit)
-            call io_param_writer_one("NFRAG_MAX",param%nfrag_max, unit)
-            call io_param_writer_one("NFRAG_REF_GMASS",param%nfrag_ref_GM, unit)
+            call io_param_writer_one("BOUNCE_MASS_RATIO", param%bounce_mass_ratio, unit)
+            call io_param_writer_one("NFRAG_MAX", param%nfrag_max, unit)
+            call io_param_writer_one("NFRAG_REF_GMASS", param%nfrag_ref_GM, unit)
             ! self is intent(in) here (defined output), so capture the current generator state in a local copy
             call random_seed(size = nseeds)
             allocate(seed_now(nseeds))

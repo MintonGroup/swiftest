@@ -483,7 +483,7 @@ contains
       associate(nbody_system => self, ring=>self%ring, seed=>self%seed)
          call symba_util_setup_initialize_system(nbody_system, system_history, param)
          if (.not. swiftest_arrow_is_arrow_type(param%in_type)) then
-            write(*,*) trim(adjustl(param%in_type)), " is not supported for RINGMOONS (use ARROW)"
+            write(*, *) trim(adjustl(param%in_type)), " is not supported for RINGMOONS (use ARROW)"
             call base_util_exit(FAILURE, param%display_unit)
          end if
          call swiftest_arrow_read_ring_and_seed(ring, seed, self%t, param%nc_in, param, self%body_registry)
@@ -675,8 +675,8 @@ contains
       write(errmsg, '(A,ES12.5,A,ES12.5,A,I0,A)') "The ring's outer edge (r_outer = ", ring%r_outer, &
           ") is too close to the fluid Roche limit (", ring%FRL, "), with ", max(ring%nbins - ring%iFRL, 0), &
           " bins beyond it."
-      write(*,'(1X,A)') trim(errmsg)
-      write(*,'(A,F4.2,A,I0,A)') " The outer edge must be at least ", OUTER_EDGE_MARGIN, &
+      write(*, '(1X,A)') trim(errmsg)
+      write(*, '(A,F4.2,A,I0,A)') " The outer edge must be at least ", OUTER_EDGE_MARGIN, &
           " times the fluid Roche limit, with at least ", MIN_BINS_OUTSIDE_FRL, " bins between them, so that seeds form" &
           // " before the ring spreads to its edge."
       call base_util_exit(FAILURE)

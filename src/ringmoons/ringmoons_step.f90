@@ -184,9 +184,9 @@ contains
       ! The ghost bins carry no surface density. Their mass may hold material that has left the ring (see below), and a 
       ! surface density computed from it would give them a viscosity
       self%sigma(0) = 0.0_DP
-      self%sigma(self%nbins+1) = 0.0_DP
+      self%sigma(self%nbins + 1) = 0.0_DP
       self%Gsigma(0) = 0.0_DP
-      self%Gsigma(self%nbins+1) = 0.0_DP
+      self%Gsigma(self%nbins + 1) = 0.0_DP
       call self%update(cb,param)
       stepfail = .false.
 
@@ -249,7 +249,7 @@ contains
          ! outer edge, goes to bin N+1 for ringmoons_step_system to take out of the ring.
          mass_in = 3 * PI * dt / ring%deltaX * flux_in
          ring%mass(0) = ring%mass(0) + mass_in
-         ring%mass(N+1) = ring%mass(N+1) + (mass_before - sum(ring%mass(1:N))) - mass_in
+         ring%mass(N + 1) = ring%mass(N + 1) + (mass_before - sum(ring%mass(1:N))) - mass_in
 
          mass_ring = sum(ring%mass(:))
       end associate
@@ -681,7 +681,7 @@ contains
                ! Deposit what the last substep moved across the inner edge. Bin 0 is not written to the output, so 
                ! leaving it there until the next step would lose it on a restart. The torque this sets is not used by 
                ! any ring step: the rescaled orbits keep sqrt(G*M*r), so it only corrects second order terms
-               call cb%accrete(ring,seed,param,dtring)
+               call cb%accrete(ring, seed, param, dtring)
                ring%Torque(:) = 0.0_DP
                exit
             end if
@@ -747,9 +747,9 @@ contains
       real(DP)     :: dm, dLz
 
       N = ring%nbins
-      dm = ring%mass(N) + ring%mass(N+1)
+      dm = ring%mass(N) + ring%mass(N + 1)
       if (dm <= 0.0_DP) return
-      dLz = ring%mass(N) * ring%Iz(N) * ring%nkep(N) + ring%mass(N+1) * ring%Iz(N+1) * ring%nkep(N+1)
+      dLz = ring%mass(N) * ring%Iz(N) * ring%nkep(N) + ring%mass(N + 1) * ring%Iz(N + 1) * ring%nkep(N + 1)
 
       ! The outermost active seed in the outer bin, if there is one. Seeds beyond the ring's edge are left alone: the 
       ! material would move to their orbits.
@@ -767,8 +767,8 @@ contains
          ! mass's angular momentum, and the rest joins the seed below.
          call seed%spawn(cb, ring, N, param)
          i = seed%nbody
-         dm = ring%mass(N) + ring%mass(N+1)
-         dLz = ring%mass(N) * ring%Iz(N) * ring%nkep(N) + ring%mass(N+1) * ring%Iz(N+1) * ring%nkep(N+1)
+         dm = ring%mass(N) + ring%mass(N + 1)
+         dLz = ring%mass(N) * ring%Iz(N) * ring%nkep(N) + ring%mass(N + 1) * ring%Iz(N + 1) * ring%nkep(N + 1)
       end if
 
       dLz = dLz + seed%mass(i) * sqrt(seed%mu(i) * seed%a(i))
@@ -780,9 +780,9 @@ contains
       seed%rhill(i) = seed%a(i) * (seed%mass(i) / cb%mass / 3)**THIRD
       seed%ringbin(i) = ring%find_bin(seed%a(i))
 
-      ring%mass(N:N+1) = 0.0_DP
-      ring%sigma(N:N+1) = 0.0_DP
-      ring%Gsigma(N:N+1) = 0.0_DP
+      ring%mass(N:N + 1) = 0.0_DP
+      ring%sigma(N:N + 1) = 0.0_DP
+      ring%Gsigma(N:N + 1) = 0.0_DP
 
       return
    end subroutine ringmoons_step_outer_edge_to_seed

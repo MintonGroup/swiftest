@@ -18,11 +18,11 @@ submodule (swiftest) s_swiftest_drift
    use, intrinsic :: ieee_arithmetic, only: ieee_is_normal, ieee_is_nan, ieee_is_finite
    !> 1/n! for n = 0..21 (Stumpff series)
    real(DP), dimension(0:21), parameter :: INVFACT = [ &
-      1.0_DP, 1.0_DP, 1.0_DP/2.0_DP, 1.0_DP/6.0_DP, 1.0_DP/24.0_DP, 1.0_DP/120.0_DP, 1.0_DP/720.0_DP, &
-      1.0_DP/5040.0_DP, 1.0_DP/40320.0_DP, 1.0_DP/362880.0_DP, 1.0_DP/3628800.0_DP, 1.0_DP/39916800.0_DP, &
-      1.0_DP/479001600.0_DP, 1.0_DP/6227020800.0_DP, 1.0_DP/87178291200.0_DP, 1.0_DP/1307674368000.0_DP, &
-      1.0_DP/20922789888000.0_DP, 1.0_DP/355687428096000.0_DP, 1.0_DP/6402373705728000.0_DP, &
-      1.0_DP/121645100408832000.0_DP, 1.0_DP/2432902008176640000.0_DP, 1.0_DP/51090942171709440000.0_DP]
+      1.0_DP, 1.0_DP, 1.0_DP / 2.0_DP, 1.0_DP / 6.0_DP, 1.0_DP / 24.0_DP, 1.0_DP / 120.0_DP, 1.0_DP / 720.0_DP, &
+      1.0_DP / 5040.0_DP, 1.0_DP / 40320.0_DP, 1.0_DP / 362880.0_DP, 1.0_DP / 3628800.0_DP, 1.0_DP / 39916800.0_DP, &
+      1.0_DP / 479001600.0_DP, 1.0_DP / 6227020800.0_DP, 1.0_DP / 87178291200.0_DP, 1.0_DP / 1307674368000.0_DP, &
+      1.0_DP / 20922789888000.0_DP, 1.0_DP / 355687428096000.0_DP, 1.0_DP / 6402373705728000.0_DP, &
+      1.0_DP / 121645100408832000.0_DP, 1.0_DP / 2432902008176640000.0_DP, 1.0_DP / 51090942171709440000.0_DP]
 
 contains
 
@@ -85,7 +85,7 @@ contains
          self%lmask(i) = .false.
          if (allocated(self%lcollision)) self%lcollision(i) = .false.
          call self%info(i)%set_value(status="DISCARDED_DRIFTERR", discard_time=nbody_system%t, &
-                                     discard_rh=self%rh(:,i), discard_vh=self%vh(:,i))
+                                     discard_rh=self%rh(:, i), discard_vh=self%vh(:, i))
          write(idstr, *) self%id(i)
          write(timestr, *) nbody_system%t
          write(message, *) trim(adjustl(self%info(i)%name)) // " (" // trim(adjustl(idstr)) // ")" // &
@@ -138,8 +138,8 @@ contains
             m = m + 1
             cidx(m) = i
             cmu(m) = mu(i)
-            crx(m) = x(1,i); cry(m) = x(2,i); crz(m) = x(3,i)
-            cvx(m) = v(1,i); cvy(m) = v(2,i); cvz(m) = v(3,i)
+            crx(m) = x(1, i); cry(m) = x(2, i); crz(m) = x(3, i)
+            cvx(m) = v(1, i); cvy(m) = v(2, i); cvz(m) = v(3, i)
             if (param%lgr) then
                rmag = norm2(x(:, i))
                vmag2 = dot_product(v(:, i), v(:, i))
@@ -153,8 +153,8 @@ contains
          if (m == 0) cycle
          call swiftest_drift_kepler_vec(m, cmu, crx, cry, crz, cvx, cvy, cvz, cdt, cflag)
          do k = 1, m
-            x(1,cidx(k)) = crx(k); x(2,cidx(k)) = cry(k); x(3,cidx(k)) = crz(k)
-            v(1,cidx(k)) = cvx(k); v(2,cidx(k)) = cvy(k); v(3,cidx(k)) = cvz(k)
+            x(1, cidx(k)) = crx(k); x(2, cidx(k)) = cry(k); x(3, cidx(k)) = crz(k)
+            v(1, cidx(k)) = cvx(k); v(2, cidx(k)) = cvy(k); v(3, cidx(k)) = cvz(k)
             iflag(cidx(k)) = cflag(k)
          end do
          m = 0

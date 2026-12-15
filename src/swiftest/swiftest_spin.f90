@@ -22,7 +22,7 @@ contains
 
       open(newunit=unit, file=param%yorp_file, status="old", action="read", iostat=ierr)
       if (ierr /= 0) then
-         write(*,'(A)') "Cannot open YORP_FILE " // trim(param%yorp_file)
+         write(*, '(A)') "Cannot open YORP_FILE " // trim(param%yorp_file)
          call base_util_exit(FAILURE, param%display_unit)
          return
       end if
@@ -44,43 +44,43 @@ contains
             read(line, *, iostat=ierr) table%name, table%efficiency, n
             if (ierr /= 0) goto 900
             if (len_trim(table%name) == 0 .or. n < 2) goto 900
-            if (any(param%yorp_tables(:i-1)%name == table%name)) goto 900
+            if (any(param%yorp_tables(:i - 1)%name == table%name)) goto 900
             if (.not. ieee_is_finite(table%efficiency)) goto 900
             if (table%efficiency < 0.0_DP) goto 900
-            allocate(table%tilt(n), table%rate(2,n), table%slope(2,n))
+            allocate(table%tilt(n), table%rate(2, n), table%slope(2, n))
             do j = 1, n
                read(unit, '(A)', iostat=ierr) line
                if (ierr /= 0) goto 900
                ! Initialize to sentinel values so a null field cannot leave an undefined value.
                table%tilt(j) = -1.0_DP
-               table%rate(:,j) = huge(1.0_DP)
-               read(line, *, iostat=ierr) table%tilt(j), table%rate(:,j)
+               table%rate(:, j) = huge(1.0_DP)
+               read(line, *, iostat=ierr) table%tilt(j), table%rate(:, j)
                if (ierr /= 0) goto 900
-               if (.not. all(ieee_is_finite([table%tilt(j), table%rate(:,j)]))) goto 900
-               if (any(table%rate(:,j) == huge(1.0_DP))) goto 900
+               if (.not. all(ieee_is_finite([table%tilt(j), table%rate(:, j)]))) goto 900
+               if (any(table%rate(:, j) == huge(1.0_DP))) goto 900
             end do
             if (table%tilt(1) /= 0.0_DP .or. table%tilt(n) /= 180.0_DP) goto 900
-            if (any(table%tilt(2:) <= table%tilt(:n-1))) goto 900
+            if (any(table%tilt(2:) <= table%tilt(:n - 1))) goto 900
 
             table%tilt = table%tilt * DEG2RAD
             ! At the poles there is no preferred tilt direction.
-            table%rate(2,1) = 0.0_DP
-            table%rate(2,n) = 0.0_DP
-            table%slope(:,1) = (table%rate(:,2) - table%rate(:,1)) / (table%tilt(2) - table%tilt(1))
-            do j = 2, n-1
-               left = table%tilt(j) - table%tilt(j-1)
-               right = table%tilt(j+1) - table%tilt(j)
-               table%slope(:,j) = (right * (table%rate(:,j) - table%rate(:,j-1)) / left + &
-                                   left * (table%rate(:,j+1) - table%rate(:,j)) / right) / (left + right)
+            table%rate(2, 1) = 0.0_DP
+            table%rate(2, n) = 0.0_DP
+            table%slope(:, 1) = (table%rate(:, 2) - table%rate(:, 1)) / (table%tilt(2) - table%tilt(1))
+            do j = 2, n - 1
+               left = table%tilt(j) - table%tilt(j - 1)
+               right = table%tilt(j + 1) - table%tilt(j)
+               table%slope(:, j) = (right * (table%rate(:, j) - table%rate(:, j - 1)) / left + &
+                                   left * (table%rate(:, j + 1) - table%rate(:, j)) / right) / (left + right)
             end do
-            table%slope(:,n) = (table%rate(:,n) - table%rate(:,n-1)) / (table%tilt(n) - table%tilt(n-1))
+            table%slope(:, n) = (table%rate(:, n) - table%rate(:, n - 1)) / (table%tilt(n) - table%tilt(n - 1))
          end associate
       end do
       close(unit)
       return
 
 900   close(unit)
-      write(*,'(A)') "Invalid YORP table in " // trim(param%yorp_file)
+      write(*, '(A)') "Invalid YORP table in " // trim(param%yorp_file)
       call base_util_exit(FAILURE, param%display_unit)
    end procedure swiftest_spin_read_yorp
 
@@ -91,13 +91,13 @@ contains
       real(DP) :: rate(2), u, width
       integer :: j
 
-      do j = 1, size(table%tilt)-2
-         if (tilt <= table%tilt(j+1)) exit
+      do j = 1, size(table%tilt) - 2
+         if (tilt <= table%tilt(j + 1)) exit
       end do
-      width = table%tilt(j+1) - table%tilt(j)
+      width = table%tilt(j + 1) - table%tilt(j)
       u = (tilt - table%tilt(j)) / width
-      rate = (1-u)**2 * ((1+2*u)*table%rate(:,j) + u*width*table%slope(:,j)) + &
-             u**2 * ((3-2*u)*table%rate(:,j+1) + (u-1)*width*table%slope(:,j+1))
+      rate = (1 - u)**2 * ((1 + 2 * u) * table%rate(:, j) + u * width * table%slope(:, j)) + &
+             u**2 * ((3 - 2 * u) * table%rate(:, j + 1) + (u - 1) * width * table%slope(:, j + 1))
    end function yorp_rate
 
    function spin_precess(spin, normal, coefficient, dt) result(updated)
@@ -108,10 +108,10 @@ contains
       updated = spin
       omega = norm2(spin)
       if (omega <= tiny(omega) .or. coefficient == 0.0_DP) return
-      phase = -coefficient * dot_product(spin/omega, normal) * dt / omega
-      transverse = spin - dot_product(spin, normal)*normal
-      updated = spin + (cos(phase)-1.0_DP)*transverse + sin(phase)*(normal .cross. transverse)
-      updated = updated * (omega/norm2(updated))
+      phase = -coefficient * dot_product(spin / omega, normal) * dt / omega
+      transverse = spin - dot_product(spin, normal) * normal
+      updated = spin + (cos(phase) - 1.0_DP) * transverse + sin(phase) * (normal .cross. transverse)
+      updated = updated * (omega / norm2(updated))
    end function spin_precess
 
    module procedure swiftest_spin_step_system
@@ -134,32 +134,32 @@ contains
          do i = 1, pl%nbody
             if (pl%status(i) /= ACTIVE .or. pl%ldiscard(i)) cycle
             shape = 0.0_DP
-            if (all(ieee_is_finite(pl%Ip(:,i)))) then
-               if (pl%Ip(3,i) > 0.0_DP) shape = 1.0_DP - 0.5_DP * sum(pl%Ip(:2,i)) / pl%Ip(3,i)
+            if (all(ieee_is_finite(pl%Ip(:, i)))) then
+               if (pl%Ip(3, i) > 0.0_DP) shape = 1.0_DP - 0.5_DP * sum(pl%Ip(:2, i)) / pl%Ip(3, i)
             end if
             if (shape == 0.0_DP .and. .not. param%lyorp) cycle
-            spin = pl%rot(:,i) * DEG2RAD
+            spin = pl%rot(:, i) * DEG2RAD
             if (.not. all(ieee_is_finite(spin))) cycle
             omega = norm2(spin)
             if (omega <= tiny(omega)) cycle
-            r = pl%rh(:,i)
+            r = pl%rh(:, i)
             rn = norm2(r)
             mu = self%cb%Gmass + pl%Gmass(i)
             if (rn <= 0.0_DP .or. mu <= 0.0_DP) cycle
-            a_inv = 2.0_DP/rn - dot_product(pl%vh(:,i), pl%vh(:,i))/mu
+            a_inv = 2.0_DP / rn - dot_product(pl%vh(:, i), pl%vh(:, i)) / mu
             if (a_inv <= 0.0_DP) cycle
-            h = r .cross. pl%vh(:,i)
+            h = r .cross. pl%vh(:, i)
             hn = norm2(h)
             if (hn <= 0.0_DP) cycle
             normal = h / hn
             inertia = 0.0_DP
-            if (allocated(pl%radius)) inertia = pl%Ip(3,i) * pl%mass(i) * pl%radius(i)**2
+            if (allocated(pl%radius)) inertia = pl%Ip(3, i) * pl%mass(i) * pl%radius(i)**2
             if (.not. ieee_is_finite(inertia)) inertia = 0.0_DP
 
             coefficient = 0.0_DP
             if (shape /= 0.0_DP) then
                ! a_eta = a sqrt(1-e^2), obtained without subtracting e^2 from 1.
-               a_eta = hn / sqrt(mu*a_inv)
+               a_eta = hn / sqrt(mu * a_inv)
                coefficient = 1.5_DP * self%cb%Gmass / a_eta**3 * shape
             end if
 
@@ -168,8 +168,8 @@ contains
             if (coefficient /= 0.0_DP) then
                old_spin = spin
                spin = spin_precess(spin, normal, coefficient, precession_dt)
-               if (id_prec > 0) call self%book_ledger(id_prec, dL=inertia*(spin-old_spin))
-               pl%rot(:,i) = spin * RAD2DEG
+               if (id_prec > 0) call self%book_ledger(id_prec, dL=inertia * (spin - old_spin))
+               pl%rot(:, i) = spin * RAD2DEG
             end if
 
             if (.not. param%lyorp) cycle
@@ -182,41 +182,41 @@ contains
 
                associate(table => param%yorp_tables(j))
                   radius_m = pl%radius(i) * param%DU2M
-                  density = pl%mass(i) * param%MU2KG / ((4.0_DP/3.0_DP)*PI*radius_m**3)
-                  scale = table%efficiency * (2.5_DP*au_m*a_inv/param%DU2M)**2 * &
-                          (1000.0_DP/radius_m)**2 * (2500.0_DP/density) * param%TU2S**2
+                  density = pl%mass(i) * param%MU2KG / ((4.0_DP / 3.0_DP) * PI * radius_m**3)
+                  scale = table%efficiency * (2.5_DP * au_m * a_inv / param%DU2M)**2 * &
+                          (1000.0_DP / radius_m)**2 * (2500.0_DP / density) * param%TU2S**2
                   if (scale == 0.0_DP) exit apply_yorp
                   old_spin = spin
                   spin = spin / omega
-                  transverse = spin - dot_product(spin, normal)*normal
+                  transverse = spin - dot_product(spin, normal) * normal
                   tilt = atan2(norm2(normal .cross. spin), dot_product(spin, normal))
                   rate = scale * yorp_rate(table, tilt)
                   ! Integrate angular speed and tilt with the explicit midpoint rule at a fixed orbit.
-                  omega_mid = omega + 0.5_DP*dt*rate(1)
+                  omega_mid = omega + 0.5_DP * dt * rate(1)
                   if (omega_mid <= 0.0_DP) then
                      spin = 0.0_DP
                   else
-                     tilt_mid = max(0.0_DP, min(PI, tilt + 0.5_DP*dt*rate(2)/omega))
+                     tilt_mid = max(0.0_DP, min(PI, tilt + 0.5_DP * dt * rate(2) / omega))
                      rate = scale * yorp_rate(table, tilt_mid)
-                     omega_new = max(0.0_DP, omega + dt*rate(1))
-                     if (norm2(transverse) > 16*epsilon(1.0_DP)) then
-                        tilt_new = max(0.0_DP, min(PI, tilt + dt*rate(2)/omega_mid))
-                        spin = cos(tilt_new)*normal + sin(tilt_new)*(transverse/norm2(transverse))
+                     omega_new = max(0.0_DP, omega + dt * rate(1))
+                     if (norm2(transverse) > 16 * epsilon(1.0_DP)) then
+                        tilt_new = max(0.0_DP, min(PI, tilt + dt * rate(2) / omega_mid))
+                        spin = cos(tilt_new) * normal + sin(tilt_new) * (transverse / norm2(transverse))
                      end if
-                     spin = omega_new*spin
+                     spin = omega_new * spin
                   end if
-                  pl%rot(:,i) = spin * RAD2DEG
+                  pl%rot(:, i) = spin * RAD2DEG
                   if (id_yorp > 0) then
-                     dE = 0.5_DP * inertia * dot_product(spin-old_spin, spin+old_spin)
-                     call self%book_ledger(id_yorp, dE=dE, dL=inertia*(spin-old_spin))
+                     dE = 0.5_DP * inertia * dot_product(spin - old_spin, spin + old_spin)
+                     call self%book_ledger(id_yorp, dE=dE, dL=inertia * (spin - old_spin))
                   end if
                end associate
             end block apply_yorp
             if (coefficient /= 0.0_DP) then
-               old_spin = pl%rot(:,i) * DEG2RAD
+               old_spin = pl%rot(:, i) * DEG2RAD
                spin = spin_precess(old_spin, normal, coefficient, precession_dt)
-               if (id_prec > 0) call self%book_ledger(id_prec, dL=inertia*(spin-old_spin))
-               pl%rot(:,i) = spin * RAD2DEG
+               if (id_prec > 0) call self%book_ledger(id_prec, dL=inertia * (spin - old_spin))
+               pl%rot(:, i) = spin * RAD2DEG
             end if
          end do
       end associate

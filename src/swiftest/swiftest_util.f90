@@ -322,7 +322,7 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb, tp)
 #else
          do concurrent (i = 1:ntp)
 #endif
@@ -358,7 +358,7 @@ contains
       associate(pl => self)
          npl = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:npl) shared(cb,pl)
+         do concurrent (i = 1:npl) shared(cb, pl)
 #else
          do concurrent (i = 1:npl)
 #endif
@@ -394,7 +394,7 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent(i = 1:ntp) shared(cb,tp)
+         do concurrent(i = 1:ntp) shared(cb, tp)
 #else
          do concurrent(i = 1:ntp)
 #endif
@@ -609,7 +609,7 @@ contains
       associate(tp => self)
          ntp = self%nbody
 #ifdef DOCONLOC
-         do concurrent (i = 1:ntp) shared(cb,tp)
+         do concurrent (i = 1:ntp) shared(cb, tp)
 #else
          do concurrent (i = 1:ntp)
 #endif
@@ -1210,7 +1210,7 @@ contains
 #else
                do concurrent (i=1:npl, j=1:npl)
 #endif
-                  if (j>i) then
+                  if (j > i) then
                      call swiftest_util_flatten_eucl_ij_to_k(npl, i, j, k)
                      self%k_plpl(1, k) = i
                      self%k_plpl(2, k) = j
@@ -1320,7 +1320,7 @@ contains
          if (npl > 0) then
 
 #ifdef DOCONLOC
-            do concurrent (i = 1:npl) shared(pl,Lplorbit,kepl,npl) local(h) 
+            do concurrent (i = 1:npl) shared(pl, Lplorbit, kepl, npl) local(h) 
 #else
             do concurrent (i = 1:npl)
 #endif
@@ -1355,7 +1355,7 @@ contains
             ! have no moment of inertia, and they contribute nothing here
             if ((npl > 0) .and. allocated(pl%radius)) then
 #ifdef DOCONLOC
-               do concurrent (i = 1:npl) shared(pl,Lplrot,kerotpl)
+               do concurrent (i = 1:npl) shared(pl, Lplrot, kerotpl)
 #else
                do concurrent (i = 1:npl)
 #endif
@@ -1398,7 +1398,7 @@ contains
                nbody_system%pe_pairs = pe_pairs
                nbody_system%pe = pe_pairs
                do i = 1, npl
-                  if (pl%lmask(i)) nbody_system%pe = nbody_system%pe - cb%Gmass * pl%mass(i) / norm2(pl%rh(:,i))
+                  if (pl%lmask(i)) nbody_system%pe = nbody_system%pe - cb%Gmass * pl%mass(i) / norm2(pl%rh(:, i))
                end do
             else if (param%lflatten_interactions) then
                call swiftest_util_get_potential_energy(npl, pl%nplpl, pl%k_plpl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rh, &
@@ -1579,7 +1579,7 @@ contains
       end where
 
 #ifdef DOCONLOC
-      do concurrent(i = 1:npl) shared(lmask,pecb,GMcb,mass,rb)
+      do concurrent(i = 1:npl) shared(lmask, pecb, GMcb, mass, rb)
 #else
       do concurrent(i = 1:npl)
 #endif
@@ -1695,9 +1695,9 @@ contains
       do i = 1, npl
          if (lmask(i)) then
 #ifdef DOCONLOC
-            do concurrent(j = i+1:npl) shared(lmask, pepl, rb, mass, Gmass, GMt, GMf) 
+            do concurrent(j = i + 1:npl) shared(lmask, pepl, rb, mass, Gmass, GMt, GMf) 
 #else
-            do concurrent(j = i+1:npl)
+            do concurrent(j = i + 1:npl)
 #endif
                if (lmask(i) .and. lmask(j)) then
                   if ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf)) then
@@ -3534,7 +3534,7 @@ contains
             call util_sort(direction * body%peri(1:n), ind)
          case("atp")
             call util_sort(direction * body%atp(1:n), ind)
-         case("info","lfirst","nbody","ldiscard","lcollision","lencounter","rh","vh","rb","vb","ah","aobl","agr","isperi")
+         case("info", "lfirst", "nbody", "ldiscard", "lcollision", "lencounter", "rh", "vh", "rb", "vb", "ah", "aobl", "agr", "isperi")
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not sortable!'
          case default
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not found!'
@@ -4441,7 +4441,7 @@ contains
       if (id > 0) return
 
       if ((len_trim(name) == 0) .or. (len_trim(name) > NAMELEN) .or. (verify(trim(name), VALID) /= 0)) then
-         write(*,*) "Invalid ledger entry name: '" // trim(name) // "'. Names must be 1 to ", NAMELEN, &
+         write(*, *) "Invalid ledger entry name: '" // trim(name) // "'. Names must be 1 to ", NAMELEN, &
                     " letters, digits, or underscores"
          call base_util_exit(FAILURE)
       end if

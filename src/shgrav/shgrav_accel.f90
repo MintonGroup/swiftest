@@ -33,7 +33,7 @@ contains
       real(DP) :: smag, nmag
 
       E(:,:) = 0.0_DP
-      E(1,1) = 1.0_DP; E(2,2) = 1.0_DP; E(3,3) = 1.0_DP
+      E(1, 1) = 1.0_DP; E(2, 2) = 1.0_DP; E(3, 3) = 1.0_DP
       smag = norm2(rot)
       if (.not. (smag > 0.0_DP)) return
       s(:) = rot(:) / smag
@@ -44,9 +44,9 @@ contains
       else
          n(:) = [1.0_DP, 0.0_DP, 0.0_DP]
       end if
-      E(1,:) = n(:)
-      E(2,:) = s .cross. n
-      E(3,:) = s(:)
+      E(1, :) = n(:)
+      E(2, :) = s .cross. n
+      E(3, :) = s(:)
 
       return
    end function shgrav_body_frame
@@ -216,14 +216,14 @@ contains
          class is (swiftest_pl)
             do i = 1, body%nbody
                if (body%lmask(i)) then
-                  call shgrav_g_acc_one(cb%Gmass, cb%radius, phase, body%rh(:,i), cb%c_lm, body%aobl(:,i), &
+                  call shgrav_g_acc_one(cb%Gmass, cb%radius, phase, body%rh(:, i), cb%c_lm, body%aobl(:, i), &
                       GMpl=body%Gmass(i), aoblcb=cb%aobl, rot=cb%rot)
                end if
             end do
          class is (swiftest_tp)
             do i = 1, body%nbody
                if (body%lmask(i)) then
-                  call shgrav_g_acc_one(cb%Gmass, cb%radius, phase, body%rh(:,i), cb%c_lm, body%aobl(:,i), &
+                  call shgrav_g_acc_one(cb%Gmass, cb%radius, phase, body%rh(:, i), cb%c_lm, body%aobl(:, i), &
                       rot=cb%rot)
                end if
             end do

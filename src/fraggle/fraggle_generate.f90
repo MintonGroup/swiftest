@@ -428,7 +428,7 @@ contains
             call fraggle_generate_perpendicular_basis(impactors%y_unit(:), e1, e2)
          end if
 
-         if (istart > 1) mass_rscale(1:istart-1) = 1.0_DP
+         if (istart > 1) mass_rscale(1:istart - 1) = 1.0_DP
          ! Give the fragment positions a random value that is scaled with fragment mass so that the more massive bodies tend to be 
          ! closer to the impact point. Later, velocities will be scaled such that the farther away a fragment is placed from the 
          ! impact point, the higher will its velocity be.
@@ -477,7 +477,7 @@ contains
                if (lsupercat) then
                   ! A thin disk through the center of mass, normal to the impact velocity. The radius is uniform in area.
                   rmag = fragment_cloud_radius(1) * mass_rscale(i) * sqrt(u(i))
-                  fragments%rc(:,i) = rmag * (cos(phi(i)) * e1(:) + sin(phi(i)) * e2(:)) &
+                  fragments%rc(:, i) = rmag * (cos(phi(i)) * e1(:) + sin(phi(i)) * e2(:)) &
                                     + DISK_ASPECT * rmag * cos(theta(i)) * impactors%v_unit(:)
                else if (lhitandrun) then
                   fragments%rc(1,i) = rmag * sin(theta(i)) * cos(phi(i))
@@ -486,7 +486,7 @@ contains
                   ! Stretch out the hit and run cloud along the flight trajectory, and shift it downrange
                   fragments%rc(:,i) = fragments%rc(:,i) * (1.0_DP + 2 * fragment_cloud_radius(j) * mass_rscale(i) &
                                                             * impactors%bounce_unit(:))
-                  fragments%rc(:,i) = fragments%rc(:,i) + fragment_cloud_center(:,j) &
+                  fragments%rc(:, i) = fragments%rc(:, i) + fragment_cloud_center(:, j) &
                                     + 2 * fragment_cloud_radius(j) * mass_rscale(i) * impactors%bounce_unit(:) 
                else
                   ! An ejecta cone with its apex at the impact point and its axis along the target's surface normal there. The 
@@ -494,7 +494,7 @@ contains
                   cos_alpha = 1.0_DP - (1.0_DP - cos(CONE_HALF_ANGLE)) * theta(i) / PI
                   sin_alpha = sqrt(max(1.0_DP - cos_alpha**2, 0.0_DP))
                   dir(:) = cos_alpha * impactors%y_unit(:) + sin_alpha * (cos(phi(i)) * e1(:) + sin(phi(i)) * e2(:))
-                  fragments%rc(:,i) = impactors%rcimp(:) + (rbuffer * fragments%radius(i) + rmag) * dir(:)
+                  fragments%rc(:, i) = impactors%rcimp(:) + (rbuffer * fragments%radius(i) + rmag) * dir(:)
                end if
             end do
             fragments%rmag(:) = .mag.fragments%rc(:,:)
@@ -505,9 +505,9 @@ contains
             if (all(.not.loverlap(istart:nfrag)) .and. any(loverlap(1:istart-1))) then
                do j = 1, MAXLOOP
 #ifdef DOCONLOC
-                  do concurrent(i = 1:istart-1) shared(fragments,loverlap, u, theta) local(rwalk, dis)
+                  do concurrent(i = 1:istart - 1) shared(fragments, loverlap, u, theta) local(rwalk, dis)
 #else
-                  do concurrent(i = 1:istart-1)
+                  do concurrent(i = 1:istart - 1)
 #endif
                      if (loverlap(i)) then
                         dis = 0.1_DP * fragments%radius(i) * u(i)**(THIRD)
@@ -794,7 +794,7 @@ contains
                      rimp(:) = fragments%rc(:,i) - impactors%rcimp(:)
                      if (lsupercat) then 
                         ! The disk expands away from the center of mass
-                        vimp_unit(:) = .unit. fragments%rc(:,i)
+                        vimp_unit(:) = .unit. fragments%rc(:, i)
                      else if (i > 1) then 
                         ! The debris moves out of the ejecta cone, away from the impact point
                         vimp_unit(:) = .unit. rimp(:)
@@ -914,7 +914,7 @@ contains
                   fragments%rmag(:) = .mag.fragments%rc(:,:)
                   ! Keep the barycentric positions in step with the collision frame, as the potential energy is computed from them
                   do i = 1, fragments%nbody
-                     fragments%rb(:,i) = fragments%rc(:,i) + impactors%rbcom(:)
+                     fragments%rb(:, i) = fragments%rc(:, i) + impactors%rbcom(:)
                   end do
 
                   ! Update the unit vectors and magnitudes for the fragments based on their new orbits and rotations
@@ -949,7 +949,7 @@ contains
 #else
             do concurrent(i = 1:nfrag)
 #endif
-               collider%fragments%rb(:,i) = collider%fragments%rc(:,i) + impactors%rbcom(:)
+               collider%fragments%rb(:, i) = collider%fragments%rc(:, i) + impactors%rbcom(:)
                collider%fragments%vb(:,i) = collider%fragments%vc(:,i) + impactors%vbcom(:)
             end do
 

@@ -662,7 +662,7 @@ contains
                                     ! Drift the relative orbit to get the new relative position and velocity
                                     call swiftest_drift_one(Gmtot, rrel(1), rrel(2), rrel(3), &
                                                                    vrel(1), vrel(2), vrel(3), tperi, iflag)
-                                    if (iflag /= 0) write(*,*) "Kepler drift error in encounter_util_snapshot_encounter. " &
+                                    if (iflag /= 0) write(*, *) "Kepler drift error in encounter_util_snapshot_encounter. " &
                                                                // "Closest approach positions and vectors may not be accurate."
 
                                     ! Get the new position and velocity vectors
@@ -703,15 +703,15 @@ contains
                                     pl_snap%Gmass(1) = pl%Gmass(pii)
                                     if (param%lclose) pl_snap%radius(1) = pl%radius(pii)
                                     if (param%lrotation) then
-                                       pl_snap%Ip(:,1) = pl%Ip(:,pii)
-                                       pl_snap%rot(:,1) = pl%rot(:,pii)
+                                       pl_snap%Ip(:, 1) = pl%Ip(:, pii)
+                                       pl_snap%rot(:, 1) = pl%rot(:, pii)
                                     end if
                                     tp_snap%id(1) = tp%id(pjj)
                                     tp_snap%info(1) = tp%info(pjj)
                                     Gmtot = pl_snap%Gmass(1)
 
-                                    rrel(:) = pltp_encounter%r2(:,k) - pltp_encounter%r1(:,k)
-                                    vrel(:) = pltp_encounter%v2(:,k) - pltp_encounter%v1(:,k)
+                                    rrel(:) = pltp_encounter%r2(:, k) - pltp_encounter%r1(:, k)
+                                    vrel(:) = pltp_encounter%v2(:, k) - pltp_encounter%v1(:, k)
                                     call swiftest_orbel_xv2aqt(Gmtot, rrel(1), rrel(2), rrel(3), &
                                                                       vrel(1), vrel(2), vrel(3), &
                                                                a, q, capm, tperi)
@@ -721,10 +721,10 @@ contains
 
                                     call swiftest_drift_one(Gmtot, rrel(1), rrel(2), rrel(3), &
                                                                    vrel(1), vrel(2), vrel(3), tperi, iflag)
-                                    pl_snap%rh(:,1) = pltp_encounter%r1(:,k) + pltp_encounter%v1(:,k) * tperi
-                                    pl_snap%vh(:,1) = pltp_encounter%v1(:,k)
-                                    tp_snap%rh(:,1) = pl_snap%rh(:,1) + rrel(:)
-                                    tp_snap%vh(:,1) = pl_snap%vh(:,1) + vrel(:)
+                                    pl_snap%rh(:, 1) = pltp_encounter%r1(:, k) + pltp_encounter%v1(:, k) * tperi
+                                    pl_snap%vh(:, 1) = pltp_encounter%v1(:, k)
+                                    tp_snap%rh(:, 1) = pl_snap%rh(:, 1) + rrel(:)
+                                    tp_snap%vh(:, 1) = pl_snap%vh(:, 1) + vrel(:)
                                     call self%save(snapshot)
                                  end if
                               end do

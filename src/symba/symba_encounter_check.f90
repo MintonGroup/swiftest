@@ -139,7 +139,7 @@ contains
          lencounter(:) = .false.
 
 #ifdef DOCONLOC
-         do concurrent(lidx = 1_I8B:nenc_enc) shared(self,pl,eidx,lencounter,dt,rshell_irec) local(i,j,k,xr,vr,rcrit12,rlim2,rji2)
+         do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, eidx, lencounter, dt, rshell_irec) local(i, j, k, xr, vr, rcrit12, rlim2, rji2)
 #else
          do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
@@ -226,7 +226,7 @@ contains
          eidx(:) = pack([(k, k = 1_I8B, self%nenc)], lencmask(:))
          lencounter(:) = .false.
 #ifdef DOCONLOC
-         do concurrent(lidx = 1_I8B:nenc_enc) shared(self,pl,tp,eidx,lencounter,dt,rshell_irec) local(i,j,k,xr,vr,rlim2,rji2)
+         do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, tp, eidx, lencounter, dt, rshell_irec) local(i, j, k, xr, vr, rlim2, rji2)
 #else
          do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
