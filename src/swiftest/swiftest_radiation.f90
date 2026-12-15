@@ -272,8 +272,8 @@ contains
          !! logical mask for active bodies in the system
       real(DP), intent(in)                            :: L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys
          !! Solar luminosity, $1/c^2$, Stefan-Boltzmann constant, and largest radius to apply the force to (system units)
-      character(*), intent(in)                       :: model
-         !! Yarkovsky model: "VOKROUHLICKY" or "VERAS"
+      integer(I4B), intent(in)                        :: model
+         !! Yarkovsky model code: YARKOVSKY_MODEL_VOKROUHLICKY or YARKOVSKY_MODEL_VERAS
       real(DP), intent(in)                            :: rho_cp
          !! constants and parameters needed for Yarkovsky calculations
       real(DP), dimension(:), intent(in)              :: emissivity, gamma, albedo, rot_k
@@ -290,24 +290,22 @@ contains
       ! Internals
       integer(I4B)                     :: i
          !! looping index
-      real(DP) :: lag_angle_constants, a_yark(NDIM)
+      real(DP) :: lag_angle_constants, a_yark(NDIM), spin(NDIM)
 
-      if (model == "VERAS") lag_angle_constants = 0.5_DP * (sigma_sys / PI**5)**0.25_DP * L_SUN_sys**0.75_DP
+      if (model == YARKOVSKY_MODEL_VERAS) lag_angle_constants = 0.5_DP * (sigma_sys / PI**5)**0.25_DP * L_SUN_sys**0.75_DP
       do i = 1, nbody
          if (.not. lmask(i) .or. radius(i) > yark_radius_threshold_sys) cycle
          if (radius(i) <= 0.0_DP .or. mass(i) <= 0.0_DP .or. mu(i) <= 0.0_DP) cycle
          if (gamma(i) <= 0.0_DP .or. emissivity(i) <= 0.0_DP .or. albedo(i) >= 1.0_DP) cycle
          if (all(rot(:, i) == 0.0_DP) .or. all(r_vec(:, i) == 0.0_DP)) cycle
-         select case (model)
-         case ("VOKROUHLICKY")
-            call yarkovsky_vokrouhlicky(mu(i), mass(i), radius(i), r_vec(:, i), v_vec(:, i), rot(:, i) * DEG2RAD, &
+         spin(:) = rot(:, i) * DEG2RAD
+         if (model == YARKOVSKY_MODEL_VOKROUHLICKY) then
+            call yarkovsky_vokrouhlicky(mu(i), mass(i), radius(i), r_vec(:, i), v_vec(:, i), spin, &
                 emissivity(i), gamma(i), albedo(i), rho_cp, L_SUN_sys, inv_c2, sigma_sys, a_yark)
-         case ("VERAS")
+         else
             call swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu(i), mass(i), radius(i), r_vec(:, i), &
-                v_vec(:, i), rot(:, i) * DEG2RAD, emissivity(i), gamma(i), albedo(i), rot_k(i), L_SUN_sys, inv_c2, a_yark)
-         case default
-            error stop "Unknown Yarkovsky model"
-         end select
+                v_vec(:, i), spin, emissivity(i), gamma(i), albedo(i), rot_k(i), L_SUN_sys, inv_c2, a_yark)
+         end if
          acc(:, i) = acc(:, i) + a_yark
       end do
    end subroutine swiftest_yarkovsky_getacch_pl_all

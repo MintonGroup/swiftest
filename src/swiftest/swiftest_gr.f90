@@ -75,7 +75,7 @@ contains
          !! Total number of bodies
       real(DP),                   intent(in)    :: inv_c2 
          !! Inverse speed of light squared: 1 / c**2
-      real(DP), dimension(:,:),   intent(out)   :: agr    
+      real(DP), dimension(NDIM, n), intent(out) :: agr    
          !! Accelerations
       ! Internals
       integer(I4B)                              :: i
