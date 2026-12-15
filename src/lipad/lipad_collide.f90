@@ -877,7 +877,9 @@ contains
       !! Draws the tracer whose planetesimal a target meets, from the members of a disk cell other than the target. A member
       !! is chosen with probability proportional to the number of its planetesimals in the cell times \( (s_t + s_i)^2 \), the
       !! geometric cross-section of the pair. Members that never rise to the target's height (\( r \sin i < |z| \)) cannot
-      !! meet it and are skipped, as in LIPAD (routine col_ran_vel_r).
+      !! meet it and are skipped, as in LIPAD (routine col_ran_vel_r). For several draws with the same target, cell and
+      !! height, build the cumulative weights once with lipad_collide_interloper_table and draw with
+      !! lipad_collide_interloper_pick, which give the same tracer for the same deviate.
       implicit none
       ! Arguments
       class(lipad_disk),      intent(in) :: disk
@@ -903,53 +905,172 @@ contains
          !! Index of the chosen tracer, or 0 if no other member can meet the target
       ! Internals
       integer(I4B) :: m
-      real(DP) :: wsum, target
+      real(DP) :: wsum, target, wt
 
       j = 0
       wsum = 0.0_DP
       do m = disk%cell_start(cell), disk%cell_start(cell + 1) - 1
-         wsum = wsum + member_weight(m)
+         wsum = wsum + interloper_weight(disk, pl, m, i, s_t, rcyl, zabs, sini)
       end do
       if (wsum <= 0.0_DP) return
 
       target = u * wsum
       wsum = 0.0_DP
       do m = disk%cell_start(cell), disk%cell_start(cell + 1) - 1
-         if (member_weight(m) <= 0.0_DP) cycle
-         wsum = wsum + member_weight(m)
+         wt = interloper_weight(disk, pl, m, i, s_t, rcyl, zabs, sini)
+         if (wt <= 0.0_DP) cycle
+         wsum = wsum + wt
          j = disk%member(m)
          if (wsum >= target) exit
       end do
 
       return
-
-   contains
-
-      pure function member_weight(m) result(wt)
-         !! author: David A. Minton
-         !!
-         !! Weight with which member m of the cell is drawn: its number of planetesimals in the cell times the geometric
-         !! cross-section $(s_t + s_j)^2$, or zero for the target itself, inactive tracers and those that cannot reach the
-         !! target's height.
-         implicit none
-         integer(I4B), intent(in) :: m
-            !! Index of the member in the cell's member list `disk%member`
-         real(DP)                 :: wt
-            !! Selection weight of the member
-         integer(I4B) :: jj
-
-         wt = 0.0_DP
-         jj = disk%member(m)
-         if (jj == i) return
-         if (pl%status(jj) == INACTIVE) return
-         if (rcyl * sini(jj) < zabs) return
-         if (pl%mass_ps(jj) <= 0.0_DP) return
-         wt = disk%member_frac(m) * (pl%mass(jj) / pl%mass_ps(jj)) * (s_t + pl%radius_ps(jj))**2
-
-         return
-      end function member_weight
-
    end function lipad_collide_draw_interloper
+
+
+   module subroutine lipad_collide_interloper_table(disk, pl, cell, i, s_t, rcyl, zabs, sini, cumw, jmem, n)
+      !! author: David A. Minton
+      !!
+      !! Builds the table from which lipad_collide_interloper_pick draws the interlopers of a target in a disk cell: the
+      !! members that can meet the target, in cell order, with the running sum of their weights (see
+      !! lipad_collide_draw_interloper). A target that draws several interlopers from the same cell at the same height
+      !! builds this once, instead of summing the weights of every member twice for each draw. The work arrays grow as
+      !! needed and are kept by the caller between calls.
+      implicit none
+      ! Arguments
+      class(lipad_disk),                        intent(in)    :: disk
+         !! LIPAD disk field object
+      class(lipad_pl),                          intent(in)    :: pl
+         !! LIPAD massive body object
+      integer(I4B),                             intent(in)    :: cell
+         !! Disk cell to draw from
+      integer(I4B),                             intent(in)    :: i
+         !! Index of the target
+      real(DP),                                 intent(in)    :: s_t
+         !! Planetesimal radius of the target
+      real(DP),                                 intent(in)    :: rcyl
+         !! Cylindrical distance of the target from the central body
+      real(DP),                                 intent(in)    :: zabs
+         !! Height of the target above or below the midplane
+      real(DP),     dimension(:),               intent(in)    :: sini
+         !! Sine of the inclination of each body
+      real(DP),     dimension(:), allocatable,  intent(inout) :: cumw
+         !! Running sum of the weights of the members that can meet the target
+      integer(I4B), dimension(:), allocatable,  intent(inout) :: jmem
+         !! Index of the tracer of each entry of cumw
+      integer(I4B),                             intent(out)   :: n
+         !! Number of entries in the table (0 if no other member can meet the target)
+      ! Internals
+      integer(I4B) :: m, m0, m1, nmax
+      real(DP) :: wsum, wt
+
+      m0 = disk%cell_start(cell)
+      m1 = disk%cell_start(cell + 1) - 1
+      nmax = m1 - m0 + 1
+      if (.not. allocated(cumw)) then
+         allocate(cumw(max(nmax, 64)), jmem(max(nmax, 64)))
+      else if (size(cumw) < nmax) then
+         deallocate(cumw, jmem)
+         allocate(cumw(nmax), jmem(nmax))
+      end if
+
+      n = 0
+      wsum = 0.0_DP
+      do m = m0, m1
+         wt = interloper_weight(disk, pl, m, i, s_t, rcyl, zabs, sini)
+         if (wt <= 0.0_DP) cycle
+         wsum = wsum + wt
+         n = n + 1
+         cumw(n) = wsum
+         jmem(n) = disk%member(m)
+      end do
+
+      return
+   end subroutine lipad_collide_interloper_table
+
+
+   pure module function lipad_collide_interloper_pick(cumw, jmem, n, u) result(j)
+      !! author: David A. Minton
+      !!
+      !! Draws an interloper from a table built by lipad_collide_interloper_table: the first entry whose running weight
+      !! reaches u times the total, found by bisection. This is the tracer lipad_collide_draw_interloper returns for the same
+      !! deviate.
+      implicit none
+      ! Arguments
+      real(DP),     dimension(:), intent(in) :: cumw
+         !! Running sum of the weights of the members that can meet the target
+      integer(I4B), dimension(:), intent(in) :: jmem
+         !! Index of the tracer of each entry of cumw
+      integer(I4B),               intent(in) :: n
+         !! Number of entries in the table
+      real(DP),                   intent(in) :: u
+         !! Uniform deviate in (0, 1)
+      ! Result
+      integer(I4B)                           :: j
+         !! Index of the chosen tracer, or 0 if the table is empty
+      ! Internals
+      integer(I4B) :: lo, hi, mid
+      real(DP) :: target
+
+      j = 0
+      if (n <= 0) return
+      target = u * cumw(n)
+      lo = 1
+      hi = n
+      do while (lo < hi)
+         mid = (lo + hi) / 2
+         if (cumw(mid) >= target) then
+            hi = mid
+         else
+            lo = mid + 1
+         end if
+      end do
+      j = jmem(lo)
+
+      return
+   end function lipad_collide_interloper_pick
+
+
+   pure function interloper_weight(disk, pl, m, i, s_t, rcyl, zabs, sini) result(wt)
+      !! author: David A. Minton
+      !!
+      !! Weight with which member m of a cell is drawn as the interloper of target i: its number of planetesimals in the
+      !! cell times the geometric cross-section \( (s_t + s_j)^2 \), or zero for the target itself, inactive tracers and those
+      !! that cannot reach the target's height.
+      implicit none
+      ! Arguments
+      class(lipad_disk),      intent(in) :: disk
+         !! LIPAD disk field object
+      class(lipad_pl),        intent(in) :: pl
+         !! LIPAD massive body object
+      integer(I4B),           intent(in) :: m
+         !! Index of the member in the cell's member list `disk%member`
+      integer(I4B),           intent(in) :: i
+         !! Index of the target
+      real(DP),               intent(in) :: s_t
+         !! Planetesimal radius of the target
+      real(DP),               intent(in) :: rcyl
+         !! Cylindrical distance of the target from the central body
+      real(DP),               intent(in) :: zabs
+         !! Height of the target above or below the midplane
+      real(DP), dimension(:), intent(in) :: sini
+         !! Sine of the inclination of each body
+      ! Result
+      real(DP)                           :: wt
+         !! Selection weight of the member
+      ! Internals
+      integer(I4B) :: jj
+
+      wt = 0.0_DP
+      jj = disk%member(m)
+      if (jj == i) return
+      if (pl%status(jj) == INACTIVE) return
+      if (rcyl * sini(jj) < zabs) return
+      if (pl%mass_ps(jj) <= 0.0_DP) return
+      wt = disk%member_frac(m) * (pl%mass(jj) / pl%mass_ps(jj)) * (s_t + pl%radius_ps(jj))**2
+
+      return
+   end function interloper_weight
 
 
    pure module function lipad_collide_interloper_velocity(GMcb, rj, vj, cphi, sphi, rcyl, z, sini_j, lupward) result(vimp)

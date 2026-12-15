@@ -185,7 +185,11 @@ contains
       logical,                    intent(out) :: lkicked
          !! .true. if the target's velocity changed
       ! Internals
-      integer(I4B) :: ir, is_t, k, c, ncol, ncolu, iv, j, m, ndraw
+      integer(I4B) :: ir, is_t, k, c, ncol, ncolu, iv, j, m, ndraw, ntab
+      real(DP),     dimension(:), allocatable :: cumw
+         !! Running weights of the members of cell (ir, k) that can meet the target, from which its interlopers are drawn
+      integer(I4B), dimension(:), allocatable :: jmem
+         !! Tracer of each entry of cumw
       integer(I8B) :: id_word
       integer(I8B), dimension(4) :: bits
       integer(I4B), dimension(NVTRY) :: jc
@@ -242,7 +246,9 @@ contains
             vshr = ruse * vc / rcyl
 
             ! The expected number of encounters, averaged over NVTRY candidate interlopers, with the shear across the
-            ! encounter circle included in the encounter speed
+            ! encounter circle included in the encounter speed. Every candidate drawn for this size bin comes from the same
+            ! weights, so they are summed once here
+            call lipad_collide_interloper_table(disk, pl, disk%cell(ir, k), i, s_t, rcyl, abs(z), sini, cumw, jmem, ntab)
             call draw_candidates(k, 0)
             if (jc(1) == 0) cycle
             pvs = 0.0_DP
@@ -357,8 +363,8 @@ contains
       subroutine draw_candidates(k, c)
          !! author: David A. Minton
          !!
-         !! Draws NVTRY candidate interlopers from the members of cell (ir, k), with their velocities at the target. jc(1) is
-         !! 0 if no member can meet the target
+         !! Draws NVTRY candidate interlopers from the members of cell (ir, k), using the table of cumw, jmem and ntab built
+         !! for that cell, with their velocities at the target. jc(1) is 0 if no member can meet the target
          implicit none
          integer(I4B), intent(in) :: k, c
             !! Size bin and encounter number (0 for the expected number of encounters)
@@ -367,7 +373,7 @@ contains
          do iv = 1, NVTRY
             bits = lipad_kernel_philox4x32(counter(k, c, iv - 1), key)
             u = lipad_kernel_uniform53(bits(1), bits(2))
-            jc(iv) = lipad_collide_draw_interloper(self%disk, pl, self%disk%cell(ir, k), i, s_t, rcyl, abs(z), sini, u)
+            jc(iv) = lipad_collide_interloper_pick(cumw, jmem, ntab, u)
             if (jc(iv) == 0) return
             vimp(:, iv) = lipad_collide_interloper_velocity(GMcb, pl%rh(:, jc(iv)), pl%vh(:, jc(iv)), cphi, sphi, rcyl, &
                                                             z, sini(jc(iv)), btest(bits(3), 0))

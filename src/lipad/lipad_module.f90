@@ -1028,6 +1028,46 @@ module lipad
             !! Index of the chosen tracer, or 0 if no other member can meet the target
       end function lipad_collide_draw_interloper
 
+      module subroutine lipad_collide_interloper_table(disk, pl, cell, i, s_t, rcyl, zabs, sini, cumw, jmem, n)
+         implicit none
+         class(lipad_disk),                        intent(in)    :: disk
+            !! LIPAD disk field object
+         class(lipad_pl),                          intent(in)    :: pl
+            !! LIPAD massive body object
+         integer(I4B),                             intent(in)    :: cell
+            !! Disk cell to draw from
+         integer(I4B),                             intent(in)    :: i
+            !! Index of the target
+         real(DP),                                 intent(in)    :: s_t
+            !! Planetesimal radius of the target
+         real(DP),                                 intent(in)    :: rcyl
+            !! Cylindrical distance of the target from the central body
+         real(DP),                                 intent(in)    :: zabs
+            !! Height of the target above or below the midplane
+         real(DP),     dimension(:),               intent(in)    :: sini
+            !! Sine of the inclination of each body
+         real(DP),     dimension(:), allocatable,  intent(inout) :: cumw
+            !! Running sum of the weights of the members that can meet the target
+         integer(I4B), dimension(:), allocatable,  intent(inout) :: jmem
+            !! Index of the tracer of each entry of cumw
+         integer(I4B),                             intent(out)   :: n
+            !! Number of entries in the table (0 if no other member can meet the target)
+      end subroutine lipad_collide_interloper_table
+
+      pure module function lipad_collide_interloper_pick(cumw, jmem, n, u) result(j)
+         implicit none
+         real(DP),     dimension(:), intent(in) :: cumw
+            !! Running sum of the weights of the members that can meet the target
+         integer(I4B), dimension(:), intent(in) :: jmem
+            !! Index of the tracer of each entry of cumw
+         integer(I4B),               intent(in) :: n
+            !! Number of entries in the table
+         real(DP),                   intent(in) :: u
+            !! Uniform deviate in (0, 1)
+         integer(I4B)                           :: j
+            !! Index of the chosen tracer, or 0 if the table is empty
+      end function lipad_collide_interloper_pick
+
       pure module function lipad_collide_interloper_velocity(GMcb, rj, vj, cphi, sphi, rcyl, z, sini_j, lupward) &
                                                             result(vimp)
          implicit none
