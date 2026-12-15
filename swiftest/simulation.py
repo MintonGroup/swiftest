@@ -72,7 +72,7 @@ class Simulation:
         clean: bool = False,
         dask: bool = False,
         codename: Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "tu4"] | None = None,
         coarray: bool = False,
         verbose: bool = True,
         **kwargs: Any,
@@ -133,7 +133,7 @@ class Simulation:
             the legacy format is detected automatically: its inputs (and, with `read_data`, its binary output) are
             loaded without modifying `simdir`, ready for inspection or for :meth:`~swiftest.Simulation.convert`.
             See also :meth:`~swiftest.Simulation.from_legacy`.
-        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons"}, optional
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "tu4"}, optional
             The integrator to use. Defaults to "symba" for new simulations; for an existing or legacy simulation it
             defaults to the integrator recorded in (or inferred from) its files.
         coarray : bool, default False
@@ -408,7 +408,7 @@ class Simulation:
         output_dir: os.PathLike | str | None = None,
         *,
         codename: Literal["Swift", "Swifter"] | None = None,
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "tu4"] | None = None,
         param_file: os.PathLike | str = "param.in",
         start_file: os.PathLike | str | None = None,
         gmtiny: float | None = None,
@@ -436,7 +436,7 @@ class Simulation:
             (preserving the original legacy ``param.in`` by writing ``param.swiftest.in``).
         codename : {"Swift", "Swifter"}, optional
             Legacy code format; auto-detected when omitted.
-        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons"}, optional
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "tu4"}, optional
             Target Swiftest integrator; inferred from legacy flags when omitted.
         param_file : path-like or str, default "param.in"
             Legacy parameter filename inside ``source_dir``.
@@ -1266,7 +1266,7 @@ class Simulation:
         codename : {"Swiftest", "Swifter", "Swift"}, default "Swiftest"
             Name of the n-body code that will be used.
             Parameter input file equivalent is None
-        integrator : {"symba","rmvs","whm","helio","ringmoons"}, default "symba"
+        integrator : {"symba","rmvs","whm","helio","ringmoons","tu4"}, default "symba"
             Name of the n-body integrator that will be used when executing a run.
             Parameter input file equivalent is None
         t0 : float, default 0.0
@@ -1626,7 +1626,7 @@ class Simulation:
     def set_integrator(
         self,
         codename: None | Literal["Swiftest", "Swifter", "Swift"] = None,
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "tu4"] | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,
         **kwargs: Any,
@@ -1639,7 +1639,7 @@ class Simulation:
         codename : {"swiftest", "swifter", "swift"}, optional
             The name of the code to use. Case-insensitive valid options are swiftest, swifter, and swift. Currently only swiftest is
             is supported for excuting runs with the run() method.
-        integrator : {"symba","rmvs","whm","helio","ringmoons"}, optional
+        integrator : {"symba","rmvs","whm","helio","ringmoons","tu4"}, optional
             Name of the n-body integrator that will be used when executing a run.
         mtiny : float, optional
             The minimum mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
@@ -5637,7 +5637,7 @@ class Simulation:
                     # Method", "SyMBA-RINGMOONS", ...)
                     meta_integ = str(self._arrow_store.metadata.get("integrator", "")).strip().lower()
                     meta_integ = constants.INTEGRATOR_FORTRAN_NAMES.get(meta_integ, meta_integ)
-                    if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons"}:
+                    if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons", "tu4"}:
                         self.integrator = meta_integ
                 self._data = SwiftestDataset()
                 self._collisions = SwiftestDataset()
@@ -6838,7 +6838,7 @@ class Simulation:
     @property
     def integrator(self) -> str:
         """
-        Literal["symba","rmvs","whm","helio","ringmoons"]: The name of the integrator used in the simulation. Currently supports "symba", "rmvs", "whm", "helio", and "ringmoons".
+        Literal["symba","rmvs","whm","helio","ringmoons","tu4"]: The name of the integrator used in the simulation. Currently supports "symba", "rmvs", "whm", "helio", "ringmoons" and "tu4".
         """
         return self._integrator
 
@@ -6847,7 +6847,7 @@ class Simulation:
         if not isinstance(value, str):
             raise TypeError("Integrator value must be a string")
 
-        valid_integrator = ["symba", "rmvs", "whm", "helio", "ringmoons"]
+        valid_integrator = ["symba", "rmvs", "whm", "helio", "ringmoons", "tu4"]
         if value.lower() not in valid_integrator:
             raise ValueError(
                 f"{value} is not a valid integrator. Valid options are ",

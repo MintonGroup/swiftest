@@ -15,6 +15,10 @@ improvements.  Swiftest contains the following numerical integrators:
 -  `Duncan, Levison, & Lee (1998) <https://iopscience.iop.org/article/10.1086/300541>`__.
 -  **Symplectic Massive Body Algorithm (SyMBA)** - An extension of HELIO that is capable of handling close encounters between massive bodies.
    See `Duncan, Levison, & Lee (1998) <https://iopscience.iop.org/article/10.1086/300541>`__.
+-  **T+U (TU4)** - A fourth-order symplectic integrator that splits the Hamiltonian into kinetic and potential energy, so
+   every body moves along a straight line between kicks from the total acceleration. It does not assume that the central
+   body dominates, but its step must resolve the shortest orbit. See `Gladman, Duncan & Candy (1991)
+   <https://ui.adsabs.harvard.edu/abs/1991CeMDA..52..221G/abstract>`__.
 
 Swiftest also includes the collisional fragmentation algorithm *Fraggle*, which can be used to model collisional fragmentation when using the SyMBA integrator. 
 Fraggle is designed to resolve collisions between massive bodies by determining the collisional regime, derived from the work of `Leinhardt & Stewart
