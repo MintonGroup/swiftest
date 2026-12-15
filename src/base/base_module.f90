@@ -195,6 +195,23 @@ module base
          !! Turn on Yarkovsky-Schach effect 
       character(STRMAX) :: ring_file            = RING_FILE
          !! Name of binary file for ring data in Ringmoons
+      logical :: lext_pert = .false.
+         !! A child simulation of external perturbers drives a tidal field on this one (set when ext_pert_dir is given)
+      character(STRMAX) :: ext_pert_dir = ""
+         !! Directory of the external perturber (child) simulation, relative to the run directory. It holds the child's own
+         !! param.in, initial conditions and output
+      character(STRMAX) :: ext_pert_integrator = "WHM"
+         !! Integrator of the external perturber simulation
+      integer(I4B) :: ext_pert_host_id = -1
+         !! Id, in the external perturber simulation, of the body that stands for this whole system (its barycenter, with
+         !! the total mass of this system's central body and massive bodies)
+      integer(I4B) :: ext_pert_nsub = 1
+         !! Number of steps of this simulation per step of the external perturber simulation (K)
+      character(STRMAX) :: ext_pert_interp = "HERMITE"
+         !! Interpolation of the perturbers' positions between the external perturber simulation's steps: ["HERMITE"] (cubic
+         !! Hermite, from positions and velocities at both ends) or "LINEAR" (positions only, for comparison)
+      logical :: lext_pert_linear = .false.
+         !! .true. if ext_pert_interp is "LINEAR", set by the parameter reader
 
       ! Initial values to pass to the energy report subroutine (usually only used in the case of a restart, otherwise these will be 
       ! updated with initial conditions values)

@@ -45,6 +45,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/swiftest/swiftest_radiation.f90
             ${SRC}/swiftest/swiftest_spin.f90
             ${SRC}/swiftest/swiftest_tides.f90
+            ${SRC}/swiftest/swiftest_ext_pert.f90
             ${SRC}/symba/symba_drift.f90
             ${SRC}/symba/symba_gr.f90
             ${SRC}/symba/symba_kick.f90
@@ -157,7 +158,7 @@ ENDIF()
 #####################################################
 # Compile portable C fenv helpers in an isolated OBJECT library so Fortran-specific flags and preprocessors are not
 # applied to C sources (especially important when C=MSVC and Fortran=Flang/ifx on Windows).
-ADD_LIBRARY(swiftest_fenv_compat OBJECT ${SRC}/misc/fenv_compat.c)
+ADD_LIBRARY(swiftest_fenv_compat OBJECT ${SRC}/misc/fenv_compat.c ${SRC}/misc/swiftest_cwd.c)
 SET_TARGET_PROPERTIES(swiftest_fenv_compat PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     C_STANDARD 99

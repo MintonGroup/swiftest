@@ -50,6 +50,8 @@ module rmvs
          !! interpolated heliocentric planet velocity for outer encounter
       real(DP), dimension(:, :), allocatable :: aobl  
          !! Encountering planet's oblateness acceleration value
+      real(DP), dimension(:, :), allocatable :: rext
+         !! Positions of the external perturbers relative to the encountering planet (param%lext_pert)
    contains
       procedure :: dealloc => rmvs_util_dealloc_interp 
          !! Deallocates all allocatable arrays
@@ -66,6 +68,8 @@ module rmvs
          !! interpolated heliocentric central body position for inner encounters
       logical                                      :: lplanetocentric = .false.  
          !! Flag that indicates that the object is a planetocentric set of masive bodies used for close encounter calculations
+      real(DP), dimension(:), allocatable          :: Gmext
+         !! G*mass of the external perturbers, for a planetocentric central body (param%lext_pert)
    contains
       procedure :: dealloc => rmvs_util_dealloc_cb 
          !! Deallocates all allocatable arrays

@@ -4435,6 +4435,7 @@ contains
       !!
       !! - "yarkovsky": the Yarkovsky force (param%lyarkovsky)
       !! - "user_force": the user-supplied force of swiftest_user.f90 (param%lextra_force)
+      !! - "external_perturbers": the tidal field of an external perturber simulation (param%lext_pert)
       !!
       !! Nothing is registered unless energy is tracked (param%lenergy).
       implicit none
@@ -4452,6 +4453,7 @@ contains
       if (param%ltides) id = self%register_ledger("tides")
       if (param%lrotation) id = self%register_ledger("spin_precession")
       if (param%lextra_force) id = self%register_ledger("user_force")
+      if (param%lext_pert) id = self%register_ledger("external_perturbers")
 
       return
    end subroutine swiftest_util_register_force_ledger_entries_system
