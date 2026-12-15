@@ -787,6 +787,8 @@ module swiftest
          !! Calculates the total nbody_system energy and momentum
       procedure :: accel_total             => swiftest_kick_accel_total_system
          !! Total acceleration of every body at a given time, from the bodies' current positions and velocities
+      procedure :: accel_velocity          => swiftest_kick_accel_velocity_system
+         !! Adds the accelerations that depend on the bodies' velocities (general relativity and the Yarkovsky force)
       procedure :: get_idvals              => swiftest_util_get_idvalues_system                    
          !! Returns an array of all id values in use in the nbody_system
       procedure :: rescale                 => swiftest_util_rescale_system                         
@@ -1477,7 +1479,7 @@ module swiftest
             !! Number of active massive bodies
       end subroutine swiftest_kick_getacch_int_tp
 
-      module subroutine swiftest_kick_accel_total_system(self, param, t, acb)
+      module subroutine swiftest_kick_accel_total_system(self, param, t, acb, lvelocity)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
@@ -1487,7 +1489,19 @@ module swiftest
             !! Time of the bodies' current positions and velocities
          real(DP), dimension(NDIM),    intent(out),  optional :: acb
             !! Acceleration of the central body relative to the system's barycenter
+         logical,                      intent(in),   optional :: lvelocity
+            !! Include the forces that depend on the velocities (default .true.)
       end subroutine swiftest_kick_accel_total_system
+
+      module subroutine swiftest_kick_accel_velocity_system(self, param, t)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the bodies' current positions and velocities
+      end subroutine swiftest_kick_accel_velocity_system
    end interface
 
    interface swiftest_kick_getacch_int_all

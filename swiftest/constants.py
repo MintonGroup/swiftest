@@ -43,6 +43,7 @@ INTEGRATOR_FORTRAN_NAMES = {
     "wisdom-holman method": "whm",
     "democratic heliocentric": "helio",
     "symba-ringmoons": "ringmoons",
+    "t+u 4th order": "tu4",
 }
 
 # The default value is Prof. Minton's Brimley/Cocoon line crossing date (aka MBCL)

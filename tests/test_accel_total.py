@@ -119,7 +119,7 @@ def _expected(sim: swiftest.Simulation) -> tuple[dict[int, np.ndarray], np.ndarr
     return acc, acb
 
 
-@pytest.mark.parametrize("integrator", ["whm", "helio", "symba"])
+@pytest.mark.parametrize("integrator", ["whm", "helio", "symba", "tu4"])
 def test_accel_total_matches_direct_sum(tmp_path, integrator):
     """
     The total acceleration of each body relative to Mars (Kepler and indirect terms, the moons' pull, J2 and its reflex,

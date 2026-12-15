@@ -14,6 +14,7 @@ submodule (swiftest) s_swiftest_util
    use symba
    use fraggle
    use ringmoons
+   use tu4
    use swiftest_arrow_store
    use omp_tuning, only: omp_tuning_nthreads
 contains
@@ -3135,7 +3136,16 @@ contains
       case (INT_RA15)
          write(*,*) 'Radau integrator not yet enabled'
       case (INT_TU4)
-         write(*,*) 'INT_TU4 integrator not yet enabled'
+         allocate(tu4_nbody_system :: nbody_system)
+         select type(nbody_system)
+         class is (tu4_nbody_system)
+            allocate(tu4_cb :: nbody_system%cb)
+            allocate(tu4_pl :: nbody_system%pl)
+            allocate(tu4_tp :: nbody_system%tp)
+            allocate(tu4_pl :: nbody_system%pl_discards)
+            allocate(tu4_tp :: nbody_system%tp_discards)
+         end select
+         param%collision_model = "MERGE"
       case (INT_WHM)
          allocate(whm_nbody_system :: nbody_system)
          select type(nbody_system)

@@ -679,7 +679,7 @@ module bindings_module
             if (npl > 0) pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
             if (ntp > 0) tp%lmask(1:ntp) = tp%status(1:ntp) /= INACTIVE
             ! The splitting integrators carry pseudovelocities with general relativity; this needs the true velocities
-            if (param%lgr) then
+            if (param%lgr_pseudovel) then
                do i = 1, npl
                   vtmp(:) = pl%vh(:, i)
                   call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:, i), vtmp(:), pl%vh(:, i))
