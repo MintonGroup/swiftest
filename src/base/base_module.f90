@@ -88,6 +88,8 @@ module base
          !! Minimum pericenter distance for test particle 
       character(STRMAX) :: qmin_coord           = "HELIO"         
          !! Coordinate frame to use for qmin (["HELIO"] or "BARY") 
+      logical           :: lqmin_bary           = .false.
+         !! qmin_coord is "BARY". Set by the parameter reader so the step does not compare strings
       real(DP)          :: qmin_alo             = -1.0_DP         
          !! Minimum semimajor axis for qmin 
       real(DP)          :: qmin_ahi             = -1.0_DP         
@@ -182,6 +184,9 @@ module base
       logical :: lyarkovsky = .false. 
          !! Turn on Yarkovsky effect
       character(STRMAX) :: yarkovsky_model = "VOKROUHLICKY"
+         !! Yarkovsky model: ["VOKROUHLICKY"] or "VERAS"
+      integer(I4B) :: iyarkovsky_model = YARKOVSKY_MODEL_VOKROUHLICKY
+         !! Integer code of yarkovsky_model, set by the parameter reader
       real(DP) :: yarkovsky_rho_cp = 1.02e6_DP
          !! Surface volumetric heat capacity in J/(m^3 K), independent of bulk density
       real(DP) :: yark_rho_cp_sys = -1.0_DP

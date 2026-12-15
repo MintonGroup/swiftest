@@ -12,6 +12,11 @@ submodule (swiftest) s_swiftest_tides
    !! orbital step of any integrator.
    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
    implicit none
+   ! Per-body work arrays of swiftest_tides_step_system (index 0 is the central body). They are kept between calls because
+   ! gfortran puts automatic arrays on the heap, and a few allocations a step are a large part of a small system's step.
+   real(DP), dimension(:),   allocatable, save :: tide_mass, tide_radius, tide_inertia, tide_response, tide_quality
+   real(DP), dimension(:,:), allocatable, save :: tide_position, tide_velocity
+   logical,  dimension(:),   allocatable, save :: tide_linteract
 
 contains
 
@@ -32,7 +37,7 @@ contains
       real(DP), dimension(self%pl%nbody)       :: dissipation
       character(len=STRMAX)                    :: parameter_name
 
-      lconstant_q = param%tide_model == "CONSTANT_Q"
+      lconstant_q = param%itide_model == TIDE_MODEL_CONSTANT_Q
       associate(cb => self%cb, pl => self%pl)
          if (lconstant_q) then
             parameter_name = "Q"
@@ -113,95 +118,109 @@ contains
       integer(I4B)                                    :: i, j, first, last, stride, npl
       real(DP), dimension(NDIM)                       :: r, spin, delta_spin_momentum
       real(DP)                                        :: heat
-      real(DP), dimension(0:self%pl%nbody)            :: mass, radius, inertia, response, quality
-      real(DP), dimension(NDIM, 0:self%pl%nbody)      :: position, velocity
-      logical, dimension(0:self%pl%nbody)             :: linteract
       logical                                         :: lconstant_q
 
       associate(cb => self%cb, pl => self%pl, tp => self%tp)
          npl = pl%nbody
          if (npl == 0) return
-         lconstant_q = param%tide_model == "CONSTANT_Q"
-         if (lconstant_q) then
-            if ((cb%Q == 0.0_DP) .and. all(pl%Q(1:npl) == 0.0_DP)) return
-            quality(:) = [cb%Q, pl%Q(1:npl)]
-            response(:) = [cb%k2, pl%k2(1:npl)]
-            where (quality(:) > 0.0_DP)
-               response(:) = response(:) / quality(:)
-            elsewhere
-               response(:) = 0.0_DP
-            end where
-         else
-            if ((cb%tlag == 0.0_DP) .and. all(pl%tlag(1:npl) == 0.0_DP)) return
-            response(0) = cb%k2 * cb%tlag
-            response(1:npl) = pl%k2(1:npl) * pl%tlag(1:npl)
+         lconstant_q = param%itide_model == TIDE_MODEL_CONSTANT_Q
+         if (allocated(tide_mass)) then
+            if (ubound(tide_mass, 1) < npl) deallocate(tide_mass, tide_radius, tide_inertia, tide_response, tide_quality, &
+                                                       tide_position, tide_velocity, tide_linteract)
          end if
-
-         mass(0) = cb%mass
-         mass(1:npl) = pl%mass(1:npl)
-         radius(0) = cb%radius
-         radius(1:npl) = pl%radius(1:npl)
-         inertia(0) = cb%Ip(3)
-         inertia(1:npl) = pl%Ip(3, 1:npl)
-         position(:, 0) = 0.0_DP
-         position(:, 1:npl) = pl%rh(:, 1:npl)
-         velocity(:, 0) = 0.0_DP
-         velocity(:, 1:npl) = pl%vh(:, 1:npl)
-         linteract(0) = .true.
-         linteract(1:npl) = (pl%status(1:npl) == ACTIVE) .and. (.not. pl%ldiscard(1:npl)) .and. (mass(1:npl) > 0.0_DP)
-         first = merge(0, npl, lbeg)
-         last = merge(npl, 0, lbeg)
-         stride = merge(1, -1, lbeg)
-         heat = 0.0_DP
-
-         do i = first, last, stride
-            if ((.not. linteract(i)) .or. (response(i) <= 0.0_DP)) cycle
-            if (i == 0) then
-               spin(:) = cb%rot(:) * DEG2RAD
+         if (.not. allocated(tide_mass)) then
+            allocate(tide_mass(0:2 * npl), tide_radius(0:2 * npl), tide_inertia(0:2 * npl), tide_response(0:2 * npl), &
+                     tide_quality(0:2 * npl), tide_position(NDIM, 0:2 * npl), tide_velocity(NDIM, 0:2 * npl), &
+                     tide_linteract(0:2 * npl))
+         end if
+         associate(mass => tide_mass, radius => tide_radius, inertia => tide_inertia, response => tide_response, &
+                   quality => tide_quality, position => tide_position, velocity => tide_velocity, linteract => tide_linteract)
+            if (lconstant_q) then
+               if ((cb%Q == 0.0_DP) .and. all(pl%Q(1:npl) == 0.0_DP)) return
+               quality(0) = cb%Q
+               quality(1:npl) = pl%Q(1:npl)
+               response(0) = cb%k2
+               response(1:npl) = pl%k2(1:npl)
+               where (quality(0:npl) > 0.0_DP)
+                  response(0:npl) = response(0:npl) / quality(0:npl)
+               elsewhere
+                  response(0:npl) = 0.0_DP
+               end where
             else
-               spin(:) = pl%rot(:, i) * DEG2RAD
+               if ((cb%tlag == 0.0_DP) .and. all(pl%tlag(1:npl) == 0.0_DP)) return
+               response(0) = cb%k2 * cb%tlag
+               response(1:npl) = pl%k2(1:npl) * pl%tlag(1:npl)
             end if
-            delta_spin_momentum(:) = 0.0_DP
-            do j = first, last, stride
-               if ((i == j) .or. (.not. linteract(j))) cycle
-               if (lconstant_q) then
-                  ! The orbit-averaged model uses the Kepler orbit about the central body
-                  if ((i /= 0) .and. (j /= 0)) cycle
-                  call swiftest_tides_constant_q_pair(param, mass(i), mass(j), inertia(i) * mass(i) * radius(i)**2, &
-                                                      response(i) * radius(i)**5, dt, position(:, i), position(:, j), &
-                                                      velocity(:, i), velocity(:, j), spin, delta_spin_momentum, heat)
+
+            mass(0) = cb%mass
+            mass(1:npl) = pl%mass(1:npl)
+            radius(0) = cb%radius
+            radius(1:npl) = pl%radius(1:npl)
+            inertia(0) = cb%Ip(3)
+            inertia(1:npl) = pl%Ip(3, 1:npl)
+            position(:, 0) = 0.0_DP
+            position(:, 1:npl) = pl%rh(:, 1:npl)
+            velocity(:, 0) = 0.0_DP
+            velocity(:, 1:npl) = pl%vh(:, 1:npl)
+            linteract(0) = .true.
+            linteract(1:npl) = (pl%status(1:npl) == ACTIVE) .and. (.not. pl%ldiscard(1:npl)) .and. (mass(1:npl) > 0.0_DP)
+            first = merge(0, npl, lbeg)
+            last = merge(npl, 0, lbeg)
+            stride = merge(1, -1, lbeg)
+            heat = 0.0_DP
+
+            do i = first, last, stride
+               if ((.not. linteract(i)) .or. (response(i) <= 0.0_DP)) cycle
+               if (i == 0) then
+                  spin(:) = cb%rot(:) * DEG2RAD
                else
-                  r(:) = position(:, j) - position(:, i)
-                  call swiftest_tides_time_lag_pair(r, mass(i), mass(j), inertia(i) * mass(i) * radius(i)**2, &
-                                                    6.0_DP * param%GU * response(i) * radius(i)**5, dt, &
-                                                    velocity(:, i), velocity(:, j), spin, delta_spin_momentum, heat)
+                  spin(:) = pl%rot(:, i) * DEG2RAD
+               end if
+               delta_spin_momentum(:) = 0.0_DP
+               do j = first, last, stride
+                  if ((i == j) .or. (.not. linteract(j))) cycle
+                  if (lconstant_q) then
+                     ! The orbit-averaged model uses the Kepler orbit about the central body
+                     if ((i /= 0) .and. (j /= 0)) cycle
+                     call swiftest_tides_constant_q_pair(param, mass(i), mass(j), inertia(i) * mass(i) * radius(i)**2, &
+                                                         response(i) * radius(i)**5, dt, position(:, i), position(:, j), &
+                                                         velocity(:, i), velocity(:, j), spin, delta_spin_momentum, heat)
+                  else
+                     r(:) = position(:, j) - position(:, i)
+                     call swiftest_tides_time_lag_pair(r, mass(i), mass(j), inertia(i) * mass(i) * radius(i)**2, &
+                                                       6.0_DP * param%GU * response(i) * radius(i)**5, dt, &
+                                                       velocity(:, i), velocity(:, j), spin, delta_spin_momentum, heat)
+                  end if
+               end do
+               if (i == 0) then
+                  cb%rot(:) = spin(:) * RAD2DEG
+                  cb%dL(:) = cb%dL(:) + delta_spin_momentum(:)
+               else
+                  pl%rot(:, i) = spin(:) * RAD2DEG
                end if
             end do
-            if (i == 0) then
-               cb%rot(:) = spin(:) * RAD2DEG
-               cb%dL(:) = cb%dL(:) + delta_spin_momentum(:)
-            else
-               pl%rot(:, i) = spin(:) * RAD2DEG
-            end if
-         end do
 
-         ! Restore the heliocentric frame after the central body took its share of the impulse
-         do i = 1, npl
-            if (linteract(i)) pl%vh(:, i) = velocity(:, i) - velocity(:, 0)
-         end do
-         do i = 1, tp%nbody
-            if (tp%status(i) == ACTIVE) tp%vh(:, i) = tp%vh(:, i) - velocity(:, 0)
-         end do
-         if (lconstant_q) then
+            ! Restore the heliocentric frame after the central body took its share of the impulse
             do i = 1, npl
-               if (linteract(i)) pl%rh(:, i) = position(:, i) - position(:, 0)
+               if (linteract(i)) pl%vh(:, i) = velocity(:, i) - velocity(:, 0)
             end do
             do i = 1, tp%nbody
-               if (tp%status(i) == ACTIVE) tp%rh(:, i) = tp%rh(:, i) - position(:, 0)
+               if (tp%status(i) == ACTIVE) tp%vh(:, i) = tp%vh(:, i) - velocity(:, 0)
             end do
-         end if
+            if (lconstant_q) then
+               do i = 1, npl
+                  if (linteract(i)) pl%rh(:, i) = position(:, i) - position(:, 0)
+               end do
+               do i = 1, tp%nbody
+                  if (tp%status(i) == ACTIVE) tp%rh(:, i) = tp%rh(:, i) - position(:, 0)
+               end do
+            end if
+         end associate
          call self%mark_state_changed(param, lpositions=lconstant_q)
-         if (param%lenergy) call self%book_ledger(self%get_ledger_id("tides"), dE=-heat)
+         if (param%lenergy) then
+            if (self%ledger_id_tides == 0) self%ledger_id_tides = self%get_ledger_id("tides")
+            call self%book_ledger(self%ledger_id_tides, dE=-heat)
+         end if
       end associate
 
       return

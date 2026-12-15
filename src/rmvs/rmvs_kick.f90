@@ -31,7 +31,7 @@ contains
       logical,                      intent(in)    :: lbeg   
          !! Logical flag that determines whether or not this is the beginning or end of the step
       ! Internals
-      class(swiftest_parameters), allocatable   :: param_planetocen
+      logical                                   :: lnon_spherical_cb, lextra_force, lgr
       real(DP), dimension(:, :), allocatable    :: rh_original
       real(DP)                                  :: GMcb_original
       integer(I4B)                              :: i, ntp, inner_index
@@ -56,15 +56,21 @@ contains
                         ! Save the original heliocentric position for later
                         allocate(rh_original, source=tp%rh)
 
-                        ! Temporarily turn off the heliocentric-dependent acceleration terms during an inner encounter using a copy 
-                        ! of the parameter list with all of the heliocentric-specific acceleration terms turned off
-                        allocate(param_planetocen, source=param)
-                        param_planetocen%lnon_spherical_cb = .false.
-                        param_planetocen%lextra_force = .false.
-                        param_planetocen%lgr = .false.
+                        ! Temporarily turn off the heliocentric-dependent acceleration terms during an inner encounter. The
+                        ! flags are saved and restored rather than copying the whole parameter object, which is costly in
+                        ! the encounter loop
+                        lnon_spherical_cb = param%lnon_spherical_cb
+                        lextra_force = param%lextra_force
+                        lgr = param%lgr
+                        param%lnon_spherical_cb = .false.
+                        param%lextra_force = .false.
+                        param%lgr = .false.
 
                         ! Compute the planetocentric values of acceleration
-                        call whm_kick_getacch_tp(tp, system_planetocen, param_planetocen, t, lbeg)
+                        call whm_kick_getacch_tp(tp, system_planetocen, param, t, lbeg)
+                        param%lnon_spherical_cb = lnon_spherical_cb
+                        param%lextra_force = lextra_force
+                        param%lgr = lgr
 
                         ! Now compute any heliocentric values of acceleration 
                         if (tp%lfirst) then
