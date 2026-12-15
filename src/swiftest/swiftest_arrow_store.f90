@@ -168,6 +168,7 @@ contains
       write(iu, '(A)') '  "lgr": ' // bool_json(param%lgr) // ','
       write(iu, '(A)') '  "lrotation": ' // bool_json(param%lrotation) // ','
       write(iu, '(A)') '  "ltides": ' // bool_json(param%ltides) // ','
+      write(iu, '(A)') '  "tide_model": "' // trim(param%tide_model) // '",'
       write(iu, '(A)') '  "lyorp": ' // bool_json(param%lyorp) // ','
       write(iu, '(A)') '  "lyarkovsky": ' // bool_json(param%lyarkovsky) // ','
       write(iu, '(A)') '  "yarkovsky_model": "' // trim(param%yarkovsky_model) // '",'
@@ -638,7 +639,7 @@ contains
       call arrow_float_types(param%out_type, s_type, v3_type)
       ncols = 15
       if (param%lyarkovsky) ncols = ncols + 4
-      if (param%ltides) ncols = ncols + 2
+      if (param%ltides) ncols = ncols + 3
 
       call schema%init(ncols, "build_bodies_schema")
       c = 0
@@ -666,6 +667,7 @@ contains
       if (param%ltides) then
          c = c + 1; call schema%set_col(c, "k2", s_type)
          c = c + 1; call schema%set_col(c, "Q",  s_type)
+         c = c + 1; call schema%set_col(c, "tidal_time_lag", s_type)
       end if
    end subroutine build_bodies_schema
 
@@ -1021,7 +1023,7 @@ contains
       integer(I4B) :: n, i, j, c
       integer(I4B), dimension(:), allocatable :: ind, id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
       character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
-      real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col
+      real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col
       real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
 
       call build_bodies_schema(schema, param)
@@ -1037,7 +1039,7 @@ contains
       allocate(name_col(n), ptype_col(n), stat_col(n), otype_col(n))
       allocate(otime_col(n), dtime_col(n), orh_col(NDIM, n), ovh_col(NDIM, n), drh_col(NDIM, n), dvh_col(NDIM, n))
       if (param%lyarkovsky) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n))
-      if (param%ltides) allocate(k2_col(n), q_col(n))
+      if (param%ltides) allocate(k2_col(n), q_col(n), tlag_col(n))
 
       do i = 1, n
          j = ind(i)
@@ -1065,6 +1067,7 @@ contains
          if (param%ltides) then
             k2_col(i) = reg%k2(j)
             q_col(i)  = reg%Q(j)
+            tlag_col(i) = reg%tlag(j)
          end if
       end do
 
@@ -1095,6 +1098,7 @@ contains
       if (param%ltides) then
          c = c + 1; call writer%set_col(c, k2_col, "write_bodies_table")
          c = c + 1; call writer%set_col(c, q_col,  "write_bodies_table")
+         c = c + 1; call writer%set_col(c, tlag_col, "write_bodies_table")
       end if
       call writer%write_batch("write_bodies_table")
       call writer%close("write_bodies_table")
@@ -1110,12 +1114,12 @@ contains
       real(DP), intent(in), optional :: t_cut_opt
       type(arrow_reader) :: reader
       logical :: exists, has_parent, has_ocid, has_otype, has_otime, has_orh, has_ovh
-      logical :: has_dcid, has_dbid, has_dtime, has_drh, has_dvh, has_stat, has_yark, has_tides
+      logical :: has_dcid, has_dbid, has_dtime, has_drh, has_dvh, has_stat, has_yark, has_tides, has_tlag
       integer(I8B) :: nbatches, nrows, b, r
       integer(I4B) :: ncols
       integer(I4B), dimension(:), allocatable :: id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
       character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
-      real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col
+      real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col
       real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
       type(swiftest_particle_info) :: pinfo
       real(DP) :: tol
@@ -1144,6 +1148,7 @@ contains
       has_yark   = reader%has_col("albedo") .and. reader%has_col("emissivity") .and. &
                    reader%has_col("rot_k") .and. reader%has_col("gamma")
       has_tides  = reader%has_col("k2") .and. reader%has_col("Q")
+      has_tlag   = reader%has_col("tidal_time_lag")
 
       tol = 0.0_DP
       if (present(t_cut_opt)) tol = time_tol(t_cut_opt, param%dt)
@@ -1155,13 +1160,14 @@ contains
          allocate(name_col(nrows), ptype_col(nrows), stat_col(nrows), otype_col(nrows))
          allocate(otime_col(nrows), dtime_col(nrows))
          allocate(orh_col(NDIM, nrows), ovh_col(NDIM, nrows), drh_col(NDIM, nrows), dvh_col(NDIM, nrows))
-         allocate(alb_col(nrows), emis_col(nrows), rk_col(nrows), gam_col(nrows), k2_col(nrows), q_col(nrows))
+         allocate(alb_col(nrows), emis_col(nrows), rk_col(nrows), gam_col(nrows), k2_col(nrows), q_col(nrows), tlag_col(nrows))
 
          parent_col = -1_I4B; orig_cid_col = 0_I4B; disc_cid_col = 0_I4B; disc_bid_col = -1_I4B
          stat_col = "ACTIVE"; otype_col = "Initial conditions"
          otime_col = param%t0; dtime_col = huge(1.0_DP)
          orh_col = 0.0_DP; ovh_col = 0.0_DP; drh_col = 0.0_DP; dvh_col = 0.0_DP
          alb_col = 0.0_DP; emis_col = 0.0_DP; rk_col = 0.0_DP; gam_col = 0.0_DP; k2_col = 0.0_DP; q_col = 0.0_DP
+         tlag_col = 0.0_DP
 
          call reader%get_col("id",            id_col,    "read_bodies_into_registry")
          call reader%get_col("name",          name_col,  "read_bodies_into_registry")
@@ -1189,6 +1195,8 @@ contains
             call reader%get_col("Q",  q_col,  "read_bodies_into_registry")
          end if
 
+         if (has_tlag) call reader%get_col("tidal_time_lag", tlag_col, "read_bodies_into_registry")
+
          do r = 1_I8B, nrows
             if (present(t_cut_opt)) then
                if (otime_col(r) > t_cut_opt + tol) cycle
@@ -1207,13 +1215,13 @@ contains
                                  discard_time=dtime_col(r), discard_rh=drh_col(:, r), discard_vh=dvh_col(:, r), &
                                  discard_body_id=disc_bid_col(r), discard_collision_id=disc_cid_col(r))
             call reg%upsert(id_col(r), pinfo, albedo=alb_col(r), emissivity=emis_col(r), &
-                            rot_k=rk_col(r), gamma=gam_col(r), k2=k2_col(r), Q=q_col(r))
+                            rot_k=rk_col(r), gamma=gam_col(r), k2=k2_col(r), Q=q_col(r), tlag=tlag_col(r))
          end do
 
          deallocate(id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col)
          deallocate(name_col, ptype_col, stat_col, otype_col)
          deallocate(otime_col, dtime_col, orh_col, ovh_col, drh_col, dvh_col)
-         deallocate(alb_col, emis_col, rk_col, gam_col, k2_col, q_col)
+         deallocate(alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col)
       end do
 
       call reader%close()
@@ -3332,6 +3340,7 @@ contains
             if (param%ltides) then
                cb%k2 = reg%k2(idx)
                cb%Q  = reg%Q(idx)
+               cb%tlag = reg%tlag(idx)
             end if
          else
             call cb%info%set_value(name="CB", particle_type=CB_TYPE_NAME, status="ACTIVE", &
@@ -3354,6 +3363,7 @@ contains
                if (param%ltides) then
                   pl%k2(i) = reg%k2(idx)
                   pl%Q(i)  = reg%Q(idx)
+                  pl%tlag(i) = reg%tlag(idx)
                end if
             else
                write(def_name, '("PL",I0)') pl%id(i)

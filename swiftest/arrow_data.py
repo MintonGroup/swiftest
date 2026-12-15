@@ -1921,6 +1921,7 @@ class SwiftestArrowStore:
                 "rot_k",
                 "gamma",
                 "k2",
+                "tidal_time_lag",
                 "Q",
             ):
                 if col in bodies_sorted.fields:
@@ -2356,6 +2357,15 @@ def write_arrow_init_cond(
         elif pt != SEED_TYPE_NAME:
             pl_indices.append(i)
 
+    tidal_lags = _extract_1d_body_var(frame, "tidal_time_lag", 0.0)
+    quality = _extract_1d_body_var(frame, "Q", 0.0)
+    if ltides:
+        if param.get("TIDE_MODEL") == "CONSTANT_Q":
+            if np.any(quality[tp_indices] > 0.0):
+                raise ValueError("constant-Q tidal dissipation is supported only for massive bodies")
+        elif np.any(tidal_lags[tp_indices] > 0.0):
+            raise ValueError("tidal_time_lag is supported only for massive bodies")
+
     # Extract arrays for all bodies
     gmass_all = _extract_1d_body_var(frame, "Gmass", default=0.0)
     mass_all = _extract_1d_body_var(frame, "mass", default=0.0)
@@ -2400,6 +2410,7 @@ def write_arrow_init_cond(
         "lgr": lgr,
         "lrotation": lrot,
         "ltides": ltides,
+        "tide_model": param.get("TIDE_MODEL", "CONSTANT_TIME_LAG"),
         "lyorp": bool(param.get("YORP", False)),
         "lyarkovsky": lyark,
         "yarkovsky_model": param.get("YARKOVSKY_MODEL", "VOKROUHLICKY"),
@@ -2537,13 +2548,15 @@ def write_arrow_init_cond(
                 ("gamma", pa.array(_extract_1d_body_var(frame, "gamma", 0.0).astype(np_ftype), type=ftype)),
             ]
         )
-    if ltides or ("k2" in frame and "Q" in frame):
+    if ltides or any(field in frame for field in ("k2", "Q", "tidal_time_lag")):
         b_cols.extend(
             [
                 ("k2", pa.array(_extract_1d_body_var(frame, "k2", 0.0).astype(np_ftype), type=ftype)),
-                ("Q", pa.array(_extract_1d_body_var(frame, "Q", 0.0).astype(np_ftype), type=ftype)),
+                ("Q", pa.array(quality.astype(np_ftype), type=ftype)),
             ]
         )
+    if ltides or "tidal_time_lag" in frame:
+        b_cols.append(("tidal_time_lag", pa.array(tidal_lags, type=ftype)))
     _write_arrow_stream(out_path / "bodies.arrows", pa.table(dict(b_cols)))
 
     # 6. Write optional c_lm.arrows
