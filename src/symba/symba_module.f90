@@ -412,7 +412,7 @@ module symba
             !! Separation at which the pair is considered to collide
       end function symba_util_collision_radius
 
-      module subroutine symba_kick_getacch_pl(self, nbody_system, param, t, lbeg)
+      module subroutine symba_kick_getacch_pl(self, nbody_system, param, t)
          implicit none
          class(symba_pl),              intent(inout) :: self   
             !! SyMBA massive body particle data structure
@@ -422,11 +422,9 @@ module symba
             !! Current run configuration parameters 
          real(DP),                     intent(in)    :: t      
             !! Current simulation time
-         logical,                      intent(in)    :: lbeg   
-            !! Logical flag that determines whether or not this is the beginning or end of the step
       end subroutine symba_kick_getacch_pl
 
-      module subroutine symba_kick_getacch_tp(self, nbody_system, param, t, lbeg)
+      module subroutine symba_kick_getacch_tp(self, nbody_system, param, t)
          implicit none
          class(symba_tp),              intent(inout) :: self   
             !! SyMBA test particle data structure
@@ -436,8 +434,6 @@ module symba
             !! Current run configuration parameters 
          real(DP),                     intent(in)    :: t      
             !! Current time
-         logical,                      intent(in)    :: lbeg   
-            !! Logical flag that determines whether or not this is the beginning or end of the step
       end subroutine symba_kick_getacch_tp
 
       module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub)

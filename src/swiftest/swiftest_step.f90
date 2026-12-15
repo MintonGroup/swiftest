@@ -45,9 +45,10 @@ contains
       end if
       if (param%ltides) call swiftest_tides_step_system(self, param, 0.5_DP * dt, lbeg=.true.)
 
-      call self%cb%rotphase_update(param, dt)
+      call self%cb%rotphase_update(param, t, dt)
       call self%step_orbits(param, t, dt)
       self%cb%rotphase = self%cb%rotphase_end
+      self%cb%rotphase_t = self%cb%rotphase_end_t
       self%t = param%t0 + param%iloop * dt
 
       if (param%ltides) call swiftest_tides_step_system(self, param, 0.5_DP * dt, lbeg=.false.)

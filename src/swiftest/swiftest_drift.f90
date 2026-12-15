@@ -466,27 +466,60 @@ contains
    end subroutine stiefel_gs3
 
 
-   module subroutine swiftest_drift_cb_rotphase_update(self, param, dt)
+   module subroutine swiftest_drift_cb_rotphase_update(self, param, t, dt)
       !! author: Kaustub Anand
       !!
-      !! Compute the rotation phase of the central body at the end of a step of length dt, before the step is taken
+      !! Compute the rotation phase of the central body at the end of a step of length dt, before the step is taken, and
+      !! record the times of the phases at the step's start and end (see swiftest_drift_cb_rotphase_at)
       !! Units: degrees
       !!
       !! initial 0 is set at the x-axis 
-      !! phase is stored and calculated in radians. Converted to degrees for output
       implicit none
       ! Arguments
       class(swiftest_cb),           intent(inout) :: self   
          !! Swiftest central body data structure
       class(swiftest_parameters),   intent(in)    :: param  
          !! Current run configuration parameters 
+      real(DP),                     intent(in)    :: t
+         !! Time at the start of the step
       real(DP),                     intent(in)    :: dt     
          !! Stepsize
 
       ! The phase at the end of the step, for the kicks at its end; the step stores it in rotphase when it is done
       self%rotphase_end = MOD(self%rotphase + (.mag. self%rot(:)) * dt, 360.0_DP) ! phase angle calculated in degrees
+      self%rotphase_t = t
+      self%rotphase_end_t = t + dt
 
    end subroutine swiftest_drift_cb_rotphase_update
+
+
+   module function swiftest_drift_cb_rotphase_at(self, t) result(phase)
+      !! author: David A. Minton
+      !!
+      !! Rotation phase of the central body at time t (degrees). The phases at the start and end of the step being taken
+      !! (or of the substep an integrator has set up) are kept with their times, and are returned for exactly those times,
+      !! so every force evaluated at an end of the step sees the same phase. At any other time the phase advances from
+      !! that at the start at the current spin rate.
+      implicit none
+      ! Arguments
+      class(swiftest_cb), intent(in) :: self
+         !! Swiftest central body data structure
+      real(DP),           intent(in) :: t
+         !! Time
+      ! Result
+      real(DP)                       :: phase
+         !! Rotation phase (degrees)
+
+      if (t == self%rotphase_t) then
+         phase = self%rotphase
+      else if (t == self%rotphase_end_t) then
+         phase = self%rotphase_end
+      else
+         phase = mod(self%rotphase + (.mag. self%rot(:)) * (t - self%rotphase_t), 360.0_DP)
+      end if
+
+      return
+   end function swiftest_drift_cb_rotphase_at
 
 
 end submodule s_swiftest_drift
