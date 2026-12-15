@@ -192,7 +192,7 @@ contains
       !! only the bodies. Called at the end of each statistical step.
       implicit none
       ! Arguments
-      class(lipad_nbody_system), intent(inout) :: self
+      class(lipad_nbody_system), target, intent(inout) :: self
          !! LIPAD nbody system object
 
       select type(pl => self%pl)
@@ -775,7 +775,7 @@ contains
       !! Nothing is registered unless energy is tracked (param%lenergy). The LIPAD parameters must already be read.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -819,7 +819,7 @@ contains
       !! default) dust is followed instead, using the terminal velocity approximation of lipad_gas_drift_pl.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -884,7 +884,7 @@ contains
       !! include the new gravitational pairs, are booked in the "promotion" ledger entry.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -1449,7 +1449,7 @@ contains
       ! Arguments
       class(lipad_pl),              intent(inout) :: self
          !! LIPAD massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
@@ -1710,7 +1710,7 @@ contains
       !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
       implicit none
       ! Arguments
-      class(lipad_nbody_system), intent(inout) :: self
+      class(lipad_nbody_system), target, intent(inout) :: self
          !! LIPAD nbody system object
 
       if (allocated(self%disk)) then
@@ -1746,7 +1746,7 @@ contains
       !! planetesimal.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),               intent(inout) :: self
+      class(lipad_nbody_system),               target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_storage),    allocatable, intent(inout) :: system_history
          !! Stores the system history between output dumps
@@ -1885,7 +1885,7 @@ contains
       !! - the merged body is placed at the center of mass of the pair, not at the target's position.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -2010,7 +2010,7 @@ contains
       !! center of mass c. The sums are done serially, so that they do not depend on the number of threads.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -2080,7 +2080,7 @@ contains
       !! the time, so a restarted run draws the same deviates.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(in) :: self
+      class(lipad_nbody_system),  target, intent(in) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in) :: param
          !! Current run configuration parameters

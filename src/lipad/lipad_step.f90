@@ -14,10 +14,11 @@ submodule(lipad) s_lipad_step
    use swiftest
 contains
 
-   module subroutine lipad_step_system(self, param, t, dt)
+   module subroutine lipad_step_orbits(self, param, t, dt)
       !! author: David A. Minton
       !!
-      !! Advance the LIPAD nbody system by one N-body step.
+      !! Advance the orbits of the LIPAD nbody system by one N-body step. The spin and tide half-steps, the central body's
+      !! rotation phase and the time update bracket this whole step, statistical operator included (swiftest_step_system).
       !!
       !! The statistical operator S acts on a longer step, dt_stat = nstat_ratio * dt, than the SyMBA map N. The two are
       !! combined by symmetric operator splitting over each block of nstat_ratio N-body steps:
@@ -35,7 +36,7 @@ contains
       !! swift_lipadBC.f).
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -67,7 +68,7 @@ contains
          call self%stat_step(param, t, 0.5_DP * dt_stat)
       end if
 
-      call symba_step_system(self, param, t, dt)
+      call symba_step_orbits(self, param, t, dt)
       self%lfield_current = .false.
 
       self%istat_step = self%istat_step + 1
@@ -78,7 +79,7 @@ contains
       end if
 
       return
-   end subroutine lipad_step_system
+   end subroutine lipad_step_orbits
 
 
    module subroutine lipad_step_statistical_system(self, param, t, dt)
@@ -124,7 +125,7 @@ contains
       !! remaining energy error measures integration error alone.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters

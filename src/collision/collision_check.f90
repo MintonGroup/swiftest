@@ -73,7 +73,7 @@ contains
       implicit none
       ! Arguments
       class(collision_list_plpl), intent(inout) :: self !! SyMBA pl-tp encounter list object
-      class(base_nbody_system), intent(inout) :: nbody_system  !! SyMBA nbody system object
+      class(base_nbody_system), target, intent(inout) :: nbody_system  !! SyMBA nbody system object
       class(base_parameters),intent(inout) :: param !! Current run configuration parameters 
       real(DP),  intent(in) :: t !! current time
       real(DP), intent(in) :: dt  !! step size
@@ -87,100 +87,99 @@ contains
       integer(I8B)                              :: k, nenc
       real(DP)                                  :: rlim, Gmtot
       logical                                   :: lany_closest
+      class(swiftest_nbody_system), pointer    :: sys
 
       lany_collision = .false.
       if (self%nenc == 0) return
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
-         associate(pl => nbody_system%pl)
+      call swiftest_parts(nbody_system, sys=sys)
+      associate(nbody_system => sys, pl => sys%pl)
 
-            nenc = self%nenc
-            allocate(lmask(nenc))
-            lmask(:) = (self%status(1:nenc) == ACTIVE)
-            select type(pl)
-            class is (symba_pl)
-               lmask(:) = lmask(:).and. (pl%levelg(self%index1(1:nenc)) >= irec)
-            end select
-            if (.not.any(lmask(:))) return
+         nenc = self%nenc
+         allocate(lmask(nenc))
+         lmask(:) = (self%status(1:nenc) == ACTIVE)
+         select type(pl)
+         class is (symba_pl)
+            lmask(:) = lmask(:).and. (pl%levelg(self%index1(1:nenc)) >= irec)
+         end select
+         if (.not.any(lmask(:))) return
 
-            allocate(lcollision(nenc))
-            lcollision(:) = .false.
-            self%lclosest(:) = .false.
+         allocate(lcollision(nenc))
+         lcollision(:) = .false.
+         self%lclosest(:) = .false.
 
-            ! Collision separation of each pair. The symba_pl hook lets extended types (e.g. LIPAD tracers) collide at a 
-            ! separation other than the sum of the radii
-            allocate(rlim_enc(nenc))
-            select type(pl)
-            class is (symba_pl)
-               do k = 1_I8B, nenc
-                  if (lmask(k)) rlim_enc(k) = pl%collision_radius(self%index1(k), self%index2(k))
-               end do
-            class default
-               do k = 1_I8B, nenc
-                  if (lmask(k)) rlim_enc(k) = pl%radius(self%index1(k)) + pl%radius(self%index2(k))
-               end do
-            end select
+         ! Collision separation of each pair. The symba_pl hook lets extended types (e.g. LIPAD tracers) collide at a
+         ! separation other than the sum of the radii
+         allocate(rlim_enc(nenc))
+         select type(pl)
+         class is (symba_pl)
+            do k = 1_I8B, nenc
+               if (lmask(k)) rlim_enc(k) = pl%collision_radius(self%index1(k), self%index2(k))
+            end do
+         class default
+            do k = 1_I8B, nenc
+               if (lmask(k)) rlim_enc(k) = pl%radius(self%index1(k)) + pl%radius(self%index2(k))
+            end do
+         end select
 
 #ifdef DOCONLOC
-            do concurrent(k = 1_I8B:nenc) shared(self, pl, lmask, dt, lcollision, rlim_enc) local(i, j, xr, vr, rlim, Gmtot)
+         do concurrent(k = 1_I8B:nenc) shared(self, pl, lmask, dt, lcollision, rlim_enc) local(i, j, xr, vr, rlim, Gmtot)
 #else
-            do concurrent(k = 1_I8B:nenc)
+         do concurrent(k = 1_I8B:nenc)
 #endif
-               if (lmask(k)) then
-                  i = self%index1(k)
-                  j = self%index2(k)
-                  xr(:) = pl%rh(:, i) - pl%rh(:, j) 
-                  vr(:) = pl%vb(:, i) - pl%vb(:, j)
-                  rlim = rlim_enc(k)
-                  Gmtot = pl%Gmass(i) + pl%Gmass(j)
-                  call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), Gmtot, rlim, dt, self%lvdotr(k), lcollision(k), &
-                                           self%lclosest(k))
+            if (lmask(k)) then
+               i = self%index1(k)
+               j = self%index2(k)
+               xr(:) = pl%rh(:, i) - pl%rh(:, j) 
+               vr(:) = pl%vb(:, i) - pl%vb(:, j)
+               rlim = rlim_enc(k)
+               Gmtot = pl%Gmass(i) + pl%Gmass(j)
+               call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), Gmtot, rlim, dt, self%lvdotr(k), lcollision(k), &
+                                        self%lclosest(k))
+            end if
+         end do
+
+         lany_collision = any(lcollision(:))
+         lany_closest = (param%lenc_save_closest .and. any(self%lclosest(:)))
+
+         if (lany_collision .or. lany_closest) then
+            call pl%rh2rb(nbody_system%cb) ! Update the central body barycenteric position vector to get us out of DH and into 
+                                           ! barycentric coordinates
+            do k = 1_I8B, nenc
+               if (.not.lcollision(k) .and. .not. self%lclosest(k)) cycle
+               i = self%index1(k)
+               j = self%index2(k)
+               self%r1(:,k) = pl%rh(:,i) + nbody_system%cb%rb(:)
+               self%v1(:,k) = pl%vb(:,i) 
+               if (lcollision(k)) then
+                  self%status(k) = COLLIDED
+                  self%tcollision(k) = t
                end if
+               self%r2(:,k) = pl%rh(:,j) + nbody_system%cb%rb(:)
+               self%v2(:,k) = pl%vb(:,j) 
+               if (lcollision(k)) then
+                  ! Check to see if either of these bodies has been involved with a collision before, and if so, make this a 
+                  ! collider pair
+                  if (pl%lcollision(i) .or. pl%lcollision(j)) call pl%make_impactors([i,j])
+
+                  ! Set the collision flag for these to bodies to true in case they become involved in another collision later in
+                  ! the step
+                  pl%lcollision([i, j]) = .true.
+                  pl%status([i, j]) = COLLIDED
+                  call pl%info(i)%set_value(status="COLLIDED")
+                  call pl%info(j)%set_value(status="COLLIDED")
+               end if
+
             end do
 
-            lany_collision = any(lcollision(:))
-            lany_closest = (param%lenc_save_closest .and. any(self%lclosest(:)))
+            ! Extract the pl-pl encounter list and return the pl-pl collision_list
+            call self%extract_collisions(nbody_system, param)
+         end if
 
-            if (lany_collision .or. lany_closest) then
-               call pl%rh2rb(nbody_system%cb) ! Update the central body barycenteric position vector to get us out of DH and into 
-                                              ! barycentric coordinates
-               do k = 1_I8B, nenc
-                  if (.not.lcollision(k) .and. .not. self%lclosest(k)) cycle
-                  i = self%index1(k)
-                  j = self%index2(k)
-                  self%r1(:,k) = pl%rh(:,i) + nbody_system%cb%rb(:)
-                  self%v1(:,k) = pl%vb(:,i) 
-                  if (lcollision(k)) then
-                     self%status(k) = COLLIDED
-                     self%tcollision(k) = t
-                  end if
-                  self%r2(:,k) = pl%rh(:,j) + nbody_system%cb%rb(:)
-                  self%v2(:,k) = pl%vb(:,j) 
-                  if (lcollision(k)) then
-                     ! Check to see if either of these bodies has been involved with a collision before, and if so, make this a 
-                     ! collider pair
-                     if (pl%lcollision(i) .or. pl%lcollision(j)) call pl%make_impactors([i,j])
+         ! Take snapshots of pairs of bodies at close approach (but not collision) if requested
+         if (lany_closest) call nbody_system%encounter_history%take_snapshot(param, nbody_system, t, "closest") 
 
-                     ! Set the collision flag for these to bodies to true in case they become involved in another collision later in
-                     ! the step
-                     pl%lcollision([i, j]) = .true.
-                     pl%status([i, j]) = COLLIDED
-                     call pl%info(i)%set_value(status="COLLIDED")
-                     call pl%info(j)%set_value(status="COLLIDED")
-                  end if
-
-               end do
-
-               ! Extract the pl-pl encounter list and return the pl-pl collision_list
-               call self%extract_collisions(nbody_system, param)
-            end if
-
-            ! Take snapshots of pairs of bodies at close approach (but not collision) if requested
-            if (lany_closest) call nbody_system%encounter_history%take_snapshot(param, nbody_system, t, "closest") 
-
-         end associate
-      end select
+      end associate
       return 
    end subroutine collision_check_plpl
 
@@ -196,7 +195,7 @@ contains
       implicit none
       ! Arguments
       class(collision_list_pltp),intent(inout) :: self  !! SyMBA pl-tp encounter list object
-      class(base_nbody_system), intent(inout) :: nbody_system !! SyMBA nbody system object
+      class(base_nbody_system), target, intent(inout) :: nbody_system !! SyMBA nbody system object
       class(base_parameters), intent(inout) :: param !! Current run configuration parameters 
       real(DP), intent(in) :: t !! current time
       real(DP), intent(in) :: dt  !! step size
@@ -209,88 +208,87 @@ contains
       integer(I8B)                              :: k, nenc
       logical                                   :: lany_closest
       character(len=STRMAX)                     :: timestr, idstri, idstrj, message
+      class(swiftest_nbody_system), pointer    :: sys
 
       lany_collision = .false.
       if (self%nenc == 0) return
 
-      select type(nbody_system)
-      class is (swiftest_nbody_system)
-         associate(pl => nbody_system%pl, tp => nbody_system%tp)
+      call swiftest_parts(nbody_system, sys=sys)
+      associate(nbody_system => sys, pl => sys%pl, tp => sys%tp)
 
-            nenc = self%nenc
-            allocate(lmask(nenc))
-            lmask(:) = (self%status(1:nenc) == ACTIVE) 
-            select type(pl)
-            class is (symba_pl)
-               select type(tp)
-               class is (symba_tp)
-                  lmask(:) = lmask(:) .and. (tp%levelg(self%index2(1:nenc)) >= irec)
-               end select
+         nenc = self%nenc
+         allocate(lmask(nenc))
+         lmask(:) = (self%status(1:nenc) == ACTIVE) 
+         select type(pl)
+         class is (symba_pl)
+            select type(tp)
+            class is (symba_tp)
+               lmask(:) = lmask(:) .and. (tp%levelg(self%index2(1:nenc)) >= irec)
             end select
-            if (.not.any(lmask(:))) return
+         end select
+         if (.not.any(lmask(:))) return
 
-            allocate(lcollision(nenc))
-            lcollision(:) = .false.
-            self%lclosest(:) = .false.
+         allocate(lcollision(nenc))
+         lcollision(:) = .false.
+         self%lclosest(:) = .false.
 
 #ifdef DOCONLOC
-            do concurrent(k = 1_I8B:nenc) shared(self, pl, tp, lmask, dt, lcollision) local(i, j, xr, vr)
+         do concurrent(k = 1_I8B:nenc) shared(self, pl, tp, lmask, dt, lcollision) local(i, j, xr, vr)
 #else
-            do concurrent(k = 1_I8B:nenc)
+         do concurrent(k = 1_I8B:nenc)
 #endif
-               if (lmask(k)) then
-                  i = self%index1(k)
-                  j = self%index2(k)
-                  xr(:) = pl%rh(:, i) - tp%rh(:, j) 
-                  vr(:) = pl%vb(:, i) - tp%vb(:, j)
-                  call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%Gmass(i), pl%radius(i), dt, self%lvdotr(k), &
-                                           lcollision(k), self%lclosest(k))
+            if (lmask(k)) then
+               i = self%index1(k)
+               j = self%index2(k)
+               xr(:) = pl%rh(:, i) - tp%rh(:, j) 
+               vr(:) = pl%vb(:, i) - tp%vb(:, j)
+               call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%Gmass(i), pl%radius(i), dt, self%lvdotr(k), &
+                                        lcollision(k), self%lclosest(k))
+            end if
+         end do
+
+         lany_collision = any(lcollision(:))
+         lany_closest = (param%lenc_save_closest .and. any(self%lclosest(:)))
+
+
+         if (lany_collision .or. lany_closest) then
+            call pl%rh2rb(nbody_system%cb) ! Update the central body barycenteric position vector to get us out of DH and into 
+                                           ! barycentric coordiantes
+            do k = 1, nenc
+               if (.not.lcollision(k) .and. .not. self%lclosest(k)) cycle
+               i = self%index1(k)
+               j = self%index2(k)
+               self%r1(:,k) = pl%rh(:,i) + nbody_system%cb%rb(:)
+               self%v1(:,k) = pl%vb(:,i) 
+               if (lcollision(k)) then
+                  self%status(k) = COLLIDED
+                  self%tcollision(k) = t
+               end if
+
+               self%r2(:,k) = tp%rh(:,j) + nbody_system%cb%rb(:)
+               self%v2(:,k) = tp%vb(:,j) 
+               if (lcollision(k)) then
+                  tp%status(j) = DISCARDED_PLR
+                  tp%ldiscard(j) = .true.
+                  write(idstri, *) pl%id(i)
+                  write(idstrj, *) tp%id(j)
+                  write(timestr, *) t
+                  call tp%info(j)%set_value(status="DISCARDED_PLR", discard_time=t, discard_rh=tp%rh(:, j), &
+                                            discard_vh=tp%vh(:, j), discard_body_id=pl%id(i))
+                  write(message, *) "Particle " // trim(adjustl(tp%info(j)%name)) // " ("  // trim(adjustl(idstrj)) // ")" &
+                        //  " collided with massive body " // trim(adjustl(pl%info(i)%name)) // " (" // trim(adjustl(idstri)) &
+                        // ")" //  " at t = " // trim(adjustl(timestr))
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                end if
             end do
 
-            lany_collision = any(lcollision(:))
-            lany_closest = (param%lenc_save_closest .and. any(self%lclosest(:)))
+            ! Extract the pl-tp encounter list and return the pl-tp collision_list
+            call self%extract_collisions(nbody_system, param)
+         end if
 
-
-            if (lany_collision .or. lany_closest) then
-               call pl%rh2rb(nbody_system%cb) ! Update the central body barycenteric position vector to get us out of DH and into 
-                                              ! barycentric coordiantes
-               do k = 1, nenc
-                  if (.not.lcollision(k) .and. .not. self%lclosest(k)) cycle
-                  i = self%index1(k)
-                  j = self%index2(k)
-                  self%r1(:,k) = pl%rh(:,i) + nbody_system%cb%rb(:)
-                  self%v1(:,k) = pl%vb(:,i) 
-                  if (lcollision(k)) then
-                     self%status(k) = COLLIDED
-                     self%tcollision(k) = t
-                  end if
-
-                  self%r2(:,k) = tp%rh(:,j) + nbody_system%cb%rb(:)
-                  self%v2(:,k) = tp%vb(:,j) 
-                  if (lcollision(k)) then
-                     tp%status(j) = DISCARDED_PLR
-                     tp%ldiscard(j) = .true.
-                     write(idstri, *) pl%id(i)
-                     write(idstrj, *) tp%id(j)
-                     write(timestr, *) t
-                     call tp%info(j)%set_value(status="DISCARDED_PLR", discard_time=t, discard_rh=tp%rh(:, j), &
-                                               discard_vh=tp%vh(:, j), discard_body_id=pl%id(i))
-                     write(message, *) "Particle " // trim(adjustl(tp%info(j)%name)) // " ("  // trim(adjustl(idstrj)) // ")" &
-                           //  " collided with massive body " // trim(adjustl(pl%info(i)%name)) // " (" // trim(adjustl(idstri)) &
-                           // ")" //  " at t = " // trim(adjustl(timestr))
-                     call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
-                  end if
-               end do
-
-               ! Extract the pl-tp encounter list and return the pl-tp collision_list
-               call self%extract_collisions(nbody_system, param)
-            end if
-
-            ! Take snapshots of pairs of bodies at close approach (but not collision) if requested
-            if (lany_closest) call nbody_system%encounter_history%take_snapshot(param, nbody_system, t, "closest") 
-         end associate
-      end select
+         ! Take snapshots of pairs of bodies at close approach (but not collision) if requested
+         if (lany_closest) call nbody_system%encounter_history%take_snapshot(param, nbody_system, t, "closest") 
+      end associate
 
       return 
    end subroutine collision_check_pltp

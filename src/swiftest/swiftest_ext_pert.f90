@@ -1,0 +1,968 @@
+! Copyright 2026 - The Minton Group at Purdue University
+! This file is part of Swiftest.
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
+
+submodule(swiftest) s_swiftest_ext_pert
+   !! author: David A. Minton
+   !!
+   !! External perturbers: a one-way nested simulation (issue #186). A small system (a planet and its satellites, say) is
+   !! the main simulation, and an ordinary Swiftest simulation of the bodies around it (the Sun and planets, with the
+   !! small system as a single body, the host) runs alongside it as a child, taking one step for every K steps of the
+   !! main one. The child's bodies exert a tidal acceleration on the small system,
+   !!
+   !! \[ a_i = \sum_k G M_k \left( \frac{R_k - r_i}{|R_k - r_i|^3} - \frac{R_k}{R_k^3} \right), \]
+   !!
+   !! where \( r_i \) is the position of body i and \( R_k \) that of perturber k, both relative to the small system's
+   !! central body. The positions \( R_k \) between the child's steps are interpolated with a cubic Hermite spline from
+   !! the positions and velocities at both ends of the step. The small system does not act on the child.
+   !!
+   !! When the central body is not spherical, the perturbers also pull on its figure: every body takes the reflex of that
+   !! pull (swiftest_ext_pert_acc), and the central body's spin takes its torque (swiftest_ext_pert_spin_cb). The figures of
+   !! the orbiting bodies are torqued in swiftest_spin_step_system, and RMVS test particles in close encounters take the
+   !! tidal acceleration about the planet they encounter (rmvs_kick_getacch_tp).
+   use shgrav
+   implicit none
+
+   character(*), parameter :: EXT_PERT_RESTART_FILE = "ext_pert.restart.bin"
+      !! State of the external perturbers at the last dump of the main simulation, read on a restart
+
+   interface
+      function swiftest_c_chdir(path) bind(C, name="swiftest_c_chdir") result(ierr)
+         import :: c_char, c_int
+         implicit none
+         character(kind=c_char), dimension(*), intent(in) :: path
+            !! NUL-terminated directory
+         integer(c_int)                                   :: ierr
+            !! 0 on success
+      end function swiftest_c_chdir
+
+      function swiftest_c_getcwd(buf, buflen) bind(C, name="swiftest_c_getcwd") result(ierr)
+         import :: c_char, c_int
+         implicit none
+         character(kind=c_char), dimension(*), intent(out) :: buf
+            !! Buffer for the NUL-terminated working directory
+         integer(c_int), value,                intent(in)  :: buflen
+            !! Length of the buffer
+         integer(c_int)                                    :: ierr
+            !! 0 on success
+      end function swiftest_c_getcwd
+   end interface
+
+contains
+
+   pure module function swiftest_ext_pert_tidal(GM, rpert, rbody) result(acc)
+      !! author: David A. Minton
+      !!
+      !! Acceleration of a body at r (rbody) relative to a central body, caused by a perturber at R (rpert), both relative to
+      !! the central body: the difference between the perturber's pull on the body and on the central body,
+      !!
+      !! \[ G M \left( \frac{R - r}{|R - r|^3} - \frac{R}{R^3} \right) = -\frac{G M}{R^3} \left[ r + \frac{f}{1 + f}
+      !!    (R - r) \right], \]
+      !!
+      !! with \( q = r \cdot (r - 2R) / R^2 \), so that \( |R - r|^2 = R^2 (1 + q) \), and \( f = (1 + q)^{3/2} - 1 =
+      !! q (3 + 3q + q^2) / (1 + (1 + q)^{3/2}) \), the f(q) of Encke's method (Battin 1987). For a satellite and a distant
+      !! perturber \( r \ll R \), and the direct difference of the two terms would lose about \( \log_{10}(R / r) \)
+      !! significant digits; this form computes \( f \) without cancellation and keeps full precision.
+      implicit none
+      ! Arguments
+      real(DP),                  intent(in) :: GM
+         !! G*mass of the perturber
+      real(DP), dimension(NDIM), intent(in) :: rpert
+         !! Position of the perturber relative to the central body
+      real(DP), dimension(NDIM), intent(in) :: rbody
+         !! Position of the body relative to the central body
+      ! Result
+      real(DP), dimension(NDIM)             :: acc
+         !! Acceleration of the body relative to the central body caused by the perturber
+      ! Internals
+      real(DP) :: R2, q, s, f
+
+      R2 = dot_product(rpert, rpert)
+      q = dot_product(rbody, rbody - 2 * rpert) / R2
+      s = (1.0_DP + q) * sqrt(1.0_DP + q)
+      f = q * (3.0_DP + q * (3.0_DP + q)) / (1.0_DP + s)
+      acc(:) = -GM / (R2 * sqrt(R2)) * (rbody(:) + (f / s) * (rpert(:) - rbody(:)))
+
+      return
+   end function swiftest_ext_pert_tidal
+
+
+   pure module subroutine swiftest_ext_pert_position(self, t, rpert)
+      !! author: David A. Minton
+      !!
+      !! Positions of the perturbers relative to the host at time t, interpolated across the child's current step from
+      !! \( t_0 \) to \( t_1 = t_0 + \Delta t \). With \( \tau = (t - t_0) / \Delta t \), the cubic Hermite spline is
+      !!
+      !! \[ R(\tau) = h_{00} R_0 + h_{10} \Delta t V_0 + h_{01} R_1 + h_{11} \Delta t V_1, \]
+      !!
+      !! with \( h_{00} = 2\tau^3 - 3\tau^2 + 1 \), \( h_{10} = \tau^3 - 2\tau^2 + \tau \), \( h_{01} = -2\tau^3 + 3\tau^2 \)
+      !! and \( h_{11} = \tau^3 - \tau^2 \). It matches the positions and velocities at both ends, so the perturbers' paths
+      !! are continuous and smooth from one step of the child to the next. With self%llinear the positions are instead
+      !! interpolated linearly, which leaves a kink at each end of the step.
+      !!
+      !! A time on this system's step grid is snapped to the exact fraction \( j / N \) of the child's step, with N steps
+      !! of this system per step of the child, so that the end of one step and the start of the next see the same
+      !! positions to the last bit whether the time was reached by adding steps or computed afresh on a restart.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert),  intent(in)  :: self
+         !! External perturbers
+      real(DP),                 intent(in)  :: t
+         !! Time
+      real(DP), dimension(:,:), intent(out) :: rpert
+         !! Position of each perturber relative to the host at time t
+      ! Internals
+      integer(I4B) :: k, j
+      real(DP)     :: tau, tau2, tau3, h00, h10, h01, h11, steps
+
+      tau = 0.0_DP
+      if (self%dt > 0.0_DP) then
+         steps = (t - self%tbeg) / self%dt * self%nsub
+         j = nint(steps)
+         if (abs(steps - j) < 1e-6_DP) then
+            tau = real(j, DP) / self%nsub
+         else
+            tau = steps / self%nsub
+         end if
+         tau = min(max(tau, 0.0_DP), 1.0_DP)
+      end if
+      if (self%llinear) then
+         do k = 1, self%npert
+            rpert(:, k) = (1.0_DP - tau) * self%rbeg(:, k) + tau * self%rend(:, k)
+         end do
+      else
+         tau2 = tau * tau
+         tau3 = tau2 * tau
+         h00 = 2 * tau3 - 3 * tau2 + 1.0_DP
+         h10 = (tau3 - 2 * tau2 + tau) * self%dt
+         h01 = -2 * tau3 + 3 * tau2
+         h11 = (tau3 - tau2) * self%dt
+         do k = 1, self%npert
+            rpert(:, k) = h00 * self%rbeg(:, k) + h10 * self%vbeg(:, k) + h01 * self%rend(:, k) + h11 * self%vend(:, k)
+         end do
+      end if
+
+      return
+   end subroutine swiftest_ext_pert_position
+
+
+   pure module subroutine swiftest_ext_pert_positions_cb(self, t, GMcb, npl, Gmpl, rpl, rpert)
+      !! author: David A. Minton
+      !!
+      !! Positions of the perturbers relative to the central body at time t. The child moves the host as a single body at
+      !! the barycenter of this system, while positions here are relative to the central body, which sits at
+      !! \( -\sum_j m_j r_j / M \) from the barycenter (M is the total mass), so each perturber's interpolated position
+      !! relative to the host is shifted by that offset.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert),  intent(in)  :: self
+         !! External perturbers
+      real(DP),                 intent(in)  :: t
+         !! Time
+      real(DP),                 intent(in)  :: GMcb
+         !! G*mass of the central body
+      integer(I4B),             intent(in)  :: npl
+         !! Number of massive bodies
+      real(DP), dimension(:),   intent(in)  :: Gmpl
+         !! G*mass of the massive bodies
+      real(DP), dimension(:,:), intent(in)  :: rpl
+         !! Heliocentric positions of the massive bodies at time t
+      real(DP), dimension(:,:), intent(out) :: rpert
+         !! Position of each perturber relative to the central body at time t
+      ! Internals
+      integer(I4B) :: i, k
+      real(DP)     :: GMtot
+      real(DP), dimension(NDIM) :: offset
+
+      GMtot = GMcb
+      offset(:) = 0.0_DP
+      do i = 1, npl
+         GMtot = GMtot + Gmpl(i)
+         offset(:) = offset(:) + Gmpl(i) * rpl(:, i)
+      end do
+      offset(:) = offset(:) / GMtot
+
+      call swiftest_ext_pert_position(self, t, rpert)
+      do k = 1, self%npert
+         rpert(:, k) = rpert(:, k) + offset(:)
+      end do
+
+      return
+   end subroutine swiftest_ext_pert_positions_cb
+
+
+   subroutine ext_pert_figure_acc(cb, phase, rpert, afig)
+      !! author: David A. Minton
+      !!
+      !! Acceleration of each perturber caused by the non-spherical part of the central body's gravity (its zonal terms, or
+      !! its spherical harmonic field at rotation phase phase), the same field the bodies of this system feel
+      implicit none
+      ! Arguments
+      class(swiftest_cb),       intent(in)  :: cb
+         !! Central body
+      real(DP),                 intent(in)  :: phase
+         !! Rotation phase of the central body (radians), for a spherical harmonic field
+      real(DP), dimension(:,:), intent(in)  :: rpert
+         !! Positions of the perturbers relative to the central body
+      real(DP), dimension(:,:), intent(out) :: afig
+         !! Acceleration of each perturber caused by the central body's figure
+      ! Internals
+      integer(I4B) :: k, n
+      logical, dimension(size(rpert, 2)) :: lall
+
+      n = size(rpert, 2)
+      if (n == 0) return
+      if (allocated(cb%c_lm)) then
+         do k = 1, n
+            call shgrav_g_acc_one(cb%Gmass, cb%radius, phase, rpert(:, k), cb%c_lm, afig(:, k), rot=cb%rot)
+         end do
+      else
+         lall(:) = .true.
+         call swiftest_obl_acc(n, cb%Gmass, cb%j2rp2, cb%j4rp4, rpert, lall, afig, cb%rot * DEG2RAD)
+      end if
+
+      return
+   end subroutine ext_pert_figure_acc
+
+
+   module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb, phase)
+      !! author: David A. Minton
+      !!
+      !! Adds the perturbers' tidal acceleration to n bodies, with the perturbers placed relative to the central body by
+      !! swiftest_ext_pert_positions_cb.
+      !!
+      !! When the central body's gravity is not spherical (cb given), each perturber k also pulls on the central body's
+      !! figure. The figure pulls perturber k with an acceleration \( a_{\mathrm{fig}}(R_k) \), so the central body takes
+      !! the opposite force and accelerates by \( -(G m_k / G M_{cb}) a_{\mathrm{fig}}(R_k) \); every body, relative to
+      !! the central body, takes the reflex \( +(G m_k / G M_{cb}) a_{\mathrm{fig}}(R_k) \). This is the same reflex
+      !! the central body's figure takes from this system's own massive bodies (see swiftest_obl_acc), and the torque that
+      !! goes with it is applied to the central body's spin by swiftest_ext_pert_spin_cb.
+      !!
+      !! Integrators that kick barycentric velocities (Helio, SyMBA) move the central body by the reflex of the kicks to
+      !! the other bodies. For the external field the central body must instead move with the system's barycenter, so for
+      !! them (lbary) the mass-weighted mean of the massive bodies' accelerations, \( \bar a = \sum_j m_j a_j / M \), is
+      !! subtracted from every kick: the heliocentric accelerations are then exactly the tidal accelerations and the reflex.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert),  intent(in)    :: self
+         !! External perturbers
+      real(DP),                 intent(in)    :: t
+         !! Time
+      real(DP),                 intent(in)    :: GMcb
+         !! G*mass of the central body
+      integer(I4B),             intent(in)    :: npl
+         !! Number of massive bodies
+      real(DP), dimension(:),   intent(in)    :: Gmpl
+         !! G*mass of the massive bodies
+      real(DP), dimension(:,:), intent(in)    :: rpl
+         !! Heliocentric positions of the massive bodies at time t
+      integer(I4B),             intent(in)    :: n
+         !! Number of bodies to accelerate
+      real(DP), dimension(:,:), intent(in)    :: r
+         !! Heliocentric positions of the bodies to accelerate
+      logical,  dimension(:),   intent(in)    :: lmask
+         !! Bodies to accelerate
+      real(DP), dimension(:,:), intent(inout) :: acc
+         !! Accelerations, to which the perturbers' tidal accelerations are added
+      logical,                  intent(in)    :: lbary
+         !! Subtract the mass-weighted mean of the massive bodies' tidal accelerations
+      class(swiftest_cb),       intent(in),   optional :: cb
+         !! Central body, given when its gravity is not spherical
+      real(DP),                 intent(in),   optional :: phase
+         !! Rotation phase of the central body (radians), for a spherical harmonic field
+      ! Internals
+      integer(I4B) :: i, k
+      real(DP)     :: GMtot
+      real(DP), dimension(NDIM) :: abar, ai, reflex
+      real(DP), dimension(NDIM, self%npert) :: rp, afig
+
+      if ((n == 0) .or. (self%npert == 0)) return
+
+      call swiftest_ext_pert_positions_cb(self, t, GMcb, npl, Gmpl, rpl, rp)
+
+      reflex(:) = 0.0_DP
+      if (present(cb)) then
+         if (present(phase)) then
+            call ext_pert_figure_acc(cb, phase, rp, afig)
+         else
+            call ext_pert_figure_acc(cb, cb%rotphase * DEG2RAD, rp, afig)
+         end if
+         do k = 1, self%npert
+            reflex(:) = reflex(:) + (self%Gmass(k) / GMcb) * afig(:, k)
+         end do
+      end if
+
+      abar(:) = 0.0_DP
+      if (lbary) then
+         GMtot = GMcb
+         do i = 1, npl
+            GMtot = GMtot + Gmpl(i)
+            ai(:) = reflex(:)
+            do k = 1, self%npert
+               ai(:) = ai(:) + swiftest_ext_pert_tidal(self%Gmass(k), rp(:, k), rpl(:, i))
+            end do
+            abar(:) = abar(:) + Gmpl(i) * ai(:)
+         end do
+         abar(:) = abar(:) / GMtot
+      end if
+
+      do i = 1, n
+         if (.not. lmask(i)) cycle
+         ai(:) = reflex(:)
+         do k = 1, self%npert
+            ai(:) = ai(:) + swiftest_ext_pert_tidal(self%Gmass(k), rp(:, k), r(:, i))
+         end do
+         acc(:, i) = acc(:, i) + ai(:) - abar(:)
+      end do
+
+      return
+   end subroutine swiftest_ext_pert_acc
+
+
+   module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt)
+      !! author: David A. Minton
+      !!
+      !! Turns the central body's spin under the torque of the perturbers on its figure, over a time dt at the current time.
+      !! The figure pulls perturber k with an acceleration \( a_{\mathrm{fig}}(R_k) \), so the perturber exerts the
+      !! torque \( -m_k R_k \times a_{\mathrm{fig}}(R_k) \) on the central body, as this system's own massive bodies do
+      !! (swiftest_obl_kick_cb_spin). The torque is applied in the spin steps that bracket each orbital step.
+      !!
+      !! The change of spin angular momentum is booked in the "external_perturbers" ledger entry. So is the change of energy:
+      !! that of the central body's rotation, and that of the potential of the massive bodies in its non-spherical field,
+      !! whose axis has turned.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
+         !! Time over which the torque acts
+      ! Internals
+      integer(I4B) :: k
+      real(DP)     :: Icb, pot0, ke0, Lmag, tpar, tpmag, angle
+      real(DP), dimension(NDIM) :: torque, omega, Lold, Lnew, Lhat, tperp
+      real(DP), dimension(:,:), allocatable :: rp, afig
+      logical :: lbook
+
+      if (.not. allocated(nbody_system%ext_pert)) return
+      if (.not. (param%lnon_spherical_cb .and. param%lrotation)) return
+      associate(ext_pert => nbody_system%ext_pert, cb => nbody_system%cb, pl => nbody_system%pl, npl => nbody_system%pl%nbody)
+         if (ext_pert%npert == 0) return
+         if (.not. (norm2(cb%rot(:)) > 0.0_DP)) return
+         Icb = cb%Ip(3) * cb%mass * cb%radius**2
+         if (Icb <= 0.0_DP) return
+
+         allocate(rp(NDIM, ext_pert%npert), afig(NDIM, ext_pert%npert))
+         call swiftest_ext_pert_positions_cb(ext_pert, nbody_system%t, cb%Gmass, npl, pl%Gmass, pl%rh, rp)
+         call ext_pert_figure_acc(cb, cb%rotphase * DEG2RAD, rp, afig)
+         torque(:) = 0.0_DP
+         do k = 1, ext_pert%npert
+            torque(:) = torque(:) - (ext_pert%Gmass(k) / param%GU) * (rp(:, k) .cross. afig(:, k))
+         end do
+
+         lbook = param%lenergy .and. allocated(nbody_system%ledger)
+         if (lbook) then
+            if (nbody_system%ledger_id_ext_pert == 0) &
+               nbody_system%ledger_id_ext_pert = nbody_system%get_ledger_id("external_perturbers")
+            call swiftest_obl_pot_system(nbody_system)
+            pot0 = nbody_system%oblpot
+            omega(:) = cb%rot(:) * DEG2RAD
+            ke0 = 0.5_DP * Icb * dot_product(omega, omega)
+         end if
+
+         ! The part of the torque across the spin turns it without changing its length: L is rotated by the angle
+         ! |torque_perp| dt / |L| towards torque_perp, which keeps |L| exactly where adding torque * dt would lengthen it at
+         ! second order in every step. The part along the spin changes its length.
+         Lold(:) = cb%L0(:) + cb%dL(:)
+         Lmag = norm2(Lold)
+         Lhat(:) = Lold(:) / Lmag
+         tpar = dot_product(torque, Lhat)
+         tperp(:) = torque(:) - tpar * Lhat(:)
+         tpmag = norm2(tperp)
+         Lnew(:) = Lold(:)
+         if (tpmag > 0.0_DP) then
+            angle = tpmag * dt / Lmag
+            Lnew(:) = Lmag * (cos(angle) * Lhat(:) + sin(angle) * tperp(:) / tpmag)
+         end if
+         Lnew(:) = Lnew(:) + tpar * dt * Lhat(:)
+         ! The spin is kept as its value at the start plus the change since then (see swiftest_obl_kick_cb_spin)
+         cb%dL(:) = Lnew(:) - cb%L0(:)
+         cb%rot(:) = cb%L0(:) * RAD2DEG / Icb + cb%dL(:) * RAD2DEG / Icb
+
+         if (lbook) then
+            call swiftest_obl_pot_system(nbody_system)
+            omega(:) = cb%rot(:) * DEG2RAD
+            call nbody_system%book_ledger(nbody_system%ledger_id_ext_pert, &
+                                          dE=(nbody_system%oblpot - pot0) + (0.5_DP * Icb * dot_product(omega, omega) - ke0), &
+                                          dL=Lnew(:) - Lold(:))
+         end if
+      end associate
+
+      return
+   end subroutine swiftest_ext_pert_spin_cb
+
+
+   module subroutine swiftest_ext_pert_accel_pl(nbody_system, param, t, lbary)
+      !! author: David A. Minton
+      !!
+      !! Adds the external perturbers' tidal acceleration to the massive bodies and records it in the "external_perturbers"
+      !! ledger entry, so the kick can book the work it does.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the kick
+      logical,                      intent(in)    :: lbary
+         !! The integrator kicks barycentric velocities
+
+      if (.not. allocated(nbody_system%ext_pert)) return
+      associate(pl => nbody_system%pl, cb => nbody_system%cb, npl => nbody_system%pl%nbody)
+         if (npl == 0) return
+         if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
+         if (param%lnon_spherical_cb) then
+            call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, pl%lmask, &
+                                       pl%ah, lbary, cb=cb, phase=ext_pert_phase(cb, nbody_system%lbeg))
+         else
+            call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, pl%lmask, &
+                                       pl%ah, lbary)
+         end if
+         if (param%lenergy) then
+            if (nbody_system%ledger_id_ext_pert == 0) &
+               nbody_system%ledger_id_ext_pert = nbody_system%get_ledger_id("external_perturbers")
+            call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_ext_pert)
+         end if
+      end associate
+
+      return
+   end subroutine swiftest_ext_pert_accel_pl
+
+
+   module subroutine swiftest_ext_pert_accel_tp(nbody_system, param, t, lbeg, lbary)
+      !! author: David A. Minton
+      !!
+      !! Adds the external perturbers' tidal acceleration to the test particles. The massive bodies, which set the offset of
+      !! the central body from the barycenter, are taken where the test particle kick sees them (rbeg or rend).
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the kick
+      logical,                      intent(in)    :: lbeg
+         !! The kick is at the start of the step
+      logical,                      intent(in)    :: lbary
+         !! The integrator kicks barycentric velocities
+      ! Internals
+      real(DP), dimension(NDIM, 0) :: rnone
+      real(DP), dimension(0)       :: gnone
+
+      if (.not. allocated(nbody_system%ext_pert)) return
+      associate(tp => nbody_system%tp, pl => nbody_system%pl, cb => nbody_system%cb, npl => nbody_system%pl%nbody, &
+                ntp => nbody_system%tp%nbody)
+         if (ntp == 0) return
+         if (npl == 0) then
+            call tp_acc(0, gnone, rnone)
+         else if (lbeg) then
+            call tp_acc(npl, pl%Gmass, pl%rbeg)
+         else
+            call tp_acc(npl, pl%Gmass, pl%rend)
+         end if
+      end associate
+
+      return
+
+   contains
+
+      subroutine tp_acc(nmassive, Gmpl, rpl)
+         !! The test particles' accelerations, with the massive bodies of mass Gmpl at rpl
+         implicit none
+         integer(I4B),             intent(in) :: nmassive
+            !! Number of massive bodies
+         real(DP), dimension(:),   intent(in) :: Gmpl
+            !! G*mass of the massive bodies
+         real(DP), dimension(:,:), intent(in) :: rpl
+            !! Heliocentric positions of the massive bodies
+         associate(tp => nbody_system%tp, cb => nbody_system%cb)
+            if (param%lnon_spherical_cb) then
+               call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, nmassive, Gmpl, rpl, tp%nbody, tp%rh, &
+                                          tp%lmask, tp%ah, lbary, cb=cb, phase=ext_pert_phase(cb, lbeg))
+            else
+               call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, nmassive, Gmpl, rpl, tp%nbody, tp%rh, &
+                                          tp%lmask, tp%ah, lbary)
+            end if
+         end associate
+      end subroutine tp_acc
+
+   end subroutine swiftest_ext_pert_accel_tp
+
+
+   pure function ext_pert_phase(cb, lbeg) result(phase)
+      !! author: David A. Minton
+      !!
+      !! Rotation phase of the central body (radians) at the start (lbeg) or the end of the step, as the kicks use it (see
+      !! shgrav_acc)
+      implicit none
+      ! Arguments
+      class(swiftest_cb), intent(in) :: cb
+         !! Central body
+      logical,            intent(in) :: lbeg
+         !! At the start of the step
+      ! Result
+      real(DP)                       :: phase
+         !! Rotation phase (radians)
+
+      if (lbeg) then
+         phase = cb%rotphase * DEG2RAD
+      else
+         phase = cb%rotphase_end * DEG2RAD
+      end if
+
+      return
+   end function ext_pert_phase
+
+
+   subroutine ext_pert_chdir(dir, unit)
+      !! author: David A. Minton
+      !!
+      !! Changes the working directory, and stops the run if it cannot
+      implicit none
+      ! Arguments
+      character(len=*), intent(in) :: dir
+         !! Directory to change to
+      integer(I4B),     intent(in) :: unit
+         !! Unit to report an error on
+
+      if (swiftest_c_chdir(trim(dir) // c_null_char) /= 0) then
+         write(unit, *) "External perturbers: cannot change to directory " // trim(dir)
+         call base_util_exit(FAILURE, unit)
+      end if
+
+      return
+   end subroutine ext_pert_chdir
+
+
+   module procedure swiftest_ext_pert_getcwd
+      !! author: David A. Minton
+      !!
+      !! The working directory of the process
+      implicit none
+      ! Internals
+      character(kind=c_char, len=4096) :: buf
+      integer(I4B) :: i
+
+      if (swiftest_c_getcwd(buf, len(buf, kind=c_int)) /= 0) then
+         write(*, *) "External perturbers: cannot read the working directory"
+         call base_util_exit(FAILURE)
+      end if
+      i = index(buf, c_null_char)
+      if (i == 0) i = len(buf) + 1
+      dir = buf(1:i - 1)
+
+      return
+   end procedure swiftest_ext_pert_getcwd
+
+
+   function ext_pert_find(nbody_system, id) result(i)
+      !! author: David A. Minton
+      !!
+      !! Index of the body with a given id in the child: 0 for the central body, -1 if there is none
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(in) :: nbody_system
+         !! The child's nbody system
+      integer(I4B),                 intent(in) :: id
+         !! Id to look for
+      ! Result
+      integer(I4B)                             :: i
+         !! Index of the massive body, 0 for the central body, -1 if not found
+
+      if (id == nbody_system%cb%id) then
+         i = 0
+         return
+      end if
+      do i = 1, nbody_system%pl%nbody
+         if (nbody_system%pl%id(i) == id) return
+      end do
+      i = -1
+
+      return
+   end function ext_pert_find
+
+
+   subroutine ext_pert_capture(child, ext_pert, param, lbeg)
+      !! author: David A. Minton
+      !!
+      !! Records the perturbers' G*mass, positions and velocities relative to the host from the child's current state. At
+      !! the start of a step (lbeg) the list of perturbers is rebuilt: the child's central body and all its massive bodies
+      !! but the host. At the end of the step each perturber is looked up by id; one that the child has discarded during
+      !! the step has its mass set to zero for the rest of the step.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert_child), intent(in)    :: child
+         !! External perturber simulation
+      type(swiftest_ext_pert),       intent(inout) :: ext_pert
+         !! External perturbers
+      class(swiftest_parameters),    intent(in)    :: param
+         !! Run configuration parameters of the perturbed system
+      logical,                       intent(in)    :: lbeg
+         !! Capture the start of the step rather than its end
+      ! Internals
+      integer(I4B) :: ihost, i, k, npl
+      real(DP), dimension(NDIM) :: rhost, vhost
+
+      associate(sys => child%nbody_system, pl => child%nbody_system%pl, cb => child%nbody_system%cb)
+         npl = pl%nbody
+         ihost = ext_pert_find(sys, param%ext_pert_host_id)
+         if (ihost <= 0) then
+            write(param%display_unit, *) "External perturbers: the host body (id ", param%ext_pert_host_id, &
+                                         ") is not a massive body of the external perturber simulation"
+            call base_util_exit(FAILURE, param%display_unit)
+         end if
+         rhost(:) = pl%rh(:, ihost)
+         vhost(:) = pl%vh(:, ihost)
+
+         if (lbeg) then
+            ext_pert%npert = npl
+            if (allocated(ext_pert%id)) deallocate(ext_pert%id, ext_pert%Gmass, ext_pert%rbeg, ext_pert%vbeg, &
+                                                   ext_pert%rend, ext_pert%vend)
+            allocate(ext_pert%id(npl), ext_pert%Gmass(npl), ext_pert%rbeg(NDIM, npl), ext_pert%vbeg(NDIM, npl), &
+                     ext_pert%rend(NDIM, npl), ext_pert%vend(NDIM, npl))
+            ext_pert%id(1) = cb%id
+            ext_pert%Gmass(1) = cb%Gmass
+            ext_pert%rbeg(:, 1) = -rhost(:)
+            ext_pert%vbeg(:, 1) = -vhost(:)
+            k = 1
+            do i = 1, npl
+               if (i == ihost) cycle
+               k = k + 1
+               ext_pert%id(k) = pl%id(i)
+               ext_pert%Gmass(k) = pl%Gmass(i)
+               ext_pert%rbeg(:, k) = pl%rh(:, i) - rhost(:)
+               ext_pert%vbeg(:, k) = pl%vh(:, i) - vhost(:)
+            end do
+         else
+            do k = 1, ext_pert%npert
+               i = ext_pert_find(sys, ext_pert%id(k))
+               if (i == 0) then
+                  ext_pert%rend(:, k) = -rhost(:)
+                  ext_pert%vend(:, k) = -vhost(:)
+               else if (i > 0) then
+                  ext_pert%rend(:, k) = pl%rh(:, i) - rhost(:)
+                  ext_pert%vend(:, k) = pl%vh(:, i) - vhost(:)
+               else
+                  ext_pert%Gmass(k) = 0.0_DP
+                  ext_pert%rend(:, k) = ext_pert%rbeg(:, k)
+                  ext_pert%vend(:, k) = ext_pert%vbeg(:, k)
+               end if
+            end do
+         end if
+      end associate
+
+      return
+   end subroutine ext_pert_capture
+
+
+   subroutine ext_pert_step_child(child)
+      !! author: David A. Minton
+      !!
+      !! Takes one step of the child, as the driver steps a simulation, and stores an output frame at the child's own
+      !! output cadence. The child is dumped only when the main simulation is (swiftest_ext_pert_dump), so that the two
+      !! always restart from the same moment. Called from inside the child's directory.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert_child), intent(inout) :: child
+         !! External perturber simulation
+
+      associate(sys => child%nbody_system, param => child%param, dt => child%param%dt)
+         ! As in the driver, param%iloop is the number of the step being taken
+         param%iloop = param%iloop + 1
+         call sys%step(param, sys%t, dt)
+         call sys%discard(param)
+
+         if (param%istep_out > 0) then
+            child%iout = child%iout + 1
+            if (child%iout >= param%istep_out) then
+               child%iout = 0
+               if (param%lenergy) call sys%conservation_report(param, lterminal=.true.)
+               call child%system_history%take_snapshot(param, sys)
+            end if
+         end if
+      end associate
+
+      return
+   end subroutine ext_pert_step_child
+
+
+   module subroutine swiftest_ext_pert_setup(child, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Reads and initializes the external perturber simulation from its directory and fills the perturbers' states for
+      !! the first step. On a restart the child is read from its restart file, and the perturbers' states from the file
+      !! written at the last dump of the main simulation.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert_child), intent(inout) :: child
+         !! External perturber simulation
+      class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
+         !! The system it perturbs
+      class(swiftest_parameters),    intent(inout) :: param
+         !! Run configuration parameters of the system it perturbs
+      ! Internals
+      character(len=:), allocatable :: integrator, param_file_name, display_style
+      real(DP) :: dtc, tol, GMsys
+      integer(I4B) :: i, ihost, unit
+
+      unit = param%display_unit
+      child%dir = trim(adjustl(param%ext_pert_dir))
+      child%home = swiftest_ext_pert_getcwd()
+
+      call ext_pert_chdir(child%dir, unit)
+      integrator = trim(adjustl(param%ext_pert_integrator))
+      if (param%lrestart) then
+         param_file_name = PARAM_RESTART_FILE
+      else
+         param_file_name = "param.in"
+      end if
+      display_style = "NESTED"
+      call swiftest_io_get_args(integrator, param_file_name, display_style, from_cli=.false.)
+      child%param%integrator = trim(adjustl(integrator))
+      child%param%display_style = display_style
+      call child%param%read_in(param_file_name)
+
+      associate(cp => child%param)
+         if (cp%lext_pert) then
+            write(unit, *) "External perturbers: the external perturber simulation cannot have perturbers of its own"
+            call base_util_exit(FAILURE, unit)
+         end if
+         if (cp%lyorp) then
+            ! The YORP tables are held in module variables shared by every simulation in the process
+            write(unit, *) "External perturbers: the external perturber simulation cannot use YORP"
+            call base_util_exit(FAILURE, unit)
+         end if
+         tol = 1e-12_DP
+         if ((abs(cp%MU2KG - param%MU2KG) > tol * param%MU2KG) .or. (abs(cp%DU2M - param%DU2M) > tol * param%DU2M) .or. &
+             (abs(cp%TU2S - param%TU2S) > tol * param%TU2S)) then
+            write(unit, *) "External perturbers: the external perturber simulation must use the same units"
+            call base_util_exit(FAILURE, unit)
+         end if
+         dtc = param%ext_pert_nsub * param%dt
+         if (abs(cp%dt - dtc) > 1e-10_DP * dtc) then
+            write(unit, *) "External perturbers: the step of the external perturber simulation must be EXT_PERT_NSUB ", &
+                           "times this one's: ", dtc
+            call base_util_exit(FAILURE, unit)
+         end if
+
+         ! The child runs one of its steps past the end of this simulation (a restart may have moved the end)
+         cp%tstop = param%tstop + dtc
+
+         ! Set up the child's loop counters as the driver does
+         if (cp%dump_cadence == 0) cp%dump_cadence = 1
+         cp%nloops = ceiling((cp%tstop - cp%t0) / cp%dt, kind=I8B)
+         cp%istart = ceiling((cp%tstart - cp%t0) / cp%dt + 1.0_DP, kind=I8B)
+         cp%iloop = cp%istart - 1
+         cp%nout = 1
+         cp%istep = cp%istep_out
+         child%iout = 0
+         child%idump = 0
+
+         call swiftest_util_setup_construct_system(child%nbody_system, cp)
+         call child%nbody_system%initialize(child%system_history, cp)
+         if (cp%ltides) call swiftest_tides_validate(child%nbody_system, cp)
+         child%nbody_system%t = cp%t0 + cp%iloop * cp%dt
+
+         if (cp%lenergy) then
+            if (cp%lrestart) then
+               call child%nbody_system%get_t0_values(cp)
+            else
+               call child%nbody_system%conservation_report(cp, lterminal=.false.)
+            end if
+            call child%nbody_system%conservation_report(cp, lterminal=.true.)
+         end if
+         if (.not. cp%lrestart) call child%system_history%take_snapshot(cp, child%nbody_system)
+      end associate
+      call ext_pert_chdir(child%home, unit)
+
+      ! The host should carry the mass of the whole system it stands for
+      ihost = ext_pert_find(child%nbody_system, param%ext_pert_host_id)
+      if (ihost <= 0) then
+         write(unit, *) "External perturbers: the host body (id ", param%ext_pert_host_id, &
+                        ") is not a massive body of the external perturber simulation"
+         call base_util_exit(FAILURE, unit)
+      end if
+      GMsys = nbody_system%cb%Gmass
+      do i = 1, nbody_system%pl%nbody
+         GMsys = GMsys + nbody_system%pl%Gmass(i)
+      end do
+      if (abs(child%nbody_system%pl%Gmass(ihost) - GMsys) > 1e-6_DP * GMsys) then
+         write(unit, *) "External perturbers: warning: the host's G*mass in the external perturber simulation, ", &
+                        child%nbody_system%pl%Gmass(ihost), ", differs from the total of this system, ", GMsys
+      end if
+
+      allocate(nbody_system%ext_pert)
+      nbody_system%ext_pert%llinear = param%lext_pert_linear
+      nbody_system%ext_pert%nsub = param%ext_pert_nsub
+
+      if (param%lrestart) then
+         call ext_pert_read_restart(nbody_system%ext_pert, param, child)
+      else
+         if (abs(child%nbody_system%t - nbody_system%t) > 1e-6_DP * param%dt) then
+            write(unit, *) "External perturbers: the external perturber simulation starts at ", child%nbody_system%t, &
+                           " but this one at ", nbody_system%t
+            call base_util_exit(FAILURE, unit)
+         end if
+         call swiftest_ext_pert_advance(child, nbody_system, param)
+      end if
+
+      write(unit, *) "External perturbers: ", trim(child%dir), " (", trim(adjustl(child%param%integrator)), "), ", &
+                     nbody_system%ext_pert%npert, " perturbers, ", param%ext_pert_nsub, " steps per perturber step"
+
+      return
+   end subroutine swiftest_ext_pert_setup
+
+
+   module subroutine swiftest_ext_pert_advance(child, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Moves the external perturbers on by one step of the child: records the perturbers at the start of the step,
+      !! steps the child, and records them at its end.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert_child), intent(inout) :: child
+         !! External perturber simulation
+      class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
+         !! The system it perturbs
+      class(swiftest_parameters),    intent(inout) :: param
+         !! Run configuration parameters of the system it perturbs
+
+      associate(ext_pert => nbody_system%ext_pert)
+         ext_pert%tbeg = child%nbody_system%t
+         ext_pert%dt = child%param%dt
+         call ext_pert_capture(child, ext_pert, param, lbeg=.true.)
+         call ext_pert_chdir(child%dir, param%display_unit)
+         call ext_pert_step_child(child)
+         call ext_pert_chdir(child%home, param%display_unit)
+         call ext_pert_capture(child, ext_pert, param, lbeg=.false.)
+         ext_pert%isub = 0
+      end associate
+
+      return
+   end subroutine swiftest_ext_pert_advance
+
+
+   module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Dumps the external perturber simulation (its output frames and its restart file, in its directory) along with the
+      !! main simulation, adding an output frame of its current state when that falls between its own output times, and
+      !! writes the perturbers' states to the main simulation's directory so that a restart resumes the child's current
+      !! step exactly.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert_child), intent(inout) :: child
+         !! External perturber simulation
+      class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
+         !! The system it perturbs
+      class(swiftest_parameters),    intent(inout) :: param
+         !! Run configuration parameters of the system it perturbs
+      ! Internals
+      integer(I4B) :: iu, ierr
+      character(len=STRMAX) :: errmsg
+
+      if (.not. allocated(child%nbody_system)) return
+      call ext_pert_chdir(child%dir, param%display_unit)
+      ! A simulation restarts from its last output frame, so the child's current state is stored if it is not already
+      ! the last frame. Its output cadence goes on as before.
+      if (child%iout /= 0) then
+         if (child%param%lenergy) call child%nbody_system%conservation_report(child%param, lterminal=.false.)
+         call child%system_history%take_snapshot(child%param, child%nbody_system)
+      end if
+      call child%nbody_system%dump(child%param, child%system_history)
+      call ext_pert_chdir(child%home, param%display_unit)
+
+      associate(ext_pert => nbody_system%ext_pert)
+         open(newunit=iu, file=EXT_PERT_RESTART_FILE, status="replace", access="stream", form="unformatted", &
+              iostat=ierr, iomsg=errmsg)
+         if (ierr /= 0) then
+            write(param%display_unit, *) "External perturbers: cannot write " // EXT_PERT_RESTART_FILE // ": " // &
+                                         trim(errmsg)
+            call base_util_exit(FAILURE, param%display_unit)
+         end if
+         write(iu) ext_pert%npert, ext_pert%isub, ext_pert%tbeg, ext_pert%dt, child%iout
+         if (ext_pert%npert > 0) then
+            write(iu) ext_pert%id(:), ext_pert%Gmass(:), ext_pert%rbeg(:,:), ext_pert%vbeg(:,:), ext_pert%rend(:,:), &
+                      ext_pert%vend(:,:)
+         end if
+         close(iu)
+      end associate
+
+      return
+   end subroutine swiftest_ext_pert_dump
+
+
+   subroutine ext_pert_read_restart(ext_pert, param, child)
+      !! author: David A. Minton
+      !!
+      !! Reads the perturbers' states written at the last dump of the main simulation
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert),       intent(inout) :: ext_pert
+         !! External perturbers
+      class(swiftest_parameters),    intent(in)    :: param
+         !! Run configuration parameters of the perturbed system
+      type(swiftest_ext_pert_child), intent(inout) :: child
+         !! External perturber simulation
+      ! Internals
+      integer(I4B) :: iu, ierr, n
+      character(len=STRMAX) :: errmsg
+
+      open(newunit=iu, file=EXT_PERT_RESTART_FILE, status="old", access="stream", form="unformatted", iostat=ierr, &
+           iomsg=errmsg)
+      if (ierr /= 0) then
+         write(param%display_unit, *) "External perturbers: cannot read " // EXT_PERT_RESTART_FILE // ": " // trim(errmsg)
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+      read(iu) n, ext_pert%isub, ext_pert%tbeg, ext_pert%dt, child%iout
+      ext_pert%npert = n
+      allocate(ext_pert%id(n), ext_pert%Gmass(n), ext_pert%rbeg(NDIM, n), ext_pert%vbeg(NDIM, n), &
+               ext_pert%rend(NDIM, n), ext_pert%vend(NDIM, n))
+      if (n > 0) read(iu) ext_pert%id(:), ext_pert%Gmass(:), ext_pert%rbeg(:,:), ext_pert%vbeg(:,:), ext_pert%rend(:,:), &
+                          ext_pert%vend(:,:)
+      close(iu)
+
+      if (abs(child%nbody_system%t - (ext_pert%tbeg + ext_pert%dt)) > 1e-6_DP * param%dt) then
+         write(param%display_unit, *) "External perturbers: the external perturber simulation restarts at ", &
+                                      child%nbody_system%t, " but its step ends at ", ext_pert%tbeg + ext_pert%dt
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+
+      return
+   end subroutine ext_pert_read_restart
+
+
+   module subroutine swiftest_ext_pert_finish(child)
+      !! author: David A. Minton
+      !!
+      !! Closes the external perturber simulation's log at the end of the run
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert_child), intent(inout) :: child
+         !! External perturber simulation
+
+      if (.not. allocated(child%nbody_system)) return
+      if (child%param%log_output) close(child%param%display_unit)
+
+      return
+   end subroutine swiftest_ext_pert_finish
+
+end submodule s_swiftest_ext_pert

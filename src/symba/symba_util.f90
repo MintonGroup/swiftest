@@ -12,6 +12,94 @@ submodule(symba) s_symba_util
    use fraggle
 contains
 
+   module subroutine symba_parts(nbody_system, sys, cb, pl, tp, plpl_encounter, pltp_encounter)
+      !! author: David A. Minton
+      !!
+      !! Pointers to a SyMBA system and its parts, as their SyMBA types. A system is passed around as its base class,
+      !! and its parts are declared as the base classes of the bodies, so a procedure that needs the SyMBA components
+      !! would otherwise open a select type for each. Ask for only the parts needed. A system or part of another type is
+      !! an error. The pointers stay associated as long as the system does, so the actual argument must have the target
+      !! attribute (as every dummy argument that holds a system does).
+      implicit none
+      ! Arguments
+      class(base_nbody_system), target, intent(inout) :: nbody_system
+         !! The system, of any type
+      class(symba_nbody_system), pointer, optional, intent(out) :: sys
+         !! The system, as its own type
+      class(symba_cb),           pointer, optional, intent(out) :: cb
+         !! The central body
+      class(symba_pl),           pointer, optional, intent(out) :: pl
+         !! The massive bodies
+      class(symba_tp),           pointer, optional, intent(out) :: tp
+         !! The test particles
+      class(symba_list_plpl),    pointer, optional, intent(out) :: plpl_encounter
+         !! The pl-pl encounter list
+      class(symba_list_pltp),    pointer, optional, intent(out) :: pltp_encounter
+         !! The pl-tp encounter list
+
+      select type(s => nbody_system)
+      class is (symba_nbody_system)
+         if (present(sys)) sys => s
+         if (present(cb)) then
+            select type(x => s%cb)
+            class is (symba_cb)
+               cb => x
+            class default
+               call symba_parts_error("central body")
+            end select
+         end if
+         if (present(pl)) then
+            select type(x => s%pl)
+            class is (symba_pl)
+               pl => x
+            class default
+               call symba_parts_error("massive bodies")
+            end select
+         end if
+         if (present(tp)) then
+            select type(x => s%tp)
+            class is (symba_tp)
+               tp => x
+            class default
+               call symba_parts_error("test particles")
+            end select
+         end if
+         if (present(plpl_encounter)) then
+            select type(x => s%plpl_encounter)
+            class is (symba_list_plpl)
+               plpl_encounter => x
+            class default
+               call symba_parts_error("pl-pl encounter list")
+            end select
+         end if
+         if (present(pltp_encounter)) then
+            select type(x => s%pltp_encounter)
+            class is (symba_list_pltp)
+               pltp_encounter => x
+            class default
+               call symba_parts_error("pl-tp encounter list")
+            end select
+         end if
+      class default
+         call symba_parts_error("system")
+      end select
+
+      return
+
+   contains
+
+      subroutine symba_parts_error(what)
+         !! Stop the run: a part of the system is not of the expected type
+         character(len=*), intent(in) :: what
+            !! The part
+         write(*,*) "symba_parts: the " // what // " is not of the SyMBA type"
+         call base_util_exit(FAILURE)
+      end subroutine symba_parts_error
+
+   end subroutine symba_parts
+
+
+
    module subroutine symba_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
@@ -30,6 +118,7 @@ contains
       class is (symba_pl)
          call util_append(self%levelg, source%levelg, lsource_mask=lsource_mask)
          call util_append(self%levelm, source%levelm, lsource_mask=lsource_mask)
+         call util_append(self%rhill_shell, source%rhill_shell, lsource_mask=lsource_mask)
          ! Note: helio_pl does not have its own append method, so we skip back to the base class
          call swiftest_util_append_pl(self, source, lsource_mask) 
       class default
@@ -81,6 +170,7 @@ contains
 
       if (allocated(self%levelg)) deallocate(self%levelg)
       if (allocated(self%levelm)) deallocate(self%levelm)
+      if (allocated(self%rhill_shell)) deallocate(self%rhill_shell)
 
       call self%helio_pl%dealloc()
 
@@ -94,7 +184,7 @@ contains
       !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
       implicit none
       ! Arguments
-      class(symba_nbody_system), intent(inout) :: self
+      class(symba_nbody_system), target, intent(inout) :: self
          !! SyMBA nbody_system object
 
       self%irec = -1
@@ -144,6 +234,7 @@ contains
          class is (symba_pl)
             call util_fill(keeps%levelg, inserts%levelg, lfill_list)
             call util_fill(keeps%levelm, inserts%levelm, lfill_list)
+            call util_fill(keeps%rhill_shell, inserts%rhill_shell, lfill_list)
             ! Note: helio_pl does not have its own fill method, so we skip back to the base class
             call swiftest_util_fill_pl(keeps, inserts, lfill_list)  
          class default
@@ -247,6 +338,7 @@ contains
 
       call util_resize(self%levelg, nnew)
       call util_resize(self%levelm, nnew)
+      call util_resize(self%rhill_shell, nnew)
 
       call swiftest_util_resize_pl(self, nnew)
 
@@ -409,8 +501,15 @@ contains
    pure module function symba_util_shell_radius_pl(self, i) result(r)
       !! author: David A. Minton
       !!
-      !! The share of body i of the outermost encounter radius of a pair: the free-fall radius of symba_util_shell_radius at
-      !! the step size dt_shell. Integrators built on SyMBA may override it to size the encounter shells another way.
+      !! The share of body i of the outermost encounter radius of a pair: the larger of the free-fall radius of
+      !! symba_util_shell_radius at the step size dt_shell and RHSCALE Hill radii at the body's distance from the central body
+      !! at the start of the step. The free-fall radius keeps SHELL_G1 steps per free-fall time at every level. The Hill
+      !! radius keeps the shells from shrinking with the step size: inside the Hill sphere the encountered body's pull is no
+      !! longer a small perturbation of the orbit about the central body, and with shells that shrink as dt**(2/3) the error
+      !! of an encounter that reaches them is set by SHELL_G1 alone, so it does not converge as the step is reduced. The
+      !! Hill radius is taken at the current distance rather than from the semi-major axis, which made the shells of bodies
+      !! on wide or nearly parabolic orbits very large. Integrators built on SyMBA may override it to size the encounter
+      !! shells another way.
       implicit none
       ! Arguments
       class(symba_pl), intent(in) :: self
@@ -421,9 +520,39 @@ contains
       real(DP)                    :: r
          !! The body's share of the outermost encounter radius of a pair
 
-      r = symba_util_shell_radius(self%Gmass(i), self%dt_shell)
+      r = max(symba_util_shell_radius(self%Gmass(i), self%dt_shell), RHSCALE * self%rhill_shell(i))
 
    end function symba_util_shell_radius_pl
+
+
+   pure module subroutine symba_util_set_rhill_shell(pl, cb, idx)
+      !! author: David A. Minton
+      !!
+      !! Sets the Hill radii that floor the encounter radii of the bodies `idx`, |rh| (G m / 3 G M)**(1/3), from their current 
+      !! distance from the central body. It is set at the start of each step, and for new bodies when they are made, and 
+      !! held for the rest of the step, so that the changeover between recursion levels stays the same through a step.
+      implicit none
+      ! Arguments
+      class(symba_pl),        intent(inout) :: pl
+         !! SyMBA massive body object
+      class(swiftest_cb),     intent(in)    :: cb
+         !! Central body
+      integer(I4B), dimension(:), intent(in) :: idx
+         !! Indices of the bodies to set
+      ! Internals
+      integer(I4B) :: k, i
+
+      do k = 1, size(idx)
+         i = idx(k)
+         if (cb%Gmass > 0.0_DP) then
+            pl%rhill_shell(i) = norm2(pl%rh(:, i)) * (max(pl%Gmass(i), 0.0_DP) / (3 * cb%Gmass))**THIRD
+         else
+            pl%rhill_shell(i) = 0.0_DP
+         end if
+      end do
+
+      return
+   end subroutine symba_util_set_rhill_shell
 
 
    module subroutine symba_util_set_renc(self, scale)
@@ -515,7 +644,7 @@ contains
       !! "discards" entry.
       implicit none
       ! Arguments
-      class(symba_nbody_system),  intent(inout) :: self
+      class(symba_nbody_system),  target, intent(inout) :: self
          !! SyMBA nbody_system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -533,7 +662,7 @@ contains
       !! 
       implicit none
       ! Arguments
-      class(symba_nbody_system), intent(inout) :: self 
+      class(symba_nbody_system), target, intent(inout) :: self 
          !! SyMBA nbody_system object
       class(swiftest_storage),allocatable, intent(inout) :: system_history 
          !! Stores the system history between output dumps
@@ -594,9 +723,11 @@ contains
 
       allocate(self%levelg(n))
       allocate(self%levelm(n))
+      allocate(self%rhill_shell(n))
 
       self%levelg(:) = -1
       self%levelm(:) = -1
+      self%rhill_shell(:) = 0.0_DP
       return
    end subroutine symba_util_setup_pl
 
@@ -734,6 +865,7 @@ contains
       associate(pl => self, npl => self%nbody)
          call util_sort_rearrange(pl%levelg,     ind, npl)
          call util_sort_rearrange(pl%levelm,     ind, npl)
+         call util_sort_rearrange(pl%rhill_shell, ind, npl)
          call swiftest_util_sort_rearrange_pl(pl,ind)
       end associate
 
@@ -788,6 +920,7 @@ contains
          class is (symba_pl)
             call util_spill(keeps%levelg, discards%levelg, lspill_list, ldestructive)
             call util_spill(keeps%levelm, discards%levelm, lspill_list, ldestructive)
+            call util_spill(keeps%rhill_shell, discards%rhill_shell, lspill_list, ldestructive)
 
             call swiftest_util_spill_pl(keeps, discards, lspill_list, ldestructive)
          class default

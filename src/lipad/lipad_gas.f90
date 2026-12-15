@@ -209,7 +209,7 @@ contains
       !! Bodies where there is no gas use LIPAD_DRAG_SPLIT, which then does nothing.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -364,7 +364,7 @@ contains
       !! is called at each build of the disk field.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -421,7 +421,7 @@ contains
       !! takes up the momentum change of the bodies).
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -521,7 +521,7 @@ contains
       !! Adapted from LIPAD routines gaps_gen and gaps_test (swift_lipadBC.f).
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -608,7 +608,7 @@ contains
       !!       II. ApJ 602, 388-395.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -1134,7 +1134,7 @@ contains
       ! Arguments
       class(lipad_pl),              intent(inout) :: self
          !! LIPAD massive body object
-      class(swiftest_nbody_system), intent(inout) :: nbody_system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
@@ -1283,7 +1283,7 @@ contains
       !! half of the statistical step.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -1345,7 +1345,7 @@ contains
       !! plus the dust is conserved.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -1453,7 +1453,7 @@ contains
       !! reproduces LIPAD.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
@@ -1516,7 +1516,7 @@ contains
       !! same rms size per half step diffuses their velocities in the same way.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters

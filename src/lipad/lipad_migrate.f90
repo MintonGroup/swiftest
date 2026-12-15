@@ -102,7 +102,7 @@ contains
       !! then applies the tangential acceleration of each sub-embryo over the interval dt.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -199,7 +199,7 @@ contains
       !! Adapted from LIPAD routines smem_migr_getde and smem_migr_test.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(lipad_pl),            intent(inout) :: pl
          !! LIPAD massive body object
@@ -338,7 +338,7 @@ contains
       !! Adapted from LIPAD routine smem_migr_getde2.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(in) :: self
+      class(lipad_nbody_system),  target, intent(in) :: self
          !! LIPAD nbody system object
       class(lipad_pl),            intent(in) :: pl
          !! LIPAD massive body object

@@ -481,7 +481,7 @@ contains
          !! Swiftest storage object
       class(base_parameters),    intent(inout)        :: param        
          !! Current run configuration parameters
-      class(base_nbody_system),  intent(inout)        :: nbody_system 
+      class(base_nbody_system),  target, intent(inout)        :: nbody_system 
          !! Swiftest nbody system object to store
       real(DP),                  intent(in), optional :: t            
          !! Time of snapshot if different from system time
@@ -494,6 +494,10 @@ contains
       real(DP), dimension(NDIM) :: rrel, vrel, rcom, vcom
       real(DP) :: Gmtot, a, q, capm, tperi
       real(DP), dimension(NDIM,2) :: rb,vb
+      logical, dimension(:), allocatable :: plmask, tpmask
+      class(swiftest_nbody_system), pointer :: sys
+      class(swiftest_pl), pointer :: pl
+      class(swiftest_tp), pointer :: tp
 
       if (.not.present(t)) then
          write(*,*) "encounter_util_snapshot_encounter requires `t` to be passed"
@@ -505,15 +509,10 @@ contains
          return
       end if
 
+      call swiftest_parts(nbody_system, sys=sys, pl=pl, tp=tp)
       select type(param)
       class is (swiftest_parameters)
-      select type (nbody_system)
-      class is (swiftest_nbody_system)
-      select type (pl => nbody_system%pl)
-      class is (swiftest_pl)
-      select type (tp => nbody_system%tp)
-      class is (swiftest_tp)
-         associate(npl => pl%nbody,  ntp => tp%nbody)
+         associate(nbody_system => sys, npl => pl%nbody,  ntp => tp%nbody)
             if (npl + ntp == 0) return
             allocate(encounter_snapshot :: snapshot)
             allocate(snapshot%pl, mold=pl)
@@ -537,27 +536,29 @@ contains
                      npl_snap = npl
                      ntp_snap = ntp
 
+                     ! Local masks: the integrator uses pl%lmask and tp%lmask, and a snapshot must not change them
+                     allocate(plmask(npl), tpmask(ntp))
                      if (npl > 0) then
-                        pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE 
+                        plmask(:) = pl%status(1:npl) /= INACTIVE 
                         select type(pl)
                         class is (symba_pl)
                         select type(nbody_system)
                         class is (symba_nbody_system)
-                           pl%lmask(1:npl) = pl%lmask(1:npl) .and. pl%levelg(1:npl) == nbody_system%irec
+                           plmask(:) = plmask(:) .and. pl%levelg(1:npl) == nbody_system%irec
                         end select
                         end select
-                        npl_snap = count(pl%lmask(1:npl))
+                        npl_snap = count(plmask(:))
                      end if
                      if (ntp > 0) then
-                        tp%lmask(1:ntp) = tp%status(1:ntp) /= INACTIVE 
+                        tpmask(:) = tp%status(1:ntp) /= INACTIVE 
                         select type(tp)
                         class is (symba_tp)
                         select type(nbody_system)
                         class is (symba_nbody_system)
-                           tp%lmask(1:ntp) = tp%lmask(1:ntp) .and. tp%levelg(1:ntp) == nbody_system%irec
+                           tpmask(:) = tpmask(:) .and. tp%levelg(1:ntp) == nbody_system%irec
                         end select
                         end select
-                        ntp_snap = count(tp%lmask(1:ntp))
+                        ntp_snap = count(tpmask(:))
                      end if
 
                      if (npl_snap + ntp_snap == 0) return ! Nothing to snapshot
@@ -571,25 +572,25 @@ contains
                         class is (symba_pl)
                            select type(pl_snap)
                            class is (symba_pl)
-                              pl_snap%levelg(:) = pack(pl%levelg(1:npl), pl%lmask(1:npl))
+                              pl_snap%levelg(:) = pack(pl%levelg(1:npl), plmask(:))
                            end select
                         end select
 
-                        pl_snap%id(:) = pack(pl%id(1:npl), pl%lmask(1:npl))
-                        pl_snap%info(:) = pack(pl%info(1:npl), pl%lmask(1:npl))
-                        pl_snap%Gmass(:) = pack(pl%Gmass(1:npl), pl%lmask(1:npl))
+                        pl_snap%id(:) = pack(pl%id(1:npl), plmask(:))
+                        pl_snap%info(:) = pack(pl%info(1:npl), plmask(:))
+                        pl_snap%Gmass(:) = pack(pl%Gmass(1:npl), plmask(:))
                         do i = 1, NDIM
-                           pl_snap%rh(i,:) = pack(pl%rh(i,1:npl), pl%lmask(1:npl))
-                           pl_snap%vh(i,:) = pack(pl%vb(i,1:npl), pl%lmask(1:npl))
+                           pl_snap%rh(i,:) = pack(pl%rh(i,1:npl), plmask(:))
+                           pl_snap%vh(i,:) = pack(pl%vb(i,1:npl), plmask(:))
                         end do
                         if (param%lclose) then
-                           pl_snap%radius(:) = pack(pl%radius(1:npl), pl%lmask(1:npl))
+                           pl_snap%radius(:) = pack(pl%radius(1:npl), plmask(:))
                         end if
 
                         if (param%lrotation) then
                            do i = 1, NDIM
-                              pl_snap%Ip(i,:) = pack(pl%Ip(i,1:npl), pl%lmask(1:npl))
-                              pl_snap%rot(i,:) = pack(pl%rot(i,1:npl), pl%lmask(1:npl))
+                              pl_snap%Ip(i,:) = pack(pl%Ip(i,1:npl), plmask(:))
+                              pl_snap%rot(i,:) = pack(pl%rot(i,1:npl), plmask(:))
                            end do
                         end if
                         call pl_snap%sort("id", ascending=.true.)
@@ -599,11 +600,11 @@ contains
                      tp_snap%nbody = ntp_snap
                      if (ntp_snap > 0) then
                         call tp_snap%setup(ntp_snap, param)
-                        tp_snap%id(:) = pack(tp%id(1:ntp), tp%lmask(1:ntp))
-                        tp_snap%info(:) = pack(tp%info(1:ntp), tp%lmask(1:ntp))
+                        tp_snap%id(:) = pack(tp%id(1:ntp), tpmask(:))
+                        tp_snap%info(:) = pack(tp%info(1:ntp), tpmask(:))
                         do i = 1, NDIM
-                           tp_snap%rh(i,:) = pack(tp%rh(i,1:ntp), tp%lmask(1:ntp))
-                           tp_snap%vh(i,:) = pack(tp%vh(i,1:ntp), tp%lmask(1:ntp))
+                           tp_snap%rh(i,:) = pack(tp%rh(i,1:ntp), tpmask(:))
+                           tp_snap%vh(i,:) = pack(tp%vb(i,1:ntp), tpmask(:))
                         end do
                      end if
 
@@ -738,9 +739,6 @@ contains
                end select
             end select
          end associate
-      end select
-      end select
-      end select
       end select
 
       return

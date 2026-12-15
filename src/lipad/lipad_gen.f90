@@ -62,7 +62,7 @@ contains
       !! mtracer). Keeps LIPAD_GEN_MASS and LIPAD_GEN_NEXT with the LIPAD_* keys, so that they are written to restart files.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -166,7 +166,7 @@ contains
       !! planetesimal density (LIPAD's gen_part1).
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -305,7 +305,7 @@ contains
       !! header for the corrections.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -452,7 +452,7 @@ contains
       !!
       !! Annulus of the disk grid of entry j of the generation file, or 0 off the grid
       implicit none
-      class(lipad_nbody_system), intent(in) :: self
+      class(lipad_nbody_system), target, intent(in) :: self
          !! LIPAD nbody system object
       integer(I4B),              intent(in) :: j
          !! Index of the entry of the generation file
@@ -516,7 +516,7 @@ contains
       !! Keeps the dust reservoir and the counts of cancelled entries of the generation file with the LIPAD_* keys, so that
       !! they are written to restart files
       implicit none
-      class(lipad_nbody_system),  intent(in)    :: self
+      class(lipad_nbody_system),  target, intent(in)    :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -535,7 +535,7 @@ contains
       !! something, are kept; LIPAD_DUST_SEEDED marks that the reservoir has been seeded, so that it is read back even
       !! when empty.
       implicit none
-      class(lipad_nbody_system),  intent(in)    :: self
+      class(lipad_nbody_system),  target, intent(in)    :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters

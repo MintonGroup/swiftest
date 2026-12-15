@@ -92,7 +92,7 @@ contains
       !! on the order of the tracers or the number of threads.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -160,7 +160,7 @@ contains
       !! writes nothing shared, so it can run in parallel over tracers.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(in)  :: self
+      class(lipad_nbody_system),  target, intent(in)  :: self
          !! LIPAD nbody system object
       class(lipad_pl),            intent(in)  :: pl
          !! LIPAD massive body object

@@ -11,6 +11,74 @@ submodule(rmvs) s_rmvs_util
    use swiftest
 contains
 
+   module subroutine rmvs_parts(nbody_system, sys, cb, pl, tp)
+      !! author: David A. Minton
+      !!
+      !! Pointers to a RMVS system and its parts, as their RMVS types. A system is passed around as its base class,
+      !! and its parts are declared as the base classes of the bodies, so a procedure that needs the RMVS components
+      !! would otherwise open a select type for each. Ask for only the parts needed. A system or part of another type is
+      !! an error. The pointers stay associated as long as the system does, so the actual argument must have the target
+      !! attribute (as every dummy argument that holds a system does).
+      implicit none
+      ! Arguments
+      class(base_nbody_system), target, intent(inout) :: nbody_system
+         !! The system, of any type
+      class(rmvs_nbody_system), pointer, optional, intent(out) :: sys
+         !! The system, as its own type
+      class(rmvs_cb),           pointer, optional, intent(out) :: cb
+         !! The central body
+      class(rmvs_pl),           pointer, optional, intent(out) :: pl
+         !! The massive bodies
+      class(rmvs_tp),           pointer, optional, intent(out) :: tp
+         !! The test particles
+
+      select type(s => nbody_system)
+      class is (rmvs_nbody_system)
+         if (present(sys)) sys => s
+         if (present(cb)) then
+            select type(x => s%cb)
+            class is (rmvs_cb)
+               cb => x
+            class default
+               call rmvs_parts_error("central body")
+            end select
+         end if
+         if (present(pl)) then
+            select type(x => s%pl)
+            class is (rmvs_pl)
+               pl => x
+            class default
+               call rmvs_parts_error("massive bodies")
+            end select
+         end if
+         if (present(tp)) then
+            select type(x => s%tp)
+            class is (rmvs_tp)
+               tp => x
+            class default
+               call rmvs_parts_error("test particles")
+            end select
+         end if
+      class default
+         call rmvs_parts_error("system")
+      end select
+
+      return
+
+   contains
+
+      subroutine rmvs_parts_error(what)
+         !! Stop the run: a part of the system is not of the expected type
+         character(len=*), intent(in) :: what
+            !! The part
+         write(*,*) "rmvs_parts: the " // what // " is not of the RMVS type"
+         call base_util_exit(FAILURE)
+      end subroutine rmvs_parts_error
+
+   end subroutine rmvs_parts
+
+
+
    module subroutine rmvs_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
@@ -89,6 +157,7 @@ contains
 
       if (allocated(self%outer)) deallocate(self%outer)
       if (allocated(self%inner)) deallocate(self%inner)
+      if (allocated(self%Gmext)) deallocate(self%Gmext)
 
       return
    end subroutine rmvs_util_dealloc_cb
@@ -106,6 +175,7 @@ contains
       if (allocated(self%x)) deallocate(self%x)
       if (allocated(self%v)) deallocate(self%v)
       if (allocated(self%aobl)) deallocate(self%aobl)
+      if (allocated(self%rext)) deallocate(self%rext)
 
       return
    end subroutine rmvs_util_dealloc_interp
@@ -137,7 +207,7 @@ contains
       !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
       implicit none
       ! Arguments
-      class(rmvs_nbody_system), intent(inout) :: self
+      class(rmvs_nbody_system), target, intent(inout) :: self
          !! RMVS nbody system object
 
       self%lplanetocentric = .false.
@@ -351,7 +421,7 @@ contains
       !! to use during close encounters. 
       implicit none
       ! Arguments
-      class(rmvs_nbody_system),                intent(inout) :: self           
+      class(rmvs_nbody_system),                target, intent(inout) :: self           
          !! RMVS system object
       class(swiftest_storage),    allocatable, intent(inout) :: system_history 
          !! Stores the system history between output dumps
@@ -359,60 +429,51 @@ contains
          !! Current run configuration parameters 
       ! Internals
       integer(I4B) :: i, j
+      class(rmvs_cb), pointer :: cb, cbenci
+      class(rmvs_pl), pointer :: pl, plenci
+      class(rmvs_tp), pointer :: tp
 
       ! Call parent method
       call whm_util_setup_initialize_system(self, system_history, param)
 
       ! Set up the pl-tp planetocentric encounter structures for pl and cb. The planetocentric tp structures are 
       ! generated as necessary during close encounter steps.
-      select type(pl => self%pl)
-      class is(rmvs_pl)
-         select type(cb => self%cb)
-         class is (rmvs_cb)
-            select type (tp => self%tp)
-            class is (rmvs_tp)
-               tp%cb_heliocentric = cb
-               pl%lplanetocentric = .false.
-               tp%lplanetocentric = .false.
-               cb%lplanetocentric = .false.
-               associate(npl => pl%nbody)
-                  allocate(pl%planetocentric(npl))
-                  pl%planetocentric(:)%lplanetocentric = .true.
-                  do i = 1, npl
-                     allocate(pl%planetocentric(i)%cb, source=cb)
-                     allocate(rmvs_pl :: pl%planetocentric(i)%pl)
-                     select type(cbenci => pl%planetocentric(i)%cb)
-                     class is (rmvs_cb)
-                        select type(plenci => pl%planetocentric(i)%pl)
-                        class is (rmvs_pl)
-                           cbenci%lplanetocentric = .true.
-                           plenci%lplanetocentric = .true.
-                           call plenci%setup(npl, param)
-                           plenci%status(:) = ACTIVE
-                           plenci%lmask(:) = .true.
-                           ! plind stores the heliocentric index value of a planetocentric planet
-                           ! e.g. Consider an encounter with planet 3.  
-                           ! Then the following will be the values of plind:
-                           ! pl%planetocentric(3)%pl%plind(1) = 0 (central body - never used)  
-                           ! pl%planetocentric(3)%pl%plind(2) = 1  
-                           ! pl%planetocentric(3)%pl%plind(3) = 2
-                           ! pl%planetocentric(3)%pl%plind(4) = 4
-                           ! pl%planetocentric(3)%pl%plind(5) = 5
-                           ! etc.  
-                           allocate(plenci%plind(npl))
-                           plenci%plind(1:npl) = [(j,j=1,npl)] 
-                           plenci%plind(2:npl) = pack(plenci%plind(1:npl), plenci%plind(1:npl) /= i)
-                           plenci%plind(1)     = 0
-                           plenci%Gmass(1)     = cb%Gmass
-                           plenci%Gmass(2:npl) = pl%Gmass(plenci%plind(2:npl))
-                           cbenci%Gmass        = pl%Gmass(i)
-                        end select
-                     end select
-                  end do
-               end associate
-            end select
-         end select
-      end select
+      call rmvs_parts(self, cb=cb, pl=pl, tp=tp)
+      tp%cb_heliocentric = cb
+      pl%lplanetocentric = .false.
+      tp%lplanetocentric = .false.
+      cb%lplanetocentric = .false.
+      associate(npl => pl%nbody)
+         allocate(pl%planetocentric(npl))
+         pl%planetocentric(:)%lplanetocentric = .true.
+         do i = 1, npl
+            allocate(pl%planetocentric(i)%cb, source=cb)
+            allocate(rmvs_pl :: pl%planetocentric(i)%pl)
+            call rmvs_parts(pl%planetocentric(i), cb=cbenci, pl=plenci)
+            cbenci%lplanetocentric = .true.
+            plenci%lplanetocentric = .true.
+            call plenci%setup(npl, param)
+            plenci%status(:) = ACTIVE
+            plenci%lmask(:) = .true.
+            ! plind stores the heliocentric index value of a planetocentric planet
+            ! e.g. Consider an encounter with planet 3.  
+            ! Then the following will be the values of plind:
+            ! pl%planetocentric(3)%pl%plind(1) = 0 (central body - never used)  
+            ! pl%planetocentric(3)%pl%plind(2) = 1  
+            ! pl%planetocentric(3)%pl%plind(3) = 2
+            ! pl%planetocentric(3)%pl%plind(4) = 4
+            ! pl%planetocentric(3)%pl%plind(5) = 5
+            ! etc.  
+            allocate(plenci%plind(npl))
+            plenci%plind(1:npl) = [(j,j=1,npl)] 
+            plenci%plind(2:npl) = pack(plenci%plind(1:npl), plenci%plind(1:npl) /= i)
+            plenci%plind(1)     = 0
+            plenci%Gmass(1)     = cb%Gmass
+            plenci%Gmass(2:npl) = pl%Gmass(plenci%plind(2:npl))
+            cbenci%Gmass        = pl%Gmass(i)
+         end do
+      end associate
+
       return
    end subroutine rmvs_util_setup_initialize_system
 

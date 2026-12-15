@@ -62,7 +62,7 @@ contains
       !! applied together (serial), so the result does not depend on the number of threads.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(inout) :: self
+      class(lipad_nbody_system),  target, intent(inout) :: self
          !! LIPAD nbody system object
       class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
@@ -123,7 +123,7 @@ contains
       !! shared, so it can run in parallel over bodies.
       implicit none
       ! Arguments
-      class(lipad_nbody_system),  intent(in)  :: self
+      class(lipad_nbody_system),  target, intent(in)  :: self
          !! LIPAD nbody system object
       class(lipad_pl),            intent(in)  :: pl
          !! LIPAD massive body object

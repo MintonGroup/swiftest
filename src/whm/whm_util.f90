@@ -11,6 +11,73 @@ submodule(whm) s_whm_util
    use swiftest
 contains
 
+   module subroutine whm_parts(nbody_system, sys, cb, pl, tp)
+      !! author: David A. Minton
+      !!
+      !! Pointers to a WHM system and its parts, as their WHM types. A system is passed around as its base class,
+      !! and its parts are declared as the base classes of the bodies, so a procedure that needs the WHM components
+      !! would otherwise open a select type for each. Ask for only the parts needed. A system or part of another type is
+      !! an error. The pointers stay associated as long as the system does, so the actual argument must have the target
+      !! attribute (as every dummy argument that holds a system does).
+      implicit none
+      ! Arguments
+      class(base_nbody_system), target, intent(inout) :: nbody_system
+         !! The system, of any type
+      class(whm_nbody_system), pointer, optional, intent(out) :: sys
+         !! The system, as its own type
+      class(whm_cb),           pointer, optional, intent(out) :: cb
+         !! The central body
+      class(whm_pl),           pointer, optional, intent(out) :: pl
+         !! The massive bodies
+      class(whm_tp),           pointer, optional, intent(out) :: tp
+         !! The test particles
+
+      select type(s => nbody_system)
+      class is (whm_nbody_system)
+         if (present(sys)) sys => s
+         if (present(cb)) then
+            select type(x => s%cb)
+            class is (whm_cb)
+               cb => x
+            class default
+               call whm_parts_error("central body")
+            end select
+         end if
+         if (present(pl)) then
+            select type(x => s%pl)
+            class is (whm_pl)
+               pl => x
+            class default
+               call whm_parts_error("massive bodies")
+            end select
+         end if
+         if (present(tp)) then
+            select type(x => s%tp)
+            class is (whm_tp)
+               tp => x
+            class default
+               call whm_parts_error("test particles")
+            end select
+         end if
+      class default
+         call whm_parts_error("system")
+      end select
+
+      return
+
+   contains
+
+      subroutine whm_parts_error(what)
+         !! Stop the run: a part of the system is not of the expected type
+         character(len=*), intent(in) :: what
+            !! The part
+         write(*,*) "whm_parts: the " // what // " is not of the WHM type"
+         call base_util_exit(FAILURE)
+      end subroutine whm_parts_error
+
+   end subroutine whm_parts
+
+
    module subroutine whm_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
@@ -221,7 +288,7 @@ contains
       !! depends on the velocities. The test particles take the flag of the massive bodies at the start of the step.
       implicit none
       ! Arguments
-      class(whm_nbody_system),    intent(inout) :: self       !! WHM nbody system object
+      class(whm_nbody_system),    target, intent(inout) :: self       !! WHM nbody system object
       class(swiftest_parameters), intent(inout) :: param      !! Current run configuration parameters
       logical,                    intent(in)    :: lpositions !! True if the positions changed as well as the velocities
 
@@ -241,7 +308,7 @@ contains
       !!
       implicit none
       ! Arguments
-      class(whm_nbody_system),                 intent(inout) :: self            
+      class(whm_nbody_system),                 target, intent(inout) :: self            
          !! WHM nbody system object
       class(swiftest_storage),    allocatable, intent(inout) :: system_history  
          !! Stores the system history between output dumps

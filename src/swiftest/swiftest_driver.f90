@@ -38,7 +38,7 @@ contains
       type(walltimer)                           :: integration_timer !! Object used for computing elapsed wall time
       integer(I4B)                              :: nsteps_interval   !! Steps taken since the last output
       logical                                   :: lfuse_spin, lwrite_frame
-      real(DP)                                  :: spin_dt
+      type(swiftest_ext_pert_child)             :: ext_pert_child    !! External perturber simulation (param%lext_pert)
 
       ! Underflow is harmless here (e.g. norm2 and the Kepler solvers underflow by design), so never halt on it. Debug builds
       ! compiled with -ffpe-trap=underflow would otherwise stop. This used to be switched off inside every .mag., .cross. and
@@ -113,6 +113,7 @@ contains
          call nbody_system%initialize(system_history, param)
          if (param%ltides) call swiftest_tides_validate(nbody_system, param)
          nbody_system%t = t0 + iloop * dt
+         if (param%lext_pert) call swiftest_ext_pert_setup(ext_pert_child, nbody_system, param)
 #ifdef COARRAY
          ! Distribute test particles to the various images
          if (param%lcoarray) call nbody_system%coarray_distribute(param)
@@ -134,6 +135,7 @@ contains
 
          call system_history%take_snapshot(param,nbody_system)
          call nbody_system%dump(param, system_history)
+         if (param%lext_pert) call swiftest_ext_pert_dump(ext_pert_child, nbody_system, param)
 
          !> OpenMP: the caller's OMP_NUM_THREADS is the most threads any parallel region may use. Each region picks its own
          !> team size from its work and the thread start/join cost measured here on this machine (see omp_tuning).
@@ -174,31 +176,20 @@ contains
          nsteps_interval = 0
          call integration_timer%start()
          do iloop = istart, nloops
-            ! Step the nbody_system forward in time. Spin evolution and tides bracket the orbital step of every integrator.
+            ! Step the nbody_system forward in time
             lwrite_frame = istep_out > 0 .and. (iout + 1 == istep .or. iloop == nloops)
-            if (param%lrotation) then
-               spin_dt = 0.5_DP * dt + nbody_system%pending_spin_dt
-               nbody_system%pending_spin_dt = 0.0_DP
-               call swiftest_spin_step_system(nbody_system, param, spin_dt)
+            ! The external perturbers take one step for every param%ext_pert_nsub steps of this system, ahead of it, so
+            ! that their positions across this step are interpolated
+            if (param%lext_pert) then
+               if (nbody_system%ext_pert%isub >= param%ext_pert_nsub) &
+                  call swiftest_ext_pert_advance(ext_pert_child, nbody_system, param)
+               nbody_system%ext_pert%isub = nbody_system%ext_pert%isub + 1
             end if
-            if (param%ltides) call swiftest_tides_step_system(nbody_system, param, 0.5_DP * dt, lbeg=.true.)
-            call nbody_system%step(param, nbody_system%t, dt)
-            if (param%ltides) call swiftest_tides_step_system(nbody_system, param, 0.5_DP * dt, lbeg=.false.)
-            if (param%lrotation) then
-               nbody_system%pending_spin_dt = 0.5_DP * dt
-               if (.not. lfuse_spin .or. lwrite_frame .or. iloop == nloops) then
-                  call swiftest_spin_finish_pending(nbody_system, param)
-               else if (nbody_system%pl%nbody > 0) then
-                  ! A previous encounter or a failed drift may have left flags
-                  ! that the discard pass will clear or use to remove a body.
-                  if (any(nbody_system%pl%ldiscard(:nbody_system%pl%nbody))) then
-                     call swiftest_spin_finish_pending(nbody_system, param)
-                  end if
-               end if
-            end if
+            ! Spin evolution, tides and the central body's rotation bracket the orbital step of every integrator (see
+            ! swiftest_step_system). In WHM the closing spin half-step can be left pending, to combine with the next one.
+            call nbody_system%step(param, nbody_system%t, dt, &
+                                   lsync=(.not. lfuse_spin) .or. lwrite_frame .or. (iloop == nloops))
             nsteps_interval = nsteps_interval + 1
-
-            nbody_system%t = t0 + iloop * dt
 
             !> Evaluate any discards or collisional outcomes
             call nbody_system%discard(param)
@@ -238,6 +229,7 @@ contains
                   if (idump == dump_cadence) then
                      idump = 0
                      call nbody_system%dump(param, system_history)
+                     if (param%lext_pert) call swiftest_ext_pert_dump(ext_pert_child, nbody_system, param)
 #ifdef COARRAY
                      if (param%lcoarray) call nbody_system%coarray_balance(param)
 #endif
@@ -251,6 +243,10 @@ contains
          call integration_timer%stop()
          ! Dump any remaining history if it exists
          call nbody_system%dump(param, system_history)
+         if (param%lext_pert) then
+            call swiftest_ext_pert_dump(ext_pert_child, nbody_system, param)
+            call swiftest_ext_pert_finish(ext_pert_child)
+         end if
          !$ call omp_tuning_report(param%display_unit) ! before the "last" report closes the log
          call nbody_system%display_run_information(param, integration_timer, phase="last")
       end associate
