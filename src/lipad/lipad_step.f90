@@ -133,6 +133,7 @@ contains
          !! Simulation time
       real(DP),                   intent(in)    :: dt
          !! Time interval covered by this application of the statistical operator
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
 
@@ -148,23 +149,21 @@ contains
       ! called with the disk update)
       call self%dust_sweep(param, t, dt)
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         if (pl%nbody == 0) return
-         if (.not. self%lfield_current) then
-            call pl%classify(param, self%lipad_param)
-            call pl%xv2aei(self%cb)
-            if (self%lipad_param%lshort_tstop) then
-               call self%stopping_times(param, t)
-               call self%disk%build(pl, self%cb%Gmass, self%lipad_param%taus_cut)
-            else
-               call self%disk%build(pl)
-            end if
-            call self%disk%find_isolation(self%cb%Gmass, self%lipad_param%isolation_ch, self%lipad_param%isolation_nbin)
-            call self%turbulence_field(param, t)
-            self%lfield_current = .true.
+      call lipad_parts(self, pl=pl)
+      if (pl%nbody == 0) return
+      if (.not. self%lfield_current) then
+         call pl%classify(param, self%lipad_param)
+         call pl%xv2aei(self%cb)
+         if (self%lipad_param%lshort_tstop) then
+            call self%stopping_times(param, t)
+            call self%disk%build(pl, self%cb%Gmass, self%lipad_param%taus_cut)
+         else
+            call self%disk%build(pl)
          end if
-      end select
+         call self%disk%find_isolation(self%cb%Gmass, self%lipad_param%isolation_ch, self%lipad_param%isolation_nbin)
+         call self%turbulence_field(param, t)
+         self%lfield_current = .true.
+      end if
 
       call self%turbulence_kick(param, t, dt)
 

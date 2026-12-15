@@ -717,6 +717,26 @@ module lipad
 
 
    interface
+      module subroutine lipad_parts(nbody_system, sys, cb, pl, tp, plpl_encounter, pltp_encounter)
+         implicit none
+         class(base_nbody_system), target, intent(inout) :: nbody_system
+            !! The system, of any type
+         class(lipad_nbody_system), pointer, optional, intent(out) :: sys
+            !! The system, as its own type
+         class(symba_cb),           pointer, optional, intent(out) :: cb
+            !! The central body
+         class(lipad_pl),           pointer, optional, intent(out) :: pl
+            !! The massive bodies
+         class(symba_tp),           pointer, optional, intent(out) :: tp
+            !! The test particles
+         class(symba_list_plpl),    pointer, optional, intent(out) :: plpl_encounter
+            !! The pl-pl encounter list
+         class(symba_list_pltp),    pointer, optional, intent(out) :: pltp_encounter
+            !! The pl-tp encounter list
+      end subroutine lipad_parts
+   end interface
+
+   interface
       module subroutine lipad_kick_getacch_int_pl(self, param)
          implicit none
          class(lipad_pl),            intent(inout) :: self  

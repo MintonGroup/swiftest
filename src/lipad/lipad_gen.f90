@@ -76,6 +76,7 @@ contains
       character(STRMAX) :: val
       integer(I4B) :: ir
       logical :: lreservoir
+      class(lipad_pl), pointer :: pl
 
       associate(lp => self%lipad_param)
          open(newunit=unit, file=trim(lp%gen_file), status="old", action="read", iostat=ios)
@@ -124,15 +125,13 @@ contains
 
          if (lp%gen_mass <= 0.0_DP) then
             lp%gen_mass = param%GMTINY / param%GU * (1.0_DP - 1.0e-8_DP)
-            select type(pl => self%pl)
-            class is (lipad_pl)
-               do i = pl%nbody, 1, -1
-                  if ((pl%status(i) /= INACTIVE) .and. (pl%lipad_class(i) == LIPAD_CLASS_TRACER)) then
-                     lp%gen_mass = pl%mass(i)
-                     exit
-                  end if
-               end do
-            end select
+            call lipad_parts(self, pl=pl)
+            do i = pl%nbody, 1, -1
+               if ((pl%status(i) /= INACTIVE) .and. (pl%lipad_class(i) == LIPAD_CLASS_TRACER)) then
+                  lp%gen_mass = pl%mass(i)
+                  exit
+               end if
+            end do
          end if
          write(val, '(ES25.17E3)') lp%gen_mass
          call set_ext_param(param, "LIPAD_GEN_MASS", val)
@@ -181,6 +180,7 @@ contains
       class(lipad_pl), allocatable :: adds
       character(STRMAX) :: val, newname
       character(len=*), parameter :: GENFMT = '("Gen",I0.8)'
+      class(lipad_pl), pointer :: pl
 
       if (.not. allocated(self%gen_t)) return
       associate(lp => self%lipad_param, cb => self%cb)
@@ -214,77 +214,75 @@ contains
          if (lp%ldust_accretion) call store_blocks(self, param)
          if (nnew == 0) return
 
-         select type(pl => self%pl)
-         class is (lipad_pl)
-            npl = pl%nbody
-            if (param%lenergy) then
-               call self%get_energy_and_momentum(param)
-               E_before = self%te
-               L_before(:) = self%L_total(:)
-               pe_pairs_before = self%pe_pairs
-            end if
-            GM_before = sum(pl%Gmass(1:npl), pl%status(1:npl) /= INACTIVE)
-            id_new = self%maxid + 1
+         call lipad_parts(self, pl=pl)
+         npl = pl%nbody
+         if (param%lenergy) then
+            call self%get_energy_and_momentum(param)
+            E_before = self%te
+            L_before(:) = self%L_total(:)
+            pe_pairs_before = self%pe_pairs
+         end if
+         GM_before = sum(pl%Gmass(1:npl), pl%status(1:npl) /= INACTIVE)
+         id_new = self%maxid + 1
 
-            ! Each new tracer starts as a copy of an existing body, whose state is then replaced
-            allocate(adds, mold=pl)
-            call adds%setup(0, param)
-            allocate(lsource(npl), source=.false.)
-            lsource(1) = .true.
-            m = lp%gen_mass
-            rho = lp%density_ps
-            do n = 1, nnew
-               j = jnew(n)
-               call adds%append(pl, lsource)
-               k = adds%nbody
-               adds%rh(:, k) = self%gen_rv(1:3, j)
-               adds%vh(:, k) = self%gen_rv(4:6, j)
-               ! Mass and radius as a restarted run derives them from G m
-               adds%Gmass(k) = param%GU * m
-               adds%mass(k) = adds%Gmass(k) / param%GU
-               adds%density(k) = rho
-               adds%radius(k) = (3 * adds%mass(k) / (4 * PI * rho))**THIRD
-               ! The radius is derived back from the mass, as at start-up, so that a restarted run reads the same value
-               adds%mass_ps(k) = 4 * PI * rho * self%gen_radius_ps(j)**3 / 3
-               adds%radius_ps(k) = (3 * adds%mass_ps(k) / (4 * PI * rho))**THIRD
-               adds%mass_ps_comp(k) = 0.0_DP
-               adds%tstop(k) = LIPAD_TSTOP_NONE
-               adds%lz_pending(k) = 0.0_DP
-               adds%dust_growth(k) = 1.0_DP
-               adds%migr_count(k) = 0
-               adds%migr_accel(k) = 0.0_DP
-               if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, k) = 0.0_DP
-               adds%emfrag_partner(k) = 0
-               adds%emfrag_mass(k) = 0.0_DP
-               adds%emfrag_radius_ps(k) = 0.0_DP
-               adds%emfrag_q(k) = 0.0_DP
-               if (param%lrotation) then
-                  adds%rot(:, k) = 0.0_DP
-                  adds%Ip(:, k) = 0.4_DP
-               end if
-               self%maxid = self%maxid + 1
-               adds%id(k) = self%maxid
-               adds%status(k) = ACTIVE
-               write(newname, GENFMT) adds%id(k)
-               call adds%info(k)%set_value(name=newname, status="ACTIVE", origin_type="Generated", origin_time=t, &
-                                           origin_rh=adds%rh(:, k), origin_vh=adds%vh(:, k))
-            end do
-            if (allocated(self%pl_adds)) deallocate(self%pl_adds)
-            allocate(self%pl_adds, source=adds)
-            call pl%rearray(self, param)
-            call self%pl_adds%setup(0, param)
-            call pl%rh2rb(cb)
-            call pl%vh2vb(cb)
-            call pl%classify(param, lp)
-            self%lfield_current = .false.
-
-            GM_after = sum(pl%Gmass(1:pl%nbody), pl%status(1:pl%nbody) /= INACTIVE)
-            if (param%lenergy) then
-               call self%get_energy_and_momentum(param, pe_pairs=pe_pairs_with_new(pl, id_new, pe_pairs_before))
-               id = self%get_ledger_id("tracer_generation")
-               call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), dGM=GM_after - GM_before)
+         ! Each new tracer starts as a copy of an existing body, whose state is then replaced
+         allocate(adds, mold=pl)
+         call adds%setup(0, param)
+         allocate(lsource(npl), source=.false.)
+         lsource(1) = .true.
+         m = lp%gen_mass
+         rho = lp%density_ps
+         do n = 1, nnew
+            j = jnew(n)
+            call adds%append(pl, lsource)
+            k = adds%nbody
+            adds%rh(:, k) = self%gen_rv(1:3, j)
+            adds%vh(:, k) = self%gen_rv(4:6, j)
+            ! Mass and radius as a restarted run derives them from G m
+            adds%Gmass(k) = param%GU * m
+            adds%mass(k) = adds%Gmass(k) / param%GU
+            adds%density(k) = rho
+            adds%radius(k) = (3 * adds%mass(k) / (4 * PI * rho))**THIRD
+            ! The radius is derived back from the mass, as at start-up, so that a restarted run reads the same value
+            adds%mass_ps(k) = 4 * PI * rho * self%gen_radius_ps(j)**3 / 3
+            adds%radius_ps(k) = (3 * adds%mass_ps(k) / (4 * PI * rho))**THIRD
+            adds%mass_ps_comp(k) = 0.0_DP
+            adds%tstop(k) = LIPAD_TSTOP_NONE
+            adds%lz_pending(k) = 0.0_DP
+            adds%dust_growth(k) = 1.0_DP
+            adds%migr_count(k) = 0
+            adds%migr_accel(k) = 0.0_DP
+            if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, k) = 0.0_DP
+            adds%emfrag_partner(k) = 0
+            adds%emfrag_mass(k) = 0.0_DP
+            adds%emfrag_radius_ps(k) = 0.0_DP
+            adds%emfrag_q(k) = 0.0_DP
+            if (param%lrotation) then
+               adds%rot(:, k) = 0.0_DP
+               adds%Ip(:, k) = 0.4_DP
             end if
-         end select
+            self%maxid = self%maxid + 1
+            adds%id(k) = self%maxid
+            adds%status(k) = ACTIVE
+            write(newname, GENFMT) adds%id(k)
+            call adds%info(k)%set_value(name=newname, status="ACTIVE", origin_type="Generated", origin_time=t, &
+                                        origin_rh=adds%rh(:, k), origin_vh=adds%vh(:, k))
+         end do
+         if (allocated(self%pl_adds)) deallocate(self%pl_adds)
+         allocate(self%pl_adds, source=adds)
+         call pl%rearray(self, param)
+         call self%pl_adds%setup(0, param)
+         call pl%rh2rb(cb)
+         call pl%vh2vb(cb)
+         call pl%classify(param, lp)
+         self%lfield_current = .false.
+
+         GM_after = sum(pl%Gmass(1:pl%nbody), pl%status(1:pl%nbody) /= INACTIVE)
+         if (param%lenergy) then
+            call self%get_energy_and_momentum(param, pe_pairs=pe_pairs_with_new(pl, id_new, pe_pairs_before))
+            id = self%get_ledger_id("tracer_generation")
+            call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), dGM=GM_after - GM_before)
+         end if
       end associate
 
       return
@@ -326,122 +324,121 @@ contains
       class(lipad_pl), allocatable :: adds
       character(STRMAX) :: newname
       character(len=*), parameter :: DUSTFMT = '("Dust",I0.8)'
+      class(lipad_pl), pointer :: pl
 
       if (.not. self%lipad_param%ldust_accretion) return
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
-         if (.not. any((pl%dust_growth(1:npl) >= 2.0_DP) .and. (pl%status(1:npl) /= INACTIVE) &
-                       .and. (pl%lipad_class(1:npl) == LIPAD_CLASS_TRACER))) return
-         associate(lp => self%lipad_param, cb => self%cb, nr => self%disk%nbin_r)
-            ! Entries still to come in each annulus that have not been cancelled
-            allocate(npending(nr))
-            npending(:) = -self%gen_cancel(:)
-            do j = lp%gen_next, size(self%gen_t)
-               ir = gen_annulus(self, j)
-               if (ir > 0) npending(ir) = npending(ir) + 1
-            end do
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
+      if (.not. any((pl%dust_growth(1:npl) >= 2.0_DP) .and. (pl%status(1:npl) /= INACTIVE) &
+                    .and. (pl%lipad_class(1:npl) == LIPAD_CLASS_TRACER))) return
+      associate(lp => self%lipad_param, cb => self%cb, nr => self%disk%nbin_r)
+         ! Entries still to come in each annulus that have not been cancelled
+         allocate(npending(nr))
+         npending(:) = -self%gen_cancel(:)
+         do j = lp%gen_next, size(self%gen_t)
+            ir = gen_annulus(self, j)
+            if (ir > 0) npending(ir) = npending(ir) + 1
+         end do
 
-            if (param%lenergy) then
-               call self%get_energy_and_momentum(param)
-               E_before = self%te
-               L_before(:) = self%L_total(:)
-               pe_pairs_before = self%pe_pairs
-            end if
-            GM_before = sum(pl%Gmass(1:npl), pl%status(1:npl) /= INACTIVE)
-            id_new = self%maxid + 1
-            tword = self%rng_counter(param, t)
-            mu = cb%Gmass
+         if (param%lenergy) then
+            call self%get_energy_and_momentum(param)
+            E_before = self%te
+            L_before(:) = self%L_total(:)
+            pe_pairs_before = self%pe_pairs
+         end if
+         GM_before = sum(pl%Gmass(1:npl), pl%status(1:npl) /= INACTIVE)
+         id_new = self%maxid + 1
+         tword = self%rng_counter(param, t)
+         mu = cb%Gmass
 
-            allocate(adds, mold=pl)
-            call adds%setup(0, param)
-            allocate(lsource(npl))
-            ncopy = 0
-            ! The bodies are in a fixed order (by mass, then id; lipad_util_rearray_pl), so the cancellations do not depend
-            ! on the number of threads or on a restart
-            do i = 1, npl
-               if ((pl%status(i) == INACTIVE) .or. (pl%lipad_class(i) /= LIPAD_CLASS_TRACER)) cycle
-               if (pl%dust_growth(i) < 2.0_DP) cycle
-               nwant = int(pl%dust_growth(i)) - 1
-               ir0 = self%disk%bin_r(hypot(pl%rh(1, i), pl%rh(2, i)))
-               nmade = 0
-               if (ir0 > 0) then
-                  do ir = ir0, min(ir0 + IUOFF, nr)
-                     ntake = min(nwant - nmade, max(npending(ir), 0))
-                     npending(ir) = npending(ir) - ntake
-                     self%gen_cancel(ir) = self%gen_cancel(ir) + ntake
-                     nmade = nmade + ntake
-                     if (nmade == nwant) exit
-                  end do
-               end if
-               if (nmade < nwant) then
-                  write(*, '(A,I0,A,I0,A,I0,A)') " LIPAD: tracer ", pl%id(i), " found entries to pay for ", nmade, " of ", &
-                     nwant, " copies; the rest of its growth is kept"
-               end if
-               if (nmade == 0) cycle
-               pl%dust_growth(i) = pl%dust_growth(i) - nmade
-
-               call swiftest_orbel_xv2el(mu, pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), &
-                                         pl%vh(3, i), a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
-               lsource(:) = .false.
-               lsource(i) = .true.
-               do n = 1, nmade
-                  bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), tword, &
-                                                  int(STREAM_DUST_SPLIT, I8B) * 65536_I8B + int(n, I8B), 0_I8B], &
-                                                  lp%rng_key)
-                  capom = 360.0_DP * lipad_kernel_uniform53(bits(1), bits(2))
-                  if (lp%dust_split_sigma_a > 0.0_DP) then
-                     u1 = lipad_kernel_uniform53(bits(3), bits(4))
-                     bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), tword, &
-                                                     int(STREAM_DUST_SPLIT, I8B) * 65536_I8B + int(n, I8B), 1_I8B], &
-                                                     lp%rng_key)
-                     u2 = lipad_kernel_uniform53(bits(1), bits(2))
-                     a = a * (1.0_DP + lp%dust_split_sigma_a * sqrt(-2 * log(u1)) * cos(2 * PI * u2))
-                  end if
-                  call swiftest_orbel_el2xv(mu, a, e, inc, capom, omega, capm, r(1), r(2), r(3), v(1), v(2), v(3))
-                  call adds%append(pl, lsource)
-                  k = adds%nbody
-                  adds%rh(:, k) = r(:)
-                  adds%vh(:, k) = v(:)
-                  adds%dust_growth(k) = 1.0_DP
-                  adds%lz_pending(k) = 0.0_DP
-                  adds%migr_count(k) = 0
-                  adds%migr_accel(k) = 0.0_DP
-                  if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, k) = 0.0_DP
-                  adds%emfrag_partner(k) = 0
-                  adds%emfrag_mass(k) = 0.0_DP
-                  adds%emfrag_radius_ps(k) = 0.0_DP
-                  adds%emfrag_q(k) = 0.0_DP
-                  self%maxid = self%maxid + 1
-                  adds%id(k) = self%maxid
-                  adds%status(k) = ACTIVE
-                  write(newname, DUSTFMT) adds%id(k)
-                  call adds%info(k)%set_value(name=newname, status="ACTIVE", origin_type="Dust", origin_time=t, &
-                                              origin_rh=adds%rh(:, k), origin_vh=adds%vh(:, k), parent_id=pl%id(i))
+         allocate(adds, mold=pl)
+         call adds%setup(0, param)
+         allocate(lsource(npl))
+         ncopy = 0
+         ! The bodies are in a fixed order (by mass, then id; lipad_util_rearray_pl), so the cancellations do not depend
+         ! on the number of threads or on a restart
+         do i = 1, npl
+            if ((pl%status(i) == INACTIVE) .or. (pl%lipad_class(i) /= LIPAD_CLASS_TRACER)) cycle
+            if (pl%dust_growth(i) < 2.0_DP) cycle
+            nwant = int(pl%dust_growth(i)) - 1
+            ir0 = self%disk%bin_r(hypot(pl%rh(1, i), pl%rh(2, i)))
+            nmade = 0
+            if (ir0 > 0) then
+               do ir = ir0, min(ir0 + IUOFF, nr)
+                  ntake = min(nwant - nmade, max(npending(ir), 0))
+                  npending(ir) = npending(ir) - ntake
+                  self%gen_cancel(ir) = self%gen_cancel(ir) + ntake
+                  nmade = nmade + ntake
+                  if (nmade == nwant) exit
                end do
-               ncopy = ncopy + nmade
-            end do
-            call store_blocks(self, param)
-            if (ncopy == 0) return
-
-            if (allocated(self%pl_adds)) deallocate(self%pl_adds)
-            allocate(self%pl_adds, source=adds)
-            call pl%rearray(self, param)
-            call self%pl_adds%setup(0, param)
-            call pl%rh2rb(cb)
-            call pl%vh2vb(cb)
-            call pl%classify(param, lp)
-            self%lfield_current = .false.
-
-            GM_after = sum(pl%Gmass(1:pl%nbody), pl%status(1:pl%nbody) /= INACTIVE)
-            if (param%lenergy) then
-               call self%get_energy_and_momentum(param, pe_pairs=pe_pairs_with_new(pl, id_new, pe_pairs_before))
-               id = self%get_ledger_id("dust_accretion")
-               call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), dGM=GM_after - GM_before)
             end if
-         end associate
-      end select
+            if (nmade < nwant) then
+               write(*, '(A,I0,A,I0,A,I0,A)') " LIPAD: tracer ", pl%id(i), " found entries to pay for ", nmade, " of ", &
+                  nwant, " copies; the rest of its growth is kept"
+            end if
+            if (nmade == 0) cycle
+            pl%dust_growth(i) = pl%dust_growth(i) - nmade
+
+            call swiftest_orbel_xv2el(mu, pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), pl%vh(1, i), pl%vh(2, i), &
+                                      pl%vh(3, i), a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+            lsource(:) = .false.
+            lsource(i) = .true.
+            do n = 1, nmade
+               bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), tword, &
+                                               int(STREAM_DUST_SPLIT, I8B) * 65536_I8B + int(n, I8B), 0_I8B], &
+                                               lp%rng_key)
+               capom = 360.0_DP * lipad_kernel_uniform53(bits(1), bits(2))
+               if (lp%dust_split_sigma_a > 0.0_DP) then
+                  u1 = lipad_kernel_uniform53(bits(3), bits(4))
+                  bits = lipad_kernel_philox4x32([int(pl%id(i), I8B), tword, &
+                                                  int(STREAM_DUST_SPLIT, I8B) * 65536_I8B + int(n, I8B), 1_I8B], &
+                                                  lp%rng_key)
+                  u2 = lipad_kernel_uniform53(bits(1), bits(2))
+                  a = a * (1.0_DP + lp%dust_split_sigma_a * sqrt(-2 * log(u1)) * cos(2 * PI * u2))
+               end if
+               call swiftest_orbel_el2xv(mu, a, e, inc, capom, omega, capm, r(1), r(2), r(3), v(1), v(2), v(3))
+               call adds%append(pl, lsource)
+               k = adds%nbody
+               adds%rh(:, k) = r(:)
+               adds%vh(:, k) = v(:)
+               adds%dust_growth(k) = 1.0_DP
+               adds%lz_pending(k) = 0.0_DP
+               adds%migr_count(k) = 0
+               adds%migr_accel(k) = 0.0_DP
+               if (size(adds%migr_dadt, 1) > 0) adds%migr_dadt(:, k) = 0.0_DP
+               adds%emfrag_partner(k) = 0
+               adds%emfrag_mass(k) = 0.0_DP
+               adds%emfrag_radius_ps(k) = 0.0_DP
+               adds%emfrag_q(k) = 0.0_DP
+               self%maxid = self%maxid + 1
+               adds%id(k) = self%maxid
+               adds%status(k) = ACTIVE
+               write(newname, DUSTFMT) adds%id(k)
+               call adds%info(k)%set_value(name=newname, status="ACTIVE", origin_type="Dust", origin_time=t, &
+                                           origin_rh=adds%rh(:, k), origin_vh=adds%vh(:, k), parent_id=pl%id(i))
+            end do
+            ncopy = ncopy + nmade
+         end do
+         call store_blocks(self, param)
+         if (ncopy == 0) return
+
+         if (allocated(self%pl_adds)) deallocate(self%pl_adds)
+         allocate(self%pl_adds, source=adds)
+         call pl%rearray(self, param)
+         call self%pl_adds%setup(0, param)
+         call pl%rh2rb(cb)
+         call pl%vh2vb(cb)
+         call pl%classify(param, lp)
+         self%lfield_current = .false.
+
+         GM_after = sum(pl%Gmass(1:pl%nbody), pl%status(1:pl%nbody) /= INACTIVE)
+         if (param%lenergy) then
+            call self%get_energy_and_momentum(param, pe_pairs=pe_pairs_with_new(pl, id_new, pe_pairs_before))
+            id = self%get_ledger_id("dust_accretion")
+            call self%book_ledger(id, dE=self%te - E_before, dL=self%L_total(:) - L_before(:), dGM=GM_after - GM_before)
+         end if
+      end associate
 
       return
    end subroutine lipad_gen_dust_split_system

@@ -116,47 +116,46 @@ contains
       real(DP), dimension(:,:), allocatable :: dv
       logical, dimension(:), allocatable :: lkicked
       logical :: ldue
+      class(lipad_pl), pointer :: pl
 
       if (dt <= 0.0_DP) return
       if (.not. self%lipad_param%lmigration) return
       if (self%lipad_param%GMEMBRYO <= param%GMTINY) return
 
-      select type(pl => self%pl)
-      class is (lipad_pl)
-         npl = pl%nbody
-         if (npl == 0) return
+      call lipad_parts(self, pl=pl)
+      npl = pl%nbody
+      if (npl == 0) return
 
-         ! Evaluate the rates when due. A promotion brings a new sub-embryo, and LIPAD evaluates right away
-         dtm = self%lipad_param%migration_dt
-         associate(tnext => self%lipad_param%migration_tnext)
-            ldue = .false.
-            if ((tnext == -huge(1.0_DP)) .or. self%lpromoted) then
-               ldue = .true.
-               tnext = t + dtm
-            else if (t >= tnext - 0.5_DP * param%dt) then
-               ldue = .true.
-               tnext = tnext + dtm
-            end if
-            if (ldue) then
-               call migration_rates(self, pl, param, t)
-               call set_tnext_param(param, tnext)
-            end if
-         end associate
+      ! Evaluate the rates when due. A promotion brings a new sub-embryo, and LIPAD evaluates right away
+      dtm = self%lipad_param%migration_dt
+      associate(tnext => self%lipad_param%migration_tnext)
+         ldue = .false.
+         if ((tnext == -huge(1.0_DP)) .or. self%lpromoted) then
+            ldue = .true.
+            tnext = t + dtm
+         else if (t >= tnext - 0.5_DP * param%dt) then
+            ldue = .true.
+            tnext = tnext + dtm
+         end if
+         if (ldue) then
+            call migration_rates(self, pl, param, t)
+            call set_tnext_param(param, tnext)
+         end if
+      end associate
 
-         allocate(dv(NDIM, npl), lkicked(npl))
-         dv(:,:) = 0.0_DP
-         lkicked(:) = .false.
-         do i = 1, npl
-            if (pl%status(i) == INACTIVE) cycle
-            if (pl%lipad_class(i) /= LIPAD_CLASS_SUBEMBRYO) cycle
-            if (pl%migr_accel(i) == 0.0_DP) cycle
-            vmag = norm2(pl%vh(:, i))
-            if (vmag <= 0.0_DP) cycle
-            dv(:, i) = pl%vh(:, i) * (dt * pl%migr_accel(i) / vmag)
-            lkicked(i) = .true.
-         end do
-         call self%apply_kicks(param, dv, lkicked, "subembryo_migration")
-      end select
+      allocate(dv(NDIM, npl), lkicked(npl))
+      dv(:,:) = 0.0_DP
+      lkicked(:) = .false.
+      do i = 1, npl
+         if (pl%status(i) == INACTIVE) cycle
+         if (pl%lipad_class(i) /= LIPAD_CLASS_SUBEMBRYO) cycle
+         if (pl%migr_accel(i) == 0.0_DP) cycle
+         vmag = norm2(pl%vh(:, i))
+         if (vmag <= 0.0_DP) cycle
+         dv(:, i) = pl%vh(:, i) * (dt * pl%migr_accel(i) / vmag)
+         lkicked(i) = .true.
+      end do
+      call self%apply_kicks(param, dv, lkicked, "subembryo_migration")
 
       return
    end subroutine lipad_migrate_system
