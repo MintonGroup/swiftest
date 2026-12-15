@@ -553,13 +553,13 @@ module bindings_module
          !! C-callable wrapper for `compute_laplace_coefficient`: returns the Laplace coefficient $b_s^{(j)}(\alpha)$ or its
          !! `n`th derivative with respect to $\alpha$.
          implicit none
-         real(c_double),value,  intent(in) :: alpha !! Ratio of the inner to outer semimajor axis
-         real(c_double),value,  intent(in) :: s     !! Order $s$ of the Laplace coefficient
-         integer(c_int), value,  intent(in) :: j    !! Index $j$ of the Laplace coefficient
-         integer(c_int), value,  intent(in) :: n    !! Order of the derivative (0 gives the coefficient itself)
+         real(c_double), value, intent(in) :: alpha !! Ratio of the inner to outer semimajor axis
+         real(c_double), value, intent(in) :: s     !! Order $s$ of the Laplace coefficient
+         integer(c_int), value, intent(in) :: j     !! Index $j$ of the Laplace coefficient
+         integer(c_int), value, intent(in) :: n     !! Order of the derivative (0 gives the coefficient itself)
          real(c_double)                    :: ans   !! Laplace coefficient or its `n`th derivative
 
-         real(DP) :: falpha,fs,fans
+         real(DP) :: falpha, fs, fans
          integer(I4B) :: fj,fn
 
          falpha = real(alpha, kind=DP)
