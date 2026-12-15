@@ -187,7 +187,8 @@ class TestCentralBodySpinTorque(unittest.TestCase):
 
     def test_triaxial_field_conserves_angular_momentum_and_energy_in_ias15(self):
         """IAS15 integrates the spin and the rotation phase with the orbits: angular momentum and energy are conserved to
-        round-off, with the spin tilted or along z."""
+        round-off, with the spin tilted or along z.
+        """
         for Q in [TILT, np.eye(3)]:
             with self.subTest(tilted=Q is TILT), tempfile.TemporaryDirectory() as d:
                 sim = _run(d, "sh", "ias15", dt=2e-3, C22=1e-3, Q=Q)
