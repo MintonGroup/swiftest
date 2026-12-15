@@ -193,8 +193,18 @@ def test_constant_q_conservation_and_restart(tmp_path, integrator):
 def test_tides_between_orbiters_with_test_particle(tmp_path, integrator):
     # A second dissipating orbiter exercises the time-lag pair update between two orbiters, and a test particle checks
     # that each integrator carries the central body's tidal recoil into its own coordinates.
-    moon = dict(name="Moon", mass=0.005, radius=0.08, k2=0.3, tidal_time_lag=0.01, a=1.6, e=0.01, rot=[0, 50, 300], Ip=[0.4] * 3)
-    particle = dict(name="Particle", a=4.0, e=0.05)
+    moon = {
+        "name": "Moon",
+        "mass": 0.005,
+        "radius": 0.08,
+        "k2": 0.3,
+        "tidal_time_lag": 0.01,
+        "a": 1.6,
+        "e": 0.01,
+        "rot": [0, 50, 300],
+        "Ip": [0.4] * 3,
+    }
+    particle = {"name": "Particle", "a": 4.0, "e": 0.05}
     sim = _run(tmp_path, (0.02, 0.01), dt=2e-4, steps=40, integrator=integrator, orbiters=(moon, particle))
     data = sim.to_xarray("data")
     c = sim.conservation
@@ -213,7 +223,7 @@ def test_tides_between_orbiters_with_test_particle(tmp_path, integrator):
         dt=2e-4,
         steps=40,
         integrator=integrator,
-        orbiters=(dict(moon, tidal_time_lag=0.0), particle),
+        orbiters=({**moon, "tidal_time_lag": 0.0}, particle),
     )
     shift = data.rh.sel(name="Particle") - reference.to_xarray("data").rh.sel(name="Particle")
     assert float(np.abs(shift).max()) < 1e-6
