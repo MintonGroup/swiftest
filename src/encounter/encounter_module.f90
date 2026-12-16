@@ -192,6 +192,16 @@ module encounter
       real(DP),     dimension(:), allocatable :: rmax_s
       real(DP),     dimension(:), allocatable :: rmax_prefix
       integer(I4B), dimension(:), allocatable :: orig_j_s
+      ! Persistent sort permutations of the envelope rebuild, which change little from one rebuild to the next, so that
+      ! sort_perm_adaptive can update them in about linear time instead of sorting from scratch
+      integer(I4B), dimension(:), allocatable :: perm_lo2
+         !! Order of the valid group-2 lower envelopes
+      integer(I4B), dimension(:), allocatable :: perm_hi2
+         !! Order of the valid group-2 upper envelopes
+      integer(I4B), dimension(:), allocatable :: perm_start
+         !! Order of the lower envelopes of both groups (list_opik_overlaps)
+      integer(I4B), dimension(:), allocatable :: perm_end
+         !! Order of the upper envelopes of both groups (list_opik_overlaps)
    contains
       procedure :: dealloc => encounter_util_dealloc_opik_cache
          !! Deallocates all allocatables

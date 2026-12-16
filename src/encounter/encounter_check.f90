@@ -594,6 +594,53 @@ contains
    end function check_radial_guard_one
 
 
+   subroutine reuse_perm(perm, n)
+      !! author: David A. Minton
+      !!
+      !! Keeps a sort permutation from the last call if it still has n entries, and otherwise starts it from the identity.
+      !! Any permutation of 1..n is a valid start for sort_perm_adaptive; one close to the answer makes it fast.
+      implicit none
+      integer(I4B), dimension(:), allocatable, intent(inout) :: perm
+         !! Sort permutation
+      integer(I4B),                            intent(in)    :: n
+         !! Number of entries
+      ! Internals
+      integer(I4B) :: k
+
+      if (allocated(perm)) then
+         if (size(perm) == n) return
+         deallocate(perm)
+      end if
+      allocate(perm(n))
+      perm(:) = [(k, k = 1, n)]
+
+      return
+   end subroutine reuse_perm
+
+
+   subroutine sort_values_adaptive(val, perm)
+      !! author: David A. Minton
+      !!
+      !! Sorts val into ascending order, starting from the order kept in perm from the last call (see reuse_perm and
+      !! sort_perm_adaptive). The sorted values do not depend on the order the sort starts from, so this gives the same
+      !! result as sorting val from scratch.
+      implicit none
+      real(DP),     dimension(:),              intent(inout) :: val
+         !! Values to sort, in place
+      integer(I4B), dimension(:), allocatable, intent(inout) :: perm
+         !! Sort permutation kept between calls
+      ! Internals
+      integer(I4B) :: n
+
+      n = size(val)
+      call reuse_perm(perm, n)
+      call sort_perm_adaptive(val, perm, n)
+      val(:) = val(perm(:))
+
+      return
+   end subroutine sort_values_adaptive
+
+
    subroutine sort_perm_adaptive(key, perm, n)
       !! author: David A. Minton
       !!
@@ -683,8 +730,8 @@ contains
          ! Number of group-2 envelopes overlapping each group-1 envelope: (lower <= q_hi1) - (upper < q_lo1)
          lo2s = cache%q_lo2(iv2)
          hi2s = cache%q_hi2(iv2)
-         call util_sort(lo2s)
-         call util_sort(hi2s)
+         call sort_values_adaptive(lo2s, cache%perm_lo2)
+         call sort_values_adaptive(hi2s, cache%perm_hi2)
          nt = 1 ! team size for this loop's work (1: serial)
          !$ nt = omp_tuning_nthreads(16_I8B * nv1)
          !$omp parallel do num_threads(nt) if(nt > 1) default(private) shared(cache, iv1, lo2s, hi2s, ov_count) &
@@ -875,7 +922,7 @@ contains
       !! any envelope's end at the same position, so envelopes that only touch count as overlapping, as in
       !! rebuild_opik_crossings. Each pair is found once, when the later of its two envelopes starts.
       implicit none
-      type(encounter_opik_cache),              intent(in)  :: cache
+      type(encounter_opik_cache),              intent(inout) :: cache
          !! Opik encounter cache
       integer(I4B), dimension(:),              intent(in)  :: iv1, iv2
          !! Group-1 and group-2 bodies with valid envelopes
@@ -901,11 +948,12 @@ contains
       tag_e = tag_s
       key_s = [cache%q_lo1(iv1), cache%q_lo2(iv2)]
       key_e = [cache%q_hi1(iv1), cache%q_hi2(iv2)]
-      allocate(ord_s(ns), ord_e(ns))
-      ord_s(:) = [(k, k = 1, ns)]
-      ord_e(:) = ord_s(:)
-      call util_sort(key_s, ord_s)
-      call util_sort(key_e, ord_e)
+      call reuse_perm(cache%perm_start, ns)
+      call reuse_perm(cache%perm_end, ns)
+      call sort_perm_adaptive(key_s, cache%perm_start, ns)
+      call sort_perm_adaptive(key_e, cache%perm_end, ns)
+      ord_s = cache%perm_start
+      ord_e = cache%perm_end
 
       head1 = 0
       head2 = 0
