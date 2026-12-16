@@ -1670,11 +1670,13 @@ module base
             j = j - 1
             do
                if (arr(j) <= x) exit
+               if (j == 1) exit ! Never taken, but without it the compiler may read ahead of the array
                j = j - 1
             end do
             i = i + 1
             do
                if (arr(i) >= x) exit
+               if (i == narr) exit ! Never taken, but without it the compiler may read past the array
                i = i + 1
             end do
             if (i < j) then
@@ -1925,11 +1927,13 @@ module base
             j = j - 1
             do
                if (arr(j) <= x) exit
+               if (j == 1) exit ! Never taken, but without it the compiler may read ahead of the array
                j = j - 1
             end do
             i = i + 1
             do
                if (arr(i) >= x) exit
+               if (i == narr) exit ! Never taken, but without it the compiler may read past the array
                i = i + 1
             end do
             if (i < j) then
@@ -1984,11 +1988,13 @@ module base
             j = j - 1_I8B
             do
                if (arr(j) <= x) exit
+               if (j == 1_I8B) exit ! Never taken, but without it the compiler may read ahead of the array
                j = j - 1_I8B
             end do
             i = i + 1_I8B
             do
                if (arr(i) >= x) exit
+               if (i == narr) exit ! Never taken, but without it the compiler may read past the array
                i = i + 1_I8B
             end do
             if (i < j) then
@@ -2043,11 +2049,13 @@ module base
             j = j - 1_I8B
             do
                if (arr(j) <= x) exit
+               if (j == 1_I8B) exit ! Never taken, but without it the compiler may read ahead of the array
                j = j - 1_I8B
             end do
             i = i + 1_I8B
             do
                if (arr(i) >= x) exit
+               if (i == narr) exit ! Never taken, but without it the compiler may read past the array
                i = i + 1_I8B
             end do
             if (i < j) then
@@ -2177,11 +2185,13 @@ module base
             j = j - 1
             do
                if (arr(j) <= x) exit
+               if (j == 1) exit ! Never taken, but without it the compiler may read ahead of the array
                j = j - 1
             end do
             i = i + 1
             do
                if (arr(i) >= x) exit
+               if (i == narr) exit ! Never taken, but without it the compiler may read past the array
                i = i + 1
             end do
             if (i < j) then
