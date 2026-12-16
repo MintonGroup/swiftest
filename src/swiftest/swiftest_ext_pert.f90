@@ -337,7 +337,8 @@ contains
       real(DP), dimension(NDIM) :: torque
       logical :: lactive
 
-      call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, nbody_system%cb%rotphase, torque, lactive)
+      call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, &
+                                     nbody_system%cb%rotphase + nbody_system%cb%phase_twist(), torque, lactive)
       if (lactive) call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
 
       return

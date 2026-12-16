@@ -169,12 +169,14 @@ class TestCentralBodySpinTorque(unittest.TestCase):
         self.assertGreater(turn, 1e-9, "the central body's spin axis should precess")
 
     def test_triaxial_field_conserves_angular_momentum_and_energy_converges(self):
-        for integrator in ["symba", "whm", "tu4"]:
-            with self.subTest(integrator=integrator):
+        # The spin along z too: there the node of the equator, from which the rotation phase is measured, swings round as
+        # soon as the moons tip the axis, and the field must not turn with it (see swiftest_drift_cb_phase_twist)
+        for integrator, Q in [("symba", TILT), ("whm", TILT), ("tu4", TILT), ("symba", np.eye(3))]:
+            with self.subTest(integrator=integrator, tilted=Q is TILT):
                 dE = []
                 for dt in [2e-4, 1e-4]:
                     with tempfile.TemporaryDirectory() as d:
-                        sim = _run(d, "sh", integrator, dt=dt, C22=1e-3)
+                        sim = _run(d, "sh", integrator, dt=dt, C22=1e-3, Q=Q)
                         dL, dL_orbit, e = _conservation(sim)
                         self.assertGreater(dL_orbit, 1e-5)
                         self.assertLess(dL, 1e-12, "total angular momentum is not conserved")
@@ -184,17 +186,27 @@ class TestCentralBodySpinTorque(unittest.TestCase):
                 self.assertGreater(dE[0] / dE[1], 3.0, f"energy errors {dE} do not converge at second order")
 
     def test_triaxial_field_conserves_angular_momentum_and_energy_in_ias15(self):
-        """IAS15 integrates the spin and the rotation phase with the orbits: angular momentum is conserved to round-off, and
-        energy to the 4e-11 by which the field turns as the spin axis moves: the phase is measured from the node of the
-        equator (see shgrav_body_frame), which moves with the axis without the field doing work. The error does not change
-        with the step.
+        """IAS15 integrates the spin and the rotation phase with the orbits: angular momentum and energy are conserved to
+        round-off, with the spin tilted or along z.
         """
-        with tempfile.TemporaryDirectory() as d:
-            sim = _run(d, "sh", "ias15", dt=2e-3, C22=1e-3)
-            dL, dL_orbit, dE = _conservation(sim)
-            self.assertGreater(dL_orbit, 1e-5)
-            self.assertLess(dL, 1e-12, "total angular momentum is not conserved")
-            self.assertLess(dE, 1e-10, "energy is not conserved")
+        for Q in [TILT, np.eye(3)]:
+            with self.subTest(tilted=Q is TILT), tempfile.TemporaryDirectory() as d:
+                sim = _run(d, "sh", "ias15", dt=2e-3, C22=1e-3, Q=Q)
+                dL, dL_orbit, dE = _conservation(sim)
+                self.assertGreater(dL_orbit, 1e-5)
+                self.assertLess(dL, 1e-12, "total angular momentum is not conserved")
+                self.assertLess(dE, 1e-12, "energy is not conserved")
+
+    def test_restart_with_a_moving_spin_axis_is_bit_identical(self):
+        """The rotation phase is saved measured from the spin axis it is saved with, so a restart takes the same steps."""
+        for integrator, dt in [("symba", 1e-3), ("tu4", 1e-3), ("ias15", 2e-3)]:
+            with self.subTest(integrator=integrator), tempfile.TemporaryDirectory() as d:
+                sim = _run(d, "sh", integrator, dt=dt, C22=1e-3)
+                istep = round(0.3 / dt)
+                restart = swiftest.Simulation(simdir=sim.simdir, read_data=True, param_file=f"param.{istep:020d}.in",
+                                              verbose=False)  # fmt: skip
+                restart.run()
+                np.testing.assert_array_equal(_final_rh(restart), _final_rh(sim))
 
     def test_field_follows_the_spin_axis(self):
         """Rotating the spin and every orbit by the same rotation gives the same motion, rotated."""

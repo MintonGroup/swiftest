@@ -327,7 +327,11 @@ module swiftest
          !! Body rotation vector in inertial coordinate frame (units rad / TU)
       real(DP)                                    :: rotphase = 0.0_DP 
          !! Body rotation phase about the rotation pole, in degrees, measured from the node of the equator on the reference
-         !! plane (see shgrav_body_frame)
+         !! plane (see shgrav_body_frame) of the spin axis rotaxis
+      real(DP), dimension(NDIM)                   :: rotaxis  = 0.0_DP
+         !! Spin axis (unit vector) for which rotphase is measured: that of the last swiftest_drift_cb_rotphase_commit,
+         !! or zero before the first. When the axis moves from it, the body is turned with it by the shortest rotation,
+         !! and the phase at the new axis is rotphase plus swiftest_drift_cb_phase_twist.
       real(DP)                                    :: rotphase_end = 0.0_DP 
          !! Rotation phase at the end of the step being taken, which the kicks at the end of the step use
       real(DP)                                    :: rotphase_t = 0.0_DP
@@ -357,6 +361,10 @@ module swiftest
          !! Sets the rotation phase at the end of the step about to be taken
       procedure :: rotphase_at     => swiftest_drift_cb_rotphase_at
          !! Rotation phase at a given time
+      procedure :: phase_twist     => swiftest_drift_cb_phase_twist
+         !! Change in the rotation phase as the spin axis moves from rotaxis to that of rot
+      procedure :: rotphase_commit => swiftest_drift_cb_rotphase_commit
+         !! Measures the rotation phase from the node of the current spin axis
       procedure :: dealloc      => swiftest_util_dealloc_cb          
          !! Deallocates all allocatables and resets all values to defaults 
       procedure :: read_in      => swiftest_io_read_in_cb            
@@ -1090,6 +1098,28 @@ module swiftest
          real(DP)                       :: phase
             !! Rotation phase (degrees)
       end function swiftest_drift_cb_rotphase_at
+
+      module function swiftest_drift_cb_phase_twist(self) result(twist)
+         implicit none
+         class(swiftest_cb), intent(in) :: self
+            !! Swiftest central body data structure
+         real(DP)                       :: twist
+            !! Change in the rotation phase (degrees)
+      end function swiftest_drift_cb_phase_twist
+
+      module subroutine swiftest_drift_cb_rotphase_commit(self)
+         implicit none
+         class(swiftest_cb), intent(inout) :: self
+            !! Swiftest central body data structure
+      end subroutine swiftest_drift_cb_rotphase_commit
+
+      pure module function swiftest_drift_equator_node(s) result(n)
+         implicit none
+         real(DP), dimension(NDIM), intent(in) :: s
+            !! Spin axis (unit vector)
+         real(DP), dimension(NDIM)             :: n
+            !! Unit vector along the node of the equator on the reference plane
+      end function swiftest_drift_equator_node
 
       module subroutine swiftest_driver(integrator, param_file_name, display_style)
          implicit none
