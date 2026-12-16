@@ -7,43 +7,43 @@ module io_progress_bar
    implicit none
    public
 
-   character(len=1),parameter, private                :: barchar = "#" 
+   character(len=1), parameter, private                :: barchar = "#"
          !! The progress bar character
 
    type :: progress_bar
       !! author: David A. Minton
-      !! 
+      !!
       !! Implements a class for a simple progress bar that can print on the screen.
-      integer(I4B)                  :: PBARSIZE = 80 
+      integer(I4B)                  :: PBARSIZE = 80
          !! Number of characters acros for a whole progress bar
-      integer(I8B)                  :: loop_length   
+      integer(I8B)                  :: loop_length
          !! The total number of loops that the progrees bar is executing
-      character(len=:), allocatable :: barstr        
+      character(len=:), allocatable :: barstr
          !! The string that prints out as the progress bar
-      integer(I4B)                  :: bar_pos       
+      integer(I4B)                  :: bar_pos
          !! The current position of the progress bar
-      character(len=32)             :: fmt           
+      character(len=32)             :: fmt
          !! The format string that is used to define the progress bar itself
-      character(len=64)             :: message       
+      character(len=64)             :: message
          !! The current message displayed at the end of the progress bar
    contains
-      procedure :: reset  => io_progress_bar_reset   
+      procedure :: reset  => io_progress_bar_reset
          !! Resets the progress bar to the beginning
-      procedure :: update => io_progress_bar_update 
-         !! Updates the progress bar with new values 
+      procedure :: update => io_progress_bar_update
+         !! Updates the progress bar with new values
    end type progress_bar
 
 contains
 
    subroutine io_progress_bar_reset(self, loop_length)
       !! author: David A. Minton
-      !! 
+      !!
       !! Resets the progress bar to the beginning
       implicit none
       ! Arguments
-      class(progress_bar),intent(inout)        :: self         
+      class(progress_bar), intent(inout)        :: self
          !! The progress bar object
-      integer(I8B),       intent(in)           :: loop_length  
+      integer(I8B),       intent(in)           :: loop_length
          !! The length of the loop that the progress bar is attached to
       ! Internals
       character(len=2) :: numchar
@@ -55,39 +55,39 @@ contains
       do k = 1, self%PBARSIZE
          self%barstr(k:k) = " "
       end do
-      write(numchar,'(I2)') self%PBARSIZE
+      write(numchar, '(I2)') self%PBARSIZE
       self%fmt  = '(A1,"[",A' // numchar // ',"] ",A,$)'
       self%loop_length = loop_length
       self%bar_pos = 0
       self%message = ""
 
-      write(*,fmt=self%fmt) char(13),self%barstr,trim(adjustl(self%message))
+      write(*, fmt=self%fmt) char(13), self%barstr, trim(adjustl(self%message))
 
       return
    end subroutine io_progress_bar_reset
 
 
-   subroutine io_progress_bar_update(self,i,message)
+   subroutine io_progress_bar_update(self, i, message)
       !! author: David A. Minton
-      !! 
-      !! Updates the progress bar with new values 
+      !!
+      !! Updates the progress bar with new values
       implicit none
       ! Arguments
-      class(progress_bar), intent(inout)        :: self    
+      class(progress_bar), intent(inout)        :: self
          !! Progres bar object
-      integer(I8B),        intent(in)           :: i       
+      integer(I8B),        intent(in)           :: i
          !! The current loop index of the progress loop
-      character(len=*),    intent(in), optional :: message 
+      character(len=*),    intent(in), optional :: message
          !! An optional message to display to the right of the progress bar
       ! Internals
       real(DP)     :: frac
-      integer(I4B) :: bar_pos  
-         !! The current integer position of the progress bar 
+      integer(I4B) :: bar_pos
+         !! The current integer position of the progress bar
       logical :: update = .false.
 
       ! Compute the current position
-      frac = real(i,kind=DP) / real(self%loop_length,kind=DP)
-      bar_pos = min(int(ceiling(frac * self%PBARSIZE),kind=I4B),self%PBARSIZE)
+      frac = real(i, kind=DP) / real(self%loop_length, kind=DP)
+      bar_pos = min(int(ceiling(frac * self%PBARSIZE), kind=I4B), self%PBARSIZE)
 
       if (bar_pos /= self%bar_pos) then
          ! Fill in the bar character up to the current position
@@ -99,11 +99,11 @@ contains
       if (present(message)) then
          if (message /= self%message) then
             update = .true.
-            self%message = message 
+            self%message = message
          end if
       end if
 
-      if (update) write(*,fmt=self%fmt) char(13),self%barstr,trim(adjustl(self%message))
+      if (update) write(*, fmt=self%fmt) char(13), self%barstr, trim(adjustl(self%message))
 
 
       return

@@ -12,7 +12,7 @@ submodule (coarray) s_coarray_clone
 contains
 
 
-   module subroutine coarray_component_clone_char(var,src_img)
+   module subroutine coarray_component_clone_char(var, src_img)
       !! author: David A. Minton
       !!
       !! Broadcasts a character variable from the specified source image to all images.
@@ -36,7 +36,7 @@ contains
    end subroutine coarray_component_clone_char
 
 
-   module subroutine coarray_component_clone_DP_arr1D(var,src_img)
+   module subroutine coarray_component_clone_DP_arr1D(var, src_img)
       !! author: David A. Minton
       !!
       !! Broadcasts a real(DP) 1D allocatable array from the specified source image to all images.
@@ -80,7 +80,7 @@ contains
    end subroutine coarray_component_clone_DP_arr1D
 
 
-   module subroutine coarray_component_clone_DP_vec2D(var,src_img)
+   module subroutine coarray_component_clone_DP_vec2D(var, src_img)
       !! author: David A. Minton
       !!
       !! Broadcasts a real(DP) 2D allocatable array from the specified source image to all images.
@@ -127,7 +127,7 @@ contains
    end subroutine coarray_component_clone_DP_vec2D
 
 
-   module subroutine coarray_component_clone_I4B_arr1D(var,src_img)
+   module subroutine coarray_component_clone_I4B_arr1D(var, src_img)
       !! author: David A. Minton
       !!
       !! Broadcasts an integer(I4B) 1D allocatable array from the specified source image to all images.
@@ -171,7 +171,7 @@ contains
    end subroutine coarray_component_clone_I4B_arr1D
 
 
-   module subroutine coarray_component_clone_lgt_arr1D(var,src_img)
+   module subroutine coarray_component_clone_lgt_arr1D(var, src_img)
       !! author: David A. Minton
       !!
       !! Broadcasts a logical 1D allocatable array from the specified source image to all images.

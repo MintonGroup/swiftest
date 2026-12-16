@@ -1,18 +1,18 @@
 ! Copyright 2026 - David Minton
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (swiftest) s_swiftest_obl
    use shgrav
 
 contains
 
-   
+
    module subroutine swiftest_obl_acc(n, GMcb, j2rp2, j4rp4, rh, lmask, aobl, rot, GMpl, aoblcb)
       !! author: David A. Minton, Kaustub Anand (2023)
       !!
@@ -32,9 +32,9 @@ contains
       real(DP), dimension(NDIM, n), intent(out)       :: aobl   !! Barycentric acceleration of bodies due to central body oblateness
       real(DP), dimension(NDIM), intent(in)           :: rot    !! Central body spin vector (any units), which sets the pole
       real(DP), dimension(:),   intent(in),  optional :: GMpl   !! Masses of input bodies if they are not test particles
-      real(DP), dimension(:),   intent(out), optional :: aoblcb 
+      real(DP), dimension(:),   intent(out), optional :: aoblcb
          !! Barycentric acceleration of central body (only needed if input bodies are massive)
-   
+
       ! Internals
       integer(I4B) :: i
       real(DP)     :: r2, irh, rinv2, t0, t1, t2, t3, fac1, fac2, zh
@@ -293,7 +293,7 @@ contains
    end subroutine swiftest_non_spherical_cb_acc_tp
 
 
-   module subroutine swiftest_obl_pot_system(self) 
+   module subroutine swiftest_obl_pot_system(self)
       !! author: David A. Minton
       !!
       !! Compute the contribution to the total gravitational potential due solely to the oblateness of the central body
@@ -301,8 +301,8 @@ contains
       !!
       !!    Reference: MacMillan, W. D. 1958. The Theory of the Potential, (Dover Publications), 363.
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine: obl_pot.f90 
-      !! Adapted from Hal Levison's Swift routine obl_pot.f 
+      !! Adapted from David E. Kaufmann's Swifter routine: obl_pot.f90
+      !! Adapted from Hal Levison's Swift routine obl_pot.f
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout)  :: self   !! Swiftest nbody system object
@@ -337,12 +337,12 @@ contains
                                                     1.0_DP / norm2(pl%rh(:, i)))
             end if
          end do
-       
+
          ! end if (uncomment when compatible with coarray syntax above)
 
          nbody_system%oblpot = sum(oblpot_arr, pl%lmask(1:npl))
       end associate
-         
+
       return
    end subroutine swiftest_obl_pot_system
 
@@ -350,14 +350,14 @@ contains
    elemental function swiftest_obl_pot_one(GMcb, Mpl, j2rp2, j4rp4, zh, irh) result(oblpot)
       !! author: David A. Minton
       !!
-      !! Compute the contribution to the total gravitational potential due solely to the oblateness of the central body from a 
+      !! Compute the contribution to the total gravitational potential due solely to the oblateness of the central body from a
       !! single massive body
       !!    Returned value does not include monopole term or terms higher than J4
       !!
       !!    Reference: MacMillan, W. D. 1958. The Theory of the Potential, (Dover Publications), 363.
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine: obl_pot.f90 
-      !! Adapted from Hal Levison's Swift routine obl_pot.f 
+      !! Adapted from David E. Kaufmann's Swifter routine: obl_pot.f90
+      !! Adapted from Hal Levison's Swift routine obl_pot.f
       implicit none
       ! Arguments
       real(DP),     intent(in)  :: GMcb   !! G*mass of the central body
@@ -368,10 +368,10 @@ contains
       real(DP),     intent(in)  :: irh    !! Inverse of the heliocentric distance magnitude of the massive body
       ! Result
       real(DP)                  :: oblpot !! Gravitational potential
-         
+
       ! Internals
       real(DP)                  :: rinv2, t0, t1, t2, t3, p2, p4
-         
+
       rinv2 = irh**2
       t0 = GMcb * Mpl * rinv2 * irh
       t1 = j2rp2
@@ -380,7 +380,7 @@ contains
       p2 = 0.5_DP * (3 * t2 - 1.0_DP)
       p4 = 0.125_DP * ((35 * t2 - 30.0_DP) * t2 + 3.0_DP)
       oblpot = t0 * (t1 * p2 + t3 * p4)
-         
+
       return
    end function swiftest_obl_pot_one
 

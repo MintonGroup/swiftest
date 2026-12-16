@@ -263,7 +263,8 @@ contains
       integer(I4B) :: s_type, v3_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
-      ncols = 14 ! frame_id, time, npl, ntp, pl_offset, tp_offset, cb_id, cb_Gmass, cb_mass, cb_radius, cb_rb, cb_vb, cb_j2rp2, cb_j4rp4
+      ! frame_id, time, npl, ntp, pl_offset, tp_offset, cb_id, cb_Gmass, cb_mass, cb_radius, cb_rb, cb_vb, cb_j2rp2, cb_j4rp4
+      ncols = 14
       if (param%lmtiny_pl) ncols = ncols + 1
       if (lringmoons) ncols = ncols + 2
       if (param%lenergy .or. param%lclose) ncols = ncols + 4 ! cb_GM0, cb_dGM, cb_R0, cb_dR
@@ -357,8 +358,8 @@ contains
    subroutine build_ledger_schema(schema, param)
       !! author: David A. Minton
       !!
-      !! Schema of ledger.arrows: one row per output frame and ledger entry, with the energy, angular momentum, and mass 
-      !! the entry's process has changed since the start of the run. The layout does not depend on which processes a run 
+      !! Schema of ledger.arrows: one row per output frame and ledger entry, with the energy, angular momentum, and mass
+      !! the entry's process has changed since the start of the run. The layout does not depend on which processes a run
       !! has, so restarts that add or drop one keep a single schema
       implicit none
       type(arrow_schema), intent(inout) :: schema
@@ -382,7 +383,7 @@ contains
    subroutine read_conservation_row(reader, nbody_system, row, call_identifier)
       !! author: David A. Minton
       !!
-      !! Reads the conservation values of one row of the open stream's current batch into an nbody_system. Columns the 
+      !! Reads the conservation values of one row of the open stream's current batch into an nbody_system. Columns the
       !! stream does not have leave their values unchanged.
       implicit none
       type(arrow_reader),           intent(inout) :: reader
@@ -484,7 +485,7 @@ contains
    subroutine read_ledger_at(dataset_dir, t, dt, nbody_system, call_identifier)
       !! author: David A. Minton
       !!
-      !! Reads the ledger rows recorded at time t from ledger.arrows into the matching entries of an nbody_system. Entries 
+      !! Reads the ledger rows recorded at time t from ledger.arrows into the matching entries of an nbody_system. Entries
       !! with no row at t keep their values.
       implicit none
       character(len=*),             intent(in)    :: dataset_dir
@@ -549,7 +550,7 @@ contains
    subroutine truncate_by_time(fpath, tcut, tol, call_identifier)
       !! author: David A. Minton
       !!
-      !! Removes the rows of a stream with a time column from the first one at or after tcut - tol to the end. The rows 
+      !! Removes the rows of a stream with a time column from the first one at or after tcut - tol to the end. The rows
       !! must be in time order.
       implicit none
       character(len=*), intent(in) :: fpath, call_identifier
@@ -1925,7 +1926,7 @@ contains
       !!
       !! Flushes all buffered snapshots in `system_history` as contiguous Arrow RecordBatches
       !! into `<param%outfile>/frames.arrows`, `pl_states.arrows`, `tp_states.arrows`,
-      !! `ring_states.arrows`, `seed_states.arrows`, `conservation.arrows`, and `ledger.arrows`, and atomically refreshes 
+      !! `ring_states.arrows`, `seed_states.arrows`, `conservation.arrows`, and `ledger.arrows`, and atomically refreshes
       !! `bodies.arrows`.
       implicit none
       class(swiftest_storage),      target, intent(inout)   :: system_history
@@ -2026,6 +2027,8 @@ contains
       select type(snap => system_history%frame(1)%item)
       class is (swiftest_nbody_system)
          led_names = ledger_names_of(snap)
+      class default
+         allocate(led_names(0))
       end select
       nled = size(led_names)
 
@@ -3993,7 +3996,7 @@ contains
       !! author: David A. Minton
       !!
       !! Restores t = t0 energy/momentum/mass conservation baselines and t = tstart escape, collision, and ledger
-      !! accumulators on RESTART = T. The conservation values come from `<dataset_dir>/conservation.arrows` and 
+      !! accumulators on RESTART = T. The conservation values come from `<dataset_dir>/conservation.arrows` and
       !! `ledger.arrows`, or from `frames.arrows` for output of format version 2; the central body's initial values and
       !! the massive bodies' initial mass come from `frames.arrows` and `pl_states.arrows`.
       use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
@@ -4072,7 +4075,7 @@ contains
          self%E_orbit_orig = self%ke_orbit_orig + self%pe_orig
 
          ! Baseline of the bodies-only mass balance. Output of format version 2 has none, and the frames table does not
-         ! hold everything it counts (ring and seed mass), so the balance then starts over from the restart 
+         ! hold everything it counts (ring and seed mass), so the balance then starts over from the restart
          ! (swiftest_io_conservation_report sets it when it is zero)
          if (ereader%has_col("GMbodies")) then
             call ereader%get_col("GMbodies", er_buf, "arrow_get_t0 GMbodies"); self%GMbodies_orig = er_buf(e_row)

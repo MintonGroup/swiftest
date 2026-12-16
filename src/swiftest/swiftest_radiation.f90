@@ -1,11 +1,11 @@
 !! Copyright 2026 - The Minton Group at Purdue University
 !! This file is part of Swiftest.
-!! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+!! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 !! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-!! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+!! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 !! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-!! You should have received a copy of the GNU General Public License along with Swiftest. 
-!! If not, see: https://www.gnu.org/licenses. 
+!! You should have received a copy of the GNU General Public License along with Swiftest.
+!! If not, see: https://www.gnu.org/licenses.
 
 
 !! Swiftest submodule to calculate radiation effects on massive bodies
@@ -19,9 +19,9 @@ submodule (swiftest) s_swiftest_radiation
 contains
 
    module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, emissivity, &
-                                                       gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark) 
+                                                       gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
       !! author: Kaustub P. Anand and David A. Minton
-      !! Calculate the Yarkovsky effect on one body 
+      !! Calculate the Yarkovsky effect on one body
       !! Based on Ferich, et al, 2022 (https://doi.org/10.3847/1538-4365/ac8d60) and Veras, et al, 2015 &
       !! (https://doi.org/10.1093/mnras/stv1047)
       !!
@@ -37,7 +37,7 @@ contains
          !! heliocentric position and velocity vectors of the particle
       real(DP), dimension(:), intent(in)       :: rot
          !! rotation vector of the particle
-      real(DP), dimension(NDIM), intent(out)      :: a_yark 
+      real(DP), dimension(NDIM), intent(out)      :: a_yark
          !! Yarkovsky acceleration vector
 
       ! Internals
@@ -65,8 +65,8 @@ contains
       UM(3, 3) = 1.0_DP
 
       rmag = .mag. r_vec(:)
-      vmag = .mag. v_vec(:) 
-        
+      vmag = .mag. v_vec(:)
+
       h(:) = r_vec(:) .cross. v_vec(:)
       h_mag = .mag. h(:)
       s_mag = .mag. rot(:)
@@ -75,7 +75,7 @@ contains
       ! The orbital period sets the seasonal thermal lag. It comes from the osculating semi-major axis of the current state,
       ! so it follows the orbit as it evolves
       call swiftest_orbel_xv2aeq(mu, r_vec(1), r_vec(2), r_vec(3), v_vec(1), v_vec(2), v_vec(3), a, e, q)
-        
+
       ! calculate thermal lag angles from eqn. 19 and 20 in Veras, et. al. (2022)
       phi  = atan2(1.0_DP, 1.0_DP + lag_angle_constants * emissivity**(0.25_DP) * T_rot**(0.5_DP) / gamma &
                                                         * (1 - albedo)**(0.75_DP) / rmag**(1.5_DP))
@@ -144,7 +144,7 @@ contains
          a_yark(j) = Y_dir(j, 1) * i_rad(1) + Y_dir(j, 2) * i_rad(2) + Y_dir(j, 3) * i_rad(3)
       end do
 
-      a_yark(:) = a_yark_mag * a_yark(:) 
+      a_yark(:) = a_yark_mag * a_yark(:)
 
       return
 
@@ -313,7 +313,7 @@ contains
    ! module subroutine swiftest_yarkovsky_schach_getacch_pl(self, nbody_system, param)
    !     !! author: Kaustub P. Anand and David A. Minton
    !     !!
-   !     !! Calculate the Yarkovsky-Schach + Planetary Yarkovsky effect on massive bodies. 
+   !     !! Calculate the Yarkovsky-Schach + Planetary Yarkovsky effect on massive bodies.
    !     !! Based on << >>
    !     implicit none
    !     ! Arguments
@@ -366,15 +366,19 @@ contains
       !             rmag = sqrt(dot_product(pl%rh(:, i), pl%rh(:, i)))
       !             vmag = sqrt(dot_product(pl%vh(:, i), pl%vh(:, i)))
       !             S_vec(:) = - pl%rh(:, i) / rmag * param%L_SUN_sys / (4.0_DP * PI * rmag**2) ! S_hat = - pl%rh(:, i)
-                    
-      !             fac1 = param%L_SUN_sys * (param%TU2S)**3 / (param%MU2KG * param%DU2M**2) * sqrt(param%inv_c2) * pl%radius(i)**2 / (4.0_DP * pl%mass(i) * rmag**2) ! SA/mc = L_sun * radius^2 / (4 * c * distance^2 * pl_mass)
 
-      !             pl%ah(:, i) = pl%ah(:, i) + fac1 * Q_pr * ((vmag * param%inv_c - 1.0_DP) * pl%rh(:, i) / rmag - pl%vh(:, i) * param%inv_c) ! eqn. 5 in Burns, et al, 1979. https://doi.org/10.1016/0019-1035(79)90050-2; ICARUS 40, 1 - 48 (1979)
+      !             ! SA/mc = L_sun * radius^2 / (4 * c * distance^2 * pl_mass)
+      !             fac1 = param%L_SUN_sys * (param%TU2S)**3 / (param%MU2KG * param%DU2M**2) * sqrt(param%inv_c2) &
+      !                    * pl%radius(i)**2 / (4.0_DP * pl%mass(i) * rmag**2)
+
+      !             ! eqn. 5 in Burns, et al, 1979. https://doi.org/10.1016/0019-1035(79)90050-2; ICARUS 40, 1 - 48 (1979)
+      !             pl%ah(:, i) = pl%ah(:, i) + fac1 * Q_pr * ((vmag * param%inv_c - 1.0_DP) * pl%rh(:, i) / rmag &
+      !                           - pl%vh(:, i) * param%inv_c)
 
       !         end if
       !     end do
       ! end associate
-            
+
 
       return
    end subroutine swiftest_radiation_getacch_pl

@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (symba) s_symba_step
    use swiftest
@@ -21,13 +21,13 @@ contains
       !! Adapted from Hal Levison's Swift routine symba5_step_pl.f
       implicit none
       ! Arguments
-      class(symba_nbody_system),  target, intent(inout) :: self   
+      class(symba_nbody_system),  target, intent(inout) :: self
          !! SyMBA nbody system object
-      class(swiftest_parameters), intent(inout) :: param  
+      class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
-      real(DP),                   intent(in)    :: t      
+      real(DP),                   intent(in)    :: t
          !! Simulation time
-      real(DP),                   intent(in)    :: dt     
+      real(DP),                   intent(in)    :: dt
          !! Current stepsize
       ! Internals
       logical :: lencounter, lplenc, ltpenc
@@ -45,7 +45,7 @@ contains
       if (lencounter) then
          if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t, "trajectory")
          call self%interp(param, t, dt)
-         if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t+dt, "trajectory") 
+         if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t+dt, "trajectory")
       else
          self%irec = -1
          call whm_step_orbits(self, param, t, dt)
@@ -65,16 +65,16 @@ contains
       !! Adapted from Hal Levison's Swift routine symba5_step_interp.f
       implicit none
       ! Arguments
-      class(symba_nbody_system),  target, intent(inout) :: self  
+      class(symba_nbody_system),  target, intent(inout) :: self
          !! SyMBA nbody system object
-      class(swiftest_parameters), intent(inout) :: param 
-         !! Current run configuration parameters 
-      real(DP),                   intent(in)    :: t     
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
          !! Simulation time
-      real(DP),                   intent(in)    :: dt    
+      real(DP),                   intent(in)    :: dt
          !! Current stepsize
       ! Internals
-      real(DP)                                  :: dth   
+      real(DP)                                  :: dth
          !! Half step size
       class(symba_cb), pointer :: cb
       class(symba_pl), pointer :: pl
@@ -125,15 +125,15 @@ contains
       !! author: David A. Minton
       !!
       !! Resets pl, tp,and encounter structures at the start of a new step
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine: symba_step_recur.f90
       !! Adapted from Hal Levison's Swift routine symba5_step_recur.f
       implicit none
       ! Arguments
-      class(symba_nbody_system),  target, intent(inout) :: self  
+      class(symba_nbody_system),  target, intent(inout) :: self
          !! SyMBA nbody system object
-      integer(I4B),               intent(in)    :: ireci 
-         !! Input recursion level 
+      integer(I4B),               intent(in)    :: ireci
+         !! Input recursion level
       ! Internals
       integer(I4B) :: irecp, i, j, m
       integer(I8B) :: k
@@ -162,12 +162,12 @@ contains
             end do
          end if
          if (plpl_encounter%nenc > 0) then
-            where(plpl_encounter%level(1:plpl_encounter%nenc) == irecp) 
+            where(plpl_encounter%level(1:plpl_encounter%nenc) == irecp)
                plpl_encounter%level(1:plpl_encounter%nenc) = ireci
             endwhere
          end if
          if (pltp_encounter%nenc > 0) then
-            where(pltp_encounter%level(1:pltp_encounter%nenc) == irecp) 
+            where(pltp_encounter%level(1:pltp_encounter%nenc) == irecp)
                pltp_encounter%level(1:pltp_encounter%nenc) = ireci
             endwhere
          end if
@@ -190,13 +190,13 @@ contains
       !! Adapted from Hal Levison's Swift routine symba5_step_recur.f
       implicit none
       ! Arguments
-      class(symba_nbody_system),  target, intent(inout) :: self  
+      class(symba_nbody_system),  target, intent(inout) :: self
          !! SyMBA nbody system object
-      class(swiftest_parameters), intent(inout) :: param 
-         !! Current run configuration parameters 
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
       real(DP),                   intent(in)    :: t
          !! Current simulation time
-      integer(I4B),               intent(in)    :: ireci 
+      integer(I4B),               intent(in)    :: ireci
          !! input recursion level
       ! Internals
       integer(I4B) :: j, irecp, nloops
@@ -218,7 +218,7 @@ contains
             write(*,*) "SWIFTEST Warning:"
             write(*,*) "   In symba_step_recur_system, local time step is too small"
             write(*,*) "   Roundoff error will be important!"
-            call base_util_exit(FAILURE,param%display_unit)
+            call base_util_exit(FAILURE, param%display_unit)
          END IF
          irecp = ireci + 1
          if (ireci == 0) then
@@ -237,7 +237,7 @@ contains
             ! recursion or a collision can rewrite the lists, so the sublists are rebuilt after either.
             call symba_step_sublist(plpl_encounter, pl%levelg, pl%levelg, ireci, plpl_sub)
             call symba_step_sublist(pltp_encounter, pl%levelg, tp%levelg, ireci, pltp_sub)
-               
+
             call plpl_encounter%kick(nbody_system, dth, irecp, 1, plpl_sub)
             call pltp_encounter%kick(nbody_system, dth, irecp, 1, pltp_sub)
             if (ireci /= 0) then
@@ -273,16 +273,16 @@ contains
             end if
 
             if (param%lclose) then
-               call plpl_encounter%collision_check(nbody_system, param, t+j*dtl, dtl, ireci, lplpl_collision) 
-               call pltp_encounter%collision_check(nbody_system, param, t+j*dtl, dtl, ireci, lpltp_collision) 
+               call plpl_encounter%collision_check(nbody_system, param, t+j*dtl, dtl, ireci, lplpl_collision)
+               call pltp_encounter%collision_check(nbody_system, param, t+j*dtl, dtl, ireci, lpltp_collision)
 
                if (lplpl_collision) call plpl_encounter%resolve_collision(nbody_system, param, t+j*dtl, dtl, ireci)
                if (lpltp_collision) call pltp_encounter%resolve_collision(nbody_system, param, t+j*dtl, dtl, ireci)
-               ! A collision can leave massive bodies inside the recursion that are in no encounter list, and it can 
+               ! A collision can leave massive bodies inside the recursion that are in no encounter list, and it can
                ! reorder the bodies, so list every body inside the recursion once here (see symba_util_pl_at_level)
                if (lplpl_collision .or. lpltp_collision) call symba_step_list_deep(nbody_system)
             end if
-            if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t+j*dtl, "trajectory") 
+            if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t+j*dtl, "trajectory")
 
             call self%set_recur_levels(ireci)
 
@@ -384,14 +384,14 @@ contains
       !! author: David A. Minton
       !!
       !! Resets pl, tp,and encounter structures at the start of a new step
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine: symba_step.f90
       !! Adapted from Hal Levison's Swift routine symba5_step.f
       implicit none
       ! Arguments
-      class(symba_nbody_system), target, intent(inout) :: self  
+      class(symba_nbody_system), target, intent(inout) :: self
          !! SyMBA nbody system object
-      class(swiftest_parameters),   intent(in)    :: param 
+      class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters with SyMBA additions
       ! Internals
       integer(I4B) :: i
@@ -420,26 +420,26 @@ contains
                pl%dt_shell = param%dt
                call symba_util_set_rhill_shell(pl, nbody_system%cb, [(i, i=1, npl)])
                call pl%set_renc(0)
-               
-               ! This resizes the pl-pl encounter list to be the same size as it was the last step, to decrease the number of 
+
+               ! This resizes the pl-pl encounter list to be the same size as it was the last step, to decrease the number of
                ! potential resize operations that have to be one inside the step
-               call nbody_system%plpl_encounter%setup(nenc_old) 
+               call nbody_system%plpl_encounter%setup(nenc_old)
                nbody_system%plpl_encounter%nenc = 0 ! Sets the true number of encounters back to 0 after resizing
                nbody_system%plpl_encounter%lcollision = .false.
             end if
-      
+
             nenc_old = nbody_system%pltp_encounter%nenc
             call nbody_system%pltp_encounter%setup(0_I8B)
             call nbody_system%pltp_collision%setup(0_I8B)
             if (ntp > 0) then
                tp%lcollision(1:ntp) = .false.
-               tp%nplenc(1:ntp) = 0 
+               tp%nplenc(1:ntp) = 0
                tp%levelg(1:ntp) = -1
                tp%levelm(1:ntp) = -1
                tp%lmask(1:ntp) = .true.
                tp%ldiscard(1:ntp) = .false.
 
-               ! This resizes the pl-tp encounter list to be the same size as it was the last step, to decrease the number of 
+               ! This resizes the pl-tp encounter list to be the same size as it was the last step, to decrease the number of
                ! potential resize operations that have to be one inside the step
                call nbody_system%pltp_encounter%setup(nenc_old)
                nbody_system%pltp_encounter%nenc = 0 ! Sets the true number of encounters back to 0 after resizing

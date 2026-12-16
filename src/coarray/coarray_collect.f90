@@ -11,7 +11,7 @@ submodule (coarray) s_coarray_collect
    use swiftest
 contains
 
-   module subroutine coarray_component_collect_DP_arr1D(var,dest_img)
+   module subroutine coarray_component_collect_DP_arr1D(var, dest_img)
       !! author: David A. Minton
       !!
       !! Collects a real(DP) 1D allocatable array from all images into destination image.
@@ -82,7 +82,7 @@ contains
    end subroutine coarray_component_collect_DP_arr1D
 
 
-   module subroutine coarray_component_collect_DP_vec2D(var,dest_img)
+   module subroutine coarray_component_collect_DP_vec2D(var, dest_img)
       !! author: David A. Minton
       !!
       !! Collects a real(DP) 2D allocatable array from all images into destination image.
@@ -157,7 +157,7 @@ contains
    end subroutine coarray_component_collect_DP_vec2D
 
 
-   module subroutine coarray_component_collect_I4B_arr1D(var,dest_img)
+   module subroutine coarray_component_collect_I4B_arr1D(var, dest_img)
       !! author: David A. Minton
       !!
       !! Collects an integer(I4B) 1D allocatable array from all images into destination image.
@@ -228,7 +228,7 @@ contains
    end subroutine coarray_component_collect_I4B_arr1D
 
 
-   module subroutine coarray_component_collect_lgt_arr1D(var,dest_img)
+   module subroutine coarray_component_collect_lgt_arr1D(var, dest_img)
       !! author: David A. Minton
       !!
       !! Collects a logical 1D allocatable array from all images into destination image.

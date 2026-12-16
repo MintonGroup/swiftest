@@ -1,11 +1,11 @@
 ! Copyright 2026 - David Minton
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (swiftest) s_swiftest_util
    use whm
@@ -70,17 +70,17 @@ contains
    module subroutine swiftest_util_append_arr_info(arr, source, nold, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append a single array of particle information type onto another. If the destination array is not allocated, or is not big 
+      !! Append a single array of particle information type onto another. If the destination array is not allocated, or is not big
       !! enough, this will allocate space for it.
       implicit none
       ! Arguments
-      type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: arr  
-         !! Destination array 
-      type(swiftest_particle_info), dimension(:), allocatable, intent(in) :: source 
-         !! Array to append 
-      integer(I4B), intent(in), optional :: nold 
+      type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: arr
+         !! Destination array
+      type(swiftest_particle_info), dimension(:), allocatable, intent(in) :: source
+         !! Array to append
+      integer(I4B), intent(in), optional :: nold
          !! Extent of original array. If passed the source array will begin at arr(nold+1). Otherwise, the size of arr will be used.
-      logical, dimension(:), intent(in), optional :: lsource_mask 
+      logical, dimension(:), intent(in), optional :: lsource_mask
          !! Logical mask indicating which elements to append to
       ! Internals
       integer(I4B) :: nnew, nsrc, nend_orig, i
@@ -112,7 +112,7 @@ contains
       if (present(lsource_mask)) then
          idx = pack([(i, i = 1, size(lsource_mask))], lsource_mask(:))
       else
-         idx = [(i, i = 1,nsrc)]
+         idx = [(i, i = 1, nsrc)]
       end  if
 
       call swiftest_util_copy_particle_info_arr(source(:), arr(nend_orig+1:nnew), idx)
@@ -124,17 +124,17 @@ contains
    module subroutine swiftest_util_append_arr_kin(arr, source, nold, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append a single array of kinship type onto another. If the destination array is not allocated, or is not big enough, this 
+      !! Append a single array of kinship type onto another. If the destination array is not allocated, or is not big enough, this
       !! will allocate space for it.
       implicit none
       ! Arguments
-      type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: arr 
-         !! Destination array 
-      type(swiftest_kinship), dimension(:), allocatable, intent(in) :: source 
-         !! Array to append 
-      integer(I4B), intent(in), optional :: nold 
+      type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: arr
+         !! Destination array
+      type(swiftest_kinship), dimension(:), allocatable, intent(in) :: source
+         !! Array to append
+      integer(I4B), intent(in), optional :: nold
          !! Extent of original array. If passed the source array will begin at arr(nold+1). Otherwise, the size of arr will be used.
-      logical, dimension(:), intent(in), optional :: lsource_mask 
+      logical, dimension(:), intent(in), optional :: lsource_mask
          !! Logical mask indicating which elements to append to
       ! Internals
       integer(I4B) :: nnew, nsrc, nend_orig
@@ -174,15 +174,15 @@ contains
    module subroutine swiftest_util_append_body(self, source, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append components from one Swiftest body object to another. 
+      !! Append components from one Swiftest body object to another.
       !! This method will automatically resize the destination body if it is too small
       implicit none
       ! Arguments
-      class(swiftest_body),  intent(inout) :: self  
+      class(swiftest_body),  intent(inout) :: self
          !! Swiftest body object
-      class(swiftest_body),  intent(in) :: source  
+      class(swiftest_body),  intent(in) :: source
          !! Source object to append
-      logical, dimension(:), intent(in) :: lsource_mask 
+      logical, dimension(:), intent(in) :: lsource_mask
          !! Logical mask indicating which elements to append to
 
       call util_append(self%id, source%id, lsource_mask=lsource_mask)
@@ -233,15 +233,15 @@ contains
    module subroutine swiftest_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append components from one Swiftest body object to another. 
+      !! Append components from one Swiftest body object to another.
       !! This method will automatically resize the destination body if it is too small
       implicit none
       ! Arguments
-      class(swiftest_pl), intent(inout) :: self 
+      class(swiftest_pl), intent(inout) :: self
          !! Swiftest massive body object
-      class(swiftest_body),  intent(in) :: source 
+      class(swiftest_body),  intent(in) :: source
          !! Source object to append
-      logical, dimension(:), intent(in) :: lsource_mask 
+      logical, dimension(:), intent(in) :: lsource_mask
          !! Logical mask indicating which elements to append to
 
       select type(source)
@@ -281,15 +281,15 @@ contains
    module subroutine swiftest_util_append_tp(self, source, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append components from one Swiftest body object to another. 
+      !! Append components from one Swiftest body object to another.
       !! This method will automatically resize the destination body if it is too small
       implicit none
       ! Arguments
-      class(swiftest_tp), intent(inout) :: self 
+      class(swiftest_tp), intent(inout) :: self
          !! Swiftest test particle object
-      class(swiftest_body), intent(in) :: source  
+      class(swiftest_body), intent(in) :: source
          !! Source object to append
-      logical, dimension(:), intent(in):: lsource_mask 
+      logical, dimension(:), intent(in):: lsource_mask
          !! Logical mask indicating which elements to append to
 
       select type(source)
@@ -311,13 +311,13 @@ contains
       !!
       !! Convert massive bodies from heliocentric to barycentric coordinates (position and velocity)
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine coord_h2b.f90 
-      !! Adapted from Hal Levison's Swift routine coord_h2b.f 
+      !! Adapted from David E. Kaufmann's Swifter routine coord_h2b.f90
+      !! Adapted from Hal Levison's Swift routine coord_h2b.f
       implicit none
       ! Arguments
-      class(swiftest_pl), intent(inout) :: self 
+      class(swiftest_pl), intent(inout) :: self
          !! Swiftest massive body object
-      class(swiftest_cb), intent(inout) :: cb   
+      class(swiftest_cb), intent(inout) :: cb
          !! Swiftest central body object
       ! Internals
       integer(I4B)  :: i
@@ -336,15 +336,15 @@ contains
          do i = 1, npl
             if (pl%status(i) == INACTIVE) cycle
             Gmtot = Gmtot + pl%Gmass(i)
-            xtmp(:) = xtmp(:) + pl%Gmass(i) * pl%rh(:,i)
-            vtmp(:) = vtmp(:) + pl%Gmass(i) * pl%vh(:,i)
+            xtmp(:) = xtmp(:) + pl%Gmass(i) * pl%rh(:, i)
+            vtmp(:) = vtmp(:) + pl%Gmass(i) * pl%vh(:, i)
          end do
          cb%rb(:) = -xtmp(:) / Gmtot
          cb%vb(:) = -vtmp(:) / Gmtot
          do i = 1, npl
             if (pl%status(i) == INACTIVE) cycle
-            pl%rb(:,i) = pl%rh(:,i) + cb%rb(:)
-            pl%vb(:,i) = pl%vh(:,i) + cb%vb(:)
+            pl%rb(:, i) = pl%rh(:, i) + cb%rb(:)
+            pl%vb(:, i) = pl%vh(:, i) + cb%vb(:)
          end do
       end associate
 
@@ -357,8 +357,8 @@ contains
       !!
       !! Convert test particles from heliocentric to barycentric coordinates (position and velocity)
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine coord_h2b_tp.f90 
-      !! Adapted from Hal Levison's Swift routine coord_h2b_tp.f 
+      !! Adapted from David E. Kaufmann's Swifter routine coord_h2b_tp.f90
+      !! Adapted from Hal Levison's Swift routine coord_h2b_tp.f
       implicit none
       ! Arguments
       class(swiftest_tp), intent(inout) :: self !! Swiftest test particle object
@@ -390,13 +390,13 @@ contains
       !!
       !! Convert massive bodies from barycentric to heliocentric coordinates (position and velocity)
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine coord_b2h.f90 
-      !! Adapted from Hal Levison's Swift routine coord_b2h.f 
+      !! Adapted from David E. Kaufmann's Swifter routine coord_b2h.f90
+      !! Adapted from Hal Levison's Swift routine coord_b2h.f
       implicit none
       ! Arguments
-      class(swiftest_pl),  intent(inout) :: self 
+      class(swiftest_pl),  intent(inout) :: self
          !! Swiftest massive body object
-      class(swiftest_cb),  intent(inout) :: cb   
+      class(swiftest_cb),  intent(inout) :: cb
          !! Swiftest central body object
       ! Internals
       integer(I4B)          :: i, npl
@@ -426,13 +426,13 @@ contains
       !!
       !! Convert test particles from barycentric to heliocentric coordinates (position and velocity)
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine coord_b2h_tp.f90 
-      !! Adapted from Hal Levison's Swift routine coord_b2h_tp.f 
+      !! Adapted from David E. Kaufmann's Swifter routine coord_b2h_tp.f90
+      !! Adapted from Hal Levison's Swift routine coord_b2h_tp.f
       implicit none
       ! Arguments
-      class(swiftest_tp),  intent(inout) :: self 
+      class(swiftest_tp),  intent(inout) :: self
          !! Swiftest massive body object
-      class(swiftest_cb),  intent(in)    :: cb   
+      class(swiftest_cb),  intent(in)    :: cb
          !! Swiftest central body object
       ! Internals
       integer(I4B) :: i, ntp
@@ -462,13 +462,13 @@ contains
       !!
       !! Convert massive bodies from barycentric to heliocentric coordinates (velocity only)
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine coord_vb2vh.f90 
-      !! Adapted from Hal Levison's Swift routine coord_vb2vh.f 
+      !! Adapted from David E. Kaufmann's Swifter routine coord_vb2vh.f90
+      !! Adapted from Hal Levison's Swift routine coord_vb2vh.f
       implicit none
       ! Arguments
-      class(swiftest_pl), intent(inout) :: self 
+      class(swiftest_pl), intent(inout) :: self
          !! Swiftest massive body object
-      class(swiftest_cb), intent(inout) :: cb   
+      class(swiftest_cb), intent(inout) :: cb
          !! Swiftest central body object
       ! Internals
       integer(I4B)              :: i, npl
@@ -485,7 +485,7 @@ contains
             if (pl%status(i) /= INACTIVE) cb%vb(:) = cb%vb(:) - pl%Gmass(i) * pl%vb(:, i) / cb%Gmass
          end do
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(cb,pl)
+         do concurrent(i = 1:npl) shared(cb, pl)
 #else
          do concurrent(i = 1:npl)
 #endif
@@ -502,13 +502,13 @@ contains
       !!
       !! Convert test particles from barycentric to heliocentric coordinates (velocity only)
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine coord_vb2vh_tp.f90 
-      !! Adapted from Hal Levison's Swift routine coord_vb2h_tp.f 
+      !! Adapted from David E. Kaufmann's Swifter routine coord_vb2vh_tp.f90
+      !! Adapted from Hal Levison's Swift routine coord_vb2h_tp.f
       implicit none
       ! Arguments
-      class(swiftest_tp),     intent(inout) :: self 
+      class(swiftest_tp),     intent(inout) :: self
          !! Swiftest test particle object
-      real(DP), dimension(:), intent(in)    :: vbcb 
+      real(DP), dimension(:), intent(in)    :: vbcb
          !! Barycentric velocity of the central body
 
       if (self%nbody == 0) return
@@ -530,13 +530,13 @@ contains
       !!
       !! Convert massive bodies from heliocentric to barycentric coordinates (velocity only)
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine coord_vh2vb.f90 
-      !! Adapted from Hal Levison's Swift routine coord_vh2b.f 
+      !! Adapted from David E. Kaufmann's Swifter routine coord_vh2vb.f90
+      !! Adapted from Hal Levison's Swift routine coord_vh2b.f
       implicit none
       ! Arguments
-      class(swiftest_pl), intent(inout) :: self 
+      class(swiftest_pl), intent(inout) :: self
          !! Swiftest massive body object
-      class(swiftest_cb), intent(inout) :: cb   
+      class(swiftest_cb), intent(inout) :: cb
          !! Swiftest central body object
       ! Internals
       integer(I4B)  :: i, npl
@@ -552,11 +552,11 @@ contains
          Gmtot = cb%Gmass + sum(pl%Gmass(1:npl))
          cb%vb(:) = 0.0_DP
          do i = 1, npl
-            cb%vb(:) = cb%vb(:) - pl%Gmass(i) * pl%vh(:, i) 
+            cb%vb(:) = cb%vb(:) - pl%Gmass(i) * pl%vh(:, i)
          end do
          cb%vb(:) = cb%vb(:) / Gmtot
 #ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(cb,pl)
+         do concurrent(i = 1:npl) shared(cb, pl)
 #else
          do concurrent(i = 1:npl)
 #endif
@@ -574,12 +574,12 @@ contains
       !! Convert test particles from heliocentric to barycentric coordinates (velocity only)
       !!
       !! Adapted from David E. Kaufmann's Swifter routine coord_vh2vb_tp.f90
-      !! Adapted from Hal Levison's Swift routine coord_vh2b_tp.f 
+      !! Adapted from Hal Levison's Swift routine coord_vh2b_tp.f
       implicit none
       ! Arguments
-      class(swiftest_tp),     intent(inout) :: self 
+      class(swiftest_tp),     intent(inout) :: self
          !! Swiftest test particle object
-      real(DP), dimension(:), intent(in)    :: vbcb 
+      real(DP), dimension(:), intent(in)    :: vbcb
          !! Barycentric velocity of the central body
 
       if (self%nbody == 0) return
@@ -594,20 +594,20 @@ contains
 
       return
    end subroutine swiftest_util_coord_vh2vb_tp
-   
+
 
    module subroutine swiftest_util_coord_rh2rb_pl(self, cb)
       !! author: David A. Minton
       !!
       !! Convert position vectors of massive bodies from heliocentric to barycentric coordinates (position only)
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine coord_h2b.f90 
-      !! Adapted from Hal Levison's Swift routine coord_h2b.f 
+      !! Adapted from David E. Kaufmann's Swifter routine coord_h2b.f90
+      !! Adapted from Hal Levison's Swift routine coord_h2b.f
       implicit none
       ! Arguments
-      class(swiftest_pl), intent(inout) :: self 
+      class(swiftest_pl), intent(inout) :: self
          !! Swiftest massive body object
-      class(swiftest_cb), intent(inout) :: cb   
+      class(swiftest_cb), intent(inout) :: cb
          !! Swiftest central body object
       ! Internals
       integer(I4B)  :: i
@@ -624,12 +624,12 @@ contains
          do i = 1, npl
             if (pl%status(i) == INACTIVE) cycle
             Gmtot = Gmtot + pl%Gmass(i)
-            xtmp(:) = xtmp(:) + pl%Gmass(i) * pl%rh(:,i)
+            xtmp(:) = xtmp(:) + pl%Gmass(i) * pl%rh(:, i)
          end do
          cb%rb(:) = -xtmp(:) / Gmtot
          do i = 1, npl
             if (pl%status(i) == INACTIVE) cycle
-            pl%rb(:,i) = pl%rh(:,i) + cb%rb(:)
+            pl%rb(:, i) = pl%rh(:, i) + cb%rb(:)
          end do
       end associate
 
@@ -642,13 +642,13 @@ contains
       !!
       !! Convert test particles from heliocentric to barycentric coordinates (position only)
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine coord_h2b_tp.f90 
-      !! Adapted from Hal Levison's Swift routine coord_h2b_tp.f 
+      !! Adapted from David E. Kaufmann's Swifter routine coord_h2b_tp.f90
+      !! Adapted from Hal Levison's Swift routine coord_h2b_tp.f
       implicit none
       ! Arguments
-      class(swiftest_tp), intent(inout) :: self 
+      class(swiftest_tp), intent(inout) :: self
          !! Swiftest test particle object
-      class(swiftest_cb), intent(in) :: cb      
+      class(swiftest_cb), intent(in) :: cb
          !! Swiftest central body object
       ! Internals
       integer(I4B) :: i, ntp
@@ -682,13 +682,13 @@ contains
       call self%set_value(&
          name = source%name, &
          particle_type = source%particle_type, &
-         status = source%status, & 
+         status = source%status, &
          origin_type = source%origin_type, &
-         origin_time = source%origin_time, & 
+         origin_time = source%origin_time, &
          collision_id = source%collision_id, &
          origin_rh = source%origin_rh(:), &
          origin_vh = source%origin_vh(:), &
-         discard_time = source%discard_time, & 
+         discard_time = source%discard_time, &
          discard_rh = source%discard_rh(:), &
          discard_vh = source%discard_vh(:), &
          discard_body_id = source%discard_body_id, &
@@ -705,11 +705,11 @@ contains
       !!
       !! Copies contents from an array of one particle information objects to another.
       implicit none
-      class(swiftest_particle_info), dimension(:), intent(in)             :: source 
+      class(swiftest_particle_info), dimension(:), intent(in)             :: source
          !! Source object to copy into
-      class(swiftest_particle_info), dimension(:), intent(inout)          :: dest   
+      class(swiftest_particle_info), dimension(:), intent(inout)          :: dest
          !! Swiftest body object with particle metadata information object
-      integer(I4B),                  dimension(:), intent(in),   optional :: idx    
+      integer(I4B),                  dimension(:), intent(in),   optional :: idx
          !! Optional array of indices to draw the source object
       ! Internals
       integer(I4B) :: i, j, n, nsource, ndest
@@ -726,7 +726,7 @@ contains
       ndest = size(dest)
 
       if ((n == 0) .or. (n > ndest) .or. (n > nsource)) then
-         write(*,*) 'Particle info copy operation failed. n, nsource, ndest: ',n, nsource, ndest
+         write(*,*) 'Particle info copy operation failed. n, nsource, ndest: ', n, nsource, ndest
          return
       end if
 
@@ -735,10 +735,10 @@ contains
             j = idx(i)
          else
             j = i
-         end if 
+         end if
          call dest(i)%copy(source(j))
       end do
-      
+
       return
    end subroutine swiftest_util_copy_particle_info_arr
 
@@ -750,6 +750,7 @@ contains
       implicit none
       ! Argument
       class(swiftest_body),  intent(inout) :: self
+         !! Swiftest body object
 
       self%lfirst = .true.
       self%nbody = 0
@@ -793,30 +794,30 @@ contains
 
       if (allocated(self%info)) deallocate(self%info)
 
-      self%id       = 0      
-      self%mass     = 0.0_DP 
-      self%Gmass    = 0.0_DP 
-      self%radius   = 0.0_DP 
-      self%density  = 1.0_DP 
-      self%j2rp2    = 0.0_DP 
-      self%j4rp4    = 0.0_DP 
-      self%aobl     = 0.0_DP 
-      self%aoblbeg  = 0.0_DP 
-      self%aoblend  = 0.0_DP 
-      self%rb       = 0.0_DP 
-      self%vb       = 0.0_DP 
-      self%agr      = 0.0_DP 
-      self%Ip       = 0.0_DP 
-      self%rot      = 0.0_DP 
-      self%k2       = 0.0_DP 
-      self%Q        = 0.0_DP 
-      self%tlag     = 0.0_DP 
-      self%L0       = 0.0_DP 
-      self%dL       = 0.0_DP 
-      self%GM0      = 0.0_DP 
-      self%dGM      = 0.0_DP 
-      self%R0       = 0.0_DP 
-      self%dR       = 0.0_DP 
+      self%id       = 0
+      self%mass     = 0.0_DP
+      self%Gmass    = 0.0_DP
+      self%radius   = 0.0_DP
+      self%density  = 1.0_DP
+      self%j2rp2    = 0.0_DP
+      self%j4rp4    = 0.0_DP
+      self%aobl     = 0.0_DP
+      self%aoblbeg  = 0.0_DP
+      self%aoblend  = 0.0_DP
+      self%rb       = 0.0_DP
+      self%vb       = 0.0_DP
+      self%agr      = 0.0_DP
+      self%Ip       = 0.0_DP
+      self%rot      = 0.0_DP
+      self%k2       = 0.0_DP
+      self%Q        = 0.0_DP
+      self%tlag     = 0.0_DP
+      self%L0       = 0.0_DP
+      self%dL       = 0.0_DP
+      self%GM0      = 0.0_DP
+      self%dGM      = 0.0_DP
+      self%R0       = 0.0_DP
+      self%dR       = 0.0_DP
 
       return
    end subroutine swiftest_util_dealloc_cb
@@ -936,32 +937,32 @@ contains
       end if
       call self%body_registry%dealloc()
 
-      self%t = -1.0_DP            
-      self%GMtot = 0.0_DP         
-      self%ke_orbit = 0.0_DP      
-      self%ke_rot = 0.0_DP       
-      self%pe = 0.0_DP            
-      self%be = 0.0_DP            
-      self%te = 0.0_DP            
-      self%oblpot = 0.0_DP        
-      self%L_orbit = 0.0_DP        
-      self%L_rot = 0.0_DP         
-      self%L_total = 0.0_DP          
-      self%ke_orbit_orig = 0.0_DP 
-      self%ke_rot_orig = 0.0_DP  
-      self%pe_orig = 0.0_DP       
-      self%be_orig = 0.0_DP       
-      self%E_orbit_orig = 0.0_DP   
-      self%GMtot_orig = 0.0_DP    
+      self%t = -1.0_DP
+      self%GMtot = 0.0_DP
+      self%ke_orbit = 0.0_DP
+      self%ke_rot = 0.0_DP
+      self%pe = 0.0_DP
+      self%be = 0.0_DP
+      self%te = 0.0_DP
+      self%oblpot = 0.0_DP
+      self%L_orbit = 0.0_DP
+      self%L_rot = 0.0_DP
+      self%L_total = 0.0_DP
+      self%ke_orbit_orig = 0.0_DP
+      self%ke_rot_orig = 0.0_DP
+      self%pe_orig = 0.0_DP
+      self%be_orig = 0.0_DP
+      self%E_orbit_orig = 0.0_DP
+      self%GMtot_orig = 0.0_DP
       self%GMbodies = 0.0_DP
       self%GMbodies_orig = 0.0_DP
-      self%L_total_orig = 0.0_DP     
-      self%L_orbit_orig = 0.0_DP   
-      self%L_rot_orig = 0.0_DP    
-      self%L_escape = 0.0_DP       
-      self%GMescape = 0.0_DP      
-      self%E_collisions = 0.0_DP   
-      self%E_untracked = 0.0_DP    
+      self%L_total_orig = 0.0_DP
+      self%L_orbit_orig = 0.0_DP
+      self%L_rot_orig = 0.0_DP
+      self%L_escape = 0.0_DP
+      self%GMescape = 0.0_DP
+      self%E_collisions = 0.0_DP
+      self%E_untracked = 0.0_DP
       if (allocated(self%ledger)) deallocate(self%ledger)
       if (allocated(self%ledger_accel)) deallocate(self%ledger_accel)
       if (allocated(self%ah_saved)) deallocate(self%ah_saved)
@@ -1015,7 +1016,7 @@ contains
       !! This is the inverse of a spill operation
       implicit none
       ! Arguments
-      type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: keeps      !! Array of values to keep 
+      type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: keeps      !! Array of values to keep
       type(swiftest_particle_info), dimension(:), allocatable, intent(in)    :: inserts    !! Array of values to insert into keep
       logical,                      dimension(:),              intent(in)    :: lfill_list !! Logical array of bodies to merge into
                                                                                            !! the keeps
@@ -1041,10 +1042,10 @@ contains
       !! author: David A. Minton
       !!
       !! Performs a fill operation on a single array of particle kinship types
-      !! This is the inverse of a spill operation   
+      !! This is the inverse of a spill operation
       implicit none
       ! Arguments
-      type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: keeps      !! Array of values to keep 
+      type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: keeps      !! Array of values to keep
       type(swiftest_kinship), dimension(:), allocatable, intent(in)    :: inserts    !! Array of values to insert into keep
       logical,             dimension(:),              intent(in)    :: lfill_list !! Logical array of bodies to merge into the keeps
 
@@ -1052,7 +1053,7 @@ contains
 
       keeps(:) = unpack(keeps(:),   .not.lfill_list(:), keeps(:))
       keeps(:) = unpack(inserts(:),      lfill_list(:), keeps(:))
-   
+
       return
    end subroutine swiftest_util_fill_arr_kin
 
@@ -1060,12 +1061,12 @@ contains
    module subroutine swiftest_util_fill_body(self, inserts, lfill_list)
       !! author: David A. Minton
       !!
-      !! Insert new Swiftest generic particle structure into an old one. 
+      !! Insert new Swiftest generic particle structure into an old one.
       !! This is the inverse of a spill operation.
       implicit none
       ! Arguments
       class(swiftest_body),  intent(inout) :: self       !! Swiftest generic body object
-      class(swiftest_body),  intent(in)    :: inserts    !! Inserted object 
+      class(swiftest_body),  intent(in)    :: inserts    !! Inserted object
       logical, dimension(:), intent(in)    :: lfill_list !! Logical array of bodies to merge into the keeps
 
       ! For each component, pack the discarded bodies into the discard object and do the inverse with the keeps
@@ -1096,11 +1097,11 @@ contains
          call util_fill(keeps%capom,      inserts%capom,      lfill_list)
          call util_fill(keeps%omega,      inserts%omega,      lfill_list)
          call util_fill(keeps%capm,       inserts%capm,       lfill_list)
-           
-         ! This is the base class, so will be the last to be called in the cascade. 
+
+         ! This is the base class, so will be the last to be called in the cascade.
          keeps%nbody = size(keeps%id(:))
       end associate
-     
+
       return
    end subroutine swiftest_util_fill_body
 
@@ -1108,7 +1109,7 @@ contains
    module subroutine swiftest_util_fill_pl(self, inserts, lfill_list)
       !! author: David A. Minton
       !!
-      !! Insert new Swiftest massive body structure into an old one. 
+      !! Insert new Swiftest massive body structure into an old one.
       !! This is the inverse of a spill operation.
       implicit none
       ! Arguments
@@ -1141,7 +1142,7 @@ contains
             call util_fill(keeps%ntpenc,  inserts%ntpenc,  lfill_list)
 
             if (allocated(keeps%k_plpl)) deallocate(keeps%k_plpl)
-            
+
             call swiftest_util_fill_body(keeps, inserts, lfill_list)
          class default
             write(*,*) 'Error! fill method called for incompatible return type on swiftest_pl'
@@ -1155,7 +1156,7 @@ contains
    module subroutine swiftest_util_fill_tp(self, inserts, lfill_list)
       !! author: David A. Minton
       !!
-      !! Insert new Swiftest test particle structure into an old one. 
+      !! Insert new Swiftest test particle structure into an old one.
       !! This is the inverse of a fill operation.
       implicit none
       ! Arguments
@@ -1186,7 +1187,7 @@ contains
       !!
       !! Reference:
       !!
-      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *. 
+      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *.
       !!       2019. hal-0204751
       implicit none
       ! Arguments
@@ -1196,7 +1197,7 @@ contains
       integer(I8B), intent(out) :: k !! Index of the flattened matrix
       ! Internals
       integer(I8B) :: i8, j8, n8
-     
+
       i8 = int(i, kind=I8B)
       j8 = int(j, kind=I8B)
       n8 = int(n, kind=I8B)
@@ -1213,7 +1214,7 @@ contains
       !!
       !! Reference:
       !!
-      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *. 
+      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *.
       !!       2019. hal-0204751
       implicit none
       ! Arguments
@@ -1225,7 +1226,7 @@ contains
       integer(I8B) :: kp, p, i8, j8, n8
 
       n8 = int(n, kind=I8B)
-    
+
       kp = n8 * (n8 - 1_I8B) / 2_I8B - k
       p = floor((sqrt(1._DP + 8_I8B * kp) - 1_I8B) / 2_I8B)
       i8 = n8 - 1_I8B - p
@@ -1241,12 +1242,12 @@ contains
    module subroutine swiftest_util_flatten_eucl_plpl(self, param)
       !! author: Jacob R. Elliott and David A. Minton
       !!
-      !! Turns i,j indices into k index for use in the Euclidean distance matrix for pl-pl interactions for a Swiftest massive body 
+      !! Turns i,j indices into k index for use in the Euclidean distance matrix for pl-pl interactions for a Swiftest massive body
       !! object
       !!
       !! Reference:
       !!
-      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *. 
+      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *.
       !!       2019. hal-0204751
       implicit none
       ! Arguments
@@ -1263,7 +1264,7 @@ contains
          if (param%lflatten_interactions) then
             if (allocated(self%k_plpl)) deallocate(self%k_plpl) ! Reset the index array if it's been set previously
             allocate(self%k_plpl(2, nplpl), stat=err)
-            if (err /=0) then ! An error occurred trying to allocate this big array. This probably means it's too big to fit in 
+            if (err /=0) then ! An error occurred trying to allocate this big array. This probably means it's too big to fit in
                               ! memory, and so we will force the run back into triangular mode
                param%lflatten_interactions = .false.
             else
@@ -1293,7 +1294,7 @@ contains
       !!
       !! Reference:
       !!
-      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *. 
+      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *.
       !!       2019. hal-0204751
       implicit none
       ! Arguments
@@ -1307,7 +1308,7 @@ contains
       associate(ntp => self%nbody, npl => pl%nbody, npltp => self%npltp)
          npl8 = int(npl, kind=I8B)
          ntp8 = int(ntp, kind=I8B)
-         npltp = npl8 * ntp8 
+         npltp = npl8 * ntp8
          if (allocated(self%k_pltp)) deallocate(self%k_pltp) ! Reset the index array if it's been set previously
          allocate(self%k_pltp(2, npltp))
          counter = 1_I8B
@@ -1328,29 +1329,29 @@ contains
       !! author: David A. Minton
       !!
       !! Compute total nbody_system angular momentum vector and kinetic, potential and total nbody_system energy
-      !!  
+      !!
       !! Adapted from David E. Kaufmann Swifter routine symba_energy_eucl.f90
-      !!  
+      !!
       !! Adapted from Martin Duncan's Swift routine anal_energy.f
       use, intrinsic :: ieee_exceptions
       implicit none
       class(swiftest_nbody_system), target, intent(inout) :: self     !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param    !! Current run configuration parameters
-      real(DP), optional,           intent(in)    :: pe_pairs 
+      real(DP), optional,           intent(in)    :: pe_pairs
          !! The pair potential energy of the massive bodies, when the caller already knows it. The O(N^2) pair sum is then
          !! skipped, and only the central body terms are computed
       ! Internals
       integer(I4B) :: i, j, npl
       real(DP) :: kecb, kerotcb
       real(DP), dimension(self%pl%nbody) :: kepl, kerotpl
-      real(DP), dimension(NDIM,self%pl%nbody) :: Lplorbit
-      real(DP), dimension(NDIM,self%pl%nbody) :: Lplrot
+      real(DP), dimension(NDIM, self%pl%nbody) :: Lplorbit
+      real(DP), dimension(NDIM, self%pl%nbody) :: Lplrot
       real(DP), dimension(NDIM) :: Lcborbit, Lcbrot
       real(DP), dimension(NDIM) :: h
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
       ! Guard against underflow errors when rings mass gets too small
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
       call ieee_set_halting_mode(ieee_underflow, .false.)
 
       associate(nbody_system => self, pl => self%pl, cb => self%cb)
@@ -1369,31 +1370,31 @@ contains
             Lplorbit(:,:) = 0.0_DP
             Lplrot(:,:) = 0.0_DP
             pl%lmask(1:npl) = pl%status(1:npl) /= INACTIVE
-            nbody_system%GMtot = nbody_system%GMtot + sum(pl%Gmass(1:npl), pl%lmask(1:npl)) 
-            nbody_system%GMbodies = nbody_system%GMbodies + sum(pl%Gmass(1:npl), pl%lmask(1:npl)) 
+            nbody_system%GMtot = nbody_system%GMtot + sum(pl%Gmass(1:npl), pl%lmask(1:npl))
+            nbody_system%GMbodies = nbody_system%GMbodies + sum(pl%Gmass(1:npl), pl%lmask(1:npl))
          end if
-            
+
          kecb = cb%mass * dot_product(cb%vb(:), cb%vb(:))
-         nbody_system%be_cb = -3*cb%Gmass * cb%mass / (5 * cb%radius) 
+         nbody_system%be_cb = -3*cb%Gmass * cb%mass / (5 * cb%radius)
          nbody_system%dbe_cb = swiftest_util_binding_energy_change(cb%GM0, cb%R0, cb%dGM, cb%dR, param%GU)
          Lcborbit(:) = cb%mass * (cb%rb(:) .cross. cb%vb(:))
          if (npl > 0) then
 
 #ifdef DOCONLOC
-            do concurrent (i = 1:npl) shared(pl, Lplorbit, kepl, npl) local(h) 
+            do concurrent (i = 1:npl) shared(pl, Lplorbit, kepl) local(h)
 #else
             do concurrent (i = 1:npl)
 #endif
                if (pl%lmask(i)) then
-                  h(1) = pl%rb(2,i) * pl%vb(3,i) - pl%rb(3,i) * pl%vb(2,i)
-                  h(2) = pl%rb(3,i) * pl%vb(1,i) - pl%rb(1,i) * pl%vb(3,i)
-                  h(3) = pl%rb(1,i) * pl%vb(2,i) - pl%rb(2,i) * pl%vb(1,i)
-   
-               ! Angular momentum from orbit 
-                  Lplorbit(:,i) = pl%mass(i) * h(:)
+                  h(1) = pl%rb(2, i) * pl%vb(3, i) - pl%rb(3, i) * pl%vb(2, i)
+                  h(2) = pl%rb(3, i) * pl%vb(1, i) - pl%rb(1, i) * pl%vb(3, i)
+                  h(3) = pl%rb(1, i) * pl%vb(2, i) - pl%rb(2, i) * pl%vb(1, i)
+
+               ! Angular momentum from orbit
+                  Lplorbit(:, i) = pl%mass(i) * h(:)
 
                   ! Kinetic energy from orbit
-                  kepl(i) = pl%mass(i) * dot_product(pl%vb(:,i), pl%vb(:,i)) 
+                  kepl(i) = pl%mass(i) * dot_product(pl%vb(:, i), pl%vb(:, i))
                end if
             end do
          end if
@@ -1422,10 +1423,10 @@ contains
                   if (pl%lmask(i)) then
                      ! Currently we assume that the rotation pole is the 3rd principal axis
                      ! Angular momentum from rotation
-                     Lplrot(:,i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * pl%rot(:,i) * DEG2RAD
+                     Lplrot(:, i) = pl%mass(i) * pl%Ip(3, i) * pl%radius(i)**2 * pl%rot(:, i) * DEG2RAD
 
                      ! Kinetic energy from rotation
-                     kerotpl(i) = pl%mass(i) * pl%Ip(3,i) * pl%radius(i)**2 * dot_product(pl%rot(:,i), pl%rot(:,i)) * DEG2RAD**2
+                     kerotpl(i) = pl%mass(i) * pl%Ip(3, i) * pl%radius(i)**2 * dot_product(pl%rot(:, i), pl%rot(:, i)) * DEG2RAD**2
                   end if
                end do
 
@@ -1436,11 +1437,11 @@ contains
 
             if (npl > 0) then
 #ifdef DOCONLOC
-               do concurrent (j = 1:NDIM) shared(nbody_system,pl,Lplrot,Lcbrot)
+               do concurrent (j = 1:NDIM) shared(nbody_system, pl, Lplrot, Lcbrot)
 #else
                do concurrent (j = 1:NDIM)
 #endif
-                  nbody_system%L_rot(j) = Lcbrot(j) + sum(Lplrot(j,1:npl), pl%lmask(1:npl))
+                  nbody_system%L_rot(j) = Lcbrot(j) + sum(Lplrot(j, 1:npl), pl%lmask(1:npl))
                end do
             else
                nbody_system%L_rot(:) = Lcbrot(:)
@@ -1450,9 +1451,9 @@ contains
             nbody_system%ke_rot_cb0 = 0.0_DP
             nbody_system%L_rot(:) = 0.0_DP
          end if
- 
+
          if (npl > 0) then
-            ! Heliocentric positions: the central body term needs each body's distance from the central body, not from the 
+            ! Heliocentric positions: the central body term needs each body's distance from the central body, not from the
             ! barycenter, and the pair terms are the same in either frame
             if (present(pe_pairs)) then
                nbody_system%pe_pairs = pe_pairs
@@ -1482,11 +1483,11 @@ contains
          if (npl > 0) then
             nbody_system%ke_orbit = 0.5_DP * (kecb + sum(kepl(1:npl), pl%lmask(1:npl)))
 #ifdef DOCONLOC
-            do concurrent (j = 1:NDIM) shared(nbody_system,pl,Lcborbit,Lplorbit,npl)
-#else  
+            do concurrent (j = 1:NDIM) shared(nbody_system, pl, Lcborbit, Lplorbit, npl)
+#else
             do concurrent (j = 1:NDIM)
 #endif
-               nbody_system%L_orbit(j) = Lcborbit(j) + sum(Lplorbit(j,1:npl), pl%lmask(1:npl)) 
+               nbody_system%L_orbit(j) = Lcborbit(j) + sum(Lplorbit(j, 1:npl), pl%lmask(1:npl))
             end do
          else
             nbody_system%ke_orbit = 0.5_DP * kecb
@@ -1494,7 +1495,7 @@ contains
          end if
 
          if ((param%lclose .and. (npl > 0))) then
-            nbody_system%be = sum(-3*pl%Gmass(1:npl)*pl%mass(1:npl)/(5*pl%radius(1:npl)), pl%lmask(1:npl)) 
+            nbody_system%be = sum(-3*pl%Gmass(1:npl)*pl%mass(1:npl)/(5*pl%radius(1:npl)), pl%lmask(1:npl))
          else
             nbody_system%be = 0.0_DP
          end if
@@ -1507,7 +1508,7 @@ contains
          end do
       end if
 
-      self%te = self%be + self%pe + self%ke_rot + self%ke_orbit 
+      self%te = self%be + self%pe + self%ke_rot + self%ke_orbit
       self%L_total(:) = self%L_rot(:) + self%L_orbit(:)
 
       call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
@@ -1574,10 +1575,10 @@ contains
       !!
       !! Compute total nbody_system potential energy
       !!
-      !! Only pairs that attract each other contribute (see swiftest_util_pair_interacts). Without GMtiny and GMfull every 
+      !! Only pairs that attract each other contribute (see swiftest_util_pair_interacts). Without GMtiny and GMfull every
       !! pair contributes.
       !!
-      !! The central body term uses the distance |rb(:,i)|, so when GMcb is nonzero the positions must be measured from the 
+      !! The central body term uses the distance |rb(:,i)|, so when GMcb is nonzero the positions must be measured from the
       !! central body (heliocentric). The pair terms depend only on separations, so they are the same in any frame.
       implicit none
       ! Arguments
@@ -1610,7 +1611,7 @@ contains
       integer(I4B) :: i, j
       integer(I8B) :: k
       real(DP), dimension(npl) :: pecb
-      real(DP), dimension(nplpl) :: pepl 
+      real(DP), dimension(nplpl) :: pepl
       logical, dimension(nplpl) :: lstatpl
       real(DP) :: GMt, GMf
 
@@ -1625,7 +1626,7 @@ contains
       do concurrent(i = 1:npl)
 #endif
          if (lmask(i)) then
-            pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+            pecb(i) = -GMcb * mass(i) / norm2(rb(:, i))
          end if
       end do
 
@@ -1647,8 +1648,8 @@ contains
       !$omp shared(k_plpl, rb, mass, Gmass, pepl, lstatpl, lmask) &
       !$omp firstprivate(nplpl, GMt, GMf)
       do k = 1, nplpl
-         i = k_plpl(1,k)
-         j = k_plpl(2,k)
+         i = k_plpl(1, k)
+         j = k_plpl(2, k)
          lstatpl(k) = (lmask(i) .and. lmask(j)) .and. &
                       .not. ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf))
          if (lstatpl(k)) then
@@ -1657,7 +1658,7 @@ contains
             pepl(k) = 0.0_DP
          end if
       end do
-      !$omp end parallel do 
+      !$omp end parallel do
 
       pe = sum(pepl(:), lstatpl(:))
       if (present(pe_pairs)) pe_pairs = pe
@@ -1673,10 +1674,10 @@ contains
       !!
       !! Compute total nbody_system potential energy
       !!
-      !! Only pairs that attract each other contribute (see swiftest_util_pair_interacts). Without GMtiny and GMfull every 
+      !! Only pairs that attract each other contribute (see swiftest_util_pair_interacts). Without GMtiny and GMfull every
       !! pair contributes.
       !!
-      !! The central body term uses the distance |rb(:,i)|, so when GMcb is nonzero the positions must be measured from the 
+      !! The central body term uses the distance |rb(:,i)|, so when GMcb is nonzero the positions must be measured from the
       !! central body (heliocentric). The pair terms depend only on separations, so they are the same in any frame.
       implicit none
       ! Arguments
@@ -1717,7 +1718,7 @@ contains
       do concurrent(i = 1:npl)
 #endif
          if (lmask(i)) then
-            pecb(i) = -GMcb * mass(i) / norm2(rb(:,i)) 
+            pecb(i) = -GMcb * mass(i) / norm2(rb(:, i))
          end if
       end do
 
@@ -1739,11 +1740,11 @@ contains
       !$omp parallel do num_threads(nt) if(nt > 1) default(private) schedule(static)&
       !$omp shared(lmask, Gmass, mass, rb) &
       !$omp firstprivate(npl, GMt, GMf) &
-      !$omp reduction(+:pe) 
+      !$omp reduction(+:pe)
       do i = 1, npl
          if (lmask(i)) then
 #ifdef DOCONLOC
-            do concurrent(j = i + 1:npl) shared(lmask, pepl, rb, mass, Gmass, GMt, GMf) 
+            do concurrent(j = i + 1:npl) shared(lmask, pepl, rb, mass, Gmass, GMt, GMf)
 #else
             do concurrent(j = i + 1:npl)
 #endif
@@ -1781,7 +1782,7 @@ contains
          npl = self%pl%nbody
       else
          npl = 0
-      end if 
+      end if
       if (allocated(self%tp)) then
          ntp = self%tp%nbody
       else
@@ -1845,13 +1846,13 @@ contains
                      n = size(itmp)
                      nhi = nlo + n - 1
                      idvals(nlo:nhi) = itmp(1:n)
-                     nlo = nhi + 1 
+                     nlo = nhi + 1
                   end if
                end select
             end if
          end do
 
-      end associate 
+      end associate
       return
    end subroutine swiftest_util_get_vals_storage
 
@@ -1863,8 +1864,8 @@ contains
       !! This subroutine swiftest_assumes that if ind_arr is already allocated, it is a pre-existing index array of a different size
       implicit none
       ! Arguments
-      integer(I4B), dimension(:), allocatable, intent(inout) :: ind_arr !! Index array. Input is a pre-existing index array where 
-                                                                        !! n /= size(ind_arr). Output is a new index array 
+      integer(I4B), dimension(:), allocatable, intent(inout) :: ind_arr !! Index array. Input is a pre-existing index array where
+                                                                        !! n /= size(ind_arr). Output is a new index array
                                                                         !! ind_arr = [1, 2, ... n]
       integer(I4B),                            intent(in)    :: n       !! The new size of the index array
       ! Internals
@@ -1902,13 +1903,13 @@ contains
       ! Internals
       integer(I4B), dimension(:), allocatable :: idvals
       real(DP), dimension(:), allocatable :: tvals
- 
+
       call swiftest_util_get_vals_storage(self, idvals, tvals)
 
-      call util_unique(idvals,self%idvals,self%idmap)
+      call util_unique(idvals, self%idvals, self%idmap)
       self%nid = size(self%idvals)
 
-      call util_unique(tvals,self%tvals,self%tmap)
+      call util_unique(tvals, self%tvals, self%tmap)
       self%nt = size(self%tvals)
 
       return
@@ -1930,7 +1931,7 @@ contains
    end subroutine swiftest_util_make_impactors_pl
 
 
-   module subroutine swiftest_util_peri(n,m, r, v, atp, q, isperi)
+   module subroutine swiftest_util_peri(n, m, r, v, atp, q, isperi)
       !! author: David A. Minton
       !!
       !! Helper function that does the pericenter passage computation for any body
@@ -1943,7 +1944,7 @@ contains
       real(DP),     dimension(:),   intent(in)    :: m      !! Mass term (mu for HELIO coordinates, and Gmtot for BARY)
       real(DP),     dimension(:,:), intent(in)    :: r      !! Position vectors (rh for HELIO coordinates, rb for BARY)
       real(DP),     dimension(:,:), intent(in)    :: v      !! Position vectors (vh for HELIO coordinates, rb for BARY)
-      real(DP),     dimension(:),   intent(out)   :: atp    !! Semimajor axis 
+      real(DP),     dimension(:),   intent(out)   :: atp    !! Semimajor axis
       real(DP),     dimension(:),   intent(out)   :: q      !! Periapsis
       integer(I4B), dimension(:),   intent(inout) :: isperi !! Periapsis passage flag
       ! Internals
@@ -1951,12 +1952,12 @@ contains
       real(DP), dimension(n) :: e !! Temporary, just to make use of the xv2aeq subroutine
       real(DP) :: vdotr
 
-      do i = 1,n
-         vdotr = dot_product(r(:,i),v(:,i))
+      do i = 1, n
+         vdotr = dot_product(r(:, i), v(:, i))
          if (isperi(i) == -1) then
             if (vdotr >= 0.0) then
                isperi(i) = 0
-               call swiftest_orbel_xv2aeq(m(i),r(1,i),r(2,i),r(3,i),v(1,i),v(2,i),v(3,i),atp(i),e(i),q(i))
+               call swiftest_orbel_xv2aeq(m(i), r(1, i), r(2, i), r(3, i), v(1, i), v(2, i), v(3, i), atp(i), e(i), q(i))
             end if
          else
             if (vdotr > 0.0_DP) then
@@ -1995,8 +1996,8 @@ contains
 
       if (.not. param%lqmin_bary) then
          call swiftest_util_peri(self%nbody, self%mu, self%rh, self%vh, self%atp, self%peri, self%isperi)
-      else 
-         call swiftest_util_peri(self%nbody, [(nbody_system%Gmtot,i=1,self%nbody)], self%rb, self%vb, self%atp, self%peri, &
+      else
+         call swiftest_util_peri(self%nbody, [(nbody_system%Gmtot, i=1, self%nbody)], self%rb, self%vb, self%atp, self%peri, &
                                  self%isperi)
       end if
 
@@ -2045,7 +2046,7 @@ contains
             call pl%spill(tmp, lspill_list=lmask, ldestructive=.true.)
             call nbody_system%record_pl(tmp, param)
             npl = pl%nbody
-            call tmp%setup(0,param)
+            call tmp%setup(0, param)
             deallocate(tmp)
             deallocate(lmask)
          end if
@@ -2078,9 +2079,9 @@ contains
          if (param%lmtiny_pl) then
             pl%lmtiny(1:npl) = pl%Gmass(1:npl) < param%GMTINY
             where(pl%lmtiny(1:npl))
-               pl%info(1:npl)%particle_type = PL_TINY_TYPE_NAME 
+               pl%info(1:npl)%particle_type = PL_TINY_TYPE_NAME
             elsewhere
-               pl%info(1:npl)%particle_type = PL_TYPE_NAME 
+               pl%info(1:npl)%particle_type = PL_TYPE_NAME
             end where
             pl%nplm = count(.not.pl%lmtiny(1:npl))
             pl%GMtiny = param%GMTINY
@@ -2098,7 +2099,7 @@ contains
          if (allocated(nbody_system%plpl_encounter)) then
             ! Store the original plplenc list so we don't remove any of the original encounters
             nenc_old = nbody_system%plpl_encounter%nenc
-            if (nenc_old > 0_I8B) then 
+            if (nenc_old > 0_I8B) then
                allocate(plplenc_old, source=nbody_system%plpl_encounter)
                call plplenc_old%copy(nbody_system%plpl_encounter)
             end if
@@ -2111,7 +2112,7 @@ contains
             class is (symba_pl)
             select type(tp)
             class is (symba_tp)
-               lencounter = pl%encounter_check(param, nbody_system, param%dt, nbody_system%irec) 
+               lencounter = pl%encounter_check(param, nbody_system, param%dt, nbody_system%irec)
                if (tp%nbody > 0) then
                   lencounter = tp%encounter_check(param, nbody_system, param%dt, nbody_system%irec)
                end if
@@ -2121,7 +2122,7 @@ contains
 
             ! Re-index the encounter list as the index values may have changed
             if (nenc_old > 0_I8B) then
-               nencmin = min(nbody_system%plpl_encounter%nenc, plplenc_old%nenc) 
+               nencmin = min(nbody_system%plpl_encounter%nenc, plplenc_old%nenc)
                nbody_system%plpl_encounter%nenc = nencmin
                do k = 1_I8B, nencmin
                   idnew1 = nbody_system%plpl_encounter%id1(k)
@@ -2130,24 +2131,24 @@ contains
                   idold2 = plplenc_old%id2(k)
                   if ((idnew1 == idold1) .and. (idnew2 == idold2)) then
                      ! This is an encounter we already know about, so save the old information
-                     nbody_system%plpl_encounter%lvdotr(k) = plplenc_old%lvdotr(k) 
-                     nbody_system%plpl_encounter%lclosest(k) = plplenc_old%lclosest(k) 
-                     nbody_system%plpl_encounter%status(k) = plplenc_old%status(k) 
-                     nbody_system%plpl_encounter%r1(:,k) = plplenc_old%r1(:,k)
-                     nbody_system%plpl_encounter%r2(:,k) = plplenc_old%r2(:,k)
-                     nbody_system%plpl_encounter%v1(:,k) = plplenc_old%v1(:,k)
-                     nbody_system%plpl_encounter%v2(:,k) = plplenc_old%v2(:,k)
+                     nbody_system%plpl_encounter%lvdotr(k) = plplenc_old%lvdotr(k)
+                     nbody_system%plpl_encounter%lclosest(k) = plplenc_old%lclosest(k)
+                     nbody_system%plpl_encounter%status(k) = plplenc_old%status(k)
+                     nbody_system%plpl_encounter%r1(:, k) = plplenc_old%r1(:, k)
+                     nbody_system%plpl_encounter%r2(:, k) = plplenc_old%r2(:, k)
+                     nbody_system%plpl_encounter%v1(:, k) = plplenc_old%v1(:, k)
+                     nbody_system%plpl_encounter%v2(:, k) = plplenc_old%v2(:, k)
                      nbody_system%plpl_encounter%tcollision(k) = plplenc_old%tcollision(k)
                      nbody_system%plpl_encounter%level(k) = plplenc_old%level(k)
                   else if (((idnew1 == idold2) .and. (idnew2 == idold1))) then
                      ! This is an encounter we already know about, but with the order reversed, so save the old information
-                     nbody_system%plpl_encounter%lvdotr(k) = plplenc_old%lvdotr(k) 
-                     nbody_system%plpl_encounter%lclosest(k) = plplenc_old%lclosest(k) 
-                     nbody_system%plpl_encounter%status(k) = plplenc_old%status(k) 
-                     nbody_system%plpl_encounter%r1(:,k) = plplenc_old%r2(:,k)
-                     nbody_system%plpl_encounter%r2(:,k) = plplenc_old%r1(:,k)
-                     nbody_system%plpl_encounter%v1(:,k) = plplenc_old%v2(:,k)
-                     nbody_system%plpl_encounter%v2(:,k) = plplenc_old%v1(:,k)
+                     nbody_system%plpl_encounter%lvdotr(k) = plplenc_old%lvdotr(k)
+                     nbody_system%plpl_encounter%lclosest(k) = plplenc_old%lclosest(k)
+                     nbody_system%plpl_encounter%status(k) = plplenc_old%status(k)
+                     nbody_system%plpl_encounter%r1(:, k) = plplenc_old%r2(:, k)
+                     nbody_system%plpl_encounter%r2(:, k) = plplenc_old%r1(:, k)
+                     nbody_system%plpl_encounter%v1(:, k) = plplenc_old%v2(:, k)
+                     nbody_system%plpl_encounter%v2(:, k) = plplenc_old%v1(:, k)
                      nbody_system%plpl_encounter%tcollision(k) = plplenc_old%tcollision(k)
                      nbody_system%plpl_encounter%level(k) = plplenc_old%level(k)
                   end if
@@ -2211,7 +2212,7 @@ contains
       ! Arguments
       class(swiftest_tp),           intent(inout) :: self   !! Swiftest test particle object
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters 
+      class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters
       ! Internals
       class(swiftest_tp), allocatable :: tmp !! The discarded body list.
       integer(I4B) :: i, ntp, npl
@@ -2232,7 +2233,7 @@ contains
             call tp%spill(tmp, lspill_list=lmask, ldestructive=.true.)
             call nbody_system%record_tp(tmp)
             ntp = tp%nbody
-            call tmp%setup(0,param)
+            call tmp%setup(0, param)
             deallocate(tmp)
             deallocate(lmask)
          end if
@@ -2300,14 +2301,16 @@ contains
    module subroutine swiftest_util_rescale_system(self, param, mscale, dscale, tscale)
       !! author: David A. Minton
       !!
-      !! Rescales an nbody system to a new set of units. Inputs are the multipliers on the mass (mscale), distance (dscale), and 
-      !! time units (tscale). Rescales all united quantities in the nbody_system, as well as the mass conversion factors, 
+      !! Rescales an nbody system to a new set of units. Inputs are the multipliers on the mass (mscale), distance (dscale), and
+      !! time units (tscale). Rescales all united quantities in the nbody_system, as well as the mass conversion factors,
       !! gravitational constant, and Einstein's constant in the parameter object.
       implicit none
       class(swiftest_nbody_system), target, intent(inout) :: self   !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters. Returns with new values of the 
-                                                            !! scale vactors and GU
-      real(DP),                     intent(in)    :: mscale, dscale, tscale !! Scale factors for mass, distance, and time units 
+      class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters. Returns with new values of the
+                                                            !! scale factors and GU
+      real(DP),                     intent(in)    :: mscale !! Scale factor for mass units
+      real(DP),                     intent(in)    :: dscale !! Scale factor for distance units
+      real(DP),                     intent(in)    :: tscale !! Scale factor for time units
       ! Internals
       real(DP) :: vscale
 
@@ -2316,11 +2319,11 @@ contains
       param%TU2S = param%TU2S * tscale
 
       ! Calculate the G for the nbody_system units
-      param%GU = GC / (param%DU2M**3 / (param%MU2KG * param%TU2S**2))
+      param%GU = real(GC / (param%DU2M**3 / (param%MU2KG * param%TU2S**2)), DP)
 
       if (param%lgr) then
          ! Calculate the inverse speed of light in the nbody_system units
-         param%inv_c2 = einsteinC * param%TU2S / param%DU2M
+         param%inv_c2 = real(einsteinC * param%TU2S / param%DU2M, DP)
          param%inv_c2 = (param%inv_c2)**(-2)
       end if
 
@@ -2329,30 +2332,30 @@ contains
       associate(cb => self%cb, pl => self%pl, npl => self%pl%nbody, tp => self%tp, ntp => self%tp%nbody)
 
          cb%mass = cb%mass / mscale
-         cb%Gmass = param%GU * cb%mass 
+         cb%Gmass = param%GU * cb%mass
          cb%radius = cb%radius / dscale
          cb%rb(:) = cb%rb(:) / dscale
          cb%vb(:) = cb%vb(:) / vscale
          cb%rot(:) = cb%rot(:) * tscale
          pl%mass(1:npl) = pl%mass(1:npl) / mscale
-         pl%Gmass(1:npl) = param%GU * pl%mass(1:npl) 
+         pl%Gmass(1:npl) = param%GU * pl%mass(1:npl)
          pl%radius(1:npl) = pl%radius(1:npl) / dscale
-         pl%rh(:,1:npl) = pl%rh(:,1:npl) / dscale
-         pl%vh(:,1:npl) = pl%vh(:,1:npl) / vscale
-         pl%rb(:,1:npl) = pl%rb(:,1:npl) / dscale
-         pl%vb(:,1:npl) = pl%vb(:,1:npl) / vscale
-         pl%rot(:,1:npl) = pl%rot(:,1:npl) * tscale
+         pl%rh(:, 1:npl) = pl%rh(:, 1:npl) / dscale
+         pl%vh(:, 1:npl) = pl%vh(:, 1:npl) / vscale
+         pl%rb(:, 1:npl) = pl%rb(:, 1:npl) / dscale
+         pl%vb(:, 1:npl) = pl%vb(:, 1:npl) / vscale
+         pl%rot(:, 1:npl) = pl%rot(:, 1:npl) * tscale
 
       end associate
 
 
       return
-   end subroutine swiftest_util_rescale_system 
+   end subroutine swiftest_util_rescale_system
 
 
    module subroutine swiftest_util_reset_kinship_pl(self, idx)
       !! author: David A. Minton
-      !! 
+      !!
       !! Resets the kinship status of bodies.
       !!
       implicit none
@@ -2384,13 +2387,13 @@ contains
       type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: arr  !! Array to resize
       integer(I4B),                                         intent(in)    :: nnew !! New size
       ! Internals
-      type(swiftest_particle_info), dimension(:), allocatable :: tmp !! Temporary storage array in case the input array is already 
+      type(swiftest_particle_info), dimension(:), allocatable :: tmp !! Temporary storage array in case the input array is already
                                                                      !! allocated
       integer(I4B) :: nold !! Old size
 
       if (nnew < 0) return
       if (nnew == 0 .and. .not. allocated(arr)) return
-      
+
       if (allocated(arr)) then
          nold = size(arr)
       else
@@ -2398,7 +2401,7 @@ contains
       end if
 
       if (nnew == nold) return
-      
+
       allocate(tmp(nnew))
       if (nold > 0 .and. nnew > 0) then
          if (nnew > nold) then
@@ -2413,7 +2416,7 @@ contains
       return
    end subroutine swiftest_util_resize_arr_info
 
-  
+
    module subroutine swiftest_util_resize_arr_kin(arr, nnew)
       !! author: David A. Minton
       !!
@@ -2424,13 +2427,13 @@ contains
       type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: arr  !! Array to resize
       integer(I4B),                                      intent(in)    :: nnew !! New size
       ! Internals
-      type(swiftest_kinship), dimension(:), allocatable :: tmp !! Temporary storage array in case the input array is already 
+      type(swiftest_kinship), dimension(:), allocatable :: tmp !! Temporary storage array in case the input array is already
                                                                !! allocated
       integer(I4B) :: nold !! Old size
 
       if (nnew < 0) return
       if (nnew == 0 .and. .not. allocated(arr)) return
-      
+
       if (allocated(arr)) then
          nold = size(arr)
       else
@@ -2558,14 +2561,14 @@ contains
       !! Saves the discarded bodies from a Swiftest body object to a snapshot object
       implicit none
       ! Arguments
-      class(swiftest_body), intent(inout) :: self 
+      class(swiftest_body), intent(inout) :: self
          !! Swiftest body object
-      logical, dimension(:), intent(in) :: ldiscard_mask 
+      logical, dimension(:), intent(in) :: ldiscard_mask
          !! Logical mask indicating which elements to discard
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(base_nbody_system), target, intent(inout) :: snapshot
-         !! Swiftest nbody system object to store the snapshot of the discard system. Typically this will be something like 
+         !! Swiftest nbody system object to store the snapshot of the discard system. Typically this will be something like
          !! nbody_system%collider%before or nbody_system%collider%after
       ! Internals
       class(swiftest_tp), allocatable :: tp_discards
@@ -2585,7 +2588,7 @@ contains
             if (allocated(snapshot%pl)) deallocate(snapshot%pl)
             allocate(snapshot%pl, source=pl_discards)
          end select
-   
+
          if (nbody_system%collider%impactors%regime == REGIME_CB_IMPACT) then
             if (allocated(snapshot%cb)) deallocate(snapshot%cb)
             allocate(snapshot%cb, source=nbody_system%cb)
@@ -2597,16 +2600,22 @@ contains
 
    module subroutine swiftest_util_set_beg_end_pl(self, rbeg, rend, vbeg, tbeg, tend)
       !! author: David A. Minton
-      !! 
+      !!
       !! Sets one or more of the values of rbeg, rend, and vbeg. The positions are kept with their times, by which the
       !! forces on the test particles find them (see swiftest_util_r_at_pl).
       implicit none
       ! Arguments
       class(swiftest_pl),       intent(inout)          :: self !! Swiftest massive body object
-      real(DP), dimension(:,:), intent(in),   optional :: rbeg, rend, vbeg
-         !! Positions at the beginning and end of the step, and velocities at the beginning
-      real(DP),                 intent(in),   optional :: tbeg, tend
-         !! Times of rbeg and rend
+      real(DP), dimension(:,:), intent(in),   optional :: rbeg
+         !! Positions at the beginning of the step
+      real(DP), dimension(:,:), intent(in),   optional :: rend
+         !! Positions at the end of the step
+      real(DP), dimension(:,:), intent(in),   optional :: vbeg
+         !! Velocities at the beginning of the step
+      real(DP),                 intent(in),   optional :: tbeg
+         !! Time of rbeg
+      real(DP),                 intent(in),   optional :: tend
+         !! Time of rend
 
       if ((present(rbeg) .neqv. present(tbeg)) .or. (present(rend) .neqv. present(tend))) then
          write(*,*) "swiftest_util_set_beg_end_pl: rbeg and rend must be given with their times tbeg and tend"
@@ -2763,30 +2772,30 @@ contains
       ! Arguments
       class(swiftest_particle_info), intent(inout)           :: self !! Particle information object
       character(len=*),              intent(in),    optional :: name            !! Non-unique name
-      character(len=*),              intent(in),    optional :: particle_type   !! String containing a description of the particle 
+      character(len=*),              intent(in),    optional :: particle_type   !! String containing a description of the particle
                                                                                 !!  type (Central Body, Massive Body, Test Particle)
-      character(len=*),              intent(in),    optional :: status          !! Particle status description: ACTIVE, MERGED, 
+      character(len=*),              intent(in),    optional :: status          !! Particle status description: ACTIVE, MERGED,
                                                                                 !!  FRAGMENTED, etc.
       character(len=*),              intent(in),    optional :: origin_type     !! String containing a description of the origin of
-                                                                                !!  the particle (e.g. Initial Conditions, 
+                                                                                !!  the particle (e.g. Initial Conditions,
                                                                                 !!  Supercatastrophic, Disruption, etc.)
       real(DP),                      intent(in),    optional :: origin_time     !! The time of the particle's formation
       integer(I4B),                  intent(in),    optional :: collision_id    !! The ID fo the collision that formed the particle
-      real(DP), dimension(:),        intent(in),    optional :: origin_rh       !! The heliocentric distance vector at the time of 
+      real(DP), dimension(:),        intent(in),    optional :: origin_rh       !! The heliocentric distance vector at the time of
                                                                                 !!  the particle's formation
-      real(DP), dimension(:),        intent(in),    optional :: origin_vh       !! The heliocentric velocity vector at the time of 
+      real(DP), dimension(:),        intent(in),    optional :: origin_vh       !! The heliocentric velocity vector at the time of
                                                                                 !!  the particle's formation
       real(DP),                      intent(in),    optional :: discard_time    !! The time of the particle's discard
-      real(DP), dimension(:),        intent(in),    optional :: discard_rh      !! The heliocentric distance vector at the time of 
+      real(DP), dimension(:),        intent(in),    optional :: discard_rh      !! The heliocentric distance vector at the time of
                                                                                 !!  the particle's discard
-      real(DP), dimension(:),        intent(in),    optional :: discard_vh      !! The heliocentric velocity vector at the time of 
+      real(DP), dimension(:),        intent(in),    optional :: discard_vh      !! The heliocentric velocity vector at the time of
                                                                                 !! the particle's discard
       integer(I4B),                  intent(in),    optional :: discard_body_id !! The id of the other body involved in the discard
                                                                                 !! (-1 if no other body involved)
       integer(I4B),                  intent(in),    optional :: parent_id       !! The id of the parent body (-1 for initial cond)
       integer(I4B),                  intent(in),    optional :: discard_collision_id !! Collision id that discarded this body
       ! Strings are assigned, which keeps their first NAMELEN characters, and then cut at the first NUL character and
-      ! left-justified. This stores what a formatted write with an A edit descriptor of width NAMELEN followed by the same 
+      ! left-justified. This stores what a formatted write with an A edit descriptor of width NAMELEN followed by the same
       ! clean-up did, without the cost of formatted I/O, which dominated copying the information of many bodies
 
       if (present(name)) then
@@ -2796,7 +2805,7 @@ contains
       if (present(particle_type)) then
          self%particle_type = particle_type
          call swiftest_io_remove_nul_char(self%particle_type)
-      end if 
+      end if
       if (present(status)) then
          self%status = status
          call swiftest_io_remove_nul_char(self%status)
@@ -2870,8 +2879,13 @@ contains
       class(swiftest_body_registry), intent(inout) :: self !! Body registry
       integer(I4B),                  intent(in)    :: id !! Id of the body
       class(swiftest_particle_info), intent(in)    :: info !! Particle information of the body
-      real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q, tlag
-         !! Yarkovsky and tidal properties of the body to store
+      real(DP), optional,            intent(in)    :: albedo !! Bond albedo of the body
+      real(DP), optional,            intent(in)    :: emissivity !! Emissivity of the body for Yarkovsky calculations
+      real(DP), optional,            intent(in)    :: rot_k !! Rotation-rate constant of the body for Yarkovsky calculations
+      real(DP), optional,            intent(in)    :: gamma !! Thermal inertia of the body for Yarkovsky calculations
+      real(DP), optional,            intent(in)    :: k2 !! Tidal Love number of the body
+      real(DP), optional,            intent(in)    :: Q !! Tidal quality factor of the body
+      real(DP), optional,            intent(in)    :: tlag !! Tidal time lag of the body in simulation time units
 
       integer(I4B) :: idx, new_cap, i
       integer(I4B),                 dimension(:), allocatable :: id_tmp
@@ -3045,7 +3059,7 @@ contains
    end subroutine swiftest_util_set_renc_DP
 
 
-   module subroutine swiftest_util_set_rhill(self,cb)
+   module subroutine swiftest_util_set_rhill(self, cb)
       !! author: David A. Minton
       !!
       !! Sets the value of the Hill's radius
@@ -3057,18 +3071,18 @@ contains
       if (self%nbody == 0) return
       if (cb%Gmass <= tiny(1.0_DP)) return
 
-      call self%xv2el(cb) 
+      call self%xv2el(cb)
       where(self%e(1:self%nbody) < 1.0_DP)
-         self%rhill(1:self%nbody) = self%a(1:self%nbody) * (self%Gmass(1:self%nbody) / cb%Gmass / 3)**THIRD 
+         self%rhill(1:self%nbody) = self%a(1:self%nbody) * (self%Gmass(1:self%nbody) / cb%Gmass / 3)**THIRD
       elsewhere
-         self%rhill(1:self%nbody) = (.mag.self%rh(:,1:self%nbody)) * (self%Gmass(1:self%nbody) / cb%Gmass / 3)**THIRD 
+         self%rhill(1:self%nbody) = (.mag.self%rh(:, 1:self%nbody)) * (self%Gmass(1:self%nbody) / cb%Gmass / 3)**THIRD
       end where
 
       return
    end subroutine swiftest_util_set_rhill
 
 
-   module subroutine swiftest_util_set_rhill_approximate(self,cb)
+   module subroutine swiftest_util_set_rhill_approximate(self, cb)
       !! author: David A. Minton
       !!
       !! Sets the approximate value of the Hill's radius using the heliocentric radius instead of computing the semimajor axis
@@ -3081,8 +3095,8 @@ contains
 
       if (self%nbody == 0) return
 
-      rh(1:self%nbody) = .mag. self%rh(:,1:self%nbody)
-      self%rhill(1:self%nbody) = rh(1:self%nbody) * (self%Gmass(1:self%nbody) / cb%Gmass / 3)**THIRD 
+      rh = .mag. self%rh(:, 1:self%nbody)
+      self%rhill(1:self%nbody) = rh(1:self%nbody) * (self%Gmass(1:self%nbody) / cb%Gmass / 3)**THIRD
 
       return
    end subroutine swiftest_util_set_rhill_approximate
@@ -3091,12 +3105,12 @@ contains
       !! author: David A. Minton
       !!
       !! Constructor for a Swiftest nbody system. Creates the nbody system object based on the user-input integrator
-      !! 
+      !!
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), allocatable, target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), allocatable, target, intent(inout) :: nbody_system
          !! Swiftest nbody_system object
-      class(swiftest_parameters),                intent(inout) :: param        
+      class(swiftest_parameters),                intent(inout) :: param
          !! Current run configuration parameters
       select case(param%integrator)
        case (INT_HELIO)
@@ -3198,8 +3212,8 @@ contains
             allocate(collision_list_pltp :: nbody_system%pltp_collision)
          end select
       case default
-         write(*,*) 'Unkown integrator',param%integrator
-         call base_util_exit(FAILURE,param%display_unit)
+         write(*,*) 'Unkown integrator', param%integrator
+         call base_util_exit(FAILURE, param%display_unit)
       end select
       nbody_system%lfirst_io = .true.
       nbody_system%lfirst_peri = .true.
@@ -3233,12 +3247,12 @@ contains
                                 collision_id=0)
          do i = 1, self%pl%nbody
             call pl%info(i)%set_value(particle_type=PL_TYPE_NAME, status="ACTIVE", origin_type="Initial conditions", &
-                                       origin_time=param%t0, origin_rh=self%pl%rh(:,i), origin_vh=self%pl%vh(:,i), &
+                                       origin_time=param%t0, origin_rh=self%pl%rh(:, i), origin_vh=self%pl%vh(:, i), &
                                        collision_id=0)
          end do
          do i = 1, self%tp%nbody
             call tp%info(i)%set_value(particle_type=TP_TYPE_NAME, status="ACTIVE", origin_type="Initial conditions", &
-                                      origin_time=param%t0, origin_rh=self%tp%rh(:,i), origin_vh=self%tp%vh(:,i), &
+                                      origin_time=param%t0, origin_rh=self%tp%rh(:, i), origin_vh=self%tp%vh(:, i), &
                                       collision_id=0)
          end do
 
@@ -3287,8 +3301,8 @@ contains
          end if
          call nbody_system%validate_ids(param)
          call nbody_system%set_msys()
-         call pl%set_mu(cb) 
-         call tp%set_mu(cb) 
+         call pl%set_mu(cb)
+         call tp%set_mu(cb)
          if (param%in_form == "EL" .and. param%in_type == "ASCII") then
             call pl%el2xv(cb)
             call tp%el2xv(cb)
@@ -3369,13 +3383,13 @@ contains
          call self%info(i)%set_value(&
             name = "UNNAMED", &
             particle_type = "UNKNOWN", &
-            status = "INACTIVE", & 
+            status = "INACTIVE", &
             origin_type = "UNKNOWN", &
             collision_id = 0, &
-            origin_time = -huge(1.0_DP), & 
+            origin_time = -huge(1.0_DP), &
             origin_rh = [0.0_DP, 0.0_DP, 0.0_DP], &
             origin_vh = [0.0_DP, 0.0_DP, 0.0_DP], &
-            discard_time = huge(1.0_DP), & 
+            discard_time = huge(1.0_DP), &
             discard_rh = [0.0_DP, 0.0_DP, 0.0_DP], &
             discard_vh = [0.0_DP, 0.0_DP, 0.0_DP], &
             discard_body_id = -1  &
@@ -3413,7 +3427,7 @@ contains
       !! author: David A. Minton
       !!
       !! Constructor for base Swiftest massive body class. Allocates space for all particles and
-      !! initializes all components with a value. 
+      !! initializes all components with a value.
       implicit none
       ! Arguments
       class(swiftest_pl),         intent(inout) :: self  !! Swiftest massive body object
@@ -3437,7 +3451,7 @@ contains
       self%rhill(:) = 0.0_DP
       self%renc(:) = 0.0_DP
 
-      self%nplpl = 0   
+      self%nplpl = 0
 
       if (param%lclose) then
          allocate(self%nplenc(n))
@@ -3484,16 +3498,16 @@ contains
          self%rot_k(:) = 0.0_DP
          self%gamma(:) = 0.0_DP
       end if
-      
+
       return
    end subroutine swiftest_util_setup_pl
-   
+
 
    module subroutine swiftest_util_setup_tp(self, n, param)
       !! author: David A. Minton
       !!
-      !! Constructor for base Swiftest test particle particle class. Allocates space for 
-      !! all particles and initializes all components with a value. 
+      !! Constructor for base Swiftest test particle particle class. Allocates space for
+      !! all particles and initializes all components with a value.
       implicit none
       ! Arguments
       class(swiftest_tp),         intent(inout) :: self  !! Swiftest test particle object
@@ -3512,7 +3526,7 @@ contains
 
       return
    end subroutine swiftest_util_setup_tp
- 
+
 
    module subroutine swiftest_util_snapshot_system(self, param, nbody_system, t, arg)
       !! author: David A. Minton
@@ -3590,20 +3604,20 @@ contains
       snapshot%E_collisions      = nbody_system%E_collisions
       snapshot%E_untracked       = nbody_system%E_untracked
       if (allocated(nbody_system%ledger)) snapshot%ledger = nbody_system%ledger
-      snapshot%ke_orbit_error    = nbody_system%ke_orbit_error   
-      snapshot%ke_rot_error      = nbody_system%ke_rot_error    
-      snapshot%pe_error          = nbody_system%pe_error         
-      snapshot%be_error          = nbody_system%be_error         
-      snapshot%E_orbit_error     = nbody_system%E_orbit_error    
-      snapshot%Ecoll_error       = nbody_system%Ecoll_error      
+      snapshot%ke_orbit_error    = nbody_system%ke_orbit_error
+      snapshot%ke_rot_error      = nbody_system%ke_rot_error
+      snapshot%pe_error          = nbody_system%pe_error
+      snapshot%be_error          = nbody_system%be_error
+      snapshot%E_orbit_error     = nbody_system%E_orbit_error
+      snapshot%Ecoll_error       = nbody_system%Ecoll_error
       snapshot%E_untracked_error = nbody_system%E_untracked_error
-      snapshot%te_error          = nbody_system%te_error         
-      snapshot%L_orbit_error     = nbody_system%L_orbit_error    
-      snapshot%L_rot_error       = nbody_system%L_rot_error     
-      snapshot%L_escape_error    = nbody_system%L_escape_error   
-      snapshot%L_total_error     = nbody_system%L_total_error    
-      snapshot%Mtot_error        = nbody_system%Mtot_error       
-      snapshot%Mescape_error     = nbody_system%Mescape_error    
+      snapshot%te_error          = nbody_system%te_error
+      snapshot%L_orbit_error     = nbody_system%L_orbit_error
+      snapshot%L_rot_error       = nbody_system%L_rot_error
+      snapshot%L_escape_error    = nbody_system%L_escape_error
+      snapshot%L_total_error     = nbody_system%L_total_error
+      snapshot%Mtot_error        = nbody_system%Mtot_error
+      snapshot%Mescape_error     = nbody_system%Mescape_error
 
 
       ! Store a snapshot of the nbody_system for posterity
@@ -3612,7 +3626,7 @@ contains
       self%nid = self%nid + 1 ! Central body
       if (allocated(nbody_system%pl)) self%nid = self%nid + nbody_system%pl%nbody
       if (allocated(nbody_system%tp)) self%nid = self%nid + nbody_system%tp%nbody
-       
+
       return
    end subroutine swiftest_util_snapshot_system
 
@@ -3620,13 +3634,13 @@ contains
    module subroutine swiftest_util_sort_body(self, sortby, ascending)
       !! author: David A. Minton
       !!
-      !! Sort a Swiftest body structure in-place. 
+      !! Sort a Swiftest body structure in-place.
       !! sortby is a string indicating which array component to sort.
       implicit none
       ! Arguments
       class(swiftest_body), intent(inout) :: self      !! Swiftest body object
       character(*),         intent(in)    :: sortby    !! Sorting attribute
-      logical,              intent(in)    :: ascending !! Logical flag indicating whether or not the sorting should be in ascending 
+      logical,              intent(in)    :: ascending !! Logical flag indicating whether or not the sorting should be in ascending
                                                        !!  or descending order
       ! Internals
       integer(I4B), dimension(:), allocatable :: ind
@@ -3662,7 +3676,8 @@ contains
             call util_sort(direction * body%peri(1:n), ind)
          case("atp")
             call util_sort(direction * body%atp(1:n), ind)
-         case("info", "lfirst", "nbody", "ldiscard", "lcollision", "lencounter", "rh", "vh", "rb", "vb", "ah", "aobl", "agr", "isperi")
+         case("info", "lfirst", "nbody", "ldiscard", "lcollision", "lencounter", "rh", "vh", "rb", "vb", "ah", "aobl", "agr", &
+              "isperi")
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not sortable!'
          case default
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not found!'
@@ -3679,7 +3694,7 @@ contains
    module subroutine swiftest_util_sort_pl(self, sortby, ascending)
       !! author: David A. Minton
       !!
-      !! Sort a Swiftest massive body object in-place. 
+      !! Sort a Swiftest massive body object in-place.
       !! sortby is a string indicating which array component to sort.
       implicit none
       ! Arguments
@@ -3701,7 +3716,7 @@ contains
 
       associate(pl => self, npl => self%nbody)
          select case(sortby)
-         case("Gmass","mass")
+         case("Gmass", "mass")
             call util_sort(direction * pl%Gmass(1:npl), ind)
          case("rhill")
             call util_sort(direction * pl%rhill(1:npl), ind)
@@ -3738,7 +3753,7 @@ contains
    module subroutine swiftest_util_sort_tp(self, sortby, ascending)
       !! author: David A. Minton
       !!
-      !! Sort a Swiftest test particle object  in-place. 
+      !! Sort a Swiftest test particle object  in-place.
       !! sortby is a string indicating which array component to sort.
       implicit none
       ! Arguments
@@ -3782,7 +3797,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_body),               intent(inout) :: self !! Swiftest body object
-      integer(I4B),         dimension(:), intent(in)    :: ind  !! Index array used to restructure the body 
+      integer(I4B),         dimension(:), intent(in)    :: ind  !! Index array used to restructure the body
                                                                 !!  (should contain all 1:n index values in the desired order)
 
       associate(n => self%nbody)
@@ -3823,7 +3838,7 @@ contains
       !! Rearrange a single array of particle information type in-place from an index list.
       implicit none
       ! Arguments
-      type(swiftest_particle_info),  dimension(:), allocatable, intent(inout) :: arr !! Destination array 
+      type(swiftest_particle_info),  dimension(:), allocatable, intent(inout) :: arr !! Destination array
       integer(I4B),                  dimension(:),              intent(in)    :: ind !! Index to rearrange against
       integer(I4B),                                             intent(in)    :: n   !! Number of elements in arr & ind to rearrange
       ! Internals
@@ -3837,7 +3852,7 @@ contains
 
       return
    end subroutine swiftest_util_sort_rearrange_arr_info
- 
+
 
    pure module subroutine swiftest_util_sort_rearrange_arr_kin(arr, ind, n)
       !! author: David A. Minton
@@ -3845,12 +3860,12 @@ contains
       !! Rearrange a single array of particle kinship type in-place from an index list.
       implicit none
       ! Arguments
-      type(swiftest_kinship),  dimension(:), allocatable, intent(inout) :: arr !! Destination array 
+      type(swiftest_kinship),  dimension(:), allocatable, intent(inout) :: arr !! Destination array
       integer(I4B),            dimension(:),              intent(in)    :: ind !! Index to rearrange against
       integer(I4B),                                       intent(in)    :: n   !! Number of elements in arr and ind to rearrange
       ! Internals
       type(swiftest_kinship),  dimension(:), allocatable :: tmp !! Temporary copy of array used during rearrange operation
-      integer(I4B) :: i,j
+      integer(I4B) :: i, j
 
       if (.not. allocated(arr) .or. n <= 0) return
       allocate(tmp, source=arr)
@@ -3874,7 +3889,7 @@ contains
       !! This is a helper utility used to make polymorphic sorting work on Swiftest structures.
       implicit none
       class(swiftest_pl),               intent(inout) :: self !! Swiftest massive body object
-      integer(I4B),       dimension(:), intent(in)    :: ind  !! Index array used to restructure the body 
+      integer(I4B),       dimension(:), intent(in)    :: ind  !! Index array used to restructure the body
                                                               !!  (should contain all 1:n index values in the desired order)
 
       associate(pl => self, npl => self%nbody)
@@ -3917,7 +3932,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_tp),                 intent(inout) :: self !! Swiftest test particle object
-      integer(I4B),         dimension(:), intent(in)    :: ind  !! Index array used to restructure the body 
+      integer(I4B),         dimension(:), intent(in)    :: ind  !! Index array used to restructure the body
                                                                 !!  (should contain all 1:n index values in the desired order)
 
       associate(tp => self, ntp => self%nbody)
@@ -3939,9 +3954,9 @@ contains
       !! This is the inverse of a spill operation
       implicit none
       ! Arguments
-      type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: keeps        !! Array of values to keep 
+      type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: keeps        !! Array of values to keep
       type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: discards     !! Array of discards
-      logical,                       dimension(:),              intent(in)   :: lspill_list  !! Logical array of bodies to spill 
+      logical,                       dimension(:),              intent(in)   :: lspill_list  !! Logical array of bodies to spill
                                                                                              !!  into the discardss
       logical,                                                  intent(in)   :: ldestructive !! Logical flag indicating whether or
                                                                                              !!  not this operation should alter the
@@ -3989,7 +4004,7 @@ contains
       !! This is the inverse of a spill operation
       implicit none
       ! Arguments
-      type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: keeps        !! Array of values to keep 
+      type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: keeps        !! Array of values to keep
       type(swiftest_kinship), dimension(:), allocatable, intent(inout) :: discards     !! Array of discards
       logical,                dimension(:),              intent(in)    :: lspill_list  !! Logical array of bodies to spill into the
                                                                                        !!  discardss
@@ -4032,7 +4047,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_body),  intent(inout) :: self         !! Swiftest generic body object
-      class(swiftest_body),  intent(inout) :: discards     !! Discarded object 
+      class(swiftest_body),  intent(inout) :: discards     !! Discarded object
       logical, dimension(:), intent(in)    :: lspill_list  !! Logical array of bodies to spill into the discards
       logical,               intent(in)    :: ldestructive !! Logical flag indicating whether or not this operation should alter
                                                            !!  body by removing the discard list
@@ -4042,7 +4057,7 @@ contains
       ! For each component, pack the discarded bodies into the discard object and do the inverse with the keeps
       !! Spill all the common components
       associate(keeps => self)
-         
+
          call util_spill(keeps%id,         discards%id,         lspill_list, ldestructive)
          call util_spill(keeps%info,       discards%info,       lspill_list, ldestructive)
          call util_spill(keeps%lmask,      discards%lmask,      lspill_list, ldestructive)
@@ -4071,12 +4086,12 @@ contains
 
          nbody_old = keeps%nbody
 
-         ! This is the base class, so will be the last to be called in the cascade. 
+         ! This is the base class, so will be the last to be called in the cascade.
          ! Therefore we need to set the nbody values for both the keeps and discareds
          discards%nbody = count(lspill_list(1:nbody_old))
          if (ldestructive) keeps%nbody = nbody_old - discards%nbody
       end associate
-     
+
       return
    end subroutine swiftest_util_spill_body
 
@@ -4089,7 +4104,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_pl),    intent(inout) :: self        !! Swiftest massive body object
-      class(swiftest_body),  intent(inout) :: discards    !! Discarded object 
+      class(swiftest_body),  intent(inout) :: discards    !! Discarded object
       logical, dimension(:), intent(in)    :: lspill_list !! Logical array of bodies to spill into the discards
       logical,               intent(in)    :: ldestructive !! Logical flag indicating whether or not this operation should alter
                                                            !!  body by removing the discard list
@@ -4129,7 +4144,7 @@ contains
       end associate
 
       return
-   end subroutine swiftest_util_spill_pl   
+   end subroutine swiftest_util_spill_pl
 
 
    module subroutine swiftest_util_spill_tp(self, discards, lspill_list, ldestructive)
@@ -4140,7 +4155,7 @@ contains
       implicit none
       ! Arguments
       class(swiftest_tp),    intent(inout) :: self         !! Swiftest test particle object
-      class(swiftest_body),  intent(inout) :: discards     !! Discarded object 
+      class(swiftest_body),  intent(inout) :: discards     !! Discarded object
       logical, dimension(:), intent(in)    :: lspill_list  !! Logical array of bodies to spill into the discardse
       logical,               intent(in)    :: ldestructive !! Logical flag indicating whether or not this operation should alter
                                                            !!  body by removing the discard list
@@ -4187,7 +4202,7 @@ contains
          do i = 1, ntp
             idarr(1+npl+i) = tp%id(i)
          end do
-            
+
          maxid = max(maxid, maxval(idarr))
          if (self%body_registry%n > 0) then
             maxid = max(maxid, maxval(self%body_registry%id(1:self%body_registry%n)))
@@ -4203,8 +4218,8 @@ contains
             if (idmap(i) == idmap(i-1)) then
                maxid = maxid + 1
                if (i < 1 + npl) then
-                  pl%id(i - 1) = maxid 
-               else 
+                  pl%id(i - 1) = maxid
+               else
                   tp%id(i - 1 - npl) = maxid
                end if
             end if
@@ -4224,22 +4239,22 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine: util_version.f90
       implicit none
       write(*, 200) VERSION
-      200 format(/, "************* Swiftest: Version ", a, " *************",/,    &
-            "Based off of Swifter:",/,                                             &
-            "Authors:",/,                                                          &
-            "    The Purdue University Swiftest Development team ",/,              &
-            "    Lead by David A. Minton ",/,                                      &
-            "    Carlisle Wishard, Jennifer Pouplin, Jacob Elliott, Dana Singh.",/,&
-            "Please address comments and questions to:",/,                         &
-            "    David A. Minton",/,                                               &
-            "    Department Earth, Atmospheric, & Planetary Sciences ",/,          &
-            "    Purdue University",/,                                             &
-            "    550 Stadium Mall Drive",/,                                        &
+      200 format(/, "************* Swiftest: Version ", a, " *************", /,    &
+            "Based off of Swifter:", /,                                             &
+            "Authors:", /,                                                          &
+            "    The Purdue University Swiftest Development team ", /,              &
+            "    Lead by David A. Minton ", /,                                      &
+            "    Carlisle Wishard, Jennifer Pouplin, Jacob Elliott, Dana Singh.", /, &
+            "Please address comments and questions to:", /,                         &
+            "    David A. Minton", /,                                               &
+            "    Department Earth, Atmospheric, & Planetary Sciences ", /,          &
+            "    Purdue University", /,                                             &
+            "    550 Stadium Mall Drive", /,                                        &
             "    West Lafayette, Indiana 47907", /,                                &
-            "    765-494-3292 ",/,                                                 &
-            "    daminton@purdue.edu",/,                                           &
-            "Special thanks to Hal Levison, Martin Duncan, and David Kaufmann",/,  &
-            "for the original SWIFTER and SWIFT codes that made this possible.",/, &
+            "    765-494-3292 ", /,                                                 &
+            "    daminton@purdue.edu", /,                                           &
+            "Special thanks to Hal Levison, Martin Duncan, and David Kaufmann", /,  &
+            "for the original SWIFTER and SWIFT codes that made this possible.", /, &
             "************************************************", /)
 
 
@@ -4250,10 +4265,10 @@ contains
    module subroutine swiftest_util_sort_pl_canonical(pl)
       !! author: David A. Minton
       !!
-      !! Puts the massive bodies in the order every run uses: by mass (or by ir3h for WHM), largest first, and bodies with equal 
-      !! keys by id. The order depends only on which bodies there are, not on the order they were in, so a restart, which reads 
+      !! Puts the massive bodies in the order every run uses: by mass (or by ir3h for WHM), largest first, and bodies with equal
+      !! keys by id. The order depends only on which bodies there are, not on the order they were in, so a restart, which reads
       !! the bodies in id order, reproduces the run bit for bit. After bodies are removed (pack keeps their order) or appended
-      !! with larger ids, it nearly always leaves every body where it is, and then the rearrangement, which copies every 
+      !! with larger ids, it nearly always leaves every body where it is, and then the rearrangement, which copies every
       !! component of every body, is skipped.
       use symba
       implicit none
@@ -4268,7 +4283,7 @@ contains
          select type(pl)
          class is (helio_pl)
             call swiftest_util_sort_key_then_id(-pl%Gmass(1:npl), pl%id(1:npl), ind)
-         class is (whm_pl) 
+         class is (whm_pl)
             call swiftest_util_sort_key_then_id(-pl%ir3h(1:npl), pl%id(1:npl), ind)
          class default
             call util_sort(pl%id(1:npl), ind)
@@ -4320,8 +4335,8 @@ contains
    pure module function swiftest_util_sort_is_identity(ind) result(lidentity)
       !! author: David A. Minton
       !!
-      !! Tells whether a sorted index array is the identity permutation. A sort called after bodies are removed (which keeps 
-      !! their order) or appended to the end nearly always leaves them where they are, and rearranging every component of 
+      !! Tells whether a sorted index array is the identity permutation. A sort called after bodies are removed (which keeps
+      !! their order) or appended to the end nearly always leaves them where they are, and rearranging every component of
       !! every body, the particle information strings included, would then only copy them in place
       implicit none
       ! Arguments
@@ -4351,18 +4366,18 @@ contains
       !!
       !! The rule that decides whether two massive bodies attract each other.
       !!
-      !! A body with G*mass below GMtiny is semi-interacting. A pair is left out of the gravitational interaction when one of 
+      !! A body with G*mass below GMtiny is semi-interacting. A pair is left out of the gravitational interaction when one of
       !! its bodies is semi-interacting and neither has G*mass of at least GMfull (taken as GMtiny when it is smaller):
       !!
       !! \( \text{excluded} \iff \min(Gm_1, Gm_2) < GM_{tiny} \;\text{and}\; \max(Gm_1, Gm_2) < \max(GM_{tiny}, GM_{full}) \)
       !!
-      !! With GMfull <= GMtiny this is the SyMBA rule: only pairs of two semi-interacting bodies are excluded. A larger GMfull 
-      !! also excludes pairs of a semi-interacting body with a body between GMtiny and GMfull. With GMtiny = 0 every pair 
+      !! With GMfull <= GMtiny this is the SyMBA rule: only pairs of two semi-interacting bodies are excluded. A larger GMfull
+      !! also excludes pairs of a semi-interacting body with a body between GMtiny and GMfull. With GMtiny = 0 every pair
       !! interacts.
       !!
-      !! Everything that depends on which pairs interact uses this rule: the potential energy (whose loops write it out 
-      !! inline), the energy carried off by escaping bodies, the forces between bodies in close encounters, and the energy 
-      !! budget of collisional fragments. The forces and the energy then describe the same Hamiltonian, so the energy error 
+      !! Everything that depends on which pairs interact uses this rule: the potential energy (whose loops write it out
+      !! inline), the energy carried off by escaping bodies, the forces between bodies in close encounters, and the energy
+      !! budget of collisional fragments. The forces and the energy then describe the same Hamiltonian, so the energy error
       !! measures integration error alone.
       implicit none
       ! Arguments
@@ -4389,7 +4404,7 @@ contains
       !!
       !! Change in the self-gravitational binding energy -3 G M**2 / (5 R) of a uniform sphere when G*M changes by dGM and R by
       !! dR. It is written in the changes themselves: the binding energy of the central body is usually orders of magnitude
-      !! larger than the energy of the rest of the system, so a difference of the two totals would lose the change in its 
+      !! larger than the energy of the rest of the system, so a difference of the two totals would lose the change in its
       !! round-off.
       implicit none
       ! Arguments
@@ -4415,7 +4430,7 @@ contains
    pure module function swiftest_util_spin_energy_change(L, dL, I, dI) result(dke)
       !! author: David A. Minton
       !!
-      !! Change in the spin energy |L|**2 / (2 I) of a body when its spin angular momentum changes by dL and its moment of 
+      !! Change in the spin energy |L|**2 / (2 I) of a body when its spin angular momentum changes by dL and its moment of
       !! inertia by dI, written in the changes themselves so that a small change in a large spin keeps its precision.
       implicit none
       ! Arguments
@@ -4460,8 +4475,8 @@ contains
    module subroutine swiftest_util_register_ledger_entries_system(self, param)
       !! author: David A. Minton
       !!
-      !! Registers a ledger entry for each process in this run that changes the energy, angular momentum, or mass of the 
-      !! nbody_system from outside the conservative N-body problem. The run's output then gets E_<name>, L_<name>, and 
+      !! Registers a ledger entry for each process in this run that changes the energy, angular momentum, or mass of the
+      !! nbody_system from outside the conservative N-body problem. The run's output then gets E_<name>, L_<name>, and
       !! GM_<name> columns for each one.
       !!
       !! The entries registered here are:
@@ -4525,7 +4540,7 @@ contains
    module function swiftest_util_register_ledger_system(self, name) result(id)
       !! author: David A. Minton
       !!
-      !! Returns the index of the ledger entry with the given name, adding a new entry with zero totals if there is none. 
+      !! Returns the index of the ledger entry with the given name, adding a new entry with zero totals if there is none.
       !! Names may contain letters, digits, and underscores, as they become part of output column names.
       implicit none
       ! Arguments
@@ -4599,7 +4614,7 @@ contains
    module subroutine swiftest_util_book_ledger_system(self, id, dE, dL, dGM)
       !! author: David A. Minton
       !!
-      !! Adds a change in nbody_system energy, angular momentum, and/or G*mass to one ledger entry. Each change is the value 
+      !! Adds a change in nbody_system energy, angular momentum, and/or G*mass to one ledger entry. Each change is the value
       !! after the process acted minus the value before.
       implicit none
       ! Arguments
@@ -4658,9 +4673,9 @@ contains
    module subroutine swiftest_util_begin_ledger_accel_system(self, pl)
       !! author: David A. Minton
       !!
-      !! Sets aside the accelerations accumulated so far in pl%ah and zeroes them, so that the next acceleration routine 
-      !! writes the acceleration of its process alone. swiftest_util_end_ledger_accel_system then records it and restores 
-      !! the total. Computing the process's acceleration on its own, rather than as the difference of the totals before and 
+      !! Sets aside the accelerations accumulated so far in pl%ah and zeroes them, so that the next acceleration routine
+      !! writes the acceleration of its process alone. swiftest_util_end_ledger_accel_system then records it and restores
+      !! the total. Computing the process's acceleration on its own, rather than as the difference of the totals before and
       !! after, keeps it accurate when it is many orders of magnitude smaller than gravity.
       implicit none
       ! Arguments
@@ -4689,9 +4704,9 @@ contains
    module subroutine swiftest_util_end_ledger_accel_system(self, pl, id)
       !! author: David A. Minton
       !!
-      !! Records the acceleration that a ledger process has just written into pl%ah (after 
-      !! swiftest_util_begin_ledger_accel_system), and restores the total acceleration. The kick operator then books the 
-      !! work and torque of the recorded acceleration with swiftest_util_book_ledger_kick_system. The restored total is the 
+      !! Records the acceleration that a ledger process has just written into pl%ah (after
+      !! swiftest_util_begin_ledger_accel_system), and restores the total acceleration. The kick operator then books the
+      !! work and torque of the recorded acceleration with swiftest_util_book_ledger_kick_system. The restored total is the
       !! same, bit for bit, as if the process had added its acceleration to the total directly.
       implicit none
       ! Arguments
@@ -4753,18 +4768,18 @@ contains
       !!
       !! Books the work done and torque applied by each recorded ledger acceleration over one velocity kick.
       !!
-      !! A kick changes each velocity by \( \Delta v_i = a_i \, dt \), where the total acceleration \( a_i \) is the sum of 
-      !! gravity and the ledger processes. The kinetic energy of the nbody_system is a quadratic function of the 
+      !! A kick changes each velocity by \( \Delta v_i = a_i \, dt \), where the total acceleration \( a_i \) is the sum of
+      !! gravity and the ledger processes. The kinetic energy of the nbody_system is a quadratic function of the
       !! velocities, so its change over the kick is exactly
       !!
       !! \( \Delta KE = \sum_i m_i (v_{i,mid} - w_{mid}) \cdot \Delta v_i \)
       !!
-      !! where \( v_{mid} \) is the velocity halfway through the kick and \( w \) is the velocity offset that comes from 
-      !! the central body: for barycentric velocities (democratic heliocentric integrators), the central body moves with 
-      !! \( w = -\sum_j Gm_j v_j / GM_{cb} \), and for heliocentric velocities (WHM), the barycenter moves with 
-      !! \( w = \sum_j Gm_j v_j / GM_{tot} \) relative to the central body. Splitting \( \Delta v_i \) into the part from 
-      !! each process gives each process's share of the energy change, and the shares add up to the total. The angular 
-      !! momentum change of process p is \( \sum_i m_i (r_i - c) \times a_{p,i} dt \), where c is zero for heliocentric 
+      !! where \( v_{mid} \) is the velocity halfway through the kick and \( w \) is the velocity offset that comes from
+      !! the central body: for barycentric velocities (democratic heliocentric integrators), the central body moves with
+      !! \( w = -\sum_j Gm_j v_j / GM_{cb} \), and for heliocentric velocities (WHM), the barycenter moves with
+      !! \( w = \sum_j Gm_j v_j / GM_{tot} \) relative to the central body. Splitting \( \Delta v_i \) into the part from
+      !! each process gives each process's share of the energy change, and the shares add up to the total. The angular
+      !! momentum change of process p is \( \sum_i m_i (r_i - c) \times a_{p,i} dt \), where c is zero for heliocentric
       !! positions under barycentric velocities, and the barycenter for WHM.
       !!
       !! Call this right after the kick, with the velocities after it; pl%ah must still hold the total acceleration used.
@@ -4780,7 +4795,7 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Length of the kick
       logical,                      intent(in)    :: lbarycentric
-         !! True if v is barycentric with the central body velocity set by momentum balance (democratic heliocentric 
+         !! True if v is barycentric with the central body velocity set by momentum balance (democratic heliocentric
          !! integrators); false if v is heliocentric (WHM)
       ! Internals
       integer(I4B) :: i, k, npl

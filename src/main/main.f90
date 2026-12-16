@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 program main
    !! author: David A. Minton
@@ -15,13 +15,13 @@ program main
    use swiftest
    implicit none
 
-   character(len=:), allocatable :: integrator    
+   character(len=:), allocatable :: integrator
          !! Integrator type code (see globals for symbolic names)
-   character(len=:), allocatable :: param_file_name 
+   character(len=:), allocatable :: param_file_name
          !! Name of the file containing user-defined parameters
-   character(len=:), allocatable :: display_style 
-         !! {"PROGRESS", "CLASSIC", "QUIET", "COMPACT"}). 
-         !! Default is "PROGRESS"   
+   character(len=:), allocatable :: display_style
+         !! {"PROGRESS", "CLASSIC", "QUIET", "COMPACT"}).
+         !! Default is "PROGRESS"
    character(len=STRMAX) :: raw_arg
    integer(I4B) :: i, narg, ierr
 
