@@ -207,8 +207,13 @@ contains
                   cycle
                else if (param%rmaxu >= 0.0_DP) then
                   rb2 = dot_product(body%rb(:, i),  body%rb(:, i))
-                  vb2 = dot_product(body%vb(:, i), body%vb(:, i))
-                  energy = 0.5_DP * vb2 - Gmtot / sqrt(rb2)
+                  ! The energy is needed only beyond rmaxu, so the square root is skipped for every body inside it
+                  if (rb2 > rmaxu2) then
+                     vb2 = dot_product(body%vb(:, i), body%vb(:, i))
+                     energy = 0.5_DP * vb2 - Gmtot / sqrt(rb2)
+                  else
+                     energy = -1.0_DP
+                  end if
                   if ((energy > 0.0_DP) .and. (rb2 > rmaxu2)) then
                      call swiftest_spin_finish_pending(nbody_system, param)
                      body%status(i) = DISCARDED_RMAXU
