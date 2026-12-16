@@ -54,7 +54,6 @@ contains
       implicit none
       integer(I4B), dimension(:), intent(out) :: iflag !! Drift error flag of each massive body (nonzero on failure)
       integer(I4B) :: i
-      character(len=STRMAX) :: message
 
       associate(pl => self, npl => self%nbody)
          iflag(1:npl) = 0
@@ -65,14 +64,8 @@ contains
                pl%lmask(1:npl) = .false.
             end where
             do i = 1, npl
-               if (iflag(i) /= 0) then 
-                  write(message, *) " Planet ", pl%id(i), " is lost!!!!!!!!!!!!",new_line('A'), &
-                                      pl%muj(i), dt, new_line('A'), &
-                                      pl%xj(:,i),new_line('A'), &
-                                      pl%vj(:,i),new_line('A'), &
-                                    " STOPPING "
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
-               end if
+               if (iflag(i) /= 0) call swiftest_drift_report_lost(pl%id(i), pl%muj(i), dt, pl%xj(:,i), pl%vj(:,i), &
+                                                                  lstdout=.false.)
             end do
             call base_util_exit(FAILURE,param%display_unit)
          end if

@@ -134,6 +134,47 @@ contains
    end subroutine swiftest_drift_discard_errors
 
 
+   module subroutine swiftest_drift_report_lost(id, mu, dt, r, v, lstdout)
+      !! author: David A. Minton
+      !!
+      !! Report a massive body whose Kepler drift failed, before the integrator stops the run. The report goes to the
+      !! collision log, or to standard output.
+      implicit none
+      ! Arguments
+      integer(I4B),              intent(in) :: id
+         !! Id of the body that failed to drift
+      real(DP),                  intent(in) :: mu
+         !! G*mass the body was drifted about
+      real(DP),                  intent(in) :: dt
+         !! Step of the failed drift
+      real(DP), dimension(NDIM), intent(in) :: r
+         !! Position of the body
+      real(DP), dimension(NDIM), intent(in) :: v
+         !! Velocity of the body
+      logical,                   intent(in) :: lstdout
+         !! Write the report to standard output instead of the collision log
+      ! Internals
+      character(len=STRMAX) :: message
+
+      if (lstdout) then
+         write(*,*) " Planet ", id, " is lost!!!!!!!!!!"
+         write(*,*) mu, dt
+         write(*,*) r(:)
+         write(*,*) v(:)
+         write(*,*) " STOPPING "
+      else
+         write(message, *) " Planet ", id, " is lost!!!!!!!!!!", new_line('a'), &
+                           mu, dt, new_line('a'), &
+                           r(:), new_line('a'), &
+                           v(:), new_line('a'), &
+                           " STOPPING "
+         call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
+      end if
+
+      return
+   end subroutine swiftest_drift_report_lost
+
+
    module subroutine swiftest_drift_all(mu, x, v, n, param, dt, lmask, iflag)
       !! author: David A. Minton
       !!
