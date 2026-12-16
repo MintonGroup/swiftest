@@ -32,7 +32,9 @@ class SwiftestDataArray(xr.DataArray):
 
     @classmethod
     def _construct_direct(cls, *args, **kwargs):
-        """Override to make the result a ``swiftest.SwiftestDataArray`` class."""
+        """
+        Override to make the result a ``swiftest.SwiftestDataArray`` class.
+        """
         return cls(xr.DataArray._construct_direct(*args, **kwargs))
 
     def to_dataset(self):

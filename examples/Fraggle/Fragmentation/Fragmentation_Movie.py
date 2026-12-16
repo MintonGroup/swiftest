@@ -159,8 +159,9 @@ body_radius["hitandrun_pure"] = [7e-6, 3.25e-6]
 
 def encounter_combiner(sim):
     """
-    Combines simulation data with encounter data to produce a dataset that contains the position,
-    mass, radius, etc. of both. It will interpolate over empty time values to fill in gaps.
+    Combines simulation data with encounter data to produce a dataset that contains the position, mass, radius, etc. of both.
+
+    It will interpolate over empty time values to fill in gaps.
     """
     # Only keep a minimal subset of necessary data from the simulation and encounter datasets
     keep_vars = ["name", "rh", "vh", "Gmass", "radius", "rot"]
@@ -360,7 +361,7 @@ if __name__ == "__main__":
     print("7. Merge")
     print("8. Merge crossing the spin barrier")
     print("9. All of the above")
-    user_selection = 1  # int(input("? "))
+    user_selection = int(input("? "))
 
     if user_selection > 0 and user_selection < 9:
         movie_styles = [available_movie_styles[user_selection - 1]]
