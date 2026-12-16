@@ -1,0 +1,1 @@
+A run that stopped on an error ended with ``ERROR STOP (/, "Terminating Swiftest (version ", A, ") due to error!")``, the format string of the message instead of the message, which is already printed just before. It now ends with a plain ``ERROR STOP 1``. The usage message now lists the ``tu4`` and ``ias15`` integrators.

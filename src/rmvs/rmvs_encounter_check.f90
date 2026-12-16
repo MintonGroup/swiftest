@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (rmvs) s_rmvs_encounter_check
    use swiftest
@@ -20,16 +20,16 @@ contains
       !! Adapted from Hal Levison's Swift routine rmvs3_chk.f
       implicit none
       ! Arguments
-      class(rmvs_tp),             intent(inout) :: self   
-         !! RMVS test particle object  
-      class(swiftest_parameters), intent(inout) :: param  
+      class(rmvs_tp),             intent(inout) :: self
+         !! RMVS test particle object
+      class(swiftest_parameters), intent(inout) :: param
          !! Current swiftest run configuration parameters
-      class(rmvs_nbody_system),   target, intent(inout) :: nbody_system 
+      class(rmvs_nbody_system),   target, intent(inout) :: nbody_system
          !! RMVS nbody system object
-      real(DP),                   intent(in)    :: dt     
+      real(DP),                   intent(in)    :: dt
          !! step size
       ! Result
-      logical                                 :: lencounter  
+      logical                                 :: lencounter
          !! Returns true if there is at least one close encounter
       ! Internals
       integer(I4B)                            :: i, j, nsub
@@ -39,9 +39,9 @@ contains
       real(DP),     dimension(:,:), allocatable :: rsub, vsub
       class(rmvs_pl),               pointer     :: pl
 
-      ! The minimization and linear solvers can sometimes lead to floating point exceptions. Rather than halting the code entirely 
-      ! if this occurs, we can simply fail the attempt and try again. So we need to turn off any floating point exception halting 
-      ! modes temporarily 
+      ! The minimization and linear solvers can sometimes lead to floating point exceptions. Rather than halting the code entirely
+      ! if this occurs, we can simply fail the attempt and try again. So we need to turn off any floating point exception halting
+      ! modes temporarily
 
       lencounter = .false.
       if (self%nbody == 0) return

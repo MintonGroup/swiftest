@@ -1,15 +1,17 @@
 module bindings_module
    use iso_c_binding, only : c_char, c_null_char, c_int, c_double, c_int64_t
    use swiftest
-   use arrow_io 
+   use arrow_io
    implicit none
    contains
 
       subroutine bindings_c2f_string(c_string, f_string)
          implicit none
          ! Arguments
-         character(len=1,kind=c_char),              intent(in)  :: c_string(*)
+         character(len=1, kind=c_char),              intent(in)  :: c_string(*)
+            !! Null-terminated C string
          character(len=:),             allocatable, intent(out) :: f_string
+            !! Fortran string with the contents of c_string, without the null terminator
          ! Internals
          integer :: i
          character(len=STRMAX) :: tmp_string
@@ -32,15 +34,20 @@ module bindings_module
 
       subroutine bindings_c_driver(c_integrator, c_param_file_name, c_display_style) bind(c, name="bindings_c_driver")
          implicit none
-         character(kind=c_char), dimension(*), intent(in) :: c_integrator, c_param_file_name, c_display_style
+         character(kind=c_char), dimension(*), intent(in) :: c_integrator
+            !! Null-terminated name of the integrator to use
+         character(kind=c_char), dimension(*), intent(in) :: c_param_file_name
+            !! Null-terminated name of the input parameter file
+         character(kind=c_char), dimension(*), intent(in) :: c_display_style
+            !! Null-terminated style of the terminal output display
          character(len=:), allocatable :: integrator, param_file_name, display_style
 
          call bindings_c2f_string(c_integrator, integrator)
          call bindings_c2f_string(c_param_file_name, param_file_name)
          call bindings_c2f_string(c_display_style, display_style)
 
-         call swiftest_io_get_args(integrator,param_file_name,display_style,from_cli=.false.)
-         call swiftest_driver(integrator,param_file_name,display_style)
+         call swiftest_io_get_args(integrator, param_file_name, display_style, from_cli=.false.)
+         call swiftest_driver(integrator, param_file_name, display_style)
       end subroutine bindings_c_driver
 
 
@@ -137,7 +144,7 @@ module bindings_module
             call c_f_pointer(c_vx, vx, shape=[nb])
          else
             error stop "c_vx is not associated"
-         end if   
+         end if
 
          if (c_associated(c_vy)) then
             call c_f_pointer(c_vy, vy, shape=[nb])
@@ -207,7 +214,7 @@ module bindings_module
             call c_f_pointer(c_rx, rx, shape=[nb])
          else
             error stop "c_rx is not associated"
-         end if   
+         end if
 
          if (c_associated(c_ry)) then
             call c_f_pointer(c_ry, ry, shape=[nb])
@@ -219,7 +226,7 @@ module bindings_module
             call c_f_pointer(c_rz, rz, shape=[nb])
          else
             error stop "c_rz is not associated"
-         end if   
+         end if
 
          if (c_associated(c_vx)) then
             call c_f_pointer(c_vx, vx, shape=[nb])
@@ -255,7 +262,7 @@ module bindings_module
             call c_f_pointer(c_inc, inc, shape=[nb])
          else
             error stop "c_inc is not associated"
-         end if   
+         end if
 
          if (c_associated(c_capom)) then
             call c_f_pointer(c_capom, capom, shape=[nb])
@@ -306,7 +313,7 @@ module bindings_module
          end if
 
 #ifdef DOCONLOC
-         do concurrent (i = 1:nb) shared(mu, rx, ry, rz, vx, vy, vz, a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf) 
+         do concurrent (i = 1:nb) shared(mu, rx, ry, rz, vx, vy, vz, a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
 #else
          do concurrent (i = 1:nb)
 #endif
@@ -330,11 +337,20 @@ module bindings_module
          integer(c_int), intent(in), value :: nbody !! Number of bodies
          real(c_double), intent(in), value :: GMcb  !! Central body G*mass (0.0 if central body is already in Gmass/rh/vh)
          type(c_ptr), intent(in), value :: c_Gmass  !! Gravitational parameters G*m of bodies (0 for test particles)
-         type(c_ptr), intent(in), value :: c_rhx, c_rhy, c_rhz !! Heliocentric position components
-         type(c_ptr), intent(in), value :: c_vhx, c_vhy, c_vhz !! Heliocentric velocity components
-         type(c_ptr), intent(in), value :: c_rbcb, c_vbcb      !! Output barycentric position/velocity of central body (3,)
-         type(c_ptr), intent(in), value :: c_rbx, c_rby, c_rbz !! Output barycentric position components
-         type(c_ptr), intent(in), value :: c_vbx, c_vby, c_vbz !! Output barycentric velocity components
+         type(c_ptr), intent(in), value :: c_rhx !! Heliocentric position x-component
+         type(c_ptr), intent(in), value :: c_rhy !! Heliocentric position y-component
+         type(c_ptr), intent(in), value :: c_rhz !! Heliocentric position z-component
+         type(c_ptr), intent(in), value :: c_vhx !! Heliocentric velocity x-component
+         type(c_ptr), intent(in), value :: c_vhy !! Heliocentric velocity y-component
+         type(c_ptr), intent(in), value :: c_vhz !! Heliocentric velocity z-component
+         type(c_ptr), intent(in), value :: c_rbcb !! Output barycentric position of central body (3,)
+         type(c_ptr), intent(in), value :: c_vbcb !! Output barycentric velocity of central body (3,)
+         type(c_ptr), intent(in), value :: c_rbx !! Output barycentric position x-component
+         type(c_ptr), intent(in), value :: c_rby !! Output barycentric position y-component
+         type(c_ptr), intent(in), value :: c_rbz !! Output barycentric position z-component
+         type(c_ptr), intent(in), value :: c_vbx !! Output barycentric velocity x-component
+         type(c_ptr), intent(in), value :: c_vby !! Output barycentric velocity y-component
+         type(c_ptr), intent(in), value :: c_vbz !! Output barycentric velocity z-component
          ! Internals
          real(DP), dimension(:), pointer :: Gmass, rhx, rhy, rhz, vhx, vhy, vhz, rbx, rby, rbz, vbx, vby, vbz
          real(DP), dimension(:), pointer :: rbcb, vbcb
@@ -439,11 +455,20 @@ module bindings_module
          implicit none
          ! Arguments
          integer(c_int), intent(in), value :: nbody !! Number of bodies
-         type(c_ptr), intent(in), value :: c_rbcb, c_vbcb      !! Barycentric position/velocity of central body (3,)
-         type(c_ptr), intent(in), value :: c_rbx, c_rby, c_rbz !! Barycentric position components
-         type(c_ptr), intent(in), value :: c_vbx, c_vby, c_vbz !! Barycentric velocity components
-         type(c_ptr), intent(in), value :: c_rhx, c_rhy, c_rhz !! Output heliocentric position components
-         type(c_ptr), intent(in), value :: c_vhx, c_vhy, c_vhz !! Output heliocentric velocity components
+         type(c_ptr), intent(in), value :: c_rbcb !! Barycentric position of central body (3,)
+         type(c_ptr), intent(in), value :: c_vbcb !! Barycentric velocity of central body (3,)
+         type(c_ptr), intent(in), value :: c_rbx !! Barycentric position x-component
+         type(c_ptr), intent(in), value :: c_rby !! Barycentric position y-component
+         type(c_ptr), intent(in), value :: c_rbz !! Barycentric position z-component
+         type(c_ptr), intent(in), value :: c_vbx !! Barycentric velocity x-component
+         type(c_ptr), intent(in), value :: c_vby !! Barycentric velocity y-component
+         type(c_ptr), intent(in), value :: c_vbz !! Barycentric velocity z-component
+         type(c_ptr), intent(in), value :: c_rhx !! Output heliocentric position x-component
+         type(c_ptr), intent(in), value :: c_rhy !! Output heliocentric position y-component
+         type(c_ptr), intent(in), value :: c_rhz !! Output heliocentric position z-component
+         type(c_ptr), intent(in), value :: c_vhx !! Output heliocentric velocity x-component
+         type(c_ptr), intent(in), value :: c_vhy !! Output heliocentric velocity y-component
+         type(c_ptr), intent(in), value :: c_vhz !! Output heliocentric velocity z-component
          ! Internals
          real(DP), dimension(:), pointer :: rbx, rby, rbz, vbx, vby, vbz, rhx, rhy, rhz, vhx, vhy, vhz
          real(DP), dimension(:), pointer :: rbcb, vbcb
@@ -509,8 +534,12 @@ module bindings_module
          ! Arguments
          integer(c_int), intent(in), value :: nbody  !! Number of bodies
          type(c_ptr), intent(in), value :: c_mu      !! G*(central mass + body mass) of each orbit
-         type(c_ptr), intent(in), value :: c_rx, c_ry, c_rz !! Position components (updated in place)
-         type(c_ptr), intent(in), value :: c_vx, c_vy, c_vz !! Velocity components (updated in place)
+         type(c_ptr), intent(in), value :: c_rx !! Position x-component (updated in place)
+         type(c_ptr), intent(in), value :: c_ry !! Position y-component (updated in place)
+         type(c_ptr), intent(in), value :: c_rz !! Position z-component (updated in place)
+         type(c_ptr), intent(in), value :: c_vx !! Velocity x-component (updated in place)
+         type(c_ptr), intent(in), value :: c_vy !! Velocity y-component (updated in place)
+         type(c_ptr), intent(in), value :: c_vz !! Velocity z-component (updated in place)
          real(c_double), intent(in), value :: dt     !! Time to drift (may be negative)
          type(c_ptr), intent(in), value :: c_iflag   !! Output error flag of each orbit
          ! Internals
@@ -560,15 +589,15 @@ module bindings_module
          real(c_double)                    :: ans   !! Laplace coefficient or its `n`th derivative
 
          real(DP) :: falpha, fs, fans
-         integer(I4B) :: fj,fn
+         integer(I4B) :: fj, fn
 
          falpha = real(alpha, kind=DP)
          fs = real(s, kind=DP)
-         fj = int(j,kind=I4B)
-         fn = int(n,kind=I4B)
+         fj = int(j, kind=I4B)
+         fn = int(n, kind=I4B)
 
-         fans = compute_laplace_coefficient(falpha,fj,fs,fn)
-         ans = real(fans,kind=c_double)
+         fans = compute_laplace_coefficient(falpha, fj, fs, fn)
+         ans = real(fans, kind=c_double)
 
          return
    end function bindings_laplace_coefficient
@@ -936,8 +965,10 @@ module bindings_module
             if (any(id_arr /= [1_I4B, 4_I4B])) rc = 14_c_int
             if (trim(name_arr(1)) /= "Target" .or. trim(name_arr(2)) /= "Newbody0000004") rc = 15_c_int
             if (maxval(abs(gmass_arr - [1.03e-7_DP, 7.0e-9_DP])) > TOL_DP) rc = 16_c_int
-            if (maxval(abs(rh_arr - reshape([-1.0_DP, 0.0_DP, 0.0_DP, -0.99_DP, 0.02_DP, 0.01_DP], [3, 2]))) > TOL_DP) rc = 17_c_int
-            if (maxval(abs(vh_arr - reshape([0.0_DP, -6.28_DP, 0.0_DP, -0.1_DP, -6.30_DP, 0.05_DP], [3, 2]))) > TOL_DP) rc = 18_c_int
+            if (maxval(abs(rh_arr - reshape([-1.0_DP, 0.0_DP, 0.0_DP, -0.99_DP, 0.02_DP, 0.01_DP], [3, 2]))) > TOL_DP) &
+               rc = 17_c_int
+            if (maxval(abs(vh_arr - reshape([0.0_DP, -6.28_DP, 0.0_DP, -0.1_DP, -6.30_DP, 0.05_DP], [3, 2]))) > TOL_DP) &
+               rc = 18_c_int
 
          else if (mode == 4_c_int) then
             ! 1. Read py_init_cond.arrows written by Python pyarrow.ipc
@@ -999,4 +1030,4 @@ module bindings_module
          return
       end function bindings_arrow_io_selftest
 
-end module bindings_module 
+end module bindings_module

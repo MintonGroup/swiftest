@@ -1,11 +1,11 @@
 !! Copyright 2026 - The Minton Group at Purdue University
 !! This file is part of Swiftest.
-!! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+!! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 !! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-!! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+!! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 !! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-!! You should have received a copy of the GNU General Public License along with Swiftest. 
-!! If not, see: https://www.gnu.org/licenses. 
+!! You should have received a copy of the GNU General Public License along with Swiftest.
+!! If not, see: https://www.gnu.org/licenses.
 
 
 !! Swiftest submodule to calculate higher order terms for gravitational potential given spherical harmonic coefficients (c_lm)
@@ -40,7 +40,7 @@ contains
             endif
          end do
 
-         nbody_system%oblpot = sum(oblpot_arr, pl%lmask(1:npl)) 
+         nbody_system%oblpot = sum(oblpot_arr, pl%lmask(1:npl))
       end associate
 
       return
@@ -54,7 +54,7 @@ contains
       !!
       implicit none
       ! Arguments
-      real(DP), intent(in) :: GMcb 
+      real(DP), intent(in) :: GMcb
          !! GMass of the central body
       real(DP), intent(in), optional :: Mpl
          !! Mass of input body
@@ -74,29 +74,29 @@ contains
          !! Gravitational potential energy
 
       ! Internals
-      integer :: l, m 
+      integer :: l, m
          !! SPH coefficients
-      integer :: l_max 
+      integer :: l_max
          !! max Spherical Harmonic l order value
-      integer(I4B) :: N, lmindex 
+      integer(I4B) :: N, lmindex
          !! Length of Legendre polynomials and index at a given l, m
-      real(DP) :: r_mag  
+      real(DP) :: r_mag
          !! magnitude of rh
       real(DP), dimension(NDIM) :: rl
          !! Position in the central body's frame
-      real(DP) :: phi, phi_bar 
+      real(DP) :: phi, phi_bar
          !! Azimuthal/Phase angle (radians) wrt coordinate axes, and central body rotation phase
-      real(DP) :: theta 
+      real(DP) :: theta
          !! Inclination/Zenith angle (radians)
       real(DP) :: plm
          !! Associated Legendre polynomials at a given l, m
       real(DP) :: ccss
          !! See definition in source code
-      real(DP) :: cos_theta, sin_theta 
+      real(DP) :: cos_theta, sin_theta
          !! cos(theta) and sin(theta)
-      real(DP), dimension(:), allocatable  :: p 
+      real(DP), dimension(:), allocatable  :: p
          !! Associated Lengendre Polynomials at a given cos(theta)
-      real(DP) :: r_fac 
+      real(DP) :: r_fac
          !! calculation factors
 
       if (present(rot)) then
@@ -105,7 +105,7 @@ contains
          rl(:) = rh(1:NDIM)
       end if
       theta = atan2(sqrt(rl(1)**2 + rl(2)**2), rl(3))
-      phi = atan2(rl(2), rl(1)) 
+      phi = atan2(rl(2), rl(1))
       phi_bar = MOD(phi - phi_cb, 2 * PI) ! represents the phase difference between the central body's and the particle's phase
       r_mag = sqrt(dot_product(rl(:), rl(:)))
       l_max = size(c_lm, 2) - 1
@@ -128,11 +128,11 @@ contains
 
             ! If c_lm is too small, skip the iteration to improve performance
             if (abs(c_lm(m+1, l+1, 1)) < epsilon(0.0_DP) .and. abs(c_lm(m+1, l+1, 2)) < epsilon(0.0_DP)) then
-               cycle  
+               cycle
             endif
 
-            ! Associated Legendre Polynomials 
-            lmindex = PlmIndex(l, m)  
+            ! Associated Legendre Polynomials
+            lmindex = PlmIndex(l, m)
             plm = p(lmindex)                  ! p_l,m
 
             ! The potential energy of the degree l terms is -G M m R**l / r**(l+1) * P_lm * (C_lm cos + S_lm sin), the
@@ -141,7 +141,7 @@ contains
             r_fac = -GMcb * Mpl * r_0**l / r_mag**(l + 1)
             ccss = cos(m * phi_bar) * c_lm(m+1, l+1, 1) &
                     + sin(m * phi_bar) * c_lm(m+1, l+1, 2) ! C_lm * cos(m * phi_bar) + S_lm * sin(m * phi_bar)
-                
+
             oblpot = oblpot + r_fac * plm * ccss
          end do
       end do

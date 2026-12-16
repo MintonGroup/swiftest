@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (symba) s_symba_encounter_check
    use swiftest
@@ -18,25 +18,25 @@ contains
       !!
       implicit none
       ! Arguments
-      class(symba_pl),            intent(inout)  :: self   
-         !! SyMBA test particle object  
-      class(swiftest_parameters), intent(inout)  :: param  
+      class(symba_pl),            intent(inout)  :: self
+         !! SyMBA test particle object
+      class(swiftest_parameters), intent(inout)  :: param
          !! Current Swiftest run configuration parameters
-      class(symba_nbody_system),  target, intent(inout)  :: nbody_system 
+      class(symba_nbody_system),  target, intent(inout)  :: nbody_system
          !! SyMBA nbody system object
-      real(DP),                   intent(in)     :: dt     
+      real(DP),                   intent(in)     :: dt
          !! step size
-      integer(I4B),               intent(in)     :: irec   
+      integer(I4B),               intent(in)     :: irec
          !! Current recursion level
       ! Result
-      logical                                   :: lany_encounter 
-         !! Returns true if there is at least one close encounter      
+      logical                                   :: lany_encounter
+         !! Returns true if there is at least one close encounter
       ! Internals
       integer(I8B) :: k, nenc
       integer(I4B) :: i, j, npl, nplm, nplt
       logical, dimension(:), allocatable :: lvdotr
       integer(I4B), dimension(:), allocatable :: index1, index2
- 
+
       lany_encounter = .false.
       if (self%nbody == 0) return
 
@@ -52,10 +52,10 @@ contains
          if (nplt == 0) then
             call encounter_check_all_plpl(param, npl, pl%rh, pl%vb, pl%renc, dt, nenc, index1, index2, lvdotr)
          else
-            call encounter_check_all_plplm(param, nplm, nplt, pl%rh(:,1:nplm), pl%vb(:,1:nplm), pl%rh(:,nplm+1:npl), &
-                  pl%vb(:,nplm+1:npl), pl%renc(1:nplm), pl%renc(nplm+1:npl), dt, nenc, index1, index2, lvdotr)
+            call encounter_check_all_plplm(param, nplm, nplt, pl%rh(:, 1:nplm), pl%vb(:, 1:nplm), pl%rh(:, nplm+1:npl), &
+                  pl%vb(:, nplm+1:npl), pl%renc(1:nplm), pl%renc(nplm+1:npl), dt, nenc, index1, index2, lvdotr)
          end if
-         
+
          lany_encounter = nenc > 0_I8B
          if (lany_encounter) then
             call plpl_encounter%resize(nenc)
@@ -73,10 +73,10 @@ contains
                plpl_encounter%id2(k) = pl%id(j)
                plpl_encounter%status(k) = ACTIVE
                plpl_encounter%level(k) = irec
-               plpl_encounter%r1(:,k) = pl%rh(:,i)
-               plpl_encounter%r2(:,k) = pl%rh(:,j)
-               plpl_encounter%v1(:,k) = pl%vb(:,i) - cb%vb(:)
-               plpl_encounter%v2(:,k) = pl%vb(:,j) - cb%vb(:)
+               plpl_encounter%r1(:, k) = pl%rh(:, i)
+               plpl_encounter%r2(:, k) = pl%rh(:, j)
+               plpl_encounter%v1(:, k) = pl%vb(:, i) - cb%vb(:)
+               plpl_encounter%v2(:, k) = pl%vb(:, j) - cb%vb(:)
                pl%lencounter(i) = .true.
                pl%lencounter(j) = .true.
                pl%levelg(i) = irec
@@ -100,18 +100,18 @@ contains
       !! Checks the active pl-pl encounters of the previous recursion level for encounters at level `irec`, and
       !! raises the recursion levels of the bodies and pairs that have one.
       implicit none
-      class(symba_list_plpl),     intent(inout) :: self           
+      class(symba_list_plpl),     intent(inout) :: self
          !! SyMBA pl-pl encounter list object
-      class(swiftest_parameters), intent(inout) :: param          
+      class(swiftest_parameters), intent(inout) :: param
          !! Current Swiftest run configuration parameters
-      class(symba_nbody_system),  target, intent(inout) :: nbody_system         
+      class(symba_nbody_system),  target, intent(inout) :: nbody_system
          !! SyMBA nbody system object
-      real(DP),                   intent(in)    :: dt             
+      real(DP),                   intent(in)    :: dt
          !! step size
-      integer(I4B),               intent(in)    :: irec           
-         !! Current recursion level 
-      logical                                   :: lany_encounter 
-         !! Returns true if there is at least one close encounter  
+      integer(I4B),               intent(in)    :: irec
+         !! Current recursion level
+      logical                                   :: lany_encounter
+         !! Returns true if there is at least one close encounter
       ! Internals
       integer(I4B)              :: i, j, nenc_enc
       integer(I8B)              :: k, lidx
@@ -130,7 +130,7 @@ contains
       nenc_enc = count(lencmask(:))
       if (nenc_enc == 0) return
 
-      ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as 
+      ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as
       ! symba_util_set_renc would, rather than for every massive body
       rshell_irec = 1.0_DP
       do i = 1, irec
@@ -151,14 +151,14 @@ contains
          k = eidx(lidx)
          i = self%index1(k)
          j = self%index2(k)
-         xr(:) = pl%rh(:,j) - pl%rh(:,i)
-         vr(:) = pl%vb(:,j) - pl%vb(:,i)
+         xr(:) = pl%rh(:, j) - pl%rh(:, i)
+         vr(:) = pl%vb(:, j) - pl%vb(:, i)
          rcrit12 = (pl%shell_radius(i) + pl%shell_radius(j)) &
                  * rshell_irec
          call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), rcrit12, dt, lencounter(lidx), self%lvdotr(k))
          if (lencounter(lidx)) then
             rlim2 = (pl%radius(i) + pl%radius(j))**2
-            rji2 = dot_product(xr(:), xr(:)) ! Check to see if these are physically overlapping bodies first, 
+            rji2 = dot_product(xr(:), xr(:)) ! Check to see if these are physically overlapping bodies first,
                                              ! which we should ignore
             lencounter(lidx) = rji2 > rlim2
          end if
@@ -178,9 +178,9 @@ contains
             pl%levelm(j) = MAX(irec, pl%levelm(j))
             self%level(k) = irec
          end do
-      end if   
+      end if
 
-      return      
+      return
    end function symba_encounter_check_list_plpl
 
 
@@ -190,18 +190,18 @@ contains
       !! Checks the active pl-tp encounters of the previous recursion level for encounters at level `irec`, and
       !! raises the recursion levels of the bodies and pairs that have one.
       implicit none
-      class(symba_list_pltp),     intent(inout) :: self           
+      class(symba_list_pltp),     intent(inout) :: self
          !! SyMBA pl-tp encounter list object
-      class(swiftest_parameters), intent(inout) :: param          
+      class(swiftest_parameters), intent(inout) :: param
          !! Current Swiftest run configuration parameters
-      class(symba_nbody_system),  target, intent(inout) :: nbody_system         
+      class(symba_nbody_system),  target, intent(inout) :: nbody_system
          !! SyMBA nbody system object
-      real(DP),                   intent(in)    :: dt             
+      real(DP),                   intent(in)    :: dt
          !! step size
-      integer(I4B),               intent(in)    :: irec           
-         !! Current recursion level 
-      logical                                   :: lany_encounter 
-         !! Returns true if there is at least one close encounter     
+      integer(I4B),               intent(in)    :: irec
+         !! Current recursion level
+      logical                                   :: lany_encounter
+         !! Returns true if there is at least one close encounter
       ! Internals
       integer(I4B)              :: i, j, nenc_enc
       integer(I8B)              :: k, lidx
@@ -221,7 +221,7 @@ contains
       nenc_enc = count(lencmask(:))
       if (nenc_enc == 0) return
 
-      ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as 
+      ! Only the bodies in the list are checked, so their encounter radii at this level are computed here, as
       ! symba_util_set_renc would, rather than for every massive body
       rshell_irec = 1.0_DP
       do i = 1, irec
@@ -241,13 +241,13 @@ contains
          k = eidx(lidx)
          i = self%index1(k)
          j = self%index2(k)
-         xr(:) = tp%rh(:,j) - pl%rh(:,i)
-         vr(:) = tp%vb(:,j) - pl%vb(:,i)
+         xr(:) = tp%rh(:, j) - pl%rh(:, i)
+         vr(:) = tp%vb(:, j) - pl%vb(:, i)
          call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%shell_radius(i) * rshell_irec, dt, &
                                     lencounter(lidx), self%lvdotr(k))
          if (lencounter(lidx)) then
             rlim2 = (pl%radius(i))**2
-            rji2 = dot_product(xr(:), xr(:)) ! Check to see if these are physically overlapping bodies first, 
+            rji2 = dot_product(xr(:), xr(:)) ! Check to see if these are physically overlapping bodies first,
                                              ! which we should ignore
             lencounter(lidx) = rji2 > rlim2
          end if
@@ -267,7 +267,7 @@ contains
             tp%levelm(j) = MAX(irec, tp%levelm(j))
             self%level(k) = irec
          end do
-      end if   
+      end if
 
       return
    end function symba_encounter_check_list_pltp
@@ -280,26 +280,26 @@ contains
       !!
       implicit none
       ! Arguments
-      class(symba_tp),            intent(inout) :: self   
-         !! SyMBA test particle object  
-      class(swiftest_parameters), intent(inout) :: param  
+      class(symba_tp),            intent(inout) :: self
+         !! SyMBA test particle object
+      class(swiftest_parameters), intent(inout) :: param
          !! Current Swiftest run configuration parameters
-      class(symba_nbody_system),  target, intent(inout) :: nbody_system 
+      class(symba_nbody_system),  target, intent(inout) :: nbody_system
          !! SyMBA nbody system object
-      real(DP),                   intent(in)    :: dt     
+      real(DP),                   intent(in)    :: dt
          !! step size
-      integer(I4B),               intent(in)    :: irec   
+      integer(I4B),               intent(in)    :: irec
          !! Current recursion level
       ! Result
-      logical                                   :: lany_encounter 
-         !! Returns true if there is at least one close encounter      
+      logical                                   :: lany_encounter
+         !! Returns true if there is at least one close encounter
       ! Internals
       integer(I4B)                              :: plind, tpind
       integer(I8B)                              :: k, nenc
       logical,      dimension(:),   allocatable :: lvdotr
       integer(I4B), dimension(:),   allocatable :: index1, index2
       class(symba_pl), pointer :: pl
- 
+
       lany_encounter = .false.
       if (self%nbody == 0 .or. nbody_system%pl%nbody == 0) return
 
@@ -309,9 +309,9 @@ contains
          call pl%set_renc(irec)
          call encounter_check_all_pltp(param, npl, ntp, pl%rh, pl%vb, tp%rh, tp%vb, pl%renc, dt, &
                                        nenc, index1, index2, lvdotr)
-   
+
          lany_encounter = nenc > 0
-         if (lany_encounter) then 
+         if (lany_encounter) then
             associate(pltp_encounter => nbody_system%pltp_encounter)
                call pltp_encounter%resize(nenc)
                pltp_encounter%status(1:nenc) = ACTIVE

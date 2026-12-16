@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(rmvs) s_rmvs_util
    use swiftest
@@ -82,15 +82,15 @@ contains
    module subroutine rmvs_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append components from one massive body object to another. 
+      !! Append components from one massive body object to another.
       !! This method will automatically resize the destination body if it is too small
       implicit none
       !! Arguments
-      class(rmvs_pl),                  intent(inout) :: self         
+      class(rmvs_pl),                  intent(inout) :: self
          !! RMVS massive body object
-      class(swiftest_body),            intent(in)    :: source       
+      class(swiftest_body),            intent(in)    :: source
          !! Source object to append
-      logical, dimension(:),           intent(in)    :: lsource_mask 
+      logical, dimension(:),           intent(in)    :: lsource_mask
          !! Logical mask indicating which elements to append to
 
       select type(source)
@@ -118,15 +118,15 @@ contains
    module subroutine rmvs_util_append_tp(self, source, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append components from test particle object to another. 
+      !! Append components from test particle object to another.
       !! This method will automatically resize the destination body if it is too small
       implicit none
       !! Arguments
-      class(rmvs_tp),                  intent(inout) :: self         
+      class(rmvs_tp),                  intent(inout) :: self
          !! RMVS test particle object
-      class(swiftest_body),            intent(in)    :: source       
+      class(swiftest_body),            intent(in)    :: source
          !! Source object to append
-      logical, dimension(:),           intent(in)    :: lsource_mask 
+      logical, dimension(:),           intent(in)    :: lsource_mask
          !! Logical mask indicating which elements to append to
 
       select type(source)
@@ -135,7 +135,7 @@ contains
          call util_append(self%plperP, source%plperP, lsource_mask=lsource_mask)
          call util_append(self%plencP, source%plencP, lsource_mask=lsource_mask)
 
-         call swiftest_util_append_tp(self, source, lsource_mask)  ! Note: whm_tp does not have its own append method, so we skip 
+         call swiftest_util_append_tp(self, source, lsource_mask)  ! Note: whm_tp does not have its own append method, so we skip
                                                                    ! back to the base class
       class default
          write(*,*) "Invalid object passed to the append method. Source must be of class rmvs_tp or its descendents!"
@@ -152,7 +152,7 @@ contains
       !! Deallocates all allocatabale arrays
       implicit none
       ! Argument
-      class(rmvs_cb),  intent(inout) :: self 
+      class(rmvs_cb),  intent(inout) :: self
          !! RMVS central body object
 
       if (allocated(self%outer)) deallocate(self%outer)
@@ -169,9 +169,9 @@ contains
       !! Deallocates all allocatabale arrays
       implicit none
       ! Argument
-      class(rmvs_interp),  intent(inout) :: self 
+      class(rmvs_interp),  intent(inout) :: self
          !! RMVS interpolated nbody_system variables object
-      
+
       if (allocated(self%x)) deallocate(self%x)
       if (allocated(self%v)) deallocate(self%v)
       if (allocated(self%aobl)) deallocate(self%aobl)
@@ -187,7 +187,7 @@ contains
       !! Deallocates all allocatabale arrays
       implicit none
       ! Argumente
-      class(rmvs_pl),  intent(inout) :: self 
+      class(rmvs_pl),  intent(inout) :: self
          !! RMVS massive body object
 
       if (allocated(self%outer)) deallocate(self%outer)
@@ -241,16 +241,16 @@ contains
    module subroutine rmvs_util_fill_pl(self, inserts, lfill_list)
       !! author: David A. Minton
       !!
-      !! Insert new RMVS massive body structure into an old one. 
+      !! Insert new RMVS massive body structure into an old one.
       !! This is the inverse of a fill operation.
-      !! 
+      !!
       implicit none
       ! Arguments
-      class(rmvs_pl),        intent(inout) :: self       
+      class(rmvs_pl),        intent(inout) :: self
          !! RMVS massive body object
-      class(swiftest_body),  intent(in)    :: inserts    
-         !! Inserted object 
-      logical, dimension(:), intent(in)    :: lfill_list 
+      class(swiftest_body),  intent(in)    :: inserts
+         !! Inserted object
+      logical, dimension(:), intent(in)    :: lfill_list
          !! Logical array of bodies to merge into the keeps
 
       associate(keeps => self)
@@ -276,20 +276,20 @@ contains
       return
    end subroutine rmvs_util_fill_pl
 
-   
+
    module subroutine rmvs_util_fill_tp(self, inserts, lfill_list)
       !! author: David A. Minton
       !!
-      !! Insert new RMVS test particle structure into an old one. 
+      !! Insert new RMVS test particle structure into an old one.
       !! This is the inverse of a fill operation.
-      !! 
+      !!
       implicit none
       ! Arguments
-      class(rmvs_tp),        intent(inout) :: self       
+      class(rmvs_tp),        intent(inout) :: self
          !! RMVS test particle object
-      class(swiftest_body),  intent(in)    :: inserts    
-         !! Inserted object 
-      logical, dimension(:), intent(in)    :: lfill_list 
+      class(swiftest_body),  intent(in)    :: inserts
+         !! Inserted object
+      logical, dimension(:), intent(in)    :: lfill_list
          !! Logical array of bodies to merge into the keeps
 
       associate(keeps => self)
@@ -298,7 +298,7 @@ contains
             call util_fill(keeps%lperi, inserts%lperi, lfill_list)
             call util_fill(keeps%plperP, inserts%plperP, lfill_list)
             call util_fill(keeps%plencP, inserts%plencP, lfill_list)
-            
+
             call swiftest_util_fill_tp(keeps, inserts, lfill_list) ! Note: whm_tp does not have its own fill method, so we skip back
                                                                    ! to the base class
          class default
@@ -317,9 +317,9 @@ contains
       !! Checks the current size of a massive body object against the requested size and resizes it if it is too small.
       implicit none
       ! Arguments
-      class(rmvs_pl), intent(inout) :: self  
+      class(rmvs_pl), intent(inout) :: self
          !! RMVS massive body object
-      integer(I4B),   intent(in)    :: nnew  
+      integer(I4B),   intent(in)    :: nnew
          !! New size neded
 
       call util_resize(self%nenc, nnew)
@@ -343,9 +343,9 @@ contains
       !! Checks the current size of a test particle object against the requested size and resizes it if it is too small.
       implicit none
       ! Arguments
-      class(rmvs_tp), intent(inout) :: self  
+      class(rmvs_tp), intent(inout) :: self
          !! RMVS test particle object
-      integer(I4B),   intent(in)    :: nnew  
+      integer(I4B),   intent(in)    :: nnew
          !! New size neded
 
       call util_resize(self%lperi, nnew)
@@ -367,18 +367,18 @@ contains
       !! Equivalent in functionality to David E. Kaufmann's Swifter routine rmvs_util_setup.f90
       implicit none
       ! Arguments
-      class(rmvs_pl),            intent(inout) :: self  
+      class(rmvs_pl),            intent(inout) :: self
          !! RMVS test particle object
-      integer(I4B),              intent(in)    :: n     
+      integer(I4B),              intent(in)    :: n
          !! Number of particles to allocate space for
-      class(swiftest_parameters), intent(in)   :: param 
+      class(swiftest_parameters), intent(in)   :: param
          !! Current run configuration parameter
       ! Internals
       integer(I4B) :: i
 
       !> Call allocation method for parent class
       associate(pl => self)
-         call whm_util_setup_pl(pl, n, param) 
+         call whm_util_setup_pl(pl, n, param)
          if (n < 0) return
 
          allocate(pl%outer(0:NTENC))
@@ -406,27 +406,27 @@ contains
          end if
       end associate
       return
-   end subroutine rmvs_util_setup_pl 
+   end subroutine rmvs_util_setup_pl
 
 
    module subroutine rmvs_util_setup_initialize_system(self, system_history, param)
       !! author: David A. Minton
       !!
       !! Initialize an RMVS nbody system from files and sets up the planetocentric structures.
-      !! 
-      !! We currently rearrange the pl order to keep it consistent with the way Swifter does it 
+      !!
+      !! We currently rearrange the pl order to keep it consistent with the way Swifter does it
       !! In Swifter, the central body occupies the first position in the pl list, and during
       !! encounters, the encountering planet is skipped in loops. In Swiftest, we instantiate an
       !! RMVS nbody system object attached to each pl to store planetocentric versions of the nbody_system
-      !! to use during close encounters. 
+      !! to use during close encounters.
       implicit none
       ! Arguments
-      class(rmvs_nbody_system),                target, intent(inout) :: self           
+      class(rmvs_nbody_system),                target, intent(inout) :: self
          !! RMVS system object
-      class(swiftest_storage),    allocatable, intent(inout) :: system_history 
+      class(swiftest_storage),    allocatable, intent(inout) :: system_history
          !! Stores the system history between output dumps
-      class(swiftest_parameters),              intent(inout) :: param          
-         !! Current run configuration parameters 
+      class(swiftest_parameters),              intent(inout) :: param
+         !! Current run configuration parameters
       ! Internals
       integer(I4B) :: i, j
       class(rmvs_cb), pointer :: cb, cbenci
@@ -436,7 +436,7 @@ contains
       ! Call parent method
       call whm_util_setup_initialize_system(self, system_history, param)
 
-      ! Set up the pl-tp planetocentric encounter structures for pl and cb. The planetocentric tp structures are 
+      ! Set up the pl-tp planetocentric encounter structures for pl and cb. The planetocentric tp structures are
       ! generated as necessary during close encounter steps.
       call rmvs_parts(self, cb=cb, pl=pl, tp=tp)
       tp%cb_heliocentric = cb
@@ -456,16 +456,16 @@ contains
             plenci%status(:) = ACTIVE
             plenci%lmask(:) = .true.
             ! plind stores the heliocentric index value of a planetocentric planet
-            ! e.g. Consider an encounter with planet 3.  
+            ! e.g. Consider an encounter with planet 3.
             ! Then the following will be the values of plind:
-            ! pl%planetocentric(3)%pl%plind(1) = 0 (central body - never used)  
-            ! pl%planetocentric(3)%pl%plind(2) = 1  
+            ! pl%planetocentric(3)%pl%plind(1) = 0 (central body - never used)
+            ! pl%planetocentric(3)%pl%plind(2) = 1
             ! pl%planetocentric(3)%pl%plind(3) = 2
             ! pl%planetocentric(3)%pl%plind(4) = 4
             ! pl%planetocentric(3)%pl%plind(5) = 5
-            ! etc.  
+            ! etc.
             allocate(plenci%plind(npl))
-            plenci%plind(1:npl) = [(j,j=1,npl)] 
+            plenci%plind(1:npl) = [(j, j=1, npl)]
             plenci%plind(2:npl) = pack(plenci%plind(1:npl), plenci%plind(1:npl) /= i)
             plenci%plind(1)     = 0
             plenci%Gmass(1)     = cb%Gmass
@@ -486,15 +486,15 @@ contains
       !! Equivalent in functionality to David E. Kaufmann's Swifter routine whm_util_setup.f90
       implicit none
       ! Arguments
-      class(rmvs_tp),             intent(inout) :: self  
+      class(rmvs_tp),             intent(inout) :: self
          !! RMVS test particle object
-      integer(I4B),               intent(in)    :: n     
+      integer(I4B),               intent(in)    :: n
          !! Number of particles to allocate space for
-      class(swiftest_parameters), intent(in)    :: param 
+      class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameter
 
-      !> Call allocation method for parent class. 
-      call self%whm_tp%setup(n, param) 
+      !> Call allocation method for parent class.
+      call self%whm_tp%setup(n, param)
       if (n < 0) return
 
       if (allocated(self%lperi)) deallocate(self%lperi); allocate(self%lperi(n))
@@ -514,15 +514,15 @@ contains
    module subroutine rmvs_util_sort_pl(self, sortby, ascending)
       !! author: David A. Minton
       !!
-      !! Sort a RMVS massive body object in-place. 
+      !! Sort a RMVS massive body object in-place.
       !! sortby is a string indicating which array component to sort.
       implicit none
       ! Arguments
-      class(rmvs_pl), intent(inout) :: self       
+      class(rmvs_pl), intent(inout) :: self
          !! RMVS massive body object
-      character(*),   intent(in)     :: sortby    
+      character(*),   intent(in)     :: sortby
          !! Sorting attribute
-      logical,        intent(in)     :: ascending 
+      logical,        intent(in)     :: ascending
          !! Logical flag indicating whether or not the sorting should be in ascending or descending order
       ! Internals
       integer(I4B), dimension(:), allocatable :: ind
@@ -560,15 +560,15 @@ contains
    module subroutine rmvs_util_sort_tp(self, sortby, ascending)
       !! author: David A. Minton
       !!
-      !! Sort a RMVS test particle object in-place. 
+      !! Sort a RMVS test particle object in-place.
       !! sortby is a string indicating which array component to sort.
       implicit none
       ! Arguments
-      class(rmvs_tp), intent(inout) :: self      
+      class(rmvs_tp), intent(inout) :: self
          !! RMVS test particle object
-      character(*),   intent(in)    :: sortby    
+      character(*),   intent(in)    :: sortby
          !! Sorting attribute
-      logical,        intent(in)    :: ascending 
+      logical,        intent(in)    :: ascending
          !! Logical flag indicating whether or not the sorting should be in ascending or descending order
       ! Internals
       integer(I4B), dimension(:), allocatable :: ind
@@ -590,7 +590,7 @@ contains
             call util_sort(direction * tp%plencP(1:ntp), ind)
          case("lperi", "cb_heliocentric", "rheliocentric", "index", "ipleP", "lplanetocentric")
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not sortable!'
-         case default ! Look for components in the parent class (*NOTE whm_tp does not need its own sort method, so we go straight 
+         case default ! Look for components in the parent class (*NOTE whm_tp does not need its own sort method, so we go straight
                       ! to the swiftest_tp method)
             call swiftest_util_sort_tp(tp, sortby, ascending)
             return
@@ -608,9 +608,9 @@ contains
       !! This is a helper utility used to make polymorphic sorting work on Swiftest structures.
       implicit none
       ! Arguments
-      class(rmvs_pl),               intent(inout) :: self 
+      class(rmvs_pl),               intent(inout) :: self
          !! RMVS massive body object
-      integer(I4B),   dimension(:), intent(in)    :: ind  
+      integer(I4B),   dimension(:), intent(in)    :: ind
          !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
 
       if (self%nbody == 0) return
@@ -619,7 +619,7 @@ contains
          call util_sort_rearrange(pl%nenc, ind, npl)
          call util_sort_rearrange(pl%tpenc1P, ind, npl)
          call util_sort_rearrange(pl%plind, ind, npl)
-         call swiftest_util_sort_rearrange_pl(pl,ind)
+         call swiftest_util_sort_rearrange_pl(pl, ind)
       end associate
 
       return
@@ -633,9 +633,9 @@ contains
       !! This is a helper utility used to make polymorphic sorting work on Swiftest structures.
       implicit none
       ! Arguments
-      class(rmvs_tp),                intent(inout) :: self 
+      class(rmvs_tp),                intent(inout) :: self
          !! RMVS test particle object
-      integer(I4B),    dimension(:), intent(in)    :: ind  
+      integer(I4B),    dimension(:), intent(in)    :: ind
          !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
 
       if (self%nbody == 0) return
@@ -645,28 +645,28 @@ contains
          call util_sort_rearrange(tp%plperP, ind, ntp)
          call util_sort_rearrange(tp%plencP, ind, ntp)
          call util_sort_rearrange(tp%rheliocentric, ind, ntp)
-         call swiftest_util_sort_rearrange_tp(tp,ind)
+         call swiftest_util_sort_rearrange_tp(tp, ind)
       end associate
 
       return
    end subroutine rmvs_util_sort_rearrange_tp
-   
+
 
    module subroutine rmvs_util_spill_pl(self, discards, lspill_list, ldestructive)
       !! author: David A. Minton
       !!
       !! Move spilled (discarded) RMVS test particle structure from active list to discard list
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine discard_discard_spill.f90
       implicit none
       ! Arguments
-      class(rmvs_pl),        intent(inout) :: self         
+      class(rmvs_pl),        intent(inout) :: self
          !! RMVS massive body body object
-      class(swiftest_body),  intent(inout) :: discards     
-         !! Discarded object 
-      logical, dimension(:), intent(in)    :: lspill_list  
+      class(swiftest_body),  intent(inout) :: discards
+         !! Discarded object
+      logical, dimension(:), intent(in)    :: lspill_list
          !! Logical array of bodies to spill into the discards
-      logical,               intent(in)    :: ldestructive 
+      logical,               intent(in)    :: ldestructive
          !! Logical flag indicating whether or not this operation should alter the keeps array or not
 
       associate(keeps => self)
@@ -686,22 +686,22 @@ contains
       return
    end subroutine rmvs_util_spill_pl
 
-   
+
    module subroutine rmvs_util_spill_tp(self, discards, lspill_list, ldestructive)
       !! author: David A. Minton
       !!
       !! Move spilled (discarded) RMVS test particle structure from active list to discard list
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine whm_discard_spill.f90
       implicit none
       ! Arguments
-      class(rmvs_tp),        intent(inout) :: self        
+      class(rmvs_tp),        intent(inout) :: self
          !! RMVS test particle object
-      class(swiftest_body),  intent(inout) :: discards    
-         !! Discarded object 
-      logical, dimension(:), intent(in)    :: lspill_list 
+      class(swiftest_body),  intent(inout) :: discards
+         !! Discarded object
+      logical, dimension(:), intent(in)    :: lspill_list
          !! Logical array of bodies to spill into the discards
-      logical,               intent(in)    :: ldestructive 
+      logical,               intent(in)    :: ldestructive
          !! Logical flag indicating whether or not this operation should alter the keeps array or not
 
       associate(keeps => self)

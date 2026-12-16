@@ -52,17 +52,7 @@ contains
                call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_yarkovsky)
             end if
          end if
-         if (param%lradiation) call pl%accel_radiation(nbody_system, param)
-         if (param%lextra_force) then
-            if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
-            call pl%accel_user(nbody_system, param, t)
-            if (param%lenergy) then
-               if (nbody_system%ledger_id_user_force == 0) &
-                  nbody_system%ledger_id_user_force = nbody_system%get_ledger_id("user_force")
-               call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_user_force)
-            end if
-         end if
-         if (param%lext_pert) call swiftest_ext_pert_accel_pl(nbody_system, param, t, lbary=.true.)
+         call swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary=.true.)
       end associate
 
       return
@@ -98,8 +88,7 @@ contains
          end if
          if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system, t, lreflex=.false.)
          if (param%lgr) call tp%accel_gr(param)
-         if (param%lextra_force) call tp%accel_user(nbody_system, param, t)
-         if (param%lext_pert) call swiftest_ext_pert_accel_tp(nbody_system, param, t, lbary=.true.)
+         call swiftest_kick_accel_extra_tp(tp, nbody_system, param, t, lbary=.true.)
       end associate
 
       return

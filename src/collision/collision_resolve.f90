@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (collision) s_collision_resolve
    use swiftest
@@ -13,21 +13,21 @@ contains
 
    module subroutine collision_resolve_consolidate_impactors(self, nbody_system, param, idx_parent, lflag)
       !! author: David A. Minton
-      !! 
-      !! Loops through the pl-pl collision list and groups families together by index. Outputs the indices of all impactors%id 
-      !! members, and pairs of quantities (x and v vectors, mass, radius, L_rot, and Ip) that can be used to resolve the 
+      !!
+      !! Loops through the pl-pl collision list and groups families together by index. Outputs the indices of all impactors%id
+      !! members, and pairs of quantities (x and v vectors, mass, radius, L_rot, and Ip) that can be used to resolve the
       !! collisional outcome.
       implicit none
       ! Arguments
-      class(collision_impactors),intent(out) :: self 
+      class(collision_impactors), intent(out) :: self
          !! Collision impactors object
-      class(base_nbody_system),target, intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters), intent(in) :: param 
+      class(base_parameters), intent(in) :: param
          !! Current run configuration parameters with Swiftest additions
-      integer(I4B), dimension(:), intent(inout) :: idx_parent 
+      integer(I4B), dimension(:), intent(inout) :: idx_parent
          !! Index of the two bodies considered the "parents" of the collision
-      logical, intent(out) :: lflag 
+      logical, intent(out) :: lflag
          !! Logical flag indicating whether a impactors%id was successfully created or not
       ! Internals
       type collidx_array
@@ -42,20 +42,20 @@ contains
       real(DP)                         :: rrel_mag_old, GMpair, v2, vt, vr, hmag
       real(DP), dimension(NDIM)        :: hvec, tunit
       real(DP), dimension(NDIM)        :: xc, vc, xcom, vcom, xchild, vchild, xcrossv, rrel, vrel, rrel_unit, vrel_unit, dr
-      real(DP), dimension(NDIM,2)      :: mxc, vcc
+      real(DP), dimension(NDIM, 2)      :: mxc, vcc
       class(swiftest_cb), pointer :: cb
       class(swiftest_pl), pointer :: pl
 
       call swiftest_parts(nbody_system, cb=cb, pl=pl)
       associate(impactors => self)
 
-         nchild(:) = pl%kin(idx_parent(:))%nchild 
+         nchild(:) = pl%kin(idx_parent(:))%nchild
          ! If all of these bodies share a parent, but this is still a unique collision, move the last child
          ! out of the parent's position and make it the secondary body
          if (idx_parent(1) == idx_parent(2)) then
             if (nchild(1) == 0) then ! There is only one valid body recorded in this pair (this could happen due to restructuring
                                      ! of the kinship relationships, though it should be rare)
-               lflag = .false. 
+               lflag = .false.
                call pl%reset_kinship([idx_parent(1)])
                return
             end if
@@ -66,11 +66,11 @@ contains
             pl%kin(idx_parent(2))%parent = idx_parent(1)
          end if
 
-         impactors%Gmass(:) = pl%Gmass(idx_parent(:)) 
-         impactors%mass(:)  = pl%mass(idx_parent(:)) 
+         impactors%Gmass(:) = pl%Gmass(idx_parent(:))
+         impactors%mass(:)  = pl%mass(idx_parent(:))
          impactors%radius(:) = pl%radius(idx_parent(:))
          volume(:) =  (4.0_DP / 3.0_DP) * PI * impactors%radius(:)**3
-   
+
          ! Group together the ids and indexes of each collisional parent and its children
          do j = 1, 2
             allocate(parent_child_index_array(j)%idx(nchild(j)+ 1))
@@ -88,7 +88,7 @@ contains
          ! Consolidate the groups of collsional parents with any children they may have into a single "impactors%id" index array
          nimpactors = 2 + sum(nchild(:))
          allocate(impactors%id(nimpactors))
-         impactors%id = [parent_child_index_array(1)%idx(:),parent_child_index_array(2)%idx(:)]
+         impactors%id = [parent_child_index_array(1)%idx(:), parent_child_index_array(2)%idx(:)]
 
          impactors%ncoll = count(pl%lcollision(impactors%id(:)))
          impactors%id = pack(impactors%id(:), pl%lcollision(impactors%id(:)))
@@ -114,16 +114,16 @@ contains
                   volume(j) = volume(j) + volchild
                   ! Get angular momentum of the child-parent pair and add that to the rotation
                   ! Add the child's rotation
-                  xcom(:) = (impactors%mass(j) * impactors%rb(:,j) + mchild * xchild(:)) / (impactors%mass(j) + mchild)
-                  vcom(:) = (impactors%mass(j) * impactors%vb(:,j) + mchild * vchild(:)) / (impactors%mass(j) + mchild)
+                  xcom(:) = (impactors%mass(j) * impactors%rb(:, j) + mchild * xchild(:)) / (impactors%mass(j) + mchild)
+                  vcom(:) = (impactors%mass(j) * impactors%vb(:, j) + mchild * vchild(:)) / (impactors%mass(j) + mchild)
                   xc(:) = impactors%rb(:, j) - xcom(:)
                   vc(:) = impactors%vb(:, j) - vcom(:)
-                  xcrossv(:) = xc(:) .cross. vc(:) 
+                  xcrossv(:) = xc(:) .cross. vc(:)
                   impactors%L_rot(:, j) = impactors%L_rot(:, j) + impactors%mass(j) * xcrossv(:)
-      
+
                   xc(:) = xchild(:) - xcom(:)
                   vc(:) = vchild(:) - vcom(:)
-                  xcrossv(:) = xc(:) .cross. vc(:) 
+                  xcrossv(:) = xc(:) .cross. vc(:)
                   impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * xcrossv(:)
 
                   impactors%L_rot(:, j) = impactors%L_rot(:, j) + mchild * pl%Ip(3, idx_child)  &
@@ -140,7 +140,7 @@ contains
             density(j) = impactors%mass(j) / volume(j)
             impactors%radius(j) = (3 * volume(j) / (4 * PI))**(1.0_DP / 3.0_DP)
             impactors%Ip(:, j) = impactors%Ip(:, j) / impactors%mass(j)
-            impactors%rot(:,j) = impactors%L_rot(:, j) / (impactors%Ip(3,j) * impactors%mass(j) * impactors%radius(j)**2) &
+            impactors%rot(:, j) = impactors%L_rot(:, j) / (impactors%Ip(3, j) * impactors%mass(j) * impactors%radius(j)**2) &
                                  * RAD2DEG
          end do
          lflag = .true.
@@ -151,26 +151,26 @@ contains
 
          ! Shift the impactors so that they are not overlapping
          rlim = sum(impactors%radius(1:2))
-         rrel = impactors%rb(:,2) - impactors%rb(:,1)
-         rrel_mag = .mag. rrel 
+         rrel = impactors%rb(:, 2) - impactors%rb(:, 1)
+         rrel_mag = .mag. rrel
          rrel_mag_old = rrel_mag
-         vrel = impactors%vb(:,2) - impactors%vb(:,1)
+         vrel = impactors%vb(:, 2) - impactors%vb(:, 1)
          vrel_unit = .unit.vrel
          vdotr = dot_product(vrel_unit, rrel)
-         ! Bodies found overlapping, or found separating after passing through each other within a step, are moved back 
-         ! to the point at which they first touched, where the collision began. The discriminant is negative only for a 
+         ! Bodies found overlapping, or found separating after passing through each other within a step, are moved back
+         ! to the point at which they first touched, where the collision began. The discriminant is negative only for a
          ! pair that is separating and never came within rlim of each other along a straight line.
          if ((rrel_mag < rlim) .or. ((vdotr > 0.0_DP) .and. (rlim**2 - rrel_mag**2 + vdotr**2 >= 0.0_DP))) then
             rrel_unit = .unit.rrel
             dr(:) = -(vdotr + sqrt(rlim**2 - rrel_mag**2 + vdotr**2)) * vrel_unit(:)
             dr(:) = (1.0_DP + 2*epsilon(1.0_DP)) * dr(:)
-            impactors%rb(:,1) = impactors%rb(:,1) - dr(:) *  impactors%mass(2) / mtot
-            impactors%rb(:,2) = impactors%rb(:,2) + dr(:) *  impactors%mass(1) / mtot
-            rrel = impactors%rb(:,2) - impactors%rb(:,1)
-            rrel_mag = .mag. rrel 
+            impactors%rb(:, 1) = impactors%rb(:, 1) - dr(:) *  impactors%mass(2) / mtot
+            impactors%rb(:, 2) = impactors%rb(:, 2) + dr(:) *  impactors%mass(1) / mtot
+            rrel = impactors%rb(:, 2) - impactors%rb(:, 1)
+            rrel_mag = .mag. rrel
 
-            ! Move the pair back along its two-body orbit rather than a straight line: the relative velocity at the new 
-            ! separation has the energy and angular momentum of the relative orbit as the bodies were found. A straight line 
+            ! Move the pair back along its two-body orbit rather than a straight line: the relative velocity at the new
+            ! separation has the energy and angular momentum of the relative orbit as the bodies were found. A straight line
             ! would add the change in their mutual potential energy to the energy of the collision.
             select type(param)
             class is (swiftest_parameters)
@@ -214,21 +214,20 @@ contains
 
    module subroutine collision_resolve_extract_plpl(self, nbody_system, param)
       !! author: David A. Minton
-      !! 
+      !!
       !! Processes the pl-pl encounter list remove only those encounters that led to a collision
       !!
       implicit none
       ! Arguments
-      class(collision_list_plpl), intent(inout) :: self         
+      class(collision_list_plpl), intent(inout) :: self
          !! pl-pl encounter list
-      class(base_nbody_system),   target, intent(inout) :: nbody_system 
+      class(base_nbody_system),   target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),     intent(in)    :: param        
+      class(base_parameters),     intent(in)    :: param
          !! Current run configuration parameters
       ! Internals
       logical,      dimension(:), allocatable :: lplpl_collision
       logical,      dimension(:), allocatable :: lplpl_unique_parent
-      integer(I4B), dimension(:), pointer     :: plparent
       integer(I4B)                            :: nunique_parent
       integer(I8B)                            :: ncollisions, index_coll, k, nplplenc
       integer(I8B), dimension(:), allocatable :: unique_parent_idx, collision_idx
@@ -240,7 +239,7 @@ contains
          nplplenc = self%nenc
          allocate(lplpl_collision(nplplenc))
          lplpl_collision(:) = self%status(1_I8B:nplplenc) == COLLIDED
-         if (.not.any(lplpl_collision)) return 
+         if (.not.any(lplpl_collision)) return
          ! Collisions have been detected in this step. So we need to determine which of them are between unique bodies.
 
          ! Get the subset of pl-pl encounters that lead to a collision
@@ -279,7 +278,7 @@ contains
          lplpl_collision(:) = .false.
          lplpl_collision(collision_idx(:)) = .true.
          ! Extract any encounters that are not collisions from the list.
-         call self%spill(sys%plpl_collision, lplpl_collision, ldestructive=.true.) 
+         call self%spill(sys%plpl_collision, lplpl_collision, ldestructive=.true.)
       end associate
 
       return
@@ -288,11 +287,11 @@ contains
 
    module subroutine collision_resolve_extract_pltp(self, nbody_system, param)
       implicit none
-      class(collision_list_pltp), intent(inout) :: self   
+      class(collision_list_pltp), intent(inout) :: self
          !! pl-tp encounter list
-      class(base_nbody_system),   target, intent(inout) :: nbody_system 
+      class(base_nbody_system),   target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),     intent(in)    :: param  
+      class(base_parameters),     intent(in)    :: param
          !! Current run configuration parameters
       ! Internals
       logical,      dimension(:), allocatable :: lpltp_collision
@@ -305,7 +304,7 @@ contains
          npltpenc = self%nenc
          allocate(lpltp_collision(npltpenc))
          lpltp_collision(:) = self%status(1_I8B:npltpenc) == COLLIDED
-         if (.not.any(lpltp_collision)) return 
+         if (.not.any(lpltp_collision)) return
          ! Collisions have been detected in this step. So we need to determine which of them are between unique bodies.
 
          ! Get the subset of pl-tp encounters that lead to a collision
@@ -317,7 +316,7 @@ contains
          lpltp_collision(:) = .false.
          lpltp_collision(collision_idx(:)) = .true.
          ! Extract any encounters that are not collisions from the list.
-         call self%spill(sys%pltp_collision, lpltp_collision, ldestructive=.true.) 
+         call self%spill(sys%pltp_collision, lpltp_collision, ldestructive=.true.)
       end associate
 
 
@@ -331,15 +330,15 @@ contains
       !! When a single body is involved in more than one collision in a single step, it becomes part of a collision family
       !! The largest body involved in a multi-body collision is the "parent" and all bodies that collide with it are its "children,"
       !! including those that collide with the children.
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine swiftest_merge_pl.f90
       !!
       !! Adapted from Hal Levison's Swift routine symba5_merge.f
       implicit none
       ! Arguments
-      class(base_object),           intent(inout) :: pl 
+      class(base_object),           intent(inout) :: pl
          !! Swiftest massive body object
-      integer(I4B), dimension(:), intent(in)      :: idx  
+      integer(I4B), dimension(:), intent(in)      :: idx
          !! Array holding the indices of the two bodies involved in the collision
       ! Internals
       integer(I4B)                              :: i, j, index_parent, index_child, p1, p2
@@ -394,17 +393,17 @@ contains
       !! author:  David A. Minton
       !!
       !! Fills the pl_discards and pl_adds with removed and added bodies
-      !!  
+      !!
       use symba, only : symba_pl, symba_util_set_rhill_shell
       implicit none
       ! Arguments
-      class(base_nbody_system), target, intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),   intent(inout) :: param        
+      class(base_parameters),   intent(inout) :: param
          !! Current run configuration parameters with Swiftest additions
-      real(DP),                 intent(in)    :: t            
+      real(DP),                 intent(in)    :: t
          !! Time of collision
-      integer(I4B),             intent(in)    :: status       
+      integer(I4B),             intent(in)    :: status
          !! Status flag to assign to adds
       ! Internals
       integer(I4B) :: i, ibiggest, ismallest, irunner, iother, idx_imp, iparent, nimpactors, nfrag
@@ -414,13 +413,13 @@ contains
       character(len=NAMELEN) :: newname
       real(DP) :: volume
       class(swiftest_nbody_system), pointer :: sys
-  
+
       call swiftest_parts(nbody_system, sys=sys)
       select type(param)
       class is (swiftest_parameters)
          associate(pl => sys%pl, pl_discards => sys%pl_discards, info => sys%pl%info, &
                    pl_adds => sys%pl_adds, cb => sys%cb, collider => sys%collider,  &
-                   impactors => sys%collider%impactors,fragments => sys%collider%fragments)
+                   impactors => sys%collider%impactors, fragments => sys%collider%fragments)
 
             ! Add the impactors%id bodies to the subtraction list
             nimpactors = impactors%ncoll
@@ -433,8 +432,8 @@ contains
             ismallest = impactors%id(minloc(pl%Gmass(impactors%id(:)), dim=1))
 
             ! Copy over identification, information, and physical properties of the new bodies from the fragment list
-            plnew%id(1:nfrag) = fragments%id(1:nfrag) 
-            plnew%rb(:, 1:nfrag) = fragments%rb(:, 1:nfrag) 
+            plnew%id(1:nfrag) = fragments%id(1:nfrag)
+            plnew%rb(:, 1:nfrag) = fragments%rb(:, 1:nfrag)
             plnew%vb(:, 1:nfrag) = fragments%vb(:, 1:nfrag)
             plnew%status(1:nfrag) = ACTIVE
             call plnew%b2h(cb)
@@ -461,7 +460,7 @@ contains
             end if
 
 #ifdef DOCONLOC
-            do concurrent(i = 1:nfrag) shared(plnew,fragments) local(volume)
+            do concurrent(i = 1:nfrag) shared(plnew, fragments) local(volume)
 #else
             do concurrent(i = 1:nfrag)
 #endif
@@ -480,7 +479,7 @@ contains
                   end if
                   write(newname, FRAGFMT) fragments%id(i)
                   call plnew%info(i)%set_value(origin_type="Supercatastrophic", origin_time=t, name=newname, &
-                                                origin_rh=plnew%rh(:,i), origin_vh=plnew%vh(:,i), &
+                                                origin_rh=plnew%rh(:, i), origin_vh=plnew%vh(:, i), &
                                                 collision_id=collider%maxid_collision, parent_id=iparent)
                end do
                do i = 1, nimpactors
@@ -500,7 +499,7 @@ contains
                do i = 2, nfrag
                   write(newname, FRAGFMT) fragments%id(i)
                   call plnew%info(i)%set_value(origin_type="Disruption", origin_time=t, name=newname, &
-                                                origin_rh=plnew%rh(:,i), origin_vh=plnew%vh(:,i), &
+                                                origin_rh=plnew%rh(:, i), origin_vh=plnew%vh(:, i), &
                                                 collision_id=collider%maxid_collision, parent_id=pl%id(ibiggest))
                end do
                do i = 1, nimpactors
@@ -549,7 +548,7 @@ contains
                   call pl%info(idx_imp)%set_value(status="MERGED", discard_time=t, discard_rh=pl%rh(:, idx_imp), &
                                                   discard_vh=pl%vh(:, idx_imp), discard_body_id=pl%id(ibiggest), &
                                                   discard_collision_id=collider%maxid_collision)
-               end do 
+               end do
             end select
 
             !Copy over or set integration parameters for new bodies
@@ -569,15 +568,15 @@ contains
             if (param%lmtiny_pl) then
                plnew%lmtiny(1:nfrag) = plnew%Gmass(1:nfrag) < param%GMTINY
                where(plnew%lmtiny(1:nfrag))
-                  plnew%info(1:nfrag)%particle_type = PL_TINY_TYPE_NAME 
+                  plnew%info(1:nfrag)%particle_type = PL_TINY_TYPE_NAME
                elsewhere
-                  plnew%info(1:nfrag)%particle_type = PL_TYPE_NAME 
+                  plnew%info(1:nfrag)%particle_type = PL_TYPE_NAME
                end where
             else
                plnew%info(1:nfrag)%particle_type = PL_TYPE_NAME
             end if
 
-            ! Append the new merged body to the list 
+            ! Append the new merged body to the list
             call pl_adds%append(plnew, lsource_mask=[(.true., i=1, nfrag)])
 
             ! Add the discarded bodies to the discard list
@@ -587,7 +586,7 @@ contains
             allocate(lmask, mold=pl%lmask)
             lmask(:) = .false.
             lmask(impactors%id(:)) = .true.
-            
+
             allocate(plsub, mold=pl)
             call pl%spill(plsub, lmask, ldestructive=.false.)
 
@@ -605,29 +604,29 @@ contains
          end associate
 
       end select
-   
+
       return
    end subroutine collision_resolve_mergeaddsub
 
 
    module subroutine collision_resolve_plpl(self, nbody_system, param, t, dt, irec)
       !! author: David A. Minton
-      !! 
+      !!
       !! Process the pl-pl collision list, then modifiy the massive bodies based on the outcome of the collision
-      !! 
+      !!
       implicit none
       ! Arguments
-      class(collision_list_plpl), intent(inout) :: self   
+      class(collision_list_plpl), intent(inout) :: self
          !! Swiftest pl-pl encounter list
-      class(base_nbody_system),   target, intent(inout) :: nbody_system 
+      class(base_nbody_system),   target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),     intent(inout) :: param  
+      class(base_parameters),     intent(inout) :: param
          !! Current run configuration parameters with Swiftest additions
-      real(DP),                   intent(in)    :: t      
+      real(DP),                   intent(in)    :: t
          !! Current simulation time
-      real(DP),                   intent(in)    :: dt     
+      real(DP),                   intent(in)    :: dt
          !! Current simulation step size
-      integer(I4B),               intent(in)    :: irec   
+      integer(I4B),               intent(in)    :: irec
          !! Current recursion level
       ! Internals
       real(DP) :: E_before, E_after, mnew
@@ -640,7 +639,7 @@ contains
       integer(I4B), dimension(:), allocatable :: idnew
       integer(I4B), parameter :: MAXCASCADE = 1000
       class(swiftest_nbody_system), pointer :: sys
-  
+
       call swiftest_parts(nbody_system, sys=sys)
       select type(param)
       class is (swiftest_parameters)
@@ -653,7 +652,7 @@ contains
             if (plpl_collision%nenc == 0) return ! No collisions to resolve
 
             ! Make sure that the heliocentric and barycentric coordinates are consistent with each other
-            call pl%vb2vh(nbody_system%cb) 
+            call pl%vb2vh(nbody_system%cb)
             call pl%rh2rb(nbody_system%cb)
 
             ! Get the energy before the collision is resolved
@@ -666,9 +665,9 @@ contains
                associate( idx1 => plpl_collision%index1, idx2 => plpl_collision%index2)
                   ncollisions = plpl_collision%nenc
                   if (ncollisions == 0) exit
-                  write(timestr,*) t
+                  write(timestr, *) t
                   call swiftest_io_log_one_message(COLLISION_LOG_OUT, "")
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT,&
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
                                                             "***********************************************************" // &
                                                             "***********************************************************")
                   call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Collision between massive bodies detected at time t = " // &
@@ -687,12 +686,12 @@ contains
                      call collider%get_regime(nbody_system, param)
 
                      ! Temporarily store the original status of the parent bodies so we can compute the energy change correctly
-                     call collision_history%take_snapshot(param,nbody_system, t, "before") 
+                     call collision_history%take_snapshot(param, nbody_system, t, "before")
 
                      ! Generate the new bodies resulting from the collision
                      call collider%generate(nbody_system, param, t)
 
-                     call collision_history%take_snapshot(param,nbody_system, t, "after") 
+                     call collision_history%take_snapshot(param, nbody_system, t, "after")
 
                      plpl_collision%status(k) = collider%status
                      call impactors%dealloc()
@@ -704,7 +703,7 @@ contains
                   call plpl_collision%setup(0_I8B)
 
                   if ((nbody_system%pl_adds%nbody == 0) .and. (.not.any(pl%ldiscard(:)))) then
-                     ! No bodies were added or removed (a pure hit and run or a bounce), but the bodies may have moved, so 
+                     ! No bodies were added or removed (a pure hit and run or a bounce), but the bodies may have moved, so
                      ! record the energy after the collisions before leaving
                      if (param%lenergy) then
                         call nbody_system%get_energy_and_momentum(param)
@@ -719,11 +718,11 @@ contains
                   allocate(idnew, source=nbody_system%pl_adds%id)
                   mnew = sum(nbody_system%pl_adds%mass(:))
 
-                  ! Rearrange the arrays: Remove discarded bodies, add any new bodies, re-sort, and recompute all indices and 
+                  ! Rearrange the arrays: Remove discarded bodies, add any new bodies, re-sort, and recompute all indices and
                   ! encounter lists
                   call pl%rearray(nbody_system, param)
 
-                  ! Destroy the add/discard list so that we don't append the same body multiple times if another collision 
+                  ! Destroy the add/discard list so that we don't append the same body multiple times if another collision
                   ! is detected
                   call nbody_system%pl_discards%setup(0, param)
                   call nbody_system%pl_adds%setup(0, param)
@@ -734,20 +733,22 @@ contains
                      E_after = nbody_system%te
                      nbody_system%E_collisions = nbody_system%E_collisions + (E_after - E_before)
                      call collision_history%save_energy_snapshot("after", nbody_system, iframe_start, iframe_end)
+                     ! A cascade's next pass starts from here, so its energy change is measured from this energy
+                     E_before = E_after
                   end if
 
-                  ! Check whether or not any of the particles that were just added are themselves in a collision state. This will 
-                  ! generate a new plpl_collision 
+                  ! Check whether or not any of the particles that were just added are themselves in a collision state. This will
+                  ! generate a new plpl_collision
                   call self%collision_check(nbody_system, param, t, dt, irec, lplpl_collision)
 
                   if (.not.lplpl_collision) exit
                   if (loop == MAXCASCADE) then
-                     call swiftest_io_log_one_message(COLLISION_LOG_OUT,"A runaway collisional cascade has been detected in " // &
+                     call swiftest_io_log_one_message(COLLISION_LOG_OUT, "A runaway collisional cascade has been detected in " // &
                                                                         "collision_resolve_plpl.")
-                     call swiftest_io_log_one_message(COLLISION_LOG_OUT,"Consider reducing the step size or changing the " // &
+                     call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Consider reducing the step size or changing the " // &
                                                                         "parameters in the collisional model to reduce the " // &
                                                                         "number of fragments.")
-                     call base_util_exit(FAILURE,unit=param%display_unit)
+                     call base_util_exit(FAILURE, unit=param%display_unit)
                   end if
                end associate
             end do
@@ -761,28 +762,28 @@ contains
 
    module subroutine collision_resolve_pltp(self, nbody_system, param, t, dt, irec)
       !! author: David A. Minton
-      !! 
+      !!
       !! Process the pl-tp collision list, then modifiy the massive bodies based on the outcome of the collision
       implicit none
       ! Arguments
-      class(collision_list_pltp), intent(inout) :: self   
+      class(collision_list_pltp), intent(inout) :: self
          !! Swiftest pl-pl encounter list
-      class(base_nbody_system),   target, intent(inout) :: nbody_system 
+      class(base_nbody_system),   target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),     intent(inout) :: param  
+      class(base_parameters),     intent(inout) :: param
          !! Current run configuration parameters with Swiftest additions
-      real(DP),                   intent(in)    :: t      
+      real(DP),                   intent(in)    :: t
          !! Current simulation time
-      real(DP),                   intent(in)    :: dt     
+      real(DP),                   intent(in)    :: dt
          !! Current simulation step size
-      integer(I4B),               intent(in)    :: irec   
+      integer(I4B),               intent(in)    :: irec
          !! Current recursion level
       ! Internals
       character(len=STRMAX) :: timestr
       integer(I8B) :: k, ncollisions
       logical, dimension(:), allocatable :: ldiscard_pl, ldiscard_tp
       class(swiftest_nbody_system), pointer :: sys
-     
+
       ! Make sure coordinate systems are all synced up due to being inside the recursion at this point
       call swiftest_parts(nbody_system, sys=sys)
       select type(param)
@@ -809,15 +810,18 @@ contains
 
             associate(idx1 => pltp_collision%index1, idx2 => pltp_collision%index2)
                ncollisions = pltp_collision%nenc
-               write(timestr,*) t
+               write(timestr, *) t
                do k = 1_I8B, ncollisions
                   call swiftest_io_log_one_message(COLLISION_LOG_OUT, "")
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT,"***********************************************************" &
-                                                                  // "***********************************************************")
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Collision between test particle and massive body detected " &
-                                                                  //  "at time t = " // trim(adjustl(timestr)))
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT,"***********************************************************" &
-                                                                 //  "***********************************************************")
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                                   "***********************************************************" // &
+                                                   "***********************************************************")
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                                   "Collision between test particle and massive body detected " // &
+                                                   "at time t = " // trim(adjustl(timestr)))
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                                   "***********************************************************" // &
+                                                   "***********************************************************")
 
                   impactors%regime = COLLRESOLVE_REGIME_MERGE
                   allocate(ldiscard_pl, mold=pl%ldiscard)
@@ -827,15 +831,15 @@ contains
                   allocate(ldiscard_tp, mold=tp%ldiscard)
                   ldiscard_tp(:) = .false.
                   ldiscard_tp(idx2(k)) = .true.
-                 
-                  ! Save the system snapshot
-                  call tp%save_discard(ldiscard_tp,nbody_system,collider%before)
-                  call pl%save_discard(ldiscard_pl,nbody_system,collider%before)
-                  call collision_history%take_snapshot(param,nbody_system, t, "before") 
-                  call pl%save_discard(ldiscard_pl,nbody_system,collider%after)
-                  call collision_history%take_snapshot(param,nbody_system, t, "after") 
 
-                  deallocate(ldiscard_pl,ldiscard_tp)
+                  ! Save the system snapshot
+                  call tp%save_discard(ldiscard_tp, nbody_system, collider%before)
+                  call pl%save_discard(ldiscard_pl, nbody_system, collider%before)
+                  call collision_history%take_snapshot(param, nbody_system, t, "before")
+                  call pl%save_discard(ldiscard_pl, nbody_system, collider%after)
+                  call collision_history%take_snapshot(param, nbody_system, t, "after")
+
+                  deallocate(ldiscard_pl, ldiscard_tp)
                end do
 
                ! Destroy the collision list now that the collisions are resolved

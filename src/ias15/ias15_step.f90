@@ -774,13 +774,13 @@ contains
       ! Arguments
       real(DP),                              intent(in)  :: ratio
          !! Length of the next sub-step over that of the last
-      real(DP), dimension(:,0:), contiguous, intent(in)  :: er
+      real(DP), dimension(:, 0:), contiguous, intent(in)  :: er
          !! Prediction made for the last sub-step
-      real(DP), dimension(:,0:), contiguous, intent(in)  :: br
+      real(DP), dimension(:, 0:), contiguous, intent(in)  :: br
          !! Coefficients of the last sub-step
-      real(DP), dimension(:,0:), contiguous, intent(out) :: e
+      real(DP), dimension(:, 0:), contiguous, intent(out) :: e
          !! Prediction for the next sub-step
-      real(DP), dimension(:,0:), contiguous, intent(out) :: b
+      real(DP), dimension(:, 0:), contiguous, intent(out) :: b
          !! Coefficients to start the next sub-step with
       ! Internals
       integer(I4B) :: k, j

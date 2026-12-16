@@ -79,8 +79,7 @@ contains
          !! Step size
 
       ! Internals
-      integer(I4B) :: i, j, m, nu
-      integer(I8B) :: k
+      integer(I4B) :: i, j, m
       integer(I4B), dimension(:), allocatable :: jlist
 
       if (self%nbody == 0) return
@@ -96,32 +95,12 @@ contains
             end if
             ! Inside the recursion, only the test particles in the pl-tp encounter list can be at this level. Each is kicked 
             ! once, even if it is in several entries.
-            associate(pltp => nbody_system%pltp_encounter)
-               if (pltp%nenc == 0_I8B) return
-               allocate(jlist(pltp%nenc))
-               m = 0
-               do k = 1_I8B, pltp%nenc
-                  j = pltp%index2(k)
-                  if ((j < 1) .or. (j > ntp)) cycle
-                  if ((tp%status(j) == INACTIVE) .or. (tp%levelg(j) /= nbody_system%irec)) cycle
-                  m = m + 1
-                  jlist(m) = j
-               end do
-               if (m == 0) return
-               call util_sort(jlist(1:m))
-               nu = 1
-               do i = 2, m
-                  if (jlist(i) /= jlist(nu)) then
-                     nu = nu + 1
-                     jlist(nu) = jlist(i)
-                  end if
-               end do
-               do i = 1, nu
-                  j = jlist(i)
-                  call swiftest_gr_p4_pos_kick(param%inv_c2, tp%rh(1, j), tp%rh(2, j), tp%rh(3, j), &
-                                               tp%vb(1, j), tp%vb(2, j), tp%vb(3, j), dt)
-               end do
-            end associate
+            call symba_util_tp_at_level(tp, nbody_system%pltp_encounter, nbody_system%irec, .false., jlist, m)
+            do i = 1, m
+               j = jlist(i)
+               call swiftest_gr_p4_pos_kick(param%inv_c2, tp%rh(1, j), tp%rh(2, j), tp%rh(3, j), &
+                                            tp%vb(1, j), tp%vb(2, j), tp%vb(3, j), dt)
+            end do
          end select
       end associate
 

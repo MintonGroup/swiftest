@@ -28,23 +28,9 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: dt     
          !! Stepsize
-      ! Internals
-      integer(I4B), dimension(:),allocatable :: iflag 
-         !! Vectorized error code flag
-      real(DP), dimension(:), allocatable    :: mu
 
-      if (self%nbody == 0) return
+      call swiftest_drift_body_kepler(self, nbody_system, param, dt, ldemocratic=.true.)
 
-      associate(n => self%nbody)
-         allocate(iflag(n))
-         iflag(:) = 0
-         allocate(mu(n))
-         mu(:) = nbody_system%cb%Gmass
-         call swiftest_drift_all(mu, self%rh, self%vb, self%nbody, param, dt, self%lmask, iflag)
-         if (any(iflag(1:n) /= 0)) call swiftest_drift_discard_errors(self, nbody_system, iflag)
-      end associate
-
-      deallocate(iflag, mu)
       return
    end subroutine helio_drift_body
 

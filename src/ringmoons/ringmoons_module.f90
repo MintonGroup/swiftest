@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 module ringmoons
     !! author: Andrew Hesselbrock and David A. Minton
@@ -15,43 +15,43 @@ module ringmoons
     implicit none
     public
 
-    integer(I4B), parameter        :: LOOPMAX = 2147483646 
-    integer(I4B),public,parameter  :: N_DISK_FACTOR = 10000 
+    integer(I4B), parameter        :: LOOPMAX = 2147483646
+    integer(I4B), public, parameter  :: N_DISK_FACTOR = 10000
     real(DP),     parameter        :: RKF_TOL_PL = 1.0e-6_DP
         !! Error tolerance of the Runge-Kutta-Fehlberg integrator when it advances massive bodies through the ring
 
     type, extends(base_object) :: ringmoons_seed
-        integer(I4B)                                            :: nbody = 0       
+        integer(I4B)                                            :: nbody = 0
             !! Number of seed bodies
-        integer(I4B),                 dimension(:), allocatable :: id              
-            !! Identifier 
-        type(swiftest_particle_info), dimension(:), allocatable :: info            
+        integer(I4B),                 dimension(:), allocatable :: id
+            !! Identifier
+        type(swiftest_particle_info), dimension(:), allocatable :: info
             !! Particle metadata information
-        integer(I4B),                 dimension(:), allocatable :: status          
+        integer(I4B),                 dimension(:), allocatable :: status
             !! Active or inactive status indicator
-        real(DP),                     dimension(:), allocatable :: a               
-            !! Semimajor axis 
-        real(DP),                     dimension(:), allocatable :: mass    
+        real(DP),                     dimension(:), allocatable :: a
+            !! Semimajor axis
+        real(DP),                     dimension(:), allocatable :: mass
             !! Body mass (units MU)
-        real(DP),                     dimension(:), allocatable :: Gmass   
+        real(DP),                     dimension(:), allocatable :: Gmass
             !! Mass gravitational term G * mass (units GU * MU)
         real(DP),                     dimension(:), allocatable :: mu
-            !! Gravitational cononstant 
-        real(DP),                     dimension(:), allocatable :: rhill   
+            !! G * (central body mass + seed mass)
+        real(DP),                     dimension(:), allocatable :: rhill
             !! Hill's radius (units DU)
-        real(DP),                     dimension(:), allocatable :: radius  
+        real(DP),                     dimension(:), allocatable :: radius
             !! Body radius (units DU)
-        real(DP),                     dimension(:), allocatable :: density 
+        real(DP),                     dimension(:), allocatable :: density
             !! Body mass density - calculated internally (units MU / DU**3)
-        integer(I4B),                 dimension(:), allocatable :: ringbin         
+        integer(I4B),                 dimension(:), allocatable :: ringbin
             !! Ring bin location of seed
-        real(DP),                     dimension(:), allocatable :: Torque       
+        real(DP),                     dimension(:), allocatable :: Torque
             !! Total torque acting on the seed
         real(DP)                                                :: feeding_zone_factor = 10._DP
             !! Width of feeding zone for seed mergers in units of mutual Hill's sphere
         real(DP)                                                :: rkf_tol   = 1.0e-6_DP
             !! Error tolerance for Runge-Kutta-Fehlberg integrator for seed evolution
-        real(DP)                                                :: mass_init       
+        real(DP)                                                :: mass_init
             !! initial mass of seeds
         integer(I4B)                                            :: maxid
             !! Current maximum id of the system, set automatically from the nbody_system object
@@ -61,7 +61,7 @@ module ringmoons
         procedure :: dealloc     => ringmoons_util_dealloc_seed
             !! Deallocates all allocatable arrays
         procedure :: restructure => ringmoons_step_restructure_seed
-            !! Restructures the seed system by merging seeds that are within each other's feeding zones and reassigning ring bins 
+            !! Restructures the seed system by merging seeds that are within each other's feeding zones and reassigning ring bins
             !! based on current semimajor axes
         procedure :: step        => ringmoons_step_seed
             !! Advances the evolution of the seeds by one time step, including accretion and spawning events
@@ -77,54 +77,54 @@ module ringmoons
     end type ringmoons_seed
 
     type, extends(base_object) :: ringmoons_ring
-        integer(I4B) :: nbins               
+        integer(I4B) :: nbins
             !! number of bins in ring
-        integer(I4B) :: inside = 1          
+        integer(I4B) :: inside = 1
             !! bin id of innermost ring bin (can increase if primary accretes a lot mass through updates)
-        real(DP)     :: r_outer             
+        real(DP)     :: r_outer
             !! outside radius of ring in simulation length units
-        real(DP)     :: X_outer             
+        real(DP)     :: X_outer
             !! outside radius of ring in X units (see Bath & Pringle 1981)
-        real(DP)     :: r_inner             
+        real(DP)     :: r_inner
             !! inside radius of ring in simulation length units
-        real(DP)     :: X_inner            
+        real(DP)     :: X_inner
             !! inside radius of ring in X units (see Bath & Pringle 1981)
-        real(DP)     :: deltaX              
+        real(DP)     :: deltaX
             !! variable changed bin width used for viscosity calculations in X units
-        real(DP)     :: RRL,FRL             
+        real(DP)     :: RRL, FRL
             !! Rigid and fluid Roche limits
-        integer(I4B) :: iRRL,iFRL           
+        integer(I4B) :: iRRL, iFRL
             !! Indexes of Roche limit bins
-        real(DP), dimension(:), allocatable :: r                 
+        real(DP), dimension(:), allocatable :: r
             !! radial distance of center of bin in simulation length units
-        real(DP), dimension(:), allocatable :: r_hstar           
+        real(DP), dimension(:), allocatable :: r_hstar
             !! normalized ring Hill's radius in simulation length units
-        real(DP), dimension(:), allocatable :: X                 
+        real(DP), dimension(:), allocatable :: X
             !! distance variable X bin center used for viscosity calculations
-        real(DP), dimension(:), allocatable :: X2                
+        real(DP), dimension(:), allocatable :: X2
             !! distance variable X**2 bin center  used for viscosity calculations
-        real(DP), dimension(:), allocatable :: deltaA            
+        real(DP), dimension(:), allocatable :: deltaA
             !! differential surface area of ring
-        real(DP), dimension(:), allocatable :: mass              
+        real(DP), dimension(:), allocatable :: mass
             !! mass of ring particles in bin
-        real(DP), dimension(:), allocatable :: sigma 
+        real(DP), dimension(:), allocatable :: sigma
             !! surface mass density of ring bin
-        real(DP), dimension(:), allocatable :: Gsigma 
+        real(DP), dimension(:), allocatable :: Gsigma
             !! G*surface mass density of ring bin
-        real(DP), dimension(:), allocatable :: tau               
+        real(DP), dimension(:), allocatable :: tau
             !! ring optical depth
-        real(DP), dimension(:), allocatable :: nu                
-            !! viscocity of the ring bin
-        real(DP), dimension(:), allocatable :: Q                 
+        real(DP), dimension(:), allocatable :: nu
+            !! viscosity of the ring bin
+        real(DP), dimension(:), allocatable :: Q
             !! Toomre parameter of the ring bin
-        real(DP), dimension(:), allocatable :: Iz                
+        real(DP), dimension(:), allocatable :: Iz
             !! polar moment of inertia of ring bin
-        real(DP), dimension(:), allocatable :: nkep             
+        real(DP), dimension(:), allocatable :: nkep
             !! Keplerian angular velocity of ring bin
-        real(DP), dimension(:), allocatable :: Torque            
+        real(DP), dimension(:), allocatable :: Torque
             !! total satellite torque density acting on the ring bin
         real(DP), dimension(:), allocatable :: r_p
-            !! ring particle radius per bin 
+            !! ring particle radius per bin
         real(DP), dimension(:), allocatable :: m_p
             !! ring particle mass per bin
         real(DP), dimension(:), allocatable :: rho_p
@@ -148,24 +148,24 @@ module ringmoons
         real(DP), dimension(:), allocatable :: delta
             !! planetary shadow width
 
-        real(DP)                        :: t = -1.0_DP            
+        real(DP)                        :: t = -1.0_DP
             !! Integration current time (set internally from the nbody_system)
     contains
         procedure :: setup                   => ringmoons_util_setup_ring
             !! Sets up a new ring system from an input file
         procedure :: reset                   => ringmoons_util_reset_ring
-            !!  Resets ring torques and recomputes all dimensional quantities, such as ring extent and limits based on the current
+            !! Resets ring torques and recomputes all dimensional quantities, such as ring extent and limits based on the current
             !! surface mass density and central body properties.
         procedure :: update                  => ringmoons_util_update_ring
             !! Updates the ring velocity dispersion, Toomre parameter, and viscosity values
         procedure :: step                    => ringmoons_step_ring
-            !! Adnances the evolution of the ring by one time step.
+            !! Advances the evolution of the ring by one time step.
         procedure :: find_bin                => ringmoons_util_find_bin
             !! Returns the bin containing radius r from the input ring.
         procedure :: get_dt                  => ringmoons_util_get_dt_ring
             !! Calculates the maximum stable timestep for the surface mass density evolution that is not larger than dtin.
         procedure :: set_velocity_dispersion => ringmoons_util_velocity_dispersion_ring
-            !! Calculates the velocity 
+            !! Calculates the velocity dispersion of the ring particles in each bin
         procedure :: get_lindblad_torque     => ringmoons_torque_lindblad_ring
             !! Calculates the lindblad torques between each ring element and an input body.
         procedure :: dealloc                 => ringmoons_util_dealloc_ring
@@ -217,31 +217,46 @@ module ringmoons
     end type ringmoons_addon
 
     interface
-        module subroutine ringmoons_step_restructure_seed(self,cb,ring,param)
+        module subroutine ringmoons_step_restructure_seed(self, cb, ring, param)
             implicit none
             class(ringmoons_seed),      intent(inout) :: self
+                !! Ringmoons seed object
             class(swiftest_cb),         intent(inout) :: cb
+                !! Swiftest central body object
             class(ringmoons_ring),      intent(inout) :: ring
+                !! Ringmoons ring object
             class(swiftest_parameters), intent(in)    :: param
+                !! Current run configuration parameters
         end subroutine ringmoons_step_restructure_seed
 
-        module subroutine ringmoons_step_ring(self,cb,dt,param,stepfail)
+        module subroutine ringmoons_step_ring(self, cb, dt, param, stepfail)
             implicit none
             class(ringmoons_ring),      intent(inout) :: self
+                !! Ringmoons ring object
             class(swiftest_cb),         intent(in)    :: cb
+                !! Swiftest central body object
             real(DP),                   intent(in)    :: dt
+                !! Stepsize
             class(swiftest_parameters), intent(in)    :: param
+                !! Current run configuration parameters
             logical,                    intent(out)   :: stepfail
+                !! True if the step failed
         end subroutine ringmoons_step_ring
 
         module subroutine ringmoons_step_seed(self, cb, ring, dt, param, stepfail)
             implicit none
             class(ringmoons_seed),      intent(inout) :: self
+                !! Ringmoons seed object
             class(swiftest_cb),         intent(inout) :: cb
+                !! Swiftest central body object
             class(ringmoons_ring),      intent(inout) :: ring
+                !! Ringmoons ring object
             real(DP),                   intent(in)    :: dt
+                !! Stepsize
             class(swiftest_parameters), intent(in)    :: param
+                !! Current run configuration parameters
             logical,                    intent(out)   :: stepfail
+                !! True if the step failed to converge
         end subroutine ringmoons_step_seed
 
         module subroutine ringmoons_step_ring_pl(self, cb, ring, dt, param, apl, mpl, stepfail)
@@ -340,10 +355,12 @@ module ringmoons
                 !! The system's Ringmoons add-on, or null if it has none
         end function ringmoons_addon_of
 
-        module function ringmoons_torque_lindblad_ring(self,cb,a,mass,Tbody,param) result(Torque)
+        module function ringmoons_torque_lindblad_ring(self, cb, a, mass, Tbody, param) result(Torque)
             implicit none
             class(ringmoons_ring),      intent(inout) :: self
-            class(swiftest_cb),         intent(in)    :: cb 
+                !! Ringmoons ring object
+            class(swiftest_cb),         intent(in)    :: cb
+                !! Swiftest central body object
             real(DP), dimension(:),     intent(in)    :: a
                 !! Semimajor axis of each body
             real(DP), dimension(:),     intent(in)    :: mass
@@ -351,10 +368,12 @@ module ringmoons
             real(DP), dimension(:),     intent(inout) :: Tbody
                 !! Torque on each body. The Lindblad torque from the ring is added to the body and vice versa
             class(swiftest_parameters), intent(in)    :: param
-            real(DP),dimension(0:self%nbins+1)        :: Torque
+                !! Current run configuration parameters
+            real(DP), dimension(0:self%nbins+1)       :: Torque
+                !! Lindblad torque on each ring bin
         end function ringmoons_torque_lindblad_ring
 
-        module subroutine ringmoons_util_accrete_cb(self,ring,seed,param,dt)
+        module subroutine ringmoons_util_accrete_cb(self, ring, seed, param, dt)
             implicit none
             class(swiftest_cb),         intent(inout) :: self
                 !! Swiftest central body object
@@ -364,31 +383,31 @@ module ringmoons
                 !! Ringmoons seed object
             class(swiftest_parameters), intent(in)    :: param
                 !! Current run configuration parameters
-            real(DP),intent(in)                       :: dt
+            real(DP),                   intent(in)    :: dt
                 !! Current time step size
         end subroutine ringmoons_util_accrete_cb
 
         module subroutine ringmoons_util_dealloc_ring(self)
             !! author: David A. Minton
             !!
-            !! Deallocates all allocatabale arrays
+            !! Deallocates all allocatable arrays
             implicit none
             ! Arguments
-            class(ringmoons_ring),  intent(inout) :: self 
+            class(ringmoons_ring),  intent(inout) :: self
                 !! Ringmoons ring object
         end subroutine ringmoons_util_dealloc_ring
 
         module subroutine ringmoons_util_dealloc_seed(self)
             !! author: David A. Minton
             !!
-            !! Deallocates all allocatabale arrays
+            !! Deallocates all allocatable arrays
             implicit none
             ! Arguments
-            class(ringmoons_seed),  intent(inout) :: self 
+            class(ringmoons_seed),  intent(inout) :: self
                 !! Ringmoons seed object
         end subroutine ringmoons_util_dealloc_seed
 
-        pure elemental module function ringmoons_util_find_bin(self,r) result(bin)
+        pure elemental module function ringmoons_util_find_bin(self, r) result(bin)
             implicit none
             class(ringmoons_ring), intent(in)      :: self
                 !! Ringmoons ring object
@@ -398,7 +417,7 @@ module ringmoons
                 !! The bin containing radial distance r
         end function ringmoons_util_find_bin
 
-        module function ringmoons_util_get_dt_ring(self,dtin) result(dtout)
+        module function ringmoons_util_get_dt_ring(self, dtin) result(dtout)
             implicit none
             class(ringmoons_ring), intent(in)  :: self
                 !! Ringmoons ring object
@@ -408,19 +427,26 @@ module ringmoons
                 !! Output time step size, where dtout <= dtin
         end function ringmoons_util_get_dt_ring
 
-        module subroutine ringmoons_util_update_ring(self,cb,param)
+        module subroutine ringmoons_util_update_ring(self, cb, param)
             implicit none
-            class(ringmoons_ring), intent(inout) :: self
-            class(swiftest_cb),  intent(in) :: cb
-            class(swiftest_parameters), intent(in) :: param
+            class(ringmoons_ring),      intent(inout) :: self
+                !! Ringmoons ring object
+            class(swiftest_cb),         intent(in)    :: cb
+                !! Swiftest central body object
+            class(swiftest_parameters), intent(in)    :: param
+                !! Current run configuration parameters
         end subroutine ringmoons_util_update_ring
 
-        module subroutine ringmoons_util_reset_ring(self,seed,cb,param)
+        module subroutine ringmoons_util_reset_ring(self, seed, cb, param)
             implicit none
-            class(ringmoons_ring), intent(inout) :: self
-            class(ringmoons_seed), intent(inout) :: seed
-            class(swiftest_cb),  intent(in) :: cb
-            class(swiftest_parameters), intent(in) :: param
+            class(ringmoons_ring),      intent(inout) :: self
+                !! Ringmoons ring object
+            class(ringmoons_seed),      intent(inout) :: seed
+                !! Ringmoons seed object
+            class(swiftest_cb),         intent(in)    :: cb
+                !! Swiftest central body object
+            class(swiftest_parameters), intent(in)    :: param
+                !! Current run configuration parameters
         end subroutine ringmoons_util_reset_ring
 
         module subroutine ringmoons_addon_initialize(self, nbody_system, system_history, param)
@@ -437,21 +463,21 @@ module ringmoons
 
         module subroutine ringmoons_util_setup_ring(self, n, param)
             implicit none
-            class(ringmoons_ring),      intent(inout) :: self  
+            class(ringmoons_ring),      intent(inout) :: self
                 !! Ringmoons ring object
-            integer(I4B),               intent(in)    :: n     
+            integer(I4B),               intent(in)    :: n
                 !! Number of bins to allocate space for
-            class(swiftest_parameters), intent(in)    :: param 
+            class(swiftest_parameters), intent(in)    :: param
                 !! Current run configuration parameters
         end subroutine ringmoons_util_setup_ring
 
         module subroutine ringmoons_util_setup_seed(self, n, param)
             implicit none
-            class(ringmoons_seed),     intent(inout) :: self  
+            class(ringmoons_seed),      intent(inout) :: self
                 !! Ringmoons seed object
-            integer(I4B),               intent(in)    :: n     
-                !! Number of bins to allocate space for
-            class(swiftest_parameters), intent(in)    :: param 
+            integer(I4B),               intent(in)    :: n
+                !! Number of seeds to allocate space for
+            class(swiftest_parameters), intent(in)    :: param
                 !! Current run configuration parameters
         end subroutine ringmoons_util_setup_seed
 
@@ -483,11 +509,16 @@ module ringmoons
 
         module subroutine ringmoons_util_spawn_seed(self, cb, ring, ring_bin, param)
             implicit none
-            class(ringmoons_seed),          intent(inout) :: self
-            class(ringmoons_ring),          intent(inout) :: ring
-            class(swiftest_cb),             intent(in)    :: cb
-            integer(I4B),                   intent(in)    :: ring_bin
-            class(swiftest_parameters),     intent(in)    :: param
+            class(ringmoons_seed),      intent(inout) :: self
+                !! Ringmoons seed object
+            class(ringmoons_ring),      intent(inout) :: ring
+                !! Ringmoons ring object
+            class(swiftest_cb),         intent(in)    :: cb
+                !! Swiftest central body object
+            integer(I4B),               intent(in)    :: ring_bin
+                !! Ring bin to spawn the seed from
+            class(swiftest_parameters), intent(in)    :: param
+                !! Current run configuration parameters
         end subroutine ringmoons_util_spawn_seed
 
         module subroutine ringmoons_util_convert_to_symba_pl(self, nbody_system, param, t)
@@ -538,28 +569,35 @@ module ringmoons
                 !! Current run configuration parameters
         end subroutine ringmoons_util_merge_seeds_into_pl
 
-        module subroutine ringmoons_util_velocity_dispersion_ring(self,cb,param)
+        module subroutine ringmoons_util_velocity_dispersion_ring(self, cb, param)
             implicit none
-            class(ringmoons_ring), intent(inout) :: self
-            class(swiftest_cb),    intent(in)    :: cb
-            class(swiftest_parameters), intent(in) :: param
+            class(ringmoons_ring),      intent(inout) :: self
+                !! Ringmoons ring object
+            class(swiftest_cb),         intent(in)    :: cb
+                !! Swiftest central body object
+            class(swiftest_parameters), intent(in)    :: param
+                !! Current run configuration parameters
         end subroutine ringmoons_util_velocity_dispersion_ring
 
         elemental pure module function ringmoons_transition_function(yin) result(kappa)
             implicit none
-            real(DP),intent(in) ::yin
-            real(DP) :: kappa
+            real(DP), intent(in) :: yin
+                !! Transition variable
+            real(DP)             :: kappa
+                !! Transition function value, between 0 and 1
         end function ringmoons_transition_function
 
         module subroutine ringmoons_torque_yarkovsky_schach_ring(self, cb, param, Torque)
             implicit none
-        ! Arguments
-        class(ringmoons_ring),      intent(inout)               :: self
-        class(swiftest_cb),         intent(in)                  :: cb 
-        class(swiftest_parameters), intent(in)                  :: param
-        real(DP),dimension(0:self%nbins+1), intent(out)         :: Torque
+            class(ringmoons_ring),               intent(inout) :: self
+                !! Ringmoons ring object
+            class(swiftest_cb),                  intent(in)    :: cb
+                !! Swiftest central body object
+            class(swiftest_parameters),          intent(in)    :: param
+                !! Current run configuration parameters
+            real(DP), dimension(0:self%nbins+1), intent(inout) :: Torque
+                !! Torque on each ring bin, to which the Yarkovsky-Schach torque is added
         end subroutine ringmoons_torque_yarkovsky_schach_ring
-
 
     end interface
 
@@ -570,7 +608,7 @@ module ringmoons
             !! Finalize the Ringmoons add-on - deallocates all allocatables
             implicit none
             ! Argument
-            type(ringmoons_addon),  intent(inout) :: self 
+            type(ringmoons_addon),  intent(inout) :: self
                 !! Ringmoons add-on
             call self%dealloc()
             return
@@ -582,7 +620,7 @@ module ringmoons
             !! Finalize the ringmoons ring object - deallocates all allocatables
             implicit none
             ! Argument
-            type(ringmoons_ring),  intent(inout) :: self 
+            type(ringmoons_ring),  intent(inout) :: self
                 !! Ringmoons ring object
             call self%dealloc()
             return
@@ -594,7 +632,7 @@ module ringmoons
             !! Finalize the ringmoons seed object - deallocates all allocatables
             implicit none
             ! Argument
-            type(ringmoons_seed),  intent(inout) :: self 
+            type(ringmoons_seed),  intent(inout) :: self
                 !! Ringmoons seed object
             call self%dealloc()
             return

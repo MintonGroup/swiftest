@@ -1,12 +1,12 @@
 
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(collision) s_collision_generate
    use swiftest
@@ -16,19 +16,19 @@ contains
       !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Merge massive bodies no matter the regime
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routines symba_merge_pl.f90 and symba_discard_merge_pl.f90
       !!
       !! Adapted from Hal Levison's Swift routines symba5_merge.f and discard_mass_merge.f
       implicit none
       ! Arguments
-      class(collision_basic),   intent(inout) :: self         
-         !! Merge fragment system object 
-      class(base_nbody_system), target, intent(inout) :: nbody_system 
+      class(collision_basic),   intent(inout) :: self
+         !! Merge fragment system object
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),   intent(inout) :: param        
-         !! Current run configuration parameters 
-      real(DP),                 intent(in)    :: t            
+      class(base_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                 intent(in)    :: t
          !! The time of the collision
 
       call self%merge(nbody_system, param, t)
@@ -40,24 +40,24 @@ contains
    module subroutine collision_generate_bounce(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
-      !! In this collision model, if the collision would result in a disruption, the bodies are instead "bounced" off 
+      !! In this collision model, if the collision would result in a disruption, the bodies are instead "bounced" off
       !! of the center of mass. This is done as a reflection in the 2-body equivalent distance vector direction.
       implicit none
       ! Arguments
-      class(collision_bounce),  intent(inout) :: self         
-         !! Bounce fragment system object 
-      class(base_nbody_system), target, intent(inout) :: nbody_system 
+      class(collision_bounce),  intent(inout) :: self
+         !! Bounce fragment system object
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),   intent(inout) :: param        
-         !! Current run configuration parameters 
-      real(DP),                 intent(in)    :: t            
+      class(base_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                 intent(in)    :: t
          !! The time of the collision
       ! Internals
       class(swiftest_nbody_system), pointer :: sys
 
       call swiftest_parts(nbody_system, sys=sys)
       associate(impactors => sys%collider%impactors)
-         select case (impactors%regime) 
+         select case (impactors%regime)
          case (COLLRESOLVE_REGIME_DISRUPTION, COLLRESOLVE_REGIME_SUPERCATASTROPHIC)
 
             call collision_generate_bounce_pair(self, nbody_system, param)
@@ -66,7 +66,7 @@ contains
             call self%hitandrun(nbody_system, param, t)
          case (COLLRESOLVE_REGIME_MERGE, COLLRESOLVE_REGIME_GRAZE_AND_MERGE)
             call self%merge(nbody_system, param, t) ! Use the default collision model, which is merge
-         case default 
+         case default
             call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Error in swiftest_collision, unrecognized collision regime")
             call base_util_exit(FAILURE, unit=param%display_unit)
          end select
@@ -80,21 +80,21 @@ contains
       !! author: David A. Minton
       !!
       !! Bounce the impactors off of their center of mass. The component of each body's velocity relative to the center of mass
-      !! along its position relative to the center of mass is reversed and multiplied by the coefficient of restitution, and 
-      !! the tangential component is kept. This conserves mass, momentum, and angular momentum, and removes the fraction 
+      !! along its position relative to the center of mass is reversed and multiplied by the coefficient of restitution, and
+      !! the tangential component is kept. This conserves mass, momentum, and angular momentum, and removes the fraction
       !! 1 - e**2 of the kinetic energy of the approach along the line of centers. A pair is placed so that the bodies just touch.
-      !! The coefficient of restitution e is the run's COEFFICIENT_OF_RESTITUTION, unless an energy loss Qloss is given, in which 
+      !! The coefficient of restitution e is the run's COEFFICIENT_OF_RESTITUTION, unless an energy loss Qloss is given, in which
       !! case e is chosen to remove that energy, as far as the approach along the line of centers allows.
-      !! Used by the bounce collision model, and by Fraggle when the debris of a disruption is too small to be resolved into 
+      !! Used by the bounce collision model, and by Fraggle when the debris of a disruption is too small to be resolved into
       !! fragments.
       implicit none
       ! Arguments
-      class(collision_basic),   intent(inout) :: self         
-         !! Collision system object 
-      class(base_nbody_system), target, intent(inout) :: nbody_system 
+      class(collision_basic),   intent(inout) :: self
+         !! Collision system object
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),   intent(in)    :: param        
-         !! Current run configuration parameters 
+      class(base_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
       real(DP), optional,       intent(in)    :: Qloss
          !! Energy to remove in the bounce. If absent, the coefficient of restitution of the run is used.
       ! Internals
@@ -119,7 +119,7 @@ contains
          ! Manually save the before/after snapshots because this case doesn't use the mergeaddsub procedure
          select type(before => self%before)
          class is (swiftest_nbody_system)
-            allocate(before%pl, mold=pl) 
+            allocate(before%pl, mold=pl)
             call pl%spill(before%pl, lmask, ldestructive=.false.)
          end select
 
@@ -130,7 +130,7 @@ contains
             j = impactors%id(i)
             if (nimp == 2) then
                ! Start from the consolidated positions, which have been moved apart along the relative velocity so that the
-               ! bodies just touch. This keeps the center of mass and the angular momentum, and stops the pair from being 
+               ! bodies just touch. This keeps the center of mass and the angular momentum, and stops the pair from being
                ! detected as colliding again.
                rb(:, i) = impactors%rb(:, i)
                vb(:, i) = impactors%vb(:, i)
@@ -152,7 +152,7 @@ contains
          else
             e = param%restitution
          end if
-         impactors%Qloss = (1.0_DP - e**2) * ke_normal 
+         impactors%Qloss = (1.0_DP - e**2) * ke_normal
 
          do i = 1, nimp
             j = impactors%id(i)
@@ -174,7 +174,7 @@ contains
 
          select type(after => self%after)
          class is (swiftest_nbody_system)
-            allocate(after%pl, mold=pl) 
+            allocate(after%pl, mold=pl)
             call pl%spill(after%pl, lmask, ldestructive=.false.)
          end select
       end associate
@@ -182,26 +182,26 @@ contains
       return
    end subroutine collision_generate_bounce_pair
 
-   
-   module subroutine collision_generate_hitandrun(self, nbody_system, param, t) 
+
+   module subroutine collision_generate_hitandrun(self, nbody_system, param, t)
       !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
-      !! Resolve a hit and run that produces no fragments. The two bodies keep their masses and leave each other on the relative 
-      !! orbit predicted by the model of Cambioni et al. (2019), placed so that they just separate. The change in the angular 
-      !! momentum of the relative orbit goes into the spins of the two bodies. If there is no predicted orbit, the predicted 
+      !! Resolve a hit and run that produces no fragments. The two bodies keep their masses and leave each other on the relative
+      !! orbit predicted by the model of Cambioni et al. (2019), placed so that they just separate. The change in the angular
+      !! momentum of the relative orbit goes into the spins of the two bodies. If there is no predicted orbit, the predicted
       !! orbit is bound, it would gain energy, or the spins would pass the spin limit, the bodies are left as they were.
       implicit none
       ! Arguments
-      class(collision_basic),   intent(inout) :: self         
+      class(collision_basic),   intent(inout) :: self
          !! Collision system object
-      class(base_nbody_system), target, intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),   intent(inout) :: param        
+      class(base_parameters),   intent(inout) :: param
          !! Current run configuration parameters with SyMBA additions
-      real(DP),                 intent(in)    :: t            
+      real(DP),                 intent(in)    :: t
          !! Time of collision
       ! Result
-      integer(I4B)                            :: status           
+      integer(I4B)                            :: status
          !! Status flag assigned to this outcome
       ! Internals
       character(len=STRMAX) :: message
@@ -224,7 +224,7 @@ contains
          ! Manually save the before/after snapshots because this case doesn't use the mergeaddsub procedure
          select type(before => self%before)
          class is (swiftest_nbody_system)
-            allocate(before%pl, mold=pl) 
+            allocate(before%pl, mold=pl)
             call pl%spill(before%pl, lmask, ldestructive=.false.)
          end select
 
@@ -245,7 +245,7 @@ contains
 
          select type(after => self%after)
          class is (swiftest_nbody_system)
-            allocate(after%pl, mold=pl) 
+            allocate(after%pl, mold=pl)
             call pl%spill(after%pl, lmask, ldestructive=.false.)
          end select
 
@@ -258,12 +258,12 @@ contains
    subroutine collision_generate_hitandrun_orbit(collider, nbody_system, lorbit, reason)
       !! author: David A. Minton
       !!
-      !! Put the two bodies of a hit and run on the relative orbit that the model of Cambioni et al. (2019) predicts. The 
-      !! orbit's specific energy (in units of half the square of the mutual escape speed) and impact parameter fix the 
-      !! hyperbola, and its pericenter is the incoming one turned by the predicted shift in the direction of motion, in the 
-      !! plane of the incoming orbit (as in collresolve_resolve_c2019). The bodies are placed on the outgoing branch where they 
-      !! just separate, keeping their center of mass and its velocity. The change in the angular momentum of the relative 
-      !! orbit is given to the spins of the two bodies as a common change in angular velocity. The energy lost is recorded 
+      !! Put the two bodies of a hit and run on the relative orbit that the model of Cambioni et al. (2019) predicts. The
+      !! orbit's specific energy (in units of half the square of the mutual escape speed) and impact parameter fix the
+      !! hyperbola, and its pericenter is the incoming one turned by the predicted shift in the direction of motion, in the
+      !! plane of the incoming orbit (as in collresolve_resolve_c2019). The bodies are placed on the outgoing branch where they
+      !! just separate, keeping their center of mass and its velocity. The change in the angular momentum of the relative
+      !! orbit is given to the spins of the two bodies as a common change in angular velocity. The energy lost is recorded
       !! in Qloss.
       !!
       !! References:
@@ -281,7 +281,7 @@ contains
       character(len=*),             intent(inout) :: reason
          !! Why the bodies were not put on the predicted orbit
       ! Internals
-      real(DP), parameter :: DREL = 1.01_DP 
+      real(DP), parameter :: DREL = 1.01_DP
          !! Separation at which the bodies are placed, in units of the sum of their radii
       integer(I4B) :: k
       integer(I4B), dimension(2) :: j
@@ -390,19 +390,19 @@ contains
       !! author: Jennifer L.L. Pouplin, Carlisle A. Wishard, and David A. Minton
       !!
       !! Merge massive bodies in any collisional system.
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routines symba_merge_pl.f90 and symba_discard_merge_pl.f90
       !!
       !! Adapted from Hal Levison's Swift routines symba5_merge.f and discard_mass_merge.f
       implicit none
       ! Arguments
-      class(collision_basic),   intent(inout) :: self         
-         !! Merge fragment system object 
-      class(base_nbody_system), target, intent(inout) :: nbody_system 
+      class(collision_basic),   intent(inout) :: self
+         !! Merge fragment system object
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),   intent(inout) :: param        
-         !! Current run configuration parameters 
-      real(DP),                 intent(in)    :: t            
+      class(base_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                 intent(in)    :: t
          !! The time of the collision
       ! Internals
       integer(I4B)                              :: i, j, ibiggest
@@ -426,7 +426,7 @@ contains
          call self%setup_fragments(1)
          associate(fragments => self%fragments)
 
-            ! The new body's metadata will be taken from the largest of the two impactor bodies, so we need 
+            ! The new body's metadata will be taken from the largest of the two impactor bodies, so we need
             ! its index in the main pl structure
             ibiggest = impactors%id(maxloc(pl%Gmass(impactors%id(:)), dim=1))
             fragments%id(1) = pl%id(ibiggest)
@@ -444,21 +444,21 @@ contains
 #else
             do concurrent(i = 1:NDIM)
 #endif
-               fragments%Ip(i,1) = sum(impactors%mass(:) * impactors%Ip(i,:)) 
-               L_rot_new(i) = sum(impactors%L_orbit(i,:) + impactors%L_rot(i,:))
+               fragments%Ip(i, 1) = sum(impactors%mass(:) * impactors%Ip(i, :))
+               L_rot_new(i) = sum(impactors%L_orbit(i, :) + impactors%L_rot(i, :))
             end do
-            fragments%Ip(:,1) = fragments%Ip(:,1) / fragments%mass(1)
+            fragments%Ip(:, 1) = fragments%Ip(:, 1) / fragments%mass(1)
             ! The merger happens in the units of the run, where rotation rates are in degrees per unit time
-            fragments%rot(:, 1) = L_rot_new(:) / (fragments%Ip(3, 1) * fragments%mass(1) * fragments%radius(1)**2) & 
+            fragments%rot(:, 1) = L_rot_new(:) / (fragments%Ip(3, 1) * fragments%mass(1) * fragments%radius(1)**2) &
                                  * RAD2DEG
 
             ! The fragment trajectory will be the barycentric trajectory
-            fragments%rb(:,1) = impactors%rbcom(:)
-            fragments%vb(:,1) = impactors%vbcom(:)
-            fragments%rc(:,1) = 0.0_DP
-            fragments%vc(:,1) = 0.0_DP
+            fragments%rb(:, 1) = impactors%rbcom(:)
+            fragments%vb(:, 1) = impactors%vbcom(:)
+            fragments%rc(:, 1) = 0.0_DP
+            fragments%vc(:, 1) = 0.0_DP
 
-            ! The merged body sits at the center of mass of the impactors and its spin carries their angular momentum 
+            ! The merged body sits at the center of mass of the impactors and its spin carries their angular momentum
             ! about it, so the merger conserves angular momentum without a correction
 
             ! Update any encounter lists that have the removed bodies in them so that they instead point to the new body
@@ -481,12 +481,12 @@ contains
             end do
 
             self%status = MERGED
-            
-            call collision_resolve_mergeaddsub(nbody_system, param, t, self%status) 
+
+            call collision_resolve_mergeaddsub(nbody_system, param, t, self%status)
 
          end associate
       end associate
-      return 
+      return
    end subroutine collision_generate_merge
 
 

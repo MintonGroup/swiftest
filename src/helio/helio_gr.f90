@@ -25,12 +25,7 @@ contains
       class(swiftest_parameters), intent(in)    :: param 
          !! Current run configuration parameters 
       
-      if (self%nbody == 0) return
-
-      associate(pl => self, npl => self%nbody)
-         call swiftest_gr_kick_getacch(pl%mu, pl%rh, pl%lmask, npl, param%inv_c2, pl%agr) 
-         pl%ah(:,1:npl) = pl%ah(:,1:npl) + pl%agr(:,1:npl)
-      end associate
+      call swiftest_gr_kick_getacch_body(self, param)
 
       return
    end subroutine helio_gr_kick_getacch_pl
@@ -50,12 +45,7 @@ contains
       class(swiftest_parameters), intent(in)    :: param  
          !! Current run configuration parameters 
       
-      if (self%nbody == 0) return
-
-      associate(tp => self, ntp => self%nbody)
-         call swiftest_gr_kick_getacch(tp%mu, tp%rh, tp%lmask, ntp, param%inv_c2, tp%agr) 
-         tp%ah(:,1:ntp) = tp%ah(:,1:ntp) + tp%agr(:,1:ntp)
-      end associate
+      call swiftest_gr_kick_getacch_body(self, param)
 
       return
    end subroutine helio_gr_kick_getacch_tp
@@ -78,25 +68,11 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: dt     
          !! Step size
-      ! Internals
-      integer(I4B) :: i, npl
 
       if (self%nbody == 0) return
+      call swiftest_gr_p4_all(self%nbody, self%lmask, self%rh, self%vb, param%inv_c2, dt)
 
-      associate(lmask => self%lmask, rh => self%rh, vb => self%vb, inv_c2 => param%inv_c2)
-         npl = self%nbody
-#ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(inv_c2, lmask, rh, vb, dt)
-#else
-         do concurrent(i = 1:npl)
-#endif
-            if (lmask(i)) then
-               call swiftest_gr_p4_pos_kick(inv_c2, rh(1,i), rh(2,i), rh(3,i), vb(1,i), vb(2,i), vb(3,i), dt)
-            end if
-         end do
-      end associate
- 
-     return
+      return
    end subroutine helio_gr_p4_pl
 
 
@@ -117,25 +93,11 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: dt     
          !! Step size
-      ! Internals
-      integer(I4B) :: i, ntp
 
       if (self%nbody == 0) return
+      call swiftest_gr_p4_all(self%nbody, self%lmask, self%rh, self%vb, param%inv_c2, dt)
 
-      associate(rh => self%rh, vb => self%vb, lmask => self%lmask, inv_c2 => param%inv_c2)
-         ntp = self%nbody
-#ifdef DOCONLOC
-         do concurrent(i = 1:ntp) shared(inv_c2, lmask, rh, vb, dt)
-#else
-         do concurrent(i = 1:ntp)
-#endif
-            if (lmask(i)) then
-               call swiftest_gr_p4_pos_kick(inv_c2, rh(1,i), rh(2,i), rh(3,i), vb(1,i), vb(2,i), vb(3,i), dt)
-            end if
-         end do
-      end associate
- 
-     return
+      return
    end subroutine helio_gr_p4_tp
 
 end submodule s_helio_gr

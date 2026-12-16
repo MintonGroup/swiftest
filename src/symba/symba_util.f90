@@ -474,6 +474,66 @@ contains
    end subroutine symba_util_pl_at_level
 
 
+   pure module subroutine symba_util_tp_at_level(tp, pltp, ilev, lset_mask, jlist, m)
+      !! author: David A. Minton
+      !!
+      !! The test particles at recursion level ilev >= 0, each once, in ascending order. Inside the recursion only the test
+      !! particles in the pl-tp encounter list can be at a level, so they are found from the list instead of by a scan of
+      !! every test particle (see symba_util_pl_at_level).
+      !!
+      !! With lset_mask (the drift), tp%lmask of every listed test particle is set to whether it is active. Without it (the
+      !! GR position kick), the mask is left alone. Indices outside the test particles, which a stale list entry would
+      !! have, are skipped either way.
+      implicit none
+      ! Arguments
+      class(symba_tp),                         intent(inout) :: tp
+         !! SyMBA test particle object
+      class(encounter_list),                   intent(in)    :: pltp
+         !! pl-tp encounter list
+      integer(I4B),                            intent(in)    :: ilev
+         !! Recursion level
+      logical,                                 intent(in)    :: lset_mask
+         !! Set tp%lmask of every listed test particle to whether it is active, as the drift does
+      integer(I4B), dimension(:), allocatable, intent(out)   :: jlist
+         !! Indices of the test particles at the level, in ascending order. Only jlist(1:m) is meaningful.
+      integer(I4B),                            intent(out)   :: m
+         !! Number of test particles at the level
+      ! Internals
+      integer(I4B) :: i, j, ntp, nu
+      integer(I8B) :: k
+
+      m = 0
+      if (pltp%nenc == 0_I8B) return
+      ntp = tp%nbody
+      allocate(jlist(pltp%nenc))
+      do k = 1_I8B, pltp%nenc
+         j = pltp%index2(k)
+         if ((j < 1) .or. (j > ntp)) cycle
+         if (lset_mask) then
+            tp%lmask(j) = tp%status(j) /= INACTIVE
+            if (.not. (tp%lmask(j) .and. (tp%levelg(j) == ilev))) cycle
+         else
+            if ((tp%status(j) == INACTIVE) .or. (tp%levelg(j) /= ilev)) cycle
+         end if
+         m = m + 1
+         jlist(m) = j
+      end do
+      if (m == 0) return
+
+      call util_sort(jlist(1:m))
+      nu = 1
+      do i = 2, m
+         if (jlist(i) /= jlist(nu)) then
+            nu = nu + 1
+            jlist(nu) = jlist(i)
+         end if
+      end do
+      m = nu
+
+      return
+   end subroutine symba_util_tp_at_level
+
+
    elemental module function symba_util_shell_radius(Gmass, dt) result(r)
       !! author: David A. Minton
       !!

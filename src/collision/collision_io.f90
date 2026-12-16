@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(collision) s_collision_io
    use swiftest
@@ -60,8 +60,8 @@ contains
       write(LUN, *) "--------------------------------------------------------------------"
       write(LUN, *) "           Collisional regime determination results"
       write(LUN, *) "--------------------------------------------------------------------"
-      write(LUN, *) "True number of impactors : ",impactors%ncoll
-      write(LUN, *) "Index list of true impactors  : ",impactors%id(1:impactors%ncoll)
+      write(LUN, *) "True number of impactors : ", impactors%ncoll
+      write(LUN, *) "Index list of true impactors  : ", impactors%id(1:impactors%ncoll)
       select case(impactors%regime)
       case(COLLRESOLVE_REGIME_MERGE)
          write(LUN, *) "Regime: Merge"

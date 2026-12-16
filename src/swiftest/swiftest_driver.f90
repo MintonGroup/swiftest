@@ -1,11 +1,11 @@
 ! Copyright 2026 - David Minton
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 submodule(swiftest) s_swiftest_driver
    use, intrinsic :: ieee_exceptions, only: ieee_set_halting_mode, ieee_underflow
    ! Not under the !$ sentinel: LLVM Flang's preprocessor breaks statements continued across !$ lines, and the module is
@@ -17,19 +17,19 @@ contains
    module subroutine swiftest_driver(integrator, param_file_name, display_style)
       !! author: David A. Minton
       !!
-      !! Driver program for the Swiftest integrators. Unlike the earlier Swift and Swifter drivers, in Swiftest all integrators 
-      !!    are run from this single program. 
+      !! Driver program for the Swiftest integrators. Unlike the earlier Swift and Swifter drivers, in Swiftest all integrators
+      !!    are run from this single program.
       !!
       !! Adapted from Swifter by David E. Kaufmann's Swifter driver programs swifter_[bs,helio,ra15,rmvs,symba,tu4,whm].f90
       !! Adapted from Hal Levison and Martin Duncan's Swift driver programs
       implicit none
 
       ! Arguments
-      character(len=:), intent(in), allocatable :: integrator      !! Symbolic code of the requested integrator  
+      character(len=:), intent(in), allocatable :: integrator      !! Symbolic code of the requested integrator
       character(len=:), intent(in), allocatable :: param_file_name !! Name of the input parameters file
-      character(len=:), intent(in), allocatable :: display_style   !! Style of the output display 
-                                                                   !! {"PROGRESS", "CLASSIC", "COMPACT", "QUIET"}). 
-                                                                   !! Default is "PROGRESS"   
+      character(len=:), intent(in), allocatable :: display_style   !! Style of the output display
+                                                                   !! {"PROGRESS", "CLASSIC", "COMPACT", "QUIET"}).
+                                                                   !! Default is "PROGRESS"
 
       ! Internals
       class(swiftest_nbody_system), allocatable :: nbody_system !! Polymorphic object containing the nbody system to be integrated
@@ -50,7 +50,7 @@ contains
       param%integrator = trim(adjustl(integrator))
       param%display_style = trim(adjustl(display_style))
       call param%read_in(param_file_name)
-#ifdef COARRAY  
+#ifdef COARRAY
       if (param%lcoarray) sync all
       if (param%lcoarray .or. (this_image() == 1)) then
 #endif
@@ -79,7 +79,7 @@ contains
          iout = 0
          idump = 0
          if (ltstretch) then
-            nout = floor(log(1.0_DP + iloop * (fstep_out - 1.0_DP) / istep_out) / log(fstep_out)) 
+            nout = floor(log(1.0_DP + iloop * (fstep_out - 1.0_DP) / istep_out) / log(fstep_out))
             istep = floor(istep_out * fstep_out**nout, kind=I4B)
          else
             nout = 1
@@ -95,18 +95,18 @@ contains
 #ifdef COARRAY
          if (this_image() ==1) then
             if (param%lcoarray) then
-               write(param%display_unit,*)   ' Coarray parameters:'
-               write(param%display_unit,*)   ' -------------------'
-               write(param%display_unit,*) ' Number of images = ', num_images()
+               write(param%display_unit, *)   ' Coarray parameters:'
+               write(param%display_unit, *)   ' -------------------'
+               write(param%display_unit, *) ' Number of images = ', num_images()
                if (param%log_output .and. (this_image() == 1) .and. (param%display_style /= "QUIET")) then
-                  write(*,'(a,i3)') ' Coarray: Number of images = ',num_images()
+                  write(*, '(a,i3)') ' Coarray: Number of images = ', num_images()
                end if
             else
-               write(param%display_unit,*)   ' Coarrays disabled.'
+               write(param%display_unit, *)   ' Coarrays disabled.'
                if (param%log_output) write(*,*)   ' Coarrays disabled.'
             end if
          end if
-#endif 
+#endif
          if (param%log_output) flush(param%display_unit)
 
          if (param%lyorp) call swiftest_spin_read_yorp(param)
@@ -120,7 +120,7 @@ contains
          if (param%lcoarray) call nbody_system%coarray_distribute(param)
 #endif
 
-         ! If this is a new run, compute energy initial conditions (if energy tracking is turned on) and write the initial 
+         ! If this is a new run, compute energy initial conditions (if energy tracking is turned on) and write the initial
          ! conditions to file.
          call nbody_system%display_run_information(param, integration_timer, phase="first")
 
@@ -128,13 +128,13 @@ contains
             if (param%lrestart) then
                call nbody_system%get_t0_values(param)
             else
-               call nbody_system%conservation_report(param, lterminal=.false.) ! This will save the initial values of energy and 
+               call nbody_system%conservation_report(param, lterminal=.false.) ! This will save the initial values of energy and
                                                                                ! momentum
             end if
             call nbody_system%conservation_report(param, lterminal=.true.)
          end if
 
-         call system_history%take_snapshot(param,nbody_system)
+         call system_history%take_snapshot(param, nbody_system)
          call nbody_system%dump(param, system_history)
          if (param%lext_pert) call swiftest_ext_pert_dump(ext_pert_child, nbody_system, param)
 
@@ -145,7 +145,7 @@ contains
          !$ nthreads = omp_tuning_max_threads()
 #ifdef COARRAY
          if (this_image() == 1 .or. param%log_output) then
-#endif 
+#endif
             !$ write(param%display_unit,'(a)')   ' OpenMP parameters:'
             !$ write(param%display_unit,'(a)')   ' ------------------'
             !$ write(param%display_unit,'(a,i4)') ' Maximum number of threads = ', nthreads
@@ -203,7 +203,7 @@ contains
                   idump = idump + 1
                   call integration_timer%stop()
                   integration_timer%nsubsteps = nsteps_interval
-                  if (ltstretch) then 
+                  if (ltstretch) then
                      nout = nout + 1
                      istep = floor(istep_out * fstep_out**nout, kind=I4B)
                   end if
@@ -212,8 +212,8 @@ contains
                   if (this_image() == 1 .or. param%log_output) then
 #endif
                      call integration_timer%report(message="Integration steps:", unit=display_unit)
-#ifdef COARRAY  
-                  end if 
+#ifdef COARRAY
+                  end if
 #endif
                   call nbody_system%display_run_information(param, integration_timer)
                   call integration_timer%reset()
@@ -222,10 +222,10 @@ contains
 #endif
                      if (param%lenergy) call nbody_system%conservation_report(param, lterminal=.true.)
 #ifdef COARRAY
-                  end if 
+                  end if
 #endif
 
-                  call system_history%take_snapshot(param,nbody_system)
+                  call system_history%take_snapshot(param, nbody_system)
 
                   if (idump == dump_cadence) then
                      idump = 0
