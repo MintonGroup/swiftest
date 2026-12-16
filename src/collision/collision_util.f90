@@ -693,7 +693,7 @@ contains
       allocate(self%before, mold=nbody_system)
       allocate(self%after,  mold=nbody_system)
 
-      self%max_rot = MAX_ROT_SI * param%TU2S
+      self%max_rot = real(MAX_ROT_SI * param%TU2S, DP)
 
       return
    end subroutine collision_util_setup_collider

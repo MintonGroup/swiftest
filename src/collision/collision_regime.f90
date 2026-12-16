@@ -81,14 +81,14 @@ contains
             allocate(impactors%mass_dist(1))
             impactors%mass_dist(1) = sum(impactors%mass(1:2))
          case default
-            mass_si(:)     = impactors%mass(1:2) * param%MU2KG
-            radius_si(:)   = impactors%radius(1:2) * param%DU2M
-            rb_si(:,:)     = impactors%rb(:, 1:2) * param%DU2M
-            vb_si(:,:)     = impactors%vb(:, 1:2) * param%DU2M / param%TU2S
-            Lrot_si(:,:)   = impactors%L_rot(:, 1:2) * param%MU2KG * param%DU2M**2 / param%TU2S
-            Mcb_si         = nbody_system%cb%mass * param%MU2KG
-            min_mfrag_si   = (param%min_GMfrag / param%GU) * param%MU2KG
-            max_rot_si     = self%max_rot / param%TU2S
+            mass_si(:)     = real(impactors%mass(1:2) * param%MU2KG, DP)
+            radius_si(:)   = real(impactors%radius(1:2) * param%DU2M, DP)
+            rb_si(:,:)     = real(impactors%rb(:, 1:2) * param%DU2M, DP)
+            vb_si(:,:)     = real(impactors%vb(:, 1:2) * param%DU2M / param%TU2S, DP)
+            Lrot_si(:,:)   = real(impactors%L_rot(:, 1:2) * param%MU2KG * param%DU2M**2 / param%TU2S, DP)
+            Mcb_si         = real(nbody_system%cb%mass * param%MU2KG, DP)
+            min_mfrag_si   = real((param%min_GMfrag / param%GU) * param%MU2KG, DP)
+            max_rot_si     = real(self%max_rot / param%TU2S, DP)
 
             call collision_regime_SI(mass_si, radius_si, impactors%Ip(:, 1:2), rb_si, vb_si, Lrot_si, Mcb_si, &
                                      min_mfrag_si, max_rot_si, impactors%regime, mass_dist_si, Qloss_si, lbelow_min, &
@@ -98,8 +98,8 @@ contains
 
             if (allocated(impactors%mass_dist)) deallocate(impactors%mass_dist)
             allocate(impactors%mass_dist(NMASS_DIST))
-            impactors%mass_dist(:) = mass_dist_si(:) / param%MU2KG
-            impactors%Qloss = Qloss_si * (param%TU2S / param%DU2M)**2 / param%MU2KG
+            impactors%mass_dist(:) = real(mass_dist_si(:) / param%MU2KG, DP)
+            impactors%Qloss = real(Qloss_si * (param%TU2S / param%DU2M)**2 / param%MU2KG, DP)
             call collision_io_log_regime(self%impactors)
          end select
       end select

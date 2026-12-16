@@ -1184,7 +1184,7 @@ contains
          end if
 
          ! Calculate the G for the nbody_system units
-         param%GU = GC / (param%DU2M**3 / (param%MU2KG * param%TU2S**2))
+         param%GU = real(GC / (param%DU2M**3 / (param%MU2KG * param%TU2S**2)), DP)
 
          if ((param%encounter_save /= "NONE")       .and. &
                (param%encounter_save /= "TRAJECTORY") .and. &
@@ -1283,19 +1283,19 @@ contains
 
          ! Calculate Solar Luminosity, stefan-boltzmann constant, and inv_c2 in system units
          if (param%lradiation .or. param%lyarkovsky) then
-            param%L_SUN_sys = L_SUN / param%MU2KG / param%DU2M**2 * param%TU2S**3
-            param%sigma_sys = SIGMA /param%MU2KG * param%TU2S**3 ! system units / K^4
-            param%inv_c2 = einsteinC * param%TU2S / param%DU2M
+            param%L_SUN_sys = real(L_SUN / param%MU2KG / param%DU2M**2 * param%TU2S**3, DP)
+            param%sigma_sys = real(SIGMA / param%MU2KG * param%TU2S**3, DP) ! system units / K^4
+            param%inv_c2 = real(einsteinC * param%TU2S / param%DU2M, DP)
             param%inv_c2 = (param%inv_c2)**(-2)
-            param%yark_radius_threshold_sys = YARK_RADIUS_THRESHOLD / param%DU2M
-            param%yark_rho_cp_sys = param%yarkovsky_rho_cp * param%DU2M * param%TU2S**2 / param%MU2KG
+            param%yark_radius_threshold_sys = real(YARK_RADIUS_THRESHOLD / param%DU2M, DP)
+            param%yark_rho_cp_sys = real(param%yarkovsky_rho_cp * param%DU2M * param%TU2S**2 / param%MU2KG, DP)
          end if
 
          ! Calculate Solar Luminosity, stefan-boltzmann constant, and inv_c2 in system units
          if (param%lradiation .or. param%lyarkovsky_schach) then
-            param%L_SUN_sys = L_SUN / param%MU2KG / param%DU2M**2 * param%TU2S**3
-            param%sigma_sys = SIGMA /param%MU2KG * param%TU2S**3 ! system units / K^4
-            param%inv_c2 = einsteinC * param%TU2S / param%DU2M
+            param%L_SUN_sys = real(L_SUN / param%MU2KG / param%DU2M**2 * param%TU2S**3, DP)
+            param%sigma_sys = real(SIGMA / param%MU2KG * param%TU2S**3, DP) ! system units / K^4
+            param%inv_c2 = real(einsteinC * param%TU2S / param%DU2M, DP)
             param%inv_c2 = (param%inv_c2)**(-2)
             ! param%lgr = .true. ! placeholder for if GR is needed by future radiation or Yarkovsky models that we implement
          end if
@@ -1316,7 +1316,7 @@ contains
 
          if (param%lgr) then
             ! Calculate the inverse speed of light in the nbody_system units
-            param%inv_c2 = einsteinC * param%TU2S / param%DU2M
+            param%inv_c2 = real(einsteinC * param%TU2S / param%DU2M, DP)
             param%inv_c2 = (param%inv_c2)**(-2)
          end if
 

@@ -70,10 +70,10 @@ module laplace_coefficients
                 !! Series to use: 1 = F(x) series, 2 = G(y) series. Default: chosen from alpha
             real(DP)           :: ans
                 !! Laplace coefficient b_s^(j)(alpha)
-            real(DP) :: num, denom, T1, tmp, F, F0
+            real(DP) :: num, denom, T1, F
             real(DP), parameter :: tol=1e-25_DP
             real(DP), parameter :: alphaG=0.9_DP ! Switchover alpha to go to G series instead of F series
-            integer(I4B) :: i, j, k, v
+            integer(I4B) :: i, j, v
             real(DP), parameter :: x1=0.4_DP ! For G series near alpha=1. Intermediate value that converges fast using F series
             real(DP), parameter :: x2=0.8_DP ! For G series near alpha=1. Intermediate value that converges fast using F series
             real(DP), dimension(2, 2) :: G, Ginv
@@ -128,7 +128,8 @@ module laplace_coefficients
                 end do
                 T1 = T1 * alpha**j
                 ans = 2._DP * T1 * F
-
+            case default
+                error stop "laplace: ver must be 1 (F series) or 2 (G series)"
             end select
 
             return
@@ -263,7 +264,7 @@ module laplace_coefficients
                 !! Current series index l
             real(DP) :: ans
                 !! Coefficient A_{l+1}
-            integer :: s2, n, start
+            integer :: s2
 
             s2 = nint(2 * s)
             ans = Al * ((l - s2 + 1) * (l + jp + 1) + s * (s + real(jp, kind=DP))) + &
@@ -286,7 +287,6 @@ module laplace_coefficients
                 !! Current series index l
             real(DP) :: ans
                 !! Coefficient B_{l+1}
-            integer(I4B) :: n
 
             ans = Bl * (l * (2 * s + jp + l) + s * (s + real(jp, kind=DP))) / ((l + 1) * (2 * s + real(l, kind=DP)))
 

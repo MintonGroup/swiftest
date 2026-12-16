@@ -30,7 +30,6 @@ contains
          !! Time of collision
       ! Internals
       integer(I4B)          :: i, ibiggest
-      real(DP), dimension(NDIM) :: L_residual, vbcom_orig
       character(len=STRMAX) :: message
       logical               :: lfailure
       class(swiftest_nbody_system), pointer :: sys
@@ -207,8 +206,8 @@ contains
 
          end if
          call self%set_original_scale()
-         self%max_rot = MAX_ROT_SI * param%TU2S ! Re-compute the rotation limit from scratch so it doesn't drift due to floating
-                                                ! point errors every time we convert
+         ! Re-compute the rotation limit from scratch so it doesn't drift due to floating point errors every time we convert
+         self%max_rot = real(MAX_ROT_SI * param%TU2S, DP)
 
          ! Restore the big array
          if (lk_plpl) call pl%flatten(param)
@@ -681,10 +680,10 @@ contains
                                                                 !! (should be *much* stricter than energy)
       integer(I4B) :: i, j, loop, try, istart, nfrag, nsteps, nsteps_best, posloop
       logical :: lhitandrun, lsupercat
-      real(DP), dimension(NDIM) :: vimp_unit, rimp, vrot, vdisp, L_residual, L_residual_unit, L_residual_best, dL, drot, rot_new
+      real(DP), dimension(NDIM) :: vimp_unit, rimp, vrot, vdisp, L_residual, L_residual_unit, L_residual_best, dL, drot
       real(DP), dimension(NDIM) :: dL_metric
       real(DP) :: vimp, vmag, vesc, dE, E_residual, E_residual_best, E_residual_last, ke_avail, ke_remove, dE_best, fscale
-      real(DP) :: dE_metric, mfrag, rn, dL1_mag, dE_conv, vumag, L_mag_factor
+      real(DP) :: dE_metric, mfrag, dE_conv, vumag, L_mag_factor
       integer(I4B), dimension(:), allocatable :: vsign
       real(DP), dimension(:), allocatable :: vscale
       real(DP), dimension(:), allocatable :: dLi_mag

@@ -1381,7 +1381,7 @@ contains
          if (npl > 0) then
 
 #ifdef DOCONLOC
-            do concurrent (i = 1:npl) shared(pl, Lplorbit, kepl, npl) local(h)
+            do concurrent (i = 1:npl) shared(pl, Lplorbit, kepl) local(h)
 #else
             do concurrent (i = 1:npl)
 #endif
@@ -2319,11 +2319,11 @@ contains
       param%TU2S = param%TU2S * tscale
 
       ! Calculate the G for the nbody_system units
-      param%GU = GC / (param%DU2M**3 / (param%MU2KG * param%TU2S**2))
+      param%GU = real(GC / (param%DU2M**3 / (param%MU2KG * param%TU2S**2)), DP)
 
       if (param%lgr) then
          ! Calculate the inverse speed of light in the nbody_system units
-         param%inv_c2 = einsteinC * param%TU2S / param%DU2M
+         param%inv_c2 = real(einsteinC * param%TU2S / param%DU2M, DP)
          param%inv_c2 = (param%inv_c2)**(-2)
       end if
 
@@ -3095,7 +3095,7 @@ contains
 
       if (self%nbody == 0) return
 
-      rh(1:self%nbody) = .mag. self%rh(:, 1:self%nbody)
+      rh = .mag. self%rh(:, 1:self%nbody)
       self%rhill(1:self%nbody) = rh(1:self%nbody) * (self%Gmass(1:self%nbody) / cb%Gmass / 3)**THIRD
 
       return

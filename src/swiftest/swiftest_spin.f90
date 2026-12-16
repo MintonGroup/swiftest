@@ -275,10 +275,10 @@ contains
                if (j == 0) exit apply_yorp
 
                associate(table => param%yorp_tables(j))
-                  radius_m = pl%radius(i) * param%DU2M
-                  density = pl%mass(i) * param%MU2KG / ((4.0_DP / 3.0_DP) * PI * radius_m**3)
-                  scale = table%efficiency * (2.5_DP * au_m * a_inv / param%DU2M)**2 * &
-                          (1000.0_DP / radius_m)**2 * (2500.0_DP / density) * param%TU2S**2
+                  radius_m = real(pl%radius(i) * param%DU2M, DP)
+                  density = real(pl%mass(i) * param%MU2KG / ((4.0_DP / 3.0_DP) * PI * radius_m**3), DP)
+                  scale = real(table%efficiency * (2.5_DP * au_m * a_inv / param%DU2M)**2 * &
+                               (1000.0_DP / radius_m)**2 * (2500.0_DP / density) * param%TU2S**2, DP)
                   if (scale == 0.0_DP) exit apply_yorp
                   old_spin = spin
                   spin = spin / omega

@@ -2027,6 +2027,8 @@ contains
       select type(snap => system_history%frame(1)%item)
       class is (swiftest_nbody_system)
          led_names = ledger_names_of(snap)
+      class default
+         allocate(led_names(0))
       end select
       nled = size(led_names)
 

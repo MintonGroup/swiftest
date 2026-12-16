@@ -228,7 +228,6 @@ contains
       ! Internals
       logical,      dimension(:), allocatable :: lplpl_collision
       logical,      dimension(:), allocatable :: lplpl_unique_parent
-      integer(I4B), dimension(:), pointer     :: plparent
       integer(I4B)                            :: nunique_parent
       integer(I8B)                            :: ncollisions, index_coll, k, nplplenc
       integer(I8B), dimension(:), allocatable :: unique_parent_idx, collision_idx
