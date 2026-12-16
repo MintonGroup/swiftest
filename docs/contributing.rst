@@ -23,8 +23,8 @@ It is written for an Apple silicon Mac with `Docker <https://www.docker.com/prod
 
 .. code-block:: bash
 
-   # Lint, then the test suite on the development build (.venv) with 1, 2 and all OpenMP threads, then on an
-   # oversubscribed machine (more pytest workers than cores)
+   # Lint, a quick documentation build, then the test suite on the development build (.venv) with 1, 2 and all
+   # OpenMP threads, then on an oversubscribed machine (more pytest workers than cores)
    buildscripts/ci_local.sh
 
    # Every job CI runs except Windows: also the macOS and Linux aarch64 wheels, LLVM Flang, Coarrays and the sdist
@@ -36,6 +36,9 @@ It is written for an Apple silicon Mac with `Docker <https://www.docker.com/prod
 Run ``buildscripts/ci_local.sh --help`` for the job list. Each job writes its output to ``build/ci-local/logs/<job>.log``,
 and the script prints a summary at the end. Which job catches what:
 
+- ``docs`` builds the documentation without running the gallery examples (about 10 s) and fails on any Sphinx
+  warning, such as a broken cross-reference or a page missing from a table of contents. Read the Docs runs the full
+  build, examples included, on every pull request.
 - ``pytest`` catches results that depend on the number of OpenMP threads; the wheels are tested with
   ``OMP_NUM_THREADS=1``, while a development machine usually runs with all its cores.
 - ``stress`` catches tests that depend on timing or machine load. CI runners have only 2 to 4 cores and run 2 to 4 test
@@ -51,6 +54,38 @@ and the script prints a summary at the end. Which job catches what:
 
 Windows wheels are x64 only and still need CI or a Windows x64 machine. To lint before every commit, enable the
 pre-commit hooks once with ``uvx pre-commit install``.
+
+
+Adding files: the .gitignore whitelist
+======================================
+
+The repository's ``.gitignore`` files are whitelists, not blacklists: the top-level ``.gitignore`` starts by ignoring
+everything (``*``) and then lists, with ``!``, the files and folders that are tracked. ``docs/.gitignore`` does the
+same for the documentation. A new file or folder that no ``!`` pattern matches is silently ignored: ``git add`` skips
+it and ``git status`` doesn't show it, so it is easy to leave out of a commit without noticing. When you add a new kind
+of file, or a file in a new folder, add a ``!`` pattern for it (and, for a folder, one for the folder itself, e.g.
+``!changes/`` and ``!changes/*.rst``), and check with ``git status`` or ``git check-ignore -v <path>`` that it is
+tracked before you commit.
+
+
+Recording changes for the changelog
+===================================
+
+Don't edit ``docs/whats-new.rst`` in a pull request. Describe each user-visible change in its own small file in
+``docs/changes/`` instead, so that pull requests never conflict over the changelog. Name the file
+``+<short-name>.<type>.rst``, where ``<short-name>`` is anything unique (``+ias15-collisions``, say) and ``<type>`` is
+the section it belongs in:
+
+- ``feature``: New Features
+- ``breaking``: Breaking Changes
+- ``bugfix``: Bug Fixes
+- ``performance``: Performance
+- ``doc``: Documentation
+- ``internal``: Internal Changes
+
+Write one entry per file, as reStructuredText, without the leading ``-``; refer to issues with ``:issue:`NNN```. The
+documentation shows the entries under "Unreleased" at the top of :doc:`whats-new`. At a release,
+``uvx towncrier build --version X.Y.Z`` moves them into ``docs/whats-new.rst`` and deletes the fragments.
 
 
 .. _fortran_style_guide:

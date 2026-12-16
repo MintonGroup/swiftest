@@ -1,0 +1,1 @@
+User-defined forces (``swiftest_user_kick_getacch_body``) no longer take the logical argument ``lbeg``; remove it from an older ``swiftest_user.f90``. The time ``t`` says when the force acts: the massive bodies' positions at ``t`` are ``nbody_system%pl%r_at(t)`` and the central body's rotation phase is ``nbody_system%cb%rotphase_at(t)`` (see :doc:`user-guide/custom-forces`).

@@ -5,6 +5,8 @@
 #
 # Jobs (each mirrors a CI job; the container jobs run the same scripts as CI, from buildscripts/ci/):
 #   lint                 ruff check + mypy, as in lint.yml
+#   docs                 a quick Sphinx build (gallery examples not run), failing on any warning; Read the Docs runs
+#                        the full build on every pull request
 #   pytest               the test suite on the development build (.venv) with OMP_NUM_THREADS = 1, 2 and all cores,
 #                        to catch results that depend on the thread count
 #   stress               the test suite with more pytest workers than cores, as on a busy 2-4 vCPU CI runner, to
@@ -18,7 +20,7 @@
 #   sdist                build the sdist and install it in ubuntu:24.04 with system libraries (build_wheels.yml)
 #
 # Groups:
-#   quick (default)      lint pytest stress
+#   quick (default)      lint docs pytest stress
 #   full                 quick + wheel-macos wheel-linux-aarch64 flang coarray sdist
 #   all                  full + wheel-linux-x86_64
 #
@@ -45,7 +47,7 @@ ALL_PYTHONS=0
 NO_BUILD=0
 STOP=0
 NCPU="$(sysctl -n hw.ncpu 2> /dev/null || nproc)"
-ALL_JOBS="lint pytest stress wheel-macos wheel-linux-aarch64 wheel-linux-x86_64 flang coarray sdist"
+ALL_JOBS="lint docs pytest stress wheel-macos wheel-linux-aarch64 wheel-linux-x86_64 flang coarray sdist"
 GFORTRAN_MACOS="/usr/local/gfortran/bin/gfortran"
 
 log() { printf '%s\n' "$*"; }
@@ -105,6 +107,20 @@ docker_mem_gb() {
 # ---------------------------------------------------------------------------------------------------------------------
 job_lint() {
     uvx ruff check swiftest tests && uvx mypy swiftest
+}
+
+job_docs() {
+    dev_build || return 1
+    local py
+    py="$(dev_python)"
+    if command -v uv > /dev/null; then
+        uv pip install -q --python "${py}" -r docs/requirements.txt || return 1
+    else
+        "${py}" -m pip install -q -r docs/requirements.txt || return 1
+    fi
+    rm -rf "${WORK}/docs-html"
+    # plot_gallery=0 builds the gallery pages without running the examples, which take most of a full build's time
+    (cd docs && "${py}" -m sphinx -b html -D plot_gallery=0 -W --keep-going -q -j auto . "${WORK}/docs-html")
 }
 
 dev_build() {
@@ -254,6 +270,7 @@ job_sdist() {
 run_job() {
     case "$1" in
         lint) job_lint ;;
+        docs) job_docs ;;
         pytest) job_pytest ;;
         stress) job_stress ;;
         wheel-macos) job_wheel_macos ;;
@@ -286,8 +303,8 @@ while [ "$#" -gt 0 ]; do
         --stop) STOP=1 ;;
         --list) printf '%s\n' ${ALL_JOBS}; exit 0 ;;
         -h | --help) sed -n '2,/^set /p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
-        quick) add_jobs lint pytest stress ;;
-        full) add_jobs lint pytest stress wheel-macos wheel-linux-aarch64 flang coarray sdist ;;
+        quick) add_jobs lint docs pytest stress ;;
+        full) add_jobs lint docs pytest stress wheel-macos wheel-linux-aarch64 flang coarray sdist ;;
         all) add_jobs ${ALL_JOBS} ;;
         -*) die "unknown option: $1" ;;
         *)

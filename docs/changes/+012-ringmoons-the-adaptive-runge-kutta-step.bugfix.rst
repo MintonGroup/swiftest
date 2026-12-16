@@ -1,0 +1,1 @@
+Ringmoons: the adaptive Runge-Kutta step of the seeds checked only the end of a trial step for a negative semimajor axis or mass. A trial step too long for a fast-migrating seed could carry an intermediate stage inside the central body, where the ring bin it was looked up in did not exist, and the run crashed. Such a step is now rejected and halved, as one that ends there is.

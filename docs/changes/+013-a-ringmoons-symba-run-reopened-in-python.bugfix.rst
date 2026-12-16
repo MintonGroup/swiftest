@@ -1,0 +1,1 @@
+A ringmoons-symba run reopened in Python without naming an integrator was read as SyMBA: the name the Fortran writer records, ``RINGMOONS_SyMBA``, was missing from the names Python maps, which held a stale ``symba-ringmoons`` instead.
