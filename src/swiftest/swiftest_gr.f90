@@ -98,6 +98,71 @@ contains
    end subroutine swiftest_gr_kick_getacch
 
 
+   pure module subroutine swiftest_gr_kick_getacch_body(self, param)
+      !! author: David A. Minton
+      !!
+      !! Add the relativistic accelerations of the bodies, from their heliocentric positions and mu, to their heliocentric
+      !! accelerations. Shared by the integrators whose bodies feel the GR term in heliocentric coordinates.
+      !!    Based on Saha & Tremaine (1994) Eq. 28
+      !!
+      !! Adapted from David A. Minton's Swifter routine routine gr_helio_kick_getacch.f90
+      implicit none
+      ! Arguments
+      class(swiftest_body),       intent(inout) :: self
+         !! Swiftest body object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
+
+      if (self%nbody == 0) return
+
+      associate(n => self%nbody)
+         call swiftest_gr_kick_getacch(self%mu, self%rh, self%lmask, n, param%inv_c2, self%agr)
+         self%ah(:,1:n) = self%ah(:,1:n) + self%agr(:,1:n)
+      end associate
+
+      return
+   end subroutine swiftest_gr_kick_getacch_body
+
+
+   pure module subroutine swiftest_gr_p4_all(n, lmask, r, v, inv_c2, dt)
+      !! author: David A. Minton
+      !!
+      !! Position kick due to the p**4 term in the post-Newtonian correction, applied to every masked body. Each integrator
+      !! passes the positions and velocities of its own coordinate system.
+      !!    Based on Saha & Tremaine (1994) Eq. 28
+      !!
+      !! Adapted from David A. Minton's Swifter routines gr_whm_p4.f90 and gr_helio_p4.f90
+      implicit none
+      ! Arguments
+      integer(I4B),             intent(in)    :: n
+         !! Number of bodies
+      logical,  dimension(:),   intent(in)    :: lmask
+         !! Logical mask of the bodies to kick
+      real(DP), dimension(:,:), intent(inout) :: r
+         !! Position vectors
+      real(DP), dimension(:,:), intent(in)    :: v
+         !! Velocity vectors
+      real(DP),                 intent(in)    :: inv_c2
+         !! One over speed of light squared (1/c**2)
+      real(DP),                 intent(in)    :: dt
+         !! Step size
+      ! Internals
+      integer(I4B) :: i
+
+#ifdef DOCONLOC
+      do concurrent(i = 1:n) shared(lmask, r, v, inv_c2, dt)
+#else
+      do concurrent(i = 1:n)
+#endif
+         if (lmask(i)) then
+            call swiftest_gr_p4_pos_kick(inv_c2, r(1,i), r(2,i), r(3,i), v(1,i), v(2,i), v(3,i), dt)
+         end if
+      end do
+
+      return
+   end subroutine swiftest_gr_p4_all
+
+
    pure elemental module subroutine swiftest_gr_p4_pos_kick(inv_c2, rx, ry, rz, vx, vy, vz, dt)
       !! author: David A. Minton
       !!

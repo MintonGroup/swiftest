@@ -1071,6 +1071,37 @@ module swiftest
             !! Stepsize
       end subroutine swiftest_drift_body
 
+      module subroutine swiftest_drift_body_kepler(self, nbody_system, param, dt, ldemocratic)
+         implicit none
+         class(swiftest_body),         intent(inout) :: self
+            !! Swiftest body object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+         logical,                      intent(in)    :: ldemocratic
+            !! Drift in democratic heliocentric coordinates (rh, vb about the central body's G*mass) instead of
+            !! heliocentric ones (rh, vh about each body's mu)
+      end subroutine swiftest_drift_body_kepler
+
+      module subroutine swiftest_drift_report_lost(id, mu, dt, r, v, lstdout)
+         implicit none
+         integer(I4B),              intent(in) :: id
+            !! Id of the body that failed to drift
+         real(DP),                  intent(in) :: mu
+            !! G*mass the body was drifted about
+         real(DP),                  intent(in) :: dt
+            !! Step of the failed drift
+         real(DP), dimension(NDIM), intent(in) :: r
+            !! Position of the body
+         real(DP), dimension(NDIM), intent(in) :: v
+            !! Velocity of the body
+         logical,                   intent(in) :: lstdout
+            !! Write the report to standard output instead of the collision log
+      end subroutine swiftest_drift_report_lost
+
       module subroutine swiftest_drift_discard_errors(self, nbody_system, iflag)
          implicit none
          class(swiftest_body),         intent(inout) :: self
@@ -1189,6 +1220,30 @@ module swiftest
          real(DP), dimension(NDIM, n), intent(out) :: agr    
             !! Accelerations
       end subroutine swiftest_gr_kick_getacch
+
+      pure module subroutine swiftest_gr_kick_getacch_body(self, param)
+         implicit none
+         class(swiftest_body),       intent(inout) :: self
+            !! Swiftest body object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_gr_kick_getacch_body
+
+      pure module subroutine swiftest_gr_p4_all(n, lmask, r, v, inv_c2, dt)
+         implicit none
+         integer(I4B),             intent(in)    :: n
+            !! Number of bodies
+         logical,  dimension(:),   intent(in)    :: lmask
+            !! Logical mask of the bodies to kick
+         real(DP), dimension(:,:), intent(inout) :: r
+            !! Position vectors
+         real(DP), dimension(:,:), intent(in)    :: v
+            !! Velocity vectors
+         real(DP),                 intent(in)    :: inv_c2
+            !! One over speed of light squared (1/c**2)
+         real(DP),                 intent(in)    :: dt
+            !! Step size
+      end subroutine swiftest_gr_p4_all
 
       pure elemental module subroutine swiftest_gr_p4_pos_kick(inv_c2, rx, ry, rz, vx, vy, vz, dt)
          implicit none
@@ -1569,6 +1624,34 @@ module swiftest
          logical,                      intent(in),   optional :: lvelocity
             !! Include the forces that depend on the velocities (default .true.)
       end subroutine swiftest_kick_accel_total_system
+
+      module subroutine swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary)
+         implicit none
+         class(swiftest_pl),           intent(inout) :: pl
+            !! Swiftest massive body object (nbody_system%pl)
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Current time
+         logical,                      intent(in)    :: lbary
+            !! The integrator kicks barycentric velocities (passed to the external perturbers)
+      end subroutine swiftest_kick_accel_extra_pl
+
+      module subroutine swiftest_kick_accel_extra_tp(tp, nbody_system, param, t, lbary)
+         implicit none
+         class(swiftest_tp),           intent(inout) :: tp
+            !! Swiftest test particle object (nbody_system%tp)
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Current time
+         logical,                      intent(in)    :: lbary
+            !! The integrator kicks barycentric velocities (passed to the external perturbers)
+      end subroutine swiftest_kick_accel_extra_tp
 
       module subroutine swiftest_kick_accel_velocity_system(self, param, t)
          implicit none

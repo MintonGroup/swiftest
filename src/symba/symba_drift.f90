@@ -14,24 +14,23 @@ contains
    module subroutine symba_drift_pl(self, nbody_system, param, dt)
       !! author: David A. Minton
       !!
-      !! Wrapper function used to call the body drift routine from a symba_pl structure
+      !! Drift the massive bodies at the current recursion level. At the top level (irec < 0) that is every massive body not
+      !! in an encounter. Inside the recursion only the bodies in the encounter lists can be at the level, so they are found
+      !! from the lists and drifted on their own, as symba_drift_tp does for test particles. A body's drift does not depend
+      !! on which other bodies are drifted with it.
       implicit none
       ! Arguments
       class(symba_pl),              intent(inout) :: self   
-         !! Helio massive body object
+         !! SyMBA massive body object
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param  
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: dt     
          !! Stepsize
-
       ! Internals
       integer(I4B) :: i, m, nact
-      integer(I4B), dimension(:),   allocatable :: plist, iflag, iflag_all
-      real(DP),     dimension(:),   allocatable :: mu
-      real(DP),     dimension(:,:), allocatable :: rh, vb
-      logical,      dimension(:),   allocatable :: lmask
+      integer(I4B), dimension(:), allocatable :: plist
       class(symba_nbody_system), pointer :: sys
 
       if (self%nbody == 0) return
@@ -45,8 +44,6 @@ contains
                return
             end if
 
-            ! Inside the recursion, only the bodies in the encounter lists can be at this level. Drift them on their own, as 
-            ! symba_drift_tp does for test particles. A body's drift does not depend on which other bodies are drifted with it.
             call symba_util_pl_at_level(pl, nbody_system%plpl_encounter, nbody_system%pltp_encounter, nbody_system%pl_deep, &
                                         nbody_system%npl_deep, nbody_system%irec, plist, m)
             nact = 0
@@ -56,26 +53,7 @@ contains
                plist(nact) = plist(i)
             end do
             if (nact == 0) return
-
-            allocate(mu(nact), rh(NDIM, nact), vb(NDIM, nact), lmask(nact), iflag(nact))
-            mu(:) = nbody_system%cb%Gmass
-            lmask(:) = .true.
-            iflag(:) = 0
-            do i = 1, nact
-               rh(:, i) = pl%rh(:, plist(i))
-               vb(:, i) = pl%vb(:, plist(i))
-            end do
-            call swiftest_drift_all(mu, rh, vb, nact, param, dt, lmask, iflag)
-            do i = 1, nact
-               pl%rh(:, plist(i)) = rh(:, i)
-               pl%vb(:, plist(i)) = vb(:, i)
-            end do
-            if (any(iflag(:) /= 0)) then
-               allocate(iflag_all(npl))
-               iflag_all(:) = 0
-               iflag_all(plist(1:nact)) = iflag(:)
-               call swiftest_drift_discard_errors(pl, nbody_system, iflag_all)
-            end if
+            call symba_drift_list(pl, nbody_system, param, dt, plist, nact)
          end associate
       end associate
 
@@ -98,12 +76,8 @@ contains
       class(swiftest_parameters),   intent(in)    :: param  !! Current run configuration parameters 
       real(DP),                     intent(in)    :: dt     !! Stepsize
       ! Internals
-      integer(I4B) :: i, j, m, nu
-      integer(I8B) :: k
-      integer(I4B), dimension(:),   allocatable :: jlist, iflag, iflag_all
-      real(DP),     dimension(:),   allocatable :: mu
-      real(DP),     dimension(:,:), allocatable :: rh, vb
-      logical,      dimension(:),   allocatable :: lmask
+      integer(I4B) :: m
+      integer(I4B), dimension(:), allocatable :: jlist
       class(symba_nbody_system), pointer :: sys
 
       if (self%nbody == 0) return
@@ -117,55 +91,64 @@ contains
                return
             end if
 
-            associate(pltp => nbody_system%pltp_encounter)
-               if (pltp%nenc == 0_I8B) return
-               ! The test particles in the list at this level, each once
-               allocate(jlist(pltp%nenc))
-               m = 0
-               do k = 1_I8B, pltp%nenc
-                  j = pltp%index2(k)
-                  if (j < 1) cycle
-                  tp%lmask(j) = tp%status(j) /= INACTIVE
-                  if (tp%lmask(j) .and. (tp%levelg(j) == nbody_system%irec)) then
-                     m = m + 1
-                     jlist(m) = j
-                  end if
-               end do
-               if (m == 0) return
-               call util_sort(jlist(1:m))
-               nu = 1
-               do i = 2, m
-                  if (jlist(i) /= jlist(nu)) then
-                     nu = nu + 1
-                     jlist(nu) = jlist(i)
-                  end if
-               end do
-               m = nu
-
-               allocate(mu(m), rh(NDIM, m), vb(NDIM, m), lmask(m), iflag(m))
-               mu(:) = nbody_system%cb%Gmass
-               lmask(:) = .true.
-               iflag(:) = 0
-               do i = 1, m
-                  rh(:, i) = tp%rh(:, jlist(i))
-                  vb(:, i) = tp%vb(:, jlist(i))
-               end do
-               call swiftest_drift_all(mu, rh, vb, m, param, dt, lmask, iflag)
-               do i = 1, m
-                  tp%rh(:, jlist(i)) = rh(:, i)
-                  tp%vb(:, jlist(i)) = vb(:, i)
-               end do
-               if (any(iflag(:) /= 0)) then
-                  allocate(iflag_all(ntp))
-                  iflag_all(:) = 0
-                  iflag_all(jlist(1:m)) = iflag(:)
-                  call swiftest_drift_discard_errors(tp, nbody_system, iflag_all)
-               end if
-            end associate
+            call symba_util_tp_at_level(tp, nbody_system%pltp_encounter, nbody_system%irec, .true., jlist, m)
+            if (m == 0) return
+            call symba_drift_list(tp, nbody_system, param, dt, jlist, m)
          end associate
       end associate
 
       return
    end subroutine symba_drift_tp
+
+
+   subroutine symba_drift_list(body, nbody_system, param, dt, list, n)
+      !! author: David A. Minton
+      !!
+      !! Drift the listed bodies in democratic heliocentric coordinates (rh, vb about the central body's G*mass) on their
+      !! own: they are gathered into packed arrays, drifted, and scattered back. The bodies whose drift failed are
+      !! discarded.
+      implicit none
+      ! Arguments
+      class(swiftest_body),         intent(inout) :: body
+         !! SyMBA massive body or test particle object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
+      integer(I4B), dimension(:),   intent(in)    :: list
+         !! Indices of the bodies to drift. Only list(1:n) is used.
+      integer(I4B),                 intent(in)    :: n
+         !! Number of bodies to drift
+      ! Internals
+      integer(I4B) :: i
+      integer(I4B), dimension(:),   allocatable :: iflag, iflag_all
+      real(DP),     dimension(:),   allocatable :: mu
+      real(DP),     dimension(:,:), allocatable :: rh, vb
+      logical,      dimension(:),   allocatable :: lmask
+
+      allocate(mu(n), rh(NDIM, n), vb(NDIM, n), lmask(n), iflag(n))
+      mu(:) = nbody_system%cb%Gmass
+      lmask(:) = .true.
+      iflag(:) = 0
+      do i = 1, n
+         rh(:, i) = body%rh(:, list(i))
+         vb(:, i) = body%vb(:, list(i))
+      end do
+      call swiftest_drift_all(mu, rh, vb, n, param, dt, lmask, iflag)
+      do i = 1, n
+         body%rh(:, list(i)) = rh(:, i)
+         body%vb(:, list(i)) = vb(:, i)
+      end do
+      if (any(iflag(:) /= 0)) then
+         allocate(iflag_all(body%nbody))
+         iflag_all(:) = 0
+         iflag_all(list(1:n)) = iflag(:)
+         call swiftest_drift_discard_errors(body, nbody_system, iflag_all)
+      end if
+
+      return
+   end subroutine symba_drift_list
 
 end submodule s_symba_drift

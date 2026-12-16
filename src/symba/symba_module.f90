@@ -332,6 +332,23 @@ module symba
             !! Number of massive bodies at the level
       end subroutine symba_util_pl_at_level
 
+      pure module subroutine symba_util_tp_at_level(tp, pltp, ilev, lset_mask, jlist, m)
+         !! Lists the test particles at recursion level `ilev` in the pl-tp encounter list, each once.
+         implicit none
+         class(symba_tp),                         intent(inout) :: tp
+            !! SyMBA test particle object
+         class(encounter_list),                   intent(in)    :: pltp
+            !! pl-tp encounter list
+         integer(I4B),                            intent(in)    :: ilev
+            !! Recursion level
+         logical,                                 intent(in)    :: lset_mask
+            !! Set tp%lmask of every listed test particle to whether it is active, as the drift does
+         integer(I4B), dimension(:), allocatable, intent(out)   :: jlist
+            !! Indices of the test particles at the level, in ascending order. Only jlist(1:m) is meaningful.
+         integer(I4B),                            intent(out)   :: m
+            !! Number of test particles at the level
+      end subroutine symba_util_tp_at_level
+
       elemental module function symba_util_shell_radius(Gmass, dt) result(r)
          !! Returns the body's share of the outermost encounter radius of a pair, $(G m)^{1/3} (\mathrm{SHELL\_G1}\, dt)^{2/3}$.
          implicit none
