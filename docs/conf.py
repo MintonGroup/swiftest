@@ -89,6 +89,8 @@ templates_path = ["_templates"]
 # directories to ignore when looking for source files.
 exclude_patterns = [
     "_build",
+    "_generated",  # unreleased.rst is included by whats-new.rst, not a page of its own
+    "changes",  # changelog fragments, rendered through _generated/unreleased.rst
     "_prerendered",
     "auto_examples/*.ipynb",
     "auto_examples/**/*.ipynb",

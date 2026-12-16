@@ -23,8 +23,8 @@ It is written for an Apple silicon Mac with `Docker <https://www.docker.com/prod
 
 .. code-block:: bash
 
-   # Lint, then the test suite on the development build (.venv) with 1, 2 and all OpenMP threads, then on an
-   # oversubscribed machine (more pytest workers than cores)
+   # Lint, a quick documentation build, then the test suite on the development build (.venv) with 1, 2 and all
+   # OpenMP threads, then on an oversubscribed machine (more pytest workers than cores)
    buildscripts/ci_local.sh
 
    # Every job CI runs except Windows: also the macOS and Linux aarch64 wheels, LLVM Flang, Coarrays and the sdist
@@ -36,6 +36,9 @@ It is written for an Apple silicon Mac with `Docker <https://www.docker.com/prod
 Run ``buildscripts/ci_local.sh --help`` for the job list. Each job writes its output to ``build/ci-local/logs/<job>.log``,
 and the script prints a summary at the end. Which job catches what:
 
+- ``docs`` builds the documentation without running the gallery examples (about 10 s) and fails on any Sphinx
+  warning, such as a broken cross-reference or a page missing from a table of contents. Read the Docs runs the full
+  build, examples included, on every pull request.
 - ``pytest`` catches results that depend on the number of OpenMP threads; the wheels are tested with
   ``OMP_NUM_THREADS=1``, while a development machine usually runs with all its cores.
 - ``stress`` catches tests that depend on timing or machine load. CI runners have only 2 to 4 cores and run 2 to 4 test
