@@ -53,6 +53,18 @@ Windows wheels are x64 only and still need CI or a Windows x64 machine. To lint 
 pre-commit hooks once with ``uvx pre-commit install``.
 
 
+Adding files: the .gitignore whitelist
+======================================
+
+The repository's ``.gitignore`` files are whitelists, not blacklists: the top-level ``.gitignore`` starts by ignoring
+everything (``*``) and then lists, with ``!``, the files and folders that are tracked. ``docs/.gitignore`` does the
+same for the documentation. A new file or folder that no ``!`` pattern matches is silently ignored: ``git add`` skips
+it and ``git status`` doesn't show it, so it is easy to leave out of a commit without noticing. When you add a new kind
+of file, or a file in a new folder, add a ``!`` pattern for it (and, for a folder, one for the folder itself, e.g.
+``!changes/`` and ``!changes/*.rst``), and check with ``git status`` or ``git check-ignore -v <path>`` that it is
+tracked before you commit.
+
+
 Recording changes for the changelog
 ===================================
 
