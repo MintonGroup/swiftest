@@ -181,6 +181,9 @@ module base
          !! The velocities the integrator carries are the pseudovelocities of Saha & Tremaine (1994), as they are for the
          !! integrators that fold general relativity into their Kepler drift. Set from lgr and the integrator when the
          !! parameters are read. The output, restart files and the user see true velocities either way.
+      real(DP) :: ias15_epsilon = 1.0e-9_DP
+         !! Accuracy of the IAS15 integrator's adaptive sub-steps (Pham, Rein & Spiegel 2024). Zero takes fixed sub-steps the
+         !! length of the step, dt
       logical :: ltides         = .false. 
          !! Include tidal dissipation  
       logical :: lradiation     = .false. 

@@ -15,7 +15,14 @@ AXIAL_RATE = 7e-20
 TILT_RATE = -1e-18
 
 
+DT = 0.025
+# T+U has no Kepler drift, so it needs a shorter step: at DT its fourth-order error in the orbit would slow the spin's
+# precession by about 1e-6
+STEP = {"tu4": DT / 8}
+
+
 def _setup(simdir, integrator="rmvs", **kwargs):
+    dt = STEP.get(integrator, DT)
     sim = swiftest.Simulation(
         simdir=simdir,
         integrator=integrator,
@@ -23,8 +30,8 @@ def _setup(simdir, integrator="rmvs", **kwargs):
         TU="y",
         MU="Msun",
         tstop=10.0,
-        dt=0.025,
-        istep_out=100,
+        dt=dt,
+        istep_out=round(2.5 / dt),
         dump_cadence=1,
         general_relativity=False,
         verbose=False,
@@ -47,7 +54,7 @@ def _setup(simdir, integrator="rmvs", **kwargs):
     return sim
 
 
-@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba"])
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
 def test_secular_precession(tmp_path, integrator):
     sim = _setup(tmp_path, integrator=integrator, rotation=True)
     sim.run()
@@ -65,7 +72,7 @@ def test_secular_precession(tmp_path, integrator):
     np.testing.assert_allclose(spin, expected, rtol=1e-9, atol=1e-8)
 
 
-@pytest.mark.parametrize("integrator", ["rmvs", "whm"])
+@pytest.mark.parametrize("integrator", ["rmvs", "whm", "tu4", "ias15"])
 def test_yorp_precession_and_restart(tmp_path, integrator):
     # Near 60 degrees the two neighboring Hermite polynomials share the tabulated value and slope.
     sim = _setup(tmp_path, integrator=integrator, rotation=True)
@@ -108,7 +115,9 @@ def test_yorp_precession_and_restart(tmp_path, integrator):
     inertia = IP[2] * float(data.mass.values[0]) * (RADIUS / sim.DU2M) ** 2
     np.testing.assert_allclose(np.sum(delta_L, axis=0) / (inertia * sim.TU2S), spin[-1] - spin[0], rtol=2e-7, atol=1e-16)
 
-    restart = swiftest.Simulation(simdir=tmp_path, read_data=True, param_file=f"param.{200:020d}.in", verbose=False)
+    istep_restart = round(5.0 / STEP.get(integrator, DT))
+    restart = swiftest.Simulation(simdir=tmp_path, read_data=True, param_file=f"param.{istep_restart:020d}.in",
+                                  verbose=False)  # fmt: skip
     assert restart.param["YORP"] and restart.param["ROTATION"]
     assert restart.param["YORP_FILE"] == table.name
     restart.run()

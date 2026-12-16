@@ -15,7 +15,9 @@ module tu4
    !! integrators, it does not assume that the central body dominates, so its step must resolve the shortest orbit.
    use swiftest
    implicit none
-   public
+   private
+
+   public :: tu4_cb, tu4_pl, tu4_tp, tu4_nbody_system
 
    !> T+U central body class
    type, extends(swiftest_cb) :: tu4_cb
@@ -48,6 +50,14 @@ module tu4
 
    !> T+U nbody system class
    type, extends(swiftest_nbody_system) :: tu4_nbody_system
+      real(DP), dimension(:,:), allocatable :: v0_pl
+         !! Velocities of the massive bodies before a kick, kept while the kick solves for the velocity-dependent forces
+      real(DP), dimension(:,:), allocatable :: a0_pl
+         !! Accelerations of the massive bodies that do not depend on the velocities
+      real(DP), dimension(:,:), allocatable :: v0_tp
+         !! Velocities of the test particles before a kick
+      real(DP), dimension(:,:), allocatable :: a0_tp
+         !! Accelerations of the test particles that do not depend on the velocities
    contains
       procedure :: step_orbits => tu4_step_orbits
          !! Advances the orbits of every body by one step

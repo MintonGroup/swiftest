@@ -23,27 +23,23 @@ contains
       !! Rows of the central body's frame: the node of its equator on the reference plane, z x s (x if the spin s is along
       !! z or zero), the direction 90 degrees ahead of it along the equator, and the spin axis s. The rotation phase is
       !! measured from the node, as the IAU measures the prime meridian angle W. With the spin along z the frame is the
-      !! reference frame, so the harmonics are evaluated as they were before the frame followed the spin.
+      !! reference frame, so the harmonics are evaluated as they were before the frame followed the spin. The node is
+      !! not carried along with the body as the axis moves; the phase makes up for that (see
+      !! swiftest_drift_cb_phase_twist).
       implicit none
       real(DP), dimension(NDIM), intent(in) :: rot
          !! Spin vector of the central body (any units)
       real(DP), dimension(NDIM, NDIM) :: E
       ! Internals
       real(DP), dimension(NDIM) :: s, n
-      real(DP) :: smag, nmag
+      real(DP) :: smag
 
       E(:,:) = 0.0_DP
       E(1, 1) = 1.0_DP; E(2, 2) = 1.0_DP; E(3, 3) = 1.0_DP
       smag = norm2(rot)
       if (.not. (smag > 0.0_DP)) return
       s(:) = rot(:) / smag
-      n(:) = [-s(2), s(1), 0.0_DP] ! z x s
-      nmag = norm2(n)
-      if (nmag > 10 * epsilon(1.0_DP)) then
-         n(:) = n(:) / nmag
-      else
-         n(:) = [1.0_DP, 0.0_DP, 0.0_DP]
-      end if
+      n(:) = swiftest_drift_equator_node(s)
       E(1, :) = n(:)
       E(2, :) = s .cross. n
       E(3, :) = s(:)

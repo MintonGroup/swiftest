@@ -56,9 +56,8 @@ module globals
 
    !> Symbolic name for integrator types
    character(*), parameter :: UNKNOWN_INTEGRATOR = "UKNOWN INTEGRATOR"
-   character(*), parameter :: INT_BS                 = "Bulirsch-Stoer"
    character(*), parameter :: INT_HELIO              = "Democratic Heliocentric"
-   character(*), parameter :: INT_RA15               = "Radau 15th order"
+   character(*), parameter :: INT_IAS15              = "IAS15"
    character(*), parameter :: INT_TU4                = "T+U 4th order"
    character(*), parameter :: INT_WHM                = "Wisdom-Holman Method"
    character(*), parameter :: INT_RMVS               = "Regularized Mixed Variable Symplectic"

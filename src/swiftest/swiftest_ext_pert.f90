@@ -321,14 +321,10 @@ contains
    module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt)
       !! author: David A. Minton
       !!
-      !! Turns the central body's spin under the torque of the perturbers on its figure, over a time dt at the current time.
-      !! The figure pulls perturber k with an acceleration \( a_{\mathrm{fig}}(R_k) \), so the perturber exerts the
-      !! torque \( -m_k R_k \times a_{\mathrm{fig}}(R_k) \) on the central body, as this system's own massive bodies do
-      !! (swiftest_obl_kick_cb_spin). The torque is applied in the spin steps that bracket each orbital step.
-      !!
-      !! The change of spin angular momentum is booked in the "external_perturbers" ledger entry. So is the change of energy:
-      !! that of the central body's rotation, and that of the potential of the massive bodies in its non-spherical field,
-      !! whose axis has turned.
+      !! Turns the central body's spin under the torque of the perturbers on its figure (swiftest_ext_pert_torque_cb), over a
+      !! time dt at the current time. For the integrators built on a Kepler drift, the torque is applied in the spin steps
+      !! that bracket each orbital step. T+U applies it in its kicks and IAS15 integrates it with the orbits, so for them
+      !! (nbody_system%lext_pert_spin_in_orbits) the spin steps leave it out.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system
@@ -338,27 +334,94 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Time over which the torque acts
       ! Internals
-      integer(I4B) :: k
-      real(DP)     :: Icb, pot0, ke0, Lmag, tpar, tpmag, angle
-      real(DP), dimension(NDIM) :: torque, omega, Lold, Lnew, Lhat, tperp
-      real(DP), dimension(:,:), allocatable :: rp, afig
-      logical :: lbook
+      real(DP), dimension(NDIM) :: torque
+      logical :: lactive
 
+      call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, &
+                                     nbody_system%cb%rotphase + nbody_system%cb%phase_twist(), torque, lactive)
+      if (lactive) call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
+
+      return
+   end subroutine swiftest_ext_pert_spin_cb
+
+
+   module subroutine swiftest_ext_pert_torque_cb(nbody_system, param, t, rotphase, torque, lactive)
+      !! author: David A. Minton
+      !!
+      !! The torque of the perturbers on the central body's figure at time t, with the figure turned to the rotation phase
+      !! rotphase. The figure pulls perturber k with an acceleration $a_{\mathrm{fig}}(R_k)$, so the perturber exerts the
+      !! torque $-m_k R_k \times a_{\mathrm{fig}}(R_k)$ on the central body, as this system's own massive bodies do
+      !! (swiftest_obl_cb_spin_torque). lactive is false, and the torque zero, unless there are perturbers, rotation is
+      !! tracked and the central body is non-spherical, spins and has a moment of inertia.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the torque
+      real(DP),                     intent(in)    :: rotphase
+         !! Rotation phase of the central body at t (degrees)
+      real(DP), dimension(NDIM),    intent(out)   :: torque
+         !! Torque on the central body's spin
+      logical,                      intent(out)   :: lactive
+         !! True if the central body's spin takes the torque
+      ! Internals
+      integer(I4B) :: k
+
+      torque(:) = 0.0_DP
+      lactive = .false.
       if (.not. allocated(nbody_system%ext_pert)) return
       if (.not. (param%lnon_spherical_cb .and. param%lrotation)) return
       associate(ext_pert => nbody_system%ext_pert, cb => nbody_system%cb, pl => nbody_system%pl, npl => nbody_system%pl%nbody)
          if (ext_pert%npert == 0) return
          if (.not. (norm2(cb%rot(:)) > 0.0_DP)) return
-         Icb = cb%Ip(3) * cb%mass * cb%radius**2
-         if (Icb <= 0.0_DP) return
+         if (cb%Ip(3) * cb%mass * cb%radius**2 <= 0.0_DP) return
+         lactive = .true.
 
-         allocate(rp(NDIM, ext_pert%npert), afig(NDIM, ext_pert%npert))
-         call swiftest_ext_pert_positions_cb(ext_pert, nbody_system%t, cb%Gmass, npl, pl%Gmass, pl%rh, rp)
-         call ext_pert_figure_acc(cb, cb%rotphase * DEG2RAD, rp, afig)
-         torque(:) = 0.0_DP
-         do k = 1, ext_pert%npert
-            torque(:) = torque(:) - (ext_pert%Gmass(k) / param%GU) * (rp(:, k) .cross. afig(:, k))
-         end do
+         ! Automatic arrays, as this is called in every kick
+         block
+            real(DP), dimension(NDIM, ext_pert%npert) :: rp
+               !! Positions of the perturbers relative to the central body
+            real(DP), dimension(NDIM, ext_pert%npert) :: afig
+               !! Accelerations of the perturbers from the central body's figure
+            call swiftest_ext_pert_positions_cb(ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, rp)
+            call ext_pert_figure_acc(cb, rotphase * DEG2RAD, rp, afig)
+            do k = 1, ext_pert%npert
+               torque(:) = torque(:) - (ext_pert%Gmass(k) / param%GU) * (rp(:, k) .cross. afig(:, k))
+            end do
+         end block
+      end associate
+
+      return
+   end subroutine swiftest_ext_pert_torque_cb
+
+
+   module subroutine swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
+      !! author: David A. Minton
+      !!
+      !! Turns the central body's spin under a torque of the perturbers (see swiftest_ext_pert_torque_cb) acting for a time
+      !! dt, which may be negative. The change of spin angular momentum is booked in the "external_perturbers" ledger entry.
+      !! So is the change of energy: that of the central body's rotation, and that of the potential of the massive bodies in
+      !! its non-spherical field, whose axis has turned.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP), dimension(NDIM),    intent(in)    :: torque
+         !! Torque on the central body's spin
+      real(DP),                     intent(in)    :: dt
+         !! Time over which the torque acts
+      ! Internals
+      real(DP)     :: Icb, pot0, ke0, Lmag, tpar, tpmag, angle
+      real(DP), dimension(NDIM) :: omega, Lold, Lnew, Lhat, tperp
+      logical :: lbook
+
+      associate(cb => nbody_system%cb)
+         Icb = cb%Ip(3) * cb%mass * cb%radius**2
 
          lbook = param%lenergy .and. allocated(nbody_system%ledger)
          if (lbook) then
@@ -369,7 +432,6 @@ contains
             omega(:) = cb%rot(:) * DEG2RAD
             ke0 = 0.5_DP * Icb * dot_product(omega, omega)
          end if
-
          ! The part of the torque across the spin turns it without changing its length: L is rotated by the angle
          ! |torque_perp| dt / |L| towards torque_perp, which keeps |L| exactly where adding torque * dt would lengthen it at
          ! second order in every step. The part along the spin changes its length.
@@ -399,7 +461,7 @@ contains
       end associate
 
       return
-   end subroutine swiftest_ext_pert_spin_cb
+   end subroutine swiftest_ext_pert_apply_torque_cb
 
 
    module subroutine swiftest_ext_pert_accel_pl(nbody_system, param, t, lbary)

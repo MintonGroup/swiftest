@@ -8,10 +8,12 @@
 ! If not, see: https://www.gnu.org/licenses.
 
 submodule(tu4) s_tu4_util
-   use swiftest
+   implicit none
 contains
 
    module subroutine tu4_util_setup_initialize_system(self, system_history, param)
+      !! author: David A. Minton
+      !!
       !! Initializes a T+U system: sorts the massive bodies, sets up the interaction lists and the discard lists, and sets
       !! the gravitational parameters used for orbital elements. The velocities are the bodies' true velocities, also with
       !! general relativity: T+U does not use the pseudovelocities of the integrators built on a Kepler drift.
@@ -31,6 +33,8 @@ contains
       call self%tp_discards%setup(0, param)
       call self%pl%set_mu(self%cb)
       call self%tp%set_mu(self%cb)
+      ! The kicks apply the external perturbers' torque on the central body's spin (see tu4_kick_system)
+      self%lext_pert_spin_in_orbits = .true.
 
       return
    end subroutine tu4_util_setup_initialize_system

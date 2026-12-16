@@ -55,13 +55,16 @@ def test_tu4_is_fourth_order(tmp_path):
     assert np.all((ratios > 15.0) & (ratios < 17.0)), f"errors {errors}"
 
 
-def _mars(simdir: Path, integrator: str, dt: float, tstop: float = 20.0) -> swiftest.Simulation:
+def _mars(simdir: Path, integrator: str, dt: float, tstop: float = 20.0, tstep_out: float | None = None,
+          child_dt: float | None = None) -> swiftest.Simulation:  # fmt: skip
     """
     Mars, with its J2 and spin, Phobos, Deimos and a test particle, perturbed by the Sun and Jupiter, with general
-    relativity.
+    relativity. The output, and the dump of the restart files, is at the end unless tstep_out is given. The step of the
+    perturbers' simulation, between whose ends their positions are interpolated, is chosen from dt unless child_dt is
+    given.
     """
     sim = swiftest.Simulation(simdir=simdir, integrator=integrator, MU="Msun", DU="AU", TU="d", tstop=tstop, dt=dt,
-                              tstep_out=tstop, rotation=True, general_relativity=True, verbose=False)  # fmt: skip
+                              tstep_out=tstop if tstep_out is None else tstep_out, rotation=True, general_relativity=True, verbose=False)  # fmt: skip
     sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], rot=MARS_SPIN,
                  Ip=[0.366] * 3, j2rp2=1.9555e-3 * R_MARS**2)  # fmt: skip
     sim.add_body(name="Phobos", mass=1.0659e16 / MSUN, radius=11.1e3 / AU, a=9376e3 / AU, e=0.0151, inc=1.08, capom=10,
@@ -72,7 +75,9 @@ def _mars(simdir: Path, integrator: str, dt: float, tstop: float = 20.0) -> swif
     mu = np.array([GM_SUN * (1.0 + MARS_M)])
     host_rh, host_vh = swiftest.core.el2xv(mu, np.array([1.5237]), np.array([0.0934]), np.array([1.85]),
                                            np.array([49.6]), np.array([286.5]), np.array([19.4]))  # fmt: skip
-    child = sim.add_external_perturbers(host_rh=np.ravel(host_rh)[:3], host_vh=np.ravel(host_vh)[:3], verbose=False)
+    step_multiplier = None if child_dt is None else round(child_dt / dt)
+    child = sim.add_external_perturbers(host_rh=np.ravel(host_rh)[:3], host_vh=np.ravel(host_vh)[:3],
+                                        step_multiplier=step_multiplier, verbose=False)  # fmt: skip
     child.add_body(name="Sun", mass=1.0, radius=6.957e8 / AU, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     child.add_body(name="Jupiter", mass=9.5479e-4, radius=7e7 / AU, a=5.2, e=0.048, inc=1.3, capom=100, omega=273,
                    capm=20)  # fmt: skip
@@ -99,6 +104,19 @@ def test_tu4_converges_to_whm_with_j2_spin_and_perturbers(tmp_path):
     for name, (e_coarse, e_fine) in errors.items():
         assert e_coarse / e_fine > 14.0, f"{name}: {errors[name]}"
         assert e_fine < 1e-4, f"{name}: {errors[name]}"
+
+
+def test_tu4_spin_under_perturbers_is_fourth_order(tmp_path):
+    """
+    The perturbers' torque on Mars's figure turns its spin in T+U's kicks, so the spin converges at fourth order, to that
+    of IAS15. Both interpolate the perturbers over the same steps of the perturbers' simulation.
+    """
+    ref = _mars(tmp_path / "ias15", "ias15", 0.5, child_dt=32.0).to_xarray("data").isel(time=-1)
+    errors = []
+    for dt in (0.004, 0.002):
+        ds = _mars(tmp_path / f"tu4_{dt}", "tu4", dt, child_dt=32.0).to_xarray("data").isel(time=-1)
+        errors.append(np.linalg.norm(ds.rot.sel(name="Mars").values - ref.rot.sel(name="Mars").values))
+    assert errors[0] / errors[1] > 14.0, f"errors {errors}"
 
 
 def test_tu4_conserves_energy(tmp_path):

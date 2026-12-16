@@ -72,7 +72,7 @@ class Simulation:
         clean: bool = False,
         dask: bool = False,
         codename: Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"] | None = None,
         coarray: bool = False,
         verbose: bool = True,
         **kwargs: Any,
@@ -133,7 +133,7 @@ class Simulation:
             the legacy format is detected automatically: its inputs (and, with `read_data`, its binary output) are
             loaded without modifying `simdir`, ready for inspection or for :meth:`~swiftest.Simulation.convert`.
             See also :meth:`~swiftest.Simulation.from_legacy`.
-        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "tu4"}, optional
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "tu4", "ias15"}, optional
             The integrator to use. Defaults to "symba" for new simulations; for an existing or legacy simulation it
             defaults to the integrator recorded in (or inferred from) its files.
         coarray : bool, default False
@@ -187,6 +187,7 @@ class Simulation:
             "NSTEP_OUT": "nstep_out",
             "DUMP_CADENCE": "dump_cadence",
             "GMTINY": "gmtiny",
+            "IAS15_EPSILON": "ias15_epsilon",
             "CHK_CLOSE": "close_encounter_check",
             "COLLISION_MODEL": "collision_model",
             "ENCOUNTER_SAVE": "encounter_save",
@@ -408,7 +409,7 @@ class Simulation:
         output_dir: os.PathLike | str | None = None,
         *,
         codename: Literal["Swift", "Swifter"] | None = None,
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "tu4"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "tu4", "ias15"] | None = None,
         param_file: os.PathLike | str = "param.in",
         start_file: os.PathLike | str | None = None,
         gmtiny: float | None = None,
@@ -436,7 +437,7 @@ class Simulation:
             (preserving the original legacy ``param.in`` by writing ``param.swiftest.in``).
         codename : {"Swift", "Swifter"}, optional
             Legacy code format; auto-detected when omitted.
-        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "tu4"}, optional
+        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "tu4", "ias15"}, optional
             Target Swiftest integrator; inferred from legacy flags when omitted.
         param_file : path-like or str, default "param.in"
             Legacy parameter filename inside ``source_dir``.
@@ -1279,7 +1280,7 @@ class Simulation:
         codename : {"Swiftest", "Swifter", "Swift"}, default "Swiftest"
             Name of the n-body code that will be used.
             Parameter input file equivalent is None
-        integrator : {"symba","rmvs","whm","helio","ringmoons","ringmoons-symba","tu4"}, default "symba"
+        integrator : {"symba","rmvs","whm","helio","ringmoons","ringmoons-symba","tu4","ias15"}, default "symba"
             Name of the n-body integrator that will be used when executing a run.
             Parameter input file equivalent is None
         t0 : float, default 0.0
@@ -1435,9 +1436,13 @@ class Simulation:
             The minimum G*mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
             Parameter input file equivalent is `GMTINY`
+        ias15_epsilon : float, optional
+            Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The default is 1e-9. Zero takes fixed
+            sub-steps the length of the step, `dt` (IAS15 only).
+            Parameter input file equivalent is `IAS15_EPSILON`
         close_encounter_check : bool, default True
             Check for close encounters between bodies. If set to True, then the radii of massive bodies must be included
-            in initial conditions.
+            in initial conditions. IAS15 then finds collisions between bodies after each of its adaptive sub-steps.
             Parameter input file equivalent is `CHK_CLOSE`
         encounter_save : {"NONE","TRAJECTORY","CLOSEST", "BOTH"}, default "NONE"
             Indicate if and how encounter data should be saved. If set to "TRAJECTORY", the position and velocity vectors
@@ -1451,7 +1456,8 @@ class Simulation:
             Parameter input file equivalent is "GR"
         collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "MERGE"
             This is used to set the collision/fragmentation model.
-            This argument only applies to Swiftest-SyMBA simulations and will be ignored otherwise.
+            This argument only applies to the Swiftest integrators that find collisions between bodies (SyMBA, Ringmoons
+            and IAS15) and will be ignored otherwise.
             Parameter input file equivalent is "COLLISION_MODEL"
         minimum_fragment_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
@@ -1498,7 +1504,8 @@ class Simulation:
         rotation : bool, default True
             Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
             nonspherical massive bodies on bound orbits. Supply radii, spin vectors, and moments of inertia.
-            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum.
+            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum, and
+            so does IAS15 when it checks for collisions (close_encounter_check=True).
             See :ref:`gravitational-spin-precession`.
             Parameter input file equivalent is `ROTATION`
         compute_conservation_values : bool, default True for SyMBA, otherwise False
@@ -1639,9 +1646,10 @@ class Simulation:
     def set_integrator(
         self,
         codename: None | Literal["Swiftest", "Swifter", "Swift"] = None,
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4"] | None = None,
+        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"] | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,
+        ias15_epsilon: float | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -1652,7 +1660,7 @@ class Simulation:
         codename : {"swiftest", "swifter", "swift"}, optional
             The name of the code to use. Case-insensitive valid options are swiftest, swifter, and swift. Currently only swiftest is
             is supported for excuting runs with the run() method.
-        integrator : {"symba","rmvs","whm","helio","ringmoons","ringmoons-symba","tu4"}, optional
+        integrator : {"symba","rmvs","whm","helio","ringmoons","ringmoons-symba","tu4","ias15"}, optional
             Name of the n-body integrator that will be used when executing a run.
         mtiny : float, optional
             The minimum mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
@@ -1660,6 +1668,9 @@ class Simulation:
         gmtiny : float, optional
             The minimum G*mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
+        ias15_epsilon : float, optional
+            Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The Fortran default is 1e-9. Zero
+            takes fixed sub-steps the length of the step, `dt` (IAS15 only).
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -1699,6 +1710,14 @@ class Simulation:
                 self.param["GMTINY"] = self.GU * mtiny
                 update_list.append("gmtiny")
 
+        if ias15_epsilon is not None:
+            if ias15_epsilon < 0.0:
+                raise ValueError("ias15_epsilon must not be negative")
+            if verbose and self.integrator != "ias15":
+                warnings.warn("ias15_epsilon is only used by IAS15.", stacklevel=2)
+            self.param["IAS15_EPSILON"] = float(ias15_epsilon)
+            update_list.append("ias15_epsilon")
+
         integrator_dict = self.get_integrator(update_list, verbose=verbose)
 
         return integrator_dict
@@ -1725,7 +1744,7 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        valid_arg = ["gmtiny"]
+        valid_arg = ["gmtiny", "ias15_epsilon"]
         valid_var = self._create_valid_var(valid_arg)
 
         valid_instance_vars = {
@@ -1746,7 +1765,7 @@ class Simulation:
 
         if not bool(kwargs) and arg_list is None:
             arg_list = list(valid_instance_vars.keys())
-            arg_list.append(*[a for a in valid_var if a not in valid_instance_vars])
+            arg_list.extend([a for a in valid_var if a not in valid_instance_vars])
 
         valid_arg, integrator_dict = self._get_valid_arg_list(arg_list, valid_var)
 
@@ -1886,7 +1905,7 @@ class Simulation:
         ----------
         close_encounter_check : bool, optional
             Check for close encounters between bodies. If set to True, then the radii of massive bodies must be included
-            in initial conditions.
+            in initial conditions. IAS15 then finds collisions between bodies after each of its adaptive sub-steps.
         encounter_save : {"NONE","TRAJECTORY","CLOSEST","BOTH"}, default "NONE"
             Indicate if and how encounter data should be saved. If set to "TRAJECTORY", the position and velocity vectors
             of all bodies undergoing close encounter are saved at each intermediate step to the encounter files.
@@ -1897,8 +1916,9 @@ class Simulation:
         general_relativity : bool, optional
             Include the post-Newtonian correction in acceleration calculations.
         collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "MERGE"
-            This is used to set the collision/fragmentation model.  This argument only applies to Swiftest-SyMBA simulations. It
-            will be ignored otherwise. Parameter input file equivalent is `COLLISION_MODEL`
+            This is used to set the collision/fragmentation model. This argument only applies to the Swiftest integrators
+            that find collisions between bodies (SyMBA, Ringmoons and IAS15). It will be ignored otherwise. Parameter input
+            file equivalent is `COLLISION_MODEL`
         minimum_fragment_gmass : float, optional
             If fragmentation is turned on, this sets the mimimum G*mass of a collisional fragment that can be generated if a
             fragmentation model is enabled. Ignored otherwise.
@@ -1944,7 +1964,8 @@ class Simulation:
         rotation : bool, optional
             Track body rotation and apply orbit-averaged gravitational spin precession to spinning,
             nonspherical massive bodies on bound orbits. Supply radii, spin vectors, and moments of inertia.
-            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum.
+            SyMBA and Ringmoons always track rotation because collisions exchange orbital and spin angular momentum, and
+            so does IAS15 when it checks for collisions (close_encounter_check=True).
             See :ref:`gravitational-spin-precession`.
         compute_conservation_values : bool, optional
             Turns on the computation of energy, angular momentum, and mass conservation and reports the values
@@ -2175,8 +2196,20 @@ class Simulation:
                             stacklevel=2,
                         )
                     self.param["ROTATION"] = True
+                elif self.integrator == "ias15" and self.param.get("CHK_CLOSE", False):
+                    if not rotation:
+                        warnings.warn(
+                            "IAS15 tracks rotation when it checks for collisions (close_encounter_check=True): "
+                            "rotation=False is ignored",
+                            stacklevel=2,
+                        )
+                    self.param["ROTATION"] = True
                 else:
                     self.param["ROTATION"] = rotation
+                update_list.append("rotation")
+            elif self.integrator == "ias15" and self.param.get("CHK_CLOSE", False) and not self.param.get("ROTATION", False):
+                # Collisions exchange orbital and spin angular momentum
+                self.param["ROTATION"] = True
                 update_list.append("rotation")
 
             if self.param["COLLISION_MODEL"] == "FRAGGLE" and not self.param["ROTATION"]:
@@ -5649,7 +5682,7 @@ class Simulation:
                     # Method", "SyMBA-RINGMOONS", ...)
                     meta_integ = str(self._arrow_store.metadata.get("integrator", "")).strip().lower()
                     meta_integ = constants.INTEGRATOR_FORTRAN_NAMES.get(meta_integ, meta_integ)
-                    if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4"}:
+                    if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"}:
                         self.integrator = meta_integ
                 self._data = SwiftestDataset()
                 self._collisions = SwiftestDataset()
@@ -6850,7 +6883,7 @@ class Simulation:
     @property
     def integrator(self) -> str:
         """
-        Literal["symba","rmvs","whm","helio","ringmoons","ringmoons-symba","tu4"]: The name of the integrator used in the simulation. Currently supports "symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba" and "tu4".
+        Literal["symba","rmvs","whm","helio","ringmoons","ringmoons-symba","tu4","ias15"]: The name of the integrator used in the simulation. Currently supports "symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4" and "ias15".
         """
         return self._integrator
 
@@ -6859,7 +6892,7 @@ class Simulation:
         if not isinstance(value, str):
             raise TypeError("Integrator value must be a string")
 
-        valid_integrator = ["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4"]
+        valid_integrator = ["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"]
         value = value.lower().replace("_", "-")
         if value not in valid_integrator:
             raise ValueError(

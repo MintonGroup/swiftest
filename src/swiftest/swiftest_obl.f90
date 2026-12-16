@@ -161,13 +161,10 @@ contains
    module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, dt)
       !! author: David A. Minton
       !!
-      !! Apply to the central body's spin the reaction to the torque its non-spherical gravity exerts on the massive bodies.
-      !! The force m_i * aobl_i on body i comes from the central body's shape, so the central body feels the opposite force at
-      !! its centre and the torque -sum_i rh_i x (m_i * aobl_i) about it. Without this the bodies' orbital angular momentum
-      !! changes and nothing balances it, unless the field is symmetric about the axis of total angular momentum. Called
-      !! after each kick of the massive bodies with the accelerations of that kick, so the change in spin matches the change
-      !! in orbital angular momentum to round-off. The spin changes direction, so the axis of the field precesses. Test
-      !! particles have no mass and exert no torque. Does nothing unless rotation is tracked and the central body spins.
+      !! Apply to the central body's spin the reaction to the torque its non-spherical gravity exerts on the massive bodies
+      !! (see swiftest_obl_cb_spin_torque). Called after each kick of the massive bodies with the accelerations of that kick,
+      !! so the change in spin matches the change in orbital angular momentum to round-off. The spin changes direction, so
+      !! the axis of the field precesses.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system
@@ -177,10 +174,47 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Time step of the kick
       ! Internals
-      integer(I4B) :: i
       real(DP)     :: Icb
       real(DP), dimension(NDIM) :: torque
+      logical      :: lactive
 
+      call swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
+      if (.not. lactive) return
+      associate(cb => nbody_system%cb)
+         Icb = cb%Ip(3) * cb%mass * cb%radius**2
+         ! The spin is kept as its value at the start plus the change since then, as for discards (see symba_discard_pl)
+         cb%dL(:) = cb%dL(:) + torque(:) * dt
+         cb%rot(:) = cb%L0(:) * RAD2DEG / Icb + cb%dL(:) * RAD2DEG / Icb
+      end associate
+
+      return
+   end subroutine swiftest_obl_kick_cb_spin
+
+
+   pure module subroutine swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
+      !! author: David A. Minton
+      !!
+      !! The torque on the central body's spin from the reaction to its non-spherical gravity on the massive bodies, from
+      !! the field accelerations last computed for them (pl%aobl). The force m_i * aobl_i on body i comes from the central
+      !! body's shape, so the central body feels the opposite force at its centre and the torque -sum_i rh_i x (m_i * aobl_i)
+      !! about it. Without this the bodies' orbital angular momentum changes and nothing balances it, unless the field is
+      !! symmetric about the axis of total angular momentum. Test particles have no mass and exert no torque. lactive is
+      !! false, and the torque zero, unless rotation is tracked and the central body spins with a moment of inertia.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(in)  :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)  :: param
+         !! Current run configuration parameters
+      real(DP), dimension(NDIM),    intent(out) :: torque
+         !! Torque on the central body's spin
+      logical,                      intent(out) :: lactive
+         !! True if the central body's spin takes the torque
+      ! Internals
+      integer(I4B) :: i
+
+      torque(:) = 0.0_DP
+      lactive = .false.
       if (.not. (param%lnon_spherical_cb .and. param%lrotation)) return
 
       associate(cb => nbody_system%cb, pl => nbody_system%pl)
@@ -189,19 +223,15 @@ contains
          ! The pole of the field is the spin axis, so a central body that does not spin has no axis to turn: its field keeps
          ! its pole on the z axis and takes no torque
          if (.not. (norm2(cb%rot(:)) > 0.0_DP)) return
-         Icb = cb%Ip(3) * cb%mass * cb%radius**2
-         if (Icb <= 0.0_DP) return
-         torque(:) = 0.0_DP
+         if (cb%Ip(3) * cb%mass * cb%radius**2 <= 0.0_DP) return
+         lactive = .true.
          do i = 1, pl%nbody
             if (pl%lmask(i)) torque(:) = torque(:) - pl%mass(i) * (pl%rh(:, i) .cross. pl%aobl(:, i))
          end do
-         ! The spin is kept as its value at the start plus the change since then, as for discards (see symba_discard_pl)
-         cb%dL(:) = cb%dL(:) + torque(:) * dt
-         cb%rot(:) = cb%L0(:) * RAD2DEG / Icb + cb%dL(:) * RAD2DEG / Icb
       end associate
 
       return
-   end subroutine swiftest_obl_kick_cb_spin
+   end subroutine swiftest_obl_cb_spin_torque
 
 
    module subroutine swiftest_non_spherical_cb_acc_tp(self, nbody_system, t, lreflex)
