@@ -1,11 +1,11 @@
 !! Copyright 2026 - The Minton Group at Purdue University
 !! This file is part of Swiftest.
-!! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+!! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 !! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-!! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+!! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 !! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-!! You should have received a copy of the GNU General Public License along with Swiftest. 
-!! If not, see: https://www.gnu.org/licenses. 
+!! You should have received a copy of the GNU General Public License along with Swiftest.
+!! If not, see: https://www.gnu.org/licenses.
 
 
 !! Swiftest submodule to calculate higher order terms for gravitational acceleration given spherical harmonic coefficients (c_lm)
@@ -55,52 +55,52 @@ contains
       !! central body's frame (see shgrav_body_frame), whose pole is the spin axis rot; without rot the pole is the z axis.
       implicit none
       ! Arguments
-      real(DP), intent(in) :: GMcb 
+      real(DP), intent(in) :: GMcb
          !! GMass of the central body
-      real(DP), intent(in) :: r_0 
+      real(DP), intent(in) :: r_0
          !! radius of the central body
-      real(DP), intent(in) :: phi_cb 
+      real(DP), intent(in) :: phi_cb
          !! rotation phase angle of the central body
-      real(DP), intent(in), dimension(:) :: rh 
+      real(DP), intent(in), dimension(:) :: rh
          !! distance vector of body
-      real(DP), intent(in), dimension(:, :, :) :: c_lm 
+      real(DP), intent(in), dimension(:, :, :) :: c_lm
          !! Spherical Harmonic coefficients
-      real(DP), intent(out), dimension(NDIM) :: g_sph 
+      real(DP), intent(out), dimension(NDIM) :: g_sph
          !! acceleration vector
-      real(DP), intent(in),  optional :: GMpl 
+      real(DP), intent(in),  optional :: GMpl
          !! Mass of input body if it is not a test particle
       real(DP), dimension(:), intent(inout), optional :: aoblcb
          !! Barycentric acceleration of central body (only for massive input bodies)
       real(DP), dimension(:), intent(in), optional :: rot
          !! Spin vector of the central body, which sets its pole
-     
+
       ! Internals
       real(DP), dimension(NDIM) :: rl
          !! Position in the central body's frame
       real(DP), dimension(NDIM, NDIM) :: E
          !! Rows: the central body's frame
-      integer :: l, m 
+      integer :: l, m
          !! SPH coefficients
-      integer :: l_max 
+      integer :: l_max
          !! max Spherical Harmonic l order value
-      integer(I4B) :: N, lmindex 
+      integer(I4B) :: N, lmindex
          !! Length of Legendre polynomials and index at a given l, m
-      real(DP) :: r_mag  
+      real(DP) :: r_mag
          !! magnitude of rh
-      real(DP) :: phi, phi_bar 
+      real(DP) :: phi, phi_bar
          !! Azimuthal/Phase angle (radians) wrt coordinate axes, and central body rotation phase
-      real(DP) :: theta 
+      real(DP) :: theta
          !! Inclination/Zenith angle (radians)
-      real(DP) :: plm, plm1 
+      real(DP) :: plm, plm1
          !! Associated Legendre polynomials at a given l, m
-      real(DP) :: ccss, cssc 
+      real(DP) :: ccss, cssc
          !! See definition in source code
-      real(DP) :: cos_theta, sin_theta 
+      real(DP) :: cos_theta, sin_theta
          !! cos(theta) and sin(theta)
-      real(DP), dimension(:), allocatable  :: p 
+      real(DP), dimension(:), allocatable  :: p
          !! Associated Lengendre Polynomials at a given cos(theta)
-      real(DP) :: fac1, fac2, r_fac 
-         !! calculation factors 
+      real(DP) :: fac1, fac2, r_fac
+         !! calculation factors
 
       g_sph(:) = 0.0_DP
       if (present(rot)) then
@@ -110,7 +110,7 @@ contains
          rl(:) = rh(1:NDIM)
       end if
       theta = atan2(sqrt(rl(1)**2 + rl(2)**2), rl(3))
-      phi = atan2(rl(2), rl(1)) 
+      phi = atan2(rl(2), rl(1))
       phi_bar = MOD(phi - phi_cb, 2 * PI) ! represents the phase difference between the central body's and the particle's phase
       r_mag = sqrt(dot_product(rl(:), rl(:)))
       l_max = size(c_lm, 2) - 1
@@ -132,32 +132,32 @@ contains
 
             ! If c_lm is too small, skip the iteration to improve performance
             if (abs(c_lm(m+1, l+1, 1)) < epsilon(0.0_DP) .and. abs(c_lm(m+1, l+1, 2)) < epsilon(0.0_DP)) then
-               cycle  
+               cycle
             endif
 
-            ! Associated Legendre Polynomials 
-            lmindex = PlmIndex(l, m)  
+            ! Associated Legendre Polynomials
+            lmindex = PlmIndex(l, m)
             plm = p(lmindex)                  ! p_l,m
 
             ! C_lm and S_lm with Cos and Sin of m * phi
-            ccss = c_lm(m+1, l+1, 1) * cos(m * phi_bar) & 
+            ccss = c_lm(m+1, l+1, 1) * cos(m * phi_bar) &
                     + c_lm(m+1, l+1, 2) * sin(m * phi_bar)      ! C_lm * cos(m * phi_bar) + S_lm * sin(m * phi_bar)
-            cssc = -1 * c_lm(m+1, l+1, 1) * sin(m * phi_bar) & 
-                    + c_lm(m+1, l+1, 2) * cos(m * phi_bar)      ! - C_lm * sin(m * phi_bar) + S_lm * cos(m * phi_bar) 
+            cssc = -1 * c_lm(m+1, l+1, 1) * sin(m * phi_bar) &
+                    + c_lm(m+1, l+1, 2) * cos(m * phi_bar)      ! - C_lm * sin(m * phi_bar) + S_lm * cos(m * phi_bar)
                ! cssc * m = first derivative of ccss with respect to phi
 
             if ((m+1) <= l) then
-               lmindex = PlmIndex(l, m+1) 
-               plm1 = p(lmindex) 
+               lmindex = PlmIndex(l, m+1)
+               plm1 = p(lmindex)
                if(m == 0) then
                   plm1 = plm1 * sqrt((l + m + 1) * (l - m) / 2.0_DP) ! renormalize plm1 to the norm of plm
-               else 
+               else
                   plm1 = plm1 * sqrt((l + m + 1) * (l - m) * 1.0_DP)    ! renormalize plm1 to the norm of plm
                end if
             else
-               plm1 = 0.0_DP  
-            end if 
-                                                                      
+               plm1 = 0.0_DP
+            end if
+
             if(abs(sin_theta) < epsilon(1.0_DP)) then
                fac1 = 0.0_DP
             else
@@ -170,7 +170,7 @@ contains
             g_sph(1) = g_sph(1) + r_fac * (cssc * fac1 * sin(phi) + ccss * (fac2 - fac1) * cos(phi))
             g_sph(2) = g_sph(2) + r_fac * (-cssc * fac1 * cos(phi) + ccss * (fac2 - fac1) * sin(phi))
             g_sph(3) = g_sph(3) + r_fac * ccss * (plm * (l + m + 1) * cos_theta - plm1 * sin_theta)
-          
+
          end do
       end do
 
@@ -193,12 +193,12 @@ contains
       ! Arguments
       class(swiftest_body), intent(inout) :: body
          !! Swiftest body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       real(DP),             intent(in)    :: t
          !! Time of the accelerations, which sets the central body's rotation phase
       ! Internals
-      integer(I4B)    :: i 
+      integer(I4B)    :: i
       real(DP)        :: phase
          !! Rotation phase of the central body (radians)
 
@@ -222,7 +222,7 @@ contains
             end do
          end select
       end associate
-      return 
+      return
    end subroutine shgrav_acc
-    
+
 end submodule s_shgrav_accel

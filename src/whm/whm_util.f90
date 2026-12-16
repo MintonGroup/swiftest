@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(whm) s_whm_util
    use swiftest
@@ -81,15 +81,15 @@ contains
    module subroutine whm_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append components from one massive body object to another. 
+      !! Append components from one massive body object to another.
       !! This method will automatically resize the destination body if it is too small
       implicit none
       !! Arguments
-      class(whm_pl),                   intent(inout) :: self         
+      class(whm_pl),                   intent(inout) :: self
          !! WHM massive body object
-      class(swiftest_body),            intent(in)    :: source       
+      class(swiftest_body),            intent(in)    :: source
          !! Source object to append
-      logical, dimension(:),           intent(in)    :: lsource_mask 
+      logical, dimension(:),           intent(in)    :: lsource_mask
          !! Logical mask indicating which elements to append to
 
       select type(source)
@@ -116,7 +116,7 @@ contains
       !! Deallocates all allocatabale arrays
       implicit none
       ! Arguments
-      class(whm_pl),  intent(inout) :: self 
+      class(whm_pl),  intent(inout) :: self
          !! WHM massive body object
 
       if (allocated(self%eta)) deallocate(self%eta)
@@ -134,19 +134,19 @@ contains
    module subroutine whm_util_fill_pl(self, inserts, lfill_list)
       !! author: David A. Minton
       !!
-      !! Insert new WHM test particle structure into an old one. 
+      !! Insert new WHM test particle structure into an old one.
       !! This is the inverse of a fill operation.
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine whm_discard_spill.f90
       implicit none
       ! Arguments
-      class(whm_pl),                      intent(inout) :: self       
+      class(whm_pl),                      intent(inout) :: self
          !! WHM massive body object
-      class(swiftest_body),               intent(in)    :: inserts    
-         !! inserted object 
-      logical, dimension(:),              intent(in)    :: lfill_list 
+      class(swiftest_body),               intent(in)    :: inserts
+         !! inserted object
+      logical, dimension(:),              intent(in)    :: lfill_list
          !! Logical array of bodies to merge into the keeps
-   
+
       associate(keeps => self)
          select type(inserts)
          class is (whm_pl)
@@ -162,7 +162,7 @@ contains
             call base_util_exit(FAILURE)
          end select
       end associate
-   
+
       return
    end subroutine whm_util_fill_pl
 
@@ -173,9 +173,9 @@ contains
       !! Checks the current size of a massive body against the requested size and resizes it if it is too small.
       implicit none
       ! Arguments
-      class(whm_pl), intent(inout) :: self  
+      class(whm_pl), intent(inout) :: self
          !! WHM massive body object
-      integer(I4B),  intent(in)    :: nnew  
+      integer(I4B),  intent(in)    :: nnew
          !! New size neded
 
       call util_resize(self%eta, nnew)
@@ -196,7 +196,7 @@ contains
       !! Sets the inverse Jacobi and heliocentric radii cubed (1/rj**3 and 1/rh**3)
       implicit none
       ! Arguments
-      class(whm_pl),  intent(inout) :: self    
+      class(whm_pl),  intent(inout) :: self
          !! WHM massive body object
       ! Internals
       integer(I4B)                                 :: i
@@ -225,15 +225,15 @@ contains
       !! Equivalent in functionality to David E. Kaufmann's Swifter routine whm_util_setup.f90
       implicit none
       ! Arguments
-      class(whm_pl), intent(inout) :: self  
+      class(whm_pl), intent(inout) :: self
          !! Swiftest test particle object
-      integer(I4B), intent(in) :: n     
+      integer(I4B), intent(in) :: n
          !! Number of particles to allocate space for
-      class(swiftest_parameters), intent(in) :: param 
+      class(swiftest_parameters), intent(in) :: param
          !! Current run configuration parameter
 
       !> Call allocation method for parent class
-      call swiftest_util_setup_pl(self, n, param) 
+      call swiftest_util_setup_pl(self, n, param)
       if (n < 0) return
 
       allocate(self%eta(n))
@@ -249,7 +249,7 @@ contains
       self%ir3j(:) = 0.0_DP
 
       return
-   end subroutine whm_util_setup_pl 
+   end subroutine whm_util_setup_pl
 
 
    module subroutine whm_util_set_mu_eta_pl(self, cb)
@@ -258,9 +258,9 @@ contains
       !! Sets the Jacobi mass value eta for all massive bodies
       implicit none
       ! Arguments
-      class(whm_pl),      intent(inout) :: self   
+      class(whm_pl),      intent(inout) :: self
          !! WHM nbody_system object
-      class(swiftest_cb), intent(inout) :: cb     
+      class(swiftest_cb), intent(inout) :: cb
          !! Swiftest central body object
       ! Internals
       integer(I4B)                                 :: i
@@ -308,12 +308,12 @@ contains
       !!
       implicit none
       ! Arguments
-      class(whm_nbody_system),                 target, intent(inout) :: self            
+      class(whm_nbody_system),                 target, intent(inout) :: self
          !! WHM nbody system object
-      class(swiftest_storage),    allocatable, intent(inout) :: system_history  
+      class(swiftest_storage),    allocatable, intent(inout) :: system_history
          !! Stores the system history between output dumps
-      class(swiftest_parameters),              intent(inout) :: param           
-         !! Current run configuration parameters 
+      class(swiftest_parameters),              intent(inout) :: param
+         !! Current run configuration parameters
 
       call swiftest_util_setup_initialize_system(self, system_history, param)
       ! First we need to make sure that the massive bodies are sorted by heliocentric distance before computing jacobies
@@ -326,7 +326,7 @@ contains
       call self%tp_discards%setup(0, param)
       call self%pl%set_mu(self%cb)
       call self%tp%set_mu(self%cb)
-      if (param%lgr_pseudovel .and. param%in_type == "ASCII") then 
+      if (param%lgr_pseudovel .and. param%in_type == "ASCII") then
          ! pseudovelocity conversion for Arrow IPC input files is handled by Arrow I/O routines
          call self%pl%v2pv(param)
          call self%tp%v2pv(param)
@@ -339,15 +339,15 @@ contains
    module subroutine whm_util_sort_pl(self, sortby, ascending)
       !! author: David A. Minton
       !!
-      !! Sort a WHM massive body object in-place. 
+      !! Sort a WHM massive body object in-place.
       !! sortby is a string indicating which array component to sort.
       implicit none
       ! Arguments
-      class(whm_pl), intent(inout) :: self      
+      class(whm_pl), intent(inout) :: self
          !! WHM massive body object
-      character(*),  intent(in)    :: sortby    
+      character(*),  intent(in)    :: sortby
          !! Sorting attribute
-      logical,       intent(in)    :: ascending 
+      logical,       intent(in)    :: ascending
          !! Logical flag indicating whether or not the sorting should be in ascending or descending order
       ! Internals
       integer(I4B), dimension(:), allocatable :: ind
@@ -390,9 +390,9 @@ contains
       !! This is a helper utility used to make polymorphic sorting work on Swiftest structures.
       implicit none
       ! Arguments
-      class(whm_pl),               intent(inout) :: self 
+      class(whm_pl),               intent(inout) :: self
          !! WHM massive body object
-      integer(I4B),  dimension(:), intent(in)    :: ind  
+      integer(I4B),  dimension(:), intent(in)    :: ind
          !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
 
       if (self%nbody == 0) return
@@ -404,7 +404,7 @@ contains
          call util_sort_rearrange(pl%muj,  ind, npl)
          call util_sort_rearrange(pl%ir3j, ind, npl)
 
-         call swiftest_util_sort_rearrange_pl(pl,ind)
+         call swiftest_util_sort_rearrange_pl(pl, ind)
       end associate
 
       return
@@ -415,17 +415,17 @@ contains
       !! author: David A. Minton
       !!
       !! Move spilled (discarded) WHM test particle structure from active list to discard list
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine whm_discard_spill.f90
       implicit none
       ! Arguments
-      class(whm_pl),                         intent(inout) :: self        
+      class(whm_pl),                         intent(inout) :: self
          !! WHM massive body object
-      class(swiftest_body),                  intent(inout) :: discards    
-         !! Discarded object 
-      logical, dimension(:),                 intent(in)    :: lspill_list 
+      class(swiftest_body),                  intent(inout) :: discards
+         !! Discarded object
+      logical, dimension(:),                 intent(in)    :: lspill_list
          !! Logical array of bodies to spill into the discards
-      logical,               intent(in)    :: ldestructive 
+      logical,               intent(in)    :: ldestructive
          !! Logical flag indicating whether or not this operation should alter the keeps array or not
 
       associate(keeps => self)
@@ -446,5 +446,5 @@ contains
 
       return
    end subroutine whm_util_spill_pl
-   
+
 end submodule s_whm_util

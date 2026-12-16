@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(ringmoons) s_ringmoons_util
    use swiftest
@@ -40,7 +40,7 @@ contains
    end function ringmoons_addon_of
 
 
-   module subroutine ringmoons_util_accrete_cb(self,ring,seed,param,dt)
+   module subroutine ringmoons_util_accrete_cb(self, ring, seed, param, dt)
       use, intrinsic :: ieee_exceptions
       implicit none
 
@@ -53,21 +53,21 @@ contains
          !! Ringmoons seed obje3ct
       class(swiftest_parameters), intent(in) :: param
          !! Current run configuration parameters
-      real(DP),intent(in)                :: dt
+      real(DP), intent(in)                :: dt
          !! Current time step size
 
       ! Internals
-      integer(I4B) :: i,j,iin
-      real(DP) :: Lplanet, Lring, Ltot,Rnew,Mnew, Lorig,Mring,dGMtot,Lnow,rfac
-      real(DP),dimension(seed%nbody) :: afac
-      real(DP),dimension(0:ring%nbins+1)        :: mtmp,Lring_orig,Lring_now,dL
-      real(DP) :: Lp0,Ls0,Lp1,Ls1,Lr0,Lr1,drot0,drot1
+      integer(I4B) :: i, j, iin
+      real(DP) :: Lplanet, Lring, Ltot, Rnew, Mnew, Lorig, Mring, dGMtot, Lnow, rfac
+      real(DP), dimension(seed%nbody) :: afac
+      real(DP), dimension(0:ring%nbins+1)        :: mtmp, Lring_orig, Lring_now, dL
+      real(DP) :: Lp0, Ls0, Lp1, Ls1, Lr0, Lr1, drot0, drot1
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
       ! Guard against underflow errors when rings surface mass density gets too small
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
       call ieee_set_halting_mode(ieee_underflow, .false.)
-        
+
       associate(cb => self)
          ring%inside = ring%find_bin(cb%radius)
          dGMtot = sum(param%GU*ring%mass(0:ring%inside))
@@ -76,15 +76,15 @@ contains
             return
          end if
          !Add ring mass and angular momentum to planet
-         Lring_orig(:) = ring%mass(:) * ring%Iz(:) * ring%nkep(:) 
+         Lring_orig(:) = ring%mass(:) * ring%Iz(:) * ring%nkep(:)
          Lring = sum(Lring_orig(0:ring%inside))
-         cb%dGM = cb%dGM + dGMtot 
-         cb%dL(3) = Lring + cb%dL(3) 
+         cb%dGM = cb%dGM + dGMtot
+         cb%dL(3) = Lring + cb%dL(3)
          cb%Gmass = cb%dGM  + cb%GM0
          cb%mass = cb%Gmass / param%GU
          cb%radius = (3*cb%mass/(4*PI*cb%density))**THIRD
          cb%dR= cb%radius - cb%R0
-         drot0 = cb%L0(3) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)  
+         drot0 = cb%L0(3) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
          drot1 = cb%dL(3) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
          cb%rot(3) = drot1 + drot0
 
@@ -103,17 +103,17 @@ contains
 
          ! Save the mass so that we can correct for the change in geometry
          mtmp(:) = ring%mass(:)
-         call ring%reset(seed,cb,param)
+         call ring%reset(seed, cb, param)
          ring%mass(:) = mtmp(:)
          ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
          ring%Gsigma(:) = param%GU * ring%sigma(:)
-            
+
          ! Any difference in angular momentum in each ring bin will result in a torque in that bin
-         Lring_now(:) = ring%mass(:) * ring%Iz(:) * ring%nkep(:) 
+         Lring_now(:) = ring%mass(:) * ring%Iz(:) * ring%nkep(:)
          dL(0:ring%inside) = 0.0_DP
          dL(ring%nbins+1) = 0.0_DP
          dL(ring%inside+1:ring%nbins) = (Lring_now(ring%inside+1:ring%nbins) - Lring_orig(ring%inside+1:ring%nbins)) / dt
-         ring%Torque(:) = ring%Torque(:) - dL(:) 
+         ring%Torque(:) = ring%Torque(:) - dL(:)
       end associate
 
       call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
@@ -126,7 +126,7 @@ contains
       !! Deallocates all allocatabale arrays
       implicit none
       ! Arguments
-      class(ringmoons_ring),  intent(inout) :: self 
+      class(ringmoons_ring),  intent(inout) :: self
          !! Ringmoons ring object
 
       self%nbins = 0
@@ -160,7 +160,7 @@ contains
       !! Deallocates all allocatabale arrays
       implicit none
       ! Arguments
-      class(ringmoons_seed),  intent(inout) :: self 
+      class(ringmoons_seed),  intent(inout) :: self
          !! Ringmoons ring object
 
       self%nbody = 0
@@ -193,7 +193,7 @@ contains
       return
    end subroutine ringmoons_addon_dealloc
 
-   pure elemental module function ringmoons_util_find_bin(self,r) result(bin)
+   pure elemental module function ringmoons_util_find_bin(self, r) result(bin)
       !! author: David A. Minton
       !!
       !! Returns the bin containing radius r from the input ring.
@@ -210,13 +210,13 @@ contains
       else if (r < self%r_inner) then
          bin = 0
       else
-         bin = ceiling(2 * (sqrt(r) - sqrt(self%r_inner)) / self%deltaX) 
+         bin = ceiling(2 * (sqrt(r) - sqrt(self%r_inner)) / self%deltaX)
       end if
-        
+
       return
    end function ringmoons_util_find_bin
 
-   module function ringmoons_util_get_dt_ring(self,dtin) result(dtout)
+   module function ringmoons_util_get_dt_ring(self, dtin) result(dtout)
       !! author: David A. Minton
       !!
       !! Calculates the maximum stable timestep for the surface mass density evolution that is not larger than dtin.
@@ -231,25 +231,25 @@ contains
 
       ! Internals
       integer(I4B)                           :: i
-      real(DP)                               :: sig_max,nu_max
+      real(DP)                               :: sig_max, nu_max
       real(DP)                               :: torque_term
-       
+
       associate(ring => self)
          ! Start with viscous stability
          dtout = dtin
-    
-         nu_max = max(maxval(ring%nu(:) / ring%X2(:)),0.0_DP)
-    
+
+         nu_max = max(maxval(ring%nu(:) / ring%X2(:)), 0.0_DP)
+
          if (nu_max > 0.0_DP) then
             sig_max = 16 * (12._DP / (ring%deltaX)**2) * nu_max
-            dtout = min(dtin,(sig_max)**(-1))
+            dtout = min(dtin, (sig_max)**(-1))
          end if
       end associate
-        
+
       return
    end function ringmoons_util_get_dt_ring
 
-   module subroutine ringmoons_util_update_ring(self,cb,param)
+   module subroutine ringmoons_util_update_ring(self, cb, param)
       !! author: David A. Minton
       !!
       !! Updates the ring velocity dispersion, Toomre parameter, and viscosity values
@@ -260,9 +260,9 @@ contains
       ! Internals
       integer(I4B) :: i
 
-      associate(ring => self)       
-         call ring%set_velocity_dispersion(cb,param)
-         where(ring%sigma(:) > 1000 * VSMALL) 
+      associate(ring => self)
+         call ring%set_velocity_dispersion(cb, param)
+         where(ring%sigma(:) > 1000 * VSMALL)
             ring%Q(:) = ring%nkep(:) * ring%vrel_p(:) / (3.36_DP * ring%Gsigma(:))
             ring%tau(:) = PI * ring%r_p(:)**2 * ring%sigma(:) / ring%m_p(:)
             ring%nu(:) = ringmoons_viscosity(ring%Gsigma(:), ring%m_p(:), (ring%vrel_p(:))**2, &
@@ -277,7 +277,7 @@ contains
       return
    end subroutine ringmoons_util_update_ring
 
-   module subroutine ringmoons_util_reset_ring(self,seed,cb,param)
+   module subroutine ringmoons_util_reset_ring(self, seed, cb, param)
       !! author: David A. Minton
       !!
       !!  Resets ring torques and recomputes all dimensional quantities, such as ring extent and limits based on the current
@@ -295,7 +295,7 @@ contains
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
       ! Guard against underflow errors when rings surface mass density gets too small
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
       call ieee_set_halting_mode(ieee_underflow, .false.)
       associate(ring => self)
          ring%nu = 0.0_DP
@@ -329,14 +329,14 @@ contains
             ring%iRRL = iRRL
          end do
 
-         do i = 0,ring%nbins + 1
+         do i = 0, ring%nbins + 1
             ! Set up X coordinate system (see Bath & Pringle 1981)
             Xlo = ring%X_inner + ring%deltaX * (i - 1)
-        
+
             ring%X(i) = Xlo + 0.5_DP * ring%deltaX
          end do
          ring%X2(:) = ring%X(:)**2
-         ring%deltaA(:) = 0.25_DP * PI * ring%X(:)**3 * ring%deltaX 
+         ring%deltaA(:) = 0.25_DP * PI * ring%X(:)**3 * ring%deltaX
          ring%r(:) = 0.25_DP * (ring%X(:))**2
 
          ! Specific moment of inertia of the ring bin and ring angular velocity
@@ -344,7 +344,7 @@ contains
          ring%nkep(:) = sqrt(cb%Gmass / ring%r(:)**3)
          ring%mass(:) = ring%sigma(:) * ring%deltaA(:)
          ring%Gsigma(:) = param%GU * ring%sigma(:)
-            
+
          ring%Torque(:) = 0.0_DP
 
          if (seed%nbody > 0) then
@@ -365,14 +365,14 @@ contains
    module subroutine ringmoons_util_setup_ring(self, n, param)
       !! author: David A. Minton
       !!
-      !! Constructor for the ringmoons_ring class. 
-      !! Allocates space for all bins and initializes all components with a value. 
+      !! Constructor for the ringmoons_ring class.
+      !! Allocates space for all bins and initializes all components with a value.
       implicit none
-      class(ringmoons_ring),      intent(inout) :: self  
+      class(ringmoons_ring),      intent(inout) :: self
          !! Ringmoons ring object
-      integer(I4B),               intent(in)    :: n     
+      integer(I4B),               intent(in)    :: n
          !! Number of bins to allocate space for
-      class(swiftest_parameters), intent(in)    :: param 
+      class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
 
       if (n < 0) return
@@ -430,14 +430,14 @@ contains
    module subroutine ringmoons_util_setup_seed(self, n, param)
       !! author: David A. Minton
       !!
-      !! Constructor for the ringmoons_seed class. 
-      !! Allocates space for all bins and initializes all components with a value. 
+      !! Constructor for the ringmoons_seed class.
+      !! Allocates space for all bins and initializes all components with a value.
       implicit none
-      class(ringmoons_seed),     intent(inout) :: self  
+      class(ringmoons_seed),     intent(inout) :: self
          !! Ringmoons seed object
       integer(I4B),               intent(in)    :: n
          !! Number of seeds to allocate space for
-      class(swiftest_parameters), intent(in)    :: param 
+      class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
       integer(I4B) :: i
 
@@ -463,13 +463,13 @@ contains
          call self%info(i)%set_value(&
              name = "UNNAMED", &
              particle_type = "UNKNOWN", &
-             status = "INACTIVE", & 
+             status = "INACTIVE", &
              origin_type = "UNKNOWN", &
              collision_id = 0, &
-             origin_time = -huge(1.0_DP), & 
+             origin_time = -huge(1.0_DP), &
              origin_rh = [0.0_DP, 0.0_DP, 0.0_DP], &
              origin_vh = [0.0_DP, 0.0_DP, 0.0_DP], &
-             discard_time = huge(1.0_DP), & 
+             discard_time = huge(1.0_DP), &
              discard_rh = [0.0_DP, 0.0_DP, 0.0_DP], &
              discard_vh = [0.0_DP, 0.0_DP, 0.0_DP], &
              discard_body_id = -1  &
@@ -515,7 +515,7 @@ contains
             call base_util_exit(FAILURE, param%display_unit)
          end if
          call swiftest_arrow_read_ring_and_seed(ring, seed, nbody_system%t, param%nc_in, param, nbody_system%body_registry)
-         call ring%reset(seed,cb,param)
+         call ring%reset(seed, cb, param)
          if (param%lrestart) call ring%update(cb, param)
          if (.not. param%lrestart) then
             call ringmoons_util_check_outer_edge(ring)
@@ -554,7 +554,7 @@ contains
 
       if (.not. (allocated(self%ring) .and. allocated(self%seed))) return
       associate(ring => self%ring, seed => self%seed, cb => nbody_system%cb, Ns => self%seed%nbody)
-         Lzring =sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:)) 
+         Lzring =sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:))
          kering = 0.5_DP * sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:)**2)
          pering = -sum(cb%Gmass * ring%mass(:) / ring%r(:))
          nbody_system%GMtot = nbody_system%GMtot + sum(param%GU * ring%mass(:))
@@ -574,7 +574,7 @@ contains
          end if
          nbody_system%L_orbit(3) = Lzseed + Lzring + nbody_system%L_orbit(3)
          nbody_system%ke_orbit = keseed + kering + nbody_system%ke_orbit
-         nbody_system%pe = peseed + pering + nbody_system%pe 
+         nbody_system%pe = peseed + pering + nbody_system%pe
          nbody_system%be = beseed + nbody_system%be
       end associate
 
@@ -611,7 +611,7 @@ contains
 
    module subroutine ringmoons_util_assign_ids_seed(self, maxid)
       !! Gives a permanent id, taken from the nbody system's maxid, to every active seed that still has the temporary id given
-      !! at spawn (id < 0), and names it accordingly. This is called on the live system when a snapshot is taken for output, 
+      !! at spawn (id < 0), and names it accordingly. This is called on the live system when a snapshot is taken for output,
       !! so that only seeds that survive long enough to be recorded use up an id (output slots are indexed by id).
       implicit none
       ! Arguments
@@ -742,14 +742,14 @@ contains
       integer(I4B),                   intent(in)    :: ring_bin
       class(swiftest_parameters),     intent(in)    :: param
       ! Internals
-      integer(I4B)        :: i,j,seed_bin,nfz
+      integer(I4B)        :: i, j, seed_bin, nfz
       type(ringmoons_seed)  :: new_seed
       character(*), parameter :: SEEDFMT = '("Seed",I0.7)'
       character(NAMELEN) :: newname
-      real(DP) :: Lr0,Lr1,Ls,ker0,ker1,per0,per1,kes,pes,bes
+      real(DP) :: Lr0, Lr1, Ls, ker0, ker1, per0, per1, kes, pes, bes
 
       associate(seed => self, maxid => self%maxid)
-         seed_bin = seed%nbody + 1 
+         seed_bin = seed%nbody + 1
          call new_seed%setup(seed_bin, param)
          if (seed%nbody > 0) then
             ! Copy over the old seed properties to the new
@@ -782,18 +782,18 @@ contains
          seed%Torque = new_seed%Torque
          seed%ringbin = new_seed%ringbin
 
-         i = seed_bin 
+         i = seed_bin
          j = ring_bin
          seed%ringbin(i) = ring_bin
          seed%id(i) = -1 ! Temporary id. A permanent one is assigned by seed%assign_ids when the next output snapshot is taken
          seed%status(i) = ACTIVE
-         seed%mass(i) = min(ring%mass(j),ring%m_p(j))
+         seed%mass(i) = min(ring%mass(j), ring%m_p(j))
          seed%Gmass(i) = param%GU * seed%mass(i)
          seed%mu(i) = cb%Gmass + seed%Gmass(i)
          seed%a(i) = (ring%Iz(j) * ring%nkep(j))**2 / seed%mu(i)
          seed%density(i) = ring%rho_p(j)
          seed%radius(i) = (3 * seed%mass(i) / (4 * PI * seed%density(i)))**(1._DP / 3._DP)
-         seed%rhill(i) = seed%a(i) * (seed%mass(i) / cb%mass / 3)**THIRD 
+         seed%rhill(i) = seed%a(i) * (seed%mass(i) / cb%mass / 3)**THIRD
          write(newname, SEEDFMT) seed%id(i)
          call seed%info(i)%set_value(name=newname, particle_type=SEED_TYPE_NAME, status="ACTIVE")
 
@@ -924,7 +924,7 @@ contains
          if (.not. allocated(pl%a)) deallocate(plnew%a, plnew%e, plnew%inc, plnew%capom, plnew%omega, plnew%capm)
          do j = 1, nconvert
             call plnew%info(j)%set_value(particle_type=PL_TYPE_NAME, status="ACTIVE", origin_type="Seed conversion", &
-                                         origin_time=t, origin_rh=plnew%rh(:,j), origin_vh=plnew%vh(:,j))
+                                         origin_time=t, origin_rh=plnew%rh(:, j), origin_vh=plnew%vh(:, j))
          end do
          call sys%record_pl(plnew, param)
 
@@ -932,8 +932,8 @@ contains
          plnew%lcollision(1:nconvert) = .false.
          if (param%lgr) call plnew%v2pv(param)
          if (param%lrotation) then
-            plnew%Ip(:,1:nconvert) = 0.4_DP
-            plnew%rot(:,1:nconvert) = 0.0_DP
+            plnew%Ip(:, 1:nconvert) = 0.4_DP
+            plnew%rot(:, 1:nconvert) = 0.0_DP
          end if
 
          ! Remove the converted seeds. Their mass is zeroed first, because restructure turns any inactive seed that still
@@ -1006,15 +1006,15 @@ contains
          do i = 1, npl
             if (pl%status(i) /= ACTIVE) cycle
             if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
-               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:, i), pl%vh(:, i), vh(:))
             else
-               vh(:) = pl%vh(:,i)
+               vh(:) = pl%vh(:, i)
             end if
-            call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+            call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), vh(1), vh(2), vh(3), &
                                       a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
             if ((pl%Gmass(i) >= self%demote_fraction * param%min_GMfrag) .and. (a >= ring%RRL)) cycle ! Stays a SyMBA body
             if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle ! Unbound bodies are left to SyMBA's discard checks
-            hz = pl%rh(1,i) * vh(2) - pl%rh(2,i) * vh(1)
+            hz = pl%rh(1, i) * vh(2) - pl%rh(2, i) * vh(1)
             if (hz <= 0.0_DP) cycle ! Retrograde bodies are left to SyMBA's discard checks
             aseed(i) = hz**2 / pl%mu(i)
             if (aseed(i) <= cb%radius) cycle ! The seed orbit would be inside the central body
@@ -1037,14 +1037,14 @@ contains
          do j = 1, nconvert
             i = iconvert(j)
             if (param%lgr) then
-               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:, i), pl%vh(:, i), vh(:))
             else
-               vh(:) = pl%vh(:,i)
+               vh(:) = pl%vh(:, i)
             end if
             seednew%id(j) = pl%id(i)
             seednew%info(j) = pl%info(i)
             call seednew%info(j)%set_value(particle_type=SEED_TYPE_NAME, status="ACTIVE", origin_type="Body conversion", &
-                                           origin_time=t, origin_rh=pl%rh(:,i), origin_vh=vh(:))
+                                           origin_time=t, origin_rh=pl%rh(:, i), origin_vh=vh(:))
             call sys%body_registry%upsert(seednew%id(j), seednew%info(j))
             seednew%status(j) = ACTIVE
             seednew%a(j) = aseed(i)
@@ -1124,12 +1124,12 @@ contains
          do i = 1, pl%nbody
             k = findloc(id(:), pl%id(i), dim=1)
             if (k == 0) cycle
-            rxy = norm2(pl%rh(1:2,i))
+            rxy = norm2(pl%rh(1:2, i))
             if (rxy <= 0.0_DP) cycle
-            that(:) = [-pl%rh(2,i), pl%rh(1,i), 0.0_DP] / rxy
-            Lz_unit = pl%mass(i) * (pl%rb(1,i) * that(2) - pl%rb(2,i) * that(1))
+            that(:) = [-pl%rh(2, i), pl%rh(1, i), 0.0_DP] / rxy
+            Lz_unit = pl%mass(i) * (pl%rb(1, i) * that(2) - pl%rb(2, i) * that(1))
             if (Lz_unit <= 0.0_DP) cycle
-            pl%vh(:,i) = pl%vh(:,i) + (dLz * weight(k) / wsum / Lz_unit) * that(:)
+            pl%vh(:, i) = pl%vh(:, i) + (dLz * weight(k) / wsum / Lz_unit) * that(:)
          end do
          call pl%h2b(cb)
       end associate
@@ -1182,14 +1182,14 @@ contains
          do i = 1, npl
             if (pl%status(i) /= ACTIVE) cycle
             if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
-               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:, i), pl%vh(:, i), vh(:))
             else
-               vh(:) = pl%vh(:,i)
+               vh(:) = pl%vh(:, i)
             end if
-            call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+            call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), vh(1), vh(2), vh(3), &
                                       a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
             if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle
-            hz = pl%rh(1,i) * vh(2) - pl%rh(2,i) * vh(1)
+            hz = pl%rh(1, i) * vh(2) - pl%rh(2, i) * vh(1)
             if (hz <= 0.0_DP) cycle
             lbody(i) = .true.
             apl(i) = a
@@ -1243,7 +1243,7 @@ contains
             pl%Gmass(i) = param%GU * pl%mass(i)
             pl%mu(i) = cb%Gmass + pl%Gmass(i)
             if (pl%density(i) > 0.0_DP) pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
-            if (param%lrotation) pl%rot(:,i) = pl%rot(:,i) * (mold * rold**2) / (pl%mass(i) * pl%radius(i)**2)
+            if (param%lrotation) pl%rot(:, i) = pl%rot(:, i) * (mold * rold**2) / (pl%mass(i) * pl%radius(i)**2)
          end do
 
          ! Remove the merged seeds. Their mass is zeroed first, because restructure turns any inactive seed that still has
@@ -1275,18 +1275,18 @@ contains
       return
    end subroutine ringmoons_util_merge_seeds_into_pl
 
-   module subroutine ringmoons_util_velocity_dispersion_ring(self,cb,param)
+   module subroutine ringmoons_util_velocity_dispersion_ring(self, cb, param)
       implicit none
       class(ringmoons_ring), intent(inout) :: self
       class(swiftest_cb),    intent(in)    :: cb
       class(swiftest_parameters), intent(in) :: param
       ! Internals
       integer(I4B)                         :: i
-      real(DP),dimension(0:self%nbins+1)   :: kappa_rhstar,eta_rhstar
+      real(DP), dimension(0:self%nbins+1)   :: kappa_rhstar, eta_rhstar
 
       associate(ring => self)
          where(ring%mass(:) > N_DISK_FACTOR * ring%m_p(:))
-            ring%r_hstar(:) = ring%r(:) * (2 * ring%m_p(:) /(3._DP * cb%mass))**(1._DP/3._DP) / (2 * ring%r_p(:)) 
+            ring%r_hstar(:) = ring%r(:) * (2 * ring%m_p(:) /(3._DP * cb%mass))**(1._DP/3._DP) / (2 * ring%r_p(:))
             ! See Salmon et al. 2010 for this
             kappa_rhstar(:) = ringmoons_transition_function(ring%r_hstar(:))
             eta_rhstar(:) = 1._DP - kappa_rhstar(:)
@@ -1300,12 +1300,12 @@ contains
 
    elemental pure function ringmoons_viscosity(Gsigma, m_p, v2_p, r_p, r_hstar, Q, tau, w) result(nu)
       ! Arguments
-      real(DP),intent(in) :: Gsigma, m_p, v2_p, r_p, r_hstar, Q, tau, w
+      real(DP), intent(in) :: Gsigma, m_p, v2_p, r_p, r_hstar, Q, tau, w
       real(DP) :: nu
       ! Internals
-      real(DP)       :: kappa_Q,eta_Q,y
-      real(DP)       :: nu_trans_stable,nu_grav_stable,nu_trans_unstable,nu_grav_unstable
-      real(DP)       :: nu_trans,nu_grav,nu_coll
+      real(DP)       :: kappa_Q, eta_Q, y
+      real(DP)       :: nu_trans_stable, nu_grav_stable, nu_trans_unstable, nu_grav_unstable
+      real(DP)       :: nu_trans, nu_grav, nu_coll
 
       nu_trans_unstable = 13 * r_hstar**5 * Gsigma**2 / w**3
       nu_trans_stable = (v2_p / (2 * w)) * (0.46_DP * tau / (1._DP + tau**2))
@@ -1313,7 +1313,7 @@ contains
       nu_grav_stable = 0.0_DP
       nu_grav_unstable = nu_trans_unstable
 
-      y = 0.25_DP * Q 
+      y = 0.25_DP * Q
       kappa_Q = ringmoons_transition_function(y)
       eta_Q = 1._DP - kappa_Q
 
@@ -1329,12 +1329,12 @@ contains
    elemental pure module function ringmoons_transition_function(yin) result(kappa)
       implicit none
       ! Arguments
-      real(DP),intent(in) ::yin
+      real(DP), intent(in) ::yin
       real(DP) :: kappa
       ! Internals
       real(DP) :: y
-      y = min(max(yin,epsilon(1._DP)),1.0_DP-epsilon(1._DP))
-      kappa =  0.5_DP * (1._DP + tanh((2 * y - 1._DP) / (y * (1._DP - y)))) 
+      y = min(max(yin, epsilon(1._DP)), 1.0_DP-epsilon(1._DP))
+      kappa =  0.5_DP * (1._DP + tanh((2 * y - 1._DP) / (y * (1._DP - y))))
       return
 
    end function ringmoons_transition_function
@@ -1342,8 +1342,8 @@ contains
    subroutine ringmoons_util_check_outer_edge(ring)
       !! author: David A. Minton
       !!
-      !! Stops a new run whose ring does not reach well beyond the fluid Roche limit. Seeds form outside that limit, and 
-      !! they must take up spreading material before it reaches the outer edge, where it can only be turned into a seed 
+      !! Stops a new run whose ring does not reach well beyond the fluid Roche limit. Seeds form outside that limit, and
+      !! they must take up spreading material before it reaches the outer edge, where it can only be turned into a seed
       !! on the spot (see ringmoons_step_outer_edge_to_seed). The outer edge must lie at least OUTER_EDGE_MARGIN times the
       !! fluid Roche limit out, with at least MIN_BINS_OUTSIDE_FRL bins between them.
       implicit none
@@ -1360,8 +1360,8 @@ contains
       write(errmsg, '(A,ES12.5,A,ES12.5,A,I0,A)') "The ring's outer edge (r_outer = ", ring%r_outer, &
           ") is too close to the fluid Roche limit (", ring%FRL, "), with ", max(ring%nbins - ring%iFRL, 0), &
           " bins beyond it."
-      write(*,'(1X,A)') trim(errmsg)
-      write(*,'(A,F4.2,A,I0,A)') " The outer edge must be at least ", OUTER_EDGE_MARGIN, &
+      write(*, '(1X,A)') trim(errmsg)
+      write(*, '(A,F4.2,A,I0,A)') " The outer edge must be at least ", OUTER_EDGE_MARGIN, &
           " times the fluid Roche limit, with at least ", MIN_BINS_OUTSIDE_FRL, " bins between them, so that seeds form" &
           // " before the ring spreads to its edge."
       call base_util_exit(FAILURE)

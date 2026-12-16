@@ -1,11 +1,11 @@
 ! Copyright 2026 - David Minton
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(swiftest) s_swiftest_user
 contains
@@ -15,18 +15,18 @@ contains
       !! Add user-supplied heliocentric accelerations to planets.
       !!
       !! Adapted from David E. Kaufmann's Swifter routine whm_user_kick_getacch.f90
-      !! 
+      !!
       !! Do not alter this file. See the instruction in the src/user folder for including custom user accelerations.
       !!
       implicit none
       ! Arguments
-      class(swiftest_body),         intent(inout) :: self   
+      class(swiftest_body),         intent(inout) :: self
          !! Swiftest particle data structure
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody_system_object
-      class(swiftest_parameters),   intent(inout) :: param  
+      class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters user parameters
-      real(DP),                     intent(in)    :: t      
+      real(DP),                     intent(in)    :: t
          !! Current time
 
       ! THIS SUBROUTINE IS INTENTIALLY LEFT BLANK.

@@ -1,11 +1,11 @@
 !! Copyright 2026 - The Minton Group at Purdue University
 !! This file is part of Swiftest.
-!! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+!! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 !! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-!! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+!! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 !! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-!! You should have received a copy of the GNU General Public License along with Swiftest. 
-!! If not, see: https://www.gnu.org/licenses. 
+!! You should have received a copy of the GNU General Public License along with Swiftest.
+!! If not, see: https://www.gnu.org/licenses.
 
 
 !! Swiftest submodule to model dust particles affected by radiation forces
@@ -24,9 +24,9 @@ module dust
     public
 
     type, extends(whm_tp) :: whm_dust
-       real(DP),                dimension(:),   allocatable :: mass    
+       real(DP),                dimension(:),   allocatable :: mass
           !! Body mass (units MU)
-       real(DP),                dimension(:),   allocatable :: Gmass   
+       real(DP),                dimension(:),   allocatable :: Gmass
           !! Mass gravitational term G * mass (units GU * MU)
        real(DP),                dimension(:),   allocatable :: density
           !! Body mass density - calculated internally (units MU / DU**3)
@@ -36,33 +36,33 @@ module dust
 
 
     type, extends(helio_tp) :: helio_dust
-       real(DP),                dimension(:),   allocatable :: mass    
+       real(DP),                dimension(:),   allocatable :: mass
           !! Body mass (units MU)
-       real(DP),                dimension(:),   allocatable :: Gmass   
+       real(DP),                dimension(:),   allocatable :: Gmass
           !! Mass gravitational term G * mass (units GU * MU)
        real(DP),                dimension(:),   allocatable :: density
           !! Body mass density - calculated internally (units MU / DU**3)
     contains
         procedure :: accel_pr => helio_dust_accel_pr
     end type helio_dust
-    
+
 
 
     type, extends(symba_tp) :: symba_dust
-      real(DP),                dimension(:),   allocatable :: mass    
+      real(DP),                dimension(:),   allocatable :: mass
          !! Body mass (units MU)
-      real(DP),                dimension(:),   allocatable :: Gmass   
+      real(DP),                dimension(:),   allocatable :: Gmass
          !! Mass gravitational term G * mass (units GU * MU)
-      real(DP),                dimension(:),   allocatable :: density 
+      real(DP),                dimension(:),   allocatable :: density
          !! Body mass density - calculated internally (units MU / DU**3)
-      real(DP),                dimension(:),   allocatable :: radius  
+      real(DP),                dimension(:),   allocatable :: radius
          !! Body radius (units DU)
     contains
         procedure :: accel_pr => symba_dust_accel_pr
     end type symba_dust
-    
 
-    interface 
+
+    interface
         module subroutine whm_dust_accel_pr(self, nbody_system, param)
             implicit none
             ! Arguments

@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 module shgrav
    !! author: David A. Minton and Kaustub Anand
@@ -32,19 +32,19 @@ module shgrav
       !! Calculate the acceleration terms for one pair of bodies given c_lm, theta, phi, r
       implicit none
       ! Arguments
-      real(DP), intent(in) :: GMcb 
+      real(DP), intent(in) :: GMcb
          !! GMass of the central body
-      real(DP), intent(in) :: r_0 
+      real(DP), intent(in) :: r_0
          !! radius of the central body
-      real(DP), intent(in) :: phi_cb 
+      real(DP), intent(in) :: phi_cb
          !! rotation phase angle of the central body
-      real(DP), intent(in), dimension(:) :: rh 
+      real(DP), intent(in), dimension(:) :: rh
          !! distance vector of body
-      real(DP), intent(in), dimension(:, :, :) :: c_lm 
+      real(DP), intent(in), dimension(:, :, :) :: c_lm
          !! Spherical Harmonic coefficients
-      real(DP), intent(out), dimension(NDIM) :: g_sph 
+      real(DP), intent(out), dimension(NDIM) :: g_sph
          !! acceleration vector
-      real(DP), intent(in),  optional :: GMpl 
+      real(DP), intent(in),  optional :: GMpl
          !! Mass of input body if it is not a test particle
       real(DP), dimension(:), intent(inout), optional :: aoblcb
          !! Barycentric acceleration of central body (only for massive input b
@@ -52,12 +52,12 @@ module shgrav
          !! Spin vector of the central body, which sets its pole
 
       end subroutine shgrav_g_acc_one
-        
+
       module subroutine shgrav_acc(body, nbody_system, t)
          implicit none
          class(swiftest_body), intent(inout) :: body
             !! Swiftest body object
-         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
          real(DP),             intent(in)    :: t
             !! Time of the accelerations, which sets the central body's rotation phase
@@ -68,8 +68,8 @@ module shgrav
          class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
       end subroutine shgrav_pot_system
-        
+
    end interface
 
 end module shgrav
- 
+

@@ -1,11 +1,11 @@
 ! Copyright 2026 - David Minton
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (swiftest) s_swiftest_io
    use symba
@@ -16,50 +16,50 @@ contains
    module subroutine swiftest_io_compact_output(self, param, timer)
       !! author: David Minton
       !!
-      !! Generates the terminal output displayed when display_style is set to COMPACT. This is used by the Python driver to 
+      !! Generates the terminal output displayed when display_style is set to COMPACT. This is used by the Python driver to
       !! make nice-looking progress reports.
       implicit none
 
       interface fmt
          !! author: David Minton
          !!
-         !! Formats a pair of variables and corresponding values for the compact display output. Generic interface for different 
+         !! Formats a pair of variables and corresponding values for the compact display output. Generic interface for different
          !! variable types to format.
          procedure :: fmt_I4B, fmt_I8B, fmt_DP
       end interface
 
       ! Arguments
-      class(swiftest_nbody_system), target, intent(in) :: self  
-         !! Swiftest nbody system object   
-      class(swiftest_parameters),   intent(in) :: param 
+      class(swiftest_nbody_system), target, intent(in) :: self
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in) :: param
          !! Input colleciton of user-defined parameters
-      class(*),                     intent(in) :: timer 
+      class(*),                     intent(in) :: timer
          !! Object used for computing elapsed wall time  (must be unlimited polymorphic because the walltimer module requires base)
       ! Internals
       character(len=:), allocatable :: formatted_output
 
       select type(timer)
       class is (walltimer)
-         formatted_output = fmt("ILOOP",param%iloop) // fmt("T",self%t) // fmt("NPL",self%pl%nbody) // fmt("NTP",self%tp%nbody) 
+         formatted_output = fmt("ILOOP", param%iloop) // fmt("T", self%t) // fmt("NPL", self%pl%nbody) // fmt("NTP", self%tp%nbody)
          select type(pl => self%pl)
          class is (symba_pl)
-            formatted_output = formatted_output // fmt("NPLM",pl%nplm)
+            formatted_output = formatted_output // fmt("NPLM", pl%nplm)
          end select
          if (param%lenergy) then
-            formatted_output = formatted_output // fmt("LTOTERR",self%L_total_error) // fmt("ETOTERR",self%te_error) &
-                             // fmt("MTOTERR",self%Mtot_error) // fmt("KEOERR",self%ke_orbit_error) // fmt("PEERR",self%pe_error) &
-                             // fmt("EORBERR",self%E_orbit_error) // fmt("EUNTRERR",self%E_untracked_error) &
-                             // fmt("LESCERR",self%L_escape_error) // fmt("MESCERR",self%Mescape_error)
-            if (param%lclose) formatted_output = formatted_output // fmt("ECOLLERR",self%Ecoll_error)
-            if (param%lrotation) formatted_output = formatted_output // fmt("KEROTERR",self%ke_rot_error) &
-                             // fmt("LROTERR",self%L_rot_error) 
+            formatted_output = formatted_output // fmt("LTOTERR", self%L_total_error) // fmt("ETOTERR", self%te_error) &
+                             // fmt("MTOTERR", self%Mtot_error) // fmt("KEOERR", self%ke_orbit_error) // fmt("PEERR", self%pe_error) &
+                             // fmt("EORBERR", self%E_orbit_error) // fmt("EUNTRERR", self%E_untracked_error) &
+                             // fmt("LESCERR", self%L_escape_error) // fmt("MESCERR", self%Mescape_error)
+            if (param%lclose) formatted_output = formatted_output // fmt("ECOLLERR", self%Ecoll_error)
+            if (param%lrotation) formatted_output = formatted_output // fmt("KEROTERR", self%ke_rot_error) &
+                             // fmt("LROTERR", self%L_rot_error)
          end if
 
          if (.not. timer%main_is_started) then ! This is the start of a new run
-            formatted_output =  formatted_output // fmt("WT",0.0_DP) // fmt("IWT",0.0_DP) // fmt("WTPS",0.0_DP) 
+            formatted_output =  formatted_output // fmt("WT", 0.0_DP) // fmt("IWT", 0.0_DP) // fmt("WTPS", 0.0_DP)
          else
-            formatted_output = formatted_output // fmt("WT",timer%wall_main) // fmt("IWT",timer%wall_step) &
-                                               // fmt("WTPS",timer%wall_per_substep)
+            formatted_output = formatted_output // fmt("WT", timer%wall_main) // fmt("IWT", timer%wall_step) &
+                                               // fmt("WTPS", timer%wall_per_substep)
          end if
          write(*,*) formatted_output
       end select
@@ -67,7 +67,7 @@ contains
 
       contains
 
-         function fmt_I4B(varname,val) result(pair_string)
+         function fmt_I4B(varname, val) result(pair_string)
             implicit none
             ! Arguments
             character(*), intent(in) :: varname !! The variable name of the pair
@@ -76,11 +76,11 @@ contains
             character(len=:), allocatable :: pair_string
             ! Internals
             character(len=24) :: str_value
-      
-            write(str_value,*) val
+
+            write(str_value, *) val
             pair_string = trim(adjustl(varname)) // " " // trim(adjustl(str_value)) // ";"
 
-            return 
+            return
          end function fmt_I4B
 
          function fmt_I8B(varname, val) result(pair_string)
@@ -92,11 +92,11 @@ contains
             character(len=:), allocatable :: pair_string
             ! Internals
             character(len=24) :: str_value
-      
-            write(str_value,*) val
+
+            write(str_value, *) val
             pair_string = trim(adjustl(varname)) // " " // trim(adjustl(str_value)) // ";"
 
-            return 
+            return
          end function fmt_I8B
 
          function fmt_DP(varname, val) result(pair_string)
@@ -108,11 +108,11 @@ contains
             character(len=:), allocatable :: pair_string
             ! Internals
             character(len=24) :: str_value
-      
-            write(str_value,'(ES24.16)') val
+
+            write(str_value, '(ES24.16)') val
             pair_string = trim(adjustl(varname)) // " " // trim(adjustl(str_value)) // ";"
 
-            return 
+            return
          end function fmt_DP
 
    end subroutine swiftest_io_compact_output
@@ -135,12 +135,12 @@ contains
       real(DP), dimension(NDIM)       :: L_ledger
       real(DP),         parameter     :: MASS_ERROR_TOLERANCE = 1e-8_DP
          !! Largest relative change in the bodies' mass (see GMbodies) a run may show. Every mass change is booked, so only
-         !! round-off remains: it has been measured at no more than about 1e-18 per step, and a missed booking shows up at 
+         !! round-off remains: it has been measured at no more than about 1e-18 per step, and a missed booking shows up at
          !! 1e-7 or more
       character(len=*), parameter     :: EGYTERMFMT = '(" DL/L0 = ", ES12.5, "; DE/|E0| = ", ES12.5, "; DM/M0 = ", ES12.5)'
 
       associate(nbody_system => self, pl => self%pl, cb => self%cb, npl => self%pl%nbody, display_unit => param%display_unit)
-         call nbody_system%get_energy_and_momentum(param) 
+         call nbody_system%get_energy_and_momentum(param)
          ke_orbit_now = nbody_system%ke_orbit
          ke_rot_now = nbody_system%ke_rot
          pe_now = nbody_system%pe
@@ -150,7 +150,7 @@ contains
          L_orbit_now(:) = nbody_system%L_orbit(:)
          L_rot_now(:) = nbody_system%L_rot(:)
          E_orbit_now = ke_orbit_now + pe_now
-         ! Ledger entries record the changes made by processes outside the N-body problem. Taking them away leaves 
+         ! Ledger entries record the changes made by processes outside the N-body problem. Taking them away leaves
          ! quantities that only integration error should change
          call nbody_system%get_ledger_totals(E_ledger, L_ledger, GM_ledger)
          L_total_now(:) = nbody_system%L_total(:) + nbody_system%L_escape(:) - L_ledger(:)
@@ -173,7 +173,7 @@ contains
          ! The mass balance starts here on a new run, or on a restart from output that has no GMbodies baseline
          if (nbody_system%GMbodies_orig <= 0.0_DP) nbody_system%GMbodies_orig = GMbodies_now
 
-         if (.not.param%lfirstenergy) then 
+         if (.not.param%lfirstenergy) then
             nbody_system%ke_orbit_error = (ke_orbit_now - nbody_system%ke_orbit_orig) / abs(nbody_system%te_orig)
             nbody_system%ke_rot_error = (ke_rot_now - nbody_system%ke_rot_orig) / abs(nbody_system%te_orig)
             nbody_system%pe_error = (pe_now - nbody_system%pe_orig) / abs(nbody_system%te_orig)
@@ -204,7 +204,7 @@ contains
             end if
 #ifdef COARRAY
    if (this_image() == 1 .or. param%log_output) then
-#endif 
+#endif
             if (lterminal) then
                write(display_unit, EGYTERMFMT) nbody_system%L_total_error, nbody_system%te_error, nbody_system%Mtot_error
                if (param%log_output) flush(display_unit)
@@ -212,12 +212,12 @@ contains
 
 #ifdef COARRAY
    end if ! (this_image() == 1) then
-#endif 
+#endif
 
             if (abs(nbody_system%Mtot_error) > MASS_ERROR_TOLERANCE) then
                write(*,*) "Severe error! Mass not conserved! Halting! DM/M0 = ", nbody_system%Mtot_error
                ! Save the frame of data to the bin file in the slot just after the present one for diagnostics
-               call base_util_exit(FAILURE,param%display_unit)
+               call base_util_exit(FAILURE, param%display_unit)
             end if
          end if
       end associate
@@ -233,24 +233,24 @@ contains
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters 
+      class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       type(walltimer),              intent(inout) :: integration_timer !! Object used for computing elapsed wall time
-      character(len=*), optional,   intent(in)    :: phase !! One of "first" or "last" 
+      character(len=*), optional,   intent(in)    :: phase !! One of "first" or "last"
       ! Internals
-      integer(I4B)                                   :: phase_val   
+      integer(I4B)                                   :: phase_val
       real(DP)                                       :: tfrac             !! Fraction of total simulation time completed
       type(progress_bar), save                       :: pbar              !! Object used to print out a progress bar
       character(len=64)                              :: pbarmessage
       class(ringmoons_addon), pointer                :: rm                !! The Ringmoons add-on, if the system has one
 #ifdef COARRAY
-      character(*), parameter :: co_statusfmt = '("Image: ",I4, "; Time = ", ES12.5, "; fraction done = ", F6.3, ' // & 
+      character(*), parameter :: co_statusfmt = '("Image: ",I4, "; Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
                                              '"; Number of active pl, tp = ", I6, ", ", I6)'
       character(*), parameter :: co_symbastatfmt = '("Image: ",I4, "; Image: Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
                                                 '"; Number of active pl, plm, tp = ", I6, ", ", I6, ", ", I6)'
       character(*), parameter :: co_ringmoonstatfmt = '("Image: ",I4, "; Image: Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
                                                 '"; Number of active pl, plm, tp = ", I6, ", ", I6, ", ", I6, ", ", I6)'
 #endif
-      character(*), parameter :: statusfmt = '("Time = ", ES12.5, "; fraction done = ", F6.3, ' // & 
+      character(*), parameter :: statusfmt = '("Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
                                              '"; Number of active pl, tp = ", I6, ", ", I6)'
       character(*), parameter :: symbastatfmt = '("Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
                                                 '"; Number of active pl, plm, tp = ", I6, ", ", I6, ", ", I6)'
@@ -297,13 +297,13 @@ contains
 #ifdef COARRAY
          if (this_image() == 1) then
 #endif
-            write(pbarmessage,fmt=pbarfmt) self%t, param%tstop
-            call pbar%update(param%iloop,message=pbarmessage)
+            write(pbarmessage, fmt=pbarfmt) self%t, param%tstop
+            call pbar%update(param%iloop, message=pbarmessage)
 #ifdef COARRAY
          end if !(this_image() == 1)
 #endif
       else if (param%display_style == "COMPACT") then
-         call self%compact_output(param,integration_timer)
+         call self%compact_output(param, integration_timer)
       end if
 
       rm => ringmoons_addon_of(self)
@@ -312,7 +312,7 @@ contains
          if (associated(rm)) then
 #ifdef COARRAY
             if (param%lcoarray) then
-               write(param%display_unit, co_ringmoonstatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
+               write(param%display_unit, co_ringmoonstatfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
             else
 #endif
                write(param%display_unit, ringmoonstatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
@@ -322,7 +322,7 @@ contains
          else
 #ifdef COARRAY
             if (param%lcoarray) then
-               write(param%display_unit, co_symbastatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
+               write(param%display_unit, co_symbastatfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
             else
 #endif
                write(param%display_unit, symbastatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
@@ -333,7 +333,7 @@ contains
       class default
 #ifdef COARRAY
          if (param%lcoarray) then
-            write(param%display_unit, co_statusfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%tp%nbody
+            write(param%display_unit, co_statusfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%tp%nbody
          else
 #endif
             write(param%display_unit, statusfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%tp%nbody
@@ -370,14 +370,14 @@ contains
       !! Adapted from Martin Duncan's Swift routine io_dump_param.f
       implicit none
       ! Arguments
-      class(swiftest_parameters),intent(in) :: self    !! Output collection of parameters
+      class(swiftest_parameters), intent(in) :: self    !! Output collection of parameters
       character(len=*),          intent(in) :: param_file_name !! Parameter input file name (i.e. param.in)
       ! Internals
       character(STRMAX)        :: errmsg !! Error message in UDIO procedure
       integer(I4B)             :: ierr
 
       open(unit = LUN, file = param_file_name, status='replace', form = 'FORMATTED', err = 667, iomsg = errmsg)
-      !! todo: Currently this procedure does not work in user-defined derived-type input mode 
+      !! todo: Currently this procedure does not work in user-defined derived-type input mode
       !!    due to compiler incompatabilities
       !write(LUN,'(DT)') param
       call self%writer(LUN, iotype = "none", v_list = [0], iostat = ierr, iomsg = errmsg)
@@ -388,7 +388,7 @@ contains
 
       667 continue
       write(*,*) "Error opening parameter dump file " // trim(adjustl(errmsg))
-      call base_util_exit(FAILURE,self%display_unit)
+      call base_util_exit(FAILURE, self%display_unit)
    end subroutine swiftest_io_dump_param
 
 
@@ -401,15 +401,15 @@ contains
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self  !! Swiftest nbody_system object
-      class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters 
+      class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       class(swiftest_storage),      intent(inout) :: system_history    !! Stores the system history between output dumps
       ! Internals
-      class(swiftest_parameters), allocatable :: param_restart !! Local parameters variable used to parameters change input file 
-                                                               !! names to dump file-specific values without changing the 
+      class(swiftest_parameters), allocatable :: param_restart !! Local parameters variable used to parameters change input file
+                                                               !! names to dump file-specific values without changing the
                                                                !! user-defined values
       character(len=:), allocatable :: param_file_name
       character(len=STRMAX) :: time_text
-   
+
       call swiftest_arrow_prepare_restart(self, system_history, param)
 
       ! Dump the encounter history if necessary
@@ -423,7 +423,7 @@ contains
 
 #ifdef COARRAY
       if (this_image() == 1) then
-#endif 
+#endif
          allocate(param_restart, source=param)
          param_restart%in_form  = "XV"
          param_restart%out_stat = 'APPEND'
@@ -435,12 +435,12 @@ contains
          param_restart%tstart = self%t
          param_file_name    = trim(adjustl(PARAM_RESTART_FILE))
          call param_restart%dump(param_file_name)
-         write(time_text,'(I0.20)') param%iloop
+         write(time_text, '(I0.20)') param%iloop
          param_file_name = "param." // trim(adjustl(time_text)) // ".in"
          call param_restart%dump(param_file_name)
 #ifdef COARRAY
-      end if ! (this_image() == 1) 
-#endif 
+      end if ! (this_image() == 1)
+#endif
       return
    end subroutine swiftest_io_dump_system
 
@@ -463,27 +463,27 @@ contains
    module subroutine swiftest_io_get_args(integrator, param_file_name, display_style, from_cli)
       !! author: David A. Minton
       !!
-      !! Reads in the name of the parameter file from command line arguments. 
+      !! Reads in the name of the parameter file from command line arguments.
       implicit none
       ! Arguments
-      character(len=:), intent(inout), allocatable :: integrator      !! Symbolic code of the requested integrator  
+      character(len=:), intent(inout), allocatable :: integrator      !! Symbolic code of the requested integrator
       character(len=:), intent(inout), allocatable :: param_file_name !! Name of the input parameters file
-      character(len=:), intent(inout), allocatable :: display_style   !! Style of the output display 
-                                                                      !! {"CLASSIC", "COMPACT", "PROGRESS", "QUIET"}). 
+      character(len=:), intent(inout), allocatable :: display_style   !! Style of the output display
+                                                                      !! {"CLASSIC", "COMPACT", "PROGRESS", "QUIET"}).
                                                                       !! Default is "CLASSIC"
-      logical,          intent(in)                 :: from_cli        !! If true, get command-line arguments. Otherwise, use the 
+      logical,          intent(in)                 :: from_cli        !! If true, get command-line arguments. Otherwise, use the
                                                                       !! values of the input variables
       ! Internals
       character(len=STRMAX), dimension(:), allocatable :: arg
       character(len=STRMAX), dimension(3)              :: tmp_arg
       integer(I4B), dimension(:), allocatable :: ierr
-      integer :: i,narg
+      integer :: i, narg
 
       if (from_cli) then
-         narg = command_argument_count() 
+         narg = command_argument_count()
          if (narg > 0) then
-            allocate(arg(narg),ierr(narg))
-            do i = 1,narg
+            allocate(arg(narg), ierr(narg))
+            do i = 1, narg
                call get_command_argument(i, arg(i), status = ierr(i))
             end do
             if (any(ierr /= 0)) call base_util_exit(USAGE)
@@ -508,10 +508,10 @@ contains
          arg(1:narg) = tmp_arg(1:narg)
          deallocate(integrator, param_file_name, display_style)
       end if
-   
+
       if (narg == 1) then
          if (arg(1) == '-v' .or. arg(1) == '--version') then
-            call swiftest_util_version() 
+            call swiftest_util_version()
          else if (arg(1) == '-h' .or. arg(1) == '--help') then
             call base_util_exit(HELP)
          else
@@ -618,7 +618,7 @@ contains
       character(STRMAX) :: errmsg
 
       open(unit=LUN, file=trim(adjustl(file)), status = 'OLD', position = 'APPEND', form = 'FORMATTED', err = 667, iomsg = errmsg)
-      write(LUN, '(A)', err = 667, iomsg = errmsg) " " // trim(adjustl(message)) 
+      write(LUN, '(A)', err = 667, iomsg = errmsg) " " // trim(adjustl(message))
       close(LUN)
 
       return
@@ -676,7 +676,7 @@ contains
       character(len=*), intent(inout) :: string !! String to make upper case
       ! Internals
       integer(I4B) :: pos
-  
+
       ! Cut at the first NUL character, if there is one (a string that starts with one becomes blank)
       pos = index(string, achar(0))
       if (pos > 0) then
@@ -689,7 +689,7 @@ contains
    end subroutine swiftest_io_remove_nul_char
 
 
-   module subroutine swiftest_io_param_reader(self, unit, iotype, v_list, iostat, iomsg) 
+   module subroutine swiftest_io_param_reader(self, unit, iotype, v_list, iostat, iomsg)
       !! author: The Purdue Swiftest Team - David A. Minton, Carlisle A. Wishard, Jennifer L.L. Pouplin, and Jacob R. Elliott
       !!
       !! Read in parameters for the integration
@@ -701,9 +701,9 @@ contains
       ! Arguments
       class(swiftest_parameters), intent(inout) :: self       !! Collection of parameters
       integer(I4B),               intent(in)    :: unit       !! File unit number
-      character(len=*),           intent(in)    :: iotype     !! Dummy argument passed to the  input/output procedure contains the 
-                                                              !!    text from the char-literal-constant, prefixed with DT. 
-                                                              !!    If you do not include a char-literal-constant, the iotype 
+      character(len=*),           intent(in)    :: iotype     !! Dummy argument passed to the  input/output procedure contains the
+                                                              !!    text from the char-literal-constant, prefixed with DT.
+                                                              !!    If you do not include a char-literal-constant, the iotype
                                                               !!    argument contains only DT.
       character(len=*),           intent(in)    :: v_list(:)  !! The first element passes the integrator code to the reader
       integer(I4B),               intent(out)   :: iostat     !! IO status code
@@ -714,8 +714,8 @@ contains
       logical                        :: dt_set = .false.                  !! Is the step size set in the input file?
       integer(I4B)                   :: ilength, ifirst, ilast, i         !! Variables used to parse input file
       character(STRMAX)              :: line                              !! Line of the input file
-      character(len=:), allocatable  :: line_trim,param_name, param_value !! Strings used to parse the param file
-      character(*),parameter         :: linefmt = '(A)'                   !! Format code for simple text string
+      character(len=:), allocatable  :: line_trim, param_name, param_value !! Strings used to parse the param file
+      character(*), parameter         :: linefmt = '(A)'                   !! Format code for simple text string
       integer(I4B)                   :: nseeds, nseeds_from_file
       logical                        :: seed_set = .false.      !! Is the random seed set in the input file?
       real(DP)                       :: tratio, y
@@ -732,7 +732,7 @@ contains
             read(unit = unit, fmt = linefmt, end = 1, err = 667, iomsg = iomsg) line
             line_trim = trim(adjustl(line))
             ilength = len(line_trim)
-            if ((ilength /= 0)) then 
+            if ((ilength /= 0)) then
                ifirst = 1
                ! Read the pair of tokens. The first one is the parameter name, the second is the value.
                param_name = swiftest_io_get_token(line_trim, ifirst, ilast, iostat)
@@ -745,7 +745,7 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%t0
                case ("TSTART")
                   read(param_value, *, err = 667, iomsg = iomsg) param%tstart
-                  tstart_set = .true.                  
+                  tstart_set = .true.
                case ("TSTOP")
                   read(param_value, *, err = 667, iomsg = iomsg) param%tstop
                   tstop_set = .true.
@@ -822,13 +822,13 @@ contains
                   if (param_value == "YES" .or. param_value == 'T') param%lenergy = .true.
                case ("GR")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lgr = .true. 
+                  if (param_value == "YES" .or. param_value == 'T') param%lgr = .true.
                case ("ROTATION")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lrotation = .true. 
+                  if (param_value == "YES" .or. param_value == 'T') param%lrotation = .true.
                case ("TIDES")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%ltides = .true. 
+                  if (param_value == "YES" .or. param_value == 'T') param%ltides = .true.
                case("RADIATION")
                   call swiftest_io_toupper(param_value)
                   if (param_value == "YES" .or. param_value == 'T') param%lradiation = .true.
@@ -861,44 +861,44 @@ contains
                   param%encounter_check_pltp = param_value
                case ("FIRSTKICK")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "NO" .or. param_value == 'F') param%lfirstkick = .false. 
+                  if (param_value == "NO" .or. param_value == 'F') param%lfirstkick = .false.
                case ("FIRSTENERGY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "NO" .or. param_value == 'F') param%lfirstenergy = .false. 
+                  if (param_value == "NO" .or. param_value == 'F') param%lfirstenergy = .false.
                case("EORBIT_ORIG")
-                  read(param_value, *, err = 667, iomsg = iomsg) param%E_orbit_orig 
+                  read(param_value, *, err = 667, iomsg = iomsg) param%E_orbit_orig
                case("GMTOT_ORIG")
-                  read(param_value, *, err = 667, iomsg = iomsg) param%GMtot_orig 
+                  read(param_value, *, err = 667, iomsg = iomsg) param%GMtot_orig
                case("LTOT_ORIG")
                   read(param_value, *, err = 667, iomsg = iomsg) param%L_total_orig(1)
                   do i = 2, NDIM
                      ifirst = ilast + 2
-                     param_value = swiftest_io_get_token(line, ifirst, ilast, iostat) 
+                     param_value = swiftest_io_get_token(line, ifirst, ilast, iostat)
                      read(param_value, *, err = 667, iomsg = iomsg) param%L_total_orig(i)
                   end do
                case("LORBIT_ORIG")
                   read(param_value, *, err = 667, iomsg = iomsg) param%L_orbit_orig(1)
                   do i = 2, NDIM
                      ifirst = ilast + 2
-                     param_value = swiftest_io_get_token(line, ifirst, ilast, iostat) 
+                     param_value = swiftest_io_get_token(line, ifirst, ilast, iostat)
                      read(param_value, *, err = 667, iomsg = iomsg) param%L_orbit_orig(i)
                   end do
                case("LROT_ORIG")
                   read(param_value, *, err = 667, iomsg = iomsg) param%L_rot_orig(1)
                   do i = 2, NDIM
                      ifirst = ilast + 2
-                     param_value = swiftest_io_get_token(line, ifirst, ilast, iostat) 
+                     param_value = swiftest_io_get_token(line, ifirst, ilast, iostat)
                      read(param_value, *, err = 667, iomsg = iomsg) param%L_rot_orig(i)
                   end do
                case("LESCAPE")
                   read(param_value, *, err = 667, iomsg = iomsg) param%L_escape(1)
                   do i = 2, NDIM
                      ifirst = ilast + 2
-                     param_value = swiftest_io_get_token(line, ifirst, ilast, iostat) 
+                     param_value = swiftest_io_get_token(line, ifirst, ilast, iostat)
                      read(param_value, *, err = 667, iomsg = iomsg) param%L_escape(i)
                   end do
                case("GMESCAPE")
-                  read(param_value, *, err = 667, iomsg = iomsg) param%GMescape 
+                  read(param_value, *, err = 667, iomsg = iomsg) param%GMescape
                case("ECOLLISIONS")
                   read(param_value, *, err = 667, iomsg = iomsg) param%E_collisions
                case("EUNTRACKED")
@@ -927,7 +927,7 @@ contains
                   read(param_value, *) param%encounter_save
                case ("COARRAY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lcoarray = .true. 
+                  if (param_value == "YES" .or. param_value == 'T') param%lcoarray = .true.
                case("RING_FILE")
                   read(param_value, *) param%ring_file
                case("EXT_PERT_DIR")
@@ -945,8 +945,8 @@ contains
                   param%ext_pert_interp = trim(adjustl(param_value))
                case("SEED")
                   read(param_value, *) nseeds_from_file
-                  ! Because the number of seeds can vary between compilers/systems, we need to make sure we can handle cases in 
-                  ! which the input file has a different number of seeds than the current nbody_system. If the number of seeds in 
+                  ! Because the number of seeds can vary between compilers/systems, we need to make sure we can handle cases in
+                  ! which the input file has a different number of seeds than the current nbody_system. If the number of seeds in
                   ! the file is smaller than required, we will use them as a source to fill in the missing elements.
                   ! If the number of seeds in the file is larger than required, we will truncate the seed array.
                   if (nseeds_from_file > nseeds) then
@@ -955,13 +955,13 @@ contains
                      allocate(param%seed(nseeds))
                      do i = 1, nseeds
                         ifirst = ilast + 2
-                        param_value = swiftest_io_get_token(line, ifirst, ilast, iostat) 
+                        param_value = swiftest_io_get_token(line, ifirst, ilast, iostat)
                         read(param_value, *) param%seed(i)
                      end do
                   else ! Seed array in file is too small
                      do i = 1, nseeds_from_file
                         ifirst = ilast + 2
-                        param_value = swiftest_io_get_token(line, ifirst, ilast, iostat) 
+                        param_value = swiftest_io_get_token(line, ifirst, ilast, iostat)
                         read(param_value, *) param%seed(i)
                      end do
                      param%seed(nseeds_from_file+1:nseeds) = [(param%seed(1) - param%seed(nseeds_from_file) + i, &
@@ -970,10 +970,10 @@ contains
                   seed_set = .true.
                case ("RESTART")
                   if (param_value == "NO" .or. param_value == 'F') then
-                     param%lrestart = .false. 
+                     param%lrestart = .false.
                   else if (param_value == "YES" .or. param_value == 'T') then
                      param%lrestart = .true.
-                  end if 
+                  end if
                case ("YORP")
                   call swiftest_io_toupper(param_value)
                   param%lyorp = param_value == "YES" .or. param_value == "T"
@@ -982,7 +982,7 @@ contains
                ! Accept obsolete settings in existing parameter and restart files.
                case ("NPLMAX", "NTPMAX", "SPIN_PRECESSION")
                case default
-                  write(*,*) "Ignoring unknown parameter -> ",param_name
+                  write(*,*) "Ignoring unknown parameter -> ", param_name
                end select
             end if
          end do
@@ -992,17 +992,17 @@ contains
 
          ! Do basic sanity checks on the input values
          if ((.not. tstart_set) .or. (.not. tstop_set) .or. (.not. dt_set)) then
-            write(iomsg,*) 'Valid simulation time not set'
+            write(iomsg, *) 'Valid simulation time not set'
             iostat = -1
             return
          end if
          if (param%dt <= 0.0_DP) then
-            write(iomsg,*) 'Invalid timestep: '
+            write(iomsg, *) 'Invalid timestep: '
             iostat = -1
             return
          end if
          if (param%inplfile == "") then
-            write(iomsg,*) 'No valid massive body file in input file'
+            write(iomsg, *) 'No valid massive body file in input file'
             iostat = -1
             return
          end if
@@ -1010,13 +1010,13 @@ contains
             if (param%in_type == "NETCDF_FLOAT" .or. param%in_type == "NETCDF_DOUBLE") then
                write(iomsg, *) 'NetCDF4 input has been retired in Swiftest; run swiftest-migrate to convert legacy .nc runs to ARROW.'
             else
-               write(iomsg,*) 'Invalid input file type:',trim(adjustl(param%in_type))
+               write(iomsg, *) 'Invalid input file type:', trim(adjustl(param%in_type))
             end if
             iostat = -1
             return
          end if
          if (param%istep_out <= 0) then
-            write(iomsg,*) 'Invalid ISTEP_OUT. Must be a positive integer'
+            write(iomsg, *) 'Invalid ISTEP_OUT. Must be a positive integer'
             iostat = -1
             return
          end if
@@ -1031,17 +1031,17 @@ contains
                param%ltstretch = .false.
             else
                param%ltstretch = .true.
-               y = time_stretcher(param%fstep_out) 
-               call solve_roots(time_stretcher,param%fstep_out)
+               y = time_stretcher(param%fstep_out)
+               call solve_roots(time_stretcher, param%fstep_out)
             end if
          end if
          if (param%dump_cadence < 0) then
-            write(iomsg,*) 'Invalid DUMP_CADENCE. Must be a positive integer or 0.'
+            write(iomsg, *) 'Invalid DUMP_CADENCE. Must be a positive integer or 0.'
             iostat = -1
             return
          end if
          if ((param%istep_out > 0) .and. (param%outfile == "")) then
-            write(iomsg,*) 'Invalid outfile'
+            write(iomsg, *) 'Invalid outfile'
             iostat = -1
             return
          end if
@@ -1051,44 +1051,44 @@ contains
                if (param%out_type == "NETCDF_FLOAT" .or. param%out_type == "NETCDF_DOUBLE") then
                   write(iomsg, *) 'NetCDF4 output has been retired in Swiftest; use OUT_TYPE = ARROW, ARROW_DOUBLE, or ARROW_FLOAT.'
                else
-                  write(iomsg,*) 'Invalid out_type: ',trim(adjustl(param%out_type))
+                  write(iomsg, *) 'Invalid out_type: ', trim(adjustl(param%out_type))
                end if
                iostat = -1
                return
             end if
             if ((param%out_form /= "EL") .and. (param%out_form /= "XV") .and. (param%out_form /= "XVEL")) then
-               write(iomsg,*) 'Invalid out_form: ',trim(adjustl(param%out_form))
+               write(iomsg, *) 'Invalid out_form: ', trim(adjustl(param%out_form))
                iostat = -1
                return
             end if
             if ((param%out_stat /= "NEW") .and. (param%out_stat /= "REPLACE") .and. (param%out_stat /= "APPEND")  &
             .and. (param%out_stat /= "UNKNOWN")) then
-               write(iomsg,*) 'Invalid out_stat: ',trim(adjustl(param%out_stat))
+               write(iomsg, *) 'Invalid out_stat: ', trim(adjustl(param%out_stat))
                iostat = -1
                return
             end if
          end if
          if (param%qmin > 0.0_DP) then
             if ((param%qmin_coord /= "HELIO") .and. (param%qmin_coord /= "BARY")) then
-               write(iomsg,*) 'Invalid qmin_coord: ',trim(adjustl(param%qmin_coord))
+               write(iomsg, *) 'Invalid qmin_coord: ', trim(adjustl(param%qmin_coord))
                iostat = -1
                return
             end if
             if ((param%qmin_alo <= 0.0_DP) .or. (param%qmin_ahi <= 0.0_DP)) then
-               write(iomsg,*) 'Invalid qmin vals'
+               write(iomsg, *) 'Invalid qmin vals'
                iostat = -1
                return
             end if
          end if
          if (param%ltides .and. .not. param%lrotation) then
-            write(iomsg,*) 'Tides require rotation to be turned on'
+            write(iomsg, *) 'Tides require rotation to be turned on'
             iostat = -1
             return
          end if
          ! The seeds of the ring migrate through Swiftest's tides, so Ringmoons needs them
          if (((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
              .and. .not. param%ltides) then
-            write(iomsg,*) 'Ringmoons requires tides to be turned on'
+            write(iomsg, *) 'Ringmoons requires tides to be turned on'
             iostat = -1
             return
          end if
@@ -1159,19 +1159,19 @@ contains
             end if
          end if
          if (param%lyarkovsky .and. .not. param%lrotation) then
-            write(iomsg,*) 'Yarkovsky forces require rotation to be turned on'
+            write(iomsg, *) 'Yarkovsky forces require rotation to be turned on'
             iostat = -1
             return
          end if
 
          if (param%lyarkovsky_schach .and. .not. param%lrotation) then
-            write(iomsg,*) 'Yarkovsky-Schach forces require rotation to be turned on'
+            write(iomsg, *) 'Yarkovsky-Schach forces require rotation to be turned on'
             iostat = -1
             return
          end if
 
          if ((param%MU2KG < 0.0_DP) .or. (param%TU2S < 0.0_DP) .or. (param%DU2M < 0.0_DP)) then
-            write(iomsg,*) 'Invalid unit conversion factor'
+            write(iomsg, *) 'Invalid unit conversion factor'
             iostat = -1
             return
          end if
@@ -1183,8 +1183,8 @@ contains
                (param%encounter_save /= "TRAJECTORY") .and. &
                (param%encounter_save /= "CLOSEST")    .and. &
                (param%encounter_save /= "BOTH")) then
-            write(iomsg,*) 'Invalid encounter_save parameter: ',trim(adjustl(param%out_type))
-            write(iomsg,*) 'Valid options are NONE, TRAJECTORY, CLOSEST, or BOTH'
+            write(iomsg, *) 'Invalid encounter_save parameter: ', trim(adjustl(param%out_type))
+            write(iomsg, *) 'Valid options are NONE, TRAJECTORY, CLOSEST, or BOTH'
             iostat = -1
             return
          end if
@@ -1194,13 +1194,13 @@ contains
 
          if (param%integrator == INT_IAS15) then
             if (param%lenc_save_trajectory .or. param%lenc_save_closest) then
-               write(iomsg,*) 'ENCOUNTER_SAVE is not available with IAS15'
+               write(iomsg, *) 'ENCOUNTER_SAVE is not available with IAS15'
                iostat = -1
                return
             end if
             ! Collisions exchange orbital and spin angular momentum
             if (param%lclose .and. (.not. param%lrotation)) then
-               write(iomsg,*) 'IAS15 requires ROTATION to be enabled when CHK_CLOSE is (collisions need the spins)'
+               write(iomsg, *) 'IAS15 requires ROTATION to be enabled when CHK_CLOSE is (collisions need the spins)'
                iostat = -1
                return
             end if
@@ -1209,7 +1209,7 @@ contains
          if ((param%integrator == INT_RMVS) .or. (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
              .or. (param%integrator == INT_RINGMOONS_SYMBA)) then
             if (.not.param%lclose) then
-               write(iomsg,*) 'This integrator requires CHK_CLOSE to be enabled.'
+               write(iomsg, *) 'This integrator requires CHK_CLOSE to be enabled.'
                iostat = -1
                return
             end if
@@ -1219,7 +1219,7 @@ contains
                            .or. (param%integrator == INT_RINGMOONS_SYMBA)
 
          if (param%lmtiny_pl .and. param%GMTINY < 0.0_DP) then
-            write(iomsg,*) "GMTINY invalid or not set: ", param%GMTINY
+            write(iomsg, *) "GMTINY invalid or not set: ", param%GMTINY
             iostat = -1
             return
          end if
@@ -1227,8 +1227,8 @@ contains
          if ((param%collision_model /= "MERGE")       .and. &
                (param%collision_model /= "BOUNCE")    .and. &
                (param%collision_model /= "FRAGGLE")) then
-            write(iomsg,*) 'Invalid collision_model parameter: ',trim(adjustl(param%out_type))
-            write(iomsg,*) 'Valid options are MERGE, BOUNCE, or FRAGGLE'
+            write(iomsg, *) 'Invalid collision_model parameter: ', trim(adjustl(param%out_type))
+            write(iomsg, *) 'Valid options are MERGE, BOUNCE, or FRAGGLE'
             iostat = -1
             return
          end if
@@ -1261,7 +1261,7 @@ contains
          if (param%collision_model == "FRAGGLE" ) then
             if (param%min_GMfrag < 0.0_DP) param%min_GMfrag = param%GMTINY
             if (param%nfrag_reduction < 1.0_DP) then
-               write(iomsg,*) "Warning: NFRAG_REDUCTION value invalid. Setting to 1.0" 
+               write(iomsg, *) "Warning: NFRAG_REDUCTION value invalid. Setting to 1.0"
                param%nfrag_reduction = 1.0_DP
             end if
          end if
@@ -1274,7 +1274,7 @@ contains
             param%integrator = INT_RINGMOONS
          end if
 
-         ! Calculate Solar Luminosity, stefan-boltzmann constant, and inv_c2 in system units 
+         ! Calculate Solar Luminosity, stefan-boltzmann constant, and inv_c2 in system units
          if (param%lradiation .or. param%lyarkovsky) then
             param%L_SUN_sys = L_SUN / param%MU2KG / param%DU2M**2 * param%TU2S**3
             param%sigma_sys = SIGMA /param%MU2KG * param%TU2S**3 ! system units / K^4
@@ -1284,7 +1284,7 @@ contains
             param%yark_rho_cp_sys = param%yarkovsky_rho_cp * param%DU2M * param%TU2S**2 / param%MU2KG
          end if
 
-         ! Calculate Solar Luminosity, stefan-boltzmann constant, and inv_c2 in system units 
+         ! Calculate Solar Luminosity, stefan-boltzmann constant, and inv_c2 in system units
          if (param%lradiation .or. param%lyarkovsky_schach) then
             param%L_SUN_sys = L_SUN / param%MU2KG / param%DU2M**2 * param%TU2S**3
             param%sigma_sys = SIGMA /param%MU2KG * param%TU2S**3 ! system units / K^4
@@ -1301,7 +1301,7 @@ contains
             param%lgr_pseudovel = param%lgr
          case(INT_TU4, INT_IAS15)
             param%lgr_pseudovel = .false.
-         case default   
+         case default
             if (param%lgr) write(iomsg, *) 'GR is not yet implemented for this integrator. This parameter will be ignored.'
             param%lgr = .false.
             param%lgr_pseudovel = .false.
@@ -1319,7 +1319,7 @@ contains
          case("FLAT")
             param%lflatten_interactions = .true.
          case default
-            write(*,*) "Unknown value for parameter INTERACTION_LOOPS: -> ",trim(adjustl(param%interaction_loops))
+            write(*,*) "Unknown value for parameter INTERACTION_LOOPS: -> ", trim(adjustl(param%interaction_loops))
             write(*,*) "Must be one of the following: TRIANGULAR or FLAT"
             write(*,*) "Using default value of TRIANGULAR"
             param%interaction_loops = "TRIANGULAR"
@@ -1332,7 +1332,7 @@ contains
          case("SORTSWEEP")
             param%lencounter_sas_plpl = .true.
          case default
-            write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLPL: -> ",trim(adjustl(param%encounter_check_plpl))
+            write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLPL: -> ", trim(adjustl(param%encounter_check_plpl))
             write(*,*) "Must be one of the following: TRIANGULAR or SORTSWEEP"
             write(*,*) "Using default value of SORTSWEEP"
             param%encounter_check_plpl = "SORTSWEEP"
@@ -1345,7 +1345,7 @@ contains
          case("SORTSWEEP")
             param%lencounter_sas_pltp = .true.
          case default
-            write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLTP: -> ",trim(adjustl(param%encounter_check_pltp))
+            write(*,*) "Unknown value for parameter ENCOUNTER_CHECK_PLTP: -> ", trim(adjustl(param%encounter_check_pltp))
             write(*,*) "Must be one of the following: TRIANGULAR or SORTSWEEP"
             write(*,*) "Using default value of SORTSWEEP"
             param%encounter_check_pltp = "SORTSWEEP"
@@ -1361,13 +1361,13 @@ contains
 
             select case(param%integrator)
             case(INT_WHM, INT_RMVS, INT_HELIO)
-            case default   
+            case default
                write(iomsg, *) "Coarray-based parallelization of test particles are not compatible with this integrator. " &
                               // "This parameter will be ignored."
                param%lcoarray = .false.
             end select
 #else
-            write(iomsg,*) "Coarray capability not detected. Swiftest must be compiled with Coarrays enabled. to use this feature."
+            write(iomsg, *) "Coarray capability not detected. Swiftest must be compiled with Coarrays enabled. to use this feature."
             param%lcoarray = .false.
 #endif
          end if
@@ -1375,12 +1375,12 @@ contains
          if ((param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
              .or. (param%integrator == INT_RINGMOONS_SYMBA)) then
             if (.not.param%lenergy) then
-               write(iomsg,*) 'This integrator requires ENERGY to be enabled.'
+               write(iomsg, *) 'This integrator requires ENERGY to be enabled.'
                iostat = -1
                return
             end if
             if (.not.param%lrotation) then
-               write(iomsg,*) 'This integrator requires ROTATION to be enabled.'
+               write(iomsg, *) 'This integrator requires ROTATION to be enabled.'
                iostat = -1
                return
             end if
@@ -1403,10 +1403,10 @@ contains
             if (this_image() == 1 .or. self%log_output) then
 #endif
                call self%writer(unit = self%display_unit, iotype = "none", v_list = [0], iostat = iostat, iomsg = iomsg)
-               if (self%log_output) flush(self%display_unit) 
+               if (self%log_output) flush(self%display_unit)
 #ifdef COARRAY
             end if !(this_image() == 1)
-            write(COLLISION_LOG_OUT,'("collision_coimage",I0.4,".log")') this_image()
+            write(COLLISION_LOG_OUT, '("collision_coimage",I0.4,".log")') this_image()
 #endif
             ! A minimal log of collision outcomes is stored in the following log file
             ! More complete data on collisions is stored in the NetCDF output files
@@ -1415,7 +1415,7 @@ contains
          ! Print the contents of the parameter file to standard output
       end select
 
-      return 
+      return
       667 continue
       write(*,*) "Error reading param file: ", trim(adjustl(iomsg))
 
@@ -1423,7 +1423,7 @@ contains
          function time_stretcher(fstep_out) result(ans)
             !! author: David A. Minton
             !!
-            !! Equation for the time stretchinf function. Solving the roots of this equation gives the time stretching factor for 
+            !! Equation for the time stretchinf function. Solving the roots of this equation gives the time stretching factor for
             !! non-linear file output cadence.
             implicit none
             ! Arguments
@@ -1443,7 +1443,7 @@ contains
    end subroutine swiftest_io_param_reader
 
 
-   module subroutine swiftest_io_param_writer(self, unit, iotype, v_list, iostat, iomsg) 
+   module subroutine swiftest_io_param_writer(self, unit, iotype, v_list, iostat, iomsg)
       !! author: David A. Minton
       !!
       !! Dump integration parameters to file
@@ -1452,11 +1452,11 @@ contains
       !! Adapted from Martin Duncan's Swift routine io_param_restart.f
       implicit none
       ! Arguments
-      class(swiftest_parameters),intent(in)     :: self       !! Collection of parameters
+      class(swiftest_parameters), intent(in)     :: self       !! Collection of parameters
       integer, intent(in)                       :: unit       !! File unit number
-      character(len=*), intent(in)              :: iotype     !! Dummy argument passed to the  input/output procedure contains the 
-                                                              !! text from the char-literal-constant, prefixed with DT. 
-                                                              !!    If you do not include a char-literal-constant, the iotype 
+      character(len=*), intent(in)              :: iotype     !! Dummy argument passed to the  input/output procedure contains the
+                                                              !! text from the char-literal-constant, prefixed with DT.
+                                                              !!    If you do not include a char-literal-constant, the iotype
                                                               !!    argument contains only DT.
       integer, intent(in)                       :: v_list(:)  !! Not used in this procedure
       integer, intent(out)                      :: iostat     !! IO status code
@@ -1476,18 +1476,18 @@ contains
             call io_param_writer_one("CB_IN", param%incbfile, unit)
             call io_param_writer_one("PL_IN", param%inplfile, unit)
             call io_param_writer_one("TP_IN", param%intpfile, unit)
-         else 
+         else
             call io_param_writer_one("NC_IN", param%nc_in, unit)
          end if
 
          call io_param_writer_one("IN_FORM", param%in_form, unit)
-         if (param%dump_cadence > 0) call io_param_writer_one("DUMP_CADENCE",param%dump_cadence, unit)
+         if (param%dump_cadence > 0) call io_param_writer_one("DUMP_CADENCE", param%dump_cadence, unit)
          if (param%istep_out > 0) then
             call io_param_writer_one("ISTEP_OUT", param%istep_out, unit)
             call io_param_writer_one("BIN_OUT", param%outfile, unit)
             call io_param_writer_one("OUT_TYPE", param%out_type, unit)
             call io_param_writer_one("OUT_FORM", param%out_form, unit)
-            call io_param_writer_one("OUT_STAT", "APPEND", unit) 
+            call io_param_writer_one("OUT_STAT", "APPEND", unit)
          end if
          call io_param_writer_one("CHK_RMIN", param%rmin, unit)
          call io_param_writer_one("CHK_RMAX", param%rmax, unit)
@@ -1524,16 +1524,16 @@ contains
          if (param%lenergy) then
             call io_param_writer_one("FIRSTENERGY", param%lfirstenergy, unit)
          end if
-         call io_param_writer_one("FIRSTKICK",param%lfirstkick, unit)
+         call io_param_writer_one("FIRSTKICK", param%lfirstkick, unit)
 
-         if (param%GMTINY >= 0.0_DP) call io_param_writer_one("GMTINY",param%GMTINY, unit)
-         if (param%min_GMfrag >= 0.0_DP) call io_param_writer_one("MIN_GMFRAG",param%min_GMfrag, unit)
-         call io_param_writer_one("COLLISION_MODEL",param%collision_model, unit)
+         if (param%GMTINY >= 0.0_DP) call io_param_writer_one("GMTINY", param%GMTINY, unit)
+         if (param%min_GMfrag >= 0.0_DP) call io_param_writer_one("MIN_GMFRAG", param%min_GMfrag, unit)
+         call io_param_writer_one("COLLISION_MODEL", param%collision_model, unit)
          if ((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) then
             call io_param_writer_one("COEFFICIENT_OF_RESTITUTION", param%restitution, unit)
          end if
          if (param%collision_model == "FRAGGLE" ) then
-            call io_param_writer_one("NFRAG_REDUCTION",param%nfrag_reduction, unit)
+            call io_param_writer_one("NFRAG_REDUCTION", param%nfrag_reduction, unit)
             call io_param_writer_one("BOUNCE_MASS_RATIO", param%bounce_mass_ratio, unit)
             call io_param_writer_one("NFRAG_MAX", param%nfrag_max, unit)
             call io_param_writer_one("NFRAG_REF_GMASS", param%nfrag_ref_GM, unit)
@@ -1554,7 +1554,7 @@ contains
             call io_param_writer_one("EXT_PERT_INTERP", param%ext_pert_interp, unit)
          end if
 
-   
+
          iostat = 0
          iomsg = "UDIO not implemented"
       end associate
@@ -1566,7 +1566,7 @@ contains
    module subroutine swiftest_io_param_writer_one_char(param_name, param_value, unit)
       !! author: David A. Minton
       !!
-      !! Writes a single parameter name/value pair to a file unit. 
+      !! Writes a single parameter name/value pair to a file unit.
       !! This version is for character param_value type
       implicit none
       ! Arguments
@@ -1578,18 +1578,18 @@ contains
       character(len=STRMAX)  :: iomsg             !! Message to pass if iostat /= 0
 
       param_name_fixed_width = adjustl(param_name)
-      write(unit, '(A)', err = 667, iomsg = iomsg) " " // param_name_fixed_width // " " // trim(adjustl(param_value)) 
+      write(unit, '(A)', err = 667, iomsg = iomsg) " " // param_name_fixed_width // " " // trim(adjustl(param_value))
 
       return
       667 continue
-      write(*,*) 'Error writing parameter: ',trim(adjustl(iomsg))
+      write(*,*) 'Error writing parameter: ', trim(adjustl(iomsg))
    end subroutine swiftest_io_param_writer_one_char
 
 
    module subroutine swiftest_io_param_writer_one_DP(param_name, param_value, unit)
       !! author: David A. Minton
       !!
-      !! Writes a single parameter name/value pair to a file unit. 
+      !! Writes a single parameter name/value pair to a file unit.
       !! This version is for real(DP) param_value type
       implicit none
       ! Arguments
@@ -1598,9 +1598,9 @@ contains
       integer(I4B),     intent(in)    :: unit        !! Open file unit number to print parameter to
       ! Internals
       character(len=STRMAX) :: param_value_string   !! Parameter value converted to a string
-      character(*),parameter :: Rfmt  = '(ES27.19)' !! Format label for real values 
+      character(*), parameter :: Rfmt  = '(ES27.19)' !! Format label for real values
 
-      write(param_value_string,Rfmt) param_value
+      write(param_value_string, Rfmt) param_value
       call io_param_writer_one(param_name, param_value_string, unit)
 
       return
@@ -1610,7 +1610,7 @@ contains
    module subroutine swiftest_io_param_writer_one_DParr(param_name, param_value, unit)
       !! author: David A. Minton
       !!
-      !! Writes a single parameter name/value pair to a file unit. 
+      !! Writes a single parameter name/value pair to a file unit.
       !! This version is for real(DP) arrays () param_value type
       implicit none
       ! Arguments
@@ -1619,7 +1619,7 @@ contains
       integer(I4B),           intent(in) :: unit        !! Open file unit number to print parameter to
       ! Internals
       character(len=STRMAX) :: param_value_string   !! Parameter value converted to a string
-      character(*),parameter :: Rfmt  = '(ES27.19)' !! Format label for real values 
+      character(*), parameter :: Rfmt  = '(ES27.19)' !! Format label for real values
       character(len=27) :: arr_val
       integer(I4B) :: i, narr
 
@@ -1642,7 +1642,7 @@ contains
    module subroutine swiftest_io_param_writer_one_I4B(param_name, param_value, unit)
       !! author: David A. Minton
       !!
-      !! Writes a single parameter name/value pair to a file unit. 
+      !! Writes a single parameter name/value pair to a file unit.
       !! This version is for integer(I4B) param_value type
       implicit none
       ! Arguments
@@ -1651,9 +1651,9 @@ contains
       integer(I4B),     intent(in) :: unit        !! Open file unit number to print parameter to
       ! Internals
       character(len=STRMAX) :: param_value_string   !! Parameter value converted to a string
-      character(*),parameter :: Ifmt  = '(I0)'      !! Format label for integer values
+      character(*), parameter :: Ifmt  = '(I0)'      !! Format label for integer values
 
-      write(param_value_string,Ifmt) param_value
+      write(param_value_string, Ifmt) param_value
       call io_param_writer_one(param_name, param_value_string, unit)
 
       return
@@ -1663,7 +1663,7 @@ contains
    module subroutine swiftest_io_param_writer_one_I8B(param_name, param_value, unit)
       !! author: David A. Minton
       !!
-      !! Writes a single parameter name/value pair to a file unit. 
+      !! Writes a single parameter name/value pair to a file unit.
       !! This version is for integer(I8B) param_value type
       implicit none
       ! Arguments
@@ -1672,9 +1672,9 @@ contains
       integer(I4B),     intent(in)    :: unit        !! Open file unit number to print parameter to
       ! Internals
       character(len=STRMAX) :: param_value_string   !! Parameter value converted to a string
-      character(*),parameter :: Ifmt  = '(I0)'      !! Format label for integer values
+      character(*), parameter :: Ifmt  = '(I0)'      !! Format label for integer values
 
-      write(param_value_string,Ifmt) param_value
+      write(param_value_string, Ifmt) param_value
       call io_param_writer_one(param_name, param_value_string, unit)
 
       return
@@ -1684,7 +1684,7 @@ contains
    module subroutine swiftest_io_param_writer_one_I4Barr(param_name, param_value, unit)
       !! author: David A. Minton
       !!
-      !! Writes a single parameter name/value pair to a file unit. 
+      !! Writes a single parameter name/value pair to a file unit.
       !! This version is for integer(I4B) arrays param_value type
       implicit none
       ! Arguments
@@ -1693,7 +1693,7 @@ contains
       integer(I4B),               intent(in) :: unit        !! Open file unit number to print parameter to
       ! Internals
       character(len=STRMAX) :: param_value_string !! Parameter value converted to a string
-      character(*),parameter :: Ifmt  = '(I0)'    !! Format label for integer values
+      character(*), parameter :: Ifmt  = '(I0)'    !! Format label for integer values
       character(len=25) :: arr_val
       integer(I4B) :: i, narr
 
@@ -1716,7 +1716,7 @@ contains
    module subroutine swiftest_io_param_writer_one_logical(param_name, param_value, unit)
       !! author: David A. Minton
       !!
-      !! Writes a single parameter name/value pair to a file unit. 
+      !! Writes a single parameter name/value pair to a file unit.
       !! This version is for logical param_value type
       implicit none
       ! Arguments
@@ -1725,9 +1725,9 @@ contains
       integer(I4B),     intent(in) :: unit        !! Open file unit number to print parameter to
       ! Internals
       character(len=STRMAX) :: param_value_string   !! Parameter value converted to a string
-      character(*),parameter :: Lfmt  = '(L1)'         !! Format label for logical values 
+      character(*), parameter :: Lfmt  = '(L1)'         !! Format label for logical values
 
-      write(param_value_string,Lfmt) param_value
+      write(param_value_string, Lfmt) param_value
       call io_param_writer_one(param_name, param_value_string, unit)
 
       return
@@ -1737,7 +1737,7 @@ contains
    module subroutine swiftest_io_param_writer_one_QP(param_name, param_value, unit)
       !! author: David A. Minton
       !!
-      !! Writes a single parameter name/value pair to a file unit. 
+      !! Writes a single parameter name/value pair to a file unit.
       !! This version is for real(QP) param_value type
       implicit none
       ! Arguments
@@ -1746,19 +1746,19 @@ contains
       integer(I4B),     intent(in) :: unit        !! Open file unit number to print parameter to
       ! Internals
       character(len=STRMAX) :: param_value_string   !! Parameter value converted to a string
-      character(*),parameter :: Rfmt  = '(ES27.19)' !! Format label for real values 
+      character(*), parameter :: Rfmt  = '(ES27.19)' !! Format label for real values
 
-      write(param_value_string,Rfmt) param_value
+      write(param_value_string, Rfmt) param_value
       call io_param_writer_one(param_name, param_value_string, unit)
 
       return
    end subroutine swiftest_io_param_writer_one_QP
 #endif
 
-   module subroutine swiftest_io_read_in_body(self, param) 
+   module subroutine swiftest_io_read_in_body(self, param)
       !! author: The Purdue Swiftest Team - David A. Minton, Carlisle A. Wishard, Jennifer L.L. Pouplin, and Jacob R. Elliott
       !!
-      !! Read in either test particle or massive body data 
+      !! Read in either test particle or massive body data
       !!
       !! Adapted from David E. Kaufmann's Swifter routine swiftest_init_pl.f90 and swiftest_init_tp.f90
       !! Adapted from Martin Duncan's Swift routine swiftest_init_pl.f and swiftest_init_tp.f
@@ -1802,14 +1802,14 @@ contains
       if (ierr == 0) return
 
       667 continue
-      write(*,*) 'Error reading in initial conditions file: ',trim(adjustl(errmsg))
+      write(*,*) 'Error reading in initial conditions file: ', trim(adjustl(errmsg))
       return
    end subroutine swiftest_io_read_in_body
 
-   module subroutine swiftest_io_read_in_cb(self, param) 
+   module subroutine swiftest_io_read_in_cb(self, param)
       !! author: David A. Minton
       !!
-      !! Reads in central body data 
+      !! Reads in central body data
       !!
       !! Adapted from David E. Kaufmann's Swifter routine swiftest_init_pl.f90
       !! Adapted from Martin Duncan's Swift routine swiftest_init_pl.f
@@ -1842,9 +1842,9 @@ contains
       close(iu, err = 667, iomsg = errmsg)
 
       if (ierr == 0) then
-   
+
          if (param%rmin < 0.0) param%rmin = self%radius
-         
+
          self%GM0 = self%Gmass
          self%dGM = 0.0_DP
          self%R0 = self%radius
@@ -1857,7 +1857,7 @@ contains
 
       667 continue
       write(*,*) "Error reading central body file: " // trim(adjustl(errmsg))
-      call base_util_exit(FAILURE,param%display_unit)
+      call base_util_exit(FAILURE, param%display_unit)
    end subroutine swiftest_io_read_in_cb
 
    module subroutine swiftest_io_read_in_system(self, param)
@@ -1904,9 +1904,9 @@ contains
          if (allocated(self%pl%aobl)) deallocate(self%pl%aobl)
          if (allocated(self%tp%aobl)) deallocate(self%tp%aobl)
       else
-         if (.not. allocated(self%pl%aobl)) allocate(self%pl%aobl(NDIM,self%pl%nbody))
+         if (.not. allocated(self%pl%aobl)) allocate(self%pl%aobl(NDIM, self%pl%nbody))
          self%pl%aobl(:,:) = 0.0_DP
-         if (.not. allocated(self%tp%aobl)) allocate(self%tp%aobl(NDIM,self%tp%nbody))
+         if (.not. allocated(self%tp%aobl)) allocate(self%tp%aobl(NDIM, self%tp%nbody))
          self%tp%aobl(:,:) = 0.0_DP
       end if
 
@@ -1924,7 +1924,7 @@ contains
       ! Arguments
       class(swiftest_body),       intent(inout) :: self   !! Swiftest particle object
       integer(I4B),               intent(inout) :: iu     !! Unit number for the output file to write frame to
-      class(swiftest_parameters), intent(inout) :: param  !! Current run configuration parameters 
+      class(swiftest_parameters), intent(inout) :: param  !! Current run configuration parameters
       ! Result
       integer(I4B)                              :: ierr  !! Error code: returns 0 if the read is successful
       ! Internals
@@ -2005,11 +2005,11 @@ contains
       class default
          write(*,*) "Error reading body file: " // trim(adjustl(errmsg))
       end select
-      call base_util_exit(FAILURE,param%display_unit)
+      call base_util_exit(FAILURE, param%display_unit)
    end function swiftest_io_read_frame_body
 
 
-   module subroutine swiftest_io_read_in_param(self, param_file_name) 
+   module subroutine swiftest_io_read_in_param(self, param_file_name)
       !! author: David A. Minton
       !!
       !! Read in parameters for the integration
@@ -2018,7 +2018,7 @@ contains
       !! Adapted from Martin Duncan's Swift routine io_init_param.f
       implicit none
       ! Arguments
-      class(swiftest_parameters),intent(inout) :: self             !! Current run configuration parameters
+      class(swiftest_parameters), intent(inout) :: self             !! Current run configuration parameters
       character(len=*), intent(in)             :: param_file_name !! Parameter input file name (i.e. param.in)
       ! Internals
       integer(I4B)      :: ierr = 0 !! Input error code
@@ -2027,14 +2027,14 @@ contains
       ! Read in name of parameter file
       self%param_file_name = trim(adjustl(param_file_name))
 
-      !! todo: Currently this procedure does not work in user-defined derived-type input mode 
+      !! todo: Currently this procedure does not work in user-defined derived-type input mode
       !!    as the newline characters are ignored in the input file when compiled in ifort.
 
       !read(LUN,'(DT)', iostat= ierr, iomsg = errmsg) self
       call self%reader(LUN, iotype= "none", v_list=[""], iostat = ierr, iomsg = errmsg)
       if (ierr == 0) return
 
-      write(self%display_unit,*) "Error reading parameter file: " // trim(adjustl(errmsg))
+      write(self%display_unit, *) "Error reading parameter file: " // trim(adjustl(errmsg))
       call base_util_exit(FAILURE)
    end subroutine swiftest_io_read_in_param
 
@@ -2043,14 +2043,14 @@ contains
       !! author: David A. Minton
       !!
       !! Sets the display style parameters, which cause the following output behavior:
-      !! "PROGRESS": A progress bar is displayed on stdout. Standard output is redirected to a log file. 
+      !! "PROGRESS": A progress bar is displayed on stdout. Standard output is redirected to a log file.
       !! "CLASSIC" : All output goes to stdout, similar to Swifter. No log file is written.
-      !! "COMPACT" : A compact machine-readable output is displayed on stdout. Standard output is redirected to a log file. 
+      !! "COMPACT" : A compact machine-readable output is displayed on stdout. Standard output is redirected to a log file.
       !! "QUIET"   : No output is displayed on stdout. Standard output is redirected to a log file.
       implicit none
       ! Arguments
       class(swiftest_parameters), intent(inout) :: self            !! Current run configuration parameters
-      character(*),               intent(in)    :: display_style   !! Style of the output display 
+      character(*),               intent(in)    :: display_style   !! Style of the output display
       ! Internals
       character(STRMAX)             :: errmsg
       character(len=:), allocatable :: log_file
@@ -2063,7 +2063,7 @@ contains
       case ('COMPACT', 'PROGRESS', 'QUIET')
 #ifdef COARRAY
          if (self%lcoarray) then
-            write(SWIFTEST_LOG_FILE,'("swiftest_coimage",I0.4,".log")') this_image()
+            write(SWIFTEST_LOG_FILE, '("swiftest_coimage",I0.4,".log")') this_image()
          else
             if (this_image() /= 1) then
                self%display_unit = OUTPUT_UNIT
@@ -2071,7 +2071,7 @@ contains
                self%display_style = display_style
                return
             end if
-            write(SWIFTEST_LOG_FILE,'("swiftest.log")')
+            write(SWIFTEST_LOG_FILE, '("swiftest.log")')
          end if
 #endif
          inquire(file=SWIFTEST_LOG_FILE, exist=lfile_exists)
@@ -2107,7 +2107,7 @@ contains
 
       667 continue
       write(*,*) "Error opening swiftest log file: " // trim(adjustl(errmsg))
-      call base_util_exit(FAILURE,self%display_unit)
+      call base_util_exit(FAILURE, self%display_unit)
    end subroutine swiftest_io_set_display_param
 
 
@@ -2122,7 +2122,7 @@ contains
       character(*), intent(inout) :: string !! String to make upper case
       ! Internals
       integer(I4B) :: i, length, idx
-   
+
       length = len(string)
       do i = 1, length
          idx = iachar(string(i:i))
@@ -2131,7 +2131,7 @@ contains
             string(i:i) = achar(idx)
          end if
       end do
-   
+
       return
    end subroutine swiftest_io_toupper
 

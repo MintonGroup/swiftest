@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(operators) s_operator_unit
    !! author: David A. Minton
@@ -79,14 +79,14 @@ contains
       real(SP), dimension(:,:), intent(in)   :: A
       real(SP), dimension(:,:), allocatable  :: B
       ! Internals
-      integer(I4B)  :: i,n
+      integer(I4B)  :: i, n
 
       n = size(A, 2)
       if (allocated(B)) deallocate(B)
-      allocate(B(NDIM,n))
+      allocate(B(NDIM, n))
 
-      do i=1,n
-         B(:,i) = operator_unit_sp(A(:,i))
+      do i=1, n
+         B(:, i) = operator_unit_sp(A(:, i))
       end do
 
       return
@@ -99,14 +99,14 @@ contains
       real(DP), dimension(:,:), intent(in)   :: A
       real(DP), dimension(:,:), allocatable  :: B
       ! Internals
-      integer(I4B)  :: i,n
+      integer(I4B)  :: i, n
 
       n = size(A, 2)
       if (allocated(B)) deallocate(B)
-      allocate(B(NDIM,n))
+      allocate(B(NDIM, n))
 
-      do i=1,n
-         B(:,i) = operator_unit_dp(A(:,i))
+      do i=1, n
+         B(:, i) = operator_unit_dp(A(:, i))
       end do
 
       return
@@ -119,17 +119,17 @@ contains
       real(QP), dimension(:,:), intent(in)   :: A
       real(QP), dimension(:,:), allocatable  :: B
       ! Internals
-      integer(I4B)  :: i,n
+      integer(I4B)  :: i, n
 
       n = size(A, 2)
       if (allocated(B)) deallocate(B)
-      allocate(B(NDIM,n))
+      allocate(B(NDIM, n))
 
-      do i=1,n
-         B(:,i) = operator_unit_qp(A(:,i))
+      do i=1, n
+         B(:, i) = operator_unit_qp(A(:, i))
       end do
 
-      return 
+      return
    end function operator_unit_el_qp
 #endif
 

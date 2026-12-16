@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(symba) s_symba_kick
    use swiftest
@@ -21,9 +21,9 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine helio_kick_getacch_int.f90
       implicit none
       ! Arguments
-      class(symba_pl),            intent(inout) :: self  
+      class(symba_pl),            intent(inout) :: self
          !! SyMBA massive body object
-      class(swiftest_parameters), intent(inout) :: param 
+      class(swiftest_parameters), intent(inout) :: param
          !! Current Swiftest run configuration parameter
 
       if (param%lflatten_interactions) then
@@ -45,13 +45,13 @@ contains
       !! Adapted from Hal Levison's Swift routine symba5_kick_getacch.f
       implicit none
       ! Arguments
-      class(symba_pl),              intent(inout) :: self   
+      class(symba_pl),              intent(inout) :: self
          !! SyMBA massive body particle data structure
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: t      
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
          !! Current simulation time
       ! Internals
       integer(I4B) :: i, j
@@ -111,13 +111,13 @@ contains
       !! Adapted from Hal Levison's Swift routine symba5_kick_getacch.f
       implicit none
       ! Arguments
-      class(symba_tp),              intent(inout) :: self   
+      class(symba_tp),              intent(inout) :: self
          !! SyMBA test particle data structure
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: t      
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
          !! Current time
       ! Internals
       integer(I4B)              :: i, j
@@ -141,10 +141,10 @@ contains
                j = pltp_encounter%index2(k)
                if (i <= 0 .or. j <= 0) cycle
                if (tp%lmask(j)) then
-                  dx(:) = tp%rh(:,j) - rpl(:,i)
+                  dx(:) = tp%rh(:, j) - rpl(:, i)
                   rjj = dot_product(dx(:), dx(:))
                   fac = pl%Gmass(i) / (rjj * sqrt(rjj))
-                  tp%ah(:,j) = tp%ah(:,j) + fac * dx(:)
+                  tp%ah(:, j) = tp%ah(:, j) + fac * dx(:)
                end if
             end do
          end associate
@@ -162,15 +162,15 @@ contains
       !! Adapted from Hal Levison's Swift routine symba5_kick.f
       implicit none
       ! Arguments
-      class(symba_list_plpl),    intent(in)    :: self   
+      class(symba_list_plpl),    intent(in)    :: self
          !! SyMBA pl-pl encounter list object
-      class(symba_nbody_system), target, intent(inout) :: nbody_system 
+      class(symba_nbody_system), target, intent(inout) :: nbody_system
          !! SyMBA nbody system object
-      real(DP),                  intent(in)    :: dt     
+      real(DP),                  intent(in)    :: dt
          !! step size
-      integer(I4B),              intent(in)    :: irec   
+      integer(I4B),              intent(in)    :: irec
          !! Current recursion level
-      integer(I4B),              intent(in)    :: sgn    
+      integer(I4B),              intent(in)    :: sgn
          !! sign to be applied to acceleration
       integer(I8B), dimension(:), intent(in), optional :: sub
          !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
@@ -219,8 +219,8 @@ contains
          do kk = 1_I8B, ngood
             i = self%index1(good_idx(kk))
             j = self%index2(good_idx(kk))
-            pl%ah(:,i) = 0.0_DP
-            pl%ah(:,j) = 0.0_DP
+            pl%ah(:, i) = 0.0_DP
+            pl%ah(:, j) = 0.0_DP
          end do
 
          allocate(lkeep(ngood))
@@ -231,14 +231,14 @@ contains
             ri = (pl%shell_radius(i) + pl%shell_radius(j))**2 &
                  * (RSHELL**(2 * irecl))
             rim1 = ri * (RSHELL**2)
-            dx(:) = pl%rh(:,j) - pl%rh(:,i)
+            dx(:) = pl%rh(:, j) - pl%rh(:, i)
 
             r2 = dot_product(dx(:), dx(:))
             if (r2 < rim1) then
                lkeep(kk) = .false.
                cycle
             end if
-            ! Pairs that do not interact stay in the list, so their bodies are still kicked by their other encounter 
+            ! Pairs that do not interact stay in the list, so their bodies are still kicked by their other encounter
             ! partners, but exert no force on each other
             if (.not. swiftest_util_pair_interacts(pl%Gmass(i), pl%Gmass(j), pl%GMtiny, pl%GMfull)) cycle
             if (r2 < ri) then
@@ -260,13 +260,13 @@ contains
             if (.not. lkeep(kk)) cycle
             i = self%index1(good_idx(kk))
             j = self%index2(good_idx(kk))
-            pl%vb(:,i) = pl%vb(:,i) + sgn * dt * pl%ah(:,i)
-            pl%vb(:,j) = pl%vb(:,j) + sgn * dt * pl%ah(:,j)
-            pl%ah(:,i) = 0.0_DP
-            pl%ah(:,j) = 0.0_DP
+            pl%vb(:, i) = pl%vb(:, i) + sgn * dt * pl%ah(:, i)
+            pl%vb(:, j) = pl%vb(:, j) + sgn * dt * pl%ah(:, j)
+            pl%ah(:, i) = 0.0_DP
+            pl%ah(:, j) = 0.0_DP
          end do
       end associate
-      
+
       return
    end subroutine symba_kick_list_plpl
 
@@ -280,15 +280,15 @@ contains
       !! Adapted from Hal Levison's Swift routine symba5_kick.f
       implicit none
       ! Arguments
-      class(symba_list_pltp),    intent(in)    :: self   
+      class(symba_list_pltp),    intent(in)    :: self
          !! SyMBA pl-tp encounter list object
-      class(symba_nbody_system), target, intent(inout) :: nbody_system 
+      class(symba_nbody_system), target, intent(inout) :: nbody_system
          !! SyMBA nbody system object
-      real(DP),                  intent(in)    :: dt     
+      real(DP),                  intent(in)    :: dt
          !! step size
-      integer(I4B),              intent(in)    :: irec   
+      integer(I4B),              intent(in)    :: irec
          !! Current recursion level
-      integer(I4B),              intent(in)    :: sgn    
+      integer(I4B),              intent(in)    :: sgn
          !! sign to be applied to acceleration
       integer(I8B), dimension(:), intent(in), optional :: sub
          !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
@@ -339,7 +339,7 @@ contains
 
          do kk = 1_I8B, ngood
             j = self%index2(good_idx(kk))
-            tp%ah(:,j) = 0.0_DP
+            tp%ah(:, j) = 0.0_DP
          end do
 
          allocate(lkeep(ngood))
@@ -350,7 +350,7 @@ contains
 
             ri = pl%shell_radius(i)**2 * (RSHELL**(2 * irecl))
             rim1 = ri * (RSHELL**2)
-            dx(:) = tp%rh(:,j) - pl%rh(:,i)
+            dx(:) = tp%rh(:, j) - pl%rh(:, i)
             r2 = dot_product(dx(:), dx(:))
             if (r2 < rim1) then
                lkeep(kk) = .false.
@@ -373,11 +373,11 @@ contains
          do kk = 1_I8B, ngood
             if (.not. lkeep(kk)) cycle
             j = self%index2(good_idx(kk))
-            tp%vb(:,j) = tp%vb(:,j) + sgn * dt * tp%ah(:,j)
-            tp%ah(:,j) = 0.0_DP
+            tp%vb(:, j) = tp%vb(:, j) + sgn * dt * tp%ah(:, j)
+            tp%ah(:, j) = 0.0_DP
          end do
       end associate
-      
+
       return
    end subroutine symba_kick_list_pltp
 

@@ -1,19 +1,19 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(operators) s_operator_cross
    use swiftest
    !! author: David A. Minton
    !!
    !! Contains implementations for the .cross. operator for all defined integer and real types
-   !! Computes the cross product of two (3) vectors or (3,:) arrays 
-   !! Single vector implementations: C(1:3)   = A(1:3)   .cross. B(1:3) 
+   !! Computes the cross product of two (3) vectors or (3,:) arrays
+   !! Single vector implementations: C(1:3)   = A(1:3)   .cross. B(1:3)
    !! Vector list implementations:   C(1:3, :) = A(1:3, :) .cross. B(1:3, :)
 contains
 
@@ -84,7 +84,7 @@ contains
       return
    end function operator_cross_i4b
 
-   pure module function operator_cross_i8b(A, B) result(C)     
+   pure module function operator_cross_i8b(A, B) result(C)
       implicit none
       integer(I8B), dimension(:), intent(in) :: A, B
       integer(I8B), dimension(3) :: C
@@ -102,8 +102,8 @@ contains
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
       allocate(C, mold = A)
-      do i = 1,n 
-         C(:,i) = operator_cross_sp(A(:,i), B(:,i))
+      do i = 1, n
+         C(:, i) = operator_cross_sp(A(:, i), B(:, i))
       end do
       return
    end function operator_cross_el_sp
@@ -116,8 +116,8 @@ contains
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
       allocate(C, mold = A)
-      do i = 1,n 
-         C(:,i) = operator_cross_dp(A(:,i), B(:,i))
+      do i = 1, n
+         C(:, i) = operator_cross_dp(A(:, i), B(:, i))
       end do
       return
    end function operator_cross_el_dp
@@ -131,12 +131,12 @@ contains
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
       allocate(C, mold = A)
-      do i = 1,n 
-         C(:,i) = operator_cross_qp(A(:,i), B(:,i))
+      do i = 1, n
+         C(:, i) = operator_cross_qp(A(:, i), B(:, i))
       end do
       return
    end function operator_cross_el_qp
-#endif 
+#endif
 
    pure module function operator_cross_el_i1b(A, B) result(C)
       implicit none
@@ -146,8 +146,8 @@ contains
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
       allocate(C, mold = A)
-      do i = 1,n 
-         C(:,i) = operator_cross_i1b(A(:,i), B(:,i))
+      do i = 1, n
+         C(:, i) = operator_cross_i1b(A(:, i), B(:, i))
       end do
       return
    end function operator_cross_el_i1b
@@ -160,8 +160,8 @@ contains
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
       allocate(C, mold = A)
-      do i = 1,n 
-         C(:,i) = operator_cross_i2b(A(:,i), B(:,i))
+      do i = 1, n
+         C(:, i) = operator_cross_i2b(A(:, i), B(:, i))
       end do
       return
    end function operator_cross_el_i2b
@@ -174,8 +174,8 @@ contains
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
       allocate(C, mold = A)
-      do i = 1,n 
-         C(:,i) = operator_cross_i4b(A(:,i), B(:,i))
+      do i = 1, n
+         C(:, i) = operator_cross_i4b(A(:, i), B(:, i))
       end do
       return
    end function operator_cross_el_i4b
@@ -188,8 +188,8 @@ contains
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
       allocate(C, mold = A)
-      do i = 1,n 
-         C(:,i) = operator_cross_i8b(A(:,i), B(:,i))
+      do i = 1, n
+         C(:, i) = operator_cross_i8b(A(:, i), B(:, i))
       end do
       return
    end function operator_cross_el_i8b

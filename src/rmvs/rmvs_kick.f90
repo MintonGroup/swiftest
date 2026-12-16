@@ -1,32 +1,32 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(rmvs) s_rmvs_kick
    use swiftest
-contains  
+contains
 
    module subroutine rmvs_kick_getacch_tp(self, nbody_system, param, t)
       !! author: David A. Minton
       !!
-      !! Compute the oblateness acceleration in the inner encounter region with planets 
-      !! 
-      !! Performs a similar task as David E. Kaufmann's Swifter routine rmvs_kick_getacch_tp.f90, but 
+      !! Compute the oblateness acceleration in the inner encounter region with planets
+      !!
+      !! Performs a similar task as David E. Kaufmann's Swifter routine rmvs_kick_getacch_tp.f90, but
       !! uses object polymorphism, and so is not directly adapted.
       implicit none
       ! Arguments
-      class(rmvs_tp),               intent(inout) :: self   
+      class(rmvs_tp),               intent(inout) :: self
          !! RMVS test particle data structure
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
-         !! Swiftest central body particle data structuree 
-      class(swiftest_parameters),   intent(inout) :: param  
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest central body particle data structuree
+      class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
-      real(DP),                     intent(in)    :: t      
+      real(DP),                     intent(in)    :: t
          !! Current time
       ! Internals
       logical                                   :: lnon_spherical_cb, lextra_force, lgr
@@ -43,8 +43,8 @@ contains
          ntp = self%nbody
          inner_index = self%index
          call rmvs_parts(nbody_system, sys=sys)
-         if (sys%lplanetocentric) then  
-            ! This is a close encounter step, so any accelerations requiring heliocentric position values must be handeled 
+         if (sys%lplanetocentric) then
+            ! This is a close encounter step, so any accelerations requiring heliocentric position values must be handeled
             ! outside the normal WHM method call
             call rmvs_parts(nbody_system, cb=cb, pl=pl)
             associate(xpc => pl%rh, xpct => self%rh, apct => self%ah, system_planetocen => sys)
@@ -98,7 +98,7 @@ contains
                do concurrent(i = 1:ntp)
 #endif
                   if (tp%lmask(i)) then
-                     tp%rheliocentric(:,i) = tp%rh(:,i) + cb%inner(kend)%x(:,1)
+                     tp%rheliocentric(:, i) = tp%rh(:, i) + cb%inner(kend)%x(:, 1)
                   end if
                end do
 

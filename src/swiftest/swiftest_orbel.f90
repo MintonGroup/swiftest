@@ -1,31 +1,31 @@
 ! Copyright 2026 - David Minton
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (swiftest) s_swiftest_orbel
-   real(DP), parameter :: TINYVALUE = 4.0e-15_DP 
+   real(DP), parameter :: TINYVALUE = 4.0e-15_DP
       !! Tiny value used to prevent floating point errors. Value set based on the Swifter TINY parameter.
 contains
 
    module subroutine swiftest_orbel_el2xv_vec(self, cb)
       !! author: David A. Minton
       !!
-      !! A wrapper method that converts all of the orbital element vectors into cartesian position and velocity vectors for a 
+      !! A wrapper method that converts all of the orbital element vectors into cartesian position and velocity vectors for a
       !! Swiftest body object. This method deallocates all of the orbital elements after it is finished.
       implicit none
       ! Arguments
-      class(swiftest_body), intent(inout) :: self 
+      class(swiftest_body), intent(inout) :: self
          !! Swiftest body object
-      class(swiftest_cb),  intent(inout) :: cb 
+      class(swiftest_cb),  intent(inout) :: cb
          !! Swiftest central body objec
       ! Internals
       integer(I4B) :: i, n
-   
+
       if (self%nbody == 0) return
       n = self%nbody
 
@@ -37,8 +37,8 @@ contains
 #else
          do concurrent (i = 1:n)
 #endif
-            call swiftest_orbel_el2xv(mu(i), a(i), e(i), inc(i), capom(i), omega(i), capm(i), & 
-                                      rh(1,i), rh(2,i), rh(3,i), vh(1,i), vh(2,i), vh(3,i))
+            call swiftest_orbel_el2xv(mu(i), a(i), e(i), inc(i), capom(i), omega(i), capm(i), &
+                                      rh(1, i), rh(2, i), rh(3, i), vh(1, i), vh(2, i), vh(3, i))
          end do
       end associate
       return
@@ -93,9 +93,9 @@ contains
          end if
       endif
 
-      call swiftest_orbel_scget(omega,sip,cip)
-      call swiftest_orbel_scget(capom,so,co)
-      call swiftest_orbel_scget(inc,si,ci)
+      call swiftest_orbel_scget(omega, sip, cip)
+      call swiftest_orbel_scget(capom, so, co)
+      call swiftest_orbel_scget(inc, si, ci)
       d11 = cip * co - sip * so * ci
       d12 = cip * so + sip * co * ci
       d13 = sip * si
@@ -104,11 +104,11 @@ contains
       d23 = cip * si
 
       !--
-      ! Get the other quantities depending on orbit type 
+      ! Get the other quantities depending on orbit type
       !
       if (iorbit_type == ELLIPSE) then
-         cape = swiftest_orbel_ehybrid(e,capm)
-         call swiftest_orbel_scget(cape,scap,ccap)
+         cape = swiftest_orbel_ehybrid(e, capm)
+         call swiftest_orbel_scget(cape, scap, ccap)
          sqe = sqrt(1._DP - e**2)
          sqgma = sqrt(mu* a)
          xfac1 = a * (ccap - e)
@@ -119,8 +119,8 @@ contains
       endif
       !--
       if (iorbit_type == HYPERBOLA) then
-         capf = swiftest_orbel_fhybrid(e,capm)
-         call swiftest_orbel_schget(capf,shcap,chcap)
+         capf = swiftest_orbel_fhybrid(e, capm)
+         call swiftest_orbel_schget(capf, shcap, chcap)
          sqe = sqrt(e**2 - 1._DP )
          sqgma = sqrt(mu * a)
          xfac1 = a * (e - chcap)
@@ -137,7 +137,7 @@ contains
          xfac2 = 2 * a * zpara
          ri = 1._DP / (a * (1._DP + zpara * zpara))
          vfac1 = -ri  *  sqgma  *  zpara
-         vfac2 = ri  *  sqgma 
+         vfac2 = ri  *  sqgma
       endif
       !--
       rx = d11 * xfac1 + d21 * xfac2
@@ -181,12 +181,12 @@ contains
 
    !**********************************************************************
    ! Code converted to Modern Fortran by David A. Minton
-   ! Date: 2020-06-29  
+   ! Date: 2020-06-29
    !**********************************************************************
    !                   swiftest_orbel_SCHGET.F
    !**********************************************************************
    !     PURPOSE:  Given an angle, efficiently compute sinh and cosh.
-   ! 
+   !
    !        Input:
    !             angle ==> angle in radians (real scalar)
    !
@@ -203,20 +203,20 @@ contains
    !     DATE WRITTEN:  May 6, 1992.
    !     REVISIONS:
    !**********************************************************************
-   pure subroutine swiftest_orbel_schget(angle,shx,chx)
+   pure subroutine swiftest_orbel_schget(angle, shx, chx)
       real(DP), intent(in)  ::  angle
-      real(DP), intent(out) :: shx,chx
-      
+      real(DP), intent(out) :: shx, chx
+
       shx = sinh(angle)
       chx= sqrt(1._DP + shx * shx)
-      
+
       return
    end subroutine swiftest_orbel_schget
 
 
    !**********************************************************************
    ! Code converted to Modern Fortran by David A. Minton
-   ! Date: 2020-06-29  
+   ! Date: 2020-06-29
    !        !                    swiftest_orbel_FLON.F
    !**********************************************************************
    !     PURPOSE:  Solves Kepler's eqn. for hyperbola using hybrid approach.
@@ -233,14 +233,14 @@ contains
    !     DATE WRITTEN: May 26, 1992.
    !     REVISIONS:
    !**********************************************************************
-   real(DP) pure function swiftest_orbel_flon(e,icapn)
+   real(DP) pure function swiftest_orbel_flon(e, icapn)
       implicit none
       real(DP), intent(in) ::  e, icapn
-      integer(I4B) :: iflag,i
-      real(DP) ::  a,b,sq,biga,bigb, capn
-      real(DP) ::  x,x2
-      real(DP) ::  f,fp,dx
-      real(DP) ::  a0,a1
+      integer(I4B) :: iflag, i
+      real(DP) ::  a, b, sq, biga, bigb, capn
+      real(DP) ::  x, x2
+      real(DP) ::  f, fp, dx
+      real(DP) ::  a0, a1
       real(DP) ::  b1
       integer(I4B), parameter :: IMAX = 10
       real(DP), parameter :: a11 = 156._DP, a9 = 17160._DP, a7 = 1235520._DP
@@ -270,13 +270,13 @@ contains
       b = -6 * capn / e
       sq = SQRT(0.25_DP * b**2 + a**3 / 27._DP)
       biga =  (-0.5_DP * b + sq)**(1.0_DP / 3.0_DP)
-      bigb = -(+0.5_DP * b + sq)**(1.0_DP / 3.0_DP) 
+      bigb = -(+0.5_DP * b + sq)**(1.0_DP / 3.0_DP)
       x = biga + bigb
       swiftest_orbel_flon = x
       ! If capn is TINYVALUE (or zero) no need to go further than cubic even for
       ! e =1.
       if( capn >= TINYVALUE) then
-         do i = 1,IMAX
+         do i = 1, IMAX
             x2 = x**2
             f = a0 + x * (a1 + x2 * (a3 + x2 * (a5 + x2 * (a7 + x2 * (a9 + x2 * (a11 + x2))))))
             fp = b1 + x2 * (b3 + x2 * (b5 + x2 * (b7 + x2 * (b9 + x2 * (b11 + 13 * x2)))))
@@ -300,7 +300,7 @@ contains
 
    !**********************************************************************
    ! Code converted to Modern Fortran by David A. Minton
-   ! Date: 2020-06-29  
+   ! Date: 2020-06-29
             !                    swiftest_orbel_FGET.F
    !**********************************************************************
    !     PURPOSE:  Solves Kepler's eqn. for hyperbola using hybrid approach.
@@ -318,14 +318,14 @@ contains
    !     DATE WRITTEN: May 11, 1992.
    !     REVISIONS: 2/26/93 hfl
    !**********************************************************************
-   real(DP) pure function swiftest_orbel_fget(e,capn)
+   real(DP) pure function swiftest_orbel_fget(e, capn)
       implicit none
 
-      real(DP), intent(in) ::  e,capn
+      real(DP), intent(in) ::  e, capn
 
       integer :: i
-      real(DP) ::  tmp,x,shx,chx
-      real(DP) ::  esh,ech,f,fp,fpp,fppp,dx
+      real(DP) ::  tmp, x, shx, chx
+      real(DP) ::  esh, ech, f, fp, fpp, fppp, dx
       integer(I4B), parameter :: IMAX = 10
 
       !----
@@ -346,7 +346,7 @@ contains
       swiftest_orbel_fget = x
 
       do i = 1, IMAX
-         call swiftest_orbel_schget(x,shx,chx)
+         call swiftest_orbel_schget(x, shx, chx)
          esh = e * shx
          ech = e * chx
          f = esh - x - capn
@@ -370,12 +370,12 @@ contains
 
    !**********************************************************************
    ! Code converted to Modern Fortran by David A. Minton
-   ! Date: 2020-06-29  
+   ! Date: 2020-06-29
    !                    swiftest_orbel_ZGET.F
    !**********************************************************************
    !     PURPOSE:  Solves the equivalent of Kepler's eqn. for a parabola
    !          given Q (Fitz. notation.)
-   !  
+   !
    !             Input:
    !                           q ==>  parabola mean anomaly. (real scalar)
    !             Returns:
@@ -394,8 +394,8 @@ contains
       real(DP), intent(in)  :: iq
 
       integer(I4B) :: iflag
-      real(DP) ::  x,tmp,q
-      
+      real(DP) ::  x, tmp, q
+
       iflag = 0
       if (iq < 0.0_DP) then
          iflag = 1
@@ -423,7 +423,7 @@ contains
 
    !**********************************************************************
    ! Code converted to Modern Fortran by David A. Minton
-   ! Date: 2020-06-29  
+   ! Date: 2020-06-29
    !                    swiftest_orbel_ESOLMD.F
    !**********************************************************************
    !     PURPOSE:  Solves Kepler's eqn.   e is ecc.   m is mean anomaly.
@@ -443,22 +443,22 @@ contains
    !     DATE WRITTEN: May 7, 1992.
    !     REVISIONS: 2/26/93 hfl
    !**********************************************************************
-   real(DP) pure function swiftest_orbel_esolmd(e,m)
+   real(DP) pure function swiftest_orbel_esolmd(e, m)
       implicit none
 
       real(DP), intent(in)  :: e
       real(DP), intent(in)  :: m
 
-      real(DP) :: x,sm,cm,sx,cx
-      real(DP) :: es,ec,f,fp,fpp,fppp,dx
+      real(DP) :: x, sm, cm, sx, cx
+      real(DP) :: es, ec, f, fp, fpp, fppp, dx
 
       !...    function to solve kepler's eqn for e (here called
       !...    x) for given e and m. returns value of x.
 
-      call swiftest_orbel_scget(m,sm,cm)
+      call swiftest_orbel_scget(m, sm, cm)
       x = m + e * sm * (1._DP + e * ( cm + e * (1._DP - 1.5_DP * sm**2)))
 
-      call swiftest_orbel_scget(x,sx,cx)
+      call swiftest_orbel_scget(x, sx, cx)
       es = e * sx
       ec = e * cx
       f = x - es  - m
@@ -471,13 +471,13 @@ contains
 
       swiftest_orbel_esolmd = x + dx
 
-      return   
+      return
    end function swiftest_orbel_esolmd
 
 
    !**********************************************************************
    ! Code converted to Modern Fortran by David A. Minton
-   ! Date: 2020-06-29  
+   ! Date: 2020-06-29
    !                    swiftest_orbel_EHIE.F
    !**********************************************************************
    !     PURPOSE:  Solves Kepler's eqn.   e is ecc.   m is mean anomaly.
@@ -498,20 +498,20 @@ contains
    !     DATE WRITTEN: May 25,1992.
    !     REVISIONS:
    !**********************************************************************
-   real(DP) pure function swiftest_orbel_ehie(e,im)
+   real(DP) pure function swiftest_orbel_ehie(e, im)
       implicit none
 
-      real(DP), intent(in) :: e,im
+      real(DP), intent(in) :: e, im
 
-      integer(I4B) :: iflag,nper,niter
-      real(DP) :: dx,x,sa,ca,esa,eca,f,fp,m
+      integer(I4B) :: iflag, nper, niter
+      real(DP) :: dx, x, sa, ca, esa, eca, f, fp, m
 
       integer(I4B), parameter  :: NMAX = 3
 
       ! in this section, bring m into the range (0,TWOPI) and if
       ! the result is greater than pi, solve for (TWOPI - m).
       iflag = 0
-      nper = int(im / TWOPI,kind=I4B)
+      nper = int(im / TWOPI, kind=I4B)
       m = im - nper * TWOPI
       if (m < 0._DP) m = m + TWOPI
 
@@ -525,8 +525,8 @@ contains
       niter =0
 
       ! iteration loop
-      do niter =1,NMAX
-         call swiftest_orbel_scget(x + m,sa,ca)
+      do niter =1, NMAX
+         call swiftest_orbel_scget(x + m, sa, ca)
          esa = e * sa
          eca = e * ca
          f = x - esa
@@ -550,7 +550,7 @@ contains
 
    !**********************************************************************
    ! Code converted to Modern Fortran by David A. Minton
-   ! Date: 2020-06-29  
+   ! Date: 2020-06-29
    !                             swiftest_orbel_EGET.F
    !**********************************************************************
    !     PURPOSE:  Solves Kepler's eqn.   e is ecc.   m is mean anomaly.
@@ -573,25 +573,25 @@ contains
    !                with the premise that it will only be called if
    !          we have an ellipse with e between 0.15 and 0.8
    !**********************************************************************
-   real(DP) pure function swiftest_orbel_eget(e,m)
+   real(DP) pure function swiftest_orbel_eget(e, m)
       implicit none
-      
-      real(DP), intent(in) ::  e,m
-      real(DP) ::  x,sm,cm,sx,cx
-      real(DP) ::  es,ec,f,fp,fpp,fppp,dx
+
+      real(DP), intent(in) ::  e, m
+      real(DP) ::  x, sm, cm, sx, cx
+      real(DP) ::  es, ec, f, fp, fpp, fppp, dx
 
       ! function to solve kepler's eqn for e (here called
       ! x) for given e and m. returns value of x.
       ! may 21 : for e < 0.18 use esolmd for speed and sufficient accuracy
       ! may 21 : for e > 0.8 use ehie - this one may not converge fast enough.
 
-      call swiftest_orbel_scget(m,sm,cm)
+      call swiftest_orbel_scget(m, sm, cm)
 
       !  begin with a guess accurate to order ecc**3
       x = m + e * sm * ( 1._DP + e * (cm + e * (1._DP - 1.5_DP * sm * sm)))
 
       !  go through one iteration for improved estimate
-      call swiftest_orbel_scget(x,sx,cx)
+      call swiftest_orbel_scget(x, sx, cx)
       es = e * sx
       ec = e * cx
       f = x - es  - m
@@ -608,7 +608,7 @@ contains
       ! get near roundoff error for eccentricities between 0 and 0.8
 
       x = swiftest_orbel_eget
-      call swiftest_orbel_scget(x,sx,cx)
+      call swiftest_orbel_scget(x, sx, cx)
       es = e * sx
       ec = e * cx
       f = x - es  - m
@@ -627,7 +627,7 @@ contains
 
    !**********************************************************************
    ! Code converted to Modern Fortran by David A. Minton
-   ! Date: 2020-06-29  
+   ! Date: 2020-06-29
    !                    swiftest_orbel_EHYBRID.F
    !**********************************************************************
    !     PURPOSE:  Solves Kepler's eqn.   e is ecc.   m is mean anomaly.
@@ -646,19 +646,19 @@ contains
    !     DATE WRITTEN: May 25,1992.
    !     REVISIONS: 2/26/93 hfl
    !**********************************************************************
-   real(DP) pure function swiftest_orbel_ehybrid(e,m)
+   real(DP) pure function swiftest_orbel_ehybrid(e, m)
       implicit none
 
-      real(DP), intent(in) :: e,m
+      real(DP), intent(in) :: e, m
       !real(DP) :: swiftest_orbel_esolmd,orbel_eget,orbel_ehie
 
       if (e < 0.18_DP) then
-         swiftest_orbel_ehybrid = swiftest_orbel_esolmd(e,m)
+         swiftest_orbel_ehybrid = swiftest_orbel_esolmd(e, m)
       else
          if( e <= 0.8_DP) then
-            swiftest_orbel_ehybrid = swiftest_orbel_eget(e,m)
+            swiftest_orbel_ehybrid = swiftest_orbel_eget(e, m)
          else
-            swiftest_orbel_ehybrid = swiftest_orbel_ehie(e,m)
+            swiftest_orbel_ehybrid = swiftest_orbel_ehie(e, m)
          end if
       end if
       return
@@ -666,7 +666,7 @@ contains
 
    !**********************************************************************
    ! Code converted to Modern Fortran by David A. Minton
-   ! Date: 2020-06-29  
+   ! Date: 2020-06-29
    !                    swiftest_orbel_FHYBRID.F
    !**********************************************************************
    !     PURPOSE:  Solves Kepler's eqn. for hyperbola using hybrid approach.
@@ -685,9 +685,9 @@ contains
    !     REVISIONS::
    !     REVISIONS: 2/26/93 hfl
    !**********************************************************************
-   real(DP) pure function swiftest_orbel_fhybrid(e,n)
+   real(DP) pure function swiftest_orbel_fhybrid(e, n)
       implicit none
-      real(DP), intent(in) :: e,n
+      real(DP), intent(in) :: e, n
 
       real(DP) :: abn
 
@@ -695,14 +695,14 @@ contains
       if(n < 0._DP) abn = -abn
 
       if(abn < 0.636_DP * e - 0.6_DP) then
-         swiftest_orbel_fhybrid = swiftest_orbel_flon(e,n)
+         swiftest_orbel_fhybrid = swiftest_orbel_flon(e, n)
       else
-         swiftest_orbel_fhybrid = swiftest_orbel_fget(e,n)
+         swiftest_orbel_fhybrid = swiftest_orbel_fget(e, n)
       end if
 
       return
    end function swiftest_orbel_fhybrid
-   
+
 
    pure elemental module subroutine swiftest_orbel_xv2aeq(mu, rx, ry, rz, vx, vy, vz, a, e, q)
       !! author: David A. Minton
@@ -714,8 +714,8 @@ contains
       implicit none
       !! Arguments
       real(DP), intent(in)  :: mu !! Gravitational constant
-      real(DP), intent(in)  :: rx,ry,rz  !! Position vector
-      real(DP), intent(in)  :: vx,vy,vz  !! Velocity vector
+      real(DP), intent(in)  :: rx, ry, rz  !! Position vector
+      real(DP), intent(in)  :: vx, vy, vz  !! Velocity vector
       real(DP), intent(out) :: a  !! semimajor axis
       real(DP), intent(out) :: e  !! eccentricity
       real(DP), intent(out) :: q  !! periapsis
@@ -783,8 +783,8 @@ contains
       implicit none
       ! Arguments
       real(DP), intent(in)  :: mu    !! Gravitational constant
-      real(DP), intent(in)  :: rx,ry,rz !! Position vector
-      real(DP), intent(in)  :: vx,vy,vz !! Velocity vector
+      real(DP), intent(in)  :: rx, ry, rz !! Position vector
+      real(DP), intent(in)  :: vx, vy, vz !! Velocity vector
       real(DP), intent(out) :: a     !! semimajor axis
       real(DP), intent(out) :: q     !! periapsis
       real(DP), intent(out) :: capm  !! mean anomaly
@@ -805,7 +805,7 @@ contains
 
       r = sqrt(rx*rx + ry*ry + rz*rz)
       v2 = vx*vx + vy*vy + vz*vz
-      rdotv = rx*vx + ry*vy + rz*vz 
+      rdotv = rx*vx + ry*vy + rz*vz
       energy = 0.5_DP * v2 - mu / r
       if (abs(energy * r / mu) < sqrt(TINYVALUE)) then
          iorbit_type = PARABOLA
@@ -883,7 +883,7 @@ contains
    module subroutine swiftest_orbel_xv2el_vec(self, cb)
       !! author: David A. Minton
       !!
-      !! A wrapper method that converts all of the cartesian position and velocity vectors of a Swiftest body object to orbital 
+      !! A wrapper method that converts all of the cartesian position and velocity vectors of a Swiftest body object to orbital
       !! elements.
       implicit none
       ! Arguments
@@ -892,7 +892,7 @@ contains
       ! internals
       integer(I4B) :: i
       real(DP) :: varpi, lam, f, cape, capf
-    
+
       if (self%nbody == 0) return
 
       call self%set_mu(cb)
@@ -903,19 +903,19 @@ contains
       if (allocated(self%omega)) deallocate(self%omega); allocate(self%omega(self%nbody))
       if (allocated(self%capm)) deallocate(self%capm);  allocate(self%capm(self%nbody))
 #ifdef DOCONLOC
-      do concurrent (i = 1:self%nbody) shared(self) local(varpi,lam,f,cape,capf)
+      do concurrent (i = 1:self%nbody) shared(self) local(varpi, lam, f, cape, capf)
 #else
       do concurrent (i = 1:self%nbody)
 #endif
-         call swiftest_orbel_xv2el(self%mu(i), self%rh(1,i), self%rh(2,i), self%rh(3,i), &
-                                      self%vh(1,i), self%vh(2,i), self%vh(3,i), &
+         call swiftest_orbel_xv2el(self%mu(i), self%rh(1, i), self%rh(2, i), self%rh(3, i), &
+                                      self%vh(1, i), self%vh(2, i), self%vh(3, i), &
                                       self%a(i), self%e(i), self%inc(i),  &
                                       self%capom(i), self%omega(i), self%capm(i), &
                                       varpi, lam, f, cape, capf)
       end do
 
       return
-   end subroutine swiftest_orbel_xv2el_vec 
+   end subroutine swiftest_orbel_xv2el_vec
 
 
    pure elemental module subroutine swiftest_orbel_xv2el(mu, rx, ry, rz, vx, vy, vz, &
@@ -937,8 +937,8 @@ contains
       implicit none
       ! Arguments
       real(DP), intent(in)  :: mu    !! Gravitational constant
-      real(DP), intent(in)  :: rx,ry,rz    !! Position vector
-      real(DP), intent(in)  :: vx,vy,vz !! Velocity vector
+      real(DP), intent(in)  :: rx, ry, rz    !! Position vector
+      real(DP), intent(in)  :: vx, vy, vz !! Velocity vector
       real(DP), intent(out) :: a     !! semimajor axis
       real(DP), intent(out) :: e     !! eccentricity
       real(DP), intent(out) :: inc   !! inclination (deg)
@@ -1082,5 +1082,5 @@ contains
       return
    end subroutine swiftest_orbel_xv2el
 
-   
+
 end submodule s_swiftest_orbel

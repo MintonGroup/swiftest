@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (collision) s_collision_util
    use swiftest
@@ -17,11 +17,11 @@ contains
       !! Adds fragments to the temporary system pl object
       implicit none
       ! Arguments
-      class(collision_basic),   intent(in)    :: self      
+      class(collision_basic),   intent(in)    :: self
          !! Collision system system object
-      class(base_nbody_system), target, intent(inout) :: nbody_system    
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),   intent(in)    :: param    
+      class(base_parameters),   intent(in)    :: param
           !! Current Swiftest run configuration parameters
       ! Internals
       integer(I4B) :: i, npl_before, npl_after, nfrag
@@ -41,21 +41,21 @@ contains
          pl%Gmass(npl_before+1:npl_after) = fragments%mass(1:nfrag) * param%GU
          pl%radius(npl_before+1:npl_after) = fragments%radius(1:nfrag)
 #ifdef DOCONLOC
-         do concurrent (i = 1:nfrag) shared(cb,pl,fragments)
+         do concurrent (i = 1:nfrag) shared(cb, pl, fragments)
 #else
          do concurrent (i = 1:nfrag)
 #endif
-            pl%rb(:,npl_before+i) =  fragments%rb(:,i) 
-            pl%vb(:,npl_before+i) =  fragments%vb(:,i) 
-            pl%rh(:,npl_before+i) =  fragments%rb(:,i) - cb%rb(:)
-            pl%vh(:,npl_before+i) =  fragments%vb(:,i) - cb%vb(:)
+            pl%rb(:, npl_before+i) =  fragments%rb(:, i)
+            pl%vb(:, npl_before+i) =  fragments%vb(:, i)
+            pl%rh(:, npl_before+i) =  fragments%rb(:, i) - cb%rb(:)
+            pl%vh(:, npl_before+i) =  fragments%vb(:, i) - cb%vb(:)
          end do
-         pl%Ip(:,npl_before+1:npl_after) = fragments%Ip(:,1:nfrag)
-         pl%rot(:,npl_before+1:npl_after) = fragments%rot(:,1:nfrag)
+         pl%Ip(:, npl_before+1:npl_after) = fragments%Ip(:, 1:nfrag)
+         pl%rot(:, npl_before+1:npl_after) = fragments%rot(:, 1:nfrag)
          ! This will remove the impactors from the system since we've replaced them with fragments
          lexclude(1:npl_after) = .false.
          lexclude(impactors%id(1:impactors%ncoll)) = .true.
-         where(lexclude(1:npl_after)) 
+         where(lexclude(1:npl_after))
             pl%status(1:npl_after) = INACTIVE
          elsewhere
             pl%status(1:npl_after) = ACTIVE
@@ -72,9 +72,9 @@ contains
       !! Returns an array of all id values saved in this snapshot
       implicit none
       ! Arguments
-      class(collision_snapshot),               intent(in)  :: self   
+      class(collision_snapshot),               intent(in)  :: self
          !! Collision snapshot object
-      integer(I4B), dimension(:), allocatable, intent(out) :: idvals 
+      integer(I4B), dimension(:), allocatable, intent(out) :: idvals
          !! Array of all id values saved in this snapshot
       ! Internals
       integer(I4B) :: npl_before, ntp_before, npl_after, ntp_after, ntot, nlo, nhi
@@ -90,7 +90,7 @@ contains
 
          if (allocated(before%tp)) then
             ntp_before = before%tp%nbody
-         end if 
+         end if
 
          if (allocated(after%pl)) then
             npl_after = after%pl%nbody
@@ -98,7 +98,7 @@ contains
 
          if (allocated(after%tp)) then
             ntp_after = after%tp%nbody
-         end if 
+         end if
 
          ntot = npl_before + ntp_before + npl_after + ntp_after
          if (ntot == 0) return
@@ -124,17 +124,17 @@ contains
    module subroutine collision_util_get_energy_and_momentum(self, nbody_system, param, phase)
       !! author: David A. Minton
       !!
-      !! Calculates total system energy in either the pre-collision outcome state (phase = "before") or the post-collision outcome 
+      !! Calculates total system energy in either the pre-collision outcome state (phase = "before") or the post-collision outcome
       !! state (lbefore = .false.)
       implicit none
       ! Arguments
-      class(collision_basic),   intent(inout) :: self         
+      class(collision_basic),   intent(inout) :: self
          !! Collision system object
-      class(base_nbody_system), target, intent(inout) :: nbody_system 
+      class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(base_parameters),   intent(inout) :: param        
+      class(base_parameters),   intent(inout) :: param
          !! Current Swiftest run configuration parameters
-      character(len=*),         intent(in)    :: phase        
+      character(len=*),         intent(in)    :: phase
          !! One of "before" or "after", indicating which phase of the calculation this needs to be done
       ! Internals
       integer(I4B) :: i, phase_val, nfrag
@@ -147,7 +147,7 @@ contains
       case("after")
          phase_val = 2
       case default
-         write(*,*) "Unknown value of phase argument passed to collision_util_get_energy_and_momentum: ",trim(adjustl(phase))
+         write(*,*) "Unknown value of phase argument passed to collision_util_get_energy_and_momentum: ", trim(adjustl(phase))
          return
       end select
 
@@ -156,7 +156,7 @@ contains
       class is (swiftest_parameters)
          associate(fragments => self%fragments, impactors => self%impactors)
             nfrag = self%fragments%nbody
-            ! The GMtiny and GMfull thresholds are in the units of the run. Convert them to the units of the collision system, 
+            ! The GMtiny and GMfull thresholds are in the units of the run. Convert them to the units of the collision system,
             ! which are natural units while Fraggle works, so that the same pairs are counted as in the system energy.
             Gscale = self%dscale**3 / self%tscale**2
             if (phase_val == 1) then
@@ -165,27 +165,27 @@ contains
 #else
                do concurrent(i = 1:2)
 #endif
-                  impactors%ke_orbit(i) = 0.5_DP * impactors%mass(i) * dot_product(impactors%vc(:,i), impactors%vc(:,i))
-                  impactors%ke_rot(i) = 0.5_DP * impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3,i)  & 
-                                                * dot_product(impactors%rot(:,i), impactors%rot(:,i))
+                  impactors%ke_orbit(i) = 0.5_DP * impactors%mass(i) * dot_product(impactors%vc(:, i), impactors%vc(:, i))
+                  impactors%ke_rot(i) = 0.5_DP * impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3, i)  &
+                                                * dot_product(impactors%rot(:, i), impactors%rot(:, i))
                   impactors%be(i) = -3 * impactors%Gmass(i) * impactors%mass(i) / (5 * impactors%radius(i))
-                  impactors%L_orbit(1,i) = impactors%mass(i) * (impactors%rc(2,i) * impactors%vc(3,i) &
-                                                              - impactors%rc(3,i) * impactors%vc(2,i))
-                  impactors%L_orbit(2,i) = impactors%mass(i) * (impactors%rc(3,i) * impactors%vc(1,i) &
-                                                              - impactors%rc(1,i) * impactors%vc(3,i))
-                  impactors%L_orbit(3,i) = impactors%mass(i) * (impactors%rc(1,i) * impactors%vc(2,i) &
-                                                              - impactors%rc(2,i) * impactors%vc(1,i))
-                  impactors%L_rot(:,i) = impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3,i) * impactors%rot(:,i)
+                  impactors%L_orbit(1, i) = impactors%mass(i) * (impactors%rc(2, i) * impactors%vc(3, i) &
+                                                              - impactors%rc(3, i) * impactors%vc(2, i))
+                  impactors%L_orbit(2, i) = impactors%mass(i) * (impactors%rc(3, i) * impactors%vc(1, i) &
+                                                              - impactors%rc(1, i) * impactors%vc(3, i))
+                  impactors%L_orbit(3, i) = impactors%mass(i) * (impactors%rc(1, i) * impactors%vc(2, i) &
+                                                              - impactors%rc(2, i) * impactors%vc(1, i))
+                  impactors%L_rot(:, i) = impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3, i) * impactors%rot(:, i)
                end do
-               self%L_orbit(:,phase_val) = sum(impactors%L_orbit(:,1:2),dim=2)
-               self%L_rot(:,phase_val) = sum(impactors%L_rot(:,1:2),dim=2)
-               self%L_total(:,phase_val) = self%L_orbit(:,phase_val) + self%L_rot(:,phase_val) 
+               self%L_orbit(:, phase_val) = sum(impactors%L_orbit(:, 1:2), dim=2)
+               self%L_rot(:, phase_val) = sum(impactors%L_rot(:, 1:2), dim=2)
+               self%L_total(:, phase_val) = self%L_orbit(:, phase_val) + self%L_rot(:, phase_val)
                self%ke_orbit(phase_val) = sum(impactors%ke_orbit(1:2))
                self%ke_rot(phase_val) = sum(impactors%ke_rot(1:2))
                self%be(phase_val) = sum(impactors%be(1:2))
-               ! Count the same pairs as the nbody_system potential energy, so that this budget matches what the system 
+               ! Count the same pairs as the nbody_system potential energy, so that this budget matches what the system
                ! energy records for the collision
-               call swiftest_util_get_potential_energy(2, [(.true., i = 1, 2)], 0.0_DP, impactors%Gmass, impactors%mass, & 
+               call swiftest_util_get_potential_energy(2, [(.true., i = 1, 2)], 0.0_DP, impactors%Gmass, impactors%mass, &
                                                             impactors%rb, self%pe(phase_val), GMtiny=pl%GMtiny / Gscale, &
                                                             GMfull=pl%GMfull / Gscale)
                self%te(phase_val) = self%ke_orbit(phase_val) + self%ke_rot(phase_val) + self%be(phase_val) + self%pe(phase_val)
@@ -195,28 +195,28 @@ contains
 #else
                do concurrent(i = 1:nfrag)
 #endif
-                  fragments%ke_orbit(i) = 0.5_DP * fragments%mass(i) * dot_product(fragments%vc(:,i), fragments%vc(:,i))
-                  fragments%ke_rot(i) = 0.5_DP * fragments%mass(i) * fragments%radius(i)**2 * fragments%Ip(3,i) & 
-                                                * dot_product(fragments%rot(:,i), fragments%rot(:,i))
-                  fragments%L_orbit(1,i) = fragments%mass(i) * (fragments%rc(2,i) * fragments%vc(3,i) - &
-                                                                fragments%rc(3,i) * fragments%vc(2,i))
-                  fragments%L_orbit(2,i) = fragments%mass(i) * (fragments%rc(3,i) * fragments%vc(1,i) - &
-                                                                fragments%rc(1,i) * fragments%vc(3,i))
-                  fragments%L_orbit(3,i) = fragments%mass(i) * (fragments%rc(1,i) * fragments%vc(2,i) - &
-                                                                fragments%rc(2,i) * fragments%vc(1,i))
-                  fragments%L_rot(:,i) = fragments%mass(i) * fragments%radius(i)**2 * fragments%Ip(3,i) * fragments%rot(:,i)
+                  fragments%ke_orbit(i) = 0.5_DP * fragments%mass(i) * dot_product(fragments%vc(:, i), fragments%vc(:, i))
+                  fragments%ke_rot(i) = 0.5_DP * fragments%mass(i) * fragments%radius(i)**2 * fragments%Ip(3, i) &
+                                                * dot_product(fragments%rot(:, i), fragments%rot(:, i))
+                  fragments%L_orbit(1, i) = fragments%mass(i) * (fragments%rc(2, i) * fragments%vc(3, i) - &
+                                                                fragments%rc(3, i) * fragments%vc(2, i))
+                  fragments%L_orbit(2, i) = fragments%mass(i) * (fragments%rc(3, i) * fragments%vc(1, i) - &
+                                                                fragments%rc(1, i) * fragments%vc(3, i))
+                  fragments%L_orbit(3, i) = fragments%mass(i) * (fragments%rc(1, i) * fragments%vc(2, i) - &
+                                                                fragments%rc(2, i) * fragments%vc(1, i))
+                  fragments%L_rot(:, i) = fragments%mass(i) * fragments%radius(i)**2 * fragments%Ip(3, i) * fragments%rot(:, i)
                end do
                call swiftest_util_get_potential_energy(nfrag, [(.true., i = 1, nfrag)], 0.0_DP, fragments%Gmass, fragments%mass, &
                                                       fragments%rb, fragments%pe, &
                                                       GMtiny=pl%GMtiny / Gscale, GMfull=pl%GMfull / Gscale)
                fragments%be = sum(-3*fragments%Gmass(1:nfrag)*fragments%mass(1:nfrag)/(5*fragments%radius(1:nfrag)))
-               fragments%L_orbit_tot(:) = sum(fragments%L_orbit(:,1:nfrag),dim=2)
-               fragments%L_rot_tot(:) = sum(fragments%L_rot(:,1:nfrag),dim=2)
+               fragments%L_orbit_tot(:) = sum(fragments%L_orbit(:, 1:nfrag), dim=2)
+               fragments%L_rot_tot(:) = sum(fragments%L_rot(:, 1:nfrag), dim=2)
                fragments%ke_orbit_tot = sum(fragments%ke_orbit(1:nfrag))
                fragments%ke_rot_tot = sum(fragments%ke_rot(1:nfrag))
-               self%L_orbit(:,phase_val) = fragments%L_orbit_tot(:)
-               self%L_rot(:,phase_val) = fragments%L_rot_tot(:)
-               self%L_total(:,phase_val) = self%L_orbit(:,phase_val) + self%L_rot(:,phase_val) 
+               self%L_orbit(:, phase_val) = fragments%L_orbit_tot(:)
+               self%L_rot(:, phase_val) = fragments%L_rot_tot(:)
+               self%L_total(:, phase_val) = self%L_orbit(:, phase_val) + self%L_rot(:, phase_val)
                self%ke_orbit(phase_val) = fragments%ke_orbit_tot
                self%ke_rot(phase_val) = fragments%ke_rot_tot
                self%be(phase_val) = fragments%be
@@ -237,7 +237,7 @@ contains
       !! Maps body id values to storage index values so we don't have to use unlimited dimensions for id
       implicit none
       ! Arguments
-      class(collision_storage), intent(inout) :: self  
+      class(collision_storage), intent(inout) :: self
          !! Collision storage object
       ! Internals
       integer(I4B), dimension(:), allocatable :: idvals
@@ -246,11 +246,11 @@ contains
       call self%get_index_values(idvals, tvals)
 
       ! Consolidate ids to only unique values
-      call util_unique(idvals,self%idvals,self%idmap)
+      call util_unique(idvals, self%idvals, self%idmap)
       self%nid = size(self%idvals)
 
       ! Don't consolidate time values (multiple collisions can happen in a single time step)
-      if (.not.allocated(self%tvals)) call util_unique(tvals,self%tvals,self%tmap)
+      if (.not.allocated(self%tvals)) call util_unique(tvals, self%tvals, self%tmap)
       self%nt = size(self%tvals)
 
       return
@@ -263,7 +263,7 @@ contains
       !! Finalizer will deallocate all allocatables
       implicit none
       ! Arguments
-      class(collision_snapshot),  intent(inout) :: self 
+      class(collision_snapshot),  intent(inout) :: self
          !! Collsion snapshot object
 
       if (allocated(self%collider)) then
@@ -326,8 +326,8 @@ contains
 
       self%nbody = 0
       if (allocated(self%id)) deallocate(self%id)
-      if (allocated(self%info)) deallocate(self%info) 
-      if (allocated(self%status)) deallocate(self%status) 
+      if (allocated(self%info)) deallocate(self%info)
+      if (allocated(self%status)) deallocate(self%status)
       if (allocated(self%rh)) deallocate(self%rh)
       if (allocated(self%vh)) deallocate(self%vh)
       if (allocated(self%rb))  deallocate(self%rb)
@@ -361,10 +361,10 @@ contains
       !! Resets the collider nbody_system and deallocates all allocatables
       implicit none
       ! Arguments
-      class(collision_basic), intent(inout) :: self  
+      class(collision_basic), intent(inout) :: self
          !! Collision system object
 
-      if (allocated(self%impactors)) then 
+      if (allocated(self%impactors)) then
          call self%impactors%dealloc()
          deallocate(self%impactors)
       end if
@@ -400,11 +400,11 @@ contains
       self%pe(:) = 0.0_DP
       self%te(:) = 0.0_DP
 
-      self%dscale = 1.0_DP 
-      self%mscale = 1.0_DP 
-      self%tscale = 1.0_DP 
-      self%vscale = 1.0_DP 
-      self%Escale = 1.0_DP 
+      self%dscale = 1.0_DP
+      self%mscale = 1.0_DP
+      self%tscale = 1.0_DP
+      self%vscale = 1.0_DP
+      self%Escale = 1.0_DP
       self%Lscale = 1.0_DP
 
 
@@ -415,7 +415,7 @@ contains
    module subroutine collision_util_reset_fragments(self)
       !! author: David A. Minton
       !!
-      !! Resets all position and velocity-dependent fragment quantities in order to do a fresh calculation (does not reset mass, 
+      !! Resets all position and velocity-dependent fragment quantities in order to do a fresh calculation (does not reset mass,
       !! radius, or other values that get set prior to the call to fraggle_generate)
       implicit none
       ! Arguments
@@ -437,16 +437,16 @@ contains
       self%vmag(:) = 0.0_DP
       self%rotmag(:) = 0.0_DP
 
-      self%L_orbit_tot(:) = 0.0_DP 
-      self%L_rot_tot(:)  = 0.0_DP 
-      self%L_orbit(:,:)   = 0.0_DP 
-      self%L_rot(:,:)    = 0.0_DP 
-      self%ke_orbit_tot   = 0.0_DP 
-      self%ke_rot_tot    = 0.0_DP 
-      self%pe             = 0.0_DP 
-      self%be             = 0.0_DP 
-      self%ke_orbit(:)    = 0.0_DP 
-      self%ke_rot(:)     = 0.0_DP 
+      self%L_orbit_tot(:) = 0.0_DP
+      self%L_rot_tot(:)  = 0.0_DP
+      self%L_orbit(:,:)   = 0.0_DP
+      self%L_rot(:,:)    = 0.0_DP
+      self%ke_orbit_tot   = 0.0_DP
+      self%ke_rot_tot    = 0.0_DP
+      self%pe             = 0.0_DP
+      self%be             = 0.0_DP
+      self%ke_orbit(:)    = 0.0_DP
+      self%ke_rot(:)     = 0.0_DP
 
       return
    end subroutine collision_util_reset_fragments
@@ -458,9 +458,9 @@ contains
       !! Constructor for fragment class. Allocates space for all particles and
       implicit none
       ! Arguments
-      class(collision_fragments), intent(inout) :: self  
+      class(collision_fragments), intent(inout) :: self
          !! Collision fragments
-      integer(I4B),               intent(in)    :: n     
+      integer(I4B),               intent(in)    :: n
          !! Number of particles to allocate space for
       ! Internals
       integer(I4B) :: i
@@ -504,13 +504,13 @@ contains
             call info(i)%set_value(&
                name = "UNNAMED", &
                particle_type = "UNKNOWN", &
-               status = "INACTIVE", & 
+               status = "INACTIVE", &
                origin_type = "UNKNOWN", &
                collision_id = 0, &
-               origin_time = -huge(1.0_DP), & 
+               origin_time = -huge(1.0_DP), &
                origin_rh = [0.0_DP, 0.0_DP, 0.0_DP], &
                origin_vh = [0.0_DP, 0.0_DP, 0.0_DP], &
-               discard_time = huge(1.0_DP), & 
+               discard_time = huge(1.0_DP), &
                discard_rh = [0.0_DP, 0.0_DP, 0.0_DP], &
                discard_vh = [0.0_DP, 0.0_DP, 0.0_DP], &
                discard_body_id = -1  &
@@ -557,17 +557,17 @@ contains
 
    module subroutine collision_util_set_coordinate_collider(self)
       !! author: David A. Minton
-      !! 
       !!
-      !! Defines the collisional coordinate nbody_system, including the unit vectors of both the nbody_system and individual 
+      !!
+      !! Defines the collisional coordinate nbody_system, including the unit vectors of both the nbody_system and individual
       !! fragments.
       implicit none
       ! Arguments
-      class(collision_basic),    intent(inout) :: self      
+      class(collision_basic),    intent(inout) :: self
          !! Collisional system
 
       associate(fragments => self%fragments, impactors => self%impactors)
-         call impactors%set_coordinate_system() 
+         call impactors%set_coordinate_system()
 
          if (.not.allocated(self%fragments)) return
          call fragments%set_coordinate_system()
@@ -582,11 +582,11 @@ contains
    module subroutine collision_util_set_coordinate_fragments(self)
       !! author: David A. Minton
       !!
-      !! Defines the collisional coordinate nbody_system, including the unit vectors of both the nbody_system and individual 
+      !! Defines the collisional coordinate nbody_system, including the unit vectors of both the nbody_system and individual
       !! fragments.
       implicit none
       ! Arguments
-      class(collision_fragments), intent(inout) :: self      
+      class(collision_fragments), intent(inout) :: self
          !! Collisional fragments object
 
       associate(fragments => self, nfrag => self%nbody)
@@ -595,10 +595,10 @@ contains
          fragments%rmag(:) = .mag. fragments%rc(:,:)
          fragments%vmag(:) = .mag. fragments%vc(:,:)
          fragments%rotmag(:) = .mag. fragments%rot(:,:)
-   
+
          ! Define the radial, normal, and tangential unit vectors for each individual fragment
-         fragments%r_unit(:,:) = .unit. fragments%rc(:,:) 
-         fragments%v_unit(:,:) = .unit. fragments%vc(:,:) 
+         fragments%r_unit(:,:) = .unit. fragments%rc(:,:)
+         fragments%v_unit(:,:) = .unit. fragments%vc(:,:)
          fragments%n_unit(:,:) = .unit. (fragments%rc(:,:) .cross. fragments%vc(:,:))
          fragments%t_unit(:,:) = -.unit. (fragments%r_unit(:,:) .cross. fragments%n_unit(:,:))
       end associate
@@ -610,11 +610,11 @@ contains
    module subroutine collision_util_set_coordinate_impactors(self)
       !! author: David A. Minton
       !!
-      !! Defines the collisional coordinate nbody_system, including the unit vectors of both the nbody_system and individual 
+      !! Defines the collisional coordinate nbody_system, including the unit vectors of both the nbody_system and individual
       !! fragments.
       implicit none
       ! Arguments
-      class(collision_impactors), intent(inout) :: self      
+      class(collision_impactors), intent(inout) :: self
          !! Collisional impactors object
       ! Internals
       real(DP), dimension(NDIM) ::  delta_r, delta_v, L_total
@@ -623,46 +623,46 @@ contains
       associate(impactors => self)
          delta_v(:) = impactors%vb(:, 2) - impactors%vb(:, 1)
          delta_r(:) = impactors%rb(:, 2) - impactors%rb(:, 1)
-   
-         ! We will initialize fragments on a plane defined by the pre-impact nbody_system, with the z-axis aligned with the angular 
+
+         ! We will initialize fragments on a plane defined by the pre-impact nbody_system, with the z-axis aligned with the angular
          ! momentum vector and the y-axis aligned with the pre-impact distance vector.
 
          ! y-axis is the separation distance
-         impactors%y_unit(:) = .unit.delta_r(:) 
-         L_total = impactors%L_orbit(:,1) + impactors%L_orbit(:,2) + impactors%L_rot(:,1) + impactors%L_rot(:,2)
+         impactors%y_unit(:) = .unit.delta_r(:)
+         L_total = impactors%L_orbit(:, 1) + impactors%L_orbit(:, 2) + impactors%L_rot(:, 1) + impactors%L_rot(:, 2)
 
          L_mag = .mag.L_total(:)
          if (L_mag > sqrt(tiny(L_mag))) then
-            impactors%z_unit(:) = .unit.L_total(:) 
+            impactors%z_unit(:) = .unit.L_total(:)
          else ! Not enough angular momentum to determine a z-axis direction. We'll just pick a random direction
             call random_number(impactors%z_unit(:))
-            impactors%z_unit(:) = .unit.impactors%z_unit(:) 
+            impactors%z_unit(:) = .unit.impactors%z_unit(:)
          end if
 
          ! The cross product of the y- by z-axis will give us the x-axis
          impactors%x_unit(:) = impactors%y_unit(:) .cross. impactors%z_unit(:)
          impactors%v_unit(:) = .unit.delta_v(:)
 
-         ! Find the center of mass of the collisional system	
+         ! Find the center of mass of the collisional system
          mtot = sum(impactors%mass(:))
-         impactors%rbcom(:) = (impactors%mass(1) * impactors%rb(:,1) + impactors%mass(2) * impactors%rb(:,2)) / mtot 
-         impactors%vbcom(:) = (impactors%mass(1) * impactors%vb(:,1) + impactors%mass(2) * impactors%vb(:,2)) / mtot
+         impactors%rbcom(:) = (impactors%mass(1) * impactors%rb(:, 1) + impactors%mass(2) * impactors%rb(:, 2)) / mtot
+         impactors%vbcom(:) = (impactors%mass(1) * impactors%vb(:, 1) + impactors%mass(2) * impactors%vb(:, 2)) / mtot
 
          ! The center of mass coordinate position and velocities
-         impactors%rc(:,1) = impactors%rb(:,1) - impactors%rbcom(:)
-         impactors%rc(:,2) = impactors%rb(:,2) - impactors%rbcom(:)
-         impactors%vc(:,1) = impactors%vb(:,1) - impactors%vbcom(:)
-         impactors%vc(:,2) = impactors%vb(:,2) - impactors%vbcom(:)
-   
-         ! Find the point of impact between the two bodies, defined as the location (in the collisional coordinate system) at the 
+         impactors%rc(:, 1) = impactors%rb(:, 1) - impactors%rbcom(:)
+         impactors%rc(:, 2) = impactors%rb(:, 2) - impactors%rbcom(:)
+         impactors%vc(:, 1) = impactors%vb(:, 1) - impactors%vbcom(:)
+         impactors%vc(:, 2) = impactors%vb(:, 2) - impactors%vbcom(:)
+
+         ! Find the point of impact between the two bodies, defined as the location (in the collisional coordinate system) at the
          ! surface of body 1 along the line connecting the two bodies.
-         impactors%rcimp(:) = impactors%rb(:,1) + impactors%radius(1) * impactors%y_unit(:) - impactors%rbcom(:)
+         impactors%rcimp(:) = impactors%rb(:, 1) + impactors%radius(1) * impactors%y_unit(:) - impactors%rbcom(:)
 
          ! Set the velocity direction as the "bounce" direction" for disruptions, and body 2's direction for hit and runs
          if (impactors%regime == COLLRESOLVE_REGIME_HIT_AND_RUN) then
-            impactors%bounce_unit(:) = .unit. impactors%vc(:,2)
+            impactors%bounce_unit(:) = .unit. impactors%vc(:, 2)
          else
-            impactors%bounce_unit(:) = .unit. (impactors%vc(:,2) - 2 * dot_product(impactors%vc(:,2),impactors%y_unit(:)) &
+            impactors%bounce_unit(:) = .unit. (impactors%vc(:, 2) - 2 * dot_product(impactors%vc(:, 2), impactors%y_unit(:)) &
                                                                      * impactors%y_unit(:))
          end if
 
@@ -679,11 +679,11 @@ contains
       !! but not fragments. Those are setup later when the number of fragments is known.
       implicit none
       ! Arguments
-      class(collision_basic),   intent(inout) :: self         
+      class(collision_basic),   intent(inout) :: self
          !! Collision system object
-      class(base_nbody_system), target, intent(in)    :: nbody_system 
+      class(base_nbody_system), target, intent(in)    :: nbody_system
          !! Current nbody system. Used as a mold for the before/after snapshots
-      class(base_parameters),   intent(inout) :: param        
+      class(base_parameters),   intent(inout) :: param
          !! Current Swiftest run configuration parameters
 
       call self%setup_impactors()
@@ -693,7 +693,7 @@ contains
       allocate(self%before, mold=nbody_system)
       allocate(self%after,  mold=nbody_system)
 
-      self%max_rot = MAX_ROT_SI * param%TU2S          
+      self%max_rot = MAX_ROT_SI * param%TU2S
 
       return
    end subroutine collision_util_setup_collider
@@ -705,7 +705,7 @@ contains
       !! Initializer for the impactors for the encounter collision system. Deallocates old impactors before creating new ones
       implicit none
       ! Arguments
-      class(collision_basic), intent(inout) :: self   
+      class(collision_basic), intent(inout) :: self
          !! Collision system object
 
       if (allocated(self%impactors)) deallocate(self%impactors)
@@ -718,12 +718,12 @@ contains
    module subroutine collision_util_setup_fragments_collider(self, nfrag)
       !! author: David A. Minton
       !!
-      !! Initializer for the fragments of the collision system. 
+      !! Initializer for the fragments of the collision system.
       implicit none
       ! Arguments
-      class(collision_basic), intent(inout) :: self 
+      class(collision_basic), intent(inout) :: self
           !! collision system object
-      integer(I4B),            intent(in)    :: nfrag 
+      integer(I4B),            intent(in)    :: nfrag
          !! Number of fragments to create
 
       if (allocated(self%fragments)) deallocate(self%fragments)
@@ -740,9 +740,9 @@ contains
       !! Adjusts the position or velocity of the fragments as needed to align them with the center of mass origin
       implicit none
       ! Arguments
-      real(DP), dimension(:),   intent(in)    :: m_frag    
+      real(DP), dimension(:),   intent(in)    :: m_frag
          !! Fragment masses
-      real(DP), dimension(:,:), intent(inout) :: vec_frag  
+      real(DP), dimension(:,:), intent(inout) :: vec_frag
          !! Fragment positions or velocities in the center of mass frame
 
       ! Internals
@@ -755,10 +755,10 @@ contains
       nfrag = count(m_frag > tiny(0.0_DP))
 
       do i = 1, nfrag
-         mvec_frag = mvec_frag(:) + vec_frag(:,i) * m_frag(i)
+         mvec_frag = mvec_frag(:) + vec_frag(:, i) * m_frag(i)
       end do
       COM_offset(:) = -mvec_frag(:) / mtot
-      do i = 1, nfrag 
+      do i = 1, nfrag
          vec_frag(:, i) = vec_frag(:, i) + COM_offset(:)
       end do
 
@@ -773,21 +773,21 @@ contains
       !! system through the collision.
       implicit none
       ! Internals
-      class(collision_storage), intent(inout)          :: self   
+      class(collision_storage), intent(inout)          :: self
          !! Collision storage object
-      class(base_parameters),   intent(inout)          :: param  
+      class(base_parameters),   intent(inout)          :: param
          !! Current run configuration parameters
-      class(base_nbody_system), target, intent(inout)          :: nbody_system 
+      class(base_nbody_system), target, intent(inout)          :: nbody_system
          !! Swiftest nbody system object to store
-      real(DP),                 intent(in),   optional :: t      
+      real(DP),                 intent(in),   optional :: t
          !! Time of snapshot if different from nbody_system time
-      character(*),             intent(in),   optional :: arg    
-         !! "before": takes a snapshot just before the collision. 
+      character(*),             intent(in),   optional :: arg
+         !! "before": takes a snapshot just before the collision.
          !! "after" : takes the snapshot just after the collision.
       ! Arguments
       class(collision_snapshot), allocatable, save :: snapshot
       character(len=:), allocatable :: stage
-      integer(I4B) :: i,phase_val
+      integer(I4B) :: i, phase_val
       real(DP) :: snapshot_time
       character(len=STRMAX) :: message, idstr
       class(swiftest_nbody_system), pointer :: sys
@@ -796,7 +796,7 @@ contains
          stage = arg
       else
          stage = ""
-      end if 
+      end if
 
       call swiftest_parts(nbody_system, sys=sys)
       select type(param)
@@ -818,7 +818,7 @@ contains
                collider%maxid_collision = collider%maxid_collision + 1
 #endif
                collider%collision_id = collider%maxid_collision
-               write(idstr,*) collider%collision_id
+               write(idstr, *) collider%collision_id
                call swiftest_io_log_one_message(COLLISION_LOG_OUT, "collision_id " // trim(adjustl(idstr)))
             end associate
          end if
@@ -828,18 +828,18 @@ contains
             phase_val = 1
 
             allocate(collision_snapshot :: snapshot)
-            allocate(snapshot%collider, source=sys%collider) 
+            allocate(snapshot%collider, source=sys%collider)
             snapshot%t = snapshot_time
 
          case ("after")
             phase_val = 2
-            ! The collision model can change the energy loss after the regime is set (for instance, a hit and run that leaves 
+            ! The collision model can change the energy loss after the regime is set (for instance, a hit and run that leaves
             ! the bodies untouched loses no energy), so record the final value
             snapshot%collider%impactors%Qloss = sys%collider%impactors%Qloss
          case ("particle")
             phase_val = -1
             allocate(collision_snapshot :: snapshot)
-            allocate(snapshot%collider, source=sys%collider) 
+            allocate(snapshot%collider, source=sys%collider)
             snapshot%t = snapshot_time
          case default
             write(*,*) "collision_util_take_snapshot requies either 'before', 'after', or 'particle' passed to 'arg'"
@@ -857,7 +857,7 @@ contains
                         ! Log the properties of the old and new bodies
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Removing bodies:")
                         do i = 1, plsub%nbody
-                           write(message,*) trim(adjustl(plsub%info(i)%name)), " (", trim(adjustl(plsub%info(i)%particle_type)),")"
+                           write(message, *) trim(adjustl(plsub%info(i)%name)), " (", trim(adjustl(plsub%info(i)%particle_type)), ")"
                            call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                         end do
                         if (allocated(before_snap%pl)) deallocate(before_snap%pl)
@@ -866,12 +866,12 @@ contains
                      deallocate(before_orig%pl)
                   end if
 
-                  if (allocated(before_orig%tp)) then   
+                  if (allocated(before_orig%tp)) then
                      associate(tpsub => before_orig%tp)
                         ! Log the properties of the old and new bodies
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Removing bodies:")
                         do i = 1, tpsub%nbody
-                           write(message,*) trim(adjustl(tpsub%info(i)%name)), " (", trim(adjustl(tpsub%info(i)%particle_type)),")"
+                           write(message, *) trim(adjustl(tpsub%info(i)%name)), " (", trim(adjustl(tpsub%info(i)%particle_type)), ")"
                            call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                         end do
                         if (allocated(before_snap%tp)) deallocate(before_snap%tp)
@@ -883,7 +883,7 @@ contains
                   if (allocated(before_orig%cb)) then
                      associate(cbsub => before_orig%cb)
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Collision with the central body")
-                        call swiftest_io_log_one_message(COLLISION_LOG_OUT, & 
+                        call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
                            "***********************************************************" // &
                            "***********************************************************")
                         if (allocated(before_snap%cb)) deallocate(before_snap%cb)
@@ -903,10 +903,10 @@ contains
                      associate(plnew => after_orig%pl)
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Adding bodies:")
                         do i = 1, plnew%nbody
-                           write(message,*) trim(adjustl(plnew%info(i)%name)), " (", trim(adjustl(plnew%info(i)%particle_type)),")"
+                           write(message, *) trim(adjustl(plnew%info(i)%name)), " (", trim(adjustl(plnew%info(i)%particle_type)), ")"
                            call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                         end do
-                        call swiftest_io_log_one_message(COLLISION_LOG_OUT, & 
+                        call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
                            "***********************************************************" // &
                            "***********************************************************")
                         allocate(after_snap%pl, source=plnew)
@@ -965,18 +965,18 @@ contains
    module subroutine collision_util_save_energy_snapshot(self, stage, nbody_system, iframe_start, iframe_end)
       !! author: David A. Minton
       !!
-      !! Retroactively save the energy of the system before and after a collision to an existing snapshot 
+      !! Retroactively save the energy of the system before and after a collision to an existing snapshot
       implicit none
       ! Arguments
-      class(collision_storage), intent(inout) :: self  
+      class(collision_storage), intent(inout) :: self
          !! Collision storage object with snapshots
       character(len=*), intent(in) :: stage
          !! Phase of the collision, either 'before' or 'after'
       class(base_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object with energy information stored in it
-      integer(I4B), intent(in) :: iframe_start 
+      integer(I4B), intent(in) :: iframe_start
          !! Starting frame index to save the snapshot
-      integer(I4B), intent(in) :: iframe_end   
+      integer(I4B), intent(in) :: iframe_end
          !! Ending frame index to save the snapshot
       ! Internals
       integer(I4B) :: i, phase_val
@@ -999,9 +999,9 @@ contains
          if (allocated(self%frame(i)%item)) then
             select type(snapshot => self%frame(i)%item)
             class is (collision_snapshot)
-               snapshot%collider%L_orbit(:,phase_val) = sys%L_orbit(:)
-               snapshot%collider%L_rot(:,phase_val) = sys%L_rot(:)
-               snapshot%collider%L_total(:,phase_val) = sys%L_total(:)
+               snapshot%collider%L_orbit(:, phase_val) = sys%L_orbit(:)
+               snapshot%collider%L_rot(:, phase_val) = sys%L_rot(:)
+               snapshot%collider%L_total(:, phase_val) = sys%L_total(:)
                snapshot%collider%ke_orbit(phase_val) = sys%ke_orbit
                snapshot%collider%ke_rot(phase_val) = sys%ke_rot
                snapshot%collider%pe(phase_val) = sys%pe
@@ -1017,11 +1017,11 @@ contains
    module subroutine collision_util_set_natural_scale_factors(self)
       !! author: David A. Minton
       !!
-      !! Scales dimenional quantities to ~O(1) with respect to the collisional system. 
+      !! Scales dimenional quantities to ~O(1) with respect to the collisional system.
       !! This scaling makes it it easier to converge on a solution without having floating point issues
       implicit none
       ! Arguments
-      class(collision_basic), intent(inout) :: self  
+      class(collision_basic), intent(inout) :: self
          !! Collision system object
       ! Internals
       integer(I4B) :: i
@@ -1058,7 +1058,7 @@ contains
          impactors%ke_rot(:)   = impactors%ke_rot(:)    / collider%Escale
 
          do concurrent(i = 1:2)
-            impactors%rot(:,i) = impactors%L_rot(:,i) / (impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3,i))
+            impactors%rot(:, i) = impactors%L_rot(:, i) / (impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3, i))
          end do
 
          fragments%mtot      = fragments%mtot      / collider%mscale
@@ -1082,14 +1082,14 @@ contains
       use, intrinsic :: ieee_exceptions
       implicit none
       ! Arguments
-      class(collision_basic),      intent(inout) :: self      
+      class(collision_basic),      intent(inout) :: self
          !! Collision system object
       ! Internals
       integer(I4B) :: i
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)  ! Save the current halting modes so we can turn them off temporarily
-      call ieee_set_halting_mode(IEEE_ALL,.false.)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)  ! Save the current halting modes so we can turn them off temporarily
+      call ieee_set_halting_mode(IEEE_ALL, .false.)
 
       associate(collider => self, fragments => self%fragments, impactors => self%impactors)
 
@@ -1116,9 +1116,9 @@ contains
 #else
          do concurrent(i = 1:2)
 #endif
-            impactors%rot(:,i) = impactors%L_rot(:,i) / (impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3,i)) * RAD2DEG
+            impactors%rot(:, i) = impactors%L_rot(:, i) / (impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3, i)) * RAD2DEG
          end do
-   
+
          fragments%mtot      = fragments%mtot      * collider%mscale
          fragments%mass(:)   = fragments%mass(:)   * collider%mscale
          fragments%Gmass(:)  = fragments%Gmass(:)  * (collider%dscale**3/collider%tscale**2)
@@ -1141,7 +1141,7 @@ contains
          collider%te(:)        = collider%te(:)        * collider%Escale
          collider%min_mfrag    = collider%min_mfrag    * collider%mscale
          collider%max_rot      = collider%max_rot      / collider%tscale * RAD2DEG
-   
+
          collider%mscale = 1.0_DP
          collider%dscale = 1.0_DP
          collider%vscale = 1.0_DP
@@ -1149,8 +1149,8 @@ contains
          collider%Lscale = 1.0_DP
          collider%Escale = 1.0_DP
       end associate
-      call ieee_set_halting_mode(IEEE_ALL,fpe_halting_modes)
-   
+      call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
+
       return
    end subroutine collision_util_set_original_scale_factors
 
@@ -1161,13 +1161,13 @@ contains
       !! Applies a torque to a body's center of mass velocity given a change in angular momentum
       implicit none
       ! Arguments
-      real(DP), dimension(:), intent(in)    :: dL   
+      real(DP), dimension(:), intent(in)    :: dL
          !! Change in angular momentum to apply
-      real(DP),               intent(in)    :: mass 
+      real(DP),               intent(in)    :: mass
          !! Mass of body
-      real(DP), dimension(:), intent(in)    :: r 
+      real(DP), dimension(:), intent(in)    :: r
          !! Position of body wrt system center of mass
-      real(DP), dimension(:), intent(inout) :: v 
+      real(DP), dimension(:), intent(inout) :: v
          !! Velocity of body wrt system center of mass
       ! Internals
       real(DP), dimension(NDIM) :: dL_unit, r_unit, vapply

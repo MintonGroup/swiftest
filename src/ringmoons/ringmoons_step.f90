@@ -1,17 +1,17 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(ringmoons) s_ringmoons_step
    use swiftest
 contains
 
-   module subroutine ringmoons_step_restructure_seed(self,cb,ring,param)
+   module subroutine ringmoons_step_restructure_seed(self, cb, ring, param)
       use, intrinsic :: ieee_exceptions
       implicit none
       class(ringmoons_seed),      intent(inout) :: self
@@ -19,21 +19,21 @@ contains
       class(ringmoons_ring),      intent(inout) :: ring
       class(swiftest_parameters), intent(in)    :: param
 
-      integer(I4B)                        :: i,j,nbin,rbin
-      logical                             :: open_space,destructo,spawnbin
+      integer(I4B)                        :: i, j, nbin, rbin
+      logical                             :: open_space, destructo, spawnbin
       real(DP), parameter                 :: NOSPAWN_THRESHOLD_SIGMA = 0.1_DP
          !! Threshold surface mass density below which seeds cannot spawn in units of kg/m^2
-      real(DP), parameter                 :: dzone_width = 0.025_DP 
+      real(DP), parameter                 :: dzone_width = 0.025_DP
          !! Width of the destruction zone as a fraction of the RRL distance
-      integer(I4B)                        :: dzone_inner,dzone_outer ! inner and outer destruction zone bins
-      real(DP)                            :: ndz,Lseed_orig,c,b,dr,Lring,deltaL
-      real(DP)                            :: mass_min,R_min,dt,dtleft
+      integer(I4B)                        :: dzone_inner, dzone_outer ! inner and outer destruction zone bins
+      real(DP)                            :: ndz, Lseed_orig, c, b, dr, Lring, deltaL
+      real(DP)                            :: mass_min, R_min, dt, dtleft
       logical                             :: stepfail
       class(ringmoons_ring), allocatable  :: seedring
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
       ! Guard against underflow errors when rings surface mass density gets too small
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
       call ieee_set_halting_mode(ieee_underflow, .false.)
 
       ! First convert any recently destroyed satellites into ring material
@@ -51,10 +51,10 @@ contains
                end if
             end do
 
-            do i = 1,seed%nbody
+            do i = 1, seed%nbody
                if ((seed%status(i) == INACTIVE).and.(seed%mass(i) > 0.0_DP)) then
                   destructo = .true.
-                  Lseed_orig = seed%mass(i) * sqrt(seed%mu(i) * seed%a(i)) 
+                  Lseed_orig = seed%mass(i) * sqrt(seed%mu(i) * seed%a(i))
 
                   allocate(seedring, source=ring)
                   seedring%mass(:) = 0.0_DP
@@ -73,7 +73,7 @@ contains
                   else
                      seedring%mass(max(seedring%inside + 1, min(rbin, seedring%nbins - 1))) = seed%mass(i)
                   end if
-                        
+
                   ! Offset in angular momentum
                   Lring = sum(seedring%mass(:) * seedring%Iz(:) * seedring%nkep(:))
                   deltaL = Lseed_orig - Lring
@@ -88,15 +88,15 @@ contains
                      seedring%Torque(:) = 0.0_DP
                   end where
                   dtleft = dt
-                  dt =  seedring%get_dt(dt) 
-                  do 
-                     call seedring%step(cb,dt,param,stepfail)
+                  dt =  seedring%get_dt(dt)
+                  do
+                     call seedring%step(cb, dt, param, stepfail)
                      dtleft = dtleft - dt
                      if (dtleft <= 0.0_DP) exit
-                     dt = min(dtleft,dt)
+                     dt = min(dtleft, dt)
                   end do
-                
-                  ring%mass(:) = ring%mass(:) + seedring%mass(:) 
+
+                  ring%mass(:) = ring%mass(:) + seedring%mass(:)
                   ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
                   seed%mass(i) = 0.0_DP
                   deallocate(seedring) ! frees the object itself (and runs its finalizer) so it can be reallocated
@@ -105,18 +105,18 @@ contains
             call seed%compact(ring)
             if (size(seed%status) > seed%nbody) seed%ringbin(seed%nbody+1:size(seed%status)) = -1
          end if
-                
+
          ! Check to see if we can spawn seeds beyond the FRL
-         do j = ring%iFRL,ring%nbins
+         do j = ring%iFRL, ring%nbins
             ! skip bins that don't have enough mass
             if (ring%sigma(j) * param%MU2KG/param%DU2M**2 < NOSPAWN_THRESHOLD_SIGMA) cycle
-                    
-            ! skip bins that already have a seed 
+
+            ! skip bins that already have a seed
             if (seed%nbody > 0) then
                if (any(seed%ringbin(1:seed%nbody) == j)) cycle
             end if
-            call seed%spawn(cb,ring,j,param)
-         end do     
+            call seed%spawn(cb, ring, j, param)
+         end do
          if (seed%nbody > 0) then
             where (seed%status(:) == ACTIVE)
                seed%ringbin(:) = ring%find_bin(seed%a(:))
@@ -131,7 +131,7 @@ contains
       return
    end subroutine ringmoons_step_restructure_seed
 
-   module subroutine ringmoons_step_ring(self,cb,dt,param,stepfail)
+   module subroutine ringmoons_step_ring(self, cb, dt, param, stepfail)
       !! author: David A. Minton
       !!
       !! Evolves the ring surface density over one step by viscous spreading and satellite torques, keeping the mass that
@@ -150,36 +150,36 @@ contains
       logical,                    intent(out)   :: stepfail
          !! True if the step failed
       ! Internals
-      real(DP),dimension(0:self%nbins+1) :: S,Snew,Sn1,Sn2,fac,artnu,L,dM1,dM2
-      integer(I4B)                       :: i,N,j,loop
+      real(DP), dimension(0:self%nbins+1) :: S, Snew, Sn1, Sn2, fac, artnu, L, dM1, dM2
+      integer(I4B)                       :: i, N, j, loop
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
       integer(I4B), parameter :: MAX_LOOP_SOLVER = 10000
-      real(DP), parameter :: ARTNU_FAC = 1.0_DP / 16.0_DP 
+      real(DP), parameter :: ARTNU_FAC = 1.0_DP / 16.0_DP
       real(DP), save :: mass_ring_orig
       real(DP) :: mass_ring
       real(DP) :: flux_in, mass_in, mass_before
       logical, save:: first_step = .true.
-         !! Artificial viscosity factor to prevent negative mass bins. 
+         !! Artificial viscosity factor to prevent negative mass bins.
       if (first_step) then
          mass_ring_orig = sum(self%mass(:))
          first_step = .false.
       end if
       ! Guard against underflow errors when rings surface mass density gets too small
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
       call ieee_set_halting_mode(ieee_underflow, .false.)
 
-      ! The ghost bins carry no surface density. Their mass may hold material that has left the ring (see below), and a 
+      ! The ghost bins carry no surface density. Their mass may hold material that has left the ring (see below), and a
       ! surface density computed from it would give them a viscosity
       self%sigma(0) = 0.0_DP
       self%sigma(self%nbins+1) = 0.0_DP
       self%Gsigma(0) = 0.0_DP
       self%Gsigma(self%nbins+1) = 0.0_DP
-      call self%update(cb,param)
+      call self%update(cb, param)
       stepfail = .false.
 
       associate(ring => self, N => self%nbins)
          ! calculate yarkovsky-schach torque if flag is set
-         if (param%lyarkovsky_schach) then 
+         if (param%lyarkovsky_schach) then
             call ring%yark_schach_torque(cb, param, ring%Torque(:))
          end if
 
@@ -214,13 +214,13 @@ contains
                artnu(0:N-1) = ARTNU_FAC / fac(0:N-1)
                artnu(2:N+1) = ARTNU_FAC / fac(2:N+1)
             end where
-            S(1:N) = Snew(1:N) 
+            S(1:N) = Snew(1:N)
             Sn1(1:N) = artnu(2:N+1) * S(2:N+1) - 2 * artnu(1:N) * S(1:N) + artnu(0:N-1) * S(0:N-1)
             flux_in = flux_in + artnu(1) * S(1)
-            Snew(1:N) = S(1:N) + fac(1:N) * Sn1(1:N) 
+            Snew(1:N) = S(1:N) + fac(1:N) * Sn1(1:N)
             loop = loop + 1
             if (loop > MAX_LOOP_SOLVER) then
-               ! Give up and set all negative mass bins to 0 
+               ! Give up and set all negative mass bins to 0
                where(Snew(1:N) < epsilon(1.0_DP) * maxval(fac(1:N) * Sn1(1:N)))
                   Snew(1:N) = 0.0_DP
                end where
@@ -231,7 +231,7 @@ contains
          ring%mass(1:N) = ring%sigma(1:N) * ring%deltaA(1:N)
          ring%Torque(:) = 0.0_DP
 
-         ! Keep the mass that left the ring. What crossed the inner edge goes to bin 0, where the central body's 
+         ! Keep the mass that left the ring. What crossed the inner edge goes to bin 0, where the central body's
          ! accretion (ringmoons_util_accrete_cb) collects it. Everything else the step lost, which is the flow across the
          ! outer edge, goes to bin N+1 for ringmoons_step_outer_edge_to_seed to take out of the ring.
          mass_in = 3 * PI * dt / ring%deltaX * flux_in
@@ -240,7 +240,7 @@ contains
 
          mass_ring = sum(ring%mass(:))
       end associate
-        
+
       call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
 
       return
@@ -270,12 +270,12 @@ contains
       ! Internals
       integer(I4B)                              :: i, j, Ns
       real(DP)                                  :: Li, Lj, impact_b
-      real(DP),dimension(0:ring%nbins+1)        :: dTorque_ring,mringf,Torquei
-      real(DP),dimension(self%nbody)            :: af, mf
+      real(DP), dimension(0:ring%nbins+1)        :: dTorque_ring, mringf, Torquei
+      real(DP), dimension(self%nbody)            :: af, mf
       logical                                   :: chomped
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
       ! Guard against underflow errors when rings surface mass density gets too small
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
       call ieee_set_halting_mode(ieee_underflow, .false.)
       associate(seed => self, Ns => self%nbody)
          stepfail = .false.
@@ -306,8 +306,8 @@ contains
          end where
          ring%mass(:) = mringf(:)
          ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
-         call ring%reset(seed,cb,param)
-         call ring%update(cb,param)
+         call ring%reset(seed, cb, param)
+         call ring%update(cb, param)
          ring%Torque(:) = Torquei(:) + dTorque_ring(:) / dt
          seed%Torque(:) = 0.0_DP
          seed%ringbin(1:Ns) = ring%find_bin(seed%a(1:Ns))
@@ -319,7 +319,7 @@ contains
                do j = i + 1, Ns
                   if (seed%status(j) == ACTIVE) then
                   impact_b =  0.5_DP*(seed%a(i)+seed%a(j)) * ((seed%mass(i)+seed%mass(j)) / (3 * cb%mass))**THIRD
-                  impact_b = impact_b * seed%feeding_zone_factor 
+                  impact_b = impact_b * seed%feeding_zone_factor
                   if (abs(seed%a(i) - seed%a(j)) < impact_b) then
                      ! The merged seed keeps the id and info of the heavier seed, so that a seed made from a SyMBA
                      ! body keeps its history when it absorbs smaller seeds
@@ -337,7 +337,7 @@ contains
                      seed%density(i) = 0.5_DP * (seed%density(i) + seed%density(j))
                      seed%radius(i) = (3*seed%mass(i) / (4 * PI * seed%density(i)))**THIRD
                      seed%rhill(i) = seed%a(i) * (seed%mass(i) / (3 * cb%mass))**THIRD
-                     ! deactivate particle 
+                     ! deactivate particle
                      seed%status(j) = INACTIVE
                      seed%a(j) = 0.0_DP
                      seed%mass(j) = 0.0_DP
@@ -351,7 +351,7 @@ contains
                end if
                end do
             end if
-         end do      
+         end do
          if (chomped) then
             call seed%compact(ring)
             if (size(seed%status) > seed%nbody) seed%ringbin(seed%nbody+1:size(seed%status)) = 0
@@ -403,8 +403,8 @@ contains
          !! Set to .true. if the integration did not finish
       ! Internals
       !Runge-Kutta-Fehlberg parameters
-      integer(I4B),parameter                      :: rkfo = 6
-      real(DP), dimension(6,5), parameter :: rkf45_btab = reshape([ &  ! Butcher tableau for Runge-Kutta-Fehlberg method
+      integer(I4B), parameter                      :: rkfo = 6
+      real(DP), dimension(6, 5), parameter :: rkf45_btab = reshape([ &  ! Butcher tableau for Runge-Kutta-Fehlberg method
                                 1.0_DP /  4.0_DP,     1.0_DP / 4.0_DP,       0.0_DP,                 0.0_DP,   &
                                 0.0_DP,               0.0_DP,                                                  &
                                 3.0_DP /  8.0_DP,     3.0_DP / 32.0_DP,      9.0_DP / 32.0_DP,       0.0_DP,   &
@@ -420,23 +420,23 @@ contains
       real(DP), dimension(6), parameter :: rkf4_coeff = [25.0_DP / 216.0_DP, 0.0_DP, 1408.0_DP / 2565.0_DP, &
                                                          2197.0_DP / 4104.0_DP, -1.0_DP / 5.0_DP, 0.0_DP]
       integer(I4B)                              :: i, rkn, loop, nloops, Ns
-      real(DP)                                  :: dti,dtleft,dtmin,sarr,maxE
+      real(DP)                                  :: dti, dtleft, dtmin, sarr, maxE
       class(ringmoons_ring), allocatable        :: iring
-      real(DP),dimension(0:ring%nbins+1)        :: mringi,Torquef,Tlind
-      real(DP),dimension(0:ring%nbins+1,rkfo)   :: kr,kL
-      real(DP),dimension(size(abody),rkfo)          :: ka,km
-      real(DP),dimension(size(abody))               :: Ea, Em,ascale,mscale
-      real(DP),dimension(size(abody))               :: ai,af,mi,mf
-      real(DP),dimension(size(abody))               :: Torque, mdot, adot
-      real(DP),dimension(size(abody))               :: a, mass ! Values at each Runge-Kutta stage
-      integer(I4B),dimension(size(abody))           :: ringbin
+      real(DP), dimension(0:ring%nbins+1)        :: mringi, Torquef, Tlind
+      real(DP), dimension(0:ring%nbins+1, rkfo)   :: kr, kL
+      real(DP), dimension(size(abody), rkfo)          :: ka, km
+      real(DP), dimension(size(abody))               :: Ea, Em, ascale, mscale
+      real(DP), dimension(size(abody))               :: ai, af, mi, mf
+      real(DP), dimension(size(abody))               :: Torque, mdot, adot
+      real(DP), dimension(size(abody))               :: a, mass ! Values at each Runge-Kutta stage
+      integer(I4B), dimension(size(abody))           :: ringbin
       logical                                   :: goodstep
-      real(DP),parameter                        :: DTMIN_FAC = 1e-16_DP
-      integer(I4B)                              :: Nnegative_seed,Nbig_error
+      real(DP), parameter                        :: DTMIN_FAC = 1e-16_DP
+      integer(I4B)                              :: Nnegative_seed, Nbig_error
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
       ! Guard against underflow errors when rings surface mass density gets too small
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
       call ieee_set_halting_mode(ieee_underflow, .false.)
 
       Ns = size(abody)
@@ -460,7 +460,7 @@ contains
       Nnegative_seed = 0
       Nbig_error = 0
 
-         steploop: do loop = 1, LOOPMAX 
+         steploop: do loop = 1, LOOPMAX
             nloops = loop
             if (loop == LOOPMAX) then
                stepfail = .true.
@@ -477,7 +477,7 @@ contains
             kL(:,:) = 0.0_DP
             goodstep = .true.
 
-            do rkn = 1,rkfo ! Runge-Kutta steps 
+            do rkn = 1, rkfo ! Runge-Kutta steps
                Torque(:) = 0.0_DP
                ! Allow seeds to have negative mass/semimajor axis during intermediate steps, but we'll check at the end to make
                ! sure that the final result isn't negative
@@ -486,9 +486,9 @@ contains
                   mass(1:Ns) = mi(1:Ns)
                   iring%mass(:)  = mringi(:)
                else
-                  a(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
-                  mass(1:Ns) = mi(1:Ns) + matmul(km(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
-                  iring%mass(:)  = mringi(:) + matmul(kr(:,1:rkn-1),rkf45_btab(2:rkn,rkn-1))
+                  a(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns, 1:rkn-1), rkf45_btab(2:rkn, rkn-1))
+                  mass(1:Ns) = mi(1:Ns) + matmul(km(1:Ns, 1:rkn-1), rkf45_btab(2:rkn, rkn-1))
+                  iring%mass(:)  = mringi(:) + matmul(kr(:, 1:rkn-1), rkf45_btab(2:rkn, rkn-1))
                   ! A trial step too long for a fast-migrating body can carry a stage past the central body (a <= 0) or
                   ! to a negative mass. The ring bins, accretion and torques are not defined there, so take a shorter
                   ! step, as when the end of the step does this
@@ -505,7 +505,7 @@ contains
                mdot(1:Ns) = ringmoons_dMdt(a(1:Ns), mass(1:Ns), density(1:Ns), ringbin(1:Ns), &
                                            iring, cb, param)
                Tlind(:) = iring%get_lindblad_torque(cb, a(1:Ns), mass(1:Ns), Torque(1:Ns), param)
-               ! Add the correction factor that comes from conservation of angular momentum between the seed and the ring mass 
+               ! Add the correction factor that comes from conservation of angular momentum between the seed and the ring mass
                ! that it consumes
                where(mdot(1:Ns) > VSMALL)
                   Torque(1:Ns) = Torque(1:Ns) + mdot(1:Ns) * iring%Iz(ringbin(1:Ns)) * iring%nkep(ringbin(1:Ns))
@@ -516,37 +516,37 @@ contains
                ! Eat the ring. Loop over seeds so that two seeds in the same bin both take their mass from it
                ! (a vector subscript with repeated bins on the left-hand side is not valid Fortran).
                do i = 1, Ns
-                  kr(ringbin(i),rkn) = kr(ringbin(i),rkn) - dti * mdot(i)
+                  kr(ringbin(i), rkn) = kr(ringbin(i), rkn) - dti * mdot(i)
                end do
-               km(:,rkn) = dti * mdot(:) ! Grow the seed
-               ka(:,rkn) = dti * adot(:) ! Migrate the seed
-               kL(:,rkn) = kL(:,rkn) + dti * Tlind(:) ! Lindblad torque on the ring
+               km(:, rkn) = dti * mdot(:) ! Grow the seed
+               ka(:, rkn) = dti * adot(:) ! Migrate the seed
+               kL(:, rkn) = kL(:, rkn) + dti * Tlind(:) ! Lindblad torque on the ring
             end do
-               
+
             ! Allow ring mass to go negative, as it will get filled in by sigma_solver
-            mringf(:) = mringi(:) + matmul(kr(:,1:rkfo), rkf5_coeff(1:rkfo))
-            af(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns,1:rkfo), rkf5_coeff(1:rkfo))
+            mringf(:) = mringi(:) + matmul(kr(:, 1:rkfo), rkf5_coeff(1:rkfo))
+            af(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns, 1:rkfo), rkf5_coeff(1:rkfo))
 
             !Don't let seed semimajor axes go negative
             if (any(af(1:Ns) < 0.0_DP)) then
-               Nnegative_seed = Nnegative_seed + 1 
+               Nnegative_seed = Nnegative_seed + 1
                dti = 0.5_DP * dti
                cycle steploop
             end if
 
-            mf(1:Ns) = mi(1:Ns) + matmul(km(1:Ns,1:rkfo), rkf5_coeff(1:rkfo))
+            mf(1:Ns) = mi(1:Ns) + matmul(km(1:Ns, 1:rkfo), rkf5_coeff(1:rkfo))
 
             ! Don't let final masses go netative.
             if (any(mf(1:Ns) < 0.0_DP)) then
-               Nnegative_seed = Nnegative_seed + 1 
+               Nnegative_seed = Nnegative_seed + 1
                dti = 0.5_DP * dti
                cycle steploop
             end if
 
             ! use the initial value and derivative for error scaling
-            ascale(1:Ns) = abs(ai(1:Ns)) + abs(ka(1:Ns,1)) 
+            ascale(1:Ns) = abs(ai(1:Ns)) + abs(ka(1:Ns, 1))
 
-            Ea(1:Ns) = abs(matmul(ka(1:Ns,:), (rkf5_coeff(:) - rkf4_coeff(:))))
+            Ea(1:Ns) = abs(matmul(ka(1:Ns, :), (rkf5_coeff(:) - rkf4_coeff(:))))
             maxE = maxval(Ea(1:Ns) / ascale(1:Ns)) / rkf_tol
 
             if ((maxE > 1.0_DP).and.(dti > dtmin)) then
@@ -557,8 +557,8 @@ contains
                cycle steploop
             end if
 
-            mscale(1:Ns) = abs(mi(1:Ns)) + abs(km(1:Ns,1)) 
-            Em(1:Ns) = abs(matmul(km(1:Ns,:), (rkf5_coeff(:) - rkf4_coeff(:))))
+            mscale(1:Ns) = abs(mi(1:Ns)) + abs(km(1:Ns, 1))
+            Em(1:Ns) = abs(matmul(km(1:Ns, :), (rkf5_coeff(:) - rkf4_coeff(:))))
             maxE = max(maxE, maxval(Em(1:Ns) / mscale(1:Ns)) / rkf_tol)
 
             if (maxE > 1.0_DP) then
@@ -577,18 +577,18 @@ contains
                sarr = 5._DP
             else
                ! adjust step size based on error estimate
-               sarr = max(0.90_DP / maxE**(0.25_DP),1._DP)
+               sarr = max(0.90_DP / maxE**(0.25_DP), 1._DP)
             end if
 
             ! save final state of seed and ring and average of torques
-            Torquef(:) = matmul(kL(:,1:rkfo), rkf5_coeff(1:rkfo))
+            Torquef(:) = matmul(kL(:, 1:rkfo), rkf5_coeff(1:rkfo))
             ai(1:Ns) = af(1:Ns)
             mi(1:Ns) = mf(1:Ns)
             mringi(:) = mringf(:)
             dTorque_ring(:) = dTorque_ring(:) + Torquef(:)
 
             dtleft = dtleft - dti
-            
+
             if (dtleft <= 0.0_DP) exit steploop
             dti = min(sarr * dti, dtleft)
          end do steploop
@@ -600,7 +600,7 @@ contains
       return
    end subroutine ringmoons_step_rkf45
 
-   function ringmoons_dadt(a,mass,Gmass,mu,Torque,mdot) result(adot)
+   function ringmoons_dadt(a, mass, Gmass, mu, Torque, mdot) result(adot)
       !! Rate of change of semimajor axis of each input body (seed or massive body) from the torque on it and the rate at
       !! which it accretes ring mass
       use, intrinsic :: ieee_exceptions
@@ -622,7 +622,7 @@ contains
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
       ! Guard against underflow errors when rings surface mass density gets too small
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
       call ieee_set_halting_mode(ieee_underflow, .false.)
       associate(Ns => size(a))
          adot(1:Ns) = Torque(1:Ns) / (sqrt(mu(1:Ns) * a(1:Ns))) &
@@ -634,7 +634,7 @@ contains
       return
    end function ringmoons_dadt
 
-   function ringmoons_dMdt(a,mass,density,ringbin,ring,cb,param) result(mdot)
+   function ringmoons_dMdt(a, mass, density, ringbin, ring, cb, param) result(mdot)
       !! Rate at which each input body (seed or massive body) accretes mass from the ring bin it is in
       use, intrinsic :: ieee_exceptions
       implicit none
@@ -647,20 +647,20 @@ contains
       integer(I4B), dimension(:), intent(in) :: ringbin
          !! Ring bin each body is in
       class(ringmoons_ring), intent(in) :: ring
-      class(swiftest_cb),  intent(in) :: cb 
+      class(swiftest_cb),  intent(in) :: cb
       class(swiftest_parameters), intent(in) :: param
       real(DP), dimension(size(a)) :: mdot
 
       ! Internals
       integer(I4B)                           :: i
       real(DP), dimension(size(a))           :: C
-      real(DP),parameter                     :: eff2   = 1e-7_DP ! This term gets the growth rate to match up closely to Andy's
-      real(DP),parameter                     :: growth_exp = 4._DP / 3._DP
+      real(DP), parameter                     :: eff2   = 1e-7_DP ! This term gets the growth rate to match up closely to Andy's
+      real(DP), parameter                     :: growth_exp = 4._DP / 3._DP
       real(DP), parameter                    :: SIGLIMIT = 1e-100_DP
       logical, dimension(size(IEEE_ALL))     :: fpe_halting_modes
 
       ! Guard against underflow errors when rings surface mass density gets too small
-      call ieee_get_halting_mode(IEEE_ALL,fpe_halting_modes)
+      call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
       call ieee_set_halting_mode(ieee_underflow, .false.)
 
       associate(Ns => size(a))
@@ -672,7 +672,7 @@ contains
             mdot(1:Ns) = 0.0_DP
          end where
       end associate
-        
+
       call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
       return
    end function ringmoons_dMdt
@@ -869,8 +869,8 @@ contains
       real(DP),     parameter             :: DTMIN_FAC = 1e-16_DP
       integer(I4B), parameter             :: SUBMAX = 2
       logical                             :: stepfail
-      real(DP)                            :: dtring,dtleft
-      integer(I4B)                        :: loop,subcount
+      real(DP)                            :: dtring, dtleft
+      integer(I4B)                        :: loop, subcount
       class(ringmoons_ring), allocatable  :: old_ring
       class(ringmoons_seed), allocatable  :: old_seed
       class(swiftest_cb),    allocatable  :: old_cb
@@ -911,8 +911,8 @@ contains
             ring%Torque(:) = 0.0_DP
             if (seed%nbody > 0) seed%Torque(:) = 0.0_DP
 
-            call ring%update(cb,param)
-                
+            call ring%update(cb, param)
+
             dtring = ring%get_dt(dtring)
 
             call ringmoons_util_accrete_cb(cb, ring, seed, param, dtring)
@@ -958,8 +958,8 @@ contains
             dtleft = dtleft - dtring
             ! Scale the change in the ring torques by the step size reduction in order to get the time-averaged Torque
             if (dtleft <= 0.0_DP) then
-               ! Deposit what the last substep moved across the inner edge. Bin 0 is not written to the output, so 
-               ! leaving it there until the next step would lose it on a restart. The torque this sets is not used by 
+               ! Deposit what the last substep moved across the inner edge. Bin 0 is not written to the output, so
+               ! leaving it there until the next step would lose it on a restart. The torque this sets is not used by
                ! any ring step: the rescaled orbits keep sqrt(G*M*r), so it only corrects second order terms
                call ringmoons_util_accrete_cb(cb, ring, seed, param, dtring)
                ring%Torque(:) = 0.0_DP
@@ -1057,14 +1057,14 @@ contains
          if (linit) allocate(apl(npl), mpl(npl))
          do i = 1, npl
             if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
-               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:, i), pl%vh(:, i), vh(:))
             else
-               vh(:) = pl%vh(:,i)
+               vh(:) = pl%vh(:, i)
             end if
-            call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+            call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), vh(1), vh(2), vh(3), &
                                       a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
             if (linit) apl(i) = a
-            hz = pl%rh(1,i) * vh(2) - pl%rh(2,i) * vh(1)
+            hz = pl%rh(1, i) * vh(2) - pl%rh(2, i) * vh(1)
             lring(i) = (e < 1.0_DP) .and. (a > cb%radius) .and. (hz > 0.0_DP)
          end do
          if (linit) mpl(1:npl) = pl%mass(1:npl)
@@ -1084,7 +1084,7 @@ contains
 
          ring%mass(:) = mringf(:)
          ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
-         call ring%update(cb,param)
+         call ring%update(cb, param)
          ring%Torque(:) = ring%Torque(:) + dTorque_ring(:) / dt
       end associate
 
@@ -1120,11 +1120,11 @@ contains
       associate(pl => self, npl => self%nbody)
          do i = 1, npl
             if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
-               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:, i), pl%vh(:, i), vh(:))
             else
-               vh(:) = pl%vh(:,i)
+               vh(:) = pl%vh(:, i)
             end if
-            call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+            call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), vh(1), vh(2), vh(3), &
                                       a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
             if ((apl(i) == a) .and. (mpl(i) == pl%mass(i))) cycle ! Nothing changed
             if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle ! Unbound bodies are not kicked
@@ -1133,11 +1133,11 @@ contains
             pl%mu(i) = cb%Gmass + pl%Gmass(i)
             pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
             call swiftest_orbel_el2xv(pl%mu(i), apl(i), e, inc, capom, omega, capm, &
-                                      pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3))
+                                      pl%rh(1, i), pl%rh(2, i), pl%rh(3, i), vh(1), vh(2), vh(3))
             if (param%lgr) then
-               call swiftest_gr_vel2pseudovel(param, pl%mu(i), pl%rh(:,i), vh(:), pl%vh(:,i))
+               call swiftest_gr_vel2pseudovel(param, pl%mu(i), pl%rh(:, i), vh(:), pl%vh(:, i))
             else
-               pl%vh(:,i) = vh(:)
+               pl%vh(:, i) = vh(:)
             end if
             lkicked = .true.
          end do
@@ -1197,12 +1197,12 @@ contains
    subroutine ringmoons_step_outer_edge_to_seed(seed, cb, ring, param)
       !! author: David A. Minton
       !!
-      !! Turns the material in the outermost ring bin, and whatever has flowed out past it, into a seed. 
+      !! Turns the material in the outermost ring bin, and whatever has flowed out past it, into a seed.
       !!
-      !! The ring has no bins beyond its outer edge, so material that reaches it has nowhere to go. In normal operation it 
-      !! never does: the outer edge lies well outside the fluid Roche limit (see ringmoons_util_reset_ring), and material 
-      !! there forms seeds long before it spreads that far. This keeps the mass in the system when it does. The material 
-      !! joins the seed already in the outermost bin, if there is one, and otherwise forms a new seed in the 
+      !! The ring has no bins beyond its outer edge, so material that reaches it has nowhere to go. In normal operation it
+      !! never does: the outer edge lies well outside the fluid Roche limit (see ringmoons_util_reset_ring), and material
+      !! there forms seeds long before it spreads that far. This keeps the mass in the system when it does. The material
+      !! joins the seed already in the outermost bin, if there is one, and otherwise forms a new seed in the
       !! outermost bin. Mass and angular momentum are conserved: the seed's new orbit carries the total of both.
       implicit none
       ! Arguments
@@ -1223,7 +1223,7 @@ contains
       if (dm <= 0.0_DP) return
       dLz = ring%mass(N) * ring%Iz(N) * ring%nkep(N) + ring%mass(N+1) * ring%Iz(N+1) * ring%nkep(N+1)
 
-      ! The outermost active seed in the outer bin, if there is one. Seeds beyond the ring's edge are left alone: the 
+      ! The outermost active seed in the outer bin, if there is one. Seeds beyond the ring's edge are left alone: the
       ! material would move to their orbits.
       i = 0
       do k = 1, seed%nbody
@@ -1235,7 +1235,7 @@ contains
          end if
       end do
       if (i == 0) then
-         ! Start a new seed in the outer bin. Spawning takes up to one ring particle mass from the bin, with that 
+         ! Start a new seed in the outer bin. Spawning takes up to one ring particle mass from the bin, with that
          ! mass's angular momentum, and the rest joins the seed below.
          call seed%spawn(cb, ring, N, param)
          i = seed%nbody

@@ -1,12 +1,12 @@
 
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (collision) s_collision_check
    use swiftest
@@ -15,7 +15,7 @@ contains
 
    pure elemental subroutine collision_check_one(xr, yr, zr, vxr, vyr, vzr, Gmtot, rlim, dt, lvdotr, lcollision, lclosest)
       !! author: David A. Minton
-      !! 
+      !!
       !! Check for a merger between a single pair of particles
       !!
       !! Adapted from David E. Kaufmann's Swifter routines symba_merge_tp.f90 and symba_merge_pl.f90
@@ -37,22 +37,22 @@ contains
 
       r2 = xr**2 + yr**2 + zr**2
       rlim2 = rlim**2
-      lclosest = .false. 
+      lclosest = .false.
       if (r2 <= rlim2) then ! checks if bodies are actively colliding in this time step
          lcollision = .true.
-      else ! if they are not actively colliding in  this time step, checks if they are going to collide next time step based on 
-           ! velocities and q 
+      else ! if they are not actively colliding in  this time step, checks if they are going to collide next time step based on
+           ! velocities and q
          lcollision = .false.
          vdotr = xr * vxr + yr * vyr + zr * vzr
-         if (lvdotr .and. (vdotr > 0.0_DP)) then 
-            ! The pair passed its closest approach during this step. It moved at most v dt since then, so it can have been 
-            ! within rlim only if r**2 <= rlim**2 + (v dt)**2. Swift's test, r <= v dt, misses a grazing pass whose overlap 
+         if (lvdotr .and. (vdotr > 0.0_DP)) then
+            ! The pair passed its closest approach during this step. It moved at most v dt since then, so it can have been
+            ! within rlim only if r**2 <= rlim**2 + (v dt)**2. Swift's test, r <= v dt, misses a grazing pass whose overlap
             ! falls between two checks when the step covers less than rlim.
             tcr2 = (r2 - rlim2) / (vxr**2 + vyr**2 + vzr**2)
             dt2 = dt**2
             if (tcr2 <= dt2) then
                call swiftest_orbel_xv2aeq(Gmtot, xr, yr, zr, vxr, vyr, vzr, a, e, q)
-               lcollision = (q < rlim) 
+               lcollision = (q < rlim)
             end if
             lclosest = .not. lcollision
          end if
@@ -66,7 +66,7 @@ contains
       !! author: David A. Minton
       !!
       !! Check for merger between massive bodies and test particles in SyMBA
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine symba_merge.f90 and symba_merge_tp.f90
       !!
       !! Adapted from Hal Levison's Swift routine symba5_merge.f
@@ -74,11 +74,11 @@ contains
       ! Arguments
       class(collision_list_plpl), intent(inout) :: self !! SyMBA pl-tp encounter list object
       class(base_nbody_system), target, intent(inout) :: nbody_system  !! SyMBA nbody system object
-      class(base_parameters),intent(inout) :: param !! Current run configuration parameters 
+      class(base_parameters), intent(inout) :: param !! Current run configuration parameters
       real(DP),  intent(in) :: t !! current time
       real(DP), intent(in) :: dt  !! step size
       integer(I4B), intent(in)  :: irec  !! Current recursion level
-      logical, intent(out) :: lany_collision !! Returns true if cany pair of encounters resulted in a collision 
+      logical, intent(out) :: lany_collision !! Returns true if cany pair of encounters resulted in a collision
       ! Internals
       logical, dimension(:), allocatable        :: lcollision, lmask
       real(DP), dimension(NDIM)                 :: xr, vr
@@ -115,7 +115,7 @@ contains
             if (lmask(k)) then
                i = self%index1(k)
                j = self%index2(k)
-               xr(:) = pl%rh(:, i) - pl%rh(:, j) 
+               xr(:) = pl%rh(:, i) - pl%rh(:, j)
                vr(:) = pl%vb(:, i) - pl%vb(:, j)
                rlim = pl%radius(i) + pl%radius(j)
                Gmtot = pl%Gmass(i) + pl%Gmass(j)
@@ -128,24 +128,24 @@ contains
          lany_closest = (param%lenc_save_closest .and. any(self%lclosest(:)))
 
          if (lany_collision .or. lany_closest) then
-            call pl%rh2rb(nbody_system%cb) ! Update the central body barycenteric position vector to get us out of DH and into 
+            call pl%rh2rb(nbody_system%cb) ! Update the central body barycenteric position vector to get us out of DH and into
                                            ! barycentric coordinates
             do k = 1_I8B, nenc
                if (.not.lcollision(k) .and. .not. self%lclosest(k)) cycle
                i = self%index1(k)
                j = self%index2(k)
-               self%r1(:,k) = pl%rh(:,i) + nbody_system%cb%rb(:)
-               self%v1(:,k) = pl%vb(:,i) 
+               self%r1(:, k) = pl%rh(:, i) + nbody_system%cb%rb(:)
+               self%v1(:, k) = pl%vb(:, i)
                if (lcollision(k)) then
                   self%status(k) = COLLIDED
                   self%tcollision(k) = t
                end if
-               self%r2(:,k) = pl%rh(:,j) + nbody_system%cb%rb(:)
-               self%v2(:,k) = pl%vb(:,j) 
+               self%r2(:, k) = pl%rh(:, j) + nbody_system%cb%rb(:)
+               self%v2(:, k) = pl%vb(:, j)
                if (lcollision(k)) then
-                  ! Check to see if either of these bodies has been involved with a collision before, and if so, make this a 
+                  ! Check to see if either of these bodies has been involved with a collision before, and if so, make this a
                   ! collider pair
-                  if (pl%lcollision(i) .or. pl%lcollision(j)) call pl%make_impactors([i,j])
+                  if (pl%lcollision(i) .or. pl%lcollision(j)) call pl%make_impactors([i, j])
 
                   ! Set the collision flag for these to bodies to true in case they become involved in another collision later in
                   ! the step
@@ -162,10 +162,10 @@ contains
          end if
 
          ! Take snapshots of pairs of bodies at close approach (but not collision) if requested
-         if (lany_closest) call nbody_system%encounter_history%take_snapshot(param, nbody_system, t, "closest") 
+         if (lany_closest) call nbody_system%encounter_history%take_snapshot(param, nbody_system, t, "closest")
 
       end associate
-      return 
+      return
    end subroutine collision_check_plpl
 
 
@@ -173,19 +173,19 @@ contains
       !! author: David A. Minton
       !!
       !! Check for merger between massive bodies and test particles in SyMBA
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine symba_merge.f90 and symba_merge_tp.f90
       !!
       !! Adapted from Hal Levison's Swift routine symba5_merge.f
       implicit none
       ! Arguments
-      class(collision_list_pltp),intent(inout) :: self  !! SyMBA pl-tp encounter list object
+      class(collision_list_pltp), intent(inout) :: self  !! SyMBA pl-tp encounter list object
       class(base_nbody_system), target, intent(inout) :: nbody_system !! SyMBA nbody system object
-      class(base_parameters), intent(inout) :: param !! Current run configuration parameters 
+      class(base_parameters), intent(inout) :: param !! Current run configuration parameters
       real(DP), intent(in) :: t !! current time
       real(DP), intent(in) :: dt  !! step size
       integer(I4B), intent(in)  :: irec  !! Current recursion level
-      logical, intent(out)  :: lany_collision !! Returns true if cany pair of encounters resulted in a collision 
+      logical, intent(out)  :: lany_collision !! Returns true if cany pair of encounters resulted in a collision
       ! Internals
       logical, dimension(:), allocatable        :: lcollision, lmask
       real(DP), dimension(NDIM)                 :: xr, vr
@@ -203,7 +203,7 @@ contains
 
          nenc = self%nenc
          allocate(lmask(nenc))
-         lmask(:) = (self%status(1:nenc) == ACTIVE) 
+         lmask(:) = (self%status(1:nenc) == ACTIVE)
          select type(pl)
          class is (symba_pl)
             select type(tp)
@@ -225,7 +225,7 @@ contains
             if (lmask(k)) then
                i = self%index1(k)
                j = self%index2(k)
-               xr(:) = pl%rh(:, i) - tp%rh(:, j) 
+               xr(:) = pl%rh(:, i) - tp%rh(:, j)
                vr(:) = pl%vb(:, i) - tp%vb(:, j)
                call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%Gmass(i), pl%radius(i), dt, self%lvdotr(k), &
                                         lcollision(k), self%lclosest(k))
@@ -237,21 +237,21 @@ contains
 
 
          if (lany_collision .or. lany_closest) then
-            call pl%rh2rb(nbody_system%cb) ! Update the central body barycenteric position vector to get us out of DH and into 
+            call pl%rh2rb(nbody_system%cb) ! Update the central body barycenteric position vector to get us out of DH and into
                                            ! barycentric coordiantes
             do k = 1, nenc
                if (.not.lcollision(k) .and. .not. self%lclosest(k)) cycle
                i = self%index1(k)
                j = self%index2(k)
-               self%r1(:,k) = pl%rh(:,i) + nbody_system%cb%rb(:)
-               self%v1(:,k) = pl%vb(:,i) 
+               self%r1(:, k) = pl%rh(:, i) + nbody_system%cb%rb(:)
+               self%v1(:, k) = pl%vb(:, i)
                if (lcollision(k)) then
                   self%status(k) = COLLIDED
                   self%tcollision(k) = t
                end if
 
-               self%r2(:,k) = tp%rh(:,j) + nbody_system%cb%rb(:)
-               self%v2(:,k) = tp%vb(:,j) 
+               self%r2(:, k) = tp%rh(:, j) + nbody_system%cb%rb(:)
+               self%v2(:, k) = tp%vb(:, j)
                if (lcollision(k)) then
                   tp%status(j) = DISCARDED_PLR
                   tp%ldiscard(j) = .true.
@@ -272,10 +272,10 @@ contains
          end if
 
          ! Take snapshots of pairs of bodies at close approach (but not collision) if requested
-         if (lany_closest) call nbody_system%encounter_history%take_snapshot(param, nbody_system, t, "closest") 
+         if (lany_closest) call nbody_system%encounter_history%take_snapshot(param, nbody_system, t, "closest")
       end associate
 
-      return 
+      return
    end subroutine collision_check_pltp
 
 end submodule s_collision_check

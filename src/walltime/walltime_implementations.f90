@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(walltime) s_walltime
    use swiftest
@@ -14,10 +14,10 @@ contains
    module subroutine walltime_stop(self)
       !! author: David A. Minton
       !!
-      !! Pauses the step timer (but not the main timer). 
+      !! Pauses the step timer (but not the main timer).
       implicit none
       ! Arguments
-      class(walltimer),           intent(inout) :: self  
+      class(walltimer),           intent(inout) :: self
          !! Walltimer object
       ! Internals
       integer(I8B) :: count_delta
@@ -35,7 +35,7 @@ contains
       count_delta = self%count_stop_step - self%count_start_step
       self%wall_step = count_delta / (self%count_rate * 1.0_DP)
 
-      return 
+      return
    end subroutine walltime_stop
 
 
@@ -45,11 +45,11 @@ contains
       !! Prints the elapsed time information to the terminal
       implicit none
       ! Arguments
-      class(walltimer),           intent(inout) :: self      
+      class(walltimer),           intent(inout) :: self
          !! Walltimer object
-      character(len=*),           intent(in)    :: message   
+      character(len=*),           intent(in)    :: message
          !! Message to prepend to the wall time terminal output
-      integer(I4B),               intent(in)    :: unit      
+      integer(I4B),               intent(in)    :: unit
          !! Output file unit for report text to be directed
       ! Internals
       character(len=*), parameter     :: substepfmt   = '" Total wall time: ", es12.5, "; Interval wall time: ", es12.5, ";' //&
@@ -71,7 +71,7 @@ contains
       self%wall_per_substep = self%wall_step / self%nsubsteps
 
       fmt = '("' //  adjustl(message) // '",' // substepfmt // ')'
-      write(unit,trim(adjustl(fmt))) self%wall_main, self%wall_step, self%wall_per_substep
+      write(unit, trim(adjustl(fmt))) self%wall_main, self%wall_step, self%wall_per_substep
 
       return
    end subroutine walltime_report
@@ -83,7 +83,7 @@ contains
       !! Resets the step timer
       implicit none
       ! Arguments
-      class(walltimer),  intent(inout) :: self  
+      class(walltimer),  intent(inout) :: self
          !! Walltimer object
       ! Internals
 
@@ -92,7 +92,7 @@ contains
       self%wall_per_substep = 0.0_DP
       self%nsubsteps = 0
 
-      return 
+      return
    end subroutine walltime_reset
 
 
@@ -102,9 +102,9 @@ contains
       !! Resets the clock ticker, settting main_start to the current ticker value
       implicit none
       ! Arguments
-      class(walltimer),           intent(inout) :: self  
+      class(walltimer),           intent(inout) :: self
          !! Walltimer object
-      
+
       call system_clock(self%count_start_main, self%count_rate, self%count_max)
       self%main_is_started = .true.
       self%wall_main = 0.0_DP
@@ -120,7 +120,7 @@ contains
       !!
       implicit none
       ! Arguments
-      class(walltimer),           intent(inout) :: self  
+      class(walltimer),           intent(inout) :: self
          !! Walltimer object
       ! Internals
       integer(I8B) :: count_resume, count_delta
@@ -132,8 +132,8 @@ contains
 
       if (self%is_paused) then ! Resume a paused step timer
          call system_clock(count_resume)
-         count_delta = count_resume - self%count_pause 
-         self%count_pause = 0_I8B 
+         count_delta = count_resume - self%count_pause
+         self%count_pause = 0_I8B
          self%count_start_step = self%count_start_step + count_delta
          self%is_paused = .false.
       else ! Start a new step timer
@@ -141,7 +141,7 @@ contains
       end if
       self%nsubsteps = self%nsubsteps + 1
 
-      return 
+      return
    end subroutine walltime_start
 
 end submodule s_walltime

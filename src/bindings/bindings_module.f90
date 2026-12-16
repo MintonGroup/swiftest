@@ -1,14 +1,14 @@
 module bindings_module
    use iso_c_binding, only : c_char, c_null_char, c_int, c_double, c_int64_t
    use swiftest
-   use arrow_io 
+   use arrow_io
    implicit none
    contains
 
       subroutine bindings_c2f_string(c_string, f_string)
          implicit none
          ! Arguments
-         character(len=1,kind=c_char),              intent(in)  :: c_string(*)
+         character(len=1, kind=c_char),              intent(in)  :: c_string(*)
          character(len=:),             allocatable, intent(out) :: f_string
          ! Internals
          integer :: i
@@ -39,8 +39,8 @@ module bindings_module
          call bindings_c2f_string(c_param_file_name, param_file_name)
          call bindings_c2f_string(c_display_style, display_style)
 
-         call swiftest_io_get_args(integrator,param_file_name,display_style,from_cli=.false.)
-         call swiftest_driver(integrator,param_file_name,display_style)
+         call swiftest_io_get_args(integrator, param_file_name, display_style, from_cli=.false.)
+         call swiftest_driver(integrator, param_file_name, display_style)
       end subroutine bindings_c_driver
 
 
@@ -137,7 +137,7 @@ module bindings_module
             call c_f_pointer(c_vx, vx, shape=[nb])
          else
             error stop "c_vx is not associated"
-         end if   
+         end if
 
          if (c_associated(c_vy)) then
             call c_f_pointer(c_vy, vy, shape=[nb])
@@ -207,7 +207,7 @@ module bindings_module
             call c_f_pointer(c_rx, rx, shape=[nb])
          else
             error stop "c_rx is not associated"
-         end if   
+         end if
 
          if (c_associated(c_ry)) then
             call c_f_pointer(c_ry, ry, shape=[nb])
@@ -219,7 +219,7 @@ module bindings_module
             call c_f_pointer(c_rz, rz, shape=[nb])
          else
             error stop "c_rz is not associated"
-         end if   
+         end if
 
          if (c_associated(c_vx)) then
             call c_f_pointer(c_vx, vx, shape=[nb])
@@ -255,7 +255,7 @@ module bindings_module
             call c_f_pointer(c_inc, inc, shape=[nb])
          else
             error stop "c_inc is not associated"
-         end if   
+         end if
 
          if (c_associated(c_capom)) then
             call c_f_pointer(c_capom, capom, shape=[nb])
@@ -306,7 +306,7 @@ module bindings_module
          end if
 
 #ifdef DOCONLOC
-         do concurrent (i = 1:nb) shared(mu, rx, ry, rz, vx, vy, vz, a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf) 
+         do concurrent (i = 1:nb) shared(mu, rx, ry, rz, vx, vy, vz, a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
 #else
          do concurrent (i = 1:nb)
 #endif
@@ -560,15 +560,15 @@ module bindings_module
          real(c_double)                    :: ans   !! Laplace coefficient or its `n`th derivative
 
          real(DP) :: falpha, fs, fans
-         integer(I4B) :: fj,fn
+         integer(I4B) :: fj, fn
 
          falpha = real(alpha, kind=DP)
          fs = real(s, kind=DP)
-         fj = int(j,kind=I4B)
-         fn = int(n,kind=I4B)
+         fj = int(j, kind=I4B)
+         fn = int(n, kind=I4B)
 
-         fans = compute_laplace_coefficient(falpha,fj,fs,fn)
-         ans = real(fans,kind=c_double)
+         fans = compute_laplace_coefficient(falpha, fj, fs, fn)
+         ans = real(fans, kind=c_double)
 
          return
    end function bindings_laplace_coefficient
@@ -999,4 +999,4 @@ module bindings_module
          return
       end function bindings_arrow_io_selftest
 
-end module bindings_module 
+end module bindings_module
