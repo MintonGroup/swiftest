@@ -144,11 +144,13 @@ contains
       if (iorbit_type == HYPERBOLA) then
          capf = swiftest_orbel_fhybrid(e, capm)
          call swiftest_orbel_schget(capf, shcap, chcap)
+         ! These formulas take a > 0 for a hyperbolic orbit (the Swift convention, which swiftest_orbel_xv2el returns). The
+         ! magnitude is used so that the other common convention, a < 0, gives the same orbit instead of its reflection
          sqe = sqrt(e**2 - 1._DP )
-         sqgma = sqrt(mu * a)
-         xfac1 = a * (e - chcap)
-         xfac2 = a * sqe * shcap
-         ri = 1._DP / (a * (e * chcap - 1._DP))
+         sqgma = sqrt(mu * abs(a))
+         xfac1 = abs(a) * (e - chcap)
+         xfac2 = abs(a) * sqe * shcap
+         ri = 1._DP / (abs(a) * (e * chcap - 1._DP))
          vfac1 = -ri * sqgma * shcap
          vfac2 = ri * sqgma * sqe * chcap
       endif

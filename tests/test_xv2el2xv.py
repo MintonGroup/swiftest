@@ -96,3 +96,23 @@ class TestHyperbolicAnomaly(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_el2xv_hyperbolic_either_sign_of_a():
+    """A hyperbolic orbit gives the same position and velocity whether its semimajor axis is given as positive (the
+    convention xv2el returns) or negative.
+    """
+    from swiftest import core
+
+    mu = np.array([4 * np.pi**2])
+    rh = np.array([[1.0, 0.2, 0.05]])
+    vh = np.array([[0.5, 12.0, 0.3]])
+    el = list(core.xv2el(mu, rh, vh)[:6])
+    assert el[0][0] > 0.0 and el[1][0] > 1.0
+    r_pos, v_pos = core.el2xv(mu, *el)
+    el[0] = -el[0]
+    r_neg, v_neg = core.el2xv(mu, *el)
+    np.testing.assert_allclose(np.asarray(r_pos), rh, rtol=0, atol=1e-13)
+    np.testing.assert_allclose(np.asarray(v_pos), vh, rtol=0, atol=1e-12)
+    np.testing.assert_array_equal(np.asarray(r_neg), np.asarray(r_pos))
+    np.testing.assert_array_equal(np.asarray(v_neg), np.asarray(v_pos))
