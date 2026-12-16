@@ -611,6 +611,34 @@ module swiftest
    end type swiftest_ext_pert
 
 
+   !> An add-on: physics that is not part of the orbital integration, such as a ring, and that can run alongside any
+   !> integrator. The system holds a list of them and calls each one's hooks at fixed points of the run: after the system
+   !> is initialized, before and after the orbital step, when the energy and momentum are computed, and when a snapshot
+   !> is taken. Every hook does nothing by default, so an add-on overrides only those it needs.
+   type :: swiftest_addon
+   contains
+      procedure :: initialize       => swiftest_addon_initialize
+         !! Sets up the add-on once the system has been read in
+      procedure :: before_orbits    => swiftest_addon_before_orbits
+         !! Acts on the system just before its orbital step
+      procedure :: after_orbits     => swiftest_addon_after_orbits
+         !! Acts on the system just after its orbital step
+      procedure :: add_conservation => swiftest_addon_add_conservation
+         !! Adds the add-on's own energy, angular momentum and mass to those of the system
+      procedure :: prepare_snapshot => swiftest_addon_prepare_snapshot
+         !! Brings the add-on's state on the live system up to date before a snapshot of it is taken
+      procedure :: dealloc          => swiftest_addon_dealloc
+         !! Deallocates all allocatables
+   end type swiftest_addon
+
+
+   !> One entry in the system's list of add-ons
+   type :: swiftest_addon_slot
+      class(swiftest_addon), allocatable :: item
+         !! The add-on
+   end type swiftest_addon_slot
+
+
    !> An abstract class for a basic Swiftest nbody system
    type, abstract, extends(base_nbody_system) :: swiftest_nbody_system
          !! This superclass contains a minimial nbody_system of a set of test particles (tp), massive bodies (pl), and a central 
@@ -643,6 +671,8 @@ module swiftest
          !! Stores encounter history for later retrieval and saving to file
       class(collision_storage),   allocatable :: collision_history 
          !! Stores encounter history for later retrieval and saving to file
+      type(swiftest_addon_slot), dimension(:), allocatable :: addons
+         !! The add-ons that run alongside the integrator
       type(swiftest_body_registry)    :: body_registry
          !! Persistent particle genealogy and static parameter registry for normalized v2 output
       integer(I4B)                    :: maxid = 0             
@@ -806,6 +836,8 @@ module swiftest
          !! Rescales the nbody_system into a new set of units
       procedure :: initialize              => swiftest_util_setup_initialize_system                
          !! Initialize the nbody_system from input files
+      procedure :: initialize_addons       => swiftest_addon_initialize_system
+         !! Sets up each add-on once the system has been initialized
       procedure :: init_particle_info      => swiftest_util_setup_initialize_particle_info_system  
          !! Initialize the nbody_system from input files
       procedure :: set_msys                => swiftest_util_set_msys                               
@@ -2119,6 +2151,84 @@ module swiftest
       end subroutine swiftest_ext_pert_finish
    end interface
 
+   interface
+      module subroutine swiftest_addon_initialize(self, nbody_system, system_history, param)
+         implicit none
+         class(swiftest_addon),             target, intent(inout) :: self
+            !! Add-on
+         class(swiftest_nbody_system),      target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_storage), allocatable,      intent(inout) :: system_history
+            !! Stores the system history between output dumps
+         class(swiftest_parameters),                intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_addon_initialize
+
+      module subroutine swiftest_addon_before_orbits(self, nbody_system, param, t, dt)
+         implicit none
+         class(swiftest_addon),        target, intent(inout) :: self
+            !! Add-on
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                             intent(in)    :: t
+            !! Time at the start of the step
+         real(DP),                             intent(in)    :: dt
+            !! Step size
+      end subroutine swiftest_addon_before_orbits
+
+      module subroutine swiftest_addon_after_orbits(self, nbody_system, param, t, dt)
+         implicit none
+         class(swiftest_addon),        target, intent(inout) :: self
+            !! Add-on
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                             intent(in)    :: t
+            !! Time at the start of the step
+         real(DP),                             intent(in)    :: dt
+            !! Step size
+      end subroutine swiftest_addon_after_orbits
+
+      module subroutine swiftest_addon_add_conservation(self, nbody_system, param)
+         implicit none
+         class(swiftest_addon),                intent(in)    :: self
+            !! Add-on
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object, whose energy, angular momentum and mass are added to
+         class(swiftest_parameters),           intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_addon_add_conservation
+
+      module subroutine swiftest_addon_prepare_snapshot(self, nbody_system, param)
+         implicit none
+         class(swiftest_addon),        target, intent(inout) :: self
+            !! Add-on
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_addon_prepare_snapshot
+
+      module subroutine swiftest_addon_dealloc(self)
+         implicit none
+         class(swiftest_addon), intent(inout) :: self
+            !! Add-on
+      end subroutine swiftest_addon_dealloc
+
+      module subroutine swiftest_addon_initialize_system(self, system_history, param)
+         implicit none
+         class(swiftest_nbody_system),         target, intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_storage), allocatable,         intent(inout) :: system_history
+            !! Stores the system history between output dumps
+         class(swiftest_parameters),                   intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_addon_initialize_system
+   end interface
+
    interface 
       module subroutine swiftest_spin_read_yorp(param)
          implicit none
@@ -2145,6 +2255,25 @@ module swiftest
          logical,                      intent(in)    :: lbeg
             !! True at the start of the orbital step, false at its end
       end subroutine swiftest_tides_step_system
+
+      module subroutine swiftest_tides_pair(param, source_mass, source_radius, source_Ip, source_response, target_mass, &
+                                            dt, rsource, rtarget, vsource, vtarget, spin, delta_spin_momentum, heat)
+         implicit none
+         class(swiftest_parameters), intent(in)    :: param               !! Current run configuration parameters
+         real(DP),                   intent(in)    :: source_mass         !! Mass of the body the tide is raised on
+         real(DP),                   intent(in)    :: source_radius       !! Radius of the source
+         real(DP),                   intent(in)    :: source_Ip           !! Normalized polar moment of inertia of the source
+         real(DP),                   intent(in)    :: source_response     !! $k_2 / Q$ (constant Q) or $k_2 \tau$ (time lag)
+         real(DP),                   intent(in)    :: target_mass         !! Mass of the body that raises the tide
+         real(DP),                   intent(in)    :: dt                  !! Time over which the tide acts
+         real(DP), dimension(NDIM),  intent(inout) :: rsource             !! Position of the source
+         real(DP), dimension(NDIM),  intent(inout) :: rtarget             !! Position of the target
+         real(DP), dimension(NDIM),  intent(inout) :: vsource             !! Velocity of the source
+         real(DP), dimension(NDIM),  intent(inout) :: vtarget             !! Velocity of the target
+         real(DP), dimension(NDIM),  intent(inout) :: spin                !! Spin vector of the source (rad / TU)
+         real(DP), dimension(NDIM),  intent(inout) :: delta_spin_momentum !! Accumulated spin angular momentum change
+         real(DP),                   intent(inout) :: heat                !! Accumulated tidal dissipation
+      end subroutine swiftest_tides_pair
 
       module subroutine swiftest_step_system(self, param, t, dt, lsync)
          implicit none

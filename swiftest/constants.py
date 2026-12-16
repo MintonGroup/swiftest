@@ -42,7 +42,8 @@ INTEGRATOR_FORTRAN_NAMES = {
     "regularized mixed variable symplectic": "rmvs",
     "wisdom-holman method": "whm",
     "democratic heliocentric": "helio",
-    "symba-ringmoons": "ringmoons",
+    "ringmoons": "ringmoons",
+    "ringmoons_symba": "ringmoons-symba",
     "t+u 4th order": "tu4",
     "ias15": "ias15",
 }

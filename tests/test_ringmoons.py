@@ -1,0 +1,273 @@
+"""
+Ringmoons-symba: how seeds and SyMBA bodies turn into each other, merge, and are destroyed, and that the ring, seeds and
+bodies keep the system's energy budget and angular momentum and restart exactly.
+
+The runs are a few dozen steps around Mars. Most use a nearly massless ring, so that the moons can be checked on their
+own. Seeds are made from bodies lighter than the minimum fragment mass, which turn into seeds at the end of the first
+step.
+"""
+
+from __future__ import annotations
+
+import shutil
+from contextlib import chdir
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pa = pytest.importorskip("pyarrow")
+pa_ipc = pytest.importorskip("pyarrow.ipc")
+pytest.importorskip("pyarrow.compute")
+
+from swiftest.core import driver  # noqa: E402
+
+import swiftest  # noqa: E402
+
+MARS_UNITS = {"MU2KG": 6.4171e23, "DU2M": 3.3895e6, "TU": "yr"}
+SPIN = 360.0 * 365.25 / 1.025957  # Mars's rotation rate, degrees / yr
+DT = 1e-4  # About 1/20 of the orbital period at 5 Mars radii
+MFRAG = 1e-8  # Minimum fragment mass, in Mars masses
+
+
+def _mars_ring_sim(simdir: Path, *, tstop: float, sigma0: float = 1e-12, nbins: int = 32, tstep_out: float | None = None):
+    """Mars with a ring of surface density sigma0 (kg / m^2) out to 4 Mars radii, under ringmoons-symba."""
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="ringmoons-symba",
+        **MARS_UNITS,
+        tstop=tstop,
+        dt=DT,
+        tstep_out=tstop / 4 if tstep_out is None else tstep_out,
+        tide_model="CONSTANT_Q",
+        verbose=False,
+    )
+    sim.clean()
+    sim.add_body(name="Mars", mass=1.0, radius=1.0, rh=[0, 0, 0], vh=[0, 0, 0], rot=[0, 0, SPIN], Ip=[0.366] * 3, k2=0.164, Q=99.5)
+    r_p = 0.25 * sim.M2DU
+    m_p = 4.0 / 3.0 * np.pi * r_p**3 * 1500.0 * sim.KG2MU / sim.M2DU**3
+    sim.add_ring(
+        r_p=r_p,
+        m_p=m_p,
+        mass_distribution={
+            "type": "powerlaw",
+            "sigma0": sigma0 * sim.KG2MU / sim.M2DU**2,
+            "alpha": 0.0,
+            "nbins": nbins,
+            "r_outer": 4.0,
+        },
+    )
+    return sim
+
+
+def _add_moon(sim, name: str, a: float, mass: float) -> None:
+    """A moon on a circular, equatorial orbit, as dense as Phobos."""
+    radius = (3 * mass / (4 * np.pi * 1860.0 * sim.KG2MU / sim.M2DU**3)) ** (1 / 3)
+    sim.add_body(name=name, a=a, e=0.0, inc=0.0, mass=mass, radius=radius, rot=[0, 0, 0], Ip=[0.4] * 3)
+
+
+def _run(sim) -> None:
+    gm = sim.init_cond["Gmass"].values.ravel()[0]
+    sim.set_parameter(minimum_fragment_gmass=MFRAG * gm, gmtiny=1e-12 * gm, seed=1, verbose=False)
+    sim.run()
+
+
+def _final_seeds(simdir: Path, min_mass: float = 0.0) -> pa.RecordBatch:
+    """
+    The seeds of the last output frame heavier than min_mass (seed_states.arrows holds one batch per frame). A nearly
+    massless ring still spawns seeds, of about 1e-22 Mars masses, which min_mass leaves out.
+    """
+    with pa.OSFile(str(simdir / "data.swiftest" / "seed_states.arrows"), "rb") as src:
+        batch = list(pa_ipc.open_stream(src))[-1]
+    return batch.filter(pa.compute.greater(batch["mass"], min_mass))
+
+
+def _final_bodies(sim) -> dict[str, float]:
+    """The masses of the massive bodies in the last output frame, by name."""
+    final = sim.to_xarray("data").isel(time=-1)
+    return {str(n): float(m) for n, m in zip(final.name.values, final.mass.values, strict=True) if np.isfinite(m)}
+
+
+def _energy_budget(sim) -> np.ndarray:
+    """
+    The energy the run did not account for, per output frame, relative to the initial energy. It is the energy, with
+    the change in Mars's binding energy as it takes in ring material, less every ledger entry, E_untracked and
+    E_collisions.
+    """
+    c = sim.conservation
+    ledger = sim.ledger
+    names = set(ledger.name)
+    ledger_total = sum(np.asarray(ledger[ledger.name == name].E) for name in names)
+    mars = sim.to_xarray("data").sel(name="Mars")
+    be_mars = -3 * np.asarray(mars.Gmass) ** 2 / (5 * sim.GU * np.asarray(mars.radius))
+    te = np.asarray(c.TE)
+    assert len(be_mars) == len(te)
+    budget = te + be_mars - ledger_total - np.asarray(c.E_untracked) - np.asarray(c.E_collisions)
+    return (budget - budget[0]) / abs(te[0])
+
+
+def _mass_change(sim) -> np.ndarray:
+    """
+    The change in the mass of everything but Mars's initial mass, relative to it: GMbodies holds the ring, seeds,
+    bodies and what Mars has taken in, and GMescape what left the system.
+    """
+    c = sim.conservation
+    gm = np.asarray(c.GMbodies) + np.asarray(c.GMescape)
+    return (gm - gm[0]) / gm[0]
+
+
+def _lz_change(sim) -> np.ndarray:
+    c = sim.conservation
+    lz = np.asarray(c.L_orbit.z) + np.asarray(c.L_rot.z)
+    return (lz - lz[0]) / lz[0]
+
+
+def test_seed_merges_into_body_in_its_feeding_zone(tmp_path):
+    """A seed inside a body's feeding zone merges into it, with mass, z angular momentum and the energy budget kept."""
+    sim = _mars_ring_sim(tmp_path, tstop=40 * DT)
+    _add_moon(sim, "Moon", 5.0, 1e-6)
+    _add_moon(sim, "Pebble", 5.02, 1e-10)  # Becomes a seed inside the Moon's feeding zone
+    _add_moon(sim, "Far", 9.0, 1e-10)  # Becomes a seed far outside it
+    moon_radius = float(sim.init_cond.radius.sel(name="Moon").values.ravel()[0])
+    _run(sim)
+
+    bodies = _final_bodies(sim)
+    assert set(bodies) == {"Mars", "Moon"}
+    np.testing.assert_allclose(bodies["Moon"], 1e-6 + 1e-10, rtol=1e-12)
+    # The Moon keeps its density
+    final_radius = float(sim.to_xarray("data").isel(time=-1).radius.sel(name="Moon"))
+    np.testing.assert_allclose(final_radius, moon_radius * (1 + 1e-4) ** (1 / 3), rtol=1e-12)
+
+    seeds = _final_seeds(tmp_path, min_mass=1e-15)
+    assert seeds.num_rows == 1
+    np.testing.assert_allclose(seeds["mass"].to_numpy(), [1e-10], rtol=1e-12)
+    assert abs(seeds["a"].to_numpy()[0] - 9.0) < 0.01
+
+    merged = np.asarray(sim.ledger[sim.ledger.name == "ringmoons"].E)
+    assert merged[-1] != 0.0
+    np.testing.assert_allclose(_energy_budget(sim), 0, atol=1e-14)
+    np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
+
+
+def test_bodies_turn_into_seeds_below_half_the_fragment_mass(tmp_path):
+    """
+    A body turns into a seed only below half the minimum fragment mass, so a body just under the mass at which seeds
+    turn into bodies stays a body.
+    """
+    sim = _mars_ring_sim(tmp_path, tstop=20 * DT)
+    _add_moon(sim, "Middling", 6.0, 0.7 * MFRAG)
+    _add_moon(sim, "Light", 9.0, 0.3 * MFRAG)
+    _run(sim)
+
+    assert set(_final_bodies(sim)) == {"Mars", "Middling"}
+    seeds = _final_seeds(tmp_path, min_mass=1e-15)
+    np.testing.assert_allclose(seeds["mass"].to_numpy(), [0.3 * MFRAG], rtol=1e-12)
+    assert np.asarray(sim.ledger[sim.ledger.name == "ringmoons_conversions"].E)[-1] != 0.0
+    np.testing.assert_allclose(_energy_budget(sim), 0, atol=1e-14)
+    np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
+
+
+def test_body_inside_the_rigid_roche_limit_becomes_ring(tmp_path):
+    """A body inside the rigid Roche limit is broken up into ring material, keeping mass, Lz and the energy budget."""
+    sim = _mars_ring_sim(tmp_path, tstop=20 * DT)
+    _add_moon(sim, "Doomed", 1.7, 1e-7)  # The rigid Roche limit is 1.98 Mars radii for 1500 kg / m^3 ring particles
+    _run(sim)
+
+    assert set(_final_bodies(sim)) == {"Mars"}
+    assert _final_seeds(tmp_path, min_mass=1e-15).num_rows == 0
+    # The mass went into the ring (and from there some onto Mars)
+    np.testing.assert_allclose(_mass_change(sim), 0, atol=1e-14)
+    np.testing.assert_allclose(_energy_budget(sim), 0, atol=1e-14)
+    np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
+
+
+def _spawning_ring_sim(simdir: Path, tstop: float):
+    """
+    The Hesselbrock & Minton (2017) Mars ring, with a minimum fragment mass small enough that the seeds the ring spawns
+    turn into SyMBA bodies.
+    """
+    sim = _mars_ring_sim(simdir, tstop=tstop, sigma0=1.05e5 * 2 / 115.7181, nbins=64, tstep_out=tstop / 4)
+    gm = sim.init_cond["Gmass"].values.ravel()[0]
+    sim.set_parameter(minimum_fragment_gmass=1e-14 * gm, gmtiny=1e-12 * gm, seed=12345, dump_cadence=1, verbose=False)
+    return sim
+
+
+def test_seeds_turn_into_bodies(tmp_path):
+    """Seeds spawned by the ring turn into SyMBA bodies, with mass, Lz and the energy budget kept."""
+    sim = _spawning_ring_sim(tmp_path, 40 * DT)
+    sim.run()
+
+    bodies = _final_bodies(sim)
+    # The first seeds to turn into bodies then take in the seeds the ring spawns in their feeding zones
+    new_bodies = {name: mass for name, mass in bodies.items() if name != "Mars"}
+    assert new_bodies
+    assert all(name.startswith("Seed") for name in new_bodies)
+    first = sim.to_xarray("data").mass.sel(name=list(new_bodies)).dropna("time", how="all").isel(time=0)
+    assert any(new_bodies[name] > float(first.sel(name=name)) for name in new_bodies)
+    conversions = np.asarray(sim.ledger[sim.ledger.name == "ringmoons_conversions"].E)
+    assert conversions[-1] != 0.0
+    np.testing.assert_allclose(_mass_change(sim), 0, atol=1e-14)
+    # Ring material lands on Mars, whose binding energy is about 700 times the energy, so its rounding sets the
+    # tolerance
+    np.testing.assert_allclose(_energy_budget(sim), 0, atol=1e-12)
+    np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
+
+
+def _patch_param_file(param_path: Path, updates: dict[str, str]) -> None:
+    """Update or append key-value pairs in a Swiftest param.in file."""
+    lines = param_path.read_text().splitlines()
+    upper = {k.upper(): str(v) for k, v in updates.items()}
+    out = []
+    for line in lines:
+        key = line.strip().split()[0].upper() if line.strip() and not line.strip().startswith("!") else None
+        out.append(f"{key:<32} {upper.pop(key)}" if key in upper else line)
+    out += [f"{key:<32} {val}" for key, val in upper.items()]
+    param_path.write_text("\n".join(out) + "\n")
+
+
+def test_ringmoons_symba_restart(tmp_path):
+    """
+    A ringmoons-symba run restarted halfway ends where the run made in one go does, seeds, bodies made from seeds,
+    ring and ledger alike, and reopens as ringmoons-symba.
+    """
+    full_dir = tmp_path / "full"
+    part_dir = tmp_path / "part"
+    tstop = 40 * DT
+    sim = _spawning_ring_sim(full_dir, tstop)
+    sim.save()
+    shutil.copytree(full_dir, part_dir)
+
+    with chdir(full_dir):
+        driver("ringmoons-symba", "param.in", "QUIET")
+    _patch_param_file(part_dir / "param.in", {"TSTOP": repr(tstop / 2)})
+    with chdir(part_dir):
+        driver("ringmoons-symba", "param.in", "QUIET")
+    _patch_param_file(part_dir / "param.restart.in", {"TSTOP": repr(tstop)})
+    with chdir(part_dir):
+        driver("ringmoons-symba", "param.restart.in", "QUIET")
+
+    full = swiftest.Simulation(simdir=full_dir, read_data=True, verbose=False)
+    part = swiftest.Simulation(simdir=part_dir, read_data=True, verbose=False)
+    # Fortran writes "RINGMOONS_SyMBA" as the integrator in the run's metadata
+    assert full.integrator == "ringmoons-symba"
+
+    full_final = full.to_xarray("data").isel(time=-1)
+    part_final = part.to_xarray("data").isel(time=-1)
+    assert float(full_final.time) == float(part_final.time)
+    assert len(_final_bodies(full)) > 1
+    assert _final_bodies(part) == _final_bodies(full)
+    names = list(_final_bodies(full))
+    for var in ("rh", "vh"):
+        np.testing.assert_array_equal(part_final[var].sel(name=names).values, full_final[var].sel(name=names).values)
+    # Densities are not in the output, so a restart works them out again from the masses and radii, to the last bit
+    np.testing.assert_allclose(part_final.radius.sel(name=names).values, full_final.radius.sel(name=names).values, rtol=1e-14)
+
+    full_seeds, part_seeds = _final_seeds(full_dir), _final_seeds(part_dir)
+    assert part_seeds.num_rows == full_seeds.num_rows
+    for col in ("id", "a", "mass"):
+        np.testing.assert_array_equal(part_seeds[col].to_numpy(), full_seeds[col].to_numpy())
+
+    for ledger_name in ("ringmoons", "ringmoons_conversions", "tides"):
+        e_full = np.asarray(full.ledger[full.ledger.name == ledger_name].E)
+        e_part = np.asarray(part.ledger[part.ledger.name == ledger_name].E)
+        assert e_part[-1] == e_full[-1]

@@ -17,10 +17,11 @@ contains
    module subroutine swiftest_step_system(self, param, t, dt, lsync)
       !! author: David A. Minton
       !!
-      !! Advance the system by one step. The spin evolution and the tides bracket the orbital step in half steps. The
-      !! central body's rotation phase at the end of the step is set before the orbital step, whose closing kicks use it,
-      !! and is kept after it. The time is then that of the end of the step, t0 + iloop dt (param%iloop is the number of
-      !! the step being taken), which the closing tides and spin half-step see.
+      !! Advance the system by one step. The spin evolution and the tides bracket the orbital step in half steps, and the
+      !! add-ons bracket it inside them, the last add-on innermost. The central body's rotation phase at the end of the
+      !! step is set before the orbital step, whose closing kicks use it, and is kept after it. The time is then that of
+      !! the end of the step, t0 + iloop dt (param%iloop is the number of the step being taken), which the closing tides
+      !! and spin half-step see.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self
@@ -35,8 +36,9 @@ contains
          !! Whether to finish the spin half-step that closes the step (default). False leaves it pending, to be combined
          !! with the opening half-step of the next one. It is finished anyway when a body is about to be discarded.
       ! Internals
-      real(DP) :: spin_dt
-      logical  :: lfinish
+      real(DP)     :: spin_dt
+      logical      :: lfinish
+      integer(I4B) :: i
 
       if (param%lrotation) then
          spin_dt = 0.5_DP * dt + self%pending_spin_dt
@@ -49,7 +51,17 @@ contains
       ! the step it is measured from that at the start (see swiftest_drift_cb_phase_twist)
       call self%cb%rotphase_commit()
       call self%cb%rotphase_update(param, t, dt)
+      if (allocated(self%addons)) then
+         do i = 1, size(self%addons)
+            call self%addons(i)%item%before_orbits(self, param, t, dt)
+         end do
+      end if
       call self%step_orbits(param, t, dt)
+      if (allocated(self%addons)) then
+         do i = size(self%addons), 1, -1
+            call self%addons(i)%item%after_orbits(self, param, t, dt)
+         end do
+      end if
       self%cb%rotphase = self%cb%rotphase_end
       self%cb%rotphase_t = self%cb%rotphase_end_t
       self%t = param%t0 + param%iloop * dt

@@ -7,6 +7,7 @@ Parquet/ROOT exports, Coarray shard merging, and legacy Xarray transition layer.
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import awkward as ak

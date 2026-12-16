@@ -241,6 +241,7 @@ contains
       real(DP)                                       :: tfrac             !! Fraction of total simulation time completed
       type(progress_bar), save                       :: pbar              !! Object used to print out a progress bar
       character(len=64)                              :: pbarmessage
+      class(ringmoons_addon), pointer                :: rm                !! The Ringmoons add-on, if the system has one
 #ifdef COARRAY
       character(*), parameter :: co_statusfmt = '("Image: ",I4, "; Time = ", ES12.5, "; fraction done = ", F6.3, ' // & 
                                              '"; Number of active pl, tp = ", I6, ", ", I6)'
@@ -305,27 +306,30 @@ contains
          call self%compact_output(param,integration_timer)
       end if
 
+      rm => ringmoons_addon_of(self)
       select type(nbody_system => self)
-      class is (ringmoons_nbody_system)
-#ifdef COARRAY
-         if (param%lcoarray) then
-            write(param%display_unit, co_ringmoonstatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, nbody_system%seed%nbody
-         else
-#endif
-            write(param%display_unit, ringmoonstatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, nbody_system%seed%nbody
-#ifdef COARRAY
-         end if
-#endif
       class is (symba_nbody_system)
+         if (associated(rm)) then
 #ifdef COARRAY
-         if (param%lcoarray) then
-            write(param%display_unit, co_symbastatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
+            if (param%lcoarray) then
+               write(param%display_unit, co_ringmoonstatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
+            else
+#endif
+               write(param%display_unit, ringmoonstatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
+#ifdef COARRAY
+            end if
+#endif
          else
-#endif
-            write(param%display_unit, symbastatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
 #ifdef COARRAY
-         end if
+            if (param%lcoarray) then
+               write(param%display_unit, co_symbastatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
+            else
 #endif
+               write(param%display_unit, symbastatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
+#ifdef COARRAY
+            end if
+#endif
+         end if
       class default
 #ifdef COARRAY
          if (param%lcoarray) then
@@ -424,7 +428,8 @@ contains
          param_restart%in_form  = "XV"
          param_restart%out_stat = 'APPEND'
          param_restart%in_type  = "ARROW"
-         if (param%integrator == INT_RINGMOONS) param_restart%ring_file = param%outfile
+         if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
+            param_restart%ring_file = param%outfile
          param_restart%nc_in = param%outfile
          param_restart%lrestart = .true.
          param_restart%tstart = self%t
@@ -529,6 +534,8 @@ contains
             integrator = INT_SYMBA
          case('RINGMOONS')
             integrator = INT_RINGMOONS
+         case('RINGMOONS-SYMBA', 'RINGMOONS_SYMBA')
+            integrator = INT_RINGMOONS_SYMBA
          case default
             integrator = UNKNOWN_INTEGRATOR
             write(*,*) trim(adjustl(arg(1))) // ' is not a valid integrator.'
@@ -1078,6 +1085,13 @@ contains
             iostat = -1
             return
          end if
+         ! The seeds of the ring migrate through Swiftest's tides, so Ringmoons needs them
+         if (((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
+             .and. .not. param%ltides) then
+            write(iomsg,*) 'Ringmoons requires tides to be turned on'
+            iostat = -1
+            return
+         end if
 
          if (param%tide_model /= "CONSTANT_TIME_LAG" .and. param%tide_model /= "CONSTANT_Q") then
             iomsg = "TIDE_MODEL must be CONSTANT_TIME_LAG or CONSTANT_Q"
@@ -1192,7 +1206,8 @@ contains
             end if
          end if
 
-         if ((param%integrator == INT_RMVS) .or. (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS)) then
+         if ((param%integrator == INT_RMVS) .or. (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
+             .or. (param%integrator == INT_RINGMOONS_SYMBA)) then
             if (.not.param%lclose) then
                write(iomsg,*) 'This integrator requires CHK_CLOSE to be enabled.'
                iostat = -1
@@ -1200,7 +1215,8 @@ contains
             end if
          end if
 
-         param%lmtiny_pl = (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) 
+         param%lmtiny_pl = (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
+                           .or. (param%integrator == INT_RINGMOONS_SYMBA)
 
          if (param%lmtiny_pl .and. param%GMTINY < 0.0_DP) then
             write(iomsg,*) "GMTINY invalid or not set: ", param%GMTINY
@@ -1250,6 +1266,14 @@ contains
             end if
          end if
 
+         ! Seeds can only become SyMBA bodies when min_GMfrag is positive. Without it, ringmoons-symba adds nothing over
+         ! plain ringmoons, so the run continues as ringmoons.
+         if ((param%integrator == INT_RINGMOONS_SYMBA) .and. (param%min_GMfrag <= 0.0_DP)) then
+            write(*,*) "Warning: MIN_GMFRAG <= 0, so seeds cannot become SyMBA bodies. Switching the integrator from " // &
+                       "ringmoons-symba to ringmoons."
+            param%integrator = INT_RINGMOONS
+         end if
+
          ! Calculate Solar Luminosity, stefan-boltzmann constant, and inv_c2 in system units 
          if (param%lradiation .or. param%lyarkovsky) then
             param%L_SUN_sys = L_SUN / param%MU2KG / param%DU2M**2 * param%TU2S**3
@@ -1273,7 +1297,7 @@ contains
          ! The integrators that split off the Kepler motion carry pseudovelocities with GR (Saha & Tremaine 1994); T+U
          ! and IAS15 carry true velocities and apply the velocity-dependent acceleration of Quinn et al. (1991)
          select case(param%integrator)
-         case(INT_WHM, INT_RMVS, INT_HELIO, INT_SYMBA, INT_RINGMOONS)
+         case(INT_WHM, INT_RMVS, INT_HELIO, INT_SYMBA, INT_RINGMOONS, INT_RINGMOONS_SYMBA)
             param%lgr_pseudovel = param%lgr
          case(INT_TU4, INT_IAS15)
             param%lgr_pseudovel = .false.
@@ -1348,7 +1372,8 @@ contains
 #endif
          end if
 
-         if ((param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS)) then
+         if ((param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
+             .or. (param%integrator == INT_RINGMOONS_SYMBA)) then
             if (.not.param%lenergy) then
                write(iomsg,*) 'This integrator requires ENERGY to be enabled.'
                iostat = -1
@@ -1518,7 +1543,8 @@ contains
             call random_seed(get = seed_now)
             call io_param_writer_one("SEED", [nseeds, seed_now(:)], unit)
          end if
-         if (param%integrator == INT_RINGMOONS) call io_param_writer_one("RING_FILE", param%ring_file, unit)
+         if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
+            call io_param_writer_one("RING_FILE", param%ring_file, unit)
          if (param%integrator == INT_IAS15) call io_param_writer_one("IAS15_EPSILON", param%ias15_epsilon, unit)
          if (len_trim(param%ext_pert_dir) > 0) then
             call io_param_writer_one("EXT_PERT_DIR", param%ext_pert_dir, unit)

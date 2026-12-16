@@ -805,6 +805,7 @@ contains
 
          call swiftest_util_setup_construct_system(child%nbody_system, cp)
          call child%nbody_system%initialize(child%system_history, cp)
+         call child%nbody_system%initialize_addons(child%system_history, cp)
          if (cp%ltides) call swiftest_tides_validate(child%nbody_system, cp)
          child%nbody_system%t = cp%t0 + cp%iloop * cp%dt
 
