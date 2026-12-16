@@ -109,7 +109,8 @@ module base
       real(DP)          :: sigma_sys            = -1.0_DP         
          !! Stefan-Boltzmann constant in system units (SIGMA converted to system units) 
       real(DP)          :: yark_radius_threshold_sys = -1.0_DP        
-         !! Threshold radius for calculating the Yarkovsky effect on a body (YARK_RADIUS_THRESHOLD in km, converted to system units in the code)
+         !! Threshold radius for calculating the Yarkovsky effect on a body (YARK_RADIUS_THRESHOLD in km, converted to system
+         !! units in the code)
       real(DP)          :: GMTINY               = -1.0_DP         
          !! Smallest G*mass that is fully gravitating 
       real(DP)          :: min_GMfrag           = -1.0_DP         
@@ -791,7 +792,7 @@ module base
          character(*), parameter :: BAR = '("-----------------------------------------------------")'
          character(*), parameter :: SUCCESS_MSG = '(/, "Normal termination of Swiftest (version ", A, ")")'
          character(*), parameter :: FAIL_MSG    = '(/, "Terminating Swiftest (version ", A, ") due to error!")' 
-         character(*), parameter :: USAGE_MSG = '("Usage: swiftest <whm|helio|rmvs|symba|ringmoons|ringmoons-symba> ' // &
+         character(*), parameter :: USAGE_MSG = '("Usage: swiftest <whm|helio|rmvs|symba|ringmoons|ringmoons-symba|tu4|ias15> ' // &
                                                 '<paramfile> [{progress}|classic|quiet]")'
          character(*), parameter :: HELP_MSG  = USAGE_MSG
          integer(I4B) :: iu
@@ -815,7 +816,7 @@ module base
          case default
             write(iu, FAIL_MSG) VERSION
             write(iu, BAR)
-            error stop FAIL_MSG
+            error stop 1 ! The message is written above; FAIL_MSG is a format, not a message
          end select
 #ifdef COARRAY
          end if
@@ -1265,10 +1266,10 @@ module base
          !! 
          !! Checks the current size of the storage object against the required size and extends it by a factor of 2 more than  
          !! requested if it is too small.   
-         !! Note: The reason to extend it by a factor of 2 is for performance. When there are many enounters per step, resizing  
-         !! every time you want to add an encounter takes significant computational effort. Resizing by a factor of 2 is a tradeoff  
-         !! between performance (fewer resize calls) and memory managment. Memory usage grows by a factor of 2 each time it fills  
-         !! up, but no more.  
+         !! Note: The reason to extend it by a factor of 2 is for performance. When there are many encounters per step, resizing
+         !! every time you want to add an encounter takes significant computational effort. Resizing by a factor of 2 is a tradeoff
+         !! between performance (fewer resize calls) and memory management. Memory usage grows by a factor of 2 each time it fills
+         !! up, but no more.
          implicit none
          ! Arguments
          class(base_storage), intent(inout) :: self     
