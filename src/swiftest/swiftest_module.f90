@@ -1625,6 +1625,34 @@ module swiftest
             !! Include the forces that depend on the velocities (default .true.)
       end subroutine swiftest_kick_accel_total_system
 
+      module subroutine swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary)
+         implicit none
+         class(swiftest_pl),           intent(inout) :: pl
+            !! Swiftest massive body object (nbody_system%pl)
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Current time
+         logical,                      intent(in)    :: lbary
+            !! The integrator kicks barycentric velocities (passed to the external perturbers)
+      end subroutine swiftest_kick_accel_extra_pl
+
+      module subroutine swiftest_kick_accel_extra_tp(tp, nbody_system, param, t, lbary)
+         implicit none
+         class(swiftest_tp),           intent(inout) :: tp
+            !! Swiftest test particle object (nbody_system%tp)
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Current time
+         logical,                      intent(in)    :: lbary
+            !! The integrator kicks barycentric velocities (passed to the external perturbers)
+      end subroutine swiftest_kick_accel_extra_tp
+
       module subroutine swiftest_kick_accel_velocity_system(self, param, t)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: self
