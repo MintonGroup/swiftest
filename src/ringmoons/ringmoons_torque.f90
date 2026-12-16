@@ -11,13 +11,14 @@ submodule(ringmoons) s_ringmoons_torque
     use swiftest
 contains
     
-    module function ringmoons_torque_lindblad_ring(self,cb,seed,param) result(Torque)
+    module function ringmoons_torque_lindblad_ring(self,cb,a,mass,Tbody,param) result(Torque)
         !! author: David A. Minton
         !!
-        !! Calculates the lindblad torques between each ring element and given  given satellite. 
+        !! Calculates the lindblad torques between each ring element and each of the input bodies (seeds or massive bodies),
+        !! given as arrays of semimajor axis and mass.
         !! 
-        !! The function returns total torque acting on the satellite, and stores the torques acting on each ring element ! in the 
-        !! ring. 
+        !! Returns the Lindblad torque acting on each ring element. Each body receives an equal and opposite torque, which is
+        !! added to its entry in Tbody.
         !! 
         !! References:
         !! Tajeddine, R., Nicholson, P.D., Longaretti, P.-Y., Moutamid, M.E., Burns, J.A., 2017. What Confines the Rings of Saturn? 
@@ -29,7 +30,12 @@ contains
         ! Arguments
         class(ringmoons_ring),      intent(inout) :: self
         class(swiftest_cb),         intent(in)    :: cb 
-        class(ringmoons_seed),      intent(inout) :: seed
+        real(DP), dimension(:),     intent(in)    :: a
+            !! Semimajor axis of each body
+        real(DP), dimension(:),     intent(in)    :: mass
+            !! Mass of each body
+        real(DP), dimension(:),     intent(inout) :: Tbody
+            !! Torque on each body. The Lindblad torque from the ring is added to the body and vice versa
         class(swiftest_parameters), intent(in)    :: param
         real(DP),dimension(0:self%nbins+1)        :: Torque
         ! Internals
@@ -73,8 +79,8 @@ contains
         isat = 0.0_DP
 
         associate(ring => self, nbins => self%nbins)
-            do i = 1, seed%nbody
-                associate(asat => seed%a(i), msat => seed%mass(i))
+            do i = 1, size(a)
+                associate(asat => a(i), msat => mass(i))
                     mratio = abs(msat / cb%mass)
                     ! Mask out any ring bins that don't have enough mass in them
                     where (ring%sigma(0:nbins+1) > 1000 * VSMALL)
@@ -139,45 +145,15 @@ contains
                         end if
                     end do
 
-                    ! Apply the torques to the ring and the seed. The ring gets a torque equal and opposite to the satellite, but 
+                    ! Apply the torques to the ring and the body. The ring gets a torque equal and opposite to the body, but
                     ! distributed over the bins that include the resonance.
-                    seed%Torque(i) = seed%Torque(i) - sum(iTorque(:))
+                    Tbody(i) = Tbody(i) - sum(iTorque(:))
                     Torque(:) = Torque(:) + iTorque(:)
                 end associate
             end do
         end associate
         return
     end function ringmoons_torque_lindblad_ring
-
-    module subroutine ringmoons_torque_tidal_seed(self,cb,param)
-        !! author: David A. Minton
-        !!
-        !! Calculates the tidal torque acting on the seed by the central body. 
-        !! 
-        !! Constant Q tidal model. See, for example, Cheng et al. (2014) eq. (16) for zero obliquity and eccentricity.
-        !!
-        !! References:
-        !! Cheng, W.H., Lee, M.H., Peale, S.J., 2014. Complete tidal evolution of Pluto-Charon. Icarus 233, 242–258. 
-        !!      https://doi.org/10.1016/j.icarus.2014.01.046
-
-        implicit none
-        class(ringmoons_seed),      intent(inout) :: self
-        class(swiftest_cb),         intent(in)    :: cb
-        class(swiftest_parameters), intent(in)    :: param
-        ! Internals
-        real(DP),dimension(self%nbody) :: n
-        associate(seed => self, Ns => self%nbody)
-
-            n(1:Ns) = sqrt((seed%mu(1:Ns)) / seed%a(1:Ns)**3)
-            seed%Ttide(1:Ns) = sign(1._DP,cb%rot(3) * DEG2RAD - n(1:Ns))                  &
-                                * 1.5_DP * seed%a(1:Ns) * n(1:Ns) * (cb%k2/cb%Q) &
-                                * (seed%mass(1:Ns) / cb%mass)                &
-                                * (cb%radius / seed%a(1:Ns))**5              &
-                                * (seed%mass(1:Ns) * sqrt(cb%Gmass / seed%a(1:Ns)))
-            seed%Torque(1:Ns) = seed%Torque(1:Ns) + seed%Ttide(1:Ns)
-        end associate
-        return
-        end subroutine ringmoons_torque_tidal_seed
 
     module subroutine ringmoons_torque_yarkovsky_schach_ring(self, cb, param, Torque)
         !! author: Kaustub P. Anand

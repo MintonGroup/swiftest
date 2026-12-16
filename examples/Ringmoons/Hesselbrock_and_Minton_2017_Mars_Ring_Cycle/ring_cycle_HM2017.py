@@ -8,7 +8,7 @@ cb = swiftest.get_solar_system_body("Mars")
 r_cb = cb["radius"]
 m_cb = cb["mass"]
 
-sim = swiftest.Simulation(integrator="ringmoons", MU2KG=m_cb, DU2M=r_cb, TU="yr")
+sim = swiftest.Simulation(integrator="ringmoons", MU2KG=m_cb, DU2M=r_cb, TU="yr", tide_model="CONSTANT_Q")
 sim.clean()
 sim.add_solar_system_body("Mars", align_to_central_body_rotation=True)
 sim.modify_body(name="Mars",k2=0.164,Q=99.5)
