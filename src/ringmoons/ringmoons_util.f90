@@ -41,28 +41,28 @@ contains
 
 
    module subroutine ringmoons_util_accrete_cb(self, ring, seed, param, dt)
+      !! author: David A. Minton
+      !!
+      !! Moves the ring material that is inside the central body onto it, along with its angular momentum, and updates the
+      !! central body, the ring geometry and the seed orbits for the change in the central body's mass.
       use, intrinsic :: ieee_exceptions
       implicit none
-
       ! Arguments
       class(swiftest_cb),         intent(inout) :: self
          !! Swiftest central body object
-      class(ringmoons_ring), intent(inout) :: ring
+      class(ringmoons_ring),      intent(inout) :: ring
          !! Ringmoons ring object
-      class(ringmoons_seed), intent(inout) :: seed
-         !! Ringmoons seed obje3ct
-      class(swiftest_parameters), intent(in) :: param
+      class(ringmoons_seed),      intent(inout) :: seed
+         !! Ringmoons seed object
+      class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
-      real(DP), intent(in)                :: dt
+      real(DP),                   intent(in)    :: dt
          !! Current time step size
-
       ! Internals
-      integer(I4B) :: i, j, iin
-      real(DP) :: Lplanet, Lring, Ltot, Rnew, Mnew, Lorig, Mring, dGMtot, Lnow, rfac
-      real(DP), dimension(seed%nbody) :: afac
-      real(DP), dimension(0:ring%nbins+1)        :: mtmp, Lring_orig, Lring_now, dL
-      real(DP) :: Lp0, Ls0, Lp1, Ls1, Lr0, Lr1, drot0, drot1
-      logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
+      real(DP)                            :: Lring, dGMtot, rfac, drot0, drot1
+      real(DP), dimension(seed%nbody)     :: afac
+      real(DP), dimension(0:ring%nbins+1) :: mtmp, Lring_orig, Lring_now, dL
+      logical, dimension(size(IEEE_ALL))  :: fpe_halting_modes
 
       ! Guard against underflow errors when rings surface mass density gets too small
       call ieee_get_halting_mode(IEEE_ALL, fpe_halting_modes)
@@ -83,7 +83,7 @@ contains
          cb%Gmass = cb%dGM  + cb%GM0
          cb%mass = cb%Gmass / param%GU
          cb%radius = (3*cb%mass/(4*PI*cb%density))**THIRD
-         cb%dR= cb%radius - cb%R0
+         cb%dR = cb%radius - cb%R0
          drot0 = cb%L0(3) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
          drot1 = cb%dL(3) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
          cb%rot(3) = drot1 + drot0
@@ -123,7 +123,7 @@ contains
    module subroutine ringmoons_util_dealloc_ring(self)
       !! author: David A. Minton
       !!
-      !! Deallocates all allocatabale arrays
+      !! Deallocates all allocatable arrays
       implicit none
       ! Arguments
       class(ringmoons_ring),  intent(inout) :: self
@@ -157,11 +157,11 @@ contains
    module subroutine ringmoons_util_dealloc_seed(self)
       !! author: David A. Minton
       !!
-      !! Deallocates all allocatabale arrays
+      !! Deallocates all allocatable arrays
       implicit none
       ! Arguments
       class(ringmoons_seed),  intent(inout) :: self
-         !! Ringmoons ring object
+         !! Ringmoons seed object
 
       self%nbody = 0
       if (allocated(self%status))  deallocate(self%status)
@@ -185,6 +185,7 @@ contains
       !!
       !! Deallocates the ring and seeds
       implicit none
+      ! Arguments
       class(ringmoons_addon), intent(inout) :: self
          !! Ringmoons add-on
       if (allocated(self%ring)) deallocate(self%ring)
@@ -198,6 +199,7 @@ contains
       !!
       !! Returns the bin containing radius r from the input ring.
       implicit none
+      ! Arguments
       class(ringmoons_ring), intent(in)      :: self
          !! Ringmoons ring object
       real(DP), intent(in)                   :: r
@@ -223,16 +225,15 @@ contains
       !!
       !! Adapted from Andrew Hesselbrock's  RING-MOONS Python scripts
       implicit none
-
       ! Arguments
       class(ringmoons_ring), intent(in)  :: self
+         !! Ringmoons ring object
       real(DP), intent(in)               :: dtin
+         !! Input time step size, which serves as a maximum for dtout
       real(DP)                           :: dtout
-
+         !! Output time step size, where dtout <= dtin
       ! Internals
-      integer(I4B)                           :: i
-      real(DP)                               :: sig_max, nu_max
-      real(DP)                               :: torque_term
+      real(DP)                           :: sig_max, nu_max
 
       associate(ring => self)
          ! Start with viscous stability
@@ -254,11 +255,13 @@ contains
       !!
       !! Updates the ring velocity dispersion, Toomre parameter, and viscosity values
       implicit none
-      class(ringmoons_ring), intent(inout) :: self
-      class(swiftest_cb),  intent(in) :: cb
-      class(swiftest_parameters), intent(in) :: param
-      ! Internals
-      integer(I4B) :: i
+      ! Arguments
+      class(ringmoons_ring),      intent(inout) :: self
+         !! Ringmoons ring object
+      class(swiftest_cb),         intent(in)    :: cb
+         !! Swiftest central body object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
 
       associate(ring => self)
          call ring%set_velocity_dispersion(cb, param)
@@ -280,15 +283,19 @@ contains
    module subroutine ringmoons_util_reset_ring(self, seed, cb, param)
       !! author: David A. Minton
       !!
-      !!  Resets ring torques and recomputes all dimensional quantities, such as ring extent and limits based on the current
+      !! Resets ring torques and recomputes all dimensional quantities, such as ring extent and limits based on the current
       !! surface mass density and central body properties.
       use, intrinsic :: ieee_exceptions
       implicit none
       ! Arguments
-      class(ringmoons_ring), intent(inout) :: self
-      class(ringmoons_seed), intent(inout) :: seed
-      class(swiftest_cb),  intent(in) :: cb
-      class(swiftest_parameters), intent(in) :: param
+      class(ringmoons_ring),      intent(inout) :: self
+         !! Ringmoons ring object
+      class(ringmoons_seed),      intent(inout) :: seed
+         !! Ringmoons seed object
+      class(swiftest_cb),         intent(in)    :: cb
+         !! Swiftest central body object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
       ! Internals
       integer(I4B)                        :: i, iFRL, iRRL
       real(DP)                            :: Xlo, rho_p
@@ -368,6 +375,7 @@ contains
       !! Constructor for the ringmoons_ring class.
       !! Allocates space for all bins and initializes all components with a value.
       implicit none
+      ! Arguments
       class(ringmoons_ring),      intent(inout) :: self
          !! Ringmoons ring object
       integer(I4B),               intent(in)    :: n
@@ -431,14 +439,16 @@ contains
       !! author: David A. Minton
       !!
       !! Constructor for the ringmoons_seed class.
-      !! Allocates space for all bins and initializes all components with a value.
+      !! Allocates space for all seeds and initializes all components with a value.
       implicit none
-      class(ringmoons_seed),     intent(inout) :: self
+      ! Arguments
+      class(ringmoons_seed),      intent(inout) :: self
          !! Ringmoons seed object
       integer(I4B),               intent(in)    :: n
          !! Number of seeds to allocate space for
       class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
+      ! Internals
       integer(I4B) :: i
 
       if (n < 0) return
@@ -554,7 +564,7 @@ contains
 
       if (.not. (allocated(self%ring) .and. allocated(self%seed))) return
       associate(ring => self%ring, seed => self%seed, cb => nbody_system%cb, Ns => self%seed%nbody)
-         Lzring =sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:))
+         Lzring = sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:))
          kering = 0.5_DP * sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:)**2)
          pering = -sum(cb%Gmass * ring%mass(:) / ring%r(:))
          nbody_system%GMtot = nbody_system%GMtot + sum(param%GU * ring%mass(:))
@@ -734,19 +744,28 @@ contains
    end subroutine ringmoons_util_append_seed
 
    module subroutine ringmoons_util_spawn_seed(self, cb, ring, ring_bin, param)
+      !! author: David A. Minton
+      !!
+      !! Spawns a new seed from the ring bin ring_bin. The seed takes up to one ring particle mass from the bin, and is
+      !! placed on the circular orbit with the angular momentum of that mass. It gets a temporary (negative) id until the
+      !! next output snapshot.
       implicit none
       ! Arguments
-      class(ringmoons_seed),          intent(inout) :: self
-      class(ringmoons_ring),          intent(inout) :: ring
-      class(swiftest_cb),             intent(in)    :: cb
-      integer(I4B),                   intent(in)    :: ring_bin
-      class(swiftest_parameters),     intent(in)    :: param
+      class(ringmoons_seed),      intent(inout) :: self
+         !! Ringmoons seed object
+      class(ringmoons_ring),      intent(inout) :: ring
+         !! Ringmoons ring object
+      class(swiftest_cb),         intent(in)    :: cb
+         !! Swiftest central body object
+      integer(I4B),               intent(in)    :: ring_bin
+         !! Ring bin to spawn the seed from
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
       ! Internals
-      integer(I4B)        :: i, j, seed_bin, nfz
-      type(ringmoons_seed)  :: new_seed
+      integer(I4B)            :: i, j, seed_bin
+      type(ringmoons_seed)    :: new_seed
       character(*), parameter :: SEEDFMT = '("Seed",I0.7)'
-      character(NAMELEN) :: newname
-      real(DP) :: Lr0, Lr1, Ls, ker0, ker1, per0, per1, kes, pes, bes
+      character(NAMELEN)      :: newname
 
       associate(seed => self, maxid => self%maxid)
          seed_bin = seed%nbody + 1
@@ -765,7 +784,6 @@ contains
             new_seed%rhill(1:seed%nbody) = seed%rhill(1:seed%nbody)
             new_seed%ringbin(1:seed%nbody) = seed%ringbin(1:seed%nbody)
             new_seed%Torque(1:seed%nbody) = seed%Torque(1:seed%nbody)
-            new_seed%ringbin(1:seed%nbody) = seed%ringbin(1:seed%nbody)
          end if
          call seed%setup(seed_bin, param)
          seed%id = new_seed%id
@@ -780,7 +798,6 @@ contains
          seed%rhill = new_seed%rhill
          seed%ringbin = new_seed%ringbin
          seed%Torque = new_seed%Torque
-         seed%ringbin = new_seed%ringbin
 
          i = seed_bin
          j = ring_bin
@@ -906,7 +923,7 @@ contains
             ! escape velocity divided by its orbital velocity; the node, argument of pericenter and mean anomaly are random
             ! between 0 and 360 degrees. The eccentricity range is derived from Salmon & Canup (2019),
             ! https://doi.org/10.3847/1538-4357/ab2b96
-            vesc =sqrt(2 * seed%Gmass(i) / seed%radius(i))
+            vesc = sqrt(2 * seed%Gmass(i) / seed%radius(i))
             vorb = sqrt((cb%Gmass + seed%Gmass(i)) / seed%a(i))
             plnew%e(j) = anint(rand_e(j) * vesc / vorb * 1.0e6_DP) / 1.0e6_DP ! Rounded to 6 decimal places
             ! The seed's circular radius becomes the semi-latus rectum, so the body keeps the seed's z angular momentum
@@ -968,14 +985,14 @@ contains
       !!
       !! Converts SyMBA massive bodies back into Ringmoons seeds. A body converts when its G * mass is below
       !! self%demote_fraction * param%min_GMfrag or its osculating semimajor axis is inside the rigid Roche limit. The mass
-      !! threshold is lower than the one for turning seeds into bodies (param%min_GMfrag), so that a body near min_GMfrag does
-      !! not change back and forth. The seed is placed at a = h_z**2 / mu, which keeps
-      !! the body's z angular momentum, and keeps the body's id, name, mass, radius and density. Unbound and retrograde bodies,
-      !! and bodies whose seed orbit would be inside the central body, are left to SyMBA's own discard checks. A seed inside
-      !! the rigid Roche limit is turned into ring material by seed%restructure in ringmoons_addon_after_orbits, right after this
-      !! conversion. The change in the system
-      !! energy is booked to the "ringmoons_conversions" ledger entry. The seeds' semimajor axes are then adjusted at order m / M to keep the system's z
-      !! angular momentum. The body's x and y angular momentum and its spin are not carried over (problem 22).
+      !! threshold is lower than the one for turning seeds into bodies (param%min_GMfrag), so that a body near min_GMfrag
+      !! does not change back and forth. The seed is placed at a = h_z**2 / mu, which keeps the body's z angular momentum,
+      !! and keeps the body's id, name, mass, radius and density. Unbound and retrograde bodies, and bodies whose seed orbit
+      !! would be inside the central body, are left to SyMBA's own discard checks. A seed inside the rigid Roche limit is
+      !! turned into ring material by seed%restructure in ringmoons_addon_after_orbits, right after this conversion. The
+      !! change in the system energy is booked to the "ringmoons_conversions" ledger entry. The seeds' semimajor axes are
+      !! then adjusted at order m / M to keep the system's z angular momentum. The body's x and y angular momentum and its
+      !! spin are not carried over (problem 22).
       implicit none
       ! Arguments
       class(ringmoons_addon),       target, intent(inout) :: self
@@ -1276,13 +1293,20 @@ contains
    end subroutine ringmoons_util_merge_seeds_into_pl
 
    module subroutine ringmoons_util_velocity_dispersion_ring(self, cb, param)
+      !! author: David A. Minton
+      !!
+      !! Calculates the velocity dispersion of the ring particles in each bin that holds enough mass, and the normalized
+      !! Hill's radius of the particles
       implicit none
-      class(ringmoons_ring), intent(inout) :: self
-      class(swiftest_cb),    intent(in)    :: cb
-      class(swiftest_parameters), intent(in) :: param
+      ! Arguments
+      class(ringmoons_ring),      intent(inout) :: self
+         !! Ringmoons ring object
+      class(swiftest_cb),         intent(in)    :: cb
+         !! Swiftest central body object
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
       ! Internals
-      integer(I4B)                         :: i
-      real(DP), dimension(0:self%nbins+1)   :: kappa_rhstar, eta_rhstar
+      real(DP), dimension(0:self%nbins+1) :: kappa_rhstar, eta_rhstar
 
       associate(ring => self)
          where(ring%mass(:) > N_DISK_FACTOR * ring%m_p(:))
@@ -1299,9 +1323,30 @@ contains
    end subroutine ringmoons_util_velocity_dispersion_ring
 
    elemental pure function ringmoons_viscosity(Gsigma, m_p, v2_p, r_p, r_hstar, Q, tau, w) result(nu)
+      !! author: David A. Minton
+      !!
+      !! Viscosity of a ring bin: the sum of the translational, gravitational and collisional terms, blended between the
+      !! gravitationally stable and unstable regimes with the Toomre parameter (see Salmon et al. 2010)
+      implicit none
       ! Arguments
-      real(DP), intent(in) :: Gsigma, m_p, v2_p, r_p, r_hstar, Q, tau, w
-      real(DP) :: nu
+      real(DP), intent(in) :: Gsigma
+         !! G * surface mass density
+      real(DP), intent(in) :: m_p
+         !! Ring particle mass
+      real(DP), intent(in) :: v2_p
+         !! Square of the ring particle velocity dispersion
+      real(DP), intent(in) :: r_p
+         !! Ring particle radius
+      real(DP), intent(in) :: r_hstar
+         !! Normalized Hill's radius of the ring particles
+      real(DP), intent(in) :: Q
+         !! Toomre parameter
+      real(DP), intent(in) :: tau
+         !! Optical depth
+      real(DP), intent(in) :: w
+         !! Keplerian angular velocity
+      real(DP)             :: nu
+         !! Viscosity
       ! Internals
       real(DP)       :: kappa_Q, eta_Q, y
       real(DP)       :: nu_trans_stable, nu_grav_stable, nu_trans_unstable, nu_grav_unstable
@@ -1327,10 +1372,15 @@ contains
 
 
    elemental pure module function ringmoons_transition_function(yin) result(kappa)
+      !! author: David A. Minton
+      !!
+      !! Smooth transition function between 0 and 1 (see Salmon et al. 2010)
       implicit none
       ! Arguments
-      real(DP), intent(in) ::yin
-      real(DP) :: kappa
+      real(DP), intent(in) :: yin
+         !! Transition variable
+      real(DP)             :: kappa
+         !! Transition function value, between 0 and 1
       ! Internals
       real(DP) :: y
       y = min(max(yin, epsilon(1._DP)), 1.0_DP-epsilon(1._DP))

@@ -183,23 +183,31 @@ module lambda_function
          ! Template for a 0 argument function
          import DP
          real(DP), dimension(:), intent(in) :: x
+            !! Dependent variable
          real(DP)                           :: y
+            !! Function value
       end function
 
       function lambda0err(x, lerr) result(y)
          ! Template for a 0 argument function that returns an error value
          import DP
          real(DP), dimension(:), intent(in)  :: x
+            !! Dependent variable
          logical,                intent(out) :: lerr
+            !! Error flag returned by the function
          real(DP)                            :: y
+            !! Function value
       end function
 
       function lambda0tvar(x, t) result(y)
          ! Template for a 0 argument function that returns an error value
          import DP
          real(DP), dimension(:), intent(in)  :: x
+            !! Dependent variable
          real(DP),               intent(in)  :: t
+            !! Time
          real(DP), dimension(:), allocatable :: y
+            !! Function value
       end function
    end interface
 
@@ -208,6 +216,7 @@ module lambda_function
          implicit none
          ! Arguments
          procedure(lambda0)             :: lambda
+            !! The function to bind to the lambda object
          lambda_init_0%lambdaptr => lambda
          return
       end function lambda_init_0
@@ -216,7 +225,9 @@ module lambda_function
          implicit none
          ! Arguments
          procedure(lambda0err)  :: lambda
+            !! The function to bind to the lambda object
          logical, intent(in) :: lerr
+            !! Initial value of the error flag
          lambda_init_0_err%lambdaptr_err => lambda
          lambda_init_0_err%lerr = lerr
          return
@@ -226,7 +237,9 @@ module lambda_function
          implicit none
          ! Arguments
          procedure(lambda0tvar)             :: lambda
+            !! The function to bind to the lambda object
          real(DP), intent(in)               :: t
+            !! Initial value of the time parameter
          lambda_init_tvar%lambdaptr_tvar => lambda
          lambda_init_tvar%t = t
          return
@@ -236,9 +249,12 @@ module lambda_function
          implicit none
          ! Arguments
          class(lambda_obj),      intent(inout) :: self
+            !! Lambda function object
          real(DP), dimension(:), intent(in) :: x
+            !! Dependent variable
          ! Result
          real(DP)                      :: y
+            !! Function value
          if (associated(self%lambdaptr)) then
             y = self%lambdaptr(x)
             self%lastval = y
@@ -253,9 +269,12 @@ module lambda_function
          implicit none
          ! Arguments
          class(lambda_obj_err),  intent(inout) :: self
+            !! Lambda function object
          real(DP), dimension(:), intent(in) :: x
+            !! Dependent variable
          ! Result
          real(DP)                      :: y
+            !! Function value
          if (associated(self%lambdaptr_err)) then
             y = self%lambdaptr_err(x, self%lerr)
             self%lastval = y
@@ -270,10 +289,14 @@ module lambda_function
          implicit none
          ! Arguments
          class(lambda_obj_tvar), intent(inout) :: self
+            !! Lambda function object
          real(DP), dimension(:), intent(in) :: x
+            !! Dependent variable
          real(DP),               intent(in) :: t
+            !! Time at which to evaluate the function
          ! Result
          real(DP), dimension(:), allocatable :: y
+            !! Function value
          if (associated(self%lambdaptr_tvar)) then
             y = self%lambdaptr_tvar(x, t)
          else
@@ -283,7 +306,8 @@ module lambda_function
 
       subroutine lambda_destroy(self)
          implicit none
-         type(lambda_obj) :: self
+         type(lambda_obj), intent(inout) :: self
+            !! Lambda function object being finalized
          if (associated(self%lambdaptr)) nullify(self%lambdaptr)
       end subroutine lambda_destroy
 

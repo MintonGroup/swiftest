@@ -47,7 +47,8 @@ contains
          end select
          if (param%lenergy) then
             formatted_output = formatted_output // fmt("LTOTERR", self%L_total_error) // fmt("ETOTERR", self%te_error) &
-                             // fmt("MTOTERR", self%Mtot_error) // fmt("KEOERR", self%ke_orbit_error) // fmt("PEERR", self%pe_error) &
+                             // fmt("MTOTERR", self%Mtot_error) // fmt("KEOERR", self%ke_orbit_error) &
+                             // fmt("PEERR", self%pe_error) &
                              // fmt("EORBERR", self%E_orbit_error) // fmt("EUNTRERR", self%E_untracked_error) &
                              // fmt("LESCERR", self%L_escape_error) // fmt("MESCERR", self%Mescape_error)
             if (param%lclose) formatted_output = formatted_output // fmt("ECOLLERR", self%Ecoll_error)
@@ -312,20 +313,24 @@ contains
          if (associated(rm)) then
 #ifdef COARRAY
             if (param%lcoarray) then
-               write(param%display_unit, co_ringmoonstatfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
+               write(param%display_unit, co_ringmoonstatfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, &
+                                                             nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
             else
 #endif
-               write(param%display_unit, ringmoonstatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
+               write(param%display_unit, ringmoonstatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, &
+                                                          nbody_system%tp%nbody, rm%seed%nbody
 #ifdef COARRAY
             end if
 #endif
          else
 #ifdef COARRAY
             if (param%lcoarray) then
-               write(param%display_unit, co_symbastatfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
+               write(param%display_unit, co_symbastatfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, &
+                                                          nbody_system%pl%nplm, nbody_system%tp%nbody
             else
 #endif
-               write(param%display_unit, symbastatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
+               write(param%display_unit, symbastatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, &
+                                                       nbody_system%tp%nbody
 #ifdef COARRAY
             end if
 #endif
@@ -333,7 +338,8 @@ contains
       class default
 #ifdef COARRAY
          if (param%lcoarray) then
-            write(param%display_unit, co_statusfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%tp%nbody
+            write(param%display_unit, co_statusfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, &
+                                                    nbody_system%tp%nbody
          else
 #endif
             write(param%display_unit, statusfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%tp%nbody
@@ -1008,7 +1014,8 @@ contains
          end if
          if ((param%in_type /= "ASCII") .and. (.not. swiftest_arrow_is_arrow_type(param%in_type))) then
             if (param%in_type == "NETCDF_FLOAT" .or. param%in_type == "NETCDF_DOUBLE") then
-               write(iomsg, *) 'NetCDF4 input has been retired in Swiftest; run swiftest-migrate to convert legacy .nc runs to ARROW.'
+               write(iomsg, *) 'NetCDF4 input has been retired in Swiftest; run swiftest-migrate to convert legacy .nc runs ' &
+                               // 'to ARROW.'
             else
                write(iomsg, *) 'Invalid input file type:', trim(adjustl(param%in_type))
             end if
@@ -1427,9 +1434,9 @@ contains
             !! non-linear file output cadence.
             implicit none
             ! Arguments
-            real(DP), intent(in) :: fstep_out
+            real(DP), intent(in) :: fstep_out !! Trial time stretching factor
             ! Result
-            real(DP)             :: ans
+            real(DP)             :: ans !! Residual of the time stretching equation (zero at the root)
 
             if (abs(fstep_out-1.0_DP) < epsilon(1.0_DP)) then
                ans = self%nstep_out - tratio
@@ -1816,7 +1823,9 @@ contains
       implicit none
       ! Arguments
       class(swiftest_cb),         intent(inout) :: self
+         !! Swiftest central body object
       class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
       ! Internals
       integer(I4B)            :: iu = LUN
       character(len=STRMAX)   :: errmsg

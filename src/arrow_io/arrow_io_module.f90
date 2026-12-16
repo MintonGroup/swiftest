@@ -93,197 +93,198 @@ module arrow_io
       function c_arrow_mkdir_p(dirpath) bind(C, name="swiftest_arrow_mkdir_p") result(rc)
          import :: c_char, c_int32_t
          character(kind=c_char), dimension(*), intent(in) :: dirpath
-         integer(c_int32_t) :: rc
+            !! Null-terminated path of the directory to create, including any missing parents
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_mkdir_p
 
       subroutine c_arrow_last_error(out_buf, buf_len) bind(C, name="swiftest_arrow_last_error")
          import :: c_char, c_int32_t
-         character(kind=c_char), dimension(*), intent(out) :: out_buf
-         integer(c_int32_t), value :: buf_len
+         character(kind=c_char), dimension(*), intent(out) :: out_buf !! Buffer that receives the null-terminated error message
+         integer(c_int32_t), value :: buf_len !! Length of out_buf
       end subroutine c_arrow_last_error
 
       function c_arrow_schema_new(ncols, out_handle) bind(C, name="swiftest_arrow_schema_new") result(rc)
          import :: c_int32_t, c_ptr
-         integer(c_int32_t), value :: ncols
-         type(c_ptr), intent(out) :: out_handle
-         integer(c_int32_t) :: rc
+         integer(c_int32_t), value :: ncols !! Number of columns in the schema
+         type(c_ptr), intent(out) :: out_handle !! Opaque handle to the new schema
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_schema_new
 
       function c_arrow_schema_set_col(handle, col_idx, name, col_type, list_size) &
             bind(C, name="swiftest_arrow_schema_set_col") result(rc)
          import :: c_ptr, c_int32_t, c_char
-         type(c_ptr), value :: handle
-         integer(c_int32_t), value :: col_idx
-         character(kind=c_char), dimension(*), intent(in) :: name
-         integer(c_int32_t), value :: col_type
-         integer(c_int32_t), value :: list_size
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: handle !! Opaque handle to the schema
+         integer(c_int32_t), value :: col_idx !! Column index (0-based)
+         character(kind=c_char), dimension(*), intent(in) :: name !! Null-terminated column name
+         integer(c_int32_t), value :: col_type !! Column type tag (one of the `ARROW_*` type parameters)
+         integer(c_int32_t), value :: list_size !! Number of elements per row for fixed-size list columns (ignored otherwise)
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_schema_set_col
 
       subroutine c_arrow_schema_free(handle) bind(C, name="swiftest_arrow_schema_free")
          import :: c_ptr
-         type(c_ptr), value :: handle
+         type(c_ptr), value :: handle !! Opaque handle to the schema to free
       end subroutine c_arrow_schema_free
 
       function c_arrow_writer_open(filepath, schema_handle, open_mode, out_writer) &
             bind(C, name="swiftest_arrow_writer_open") result(rc)
          import :: c_char, c_ptr, c_int32_t
-         character(kind=c_char), dimension(*), intent(in) :: filepath
-         type(c_ptr), value :: schema_handle
-         integer(c_int32_t), value :: open_mode
-         type(c_ptr), intent(out) :: out_writer
-         integer(c_int32_t) :: rc
+         character(kind=c_char), dimension(*), intent(in) :: filepath !! Null-terminated path of the stream file
+         type(c_ptr), value :: schema_handle !! Opaque handle to the schema of the stream
+         integer(c_int32_t), value :: open_mode !! Open mode (`ARROW_MODE_REPLACE` or `ARROW_MODE_APPEND`)
+         type(c_ptr), intent(out) :: out_writer !! Opaque handle to the new stream writer
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_writer_open
 
       function c_arrow_batch_begin(writer_handle, nrows) bind(C, name="swiftest_arrow_batch_begin") result(rc)
          import :: c_ptr, c_int64_t, c_int32_t
-         type(c_ptr), value :: writer_handle
-         integer(c_int64_t), value :: nrows
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: writer_handle !! Opaque handle to the C stream writer
+         integer(c_int64_t), value :: nrows !! Number of rows in the new record batch
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_batch_begin
 
       function c_arrow_batch_set_int32(writer_handle, col_idx, data, nrows) &
             bind(C, name="swiftest_arrow_batch_set_int32") result(rc)
          import :: c_ptr, c_int32_t, c_int64_t
-         type(c_ptr), value :: writer_handle
-         integer(c_int32_t), value :: col_idx
-         type(c_ptr), value :: data
-         integer(c_int64_t), value :: nrows
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: writer_handle !! Opaque handle to the C stream writer
+         integer(c_int32_t), value :: col_idx !! Column index (0-based)
+         type(c_ptr), value :: data !! Pointer to the column data
+         integer(c_int64_t), value :: nrows !! Number of rows to set
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_batch_set_int32
 
       function c_arrow_batch_set_int64(writer_handle, col_idx, data, nrows) &
             bind(C, name="swiftest_arrow_batch_set_int64") result(rc)
          import :: c_ptr, c_int32_t, c_int64_t
-         type(c_ptr), value :: writer_handle
-         integer(c_int32_t), value :: col_idx
-         type(c_ptr), value :: data
-         integer(c_int64_t), value :: nrows
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: writer_handle !! Opaque handle to the C stream writer
+         integer(c_int32_t), value :: col_idx !! Column index (0-based)
+         type(c_ptr), value :: data !! Pointer to the column data
+         integer(c_int64_t), value :: nrows !! Number of rows to set
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_batch_set_int64
 
       function c_arrow_batch_set_double(writer_handle, col_idx, data, nrows) &
             bind(C, name="swiftest_arrow_batch_set_double") result(rc)
          import :: c_ptr, c_int32_t, c_int64_t
-         type(c_ptr), value :: writer_handle
-         integer(c_int32_t), value :: col_idx
-         type(c_ptr), value :: data
-         integer(c_int64_t), value :: nrows
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: writer_handle !! Opaque handle to the C stream writer
+         integer(c_int32_t), value :: col_idx !! Column index (0-based)
+         type(c_ptr), value :: data !! Pointer to the column data
+         integer(c_int64_t), value :: nrows !! Number of rows to set
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_batch_set_double
 
       function c_arrow_batch_set_utf8_fixed(writer_handle, col_idx, char_buf, elem_len, nrows) &
             bind(C, name="swiftest_arrow_batch_set_utf8_fixed") result(rc)
          import :: c_ptr, c_int32_t, c_int64_t
-         type(c_ptr), value :: writer_handle
-         integer(c_int32_t), value :: col_idx
-         type(c_ptr), value :: char_buf
-         integer(c_int32_t), value :: elem_len
-         integer(c_int64_t), value :: nrows
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: writer_handle !! Opaque handle to the C stream writer
+         integer(c_int32_t), value :: col_idx !! Column index (0-based)
+         type(c_ptr), value :: char_buf !! Pointer to the fixed-length character buffer holding all rows
+         integer(c_int32_t), value :: elem_len !! Length of each string in char_buf
+         integer(c_int64_t), value :: nrows !! Number of rows to set
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_batch_set_utf8_fixed
 
       function c_arrow_batch_write(writer_handle) bind(C, name="swiftest_arrow_batch_write") result(rc)
          import :: c_ptr, c_int32_t
-         type(c_ptr), value :: writer_handle
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: writer_handle !! Opaque handle to the C stream writer
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_batch_write
 
       function c_arrow_writer_close(writer_handle) bind(C, name="swiftest_arrow_writer_close") result(rc)
          import :: c_ptr, c_int32_t
-         type(c_ptr), value :: writer_handle
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: writer_handle !! Opaque handle to the C stream writer
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_writer_close
 
       function c_arrow_stream_truncate_batches(filepath, keep_nbatches) &
             bind(C, name="swiftest_arrow_stream_truncate_batches") result(rc)
          import :: c_char, c_int64_t, c_int32_t
-         character(kind=c_char), dimension(*), intent(in) :: filepath
-         integer(c_int64_t), value :: keep_nbatches
-         integer(c_int32_t) :: rc
+         character(kind=c_char), dimension(*), intent(in) :: filepath !! Null-terminated path of the stream file
+         integer(c_int64_t), value :: keep_nbatches !! Number of leading record batches to keep
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_stream_truncate_batches
 
       function c_arrow_stream_truncate_rows(filepath, keep_nrows) &
             bind(C, name="swiftest_arrow_stream_truncate_rows") result(rc)
          import :: c_char, c_int64_t, c_int32_t
-         character(kind=c_char), dimension(*), intent(in) :: filepath
-         integer(c_int64_t), value :: keep_nrows
-         integer(c_int32_t) :: rc
+         character(kind=c_char), dimension(*), intent(in) :: filepath !! Null-terminated path of the stream file
+         integer(c_int64_t), value :: keep_nrows !! Number of leading rows to keep
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_stream_truncate_rows
 
       function c_arrow_reader_open(filepath, out_reader, out_nbatches, out_ncols) &
             bind(C, name="swiftest_arrow_reader_open") result(rc)
          import :: c_char, c_ptr, c_int64_t, c_int32_t
-         character(kind=c_char), dimension(*), intent(in) :: filepath
-         type(c_ptr), intent(out) :: out_reader
-         integer(c_int64_t), intent(out) :: out_nbatches
-         integer(c_int32_t), intent(out) :: out_ncols
-         integer(c_int32_t) :: rc
+         character(kind=c_char), dimension(*), intent(in) :: filepath !! Null-terminated path of the stream file
+         type(c_ptr), intent(out) :: out_reader !! Opaque handle to the new stream reader
+         integer(c_int64_t), intent(out) :: out_nbatches !! Number of record batches in the stream
+         integer(c_int32_t), intent(out) :: out_ncols !! Number of columns in the stream
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_reader_open
 
       function c_arrow_reader_has_col(reader_handle, col_name, out_col_type, out_list_size) &
             bind(C, name="swiftest_arrow_reader_has_col") result(found)
          import :: c_ptr, c_char, c_int32_t
-         type(c_ptr), value :: reader_handle
-         character(kind=c_char), dimension(*), intent(in) :: col_name
-         integer(c_int32_t), intent(out) :: out_col_type
-         integer(c_int32_t), intent(out) :: out_list_size
-         integer(c_int32_t) :: found
+         type(c_ptr), value :: reader_handle !! Opaque handle to the C stream reader
+         character(kind=c_char), dimension(*), intent(in) :: col_name !! Null-terminated column name
+         integer(c_int32_t), intent(out) :: out_col_type !! Column type tag (one of the `ARROW_*` type parameters)
+         integer(c_int32_t), intent(out) :: out_list_size !! Number of elements per row (1 for scalar columns)
+         integer(c_int32_t) :: found !! 1 if the column exists, 0 otherwise
       end function c_arrow_reader_has_col
 
       function c_arrow_reader_read_batch(reader_handle, batch_idx, out_nrows) &
             bind(C, name="swiftest_arrow_reader_read_batch") result(rc)
          import :: c_ptr, c_int64_t, c_int32_t
-         type(c_ptr), value :: reader_handle
-         integer(c_int64_t), value :: batch_idx
-         integer(c_int64_t), intent(out) :: out_nrows
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: reader_handle !! Opaque handle to the C stream reader
+         integer(c_int64_t), value :: batch_idx !! Batch index (0-based)
+         integer(c_int64_t), intent(out) :: out_nrows !! Number of rows in the batch
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_reader_read_batch
 
       function c_arrow_reader_get_int32(reader_handle, col_name, out_buf, max_rows) &
             bind(C, name="swiftest_arrow_reader_get_int32") result(rc)
          import :: c_ptr, c_char, c_int64_t, c_int32_t
-         type(c_ptr), value :: reader_handle
-         character(kind=c_char), dimension(*), intent(in) :: col_name
-         type(c_ptr), value :: out_buf
-         integer(c_int64_t), value :: max_rows
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: reader_handle !! Opaque handle to the C stream reader
+         character(kind=c_char), dimension(*), intent(in) :: col_name !! Null-terminated column name
+         type(c_ptr), value :: out_buf !! Pointer to the buffer that receives the column data
+         integer(c_int64_t), value :: max_rows !! Capacity of out_buf in rows
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_reader_get_int32
 
       function c_arrow_reader_get_int64(reader_handle, col_name, out_buf, max_rows) &
             bind(C, name="swiftest_arrow_reader_get_int64") result(rc)
          import :: c_ptr, c_char, c_int64_t, c_int32_t
-         type(c_ptr), value :: reader_handle
-         character(kind=c_char), dimension(*), intent(in) :: col_name
-         type(c_ptr), value :: out_buf
-         integer(c_int64_t), value :: max_rows
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: reader_handle !! Opaque handle to the C stream reader
+         character(kind=c_char), dimension(*), intent(in) :: col_name !! Null-terminated column name
+         type(c_ptr), value :: out_buf !! Pointer to the buffer that receives the column data
+         integer(c_int64_t), value :: max_rows !! Capacity of out_buf in rows
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_reader_get_int64
 
       function c_arrow_reader_get_double(reader_handle, col_name, out_buf, max_elems) &
             bind(C, name="swiftest_arrow_reader_get_double") result(rc)
          import :: c_ptr, c_char, c_int64_t, c_int32_t
-         type(c_ptr), value :: reader_handle
-         character(kind=c_char), dimension(*), intent(in) :: col_name
-         type(c_ptr), value :: out_buf
-         integer(c_int64_t), value :: max_elems
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: reader_handle !! Opaque handle to the C stream reader
+         character(kind=c_char), dimension(*), intent(in) :: col_name !! Null-terminated column name
+         type(c_ptr), value :: out_buf !! Pointer to the buffer that receives the column data
+         integer(c_int64_t), value :: max_elems !! Capacity of out_buf in elements
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_reader_get_double
 
       function c_arrow_reader_get_utf8_fixed(reader_handle, col_name, out_char_buf, elem_len, max_rows) &
             bind(C, name="swiftest_arrow_reader_get_utf8_fixed") result(rc)
          import :: c_ptr, c_char, c_int32_t, c_int64_t
-         type(c_ptr), value :: reader_handle
-         character(kind=c_char), dimension(*), intent(in) :: col_name
-         type(c_ptr), value :: out_char_buf
-         integer(c_int32_t), value :: elem_len
-         integer(c_int64_t), value :: max_rows
-         integer(c_int32_t) :: rc
+         type(c_ptr), value :: reader_handle !! Opaque handle to the C stream reader
+         character(kind=c_char), dimension(*), intent(in) :: col_name !! Null-terminated column name
+         type(c_ptr), value :: out_char_buf !! Pointer to the fixed-length character buffer that receives all rows
+         integer(c_int32_t), value :: elem_len !! Length of each string in out_char_buf
+         integer(c_int64_t), value :: max_rows !! Capacity of out_char_buf in rows
+         integer(c_int32_t) :: rc !! Return code (0 = success)
       end function c_arrow_reader_get_utf8_fixed
 
       subroutine c_arrow_reader_close(reader_handle) bind(C, name="swiftest_arrow_reader_close")
          import :: c_ptr
-         type(c_ptr), value :: reader_handle
+         type(c_ptr), value :: reader_handle !! Opaque handle to the C stream reader to close
       end subroutine c_arrow_reader_close
    end interface
 

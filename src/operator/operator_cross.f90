@@ -19,8 +19,12 @@ contains
 
    pure module function operator_cross_sp(A, B) result(C)
       implicit none
-      real(SP), dimension(:), intent(in) :: A, B
+      real(SP), dimension(:), intent(in) :: A
+         !! First vector
+      real(SP), dimension(:), intent(in) :: B
+         !! Second vector
       real(SP), dimension(3) :: C
+         !! Cross product A x B
 
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
@@ -30,8 +34,12 @@ contains
 
    pure module function operator_cross_dp(A, B) result(C)
       implicit none
-      real(DP), dimension(:), intent(in) :: A, B
+      real(DP), dimension(:), intent(in) :: A
+         !! First vector
+      real(DP), dimension(:), intent(in) :: B
+         !! Second vector
       real(DP), dimension(3) :: C
+         !! Cross product A x B
 
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
@@ -42,8 +50,12 @@ contains
 #ifdef QUADPREC
    pure module function operator_cross_qp(A, B) result(C)
       implicit none
-      real(QP), dimension(:), intent(in) :: A, B
+      real(QP), dimension(:), intent(in) :: A
+         !! First vector
+      real(QP), dimension(:), intent(in) :: B
+         !! Second vector
       real(QP), dimension(3) :: C
+         !! Cross product A x B
 
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
@@ -54,8 +66,12 @@ contains
 
    pure module function operator_cross_i1b(A, B) result(C)
       implicit none
-      integer(I1B), dimension(:), intent(in) :: A, B
+      integer(I1B), dimension(:), intent(in) :: A
+         !! First vector
+      integer(I1B), dimension(:), intent(in) :: B
+         !! Second vector
       integer(I1B), dimension(3) :: C
+         !! Cross product A x B
 
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
@@ -65,8 +81,12 @@ contains
 
    pure module function operator_cross_i2b(A, B) result(C)
       implicit none
-      integer(I2B), dimension(:), intent(in) :: A, B
+      integer(I2B), dimension(:), intent(in) :: A
+         !! First vector
+      integer(I2B), dimension(:), intent(in) :: B
+         !! Second vector
       integer(I2B), dimension(3) :: C
+         !! Cross product A x B
 
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
@@ -76,8 +96,12 @@ contains
 
    pure module function operator_cross_i4b(A, B) result(C)
       implicit none
-      integer(I4B), dimension(:), intent(in) :: A, B
+      integer(I4B), dimension(:), intent(in) :: A
+         !! First vector
+      integer(I4B), dimension(:), intent(in) :: B
+         !! Second vector
       integer(I4B), dimension(3) :: C
+         !! Cross product A x B
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
       C(3) = A(1) * B(2) - A(2) * B(1)
@@ -86,8 +110,12 @@ contains
 
    pure module function operator_cross_i8b(A, B) result(C)
       implicit none
-      integer(I8B), dimension(:), intent(in) :: A, B
+      integer(I8B), dimension(:), intent(in) :: A
+         !! First vector
+      integer(I8B), dimension(:), intent(in) :: B
+         !! Second vector
       integer(I8B), dimension(3) :: C
+         !! Cross product A x B
       C(1) = A(2) * B(3) - A(3) * B(2)
       C(2) = A(3) * B(1) - A(1) * B(3)
       C(3) = A(1) * B(2) - A(2) * B(1)
@@ -96,8 +124,12 @@ contains
 
    pure module function operator_cross_el_sp(A, B) result(C)
       implicit none
-      real(SP), dimension(:,:), intent(in)  :: A, B
+      real(SP), dimension(:,:), intent(in)  :: A
+         !! First array of vectors, shape (NDIM, n)
+      real(SP), dimension(:,:), intent(in)  :: B
+         !! Second array of vectors, shape (NDIM, n)
       real(SP), dimension(:,:), allocatable :: C
+         !! Cross product of each column pair, A(:, i) x B(:, i)
       integer(I4B) :: i, n
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
@@ -110,8 +142,12 @@ contains
 
    pure module function operator_cross_el_dp(A, B) result(C)
       implicit none
-      real(DP), dimension(:,:), intent(in)  :: A, B
+      real(DP), dimension(:,:), intent(in)  :: A
+         !! First array of vectors, shape (NDIM, n)
+      real(DP), dimension(:,:), intent(in)  :: B
+         !! Second array of vectors, shape (NDIM, n)
       real(DP), dimension(:,:), allocatable :: C
+         !! Cross product of each column pair, A(:, i) x B(:, i)
       integer(I4B) :: i, n
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
@@ -125,8 +161,12 @@ contains
 #ifdef QUADPREC
    pure module function operator_cross_el_qp(A, B) result(C)
       implicit none
-      real(QP), dimension(:,:), intent(in)  :: A, B
+      real(QP), dimension(:,:), intent(in)  :: A
+         !! First array of vectors, shape (NDIM, n)
+      real(QP), dimension(:,:), intent(in)  :: B
+         !! Second array of vectors, shape (NDIM, n)
       real(QP), dimension(:,:), allocatable :: C
+         !! Cross product of each column pair, A(:, i) x B(:, i)
       integer(I4B) :: i, n
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
@@ -140,8 +180,12 @@ contains
 
    pure module function operator_cross_el_i1b(A, B) result(C)
       implicit none
-      integer(I1B), dimension(:,:), intent(in)  :: A, B
+      integer(I1B), dimension(:,:), intent(in)  :: A
+         !! First array of vectors, shape (NDIM, n)
+      integer(I1B), dimension(:,:), intent(in)  :: B
+         !! Second array of vectors, shape (NDIM, n)
       integer(I1B), dimension(:,:), allocatable :: C
+         !! Cross product of each column pair, A(:, i) x B(:, i)
       integer(I4B) :: i, n
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
@@ -154,8 +198,12 @@ contains
 
    pure module function operator_cross_el_i2b(A, B) result(C)
       implicit none
-      integer(I2B), dimension(:,:), intent(in)  :: A, B
+      integer(I2B), dimension(:,:), intent(in)  :: A
+         !! First array of vectors, shape (NDIM, n)
+      integer(I2B), dimension(:,:), intent(in)  :: B
+         !! Second array of vectors, shape (NDIM, n)
       integer(I2B), dimension(:,:), allocatable :: C
+         !! Cross product of each column pair, A(:, i) x B(:, i)
       integer(I4B) :: i, n
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
@@ -168,8 +216,12 @@ contains
 
    pure module function operator_cross_el_i4b(A, B) result(C)
       implicit none
-      integer(I4B), dimension(:,:), intent(in)  :: A, B
+      integer(I4B), dimension(:,:), intent(in)  :: A
+         !! First array of vectors, shape (NDIM, n)
+      integer(I4B), dimension(:,:), intent(in)  :: B
+         !! Second array of vectors, shape (NDIM, n)
       integer(I4B), dimension(:,:), allocatable :: C
+         !! Cross product of each column pair, A(:, i) x B(:, i)
       integer(I4B) :: i, n
       n = size(A, 2)
       if (allocated(C)) deallocate(C)
@@ -182,8 +234,12 @@ contains
 
    pure module function operator_cross_el_i8b(A, B) result(C)
       implicit none
-      integer(I8B), dimension(:,:), intent(in)  :: A, B
+      integer(I8B), dimension(:,:), intent(in)  :: A
+         !! First array of vectors, shape (NDIM, n)
+      integer(I8B), dimension(:,:), intent(in)  :: B
+         !! Second array of vectors, shape (NDIM, n)
       integer(I8B), dimension(:,:), allocatable :: C
+         !! Cross product of each column pair, A(:, i) x B(:, i)
       integer(I4B) :: i, n
       n = size(A, 2)
       if (allocated(C)) deallocate(C)

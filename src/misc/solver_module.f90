@@ -119,8 +119,9 @@ module solver
          implicit none
          ! Arguments
          real(QP), intent(in), dimension(:,:), allocatable  :: u
+            !! Augmented upper-triangular matrix (n,n+1) from ge_wpp; the last column is the right-hand side
          ! Result
-         real(QP), dimension(:), allocatable :: x
+         real(QP), dimension(:), allocatable :: x !! Solution vector (n)
          ! Internals
          integer(I4B)             :: i, n
 
@@ -146,10 +147,10 @@ module solver
          !! Based on code available on Rosetta Code: https://rosettacode.org/wiki/Gaussian_elimination#Fortran
          implicit none
          ! Arguments
-         real(QP), dimension(:,:), intent(in) :: A
-         real(QP), dimension(:),   intent(in) :: b
+         real(QP), dimension(:,:), intent(in) :: A !! Coefficient matrix (n,n)
+         real(QP), dimension(:),   intent(in) :: b !! Right-hand side vector (n)
          ! Result
-         real(QP), dimension(:,:), allocatable :: u
+         real(QP), dimension(:,:), allocatable :: u !! Augmented matrix (n,n+1) reduced to upper-triangular form
          ! Internals
          integer(I4B) :: i, j, n, p
          real(QP)     ::  upi
@@ -180,9 +181,10 @@ module solver
          ! Arguments
          interface
             function f(x) result(y)
+               !! Function whose root is sought
                import DP
-               real(DP), intent(in) :: x
-               real(DP)             :: y
+               real(DP), intent(in) :: x !! Value at which to evaluate the function
+               real(DP)             :: y !! Value of the function at x
             end function f
          end interface
          real(DP),           intent(inout) :: x
@@ -190,7 +192,7 @@ module solver
          real(DP), optional, intent(in)    :: tol
             !! The relative tolerance on the solution
          logical, optional,  intent(out)   :: lerr
-            !! Returns .true. if a root was found, otherwise returns .false.
+            !! Returns .true. if no root was found (the solver failed), otherwise returns .false.
          ! Internals
          real(DP), parameter :: TOL_DEFAULT = 1.e-7_DP
          integer(I4B), parameter :: maxIterations=100

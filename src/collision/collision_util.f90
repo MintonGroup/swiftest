@@ -857,7 +857,8 @@ contains
                         ! Log the properties of the old and new bodies
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Removing bodies:")
                         do i = 1, plsub%nbody
-                           write(message, *) trim(adjustl(plsub%info(i)%name)), " (", trim(adjustl(plsub%info(i)%particle_type)), ")"
+                           write(message, *) trim(adjustl(plsub%info(i)%name)), " (", &
+                                             trim(adjustl(plsub%info(i)%particle_type)), ")"
                            call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                         end do
                         if (allocated(before_snap%pl)) deallocate(before_snap%pl)
@@ -871,7 +872,8 @@ contains
                         ! Log the properties of the old and new bodies
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Removing bodies:")
                         do i = 1, tpsub%nbody
-                           write(message, *) trim(adjustl(tpsub%info(i)%name)), " (", trim(adjustl(tpsub%info(i)%particle_type)), ")"
+                           write(message, *) trim(adjustl(tpsub%info(i)%name)), " (", &
+                                             trim(adjustl(tpsub%info(i)%particle_type)), ")"
                            call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                         end do
                         if (allocated(before_snap%tp)) deallocate(before_snap%tp)
@@ -903,7 +905,8 @@ contains
                      associate(plnew => after_orig%pl)
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Adding bodies:")
                         do i = 1, plnew%nbody
-                           write(message, *) trim(adjustl(plnew%info(i)%name)), " (", trim(adjustl(plnew%info(i)%particle_type)), ")"
+                           write(message, *) trim(adjustl(plnew%info(i)%name)), " (", &
+                                             trim(adjustl(plnew%info(i)%particle_type)), ")"
                            call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                         end do
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
@@ -1116,7 +1119,8 @@ contains
 #else
          do concurrent(i = 1:2)
 #endif
-            impactors%rot(:, i) = impactors%L_rot(:, i) / (impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3, i)) * RAD2DEG
+            impactors%rot(:, i) = impactors%L_rot(:, i) / (impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3, i)) &
+                                  * RAD2DEG
          end do
 
          fragments%mtot      = fragments%mtot      * collider%mscale

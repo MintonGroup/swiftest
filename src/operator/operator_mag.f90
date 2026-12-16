@@ -19,7 +19,9 @@ contains
    pure module function operator_mag_sp(A) result(B)
       implicit none
       real(SP), dimension(:), intent(in) :: A
+         !! Input vector
       real(SP)                           :: B
+         !! Magnitude of A
       B = norm2(A(:))
       return
    end function operator_mag_sp
@@ -27,7 +29,9 @@ contains
    pure module function operator_mag_dp(A) result(B)
       implicit none
       real(DP), dimension(:), intent(in) :: A
+         !! Input vector
       real(DP)                           :: B
+         !! Magnitude of A
       B = norm2(A(:))
       return
    end function operator_mag_dp
@@ -48,7 +52,9 @@ contains
    pure module function operator_mag_el_sp(A) result(B)
       implicit none
       real(SP), dimension(:,:), intent(in) :: A
+         !! Input array of vectors, shape (NDIM, n)
       real(SP), dimension(:), allocatable  :: B
+         !! Magnitude of each column of A
       integer(I4B)  :: i, n
       n = size(A, 2)
       if (allocated(B)) deallocate(B)
@@ -62,7 +68,9 @@ contains
    pure module function operator_mag_el_dp(A) result(B)
       implicit none
       real(DP), dimension(:,:), intent(in) :: A
+         !! Input array of vectors, shape (NDIM, n)
       real(DP), dimension(:), allocatable  :: B
+         !! Magnitude of each column of A
       integer(I4B)  :: i, n
       n = size(A, 2)
       if (allocated(B)) deallocate(B)
@@ -77,7 +85,9 @@ contains
    pure module function operator_mag_el_qp(A) result(B)
       implicit none
       real(QP), dimension(:,:), intent(in) :: A
+         !! Input array of vectors, shape (NDIM, n)
       real(QP), dimension(:), allocatable  :: B
+         !! Magnitude of each column of A
       integer(I4B)  :: i, n
       n = size(A, 2)
       if (allocated(B)) deallocate(B)

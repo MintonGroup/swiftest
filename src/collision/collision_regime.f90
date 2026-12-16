@@ -18,15 +18,20 @@ submodule(collision) s_collision_regime
          !! Classifies a collision: label is 1 for a hit and run, 0 for accretion, and -1 for erosion
          import :: c_double, c_int
          real(c_double), dimension(4), intent(in)  :: x
+            !! Predictors: [log10(target mass / Earth mass), projectile to target mass ratio, impact angle (deg), v_imp / v_esc]
          integer(c_int),               intent(out) :: label
+            !! Collision type: 1 for hit and run, 0 for accretion, -1 for erosion
          real(c_double), dimension(3), intent(out) :: score
+            !! Classifier scores of the three collision types
       end subroutine c2019_collision_classifier
 
       subroutine c2019_accretion_efficiency(x, y) bind(c, name="accretion_efficiency")
          !! Accretion efficiencies of the largest and second largest remnants
          import :: c_double
          real(c_double), dimension(4), intent(in)  :: x
+            !! Predictors: [log10(target mass / Earth mass), projectile to target mass ratio, impact angle (deg), v_imp / v_esc]
          real(c_double), dimension(2), intent(out) :: y
+            !! Accretion efficiencies of the largest and second largest remnants
       end subroutine c2019_accretion_efficiency
 
       subroutine c2019_orbital_hnr(x, y) bind(c, name="orbital_hnr")
@@ -34,7 +39,9 @@ submodule(collision) s_collision_regime
          !! mutual escape speed, the impact parameter, and the shift of the pericenter (radians, in the direction of motion)
          import :: c_double
          real(c_double), dimension(4), intent(in)  :: x
+            !! Predictors: [log10(target mass / Earth mass), projectile to target mass ratio, impact angle (deg), v_imp / v_esc]
          real(c_double), dimension(3), intent(out) :: y
+            !! Specific orbital energy of the remnants (units of v_esc**2 / 2), impact parameter, and pericenter shift (rad)
       end subroutine c2019_orbital_hnr
    end interface
 
@@ -389,9 +396,17 @@ contains
             !!
             implicit none
             ! Arguments
-            real(DP), dimension(NDIM), intent(in) :: r_tar, v_tar, r_imp, v_imp
+            real(DP), dimension(NDIM), intent(in) :: r_tar
+               !! Position of the target
+            real(DP), dimension(NDIM), intent(in) :: v_tar
+               !! Velocity of the target
+            real(DP), dimension(NDIM), intent(in) :: r_imp
+               !! Position of the impactor
+            real(DP), dimension(NDIM), intent(in) :: v_imp
+               !! Velocity of the impactor
             ! Result
             real(DP) :: theta ! radians
+               !! Impact angle (radians) measured from the horizon; pi/2 is a head-on collision
             ! Internals
             real(DP), dimension(NDIM)  :: imp_vel, distance
 
@@ -418,8 +433,10 @@ contains
             implicit none
             ! Arguments
             real(DP), intent(in) :: Rc1
+               !! Radius of a body with the combined mass of the target and projectile at density DENSITY1 (m)
             ! Result
             real(DP)             :: c_star
+               !! Material parameter c* of LS12
             ! Internals
             real(DP), parameter  :: loR   = 1.0e3_DP ! Lower bound of interpolation size (m)
             real(DP), parameter  :: hiR   = 1.0e7_DP ! Upper bound of interpolation size (m)
@@ -701,9 +718,17 @@ contains
             !!
             implicit none
             ! Arguments
-            real(DP), intent(in) :: Mtarg, Mp, alpha, c_star
+            real(DP), intent(in) :: Mtarg
+               !! Mass of the target (kg)
+            real(DP), intent(in) :: Mp
+               !! Mass of the projectile (kg)
+            real(DP), intent(in) :: alpha
+               !! Fraction of the projectile mass that interacts with the target (LS12 eq. 11)
+            real(DP), intent(in) :: c_star
+               !! Material parameter c* of LS12
             ! Result
             real(DP)      :: Qrd_pstar
+               !! Catastrophic disruption criterion Q*_RD for an oblique impact (LS12 eq. 15)
             ! Internals
             real(DP)      :: Qrd_star1, mu_alpha, mu, Qrd_star, gamma
 
@@ -771,9 +796,17 @@ contains
             !!
             implicit none
             ! Arguments
-            real(DP), dimension(:), intent(in) :: proj_pos, proj_vel, targ_pos, targ_vel
+            real(DP), dimension(:), intent(in) :: proj_pos
+               !! Position of the projectile
+            real(DP), dimension(:), intent(in) :: proj_vel
+               !! Velocity of the projectile
+            real(DP), dimension(:), intent(in) :: targ_pos
+               !! Position of the target
+            real(DP), dimension(:), intent(in) :: targ_vel
+               !! Velocity of the target
             ! Result
             real(DP)             :: sintheta
+               !! Impact parameter b = sin(theta)
             ! Internals
             real(DP), dimension(NDIM)     :: imp_vel, distance, x_cross_v
 
@@ -794,8 +827,10 @@ contains
             implicit none
             ! Arguments
             real(DP), intent(in) :: Rc1
+               !! Radius of a body with the combined mass of the target and projectile at density DENSITY1 (m)
             ! Result
             real(DP)             :: c_star
+               !! Material parameter c* of LS12
             ! Internals
             real(DP), parameter  :: loR   = 1.0e3_DP ! Lower bound of interpolation size (m)
             real(DP), parameter  :: hiR   = 1.0e7_DP ! Upper bound of interpolation size (m)

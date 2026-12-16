@@ -14,7 +14,7 @@ contains
     module function ringmoons_torque_lindblad_ring(self, cb, a, mass, Tbody, param) result(Torque)
         !! author: David A. Minton
         !!
-        !! Calculates the lindblad torques between each ring element and each of the input bodies (seeds or massive bodies),
+        !! Calculates the Lindblad torques between each ring element and each of the input bodies (seeds or massive bodies),
         !! given as arrays of semimajor axis and mass.
         !!
         !! Returns the Lindblad torque acting on each ring element. Each body receives an equal and opposite torque, which is
@@ -23,13 +23,14 @@ contains
         !! References:
         !! Tajeddine, R., Nicholson, P.D., Longaretti, P.-Y., Moutamid, M.E., Burns, J.A., 2017. What Confines the Rings of Saturn?
         !!     ApJS 232, 28. https://doi.org/10.3847/1538-4365/aa8c09
-
         !!
         !! Adapted from Andy Hesselbrock's ringmoons Python scripts.
         implicit none
         ! Arguments
         class(ringmoons_ring),      intent(inout) :: self
+            !! Ringmoons ring object
         class(swiftest_cb),         intent(in)    :: cb
+            !! Swiftest central body object
         real(DP), dimension(:),     intent(in)    :: a
             !! Semimajor axis of each body
         real(DP), dimension(:),     intent(in)    :: mass
@@ -37,11 +38,14 @@ contains
         real(DP), dimension(:),     intent(inout) :: Tbody
             !! Torque on each body. The Lindblad torque from the ring is added to the body and vice versa
         class(swiftest_parameters), intent(in)    :: param
-        real(DP), dimension(0:self%nbins+1)        :: Torque
+            !! Current run configuration parameters
+        real(DP), dimension(0:self%nbins+1)       :: Torque
+            !! Lindblad torque on each ring bin
         ! Internals
-        real(DP)                               :: asat, esat, isat, msat
-        integer(I4B)                           :: i, j, m, inner_outer_sign, il, w, w1, w2, js, mshep
-        real(DP)                               :: beta, Amk, nw, lap, dlap, da3, Xs, Xlo, Xhi, rlo, rhi, mratio, lind_factor, awidth, Xw2
+        real(DP)                               :: esat, isat
+        integer(I4B)                           :: i, j, m, inner_outer_sign, il, w1, w2, mshep
+        real(DP)                               :: beta, Amk, nw, lap, dlap, da3, Xs, Xlo, Xhi, rlo, rhi, mratio, lind_factor
+        real(DP)                               :: awidth, Xw2
         real(DP), parameter                    :: g = 2.24_DP !! see Tajeddine et al. (2017) eq. 7
         integer(I4B), parameter :: M_MAX = 100
             !! Maximum number of Lindblad modes to compute
@@ -53,8 +57,6 @@ contains
             !! Laplace coefficients and mode array
         real(DP), dimension(2:M_MAX), save :: mfac
             !! Mode factor for computation
-        real(DP), parameter         :: RAD_LIMIT_M = 0.001_DP
-            !! Lower limit on disk particle radius in meters
         logical, save :: lfirst = .true.
 
         ! For performance reasons, we compute a table of Laplace coefficient terms in Am,k from Tajeddine et al. (2017) eq. 27
@@ -127,7 +129,8 @@ contains
                                 w1 = w1_arr(m)
                                 w2 = w2_arr(m)
                                 nw = real(abs(w2 - w1) + 1, kind=DP)
-                                ! Calculate the 1st order Lindblad torques and distribute them over the bins that include the resonance
+                                ! Calculate the 1st order Lindblad torques and distribute them over the bins that include the
+                                ! resonance
                                 lind_factor = il * mfac(m) / nw * aring(m)**4 * (beta * mratio * Amk)**2
                                 where(T_mask(w1:w2))
                                     iTorque(w1:w2) = iTorque(w1:w2) + lind_factor * ring%sigma(w1:w2) * (ring%nkep(w1:w2))**2
@@ -158,17 +161,22 @@ contains
     module subroutine ringmoons_torque_yarkovsky_schach_ring(self, cb, param, Torque)
         !! author: Kaustub P. Anand
         !!
-        !! Calculates the Yarkovsky-Schach torque acting on the ring bin. Torque is averaged over 1 orbit around the planet for a given angular tilt.
+        !! Calculates the Yarkovsky-Schach torque acting on the ring bin. Torque is averaged over 1 orbit around the planet for
+        !! a given angular tilt.
         !!
         !! References:
         !! Ferich, et al, 2022 (ADD doi)
         !! Veras, et al 2015 (ADD doi)
         implicit none
         ! Arguments
-        class(ringmoons_ring),      intent(inout)               :: self
-        class(swiftest_cb),         intent(in)                  :: cb
-        class(swiftest_parameters), intent(in)                  :: param
-        real(DP), dimension(0:self%nbins+1), intent(out)         :: Torque
+        class(ringmoons_ring),               intent(inout) :: self
+            !! Ringmoons ring object
+        class(swiftest_cb),                  intent(in)    :: cb
+            !! Swiftest central body object
+        class(swiftest_parameters),          intent(in)    :: param
+            !! Current run configuration parameters
+        real(DP), dimension(0:self%nbins+1), intent(inout) :: Torque
+            !! Torque on each ring bin, to which the Yarkovsky-Schach torque is added
         ! Internals
         real(DP), dimension(0:self%nbins+1)                     :: YS_Torque
         real(DP), dimension(0:self%nbins+1)                     :: a_ys_mag ! YS acceleration magnitude
@@ -179,13 +187,15 @@ contains
 
         associate(ring => self, nbins => self%nbins)
             where (ring%m_p > 0.0_DP) ! (ring%sigma > tiny(0.0_DP))
-                a_ys_mag(:) = ring%rot_k * (1 - ring%albedo) * param%L_SUN_sys * sqrt(param%inv_c2) * ring%tau(:) * ring%r(:) * binwidth &
-                                        / (2.0_DP * (ring%a_pl)**2) ! units of acceleration
+                ! units of acceleration
+                a_ys_mag(:) = ring%rot_k * (1 - ring%albedo) * param%L_SUN_sys * sqrt(param%inv_c2) * ring%tau(:) * ring%r(:) &
+                              * binwidth / (2.0_DP * (ring%a_pl)**2)
             elsewhere
                 a_ys_mag(:) = 0.0_DP
             end where
 
-            YS_Torque(1:nbins) = -1.0_DP * a_ys_mag(1:nbins) * ring%r(1:nbins) * sin(ring%delta(1:nbins) * DEG2RAD / 2.0_DP) * ring%Y_21(1:nbins) / PI
+            YS_Torque(1:nbins) = -1.0_DP * a_ys_mag(1:nbins) * ring%r(1:nbins) * sin(ring%delta(1:nbins) * DEG2RAD / 2.0_DP) &
+                                 * ring%Y_21(1:nbins) / PI
             Torque(1:nbins) = Torque(1:nbins) + YS_Torque(1:nbins)
 
         end associate

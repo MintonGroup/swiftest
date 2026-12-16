@@ -10,7 +10,7 @@
 module laplace_coefficients
     !! author: David A. Minton
     !!
-    !! Module containing the functions used to compute lpalace coefficients and their derivatives.
+    !! Module containing the functions used to compute Laplace coefficients and their derivatives.
     use globals
     use, intrinsic :: ieee_exceptions
     private
@@ -60,10 +60,16 @@ module laplace_coefficients
 
         pure function laplace(alpha, jp, s, ver) result(ans)
             implicit none
-            real(DP), intent(in) :: alpha, s
+            real(DP), intent(in) :: alpha
+                !! Ratio of inner to outer semimajor axis (a_inner/a_outer)
+            real(DP), intent(in) :: s
+                !! Order s of the Laplace coefficient b_s^(j)(alpha)
             integer(I4B), intent(in) :: jp
+                !! Index j of the Laplace coefficient (its absolute value is used)
             integer(I4B), intent(in), optional :: ver
+                !! Series to use: 1 = F(x) series, 2 = G(y) series. Default: chosen from alpha
             real(DP)           :: ans
+                !! Laplace coefficient b_s^(j)(alpha)
             real(DP) :: num, denom, T1, tmp, F, F0
             real(DP), parameter :: tol=1e-25_DP
             real(DP), parameter :: alphaG=0.9_DP ! Switchover alpha to go to G series instead of F series
@@ -130,9 +136,16 @@ module laplace_coefficients
 
         pure function Fseries(x, s, jp, tol) result(ans)
             implicit none
-            real(DP), intent(in) :: x, s, tol
+            real(DP), intent(in) :: x
+                !! Series variable x = alpha**2
+            real(DP), intent(in) :: s
+                !! Order s of the Laplace coefficient
+            real(DP), intent(in) :: tol
+                !! Relative convergence tolerance on the series sum
             integer(I4B), intent(in) :: jp
+                !! Index j of the Laplace coefficient
             real(DP) :: ans
+                !! Value of the F(x) hypergeometric series
             real(DP) :: F0, F, tmp, num, denom
             integer(I4B) :: i, k
 
@@ -159,9 +172,20 @@ module laplace_coefficients
             ! implements G(y) series (based on answer to problem 6.2 in Murray &  Dermott (1999))
             ! C2 is either B0 (for s=1/2) or A_{2s-1} (for s>1/2)
             implicit none
-            real(DP), intent(in) :: y, A0, C2, s, tol
+            real(DP), intent(in) :: y
+                !! Series variable y = 1 - alpha**2
+            real(DP), intent(in) :: A0
+                !! Leading series coefficient A_0
+            real(DP), intent(in) :: C2
+                !! Second free coefficient: B_0 (for s = 1/2) or A_{2s-1} (for s > 1/2)
+            real(DP), intent(in) :: s
+                !! Order s of the Laplace coefficient (a half-integer)
+            real(DP), intent(in) :: tol
+                !! Relative convergence tolerance on the series sum
             integer(I4B), intent(in) :: jp
+                !! Index j of the Laplace coefficient
             real(DP) :: ans
+                !! Value of the G(y) series
             integer(I4B) :: s2, l, tic, toc
             integer(I4B), parameter :: lmax=10000000
             real(DP) :: G0, Bl2s1, Bl2s2, Bl, Al
@@ -225,9 +249,20 @@ module laplace_coefficients
         pure function Alp1(Al, Bl2s1, Bl2s2, s, jp, l) result(ans)
             ! evaluates B_l coefficients (based on answer to problem 6.2 in Murray &  Dermott (1999))
             implicit none
-            real(DP), intent(in) :: Al, Bl2s1, Bl2s2, s
-            integer, intent(in) :: jp, l
+            real(DP), intent(in) :: Al
+                !! Coefficient A_l
+            real(DP), intent(in) :: Bl2s1
+                !! Coefficient B_{l-2s+1}
+            real(DP), intent(in) :: Bl2s2
+                !! Coefficient B_{l-2s+2}
+            real(DP), intent(in) :: s
+                !! Order s of the Laplace coefficient
+            integer, intent(in) :: jp
+                !! Index j of the Laplace coefficient
+            integer, intent(in) :: l
+                !! Current series index l
             real(DP) :: ans
+                !! Coefficient A_{l+1}
             integer :: s2, n, start
 
             s2 = nint(2 * s)
@@ -241,9 +276,16 @@ module laplace_coefficients
         pure function Blp1(Bl, s, jp, l) result(ans)
             ! evaluates B_l coefficients (based on answer to problem 6.2 in Murray & Dermott (1999) )
             implicit none
-            real(DP), intent(in) :: Bl, s
-            integer(I4B), intent(in) :: jp, l
+            real(DP), intent(in) :: Bl
+                !! Coefficient B_l
+            real(DP), intent(in) :: s
+                !! Order s of the Laplace coefficient
+            integer(I4B), intent(in) :: jp
+                !! Index j of the Laplace coefficient
+            integer(I4B), intent(in) :: l
+                !! Current series index l
             real(DP) :: ans
+                !! Coefficient B_{l+1}
             integer(I4B) :: n
 
             ans = Bl * (l * (2 * s + jp + l) + s * (s + real(jp, kind=DP))) / ((l + 1) * (2 * s + real(l, kind=DP)))
@@ -253,9 +295,14 @@ module laplace_coefficients
 
         pure function B0func(A0, s, jp) result(ans)
             implicit none
-            real(DP), intent(in) :: A0, s
+            real(DP), intent(in) :: A0
+                !! Leading series coefficient A_0
+            real(DP), intent(in) :: s
+                !! Order s of the Laplace coefficient (s > 1/2)
             integer, intent(in) :: jp
+                !! Index j of the Laplace coefficient
             real(DP) :: ans
+                !! Coefficient B_0 computed from A_0
             integer :: n, s2
 
             s2 = nint(2 * s)

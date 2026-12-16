@@ -750,6 +750,7 @@ contains
       implicit none
       ! Argument
       class(swiftest_body),  intent(inout) :: self
+         !! Swiftest body object
 
       self%lfirst = .true.
       self%nbody = 0
@@ -2306,8 +2307,10 @@ contains
       implicit none
       class(swiftest_nbody_system), target, intent(inout) :: self   !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param  !! Current run configuration parameters. Returns with new values of the
-                                                            !! scale vactors and GU
-      real(DP),                     intent(in)    :: mscale, dscale, tscale !! Scale factors for mass, distance, and time units
+                                                            !! scale factors and GU
+      real(DP),                     intent(in)    :: mscale !! Scale factor for mass units
+      real(DP),                     intent(in)    :: dscale !! Scale factor for distance units
+      real(DP),                     intent(in)    :: tscale !! Scale factor for time units
       ! Internals
       real(DP) :: vscale
 
@@ -2603,10 +2606,16 @@ contains
       implicit none
       ! Arguments
       class(swiftest_pl),       intent(inout)          :: self !! Swiftest massive body object
-      real(DP), dimension(:,:), intent(in),   optional :: rbeg, rend, vbeg
-         !! Positions at the beginning and end of the step, and velocities at the beginning
-      real(DP),                 intent(in),   optional :: tbeg, tend
-         !! Times of rbeg and rend
+      real(DP), dimension(:,:), intent(in),   optional :: rbeg
+         !! Positions at the beginning of the step
+      real(DP), dimension(:,:), intent(in),   optional :: rend
+         !! Positions at the end of the step
+      real(DP), dimension(:,:), intent(in),   optional :: vbeg
+         !! Velocities at the beginning of the step
+      real(DP),                 intent(in),   optional :: tbeg
+         !! Time of rbeg
+      real(DP),                 intent(in),   optional :: tend
+         !! Time of rend
 
       if ((present(rbeg) .neqv. present(tbeg)) .or. (present(rend) .neqv. present(tend))) then
          write(*,*) "swiftest_util_set_beg_end_pl: rbeg and rend must be given with their times tbeg and tend"
@@ -2870,8 +2879,13 @@ contains
       class(swiftest_body_registry), intent(inout) :: self !! Body registry
       integer(I4B),                  intent(in)    :: id !! Id of the body
       class(swiftest_particle_info), intent(in)    :: info !! Particle information of the body
-      real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q, tlag
-         !! Yarkovsky and tidal properties of the body to store
+      real(DP), optional,            intent(in)    :: albedo !! Bond albedo of the body
+      real(DP), optional,            intent(in)    :: emissivity !! Emissivity of the body for Yarkovsky calculations
+      real(DP), optional,            intent(in)    :: rot_k !! Rotation-rate constant of the body for Yarkovsky calculations
+      real(DP), optional,            intent(in)    :: gamma !! Thermal inertia of the body for Yarkovsky calculations
+      real(DP), optional,            intent(in)    :: k2 !! Tidal Love number of the body
+      real(DP), optional,            intent(in)    :: Q !! Tidal quality factor of the body
+      real(DP), optional,            intent(in)    :: tlag !! Tidal time lag of the body in simulation time units
 
       integer(I4B) :: idx, new_cap, i
       integer(I4B),                 dimension(:), allocatable :: id_tmp
@@ -3662,7 +3676,8 @@ contains
             call util_sort(direction * body%peri(1:n), ind)
          case("atp")
             call util_sort(direction * body%atp(1:n), ind)
-         case("info", "lfirst", "nbody", "ldiscard", "lcollision", "lencounter", "rh", "vh", "rb", "vb", "ah", "aobl", "agr", "isperi")
+         case("info", "lfirst", "nbody", "ldiscard", "lcollision", "lencounter", "rh", "vh", "rb", "vb", "ah", "aobl", "agr", &
+              "isperi")
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not sortable!'
          case default
             write(*,*) 'Cannot sort by ' // trim(adjustl(sortby)) // '. Component not found!'

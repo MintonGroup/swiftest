@@ -20,31 +20,36 @@ module coarray
       module subroutine coarray_component_clone_char(var, src_img)
          implicit none
          character(len=*), intent(inout) :: var
-         integer(I4B), intent(in), optional :: src_img
+            !! Variable to broadcast; overwritten on all images with the source image's value
+         integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       end subroutine coarray_component_clone_char
 
       module subroutine coarray_component_clone_DP_arr1D(var, src_img)
          implicit none
          real(DP), dimension(:), allocatable, intent(inout) :: var
-         integer(I4B), intent(in), optional :: src_img
+            !! Array to broadcast; overwritten on all images with the source image's array
+         integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       end subroutine coarray_component_clone_DP_arr1D
 
       module subroutine coarray_component_clone_DP_vec2D(var, src_img)
          implicit none
          real(DP), dimension(:,:), allocatable, intent(inout) :: var
-         integer(I4B), intent(in), optional :: src_img
+            !! Array to broadcast; overwritten on all images with the source image's array
+         integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       end subroutine coarray_component_clone_DP_vec2D
 
       module subroutine coarray_component_clone_I4B_arr1D(var, src_img)
          implicit none
          integer(I4B), dimension(:), allocatable, intent(inout) :: var
-         integer(I4B), intent(in), optional :: src_img
+            !! Array to broadcast; overwritten on all images with the source image's array
+         integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       end subroutine coarray_component_clone_I4B_arr1D
 
       module subroutine coarray_component_clone_lgt_arr1D(var, src_img)
          implicit none
          logical, dimension(:), allocatable, intent(inout) :: var
-         integer(I4B), intent(in), optional :: src_img
+            !! Array to broadcast; overwritten on all images with the source image's array
+         integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
       end subroutine coarray_component_clone_lgt_arr1D
    end interface
 
@@ -53,25 +58,29 @@ module coarray
       module subroutine coarray_component_collect_DP_arr1D(var, dest_img)
          implicit none
          real(DP), dimension(:), allocatable, intent(inout) :: var
-         integer(I4B), intent(in), optional :: dest_img
+            !! Local array; on exit, all images' arrays concatenated on the destination image (deallocated elsewhere)
+         integer(I4B), intent(in), optional :: dest_img !! Index of the destination image (default 1)
       end subroutine coarray_component_collect_DP_arr1D
 
       module subroutine coarray_component_collect_DP_vec2D(var, dest_img)
          implicit none
          real(DP), dimension(:,:), allocatable, intent(inout) :: var
-         integer(I4B), intent(in), optional :: dest_img
+            !! Local array; on exit, all images' arrays concatenated on the destination image (deallocated elsewhere)
+         integer(I4B), intent(in), optional :: dest_img !! Index of the destination image (default 1)
       end subroutine coarray_component_collect_DP_vec2D
 
       module subroutine coarray_component_collect_I4B_arr1D(var, dest_img)
          implicit none
          integer(I4B), dimension(:), allocatable, intent(inout) :: var
-         integer(I4B), intent(in), optional :: dest_img
+            !! Local array; on exit, all images' arrays concatenated on the destination image (deallocated elsewhere)
+         integer(I4B), intent(in), optional :: dest_img !! Index of the destination image (default 1)
       end subroutine coarray_component_collect_I4B_arr1D
 
       module subroutine coarray_component_collect_lgt_arr1D(var, dest_img)
          implicit none
          logical, dimension(:), allocatable, intent(inout) :: var
-         integer(I4B), intent(in), optional :: dest_img
+            !! Local array; on exit, all images' arrays concatenated on the destination image (deallocated elsewhere)
+         integer(I4B), intent(in), optional :: dest_img !! Index of the destination image (default 1)
       end subroutine coarray_component_collect_lgt_arr1D
 
    end interface

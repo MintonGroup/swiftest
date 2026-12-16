@@ -310,8 +310,10 @@ contains
       implicit none
       ! Arguments
       real(DP), intent(in) :: x
+         !! Trial slope (beta) of the cumulative mass distribution, N(>M) = (M/Mslr)**(-beta/3)
       ! Result
       real(DP)             :: y
+         !! Mass residual of the distribution; zero at the slope that conserves the remaining mass
       ! Internals
       integer(I4B) :: i
 
@@ -411,8 +413,9 @@ contains
       !! system energy also changes through terms outside that budget: the potential of the central body and of the other
       !! bodies at the fragments' positions, the kinetic energy of the central body, and the difference between the bodies as
       !! they were found in contact and the pair that the fragment generator starts from. This computes the part of the system
-      !! energy that involves the colliding bodies, before and after, in the same way as swiftest_util_get_energy_and_momentum_system
-      !! (the oblateness of the central body is not included), and removes the residual with a velocity proportional to each
+      !! energy that involves the colliding bodies, before and after, in the same way as
+      !! swiftest_util_get_energy_and_momentum_system (the oblateness of the central body is not included), and removes the
+      !! residual with a velocity proportional to each
       !! fragment's position about the center of mass of the fragments that may move, dv_i = k (r_i - r_com). This changes
       !! neither the momentum (sum m_i (r_i - r_com) = 0) nor the angular momentum ((r_i - r_com) x (r_i - r_com) = 0) nor any
       !! position, so the kinetic energy is the only term that changes, and it is quadratic in k.
@@ -527,10 +530,20 @@ contains
          !! Kinetic, spin and self-binding energy of one body, and its potential energy with the central body and with the
          !! other bodies of the system
          implicit none
-         real(DP),                  intent(in) :: mass, Gmass, radius, Ip3
-            !! Mass, G*mass, radius, and polar principal moment of inertia of the body
-         real(DP), dimension(NDIM), intent(in) :: rh, vb, rot
-            !! Heliocentric position, barycentric velocity, and rotation vector (deg/time) of the body
+         real(DP),                  intent(in) :: mass
+            !! Mass of the body
+         real(DP),                  intent(in) :: Gmass
+            !! G*mass of the body
+         real(DP),                  intent(in) :: radius
+            !! Radius of the body
+         real(DP),                  intent(in) :: Ip3
+            !! Polar principal moment of inertia of the body (unitless, I3 / (M R**2))
+         real(DP), dimension(NDIM), intent(in) :: rh
+            !! Heliocentric position of the body
+         real(DP), dimension(NDIM), intent(in) :: vb
+            !! Barycentric velocity of the body
+         real(DP), dimension(NDIM), intent(in) :: rot
+            !! Rotation vector of the body (deg/time)
          real(DP) :: E
             !! Energy of the body
          integer(I4B) :: m
@@ -551,8 +564,10 @@ contains
          !!
          !! Mutual potential energy of a set of bodies
          implicit none
-         real(DP), dimension(:),   intent(in) :: Gmass, mass
-            !! G*mass and mass of each body
+         real(DP), dimension(:),   intent(in) :: Gmass
+            !! G*mass of each body
+         real(DP), dimension(:),   intent(in) :: mass
+            !! Mass of each body
          real(DP), dimension(:,:), intent(in) :: rh
             !! Heliocentric positions of the bodies
          real(DP) :: E
@@ -572,8 +587,10 @@ contains
          !!
          !! The pair rule of swiftest_util_get_potential_energy: a pair of semi-interacting bodies does not count
          implicit none
-         real(DP), intent(in) :: GM1, GM2
-            !! G*mass of the two bodies
+         real(DP), intent(in) :: GM1
+            !! G*mass of the first body
+         real(DP), intent(in) :: GM2
+            !! G*mass of the second body
          logical :: l
             !! True if the pair contributes to the potential energy
          real(DP) :: GMf

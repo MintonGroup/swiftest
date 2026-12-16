@@ -20,7 +20,9 @@ contains
       implicit none
       ! Arguments
       real(SP), dimension(:), intent(in) :: A
+         !! Input vector
       real(SP), dimension(NDIM)          :: B
+         !! Unit vector along A (zero if A has zero magnitude)
       ! Internals
       real(SP)  :: Amag
 
@@ -39,7 +41,9 @@ contains
       implicit none
       ! Arguments
       real(DP), dimension(:), intent(in) :: A
+         !! Input vector
       real(DP), dimension(NDIM)             :: B
+         !! Unit vector along A (zero if A has zero magnitude)
       ! Internals
       real(DP)  :: Amag
 
@@ -58,7 +62,9 @@ contains
       implicit none
       ! Arguments
       real(QP), dimension(:), intent(in) :: A
+         !! Input vector
       real(QP), dimension(NDIM)             :: B
+         !! Unit vector along A (zero if A has zero magnitude)
       ! Internals
       real(QP)  :: Amag
 
@@ -77,7 +83,9 @@ contains
       implicit none
       ! Arguments
       real(SP), dimension(:,:), intent(in)   :: A
+         !! Input array of vectors, shape (NDIM, n)
       real(SP), dimension(:,:), allocatable  :: B
+         !! Unit vector along each column of A (zero for a zero-magnitude column)
       ! Internals
       integer(I4B)  :: i, n
 
@@ -97,7 +105,9 @@ contains
       implicit none
       ! Arguments
       real(DP), dimension(:,:), intent(in)   :: A
+         !! Input array of vectors, shape (NDIM, n)
       real(DP), dimension(:,:), allocatable  :: B
+         !! Unit vector along each column of A (zero for a zero-magnitude column)
       ! Internals
       integer(I4B)  :: i, n
 
@@ -117,7 +127,9 @@ contains
       implicit none
       ! Arguments
       real(QP), dimension(:,:), intent(in)   :: A
+         !! Input array of vectors, shape (NDIM, n)
       real(QP), dimension(:,:), allocatable  :: B
+         !! Unit vector along each column of A (zero for a zero-magnitude column)
       ! Internals
       integer(I4B)  :: i, n
 

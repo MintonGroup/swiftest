@@ -812,12 +812,15 @@ contains
                write(timestr, *) t
                do k = 1_I8B, ncollisions
                   call swiftest_io_log_one_message(COLLISION_LOG_OUT, "")
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, "***********************************************************" &
-                                                                  // "***********************************************************")
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, "Collision between test particle and massive body detected " &
-                                                                  //  "at time t = " // trim(adjustl(timestr)))
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, "***********************************************************" &
-                                                                 //  "***********************************************************")
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                                   "***********************************************************" // &
+                                                   "***********************************************************")
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                                   "Collision between test particle and massive body detected " // &
+                                                   "at time t = " // trim(adjustl(timestr)))
+                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, &
+                                                   "***********************************************************" // &
+                                                   "***********************************************************")
 
                   impactors%regime = COLLRESOLVE_REGIME_MERGE
                   allocate(ldiscard_pl, mold=pl%ldiscard)

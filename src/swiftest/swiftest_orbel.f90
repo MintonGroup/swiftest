@@ -48,8 +48,8 @@ contains
    pure elemental module subroutine swiftest_orbel_el2xv(mu, a, ie, inc_deg, capom_deg, omega_deg, capm_deg, rx, ry, rz, vx, vy, vz)
       !! author: David A. Minton
       !!
-      !! Compute osculating orbital elements from relative C)rtesian position and velocity
-      !!  All angular measures are returned in radians
+      !! Computes relative Cartesian position and velocity from osculating orbital elements
+      !! The input angles are in degrees
       !!      If inclination < TINY, longitude of the ascending node is arbitrarily set to 0
       !!
       !!      If eccentricity < sqrt(TINY), argument of pericenter is arbitrarily set to 0
@@ -62,8 +62,31 @@ contains
       !!  and hyperbolae called EHYBRID.F and FHYBRID.F
       implicit none
       real(DP), intent(in)  :: mu
-      real(DP), intent(in)  :: a, ie, inc_deg, capom_deg, omega_deg, capm_deg
-      real(DP), intent(out) :: rx, ry, rz, vx, vy, vz
+         !! Gravitational parameter G * (M + m) of the central body and orbiting body
+      real(DP), intent(in)  :: a
+         !! Semimajor axis (pericenter distance q for a parabola)
+      real(DP), intent(in)  :: ie
+         !! Eccentricity (a negative value is treated as 0)
+      real(DP), intent(in)  :: inc_deg
+         !! Inclination (degrees)
+      real(DP), intent(in)  :: capom_deg
+         !! Longitude of the ascending node (degrees)
+      real(DP), intent(in)  :: omega_deg
+         !! Argument of pericenter (degrees)
+      real(DP), intent(in)  :: capm_deg
+         !! Mean anomaly (degrees)
+      real(DP), intent(out) :: rx
+         !! x component of the position vector
+      real(DP), intent(out) :: ry
+         !! y component of the position vector
+      real(DP), intent(out) :: rz
+         !! z component of the position vector
+      real(DP), intent(out) :: vx
+         !! x component of the velocity vector
+      real(DP), intent(out) :: vy
+         !! y component of the velocity vector
+      real(DP), intent(out) :: vz
+         !! z component of the velocity vector
 
       integer(I4B) :: iorbit_type
       real(DP) :: e, inc, capom, omega, capm, cape, capf, zpara, em1
@@ -162,7 +185,11 @@ contains
       implicit none
       ! Arguments
       real(DP), intent(in)  :: angle
-      real(DP), intent(out) :: sx, cx
+         !! Input angle (radians)
+      real(DP), intent(out) :: sx
+         !! Sine of angle
+      real(DP), intent(out) :: cx
+         !! Cosine of angle
       ! Internals
       integer(I4B) :: nper
       real(DP)   :: x
@@ -205,7 +232,11 @@ contains
    !**********************************************************************
    pure subroutine swiftest_orbel_schget(angle, shx, chx)
       real(DP), intent(in)  ::  angle
-      real(DP), intent(out) :: shx, chx
+         !! Input angle (radians)
+      real(DP), intent(out) :: shx
+         !! Hyperbolic sine of angle
+      real(DP), intent(out) :: chx
+         !! Hyperbolic cosine of angle
 
       shx = sinh(angle)
       chx= sqrt(1._DP + shx * shx)

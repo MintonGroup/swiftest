@@ -127,7 +127,9 @@ module fraggle
       module function fraggle_util_sfd_function(x) result(y)
          implicit none
          real(DP), intent(in) :: x
+            !! Trial slope (beta) of the cumulative mass distribution, N(>M) = (M/Mslr)**(-beta/3)
          real(DP)             :: y
+            !! Mass residual of the distribution; zero at the slope that conserves the remaining mass
          integer(I4B) :: i
       end function fraggle_util_sfd_function
 

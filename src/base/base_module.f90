@@ -2474,7 +2474,9 @@ module base
          !!
          !! Finalizer for the storage frame data type
          implicit none
-         type(base_storage_frame) :: self
+         ! Arguments
+         type(base_storage_frame), intent(inout) :: self
+            !! Swiftest storage frame object
 
          if (allocated(self%item)) deallocate(self%item)
 

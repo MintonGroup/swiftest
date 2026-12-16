@@ -403,6 +403,7 @@ module collision
       module subroutine collision_generate_hitandrun(self, nbody_system, param, t)
          implicit none
          class(collision_basic),   intent(inout) :: self
+            !! Collision system object
          class(base_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
          class(base_parameters),   intent(inout) :: param
@@ -599,18 +600,18 @@ module collision
 
       module subroutine collision_resolve_pltp(self, nbody_system, param, t, dt, irec)
          implicit none
-            !! pl-tp encounter list
          class(collision_list_pltp), intent(inout) :: self
-            !! Swiftest nbody system object
+            !! pl-tp encounter list
          class(base_nbody_system),   target, intent(inout) :: nbody_system
-              !! Current run configuration parameters with Swiftest additions
+            !! Swiftest nbody system object
          class(base_parameters),     intent(inout) :: param
-            !! Current simulation time
+            !! Current run configuration parameters with Swiftest additions
          real(DP),                   intent(in)    :: t
-            !! Current simulation step size
+            !! Current simulation time
          real(DP),                   intent(in)    :: dt
-            !! Current recursion level
+            !! Current simulation step size
          integer(I4B),               intent(in)    :: irec
+            !! Current recursion level
       end subroutine collision_resolve_pltp
 
       module subroutine collision_util_add_fragments_to_collider(self, nbody_system, param)
@@ -626,6 +627,7 @@ module collision
       module subroutine collision_util_dealloc_fragments(self)
          implicit none
          class(collision_fragments), intent(inout) :: self
+            !! Collision fragments object
       end subroutine collision_util_dealloc_fragments
 
       module subroutine collision_util_dealloc_snapshot(self)
@@ -637,6 +639,7 @@ module collision
       module subroutine collision_util_reset_fragments(self)
          implicit none
          class(collision_fragments), intent(inout) :: self
+            !! Collision fragments object
       end subroutine collision_util_reset_fragments
 
       module subroutine collision_util_set_coordinate_collider(self)
