@@ -1071,6 +1071,21 @@ module swiftest
             !! Stepsize
       end subroutine swiftest_drift_body
 
+      module subroutine swiftest_drift_body_kepler(self, nbody_system, param, dt, ldemocratic)
+         implicit none
+         class(swiftest_body),         intent(inout) :: self
+            !! Swiftest body object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+         logical,                      intent(in)    :: ldemocratic
+            !! Drift in democratic heliocentric coordinates (rh, vb about the central body's G*mass) instead of
+            !! heliocentric ones (rh, vh about each body's mu)
+      end subroutine swiftest_drift_body_kepler
+
       module subroutine swiftest_drift_discard_errors(self, nbody_system, iflag)
          implicit none
          class(swiftest_body),         intent(inout) :: self

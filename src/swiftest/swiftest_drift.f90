@@ -43,21 +43,58 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: dt     
          !! Stepsize
+
+      call swiftest_drift_body_kepler(self, nbody_system, param, dt, ldemocratic=.false.)
+
+      return
+   end subroutine swiftest_drift_body
+
+
+   module subroutine swiftest_drift_body_kepler(self, nbody_system, param, dt, ldemocratic)
+      !! author: David A. Minton
+      !!
+      !! Drift the masked bodies along their two-body orbits about the central body, and discard the ones whose drift failed.
+      !! In heliocentric coordinates the bodies drift with rh and vh about their own mu; in democratic heliocentric
+      !! coordinates (helio, SyMBA) with rh and vb about the central body's G*mass.
+      !!
+      !! Adapted from David E. Kaufmann's Swifter routines whm_drift_tp.f90 and helio_drift.f90
+      !! Adapted from Hal Levison's Swift routines drift_tp.f and drift.f
+      implicit none
+      ! Arguments
+      class(swiftest_body),         intent(inout) :: self
+         !! Swiftest body object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
+      logical,                      intent(in)    :: ldemocratic
+         !! Drift in democratic heliocentric coordinates (rh, vb about the central body's G*mass) instead of
+         !! heliocentric ones (rh, vh about each body's mu)
       ! Internals
-      integer(I4B), dimension(:), allocatable   :: iflag
+      integer(I4B), dimension(:), allocatable :: iflag
+         !! Vectorized error code flag
+      real(DP),     dimension(:), allocatable :: mu
+         !! G*mass of the central body, for each body (democratic heliocentric coordinates)
+
+      if (self%nbody == 0) return
 
       associate(n => self%nbody)
          allocate(iflag(n))
          iflag(:) = 0
-         call swiftest_drift_all(self%mu, self%rh, self%vh, self%nbody, param, dt, self%lmask, iflag)
+         if (ldemocratic) then
+            allocate(mu(n))
+            mu(:) = nbody_system%cb%Gmass
+            call swiftest_drift_all(mu, self%rh, self%vb, n, param, dt, self%lmask, iflag)
+         else
+            call swiftest_drift_all(self%mu, self%rh, self%vh, n, param, dt, self%lmask, iflag)
+         end if
          if (any(iflag(1:n) /= 0)) call swiftest_drift_discard_errors(self, nbody_system, iflag)
-
       end associate
 
-      deallocate(iflag)
-
       return
-   end subroutine swiftest_drift_body
+   end subroutine swiftest_drift_body_kepler
 
 
    module subroutine swiftest_drift_discard_errors(self, nbody_system, iflag)
