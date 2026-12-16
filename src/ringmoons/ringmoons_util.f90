@@ -59,7 +59,7 @@ contains
       real(DP),                   intent(in)    :: dt
          !! Current time step size
       ! Internals
-      real(DP)                            :: Lring, dGMtot, rfac, drot0, drot1
+      real(DP)                            :: Lring, dGMtot, rfac
       real(DP), dimension(seed%nbody)     :: afac
       real(DP), dimension(0:ring%nbins+1) :: mtmp, Lring_orig, Lring_now, dL
       logical, dimension(size(IEEE_ALL))  :: fpe_halting_modes
@@ -84,9 +84,7 @@ contains
          cb%mass = cb%Gmass / param%GU
          cb%radius = (3*cb%mass/(4*PI*cb%density))**THIRD
          cb%dR = cb%radius - cb%R0
-         drot0 = cb%L0(3) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
-         drot1 = cb%dL(3) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
-         cb%rot(3) = drot1 + drot0
+         call swiftest_obl_set_cb_rot(cb)
 
          ring%mass(0:ring%inside) = 0.0_DP
          ring%sigma(0:ring%inside) = 0.0_DP
@@ -144,6 +142,8 @@ contains
       if (allocated(self%Iz))      deallocate(self%Iz)
       if (allocated(self%nkep))    deallocate(self%nkep)
       if (allocated(self%Torque))  deallocate(self%Torque)
+      if (allocated(self%Torque_body)) deallocate(self%Torque_body)
+      if (allocated(self%torque_frac)) deallocate(self%torque_frac)
       if (allocated(self%r_p))     deallocate(self%r_p)
       if (allocated(self%m_p))     deallocate(self%m_p)
       if (allocated(self%rho_p))   deallocate(self%rho_p)
@@ -221,7 +221,9 @@ contains
    module function ringmoons_util_get_dt_ring(self, dtin) result(dtout)
       !! author: David A. Minton
       !!
-      !! Calculates the maximum stable timestep for the surface mass density evolution that is not larger than dtin.
+      !! Longest ring step, not longer than dtin, for an accurate viscous evolution. The implicit ring step
+      !! (ringmoons_step_ring) is stable for any step, so this is a limit on accuracy, not stability: it keeps fac * nu, the
+      !! viscous change of a bin per step relative to its neighbours, below RING_DT_FAC.
       !!
       !! Adapted from Andrew Hesselbrock's  RING-MOONS Python scripts
       implicit none
@@ -233,18 +235,12 @@ contains
       real(DP)                           :: dtout
          !! Output time step size, where dtout <= dtin
       ! Internals
-      real(DP)                           :: sig_max, nu_max
+      real(DP)                           :: nu_max
 
       associate(ring => self)
-         ! Start with viscous stability
          dtout = dtin
-
          nu_max = max(maxval(ring%nu(:) / ring%X2(:)), 0.0_DP)
-
-         if (nu_max > 0.0_DP) then
-            sig_max = 16 * (12._DP / (ring%deltaX)**2) * nu_max
-            dtout = min(dtin, (sig_max)**(-1))
-         end if
+         if (nu_max > 0.0_DP) dtout = min(dtin, RING_DT_FAC * (ring%deltaX)**2 / (12 * nu_max))
       end associate
 
       return
@@ -404,6 +400,8 @@ contains
       allocate(self%Iz(0:n+1))
       allocate(self%nkep(0:n+1))
       allocate(self%Torque(0:n+1))
+      allocate(self%Torque_body(0:n+1))
+      allocate(self%torque_frac(0:n+1))
       allocate(self%r_p(0:n+1))
       allocate(self%m_p(0:n+1))
       allocate(self%rho_p(0:n+1))
@@ -425,6 +423,8 @@ contains
       self%Iz(:) = 0.0_DP
       self%nkep(:) = 0.0_DP
       self%Torque(:) = 0.0_DP
+      self%Torque_body(:) = 0.0_DP
+      self%torque_frac(:) = 1.0_DP
       self%r_p(:) = 0.0_DP
       self%m_p(:) = 0.0_DP
       self%rho_p(:) = 0.0_DP

@@ -116,7 +116,7 @@ contains
       logical,                      intent(in)    :: lbeg  !! True at the start of the orbital step, false at its end
       ! Internals
       integer(I4B)                                    :: i, j, first, last, stride, npl
-      real(DP), dimension(NDIM)                       :: spin, delta_spin_momentum
+      real(DP), dimension(NDIM)                       :: spin, spin0, delta_spin_momentum
       real(DP)                                        :: heat
       logical                                         :: lconstant_q
 
@@ -176,6 +176,7 @@ contains
                else
                   spin(:) = pl%rot(:, i) * DEG2RAD
                end if
+               spin0(:) = spin(:)
                delta_spin_momentum(:) = 0.0_DP
                do j = first, last, stride
                   if ((i == j) .or. (.not. linteract(j))) cycle
@@ -185,11 +186,14 @@ contains
                                            position(:, i), position(:, j), velocity(:, i), velocity(:, j), spin, &
                                            delta_spin_momentum, heat)
                end do
+               ! The central body's spin is kept as its value at the start plus the change since then (see
+               ! swiftest_obl_set_cb_rot). For a body only the change is converted back to degrees: rot * DEG2RAD * RAD2DEG
+               ! is not rot, and the round trip raises it by about 2e-17 of itself on average.
                if (i == 0) then
-                  cb%rot(:) = spin(:) * RAD2DEG
                   cb%dL(:) = cb%dL(:) + delta_spin_momentum(:)
+                  call swiftest_obl_set_cb_rot(cb)
                else
-                  pl%rot(:, i) = spin(:) * RAD2DEG
+                  pl%rot(:, i) = pl%rot(:, i) + (spin(:) - spin0(:)) * RAD2DEG
                end if
             end do
 

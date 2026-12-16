@@ -1827,6 +1827,12 @@ module swiftest
             !! True if the central body's spin axis can turn during a step
       end function swiftest_obl_spin_turns
 
+      module subroutine swiftest_obl_set_cb_rot(cb)
+         implicit none
+         class(swiftest_cb), intent(inout) :: cb
+            !! Swiftest central body object
+      end subroutine swiftest_obl_set_cb_rot
+
       module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, dt)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: nbody_system

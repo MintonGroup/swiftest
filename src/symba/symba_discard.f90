@@ -126,7 +126,7 @@ contains
       logical,                   intent(in)         :: lescape_body
          !! True if the body escapes the system; false if it collides with the central body
       ! Internals
-      real(DP), dimension(NDIM) :: Lpl, L_total, Lcb, xcom, vcom, drot0, drot1
+      real(DP), dimension(NDIM) :: Lpl, L_total, Lcb, xcom, vcom
       real(DP)                  :: pe, be, ke_orbit, ke_rot, GMcb0, Rcb0, dRcb, u, acbrt
       integer(I4B)              :: i, oldstat
       class(symba_cb), pointer  :: cb
@@ -202,9 +202,7 @@ contains
          ! Add planet angular momentum to central body accumulator
          cb%dL(:) = Lpl(:) + cb%dL(:) + Lcb(:)
          ! Update rotation of central body to by consistent with its angular momentum
-         drot0(:) = cb%L0(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
-         drot1(:) = cb%dL(:) * RAD2DEG / (cb%Ip(3) * cb%mass * cb%radius**2)
-         cb%rot(:) = drot0(:) + drot1(:)
+         call swiftest_obl_set_cb_rot(cb)
          cb%rb(:) = xcom(:)
          cb%vb(:) = vcom(:)
          ke_orbit = ke_orbit - 0.5_DP * cb%mass * dot_product(cb%vb(:), cb%vb(:))

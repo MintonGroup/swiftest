@@ -449,7 +449,7 @@ contains
          Lnew(:) = Lnew(:) + tpar * dt * Lhat(:)
          ! The spin is kept as its value at the start plus the change since then (see swiftest_obl_kick_cb_spin)
          cb%dL(:) = Lnew(:) - cb%L0(:)
-         cb%rot(:) = cb%L0(:) * RAD2DEG / Icb + cb%dL(:) * RAD2DEG / Icb
+         call swiftest_obl_set_cb_rot(cb)
 
          if (lbook) then
             call swiftest_obl_pot_system(nbody_system)

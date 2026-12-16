@@ -11,7 +11,7 @@ submodule(ringmoons) s_ringmoons_torque
     use swiftest
 contains
 
-    module function ringmoons_torque_lindblad_ring(self, cb, a, mass, Tbody, param) result(Torque)
+    module function ringmoons_torque_lindblad_ring(self, cb, a, mass, Tbody, param, Torque_by_body) result(Torque)
         !! author: David A. Minton
         !!
         !! Calculates the Lindblad torques between each ring element and each of the input bodies (seeds or massive bodies),
@@ -39,6 +39,8 @@ contains
             !! Torque on each body. The Lindblad torque from the ring is added to the body and vice versa
         class(swiftest_parameters), intent(in)    :: param
             !! Current run configuration parameters
+        real(DP), dimension(0:,:),  intent(out), optional :: Torque_by_body
+            !! Lindblad torque of each body (second index) on each ring bin (first index)
         real(DP), dimension(0:self%nbins+1)       :: Torque
             !! Lindblad torque on each ring bin
         ! Internals
@@ -152,6 +154,7 @@ contains
                     ! distributed over the bins that include the resonance.
                     Tbody(i) = Tbody(i) - sum(iTorque(:))
                     Torque(:) = Torque(:) + iTorque(:)
+                    if (present(Torque_by_body)) Torque_by_body(:, i) = iTorque(:)
                 end associate
             end do
         end associate

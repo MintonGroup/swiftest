@@ -174,21 +174,43 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Time step of the kick
       ! Internals
-      real(DP)     :: Icb
       real(DP), dimension(NDIM) :: torque
       logical      :: lactive
 
       call swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
       if (.not. lactive) return
       associate(cb => nbody_system%cb)
-         Icb = cb%Ip(3) * cb%mass * cb%radius**2
          ! The spin is kept as its value at the start plus the change since then, as for discards (see symba_discard_pl)
          cb%dL(:) = cb%dL(:) + torque(:) * dt
-         cb%rot(:) = cb%L0(:) * RAD2DEG / Icb + cb%dL(:) * RAD2DEG / Icb
+         call swiftest_obl_set_cb_rot(cb)
       end associate
 
       return
    end subroutine swiftest_obl_kick_cb_spin
+
+
+   module subroutine swiftest_obl_set_cb_rot(cb)
+      !! author: David A. Minton
+      !!
+      !! Sets the central body's spin from its angular momentum, kept as the value at the start plus the change since then
+      !! (L0 + dL), and its current moment of inertia. Every place that sets the spin this way calls this one routine. This
+      !! file is compiled without fast math, so the same L0, dL and moment of inertia always give the same spin to the last
+      !! bit. A copy of the formula in a file compiled with fast math can round differently, and then setting the spin again
+      !! with nothing changed would change the system's angular momentum by that rounding. With a SyMBA body under the J2
+      !! kick, which sets the spin every step, those differences added up to a steady drift.
+      implicit none
+      ! Arguments
+      class(swiftest_cb), intent(inout) :: cb
+         !! Swiftest central body object
+      ! Internals
+      real(DP) :: Icb
+
+      Icb = cb%Ip(3) * cb%mass * cb%radius**2
+      if (Icb <= 0.0_DP) return
+      cb%rot(:) = cb%L0(:) * RAD2DEG / Icb + cb%dL(:) * RAD2DEG / Icb
+
+      return
+   end subroutine swiftest_obl_set_cb_rot
 
 
    pure module subroutine swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
