@@ -1190,6 +1190,30 @@ module swiftest
             !! Accelerations
       end subroutine swiftest_gr_kick_getacch
 
+      pure module subroutine swiftest_gr_kick_getacch_body(self, param)
+         implicit none
+         class(swiftest_body),       intent(inout) :: self
+            !! Swiftest body object
+         class(swiftest_parameters), intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_gr_kick_getacch_body
+
+      pure module subroutine swiftest_gr_p4_all(n, lmask, r, v, inv_c2, dt)
+         implicit none
+         integer(I4B),             intent(in)    :: n
+            !! Number of bodies
+         logical,  dimension(:),   intent(in)    :: lmask
+            !! Logical mask of the bodies to kick
+         real(DP), dimension(:,:), intent(inout) :: r
+            !! Position vectors
+         real(DP), dimension(:,:), intent(in)    :: v
+            !! Velocity vectors
+         real(DP),                 intent(in)    :: inv_c2
+            !! One over speed of light squared (1/c**2)
+         real(DP),                 intent(in)    :: dt
+            !! Step size
+      end subroutine swiftest_gr_p4_all
+
       pure elemental module subroutine swiftest_gr_p4_pos_kick(inv_c2, rx, ry, rz, vx, vy, vz, dt)
          implicit none
          real(DP),  intent(in)    :: inv_c2     

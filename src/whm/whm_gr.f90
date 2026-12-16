@@ -57,14 +57,8 @@ contains
          !! WHM massive body particle data structure
       class(swiftest_parameters), intent(in)    :: param  
          !! Current run configuration parameters 
-      ! Internals
-      
-      if (self%nbody == 0) return
 
-      associate(tp => self, ntp => self%nbody, inv_c2 => param%inv_c2)
-         call swiftest_gr_kick_getacch(tp%mu, tp%rh, tp%lmask, ntp, param%inv_c2, tp%agr) 
-         tp%ah(:,1:ntp) = tp%ah(:,1:ntp) + tp%agr(:,1:ntp)
-      end associate
+      call swiftest_gr_kick_getacch_body(self, param)
 
       return
    end subroutine whm_gr_kick_getacch_tp
@@ -87,25 +81,11 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: dt     
          !! Step size
-      ! Internals
-      integer(I4B) :: i, npl
 
       if (self%nbody == 0) return
+      call swiftest_gr_p4_all(self%nbody, self%lmask, self%xj, self%vj, param%inv_c2, dt)
 
-      associate(xj => self%xj, vj => self%vj, lmask => self%lmask, inv_c2 => param%inv_c2)
-         npl = self%nbody
-#ifdef DOCONLOC
-         do concurrent(i = 1:npl) shared(lmask, inv_c2, xj, vj, dt)
-#else
-         do concurrent(i = 1:npl)
-#endif
-            if (lmask(i)) then
-               call swiftest_gr_p4_pos_kick(inv_c2, xj(1,i), xj(2,i), xj(3,i), vj(1,i), vj(2,i), vj(3,i), dt)
-            end if
-         end do
-      end associate
- 
-     return
+      return
    end subroutine whm_gr_p4_pl
 
 
@@ -126,24 +106,11 @@ contains
          !! Current run configuration parameters 
       real(DP),                     intent(in)    :: dt    
          !! Step size
-      ! Internals
-      integer(I4B) :: i, ntp
 
-      associate(rh => self%rh, vh => self%vh, lmask => self%lmask, inv_c2 => param%inv_c2)
-         ntp = self%nbody
-         if (ntp == 0) return
-#ifdef DOCONLOC
-         do concurrent(i = 1:ntp) shared(lmask, rh, vh, inv_c2, dt)
-#else
-         do concurrent(i = 1:ntp)
-#endif
-            if (lmask(i)) then
-               call swiftest_gr_p4_pos_kick(inv_c2, rh(1,i), rh(2,i), rh(3,i), vh(1,i), vh(2,i), vh(3,i), dt)
-            end if
-         end do
-      end associate
- 
-     return
+      if (self%nbody == 0) return
+      call swiftest_gr_p4_all(self%nbody, self%lmask, self%rh, self%vh, param%inv_c2, dt)
+
+      return
    end subroutine whm_gr_p4_tp
 
 end submodule s_whm_gr
