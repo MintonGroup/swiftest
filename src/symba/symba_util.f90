@@ -481,9 +481,9 @@ contains
       !! particles in the pl-tp encounter list can be at a level, so they are found from the list instead of by a scan of
       !! every test particle (see symba_util_pl_at_level).
       !!
-      !! With lset_mask (the drift), tp%lmask of every listed test particle is set to whether it is active, and the indices
-      !! are not checked against the number of test particles. Without it (the GR position kick), the mask is left alone
-      !! and indices beyond the number of test particles are skipped.
+      !! With lset_mask (the drift), tp%lmask of every listed test particle is set to whether it is active. Without it (the
+      !! GR position kick), the mask is left alone. Indices outside the test particles, which a stale list entry would
+      !! have, are skipped either way.
       implicit none
       ! Arguments
       class(symba_tp),                         intent(inout) :: tp
@@ -508,12 +508,11 @@ contains
       allocate(jlist(pltp%nenc))
       do k = 1_I8B, pltp%nenc
          j = pltp%index2(k)
-         if (j < 1) cycle
+         if ((j < 1) .or. (j > ntp)) cycle
          if (lset_mask) then
             tp%lmask(j) = tp%status(j) /= INACTIVE
             if (.not. (tp%lmask(j) .and. (tp%levelg(j) == ilev))) cycle
          else
-            if (j > ntp) cycle
             if ((tp%status(j) == INACTIVE) .or. (tp%levelg(j) /= ilev)) cycle
          end if
          m = m + 1
