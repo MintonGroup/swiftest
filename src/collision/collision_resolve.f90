@@ -733,6 +733,8 @@ contains
                      E_after = nbody_system%te
                      nbody_system%E_collisions = nbody_system%E_collisions + (E_after - E_before)
                      call collision_history%save_energy_snapshot("after", nbody_system, iframe_start, iframe_end)
+                     ! A cascade's next pass starts from here, so its energy change is measured from this energy
+                     E_before = E_after
                   end if
 
                   ! Check whether or not any of the particles that were just added are themselves in a collision state. This will

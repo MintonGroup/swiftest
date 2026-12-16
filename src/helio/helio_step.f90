@@ -11,33 +11,6 @@ submodule(helio) s_helio_step
    use swiftest
 contains
 
-   module subroutine helio_step_orbits(self, param, t, dt)
-      !! author: David A. Minton
-      !!
-      !! Step massive bodies and and active test particles ahead in heliocentric coordinates.
-      !!
-      !! Currently there's no difference between this and the WHM nbody_system stepper, so this is just
-      !! a wrapper function to keep the method calls consistent for inherited types.
-      !! 
-      !! Adapted from Hal Levison's Swift routine step_kdk.f
-      !! Adapted from David E. Kaufmann's Swifter routine helio_step.f90
-      implicit none
-      ! Arguments
-      class(helio_nbody_system),  target, intent(inout) :: self   
-         !! Helio nbody system object
-      class(swiftest_parameters), intent(inout) :: param  
-         !! Current run configuration parameters
-      real(DP),                   intent(in)    :: t      
-         !! Simulation time
-      real(DP),                   intent(in)    :: dt     
-         !! Current stepsize
-
-      call whm_step_orbits(self, param, t, dt)
-
-      return
-   end subroutine helio_step_orbits 
-
-
    module subroutine helio_step_pl(self, nbody_system, param, t, dt)
       !! author: David A. Minton
       !!
