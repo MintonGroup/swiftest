@@ -23,4 +23,5 @@ sphinxext-opengraph
 nbsphinx
 ipython
 ford
-picklesharetowncrier
+pickleshare
+towncrier
