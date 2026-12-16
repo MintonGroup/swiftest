@@ -20,8 +20,6 @@ module helio
 
    type, extends(whm_nbody_system) :: helio_nbody_system
    contains
-      procedure :: step_orbits => helio_step_orbits             
-         !! Advance the Helio nbody system forward in time by one step
       procedure :: initialize => helio_util_setup_initialize_system 
          !! Performs Helio-specific initilization steps, including converting to DH coordinates
       procedure :: mark_state_changed => helio_util_mark_state_changed_system
@@ -313,18 +311,6 @@ module helio
          real(DP),                     intent(in)    :: dt     
             !! Stepsize
       end subroutine helio_step_pl
-
-      module subroutine helio_step_orbits(self, param, t, dt)
-         implicit none
-         class(helio_nbody_system),  target, intent(inout) :: self  
-            !! Helio nbody system object
-         class(swiftest_parameters), intent(inout) :: param 
-            !! Current run configuration parameters
-         real(DP),                   intent(in)    :: t     
-            !! Simulation time
-         real(DP),                   intent(in)    :: dt    
-            !! Current stepsize
-      end subroutine helio_step_orbits
 
       module subroutine helio_step_tp(self, nbody_system, param, t, dt)
          implicit none

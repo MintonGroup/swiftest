@@ -48,7 +48,7 @@ contains
          if (param%lenc_save_trajectory) call self%encounter_history%take_snapshot(param, self, t+dt, "trajectory") 
       else
          self%irec = -1
-         call helio_step_orbits(self, param, t, dt)
+         call whm_step_orbits(self, param, t, dt)
       end if
       param%lfirstkick = pl%lfirst
       return
