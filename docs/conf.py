@@ -25,6 +25,29 @@ release = version
 
 sys.path.insert(0, str(Path("_exts").resolve()))
 
+# The changes since the last release are fragments in docs/changes (see docs/changes/README.rst). Render them with
+# towncrier into _generated/unreleased.rst, which whats-new.rst includes, so the docs show them before the release.
+def _write_unreleased_changes():
+    import subprocess
+
+    out = Path(__file__).parent / "_generated" / "unreleased.rst"
+    out.parent.mkdir(exist_ok=True)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "towncrier", "build", "--draft", "--version", "unreleased"],
+            cwd=Path(__file__).parent.parent,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        text = result.stdout
+    except (OSError, subprocess.CalledProcessError):
+        text = ""
+    out.write_text(text)
+
+
+_write_unreleased_changes()
+
 extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.doctest",

@@ -22,6 +22,9 @@ _static/fortran_docs/*/**
 !getting-started-guide/*.rst
 !user-guide/
 !user-guide/*.rst
+!changes/
+!changes/*.rst
+!changes/_template.rst.j2
 !_exts/
 !_exts/*.py
 !_prerendered/
@@ -30,3 +33,4 @@ _static/fortran_docs/*/**
 auto_examples/
 auto_examples/**/*
 sg_execution_times.rst
+_generated/

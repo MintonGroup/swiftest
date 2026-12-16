@@ -53,6 +53,26 @@ Windows wheels are x64 only and still need CI or a Windows x64 machine. To lint 
 pre-commit hooks once with ``uvx pre-commit install``.
 
 
+Recording changes for the changelog
+===================================
+
+Don't edit ``docs/whats-new.rst`` in a pull request. Describe each user-visible change in its own small file in
+``docs/changes/`` instead, so that pull requests never conflict over the changelog. Name the file
+``+<short-name>.<type>.rst``, where ``<short-name>`` is anything unique (``+ias15-collisions``, say) and ``<type>`` is
+the section it belongs in:
+
+- ``feature``: New Features
+- ``breaking``: Breaking Changes
+- ``bugfix``: Bug Fixes
+- ``performance``: Performance
+- ``doc``: Documentation
+- ``internal``: Internal Changes
+
+Write one entry per file, as reStructuredText, without the leading ``-``; refer to issues with ``:issue:`NNN```. The
+documentation shows the entries under "Unreleased" at the top of :doc:`whats-new`. At a release,
+``uvx towncrier build --version X.Y.Z`` moves them into ``docs/whats-new.rst`` and deletes the fragments.
+
+
 .. _fortran_style_guide:
 
 ===========================
