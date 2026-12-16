@@ -941,7 +941,8 @@ contains
       !! Team size for a massive body pair kernel. These kernels give each thread its own acceleration buffer and add the
       !! buffers in thread order, so the team size sets the summation order and so the last bits of the accelerations.
       !! It therefore depends only on the pair count and the thread limit (OMP_NUM_THREADS), never on timing as
-      !! omp_tuning_nthreads does: a run gives the same result every time it is run with the same OMP_NUM_THREADS.
+      !! omp_tuning_nthreads does: a run gives the same result every time it is run with the same OMP_NUM_THREADS. It is
+      !! 1 or the full team, never a size in between, so the thread pool keeps one size (see omp_tuning_nthreads).
       implicit none
       integer(I8B), intent(in) :: npairs
          !! Number of pairs the kernel computes
@@ -950,7 +951,8 @@ contains
 
       nt = 1_I4B
       !$ if (omp_in_parallel()) return
-      !$ nt = int(max(1_I8B, min(int(omp_tuning_max_threads(), I8B), npairs / PAIRS_PER_THREAD)), I4B)
+      ! Serial, or the full team once there is work for two threads; never a size in between (see omp_tuning_nthreads)
+      !$ if (npairs >= 2_I8B * PAIRS_PER_THREAD) nt = omp_tuning_max_threads()
 
       return
    end function pair_nthreads

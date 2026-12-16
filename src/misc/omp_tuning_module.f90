@@ -23,9 +23,10 @@ module omp_tuning
    !! kernels and preceded by an idle gap, as between the regions of a real step, so it includes what an empty-region
    !! benchmark misses: waking sleeping threads, waiting for the slowest core, moving data between caches.
    !!
-   !! omp_tuning_nthreads returns the n that minimizes T(n), capped at the caller's OMP_NUM_THREADS, so a small region (an
+   !! omp_tuning_nthreads returns 1 or the caller's OMP_NUM_THREADS N, whichever makes T(n) smaller, so a small region (an
    !! RMVS substep check on a handful of test particles, say) runs serially while a large one uses every thread, whatever
-   !! the rest of the system looks like.
+   !! the rest of the system looks like. It never returns a team size in between: libgomp keeps one pool of threads, and
+   !! regions asking for teams of different sizes make it destroy and create threads at every change.
    !!
    !! Usage in a parallel region::
    !!
@@ -131,8 +132,8 @@ contains
          end if
          fork_cost(:) = fork_cost(:) * scale
 
-         ! Below this, not even two threads pay for themselves: W c - W c / 2 < F(2)
-         min_work = 2.0_DP * fork_cost(2) / pair_cost
+         ! Below this the full team does not pay for itself: W c - W c / N < F(N)
+         min_work = fork_cost(max_threads) / (pair_cost * (1.0_DP - 1.0_DP / max_threads))
       end if
 
       deallocate(ctx, cty, ctz, cax, cay, caz)
@@ -148,8 +149,8 @@ contains
    function omp_tuning_nthreads(work) result(nt)
       !! author: David A. Minton
       !!
-      !! Team size that minimizes W * c / n + F(n) for a region with work W pair units. Returns 1 (run serially) when
-      !! OpenMP is off, inside an active parallel region, or when the work is too small to pay for any team.
+      !! Team size for a region with work W pair units: the full team N if W * c / N + F(N) < W * c, and otherwise 1 (run
+      !! serially). Also 1 when OpenMP is off or inside an active parallel region.
       implicit none
       ! Arguments
       integer(I8B), intent(in) :: work
@@ -158,8 +159,7 @@ contains
       integer(I4B) :: nt
          !! Number of threads to use
       ! Internals
-      integer(I4B) :: n
-      real(DP) :: tw, t, tbest
+      real(DP) :: tw
 
       nt = 1
       !$ if (.not. lcalibrated) call omp_tuning_calibrate()
@@ -167,15 +167,11 @@ contains
       if (real(work, DP) < min_work) return
       !$ if (omp_in_parallel()) return
 
+      ! Serial or the full team, nothing in between: libgomp keeps one pool of threads, and a run whose regions ask for
+      ! teams of different sizes has it destroy and create threads over and over (in a SyMBA run with ~5000 bodies on 8
+      ! threads, most of the main thread's time). So the choice is only whether the full team beats a serial run.
       tw = real(work, DP) * pair_cost
-      tbest = tw
-      do n = 2, max_threads
-         t = tw / n + fork_cost(n)
-         if (t < tbest) then
-            tbest = t
-            nt = n
-         end if
-      end do
+      if (tw / max_threads + fork_cost(max_threads) < tw) nt = max_threads
       if (ldebug) call tally(work, nt)
 
       return
