@@ -371,6 +371,7 @@ contains
       !! mass over dt, using an adaptive Runge-Kutta-Fehlberg 4(5) method. Each body accretes ring mass and exchanges
       !! Lindblad torques with the ring, and the ring loses the mass the bodies accrete. The tides are not part of this:
       !! Swiftest's tide kernel applies them (see ringmoons_addon_tides). The input ring is not changed: its new mass is returned in mringf, and the ring torque in dTorque_ring.
+      use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
       use, intrinsic :: ieee_exceptions
       implicit none
       ! Arguments
@@ -488,6 +489,14 @@ contains
                   a(1:Ns) = ai(1:Ns) + matmul(ka(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
                   mass(1:Ns) = mi(1:Ns) + matmul(km(1:Ns,1:rkn-1), rkf45_btab(2:rkn,rkn-1))
                   iring%mass(:)  = mringi(:) + matmul(kr(:,1:rkn-1),rkf45_btab(2:rkn,rkn-1))
+                  ! A trial step too long for a fast-migrating body can carry a stage past the central body (a <= 0) or
+                  ! to a negative mass. The ring bins, accretion and torques are not defined there, so take a shorter
+                  ! step, as when the end of the step does this
+                  if (any(.not. ieee_is_finite(a(1:Ns))) .or. any(a(1:Ns) <= 0.0_DP) .or. any(mass(1:Ns) < 0.0_DP)) then
+                     Nnegative_seed = Nnegative_seed + 1
+                     dti = 0.5_DP * dti
+                     cycle steploop
+                  end if
                end if
                iring%sigma(:) = iring%mass(:) / iring%deltaA(:)
                iring%Gsigma(:) = param%GU * iring%sigma(:)
