@@ -316,8 +316,9 @@ contains
          end do
       end associate
 
-      ! The perturbers' torque on the central body's figure
-      if (allocated(self%ext_pert)) call swiftest_ext_pert_spin_cb(self, param, dt)
+      ! The perturbers' torque on the central body's figure, unless the orbital step applies it
+      if (allocated(self%ext_pert) .and. (.not. self%lext_pert_spin_in_orbits)) &
+         call swiftest_ext_pert_spin_cb(self, param, dt)
 
       return
 

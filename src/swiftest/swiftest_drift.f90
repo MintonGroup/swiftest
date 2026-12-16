@@ -517,9 +517,102 @@ contains
       else
          phase = mod(self%rotphase + (.mag. self%rot(:)) * (t - self%rotphase_t), 360.0_DP)
       end if
+      phase = phase + self%phase_twist()
 
       return
    end function swiftest_drift_cb_rotphase_at
+
+
+   module function swiftest_drift_cb_phase_twist(self) result(twist)
+      !! author: David A. Minton
+      !!
+      !! Change in the rotation phase as the spin axis moves from rotaxis to that of rot. The rotation phase is measured
+      !! from the node of the equator (swiftest_drift_equator_node), which is not carried along with the body when the
+      !! axis moves: near the pole of the reference plane it swings round quickly. The body is instead turned with the
+      !! axis by the shortest rotation that takes one axis to the other, which is how a body spinning about its axis is
+      !! turned by a torque across the axis, without work against its field. The meridian of phase zero, the node of
+      !! rotaxis, is turned so, and the twist is its phase about the new node. It is zero if the axis has not moved.
+      implicit none
+      ! Arguments
+      class(swiftest_cb), intent(in) :: self
+         !! Swiftest central body data structure
+      ! Result
+      real(DP)                       :: twist
+         !! Change in the rotation phase (degrees)
+      ! Internals
+      real(DP), dimension(NDIM) :: s, w, n0, nt, n
+      real(DP) :: smag, c
+
+      twist = 0.0_DP
+      smag = .mag. self%rot(:)
+      if (.not. (smag > 0.0_DP)) return
+      if (all(self%rotaxis(:) == 0.0_DP)) return
+      s(:) = self%rot(:) / smag
+      if (all(s(:) == self%rotaxis(:))) return
+      c = dot_product(self%rotaxis(:), s(:))
+      ! An axis that has turned right over has no shortest rotation; it is not met in a step
+      if (.not. (1.0_DP + c > 0.0_DP)) return
+      w(:) = self%rotaxis(:) .cross. s(:)
+      n0(:) = swiftest_drift_equator_node(self%rotaxis)
+      ! Rodrigues' formula for the rotation that takes rotaxis to s
+      nt(:) = c * n0(:) + (w(:) .cross. n0(:)) + (dot_product(w(:), n0(:)) / (1.0_DP + c)) * w(:)
+      n(:) = swiftest_drift_equator_node(s)
+      twist = atan2(dot_product(nt(:), s(:) .cross. n(:)), dot_product(nt(:), n(:))) * RAD2DEG
+
+      return
+   end function swiftest_drift_cb_phase_twist
+
+
+   module subroutine swiftest_drift_cb_rotphase_commit(self)
+      !! author: David A. Minton
+      !!
+      !! Measures the rotation phase from the node of the current spin axis, which becomes rotaxis: the twist since the
+      !! axis was last committed (swiftest_drift_cb_phase_twist) is added to the phase. Nothing changes if the axis has
+      !! not moved.
+      implicit none
+      ! Arguments
+      class(swiftest_cb), intent(inout) :: self
+         !! Swiftest central body data structure
+      ! Internals
+      real(DP) :: smag
+      real(DP), dimension(NDIM) :: s
+
+      smag = .mag. self%rot(:)
+      if (.not. (smag > 0.0_DP)) return
+      s(:) = self%rot(:) / smag
+      if (all(s(:) == self%rotaxis(:))) return
+      self%rotphase = modulo(self%rotphase + self%phase_twist(), 360.0_DP)
+      self%rotaxis(:) = s(:)
+
+      return
+   end subroutine swiftest_drift_cb_rotphase_commit
+
+
+   pure module function swiftest_drift_equator_node(s) result(n)
+      !! author: David A. Minton
+      !!
+      !! Unit vector along the node of the equator of spin axis s on the reference plane, z x s, from which the rotation
+      !! phase is measured, as the IAU measures the prime meridian angle W; the x axis if s is along z.
+      implicit none
+      ! Arguments
+      real(DP), dimension(NDIM), intent(in) :: s
+         !! Spin axis (unit vector)
+      ! Result
+      real(DP), dimension(NDIM)             :: n
+         !! Unit vector along the node
+      ! Internals
+      real(DP) :: nmag
+
+      n(:) = [-s(2), s(1), 0.0_DP] ! z x s
+      nmag = norm2(n)
+      if (nmag > 10 * epsilon(1.0_DP)) then
+         n(:) = n(:) / nmag
+      else
+         n(:) = [1.0_DP, 0.0_DP, 0.0_DP]
+      end if
+
+      return
+   end function swiftest_drift_equator_node
 
 
 end submodule s_swiftest_drift

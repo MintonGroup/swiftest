@@ -63,7 +63,7 @@ def _yarkovsky_displacement(simdir, integrator, model):
     return rh[1] - rh[0]
 
 
-@pytest.mark.parametrize("integrator", ["whm", "rmvs", "symba", "tu4"])
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "symba", "tu4", "ias15"])
 @pytest.mark.parametrize("model", ["VOKROUHLICKY", "VERAS"])
 def test_yarkovsky_displacement_matches_helio(tmp_path, integrator, model):
     """

@@ -35,7 +35,8 @@ contains
 
          do i = 1, npl
             if (pl%lmask(i)) then
-               oblpot_arr(i) = shgrav_pot_one(cb%Gmass,  pl%mass(i), cb%radius, cb%rotphase * DEG2RAD, pl%rh(:, i), cb%c_lm, cb%rot) 
+               oblpot_arr(i) = shgrav_pot_one(cb%Gmass, pl%mass(i), cb%radius, &
+                                              (cb%rotphase + cb%phase_twist()) * DEG2RAD, pl%rh(:, i), cb%c_lm, cb%rot)
             endif
          end do
 

@@ -142,10 +142,11 @@ contains
              (param%rmax >= 0.0_DP) .or. & 
              (param%rmaxu >= 0.0_DP)) call swiftest_discard_cb_body(tp, nbody_system, param)
          if (param%qmin >= 0.0_DP) call swiftest_discard_peri_body(tp, nbody_system, param)
-         ! SyMBA resolves test particle-planet collisions inside its encounter recursion, so it does not also use the
-         ! straight-line closest-approach prediction (which can flag a hit a step early). This follows Swifter's
-         ! symba_discard_tp.f90, which passes lclose = .false. to discard.
-         if (param%lclose .and. (param%integrator /= INT_SYMBA)) call swiftest_discard_pl_tp(tp, nbody_system, param)
+         ! SyMBA resolves test particle-planet collisions inside its encounter recursion, and IAS15 after each of its
+         ! sub-steps, so neither also uses the straight-line closest-approach prediction (which can flag a hit a step
+         ! early). This follows Swifter's symba_discard_tp.f90, which passes lclose = .false. to discard.
+         if (param%lclose .and. (param%integrator /= INT_SYMBA) .and. (param%integrator /= INT_IAS15)) &
+            call swiftest_discard_pl_tp(tp, nbody_system, param)
       end associate
 
       return
@@ -202,18 +203,8 @@ contains
                                             discard_vh=body%vh(:,i))
                   impactors%regime = REGIME_EJECTED 
                else if ((param%rmin >= 0.0_DP) .and. (rh2 < rmin2)) then
-                  call swiftest_spin_finish_pending(nbody_system, param)
-                  body%status(i) = DISCARDED_RMIN
-                  write(idstr, *) body%id(i)
-                  write(timestr, *) t
-                  write(message, *) "Body " // trim(adjustl(body%info(i)%name)) // " ("  // trim(adjustl(idstr)) // ")" // &
-                              " too close to the central body at t = " // trim(adjustl(timestr))
-                  call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
-                  body%ldiscard(i) = .true.
-                  body%lmask(i) = .false.
-                  call body%info(i)%set_value(status="DISCARDED_RMIN", discard_time=nbody_system%t, discard_rh=body%rh(:,i), &
-                                            discard_vh=body%vh(:,i), discard_body_id=cb%id)
-                  impactors%regime = REGIME_CB_IMPACT
+                  call swiftest_discard_cb_impact_body(body, nbody_system, param, i)
+                  cycle
                else if (param%rmaxu >= 0.0_DP) then
                   rb2 = dot_product(body%rb(:, i),  body%rb(:, i))
                   vb2 = dot_product(body%vb(:, i), body%vb(:, i))
@@ -251,6 +242,60 @@ contains
 
       return
    end subroutine swiftest_discard_cb_body
+
+
+   module subroutine swiftest_discard_cb_impact_body(body, nbody_system, param, i)
+      !! author: David A. Minton
+      !!
+      !! Discards body i as having hit the central body (closer to it than param%rmin, or its radius if that is larger) at
+      !! the time nbody_system%t, and saves the snapshot of the discard
+      !!
+      !! Adapted from David E. Kaufmann's Swifter routine: discard_sun.f90
+      !! Adapted from Hal Levison's Swift routine discard_sun.f
+      implicit none
+      ! Arguments
+      class(swiftest_body),         intent(inout) :: body
+         !! Swiftest body object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      integer(I4B),                 intent(in)    :: i
+         !! Index of the body that hit the central body
+      ! Internals
+      character(len=STRMAX) :: idstr, timestr, message
+      logical, allocatable, dimension(:) :: ldiscard
+
+      associate(cb => nbody_system%cb, &
+                t => nbody_system%t, &
+                collider => nbody_system%collider, &
+                impactors => nbody_system%collider%impactors, &
+                collision_history => nbody_system%collision_history)
+         call swiftest_spin_finish_pending(nbody_system, param)
+         body%status(i) = DISCARDED_RMIN
+         write(idstr, *) body%id(i)
+         write(timestr, *) t
+         write(message, *) "Body " // trim(adjustl(body%info(i)%name)) // " ("  // trim(adjustl(idstr)) // ")" // &
+                           " too close to the central body at t = " // trim(adjustl(timestr))
+         call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
+         body%ldiscard(i) = .true.
+         body%lmask(i) = .false.
+         call body%info(i)%set_value(status="DISCARDED_RMIN", discard_time=nbody_system%t, discard_rh=body%rh(:,i), &
+                                     discard_vh=body%vh(:,i), discard_body_id=cb%id)
+         impactors%regime = REGIME_CB_IMPACT
+
+         ! Save the system snapshot
+         allocate(ldiscard, mold=body%ldiscard(:))
+         ldiscard(:) = .false.
+         ldiscard(i) = .true.
+         call body%save_discard(ldiscard, nbody_system, collider%before)
+         ! The base class doesn't do a before/after comparison, so we just save the before snapshot
+         call collision_history%take_snapshot(param, nbody_system, t, "particle")
+         call body%info(i)%set_value(discard_collision_id=collider%collision_id)
+      end associate
+
+      return
+   end subroutine swiftest_discard_cb_impact_body
 
 
    subroutine swiftest_discard_peri_body(body, nbody_system, param)
