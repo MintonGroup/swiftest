@@ -12,18 +12,18 @@ build:
   os: ubuntu-24.04
   tools:
     python: "3.13"
+  # Only what the default build (no Coarray, so no MPI) and FORD's graphs need, as in the CI sdist job: apt time counts
+  # against the build's time limit, and a slow mirror has timed builds out
   apt_packages:
     - graphviz
-    - libxml2-dev
-    - libcurl4-openssl-dev
     - libfftw3-dev
     - liblapack-dev
     - libopenblas-dev
     - build-essential
     - cmake
     - ninja-build
+    - pkg-config
     - gfortran-13
-    - libopenmpi-dev
 
   jobs:
     pre_build:
