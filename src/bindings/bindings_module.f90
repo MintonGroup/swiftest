@@ -670,6 +670,7 @@ module bindings_module
          call swiftest_util_setup_construct_system(nbody_system, param)
          if (param%lyorp) call swiftest_spin_read_yorp(param)
          call nbody_system%initialize(system_history, param)
+         call nbody_system%initialize_addons(system_history, param)
          nbody_system%t = param%t0
          if (param%lext_pert) call swiftest_ext_pert_setup(child, nbody_system, param)
 

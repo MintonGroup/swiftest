@@ -29,7 +29,7 @@ contains
         implicit none
         ! Arguments
         class(ringmoons_ring),      intent(inout) :: self
-        class(ringmoons_cb),        intent(in)    :: cb 
+        class(swiftest_cb),         intent(in)    :: cb 
         real(DP), dimension(:),     intent(in)    :: a
             !! Semimajor axis of each body
         real(DP), dimension(:),     intent(in)    :: mass
@@ -155,40 +155,6 @@ contains
         return
     end function ringmoons_torque_lindblad_ring
 
-    pure module function ringmoons_torque_tidal(cb,a,mass,mu) result(Ttide)
-        !! author: David A. Minton
-        !!
-        !! Calculates the tidal torque acting on each input body (seed or massive body) by the central body. The caller adds
-        !! the result to the bodies' total torque.
-        !! 
-        !! Constant Q tidal model. See, for example, Cheng et al. (2014) eq. (16) for zero obliquity and eccentricity.
-        !!
-        !! References:
-        !! Cheng, W.H., Lee, M.H., Peale, S.J., 2014. Complete tidal evolution of Pluto-Charon. Icarus 233, 242–258. 
-        !!      https://doi.org/10.1016/j.icarus.2014.01.046
-
-        implicit none
-        class(ringmoons_cb),    intent(in) :: cb
-        real(DP), dimension(:), intent(in) :: a
-            !! Semimajor axis of each body
-        real(DP), dimension(:), intent(in) :: mass
-            !! Mass of each body
-        real(DP), dimension(:), intent(in) :: mu
-            !! G * (central body mass + body mass) for each body
-        real(DP), dimension(size(a))       :: Ttide
-            !! Tidal torque on each body
-        ! Internals
-        real(DP),dimension(size(a)) :: n
-
-        n(:) = sqrt((mu(:)) / a(:)**3)
-        Ttide(:) = sign(1._DP,cb%rot(3) * DEG2RAD - n(:))  &
-                 * 1.5_DP * a(:) * n(:) * (cb%k2/cb%Q)      &
-                 * (mass(:) / cb%mass)                      &
-                 * (cb%radius / a(:))**5                    &
-                 * (mass(:) * sqrt(cb%Gmass / a(:)))
-        return
-    end function ringmoons_torque_tidal
-
     module subroutine ringmoons_torque_yarkovsky_schach_ring(self, cb, param, Torque)
         !! author: Kaustub P. Anand
         !! 
@@ -200,7 +166,7 @@ contains
         implicit none
         ! Arguments
         class(ringmoons_ring),      intent(inout)               :: self
-        class(ringmoons_cb),        intent(in)                  :: cb 
+        class(swiftest_cb),         intent(in)                  :: cb 
         class(swiftest_parameters), intent(in)                  :: param
         real(DP),dimension(0:self%nbins+1), intent(out)         :: Torque
         ! Internals

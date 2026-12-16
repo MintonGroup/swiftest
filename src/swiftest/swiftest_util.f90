@@ -911,6 +911,8 @@ contains
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
+      ! Internals
+      integer(I4B) :: i
 
       if (allocated(self%cb)) deallocate(self%cb)
       if (allocated(self%pl)) deallocate(self%pl)
@@ -926,6 +928,12 @@ contains
       if (allocated(self%collider)) deallocate(self%collider)
       if (allocated(self%encounter_history)) deallocate(self%encounter_history)
       if (allocated(self%collision_history)) deallocate(self%collision_history)
+      if (allocated(self%addons)) then
+         do i = 1, size(self%addons)
+            if (allocated(self%addons(i)%item)) call self%addons(i)%item%dealloc()
+         end do
+         deallocate(self%addons)
+      end if
       call self%body_registry%dealloc()
 
       self%t = -1.0_DP            
@@ -1333,9 +1341,7 @@ contains
          !! skipped, and only the central body terms are computed
       ! Internals
       integer(I4B) :: i, j, npl
-      real(DP) :: kecb, kerotcb, Lzring, Lzseed, keseed, peseed, kering, pering, beseed
-      real(DP), save :: Lzring_orig,pering_orig,kering_orig
-      logical, save :: lfirst = .true.
+      real(DP) :: kecb, kerotcb
       real(DP), dimension(self%pl%nbody) :: kepl, kerotpl
       real(DP), dimension(NDIM,self%pl%nbody) :: Lplorbit
       real(DP), dimension(NDIM,self%pl%nbody) :: Lplrot
@@ -1494,40 +1500,12 @@ contains
          end if
       end associate
 
-      ! Include ringmoons ring and seed contributions
-      select type(nbody_system => self)
-      class is (ringmoons_nbody_system)
-         associate(ring => nbody_system%ring, seed => nbody_system%seed, cb => nbody_system%cb, Ns => nbody_system%seed%nbody)
-            Lzring =sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:)) 
-            kering = 0.5_DP * sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:)**2)
-            pering = -sum(cb%Gmass * ring%mass(:) / ring%r(:))
-            nbody_system%GMtot = nbody_system%GMtot + sum(param%GU * ring%mass(:))
-            nbody_system%GMbodies = nbody_system%GMbodies + sum(param%GU * ring%mass(:))
-            if (Ns > 0) then
-               Lzseed = sum(seed%mass(1:Ns) * sqrt(seed%mu(1:Ns) * seed%a(1:Ns)))
-               keseed = 0.5_DP * sum(seed%mass(1:Ns) * seed%mu(1:Ns) / seed%a(1:Ns))
-               peseed = -sum(cb%Gmass * seed%mass(1:Ns) / seed%a(1:Ns))
-               beseed = sum(-3*seed%Gmass(1:Ns)*seed%mass(1:Ns)/(5*seed%radius(1:Ns)))
-               nbody_system%GMtot = nbody_system%GMtot + sum(seed%Gmass(1:Ns))
-               nbody_system%GMbodies = nbody_system%GMbodies + sum(seed%Gmass(1:Ns))
-            else
-               Lzseed = 0.0_DP
-               keseed = 0.0_DP
-               peseed = 0.0_DP
-               beseed = 0.0_DP
-            end if
-            if (lfirst) then
-               Lzring_orig = Lzring
-               pering_orig = pering
-               kering_orig = kering
-               lfirst = .false.
-            end if
-            nbody_system%L_orbit(3) = Lzseed + Lzring + nbody_system%L_orbit(3)
-            nbody_system%ke_orbit = keseed + kering + nbody_system%ke_orbit
-            nbody_system%pe = peseed + pering + nbody_system%pe 
-            nbody_system%be = beseed + nbody_system%be
-         end associate
-      end select
+      ! Add the energy, angular momentum and mass that the add-ons hold
+      if (allocated(self%addons)) then
+         do i = 1, size(self%addons)
+            call self%addons(i)%item%add_conservation(self, param)
+         end do
+      end if
 
       self%te = self%be + self%pe + self%ke_rot + self%ke_orbit 
       self%L_total(:) = self%L_rot(:) + self%L_orbit(:)
@@ -3199,18 +3177,20 @@ contains
             allocate(collision_list_pltp :: nbody_system%pltp_collision)
          end select
       case (INT_RINGMOONS, INT_RINGMOONS_SYMBA)
-         allocate(ringmoons_nbody_system :: nbody_system)
+         ! A SyMBA system with the Ringmoons ring and seeds as its add-on
+         allocate(symba_nbody_system :: nbody_system)
          select type(nbody_system)
-         class is (ringmoons_nbody_system)
-            allocate(ringmoons_cb   :: nbody_system%cb)
-            allocate(ringmoons_pl   :: nbody_system%pl)
-            allocate(ringmoons_tp   :: nbody_system%tp)
-            allocate(ringmoons_ring :: nbody_system%ring)
-            allocate(ringmoons_seed :: nbody_system%seed)
+         class is (symba_nbody_system)
+            allocate(symba_cb :: nbody_system%cb)
+            allocate(symba_pl :: nbody_system%pl)
+            allocate(symba_tp :: nbody_system%tp)
 
-            allocate(ringmoons_tp :: nbody_system%tp_discards)
-            allocate(ringmoons_pl :: nbody_system%pl_adds)
-            allocate(ringmoons_pl :: nbody_system%pl_discards)
+            allocate(symba_tp :: nbody_system%tp_discards)
+            allocate(symba_pl :: nbody_system%pl_adds)
+            allocate(symba_pl :: nbody_system%pl_discards)
+
+            allocate(nbody_system%addons(1))
+            allocate(ringmoons_addon :: nbody_system%addons(1)%item)
 
             allocate(symba_list_pltp     :: nbody_system%pltp_encounter)
             allocate(symba_list_plpl     :: nbody_system%plpl_encounter)
@@ -3297,6 +3277,14 @@ contains
 
       associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp)
          call nbody_system%read_in(param)
+         ! The input gives each body a radius, not a density, so the density follows from the two. Without this it would
+         ! keep the placeholder set up with the body, and an operator that keeps the density fixed while the mass changes
+         ! (Ringmoons) would give the body a new radius
+         if (param%lclose .and. allocated(pl%radius) .and. (pl%nbody > 0)) then
+            where (pl%radius(1:pl%nbody) > 0.0_DP)
+               pl%density(1:pl%nbody) = pl%mass(1:pl%nbody) / (4.0_DP / 3.0_DP * PI * pl%radius(1:pl%nbody)**3)
+            end where
+         end if
          call nbody_system%validate_ids(param)
          call nbody_system%set_msys()
          call pl%set_mu(cb) 
@@ -3540,7 +3528,7 @@ contains
                                                                          !!  in collision snapshots)
       ! Internals
       class(swiftest_nbody_system), allocatable :: snapshot
-      integer(I4B) :: iseed
+      integer(I4B) :: i
 
       ! To allow for runs to be restarted in a bit-identical way, we'll need to run the same coordinate conversion routines we would
       !  run upon restarting
@@ -3566,22 +3554,13 @@ contains
       allocate(snapshot%cb, source=nbody_system%cb )
       allocate(snapshot%pl, source=nbody_system%pl )
       allocate(snapshot%tp, source=nbody_system%tp )
-      select type(snapshot)
-      class is (ringmoons_nbody_system)
-      select type(nbody_system)
-      class is (ringmoons_nbody_system)
-         ! Give permanent ids to any seeds spawned since the last snapshot, on the live system, so the ids persist
-         call nbody_system%seed%assign_ids(nbody_system%maxid)
-         do iseed = 1, nbody_system%seed%nbody
-            if (nbody_system%seed%status(iseed) == ACTIVE) then
-               call nbody_system%body_registry%upsert(nbody_system%seed%id(iseed), nbody_system%seed%info(iseed))
-            end if
+      if (allocated(nbody_system%addons)) then
+         do i = 1, size(nbody_system%addons)
+            call nbody_system%addons(i)%item%prepare_snapshot(nbody_system, param)
          end do
-         allocate(snapshot%ring, source=nbody_system%ring)
-         allocate(snapshot%seed, source=nbody_system%seed)
+         allocate(snapshot%addons, source=nbody_system%addons)
          snapshot%maxid = nbody_system%maxid
-      end select
-      end select
+      end if
 
       snapshot%t                 = nbody_system%t
       snapshot%GMtot             = nbody_system%GMtot
@@ -4198,10 +4177,6 @@ contains
 
       associate(cb => self%cb, pl => self%pl, npl => self%pl%nbody, tp => self%tp, ntp => self%tp%nbody, maxid => self%maxid)
          nid = 1 + npl+ ntp
-         select type(self)
-         class is (ringmoons_nbody_system)
-            nid = nid + self%seed%nbody
-         end select
          allocate(idarr(nid))
          ! Central body should always be id=0
          cb%id = 0
@@ -4212,12 +4187,6 @@ contains
          do i = 1, ntp
             idarr(1+npl+i) = tp%id(i)
          end do
-         select type(self)
-         class is (ringmoons_nbody_system)
-            do i = 1, self%seed%nbody
-               idarr(1+npl+ntp+i) = self%seed%id(i)
-            end do
-         end select
             
          maxid = max(maxid, maxval(idarr))
          if (self%body_registry%n > 0) then
@@ -4230,32 +4199,16 @@ contains
 
          ! Fix any duplicate id values and update the maxid
          call util_sort(idmap)
-         select type(self)
-         class is (ringmoons_nbody_system)
-            do i = 2, size(idmap)
-               if (idmap(i) == idmap(i-1)) then
-                  maxid = maxid + 1
-                  if (i < 1 + npl) then
-                     pl%id(i - 1) = maxid 
-                  else if (i < 1 + npl + ntp) then
-                     tp%id(i - 1 - npl) = maxid
-                  else
-                     self%seed%id(i - 1 - npl - ntp) = maxid
-                  end if
+         do i = 2, size(idmap)
+            if (idmap(i) == idmap(i-1)) then
+               maxid = maxid + 1
+               if (i < 1 + npl) then
+                  pl%id(i - 1) = maxid 
+               else 
+                  tp%id(i - 1 - npl) = maxid
                end if
-            end do
-         class default
-            do i = 2, size(idmap)
-               if (idmap(i) == idmap(i-1)) then
-                  maxid = maxid + 1
-                  if (i < 1 + npl) then
-                     pl%id(i - 1) = maxid 
-                  else 
-                     tp%id(i - 1 - npl) = maxid
-                  end if
-               end if
-            end do
-         end select
+            end if
+         end do
 
       end associate
 

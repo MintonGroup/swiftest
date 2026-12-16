@@ -22,6 +22,8 @@ In this user guide, you will find detailed descriptions and examples that descri
 
 - Perturbing a satellite system with :doc:`External Perturbers <external-perturbers>`
 
+- Modeling :doc:`Rings and satellites <ringmoons>` that form from them
+
 - Adding custom forces with :doc:`Including Custom Forces <custom-forces>`
   and :doc:`Implementing a kick <how-to-add-a-kick>`
 
@@ -38,5 +40,6 @@ In this user guide, you will find detailed descriptions and examples that descri
    The Yarkovsky effect <Yarkovsky-effect>
    Secular spin evolution <spin-evolution>
    External perturbers <external-perturbers>
+   Rings and satellites <ringmoons>
    Including custom forces <custom-forces>
    Implementing a kick <how-to-add-a-kick>

@@ -5679,7 +5679,7 @@ class Simulation:
                 self._arrow_store = SwiftestArrowStore(param_tmp["BIN_OUT"])
                 if not getattr(self, "_integrator_explicit", True):
                     # Python writes its own integrator names here, the Fortran writer its long ones ("Wisdom-Holman
-                    # Method", "SyMBA-RINGMOONS", ...)
+                    # Method", "RINGMOONS_SyMBA", ...)
                     meta_integ = str(self._arrow_store.metadata.get("integrator", "")).strip().lower()
                     meta_integ = constants.INTEGRATOR_FORTRAN_NAMES.get(meta_integ, meta_integ)
                     if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"}:

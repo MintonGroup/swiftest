@@ -241,6 +241,7 @@ contains
       real(DP)                                       :: tfrac             !! Fraction of total simulation time completed
       type(progress_bar), save                       :: pbar              !! Object used to print out a progress bar
       character(len=64)                              :: pbarmessage
+      class(ringmoons_addon), pointer                :: rm                !! The Ringmoons add-on, if the system has one
 #ifdef COARRAY
       character(*), parameter :: co_statusfmt = '("Image: ",I4, "; Time = ", ES12.5, "; fraction done = ", F6.3, ' // & 
                                              '"; Number of active pl, tp = ", I6, ", ", I6)'
@@ -305,27 +306,30 @@ contains
          call self%compact_output(param,integration_timer)
       end if
 
+      rm => ringmoons_addon_of(self)
       select type(nbody_system => self)
-      class is (ringmoons_nbody_system)
-#ifdef COARRAY
-         if (param%lcoarray) then
-            write(param%display_unit, co_ringmoonstatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, nbody_system%seed%nbody
-         else
-#endif
-            write(param%display_unit, ringmoonstatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, nbody_system%seed%nbody
-#ifdef COARRAY
-         end if
-#endif
       class is (symba_nbody_system)
+         if (associated(rm)) then
 #ifdef COARRAY
-         if (param%lcoarray) then
-            write(param%display_unit, co_symbastatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
+            if (param%lcoarray) then
+               write(param%display_unit, co_ringmoonstatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
+            else
+#endif
+               write(param%display_unit, ringmoonstatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
+#ifdef COARRAY
+            end if
+#endif
          else
-#endif
-            write(param%display_unit, symbastatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
 #ifdef COARRAY
-         end if
+            if (param%lcoarray) then
+               write(param%display_unit, co_symbastatfmt) this_image(),nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
+            else
 #endif
+               write(param%display_unit, symbastatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, nbody_system%tp%nbody
+#ifdef COARRAY
+            end if
+#endif
+         end if
       class default
 #ifdef COARRAY
          if (param%lcoarray) then
@@ -1078,6 +1082,13 @@ contains
          end if
          if (param%ltides .and. .not. param%lrotation) then
             write(iomsg,*) 'Tides require rotation to be turned on'
+            iostat = -1
+            return
+         end if
+         ! The seeds of the ring migrate through Swiftest's tides, so Ringmoons needs them
+         if (((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
+             .and. .not. param%ltides) then
+            write(iomsg,*) 'Ringmoons requires tides to be turned on'
             iostat = -1
             return
          end if

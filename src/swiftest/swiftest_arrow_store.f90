@@ -1527,11 +1527,7 @@ contains
       frames_path = join_path(outdir, "frames.arrows")
       inquire(file=frames_path, exist=ldir_exists)
 
-      lringmoons = .false.
-      select type(nbody_system)
-      class is (ringmoons_nbody_system)
-         lringmoons = .true.
-      end select
+      lringmoons = associated(ringmoons_addon_of(nbody_system))
 
       system_history%arrow_frame_count = 0_I8B
       system_history%arrow_pl_offset   = 0_I8B
@@ -1932,7 +1928,7 @@ contains
       !! `ring_states.arrows`, `seed_states.arrows`, `conservation.arrows`, and `ledger.arrows`, and atomically refreshes 
       !! `bodies.arrows`.
       implicit none
-      class(swiftest_storage),      intent(inout)           :: system_history
+      class(swiftest_storage),      target, intent(inout)   :: system_history
          !! Stored snapshot history of the nbody system
       class(swiftest_parameters),   intent(inout)           :: param
          !! Current run configuration parameters
@@ -1946,6 +1942,7 @@ contains
       integer(I8B) :: tot_pl, tot_tp, tot_seed, pos_pl, pos_tp, pos_seed
       logical :: lringmoons, lxv, lel, lr_exists
       integer(I4B), dimension(:), allocatable :: ind
+      class(ringmoons_addon), pointer :: rm
 
       ! Frame-level buffers
       integer(I8B), dimension(:), allocatable :: f_id, f_pl_off, f_tp_off, f_seed_off
@@ -2011,12 +2008,12 @@ contains
             nf = nf + 1
             tot_pl = tot_pl + int(snap%pl%nbody, I8B)
             tot_tp = tot_tp + int(snap%tp%nbody, I8B)
-            select type(snap)
-            class is (ringmoons_nbody_system)
+            rm => ringmoons_addon_of(snap)
+            if (associated(rm)) then
                lringmoons = .true.
-               if (allocated(snap%ring)) nbins = max(nbins, snap%ring%nbins)
-               if (allocated(snap%seed)) tot_seed = tot_seed + int(snap%seed%nbody, I8B)
-            end select
+               if (allocated(rm%ring)) nbins = max(nbins, rm%ring%nbins)
+               if (allocated(rm%seed)) tot_seed = tot_seed + int(rm%seed%nbody, I8B)
+            end if
          end select
       end do
 
@@ -2253,52 +2250,52 @@ contains
 
             ! Pack ring & seeds if ringmoons
             if (lringmoons) then
-               select type(snap)
-               class is (ringmoons_nbody_system)
+               rm => ringmoons_addon_of(snap)
+               if (associated(rm)) then
                   nseed_f = 0
-                  if (allocated(snap%seed)) nseed_f = snap%seed%nbody
+                  if (allocated(rm%seed)) nseed_f = rm%seed%nbody
                   f_nseed(iframe)    = nseed_f
                   f_seed_off(iframe) = system_history%arrow_seed_offset + pos_seed
 
-                  if (allocated(snap%ring) .and. nbins > 0) then
-                     r_inner(iframe)   = snap%ring%r_inner
-                     r_outer(iframe)   = snap%ring%r_outer
-                     r_r(:, iframe)    = snap%ring%r(1:nbins)
-                     r_sig(:, iframe)  = snap%ring%sigma(1:nbins)
-                     r_rp(:, iframe)   = snap%ring%r_p(1:nbins)
-                     r_mp(:, iframe)   = snap%ring%m_p(1:nbins)
-                     r_tau(:, iframe)  = snap%ring%tau(1:nbins)
-                     r_nu(:, iframe)   = snap%ring%nu(1:nbins)
-                     r_Q(:, iframe)    = snap%ring%Q(1:nbins)
-                     r_vrel(:, iframe) = snap%ring%vrel_p(1:nbins)
+                  if (allocated(rm%ring) .and. nbins > 0) then
+                     r_inner(iframe)   = rm%ring%r_inner
+                     r_outer(iframe)   = rm%ring%r_outer
+                     r_r(:, iframe)    = rm%ring%r(1:nbins)
+                     r_sig(:, iframe)  = rm%ring%sigma(1:nbins)
+                     r_rp(:, iframe)   = rm%ring%r_p(1:nbins)
+                     r_mp(:, iframe)   = rm%ring%m_p(1:nbins)
+                     r_tau(:, iframe)  = rm%ring%tau(1:nbins)
+                     r_nu(:, iframe)   = rm%ring%nu(1:nbins)
+                     r_Q(:, iframe)    = rm%ring%Q(1:nbins)
+                     r_vrel(:, iframe) = rm%ring%vrel_p(1:nbins)
                      if (param%lyarkovsky_schach) then
-                        r_alb(iframe)    = snap%ring%albedo
-                        r_emis(iframe)   = snap%ring%emissivity
-                        r_rk(iframe)     = snap%ring%rot_k
-                        r_gam(iframe)    = snap%ring%gamma
-                        r_apl(iframe)    = snap%ring%a_pl
-                        r_obl(iframe)    = snap%ring%obliquity
-                        r_Y21(:, iframe) = snap%ring%Y_21(1:nbins)
-                        r_del(:, iframe) = snap%ring%delta(1:nbins)
+                        r_alb(iframe)    = rm%ring%albedo
+                        r_emis(iframe)   = rm%ring%emissivity
+                        r_rk(iframe)     = rm%ring%rot_k
+                        r_gam(iframe)    = rm%ring%gamma
+                        r_apl(iframe)    = rm%ring%a_pl
+                        r_obl(iframe)    = rm%ring%obliquity
+                        r_Y21(:, iframe) = rm%ring%Y_21(1:nbins)
+                        r_del(:, iframe) = rm%ring%delta(1:nbins)
                      end if
                   end if
 
                   if (nseed_f > 0) then
-                     call util_sort(snap%seed%id(1:nseed_f), ind)
+                     call util_sort(rm%seed%id(1:nseed_f), ind)
                      do i = 1, nseed_f
                         j = ind(i)
                         pos_seed = pos_seed + 1_I8B
-                        s_id(pos_seed)    = snap%seed%id(j)
-                        s_stat(pos_seed)  = snap%seed%status(j)
-                        s_a(pos_seed)     = snap%seed%a(j)
-                        s_mass(pos_seed)  = snap%seed%mass(j)
-                        s_Gmass(pos_seed) = snap%seed%Gmass(j)
-                        s_rad(pos_seed)   = snap%seed%radius(j)
-                        s_rhill(pos_seed) = snap%seed%rhill(j)
+                        s_id(pos_seed)    = rm%seed%id(j)
+                        s_stat(pos_seed)  = rm%seed%status(j)
+                        s_a(pos_seed)     = rm%seed%a(j)
+                        s_mass(pos_seed)  = rm%seed%mass(j)
+                        s_Gmass(pos_seed) = rm%seed%Gmass(j)
+                        s_rad(pos_seed)   = rm%seed%radius(j)
+                        s_rhill(pos_seed) = rm%seed%rhill(j)
                      end do
                      deallocate(ind)
                   end if
-               end select
+               end if
             end if
          end select
          deallocate(system_history%frame(iframe)%item)

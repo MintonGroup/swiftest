@@ -12,71 +12,32 @@ submodule(ringmoons) s_ringmoons_util
    use swiftest_arrow_store
 contains
 
-   module subroutine ringmoons_parts(nbody_system, sys, cb, pl, tp)
+   module function ringmoons_addon_of(nbody_system) result(addon)
       !! author: David A. Minton
       !!
-      !! Pointers to a ringmoons system and its parts, as their ringmoons types. A system is passed around as its base class,
-      !! and its parts are declared as the base classes of the bodies, so a procedure that needs the ringmoons components
-      !! would otherwise open a select type for each. Ask for only the parts needed. A system or part of another type is
-      !! an error. The pointers stay associated as long as the system does, so the actual argument must have the target
-      !! attribute (as every dummy argument that holds a system does).
+      !! A pointer to the system's Ringmoons add-on, or null if it has none. The pointer stays associated as long as the
+      !! system does, so the actual argument must have the target attribute.
       implicit none
       ! Arguments
-      class(base_nbody_system), target, intent(inout) :: nbody_system
-         !! The system, of any type
-      class(ringmoons_nbody_system), pointer, optional, intent(out) :: sys
-         !! The system, as its own type
-      class(ringmoons_cb),           pointer, optional, intent(out) :: cb
-         !! The central body
-      class(ringmoons_pl),           pointer, optional, intent(out) :: pl
-         !! The massive bodies
-      class(ringmoons_tp),           pointer, optional, intent(out) :: tp
-         !! The test particles
+      class(swiftest_nbody_system), target, intent(in) :: nbody_system
+         !! Swiftest nbody system object
+      class(ringmoons_addon), pointer                  :: addon
+         !! The system's Ringmoons add-on, or null if it has none
+      ! Internals
+      integer(I4B) :: i
 
-      select type(s => nbody_system)
-      class is (ringmoons_nbody_system)
-         if (present(sys)) sys => s
-         if (present(cb)) then
-            select type(x => s%cb)
-            class is (ringmoons_cb)
-               cb => x
-            class default
-               call ringmoons_parts_error("central body")
-            end select
-         end if
-         if (present(pl)) then
-            select type(x => s%pl)
-            class is (ringmoons_pl)
-               pl => x
-            class default
-               call ringmoons_parts_error("massive bodies")
-            end select
-         end if
-         if (present(tp)) then
-            select type(x => s%tp)
-            class is (ringmoons_tp)
-               tp => x
-            class default
-               call ringmoons_parts_error("test particles")
-            end select
-         end if
-      class default
-         call ringmoons_parts_error("system")
-      end select
+      addon => null()
+      if (.not. allocated(nbody_system%addons)) return
+      do i = 1, size(nbody_system%addons)
+         select type(item => nbody_system%addons(i)%item)
+         class is (ringmoons_addon)
+            addon => item
+            return
+         end select
+      end do
 
       return
-
-   contains
-
-      subroutine ringmoons_parts_error(what)
-         !! Stop the run: a part of the system is not of the expected type
-         character(len=*), intent(in) :: what
-            !! The part
-         write(*,*) "ringmoons_parts: the " // what // " is not of the ringmoons type"
-         call base_util_exit(FAILURE)
-      end subroutine ringmoons_parts_error
-
-   end subroutine ringmoons_parts
+   end function ringmoons_addon_of
 
 
    module subroutine ringmoons_util_accrete_cb(self,ring,seed,param,dt)
@@ -84,8 +45,8 @@ contains
       implicit none
 
       ! Arguments
-      class(ringmoons_cb),        intent(inout) :: self
-         !! Ringmoons central body object
+      class(swiftest_cb),         intent(inout) :: self
+         !! Swiftest central body object
       class(ringmoons_ring), intent(inout) :: ring
          !! Ringmoons ring object
       class(ringmoons_seed), intent(inout) :: seed
@@ -215,24 +176,22 @@ contains
       if (allocated(self%density)) deallocate(self%density)
       if (allocated(self%ringbin)) deallocate(self%ringbin)
       if (allocated(self%Torque))  deallocate(self%Torque)
-      if (allocated(self%Ttide))   deallocate(self%Ttide)
 
       return
    end subroutine ringmoons_util_dealloc_seed
 
-   module subroutine ringmoons_util_dealloc_system(self)
+   module subroutine ringmoons_addon_dealloc(self)
       !! author: David A. Minton
       !!
-      !! Deallocates all allocatables and resets all values to defaults. Acts as a base for a finalizer
+      !! Deallocates the ring and seeds
       implicit none
-      class(ringmoons_nbody_system), target, intent(inout) :: self
-         !! Ringmoons nbody system object to deallocate
+      class(ringmoons_addon), intent(inout) :: self
+         !! Ringmoons add-on
       if (allocated(self%ring)) deallocate(self%ring)
       if (allocated(self%seed)) deallocate(self%seed)
-      call self%symba_nbody_system%dealloc()
 
       return
-   end subroutine ringmoons_util_dealloc_system
+   end subroutine ringmoons_addon_dealloc
 
    pure elemental module function ringmoons_util_find_bin(self,r) result(bin)
       !! author: David A. Minton
@@ -296,7 +255,7 @@ contains
       !! Updates the ring velocity dispersion, Toomre parameter, and viscosity values
       implicit none
       class(ringmoons_ring), intent(inout) :: self
-      class(ringmoons_cb), intent(in) :: cb
+      class(swiftest_cb),  intent(in) :: cb
       class(swiftest_parameters), intent(in) :: param
       ! Internals
       integer(I4B) :: i
@@ -328,7 +287,7 @@ contains
       ! Arguments
       class(ringmoons_ring), intent(inout) :: self
       class(ringmoons_seed), intent(inout) :: seed
-      class(ringmoons_cb), intent(in) :: cb
+      class(swiftest_cb),  intent(in) :: cb
       class(swiftest_parameters), intent(in) :: param
       ! Internals
       integer(I4B)                        :: i, iFRL, iRRL
@@ -499,7 +458,6 @@ contains
       allocate(self%density(n))
       allocate(self%ringbin(n))
       allocate(self%Torque(n))
-      allocate(self%Ttide(n))
 
       do i = 1, n
          call self%info(i)%set_value(&
@@ -528,36 +486,35 @@ contains
       self%density(:) = 0.0_DP
       self%ringbin(:) = 0
       self%Torque(:) = 0.0_DP
-      self%Ttide(:) = 0.0_DP
 
       return
    end subroutine ringmoons_util_setup_seed
 
-   module subroutine ringmoons_util_setup_initialize_system(self, system_history, param)
+   module subroutine ringmoons_addon_initialize(self, nbody_system, system_history, param)
       !! author: David A. Minton
       !!
-      !! Initialize an SyMBA nbody system from files and sets up the encounter and collision structures
-      !! 
+      !! Reads the ring and seeds at the system's time from the Arrow input, sets up the ring from them and the central
+      !! body, and on a new run starts the ring output. Registers the "ringmoons" ledger entry, and under ringmoons-symba
+      !! the "ringmoons_conversions" entry, when energy is tracked.
       implicit none
       ! Arguments
-      class(ringmoons_nbody_system), target, intent(inout) :: self 
-         !! SyMBA nbody_system object
-      class(swiftest_storage),allocatable, intent(inout) :: system_history 
+      class(ringmoons_addon),               target, intent(inout) :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system),         target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_storage), allocatable,         intent(inout) :: system_history
          !! Stores the system history between output dumps
-      class(swiftest_parameters), intent(inout) :: param 
-         !! Current run configuration parameters 
-      ! Internals
-      class(ringmoons_cb), pointer :: cb
+      class(swiftest_parameters),                   intent(inout) :: param
+         !! Current run configuration parameters
 
-      ! Call parent method
-      call ringmoons_parts(self, cb=cb)
-      associate(nbody_system => self, ring=>self%ring, seed=>self%seed)
-         call symba_util_setup_initialize_system(nbody_system, system_history, param)
+      if (.not. allocated(self%ring)) allocate(ringmoons_ring :: self%ring)
+      if (.not. allocated(self%seed)) allocate(ringmoons_seed :: self%seed)
+      associate(ring => self%ring, seed => self%seed, cb => nbody_system%cb)
          if (.not. swiftest_arrow_is_arrow_type(param%in_type)) then
             write(*,*) trim(adjustl(param%in_type)), " is not supported for RINGMOONS (use ARROW)"
             call base_util_exit(FAILURE, param%display_unit)
          end if
-         call swiftest_arrow_read_ring_and_seed(ring, seed, self%t, param%nc_in, param, self%body_registry)
+         call swiftest_arrow_read_ring_and_seed(ring, seed, nbody_system%t, param%nc_in, param, nbody_system%body_registry)
          call ring%reset(seed,cb,param)
          if (param%lrestart) call ring%update(cb, param)
          if (.not. param%lrestart) then
@@ -566,8 +523,91 @@ contains
          end if
       end associate
 
+      ! Ledger entries for the energy Ringmoons changes. They are registered here, before a restart reads the ledger back
+      ! and before the first output.
+      if (param%lenergy) then
+         self%ledger_id = nbody_system%register_ledger("ringmoons")
+         if (param%integrator == INT_RINGMOONS_SYMBA) then
+            self%ledger_id_conversions = nbody_system%register_ledger("ringmoons_conversions")
+         end if
+      end if
+
       return
-   end subroutine ringmoons_util_setup_initialize_system
+   end subroutine ringmoons_addon_initialize
+
+
+   module subroutine ringmoons_addon_add_conservation(self, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Adds the energy, angular momentum and mass of the ring and seeds to those of the system. The ring material and
+      !! seeds are on circular, equatorial orbits, so they add only to the z angular momentum.
+      implicit none
+      ! Arguments
+      class(ringmoons_addon),               intent(in)    :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object, whose energy, angular momentum and mass are added to
+      class(swiftest_parameters),           intent(in)    :: param
+         !! Current run configuration parameters
+      ! Internals
+      real(DP) :: Lzring, kering, pering, Lzseed, keseed, peseed, beseed
+
+      if (.not. (allocated(self%ring) .and. allocated(self%seed))) return
+      associate(ring => self%ring, seed => self%seed, cb => nbody_system%cb, Ns => self%seed%nbody)
+         Lzring =sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:)) 
+         kering = 0.5_DP * sum(ring%mass(:) * ring%Iz(:) * ring%nkep(:)**2)
+         pering = -sum(cb%Gmass * ring%mass(:) / ring%r(:))
+         nbody_system%GMtot = nbody_system%GMtot + sum(param%GU * ring%mass(:))
+         nbody_system%GMbodies = nbody_system%GMbodies + sum(param%GU * ring%mass(:))
+         if (Ns > 0) then
+            Lzseed = sum(seed%mass(1:Ns) * sqrt(seed%mu(1:Ns) * seed%a(1:Ns)))
+            keseed = 0.5_DP * sum(seed%mass(1:Ns) * seed%mu(1:Ns) / seed%a(1:Ns))
+            peseed = -sum(cb%Gmass * seed%mass(1:Ns) / seed%a(1:Ns))
+            beseed = sum(-3*seed%Gmass(1:Ns)*seed%mass(1:Ns)/(5*seed%radius(1:Ns)))
+            nbody_system%GMtot = nbody_system%GMtot + sum(seed%Gmass(1:Ns))
+            nbody_system%GMbodies = nbody_system%GMbodies + sum(seed%Gmass(1:Ns))
+         else
+            Lzseed = 0.0_DP
+            keseed = 0.0_DP
+            peseed = 0.0_DP
+            beseed = 0.0_DP
+         end if
+         nbody_system%L_orbit(3) = Lzseed + Lzring + nbody_system%L_orbit(3)
+         nbody_system%ke_orbit = keseed + kering + nbody_system%ke_orbit
+         nbody_system%pe = peseed + pering + nbody_system%pe 
+         nbody_system%be = beseed + nbody_system%be
+      end associate
+
+      return
+   end subroutine ringmoons_addon_add_conservation
+
+
+   module subroutine ringmoons_addon_prepare_snapshot(self, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Gives permanent ids to any seeds spawned since the last snapshot, on the live system so that the ids persist, and
+      !! records the active seeds in the body registry
+      implicit none
+      ! Arguments
+      class(ringmoons_addon),       target, intent(inout) :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),           intent(inout) :: param
+         !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: iseed
+
+      if (.not. allocated(self%seed)) return
+      associate(seed => self%seed)
+         call seed%assign_ids(nbody_system%maxid)
+         do iseed = 1, seed%nbody
+            if (seed%status(iseed) == ACTIVE) call nbody_system%body_registry%upsert(seed%id(iseed), seed%info(iseed))
+         end do
+      end associate
+
+      return
+   end subroutine ringmoons_addon_prepare_snapshot
 
    module subroutine ringmoons_util_assign_ids_seed(self, maxid)
       !! Gives a permanent id, taken from the nbody system's maxid, to every active seed that still has the temporary id given
@@ -627,7 +667,6 @@ contains
       self%radius(1:Nactive)  = pack(self%radius(:),  lactive(:))
       self%density(1:Nactive) = pack(self%density(:), lactive(:))
       self%Torque(1:Nactive)  = pack(self%Torque(:),  lactive(:))
-      self%Ttide(1:Nactive)   = pack(self%Ttide(:),   lactive(:))
       self%status(1:Nactive)  = ACTIVE
 
       if (n > Nactive) then
@@ -641,7 +680,6 @@ contains
          self%radius(Nactive+1:n)  = 0.0_DP
          self%density(Nactive+1:n) = 0.0_DP
          self%Torque(Nactive+1:n)  = 0.0_DP
-         self%Ttide(Nactive+1:n)   = 0.0_DP
       end if
 
       self%nbody = Nactive
@@ -675,7 +713,7 @@ contains
       if (n == 0) then ! Start from empty arrays so that the concatenations below work
          call self%dealloc()
          allocate(self%id(0), self%info(0), self%status(0), self%a(0), self%mass(0), self%Gmass(0), self%mu(0), &
-                  self%rhill(0), self%radius(0), self%density(0), self%ringbin(0), self%Torque(0), self%Ttide(0))
+                  self%rhill(0), self%radius(0), self%density(0), self%ringbin(0), self%Torque(0))
       end if
 
       self%id      = [self%id(1:n),      pack(source%id(1:ns),      lsource_mask(1:ns))]
@@ -690,7 +728,6 @@ contains
       self%density = [self%density(1:n), pack(source%density(1:ns), lsource_mask(1:ns))]
       self%ringbin = [self%ringbin(1:n), pack(source%ringbin(1:ns), lsource_mask(1:ns))]
       self%Torque  = [self%Torque(1:n),  pack(source%Torque(1:ns),  lsource_mask(1:ns))]
-      self%Ttide   = [self%Ttide(1:n),   pack(source%Ttide(1:ns),   lsource_mask(1:ns))]
       self%nbody = n + nadd
 
       return
@@ -701,7 +738,7 @@ contains
       ! Arguments
       class(ringmoons_seed),          intent(inout) :: self
       class(ringmoons_ring),          intent(inout) :: ring
-      class(ringmoons_cb),            intent(in)    :: cb
+      class(swiftest_cb),             intent(in)    :: cb
       integer(I4B),                   intent(in)    :: ring_bin
       class(swiftest_parameters),     intent(in)    :: param
       ! Internals
@@ -728,7 +765,6 @@ contains
             new_seed%rhill(1:seed%nbody) = seed%rhill(1:seed%nbody)
             new_seed%ringbin(1:seed%nbody) = seed%ringbin(1:seed%nbody)
             new_seed%Torque(1:seed%nbody) = seed%Torque(1:seed%nbody)
-            new_seed%Ttide(1:seed%nbody) = seed%Ttide(1:seed%nbody)
             new_seed%ringbin(1:seed%nbody) = seed%ringbin(1:seed%nbody)
          end if
          call seed%setup(seed_bin, param)
@@ -744,7 +780,6 @@ contains
          seed%rhill = new_seed%rhill
          seed%ringbin = new_seed%ringbin
          seed%Torque = new_seed%Torque
-         seed%Ttide = new_seed%Ttide
          seed%ringbin = new_seed%ringbin
 
          i = seed_bin 
@@ -787,198 +822,33 @@ contains
       return
    end subroutine ringmoons_util_spawn_seed
 
-   module subroutine ringmoons_util_setup_pl(self, n, param)
-      !! Allocate Ringmoons massive body structure. Calls the SyMBA version for all inherited arrays, then allocates the
-      !! Ringmoons arrays (ring bin and torques)
-      implicit none
-      ! Arguments
-      class(ringmoons_pl),        intent(inout) :: self
-         !! Ringmoons massive body object
-      integer(I4B),               intent(in)    :: n
-         !! Number of bodies to allocate space for
-      class(swiftest_parameters), intent(in)    :: param
-         !! Current run configuration parameters
-
-      ! Call allocation method for parent class (pass polymorphic self so dealloc dispatches to ringmoons_util_dealloc_pl).
-      call symba_util_setup_pl(self, n, param)
-      if (n < 0) return
-
-      allocate(self%ringbin(n))
-      allocate(self%Torque(n))
-      allocate(self%Ttide(n))
-
-      self%ringbin(:) = -1
-      self%Torque(:) = 0.0_DP
-      self%Ttide(:) = 0.0_DP
-
-      return
-   end subroutine ringmoons_util_setup_pl
-
-   module subroutine ringmoons_util_append_pl(self, source, lsource_mask)
-      !! Append components from one Ringmoons massive body object to another.
-      !! This method will automatically resize the destination body if it is too small
-      implicit none
-      ! Arguments
-      class(ringmoons_pl),   intent(inout) :: self
-         !! Ringmoons massive body object
-      class(swiftest_body),  intent(in)    :: source
-         !! Source object to append
-      logical, dimension(:), intent(in)    :: lsource_mask
-         !! Logical mask indicating which elements to append to
-
-      select type(source)
-      class is (ringmoons_pl)
-         call util_append(self%ringbin, source%ringbin, lsource_mask=lsource_mask)
-         call util_append(self%Torque,  source%Torque,  lsource_mask=lsource_mask)
-         call util_append(self%Ttide,   source%Ttide,   lsource_mask=lsource_mask)
-         call symba_util_append_pl(self, source, lsource_mask)
-      class default
-         write(*,*) "Invalid object passed to the append method. Source must be of class ringmoons_pl or its descendents!"
-         call base_util_exit(FAILURE)
-      end select
-
-      return
-   end subroutine ringmoons_util_append_pl
-
-   module subroutine ringmoons_util_dealloc_pl(self)
-      !! Deallocates all allocatable arrays
-      implicit none
-      ! Arguments
-      class(ringmoons_pl), intent(inout) :: self
-         !! Ringmoons massive body object
-
-      if (allocated(self%ringbin)) deallocate(self%ringbin)
-      if (allocated(self%Torque))  deallocate(self%Torque)
-      if (allocated(self%Ttide))   deallocate(self%Ttide)
-
-      call self%symba_pl%dealloc()
-
-      return
-   end subroutine ringmoons_util_dealloc_pl
-
-   module subroutine ringmoons_util_fill_pl(self, inserts, lfill_list)
-      !! Insert new Ringmoons massive body structure into an old one.
-      !! This is the inverse of a spill operation.
-      implicit none
-      ! Arguments
-      class(ringmoons_pl),   intent(inout) :: self
-         !! Ringmoons massive body object
-      class(swiftest_body),  intent(in)    :: inserts
-         !! Inserted object
-      logical, dimension(:), intent(in)    :: lfill_list
-         !! Logical array of bodies to merge into the keeps
-
-      associate(keeps => self)
-         select type(inserts)
-         class is (ringmoons_pl)
-            call util_fill(keeps%ringbin, inserts%ringbin, lfill_list)
-            call util_fill(keeps%Torque,  inserts%Torque,  lfill_list)
-            call util_fill(keeps%Ttide,   inserts%Ttide,   lfill_list)
-            call symba_util_fill_pl(keeps, inserts, lfill_list)
-         class default
-            write(*,*) "Invalid object passed to the fill method. Source must be of class ringmoons_pl or its descendents!"
-            call base_util_exit(FAILURE)
-         end select
-      end associate
-
-      return
-   end subroutine ringmoons_util_fill_pl
-
-   module subroutine ringmoons_util_resize_pl(self, nnew)
-      !! Checks the current size of a Ringmoons massive body object against the requested size and resizes it if it is too
-      !! small.
-      implicit none
-      ! Arguments
-      class(ringmoons_pl), intent(inout) :: self
-         !! Ringmoons massive body object
-      integer(I4B),        intent(in)    :: nnew
-         !! New size needed
-
-      call util_resize(self%ringbin, nnew)
-      call util_resize(self%Torque,  nnew)
-      call util_resize(self%Ttide,   nnew)
-
-      call symba_util_resize_pl(self, nnew)
-
-      return
-   end subroutine ringmoons_util_resize_pl
-
-   module subroutine ringmoons_util_sort_rearrange_pl(self, ind)
-      !! Rearrange Ringmoons massive body structure in-place from an index list.
-      !! This is a helper utility used to make polymorphic sorting work on Swiftest structures.
-      implicit none
-      ! Arguments
-      class(ringmoons_pl),        intent(inout) :: self
-         !! Ringmoons massive body object
-      integer(I4B), dimension(:), intent(in)    :: ind
-         !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
-
-      associate(pl => self, npl => self%nbody)
-         call util_sort_rearrange(pl%ringbin, ind, npl)
-         call util_sort_rearrange(pl%Torque,  ind, npl)
-         call util_sort_rearrange(pl%Ttide,   ind, npl)
-         call symba_util_sort_rearrange_pl(pl, ind)
-      end associate
-
-      return
-   end subroutine ringmoons_util_sort_rearrange_pl
-
-   module subroutine ringmoons_util_spill_pl(self, discards, lspill_list, ldestructive)
-      !! Move spilled (discarded) Ringmoons massive body particle structure from active list to discard list
-      implicit none
-      ! Arguments
-      class(ringmoons_pl),   intent(inout) :: self
-         !! Ringmoons massive body object
-      class(swiftest_body),  intent(inout) :: discards
-         !! Discarded object
-      logical, dimension(:), intent(in)    :: lspill_list
-         !! Logical array of bodies to spill into the discards
-      logical,               intent(in)    :: ldestructive
-         !! Logical flag indicating whether or not this operation should alter body by removing the discard list
-
-      associate(keeps => self)
-         select type(discards)
-         class is (ringmoons_pl)
-            call util_spill(keeps%ringbin, discards%ringbin, lspill_list, ldestructive)
-            call util_spill(keeps%Torque,  discards%Torque,  lspill_list, ldestructive)
-            call util_spill(keeps%Ttide,   discards%Ttide,   lspill_list, ldestructive)
-            call symba_util_spill_pl(keeps, discards, lspill_list, ldestructive)
-         class default
-            write(*,*) "Invalid object passed to the spill method. Source must be of class ringmoons_pl or its descendents!"
-            call base_util_exit(FAILURE)
-         end select
-      end associate
-
-      return
-   end subroutine ringmoons_util_spill_pl
-
    module subroutine ringmoons_util_convert_to_symba_pl(self, nbody_system, param, t)
       !! author: Kaustub P. Anand
       !!
-      !! Converts seeds into SyMBA massive bodies (ringmoons_pl) once they are massive enough. A seed converts when its
+      !! Converts seeds into massive bodies once they are massive enough. A seed converts when its
       !! G * mass is at least param%min_GMfrag and its semimajor axis is outside the rigid Roche limit. The new body starts on
       !! an equatorial orbit with a random eccentricity e between 0 and v_esc / v_orb and a random node, argument of
       !! pericenter and mean anomaly, and the seed is removed. Its semimajor axis is the seed's a / (1 - e**2), so the
-      !! seed's radius becomes the semi-latus rectum and the body keeps the seed's z angular momentum. The change in the system energy from the new
-      !! bodies is added to E_untracked.
+      !! seed's radius becomes the semi-latus rectum and the body keeps the seed's z angular momentum. Each new body's
+      !! velocity is then adjusted at order m / M so that the system keeps its z angular momentum. The change in the
+      !! system energy from the new bodies is booked to the "ringmoons_conversions" ledger entry.
       implicit none
       ! Arguments
-      class(ringmoons_seed),        intent(inout) :: self
-         !! Ringmoons seed object
+      class(ringmoons_addon),       target, intent(inout) :: self
+         !! Ringmoons add-on
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param
+      class(swiftest_parameters),           intent(inout) :: param
          !! Current run configuration parameters
-      real(DP),                     intent(in)    :: t
+      real(DP),                             intent(in)    :: t
          !! Time of the conversion
       ! Internals
-      class(ringmoons_nbody_system), pointer :: sys
       class(swiftest_pl),         allocatable :: plnew
       logical,      dimension(:), allocatable :: lconvert
       integer(I4B), dimension(:), allocatable :: iconvert
       real(DP),     dimension(:), allocatable :: rand_e, rand_capom, rand_omega, rand_m
       integer(I4B)                            :: i, j, nconvert
-      real(DP)                                :: E_before, vesc, vorb
+      real(DP)                                :: E_before, vesc, vorb, Lz_before
       character(*), parameter                 :: SEEDFMT = '("Seed",I0.7)'
       character(NAMELEN)                      :: newname
 
@@ -986,8 +856,8 @@ contains
       ! ringmoons in that case, so this check is only a safeguard.
       if (param%min_GMfrag <= 0.0_DP) return
 
-      call ringmoons_parts(nbody_system, sys=sys)
-      associate(seed => self, Ns => self%nbody, pl => sys%pl, cb => sys%cb, ring => sys%ring)
+      associate(seed => self%seed, Ns => self%seed%nbody, pl => nbody_system%pl, cb => nbody_system%cb, ring => self%ring, &
+                sys => nbody_system)
          if (Ns == 0) return
 
          allocate(lconvert(Ns))
@@ -999,10 +869,10 @@ contains
          allocate(iconvert(nconvert))
          iconvert(:) = pack([(i, i = 1, Ns)], lconvert(:))
 
-         if (param%lenergy) then
-            call sys%get_energy_and_momentum(param)
-            E_before = sys%te
-         end if
+         ! The energy and the angular momentum before the conversion, which the conversion keeps
+         call sys%get_energy_and_momentum(param)
+         E_before = sys%te
+         Lz_before = sys%L_total(3)
 
          ! Build the new bodies from the seeds
          allocate(plnew, mold=pl)
@@ -1066,11 +936,6 @@ contains
             plnew%rot(:,1:nconvert) = 0.0_DP
          end if
 
-         select type(plnew)
-         class is (ringmoons_pl)
-            plnew%ringbin(1:nconvert) = seed%ringbin(iconvert(:))
-         end select
-
          ! Remove the converted seeds. Their mass is zeroed first, because restructure turns any inactive seed that still
          ! has mass into ring material.
          seed%status(iconvert(:)) = INACTIVE
@@ -1084,9 +949,14 @@ contains
          call pl%h2b(cb)
          param%lfirstkick = .true.
 
+         ! A seed's angular momentum is m sqrt(mu a), while a body's share of the system's angular momentum is measured
+         ! about the barycenter, so the two differ at order m / M. The new bodies take up the difference, in proportion to
+         ! their masses.
+         call ringmoons_util_restore_lz(nbody_system, param, Lz_before, plnew%id(1:nconvert), plnew%mass(1:nconvert))
+
          if (param%lenergy) then
             call sys%get_energy_and_momentum(param)
-            sys%E_untracked = sys%E_untracked + (sys%te - E_before)
+            call sys%book_ledger(self%ledger_id_conversions, dE=sys%te - E_before)
          end if
       end associate
 
@@ -1096,35 +966,38 @@ contains
    module subroutine ringmoons_util_convert_to_ringmoons_seed(self, nbody_system, param, t)
       !! author: Kaustub P. Anand
       !!
-      !! Converts SyMBA massive bodies back into Ringmoons seeds. A body converts when its G * mass is below param%min_GMfrag
-      !! or its osculating semimajor axis is inside the rigid Roche limit. The seed is placed at a = h_z**2 / mu, which keeps
+      !! Converts SyMBA massive bodies back into Ringmoons seeds. A body converts when its G * mass is below
+      !! self%demote_fraction * param%min_GMfrag or its osculating semimajor axis is inside the rigid Roche limit. The mass
+      !! threshold is lower than the one for turning seeds into bodies (param%min_GMfrag), so that a body near min_GMfrag does
+      !! not change back and forth. The seed is placed at a = h_z**2 / mu, which keeps
       !! the body's z angular momentum, and keeps the body's id, name, mass, radius and density. Unbound and retrograde bodies,
       !! and bodies whose seed orbit would be inside the central body, are left to SyMBA's own discard checks. A seed inside
-      !! the rigid Roche limit is turned into ring material by seed%restructure in ringmoons_step_orbits, right after this
+      !! the rigid Roche limit is turned into ring material by seed%restructure in ringmoons_addon_after_orbits, right after this
       !! conversion. The change in the system
-      !! energy is added to E_untracked. The body's x and y angular momentum and its spin are not carried over (problem 22).
+      !! energy is booked to the "ringmoons_conversions" ledger entry. The seeds' semimajor axes are then adjusted at order m / M to keep the system's z
+      !! angular momentum. The body's x and y angular momentum and its spin are not carried over (problem 22).
       implicit none
       ! Arguments
-      class(ringmoons_pl),          intent(inout) :: self
-         !! Ringmoons massive body object
+      class(ringmoons_addon),       target, intent(inout) :: self
+         !! Ringmoons add-on
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param
+      class(swiftest_parameters),           intent(inout) :: param
          !! Current run configuration parameters
-      real(DP),                     intent(in)    :: t
+      real(DP),                             intent(in)    :: t
          !! Time of the conversion
       ! Internals
-      class(ringmoons_nbody_system), pointer :: sys
       type(ringmoons_seed)                    :: seednew
       logical,      dimension(:), allocatable :: lconvert
       integer(I4B), dimension(:), allocatable :: iconvert
       real(DP),     dimension(:), allocatable :: aseed
       real(DP),     dimension(NDIM)           :: vh
       real(DP)                                :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, hz, E_before
-      integer(I4B)                            :: i, j, nconvert
+      real(DP)                                :: Lz_before, dLz, Lz_seed
+      integer(I4B)                            :: i, j, k, k0, nconvert
 
-      call ringmoons_parts(nbody_system, sys=sys)
-      associate(pl => self, npl => self%nbody, cb => sys%cb, ring => sys%ring, seed => sys%seed)
+      associate(pl => nbody_system%pl, npl => nbody_system%pl%nbody, cb => nbody_system%cb, ring => self%ring, &
+                seed => self%seed, sys => nbody_system)
          if (npl == 0) return
 
          allocate(lconvert(npl), aseed(npl))
@@ -1139,7 +1012,7 @@ contains
             end if
             call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
                                       a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
-            if ((pl%Gmass(i) >= param%min_GMfrag) .and. (a >= ring%RRL)) cycle ! Stays a SyMBA body
+            if ((pl%Gmass(i) >= self%demote_fraction * param%min_GMfrag) .and. (a >= ring%RRL)) cycle ! Stays a SyMBA body
             if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle ! Unbound bodies are left to SyMBA's discard checks
             hz = pl%rh(1,i) * vh(2) - pl%rh(2,i) * vh(1)
             if (hz <= 0.0_DP) cycle ! Retrograde bodies are left to SyMBA's discard checks
@@ -1153,10 +1026,10 @@ contains
          allocate(iconvert(nconvert))
          iconvert(:) = pack([(i, i = 1, npl)], lconvert(:))
 
-         if (param%lenergy) then
-            call sys%get_energy_and_momentum(param)
-            E_before = sys%te
-         end if
+         ! The angular momentum before the conversion, which the conversion keeps
+         call sys%get_energy_and_momentum(param)
+         E_before = sys%te
+         Lz_before = sys%L_total(3)
 
          ! Build the new seeds from the bodies. Each seed keeps the body's id and name, so its history in the output
          ! continues as a seed.
@@ -1182,8 +1055,6 @@ contains
             seednew%density(j) = pl%density(i)
             seednew%rhill(j) = seednew%a(j) * (seednew%mass(j) / cb%mass / 3)**THIRD
             seednew%ringbin(j) = ring%find_bin(seednew%a(j))
-            seednew%Torque(j) = pl%Torque(i)
-            seednew%Ttide(j) = pl%Ttide(i)
          end do
          call seed%append(seednew, [(.true., j = 1, nconvert)])
 
@@ -1194,19 +1065,220 @@ contains
          call pl%h2b(cb)
          param%lfirstkick = .true.
 
+         ! A seed's angular momentum is m sqrt(mu a) with the body's specific angular momentum, while the body's share of
+         ! the system's angular momentum is measured about the barycenter, so the two differ at order m / M. The new seeds
+         ! share out the difference in proportion to their masses, which keeps the system's z angular momentum.
+         call sys%get_energy_and_momentum(param)
+         dLz = Lz_before - sys%L_total(3)
+         k0 = seed%nbody - nconvert
+         do j = 1, nconvert
+            k = k0 + j
+            Lz_seed = seed%mass(k) * sqrt(seed%mu(k) * seed%a(k)) + dLz * seed%mass(k) / sum(seednew%mass(1:nconvert))
+            seed%a(k) = (Lz_seed / seed%mass(k))**2 / seed%mu(k)
+            seed%rhill(k) = seed%a(k) * (seed%mass(k) / cb%mass / 3)**THIRD
+            seed%ringbin(k) = ring%find_bin(seed%a(k))
+         end do
+
          if (param%lenergy) then
             call sys%get_energy_and_momentum(param)
-            sys%E_untracked = sys%E_untracked + (sys%te - E_before)
+            call sys%book_ledger(self%ledger_id_conversions, dE=sys%te - E_before)
          end if
       end associate
 
       return
    end subroutine ringmoons_util_convert_to_ringmoons_seed
 
+   module subroutine ringmoons_util_restore_lz(nbody_system, param, Lz_target, id, weight)
+      !! author: David A. Minton
+      !!
+      !! Sets the system's z angular momentum to Lz_target by changing the velocities of the massive bodies with the given
+      !! ids along their transverse directions in the equatorial plane, each taking a share of the change in proportion to
+      !! its weight. Ringmoons gives seeds, and bodies in the ring step, the angular momentum m sqrt(mu a), while a body's
+      !! share of the system's angular momentum is measured about the barycenter, so the two differ at order m / M; this
+      !! takes up the difference. As the barycentric positions sum to zero when weighted by mass, a change dv in one body's
+      !! heliocentric velocity changes the system's angular momentum by m r_b x dv, where r_b is the body's barycentric
+      !! position, so the change is exact.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),           intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                             intent(in)    :: Lz_target
+         !! The system's z angular momentum to restore
+      integer(I4B), dimension(:),           intent(in)    :: id
+         !! Ids of the bodies that take up the change
+      real(DP),     dimension(:),           intent(in)    :: weight
+         !! Share of the change each of them takes, in proportion
+      ! Internals
+      integer(I4B)              :: i, k
+      real(DP)                  :: dLz, wsum, rxy, Lz_unit
+      real(DP), dimension(NDIM) :: that
+
+      wsum = sum(weight(:))
+      if ((size(id) == 0) .or. (wsum <= 0.0_DP)) return
+      associate(pl => nbody_system%pl, cb => nbody_system%cb)
+         call pl%h2b(cb)
+         call nbody_system%get_energy_and_momentum(param)
+         dLz = Lz_target - nbody_system%L_total(3)
+         do i = 1, pl%nbody
+            k = findloc(id(:), pl%id(i), dim=1)
+            if (k == 0) cycle
+            rxy = norm2(pl%rh(1:2,i))
+            if (rxy <= 0.0_DP) cycle
+            that(:) = [-pl%rh(2,i), pl%rh(1,i), 0.0_DP] / rxy
+            Lz_unit = pl%mass(i) * (pl%rb(1,i) * that(2) - pl%rb(2,i) * that(1))
+            if (Lz_unit <= 0.0_DP) cycle
+            pl%vh(:,i) = pl%vh(:,i) + (dLz * weight(k) / wsum / Lz_unit) * that(:)
+         end do
+         call pl%h2b(cb)
+      end associate
+
+      return
+   end subroutine ringmoons_util_restore_lz
+
+   module subroutine ringmoons_util_merge_seeds_into_pl(self, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Merges seeds into the SyMBA massive bodies whose feeding zones they are in. The seeds do not feel the bodies'
+      !! gravity, so without this a seed would pass through a body's orbit. The rule is the one seeds use with each other
+      !! (see ringmoons_step_seed): a seed merges when its semimajor axis is within feeding_zone_factor mutual Hill radii of
+      !! the body's. The body's orbit sweeps radii from a (1 - e) to a (1 + e), so a e is added to the zone. A seed inside
+      !! more than one zone merges into the body whose semimajor axis is closest, relative to the size of its zone. Only
+      !! bound, prograde bodies take part, as in the ring step.
+      !!
+      !! The body takes the seed's mass and keeps its density, so its radius grows. If spins are integrated, the body keeps
+      !! its spin angular momentum; seeds are taken to rotate synchronously, and their spin is not carried over. The seed's
+      !! angular momentum m sqrt(mu a) goes to the bodies that grew, in proportion to the mass they took, with a velocity
+      !! change along their transverse directions in the equatorial plane, so the system keeps its z angular momentum. The
+      !! energy change, which is the dissipation of the merger, is booked to the "ringmoons" ledger entry.
+      implicit none
+      ! Arguments
+      class(ringmoons_addon),       target, intent(inout) :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),           intent(inout) :: param
+         !! Current run configuration parameters
+      ! Internals
+      logical,      dimension(:), allocatable :: lbody
+      integer(I4B), dimension(:), allocatable :: itarget, idgrew
+      real(DP),     dimension(:), allocatable :: apl, epl, dmass, dmgrew
+      real(DP),     dimension(NDIM)           :: vh
+      real(DP)                                :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, hz
+      real(DP)                                :: impact_b, best, rel, E_before, Lz_before
+      real(DP)                                :: mold, rold
+      integer(I4B)                            :: i, k, ngrew
+
+      associate(pl => nbody_system%pl, npl => nbody_system%pl%nbody, cb => nbody_system%cb, ring => self%ring, &
+                seed => self%seed, Ns => self%seed%nbody, sys => nbody_system)
+         if ((npl == 0) .or. (Ns == 0)) return
+
+         ! The bound, prograde bodies and their osculating semimajor axes and eccentricities
+         allocate(lbody(npl), apl(npl), epl(npl))
+         lbody(:) = .false.
+         apl(:) = 0.0_DP
+         epl(:) = 0.0_DP
+         do i = 1, npl
+            if (pl%status(i) /= ACTIVE) cycle
+            if (param%lgr) then ! vh holds the GR pseudovelocity, so get the true velocity first
+               call swiftest_gr_pseudovel2vel(param, pl%mu(i), pl%rh(:,i), pl%vh(:,i), vh(:))
+            else
+               vh(:) = pl%vh(:,i)
+            end if
+            call swiftest_orbel_xv2el(pl%mu(i), pl%rh(1,i), pl%rh(2,i), pl%rh(3,i), vh(1), vh(2), vh(3), &
+                                      a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf)
+            if ((e >= 1.0_DP) .or. (a <= 0.0_DP)) cycle
+            hz = pl%rh(1,i) * vh(2) - pl%rh(2,i) * vh(1)
+            if (hz <= 0.0_DP) cycle
+            lbody(i) = .true.
+            apl(i) = a
+            epl(i) = e
+         end do
+         if (.not. any(lbody(:))) return
+
+         ! The body each seed merges into, if any
+         allocate(itarget(Ns))
+         itarget(:) = 0
+         do k = 1, Ns
+            if (seed%status(k) /= ACTIVE) cycle
+            best = 1.0_DP
+            do i = 1, npl
+               if (.not. lbody(i)) cycle
+               impact_b = seed%feeding_zone_factor * 0.5_DP * (seed%a(k) + apl(i)) &
+                          * ((seed%mass(k) + pl%mass(i)) / (3 * cb%mass))**THIRD + apl(i) * epl(i)
+               rel = abs(seed%a(k) - apl(i)) / impact_b
+               if (rel < best) then
+                  best = rel
+                  itarget(k) = i
+               end if
+            end do
+         end do
+         if (all(itarget(:) == 0)) return
+
+         ! The energy and the angular momentum before the mergers
+         call sys%get_energy_and_momentum(param)
+         E_before = sys%te
+         Lz_before = sys%L_total(3)
+
+         allocate(dmass(npl))
+         dmass(:) = 0.0_DP
+         do k = 1, Ns
+            if (itarget(k) == 0) cycle
+            dmass(itarget(k)) = dmass(itarget(k)) + seed%mass(k)
+         end do
+
+         ! Grow the bodies. They keep their density and their spin angular momentum.
+         ngrew = count(dmass(:) > 0.0_DP)
+         allocate(idgrew(ngrew), dmgrew(ngrew))
+         ngrew = 0
+         do i = 1, npl
+            if (dmass(i) <= 0.0_DP) cycle
+            ngrew = ngrew + 1
+            idgrew(ngrew) = pl%id(i)
+            dmgrew(ngrew) = dmass(i)
+            mold = pl%mass(i)
+            rold = pl%radius(i)
+            pl%mass(i) = pl%mass(i) + dmass(i)
+            pl%Gmass(i) = param%GU * pl%mass(i)
+            pl%mu(i) = cb%Gmass + pl%Gmass(i)
+            if (pl%density(i) > 0.0_DP) pl%radius(i) = (3 * pl%mass(i) / (4 * PI * pl%density(i)))**THIRD
+            if (param%lrotation) pl%rot(:,i) = pl%rot(:,i) * (mold * rold**2) / (pl%mass(i) * pl%radius(i)**2)
+         end do
+
+         ! Remove the merged seeds. Their mass is zeroed first, because restructure turns any inactive seed that still has
+         ! mass into ring material.
+         do k = 1, Ns
+            if (itarget(k) == 0) cycle
+            seed%status(k) = INACTIVE
+            seed%mass(k) = 0.0_DP
+            seed%Gmass(k) = 0.0_DP
+         end do
+         call seed%compact(ring)
+         if (size(seed%status) > seed%nbody) seed%ringbin(seed%nbody+1:size(seed%status)) = 0
+
+         ! The bodies' masses changed, so re-sort them and update which are fully interacting
+         call pl%rearray(nbody_system, param)
+         call pl%set_rhill(cb)
+         call pl%h2b(cb)
+         param%lfirstkick = .true.
+
+         ! The bodies that grew take up the seeds' angular momentum, in proportion to the mass they took
+         call ringmoons_util_restore_lz(nbody_system, param, Lz_before, idgrew(:), dmgrew(:))
+
+         if (param%lenergy) then
+            call sys%get_energy_and_momentum(param)
+            call sys%book_ledger(self%ledger_id, dE=sys%te - E_before)
+         end if
+      end associate
+
+      return
+   end subroutine ringmoons_util_merge_seeds_into_pl
+
    module subroutine ringmoons_util_velocity_dispersion_ring(self,cb,param)
       implicit none
       class(ringmoons_ring), intent(inout) :: self
-      class(ringmoons_cb),   intent(in)    :: cb
+      class(swiftest_cb),    intent(in)    :: cb
       class(swiftest_parameters), intent(in) :: param
       ! Internals
       integer(I4B)                         :: i

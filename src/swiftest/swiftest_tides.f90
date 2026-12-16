@@ -116,7 +116,7 @@ contains
       logical,                      intent(in)    :: lbeg  !! True at the start of the orbital step, false at its end
       ! Internals
       integer(I4B)                                    :: i, j, first, last, stride, npl
-      real(DP), dimension(NDIM)                       :: r, spin, delta_spin_momentum
+      real(DP), dimension(NDIM)                       :: spin, delta_spin_momentum
       real(DP)                                        :: heat
       logical                                         :: lconstant_q
 
@@ -179,18 +179,11 @@ contains
                delta_spin_momentum(:) = 0.0_DP
                do j = first, last, stride
                   if ((i == j) .or. (.not. linteract(j))) cycle
-                  if (lconstant_q) then
-                     ! The orbit-averaged model uses the Kepler orbit about the central body
-                     if ((i /= 0) .and. (j /= 0)) cycle
-                     call swiftest_tides_constant_q_pair(param, mass(i), mass(j), inertia(i) * mass(i) * radius(i)**2, &
-                                                         response(i) * radius(i)**5, dt, position(:, i), position(:, j), &
-                                                         velocity(:, i), velocity(:, j), spin, delta_spin_momentum, heat)
-                  else
-                     r(:) = position(:, j) - position(:, i)
-                     call swiftest_tides_time_lag_pair(r, mass(i), mass(j), inertia(i) * mass(i) * radius(i)**2, &
-                                                       6.0_DP * param%GU * response(i) * radius(i)**5, dt, &
-                                                       velocity(:, i), velocity(:, j), spin, delta_spin_momentum, heat)
-                  end if
+                  ! The orbit-averaged constant-Q model uses the Kepler orbit about the central body
+                  if (lconstant_q .and. (i /= 0) .and. (j /= 0)) cycle
+                  call swiftest_tides_pair(param, mass(i), radius(i), inertia(i), response(i), mass(j), dt, &
+                                           position(:, i), position(:, j), velocity(:, i), velocity(:, j), spin, &
+                                           delta_spin_momentum, heat)
                end do
                if (i == 0) then
                   cb%rot(:) = spin(:) * RAD2DEG
@@ -225,6 +218,47 @@ contains
 
       return
    end subroutine swiftest_tides_step_system
+
+
+   module subroutine swiftest_tides_pair(param, source_mass, source_radius, source_Ip, source_response, target_mass, dt, &
+                                         rsource, rtarget, vsource, vtarget, spin, delta_spin_momentum, heat)
+      !! author: David A. Minton
+      !!
+      !! The tide raised on the source body by the target body over `dt`, in the model the run selects
+      !! (param%itide_model): the constant-time-lag tide of Eggleton, Kiseleva & Hut, or the orbit-averaged constant-Q tide
+      !! of Cheng, Lee & Peale. This is the one tidal kernel of Swiftest, used for every pair of bodies the tides act on.
+      implicit none
+      ! Arguments
+      class(swiftest_parameters), intent(in)    :: param               !! Current run configuration parameters
+      real(DP),                   intent(in)    :: source_mass         !! Mass of the body the tide is raised on
+      real(DP),                   intent(in)    :: source_radius       !! Radius of the source
+      real(DP),                   intent(in)    :: source_Ip           !! Normalized polar moment of inertia of the source
+      real(DP),                   intent(in)    :: source_response     !! $k_2 / Q$ (constant Q) or $k_2 \tau$ (time lag)
+      real(DP),                   intent(in)    :: target_mass         !! Mass of the body that raises the tide
+      real(DP),                   intent(in)    :: dt                  !! Time over which the tide acts
+      real(DP), dimension(NDIM),  intent(inout) :: rsource             !! Position of the source
+      real(DP), dimension(NDIM),  intent(inout) :: rtarget             !! Position of the target
+      real(DP), dimension(NDIM),  intent(inout) :: vsource             !! Velocity of the source
+      real(DP), dimension(NDIM),  intent(inout) :: vtarget             !! Velocity of the target
+      real(DP), dimension(NDIM),  intent(inout) :: spin                !! Spin vector of the source (rad / TU)
+      real(DP), dimension(NDIM),  intent(inout) :: delta_spin_momentum !! Accumulated spin angular momentum change
+      real(DP),                   intent(inout) :: heat                !! Accumulated tidal dissipation
+      ! Internals
+      real(DP), dimension(NDIM)                 :: r
+
+      if (param%itide_model == TIDE_MODEL_CONSTANT_Q) then
+         call swiftest_tides_constant_q_pair(param, source_mass, target_mass, source_Ip * source_mass * source_radius**2, &
+                                             source_response * source_radius**5, dt, rsource, rtarget, vsource, vtarget, &
+                                             spin, delta_spin_momentum, heat)
+      else
+         r(:) = rtarget(:) - rsource(:)
+         call swiftest_tides_time_lag_pair(r, source_mass, target_mass, source_Ip * source_mass * source_radius**2, &
+                                           6.0_DP * param%GU * source_response * source_radius**5, dt, &
+                                           vsource, vtarget, spin, delta_spin_momentum, heat)
+      end if
+
+      return
+   end subroutine swiftest_tides_pair
 
 
    pure subroutine swiftest_tides_time_lag_pair(r, source_mass, target_mass, inertia, coefficient, dt, vsource, vtarget, &

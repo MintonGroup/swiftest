@@ -111,6 +111,7 @@ contains
 
          if (param%lyorp) call swiftest_spin_read_yorp(param)
          call nbody_system%initialize(system_history, param)
+         call nbody_system%initialize_addons(system_history, param)
          if (param%ltides) call swiftest_tides_validate(nbody_system, param)
          nbody_system%t = t0 + iloop * dt
          if (param%lext_pert) call swiftest_ext_pert_setup(ext_pert_child, nbody_system, param)

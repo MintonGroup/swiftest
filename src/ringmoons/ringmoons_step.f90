@@ -15,12 +15,11 @@ contains
       use, intrinsic :: ieee_exceptions
       implicit none
       class(ringmoons_seed),      intent(inout) :: self
-      class(ringmoons_cb),        intent(inout) :: cb
+      class(swiftest_cb),         intent(inout) :: cb
       class(ringmoons_ring),      intent(inout) :: ring
       class(swiftest_parameters), intent(in)    :: param
 
-      integer(I4B)                        :: i,j,inner_outer_sign,nbin,rbin
-      real(DP)                            :: a, delta_mass, mass_left
+      integer(I4B)                        :: i,j,nbin,rbin
       logical                             :: open_space,destructo,spawnbin
       real(DP), parameter                 :: NOSPAWN_THRESHOLD_SIGMA = 0.1_DP
          !! Threshold surface mass density below which seeds cannot spawn in units of kg/m^2
@@ -60,23 +59,20 @@ contains
                   allocate(seedring, source=ring)
                   seedring%mass(:) = 0.0_DP
 
-                  mass_left = seed%mass(i)
-                  c = dzone_width * seed%a(i) ! Create an approximately Gaussian distribution of mass
+                  ! Spread the mass over the ring in an approximately Gaussian distribution about the seed. The weights
+                  ! are normalized over the bins, so that all of the seed's mass goes into the ring however coarsely the
+                  ! bins sample the Gaussian
+                  c = dzone_width * seed%a(i)
                   rbin = ring%find_bin(seed%a(i))
-                  a = mass_left / (sqrt(2 * PI) * c)
-                  do j = 0,(ring%nbins - rbin)
-                     do inner_outer_sign = -1,1,2
-                        nbin = rbin + inner_outer_sign * j
-                        if ((nbin > seedring%inside).and.(nbin < seedring%nbins).and.(mass_left > 0.0_DP)) then
-                           dr = 0.5_DP * seedring%X(nbin) * seedring%deltaX
-                           delta_mass = min(mass_left,a * dr * exp(-(seedring%r(nbin) - seed%a(i))**2 / (2 * c**2)))
-                           seedring%mass(nbin) = seedring%mass(nbin) + delta_mass
-                           mass_left = mass_left - delta_mass
-                        end if
-                        if (j == 0) exit
-                     end do
-                     if (mass_left == 0.0_DP) exit
-                  end do 
+                  do nbin = seedring%inside + 1, seedring%nbins - 1
+                     dr = 0.5_DP * seedring%X(nbin) * seedring%deltaX
+                     seedring%mass(nbin) = dr * exp(-(seedring%r(nbin) - seed%a(i))**2 / (2 * c**2))
+                  end do
+                  if (sum(seedring%mass(:)) > 0.0_DP) then
+                     seedring%mass(:) = seed%mass(i) * seedring%mass(:) / sum(seedring%mass(:))
+                  else
+                     seedring%mass(max(seedring%inside + 1, min(rbin, seedring%nbins - 1))) = seed%mass(i)
+                  end if
                         
                   ! Offset in angular momentum
                   Lring = sum(seedring%mass(:) * seedring%Iz(:) * seedring%nkep(:))
@@ -145,8 +141,8 @@ contains
       ! Arguments
       class(ringmoons_ring),      intent(inout) :: self
          !! Ringmoons ring object
-      class(ringmoons_cb),        intent(in)    :: cb
-         !! Ringmoons central body object
+      class(swiftest_cb),         intent(in)    :: cb
+         !! Swiftest central body object
       real(DP),                   intent(in)    :: dt
          !! Stepsize
       class(swiftest_parameters), intent(in)    :: param
@@ -237,7 +233,7 @@ contains
 
          ! Keep the mass that left the ring. What crossed the inner edge goes to bin 0, where the central body's 
          ! accretion (ringmoons_util_accrete_cb) collects it. Everything else the step lost, which is the flow across the
-         ! outer edge, goes to bin N+1 for ringmoons_step_orbits to take out of the ring.
+         ! outer edge, goes to bin N+1 for ringmoons_step_outer_edge_to_seed to take out of the ring.
          mass_in = 3 * PI * dt / ring%deltaX * flux_in
          ring%mass(0) = ring%mass(0) + mass_in
          ring%mass(N+1) = ring%mass(N+1) + (mass_before - sum(ring%mass(1:N))) - mass_in
@@ -261,8 +257,8 @@ contains
       ! Arguments
       class(ringmoons_seed),      intent(inout) :: self
          !! Ringmoons seed object
-      class(ringmoons_cb),        intent(inout) :: cb
-         !! Ringmoons central body object
+      class(swiftest_cb),         intent(inout) :: cb
+         !! Swiftest central body object
       class(ringmoons_ring),      intent(inout) :: ring
          !! Ringmoons ring object
       real(DP),                   intent(in)    :: dt
@@ -275,7 +271,7 @@ contains
       integer(I4B)                              :: i, j, Ns
       real(DP)                                  :: Li, Lj, impact_b
       real(DP),dimension(0:ring%nbins+1)        :: dTorque_ring,mringf,Torquei
-      real(DP),dimension(self%nbody)            :: af, mf, dTtide
+      real(DP),dimension(self%nbody)            :: af, mf
       logical                                   :: chomped
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
       ! Guard against underflow errors when rings surface mass density gets too small
@@ -292,7 +288,7 @@ contains
          af(1:Ns) = seed%a(1:Ns)
          mf(1:Ns) = seed%mass(1:Ns)
          call ringmoons_step_rkf45(af, mf, seed%Gmass(1:Ns), seed%mu(1:Ns), seed%density(1:Ns), seed%rkf_tol, ring, cb, &
-                                   dt, param, dTtide, dTorque_ring, mringf, stepfail)
+                                   dt, param, dTorque_ring, mringf, stepfail)
          if (stepfail) then
             call ieee_set_halting_mode(IEEE_ALL, fpe_halting_modes)
             return
@@ -302,7 +298,7 @@ contains
          seed%mass(1:Ns) = mf(1:Ns)
          seed%Gmass(1:Ns) = param%GU * seed%mass(1:Ns)
          seed%mu(1:Ns) = cb%Gmass + seed%Gmass(1:Ns)
-         ! Keep each seed's radius in step with its mass. seed%convert_to_symba_pl uses it for the new body's radius and
+         ! Keep each seed's radius in step with its mass. ringmoons_util_convert_to_symba_pl uses it for the new body's radius and
          ! escape velocity, and a seed that only grew by accretion would otherwise keep the ring particle radius it
          ! spawned with
          where ((seed%status(1:Ns) == ACTIVE) .and. (seed%density(1:Ns) > 0.0_DP))
@@ -312,12 +308,8 @@ contains
          ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
          call ring%reset(seed,cb,param)
          call ring%update(cb,param)
-         cb%dL(3) = cb%dL(3) - sum(dTtide(1:Ns))
          ring%Torque(:) = Torquei(:) + dTorque_ring(:) / dt
-            
-         cb%rot(3) = (cb%L0(3) + cb%dL(3)) / (cb%Ip(3) * cb%mass * cb%radius**2) * RAD2DEG
          seed%Torque(:) = 0.0_DP
-         seed%Ttide(:) = 0.0_DP
          seed%ringbin(1:Ns) = ring%find_bin(seed%a(1:Ns))
 
          !I'm hungry! What's there to eat?! Look for neighboring seed
@@ -372,14 +364,13 @@ contains
       return
    end subroutine ringmoons_step_seed
 
-   subroutine ringmoons_step_rkf45(abody, mbody, Gmass, mu, density, rkf_tol, ring, cb, dt, param, dTtide, dTorque_ring, mringf, &
-                                   stepfail)
+   subroutine ringmoons_step_rkf45(abody, mbody, Gmass, mu, density, rkf_tol, ring, cb, dt, param, dTorque_ring, mringf, stepfail)
       !! author: David A. Minton
       !!
       !! Integrates the semimajor axes and masses of a set of bodies (seeds or SyMBA massive bodies) together with the ring
-      !! mass over dt, using an adaptive Runge-Kutta-Fehlberg 4(5) method. Each body feels the tidal torque from the central
-      !! body, accretes ring mass, and exchanges Lindblad torques with the ring. The ring loses the mass the bodies accrete.
-      !! The input ring is not changed: its new mass is returned in mringf, and the ring torque in dTorque_ring.
+      !! mass over dt, using an adaptive Runge-Kutta-Fehlberg 4(5) method. Each body accretes ring mass and exchanges
+      !! Lindblad torques with the ring, and the ring loses the mass the bodies accrete. The tides are not part of this:
+      !! Swiftest's tide kernel applies them (see ringmoons_addon_tides). The input ring is not changed: its new mass is returned in mringf, and the ring torque in dTorque_ring.
       use, intrinsic :: ieee_exceptions
       implicit none
       ! Arguments
@@ -397,14 +388,12 @@ contains
          !! Error tolerance for the Runge-Kutta-Fehlberg integrator
       class(ringmoons_ring),         intent(in)    :: ring
          !! Ringmoons ring object at the start of the step
-      class(ringmoons_cb),           intent(in)    :: cb
-         !! Ringmoons central body object
+      class(swiftest_cb),            intent(in)    :: cb
+         !! Swiftest central body object
       real(DP),                      intent(in)    :: dt
          !! Time to integrate over
       class(swiftest_parameters),    intent(in)    :: param
          !! Current run configuration parameters
-      real(DP), dimension(:),        intent(out)   :: dTtide
-         !! Tidal angular momentum given to each body over dt
       real(DP), dimension(0:),       intent(out)   :: dTorque_ring
          !! Lindblad torque on each ring bin, integrated over dt
       real(DP), dimension(0:),       intent(out)   :: mringf
@@ -434,10 +423,10 @@ contains
       class(ringmoons_ring), allocatable        :: iring
       real(DP),dimension(0:ring%nbins+1)        :: mringi,Torquef,Tlind
       real(DP),dimension(0:ring%nbins+1,rkfo)   :: kr,kL
-      real(DP),dimension(size(abody),rkfo)          :: ka,km,kT
+      real(DP),dimension(size(abody),rkfo)          :: ka,km
       real(DP),dimension(size(abody))               :: Ea, Em,ascale,mscale
-      real(DP),dimension(size(abody))               :: ai,af,mi,mf,Ttidef
-      real(DP),dimension(size(abody))               :: Torque, Ttide, mdot, adot
+      real(DP),dimension(size(abody))               :: ai,af,mi,mf
+      real(DP),dimension(size(abody))               :: Torque, mdot, adot
       real(DP),dimension(size(abody))               :: a, mass ! Values at each Runge-Kutta stage
       integer(I4B),dimension(size(abody))           :: ringbin
       logical                                   :: goodstep
@@ -451,7 +440,6 @@ contains
 
       Ns = size(abody)
       stepfail = .false.
-      dTtide(:) = 0.0_DP
       dTorque_ring(:) = 0.0_DP
       mringf(:) = ring%mass(:)
       if (Ns == 0) then
@@ -485,13 +473,11 @@ contains
             ka(:,:) = 0._DP
             km(:,:) = 0._DP
             kr(:,:) = 0._DP
-            kT(:,:) = 0.0_DP
             kL(:,:) = 0.0_DP
             goodstep = .true.
 
             do rkn = 1,rkfo ! Runge-Kutta steps 
                Torque(:) = 0.0_DP
-               Ttide(:) = 0.0_DP
                ! Allow seeds to have negative mass/semimajor axis during intermediate steps, but we'll check at the end to make
                ! sure that the final result isn't negative
                if (rkn == 1) then ! The first stage is evaluated at the initial state (the tableau has no column for it)
@@ -507,8 +493,6 @@ contains
                iring%Gsigma(:) = param%GU * iring%sigma(:)
                ringbin(1:Ns) = iring%find_bin(a(1:Ns))
 
-               Ttide(1:Ns) = ringmoons_torque_tidal(cb, a(1:Ns), mass(1:Ns), mu(1:Ns))
-               Torque(1:Ns) = Torque(1:Ns) + Ttide(1:Ns)
                mdot(1:Ns) = ringmoons_dMdt(a(1:Ns), mass(1:Ns), density(1:Ns), ringbin(1:Ns), &
                                            iring, cb, param)
                Tlind(:) = iring%get_lindblad_torque(cb, a(1:Ns), mass(1:Ns), Torque(1:Ns), param)
@@ -527,7 +511,6 @@ contains
                end do
                km(:,rkn) = dti * mdot(:) ! Grow the seed
                ka(:,rkn) = dti * adot(:) ! Migrate the seed
-               kT(:,rkn) = dti * Ttide(:) ! Tidal torque on the seed
                kL(:,rkn) = kL(:,rkn) + dti * Tlind(:) ! Lindblad torque on the ring
             end do
                
@@ -590,11 +573,9 @@ contains
 
             ! save final state of seed and ring and average of torques
             Torquef(:) = matmul(kL(:,1:rkfo), rkf5_coeff(1:rkfo))
-            Ttidef(1:Ns) = matmul(kT(1:Ns,1:rkfo), rkf5_coeff(1:rkfo))
             ai(1:Ns) = af(1:Ns)
             mi(1:Ns) = mf(1:Ns)
             mringi(:) = mringf(:)
-            dTtide(1:Ns) = dTtide(1:Ns) + Ttidef(1:Ns)
             dTorque_ring(:) = dTorque_ring(:) + Torquef(:)
 
             dtleft = dtleft - dti
@@ -657,7 +638,7 @@ contains
       integer(I4B), dimension(:), intent(in) :: ringbin
          !! Ring bin each body is in
       class(ringmoons_ring), intent(in) :: ring
-      class(ringmoons_cb), intent(in) :: cb 
+      class(swiftest_cb),  intent(in) :: cb 
       class(swiftest_parameters), intent(in) :: param
       real(DP), dimension(size(a)) :: mdot
 
@@ -687,79 +668,193 @@ contains
       return
    end function ringmoons_dMdt
 
-   module subroutine ringmoons_step_orbits(self, param, t, dt)
+   module subroutine ringmoons_addon_before_orbits(self, nbody_system, param, t, dt)
       !! author: David A. Minton
       !!
-      !! The orbital step of a ringmoons system: the ring and seeds for half a step, the SyMBA orbital step, and the ring
-      !! and seeds for the other half. The shared step (swiftest_step_system) brackets it with the spin and tides.
+      !! Advances the ring and seeds by the first half of the step, before the orbital step. With
+      !! ringmoons_addon_after_orbits this makes a symmetric split around the orbital step, similar to Salmon and Canup, 2019
+      !! https://doi.org/10.3847/1538-4357/ab2b96: ring and seeds for dt/2, the orbits for dt, ring and seeds for dt/2, so
+      !! that the ring, seeds, and n-body system are all at t + dt at the end of every step. The order inside each ring/seed
+      !! half (accrete, seed, ring) is not reversed in the second half because the ring step uses the torques computed by the
+      !! seed step. The tides on the seeds bracket the two halves, as the tides on the massive bodies bracket the whole step
+      !! (see ringmoons_addon_tides). The shared step (swiftest_step_system) brackets both halves with the spin and tides.
       !!
       !! Adapted from Andrew Hesselbrock's  RING-MOONS Python scripts
       implicit none
       ! Arguments
-      class(ringmoons_nbody_system), target, intent(inout) :: self   
-         !! Ringmoons nbody system object
-      class(swiftest_parameters), intent(inout)    :: param
+      class(ringmoons_addon),       target, intent(inout) :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),           intent(inout) :: param
          !! Current run configuration parameters
-      real(DP),                   intent(in)       :: t
-         !! Simulation time
-      real(DP),                   intent(in)       :: dt
-         !! Current stepsize
+      real(DP),                             intent(in)    :: t
+         !! Time at the start of the step
+      real(DP),                             intent(in)    :: dt
+         !! Step size
+
+      call ringmoons_addon_tides(self, nbody_system, param, 0.5_DP * dt)
+      call ringmoons_step_ring_and_particles(self, nbody_system, param, 0.5_DP * dt)
+
+      return
+   end subroutine ringmoons_addon_before_orbits
+
+   module subroutine ringmoons_addon_after_orbits(self, nbody_system, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! Advances the ring and seeds by the second half of the step, after the orbital step (see
+      !! ringmoons_addon_before_orbits), then converts seeds and massive bodies into each other and merges seeds into the
+      !! bodies whose feeding zones they are in.
+      !! Seeds and massive bodies are converted into each other only once per step, after the second ring/seed half, when
+      !! the ring, seeds, and n-body system are all synchronized at t + dt. Converting inside the sub-step loop would skip
+      !! the remainder of the converted object's evolution for that step, and bodies added to pl_adds before the SyMBA step
+      !! would be cleared by symba_step_reset_system.
+      implicit none
+      ! Arguments
+      class(ringmoons_addon),       target, intent(inout) :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),           intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                             intent(in)    :: t
+         !! Time at the start of the step
+      real(DP),                             intent(in)    :: dt
+         !! Step size
       ! Internals
-      real(DP)                            :: dth
-      class(ringmoons_cb), pointer        :: cb
-      class(ringmoons_pl), pointer        :: pl
+      logical  :: lbook
+      real(DP) :: E_before
 
-      ! Symmetric split around the SyMBA step, similar to Salmon and Canup, 2019 https://doi.org/10.3847/1538-4357/ab2b96
-      ! Ring/seed for dt/2, SyMBA for dt, ring/seed for dt/2, so that the ring, seeds, and n-body system are all at t + dt at
-      ! the end of every step. The order inside each ring/seed half (accrete, seed, ring) is not reversed in the second half
-      ! because the ring step uses the torques computed by the seed step.
-      ! Seeds and SyMBA particles are converted into each other only once per step, after the second ring/seed half, when
-      ! the ring, seeds, and n-body system are all synchronized at t + dt. Converting inside the sub-step loop would skip
-      ! the remainder of the converted object's evolution for that step, and bodies added to pl_adds before the SyMBA step
-      ! would be cleared by symba_step_reset_system.
-      dth = 0.5_DP * dt
-
-      call ringmoons_step_ring_and_particles(self, param, dth)
-
-      call symba_step_orbits(self, param, t, dt)
-
-      call ringmoons_step_ring_and_particles(self, param, dth)
+      call ringmoons_step_ring_and_particles(self, nbody_system, param, 0.5_DP * dt)
+      call ringmoons_addon_tides(self, nbody_system, param, 0.5_DP * dt)
 
       self%ring%t = t + dt
 
-      ! Convert SyMBA particles that are too small or inside the rigid Roche limit to seeds, then any sufficiently large
-      ! seeds to SyMBA particles. Neither conversion can undo the other in the same step. Only the ringmoons-symba
+      ! Convert massive bodies that are too small or inside the rigid Roche limit to seeds, merge seeds into the bodies
+      ! whose feeding zones they are in, then convert any sufficiently large seeds to massive bodies. Neither conversion can undo the other in the same step. Only the ringmoons-symba
       ! integrator converts; plain ringmoons never does.
       if (param%integrator == INT_RINGMOONS_SYMBA) then
-         call ringmoons_parts(self, pl=pl)
-         if (pl%nbody > 0) call pl%convert_to_seed(self, param, t + dt)
+         if (nbody_system%pl%nbody > 0) call self%convert_to_seed(nbody_system, param, t + dt)
          ! A body that became a seed inside the rigid Roche limit is turned into ring material now, as seed%restructure
          ! does at the end of every sub-step, so that no seed is left inside the rigid Roche limit at the end of the step
          associate(seed => self%seed, ring => self%ring)
             if (any((seed%status(1:seed%nbody) == ACTIVE) .and. (seed%a(1:seed%nbody) <= ring%RRL))) then
-               call ringmoons_parts(self, cb=cb)
-               call seed%restructure(cb, ring, param)
+               lbook = param%lenergy .and. (self%ledger_id > 0)
+               if (lbook) then
+                  call nbody_system%get_energy_and_momentum(param)
+                  E_before = nbody_system%te + nbody_system%dbe_cb
+               end if
+               call seed%restructure(nbody_system%cb, ring, param)
+               if (lbook) then
+                  call nbody_system%get_energy_and_momentum(param)
+                  call nbody_system%book_ledger(self%ledger_id, dE=nbody_system%te + nbody_system%dbe_cb - E_before)
+               end if
             end if
          end associate
-         if (self%seed%nbody > 0) call self%seed%convert_to_symba_pl(self, param, t + dt)
+         ! Seeds in a body's feeding zone merge into it, as they would into a seed
+         if ((nbody_system%pl%nbody > 0) .and. (self%seed%nbody > 0)) call self%merge_into_pl(nbody_system, param)
+         if (self%seed%nbody > 0) call self%convert_to_pl(nbody_system, param, t + dt)
       end if
 
       return
-   end subroutine ringmoons_step_orbits
+   end subroutine ringmoons_addon_after_orbits
 
-   subroutine ringmoons_step_ring_and_particles(self, param, dtstep)
+   subroutine ringmoons_addon_tides(self, nbody_system, param, dt)
+      !! author: David A. Minton
+      !!
+      !! The tide raised on the central body by each seed over dt. It comes from Swiftest's tide kernel
+      !! (swiftest_tides_pair), in the run's tide model and with the central body's tidal parameters, exactly as for the
+      !! massive bodies. A seed is on a circular, prograde, equatorial orbit, so it enters the kernel as a body at its
+      !! semimajor axis moving at the circular speed. The kernel works with the two-body orbit (the reduced mass), while a
+      !! seed's angular momentum and energy are m sqrt(mu a) and m (mu / 2 - G M) / a (see ringmoons_addon_add_conservation),
+      !! which differ from it at order m / M. So the seed takes exactly the z angular momentum the central body's spin gives
+      !! up, and the heat is the energy the seed and the spin lose between them. The heat goes to the tides ledger. Seeds
+      !! are taken to rotate synchronously, so the tide the central body raises on a seed, which on a circular orbit
+      !! dissipates nothing, is left out.
+      implicit none
+      ! Arguments
+      class(ringmoons_addon),       intent(inout) :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
+         !! Time over which the tides act
+      ! Internals
+      integer(I4B)              :: i
+      real(DP)                  :: response, heat, heat_kernel, dLz_spin, Lz_seed, mred, mu_pair, E_pair, E_seed
+      real(DP), dimension(NDIM) :: rcb, vcb, rseed, vseed, spin, delta_spin_momentum
+
+      if (.not. param%ltides) return
+      associate(cb => nbody_system%cb, seed => self%seed, Ns => self%seed%nbody)
+         if (Ns == 0) return
+         if (param%itide_model == TIDE_MODEL_CONSTANT_Q) then
+            if (cb%Q <= 0.0_DP) return
+            response = cb%k2 / cb%Q
+         else
+            response = cb%k2 * cb%tlag
+         end if
+         if (response <= 0.0_DP) return
+
+         spin(:) = cb%rot(:) * DEG2RAD
+         delta_spin_momentum(:) = 0.0_DP
+         heat = 0.0_DP
+         do i = 1, Ns
+            if ((seed%status(i) /= ACTIVE) .or. (seed%mass(i) <= 0.0_DP) .or. (seed%a(i) <= 0.0_DP)) cycle
+            rcb(:) = 0.0_DP
+            vcb(:) = 0.0_DP
+            rseed(:) = [seed%a(i), 0.0_DP, 0.0_DP]
+            vseed(:) = [0.0_DP, sqrt(seed%mu(i) / seed%a(i)), 0.0_DP]
+            ! The two-body orbital energy and the seed's own energy and angular momentum before the tide
+            mred = cb%mass * seed%mass(i) / (cb%mass + seed%mass(i))
+            mu_pair = param%GU * (cb%mass + seed%mass(i))
+            E_pair = mred * (0.5_DP * dot_product(vseed, vseed) - mu_pair / norm2(rseed))
+            E_seed = seed%mass(i) * (0.5_DP * seed%mu(i) - cb%Gmass) / seed%a(i)
+            Lz_seed = seed%mass(i) * sqrt(seed%mu(i) * seed%a(i))
+            dLz_spin = delta_spin_momentum(3)
+            heat_kernel = 0.0_DP
+            call swiftest_tides_pair(param, cb%mass, cb%radius, cb%Ip(3), response, seed%mass(i), dt, rcb, rseed, vcb, &
+                                     vseed, spin, delta_spin_momentum, heat_kernel)
+            dLz_spin = delta_spin_momentum(3) - dLz_spin
+            rseed(:) = rseed(:) - rcb(:)
+            vseed(:) = vseed(:) - vcb(:)
+            ! The kernel's heat less the energy the two-body orbit gave up is the work done on the spin
+            E_pair = mred * (0.5_DP * dot_product(vseed, vseed) - mu_pair / norm2(rseed)) - E_pair
+            seed%a(i) = ((Lz_seed - dLz_spin) / seed%mass(i))**2 / seed%mu(i)
+            E_seed = seed%mass(i) * (0.5_DP * seed%mu(i) - cb%Gmass) / seed%a(i) - E_seed
+            heat = heat + heat_kernel + E_pair - E_seed
+            seed%rhill(i) = seed%a(i) * (seed%mass(i) / cb%mass / 3)**THIRD
+            seed%ringbin(i) = self%ring%find_bin(seed%a(i))
+         end do
+         cb%rot(:) = spin(:) * RAD2DEG
+         cb%dL(:) = cb%dL(:) + delta_spin_momentum(:)
+      end associate
+
+      if (param%lenergy) then
+         if (nbody_system%ledger_id_tides == 0) nbody_system%ledger_id_tides = nbody_system%get_ledger_id("tides")
+         call nbody_system%book_ledger(nbody_system%ledger_id_tides, dE=-heat)
+      end if
+
+      return
+   end subroutine ringmoons_addon_tides
+
+   subroutine ringmoons_step_ring_and_particles(self, nbody_system, param, dtstep)
       !! author: David A. Minton
       !!
       !! Advance the ring and seeds (accretion onto the central body, seed evolution, ring evolution, and seed restructuring)
       !! forward by dtstep, sub-stepping as needed for stability. A failed sub-step is restarted from the saved state with a
-      !! smaller sub-step size.
+      !! smaller sub-step size. When energy is tracked, the change in the system energy over the half-step is booked to the
+      !! "ringmoons" ledger entry.
       implicit none
       ! Arguments
-      class(ringmoons_nbody_system), target, intent(inout) :: self
-         !! Ringmoons nbody system object
-      class(swiftest_parameters),    intent(inout) :: param
+      class(ringmoons_addon),       target, intent(inout) :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),           intent(inout) :: param
          !! Current run configuration parameters
-      real(DP),                      intent(in)    :: dtstep
+      real(DP),                             intent(in)    :: dtstep
          !! Total time to advance the ring and seeds
       ! Internals
       real(DP),     parameter             :: DTMIN_FAC = 1e-16_DP
@@ -767,30 +862,38 @@ contains
       logical                             :: stepfail
       real(DP)                            :: dtring,dtleft
       integer(I4B)                        :: loop,subcount
-      class(ringmoons_nbody_system), allocatable  :: old_system
-      logical                             :: lbodies
+      class(ringmoons_ring), allocatable  :: old_ring
+      class(ringmoons_seed), allocatable  :: old_seed
+      class(swiftest_cb),    allocatable  :: old_cb
+      logical                             :: lbodies, lbook
       real(DP), dimension(:), allocatable :: apl, mpl, apl_save, mpl_save
-      real(DP)                            :: E_before
-      class(ringmoons_cb),           pointer :: cb
-      class(ringmoons_pl),           pointer :: pl
+      real(DP)                            :: E_before, Lz_before
 
-      allocate(old_system, mold=self)
+      ! Under ringmoons-symba, the massive bodies feel the ring and the central body through the same Ringmoons torques and
+      ! accretion as the seeds. ringmoons_step_ring_pl works on 1D copies of their semimajor axes and masses (apl, mpl), and
+      ! pl itself is changed only once, by ringmoons_step_kick_pl after the half-step succeeds, so a failed sub-step never
+      ! has to restore it.
+      lbodies = (param%integrator == INT_RINGMOONS_SYMBA) .and. (nbody_system%pl%nbody > 0)
 
-      ! Under ringmoons-symba, the SyMBA bodies feel the ring and the central body through the same Ringmoons torques and
-      ! accretion as the seeds. pl%ring_step works on 1D copies of their semimajor axes and masses (apl, mpl), and pl itself
-      ! is changed only once, by pl%ring_kick after the half-step succeeds, so a failed sub-step never has to restore it.
-      lbodies = (param%integrator == INT_RINGMOONS_SYMBA) .and. (self%pl%nbody > 0)
+      ! The energy before the half-step. Its change over the half-step goes to the "ringmoons" ledger entry. Ring
+      ! material that lands on the central body changes the central body's binding energy too, which is not part of te but
+      ! is part of the energy budget (dbe_cb, as for bodies that hit it in SyMBA).
+      lbook = param%lenergy .and. (self%ledger_id > 0)
+      if (lbook .or. lbodies) then
+         call nbody_system%get_energy_and_momentum(param)
+         E_before = nbody_system%te + nbody_system%dbe_cb
+         Lz_before = nbody_system%L_total(3)
+      end if
 
       subcount = 0
       dtleft = dtstep
       dtring = dtleft
 
-      allocate(old_system%ring, source=self%ring)
-      allocate(old_system%seed, source=self%seed)
-      allocate(old_system%cb,   source=self%cb)
+      allocate(old_ring, source=self%ring)
+      allocate(old_seed, source=self%seed)
+      allocate(old_cb,   source=nbody_system%cb)
       do loop = 1, LOOPMAX
-         call ringmoons_parts(self, cb=cb)
-         associate(ring => self%ring, seed => self%seed)
+         associate(ring => self%ring, seed => self%seed, cb => nbody_system%cb)
             if (loop == LOOPMAX) then
                write(*,*) 'LOOPMAX reached in seed evolution. Ringmoons_step failed'
                call base_util_exit(FAILURE)
@@ -803,26 +906,25 @@ contains
                 
             dtring = ring%get_dt(dtring)
 
-            call cb%accrete(ring, seed, param, dtring)
+            call ringmoons_util_accrete_cb(cb, ring, seed, param, dtring)
 
             call seed%step(cb, ring, dtring, param, stepfail)
 
             if (stepfail) then
                dtring = dtring / SUBMAX
                subcount = 0
-               call ringmoons_step_restart(self,old_system)
+               call ringmoons_step_restart(self, nbody_system, old_ring, old_seed, old_cb)
                if (lbodies) call ringmoons_step_restore_pl(apl, mpl, apl_save, mpl_save)
                cycle
             end if
 
-            ! After the seeds, the SyMBA bodies interact with the ring as the seeds left it
+            ! After the seeds, the massive bodies interact with the ring as the seeds left it
             if (lbodies) then
-               call ringmoons_parts(self, pl=pl)
-               call pl%ring_step(cb, ring, dtring, param, apl, mpl, stepfail)
+               call ringmoons_step_ring_pl(nbody_system%pl, cb, ring, dtring, param, apl, mpl, stepfail)
                if (stepfail) then
                   dtring = dtring / SUBMAX
                   subcount = 0
-                  call ringmoons_step_restart(self,old_system)
+                  call ringmoons_step_restart(self, nbody_system, old_ring, old_seed, old_cb)
                   call ringmoons_step_restore_pl(apl, mpl, apl_save, mpl_save)
                   cycle
                end if
@@ -833,7 +935,7 @@ contains
                if (dtring > dtstep * DTMIN_FAC) then
                   dtring = dtring / submax
                   subcount = 0
-                  call ringmoons_step_restart(self,old_system)
+                  call ringmoons_step_restart(self, nbody_system, old_ring, old_seed, old_cb)
                   if (lbodies) call ringmoons_step_restore_pl(apl, mpl, apl_save, mpl_save)
                   cycle
                end if
@@ -850,7 +952,7 @@ contains
                ! Deposit what the last substep moved across the inner edge. Bin 0 is not written to the output, so 
                ! leaving it there until the next step would lose it on a restart. The torque this sets is not used by 
                ! any ring step: the rescaled orbits keep sqrt(G*M*r), so it only corrects second order terms
-               call cb%accrete(ring,seed,param,dtring)
+               call ringmoons_util_accrete_cb(cb, ring, seed, param, dtring)
                ring%Torque(:) = 0.0_DP
                exit
             end if
@@ -860,10 +962,10 @@ contains
             end if
             dtring = min(dtleft, dtring)
 
-            deallocate(old_system%cb, old_system%ring, old_system%seed)
-            allocate(old_system%ring, source=self%ring)
-            allocate(old_system%seed, source=self%seed)
-            allocate(old_system%cb,   source=self%cb)
+            deallocate(old_cb, old_ring, old_seed)
+            allocate(old_ring, source=self%ring)
+            allocate(old_seed, source=self%seed)
+            allocate(old_cb,   source=nbody_system%cb)
             if (lbodies) then
                apl_save = apl
                mpl_save = mpl
@@ -871,19 +973,24 @@ contains
          end associate
       end do
 
-      ! Kick the SyMBA bodies with the semimajor axis and mass changes from the half-step. The energy change goes into
-      ! E_untracked.
+      ! Kick the massive bodies with the semimajor axis and mass changes from the half-step. The ring step gives them the
+      ! angular momentum m sqrt(mu a) of a seed, which differs from their share of the system's at order m / M, so they
+      ! then take up the difference in proportion to their masses, and the half-step keeps the system's z angular
+      ! momentum.
       if (lbodies .and. allocated(apl)) then
-         if (param%lenergy) then
-            call self%get_energy_and_momentum(param)
-            E_before = self%te
-         end if
-         call ringmoons_parts(self, pl=pl)
-         call pl%ring_kick(self%cb, param, apl, mpl)
-         if (param%lenergy) then
-            call self%get_energy_and_momentum(param)
-            self%E_untracked = self%E_untracked + (self%te - E_before)
-         end if
+         call ringmoons_step_kick_pl(nbody_system%pl, nbody_system%cb, param, apl, mpl)
+         associate(pl => nbody_system%pl)
+            call ringmoons_util_restore_lz(nbody_system, param, Lz_before, pl%id(1:pl%nbody), pl%mass(1:pl%nbody))
+         end associate
+      end if
+
+      ! Book the energy the half-step changed: the ring's viscous dissipation, the orbital energy of ring material and
+      ! seeds that fall onto the central body or are destroyed inside the rigid Roche limit, the binding energy the
+      ! central body gains from them, seed mergers, and the accretion and Lindblad torques that move energy between the
+      ! ring, the seeds and the bodies
+      if (lbook) then
+         call nbody_system%get_energy_and_momentum(param)
+         call nbody_system%book_ledger(self%ledger_id, dE=nbody_system%te + nbody_system%dbe_cb - E_before)
       end if
 
       return
@@ -892,23 +999,23 @@ contains
    module subroutine ringmoons_step_ring_pl(self, cb, ring, dt, param, apl, mpl, stepfail)
       !! author: Kaustub P. Anand
       !!
-      !! Advances the SyMBA bodies' 1D semimajor axes and masses (apl, mpl) by dt through the same interactions as the seeds:
-      !! the tidal torque from the central body, accretion of ring mass, and Lindblad torques with the ring. The ring loses the
-      !! mass the bodies accrete and feels the opposite Lindblad torque, and the central body's spin takes the opposite tidal
-      !! torque. The bodies' orbits are not changed here; pl%ring_kick applies apl and mpl to them at the end of the half-step.
+      !! Advances the SyMBA bodies' 1D semimajor axes and masses (apl, mpl) by dt through the same interactions with the ring
+      !! as the seeds: accretion of ring mass and Lindblad torques. The ring loses the mass the bodies accrete and feels the
+      !! opposite Lindblad torque. The tides on the bodies come from the shared tide operator. The bodies' orbits are not changed here; ringmoons_step_kick_pl applies apl and mpl to them at the end of
+      !! the half-step.
       !! On the first call of a half-step (apl not allocated), apl and mpl are set from the bodies' osculating semimajor axes
       !! and masses. Their Gmass and mu are held fixed over the half-step (problem 15).
       !! Only bound, prograde bodies whose semimajor axis is outside the central body interact with the ring, since the
       !! ring physics treats every body like a seed on a circular, prograde, equatorial orbit. Prograde bodies outside the
-      !! ring still feel the tidal and Lindblad torques. Unbound and retrograde bodies are left to SyMBA: their apl and mpl
-      !! are not changed, so pl%ring_kick leaves them as they are, and their ringbin is set to -1. The bodies' orbits only
-      !! change in pl%ring_kick at the end of the half-step, so the same bodies are chosen in every sub-step and retry.
+      !! ring still feel the Lindblad torques. Unbound and retrograde bodies are left to SyMBA: their apl and mpl
+      !! are not changed, so ringmoons_step_kick_pl leaves them as they are. The bodies' orbits only change in
+      !! ringmoons_step_kick_pl at the end of the half-step, so the same bodies are chosen in every sub-step and retry.
       implicit none
       ! Arguments
-      class(ringmoons_pl),                 intent(inout) :: self
-         !! Ringmoons massive body object
-      class(ringmoons_cb),                 intent(inout) :: cb
-         !! Ringmoons central body object
+      class(swiftest_pl),                  intent(in)    :: self
+         !! Swiftest massive body object
+      class(swiftest_cb),                  intent(in)    :: cb
+         !! Swiftest central body object
       class(ringmoons_ring),               intent(inout) :: ring
          !! Ringmoons ring object
       real(DP),                            intent(in)    :: dt
@@ -926,7 +1033,7 @@ contains
       logical                              :: linit
       logical,      dimension(self%nbody)  :: lring
       integer(I4B), dimension(:), allocatable :: iring
-      real(DP),     dimension(:), allocatable :: aring, mring, dTtide
+      real(DP),     dimension(:), allocatable :: aring, mring
       real(DP), dimension(NDIM)            :: vh
       real(DP)                             :: a, e, inc, capom, omega, capm, varpi, lam, f, cape, capf, hz
       real(DP), dimension(0:ring%nbins+1)  :: dTorque_ring, mringf
@@ -952,18 +1059,16 @@ contains
             lring(i) = (e < 1.0_DP) .and. (a > cb%radius) .and. (hz > 0.0_DP)
          end do
          if (linit) mpl(1:npl) = pl%mass(1:npl)
-         where (.not. lring(1:npl)) pl%ringbin(1:npl) = -1
          nring = count(lring(1:npl))
          if (nring == 0) return
 
-         allocate(iring(nring), aring(nring), mring(nring), dTtide(nring))
+         allocate(iring(nring), aring(nring), mring(nring))
          iring(:) = pack([(i, i = 1, npl)], lring(1:npl))
          aring(:) = apl(iring(:))
          mring(:) = mpl(iring(:))
-         pl%ringbin(iring(:)) = ring%find_bin(aring(:))
 
-         call ringmoons_step_rkf45(aring, mring, pl%Gmass(iring(:)), pl%mu(iring(:)), pl%density(iring(:)), pl%rkf_tol, &
-                                   ring, cb, dt, param, dTtide, dTorque_ring, mringf, stepfail)
+         call ringmoons_step_rkf45(aring, mring, pl%Gmass(iring(:)), pl%mu(iring(:)), pl%density(iring(:)), RKF_TOL_PL, &
+                                   ring, cb, dt, param, dTorque_ring, mringf, stepfail)
          if (stepfail) return
          apl(iring(:)) = aring(:)
          mpl(iring(:)) = mring(:)
@@ -971,10 +1076,7 @@ contains
          ring%mass(:) = mringf(:)
          ring%sigma(:) = ring%mass(:) / ring%deltaA(:)
          call ring%update(cb,param)
-         cb%dL(3) = cb%dL(3) - sum(dTtide(:))
          ring%Torque(:) = ring%Torque(:) + dTorque_ring(:) / dt
-         cb%rot(3) = (cb%L0(3) + cb%dL(3)) / (cb%Ip(3) * cb%mass * cb%radius**2) * RAD2DEG
-         pl%ringbin(iring(:)) = ring%find_bin(apl(iring(:)))
       end associate
 
       return
@@ -983,14 +1085,14 @@ contains
    module subroutine ringmoons_step_kick_pl(self, cb, param, apl, mpl)
       !! author: Kaustub P. Anand
       !!
-      !! Applies the 1D semimajor axis and mass changes from pl%ring_step to the SyMBA bodies. Each body's mass, Gmass, mu and
-      !! radius are updated, and its semimajor axis is set to apl while its other orbital elements are kept, so the bodies
-      !! change the same way seeds do. Only bodies whose semimajor axis or mass changed are kicked, and unbound bodies are
-      !! skipped. Sets lfirstkick so that SyMBA rebuilds the barycentric velocities at the start of its next step.
+      !! Applies the 1D semimajor axis and mass changes from ringmoons_step_ring_pl to the SyMBA bodies. Each body's mass,
+      !! Gmass, mu and radius are updated, and its semimajor axis is set to apl while its other orbital elements are kept,
+      !! so the bodies change the same way seeds do. Only bodies whose semimajor axis or mass changed are kicked, and
+      !! unbound bodies are skipped. Sets lfirstkick so that SyMBA rebuilds the barycentric velocities at the start of its next step.
       implicit none
       ! Arguments
-      class(ringmoons_pl),        intent(inout) :: self
-         !! Ringmoons massive body object
+      class(swiftest_pl),         intent(inout) :: self
+         !! Swiftest massive body object
       class(swiftest_cb),         intent(inout) :: cb
          !! Swiftest central body object
       class(swiftest_parameters), intent(inout) :: param
@@ -1041,7 +1143,8 @@ contains
 
    subroutine ringmoons_step_restore_pl(apl, mpl, apl_save, mpl_save)
       !! Restores the SyMBA bodies' 1D semimajor axes and masses after a failed ring/seed sub-step. If nothing was saved
-      !! yet (the first sub-step of the half-step failed), they are deallocated so that pl%ring_step sets them up again.
+      !! yet (the first sub-step of the half-step failed), they are deallocated so that ringmoons_step_ring_pl sets them
+      !! up again.
       implicit none
       real(DP), dimension(:), allocatable, intent(inout) :: apl, mpl
       real(DP), dimension(:), allocatable, intent(in)    :: apl_save, mpl_save
@@ -1057,18 +1160,29 @@ contains
       return
    end subroutine ringmoons_step_restore_pl
 
-   subroutine ringmoons_step_restart(system, old_system)
+   subroutine ringmoons_step_restart(self, nbody_system, old_ring, old_seed, old_cb)
+      !! Restores the ring, seeds and central body saved at the start of a failed ring/seed sub-step, and saves them again
+      !! for the retry
       implicit none
-      class(ringmoons_nbody_system), target, intent(inout) :: system
-      class(ringmoons_nbody_system), target, intent(inout) :: old_system
+      class(ringmoons_addon),             intent(inout) :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system),       intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(ringmoons_ring), allocatable, intent(inout) :: old_ring
+         !! The saved ring
+      class(ringmoons_seed), allocatable, intent(inout) :: old_seed
+         !! The saved seeds
+      class(swiftest_cb),    allocatable, intent(inout) :: old_cb
+         !! The saved central body
 
-      call move_alloc(old_system%ring, system%ring)
-      call move_alloc(old_system%seed, system%seed)
-      call move_alloc(old_system%cb, system%cb)
-      allocate(old_system%ring, source=system%ring)
-      allocate(old_system%seed, source=system%seed)
-      allocate(old_system%cb, source=system%cb)
+      call move_alloc(old_ring, self%ring)
+      call move_alloc(old_seed, self%seed)
+      call move_alloc(old_cb, nbody_system%cb)
+      allocate(old_ring, source=self%ring)
+      allocate(old_seed, source=self%seed)
+      allocate(old_cb, source=nbody_system%cb)
 
+      return
    end subroutine ringmoons_step_restart
 
    subroutine ringmoons_step_outer_edge_to_seed(seed, cb, ring, param)
@@ -1085,8 +1199,8 @@ contains
       ! Arguments
       class(ringmoons_seed),      intent(inout) :: seed
          !! Ringmoons seed object
-      class(ringmoons_cb),        intent(in)    :: cb
-         !! Ringmoons central body object
+      class(swiftest_cb),         intent(in)    :: cb
+         !! Swiftest central body object
       class(ringmoons_ring),      intent(inout) :: ring
          !! Ringmoons ring object
       class(swiftest_parameters), intent(in)    :: param
