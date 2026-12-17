@@ -44,12 +44,12 @@ contains
       !! has no extension, so it recognizes no name.
       implicit none
       ! Arguments
-      character(len=*), intent(in)    :: name
+      character(len=*),              intent(in)    :: name
          !! Integrator name given on the command line, in upper case
-      character(len=*), intent(inout) :: integrator
+      character(len=:), allocatable, intent(inout) :: integrator
          !! The built-in integrator the extension's integrator runs as (one of the INT_ names), if it is found
       ! Result
-      logical                         :: lfound
+      logical                                      :: lfound
          !! True if the name is the integrator of an extension
 
       lfound = .false.

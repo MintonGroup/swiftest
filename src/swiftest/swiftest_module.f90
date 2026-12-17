@@ -2362,11 +2362,11 @@ module swiftest
 
       module function swiftest_extension_integrator(name, integrator) result(lfound)
          implicit none
-         character(len=*), intent(in)    :: name
+         character(len=*),              intent(in)    :: name
             !! Integrator name given on the command line, in upper case
-         character(len=*), intent(inout) :: integrator
+         character(len=:), allocatable, intent(inout) :: integrator
             !! The built-in integrator the extension's integrator runs as (one of the INT_ names), if it is found
-         logical                         :: lfound
+         logical                                      :: lfound
             !! True if the name is the integrator of an extension
       end function swiftest_extension_integrator
 
