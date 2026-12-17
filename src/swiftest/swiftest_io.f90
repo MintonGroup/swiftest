@@ -279,15 +279,15 @@ contains
          if (phase_val == 0) then
             if (param%lrestart) then
                write(param%display_unit, *) " *************** Swiftest " // VERSION // " restart " // &
-                                               trim(adjustl(param%integrator)) // " *************** "
+                                               param%integrator_label() // " *************** "
             else
                write(param%display_unit, *) " *************** Swiftest " // VERSION // " start " // &
-                                              trim(adjustl(param%integrator)) // " *************** "
+                                              param%integrator_label() // " *************** "
             end if
             if (param%display_style == "PROGRESS") then
                call pbar%reset(param%nloops)
             else if (param%display_style == "COMPACT") then
-               write(*,*) "SWIFTEST START " // trim(adjustl(param%integrator))
+               write(*,*) "SWIFTEST START " // param%integrator_label()
             end if
          end if
 #ifdef COARRAY
@@ -352,8 +352,8 @@ contains
       if (this_image() == num_images() .or. param%log_output) then
 #endif
          if (phase_val == -1) then
-            write(param%display_unit, *)" *************** Swiftest stop " // trim(adjustl(param%integrator)) // " *************** "
-            if (param%display_style == "COMPACT") write(*,*) "SWIFTEST STOP" // trim(adjustl(param%integrator))
+            write(param%display_unit, *)" *************** Swiftest stop " // param%integrator_label() // " *************** "
+            if (param%display_style == "COMPACT") write(*,*) "SWIFTEST STOP" // param%integrator_label()
             if (param%log_output) close(param%display_unit)
          else
             if (param%log_output) flush(param%display_unit)
@@ -484,6 +484,7 @@ contains
       character(len=STRMAX), dimension(3)              :: tmp_arg
       integer(I4B), dimension(:), allocatable :: ierr
       integer :: i, narg
+      character(len=:), allocatable :: extension
 
       if (from_cli) then
          narg = command_argument_count()
@@ -543,8 +544,10 @@ contains
          case('RINGMOONS-SYMBA', 'RINGMOONS_SYMBA')
             integrator = INT_RINGMOONS_SYMBA
          case default
-            ! An extension's integrator runs as the built-in integrator it builds on (see swiftest_extension.f90)
-            if (.not. swiftest_extension_integrator(arg(1), integrator)) then
+            ! An extension's integrator is passed on by its own name; set_integrator gives the built-in one it runs as
+            if (swiftest_extension_integrator(arg(1), integrator, extension)) then
+               integrator = extension
+            else
                integrator = UNKNOWN_INTEGRATOR
                write(*,*) trim(adjustl(arg(1))) // ' is not a valid integrator.'
                call base_util_exit(USAGE)
@@ -2033,6 +2036,56 @@ contains
       end select
       call base_util_exit(FAILURE, param%display_unit)
    end function swiftest_io_read_frame_body
+
+
+   module subroutine swiftest_io_set_integrator_param(self, integrator)
+      !! author: David A. Minton
+      !!
+      !! Sets the integrator of the run from its name, as swiftest_io_get_args gives it. The name of an extension's
+      !! integrator goes into param%extension, and param%integrator gets the built-in integrator it runs as.
+      implicit none
+      ! Arguments
+      class(swiftest_parameters), intent(inout) :: self
+         !! Current run configuration parameters
+      character(len=*),           intent(in)    :: integrator
+         !! Integrator name, as swiftest_io_get_args gives it
+      ! Internals
+      character(len=:), allocatable :: name, base, extension
+
+      name = trim(adjustl(integrator))
+      call swiftest_io_toupper(name)
+      if (swiftest_extension_integrator(name, base, extension)) then
+         self%integrator = base
+         self%extension = extension
+      else
+         self%integrator = trim(adjustl(integrator))
+         self%extension = ""
+      end if
+
+      return
+   end subroutine swiftest_io_set_integrator_param
+
+
+   module function swiftest_io_integrator_label_param(self) result(label)
+      !! author: David A. Minton
+      !!
+      !! Name of the integrator the run reports in its log and output: the extension's, if it uses one
+      implicit none
+      ! Arguments
+      class(swiftest_parameters), intent(in) :: self
+         !! Current run configuration parameters
+      ! Result
+      character(len=:), allocatable          :: label
+         !! The extension's integrator name if the run uses one, otherwise the built-in integrator's
+
+      if (len_trim(self%extension) > 0) then
+         label = trim(adjustl(self%extension))
+      else
+         label = trim(adjustl(self%integrator))
+      end if
+
+      return
+   end function swiftest_io_integrator_label_param
 
 
    module subroutine swiftest_io_read_in_param(self, param_file_name)

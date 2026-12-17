@@ -35,19 +35,23 @@ contains
    end function swiftest_extension_owns_param
 
 
-   module function swiftest_extension_integrator(name, integrator) result(lfound)
+   module function swiftest_extension_integrator(name, integrator, extension) result(lfound)
       !! author: David A. Minton
       !!
       !! Recognizes the integrator name of an extension, which Swiftest itself does not know. The extension's integrator
       !! runs as the built-in integrator it builds on, such as SyMBA, so every check Swiftest makes of that integrator
-      !! applies to it too; the extension then builds its own classes in swiftest_extension_construct_system. Swiftest
-      !! has no extension, so it recognizes no name.
+      !! applies to it too. The run keeps the built-in integrator in param%integrator and the extension's own name in
+      !! param%extension, which it reports and which swiftest_extension_construct_system reads to build the extension's
+      !! classes. The extension must recognize the name it gives in extension as well, in upper case, since that is the
+      !! name passed on to swiftest_io_set_integrator_param. Swiftest has no extension, so it recognizes no name.
       implicit none
       ! Arguments
       character(len=*),              intent(in)    :: name
          !! Integrator name given on the command line, in upper case
       character(len=:), allocatable, intent(inout) :: integrator
          !! The built-in integrator the extension's integrator runs as (one of the INT_ names), if it is found
+      character(len=:), allocatable, intent(inout) :: extension
+         !! The extension's own name for its integrator, as the run reports it, if it is found
       ! Result
       logical                                      :: lfound
          !! True if the name is the integrator of an extension
@@ -63,8 +67,8 @@ contains
       !!
       !! Builds the nbody system in place of the integrator's own constructor, for an extension that needs classes of its
       !! own for the system or its bodies. It allocates the system, its bodies, encounter and collision lists, and
-      !! add-ons, as swiftest_util_setup_construct_system does for each integrator. Swiftest has no extension, so it
-      !! builds nothing.
+      !! add-ons, as swiftest_util_setup_construct_system does for each integrator. The extension's integrator, if the
+      !! run uses one, is in param%extension. Swiftest has no extension, so it builds nothing.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), allocatable, target, intent(inout) :: nbody_system

@@ -692,7 +692,7 @@ module bindings_module
          call bindings_c2f_string(c_param_file_name, param_file_name)
          display_style = "QUIET"
          call swiftest_io_get_args(integrator, param_file_name, display_style, from_cli=.false.)
-         param%integrator = trim(adjustl(integrator))
+         call param%set_integrator(integrator)
          param%display_style = trim(adjustl(display_style))
          call param%read_in(param_file_name)
          param%iloop = 0

@@ -47,7 +47,7 @@ contains
       call ieee_set_halting_mode(ieee_underflow, .false.)
 
       !> Read in the user-defined parameters file and the initial conditions of the nbody_system
-      param%integrator = trim(adjustl(integrator))
+      call param%set_integrator(integrator)
       param%display_style = trim(adjustl(display_style))
       call param%read_in(param_file_name)
 #ifdef COARRAY

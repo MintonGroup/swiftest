@@ -23,7 +23,10 @@ module base
    !>    Each parameter is initialized to a default values.
    type, abstract :: base_parameters
       character(STRMAX) :: integrator
-         !! Name of the nbody integrator used
+         !! Name of the nbody integrator used. For an extension's integrator this is the built-in integrator it runs as
+      character(STRMAX) :: extension = ""
+         !! Name of the extension's integrator the run uses, such as one built on SyMBA outside this repository (see
+         !! swiftest_extension.f90). Empty for a built-in integrator
       character(STRMAX) :: param_file_name
          !! The name of the parameter file
       real(DP)  :: t0 =  0.0_DP

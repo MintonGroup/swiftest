@@ -3125,10 +3125,18 @@ contains
          !! Current run configuration parameters
       ! Internals
       logical :: lhandled
+      integer(I4B) :: i
 
       ! An extension may build the system itself (see swiftest_extension.f90)
       call swiftest_extension_construct_system(nbody_system, param, lhandled)
       if (.not. lhandled) call construct_integrator_system()
+
+      ! The add-ons get ready before any body is read in
+      if (allocated(nbody_system%addons)) then
+         do i = 1, size(nbody_system%addons)
+            call nbody_system%addons(i)%item%setup(nbody_system, param)
+         end do
+      end if
 
       nbody_system%lfirst_io = .true.
       nbody_system%lfirst_peri = .true.

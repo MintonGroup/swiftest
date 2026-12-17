@@ -104,6 +104,10 @@ module swiftest
       procedure :: writer      => swiftest_io_param_writer
       procedure :: read_in     => swiftest_io_read_in_param
       procedure :: set_display => swiftest_io_set_display_param
+      procedure :: set_integrator => swiftest_io_set_integrator_param
+         !! Sets the integrator from its name, as swiftest_io_get_args gives it
+      procedure :: integrator_label => swiftest_io_integrator_label_param
+         !! Name of the integrator the run reports: the extension's, if it uses one
    end type swiftest_parameters
 
 
@@ -627,6 +631,8 @@ module swiftest
    !> is taken. Every hook does nothing by default, so an add-on overrides only those it needs.
    type :: swiftest_addon
    contains
+      procedure :: setup            => swiftest_addon_setup
+         !! Prepares the add-on as soon as the system is built, before any body is read in
       procedure :: initialize       => swiftest_addon_initialize
          !! Sets up the add-on once the system has been read in
       procedure :: before_orbits    => swiftest_addon_before_orbits
@@ -1546,6 +1552,22 @@ module swiftest
             !! Current run configuration parameters
       end subroutine swiftest_io_read_in_cb
 
+      module subroutine swiftest_io_set_integrator_param(self, integrator)
+         implicit none
+         class(swiftest_parameters), intent(inout) :: self
+            !! Current run configuration parameters
+         character(len=*),           intent(in)    :: integrator
+            !! Integrator name, as swiftest_io_get_args gives it
+      end subroutine swiftest_io_set_integrator_param
+
+      module function swiftest_io_integrator_label_param(self) result(label)
+         implicit none
+         class(swiftest_parameters), intent(in) :: self
+            !! Current run configuration parameters
+         character(len=:), allocatable          :: label
+            !! The extension's integrator name if the run uses one, otherwise the built-in integrator's
+      end function swiftest_io_integrator_label_param
+
       module subroutine swiftest_io_read_in_param(self, param_file_name)
          implicit none
          class(swiftest_parameters), intent(inout) :: self
@@ -2260,6 +2282,16 @@ module swiftest
    end interface
 
    interface
+      module subroutine swiftest_addon_setup(self, nbody_system, param)
+         implicit none
+         class(swiftest_addon),        target, intent(inout) :: self
+            !! Add-on
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object, built but with no bodies read in yet
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters, read from the parameter file
+      end subroutine swiftest_addon_setup
+
       module subroutine swiftest_addon_initialize(self, nbody_system, system_history, param)
          implicit none
          class(swiftest_addon),             target, intent(inout) :: self
@@ -2360,12 +2392,14 @@ module swiftest
             !! True if the parameter belongs to an extension, which reads it from ext_param_name and ext_param_value
       end function swiftest_extension_owns_param
 
-      module function swiftest_extension_integrator(name, integrator) result(lfound)
+      module function swiftest_extension_integrator(name, integrator, extension) result(lfound)
          implicit none
          character(len=*),              intent(in)    :: name
             !! Integrator name given on the command line, in upper case
          character(len=:), allocatable, intent(inout) :: integrator
             !! The built-in integrator the extension's integrator runs as (one of the INT_ names), if it is found
+         character(len=:), allocatable, intent(inout) :: extension
+            !! The extension's own name for its integrator, as the run reports it, if it is found
          logical                                      :: lfound
             !! True if the name is the integrator of an extension
       end function swiftest_extension_integrator
