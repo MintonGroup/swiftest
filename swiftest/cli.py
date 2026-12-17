@@ -41,18 +41,12 @@ def main(binary_name="swiftest"):
         The name of the binary to execute. Default is 'swiftest'.
     """
     binary_path = _resolve_binary_path(binary_name)
-    package_root = binary_path.parent
     args = [str(binary_path), *sys.argv[1:]]
 
     if os.name == "nt":
-        env = os.environ.copy()
-        # Ensure Windows' CreateProcess loader finds DLLs vendored by delvewheel into swiftest.libs/ as well as
-        # swiftest.dll next to swiftest.exe.
-        dll_dirs = [str(package_root)]
-        libs_dir = package_root.parent / "swiftest.libs"
-        if libs_dir.is_dir():
-            dll_dirs.insert(0, str(libs_dir))
-        env["PATH"] = os.pathsep.join([*dll_dirs, env.get("PATH", "")])
+        from ._solver import environment
+
+        env = environment(binary_path)
 
         if not sys.stdout.isatty():
             res = subprocess.run(args, env=env)
