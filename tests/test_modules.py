@@ -156,3 +156,21 @@ def test_horizons_vectors_reuses_the_last_answer() -> None:
     jpl = SimpleNamespace(query_type="vectors", table=table, last_response=response, vectors=no_request)
     assert init_cond._horizons_vectors(jpl) is table
     assert init_cond._horizons_vectors_text(jpl) == "text"
+
+
+# _log.py
+
+
+def test_progress_messages_use_logging(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="swiftest"):
+        sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+        sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005)
+    assert "Adding bodies: Sun" in caplog.text
+    assert "Adding bodies" not in capsys.readouterr().out  # verbose=False prints nothing
+
+    sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=3e-6, radius=4e-5, verbose=True)
+    assert "Adding bodies: P" in capsys.readouterr().out  # verbose prints, as before

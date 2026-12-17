@@ -30,7 +30,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import _compiled, _fsutil, _warn, constants, extensions, init_cond, io, legacy, tool, units
+from . import _compiled, _fsutil, _log, _warn, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -799,8 +799,7 @@ class Simulation:
 
         if "DT" not in self.param or self.param["DT"] is None:
             dt = self.suggest_dt()
-            if verbose:
-                print(f"No step size was set: using dt = {dt:.6g} {self.TU_name}, 1/20 of the shortest orbital period")
+            _log.info(f"No step size was set: using dt = {dt:.6g} {self.TU_name}, 1/20 of the shortest orbital period", verbose)
             self.set_parameter(dt=dt, verbose=False, _verbose_call_only=True)
         if getattr(self, "_pending_tstep_out", None) is not None:
             self.set_parameter(tstep_out=self._pending_tstep_out, verbose=False, _verbose_call_only=True)
@@ -824,10 +823,10 @@ class Simulation:
                 f"dt ({self.param['DT']}) is longer than the run (tstop - tstart = {self.param['TSTOP'] - self.param['TSTART']})"
             )
 
-        if verbose:
-            print(
-                f"Running a {self.codename} {self.integrator} run from tstart={self.param['TSTART']} {self.TU_name} to tstop={self.param['TSTOP']} {self.TU_name}"
-            )
+        _log.info(
+            f"Running a {self.codename} {self.integrator} run from tstart={self.param['TSTART']} {self.TU_name} to tstop={self.param['TSTOP']} {self.TU_name}",
+            verbose,
+        )
 
         # Release any open Arrow memory-mapped file handles before Fortran writes or truncates data.swiftest/
         self._close_arrow_store()
@@ -842,8 +841,7 @@ class Simulation:
         if gravity_input.is_file() and gravity_output.parent.is_dir() and gravity_input != gravity_output:
             shutil.copyfile(gravity_input, gravity_output)
 
-        if verbose:
-            print("\nRun complete.")
+        _log.info("\nRun complete.", verbose)
 
         # Read in new data
         self.read_output_file(dask=dask, read_encounters=True, read_collisions=True, verbose=verbose)
@@ -1064,11 +1062,11 @@ class Simulation:
             nsub = max(1, int(np.floor(child.suggest_dt() / float(self.param["DT"]))))
         self.param["EXT_PERT_NSUB"] = nsub
         self._sync_external_perturbers()
-        if verbose:
-            print(
-                f"External perturbers in {child.simdir}: {child.integrator}, dt = {child.param['DT']:.6g} "
-                f"{self.TU_name} ({nsub} steps of this simulation)"
-            )
+        _log.info(
+            f"External perturbers in {child.simdir}: {child.integrator}, dt = {child.param['DT']:.6g} "
+            f"{self.TU_name} ({nsub} steps of this simulation)",
+            verbose,
+        )
 
     @property
     def external_perturbers(self) -> Simulation | None:
@@ -3422,9 +3420,9 @@ class Simulation:
             if duplicates:
                 _warn.warn(f"The following names are already in use and will not be added: {', '.join(duplicates)}")
 
-        if verbose and requested:
+        if requested:
             labels = ", ".join(str(label if label is not None else target) for label, target in requested)
-            print(f"Adding solar system bodies: {labels}")
+            _log.info(f"Adding solar system bodies: {labels}", verbose)
         central_target = self._solar_system_targets.get(cbname, cbname)
 
         def fetch(label, target, use_system):
@@ -4130,9 +4128,7 @@ class Simulation:
                 raise ValueError(f"These names are already in use: {', '.join(bad_names)}. Use modify_body to change those bodies.")
         if len(name) == 0:
             raise ValueError("add_body needs at least one body")
-        if verbose:
-            name_str = ", ".join(name)
-            print(f"Adding bodies: {name_str}")
+        _log.info(f"Adding bodies: {', '.join(name)}", verbose)
         dsnew = self._vec2xr(
             name=name,
             a=a,
@@ -4399,8 +4395,7 @@ class Simulation:
             dsnew = io.fix_types(dsnew, ftype=np.float32)
 
         self.ring = dsnew
-        if verbose:
-            print(f"Added a 1D eulerian ring with {nbins} bins to the simulation.")
+        _log.info(f"Added a 1D eulerian ring with {nbins} bins to the simulation.", verbose)
 
         return
 
@@ -5155,8 +5150,7 @@ class Simulation:
         if modnames is None or len(modnames) == 0:
             return
         name_str = ", ".join(modnames)
-        if verbose:
-            print(f"Modifying bodies: {name_str}")
+        _log.info(f"Modifying bodies: {name_str}", verbose)
         self._attribute_central_gravity()
         dsnew = self.data.sel(name=modnames).isel(time=[framenum])
 
@@ -5357,10 +5351,11 @@ class Simulation:
         if not isinstance(dsnew, SwiftestDataset):
             dsnew = SwiftestDataset(dsnew)
 
-        if verbose and "id" not in self.data.dims and len(np.unique(dsnew["name"])) != len(dsnew["name"]):
-            msg = "Non-unique names detected for bodies. The Dataset will be dimensioned by integer id instead of name."
-            msg += "\nConsider using unique names instead."
-            print(msg)
+        if "id" not in self.data.dims and len(np.unique(dsnew["name"])) != len(dsnew["name"]):
+            _warn.warn(
+                "Non-unique names detected for bodies. The Dataset will be dimensioned by integer id instead of name. "
+                "Consider using unique names instead."
+            )
         dsnew["status"] = xr.zeros_like(dsnew["id"]).expand_dims(dim={"time": dsnew.time.values}, axis=0)
 
         if "name" in self.data.coords and "name" in dsnew.coords:
@@ -5542,8 +5537,7 @@ class Simulation:
             return
         if not (is_arrow_type(file_type) or is_arrow_dataset_dir(init_cond_file)):
             raise ValueError(_invalid_choice("init_cond_file_type", init_cond_file_type, ["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"]))
-        if verbose:
-            print("Reading initial conditions file as .init_cond")
+        _log.info("Reading initial conditions file as .init_cond", verbose)
         with SwiftestArrowStore(init_cond_file) as store:
             self.init_cond = store.to_xarray(kind="data")
             if store.ring is not None:
@@ -5615,8 +5609,7 @@ class Simulation:
         # A copy: writing a file never changes the simulation's parameters or the caller's dictionary
         param = dict(self.param if param is None else param)
 
-        if verbose:
-            print(f"Writing parameter inputs to file {str(self.simdir / param_file)}")
+        _log.info(f"Writing parameter inputs to file {str(self.simdir / param_file)}", verbose)
         param["! VERSION"] = f"{codename} input file"
 
         self.simdir.mkdir(parents=True, exist_ok=True)
@@ -5841,8 +5834,7 @@ class Simulation:
                         self._scrub_init_cond()
                 if self._arrow_store.ring is not None:
                     self._ring = self._arrow_store.ring
-                if verbose:
-                    print("Finished reading Swiftest dataset files.")
+                _log.info("Finished reading Swiftest dataset files.", verbose)
                 return
 
             if datafilefound:
@@ -5856,10 +5848,8 @@ class Simulation:
                         stacklevel=2,
                     )
                 self.data = io.swiftest2xr(param_tmp, verbose=verbose, dask=dask)
-                if verbose:
-                    print("Swiftest simulation data stored as xarray Dataset .data")
-            elif verbose:
-                print(f"Output file {param_tmp['BIN_OUT']} not found.")
+                _log.info("Swiftest simulation data stored as xarray Dataset .data", verbose)
+            _log.info(f"Output file {param_tmp['BIN_OUT']} not found.", verbose)
             if read_init_cond:
                 try:
                     self._read_init_cond_quietly(dask=dask, verbose=verbose)
@@ -5876,8 +5866,7 @@ class Simulation:
                 self._read_legacy_collision_file(dask=dask, verbose=verbose)
             if self._legacy_ring_file.exists():
                 self._read_legacy_ring_file(dask=dask, verbose=verbose)
-            if verbose:
-                print("Finished reading Swiftest dataset files.")
+            _log.info("Finished reading Swiftest dataset files.", verbose)
 
         elif self.codename in {"Swifter", "Swift"}:
             leg_param = self._legacy_param
@@ -5917,11 +5906,10 @@ class Simulation:
                 self._close_arrow_store()
                 self._arrow_store = SwiftestArrowStore(stage_data_dir)
                 self._data = SwiftestDataset()
-                if verbose:
-                    print(f"Loaded {len(out_frames)} {self.codename} output frames into Swiftest Arrow IPC store.")
-            elif verbose:
+                _log.info(f"Loaded {len(out_frames)} {self.codename} output frames into Swiftest Arrow IPC store.", verbose)
+            else:
                 bin_key = "BINARY_OUTPUTFILE" if self.codename == "Swift" else "BIN_OUT"
-                print(f"Output file {self.simdir / str(leg_param.get(bin_key, 'bin.dat'))} not found.")
+                _log.info(f"Output file {self.simdir / str(leg_param.get(bin_key, 'bin.dat'))} not found.", verbose)
         else:
             raise ValueError(_invalid_choice("code name", self.codename, ["Swiftest", "Swifter", "Swift"]))
         return
@@ -5958,8 +5946,7 @@ class Simulation:
         if not enc_file.exists():
             return
 
-        if verbose:
-            print("Reading encounter history file as .encounters")
+        _log.info("Reading encounter history file as .encounters", verbose)
 
         io._require_legacy_netcdf4(f"Reading legacy encounter file '{enc_file}'")
         with xr.open_dataset(enc_file, engine="netcdf4", mask_and_scale=False) as ds:
@@ -6009,8 +5996,7 @@ class Simulation:
         if not col_file.exists():
             return
 
-        if verbose:
-            print("Reading collisions history file as .collisions")
+        _log.info("Reading collisions history file as .collisions", verbose)
 
         io._require_legacy_netcdf4(f"Reading legacy collision file '{col_file}'")
         with xr.open_dataset(col_file, engine="netcdf4", mask_and_scale=False) as ds:
@@ -6052,8 +6038,7 @@ class Simulation:
         if not self._legacy_ring_file.exists():
             return
 
-        if verbose:
-            print("Reading ring history file as .ring")
+        _log.info("Reading ring history file as .ring", verbose)
 
         io._require_legacy_netcdf4(f"Reading legacy ring file '{self._legacy_ring_file}'")
         with xr.open_dataset(self._legacy_ring_file, engine="netcdf4", mask_and_scale=False) as ds:
@@ -6518,8 +6503,7 @@ class Simulation:
             simdir = self.simdir
             if simdir.is_dir():
                 _fsutil.check_removable_dir(simdir)
-                if verbose:
-                    print(f"Removing simulation directory {simdir}")
+                _log.info(f"Removing simulation directory {simdir}", verbose)
                 kept = _remove_simulation_products(simdir, self._simulation_product_names(), self._simulation_child_dirs())
                 if kept:
                     shown = ", ".join(sorted(kept)[:5]) + (", ..." if len(kept) > 5 else "")
@@ -6551,8 +6535,7 @@ class Simulation:
         self.data.load()
         old_data.close()
 
-        if verbose:
-            print(f"Cleaning up simulation directory {self.simdir} of old output files.")
+        _log.info(f"Cleaning up simulation directory {self.simdir} of old output files.", verbose)
 
         old_files = [self.simdir / name for name in _RUN_OUTPUT_NAMES]
         old_files.append(self.simdir / self.param["BIN_OUT"])

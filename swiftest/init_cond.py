@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from . import constants
+from . import _log, constants
 from .physical_properties import get_physical_properties
 
 if TYPE_CHECKING:
@@ -330,8 +330,8 @@ def _read_horizons_physical(
         rot = rotpole * rotrate
     else:
         rot = np.full(3, np.nan)
-    if verbose and (Gmass is not None or Rpl is not None) and namelist:
-        print(f"Physical properties found for {namelist[0]}")
+    if (Gmass is not None or Rpl is not None) and namelist:
+        _log.info(f"Physical properties found for {namelist[0]}", verbose)
 
     return {"Gmass": Gmass, "mass": mass, "radius": Rpl, "rot": rot}
 
@@ -448,8 +448,7 @@ def horizons_query(
             )
         jpl = Horizons(id=altid[0], location="@sun", epochs=epochs, **kwargs)
         _ = _horizons_request(jpl.vectors if vectors_only else jpl.ephemerides)
-    if verbose:
-        print(f"Found matching body: {altname[0]} ({altid[0]})")
+    _log.info(f"Found matching body: {altname[0]} ({altid[0]})", verbose)
 
     return jpl, altid, altname
 

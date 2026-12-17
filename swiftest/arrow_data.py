@@ -27,7 +27,7 @@ from typing import Any, Literal
 import numpy as np
 import xarray as xr
 
-from . import extensions
+from . import _log, extensions
 from ._compiled import core
 from ._fsutil import replace_dir, staging_dir_for
 from .constants import CB_TYPE_NAME, GC, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
@@ -2336,8 +2336,7 @@ def write_arrow_init_cond(
             "Choose another init_cond_file_name, or move the directory's contents elsewhere."
         )
 
-    if verbose:
-        print(f"Writing initial conditions to Arrow dataset {out_path}")
+    _log.info(f"Writing initial conditions to Arrow dataset {out_path}", verbose)
 
     staging = staging_dir_for(out_path)
     try:

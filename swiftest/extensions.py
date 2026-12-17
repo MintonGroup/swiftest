@@ -37,6 +37,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import _log
 from .constants import INTEGRATOR_FORTRAN_NAMES, INTEGRATOR_NAMES, SYMBA_FAMILY
 
 __all__ = [
@@ -116,8 +117,7 @@ class IntegratorExtension:
         for key, arg in self.param_keys.items():
             if key in sim.param and (args is None or arg.removeprefix(prefix) in args):
                 param_dict[key] = sim.param[key]
-                if verbose:
-                    print(f"{arg:<{sim._getter_column_width}} {sim.param[key]}")
+                _log.info(f"{arg:<{sim._getter_column_width}} {sim.param[key]}", verbose)
         return param_dict
 
 
