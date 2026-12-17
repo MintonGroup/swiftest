@@ -646,12 +646,8 @@ class Simulation:
             else:
                 display_style = "quiet"
 
-        # Set up signal handling to catch termination signals
-        try:
-            with _cwd(self.simdir):
-                driver(self.integrator, str(self.param_file), display_style)
-        except Exception as e:
-            warnings.warn(f"Failed to run the simulation with Exception: {e}", stacklevel=2)
+        with _cwd(self.simdir):
+            driver(self.integrator, str(self.param_file), display_style)
 
         return
 
@@ -680,25 +676,21 @@ class Simulation:
             self.verbose = old_verbose
 
         if self.codename != "Swiftest":
-            if verbose:
-                warnings.warn(
-                    f"Running an integration is not yet supported for {self.codename}",
-                    stacklevel=2,
-                )
-            return
+            raise NotImplementedError(
+                f"This simulation holds {self.codename} data, which Swiftest cannot run directly. Convert it first with "
+                "swiftest.convert_legacy_simulation."
+            )
 
-        # Seeds can only become SyMBA bodies when MIN_GMFRAG is positive (the Fortran parameter reader makes the same switch)
+        # Seeds can only become SyMBA bodies when MIN_GMFRAG is positive
         if self.integrator == "ringmoons-symba":
             min_gmfrag = self.param.get("MIN_GMFRAG", -1.0)
             if min_gmfrag < 0.0 and self.param.get("COLLISION_MODEL") == "FRAGGLE":
                 min_gmfrag = self.param.get("GMTINY", 0.0)
             if min_gmfrag <= 0.0:
-                warnings.warn(
-                    "MIN_GMFRAG <= 0, so seeds cannot become SyMBA bodies. Switching the integrator from "
-                    "ringmoons-symba to ringmoons.",
-                    stacklevel=2,
+                raise ValueError(
+                    "ringmoons-symba needs a positive minimum_fragment_gmass (MIN_GMFRAG, or GMTINY with Fraggle) so "
+                    "that seeds can become SyMBA bodies. Set one, or use integrator='ringmoons'."
                 )
-                self.integrator = "ringmoons"
 
         if self.param.get("YORP", False):
             if not self.param["CHK_CLOSE"]:

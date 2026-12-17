@@ -3,8 +3,6 @@ cimport cython
 import os
 import numpy as np
 import threading
-import traceback
-import warnings
 
 # swiftest_driver mutates process-wide Fortran module state, OpenMP thread counts,
 # fixed Fortran I/O unit numbers and CWD-relative paths.
@@ -65,7 +63,7 @@ cdef extern from "core.h":
 
 def driver(integrator, param_file_name, display_style):
     b_integrator = bytes(integrator, "ascii") + b"\x00"
-    b_param_file_name = bytes(param_file_name, "ascii") + b"\x00"
+    b_param_file_name = os.fsencode(param_file_name) + b"\x00"
     b_display_style = bytes(display_style, "ascii") + b"\x00"
 
     cdef:
@@ -73,14 +71,9 @@ def driver(integrator, param_file_name, display_style):
         const char* c_param_file_name = b_param_file_name
         const char* c_display_style = b_display_style
 
-    try:
-        with _driver_lock:
-            with nogil:
-                bindings_c_driver(c_integrator, c_param_file_name, c_display_style)
-    except Exception as e:
-        traceback_details = traceback.format_exc()
-        warning_message = f"An unexpected error occurred in bindings_c_driver: {e}\n{traceback_details}"
-        warnings.warn(warning_message, RuntimeWarning)
+    with _driver_lock:
+        with nogil:
+            bindings_c_driver(c_integrator, c_param_file_name, c_display_style)
 
     return
 
@@ -559,7 +552,7 @@ def laplace_coefficient(double alpha, double s, int j, int n):
     Parameters
     ----------
     alpha : float
-        The ratio of the semi-major axes of the two bodies (a_inner/a_outer)
+        The ratio of the semi-major axes of the two bodies (a_inner/a_outer), in 0 <= alpha < 1
     s : float
         The order of the Laplace coefficient
     j : int
@@ -571,8 +564,17 @@ def laplace_coefficient(double alpha, double s, int j, int n):
     -------
     float
         The value of the Laplace coefficient or its derivative as specified by the input parameters
+
+    Raises
+    ------
+    ValueError
+        If alpha is outside 0 <= alpha < 1 (the series diverges at 1), or n is negative.
     """
     cdef double ans
+    if not 0.0 <= alpha < 1.0:
+        raise ValueError(f"alpha must be in 0 <= alpha < 1, not {alpha}")
+    if n < 0:
+        raise ValueError(f"n (the order of the derivative) must not be negative, not {n}")
     with nogil:
         ans = bindings_laplace_coefficient(alpha, s, j, n)
     return ans
@@ -619,14 +621,14 @@ def accel_total(integrator, param_file_name, int nmax):
     """
     Total acceleration of every body at the initial time of a run, as an integrator that integrates the equations of
     motion directly would compute it (the Fortran ``accel_total`` of the system). The run is set up from its parameter
-    file as the driver does, so call this from the simulation directory.
+    file as the driver does, in the parameter file's directory, so the files it names are found there.
 
     Parameters
     ----------
     integrator : str
         Integrator name
-    param_file_name : str
-        Parameter file
+    param_file_name : str or path-like
+        Parameter file, absolute or relative to the current working directory
     nmax : int
         Most bodies the run can hold (massive bodies and test particles)
 
@@ -639,8 +641,9 @@ def accel_total(integrator, param_file_name, int nmax):
     acb : (3,) array of floats
         Acceleration of the central body relative to the barycenter
     """
+    param_path = os.path.abspath(os.fspath(param_file_name))
     b_integrator = bytes(integrator, "ascii") + b"\x00"
-    b_param_file_name = bytes(param_file_name, "ascii") + b"\x00"
+    b_param_file_name = os.fsencode(os.path.basename(param_path)) + b"\x00"
     cdef const char* c_integrator = b_integrator
     cdef const char* c_param_file_name = b_param_file_name
     _id = np.zeros(nmax, dtype=np.intc)
@@ -651,8 +654,13 @@ def accel_total(integrator, param_file_name, int nmax):
     cdef double[::1] acb_v = _acb
     cdef int n = 0
     with _driver_lock:
-        with nogil:
-            bindings_accel_total(c_integrator, c_param_file_name, nmax, &id_v[0], &acc_v[0, 0], &acb_v[0], &n)
+        cwd = os.getcwd()
+        os.chdir(os.path.dirname(param_path))
+        try:
+            with nogil:
+                bindings_accel_total(c_integrator, c_param_file_name, nmax, &id_v[0], &acc_v[0, 0], &acb_v[0], &n)
+        finally:
+            os.chdir(cwd)
     if n < 0:
         raise ValueError("nmax is smaller than the number of bodies")
     return _id[:n], _acc[:n], _acb
