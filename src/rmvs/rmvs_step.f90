@@ -61,7 +61,7 @@ contains
                call pl%step(nbody_system, param, t, dt)
                pl%outer(NTENC)%x(:, 1:npl) = pl%rh(:, 1:npl)
                pl%outer(NTENC)%v(:, 1:npl) = pl%vh(:, 1:npl)
-               call rmvs_interp_out(cb, pl, dt)
+               call rmvs_interp_out(nbody_system, cb, pl, dt)
                call rmvs_step_out(nbody_system, param, t, dt, phase0, phase1)
                cb%rotphase = phase0
                cb%rotphase_end = phase1
@@ -131,7 +131,7 @@ contains
    end subroutine rmvs_set_cb_reflex
 
 
-   subroutine rmvs_interp_out(cb, pl, dt)
+   subroutine rmvs_interp_out(nbody_system, cb, pl, dt)
       !! author: David A. Minton
       !!
       !! Interpolate planet positions between two Keplerian orbits in outer encounter region
@@ -141,6 +141,8 @@ contains
       !! Adapted from Hal Levison's Swift routine rmvs3_interp.f
       implicit none
       ! Arguments
+      class(rmvs_nbody_system),   target, intent(inout) :: nbody_system
+         !! RMVS nbody system object
       class(rmvs_cb),             intent(inout) :: cb
          !! RMVS central body object
       class(rmvs_pl),             intent(inout) :: pl
@@ -148,11 +150,12 @@ contains
       real(DP),                   intent(in)    :: dt
          !! Step size
       ! Internals
-      integer(I4B)                              :: i, outer_index
+      integer(I4B)                              :: outer_index
       real(DP)                                  :: frac, dntenc
       real(DP),     dimension(:,:), allocatable :: xtmp, vtmp
       real(DP),     dimension(:),   allocatable :: GMcb, dto
       integer(I4B), dimension(:),   allocatable :: iflag
+      logical,      dimension(:),   allocatable :: lfailed
 
       dntenc = real(NTENC, kind=DP)
       associate (npl => pl%nbody)
@@ -161,6 +164,7 @@ contains
          allocate(GMcb(npl))
          allocate(dto(npl))
          allocate(iflag(npl))
+         allocate(lfailed(npl), source=.false.)
          dto(1:npl) = dt / dntenc
          GMcb(1:npl) = cb%Gmass
          xtmp(:, 1:npl) = pl%outer(0)%x(:, 1:npl)
@@ -169,14 +173,7 @@ contains
             call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
                                         vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
                                         dto(1:npl), iflag(1:npl))
-            if (any(iflag(1:npl) /= 0)) then
-               do i = 1, npl
-                  if (iflag(i) /= 0) then
-                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), dto(i), xtmp(:, i), vtmp(:, i), lstdout=.false.)
-                     call base_util_exit(FAILURE)
-                  end if
-               end do
-            end if
+            where (iflag(1:npl) /= 0) lfailed(1:npl) = .true.
             frac = 1.0_DP - outer_index / dntenc
             pl%outer(outer_index)%x(:, 1:npl) = frac * xtmp(:, 1:npl)
             pl%outer(outer_index)%v(:, 1:npl) = frac * vtmp(:, 1:npl)
@@ -187,18 +184,13 @@ contains
             call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
                                         vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
                                        -dto(1:npl), iflag(1:npl))
-            if (any(iflag(1:npl) /= 0)) then
-               do i = 1, npl
-                  if (iflag(i) /= 0) then
-                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), -dto(i), xtmp(:, i), vtmp(:, i), lstdout=.false.)
-                     call base_util_exit(FAILURE)
-                  end if
-               end do
-            end if
+            where (iflag(1:npl) /= 0) lfailed(1:npl) = .true.
             frac = outer_index / dntenc
             pl%outer(outer_index)%x(:, 1:npl) = pl%outer(outer_index)%x(:, 1:npl) + frac * xtmp(:, 1:npl)
             pl%outer(outer_index)%v(:, 1:npl) = pl%outer(outer_index)%v(:, 1:npl) + frac * vtmp(:, 1:npl)
          end do
+         ! A body whose drift fails is discarded, as in the main drift (see swiftest_drift_discard_errors)
+         if (any(lfailed(1:npl))) call swiftest_drift_discard_errors(pl, nbody_system, merge(1, 0, lfailed(1:npl)))
       end associate
 
       return
@@ -332,12 +324,13 @@ contains
       real(DP),                   intent(in)    :: phase0
          !! Rotation phase of the central body at the start of the whole step (degrees)
       ! Internals
-      integer(I4B)                              :: i, inner_index
+      integer(I4B)                              :: inner_index
       real(DP)                                  :: frac, dntphenc, rotphase_saved, rotphase_end_saved, tk
       real(DP)                                  :: rotphase_t_saved, rotphase_end_t_saved
       real(DP),     dimension(:,:), allocatable :: xtmp, vtmp, rh_original, ah_original
       real(DP),     dimension(:),   allocatable :: GMcb, dti
       integer(I4B), dimension(:),   allocatable :: iflag
+      logical,      dimension(:),   allocatable :: lfailed
       class(rmvs_cb), pointer                   :: cb
       class(rmvs_pl), pointer                   :: pl
 
@@ -361,6 +354,7 @@ contains
          allocate(GMcb(npl))
          allocate(dti(npl))
          allocate(iflag(npl))
+         allocate(lfailed(npl), source=.false.)
          dti(1:npl) = dt / dntphenc
          GMcb(1:npl) = cb%Gmass
          xtmp(:, 1:npl) = pl%inner(0)%x(:, 1:npl)
@@ -382,14 +376,7 @@ contains
             call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
                                         vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
                                         dti(1:npl), iflag(1:npl))
-            if (any(iflag(1:npl) /= 0)) then
-               do i = 1, npl
-                  if (iflag(i) /=0) then
-                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), dti(i), xtmp(:, i), vtmp(:, i), lstdout=.false.)
-                     call base_util_exit(FAILURE, param%display_unit)
-                  end if
-               end do
-            end if
+            where (iflag(1:npl) /= 0) lfailed(1:npl) = .true.
             frac = 1.0_DP - inner_index / dntphenc
             pl%inner(inner_index)%x(:, 1:npl) = frac * xtmp(:, 1:npl)
             pl%inner(inner_index)%v(:, 1:npl) = frac * vtmp(:, 1:npl)
@@ -402,14 +389,7 @@ contains
             call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
                                         vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
                                         -dti(1:npl), iflag(1:npl))
-            if (any(iflag(1:npl) /= 0)) then
-               do i = 1, npl
-                  if (iflag(i) /=0) then
-                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), -dti(i), xtmp(:, i), vtmp(:, i), lstdout=.true.)
-                     call base_util_exit(FAILURE, param%display_unit)
-                  end if
-               end do
-            end if
+            where (iflag(1:npl) /= 0) lfailed(1:npl) = .true.
             frac = inner_index / dntphenc
             pl%inner(inner_index)%x(:, 1:npl) = pl%inner(inner_index)%x(:, 1:npl) + frac * xtmp(:, 1:npl)
             pl%inner(inner_index)%v(:, 1:npl) = pl%inner(inner_index)%v(:, 1:npl) + frac * vtmp(:, 1:npl)
@@ -431,6 +411,8 @@ contains
          ! Put the planet positions and accelerations back into place
          if (allocated(rh_original)) call move_alloc(rh_original, pl%rh)
          if (allocated(ah_original)) call move_alloc(ah_original, pl%ah)
+         ! A body whose drift fails is discarded, as in the main drift (see swiftest_drift_discard_errors)
+         if (any(lfailed(1:npl))) call swiftest_drift_discard_errors(pl, nbody_system, merge(1, 0, lfailed(1:npl)))
          cb%rotphase = rotphase_saved
          cb%rotphase_end = rotphase_end_saved
          cb%rotphase_t = rotphase_t_saved

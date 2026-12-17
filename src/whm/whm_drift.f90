@@ -50,26 +50,19 @@ contains
       subroutine drift(iflag)
          !! author: David A. Minton
          !!
-         !! Drifts the massive bodies in Jacobi coordinates, and stops the run if any of them fails to drift.
-      implicit none
-      integer(I4B), dimension(:), intent(out) :: iflag !! Drift error flag of each massive body (nonzero on failure)
-      integer(I4B) :: i
+         !! Drifts the massive bodies in Jacobi coordinates, and discards those that fail to drift (see
+         !! swiftest_drift_discard_errors). A failed drift leaves a body's Jacobi state where it was, so the heliocentric
+         !! positions of the bodies outside it, which depend on it, stay finite until the discard removes it and the
+         !! Jacobi coordinates are rebuilt.
+         implicit none
+         integer(I4B), dimension(:), intent(out) :: iflag
+            !! Drift error flag of each massive body (nonzero on failure)
 
-      associate(pl => self, npl => self%nbody)
-         iflag(1:npl) = 0
-         call swiftest_drift_all(pl%muj, pl%xj, pl%vj, npl, param, dt, pl%lmask, iflag)
-         if (any(iflag(1:npl) /= 0)) then
-            where(iflag(1:npl) /= 0)
-               pl%status(1:npl) = DISCARDED_DRIFTERR
-               pl%lmask(1:npl) = .false.
-            end where
-            do i = 1, npl
-               if (iflag(i) /= 0) call swiftest_drift_report_lost(pl%id(i), pl%muj(i), dt, pl%xj(:, i), pl%vj(:, i), &
-                                                                  lstdout=.false.)
-            end do
-            call base_util_exit(FAILURE, param%display_unit)
-         end if
-      end associate
+         associate(pl => self, npl => self%nbody)
+            iflag(1:npl) = 0
+            call swiftest_drift_all(pl%muj, pl%xj, pl%vj, npl, param, dt, pl%lmask, iflag)
+            if (any(iflag(1:npl) /= 0)) call swiftest_drift_discard_errors(pl, nbody_system, iflag(1:npl))
+         end associate
       end subroutine drift
 
    end subroutine whm_drift_pl

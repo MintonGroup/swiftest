@@ -252,6 +252,29 @@ contains
    end subroutine whm_util_setup_pl
 
 
+   module subroutine whm_util_rearray_pl(self, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Removes the discarded bodies and adds the new ones (see swiftest_util_rearray_pl). The Jacobi mass of each body,
+      !! and with it its Jacobi coordinates and the accelerations carried over from the previous step, depend on every
+      !! body inside it, so the masses are rebuilt here and the next step rebuilds the rest.
+      implicit none
+      ! Arguments
+      class(whm_pl),                         intent(inout) :: self
+         !! WHM massive body object
+      class(swiftest_nbody_system), target,  intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),            intent(inout) :: param
+         !! Current run configuration parameters
+
+      call swiftest_util_rearray_pl(self, nbody_system, param)
+      call self%set_mu(nbody_system%cb)
+      self%lfirst = .true.
+
+      return
+   end subroutine whm_util_rearray_pl
+
+
    module subroutine whm_util_set_mu_eta_pl(self, cb)
       !! author: David A. Minton
       !!

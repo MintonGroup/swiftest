@@ -67,6 +67,8 @@ module whm
          !! Sets both the heliocentric and jacobi inverse radius terms (1/rj**3 and 1/rh**3)
       procedure :: set_mu      => whm_util_set_mu_eta_pl
          !! Sets the Jacobi mass value for all massive bodies.
+      procedure :: rearray     => whm_util_rearray_pl
+         !! Removes the discarded bodies and adds the new ones, then rebuilds the Jacobi masses
       procedure :: sort        => whm_util_sort_pl
          !! Sort a WHM massive body object in-place.
       procedure :: rearrange   => whm_util_sort_rearrange_pl
@@ -406,6 +408,16 @@ module whm
          class(whm_pl),                intent(inout) :: self
             !! WHM massive body object
       end subroutine whm_util_set_ir3j
+
+      module subroutine whm_util_rearray_pl(self, nbody_system, param)
+         implicit none
+         class(whm_pl),                         intent(inout) :: self
+            !! WHM massive body object
+         class(swiftest_nbody_system), target,  intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),            intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine whm_util_rearray_pl
 
       module subroutine whm_util_set_mu_eta_pl(self, cb)
          implicit none
