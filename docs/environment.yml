@@ -14,6 +14,7 @@ dependencies:
   - bottleneck
   - matplotlib
   - astropy>=6
+  - pyyaml>=6
   - astroquery
   - tqdm
   - x264>=1!157.20191217

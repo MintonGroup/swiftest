@@ -33,6 +33,7 @@ dependencies = [
     'scipy',
     'bottleneck',  # not imported: xarray uses it, when present, for faster reductions
     'astropy>=6',
+    'pyyaml>=6',  # the parameter schema (swiftest/parameters.yaml)
     'pywinpty; platform_system == "Windows"'
 ]
 
@@ -80,6 +81,7 @@ sdist.include = [
     "src/arrow_io/vendor/*.txt",
     "swiftest/*.py",
     "swiftest/solar_system_properties.json",
+    "swiftest/parameters.yaml",
     "swiftest/*.pyx",
     "swiftest/*.h",
     "buildscripts/*.sh",

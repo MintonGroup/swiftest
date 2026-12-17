@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from . import constants
+from . import _params, constants
 
 if TYPE_CHECKING:
     import astropy.units as u
@@ -253,19 +253,8 @@ DIMENSIONLESS_DATA: frozenset[str] = frozenset(
 )
 
 # Units of the unit-bearing entries of the parameter dictionary
-PARAM_UNITS: Mapping[str, str] = {
-    "T0": "TU",
-    "TSTART": "TU",
-    "TSTOP": "TU",
-    "DT": "TU",
-    "CHK_RMIN": "DU",
-    "CHK_RMAX": "DU",
-    "CHK_EJECT": "DU",
-    "CHK_QMIN": "DU",
-    "GMTINY": "DU**3 / TU**2",
-    "MIN_GMFRAG": "DU**3 / TU**2",
-    "NFRAG_REF_GMASS": "DU**3 / TU**2",
-}
+# The units of the dimensional parameters, from the parameter schema (swiftest/parameters.yaml)
+PARAM_UNITS: Mapping[str, str] = _params.schema().units()
 
 
 def convert_dataset(ds, old: UnitSystem, new: UnitSystem):

@@ -31,7 +31,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import _compiled, _fsutil, _log, _solver, _warn, constants, extensions, init_cond, io, legacy, tool, units
+from . import _compiled, _fsutil, _log, _params, _solver, _warn, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -323,67 +323,9 @@ class Simulation:
         self._restart = False
         self._external_perturbers: Simulation | None = None
 
-        # Define a dictionary that maps parameter names used in `param.in` files to arguments passed to Simulation() and
-        # `set_parameter()`. The `_param_to_argument` property adds those of registered integrators.
-        self._builtin_param_to_argument = {
-            "T0": "t0",
-            "TSTART": "tstart",
-            "TSTOP": "tstop",
-            "DT": "dt",
-            "ISTEP_OUT": "istep_out",
-            "NSTEP_OUT": "nstep_out",
-            "DUMP_CADENCE": "dump_cadence",
-            "GMTINY": "gmtiny",
-            "IAS15_EPSILON": "ias15_epsilon",
-            "CHK_CLOSE": "close_encounter_check",
-            "COLLISION_MODEL": "collision_model",
-            "ENCOUNTER_SAVE": "encounter_save",
-            "MIN_GMFRAG": "minimum_fragment_gmass",
-            "NFRAG_REDUCTION": "nfrag_reduction",
-            "COEFFICIENT_OF_RESTITUTION": "coefficient_of_restitution",
-            "BOUNCE_MASS_RATIO": "bounce_mass_ratio",
-            "NFRAG_MAX": "nfrag_max",
-            "NFRAG_REF_GMASS": "nfrag_reference_gmass",
-            "ROTATION": "rotation",
-            "GR": "general_relativity",
-            "ENERGY": "compute_conservation_values",
-            "RHILL_PRESENT": "rhill_present",
-            "EXTRA_FORCE": "extra_force",
-            "BIG_DISCARD": "big_discard",
-            "INTERACTION_LOOPS": "interaction_loops",
-            "ENCOUNTER_CHECK": "encounter_check_loops",
-            "COARRAY": "coarray",
-            "RESTART": "restart",
-            "IN_TYPE": "init_cond_file_type",
-            "IN_FORM": "init_cond_format",
-            "NC_IN": "init_cond_file_name",
-            "CB_IN": "init_cond_file_name['CB']",
-            "PL_IN": "init_cond_file_name['PL']",
-            "TP_IN": "init_cond_file_name['TP']",
-            "OUT_TYPE": "output_file_type",
-            "BIN_OUT": "output_file_name",
-            "OUT_FORM": "output_format",
-            "OUT_STAT": "restart",
-            "MU2KG": "MU2KG",
-            "DU2M": "DU2M",
-            "TU2S": "TU2S",
-            "CHK_RMIN": "rmin",
-            "CHK_RMAX": "rmax",
-            "CHK_QMIN_COORD": "qmin_coord",
-            "CHK_QMIN": "qmin",
-            "CHK_QMIN_RANGE": "qmin_range",
-            "CHK_EJECT": "eject",
-            "SEED": "seed",
-            "TIDES": "tides",
-            "TIDE_MODEL": "tide_model",
-            "YORP": "yorp",
-            "YORP_FILE": "yorp_file",
-            "YARKOVSKY": "yarkovsky",
-            "YARKOVSKY_MODEL": "yarkovsky_model",
-            "YARKOVSKY_RHO_CP": "yarkovsky_rho_cp",
-            "YARKOVSKY_SCHACH": "yarkovsky_schach",
-            "RADIATION": "radiation",
-        }
+        # The parameter file keys that users set, and their arguments of Simulation() and set_parameter(), from the
+        # parameter schema. The `_param_to_argument` property adds those of registered integrators.
+        self._builtin_param_to_argument = _params.schema().key_to_argument()
 
         # Define default parameters
         self.MU_name = "MSun"
@@ -392,54 +334,8 @@ class Simulation:
         self.DU2M = constants.AU2M
         self.TU_name = "y"
         self.TU2S = constants.YR2S
-        default_file_type = "ARROW"
-        default_in_file = "init_cond.swiftest"
-        default_out_file = "data.swiftest"
-        default_out_form = "XV"
-        self.param = {
-            "T0": 0.0,
-            "TSTART": 0.0,
-            "ISTEP_OUT": 1,
-            "DUMP_CADENCE": 1,
-            "IN_TYPE": default_file_type,
-            "NC_IN": default_in_file,
-            "IN_FORM": "XV",
-            "OUT_TYPE": default_file_type,
-            "BIN_OUT": default_out_file,
-            "OUT_FORM": default_out_form,
-            "OUT_STAT": "REPLACE",
-            "MU2KG": self.MU2KG,
-            "DU2M": self.DU2M,
-            "TU2S": self.TU2S,
-            "CHK_RMIN": constants.RSun * self.M2DU,
-            "CHK_RMAX": 10000.0,
-            "CHK_EJECT": 10000.0,
-            "CHK_QMIN_RANGE": "-1 10000.0",
-            "CHK_QMIN_COORD": "HELIO",
-            "CHK_CLOSE": True,
-            "GR": True,
-            "GMTINY": 0.0,
-            "COLLISION_MODEL": "FRAGGLE",
-            "MIN_GMFRAG": 0.0,
-            "NFRAG_REDUCTION": 30.0,
-            "ROTATION": True,
-            "ENERGY": True,
-            "EXTRA_FORCE": False,
-            "BIG_DISCARD": False,
-            "RHILL_PRESENT": False,
-            "INTERACTION_LOOPS": "TRIANGULAR",
-            "ENCOUNTER_CHECK": "SORTSWEEP",
-            "RESTART": False,
-            "ENCOUNTER_SAVE": "NONE",
-            "TIDES": False,
-            "TIDE_MODEL": "CONSTANT_TIME_LAG",
-            "YORP": False,
-            "YORP_FILE": "",
-            "YARKOVSKY": False,
-            "YARKOVSKY_MODEL": "VOKROUHLICKY",
-            "YARKOVSKY_RHO_CP": 1.02e6,
-            "YARKOVSKY_SCHACH": False,
-        }
+        self.param = _params.schema().param_defaults()
+        self.param["CHK_RMIN"] = constants.RSun * self.M2DU
 
         self.codename = codename
         self._codename_explicit = codename != "Swiftest"
@@ -1558,7 +1454,7 @@ class Simulation:
             Name of the output file, relative to the simulation directory. The default is "data.swiftest" for the Arrow
             types and "bin.dat" for the others.
             Parameter input file equivalent is `BIN_OUT`
-        output_format : {"XV", "XVEL", "EL"}, default "XVEL"
+        output_format : {"XV", "XVEL", "EL"}, default "XV"
             Specifies the format for the data saved to the output file: cartesian position and velocity vectors ("XV"),
             both those and orbital elements ("XVEL"), or orbital elements only ("EL").
             Parameter input file equivalent is `OUT_FORM`
@@ -1648,7 +1544,7 @@ class Simulation:
         general_relativity : bool, default True
             Include the post-Newtonian correction in acceleration calculations.
             Parameter input file equivalent is "GR"
-        collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "MERGE"
+        collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "FRAGGLE"
             This is used to set the collision/fragmentation model.
             This argument only applies to the Swiftest integrators that find collisions between bodies (SyMBA, Ringmoons
             and IAS15) and will be ignored otherwise.
@@ -1774,25 +1670,7 @@ class Simulation:
             )
             self.verbose = verbose
 
-        builtin_args = list(self._builtin_param_to_argument.values()) + [
-            "codename",
-            "integrator",
-            "coarray",
-            "verbose",
-            "dask",
-            "MU",
-            "DU",
-            "TU",
-            "MU_name",
-            "DU_name",
-            "TU_name",
-            "tstep_out",
-            "nstep_out",
-            "mtiny",
-            "minimum_fragment_mass",
-            "nfrag_reference_mass",
-            "ephemeris_date",
-        ]
+        builtin_args = list(self._builtin_param_to_argument.values()) + [a.argument for a in _params.schema().arguments]
         valid_args = builtin_args + extensions.extension_kwargs()
 
         unrecognized = {k: v for k, v in kwargs.items() if k not in valid_args}
@@ -2141,7 +2019,7 @@ class Simulation:
             WARNING - Enabling this feature could lead to very large files.
         general_relativity : bool, optional
             Include the post-Newtonian correction in acceleration calculations.
-        collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "MERGE"
+        collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "FRAGGLE"
             This is used to set the collision/fragmentation model. This argument only applies to the Swiftest integrators
             that find collisions between bodies (SyMBA, Ringmoons and IAS15). It will be ignored otherwise. Parameter input
             file equivalent is `COLLISION_MODEL`
@@ -3209,14 +3087,14 @@ class Simulation:
         """
         for key, expression in units.PARAM_UNITS.items():
             value = self.param.get(key)
-            if value is not None:
-                self.param[key] = value * old.factor_to(expression, new)
-
-        qmin_range = self.param.get("CHK_QMIN_RANGE")
-        if qmin_range is not None:
-            factor = old.factor_to("DU", new)
-            values = [float(v) for v in str(qmin_range).split()]
-            self.param["CHK_QMIN_RANGE"] = " ".join(str(v * factor if v > 0.0 else v) for v in values)
+            if value is None:
+                continue
+            factor = old.factor_to(expression, new)
+            if key == "CHK_QMIN_RANGE":  # two values in one string; a negative one means "not set"
+                values = [float(v) for v in str(value).split()]
+                self.param[key] = " ".join(str(v * factor if v > 0.0 else v) for v in values)
+            else:
+                self.param[key] = value * factor
         return
 
     def set_distance_range(
@@ -5543,8 +5421,12 @@ class Simulation:
         # Set all the Simulation parameters based on values retrieved from the parameter file
         param_to_argument = self._param_to_argument
         kwargs = {param_to_argument[key]: value for key, value in self.param.items() if key in param_to_argument}
-        if "restart" in kwargs and isinstance(kwargs["restart"], str):
-            kwargs["restart"] = kwargs["restart"].strip().upper() == "APPEND"
+        if "restart" not in kwargs and "OUT_STAT" in self.param:  # older files say APPEND instead of RESTART
+            kwargs["restart"] = str(self.param["OUT_STAT"]).strip().upper() == "APPEND"
+        if codename == "Swiftest" and str(self.param.get("IN_TYPE", "")).upper() == "ASCII":
+            ascii_files = {kind: self.param[f"{kind}_IN"] for kind in ("CB", "PL", "TP") if self.param.get(f"{kind}_IN")}
+            if ascii_files:
+                kwargs["init_cond_file_name"] = ascii_files
         self._reading_param_file = True
         try:
             self.set_parameter(**kwargs)

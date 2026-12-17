@@ -21,7 +21,7 @@ from typing import Any, Literal
 import numpy as np
 import xarray as xr
 
-from . import _log
+from . import _log, _params
 from ._fsutil import atomic_open
 from .arrow_data import SwiftestArrowStore, is_arrow_dataset_dir, is_arrow_type, write_arrow_init_cond
 from .constants import AU2M, GC, JD2S, YR2S, MSun
@@ -46,85 +46,21 @@ def dask_netcdf_engine() -> str:
     return "netcdf4"
 
 
-# This defines features that are new in Swiftest and not in Swifter (for conversion between param.in files)
-newfeaturelist = (
-    "RESTART",
-    "FRAGMENTATION",
-    "ROTATION",
-    "TIDES",
-    "TIDE_MODEL",
-    "ENERGY",
-    "GR",
-    "YARKOVSKY",
-    "YARKOVSKY_MODEL",
-    "YARKOVSKY_RHO_CP",
-    "YARKOVSKY_SCHACH",
-    "RADIATION",
-    "YORP",
-    "YORP_FILE",
-    "IN_FORM",
-    "NC_IN",
-    "SEED",
-    "INTERACTION_LOOPS",
-    "ENCOUNTER_CHECK",
-    "ENCOUNTER_CHECK_PLPL",
-    "ENCOUNTER_CHECK_PLTP",
-    "TSTART",
-    "DUMP_CADENCE",
-    "ENCOUNTER_SAVE",
-    "MIN_GMFRAG",
-    "NFRAG_REDUCTION",
-    "COLLISION_MODEL",
-    "COARRAY",
-)
+# The parameter file keys by type, from the parameter schema (swiftest/parameters.yaml)
+_SCHEMA = _params.schema()
 
-# This list defines features that are booleans, so must be converted to/from string when writing/reading from file
-bool_param = [
-    "RESTART",
-    "CHK_CLOSE",
-    "EXTRA_FORCE",
-    "RHILL_PRESENT",
-    "BIG_DISCARD",
-    "FRAGMENTATION",
-    "ROTATION",
-    "TIDES",
-    "ENERGY",
-    "GR",
-    "YARKOVSKY",
-    "YARKOVSKY_SCHACH",
-    "RADIATION",
-    "YORP",
-    "COARRAY",
-]
+# Keys that Swiftest has and Swifter does not, dropped when converting a parameter file for Swifter
+newfeaturelist = (*(p.key for p in _SCHEMA.parameters if not p.swifter), "FRAGMENTATION")
 
-int_param = ["ISTEP_OUT", "DUMP_CADENCE", "NFRAG_MAX", "EXT_PERT_HOST_ID", "EXT_PERT_NSUB"]
-float_param = [
-    "YARKOVSKY_RHO_CP",
-    "T0",
-    "TSTART",
-    "TSTOP",
-    "DT",
-    "CHK_RMIN",
-    "CHK_RMAX",
-    "CHK_EJECT",
-    "CHK_QMIN",
-    "MIN_GMFRAG",
-    "GMTINY",
-    "IAS15_EPSILON",
-    "NFRAG_REDUCTION",
-    "COEFFICIENT_OF_RESTITUTION",
-    "BOUNCE_MASS_RATIO",
-    "NFRAG_REF_GMASS",
-]
-quad_param = ["DU2M", "MU2KG", "TU2S"]
+# Values converted from their text when a parameter file is read
+bool_param = _SCHEMA.keys_of_type("bool")
+int_param = _SCHEMA.keys_of_type("int")
+float_param = _SCHEMA.keys_of_type("float")
+quad_param = _SCHEMA.keys_of_type("quad")
+upper_str_param = _SCHEMA.keys_of_type("choice")
 
-upper_str_param = [
-    "TIDE_MODEL", "YARKOVSKY_MODEL", "OUT_TYPE", "OUT_FORM", "OUT_STAT", "IN_TYPE", "IN_FORM", "ENCOUNTER_SAVE", "CHK_QMIN_COORD",
-    "EXT_PERT_INTEGRATOR", "EXT_PERT_INTERP",
-]  # fmt: skip
-lower_str_param = ["NC_IN", "PL_IN", "TP_IN", "CB_IN", "CHK_QMIN_RANGE"]
-
-param_keys = ["! VERSION"] + int_param + float_param + quad_param + upper_str_param + lower_str_param + bool_param
+# The order in which the keys are written; SEED and keys outside the schema follow
+param_keys = ["! VERSION"] + [p.key for p in _SCHEMA.parameters if p.key != "SEED"]
 
 # This defines SwiftestDataset variables that are strings, which must be processed due to quirks in how NetCDF-Fortran
 # handles strings differently than Python's Xarray.
@@ -433,7 +369,7 @@ def write_labeled_param(param: dict, param_file_name: os.PathLike | str) -> None
         # Print the list of key/value pairs in the preferred order
         for key in param_keys:
             val = ptmp.pop(key, None)
-            if val is not None:
+            if val is not None and not (isinstance(val, str) and val == ""):
                 if type(val) is bool:
                     print(f"{key:<32} {_bool2yesno(val)}", file=outfile)
                 else:

@@ -131,12 +131,15 @@ def test_parameter_round_trip_is_identity(tmp_path: Path):
         minimum_fragment_gmass=1e-11,
         nfrag_reference_gmass=1e-9,
     )
-    before = {k: float(sim.param[k]) for k in units.PARAM_UNITS if sim.param.get(k) is not None}
+    scalars = [k for k in units.PARAM_UNITS if k != "CHK_QMIN_RANGE" and sim.param.get(k) is not None]
+    before = {k: float(sim.param[k]) for k in scalars}
     assert {"TSTART", "TSTOP", "DT", "CHK_RMIN", "CHK_RMAX", "GMTINY", "MIN_GMFRAG", "NFRAG_REF_GMASS"} <= set(before)
+    qmin_range = [float(v) for v in sim.param["CHK_QMIN_RANGE"].split()]
     sim.set_unit_system(MU="kg", DU="km", TU="d")
     sim.set_unit_system(MU="MSun", DU="AU", TU="y")
     for key, value in before.items():
         assert float(sim.param[key]) == pytest.approx(value, rel=1e-13), key
+    np.testing.assert_allclose([float(v) for v in sim.param["CHK_QMIN_RANGE"].split()], qmin_range, rtol=1e-13)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
