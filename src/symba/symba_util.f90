@@ -171,6 +171,13 @@ contains
       if (allocated(self%levelg)) deallocate(self%levelg)
       if (allocated(self%levelm)) deallocate(self%levelm)
       if (allocated(self%rhill_shell)) deallocate(self%rhill_shell)
+      if (allocated(self%rshell_ff)) deallocate(self%rshell_ff)
+      if (allocated(self%rshell_ff_gm)) deallocate(self%rshell_ff_gm)
+      if (allocated(self%hill_fac)) deallocate(self%hill_fac)
+      if (allocated(self%hill_fac_gm)) deallocate(self%hill_fac_gm)
+      if (allocated(self%ltaken)) deallocate(self%ltaken)
+      self%rshell_ff_dt = -huge(1.0_DP)
+      self%hill_fac_gmcb = -huge(1.0_DP)
 
       call self%helio_pl%dealloc()
 
@@ -378,8 +385,8 @@ contains
       !! of the larger impactor, and the encounter list is rebuilt). symba_step_recur_system lists the bodies inside the
       !! recursion after each such collision, and they are passed in extra.
       !!
-      !! Repeated bodies are skipped by marking them in pl%lmask, which nothing reads inside the recursion; the marks are cleared
-      !! again here, and symba_step_interp_system resets the mask after the recursion.
+      !! Repeated bodies are skipped by flagging them in pl%ltaken, which is all false between calls. The mask of the bodies
+      !! taken is left false (nothing reads it inside the recursion), and symba_step_interp_system resets it after the recursion.
       implicit none
       ! Arguments
       class(symba_pl),                         intent(inout) :: pl
@@ -399,7 +406,7 @@ contains
       integer(I4B),                            intent(out)   :: m
          !! Number of massive bodies at the level
       ! Internals
-      integer(I4B) :: i, j, npl, pass
+      integer(I4B) :: i, npl
       integer(I8B) :: k, nmax
 
       m = 0
@@ -412,65 +419,55 @@ contains
       end if
       if (.not. allocated(plist)) allocate(plist(min(nmax, int(npl, kind=I8B))))
 
-      ! Pass 1 marks every body at the level; pass 2 takes each marked body and clears its mark, so it is taken once
-      do pass = 1, 2
-         do k = 1_I8B, plpl%nenc
-            j = plpl%index1(k)
-            if ((j >= 1) .and. (j <= npl)) then
-               if (pl%levelg(j) == ilev) then
-                  if (pass == 1) then
-                     pl%lmask(j) = .true.
-                  else if (pl%lmask(j)) then
-                     pl%lmask(j) = .false.
-                     m = m + 1
-                     plist(m) = j
-                  end if
-               end if
-            end if
-            j = plpl%index2(k)
-            if ((j >= 1) .and. (j <= npl)) then
-               if (pl%levelg(j) == ilev) then
-                  if (pass == 1) then
-                     pl%lmask(j) = .true.
-                  else if (pl%lmask(j)) then
-                     pl%lmask(j) = .false.
-                     m = m + 1
-                     plist(m) = j
-                  end if
-               end if
-            end if
-         end do
-         do i = 1, nextra
-            j = extra(i)
-            if ((j >= 1) .and. (j <= npl)) then
-               if (pl%levelg(j) == ilev) then
-                  if (pass == 1) then
-                     pl%lmask(j) = .true.
-                  else if (pl%lmask(j)) then
-                     pl%lmask(j) = .false.
-                     m = m + 1
-                     plist(m) = j
-                  end if
-               end if
-            end if
-         end do
-         do k = 1_I8B, pltp%nenc
-            j = pltp%index1(k)
-            if ((j >= 1) .and. (j <= npl)) then
-               if (pl%levelg(j) == ilev) then
-                  if (pass == 1) then
-                     pl%lmask(j) = .true.
-                  else if (pl%lmask(j)) then
-                     pl%lmask(j) = .false.
-                     m = m + 1
-                     plist(m) = j
-                  end if
-               end if
-            end if
-         end do
+      ! Each body at the level is taken where it first appears, and flagged in pl%ltaken so that it is not taken again
+      if (allocated(pl%ltaken)) then
+         if (size(pl%ltaken) < npl) deallocate(pl%ltaken)
+      end if
+      if (.not. allocated(pl%ltaken)) allocate(pl%ltaken(npl), source=.false.)
+      do k = 1_I8B, plpl%nenc
+         call take(plpl%index1(k), pl%levelg, pl%ltaken, m, plist)
+         call take(plpl%index2(k), pl%levelg, pl%ltaken, m, plist)
+      end do
+      do i = 1, nextra
+         call take(extra(i), pl%levelg, pl%ltaken, m, plist)
+      end do
+      do k = 1_I8B, pltp%nenc
+         call take(pltp%index1(k), pl%levelg, pl%ltaken, m, plist)
+      end do
+      ! Clear the flags, so that they are all false for the next call, and leave the mask of the bodies taken false
+      do i = 1, m
+         pl%ltaken(plist(i)) = .false.
+         pl%lmask(plist(i)) = .false.
       end do
 
       return
+
+   contains
+
+      pure subroutine take(j, levelg, ltaken, m, plist)
+         !! Take body j if it is at the level and not taken yet
+         implicit none
+         integer(I4B),               intent(in)    :: j
+            !! Index of a massive body in an encounter list entry (0 or less for none)
+         integer(I4B), dimension(:), intent(in)    :: levelg
+            !! Recursion level of each massive body
+         logical,      dimension(:), intent(inout) :: ltaken
+            !! Whether each massive body is taken
+         integer(I4B),               intent(inout) :: m
+            !! Number of bodies taken
+         integer(I4B), dimension(:), intent(inout) :: plist
+            !! Indices of the bodies taken
+
+         if ((j < 1) .or. (j > npl)) return
+         if (levelg(j) /= ilev) return
+         if (ltaken(j)) return
+         ltaken(j) = .true.
+         m = m + 1
+         plist(m) = j
+
+         return
+      end subroutine take
+
    end subroutine symba_util_pl_at_level
 
 
@@ -580,6 +577,15 @@ contains
       real(DP)                    :: r
          !! The body's share of the outermost encounter radius of a pair
 
+      ! The free-fall radius costs two powers, so it is kept from symba_util_set_rhill_shell while the mass and step are the same
+      if (allocated(self%rshell_ff_gm)) then
+         if ((i <= size(self%rshell_ff_gm)) .and. (self%rshell_ff_dt == self%dt_shell)) then
+            if (self%rshell_ff_gm(i) == self%Gmass(i)) then
+               r = max(self%rshell_ff(i), RHSCALE * self%rhill_shell(i))
+               return
+            end if
+         end if
+      end if
       r = max(symba_util_shell_radius(self%Gmass(i), self%dt_shell), RHSCALE * self%rhill_shell(i))
 
    end function symba_util_shell_radius_pl
@@ -600,18 +606,69 @@ contains
       integer(I4B), dimension(:), intent(in) :: idx
          !! Indices of the bodies to set
       ! Internals
-      integer(I4B) :: k, i
+      integer(I4B) :: k, i, n
+
+      ! The cube roots depend only on the masses (and the step), which seldom change, so they are kept between calls, each
+      ! with the values it was computed from. A cached value is used only where those match, so it is always the value the
+      ! formula would give, even after the bodies are reordered.
+      n = pl%nbody
+      call size_cache(pl%hill_fac, pl%hill_fac_gm)
+      call size_cache(pl%rshell_ff, pl%rshell_ff_gm)
+      if (pl%hill_fac_gmcb /= cb%Gmass) then
+         pl%hill_fac_gm(:) = -huge(1.0_DP)
+         pl%hill_fac_gmcb = cb%Gmass
+      end if
+      if (pl%rshell_ff_dt /= pl%dt_shell) then
+         pl%rshell_ff_gm(:) = -huge(1.0_DP)
+         pl%rshell_ff_dt = pl%dt_shell
+      end if
 
       do k = 1, size(idx)
          i = idx(k)
          if (cb%Gmass > 0.0_DP) then
-            pl%rhill_shell(i) = norm2(pl%rh(:, i)) * (max(pl%Gmass(i), 0.0_DP) / (3 * cb%Gmass))**THIRD
+            if (pl%hill_fac_gm(i) /= pl%Gmass(i)) then
+               pl%hill_fac(i) = (max(pl%Gmass(i), 0.0_DP) / (3 * cb%Gmass))**THIRD
+               pl%hill_fac_gm(i) = pl%Gmass(i)
+            end if
+            pl%rhill_shell(i) = norm2(pl%rh(:, i)) * pl%hill_fac(i)
          else
             pl%rhill_shell(i) = 0.0_DP
+         end if
+         if (pl%rshell_ff_gm(i) /= pl%Gmass(i)) then
+            pl%rshell_ff(i) = symba_util_shell_radius(pl%Gmass(i), pl%dt_shell)
+            pl%rshell_ff_gm(i) = pl%Gmass(i)
          end if
       end do
 
       return
+
+   contains
+
+      pure subroutine size_cache(val, key)
+         !! Make a cache hold at least the bodies, with any new entries marked as not computed
+         implicit none
+         real(DP), dimension(:), allocatable, intent(inout) :: val
+            !! Cached values
+         real(DP), dimension(:), allocatable, intent(inout) :: key
+            !! Masses the values were computed from
+         real(DP), dimension(:), allocatable :: tmp
+
+         if (.not. allocated(key)) then
+            allocate(val(n), key(n))
+            key(:) = -huge(1.0_DP)
+         else if (size(key) < n) then
+            allocate(tmp(n))
+            tmp(:) = -huge(1.0_DP)
+            tmp(1:size(key)) = key(:)
+            call move_alloc(tmp, key)
+            allocate(tmp(n))
+            tmp(1:size(val)) = val(:)
+            call move_alloc(tmp, val)
+         end if
+
+         return
+      end subroutine size_cache
+
    end subroutine symba_util_set_rhill_shell
 
 

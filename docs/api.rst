@@ -134,6 +134,21 @@ Legacy NetCDF4 Migration Tools
     migrate.MigrationReport
 
 
+Extensions
+==========
+
+Registering integrators that are not built into Swiftest (see the contributing guide).
+
+.. autosummary::
+    :toctree: generated/
+
+    extensions.register_integrator
+    extensions.unregister_integrator
+    extensions.registered_integrators
+    extensions.integrator_names
+    extensions.symba_family
+
+
 Tools
 =====
 

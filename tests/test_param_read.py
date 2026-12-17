@@ -79,3 +79,10 @@ class TestSwiftestParamRead(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_simulation_time_without_dt(tmp_path):
+    """Asking for some of the time parameters works before the step size is set"""
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    sim.param.pop("DT", None)
+    sim.get_parameter(arg_list=["tstep_out"], verbose=False)

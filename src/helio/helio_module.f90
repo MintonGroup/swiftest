@@ -325,6 +325,62 @@ module helio
          real(DP),                     intent(in)    :: dt
             !! Stepsizee
       end subroutine helio_step_tp
+
+      module subroutine helio_step_pl_begin(self, nbody_system, param, t, dt)
+         implicit none
+         class(helio_pl),              intent(inout) :: self
+            !! Helio massive body particle object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time at the start of the step
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+      end subroutine helio_step_pl_begin
+
+      module subroutine helio_step_pl_end(self, nbody_system, param, t, dt)
+         implicit none
+         class(helio_pl),              intent(inout) :: self
+            !! Helio massive body particle object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time at the start of the step
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+      end subroutine helio_step_pl_end
+
+      module subroutine helio_step_tp_begin(self, nbody_system, param, t, dt)
+         implicit none
+         class(helio_tp),              intent(inout) :: self
+            !! Helio test particle object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time at the start of the step
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+      end subroutine helio_step_tp_begin
+
+      module subroutine helio_step_tp_end(self, nbody_system, param, t, dt)
+         implicit none
+         class(helio_tp),              intent(inout) :: self
+            !! Helio test particle object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time at the start of the step
+         real(DP),                     intent(in)    :: dt
+            !! Stepsize
+      end subroutine helio_step_tp_end
    end interface
 
 #ifdef COARRAY
