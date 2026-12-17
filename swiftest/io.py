@@ -389,6 +389,150 @@ def write_labeled_param(param: dict, param_file_name: os.PathLike | str) -> None
     return
 
 
+_YAML_PLAIN = re.compile(r"^[A-Za-z0-9_./+-][A-Za-z0-9_./+ -]*$")
+_YAML_WORDS = {"true", "false", "yes", "no", "on", "off", "null", "y", "n", "~"}
+
+
+def _yaml_scalar(value: Any) -> str:
+    """Format one value as a scalar of the Swiftest YAML profile."""
+    if isinstance(value, (bool, np.bool_)):
+        return "true" if value else "false"
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        return str(value)
+    import yaml
+
+    text = str(value)
+    if _YAML_PLAIN.match(text) and text == text.strip() and text.lower() not in _YAML_WORDS and yaml.safe_load(text) == text:
+        return text
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _yaml_value(key: str, value: Any) -> str:
+    """Format the value of one parameter for the Swiftest YAML profile."""
+    p = _SCHEMA.by_key.get(key)
+    if p is not None and p.type in ("float_pair", "int_list"):
+        items = value.split() if isinstance(value, str) else list(np.atleast_1d(value))
+        convert = _real2quad if p.type == "float_pair" else int
+        items = [convert(str(v)) for v in items]
+        return "[" + ", ".join(_yaml_scalar(v) for v in items) + "]"
+    if p is not None and p.type == "bool":
+        return _yaml_scalar(_str2bool(value) if isinstance(value, str) else bool(value))
+    return _yaml_scalar(value)
+
+
+def write_yaml_param(param: dict, param_file_name: os.PathLike | str) -> None:
+    """
+    Write a parameter dictionary as a Swiftest YAML parameter file (``param.yaml``).
+
+    The keys are grouped in the sections of the parameter schema, in lower case. The keys of a registered integrator
+    extension go in a block named for it, and any other key the schema does not know goes in an ``extra`` block, which
+    the Fortran reader passes on to the extensions like the classic parameter file does.
+
+    Parameters
+    ----------
+    param : dict
+        The parameter dictionary.
+    param_file_name : PathLike or str
+        The file to write.
+    """
+    from . import extensions
+
+    ext_of_key = {key: ext.name for ext in extensions.registered_integrators() for key in ext.param_keys}
+    blocks: dict[str, list[tuple[str, Any]]] = {section: [] for section in _SCHEMA.sections}
+    for key, value in param.items():
+        if key == "! VERSION" or value is None or (isinstance(value, str) and value == ""):
+            continue
+        p = _SCHEMA.by_key.get(key)
+        if p is not None:
+            blocks[p.section].append((key, value))
+        else:
+            blocks.setdefault(ext_of_key.get(key, "extra"), []).append((key, value))
+    order = {p.key: i for i, p in enumerate(_SCHEMA.parameters)}
+    with atomic_open(param_file_name) as outfile:
+        print(f"# Swiftest parameters (schema {_SCHEMA.version})", file=outfile)
+        for section, entries in blocks.items():
+            if not entries:
+                continue
+            print(f"{section}:", file=outfile)
+            for key, value in sorted(entries, key=lambda kv: order.get(kv[0], len(order))):
+                print(f"  {key.lower()}: {_yaml_value(key, value)}", file=outfile)
+    return
+
+
+def read_yaml_param(param_file_name: os.PathLike | str, param: dict, verbose: bool = True) -> dict:
+    """
+    Read a Swiftest YAML parameter file (``param.yaml``) into a parameter dictionary.
+
+    The values are converted to the types of the parameter schema, so the dictionary holds what
+    :func:`read_swiftest_param` gives for the same parameters in a classic ``param.in``. Keys the schema does not know,
+    those of the integrator extensions, are kept as strings, with booleans as ``YES`` or ``NO``.
+
+    Parameters
+    ----------
+    param_file_name : PathLike or str
+        The file to read.
+    param : dict
+        The dictionary to store the parameters in.
+    verbose : bool, default True
+        Print out information about the file being read.
+
+    Returns
+    -------
+    dict
+        The parameter dictionary.
+    """
+    import yaml
+
+    _log.info(f"Reading Swiftest file {param_file_name}", verbose)
+    try:
+        text = Path(param_file_name).read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Parameter file {param_file_name} not found.") from exc
+    raw = yaml.safe_load(text) or {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{param_file_name}: a parameter file is a mapping of sections and keys")  # noqa: TRY004 (a malformed file)
+    flat: dict[str, Any] = {}
+    for name, value in raw.items():
+        if isinstance(value, dict):
+            for key, val in value.items():
+                if isinstance(val, dict):
+                    raise ValueError(f"{param_file_name}: sections nest only one level deep ({name}.{key})")  # noqa: TRY004 (a malformed file)
+                flat[str(key).upper()] = val
+        else:
+            flat[str(name).upper()] = value
+
+    param["! VERSION"] = "Swiftest parameter input file"
+    for key, value in flat.items():
+        if value is None:
+            continue
+        p = _SCHEMA.by_key.get(key)
+        kind = p.type if p is not None else None
+        if kind == "int_list":
+            param[key] = np.array([int(v) for v in np.atleast_1d(value)], np.int64)
+        elif kind == "float_pair":
+            lo, hi = (_real2float(str(v)) for v in value)
+            param[key] = f"{lo} {hi}"
+        elif kind == "bool":
+            param[key] = value if isinstance(value, bool) else _str2bool(str(value))
+        elif kind == "int":
+            param[key] = int(float(str(value)))
+        elif kind == "float":
+            param[key] = _real2float(str(value))
+        elif kind == "quad":
+            param[key] = _real2quad(str(value))
+        elif kind == "choice":
+            param[key] = str(value).upper()
+        elif kind == "str":
+            param[key] = str(value)
+        elif isinstance(value, bool):
+            param[key] = _bool2yesno(value)
+        elif isinstance(value, list):
+            param[key] = " ".join(str(v) for v in value)
+        else:
+            param[key] = str(value)
+    return param
+
+
 def process_netcdf_input(ds: xr.Dataset, param: dict) -> SwiftestDataset:
     """
     Performs several tasks to convert raw NetCDF files output by the Fortran program into a form that is used by the Python side.

@@ -8,6 +8,7 @@
 ! If not, see: https://www.gnu.org/licenses.
 
 submodule (swiftest) s_swiftest_io
+   use param_yaml
    use symba
    use ringmoons
    use swiftest_arrow_store
@@ -731,6 +732,10 @@ contains
       integer(I4B)                   :: nseeds, nseeds_from_file
       logical                        :: seed_set = .false.      !! Is the random seed set in the input file?
       real(DP)                       :: tratio, y
+      logical                        :: lyaml                   !! Is the parameter file in the YAML profile?
+      character(STRMAX), allocatable :: yaml_lines(:)           !! The YAML file as classic parameter lines
+      logical, allocatable           :: yaml_core(:)            !! Whether each of those keys is a core key
+      integer(I4B)                   :: iyaml, yaml_ierr
       associate(param => self)
          ! Parse the file line by line, extracting tokens then matching them up with known parameters if possible
          call random_seed(size = nseeds)
@@ -741,9 +746,25 @@ contains
 #ifdef COARRAY
       if (this_image() == 1) then
 #endif
-         open(unit = unit, file = param%param_file_name, status = 'old', err = 667, iomsg = iomsg)
+         lyaml = param_yaml_is_yaml(param%param_file_name)
+         if (lyaml) then
+            call param_yaml_to_lines(param%param_file_name, yaml_lines, yaml_core, yaml_ierr, iomsg)
+            if (yaml_ierr /= 0) then
+               iostat = -1
+               go to 667
+            end if
+         else
+            open(unit = unit, file = param%param_file_name, status = 'old', err = 667, iomsg = iomsg)
+         end if
+         iyaml = 0
          do
-            read(unit = unit, fmt = linefmt, end = 1, err = 667, iomsg = iomsg) line
+            if (lyaml) then
+               iyaml = iyaml + 1
+               if (iyaml > size(yaml_lines)) go to 1
+               line = yaml_lines(iyaml)
+            else
+               read(unit = unit, fmt = linefmt, end = 1, err = 667, iomsg = iomsg) line
+            end if
             line_trim = trim(adjustl(line))
             ilength = len(line_trim)
             if ((ilength /= 0)) then
@@ -1001,6 +1022,14 @@ contains
                      if (.not. allocated(param%ext_param_name)) allocate(param%ext_param_name(0), param%ext_param_value(0))
                      param%ext_param_name = [param%ext_param_name, [character(STRMAX) :: param_name]]
                      param%ext_param_value = [param%ext_param_value, [character(STRMAX) :: param_value]]
+                  else if (lyaml) then
+                     ! A YAML file's core sections hold only the keys of the parameter schema
+                     if (yaml_core(iyaml)) then
+                        iomsg = "Unknown parameter " // param_name // " in " // trim(param%param_file_name)
+                        iostat = -1
+                        go to 667
+                     end if
+                     write(*,*) "Ignoring unknown parameter -> ", param_name
                   else
                      write(*,*) "Ignoring unknown parameter -> ", param_name
                   end if
@@ -1008,7 +1037,7 @@ contains
             end if
          end do
          1 continue
-         close(unit)
+         if (.not. lyaml) close(unit)
          iostat = 0
 
          ! Do basic sanity checks on the input values

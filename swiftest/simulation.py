@@ -5548,7 +5548,10 @@ class Simulation:
             raise FileNotFoundError(f"Parameter file {param_file} not found.")
 
         if codename == "Swiftest":
-            self.param = io.read_swiftest_param(param_file, self.param, verbose=verbose)
+            if Path(param_file).suffix.lower() in (".yaml", ".yml"):
+                self.param = io.read_yaml_param(param_file, self.param, verbose=verbose)
+            else:
+                self.param = io.read_swiftest_param(param_file, self.param, verbose=verbose)
         elif codename == "Swifter":
             self.param = io.read_swifter_param(param_file, verbose=verbose)
         elif codename == "Swift":
@@ -5720,7 +5723,10 @@ class Simulation:
                 param.pop("CB_IN", None)
                 param.pop("PL_IN", None)
                 param.pop("TP_IN", None)
-            io.write_labeled_param(param, self.simdir / param_file)
+            if codename == "Swiftest" and Path(param_file).suffix.lower() in (".yaml", ".yml"):
+                io.write_yaml_param(param, self.simdir / param_file)
+            else:
+                io.write_labeled_param(param, self.simdir / param_file)
         else:
             io.write_swift_param(param, self.simdir / param_file)
 

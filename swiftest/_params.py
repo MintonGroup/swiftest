@@ -173,7 +173,7 @@ def reference_rst() -> str:
         members = [p for p in s.parameters if p.section == section]
         if not members:
             continue
-        heading = section.replace("_", " ").capitalize()
+        heading = f"{section.replace('_', ' ').capitalize()} (``{section}``)"
         lines += [heading, "-" * len(heading), "", title + ".", ""]
         lines += [".. list-table::", "   :header-rows: 1", "   :widths: 20 20 12 14 34", ""]
         lines += ["   * - Key", "     - Argument", "     - Default", "     - Units", "     - Description"]

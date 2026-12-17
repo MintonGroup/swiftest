@@ -105,10 +105,12 @@ Reading and writing simulation parameter and initial conditions files
 
     io.process_netcdf_input
     io.read_swiftest_param
+    io.read_yaml_param
     io.read_swifter_param
     io.read_swift_param
     io.write_swift_param
     io.write_labeled_param
+    io.write_yaml_param
     io.select_active_from_frame
     io.swiftest_xr2infile
 

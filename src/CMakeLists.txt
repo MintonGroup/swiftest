@@ -27,6 +27,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/helio/helio_step.f90
             ${SRC}/misc/lambda_function_module.f90
             ${SRC}/misc/solver_module.f90
+            ${SRC}/misc/param_yaml_module.f90
             ${SRC}/misc/laplace_coefficient_module.f90
             ${SRC}/operator/operator_module.f90
             ${SRC}/operator/operator_cross.f90
