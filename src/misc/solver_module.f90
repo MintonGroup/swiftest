@@ -334,33 +334,18 @@ module solver
          return
 
          contains
-            ! returns the minimum of two real numbers
-            real(DP) Function Minimum(x1, x2)
-               real(DP) x1, x2, resultat
+            pure function RootBracketed(x1, x2) result(lbracket)
+               !! True unless x1 and x2 have the same (nonzero) sign, so a root lies between them
+               implicit none
+               real(DP), intent(in) :: x1
+                  !! Function value at one end of the interval
+               real(DP), intent(in) :: x2
+                  !! Function value at the other end of the interval
+               logical              :: lbracket
+                  !! .true. if the interval brackets a root
 
-               if (x1 < x2) then
-                  resultat = x1
-               else
-                  resultat = x2
-               endif
-
-               Minimum = resultat
-            end function Minimum
-
-            ! TRUE if x1*x2 negative
-            logical Function RootBracketed(x1, x2)
-               real(DP) x1, x2
-               logical resultat
-
-               if ((x1 > 0.and.x2 > 0).or.(x1 < 0.and.x2 < 0)) then
-                  resultat = .false.
-               else
-                  resultat = .true.
-               endif
-               RootBracketed = resultat
+               lbracket = .not. ((x1 > 0.0_DP .and. x2 > 0.0_DP) .or. (x1 < 0.0_DP .and. x2 < 0.0_DP))
             end function RootBracketed
-
-
 
          end subroutine solve_roots_dp
 

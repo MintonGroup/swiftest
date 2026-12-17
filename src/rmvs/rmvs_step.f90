@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(rmvs) s_rmvs_step
    use swiftest
@@ -16,18 +16,18 @@ contains
       !! author: David A. Minton
       !!
       !! Step massive bodies and and active test particles ahead in heliocentric coordinates
-      !! 
+      !!
       !! Adapted from Hal Levison's Swift routine rmvs3_step.f
       !! Adapted from David E. Kaufmann's Swifter routine rmvs_step.f90
       implicit none
       ! Arguments
-      class(rmvs_nbody_system),   target, intent(inout)  :: self   
+      class(rmvs_nbody_system),   target, intent(inout)  :: self
          !! RMVS nbody system object
-      class(swiftest_parameters), intent(inout)  :: param  
-         !! Current run configuration parameters 
-      real(DP),                   intent(in)    :: t     
+      class(swiftest_parameters), intent(inout)  :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
          !! Current simulation time
-      real(DP),                   intent(in)    :: dt    
+      real(DP),                   intent(in)    :: dt
          !! Current stepsiz
       ! Internals
       logical :: lencounter, lfirstpl
@@ -58,11 +58,11 @@ contains
                lfirstpl = pl%lfirst
                pl%outer(0)%x(:, 1:npl) = rbeg(:, 1:npl)
                pl%outer(0)%v(:, 1:npl) = vbeg(:, 1:npl)
-               call pl%step(nbody_system, param, t, dt) 
+               call pl%step(nbody_system, param, t, dt)
                pl%outer(NTENC)%x(:, 1:npl) = pl%rh(:, 1:npl)
                pl%outer(NTENC)%v(:, 1:npl) = pl%vh(:, 1:npl)
                call rmvs_interp_out(cb, pl, dt)
-               call rmvs_step_out(nbody_system, param, t, dt, phase0, phase1) 
+               call rmvs_step_out(nbody_system, param, t, dt, phase0, phase1)
                cb%rotphase = phase0
                cb%rotphase_end = phase1
                cb%rotphase_t = t0
@@ -86,7 +86,7 @@ contains
       end if
 
       return
-   end subroutine rmvs_step_orbits 
+   end subroutine rmvs_step_orbits
 
 
    subroutine rmvs_set_cb_reflex(cb, pl, rbeg, rend)
@@ -96,13 +96,13 @@ contains
       !! from the massive body heliocentric positions at the beginning and end of a test particle step.
       implicit none
       ! Arguments
-      class(rmvs_cb),           intent(inout) :: cb   
+      class(rmvs_cb),           intent(inout) :: cb
          !! RMVS central body object
-      class(rmvs_pl),           intent(in)    :: pl   
+      class(rmvs_pl),           intent(in)    :: pl
          !! RMVS massive body object
-      real(DP), dimension(:,:), intent(in)    :: rbeg 
+      real(DP), dimension(:,:), intent(in)    :: rbeg
          !! Massive body heliocentric positions at the beginning of the step
-      real(DP), dimension(:,:), intent(in)    :: rend 
+      real(DP), dimension(:,:), intent(in)    :: rend
          !! Massive body heliocentric positions at the end of the step
       ! Internals
       integer(I4B) :: i, npl
@@ -136,16 +136,16 @@ contains
       !!
       !! Interpolate planet positions between two Keplerian orbits in outer encounter region
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine rmvs_interp_out.f90 
+      !! Adapted from David E. Kaufmann's Swifter routine rmvs_interp_out.f90
       !!
       !! Adapted from Hal Levison's Swift routine rmvs3_interp.f
       implicit none
       ! Arguments
-      class(rmvs_cb),             intent(inout) :: cb      
+      class(rmvs_cb),             intent(inout) :: cb
          !! RMVS central body object
-      class(rmvs_pl),             intent(inout) :: pl      
+      class(rmvs_pl),             intent(inout) :: pl
          !! RMVS massive body object
-      real(DP),                   intent(in)    :: dt   
+      real(DP),                   intent(in)    :: dt
          !! Step size
       ! Internals
       integer(I4B)                              :: i, outer_index
@@ -163,16 +163,16 @@ contains
          allocate(iflag(npl))
          dto(1:npl) = dt / dntenc
          GMcb(1:npl) = cb%Gmass
-         xtmp(:,1:npl) = pl%outer(0)%x(:, 1:npl)
-         vtmp(:,1:npl) = pl%outer(0)%v(:, 1:npl)
+         xtmp(:, 1:npl) = pl%outer(0)%x(:, 1:npl)
+         vtmp(:, 1:npl) = pl%outer(0)%v(:, 1:npl)
          do outer_index = 1, NTENC - 1
-            call swiftest_drift_one(GMcb(1:npl), xtmp(1,1:npl), xtmp(2,1:npl), xtmp(3,1:npl), &
-                                        vtmp(1,1:npl), vtmp(2,1:npl), vtmp(3,1:npl), &
+            call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
+                                        vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
                                         dto(1:npl), iflag(1:npl))
             if (any(iflag(1:npl) /= 0)) then
                do i = 1, npl
                   if (iflag(i) /= 0) then
-                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), dto(i), xtmp(:,i), vtmp(:,i), lstdout=.false.)
+                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), dto(i), xtmp(:, i), vtmp(:, i), lstdout=.false.)
                      call base_util_exit(FAILURE)
                   end if
                end do
@@ -184,13 +184,13 @@ contains
          xtmp(:, 1:npl) = pl%outer(NTENC)%x(:, 1:npl)
          vtmp(:, 1:npl) = pl%outer(NTENC)%v(:, 1:npl)
          do outer_index = NTENC - 1, 1, -1
-            call swiftest_drift_one(GMcb(1:npl), xtmp(1,1:npl), xtmp(2,1:npl), xtmp(3,1:npl), &
-                                        vtmp(1,1:npl), vtmp(2,1:npl), vtmp(3,1:npl), &
+            call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
+                                        vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
                                        -dto(1:npl), iflag(1:npl))
             if (any(iflag(1:npl) /= 0)) then
                do i = 1, npl
                   if (iflag(i) /= 0) then
-                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), -dto(i), xtmp(:,i), vtmp(:,i), lstdout=.false.)
+                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), -dto(i), xtmp(:, i), vtmp(:, i), lstdout=.false.)
                      call base_util_exit(FAILURE)
                   end if
                end do
@@ -202,7 +202,7 @@ contains
       end associate
 
       return
-   end subroutine rmvs_interp_out   
+   end subroutine rmvs_interp_out
 
 
    pure function rmvs_phase(phase0, rot, tau) result(phase)
@@ -225,25 +225,25 @@ contains
       !!
       !! Step ACTIVE test particles ahead in the outer encounter region, setting up and calling the inner region
       !!    integration if necessary
-      !! 
+      !!
       !! Adapted from Hal Levison's Swift routines rmvs3_step_out.f and rmvs3_step_out2.f
       !! Adapted from David E. Kaufmann's Swifter routines rmvs_step_out.f90 and rmvs_step_out2.f90
       implicit none
       ! Arguments
-      class(rmvs_nbody_system),   target, intent(inout) :: nbody_system 
+      class(rmvs_nbody_system),   target, intent(inout) :: nbody_system
          !! RMVS nbody system object
-      class(swiftest_parameters), intent(inout) :: param  
-         !! Current run configuration parameters 
-      real(DP),                   intent(in)    :: t      
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                   intent(in)    :: t
          !! Current simulation time
-      real(DP),                   intent(in)    :: dt     
+      real(DP),                   intent(in)    :: dt
          !! Current stepsiz
       real(DP),                   intent(in)    :: phase0
          !! Rotation phase of the central body at the start of the step (degrees)
       real(DP),                   intent(in)    :: phase1
          !! Rotation phase of the central body at the end of the step (degrees)
       ! Internals
-      integer(I4B)                              :: outer_index, j, i
+      integer(I4B)                              :: outer_index, j
       real(DP)                                  :: dto, outer_time
       logical                                   :: lencounter, lfirsttp
       class(rmvs_cb), pointer                   :: cb
@@ -255,7 +255,7 @@ contains
          dto = dt / NTENC
          where(tp%plencP(1:ntp) == 0)
             tp%lmask(1:ntp) = .false.
-         elsewhere  
+         elsewhere
             tp%lperi(1:ntp) = .false.
          end where
          call pl%set_renc(RHPSCALE)
@@ -275,7 +275,7 @@ contains
                                 vbeg = pl%outer(outer_index - 1)%v(:, 1:npl), &
                                 rend = pl%outer(outer_index    )%x(:, 1:npl), &
                                 tbeg = outer_time, tend = outer_time + dto)
-            lencounter = tp%encounter_check(param, nbody_system, dto) 
+            lencounter = tp%encounter_check(param, nbody_system, dto)
             if (lencounter) then
                ! Interpolate planets in inner encounter region
                call rmvs_interp_in(nbody_system, param, outer_time, dto, outer_index, phase0)
@@ -300,7 +300,7 @@ contains
                tp%lfirst = .true.
                where((tp%plencP(1:ntp) == j) .and. (.not.tp%lmask(1:ntp)))
                   tp%lmask(1:ntp) = .true.
-               end where 
+               end where
             end do
          end do
       end associate
@@ -314,20 +314,20 @@ contains
       !!
       !! Interpolate planet positions between two Keplerian orbits in inner encounter regio
       !!
-      !! Adapted from David E. Kaufmann's Swifter routine rmvs_interp_in.f90 
+      !! Adapted from David E. Kaufmann's Swifter routine rmvs_interp_in.f90
       !!
       !! Adapted from Hal Levison's Swift routine rmvs3_interp.f
       implicit none
       ! Arguments
-      class(rmvs_nbody_system),   target, intent(inout) :: nbody_system      
+      class(rmvs_nbody_system),   target, intent(inout) :: nbody_system
          !! RMVS nbody system object
-      class(swiftest_parameters), intent(in)    :: param       
+      class(swiftest_parameters), intent(in)    :: param
          !! Swiftest parameters file
       real(DP),                   intent(in)    :: outer_time
          !! Time at the start of the outer substep
-      real(DP),                   intent(in)    :: dt          
+      real(DP),                   intent(in)    :: dt
          !! Step size
-      integer(I4B),               intent(in)    :: outer_index 
+      integer(I4B),               intent(in)    :: outer_index
          !! Outer substep number within current set
       real(DP),                   intent(in)    :: phase0
          !! Rotation phase of the central body at the start of the whole step (degrees)
@@ -356,8 +356,8 @@ contains
          pl%inner(NTPHENC)%x(:, 1:npl) = pl%outer(outer_index)%x(:, 1:npl)
          pl%inner(NTPHENC)%v(:, 1:npl) = pl%outer(outer_index)%v(:, 1:npl)
 
-         allocate(xtmp,mold=pl%rh)
-         allocate(vtmp,mold=pl%vh)
+         allocate(xtmp, mold=pl%rh)
+         allocate(vtmp, mold=pl%vh)
          allocate(GMcb(npl))
          allocate(dti(npl))
          allocate(iflag(npl))
@@ -369,7 +369,7 @@ contains
          if (param%lnon_spherical_cb) then
             allocate(rh_original, source=pl%rh)
             allocate(ah_original, source=pl%ah)
-            pl%rh(:, 1:npl) = xtmp(:, 1:npl) ! Temporarily replace heliocentric position with inner substep values to calculate the 
+            pl%rh(:, 1:npl) = xtmp(:, 1:npl) ! Temporarily replace heliocentric position with inner substep values to calculate the
                                              ! oblateness terms
          end if
          if (param%lnon_spherical_cb) then
@@ -379,14 +379,14 @@ contains
          end if
 
          do inner_index = 1, NTPHENC - 1
-            call swiftest_drift_one(GMcb(1:npl), xtmp(1,1:npl), xtmp(2,1:npl), xtmp(3,1:npl), &
-                                        vtmp(1,1:npl), vtmp(2,1:npl), vtmp(3,1:npl), &
+            call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
+                                        vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
                                         dti(1:npl), iflag(1:npl))
             if (any(iflag(1:npl) /= 0)) then
                do i = 1, npl
                   if (iflag(i) /=0) then
-                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), dti(i), xtmp(:,i), vtmp(:,i), lstdout=.false.)
-                     call base_util_exit(FAILURE,param%display_unit)
+                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), dti(i), xtmp(:, i), vtmp(:, i), lstdout=.false.)
+                     call base_util_exit(FAILURE, param%display_unit)
                   end if
                end do
             end if
@@ -399,14 +399,14 @@ contains
          vtmp(:, 1:npl) = pl%inner(NTPHENC)%v(:, 1:npl)
 
          do inner_index = NTPHENC - 1, 1, -1
-            call swiftest_drift_one(GMcb(1:npl), xtmp(1,1:npl), xtmp(2,1:npl), xtmp(3,1:npl), &
-                                        vtmp(1,1:npl), vtmp(2,1:npl), vtmp(3,1:npl), &
+            call swiftest_drift_one(GMcb(1:npl), xtmp(1, 1:npl), xtmp(2, 1:npl), xtmp(3, 1:npl), &
+                                        vtmp(1, 1:npl), vtmp(2, 1:npl), vtmp(3, 1:npl), &
                                         -dti(1:npl), iflag(1:npl))
             if (any(iflag(1:npl) /= 0)) then
                do i = 1, npl
                   if (iflag(i) /=0) then
-                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), -dti(i), xtmp(:,i), vtmp(:,i), lstdout=.true.)
-                     call base_util_exit(FAILURE,param%display_unit)
+                     call swiftest_drift_report_lost(pl%id(i), GMcb(i), -dti(i), xtmp(:, i), vtmp(:, i), lstdout=.true.)
+                     call base_util_exit(FAILURE, param%display_unit)
                   end if
                end do
             end if
@@ -415,10 +415,10 @@ contains
             pl%inner(inner_index)%v(:, 1:npl) = pl%inner(inner_index)%v(:, 1:npl) + frac * vtmp(:, 1:npl)
 
             if (param%lnon_spherical_cb) then
-               pl%rh(:,1:npl) = pl%inner(inner_index)%x(:, 1:npl)
+               pl%rh(:, 1:npl) = pl%inner(inner_index)%x(:, 1:npl)
                call set_inner_phase(inner_index)
                call pl%accel_non_spherical_cb(nbody_system, tk)
-               pl%inner(inner_index)%aobl(:, 1:npl) = pl%aobl(:, 1:npl) 
+               pl%inner(inner_index)%aobl(:, 1:npl) = pl%aobl(:, 1:npl)
             end if
          end do
          if (param%lnon_spherical_cb) then
@@ -426,9 +426,9 @@ contains
             pl%rh(:, 1:npl) = pl%inner(NTPHENC)%x(:, 1:npl)
             call set_inner_phase(NTPHENC)
             call pl%accel_non_spherical_cb(nbody_system, tk)
-            pl%inner(NTPHENC)%aobl(:, 1:npl) = pl%aobl(:, 1:npl) 
+            pl%inner(NTPHENC)%aobl(:, 1:npl) = pl%aobl(:, 1:npl)
          end if
-         ! Put the planet positions and accelerations back into place 
+         ! Put the planet positions and accelerations back into place
          if (allocated(rh_original)) call move_alloc(rh_original, pl%rh)
          if (allocated(ah_original)) call move_alloc(ah_original, pl%ah)
          cb%rotphase = rotphase_saved
@@ -443,6 +443,7 @@ contains
       subroutine set_inner_phase(k)
          !! Set the time tk of inner substep k, and the central body's rotation phase there
          integer(I4B), intent(in) :: k
+            !! Index of the inner substep
          tk = outer_time + k * (dt / dntphenc)
          cb%rotphase = rmvs_phase(phase0, cb%rot, (outer_index - 1) * dt + k * (dt / dntphenc))
          cb%rotphase_end = cb%rotphase
@@ -457,13 +458,13 @@ contains
       !! author: David A. Minton
       !!
       !! Step active test particles ahead in the inner encounter region
-      !! 
+      !!
       !! Adapted from Hal Levison's Swift routine rmvs3_step_in.f
       !! Adapted from David E. Kaufmann's Swifter routine rmvs_step_in.f90
       implicit none
       ! Arguments
       class(rmvs_nbody_system),   target, intent(inout) :: nbody_system !! RMVS nbody system object (heliocentric)
-      class(swiftest_parameters), intent(inout) :: param      !! Current run configuration parameters 
+      class(swiftest_parameters), intent(inout) :: param      !! Current run configuration parameters
       real(DP),                   intent(in)    :: outer_time !! Current time
       real(DP),                   intent(in)    :: dto        !! Outer step size
       integer(I4B),               intent(in)    :: outer_index !! Outer substep number within the step
@@ -514,10 +515,10 @@ contains
                ! There are inner encounters with this planet...switch to planetocentric coordinates to proceed
                tpenci%lfirst = .true.
                inner_time = outer_time
-               call rmvs_peri_tp(tpenci, pl, inner_time, dti, .true., 0, i, param) 
+               call rmvs_peri_tp(tpenci, pl, inner_time, dti, .true., 0, i, param)
                ! now step the encountering test particles fully through the inner encounter
                lfirsttp = .true.
-               do inner_index = 1, NTPHENC ! Integrate over the encounter region, using the "substitute" planetocentric 
+               do inner_index = 1, NTPHENC ! Integrate over the encounter region, using the "substitute" planetocentric
                                            ! systems at each level
                   plenci%rh(:, 1:npl) = plenci%inner(inner_index - 1)%x(:, 1:npl)
                   call plenci%set_beg_end(rbeg = plenci%inner(inner_index - 1)%x, &
@@ -537,10 +538,10 @@ contains
 
                   call tpenci%step(planetocen_system, param, inner_time, dti)
                   do j = 1, pl%nenc(i)
-                     tpenci%rheliocentric(:, j) = tpenci%rh(:, j) + pl%inner(inner_index)%x(:,i)
+                     tpenci%rheliocentric(:, j) = tpenci%rh(:, j) + pl%inner(inner_index)%x(:, i)
                   end do
                   inner_time = outer_time + inner_index * dti
-                  call rmvs_peri_tp(tpenci, pl, inner_time, dti, .false., inner_index, i, param) 
+                  call rmvs_peri_tp(tpenci, pl, inner_time, dti, .false., inner_index, i, param)
                end do
                tpenci%lmask(:) = .false.
             end associate
@@ -559,13 +560,13 @@ contains
       !! index order, as pack(..., tp%plencP == i) would give them.
       implicit none
       ! Arguments
-      class(rmvs_pl),                          intent(in)  :: pl    
+      class(rmvs_pl),                          intent(in)  :: pl
          !! RMVS massive body object
-      class(rmvs_tp),                          intent(in)  :: tp    
+      class(rmvs_tp),                          intent(in)  :: tp
          !! RMVS test particle object
-      integer(I4B), dimension(:), allocatable, intent(out) :: first 
+      integer(I4B), dimension(:), allocatable, intent(out) :: first
          !! Position in order of each planet's first encountering test particle
-      integer(I4B), dimension(:), allocatable, intent(out) :: order 
+      integer(I4B), dimension(:), allocatable, intent(out) :: order
          !! Test particle indices grouped by encountered planet
       ! Internals
       integer(I4B) :: i, j
@@ -594,19 +595,19 @@ contains
    subroutine rmvs_make_planetocentric(param, cb, pl, tp)
       !! author: David A. Minton
       !!
-      !! When encounters are detected, this method will call the interpolation methods for the planets and 
-      !! creates a Swiftest test particle structure for each planet's encountering test particles to simplify the 
+      !! When encounters are detected, this method will call the interpolation methods for the planets and
+      !! creates a Swiftest test particle structure for each planet's encountering test particles to simplify the
       !! planetocentric calculations. This subroutine is not based on an existing one from Swift and Swifter
       !!
       implicit none
       ! Arguments
-      class(swiftest_parameters), intent(in)    :: param 
+      class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration paramete
-      class(rmvs_cb),             intent(inout) :: cb     
+      class(rmvs_cb),             intent(inout) :: cb
          !! RMVS central body object
-      class(rmvs_pl),             target, intent(inout) :: pl     
+      class(rmvs_pl),             target, intent(inout) :: pl
          !! RMVS massive body object
-      class(rmvs_tp),             intent(inout) :: tp     
+      class(rmvs_tp),             intent(inout) :: tp
          !! RMVS test particle object
 
       ! Internals
@@ -619,7 +620,7 @@ contains
       associate (npl => pl%nbody, ntp => tp%nbody)
          call rmvs_encounter_order(pl, tp, first, order)
          do i = 1, npl
-            if (pl%nenc(i) == 0) cycle 
+            if (pl%nenc(i) == 0) cycle
             ! There are inner encounters with this planet
             allocate(rmvs_tp :: pl%planetocentric(i)%tp)
             ! Create encountering test particle structure
@@ -634,7 +635,7 @@ contains
                ! Grab all the encountering test particles and convert them to a planetocentric frame
                associate(tpind => order(first(i):first(i) + nenci - 1))
                   tpenci%id(1:nenci) = tp%id(tpind)
-                  do j = 1, NDIM 
+                  do j = 1, NDIM
                      tpenci%rheliocentric(j, 1:nenci) = tp%rh(j, tpind)
                      tpenci%rh(j, 1:nenci) = tpenci%rheliocentric(j, 1:nenci) - pl%inner(0)%x(j, i)
                      tpenci%vh(j, 1:nenci) = tp%vh(j, tpind) - pl%inner(0)%v(j, i)
@@ -643,30 +644,30 @@ contains
                   tpenci%peri(1:nenci) = tp%peri(tpind)
                   tpenci%plperP(1:nenci) = tp%plperP(tpind)
                end associate
-               ! Make sure that the test particles get the planetocentric value of mu 
+               ! Make sure that the test particles get the planetocentric value of mu
                allocate(cbenci%inner(0:NTPHENC))
-               do inner_index = 0, NTPHENC 
+               do inner_index = 0, NTPHENC
                   allocate(plenci%inner(inner_index)%x, mold=pl%inner(inner_index)%x)
                   allocate(plenci%inner(inner_index)%v, mold=pl%inner(inner_index)%x)
-                  allocate(cbenci%inner(inner_index)%x(NDIM,1))
-                  allocate(cbenci%inner(inner_index)%v(NDIM,1))
-                  cbenci%inner(inner_index)%x(:,1)    =  pl%inner(inner_index)%x(:, i) 
-                  cbenci%inner(inner_index)%v(:,1)    =  pl%inner(inner_index)%v(:, i) 
-                  plenci%inner(inner_index)%x(:,1)    = -cbenci%inner(inner_index)%x(:,1)
-                  plenci%inner(inner_index)%v(:,1)    = -cbenci%inner(inner_index)%v(:,1)
-   
+                  allocate(cbenci%inner(inner_index)%x(NDIM, 1))
+                  allocate(cbenci%inner(inner_index)%v(NDIM, 1))
+                  cbenci%inner(inner_index)%x(:, 1)    =  pl%inner(inner_index)%x(:, i)
+                  cbenci%inner(inner_index)%v(:, 1)    =  pl%inner(inner_index)%v(:, i)
+                  plenci%inner(inner_index)%x(:, 1)    = -cbenci%inner(inner_index)%x(:, 1)
+                  plenci%inner(inner_index)%v(:, 1)    = -cbenci%inner(inner_index)%v(:, 1)
+
                   if (param%lnon_spherical_cb) then
                      allocate(plenci%inner(inner_index)%aobl, mold=pl%inner(inner_index)%aobl)
-                     allocate(cbenci%inner(inner_index)%aobl(NDIM,1))
-                     cbenci%inner(inner_index)%aobl(:,1) =  pl%inner(inner_index)%aobl(:, i) 
+                     allocate(cbenci%inner(inner_index)%aobl(NDIM, 1))
+                     cbenci%inner(inner_index)%aobl(:, 1) =  pl%inner(inner_index)%aobl(:, i)
                   end if
-   
+
                   do j = 2, npl
                      ipc2hc = plenci%plind(j)
-                     plenci%inner(inner_index)%x(:,j) = pl%inner(inner_index)%x(:, ipc2hc) &
-                                                        - cbenci%inner(inner_index)%x(:,1)
-                     plenci%inner(inner_index)%v(:,j) = pl%inner(inner_index)%v(:, ipc2hc) &
-                                                        - cbenci%inner(inner_index)%v(:,1)
+                     plenci%inner(inner_index)%x(:, j) = pl%inner(inner_index)%x(:, ipc2hc) &
+                                                        - cbenci%inner(inner_index)%x(:, 1)
+                     plenci%inner(inner_index)%v(:, j) = pl%inner(inner_index)%v(:, ipc2hc) &
+                                                        - cbenci%inner(inner_index)%v(:, 1)
                   end do
                end do
                call tpenci%set_mu(cbenci)
@@ -682,26 +683,26 @@ contains
       !! author: David A. Minton
       !!
       !! Determine planetocentric pericenter passages for test particles in close encounters with a planet
-      !! 
+      !!
       !! Adapted from Hal Levison's Swift routine Adapted from Hal Levison's Swift routine util_peri.f
       !! Adapted from David E. Kaufmann's Swifter routine rmvs_peri.f90
       implicit none
       ! Arguments
-      class(rmvs_tp),             intent(inout) :: tp        
-         !! RMVS test particle object (planetocentric) 
-      class(rmvs_pl),             intent(inout) :: pl        
+      class(rmvs_tp),             intent(inout) :: tp
+         !! RMVS test particle object (planetocentric)
+      class(rmvs_pl),             intent(inout) :: pl
          !! RMVS massive body object (heliocentric)
-      real(DP),                   intent(in)    :: t         
+      real(DP),                   intent(in)    :: t
          !! current time
-      real(DP),                   intent(in)    :: dt        
+      real(DP),                   intent(in)    :: dt
          !! step size
-      logical,                    intent(in)    :: lfirst    
+      logical,                    intent(in)    :: lfirst
          !! Logical flag indicating whether current invocation is the first
-      integer(I4B),               intent(in)    :: inner_index 
+      integer(I4B),               intent(in)    :: inner_index
          !! Outer substep number within current set
-      integer(I4B),               intent(in)    :: ipleP     
+      integer(I4B),               intent(in)    :: ipleP
          !!  index of RMVS planet being closely encountered
-      class(swiftest_parameters), intent(in)    :: param    
+      class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
       ! Internals
       integer(I4B)              :: i
@@ -728,7 +729,7 @@ contains
                   if (tp%isperi(i) == -1) then
                      if (vdotr >= 0.0_DP) then
                         tp%isperi(i) = 0
-                        call swiftest_orbel_xv2aqt(mu, xpc(1,i), xpc(2,i), xpc(3,i), vpc(1,i), vpc(2,i), vpc(3,i), &
+                        call swiftest_orbel_xv2aqt(mu, xpc(1, i), xpc(2, i), xpc(3, i), vpc(1, i), vpc(2, i), vpc(3, i), &
                                           a, peri, capm, tperi)
                         r2 = dot_product(xpc(:, i), xpc(:, i))
                         if ((abs(tperi) > FACQDT * dt) .or. (r2 > rhill2)) peri = sqrt(r2)
@@ -752,7 +753,7 @@ contains
                      end if
                   end if
                end if
-            end do                   
+            end do
          end if
          end associate
       return
@@ -784,20 +785,20 @@ contains
             associate(nenci => pl%nenc(i), tpind => order(first(i):first(i) + pl%nenc(i) - 1))
 
                ! Copy the results of the integration back over and shift back to heliocentric reference
-               tp%status(tpind(1:nenci)) = tpenci%status(1:nenci) 
-               tp%lmask(tpind(1:nenci)) = tpenci%lmask(1:nenci) 
+               tp%status(tpind(1:nenci)) = tpenci%status(1:nenci)
+               tp%lmask(tpind(1:nenci)) = tpenci%lmask(1:nenci)
                do j = 1, NDIM
-                  tp%rh(j, tpind(1:nenci)) = tpenci%rh(j,1:nenci) + pl%inner(NTPHENC)%x(j, i)
-                  tp%vh(j, tpind(1:nenci)) = tpenci%vh(j,1:nenci) + pl%inner(NTPHENC)%v(j, i)
+                  tp%rh(j, tpind(1:nenci)) = tpenci%rh(j, 1:nenci) + pl%inner(NTPHENC)%x(j, i)
+                  tp%vh(j, tpind(1:nenci)) = tpenci%vh(j, 1:nenci) + pl%inner(NTPHENC)%v(j, i)
                end do
                tp%lperi(tpind(1:nenci)) = tpenci%lperi(1:nenci)
                tp%peri(tpind(1:nenci)) = tpenci%peri(1:nenci)
                tp%plperP(tpind(1:nenci)) = tpenci%plperP(1:nenci)
                deallocate(pl%planetocentric(i)%tp)
                deallocate(cbenci%inner)
-               do inner_index = 0, NTPHENC 
-                  deallocate(plenci%inner(inner_index)%x) 
-                  deallocate(plenci%inner(inner_index)%v) 
+               do inner_index = 0, NTPHENC
+                  deallocate(plenci%inner(inner_index)%x)
+                  deallocate(plenci%inner(inner_index)%v)
                   if (allocated(plenci%inner(inner_index)%aobl))  deallocate(plenci%inner(inner_index)%aobl)
                end do
             end associate
@@ -805,5 +806,5 @@ contains
       end associate
       return
    end subroutine rmvs_end_planetocentric
-   
+
 end submodule s_rmvs_step

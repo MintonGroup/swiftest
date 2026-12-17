@@ -1,11 +1,11 @@
 ! Copyright 2026 - David Minton
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(swiftest) s_swiftest_kick
    !$ use omp_lib, only: omp_get_num_threads, omp_get_thread_num, omp_in_parallel
@@ -27,13 +27,13 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
       ! Arguments
-      class(swiftest_pl),         intent(inout) :: self  
+      class(swiftest_pl),         intent(inout) :: self
          !! Swiftest massive body object
-      class(swiftest_parameters), intent(inout) :: param 
+      class(swiftest_parameters), intent(inout) :: param
          !! Current swiftest run configuration parameters
       ! Internals
 #ifdef PROFILE
-      type(walltimer), save :: timer 
+      type(walltimer), save :: timer
 #endif
 
       if (param%lflatten_interactions) then
@@ -63,21 +63,21 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int_tp.f90
       implicit none
       ! Arguments
-      class(swiftest_tp),         intent(inout) :: self  
+      class(swiftest_tp),         intent(inout) :: self
          !! Swiftest test particle object
-      class(swiftest_parameters), intent(inout) :: param 
+      class(swiftest_parameters), intent(inout) :: param
          !! Current swiftest run configuration parameters
-      real(DP), dimension(:),     intent(in)    :: GMpl  
+      real(DP), dimension(:),     intent(in)    :: GMpl
          !! Massive body masses
-      real(DP), dimension(:,:),   intent(in)    :: rhp   
+      real(DP), dimension(:,:),   intent(in)    :: rhp
          !! Massive body position vectors
-      integer(I4B),               intent(in)    :: npl   
+      integer(I4B),               intent(in)    :: npl
          !! Number of active massive bodies
 
       if ((self%nbody == 0) .or. (npl == 0)) return
 
       call swiftest_kick_getacch_int_all_tp(self%nbody, npl, self%rh, rhp, GMpl, self%lmask, self%ah)
-      
+
       return
    end subroutine swiftest_kick_getacch_int_tp
 
@@ -91,20 +91,20 @@ contains
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
-      integer(I4B),                 intent(in)             :: npl    
+      integer(I4B),                 intent(in)             :: npl
          !! Number of massive bodies
-      integer(I8B),                 intent(in)             :: nplpl  
+      integer(I8B),                 intent(in)             :: nplpl
          !! Number of massive body interactions to compute
-      integer(I4B), dimension(:,:), intent(in)             :: k_plpl 
+      integer(I4B), dimension(:,:), intent(in)             :: k_plpl
          !! Array of interaction pair indices (flattened upper triangular matrix)
-      real(DP),     dimension(:,:), intent(in)             :: r      
+      real(DP),     dimension(:,:), intent(in)             :: r
          !! Position vector array
-      real(DP),     dimension(:),   intent(in)             :: Gmass  
+      real(DP),     dimension(:),   intent(in)             :: Gmass
          !! Array of massive body G*mass
-      real(DP),     dimension(:),   intent(in)             :: radius 
+      real(DP),     dimension(:),   intent(in)             :: radius
          !! Array of massive body radii
-      real(DP),     dimension(:,:), intent(inout)          :: acc    
-         !! Acceleration vector array 
+      real(DP),     dimension(:,:), intent(inout)          :: acc
+         !! Acceleration vector array
       ! Internals
       integer(I8B) :: k
       integer(I4B) :: i, j, nth, nthreads, tid, t, npl_pad
@@ -248,18 +248,18 @@ contains
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
-      integer(I4B),                 intent(in)             :: npl    
+      integer(I4B),                 intent(in)             :: npl
          !! Number of massive bodies
-      integer(I8B),                 intent(in)             :: nplpl  
+      integer(I8B),                 intent(in)             :: nplpl
          !! Number of massive body interactions to compute
-      integer(I4B), dimension(:,:), intent(in)             :: k_plpl 
+      integer(I4B), dimension(:,:), intent(in)             :: k_plpl
          !! Array of interaction pair indices (flattened upper triangular matrix)
-      real(DP),     dimension(:,:), intent(in)             :: r      
+      real(DP),     dimension(:,:), intent(in)             :: r
          !! Position vector array
-      real(DP),     dimension(:),   intent(in)             :: Gmass  
+      real(DP),     dimension(:),   intent(in)             :: Gmass
          !! Array of massive body G*mass
-      real(DP),     dimension(:,:), intent(inout)          :: acc    
-         !! Acceleration vector array 
+      real(DP),     dimension(:,:), intent(inout)          :: acc
+         !! Acceleration vector array
       ! Internals
       integer(I8B) :: k
       integer(I4B) :: i, j, nth, nthreads, tid, t, npl_pad
@@ -396,18 +396,18 @@ contains
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
-      integer(I4B),                 intent(in)             :: npl    
+      integer(I4B),                 intent(in)             :: npl
          !! Total number of massive bodies
-      integer(I4B),                 intent(in)             :: nplm   
+      integer(I4B),                 intent(in)             :: nplm
          !! Number of fully interacting massive bodies
-      real(DP),     dimension(:,:), intent(in)             :: r      
+      real(DP),     dimension(:,:), intent(in)             :: r
          !! Position vector array
-      real(DP),     dimension(:),   intent(in)             :: Gmass  
+      real(DP),     dimension(:),   intent(in)             :: Gmass
          !! Array of massive body G*mass
-      real(DP),     dimension(:),   intent(in)             :: radius 
+      real(DP),     dimension(:),   intent(in)             :: radius
          !! Array of massive body radii
-      real(DP),     dimension(:,:), intent(inout)          :: acc    
-         !! Acceleration vector array 
+      real(DP),     dimension(:,:), intent(inout)          :: acc
+         !! Acceleration vector array
       ! Internals
       integer(I4B) :: i, j, nth, nthreads, tid, t, npl_pad
       integer(I8B) :: npairs
@@ -578,16 +578,16 @@ contains
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
-      integer(I4B),                 intent(in)             :: npl    
+      integer(I4B),                 intent(in)             :: npl
          !! Total number of massive bodies
-      integer(I4B),                 intent(in)             :: nplm   
+      integer(I4B),                 intent(in)             :: nplm
          !! Number of fully interacting massive bodies
-      real(DP),     dimension(:,:), intent(in)             :: r      
+      real(DP),     dimension(:,:), intent(in)             :: r
          !! Position vector array
-      real(DP),     dimension(:),   intent(in)             :: Gmass  
+      real(DP),     dimension(:),   intent(in)             :: Gmass
          !! Array of massive body G*mass
-      real(DP),     dimension(:,:), intent(inout)          :: acc    
-         !! Acceleration vector array 
+      real(DP),     dimension(:,:), intent(inout)          :: acc
+         !! Acceleration vector array
       ! Internals
       integer(I4B) :: i, j, nth, nthreads, tid, t, npl_pad
       integer(I8B) :: npairs
@@ -748,20 +748,20 @@ contains
       !! Adapted from Hal Levison's Swift routine getacch_ah3_tp.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int_tp.f90
       implicit none
-      integer(I4B),                 intent(in)    :: ntp    
+      integer(I4B),                 intent(in)    :: ntp
          !! Number of test particles
-      integer(I4B),                 intent(in)    :: npl    
+      integer(I4B),                 intent(in)    :: npl
          !! Number of massive bodies
-      real(DP),     dimension(:,:), intent(in)    :: rtp    
+      real(DP),     dimension(:,:), intent(in)    :: rtp
          !! Test particle position vector array
-      real(DP),     dimension(:,:), intent(in)    :: rpl    
+      real(DP),     dimension(:,:), intent(in)    :: rpl
          !! Massive body particle position vector array
-      real(DP),     dimension(:),   intent(in)    :: GMpl   
+      real(DP),     dimension(:),   intent(in)    :: GMpl
          !! Array of massive body G*mass
-      logical,      dimension(:),   intent(in)    :: lmask  
+      logical,      dimension(:),   intent(in)    :: lmask
          !! Logical mask indicating which test particles should be computed
-      real(DP),     dimension(:,:), intent(inout) :: acc    
-         !! Acceleration vector array 
+      real(DP),     dimension(:,:), intent(inout) :: acc
+         !! Acceleration vector array
       ! Internals
       integer(I4B) :: ibeg, iend, i, j, k, nb, nth
       integer(I8B) :: nwork
@@ -878,17 +878,17 @@ contains
       !! Adapted from Hal Levison's Swift routine getacch_ah3.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int.f90
       implicit none
-      real(DP), intent(in)  :: rji2            
+      real(DP), intent(in)  :: rji2
          !! Square of distance between the two bodies
-      real(DP), intent(in)  :: xr, yr, zr      
+      real(DP), intent(in)  :: xr, yr, zr
          !! Distances between the two bodies in x, y, and z directions
-      real(DP), intent(in)  :: Gmi             
+      real(DP), intent(in)  :: Gmi
          !! G*mass of body i
-      real(DP), intent(in)  :: Gmj             
+      real(DP), intent(in)  :: Gmj
          !! G*mass of body j
-      real(DP), intent(inout) :: axi, ayi, azi 
+      real(DP), intent(inout) :: axi, ayi, azi
          !! Acceleration vector components of body i
-      real(DP), intent(inout) :: axj, ayj, azj 
+      real(DP), intent(inout) :: axj, ayj, azj
          !! Acceleration vector components of body j
       ! Internals
       real(DP) :: faci, facj, irij3
@@ -915,13 +915,13 @@ contains
       !! Adapted from Hal Levison's Swift routine getacch_ah3_tp.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah3.f90 and helio_kick_getacch_int_tp.f90
       implicit none
-      real(DP), intent(in)  :: rji2         
+      real(DP), intent(in)  :: rji2
          !! Square of distance between the test particle and massive body
-      real(DP), intent(in)  :: xr, yr, zr   
+      real(DP), intent(in)  :: xr, yr, zr
          !! Distances between the two bodies in x, y, and z directions
-      real(DP), intent(in)  :: Gmpl         
+      real(DP), intent(in)  :: Gmpl
          !! G*mass of massive body
-      real(DP), intent(inout) :: ax, ay, az 
+      real(DP), intent(inout) :: ax, ay, az
          !! Acceleration vector components of test particle
       ! Internals
       real(DP) :: fac
@@ -976,7 +976,7 @@ contains
       !! force, the external perturbers' tidal acceleration and user-defined forces, as the run enables them. The central
       !! body's field is turned to its rotation phase at t (swiftest_drift_cb_rotphase_at). acb, if asked for, is the
       !! acceleration of the central body relative to the barycenter, \( -\sum_i G m_i \ddot{\mathbf r}_i / G M \), so a
-      !! body's barycentric acceleration is its ah + acb. 
+      !! body's barycentric acceleration is its ah + acb.
       !!
       !! Everything is taken from the bodies' current state, never from the positions kept at the ends of a step for the
       !! splitting integrators, so this can be called at any time. The bodies' velocities must be true velocities, not the

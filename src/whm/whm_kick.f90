@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(whm) s_whm_kick
    use swiftest
@@ -20,13 +20,13 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch.f90
       implicit none
       ! Arguments
-      class(whm_pl),                intent(inout) :: self   
+      class(whm_pl),                intent(inout) :: self
          !! WHM massive body particle data structure
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest central body particle data structure
-      class(swiftest_parameters),   intent(inout) :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: t       
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
          !! Current time
       ! Internals
       integer(I4B)                                :: i
@@ -44,14 +44,14 @@ contains
       associate(cb => nbody_system%cb, pl => self, npl => self%nbody)
          call pl%set_ir3()
 
-         ah0(:) = whm_kick_getacch_ah0(pl%Gmass(2:npl), pl%rh(:,2:npl), npl-1)
+         ah0(:) = whm_kick_getacch_ah0(pl%Gmass(2:npl), pl%rh(:, 2:npl), npl-1)
          do i = 1, npl
             pl%ah(:, i) = pl%ah(:, i) + ah0(:)
          end do
 
-         call whm_kick_getacch_ah1(cb, pl) 
-         call whm_kick_getacch_ah2(cb, pl) 
-         call pl%accel_int(param) 
+         call whm_kick_getacch_ah1(cb, pl)
+         call whm_kick_getacch_ah2(cb, pl)
+         call pl%accel_int(param)
 
          if (param%lnon_spherical_cb) then
             call pl%accel_non_spherical_cb(nbody_system, t)
@@ -61,8 +61,8 @@ contains
             if (t == pl%tend) cb%aoblend = cb%aobl
          end if
 
-         if (param%lgr) call pl%accel_gr(param) 
-         ! Non-gravitational forces are computed on their own and recorded, so that the kick can book the work they do 
+         if (param%lgr) call pl%accel_gr(param)
+         ! Non-gravitational forces are computed on their own and recorded, so that the kick can book the work they do
          ! into the energy ledger (see swiftest_util_book_ledger_kick_system)
          if (param%lyarkovsky) then
             if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
@@ -89,19 +89,19 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_tp.f90
       implicit none
       ! Arguments
-      class(whm_tp),                intent(inout) :: self   
+      class(whm_tp),                intent(inout) :: self
          !! WHM test particle data structure
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest central body particle data structure
-      class(swiftest_parameters),   intent(inout) :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: t      
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
          !! Current time
       ! Internals
       integer(I4B)                                :: i, npl, ntp
       real(DP), dimension(NDIM)                   :: ah0
       real(DP), dimension(:,:), pointer           :: rpl
-   
+
       associate(tp => self, pl => nbody_system%pl, cb => nbody_system%cb)
          npl = nbody_system%pl%nbody
          ntp = self%nbody
@@ -123,7 +123,7 @@ contains
          end if
 
          if (param%lnon_spherical_cb) call tp%accel_non_spherical_cb(nbody_system, t)
-         if (param%lgr) call tp%accel_gr(param) 
+         if (param%lgr) call tp%accel_gr(param)
          call swiftest_kick_accel_extra_tp(tp, nbody_system, param, t, lbary=.false.)
       end associate
 
@@ -134,14 +134,18 @@ contains
    function whm_kick_getacch_ah0(mu, rhp, n) result(ah0)
       !! author: David A. Minton
       !!
-      !! Compute zeroth term heliocentric accelerations of planets 
+      !! Compute zeroth term heliocentric accelerations of planets
       implicit none
       ! Arguments
       real(DP), dimension(:),   intent(in)         :: mu
+         !! G * mass of each body
       real(DP), dimension(:,:), intent(in)         :: rhp
+         !! Heliocentric position of each body
       integer(I4B),             intent(in)         :: n
+         !! Number of bodies
       ! Result
       real(DP), dimension(NDIM)                    :: ah0
+         !! Acceleration of the central body's frame due to the bodies
       ! Internals
       real(DP)                                     :: fac, r2, ir3h
       integer(I4B)                                 :: i
@@ -149,8 +153,8 @@ contains
       ah0(:) = 0.0_DP
       do i = 1, n
          r2 = dot_product(rhp(:, i), rhp(:, i))
-         ir3h = 1.0_DP / (r2 * sqrt(r2)) 
-         fac = mu(i) * ir3h 
+         ir3h = 1.0_DP / (r2 * sqrt(r2))
+         fac = mu(i) * ir3h
          ah0(:) = ah0(:) - fac * rhp(:, i)
       end do
 
@@ -167,9 +171,9 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah1.f90
       implicit none
       ! Arguments
-      class(swiftest_cb), intent(in)    :: cb 
+      class(swiftest_cb), intent(in)    :: cb
          !! WHM central body object
-      class(whm_pl),      intent(inout) :: pl 
+      class(whm_pl),      intent(inout) :: pl
          !! WHM massive body object
       ! Internals
       integer(I4B)                 :: i, npl
@@ -187,7 +191,7 @@ contains
             pl%ah(:, i) = pl%ah(:, i) + cb%Gmass * (ah1j(:) - ah1h(:))
          end if
       end do
-   
+
       return
    end subroutine whm_kick_getacch_ah1
 
@@ -201,15 +205,15 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_kick_getacch_ah2.f90
       implicit none
       ! Arguments
-      class(swiftest_cb), intent(in)    :: cb 
+      class(swiftest_cb), intent(in)    :: cb
          !! Swiftest central body object
-      class(whm_pl),      intent(inout) :: pl 
+      class(whm_pl),      intent(inout) :: pl
          !! WHM massive body object
       ! Internals
       integer(I4B)                 :: i, npl
       real(DP)                     :: etaj, fac
       real(DP), dimension(NDIM)    :: ah2, ah2o
-   
+
       npl = pl%nbody
       ah2(:) = 0.0_DP
       ah2o(:) = 0.0_DP
@@ -220,10 +224,10 @@ contains
          etaj = etaj + pl%Gmass(i - 1)
          fac = pl%Gmass(i) * cb%Gmass * pl%ir3j(i) / etaj
          ah2(:) = ah2o(:) + fac * pl%xj(:, i)
-         pl%ah(:,i) = pl%ah(:, i) + ah2(:)
+         pl%ah(:, i) = pl%ah(:, i) + ah2(:)
          ah2o(:) = ah2(:)
       end do
-   
+
       return
    end subroutine whm_kick_getacch_ah2
 
@@ -233,22 +237,22 @@ contains
       !!
       !! Kick heliocentric velocities of massive bodies
       !!
-      !! Adapted from Martin Duncan and Hal Levison's Swift routine kickvh.f 
-      !! Adapted from David E. Kaufmann's Swifter routine whm_kickvh.f90 
+      !! Adapted from Martin Duncan and Hal Levison's Swift routine kickvh.f
+      !! Adapted from David E. Kaufmann's Swifter routine whm_kickvh.f90
       implicit none
       ! Arguments
-      class(whm_pl),                intent(inout) :: self  
+      class(whm_pl),                intent(inout) :: self
          !! WHM massive body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: t      
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
          !! Current time
-      real(DP),                     intent(in)    :: dt     
+      real(DP),                     intent(in)    :: dt
          !! Stepsize
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag indicating whether this is the beginning of the half step or not. 
+      logical,                      intent(in)    :: lbeg
+         !! Logical flag indicating whether this is the beginning of the half step or not.
       ! Internals
       integer(I4B) :: i, npl
 
@@ -311,18 +315,18 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_kickvh_tp.f90
       implicit none
       ! Arguments
-      class(whm_tp),                intent(inout) :: self   
+      class(whm_tp),                intent(inout) :: self
          !! WHM massive body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: t      
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
          !! Current time
-      real(DP),                     intent(in)    :: dt     
+      real(DP),                     intent(in)    :: dt
          !! Stepsize
-      logical,                      intent(in)    :: lbeg   
-         !! Logical flag indicating whether this is the beginning of the half step or not. 
+      logical,                      intent(in)    :: lbeg
+         !! Logical flag indicating whether this is the beginning of the half step or not.
       ! Internals
       integer(I4B) :: i, ntp
 
@@ -378,7 +382,7 @@ contains
    module subroutine whm_kick_yarkovsky_getacch_pl(self, nbody_system, param)
       !! author: Kaustub P. Anand and David A. Minton
       !!
-      !! Calculate the Yarkovsky effect on massive bodies. 
+      !! Calculate the Yarkovsky effect on massive bodies.
       !! Based on Ferich, et al, 2022 (https://iopscience.iop.org/article/10.3847/1538-4365/ac8d60) and Veras, et al, 2015 (https://academic.oup.com/mnras/article/451/3/2814/1180328)
       implicit none
 
@@ -398,7 +402,7 @@ contains
             pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
             param%iyarkovsky_model, param%yark_rho_cp_sys)
       end associate
-      
+
       return
    end subroutine whm_kick_yarkovsky_getacch_pl
 

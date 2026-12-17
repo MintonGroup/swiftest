@@ -2876,17 +2876,28 @@ contains
       !! Inserts a body into the registry, or updates it if its id is already there, growing the
       !! registry as needed.
       implicit none
-      class(swiftest_body_registry), intent(inout) :: self !! Body registry
-      integer(I4B),                  intent(in)    :: id !! Id of the body
-      class(swiftest_particle_info), intent(in)    :: info !! Particle information of the body
-      real(DP), optional,            intent(in)    :: albedo !! Bond albedo of the body
-      real(DP), optional,            intent(in)    :: emissivity !! Emissivity of the body for Yarkovsky calculations
-      real(DP), optional,            intent(in)    :: rot_k !! Rotation-rate constant of the body for Yarkovsky calculations
-      real(DP), optional,            intent(in)    :: gamma !! Thermal inertia of the body for Yarkovsky calculations
-      real(DP), optional,            intent(in)    :: k2 !! Tidal Love number of the body
-      real(DP), optional,            intent(in)    :: Q !! Tidal quality factor of the body
-      real(DP), optional,            intent(in)    :: tlag !! Tidal time lag of the body in simulation time units
-
+      ! Arguments
+      class(swiftest_body_registry), intent(inout) :: self
+         !! Body registry
+      integer(I4B),                  intent(in)    :: id
+         !! Id of the body
+      class(swiftest_particle_info), intent(in)    :: info
+         !! Particle information of the body
+      real(DP), optional,            intent(in)    :: albedo
+         !! Bond albedo of the body
+      real(DP), optional,            intent(in)    :: emissivity
+         !! Emissivity of the body for Yarkovsky calculations
+      real(DP), optional,            intent(in)    :: rot_k
+         !! Rotation-rate constant of the body for Yarkovsky calculations
+      real(DP), optional,            intent(in)    :: gamma
+         !! Thermal inertia of the body for Yarkovsky calculations
+      real(DP), optional,            intent(in)    :: k2
+         !! Tidal Love number of the body
+      real(DP), optional,            intent(in)    :: Q
+         !! Tidal quality factor of the body
+      real(DP), optional,            intent(in)    :: tlag
+         !! Tidal time lag of the body in simulation time units
+      ! Internals
       integer(I4B) :: idx, new_cap, i
       integer(I4B),                 dimension(:), allocatable :: id_tmp
       type(swiftest_particle_info), dimension(:), allocatable :: info_tmp

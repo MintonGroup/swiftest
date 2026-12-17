@@ -1,11 +1,11 @@
 ! Copyright 2026 - David Minton
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (swiftest) s_swiftest_discard
 contains
@@ -17,9 +17,9 @@ contains
       !!
       implicit none
       ! Arguments
-      class(swiftest_nbody_system), target, intent(inout) :: self   
+      class(swiftest_nbody_system), target, intent(inout) :: self
          !! Swiftest nbody_system object
-      class(swiftest_parameters),   intent(inout) :: param  
+      class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
       ! Internals
       logical :: lpl_check, ltp_check
@@ -33,26 +33,26 @@ contains
       lpl_check = allocated(self%pl_discards) .and. self%pl%nbody > 0
       ltp_check = allocated(self%tp_discards) .and. self%tp%nbody > 0
 
-      associate(nbody_system => self,&
+      associate(nbody_system => self, &
                 tp => self%tp, &
-                pl => self%pl,&
+                pl => self%pl, &
                 npl => self%pl%nbody, &
                 ntp => self%tp%nbody)
          if (lpl_check .and. npl > 0) then
             call pl%discard(nbody_system, param)
             ldiscard_pl = any(pl%ldiscard(:))
          end if
-            
+
          if (ltp_check .and. ntp > 0) then
             call tp%discard(nbody_system, param)
-            ldiscard_tp = any(tp%ldiscard(:)) 
+            ldiscard_tp = any(tp%ldiscard(:))
          end if
 
          ! Some bodies may already be inactive after the orbital step. Finish
          ! the deferred half-kick before bookkeeping or compacting either list.
          if (ldiscard_pl .or. ldiscard_tp) call swiftest_spin_finish_pending(nbody_system, param)
 
-         ! Removing massive bodies takes their energy, angular momentum, and mass out of the nbody_system. Book what the 
+         ! Removing massive bodies takes their energy, angular momentum, and mass out of the nbody_system. Book what the
          ! removal changes, so the conservation report can tell it from integration error
          id = 0
          if (ldiscard_pl .and. param%lenergy) id = nbody_system%get_ledger_id("discards")
@@ -62,7 +62,7 @@ contains
             L0(:) = nbody_system%L_total(:)
             GMbodies0 = nbody_system%GMbodies
          end if
-         if (ldiscard_pl) call pl%rearray(nbody_system, param) 
+         if (ldiscard_pl) call pl%rearray(nbody_system, param)
          if (id > 0) then
             call nbody_system%get_energy_and_momentum(param)
             call nbody_system%book_ledger(id, dE=nbody_system%te - te0, dL=nbody_system%L_total(:) - L0(:), &
@@ -78,15 +78,15 @@ contains
    module subroutine swiftest_discard_pl(self, nbody_system, param)
       !! author: David A. Minton
       !!
-      !! Placeholder method for discarding massive bodies. This method does nothing except to ensure that the discard flag is set 
+      !! Placeholder method for discarding massive bodies. This method does nothing except to ensure that the discard flag is set
       !! to false. This method is intended to be overridden by more advanced integrators.
       implicit none
       ! Arguments
-      class(swiftest_pl),           intent(inout) :: self   
+      class(swiftest_pl),           intent(inout) :: self
          !! Swiftest massive body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  
+      class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameter
 
       ! Internals
@@ -98,10 +98,10 @@ contains
          ! The rmin and rmax checks use heliocentric positions; only the rmaxu (barycentric energy) and barycentric qmin
          ! checks need the barycentric state. Converting every step would cost a sizable fraction of a small system's step.
          lbary = (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. param%lqmin_bary)
-         if (lbary) call pl%h2b(cb) 
+         if (lbary) call pl%h2b(cb)
 
          if ((param%rmin >= 0.0_DP) .or. &
-             (param%rmax >= 0.0_DP) .or. & 
+             (param%rmax >= 0.0_DP) .or. &
              (param%rmaxu >= 0.0_DP)) call swiftest_discard_cb_body(pl, nbody_system, param)
          if (param%qmin >= 0.0_DP) call swiftest_discard_peri_body(pl, nbody_system, param)
          ! Whatever resolves a discard gets an up-to-date barycentric state
@@ -116,16 +116,16 @@ contains
       !! author: David A. Minton
       !!
       !! Check to see if particles should be discarded based on their positions relative to the massive bodies
-      !! 
+      !!
       !! Adapted from David E. Kaufmann's Swifter routine: discard.f90
       !! Adapted from Hal Levison's Swift routine discard.
       implicit none
       ! Arguments
-      class(swiftest_tp),           intent(inout) :: self   
+      class(swiftest_tp),           intent(inout) :: self
          !! Swiftest test particle object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  
+      class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameter
 
       if (self%nbody == 0) return
@@ -134,12 +134,12 @@ contains
          tp%ldiscard = tp%status(:) /= ACTIVE
          if ((param%rmin >= 0.0_DP) .or. (param%rmax >= 0.0_DP) .or. &
              (param%rmaxu >= 0.0_DP) .or. ((param%qmin >= 0.0_DP) .and. param%lqmin_bary)) then
-            call pl%h2b(cb) 
-            call tp%h2b(cb) 
+            call pl%h2b(cb)
+            call tp%h2b(cb)
          end if
 
          if ((param%rmin >= 0.0_DP) .or. &
-             (param%rmax >= 0.0_DP) .or. & 
+             (param%rmax >= 0.0_DP) .or. &
              (param%rmaxu >= 0.0_DP)) call swiftest_discard_cb_body(tp, nbody_system, param)
          if (param%qmin >= 0.0_DP) call swiftest_discard_peri_body(tp, nbody_system, param)
          ! SyMBA resolves test particle-planet collisions inside its encounter recursion, and IAS15 after each of its
@@ -156,18 +156,18 @@ contains
    subroutine swiftest_discard_cb_body(body, nbody_system, param)
       !! author: David A. Minton
       !!
-      !!  Check to see if bodies (massive or test particle) should be discarded based on their positions relative to the Sun or 
+      !!  Check to see if bodies (massive or test particle) should be discarded based on their positions relative to the Sun or
       !!  because they are unbound from the nbody_system
       !!
       !! Adapted from David E. Kaufmann's Swifter routine: discard_sun.f90
       !! Adapted from Hal Levison's Swift routine discard_sun.f
       implicit none
       ! Arguments
-      class(swiftest_body),         intent(inout) :: body   
+      class(swiftest_body),         intent(inout) :: body
          !! Swiftest body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  
+      class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
       ! Internals
       integer(I4B)        :: i
@@ -199,9 +199,9 @@ contains
                   call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                   body%ldiscard(i) = .true.
                   body%lmask(i) = .false.
-                  call body%info(i)%set_value(status="DISCARDED_RMAX", discard_time=nbody_system%t, discard_rh=body%rh(:,i), &
-                                            discard_vh=body%vh(:,i))
-                  impactors%regime = REGIME_EJECTED 
+                  call body%info(i)%set_value(status="DISCARDED_RMAX", discard_time=nbody_system%t, discard_rh=body%rh(:, i), &
+                                            discard_vh=body%vh(:, i))
+                  impactors%regime = REGIME_EJECTED
                else if ((param%rmin >= 0.0_DP) .and. (rh2 < rmin2)) then
                   call swiftest_discard_cb_impact_body(body, nbody_system, param, i)
                   cycle
@@ -224,8 +224,8 @@ contains
                      call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                      body%ldiscard(i) = .true.
                      body%lmask(i) = .false.
-                     call body%info(i)%set_value(status="DISCARDED_RMAXU", discard_time=nbody_system%t, discard_rh=body%rh(:,i), &
-                                               discard_vh=body%vh(:,i))
+                     call body%info(i)%set_value(status="DISCARDED_RMAXU", discard_time=nbody_system%t, discard_rh=body%rh(:, i), &
+                                               discard_vh=body%vh(:, i))
                      impactors%regime = REGIME_EJECTED
                   end if
                end if
@@ -235,9 +235,9 @@ contains
                   allocate(ldiscard, mold=body%ldiscard(:))
                   ldiscard(:) = .false.
                   ldiscard(i) = .true.
-                  call body%save_discard(ldiscard,nbody_system,collider%before)
+                  call body%save_discard(ldiscard, nbody_system, collider%before)
                   ! The base class doesn't do a before/after comparison, so we just save the before snapshot
-                  call collision_history%take_snapshot(param,nbody_system, t, "particle") 
+                  call collision_history%take_snapshot(param, nbody_system, t, "particle")
                   call body%info(i)%set_value(discard_collision_id=collider%collision_id)
                   deallocate(ldiscard)
                end if
@@ -285,8 +285,8 @@ contains
          call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
          body%ldiscard(i) = .true.
          body%lmask(i) = .false.
-         call body%info(i)%set_value(status="DISCARDED_RMIN", discard_time=nbody_system%t, discard_rh=body%rh(:,i), &
-                                     discard_vh=body%vh(:,i), discard_body_id=cb%id)
+         call body%info(i)%set_value(status="DISCARDED_RMIN", discard_time=nbody_system%t, discard_rh=body%rh(:, i), &
+                                     discard_vh=body%vh(:, i), discard_body_id=cb%id)
          impactors%regime = REGIME_CB_IMPACT
 
          ! Save the system snapshot
@@ -312,11 +312,11 @@ contains
       !! Adapted from Hal Levison's Swift routine discard_peri.f
       implicit none
       ! Arguments
-      class(swiftest_body),         intent(inout) :: body 
+      class(swiftest_body),         intent(inout) :: body
          !! Swiftest body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  
+      class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameterss
       ! Internals
       integer(I4B)              :: i, j, ih
@@ -324,7 +324,7 @@ contains
       real(DP), dimension(NDIM) :: dx
       character(len=STRMAX) :: idstr, timestr, message
       logical, allocatable, dimension(:) :: ldiscard
-   
+
       associate(cb => nbody_system%cb, &
                 nbody => body%nbody, &
                 pl => nbody_system%pl, &
@@ -346,7 +346,7 @@ contains
                   end do
                   if (ih == 1) then
                      if ((body%atp(i) >= param%qmin_alo) .and.    &
-                        (body%atp(i) <= param%qmin_ahi) .and.    &           
+                        (body%atp(i) <= param%qmin_ahi) .and.    &
                         (body%peri(i) <= param%qmin)) then
                         call swiftest_spin_finish_pending(nbody_system, param)
                         body%status(i) = DISCARDED_PERI
@@ -354,20 +354,20 @@ contains
                         write(timestr, *) nbody_system%t
                         write(message, *) "Body " // trim(adjustl(body%info(i)%name)) // " ("  // trim(adjustl(idstr)) // ")" // &
                                     " perihelion distance too small at t = " // trim(adjustl(timestr))
-                        
+
                         call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                         body%ldiscard(i) = .true.
-                        call body%info(i)%set_value(status="DISCARDED_PERI", discard_time=nbody_system%t, discard_rh=body%rh(:,i), &
-                                                  discard_vh=body%vh(:,i), discard_body_id=cb%id)
+                        call body%info(i)%set_value(status="DISCARDED_PERI", discard_time=nbody_system%t, discard_rh=body%rh(:, i), &
+                                                  discard_vh=body%vh(:, i), discard_body_id=cb%id)
 
                         ! Save the system snapshot
                         impactors%regime = REGIME_CB_IMPACT
                         allocate(ldiscard, mold=body%ldiscard(:))
                         ldiscard(:) = .false.
                         ldiscard(i) = .true.
-                        call body%save_discard(ldiscard,nbody_system,collider%before)
+                        call body%save_discard(ldiscard, nbody_system, collider%before)
                         deallocate(ldiscard)
-                        call collision_history%take_snapshot(param,nbody_system, t, "particle") 
+                        call collision_history%take_snapshot(param, nbody_system, t, "particle")
                         call body%info(i)%set_value(discard_collision_id=collider%collision_id)
                      end if
                   end if
@@ -389,13 +389,13 @@ contains
       !! Adapted from Hal Levison's Swift routine discard_pl.f
       implicit none
       ! Arguments
-      class(swiftest_tp),           intent(inout) :: tp     
+      class(swiftest_tp),           intent(inout) :: tp
          !! Swiftest test particle object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(inout) :: param  
+      class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
-      ! Internals 
+      ! Internals
       integer(I4B)              :: i, j
       integer(I8B)              :: k, nenc
       real(DP)                  :: dx, dy, dz, dvx, dvy, dvz, r2, v2, vdotr, r2crit, margin
@@ -405,7 +405,7 @@ contains
       logical,      dimension(:), allocatable :: lvdotr
       character(len=STRMAX) :: idstri, idstrj, timestr, message
       logical, allocatable, dimension(:) :: ldiscard_tp, ldiscard_pl
-   
+
       associate(ntp => tp%nbody, &
                 pl => nbody_system%pl, &
                 npl => nbody_system%pl%nbody, &
@@ -465,8 +465,8 @@ contains
                                                 // " at t = " // trim(adjustl(timestr))
                   call swiftest_io_log_one_message(COLLISION_LOG_OUT, message)
                   tp%ldiscard(i) = .true.
-                  call tp%info(i)%set_value(status="DISCARDED_PLR", discard_time=nbody_system%t, discard_rh=tp%rh(:,i), &
-                                            discard_vh=tp%vh(:,i), discard_body_id=pl%id(j))
+                  call tp%info(i)%set_value(status="DISCARDED_PLR", discard_time=nbody_system%t, discard_rh=tp%rh(:, i), &
+                                            discard_vh=tp%vh(:, i), discard_body_id=pl%id(j))
 
                   ! Save the system snapshot
                   impactors%regime = COLLRESOLVE_REGIME_MERGE
@@ -476,12 +476,12 @@ contains
                   ldiscard_pl(:) = .false.
                   ldiscard_tp(i) = .true.
                   ldiscard_pl(j) = .true.
-                  call tp%save_discard(ldiscard_tp,nbody_system,collider%before)
-                  call pl%save_discard(ldiscard_pl,nbody_system,collider%before)
-                  call collision_history%take_snapshot(param,nbody_system, t, "before") 
+                  call tp%save_discard(ldiscard_tp, nbody_system, collider%before)
+                  call pl%save_discard(ldiscard_pl, nbody_system, collider%before)
+                  call collision_history%take_snapshot(param, nbody_system, t, "before")
                   call tp%info(i)%set_value(discard_collision_id=collider%collision_id)
-                  call pl%save_discard(ldiscard_pl,nbody_system,collider%after)
-                  call collision_history%take_snapshot(param,nbody_system, t, "after") 
+                  call pl%save_discard(ldiscard_pl, nbody_system, collider%after)
+                  call collision_history%take_snapshot(param, nbody_system, t, "after")
                   deallocate(ldiscard_tp, ldiscard_pl)
                end if
             end if

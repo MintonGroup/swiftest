@@ -1,11 +1,11 @@
 ! Copyright 2026 - David Minton
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 !
 ! The Kepler solvers in this file are adapted from REBOUND (https://github.com/hannorein/rebound, GPL-3.0), by Hanno Rein
 ! and collaborators (Rein & Liu 2012, A&A 537, A128). We thank the REBOUND project for making them freely available:
@@ -31,17 +31,17 @@ contains
       !!
       !! Drift the bodies along their two-body orbits about the central body (heliocentric positions and velocities).
       !!
-      !! Adapted from Hal Levison's Swift routine drift_tp.f 
+      !! Adapted from Hal Levison's Swift routine drift_tp.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_drift_tp.f90
       implicit none
       ! Arguments
-      class(swiftest_body),         intent(inout) :: self   
+      class(swiftest_body),         intent(inout) :: self
          !! Swiftest test particle data structure
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in)    :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: dt     
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
          !! Stepsize
 
       call swiftest_drift_body_kepler(self, nbody_system, param, dt, ldemocratic=.false.)
@@ -182,23 +182,23 @@ contains
       !! arrays for the vectorized Kepler solver, then scattered back. With GR on, each body's step is scaled by its
       !! orbital energy.
       !!
-      !! Adapted from Hal Levison's Swift routine drift_tp.f 
+      !! Adapted from Hal Levison's Swift routine drift_tp.f
       !! Adapted from David E. Kaufmann's Swifter routine whm_drift_tp.f9
       implicit none
       ! Arguments
-      real(DP), dimension(:),     intent(in)    :: mu    
+      real(DP), dimension(:),     intent(in)    :: mu
          !! Vector of gravitational constants
-      real(DP), dimension(:,:),   intent(inout) :: x, v  
+      real(DP), dimension(:,:),   intent(inout) :: x, v
          !! Position and velocity vectors
-      integer(I4B),               intent(in)    :: n     
+      integer(I4B),               intent(in)    :: n
          !! number of bodies
-      class(swiftest_parameters), intent(in)    :: param 
+      class(swiftest_parameters), intent(in)    :: param
          !! Current run configuration parameters
-      real(DP),                   intent(in)    :: dt    
+      real(DP),                   intent(in)    :: dt
          !! Stepsize
-      logical, dimension(:),      intent(in)    :: lmask 
+      logical, dimension(:),      intent(in)    :: lmask
          !! Logical mask of size self%nbody that determines which bodies to drift.
-      integer(I4B), dimension(:), intent(out)   :: iflag 
+      integer(I4B), dimension(:), intent(out)   :: iflag
          !! Vector of error flags. 0 means no problem
       ! Internals
       integer(I4B), parameter :: NCHUNK = 256
@@ -551,16 +551,16 @@ contains
       !! record the times of the phases at the step's start and end (see swiftest_drift_cb_rotphase_at)
       !! Units: degrees
       !!
-      !! initial 0 is set at the x-axis 
+      !! initial 0 is set at the x-axis
       implicit none
       ! Arguments
-      class(swiftest_cb),           intent(inout) :: self   
+      class(swiftest_cb),           intent(inout) :: self
          !! Swiftest central body data structure
-      class(swiftest_parameters),   intent(in)    :: param  
-         !! Current run configuration parameters 
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
       real(DP),                     intent(in)    :: t
          !! Time at the start of the step
-      real(DP),                     intent(in)    :: dt     
+      real(DP),                     intent(in)    :: dt
          !! Stepsize
 
       ! The phase at the end of the step, for the kicks at its end; the step stores it in rotphase when it is done

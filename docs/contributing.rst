@@ -272,6 +272,16 @@ Declarations should be aligned into tidy visual columns containing:
 
 * Do not put spaces between procedure names and opening parentheses: use ``sqrt(r2)``, never ``sqrt (r2)``.
 
+2.5 Line Length
+---------------
+
+* No source line may be longer than **512 characters**, comments included. This is the limit the build sets for
+  gfortran (``-ffree-line-length-512`` in ``cmake/Modules/SetSwiftestFlags.cmake``). The Fortran 2018 standard allows
+  only 132 characters, but the other compilers Swiftest supports (Intel ifx and LLVM flang) accept longer lines without
+  a flag.
+* Within that limit, break a line where it helps readability, not to meet a fixed width. Use a trailing ``&`` and indent
+  the continuation line so that it lines up with what it continues.
+
 ----------------------------------
 3. FORD Documentation Standards
 ----------------------------------

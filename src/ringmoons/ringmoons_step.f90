@@ -467,7 +467,7 @@ contains
          !! Lindblad torque on each ring bin, integrated over dt
       real(DP), dimension(0:),       intent(out)   :: mringf
          !! Mass of each ring bin at the end of dt
-      real(DP), dimension(0:,:),     intent(out)   :: dTorque_bin
+      real(DP), dimension(0:, :),     intent(out)   :: dTorque_bin
          !! Lindblad torque of each body (second index) on each ring bin (first index), integrated over dt
       real(DP),                      intent(out)   :: dtmax
          !! Longest next step for the accuracy the bodies need
@@ -554,7 +554,9 @@ contains
       elemental function one_minus_exp(x) result(y)
          !! 1 - exp(-x), without the loss of precision of the difference when x is small
          real(DP), intent(in) :: x
+            !! Argument of the exponential
          real(DP)             :: y
+            !! 1 - exp(-x)
          if (abs(x) < 1e-4_DP) then
             y = x * (1.0_DP - x * (0.5_DP - x * (1.0_DP / 6.0_DP - x / 24.0_DP)))
          else
@@ -579,7 +581,7 @@ contains
          !! Mass of each body
       real(DP), dimension(:),    intent(in)    :: mu
          !! G * (central body mass + body mass) for each body
-      real(DP), dimension(0:,:), intent(in)    :: dTorque_bin
+      real(DP), dimension(0:, :), intent(in)    :: dTorque_bin
          !! Lindblad torque of each body (second index) on each ring bin (first index), integrated over the step
       real(DP), dimension(0:),   intent(in)    :: torque_frac
          !! Fraction of the bodies' torque that the ring took up in each bin

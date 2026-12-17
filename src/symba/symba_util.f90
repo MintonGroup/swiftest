@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(symba) s_symba_util
    use swiftest
@@ -103,15 +103,15 @@ contains
    module subroutine symba_util_append_pl(self, source, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append components from one massive body object to another. 
+      !! Append components from one massive body object to another.
       !! This method will automatically resize the destination body if it is too small
       implicit none
       !! Arguments
-      class(symba_pl), intent(inout) :: self  
+      class(symba_pl), intent(inout) :: self
          !! SyMBA massive body object
-      class(swiftest_body), intent(in) :: source       
+      class(swiftest_body), intent(in) :: source
          !! Source object to append
-      logical, dimension(:), intent(in) :: lsource_mask 
+      logical, dimension(:), intent(in) :: lsource_mask
          !! Logical mask indicating which elements to append to
 
       select type(source)
@@ -120,7 +120,7 @@ contains
          call util_append(self%levelm, source%levelm, lsource_mask=lsource_mask)
          call util_append(self%rhill_shell, source%rhill_shell, lsource_mask=lsource_mask)
          ! Note: helio_pl does not have its own append method, so we skip back to the base class
-         call swiftest_util_append_pl(self, source, lsource_mask) 
+         call swiftest_util_append_pl(self, source, lsource_mask)
       class default
          write(*,*) "Invalid object passed to the append method. Source must be of class symba_pl or its descendents!"
          call base_util_exit(FAILURE)
@@ -133,15 +133,15 @@ contains
    module subroutine symba_util_append_tp(self, source, lsource_mask)
       !! author: David A. Minton
       !!
-      !! Append components from test particle object to another. 
+      !! Append components from test particle object to another.
       !! This method will automatically resize the destination body if it is too small
       implicit none
       !! Arguments
-      class(symba_tp),  intent(inout) :: self 
+      class(symba_tp),  intent(inout) :: self
          !! SyMBA test particle object
-      class(swiftest_body), intent(in) :: source  
+      class(swiftest_body), intent(in) :: source
          !! Source object to append
-      logical, dimension(:), intent(in) :: lsource_mask 
+      logical, dimension(:), intent(in) :: lsource_mask
          !! Logical mask indicating which elements to append to
 
       select type(source)
@@ -149,7 +149,7 @@ contains
          call util_append(self%levelg, source%levelg, lsource_mask=lsource_mask)
          call util_append(self%levelm, source%levelm, lsource_mask=lsource_mask)
          ! Note: helio_tp does not have its own append method, so we skip back to the base class
-         call swiftest_util_append_tp(self, source, lsource_mask) 
+         call swiftest_util_append_tp(self, source, lsource_mask)
       class default
          write(*,*) "Invalid object passed to the append method. Source must be of class symba_tp or its descendents!"
          call base_util_exit(FAILURE)
@@ -165,7 +165,7 @@ contains
       !! Deallocates all allocatabale arrays
       implicit none
       ! Arguments
-      class(symba_pl),  intent(inout) :: self 
+      class(symba_pl),  intent(inout) :: self
          !! SyMBA massive body object
 
       if (allocated(self%levelg)) deallocate(self%levelg)
@@ -202,13 +202,13 @@ contains
       !! Deallocates all allocatabale arrays
       implicit none
       ! Arguments
-      class(symba_tp),  intent(inout) :: self 
+      class(symba_tp),  intent(inout) :: self
          !! SyMBA test particle object
 
       if (allocated(self%levelg)) deallocate(self%levelg)
       if (allocated(self%levelm)) deallocate(self%levelm)
 
-      call self%helio_tp%dealloc() 
+      call self%helio_tp%dealloc()
 
       return
    end subroutine symba_util_dealloc_tp
@@ -217,15 +217,15 @@ contains
    module subroutine symba_util_fill_pl(self, inserts, lfill_list)
       !! author: David A. Minton
       !!
-      !! Insert new SyMBA test particle structure into an old one. 
+      !! Insert new SyMBA test particle structure into an old one.
       !! This is the inverse of a fill operation.
-      !! 
+      !!
       implicit none
       ! Arguments
       class(symba_pl), intent(inout) :: self
          !! SyMBA masive body object
       class(swiftest_body), intent(in) :: inserts
-         !! Inserted object 
+         !! Inserted object
       logical, dimension(:), intent(in) :: lfill_list
          !! Logical array of bodies to merge into the keeps
 
@@ -236,7 +236,7 @@ contains
             call util_fill(keeps%levelm, inserts%levelm, lfill_list)
             call util_fill(keeps%rhill_shell, inserts%rhill_shell, lfill_list)
             ! Note: helio_pl does not have its own fill method, so we skip back to the base class
-            call swiftest_util_fill_pl(keeps, inserts, lfill_list)  
+            call swiftest_util_fill_pl(keeps, inserts, lfill_list)
          class default
             write(*,*) "Invalid object passed to the fill method. Source must be of class symba_pl or its descendents!"
             call base_util_exit(FAILURE)
@@ -250,16 +250,16 @@ contains
    module subroutine symba_util_fill_tp(self, inserts, lfill_list)
       !! author: David A. Minton
       !!
-      !! Insert new SyMBA test particle structure into an old one. 
+      !! Insert new SyMBA test particle structure into an old one.
       !! This is the inverse of a fill operation.
-      !! 
+      !!
       implicit none
       ! Arguments
-      class(symba_tp), intent(inout) :: self 
+      class(symba_tp), intent(inout) :: self
          !! SyMBA test particle object
-      class(swiftest_body), intent(in) :: inserts 
-         !! Inserted object 
-      logical, dimension(:), intent(in) :: lfill_list 
+      class(swiftest_body), intent(in) :: inserts
+         !! Inserted object
+      logical, dimension(:), intent(in) :: lfill_list
          !! Logical array of bodies to merge into the keeps
 
       associate(keeps => self)
@@ -268,7 +268,7 @@ contains
             call util_fill(keeps%levelg, inserts%levelg, lfill_list)
             call util_fill(keeps%levelm, inserts%levelm, lfill_list)
             ! Note: helio_tp does not have its own fill method, so we skip back to the base class
-            call swiftest_util_fill_tp(keeps, inserts, lfill_list) 
+            call swiftest_util_fill_tp(keeps, inserts, lfill_list)
          class default
             write(*,*) "Invalid object passed to the fill method. Source must be of class symba_tp or its descendents!"
             call base_util_exit(FAILURE)
@@ -288,13 +288,13 @@ contains
       !!
       !! Reference:
       !!
-      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *. 
+      !!    Mélodie Angeletti, Jean-Marie Bonny, Jonas Koko. Parallel Euclidean distance matrix computation on big datasets *.
       !!       2019. hal-0204751
       implicit none
       ! Arguments
-      class(symba_pl), intent(inout) :: self  
+      class(symba_pl), intent(inout) :: self
          !! SyMBA massive body object
-      class(swiftest_parameters), intent(inout) :: param 
+      class(swiftest_parameters), intent(inout) :: param
          !! Current run configuration parameters
       ! Internals
       integer(I8B) :: npl, nplm
@@ -306,8 +306,8 @@ contains
 
       associate(pl => self, nplplm => self%nplplm)
          npl = int(self%nbody, kind=I8B)
-         if (param%lmtiny_pl) then 
-            pl%lmtiny(1:npl) = pl%Gmass(1:npl) < param%GMTINY 
+         if (param%lmtiny_pl) then
+            pl%lmtiny(1:npl) = pl%Gmass(1:npl) < param%GMTINY
             nplm = count(.not. pl%lmtiny(1:npl))
             pl%GMtiny = param%GMTINY
          else
@@ -316,7 +316,7 @@ contains
          end if
          pl%nplm = int(nplm, kind=I4B)
          ! number of entries in a strict lower triangle, npl x npl, minus first column including only mutually interacting bodies
-         nplplm = nplm * npl - nplm * (nplm + 1_I8B) / 2_I8B 
+         nplplm = nplm * npl - nplm * (nplm + 1_I8B) / 2_I8B
 
          call swiftest_util_flatten_eucl_plpl(pl, param)
       end associate
@@ -331,9 +331,9 @@ contains
       !! Checks the current size of a SyMBA massive body object against the requested size and resizes it if it is too small.
       implicit none
       ! Arguments
-      class(symba_pl), intent(inout) :: self  
+      class(symba_pl), intent(inout) :: self
          !! SyMBA massive body object
-      integer(I4B), intent(in) :: nnew  
+      integer(I4B), intent(in) :: nnew
          !! New size neded
 
       call util_resize(self%levelg, nnew)
@@ -351,9 +351,9 @@ contains
       !! Checks the current size of a test particle object against the requested size and resizes it if it is too small.
       implicit none
       ! Arguments
-      class(symba_tp), intent(inout) :: self 
+      class(symba_tp), intent(inout) :: self
          !! SyMBA test particle object
-      integer(I4B), intent(in):: nnew 
+      integer(I4B), intent(in):: nnew
          !! New size neded
 
       call util_resize(self%levelg, nnew)
@@ -367,36 +367,36 @@ contains
    pure module subroutine symba_util_pl_at_level(pl, plpl, pltp, extra, nextra, ilev, plist, m)
       !! author: David A. Minton
       !!
-      !! The massive bodies at recursion level ilev >= 0, each once, in the order they first appear in the encounter lists. Only 
-      !! the encounter checks raise the level of a massive body above -1, and only for the bodies of an entry they add to the 
-      !! pl-pl encounter list or for the massive body of an entry they add to the pl-tp encounter list. So inside the recursion 
+      !! The massive bodies at recursion level ilev >= 0, each once, in the order they first appear in the encounter lists. Only
+      !! the encounter checks raise the level of a massive body above -1, and only for the bodies of an entry they add to the
+      !! pl-pl encounter list or for the massive body of an entry they add to the pl-tp encounter list. So inside the recursion
       !! the bodies at a level are found from those lists, instead of by a scan of every massive body. The recursion takes up to
-      !! NTENC**ilev substeps per step, and in a system with many bodies the scans cost far more than the few bodies in 
+      !! NTENC**ilev substeps per step, and in a system with many bodies the scans cost far more than the few bodies in
       !! encounters.
       !!
       !! A collision resolved inside the recursion can leave bodies at a level that are in no list (a merged body takes the level
-      !! of the larger impactor, and the encounter list is rebuilt). symba_step_recur_system lists the bodies inside the 
+      !! of the larger impactor, and the encounter list is rebuilt). symba_step_recur_system lists the bodies inside the
       !! recursion after each such collision, and they are passed in extra.
       !!
-      !! Repeated bodies are skipped by marking them in pl%lmask, which nothing reads inside the recursion; the marks are cleared 
+      !! Repeated bodies are skipped by marking them in pl%lmask, which nothing reads inside the recursion; the marks are cleared
       !! again here, and symba_step_interp_system resets the mask after the recursion.
       implicit none
       ! Arguments
-      class(symba_pl),                         intent(inout) :: pl 
+      class(symba_pl),                         intent(inout) :: pl
          !! SyMBA massive body object
-      class(encounter_list),                   intent(in)    :: plpl 
+      class(encounter_list),                   intent(in)    :: plpl
          !! pl-pl encounter list
-      class(encounter_list),                   intent(in)    :: pltp 
+      class(encounter_list),                   intent(in)    :: pltp
          !! pl-tp encounter list
       integer(I4B), dimension(:), allocatable, intent(in)    :: extra
          !! Other massive bodies that may be inside the recursion (symba_nbody_system%pl_deep)
       integer(I4B),                            intent(in)    :: nextra
          !! Number of bodies in extra
-      integer(I4B),                            intent(in)    :: ilev 
+      integer(I4B),                            intent(in)    :: ilev
          !! Recursion level
-      integer(I4B), dimension(:), allocatable, intent(inout) :: plist 
+      integer(I4B), dimension(:), allocatable, intent(inout) :: plist
          !! Indices of the massive bodies at the level. Only plist(1:m) is meaningful.
-      integer(I4B),                            intent(out)   :: m 
+      integer(I4B),                            intent(out)   :: m
          !! Number of massive bodies at the level
       ! Internals
       integer(I4B) :: i, j, npl, pass
@@ -537,9 +537,9 @@ contains
    elemental module function symba_util_shell_radius(Gmass, dt) result(r)
       !! author: David A. Minton
       !!
-      !! The body's share of the outermost encounter radius of a pair, (G m)**(1/3) (SHELL_G1 dt)**(2/3). A pair is in an 
-      !! encounter at level L when its separation is below (r1 + r2) RSHELL**L. As (G m1)**(1/3) + (G m2)**(1/3) is at least 
-      !! (G (m1 + m2))**(1/3), the free-fall time sqrt(r**3 / G(m1 + m2)) at that separation is at least SHELL_G1 times the step 
+      !! The body's share of the outermost encounter radius of a pair, (G m)**(1/3) (SHELL_G1 dt)**(2/3). A pair is in an
+      !! encounter at level L when its separation is below (r1 + r2) RSHELL**L. As (G m1)**(1/3) + (G m2)**(1/3) is at least
+      !! (G (m1 + m2))**(1/3), the free-fall time sqrt(r**3 / G(m1 + m2)) at that separation is at least SHELL_G1 times the step
       !! size of the level (Hernandez & Dehnen 2024). Unlike the Hill radius, this does not depend on the body's orbit, which
       !! made the encounter radius of a body on a nearly parabolic orbit so large that the recursion went many levels deeper
       !! than the encounter needed.
@@ -588,8 +588,8 @@ contains
    pure module subroutine symba_util_set_rhill_shell(pl, cb, idx)
       !! author: David A. Minton
       !!
-      !! Sets the Hill radii that floor the encounter radii of the bodies `idx`, |rh| (G m / 3 G M)**(1/3), from their current 
-      !! distance from the central body. It is set at the start of each step, and for new bodies when they are made, and 
+      !! Sets the Hill radii that floor the encounter radii of the bodies `idx`, |rh| (G m / 3 G M)**(1/3), from their current
+      !! distance from the central body. It is set at the start of each step, and for new bodies when they are made, and
       !! held for the rest of the step, so that the changeover between recursion levels stays the same through a step.
       implicit none
       ! Arguments
@@ -622,9 +622,9 @@ contains
       !!
       implicit none
       ! Arguments
-      class(symba_pl), intent(inout) :: self 
+      class(symba_pl), intent(inout) :: self
          !! SyMBA massive body object
-      integer(I4B), intent(in) :: scale 
+      integer(I4B), intent(in) :: scale
          !! Current recursion depth
       ! Internals
       integer(I4B) :: i
@@ -648,7 +648,7 @@ contains
    module subroutine symba_util_register_ledger_entries_system(self, param)
       !! author: David A. Minton
       !!
-      !! Registers the ledger entries of the processes active in a SyMBA run. SyMBA accounts for the bodies it removes as 
+      !! Registers the ledger entries of the processes active in a SyMBA run. SyMBA accounts for the bodies it removes as
       !! collisions (E_collisions) and escapes (GMescape, L_escape, E_untracked), so unlike the other integrators it has no
       !! "discards" entry.
       implicit none
@@ -668,15 +668,15 @@ contains
       !! author: David A. Minton
       !!
       !! Initialize an SyMBA nbody system from files and sets up the encounter and collision structures
-      !! 
+      !!
       implicit none
       ! Arguments
-      class(symba_nbody_system), target, intent(inout) :: self 
+      class(symba_nbody_system), target, intent(inout) :: self
          !! SyMBA nbody_system object
-      class(swiftest_storage),allocatable, intent(inout) :: system_history 
+      class(swiftest_storage), allocatable, intent(inout) :: system_history
          !! Stores the system history between output dumps
-      class(swiftest_parameters), intent(inout) :: param 
-         !! Current run configuration parameters 
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
       ! Internals
       integer(I4B) :: prev_maxid_collision
 
@@ -718,16 +718,16 @@ contains
       !! Equivalent in functionality to David E. Kaufmann's Swifter routine symba_util_setup.f90
       implicit none
       ! Arguments
-      class(symba_pl), intent(inout) :: self  
+      class(symba_pl), intent(inout) :: self
          !! SyMBA massive body object
-      integer(I4B),  intent(in) :: n 
+      integer(I4B),  intent(in) :: n
          !! Number of particles to allocate space for
-      class(swiftest_parameters), intent(in) :: param 
+      class(swiftest_parameters), intent(in) :: param
          !! Current run configuration parameter
 
       ! Call allocation method for parent class (helio_pl inherits swiftest_util_setup_pl; pass polymorphic self so dealloc
       ! dispatches to symba_util_dealloc_pl).
-      call swiftest_util_setup_pl(self, n, param) 
+      call swiftest_util_setup_pl(self, n, param)
       if (n < 0) return
 
       allocate(self%levelg(n))
@@ -749,16 +749,16 @@ contains
       !! Equivalent in functionality to David E. Kaufmann's Swifter routine whm_util_setup.f90
       implicit none
       ! Arguments
-      class(symba_tp), intent(inout) :: self  
+      class(symba_tp), intent(inout) :: self
          !! SyMBA test particle object
-      integer(I4B), intent(in) :: n 
+      integer(I4B), intent(in) :: n
          !! Number of particles to allocate space for
-      class(swiftest_parameters), intent(in) :: param 
+      class(swiftest_parameters), intent(in) :: param
          !! Current run configuration parameter
 
       !> Call allocation method for parent class (helio_tp inherits swiftest_util_setup_tp; pass polymorphic self so dealloc
       !> dispatches to symba_util_dealloc_tp).
-      call swiftest_util_setup_tp(self, n, param) 
+      call swiftest_util_setup_tp(self, n, param)
       if (n < 0) return
 
       allocate(self%levelg(n))
@@ -766,7 +766,7 @@ contains
 
       self%levelg(:) = -1
       self%levelm(:) = -1
-      
+
       return
    end subroutine symba_util_setup_tp
 
@@ -774,15 +774,15 @@ contains
    module subroutine symba_util_sort_pl(self, sortby, ascending)
       !! author: David A. Minton
       !!
-      !! Sort a SyMBA massive body object in-place. 
+      !! Sort a SyMBA massive body object in-place.
       !! sortby is a string indicating which array component to sort.
       implicit none
       ! Arguments
-      class(symba_pl), intent(inout) :: self      
+      class(symba_pl), intent(inout) :: self
          !! SyMBA massive body object
-      character(*), intent(in)    :: sortby    
+      character(*), intent(in)    :: sortby
          !! Sorting attribute
-      logical, intent(in)    :: ascending 
+      logical, intent(in)    :: ascending
          !! Logical flag indicating whether or not the sorting should be in ascending or descending order
       ! Internals
       integer(I4B), dimension(:), allocatable :: ind
@@ -817,15 +817,15 @@ contains
    module subroutine symba_util_sort_tp(self, sortby, ascending)
       !! author: David A. Minton
       !!
-      !! Sort a SyMBA test particle object in-place. 
+      !! Sort a SyMBA test particle object in-place.
       !! sortby is a string indicating which array component to sort.
       implicit none
       ! Arguments
-      class(symba_tp), intent(inout) :: self  
+      class(symba_tp), intent(inout) :: self
          !! SyMBA test particle object
-      character(*), intent(in)  :: sortby  
+      character(*), intent(in)  :: sortby
          !! Sorting attribute
-      logical, intent(in) :: ascending 
+      logical, intent(in) :: ascending
          !! Logical flag indicating whether or not the sorting should be in ascending or descending order
       ! Internals
       integer(I4B), dimension(:), allocatable :: ind
@@ -866,16 +866,16 @@ contains
       !! This is a helper utility used to make polymorphic sorting work on Swiftest structures.
       implicit none
       ! Arguments
-      class(symba_pl), intent(inout) :: self !
-         ! SyMBA massive body object
-      integer(I4B), dimension(:), intent(in) :: ind 
+      class(symba_pl), intent(inout) :: self
+         !! SyMBA massive body object
+      integer(I4B), dimension(:), intent(in) :: ind
          !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
 
       associate(pl => self, npl => self%nbody)
          call util_sort_rearrange(pl%levelg,     ind, npl)
          call util_sort_rearrange(pl%levelm,     ind, npl)
          call util_sort_rearrange(pl%rhill_shell, ind, npl)
-         call swiftest_util_sort_rearrange_pl(pl,ind)
+         call swiftest_util_sort_rearrange_pl(pl, ind)
       end associate
 
       return
@@ -889,7 +889,7 @@ contains
       !! This is a helper utility used to make polymorphic sorting work on Swiftest structures.
       implicit none
       ! Arguments
-      class(symba_tp), intent(inout) :: self 
+      class(symba_tp), intent(inout) :: self
          !! SyMBA test particle object
       integer(I4B), dimension(:), intent(in) :: ind
          !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
@@ -899,9 +899,9 @@ contains
          call util_sort_rearrange(tp%levelg, ind, ntp)
          call util_sort_rearrange(tp%levelm, ind, ntp)
 
-         call swiftest_util_sort_rearrange_tp(tp,ind)
+         call swiftest_util_sort_rearrange_tp(tp, ind)
       end associate
-      
+
       return
    end subroutine symba_util_sort_rearrange_tp
 
@@ -913,13 +913,13 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_discard_spill.f90
       implicit none
       ! Arguments
-      class(symba_pl), intent(inout) :: self        
+      class(symba_pl), intent(inout) :: self
          !! SyMBA massive body object
       class(swiftest_body), intent(inout) :: discards
-         !! Discarded object 
+         !! Discarded object
       logical, dimension(:), intent(in) :: lspill_list
          !! Logical array of bodies to spill into the discards
-      logical,  intent(in)  :: ldestructive 
+      logical,  intent(in)  :: ldestructive
          !! Logical flag indicating whether or not this operation should alter body by removing the discard list
 
       ! For each component, pack the discarded bodies into the discard object and do the inverse with the keeps
@@ -937,7 +937,7 @@ contains
             call base_util_exit(FAILURE)
          end select
       end associate
-     
+
       return
    end subroutine symba_util_spill_pl
 
@@ -949,13 +949,13 @@ contains
       !! Adapted from David E. Kaufmann's Swifter routine whm_discard_spill.f90
       implicit none
       ! Arguments
-      class(symba_tp), intent(inout) :: self  
+      class(symba_tp), intent(inout) :: self
          !! SyMBA test particle object
-      class(swiftest_body),  intent(inout) :: discards     
-         !! Discarded object 
-      logical, dimension(:), intent(in) :: lspill_list  
+      class(swiftest_body),  intent(inout) :: discards
+         !! Discarded object
+      logical, dimension(:), intent(in) :: lspill_list
          !! Logical array of bodies to spill into the discards
-      logical, intent(in) :: ldestructive 
+      logical, intent(in) :: ldestructive
          !! Logical flag indicating whether or not this operation should alter body by removing the discard list
 
       ! For each component, pack the discarded bodies into the discard object and do the inverse with the keeps
@@ -972,7 +972,7 @@ contains
             call base_util_exit(FAILURE)
          end select
       end associate
-     
+
       return
    end subroutine symba_util_spill_tp
 

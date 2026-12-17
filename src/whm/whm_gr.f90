@@ -1,17 +1,17 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(whm) s_whm_gr
    use swiftest
 contains
 
-   pure module subroutine whm_gr_kick_getacch_pl(self, param) 
+   pure module subroutine whm_gr_kick_getacch_pl(self, param)
       !! author: David A. Minton
       !!
       !! Compute relativisitic accelerations of massive bodies
@@ -20,18 +20,18 @@ contains
       !! Adapted from David A. Minton's Swifter routine routine gr_whm_kick_getacch.f90
       implicit none
       ! Arguments
-      class(whm_pl),              intent(inout) :: self   
+      class(whm_pl),              intent(inout) :: self
          !! WHM massive body particle data structure
-      class(swiftest_parameters), intent(in)    :: param 
-         !! Current run configuration parameters 
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
       ! Internals
       integer(I4B)                                 :: i
       real(DP), dimension(NDIM)                    :: suma
-      
+
       if (self%nbody == 0) return
 
       associate(pl => self, npl => self%nbody, inv_c2 => param%inv_c2)
-         call swiftest_gr_kick_getacch(pl%muj, pl%xj, pl%lmask, npl, param%inv_c2, pl%agr) 
+         call swiftest_gr_kick_getacch(pl%muj, pl%xj, pl%lmask, npl, param%inv_c2, pl%agr)
          suma(:) = 0.0_DP
          pl%ah(:, 1) = pl%ah(:, 1) + pl%agr(:, 1)
          do i = 2, npl
@@ -53,16 +53,16 @@ contains
       !! Adapted from David A. Minton's Swifter routine routine gr_whm_kick_getacch.f90
       implicit none
       ! Arguments
-      class(whm_tp),              intent(inout) :: self   
+      class(whm_tp),              intent(inout) :: self
          !! WHM massive body particle data structure
-      class(swiftest_parameters), intent(in)    :: param  
-         !! Current run configuration parameters 
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
 
       call swiftest_gr_kick_getacch_body(self, param)
 
       return
    end subroutine whm_gr_kick_getacch_tp
-   
+
 
    pure module subroutine whm_gr_p4_pl(self, nbody_system, param, dt)
       !! author: David A. Minton
@@ -73,13 +73,13 @@ contains
       !! Adapted from David A. Minton's Swifter routine routine gr_whm_p4.f90
       implicit none
       ! Arguments
-      class(whm_pl),                intent(inout) :: self   
+      class(whm_pl),                intent(inout) :: self
          !! Swiftest particle object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system
-      class(swiftest_parameters),   intent(in)    :: param 
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: dt     
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
          !! Step size
 
       if (self%nbody == 0) return
@@ -98,13 +98,13 @@ contains
       !! Adapted from David A. Minton's Swifter routine routine gr_whm_p4.f90
       implicit none
       ! Arguments
-      class(whm_tp),                intent(inout) :: self  
+      class(whm_tp),                intent(inout) :: self
          !! Swiftest particle object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system
-      class(swiftest_parameters),   intent(in)    :: param 
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: dt    
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
          !! Step size
 
       if (self%nbody == 0) return

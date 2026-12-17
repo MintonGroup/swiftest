@@ -11,93 +11,93 @@
 !! Swiftest submodule to model dust particles affected by radiation forces
 
 module dust
-    !! author: Kaustub P Anand and David A. Minton
-    !!
-    !! This module defines functions used for the computation of radiation effects on massive bodies.
-    !! Equations taken from Burns, Lamy & Soter (1979) Icarus 40, 1-48.
+   !! author: Kaustub P Anand and David A. Minton
+   !!
+   !! This module defines functions used for the computation of radiation effects on massive bodies.
+   !! Equations taken from Burns, Lamy & Soter (1979) Icarus 40, 1-48.
 
-    use swiftest
-    use whm
-    use helio
-    use symba
-    implicit none
-    public
+   use swiftest
+   use whm
+   use helio
+   use symba
+   implicit none
+   public
 
-    type, extends(whm_tp) :: whm_dust
-       real(DP),                dimension(:),   allocatable :: mass
-          !! Body mass (units MU)
-       real(DP),                dimension(:),   allocatable :: Gmass
-          !! Mass gravitational term G * mass (units GU * MU)
-       real(DP),                dimension(:),   allocatable :: density
-          !! Body mass density - calculated internally (units MU / DU**3)
-    contains
-        procedure :: accel_pr => whm_dust_accel_pr
-    end type whm_dust
-
-
-    type, extends(helio_tp) :: helio_dust
-       real(DP),                dimension(:),   allocatable :: mass
-          !! Body mass (units MU)
-       real(DP),                dimension(:),   allocatable :: Gmass
-          !! Mass gravitational term G * mass (units GU * MU)
-       real(DP),                dimension(:),   allocatable :: density
-          !! Body mass density - calculated internally (units MU / DU**3)
-    contains
-        procedure :: accel_pr => helio_dust_accel_pr
-    end type helio_dust
+   type, extends(whm_tp) :: whm_dust
+     real(DP),                dimension(:),   allocatable :: mass
+        !! Body mass (units MU)
+     real(DP),                dimension(:),   allocatable :: Gmass
+        !! Mass gravitational term G * mass (units GU * MU)
+     real(DP),                dimension(:),   allocatable :: density
+        !! Body mass density - calculated internally (units MU / DU**3)
+   contains
+      procedure :: accel_pr => whm_dust_accel_pr
+   end type whm_dust
 
 
-
-    type, extends(symba_tp) :: symba_dust
-      real(DP),                dimension(:),   allocatable :: mass
-         !! Body mass (units MU)
-      real(DP),                dimension(:),   allocatable :: Gmass
-         !! Mass gravitational term G * mass (units GU * MU)
-      real(DP),                dimension(:),   allocatable :: density
-         !! Body mass density - calculated internally (units MU / DU**3)
-      real(DP),                dimension(:),   allocatable :: radius
-         !! Body radius (units DU)
-    contains
-        procedure :: accel_pr => symba_dust_accel_pr
-    end type symba_dust
+   type, extends(helio_tp) :: helio_dust
+     real(DP),                dimension(:),   allocatable :: mass
+        !! Body mass (units MU)
+     real(DP),                dimension(:),   allocatable :: Gmass
+        !! Mass gravitational term G * mass (units GU * MU)
+     real(DP),                dimension(:),   allocatable :: density
+        !! Body mass density - calculated internally (units MU / DU**3)
+   contains
+      procedure :: accel_pr => helio_dust_accel_pr
+   end type helio_dust
 
 
-    interface
-        module subroutine whm_dust_accel_pr(self, nbody_system, param)
-            implicit none
-            ! Arguments
-        class(whm_dust),         intent(inout) :: self
-            !! Swiftest body object
-        class(whm_nbody_system), target, intent(inout) :: nbody_system
-            !! Swiftest nbody system object
-        class(swiftest_parameters),   intent(in)    :: param
-            !! Current run configuration parameters
-        end subroutine whm_dust_accel_pr
 
-        module subroutine helio_dust_accel_pr(self, nbody_system, param)
-            implicit none
-            ! Arguments
-        class(helio_dust),         intent(inout) :: self
-            !! Swiftest body object
-        class(helio_nbody_system), target, intent(inout) :: nbody_system
-            !! Swiftest nbody system object
-        class(swiftest_parameters),   intent(in)    :: param
-            !! Current run configuration parameters
-        end subroutine helio_dust_accel_pr
+   type, extends(symba_tp) :: symba_dust
+     real(DP),                dimension(:),   allocatable :: mass
+       !! Body mass (units MU)
+     real(DP),                dimension(:),   allocatable :: Gmass
+       !! Mass gravitational term G * mass (units GU * MU)
+     real(DP),                dimension(:),   allocatable :: density
+       !! Body mass density - calculated internally (units MU / DU**3)
+     real(DP),                dimension(:),   allocatable :: radius
+       !! Body radius (units DU)
+   contains
+      procedure :: accel_pr => symba_dust_accel_pr
+   end type symba_dust
 
 
-        module subroutine symba_dust_accel_pr(self, nbody_system, param)
-            implicit none
-            ! Arguments
-        class(symba_dust),         intent(inout) :: self
-            !! Swiftest body object
-        class(symba_nbody_system), target, intent(inout) :: nbody_system
-            !! Swiftest nbody system object
-        class(swiftest_parameters),   intent(in)    :: param
-            !! Current run configuration parameters
-        end subroutine symba_dust_accel_pr
+   interface
+      module subroutine whm_dust_accel_pr(self, nbody_system, param)
+         implicit none
+         ! Arguments
+      class(whm_dust),         intent(inout) :: self
+         !! Swiftest body object
+      class(whm_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      end subroutine whm_dust_accel_pr
 
-    end interface
+      module subroutine helio_dust_accel_pr(self, nbody_system, param)
+         implicit none
+         ! Arguments
+      class(helio_dust),         intent(inout) :: self
+         !! Swiftest body object
+      class(helio_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      end subroutine helio_dust_accel_pr
+
+
+      module subroutine symba_dust_accel_pr(self, nbody_system, param)
+         implicit none
+         ! Arguments
+      class(symba_dust),         intent(inout) :: self
+         !! Swiftest body object
+      class(symba_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      end subroutine symba_dust_accel_pr
+
+   end interface
 
 
 

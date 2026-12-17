@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(helio) s_helio_step
    use swiftest
@@ -20,18 +20,18 @@ contains
       !! Adapted from Hal Levison's Swift routine helio_step_pl.f
       implicit none
       ! Arguments
-      class(helio_pl),              intent(inout) :: self   
+      class(helio_pl),              intent(inout) :: self
          !! Helio massive body particle data structure
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system
-      class(swiftest_parameters),   intent(inout) :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: t      
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
          !! Current simulation time
-      real(DP),                     intent(in)    :: dt     
+      real(DP),                     intent(in)    :: dt
          !! Stepsize
-      ! Internals 
-      real(DP) :: dth   !! Half step size 
+      ! Internals
+      real(DP) :: dth   !! Half step size
       class(helio_cb), pointer :: cb
 
       call helio_parts(nbody_system, cb=cb)
@@ -60,7 +60,7 @@ contains
          call pl%lindrift(cb, dth, lbeg=.false.)
          call pl%vb2vh(cb)
       end associate
-   
+
       return
    end subroutine helio_step_pl
 
@@ -74,20 +74,20 @@ contains
       !! Adapted from Hal Levison's Swift routine helio_step_tp.f
       implicit none
       ! Arguments
-      class(helio_tp),              intent(inout) :: self    
+      class(helio_tp),              intent(inout) :: self
          !! Helio test particle data structure
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system
-      class(swiftest_parameters),   intent(inout) :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: t      
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
          !! Current simulation time
-      real(DP),                     intent(in)    :: dt     
+      real(DP),                     intent(in)    :: dt
          !! Stepsize
       ! Internals
-      real(DP) :: dth   !! Half step size 
+      real(DP) :: dth   !! Half step size
       class(helio_cb), pointer :: cb
-   
+
       if (self%nbody == 0) return
 
       call helio_parts(nbody_system, cb=cb)
@@ -106,7 +106,7 @@ contains
          call tp%lindrift(cb, dth, lbeg=.false.)
          call tp%vb2vh(vbcb = -cb%ptend)
       end associate
-   
+
       return
    end subroutine helio_step_tp
 

@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (helio) s_helio_drift
    use swiftest
@@ -20,13 +20,13 @@ contains
       !! Adapted from Hal Levison's Swift routine drift.f
       implicit none
       ! Arguments
-      class(swiftest_body),         intent(inout) :: self   
+      class(swiftest_body),         intent(inout) :: self
          !! Swiftest body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in)    :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: dt     
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
          !! Stepsize
 
       call swiftest_drift_body_kepler(self, nbody_system, param, dt, ldemocratic=.true.)
@@ -41,13 +41,13 @@ contains
       !! Wrapper function used to call the body drift routine from a helio_pl structure
       implicit none
       ! Arguments
-      class(helio_pl),              intent(inout) :: self   
+      class(helio_pl),              intent(inout) :: self
          !! Helio massive body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in)    :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: dt     
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
          !! Stepsize
 
       call helio_drift_body(self, nbody_system, param, dt)
@@ -62,13 +62,13 @@ contains
       !! Wrapper function used to call the body drift routine from a helio_pl structure
       implicit none
       ! Arguments
-      class(helio_tp),              intent(inout) :: self   
+      class(helio_tp),              intent(inout) :: self
          !! Helio massive body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in)    :: param  
-         !! Current run configuration parameters 
-      real(DP),                     intent(in)    :: dt     
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: dt
          !! Stepsize
 
       call helio_drift_body(self, nbody_system, param, dt)
@@ -82,9 +82,22 @@ contains
       !!
       !! Calculate the linear drift for a single body
       implicit none
-      real(DP), intent(inout) :: rhx, rhy, rhz
-      real(DP), intent(in) :: ptx, pty, ptz, dt
-     
+      ! Arguments
+      real(DP), intent(inout) :: rhx
+         !! x component of the heliocentric position
+      real(DP), intent(inout) :: rhy
+         !! y component of the heliocentric position
+      real(DP), intent(inout) :: rhz
+         !! z component of the heliocentric position
+      real(DP), intent(in)    :: ptx
+         !! x component of the bodies' total barycentric momentum divided by the central body's mass
+      real(DP), intent(in)    :: pty
+         !! y component of the bodies' total barycentric momentum divided by the central body's mass
+      real(DP), intent(in)    :: ptz
+         !! z component of the bodies' total barycentric momentum divided by the central body's mass
+      real(DP), intent(in)    :: dt
+         !! Step size
+
       rhx = rhx + ptx * dt
       rhy = rhy + pty * dt
       rhz = rhz + ptz * dt
@@ -100,21 +113,26 @@ contains
       implicit none
       ! Arguments
       real(DP), dimension(:,:), intent(inout) :: rh
+         !! Heliocentric positions of the bodies
       real(DP), dimension(:),   intent(in)    :: pt
+         !! Total barycentric momentum of the bodies divided by the central body's mass
       real(DP),                 intent(in)    :: dt
+         !! Step size
       integer(I4B),             intent(in)    :: n
+         !! Number of bodies
       logical,  dimension(:),   intent(in)    :: lmask
+         !! Which bodies to drift
       ! Internals
       integer(I4B) :: i
 
       do i = 1, n
-         if (lmask(i)) call helio_drift_linear_one(rh(1,i), rh(2,i), rh(3,i), pt(1), pt(2), pt(3), dt) 
+         if (lmask(i)) call helio_drift_linear_one(rh(1, i), rh(2, i), rh(3, i), pt(1), pt(2), pt(3), dt)
       end do
 
       return
    end subroutine helio_drift_linear_all
 
-   
+
    module subroutine helio_drift_linear_pl(self, cb, dt, lbeg)
       !! author: David A. Minton
       !!
@@ -124,16 +142,16 @@ contains
       !! Adapted from Hal Levison's Swift routine helio_lindrift.f
       implicit none
       ! Arguments
-      class(helio_pl),               intent(inout) :: self 
+      class(helio_pl),               intent(inout) :: self
          !! Helio massive body object
-      class(helio_cb),               intent(inout) :: cb   
+      class(helio_cb),               intent(inout) :: cb
          !! Helio central body
-      real(DP),                      intent(in)    :: dt   
+      real(DP),                      intent(in)    :: dt
          !! Stepsize
-      logical,                       intent(in)    :: lbeg 
+      logical,                       intent(in)    :: lbeg
          !! Argument that determines whether or not this is the beginning or end of the step
       ! Internals
-      real(DP), dimension(NDIM) :: pt     
+      real(DP), dimension(NDIM) :: pt
          !! negative barycentric velocity of the central body
 
       if (self%nbody == 0) then
@@ -147,22 +165,22 @@ contains
 
       associate(pl => self, npl => self%nbody)
          if (npl == 0) return
-         pt(1) = sum(pl%Gmass(1:npl) * pl%vb(1,1:npl), self%lmask(1:npl))
-         pt(2) = sum(pl%Gmass(1:npl) * pl%vb(2,1:npl), self%lmask(1:npl))
-         pt(3) = sum(pl%Gmass(1:npl) * pl%vb(3,1:npl), self%lmask(1:npl))
+         pt(1) = sum(pl%Gmass(1:npl) * pl%vb(1, 1:npl), self%lmask(1:npl))
+         pt(2) = sum(pl%Gmass(1:npl) * pl%vb(2, 1:npl), self%lmask(1:npl))
+         pt(3) = sum(pl%Gmass(1:npl) * pl%vb(3, 1:npl), self%lmask(1:npl))
          pt(:) = pt(:) / cb%Gmass
          call helio_drift_linear_all(pl%rh(:,:), pt(:), dt, npl, pl%lmask(:))
 
          if (lbeg) then
             cb%ptbeg = pt(:)
          else
-            cb%ptend = pt(:) 
+            cb%ptend = pt(:)
          end if
       end associate
-   
+
       return
    end subroutine helio_drift_linear_pl
-   
+
 
    module subroutine helio_drift_linear_tp(self, cb, dt, lbeg)
       !! author: David A. Minton
@@ -174,18 +192,18 @@ contains
       !! Adapted from Hal Levison's Swift routine helio_lindrift_tp.f
       implicit none
       ! Arguments
-      class(helio_tp),               intent(inout) :: self 
+      class(helio_tp),               intent(inout) :: self
          !! Helio test particleb object
-      class(helio_cb),               intent(in)    :: cb   
+      class(helio_cb),               intent(in)    :: cb
          !! Helio central body
-      real(DP),                      intent(in)    :: dt   
+      real(DP),                      intent(in)    :: dt
          !! Stepsize
-      logical,                       intent(in)    :: lbeg 
+      logical,                       intent(in)    :: lbeg
          !! Argument that determines whether or not this is the beginning or end of the step
       ! Internals
-      real(DP), dimension(NDIM)      :: pt     
+      real(DP), dimension(NDIM)      :: pt
          !! negative barycentric velocity of the central body
-        
+
       if (self%nbody == 0) return
 
       associate(tp => self, ntp => self%nbody)
@@ -201,7 +219,7 @@ contains
             tp%rh(3, 1:ntp) = tp%rh(3, 1:ntp) + pt(3) * dt
          end where
       end associate
-   
+
       return
    end subroutine helio_drift_linear_tp
 

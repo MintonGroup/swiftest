@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 module encounter
    !! author: The Purdue Swiftest Team - David A. Minton, Carlisle A. Wishard, Jennifer L.L. Pouplin, and Jacob R. Elliott
@@ -24,62 +24,62 @@ module encounter
       !! Below this pair count (n1 * n2), triangular loop is faster than broad-phase setup
 
    type, abstract :: encounter_list
-      integer(I8B)                              :: nenc = 0   
+      integer(I8B)                              :: nenc = 0
          !! Total number of encounters
-      real(DP)                                  :: t          
+      real(DP)                                  :: t
          !! Time of encounter
-      logical                                   :: lcollision 
+      logical                                   :: lcollision
          !! Indicates if the encounter resulted in at least one collision
-      real(DP),     dimension(:),   allocatable :: tcollision 
+      real(DP),     dimension(:),   allocatable :: tcollision
          !! Time of collision
-      logical,      dimension(:),   allocatable :: lclosest   
+      logical,      dimension(:),   allocatable :: lclosest
          !! indicates that thie pair of bodies is in currently at its closest approach point
-      logical,      dimension(:),   allocatable :: lvdotr     
+      logical,      dimension(:),   allocatable :: lvdotr
          !! relative vdotr flag
-      integer(I4B), dimension(:),   allocatable :: status     
+      integer(I4B), dimension(:),   allocatable :: status
          !! status of the interaction
-      integer(I4B), dimension(:),   allocatable :: index1     
+      integer(I4B), dimension(:),   allocatable :: index1
          !! position of the first body in the encounter
-      integer(I4B), dimension(:),   allocatable :: index2     
+      integer(I4B), dimension(:),   allocatable :: index2
          !! position of the second body in the encounter
-      integer(I4B), dimension(:),   allocatable :: id1        
+      integer(I4B), dimension(:),   allocatable :: id1
          !! id of the first body in the encounter
-      integer(I4B), dimension(:),   allocatable :: id2        
+      integer(I4B), dimension(:),   allocatable :: id2
          !! id of the second body in the encounter
-      real(DP),     dimension(:,:), allocatable :: r1         
+      real(DP),     dimension(:,:), allocatable :: r1
          !! the position of body 1 in the encounter
-      real(DP),     dimension(:,:), allocatable :: r2         
+      real(DP),     dimension(:,:), allocatable :: r2
          !! the position of body 2 in the encounter
-      real(DP),     dimension(:,:), allocatable :: v1         
+      real(DP),     dimension(:,:), allocatable :: v1
          !! the velocity of body 1 in the encounter
-      real(DP),     dimension(:,:), allocatable :: v2         
+      real(DP),     dimension(:,:), allocatable :: v2
          !! the velocity of body 2 in the encounter
-      integer(I4B), dimension(:),   allocatable :: level      
+      integer(I4B), dimension(:),   allocatable :: level
          !! Recursion level (used in SyMBA)
    contains
-      procedure :: setup   => encounter_util_setup_list        
-         !! A constructor that sets the number of encounters and allocates and initializes all arrays  
-      procedure :: append  => encounter_util_append_list  
+      procedure :: setup   => encounter_util_setup_list
+         !! A constructor that sets the number of encounters and allocates and initializes all arrays
+      procedure :: append  => encounter_util_append_list
          !! Appends elements from one structure to another
-      procedure :: copy    => encounter_util_copy_list    
+      procedure :: copy    => encounter_util_copy_list
          !! Copies elements from the source encounter list into self.
-      procedure :: dealloc => encounter_util_dealloc_list 
+      procedure :: dealloc => encounter_util_dealloc_list
          !! Deallocates all allocatables
-      procedure :: spill   => encounter_util_spill_list   
+      procedure :: spill   => encounter_util_spill_list
          !! "Spills" bodies from one object to another depending on the results of a mask (uses the PACK intrinsic)
-      procedure :: resize  => encounter_util_resize_list  
-         !! Checks the current size of the encounter list against the required size and extends it by a factor of 2 more than 
+      procedure :: resize  => encounter_util_resize_list
+         !! Checks the current size of the encounter list against the required size and extends it by a factor of 2 more than
          !! requested if it is too small.
    end type encounter_list
-   
+
 
    !> A simplified version of a SyMBA nbody system object for storing minimal snapshots of the system state during encounters
    type, extends(base_object) :: encounter_snapshot
-      class(base_object), allocatable :: pl    
+      class(base_object), allocatable :: pl
          !! Massive body data structure
-      class(base_object), allocatable :: tp    
+      class(base_object), allocatable :: tp
          !! Test particle data structure
-      real(DP)                        :: t     
+      real(DP)                        :: t
          !! Simulation time when snapshot was taken
       integer(I8B)                    :: iloop = 0_I8B
          !! Loop number at time of snapshot
@@ -88,9 +88,9 @@ module encounter
       character(len=16)               :: kind = "trajectory"
          !! Snapshot kind ("trajectory" or "closest")
    contains
-      procedure :: dealloc     => encounter_util_dealloc_snapshot          
+      procedure :: dealloc     => encounter_util_dealloc_snapshot
          !! Deallocates all allocatables
-      procedure :: get_idvals  => encounter_util_get_idvalues_snapshot     
+      procedure :: get_idvals  => encounter_util_get_idvalues_snapshot
          !! Gets an array of all id values saved in this snapshot
       final     ::                encounter_final_snapshot
    end type encounter_snapshot
@@ -105,15 +105,15 @@ module encounter
       integer(I8B) :: arrow_enc_tp_offset   = 0_I8B
          !! Cumulative number of rows written to encounter_tp_states.arrows
    contains
-      procedure :: dump             => encounter_io_dump        
+      procedure :: dump             => encounter_io_dump
          !! Dumps contents of encounter history to file
-      procedure :: dealloc          => encounter_util_dealloc_storage  
+      procedure :: dealloc          => encounter_util_dealloc_storage
          !! Deallocates all allocatables
-      procedure :: get_index_values => encounter_util_get_vals_storage 
+      procedure :: get_index_values => encounter_util_get_vals_storage
          !! Gets the unique values of the indices of a storage object (i.e. body id or time value)
-      procedure :: make_index_map   => encounter_util_index_map        
+      procedure :: make_index_map   => encounter_util_index_map
          !! Maps body id values to storage index values so we don't have to use unlimited dimensions for id
-      procedure :: take_snapshot    => encounter_util_snapshot         
+      procedure :: take_snapshot    => encounter_util_snapshot
          !! Take a minimal snapshot of the system through an encounter
       final     ::                     encounter_final_storage
    end type encounter_storage
@@ -215,25 +215,25 @@ module encounter
          !! Checks for encounters between massive bodies.
          use base, only: base_parameters
          implicit none
-         class(base_parameters),                  intent(inout) :: param  
+         class(base_parameters),                  intent(inout) :: param
             !! Current Swiftest run configuration parameters
-         integer(I4B),                            intent(in)    :: npl    
+         integer(I4B),                            intent(in)    :: npl
             !! Total number of massive bodies
-         real(DP),     dimension(:,:),            intent(in)    :: r      
+         real(DP),     dimension(:,:),            intent(in)    :: r
             !! Position vectors of massive bodies
-         real(DP),     dimension(:,:),            intent(in)    :: v      
+         real(DP),     dimension(:,:),            intent(in)    :: v
             !! Velocity vectors of massive bodies
-         real(DP),     dimension(:),              intent(in)    :: renc   
-            !! Critical radii of massive bodies that defines an encounter 
-         real(DP),                                intent(in)    :: dt     
+         real(DP),     dimension(:),              intent(in)    :: renc
+            !! Critical radii of massive bodies that defines an encounter
+         real(DP),                                intent(in)    :: dt
             !! Step size
-         logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
+         logical,      dimension(:), allocatable, intent(out)   :: lvdotr
             !! Logical flag indicating the sign of v .dot. x
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index1 
+         integer(I4B), dimension(:), allocatable, intent(out)   :: index1
             !! List of indices for body 1 in each encounter
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index2 
+         integer(I4B), dimension(:), allocatable, intent(out)   :: index2
             !! List of indices for body 2 in each encounter
-         integer(I8B),                            intent(out)   :: nenc   
+         integer(I8B),                            intent(out)   :: nenc
             !! Total number of encounters
       end subroutine encounter_check_all_plpl
 
@@ -242,33 +242,33 @@ module encounter
          !! Checks for encounters between fully and partially interacting massive bodies.
          use base, only: base_parameters
          implicit none
-         class(base_parameters),                  intent(inout) :: param  
+         class(base_parameters),                  intent(inout) :: param
             !! Current Swiftest run configuration parameters
-         integer(I4B),                            intent(in)    :: nplm   
-            !! Total number of fully interacting massive bodies 
-         integer(I4B),                            intent(in)    :: nplt   
-            !! Total number of partially interacting masive bodies (GM < GMTINY) 
-         real(DP),     dimension(:,:),            intent(in)    :: rplm   
+         integer(I4B),                            intent(in)    :: nplm
+            !! Total number of fully interacting massive bodies
+         integer(I4B),                            intent(in)    :: nplt
+            !! Total number of partially interacting masive bodies (GM < GMTINY)
+         real(DP),     dimension(:,:),            intent(in)    :: rplm
             !! Position vectors of fully interacting massive bodies
-         real(DP),     dimension(:,:),            intent(in)    :: vplm   
+         real(DP),     dimension(:,:),            intent(in)    :: vplm
             !! Velocity vectors of fully interacting massive bodies
-         real(DP),     dimension(:,:),            intent(in)    :: rplt   
+         real(DP),     dimension(:,:),            intent(in)    :: rplt
             !! Position vectors of partially interacting massive bodies
-         real(DP),     dimension(:,:),            intent(in)    :: vplt   
+         real(DP),     dimension(:,:),            intent(in)    :: vplt
             !! Velocity vectors of partially interacting massive bodies
-         real(DP),     dimension(:),              intent(in)    :: rencm  
+         real(DP),     dimension(:),              intent(in)    :: rencm
             !! Critical radii of fully interacting massive bodies that defines an encounter
-         real(DP),     dimension(:),              intent(in)    :: renct  
+         real(DP),     dimension(:),              intent(in)    :: renct
             !! Critical radii of partially interacting massive bodies that defines an encounter
-         real(DP),                                intent(in)    :: dt     
+         real(DP),                                intent(in)    :: dt
             !! Step size
-         integer(I8B),                            intent(out)   :: nenc   
+         integer(I8B),                            intent(out)   :: nenc
             !! Total number of encounters
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index1 
+         integer(I4B), dimension(:), allocatable, intent(out)   :: index1
             !! List of indices for body 1 in each encounter
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index2 
+         integer(I4B), dimension(:), allocatable, intent(out)   :: index2
             !! List of indices for body 2 in each encounter
-         logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
+         logical,      dimension(:), allocatable, intent(out)   :: lvdotr
             !! Logical flag indicating the sign of v .dot. x
          real(DP),                      optional, intent(in)    :: GMcb
             !! Optional central body G*mass (used by orbital-element broad-phase)
@@ -279,31 +279,31 @@ module encounter
          !! Checks for encounters between massive bodies and test particles.
          use base, only: base_parameters
          implicit none
-         class(base_parameters),                  intent(inout) :: param  
+         class(base_parameters),                  intent(inout) :: param
             !! Current Swiftest run configuration parameters
-         integer(I4B),                            intent(in)    :: npl    
-            !! Total number of massive bodies 
-         integer(I4B),                            intent(in)    :: ntp    
-            !! Total number of test particles 
-         real(DP),     dimension(:,:),            intent(in)    :: rpl    
+         integer(I4B),                            intent(in)    :: npl
+            !! Total number of massive bodies
+         integer(I4B),                            intent(in)    :: ntp
+            !! Total number of test particles
+         real(DP),     dimension(:,:),            intent(in)    :: rpl
             !! Position vectors of massive bodies
-         real(DP),     dimension(:,:),            intent(in)    :: vpl    
+         real(DP),     dimension(:,:),            intent(in)    :: vpl
             !! Velocity vectors of massive bodies
-         real(DP),     dimension(:,:),            intent(in)    :: rtp    
+         real(DP),     dimension(:,:),            intent(in)    :: rtp
             !! Position vectors of test particles
-         real(DP),     dimension(:,:),            intent(in)    :: vtp    
+         real(DP),     dimension(:,:),            intent(in)    :: vtp
             !! Velocity vectors of test particles
-         real(DP),     dimension(:),              intent(in)    :: renc   
+         real(DP),     dimension(:),              intent(in)    :: renc
             !! Critical radii of massive bodies that defines an encounter
-         real(DP),                                intent(in)    :: dt     
+         real(DP),                                intent(in)    :: dt
             !! Step size
-         integer(I8B),                            intent(out)   :: nenc   
+         integer(I8B),                            intent(out)   :: nenc
             !! Total number of encounters
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index1 
+         integer(I4B), dimension(:), allocatable, intent(out)   :: index1
             !! List of indices for body 1 in each encounter
-         integer(I4B), dimension(:), allocatable, intent(out)   :: index2 
+         integer(I4B), dimension(:), allocatable, intent(out)   :: index2
             !! List of indices for body 2 in each encounter
-         logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
+         logical,      dimension(:), allocatable, intent(out)   :: lvdotr
             !! Logical flag indicating the sign of v .dot. x
          logical,                       optional, intent(in)    :: lbrute
             !! Check every pair directly (cheaper for a handful of test particles)
@@ -312,68 +312,68 @@ module encounter
       elemental module subroutine encounter_check_one(xr, yr, zr, vxr, vyr, vzr, renc, dt, lencounter, lvdotr)
          !$omp declare simd(encounter_check_one)
          implicit none
-         real(DP), intent(in)  :: xr, yr, zr    
+         real(DP), intent(in)  :: xr, yr, zr
             !! Relative distance vector components
-         real(DP), intent(in)  :: vxr, vyr, vzr 
+         real(DP), intent(in)  :: vxr, vyr, vzr
             !! Relative velocity vector components
-         real(DP), intent(in)  :: renc          
+         real(DP), intent(in)  :: renc
             !! Critical encounter distance
-         real(DP), intent(in)  :: dt            
+         real(DP), intent(in)  :: dt
             !! Step size
-         logical,  intent(out) :: lencounter    
+         logical,  intent(out) :: lencounter
             !! Flag indicating that an encounter has occurred
-         logical,  intent(out) :: lvdotr        
+         logical,  intent(out) :: lvdotr
             !! Logical flag indicating the direction of the v .dot. r vector
       end subroutine encounter_check_one
 
       module subroutine encounter_check_collapse_ragged_list(ragged_list, n1, nenc, index1, index2, lvdotr)
          implicit none
-         class(encounter_list), dimension(:),             intent(in)            :: ragged_list 
+         class(encounter_list), dimension(:),             intent(in)            :: ragged_list
             !! The ragged encounter list
-         integer(I4B),                                    intent(in)            :: n1          
+         integer(I4B),                                    intent(in)            :: n1
             !! Number of bodies 1
-         integer(I8B),                                    intent(out)           :: nenc        
-            !! Total number of encountersj 
-         integer(I4B),         dimension(:), allocatable, intent(out)           :: index1      
+         integer(I8B),                                    intent(out)           :: nenc
+            !! Total number of encountersj
+         integer(I4B),         dimension(:), allocatable, intent(out)           :: index1
             !! Array of indices for body 1
-         integer(I4B),         dimension(:), allocatable, intent(out)           :: index2      
+         integer(I4B),         dimension(:), allocatable, intent(out)           :: index2
             !! Array of indices for body 1
-         logical,              dimension(:), allocatable, intent(out), optional :: lvdotr      
+         logical,              dimension(:), allocatable, intent(out), optional :: lvdotr
             !! Array indicating which bodies are approaching
       end subroutine encounter_check_collapse_ragged_list
 
       module subroutine encounter_io_dump(self, param)
          !! Dumps the buffered encounter history to the Arrow IPC dataset.
          implicit none
-         class(encounter_storage), intent(inout)        :: self   
+         class(encounter_storage), intent(inout)        :: self
             !! Encounter storage object
-         class(base_parameters),   intent(inout)        :: param  
-            !! Current run configuration parameters 
+         class(base_parameters),   intent(inout)        :: param
+            !! Current run configuration parameters
       end subroutine encounter_io_dump
 
       module subroutine encounter_util_setup_list(self, n)
          implicit none
-         class(encounter_list), intent(inout) :: self 
+         class(encounter_list), intent(inout) :: self
             !! Swiftest encounter structure
-         integer(I8B),          intent(in)    :: n    
+         integer(I8B),          intent(in)    :: n
             !! Number of encounters to allocate space for
       end subroutine encounter_util_setup_list
 
       module subroutine encounter_util_append_list(self, source, lsource_mask)
          implicit none
-         class(encounter_list), intent(inout)        :: self         
+         class(encounter_list), intent(inout)        :: self
             !! Swiftest encounter list object
-         class(encounter_list), intent(in)           :: source       
+         class(encounter_list), intent(in)           :: source
             !! Source object to append
-         logical, dimension(:), intent(in)           :: lsource_mask 
+         logical, dimension(:), intent(in)           :: lsource_mask
             !! Logical mask indicating which elements to append to
       end subroutine encounter_util_append_list
 
       module subroutine encounter_util_copy_list(self, source)
          implicit none
-         class(encounter_list), intent(inout) :: self   
-            !! Encounter list 
-         class(encounter_list), intent(in)    :: source 
+         class(encounter_list), intent(inout) :: self
+            !! Encounter list
+         class(encounter_list), intent(in)    :: source
             !! Source object to copy into
       end subroutine encounter_util_copy_list
 
@@ -393,76 +393,76 @@ module encounter
 
       module subroutine encounter_util_dealloc_list(self)
          implicit none
-         class(encounter_list), intent(inout) :: self 
+         class(encounter_list), intent(inout) :: self
             !! Encounter list object
       end subroutine encounter_util_dealloc_list
 
       module subroutine encounter_util_dealloc_snapshot(self)
          implicit none
-         class(encounter_snapshot), intent(inout) :: self 
+         class(encounter_snapshot), intent(inout) :: self
             !! Encounter shapshot object
       end subroutine encounter_util_dealloc_snapshot
 
       module subroutine encounter_util_dealloc_storage(self)
          implicit none
-         class(encounter_storage), intent(inout) :: self 
+         class(encounter_storage), intent(inout) :: self
             !! Encounter storage object
       end subroutine encounter_util_dealloc_storage
 
       module subroutine encounter_util_get_idvalues_snapshot(self, idvals)
          implicit none
-         class(encounter_snapshot),               intent(in)  :: self   
+         class(encounter_snapshot),               intent(in)  :: self
             !! Encounter snapshot object
-         integer(I4B), dimension(:), allocatable, intent(out) :: idvals 
+         integer(I4B), dimension(:), allocatable, intent(out) :: idvals
             !! Array of all id values saved in this snapshot
       end subroutine encounter_util_get_idvalues_snapshot
 
       module subroutine encounter_util_get_vals_storage(self, idvals, tvals)
-         class(encounter_storage), intent(in)               :: self   
+         class(encounter_storage), intent(in)               :: self
             !! Encounter storages object
-         integer(I4B), dimension(:),  allocatable, intent(out) :: idvals 
+         integer(I4B), dimension(:),  allocatable, intent(out) :: idvals
             !! Array of all id values in all snapshots
-         real(DP),     dimension(:),  allocatable, intent(out) :: tvals  
+         real(DP),     dimension(:),  allocatable, intent(out) :: tvals
             !! Array of all time values in all snapshots
-      end subroutine encounter_util_get_vals_storage 
+      end subroutine encounter_util_get_vals_storage
 
       module subroutine encounter_util_index_map(self)
          implicit none
-         class(encounter_storage), intent(inout) :: self  
+         class(encounter_storage), intent(inout) :: self
             !! Encounter storage object
       end subroutine encounter_util_index_map
 
       module subroutine encounter_util_resize_list(self, nnew)
          implicit none
-         class(encounter_list), intent(inout) :: self 
-            !! Swiftest encounter list 
-         integer(I8B),          intent(in)    :: nnew 
+         class(encounter_list), intent(inout) :: self
+            !! Swiftest encounter list
+         integer(I8B),          intent(in)    :: nnew
             !! New size of list needed
       end subroutine encounter_util_resize_list
 
       module subroutine encounter_util_snapshot(self, param, nbody_system, t, arg)
          implicit none
-         class(encounter_storage),  intent(inout)        :: self         
+         class(encounter_storage),  intent(inout)        :: self
             !! Swiftest storage object
-         class(base_parameters),    intent(inout)        :: param        
+         class(base_parameters),    intent(inout)        :: param
             !! Current run configuration parameters
-         class(base_nbody_system),  target, intent(inout)        :: nbody_system 
+         class(base_nbody_system),  target, intent(inout)        :: nbody_system
             !! Swiftest nbody system object to store
-         real(DP),                  intent(in), optional :: t            
+         real(DP),                  intent(in), optional :: t
             !! Time of snapshot if different from system time
-         character(*),              intent(in), optional :: arg          
+         character(*),              intent(in), optional :: arg
             !! Optional argument (needed for extended storage type used in collision snapshots)
       end subroutine encounter_util_snapshot
 
       module subroutine encounter_util_spill_list(self, discards, lspill_list, ldestructive)
          implicit none
-         class(encounter_list), intent(inout) :: self         
-            !! Swiftest encounter list 
-         class(encounter_list), intent(inout) :: discards     
-            !! Discarded object 
-         logical, dimension(:), intent(in)    :: lspill_list  
+         class(encounter_list), intent(inout) :: self
+            !! Swiftest encounter list
+         class(encounter_list), intent(inout) :: discards
+            !! Discarded object
+         logical, dimension(:), intent(in)    :: lspill_list
             !! Logical array of bodies to spill into the discards
-         logical,               intent(in)    :: ldestructive 
+         logical,               intent(in)    :: ldestructive
             !! Logical flag indicating whether or not this operation should alter body by removing the discard list
       end subroutine encounter_util_spill_list
 
@@ -503,7 +503,7 @@ module encounter
          !! Deallocates allocatable arrays in an encounter snapshot
          implicit none
          ! Arguments
-         type(encounter_snapshot),  intent(inout) :: self 
+         type(encounter_snapshot),  intent(inout) :: self
          !! Encounter storage object
 
          if (allocated(self%pl)) deallocate(self%pl)
@@ -520,7 +520,7 @@ module encounter
          !! Deallocates allocatable arrays in an encounter snapshot
          implicit none
          ! Arguments
-         type(encounter_storage),  intent(inout) :: self 
+         type(encounter_storage),  intent(inout) :: self
          !! Encounter storage object
 
          call self%dealloc()
