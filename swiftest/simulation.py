@@ -28,7 +28,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import _fsutil, _warn, constants, extensions, init_cond, io, legacy, tool, units
+from . import _compiled, _fsutil, _warn, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -680,7 +680,7 @@ class Simulation:
         """
         Internal callable function that executes the swiftest_driver run.
         """
-        from .core import driver
+        driver = _compiled.load().driver
 
         verbose = kwargs.pop("verbose", self.verbose)
 

@@ -20,7 +20,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import requests
 
 import swiftest
 
@@ -36,10 +35,26 @@ _HORIZONS_TRANSIENT_STATUS = {429, 500, 502, 503, 504}
 _HORIZONS_MAX_ATTEMPTS = 6
 
 
+def _horizons_class() -> type:
+    """
+    Return astroquery's ``Horizons`` class, or raise ``ImportError`` saying how to install it.
+    """
+    try:
+        from astroquery.jplhorizons import Horizons
+    except ImportError as exc:
+        raise ImportError(
+            "Querying JPL Horizons needs astroquery, which is not installed. Install it with "
+            "`pip install swiftest[horizons]` (or `pip install astroquery`)."
+        ) from exc
+    return Horizons
+
+
 def _is_transient_horizons_error(err: Exception) -> bool:
     """
     Return True if an exception raised by a JPL/Horizons query is a temporary network or service condition.
     """
+    import requests  # part of the horizons extra, already imported by astroquery
+
     if isinstance(err, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
         return True
     if isinstance(err, requests.exceptions.HTTPError):
@@ -383,7 +398,7 @@ def horizons_query(
         return altid, altname
 
     # Horizons date time internal variables
-    from astroquery.jplhorizons import Horizons
+    Horizons = _horizons_class()
 
     tstart = datetime.date.fromisoformat(ephemerides_start_date)
     tstep = datetime.timedelta(days=1)
