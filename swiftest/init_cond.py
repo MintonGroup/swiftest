@@ -191,7 +191,7 @@ def _read_horizons_physical(
                         M = M.split()[0].strip()
                         M = float(M) * mult * unit_conv
                         return M * constants.GC * 1e-9  # Return units of km**3 / s**2 for consistency
-                    except Exception:
+                    except (ValueError, IndexError, ZeroDivisionError):
                         return None
             return None
         GM = GM[0]
@@ -203,7 +203,7 @@ def _read_horizons_physical(
                     GM = GM[1].strip().split(" ")[0].split("+")[0]
         try:
             GM = float(GM)
-        except Exception:
+        except (ValueError, IndexError, ZeroDivisionError):
             GM = None
         return GM
 
@@ -225,7 +225,7 @@ def _read_horizons_physical(
                     for i, v in enumerate(radius):
                         radius[i] = float(v.split()[0].strip())
                     radius = np.average(radius)
-                except Exception:
+                except (ValueError, IndexError, ZeroDivisionError):
                     radius = None
             else:
                 radius = radius.split()[0].strip()
@@ -235,7 +235,7 @@ def _read_horizons_physical(
             radius = radius.split("=")[1].strip().split("+")[0].split()[0].strip()
         try:
             radius = float(radius)
-        except Exception:
+        except (ValueError, IndexError, ZeroDivisionError):
             radius = None
         return radius
 
@@ -245,14 +245,14 @@ def _read_horizons_physical(
             rotrate = rotrate[0].lower().split("rot. rat")[1].split("=")[1].strip().split("  ")[0].strip()
             try:
                 rotrate = float(rotrate)
-            except Exception:
+            except (ValueError, IndexError, ZeroDivisionError):
                 rotrate = None
         elif "ROTPER" in raw_response.upper():
             rotrate = [s for s in raw_response.split("\n") if "ROTPER" in s.upper()]  # Try the small body version
             rotrate = rotrate[0].split("ROTPER=")[1].strip()
             try:
                 rotrate = 2 * np.pi / (float(rotrate) * 3600)
-            except Exception:
+            except (ValueError, IndexError, ZeroDivisionError):
                 rotrate = None
         elif "Synchronous" in raw_response:  # Satellites have this:
             rotrate = [s for s in raw_response.split("\n") if "Orbital period" in s][0]

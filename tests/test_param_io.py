@@ -229,3 +229,8 @@ def test_ring_file_and_setter_message(sim: swiftest.Simulation) -> None:
     assert sim.ring_file == sim.simdir / sim.param["NC_IN"]
     with pytest.raises(TypeError, match="Ring value"):
         sim.ring = 3  # type: ignore[assignment]
+
+
+def test_simdir_must_be_a_path() -> None:
+    with pytest.raises(TypeError, match="must be a path, not int"):
+        swiftest.Simulation(simdir=3, verbose=False)  # type: ignore[arg-type]

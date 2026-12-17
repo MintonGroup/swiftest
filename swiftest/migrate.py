@@ -777,7 +777,7 @@ def detect_legacy_simulation(simdir: os.PathLike | str, param_file: str = "param
     if pfile.is_file():
         try:
             param = io.read_swiftest_param(pfile, param={}, verbose=False)
-        except Exception:
+        except (OSError, ValueError, IndexError):
             param = {}
 
     param_files: list[Path] = []

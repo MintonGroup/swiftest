@@ -3768,7 +3768,7 @@ class Simulation:
             else:
                 try:
                     val = np.array(val, dtype=np.float64)
-                except Exception as exc:
+                except (TypeError, ValueError) as exc:
                     raise ValueError(f"{val} cannot be converted to a numpy array") from exc
                 if n is None:
                     ndims = len(val.shape)
@@ -6909,8 +6909,8 @@ class Simulation:
     def simdir(self, value: os.PathLike | Path) -> None:
         try:
             value = Path(value).resolve()
-        except Exception as e:
-            raise TypeError("Simulation directory value must be a a valid path") from e
+        except TypeError as e:
+            raise TypeError(f"The simulation directory must be a path, not {type(value).__name__}") from e
 
         if value.exists() and not value.is_dir():
             raise NotADirectoryError(
