@@ -1086,22 +1086,6 @@ module swiftest
             !! heliocentric ones (rh, vh about each body's mu)
       end subroutine swiftest_drift_body_kepler
 
-      module subroutine swiftest_drift_report_lost(id, mu, dt, r, v, lstdout)
-         implicit none
-         integer(I4B),              intent(in) :: id
-            !! Id of the body that failed to drift
-         real(DP),                  intent(in) :: mu
-            !! G*mass the body was drifted about
-         real(DP),                  intent(in) :: dt
-            !! Step of the failed drift
-         real(DP), dimension(NDIM), intent(in) :: r
-            !! Position of the body
-         real(DP), dimension(NDIM), intent(in) :: v
-            !! Velocity of the body
-         logical,                   intent(in) :: lstdout
-            !! Write the report to standard output instead of the collision log
-      end subroutine swiftest_drift_report_lost
-
       module subroutine swiftest_drift_discard_errors(self, nbody_system, iflag)
          implicit none
          class(swiftest_body),         intent(inout) :: self
