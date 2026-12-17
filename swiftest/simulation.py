@@ -173,6 +173,36 @@ def _called_from_outside_package() -> bool:
     return module != "swiftest" and not module.startswith("swiftest.")
 
 
+_SHADOW_QUADRATURE = np.polynomial.legendre.leggauss(48)
+
+
+def _orbit_averaged_shadow(rho: npt.NDArray[np.float64], obliquity: float) -> npt.NDArray[np.float64]:
+    """
+    The average of ``sin(delta/2)`` over a circular orbit, for ``rho = R / r`` (see
+    :meth:`Simulation.calc_planet_shadow_width`).
+
+    By symmetry the average over a quarter orbit, ``lambda`` in [0, pi/2], is the average over the whole. Where the bin
+    is shadowed all orbit (``rho >= sin(obliquity)``) the integrand is smooth on that range. Elsewhere the shadow ends
+    at ``sin(lambda) = rho / sin(obliquity)``, where the integrand has a square-root edge, and the substitution
+    ``sin(lambda) = (rho / sin(obliquity)) sin(theta)`` makes it smooth again.
+    """
+    x, w = _SHADOW_QUADRATURE
+    t = (x + 1.0) * np.pi / 4.0  # nodes on [0, pi/2]; the weights then sum to 2, and (2/pi)(pi/4) sum(w f) is the mean
+    sin_eps = np.sin(abs(obliquity))
+    q = np.asarray(rho, dtype=np.float64)[..., None]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        # Shadowed all orbit
+        s2 = (sin_eps * np.sin(t)) ** 2
+        full = np.sqrt(np.clip(q**2 - s2, 0.0, None) / (1.0 - s2))
+        # Shadowed near the equinoxes only (q < sin_eps, so sin_eps > 0)
+        se = np.where(sin_eps > 0.0, sin_eps, 1.0)
+        sin_lam = q / se * np.sin(t)
+        s2 = (q * np.sin(t)) ** 2
+        part = q * np.cos(t) / np.sqrt(1.0 - s2) * (q / se) * np.cos(t) / np.sqrt(np.clip(1.0 - sin_lam**2, 1e-300, None))
+    integrand = np.where(q >= sin_eps, full, part)
+    return 0.5 * np.sum(w * integrand, axis=-1)
+
+
 class Simulation:
     """
     Defines the basic Swift/Swifter/Swiftest simulation object.
@@ -4475,15 +4505,24 @@ class Simulation:
 
         return Y_21
 
+    def _central_body_radius(self) -> float:
+        """The central body's radius, in DU."""
+        frame = self.data.isel(name=0)
+        if "time" in frame.dims:
+            frame = frame.isel(time=0)
+        return float(np.asarray(frame.radius.values))
+
     def calc_planet_shadow_width(self, r: npt.ArrayLike, obliquity: float) -> npt.NDArray[np.float64]:
         """
         The angular width of the planet's shadow seen from a ring particle, as used by the eclipse (Yarkovsky-Schach)
         force, averaged over the planet's orbit around the Sun.
 
-        At equinox the shadow subtends ``delta_max = 2 atan(R / sqrt(r**2 - R**2))``. At solstice a ring tilted by
-        ``obliquity`` is shadowed less, ``delta_min``, and not at all where ``r sin(obliquity) > R``. ``sin(delta/2)``
-        is averaged between the two, and the average is scaled for the part of the orbit in which a ring at ``r`` is
-        not shadowed.
+        A particle at distance ``r`` in the planet's equatorial plane sees the shadow subtend ``delta``, with
+        ``sin(delta/2) = sqrt((rho**2 - sin(beta)**2) / (1 - sin(beta)**2))``, where ``rho = R / r`` and ``beta`` is the
+        Sun's declination over the ring plane, ``sin(beta) = sin(obliquity) sin(lambda)`` at solar longitude
+        ``lambda``. Where ``sin(beta) > rho`` the particle is not shadowed. The eclipse torque is linear in
+        ``sin(delta/2)``, so it is that quantity which is averaged over a circular orbit (uniform ``lambda``), by
+        Gauss-Legendre quadrature, and the width returned is ``2 asin`` of the average.
 
         Parameters
         ----------
@@ -4495,53 +4534,22 @@ class Simulation:
         Returns
         -------
         delta : ndarray of float
-            Shadow width of each bin, in degrees. Bins inside the planet get 0, and a bin at the planet's surface 180.
+            Orbit-averaged shadow width of each bin, in degrees. Bins inside the planet get 0, and a bin at the planet's
+            surface 180.
 
         Notes
         -----
-        The scaling for the unshadowed part of the orbit is ``pi/2 - f_threshold`` rather than the analytic
-        ``(pi/2 - f_threshold) / (pi/2)``. The extra factor of pi/2 is empirical: Kaustub Anand found that it makes the
-        orbit-averaged torque match the torque accumulated over an orbit in his tests (a factor of 3/2 came close, pi/2
-        matched). It stands in for averaging over time rather than over shadow width, and is least accurate near
-        ``r = R / sin(obliquity)``. See the Python frontend audit, items C1, S2 and K4.
+        Bins inside ``r = R / sin(obliquity)`` are shadowed for the whole orbit; bins outside it only near the
+        equinoxes, so their average falls off as ``rho**2 / (2 sin(obliquity))`` far from the planet. This replaces an
+        average over shadow width scaled by an empirical factor of pi/2, which matched the time average far from the
+        planet but was up to 19% off near ``R / sin(obliquity)`` (Python frontend audit, item K4).
         """
-        radius = float(np.asarray(self.data.isel(name=0, time=0).radius.values))
+        radius = float(self._central_body_radius())
         r = np.asarray(r, dtype=np.float64)
         inside = r < radius
-        # sqrt(r**2 - R**2) is the distance from the particle to the planet's limb; zero (not NaN) inside the planet
-        limb = np.sqrt(np.clip(r**2 - radius**2, 0.0, None))
-
-        # Shadow at equinox (widest)
-        max_delta = 2.0 * np.arctan2(np.full_like(r, radius), limb)
-
-        if obliquity == 0.0:
-            return np.rad2deg(np.where(inside, 0.0, max_delta))
-
-        # Shadow at solstice (narrowest); none where r sin(obliquity) > R
-        min_delta = 2.0 * np.arctan2(np.sqrt(np.clip(radius**2 - (r * np.sin(obliquity)) ** 2, 0.0, None)), limb)
-
-        # Average sin(delta/2) between the two; where they are equal the average is that value
-        span = max_delta - min_delta
-        with np.errstate(divide="ignore", invalid="ignore"):
-            sin_delta_over_2_avg = np.where(
-                span > 0.0,
-                2.0 * (np.cos(min_delta / 2) - np.cos(max_delta / 2)) / np.where(span > 0.0, span, 1.0),
-                np.sin(max_delta / 2),
-            )
-
-        # Scale for the part of the orbit in which the bin is not shadowed: the empirical pi/2 is discussed above
-        threshold_ratio = np.arcsin(np.clip(radius / np.where(inside, radius, r), -1.0, 1.0)) / obliquity
-        scaling = np.where(threshold_ratio <= 1.0, np.pi / 2.0 - np.arccos(np.clip(threshold_ratio, -1.0, 1.0)), 1.0)
-        sin_delta_over_2_avg = scaling * sin_delta_over_2_avg
-        # The empirical pi/2 can push the average above 1 near the surface at high obliquity. That gave NaN and then a
-        # width of 0 before this function masked explicitly, and still does: the physics review (C1/S2) will settle it.
-        over = sin_delta_over_2_avg > 1.0
-
-        delta_over_2 = np.arcsin(np.where(over, 0.0, sin_delta_over_2_avg))
-        delta_over_2 = np.where(r == radius, np.pi / 2.0, delta_over_2)
-        delta_over_2 = np.where(inside | (over & (r != radius)), 0.0, delta_over_2)
-
-        return np.rad2deg(2.0 * delta_over_2)
+        rho = np.where(inside, 1.0, radius / np.where(inside, radius, r))
+        sin_half = _orbit_averaged_shadow(rho, float(obliquity))
+        return np.rad2deg(np.where(inside, 0.0, 2.0 * np.arcsin(np.clip(sin_half, 0.0, 1.0))))
 
     def _vec2xr(
         self,

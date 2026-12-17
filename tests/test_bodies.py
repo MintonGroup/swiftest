@@ -192,6 +192,29 @@ def test_shadow_width_hand_values(planet_sim: swiftest.Simulation) -> None:
     assert 0.0 < tilted[2] <= 60.0
 
 
+def _brute_shadow_average(rho: np.ndarray, obliquity: float, n: int = 200_000) -> np.ndarray:
+    lam = (np.arange(n) + 0.5) / n * np.pi / 2
+    s2 = (np.sin(obliquity) * np.sin(lam)) ** 2
+    return np.sqrt(np.clip(rho[:, None] ** 2 - s2, 0, None) / (1 - s2)).mean(1)
+
+
+@pytest.mark.parametrize("degrees", [5.0, 15.0, 26.7, 60.0])
+def test_shadow_width_is_the_orbit_average(planet_sim: swiftest.Simulation, degrees: float) -> None:
+    # K4: sin(delta/2) averaged over the orbit, not over shadow width scaled by an empirical pi/2
+    R = 4.0e-4
+    eps = np.deg2rad(degrees)
+    r = R * np.linspace(1.01, 30.0, 200)
+    delta = planet_sim.calc_planet_shadow_width(r, eps)
+    np.testing.assert_allclose(np.sin(np.deg2rad(delta) / 2), _brute_shadow_average(R / r, eps), rtol=1e-5)
+    # Far from the planet the average tends to rho**2 / (2 sin(obliquity))
+    far = planet_sim.calc_planet_shadow_width(np.array([200.0 * R]), eps)
+    np.testing.assert_allclose(np.sin(np.deg2rad(far) / 2), (1 / 200.0) ** 2 / (2 * np.sin(eps)), rtol=2e-3)
+    # No jump where the ring stops being shadowed all orbit, r = R / sin(obliquity)
+    edge = R / np.sin(eps)
+    below, above = planet_sim.calc_planet_shadow_width(np.array([edge * (1 - 1e-9), edge * (1 + 1e-9)]), eps)
+    assert abs(below - above) < 1e-5
+
+
 # Argument checks in add_body and modify_body
 
 
@@ -216,8 +239,17 @@ def test_two_dimensional_scalar_argument_rejected(sim: swiftest.Simulation) -> N
 def test_caller_arrays_not_mutated(sim: swiftest.Simulation) -> None:
     gmass = np.array([np.nan, 1e-9])
     a = np.array([-1.0, 2.0])
-    sim.add_body(name=["P", "Q"], a=np.abs(a), e=[0.0, 0.0], inc=[0.0, 0.0], capom=[0.0, 0.0], omega=[0.0, 0.0], capm=[0.0, 0.0],
-        Gmass=gmass, radius=[1e-6, 1e-6])
+    sim.add_body(
+        name=["P", "Q"],
+        a=np.abs(a),
+        e=[0.0, 0.0],
+        inc=[0.0, 0.0],
+        capom=[0.0, 0.0],
+        omega=[0.0, 0.0],
+        capm=[0.0, 0.0],
+        Gmass=gmass,
+        radius=[1e-6, 1e-6],
+    )
     assert np.isnan(gmass[0])
     np.testing.assert_array_equal(a, [-1.0, 2.0])
 
