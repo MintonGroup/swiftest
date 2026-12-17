@@ -477,20 +477,21 @@ class TestSwiftestIO(unittest.TestCase):
         sim.remove_body("Mars")
         self.assertTrue("Mars" not in sim.data.name.values)
 
-        with self.assertWarns(Warning) as cm:  # Using Warning as the base class, adjust if needed
-            sim.remove_body("Arrakis")
-        self.assertIn("Arrakis not found in the Dataset", str(cm.warning))
+        with self.assertRaises(KeyError) as cm:
+            sim.remove_body(["Venus", "Arrakis"])
+        self.assertIn("Arrakis", str(cm.exception))
+        self.assertTrue("Venus" in sim.data.name.values, "A rejected call must not remove anything")
 
         with self.assertWarns(Warning) as cm:
             sim.remove_body(["Sun", "Mercury", "Venus", "Earth"])  # Remove all bodies
-        self.assertIn("No bodies left in the Dataset", str(cm.warning))
+        self.assertIn("removed every body", str(cm.warning))
 
         sim.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars"])
         sim.remove_body(id=4)
         self.assertTrue("Mars" not in sim.data.name.values)
-        with self.assertWarns(Warning) as cm:  # Using Warning as the base class, adjust if needed
+        with self.assertRaises(KeyError) as cm:
             sim.remove_body(id=10)
-        self.assertIn("10 not found in the Dataset", str(cm.warning))
+        self.assertIn("10", str(cm.exception))
         return
 
     def test_modify_body(self):
