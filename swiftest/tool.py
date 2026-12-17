@@ -21,19 +21,16 @@ def wrap_angle(angle):
 
     Parameters
     ----------
-    angle : float
-        Angle to be converted
+    angle : float or array-like of float
+        Angle or angles in degrees. An array passed in is not changed.
 
     Returns
     -------
-    angle : float
-        Converted angle
+    angle : float or array of float
+        The angles in [0, 360), of the same type and shape as the input.
     """
-    while np.any(angle >= 360.0):
-        angle[angle >= 360.0] -= 360.0
-    while np.any(angle < 0.0):
-        angle[angle < 0.0] += 360.0
-    return angle
+    # The second mod maps a tiny negative angle, which rounds to exactly 360 in the first, to 0
+    return np.mod(np.mod(angle, 360.0), 360.0)
 
 
 _SPIN_ELEMENT_NAMES = ("obliquity", "precession_angle", "rotation_period")

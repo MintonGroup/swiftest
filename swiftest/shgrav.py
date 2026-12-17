@@ -8,155 +8,138 @@ Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARR
 of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 You should have received a copy of the GNU General Public License along with Swiftest.
 If not, see: https://www.gnu.org/licenses.
+
+Spherical harmonic gravity coefficients for a central body, computed with pyshtools (https://shtools.github.io/SHTOOLS/).
+
+pyshtools is optional: install it with ``pip install swiftest[pyshtools]``.
 """
 
-# python functions to read in and set up spherical harmonics coefficients for non-standard gravity terms
-# using pySHTOOLS see: https://shtools.github.io/SHTOOLS/
-#
-
-import os
+import warnings
+from typing import Any
 
 from .constants import GC
 
-if "READTHEDOCS" in os.environ:
-    # Assume pyshtools is available when building on ReadTheDocs
-    PYSHTOOLS_AVAILABLE = True
-else:
+# Above this degree the coefficients of a body's own shape change little (the characteristic wavelength is then shorter
+# than the body's radius), while the cost of the gravity calculation grows.
+LMAX_ADVISED = 6
+
+
+def _pyshtools() -> Any:
     try:
-        import pyshtools as pysh
+        import pyshtools
+    except ModuleNotFoundError as exc:
+        raise ModuleNotFoundError(
+            "Spherical harmonic coefficients need pyshtools: pip install swiftest[pyshtools]", name="pyshtools"
+        ) from exc
+    return pyshtools
 
-        PYSHTOOLS_AVAILABLE = True
-    except ModuleNotFoundError:
-        PYSHTOOLS_AVAILABLE = False
+
+def _check_lmax(lmax: int) -> None:
+    if lmax > LMAX_ADVISED:
+        warnings.warn(
+            f"lmax={lmax} is above {LMAX_ADVISED}: higher degrees add little for a body's own shape and slow the run",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
-if PYSHTOOLS_AVAILABLE:
+def _finish(clm_class: Any, shape_SH: Any, lref_radius: bool, ref_radius: float | None) -> Any:
+    clm = clm_class.to_array(normalization="4pi")  # 4pi normalization, not scaled by 4*pi
+    if not lref_radius:
+        return clm
+    if ref_radius is None:
+        ref_radius = shape_SH.expand(normalization="4pi").coeffs[0, 0, 0]
+        return clm, ref_radius
+    clm = clm_class.change_ref(r0=ref_radius).to_array(normalization="4pi")
+    return clm, ref_radius
 
-    def clm_from_ellipsoid(mass, density, a, b=None, c=None, lmax=6, lref_radius=False, ref_radius=None):
-        """
-        Creates and returns the gravity coefficients for an ellipsoid with principal axes a, b, c upto a certain maximum degree lmax.
 
-        Uses pyshtools. No units necessary for a, b, & c. However, they need to be in the same units (DU).
+def clm_from_ellipsoid(mass, density, a, b=None, c=None, lmax=6, lref_radius=False, ref_radius=None):
+    """
+    Creates and returns the gravity coefficients for an ellipsoid with principal axes a, b, c up to a maximum degree lmax.
 
-        Parameters
-        ----------
-        mass : float
-            mass of the central body
-        density : float
-            density of the central body
-        a : float
-            length of the pricipal axis aligned with the x axis
-        b : float, optional, default = a
-            length of the pricipal axis aligned with the y axis
-        c : float, optional, default = b
-            length of the pricipal axis aligned with the z axis
-        lmax : int, optional, default = 6
-            The maximum spherical harmonic degree resolvable by the grid.
-        lref_radius : boolean, optional, default = False
-            Boolean value to return the reference radius calculated by SHTOOLS
-        ref_radius : float, optional, default = None
-            Reference radius to scale the gravitational coefficients to
+    No units are necessary for a, b and c, but they must be in the same units (DU). The coefficients are relative to a
+    reference radius, which must equal the central body's radius in the simulation (see ``lref_radius`` and
+    ``ref_radius``).
 
-        Returns
-        -------
-        clm : ndarry, shape (2, lmax+1, lmax+1)
-            numpy ndarray of the gravitational potential spherical harmonic coefficients.
-            This is a three-dimensional array formatted as coeffs[i, degree, order],
-            where i=0 corresponds to positive orders and i=1 to negative orders.
+    Parameters
+    ----------
+    mass : float
+        mass of the central body
+    density : float
+        density of the central body
+    a : float
+        length of the pricipal axis aligned with the x axis
+    b : float, optional, default = a
+        length of the pricipal axis aligned with the y axis
+    c : float, optional, default = b
+        length of the pricipal axis aligned with the z axis
+    lmax : int, optional, default = 6
+        The maximum spherical harmonic degree. Degrees above 6 are computed, with a warning.
+    lref_radius : boolean, optional, default = False
+        Boolean value to return the reference radius calculated by SHTOOLS
+    ref_radius : float, optional, default = None
+        Reference radius to scale the gravitational coefficients to
 
-        """
-        Gmass = GC * mass  # SHTOOLS uses an SI G value, and divides it before using the mass; NO NEED TO CHANGE UNITS
+    Returns
+    -------
+    clm : ndarry, shape (2, lmax+1, lmax+1)
+        numpy ndarray of the gravitational potential spherical harmonic coefficients.
+        This is a three-dimensional array formatted as coeffs[i, degree, order],
+        where i=0 corresponds to positive orders and i=1 to negative orders.
+        With ``lref_radius``, the tuple ``(clm, ref_radius)``.
 
-        # cap lmax to ensure fast performance without giving up accuracy
-        lmax_limit = 6  # lmax_limit = 6 derived from Jean's Law; characteristic wavelength = the radius of the CB
-        if lmax > lmax_limit:
-            lmax = lmax_limit
-            print(f"Setting maximum spherical harmonic degree to {lmax_limit}")
+    Raises
+    ------
+    ModuleNotFoundError
+        If pyshtools is not installed.
+    """
+    pysh = _pyshtools()
+    _check_lmax(lmax)
+    Gmass = GC * mass  # SHTOOLS uses an SI G value, and divides it before using the mass; NO NEED TO CHANGE UNITS
+    shape_SH = pysh.SHGrid.from_ellipsoid(lmax=lmax, a=a, b=b, c=c)
+    clm_class = pysh.SHGravCoeffs.from_shape(shape_SH, rho=density, gm=Gmass)
+    return _finish(clm_class, shape_SH, lref_radius, ref_radius)
 
-        # create shape grid
-        shape_SH = pysh.SHGrid.from_ellipsoid(lmax=lmax, a=a, b=b, c=c)
 
-        # get gravity coefficients
-        clm_class = pysh.SHGravCoeffs.from_shape(shape_SH, rho=density, gm=Gmass)  # 4pi normalization
-        clm = clm_class.to_array(
-            normalization="4pi"
-        )  # export as array with 4pi normalization and not scaling by 4*pi to match normalisation
+def clm_from_relief(mass, density, grid, lmax=6, lref_radius=False, ref_radius=None):
+    """
+    Creates and returns the gravity coefficients for a body with a given DH grid up to a maximum degree lmax.
 
-        # Return reference radius EQUALS the radius of the Central Body
-        print("Ensure that the Central Body radius equals the reference radius.")
+    The coefficients are relative to a reference radius, which must equal the central body's radius in the simulation
+    (see ``lref_radius`` and ``ref_radius``).
 
-        if lref_radius and ref_radius is None:
-            ref_radius = shape_SH.expand(normalization="4pi").coeffs[0, 0, 0]
-            return clm, ref_radius
-        elif lref_radius and ref_radius is not None:
-            clm_class = clm_class.change_ref(r0=ref_radius)
-            clm = clm_class.to_array(normalization="4pi")
-            return clm, ref_radius
-        else:
-            return clm
+    Parameters
+    ----------
+    mass : float
+        mass of the central body
+    density : float
+        density of the central body
+    grid : array
+        DH grid of the surface relief of the body
+    lmax : int, optional, default = 6
+        The maximum spherical harmonic degree. Degrees above 6 are computed, with a warning.
+    lref_radius : boolean, optional, default = False
+        Boolean value to return the reference radius calculated by SHTOOLS
+    ref_radius : float, optional, default = None
+        Reference radius to scale the gravitational coefficients to
 
-    def clm_from_relief(mass, density, grid, lmax=6, lref_radius=False, ref_radius=None):
-        """
-        Creates and returns the gravity coefficients for a body with a given DH grid upto a certain maximum degree lmax.
+    Returns
+    -------
+    clm : ndarry, shape (2, lmax+1, lmax+1)
+        numpy ndarray of the gravitational potential spherical harmonic coefficients.
+        This is a three-dimensional array formatted as coeffs[i, degree, order],
+        where i=0 corresponds to positive orders and i=1 to negative orders.
+        With ``lref_radius``, the tuple ``(clm, ref_radius)``.
 
-        Uses pyshtools.
-
-        Parameters
-        ----------
-        mass : float
-            mass of the central body
-        density : float
-            density of the central body
-        grid : array, shape []
-            DH grid of the surface relief of the body
-        lmax : int, optional, default = 6
-            The maximum spherical harmonic degree resolvable by the grid.
-        lref_radius : boolean, optional, default = False
-            Boolean value to return the reference radius calculated by SHTOOLS
-        ref_radius : float, optional, default = None
-            Reference radius to scale the gravitational coefficients to
-
-        Returns
-        -------
-        clm : ndarry, shape (2, lmax+1, lmax+1)
-            numpy ndarray of the gravitational potential spherical harmonic coefficients.
-            This is a three-dimensional array formatted as coeffs[i, degree, order],
-            where i=0 corresponds to positive orders and i=1 to negative orders.
-
-        """
-        Gmass = GC * mass  # SHTOOLS uses an SI G value, and divides it before using the mass; NO NEED TO CHANGE UNITS
-
-        # cap lmax to ensure fast performance
-        lmax_limit = 6
-        if lmax > lmax_limit:  # FIND A BETTER WAY to judge this cut off point, i.e., relative change between coefficients
-            lmax = lmax_limit
-            print(f"Setting maximum spherical harmonic degree to {lmax_limit}")
-
-        # convert to spherical harmonics
-        shape_SH = pysh.SHGrid.from_array(grid)
-
-        # get coefficients
-        clm_class = pysh.SHGravcoeffs.from_shape(shape_SH, rho=density, gm=Gmass)  # 4pi normalization
-        clm = clm_class.to_array(normalization="4pi")  # export as array with 4pi normalization
-
-        # Return reference radius EQUALS the radius of the Central Body
-
-        print("Ensure that the Central Body radius equals the reference radius.")
-
-        if lref_radius and ref_radius is None:
-            ref_radius = shape_SH.expand(normalization="4pi").coeffs[0, 0, 0]
-            return clm, ref_radius
-        elif lref_radius and ref_radius is not None:
-            clm_class = clm_class.change_ref(r0=ref_radius)
-            clm = clm_class.to_array(normalization="4pi")
-            return clm, ref_radius
-        else:
-            return clm
-
-else:
-
-    def clm_from_ellipsoid(mass, density, a, b=None, c=None, lmax=6, lref_radius=False, ref_radius=None):
-        raise NotImplementedError("Sph_Harmonics is not available because pyshtools is not installed.")
-
-    def clm_from_relief(mass, density, grid, lmax=6, lref_radius=False, ref_radius=None):
-        raise NotImplementedError("Sph_Harmonics is not available because pyshtools is not installed.")
+    Raises
+    ------
+    ModuleNotFoundError
+        If pyshtools is not installed.
+    """
+    pysh = _pyshtools()
+    _check_lmax(lmax)
+    Gmass = GC * mass  # SHTOOLS uses an SI G value, and divides it before using the mass; NO NEED TO CHANGE UNITS
+    shape_SH = pysh.SHGrid.from_array(grid)
+    clm_class = pysh.SHGravCoeffs.from_shape(shape_SH, rho=density, gm=Gmass, lmax=lmax)
+    return _finish(clm_class, shape_SH, lref_radius, ref_radius)

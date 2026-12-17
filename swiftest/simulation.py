@@ -25,6 +25,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Union
 
+import awkward as ak
 import numpy as np
 import numpy.typing as npt
 import xarray as xr
@@ -6258,13 +6259,28 @@ class Simulation:
         include_encounters: bool = False,
         compute_elements: bool = False,
         compute_spin_elements: bool = False,
-    ) -> Any:
+    ) -> ak.Array:
         """
         Extract the time-ordered trajectory of a single body (by ``id`` or ``name``) directly from Arrow IPC streams.
 
         Set ``compute_spin_elements=True`` to include obliquity and precession angle
         in degrees and rotation period in simulation time units. See
         :meth:`SwiftestDataset.spin_elements` for the angle conventions.
+
+        Returns
+        -------
+        traj : ak.Array
+            The body's states, as ``SwiftestBodyState`` records sorted by time.
+
+        Needs the Arrow output store, which exists once the simulation has run or when an existing ``data.swiftest``
+        directory has been read.
+
+        Raises
+        ------
+        RuntimeError
+            If there is no Arrow output store.
+        KeyError
+            If no body has that id or name.
         """
         return self._require_arrow_store().trajectory(
             body,
@@ -6280,6 +6296,14 @@ class Simulation:
     ) -> SwiftestLineage:
         """
         Traverse the collisional genealogy (ancestors and/or descendants) of ``body`` from ``bodies.arrows``.
+
+        Needs the Arrow output store, which exists once the simulation has run or when an existing ``data.swiftest``
+        directory has been read.
+
+        Raises
+        ------
+        RuntimeError
+            If there is no Arrow output store.
         """
         return self._require_arrow_store().follow_lineage(body, direction=direction)
 
@@ -6292,12 +6316,28 @@ class Simulation:
     ) -> Path:
         """
         Export the attached Arrow IPC dataset to compressed Apache Parquet files.
+
+        Needs the Arrow output store, which exists once the simulation has run or when an existing ``data.swiftest``
+        directory has been read.
+
+        Raises
+        ------
+        RuntimeError
+            If there is no Arrow output store.
         """
         return self._require_arrow_store().to_parquet(output_dir, compression=compression, compression_level=compression_level)
 
     def to_root(self, output_path: os.PathLike | str) -> Path:
         """
         Export the attached Arrow IPC dataset to a CERN ROOT RNTuple file (requires ``swiftest[hep]``).
+
+        Needs the Arrow output store, which exists once the simulation has run or when an existing ``data.swiftest``
+        directory has been read.
+
+        Raises
+        ------
+        RuntimeError
+            If there is no Arrow output store.
         """
         return self._require_arrow_store().to_root(output_path)
 
@@ -6309,6 +6349,15 @@ class Simulation:
     ) -> SwiftestDataset:
         """
         Convert the simulation dataset to a dense legacy :class:`SwiftestDataset` (Xarray) view.
+
+        With an Arrow output store (after a run, or when ``data.swiftest`` has been read) the view is built from the
+        store. Without one, this returns the in-memory dataset of that kind (``sim.data`` for "data"), which before a
+        run holds the initial conditions.
+
+        Raises
+        ------
+        ValueError
+            For an unknown ``kind``.
         """
         if self._arrow_store is not None:
             return self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements)

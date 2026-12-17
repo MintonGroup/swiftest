@@ -30,7 +30,7 @@ import xarray as xr
 from . import extensions
 from ._compiled import core
 from ._fsutil import replace_dir, staging_dir_for
-from .constants import CB_TYPE_NAME, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
+from .constants import CB_TYPE_NAME, GC, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
 from .data import SwiftestDataset
 from .tool import _SPIN_ELEMENT_NAMES, _angular_momentum_direction, _spin_elements
 
@@ -879,9 +879,7 @@ class SwiftestArrowStore:
         return frames_tbl
 
     @staticmethod
-    def _ragged_rows(
-        state_tbl: Any, offsets: np.ndarray, counts: np.ndarray, rows: np.ndarray | None
-    ) -> tuple[Any, np.ndarray]:
+    def _ragged_rows(state_tbl: Any, offsets: np.ndarray, counts: np.ndarray, rows: np.ndarray | None) -> tuple[Any, np.ndarray]:
         """
         The rows of ``state_tbl`` that belong to frames ``rows`` (all frames if ``None``), and the list offsets of each
         selected frame into them. A contiguous run of frames is a zero-copy slice of the table; any other selection is
@@ -1298,10 +1296,17 @@ class SwiftestArrowStore:
     # ------------------------------------------------------------------
 
     def resolve_body_id(self, body: int | str) -> int:
-        """Resolve an integer ID or string name to a body's canonical integer ``id``."""
-        if isinstance(body, (int, np.integer)):
-            return int(body)
+        """
+        Resolve an integer ID or string name to a body's canonical integer ``id``.
+
+        Raises
+        ------
+        KeyError
+            If no body has that id or name.
+        """
         bodies = self.bodies
+        if isinstance(body, (int, np.integer)):
+            return int(bodies.by_id(int(body))["id"])
         rec = bodies.by_name(str(body))
         if isinstance(rec, ak.Record):
             return int(rec["id"])
@@ -1811,9 +1816,7 @@ class SwiftestArrowStore:
 
         # Extra per-body columns of registered integrators, read only where the file has them
         extra_pl = {
-            col: np.full((nb, nt), np.nan, dtype=np.float64)
-            for col in extensions.pl_state_columns()
-            if col in frames["pl"].fields
+            col: np.full((nb, nt), np.nan, dtype=np.float64) for col in extensions.pl_state_columns() if col in frames["pl"].fields
         }
 
         # Fill massive bodies (vectorized scatter over flat pl_states!)
@@ -2201,6 +2204,16 @@ def _extract_1d_body_var(ds: xr.Dataset, name: str, default: float = 0.0) -> np.
     return np.where(np.isnan(arr), default, arr)
 
 
+def _central_rotphase(ds: xr.Dataset, cb_idx: int) -> float:
+    """The central body's rotation phase in degrees, 0 if unset. Initial conditions keep it without a body dimension."""
+    if "rotphase" not in ds:
+        return 0.0
+    if "name" in ds["rotphase"].dims:
+        return float(_extract_1d_body_var(ds, "rotphase", 0.0)[cb_idx])
+    value = float(np.asarray(ds["rotphase"].values, dtype=np.float64).reshape(-1)[0])
+    return 0.0 if np.isnan(value) else value
+
+
 def _extract_vec3_body_var(ds: xr.Dataset, name: str, default: float = 0.0) -> np.ndarray:
     n = ds.sizes["name"]
     if name not in ds:
@@ -2358,7 +2371,11 @@ def _write_arrow_init_cond_into(
     lyark = bool(param.get("YARKOVSKY", False))
     ltides = bool(param.get("TIDES", False))
     lyark_schach = bool(param.get("YARKOVSKY_SCHACH", False))
-    gu = float(param.get("GU", 1.0))
+    if "GU" in param:
+        gu = float(param["GU"])
+    else:
+        # The gravitational constant in the simulation's units, as Simulation.GU computes it
+        gu = GC * float(param.get("TU2S", 1.0)) ** 2 * float(param.get("MU2KG", 1.0)) / float(param.get("DU2M", 1.0)) ** 3
 
     # Handle single-frame selection
     frame = ds.isel(time=[0]) if "time" in ds.dims and ds.sizes["time"] > 1 else ds
@@ -2381,10 +2398,14 @@ def _write_arrow_init_cond_into(
     )
     gm_raw = np.asarray(gm_raw, dtype=np.float64)
 
-    # Identify CB, PL, TP indices
-    cb_indices = [i for i, pt in enumerate(ptypes) if pt == CB_TYPE_NAME]
-    if not cb_indices:
-        cb_indices = [0]
+    # Identify CB, PL, TP indices. Without particle_type, the central body has id 0 and a test particle has a Gmass that
+    # is NaN or zero, as Simulation._set_particle_type classifies them.
+    if any(ptypes):
+        cb_indices = [i for i, pt in enumerate(ptypes) if pt == CB_TYPE_NAME]
+    else:
+        cb_indices = [int(i) for i in np.flatnonzero(ids == 0)]
+    if len(cb_indices) != 1:
+        raise ValueError(f"Initial conditions need exactly one central body, found {len(cb_indices)}")
     cb_idx = cb_indices[0]
 
     pl_indices = []
@@ -2393,7 +2414,7 @@ def _write_arrow_init_cond_into(
         if i == cb_idx:
             continue
         pt = ptypes[i]
-        if pt == TP_TYPE_NAME or (pt == "" and np.isnan(gm_raw[i])):
+        if pt == TP_TYPE_NAME or (pt == "" and (np.isnan(gm_raw[i]) or gm_raw[i] == 0.0)):
             tp_indices.append(i)
         elif pt != SEED_TYPE_NAME:
             pl_indices.append(i)
@@ -2497,7 +2518,7 @@ def _write_arrow_init_cond_into(
             [
                 ("cb_Ip", _pa_fixed_list_array(Ip_all[cb_idx : cb_idx + 1, :], ftype)),
                 ("cb_rot", _pa_fixed_list_array(rot_all[cb_idx : cb_idx + 1, :], ftype)),
-                ("cb_rotphase", pa.array([np_ftype(0.0)], type=ftype)),
+                ("cb_rotphase", pa.array([np_ftype(_central_rotphase(frame, cb_idx))], type=ftype)),
             ]
         )
     frames_tbl = pa.table(dict(f_cols))

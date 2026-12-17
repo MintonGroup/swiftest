@@ -57,15 +57,11 @@ class SwiftestDataArray(xr.DataArray):
             DataArray containing the magnitude of the vector quantity
         """
         dim = "space"
-        ord = None
-
         if dim not in self.dims:
             raise ValueError(f"Dimension {dim} not found in DataArray")
         if name is None and isinstance(self.name, str):
             name = self.name + "_mag"
-        da = xr.apply_ufunc(
-            np.linalg.norm, self.where(~np.isnan(self)), input_core_dims=[[dim]], kwargs={"ord": ord, "axis": -1}, dask="allowed"
-        )
+        da = xr.apply_ufunc(np.linalg.norm, self, input_core_dims=[[dim]], kwargs={"axis": -1}, dask="allowed")
 
         da = da.rename(name)
         return SwiftestDataArray(da)
@@ -195,12 +191,11 @@ class SwiftestDataset(xr.Dataset):
         """
         Rotates the coordinate system such that the z-axis is aligned with an input pole.  The new pole is defined by the input vector.
 
-        This will change all variables in the Dataset that have the "space" dimension, except for those passed to the skip_vars parameter.
+        All variables that have the "space" dimension are rotated, except for those passed to the skip_vars parameter.
+        The dataset itself is not changed: like other xarray methods, this returns a new dataset.
 
         Parameters
         ----------
-        ds : SwiftestDataset
-            Dataset containing the vector quantity
         rotvec: (N,3) or (3,) float array
             Rotation vector
         pole : (3) float array
@@ -211,7 +206,7 @@ class SwiftestDataset(xr.Dataset):
         Returns
         -------
         ds : SwiftestDataset
-            Dataset with the new pole vector applied to all variables with the "space" dimension
+            A new dataset with the rotation applied to all variables with the "space" dimension
 
         Notes
         -----
@@ -247,12 +242,13 @@ class SwiftestDataset(xr.Dataset):
 
             rotvec = R.from_rotvec(rotvec)
 
-        # Loop through each variable in the dataset and apply the rotation if 'space' dimension is present
+        # Rotate a copy, so that the caller's dataset is left unchanged
+        ds = self.copy()
         for var in self.variables:
             if "space" in self[var].dims and var not in skip_vars:
-                self[var] = self[var].rotate(rotvec)
+                ds[var] = self[var].rotate(rotvec)
 
-        return self
+        return ds
 
     def spin_elements(self) -> SwiftestDataset:
         """
@@ -416,7 +412,8 @@ class SwiftestDataset(xr.Dataset):
             output_dtypes=[np.float64, np.float64],  # Expected data types for outputs
         )
 
-        # Compute the remaining orbital elements (varpi, lam, f, cape, capf) from the resulting state vectors
+        # Compute the remaining orbital elements (varpi, lam, f, cape, capf) from the resulting state vectors. The anomalies
+        # need a Kepler solve, and the Fortran core is the one place that has one, so this goes through xv2el.
         _, _, _, _, _, _, varpi, lam, f, cape, capf = xr.apply_ufunc(
             xv2el,
             mu,
@@ -473,7 +470,7 @@ class SwiftestDataset(xr.Dataset):
                 gmcb_da: xr.DataArray = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
             else:
                 gmcb_da = self["Gmass"].where(self["id"] == 0, drop=True)
-            if gmcb_da.isel(time=0).size != 1:
+            if (gmcb_da.isel(time=0) if "time" in gmcb_da.dims else gmcb_da).size != 1:
                 raise ValueError("Dataset must have a single central body")
         elif isinstance(GMcb, xr.DataArray):
             gmcb_da = GMcb

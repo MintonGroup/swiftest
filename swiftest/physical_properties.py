@@ -26,6 +26,11 @@ import numpy as np
 
 from .constants import AU2M, GC, JD2S, YR2S
 
+# Earth's J2000 mean obliquity (IAU 2006: 84381.406 arcsec) and mean orbital eccentricity, rounded. They fix the modern
+# orbit that the observed luni-solar precession rate refers to.
+_EARTH_OBLIQUITY_J2000_DEG = 23.4393
+_EARTH_ECCENTRICITY_J2000 = 0.01671
+
 
 @dataclass(frozen=True)
 class PhysicalProperties:
@@ -168,8 +173,8 @@ class PhysicalProperties:
             gm_sun = _catalog()["10"].gm
             if gm_sun is None or self.rotation_period is None:
                 return ip
-            obliquity = np.deg2rad(23.4393)
-            semiminor = AU2M * sqrt(1 - 0.01671**2)
+            obliquity = np.deg2rad(_EARTH_OBLIQUITY_J2000_DEG)
+            semiminor = AU2M * sqrt(1 - _EARTH_ECCENTRICITY_J2000**2)
             ellipticity = (
                 np.deg2rad(self.precession_rate_j2000 / 3600)
                 / YR2S
@@ -228,7 +233,8 @@ class PhysicalProperties:
 
 
 @cache
-def _catalog() -> dict[str, PhysicalProperties]:
+def _catalog() -> Mapping[str, PhysicalProperties]:
+    """The catalogue by identifier and lower-case name. Read-only, since the one cached copy is shared."""
     data = json.loads(files("swiftest").joinpath("solar_system_properties.json").read_text(encoding="utf-8"))
     result = {}
     for number, row in data["bodies"].items():
@@ -256,7 +262,7 @@ def _catalog() -> dict[str, PhysicalProperties]:
         if entry.designation is not None:
             result[f"({entry.designation})"] = entry
             result[f"{entry.designation} {entry.name.casefold()}"] = entry
-    return result
+    return MappingProxyType(result)
 
 
 def get_physical_properties(body: str | int) -> PhysicalProperties | None:
