@@ -42,7 +42,7 @@ def sim(tmp_path: Path) -> swiftest.Simulation:
 def test_set_simulation_time_rejects(sim: swiftest.Simulation, kwargs: dict, match: str) -> None:
     before = dict(sim.param)
     with pytest.raises(ValueError, match=match):
-        sim.set_simulation_time(**kwargs)
+        sim.set_parameter(**kwargs)
     assert sim.param == before, "a rejected call must not change any parameter"
 
 
@@ -50,24 +50,24 @@ def test_nstep_out_needs_an_output_interval(tmp_path: Path) -> None:
     sim = swiftest.Simulation(simdir=tmp_path, tstop=1.0, dt=0.01, verbose=False)
     sim.param.pop("ISTEP_OUT", None)
     with pytest.raises(ValueError, match="nstep_out requires"):
-        sim.set_simulation_time(nstep_out=3)
+        sim.set_parameter(nstep_out=3)
 
 
 def test_tstep_out_rounds_to_nearest_step(sim: swiftest.Simulation) -> None:
     # 0.3 / 0.1 is 2.9999999999999996 in floating point: floor would give 2
-    sim.set_simulation_time(dt=0.1, tstep_out=0.3)
+    sim.set_parameter(dt=0.1, tstep_out=0.3)
     assert sim.param["ISTEP_OUT"] == 3
 
 
 def test_tstep_out_not_whole_steps_warns(sim: swiftest.Simulation) -> None:
     with pytest.warns(UserWarning, match="not a whole number of steps"):
-        sim.set_simulation_time(dt=0.1, tstep_out=0.25)
+        sim.set_parameter(dt=0.1, tstep_out=0.25)
     assert sim.param["ISTEP_OUT"] in (2, 3)
 
 
 def test_tstep_out_longer_than_run_is_clamped(sim: swiftest.Simulation) -> None:
     with pytest.warns(UserWarning, match="longer than the run"):
-        sim.set_simulation_time(tstart=0.0, tstop=1.0, dt=0.01, tstep_out=5.0)
+        sim.set_parameter(tstart=0.0, tstop=1.0, dt=0.01, tstep_out=5.0)
     assert sim.param["ISTEP_OUT"] == 100
 
 
@@ -77,8 +77,8 @@ def test_tstep_out_on_new_simulation(tmp_path: Path) -> None:
 
 
 def test_unrelated_call_keeps_time_parameters(sim: swiftest.Simulation) -> None:
-    sim.set_simulation_time(nstep_out=7, istep_out=10)
-    sim.set_simulation_time(dump_cadence=2)
+    sim.set_parameter(nstep_out=7, istep_out=10)
+    sim.set_parameter(dump_cadence=2)
     assert sim.param["TSTOP"] == 1.0
     assert sim.param["DT"] == 0.01
     assert sim.param["ISTEP_OUT"] == 10
@@ -107,11 +107,11 @@ def test_unrelated_call_keeps_time_parameters(sim: swiftest.Simulation) -> None:
 )
 def test_set_feature_rejects(sim: swiftest.Simulation, kwargs: dict, match: str) -> None:
     with pytest.raises(ValueError, match=match):
-        sim.set_feature(**kwargs)
+        sim.set_parameter(**kwargs)
 
 
 def test_choices_are_case_insensitive(sim: swiftest.Simulation) -> None:
-    sim.set_feature(collision_model="bounce", interaction_loops="flat", encounter_save="closest")
+    sim.set_parameter(collision_model="bounce", interaction_loops="flat", encounter_save="closest")
     assert sim.param["COLLISION_MODEL"] == "BOUNCE"
     assert sim.param["INTERACTION_LOOPS"] == "FLAT"
     assert sim.param["ENCOUNTER_SAVE"] == "CLOSEST"
@@ -132,7 +132,7 @@ def test_collisionless_integrators_merge(tmp_path: Path, integrator: str) -> Non
         sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, verbose=False)
     assert sim.param["COLLISION_MODEL"] == "MERGE"
     with pytest.warns(UserWarning, match="merges every collision"):
-        sim.set_feature(collision_model="fraggle")
+        sim.set_parameter(collision_model="fraggle")
     assert sim.param["COLLISION_MODEL"] == "MERGE"
 
 
@@ -143,16 +143,16 @@ def test_colliding_integrators_keep_model(tmp_path: Path, integrator: str, model
 
 
 def test_minimum_fragment_mass_converts(sim: swiftest.Simulation) -> None:
-    sim.set_feature(minimum_fragment_mass=1e-9)
+    sim.set_parameter(minimum_fragment_mass=1e-9)
     assert sim.param["MIN_GMFRAG"] == pytest.approx(1e-9 * sim.GU)
 
 
 def test_forced_changes_warn_when_quiet(sim: swiftest.Simulation) -> None:
     assert not sim.verbose
     with pytest.warns(UserWarning, match="rotation=False is ignored"):
-        sim.set_feature(rotation=False)
+        sim.set_parameter(rotation=False)
     with pytest.warns(UserWarning, match="computed by default for SyMBA"):
-        sim.set_feature(compute_conservation_values=False)
+        sim.set_parameter(compute_conservation_values=False)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -220,17 +220,17 @@ def test_set_parameter_verbose_still_persists_with_warning(tmp_path: Path) -> No
 
 def test_rmin_must_be_below_rmax(sim: swiftest.Simulation) -> None:
     with pytest.raises(ValueError, match="rmin"):
-        sim.set_distance_range(rmin=10.0, rmax=1.0)
+        sim.set_parameter(rmin=10.0, rmax=1.0)
     with pytest.raises(ValueError, match="rmin"):
-        sim.set_distance_range(rmin=1e6)
-    sim.set_distance_range(rmin=-1.0)  # the solver reads a negative rmin as the central body radius
+        sim.set_parameter(rmin=1e6)
+    sim.set_parameter(rmin=-1.0)  # the solver reads a negative rmin as the central body radius
     assert sim.param["CHK_RMIN"] == -1.0
 
 
 def test_qmin_coord_is_validated(sim: swiftest.Simulation) -> None:
     with pytest.raises(ValueError, match="qmin_coord"):
-        sim.set_distance_range(qmin_coord="planetocentric")
-    sim.set_distance_range(qmin_coord="bary")
+        sim.set_parameter(qmin_coord="planetocentric")
+    sim.set_parameter(qmin_coord="bary")
     assert sim.param["CHK_QMIN_COORD"] == "BARY"
 
 
@@ -240,9 +240,9 @@ def test_qmin_coord_is_validated(sim: swiftest.Simulation) -> None:
 
 
 def test_custom_output_name_survives_other_settings(sim: swiftest.Simulation) -> None:
-    sim.set_output_files(output_file_name="mine.swiftest")
+    sim.set_parameter(output_file_name="mine.swiftest")
     sim.set_parameter(restart=True)
-    sim.set_output_files(output_format="XVEL")
+    sim.set_parameter(output_format="XVEL")
     assert sim.param["BIN_OUT"] == "mine.swiftest"
     assert sim.param["OUT_STAT"] == "APPEND"
 
@@ -261,14 +261,58 @@ def test_set_output_files_rejects(sim: swiftest.Simulation, kwargs: dict, match:
 
 
 def test_output_format_el(sim: swiftest.Simulation) -> None:
-    sim.set_output_files(output_format="el")
+    sim.set_parameter(output_format="el")
     assert sim.param["OUT_FORM"] == "EL"
 
 
 def test_set_output_files_simdir_is_deprecated(sim: swiftest.Simulation, tmp_path: Path) -> None:
-    with pytest.warns(DeprecationWarning, match="simdir"):
+    with pytest.warns(DeprecationWarning, match="set_output_files"):
         sim.set_output_files(simdir=tmp_path / "other")
     assert sim.simdir == tmp_path / "other"
+
+
+@pytest.mark.parametrize(
+    ("setter", "kwargs", "key", "value"),
+    [
+        ("set_simulation_time", {"tstop": 3.0}, "TSTOP", 3.0),
+        ("set_integrator", {"ias15_epsilon": 1e-8}, "IAS15_EPSILON", 1e-8),
+        ("set_feature", {"general_relativity": False}, "GR", False),
+        ("set_init_cond_files", {"init_cond_format": "EL"}, "IN_FORM", "EL"),
+        ("set_output_files", {"output_format": "XVEL"}, "OUT_FORM", "XVEL"),
+        ("set_distance_range", {"rmax": 500.0}, "CHK_RMAX", 500.0),
+    ],
+)
+def test_grouped_setters_are_deprecated(sim: swiftest.Simulation, setter: str, kwargs: dict, key: str, value) -> None:
+    # G10: the grouped setters pass their own arguments to set_parameter, and ignore the others as before
+    with pytest.warns(DeprecationWarning, match=f"{setter}.*set_parameter"):
+        getattr(sim, setter)(**kwargs, not_mine=1)
+    assert sim.param[key] == value
+
+
+def test_set_parameter_sets_only_what_it_is_given(sim: swiftest.Simulation) -> None:
+    before = dict(sim.param)
+    sim.set_parameter(tstop=7.0)
+    changed = {k for k in sim.param if sim.param[k] is not before.get(k) and sim.param[k] != before.get(k)}
+    assert changed == {"TSTOP"}
+
+
+def test_parameter_rules_follow_the_integrator(sim: swiftest.Simulation) -> None:
+    sim.set_parameter(integrator="whm", rotation=False, collision_model="FRAGGLE")
+    assert sim.param["COLLISION_MODEL"] == "MERGE" and sim.param["ROTATION"] is False
+    sim.set_parameter(integrator="symba")
+    assert sim.param["ROTATION"] is True and sim.param["ENERGY"] is True
+    sim.integrator = "ringmoons"
+    assert sim.param["TIDES"] is True
+
+
+def test_distance_keys_of_their_own(sim: swiftest.Simulation) -> None:
+    sim.set_parameter(rmax=200.0)
+    assert sim.param["CHK_EJECT"] == 200.0
+    sim.set_parameter(eject=300.0, qmin=0.1, qmin_range=[0.2, 50.0])
+    assert sim.param["CHK_EJECT"] == 300.0 and sim.param["CHK_QMIN"] == 0.1
+    assert [float(v) for v in sim.param["CHK_QMIN_RANGE"].split()] == [0.2, 50.0]
+    with pytest.raises(ValueError, match="two semimajor axes"):
+        sim.set_parameter(qmin_range=[1.0])
 
 
 @pytest.mark.parametrize(
@@ -284,13 +328,13 @@ def test_set_output_files_simdir_is_deprecated(sim: swiftest.Simulation, tmp_pat
 def test_set_init_cond_files_rejects(sim: swiftest.Simulation, kwargs: dict, match: str) -> None:
     before = dict(sim.param)
     with pytest.raises(ValueError, match=match):
-        sim.set_init_cond_files(**kwargs)
+        sim.set_parameter(**kwargs)
     assert sim.param == before
 
 
 def test_custom_init_cond_name_survives_format_change(sim: swiftest.Simulation) -> None:
-    sim.set_init_cond_files(init_cond_file_name="start.swiftest")
-    sim.set_init_cond_files(init_cond_format="EL")
+    sim.set_parameter(init_cond_file_name="start.swiftest")
+    sim.set_parameter(init_cond_format="EL")
     assert sim.param["NC_IN"] == "start.swiftest"
 
 
@@ -340,15 +384,15 @@ def test_add_solar_system_body_bad_date(sim: swiftest.Simulation) -> None:
 
 def test_mtiny_and_gmtiny_together_raise(sim: swiftest.Simulation) -> None:
     with pytest.raises(ValueError, match="mtiny or gmtiny"):
-        sim.set_integrator(mtiny=1e-9, gmtiny=1e-9)
+        sim.set_parameter(mtiny=1e-9, gmtiny=1e-9)
 
 
 def test_unused_integrator_options_warn_when_quiet(tmp_path: Path) -> None:
     sim = swiftest.Simulation(simdir=tmp_path, integrator="helio", verbose=False)
     with pytest.warns(UserWarning, match="only used by SyMBA"):
-        sim.set_integrator(gmtiny=1e-9)
+        sim.set_parameter(gmtiny=1e-9)
     with pytest.warns(UserWarning, match="only used by IAS15"):
-        sim.set_integrator(ias15_epsilon=1e-9)
+        sim.set_parameter(ias15_epsilon=1e-9)
 
 
 @pytest.mark.parametrize("integrator", ["symba", "ringmoons", "ringmoons-symba"])
@@ -356,7 +400,7 @@ def test_gmtiny_is_quiet_for_symba_family(tmp_path: Path, integrator: str) -> No
     sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, verbose=False)
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
-        sim.set_integrator(gmtiny=1e-9)
+        sim.set_parameter(gmtiny=1e-9)
 
 
 def test_add_body_duplicate_names_raise(sim: swiftest.Simulation) -> None:

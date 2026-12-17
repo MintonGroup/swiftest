@@ -16,6 +16,7 @@ import contextlib
 import datetime
 import difflib
 import fnmatch
+import functools
 import inspect
 import os
 import shutil
@@ -91,6 +92,17 @@ def _as_list(value: Any) -> list:
     if isinstance(value, (str, bytes, int, np.integer, np.str_)):
         return [value]
     return list(value)
+
+
+@functools.cache
+def _setter_argument_names(function: Callable[..., Any]) -> frozenset[str]:
+    names = inspect.signature(function).parameters
+    return frozenset(n for n, p in names.items() if p.kind is p.POSITIONAL_OR_KEYWORD and n not in ("self", "verbose"))
+
+
+def _setter_arguments(setter: Callable[..., Any]) -> frozenset[str]:
+    """The named arguments of one of Simulation's grouped setters (a bound method)."""
+    return _setter_argument_names(getattr(setter, "__func__", setter))
 
 
 def _reject_unknown_kwargs(function: str, kwargs: Mapping[str, Any], valid: Sequence[str]) -> None:
@@ -394,8 +406,10 @@ class Simulation:
         # --------------------------
         # Lowest Priority: Defaults:
         # --------------------------
-        # Set all parameters to their defaults.
-        self.set_parameter()
+        # The defaults come from the parameter schema (above); apply the default unit system (GU and the unit names) and
+        # the rules that tie the parameters to the integrator.
+        self._set_unit_system(verbose=False)
+        self._apply_parameter_rules()
 
         # -----------------------------------------------------------------
         # Higher Priority: Values from a file (if requested and it exists)
@@ -1146,7 +1160,7 @@ class Simulation:
 
         return valid_var
 
-    def set_simulation_time(
+    def _set_simulation_time(
         self,
         t0: float | None = None,
         tstart: float | None = None,
@@ -1377,9 +1391,12 @@ class Simulation:
 
     def set_parameter(self, **kwargs: Any) -> dict[str, Any]:
         """
-        Setter for all possible parameters. This will call each of the specialized setters using keyword arguments.
+        Set any of the run parameters. Only the parameters given change.
 
-        If no arguments are passed, then either values from the param_file or default values will be used.
+        Each argument is validated and converted by the group of parameters it belongs to, the unit system first, and
+        then the rules that tie the parameters to each other and to the integrator are applied (for example, SyMBA
+        always tracks rotation). The :ref:`parameter reference <parameter-reference>` lists every parameter file key
+        with its argument, default and units.
 
         Parameters
         ----------
@@ -1517,7 +1534,16 @@ class Simulation:
             Parameter input file equivalent are `CHK_RMAX`, `CHK_QMIN_RANGE[1]`
         qmin_coord : str, {"HELIO", "BARY"}, default "HELIO"
             coordinate frame to use for checking the minimum periapsis distance
-            Parameter input file equivalent is `QMIN_COORD`
+            Parameter input file equivalent is `CHK_QMIN_COORD`
+        qmin : float, optional
+            Bodies whose pericenter falls below this are discarded. Follows `rmin` unless set.
+            Parameter input file equivalent is `CHK_QMIN`
+        qmin_range : pair of float, optional
+            The semimajor axes between which the pericenter check applies. Follows `rmin` and `rmax` unless set.
+            Parameter input file equivalent is `CHK_QMIN_RANGE`
+        eject : float, optional
+            Unbound bodies farther than this are discarded. Follows `rmax` unless set.
+            Parameter input file equivalent is `CHK_EJECT`
         mtiny : float, optional
             The minimum mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
@@ -1681,15 +1707,14 @@ class Simulation:
             except TypeError as exc:
                 _warn.warn(f"{exc}. They are ignored; a future release will raise TypeError.", FutureWarning)
 
-        # Setters returning parameter dictionary values
+        # Each argument goes to the one group of parameters it belongs to, units first, since the other groups convert
+        # with them. A group none of whose arguments is given is not called.
         param_dict = {}
-        param_dict.update(self.set_unit_system(**kwargs))
-        param_dict.update(self.set_integrator(**kwargs))
-        param_dict.update(self.set_simulation_time(**kwargs))
-        param_dict.update(self.set_init_cond_files(**kwargs))
-        param_dict.update(self.set_output_files(**kwargs))
-        param_dict.update(self.set_distance_range(**kwargs))
-        param_dict.update(self.set_feature(**kwargs))
+        for setter in self._parameter_setters():
+            own = {k: v for k, v in kwargs.items() if k in _setter_arguments(setter)}
+            if own:
+                param_dict.update(setter(verbose=verbose, **own))
+        self._apply_parameter_rules()
         # Arguments of registered integrators go to their setters; the built-in arguments are never theirs
         ext_kwargs = {k: v for k, v in kwargs.items() if k not in builtin_args}
         if ext_kwargs:
@@ -1703,6 +1728,113 @@ class Simulation:
         # self.save(verbose=self.verbose)
 
         return param_dict
+
+    def _parameter_setters(self) -> tuple[Callable[..., dict[str, Any]], ...]:
+        """The setters of the groups of parameters, in the order :meth:`set_parameter` calls them."""
+        return (
+            self._set_unit_system,
+            self._set_integrator,
+            self._set_simulation_time,
+            self._set_init_cond_files,
+            self._set_output_files,
+            self._set_distance_range,
+            self._set_feature,
+        )
+
+    def _apply_parameter_rules(self) -> None:
+        """
+        Make the parameters consistent with each other and with the integrator, after any of them changes.
+
+        The integrators that resolve collisions only by merging use MERGE. YORP, the Yarkovsky effects, Fraggle and an
+        IAS15 that checks for collisions need rotation, and so do SyMBA and Ringmoons, which also always compute the
+        conservation values. Ringmoons always applies tides.
+        """
+        if self.codename != "Swiftest" or not self.param:
+            return
+        param = self.param
+        if not self._resolves_collisions:
+            param["COLLISION_MODEL"] = "MERGE"
+        needs_rotation = (
+            param.get("YORP", False)
+            or param.get("YARKOVSKY", False)
+            or param.get("YARKOVSKY_SCHACH", False)
+            or param.get("COLLISION_MODEL") == "FRAGGLE"
+            or self._acts_as_symba
+            or self.integrator == "ringmoons"
+            or (self.integrator == "ias15" and param.get("CHK_CLOSE", False))
+        )
+        if needs_rotation:
+            param["ROTATION"] = True
+        if self._in_symba_family:
+            param["ENERGY"] = True
+        if self._is_ringmoons_integrator:
+            param["TIDES"] = True
+
+    def _deprecated_setter(self, name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """A grouped setter's call, made through set_parameter with a deprecation warning."""
+        _warn.warn(f"{name}() is deprecated: use set_parameter(), which takes the same arguments", DeprecationWarning)
+        setter = getattr(self, f"_{name}")
+        own = {k: v for k, v in kwargs.items() if k in _setter_arguments(setter) or k == "verbose"}
+        return self.set_parameter(_verbose_call_only=True, **own)
+
+    def set_simulation_time(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``t0``, ``tstart``, ``tstop``, ``dt``, ``istep_out``, ``tstep_out``, ``nstep_out`` or ``dump_cadence``."""
+        return self._deprecated_setter("set_simulation_time", kwargs)
+
+    def set_integrator(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``codename``, ``integrator``, ``mtiny``, ``gmtiny`` or ``ias15_epsilon``."""
+        return self._deprecated_setter("set_integrator", kwargs)
+
+    def set_feature(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter`, which takes the same arguments."""
+        return self._deprecated_setter("set_feature", kwargs)
+
+    def set_init_cond_files(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``init_cond_file_type``, ``init_cond_file_name`` or ``init_cond_format``."""
+        return self._deprecated_setter("set_init_cond_files", kwargs)
+
+    def set_output_files(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``output_file_type``, ``output_file_name``, ``output_format`` or ``restart``."""
+        return self._deprecated_setter("set_output_files", kwargs)
+
+    def set_distance_range(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``rmin``, ``rmax``, ``qmin``, ``qmin_range``, ``qmin_coord`` or ``eject``."""
+        return self._deprecated_setter("set_distance_range", kwargs)
+
+    def set_unit_system(
+        self,
+        MU: str | Any | None = None,
+        DU: str | Any | None = None,
+        TU: str | Any | None = None,
+        MU2KG: float | None = None,
+        DU2M: float | None = None,
+        TU2S: float | None = None,
+        MU_name: str | None = None,
+        DU_name: str | None = None,
+        TU_name: str | None = None,
+        recompute_unit_values: bool = True,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """
+        Set the unit system: the units of mass, distance and time. See :meth:`_set_unit_system` for the arguments.
+
+        The units can be changed only before bodies are added; :meth:`rescale_units` converts a simulation with bodies.
+        """
+        result = self._set_unit_system(
+            MU=MU,
+            DU=DU,
+            TU=TU,
+            MU2KG=MU2KG,
+            DU2M=DU2M,
+            TU2S=TU2S,
+            MU_name=MU_name,
+            DU_name=DU_name,
+            TU_name=TU_name,
+            recompute_unit_values=recompute_unit_values,
+            **kwargs,
+        )
+        self._apply_parameter_rules()
+        return result
 
     def get_parameter(self, **kwargs: Any) -> dict[str, Any]:
         """
@@ -1755,7 +1887,7 @@ class Simulation:
 
         return param_dict
 
-    def set_integrator(
+    def _set_integrator(
         self,
         codename: None | Literal["Swiftest", "Swifter", "Swift"] = None,
         integrator: IntegratorName | str | None = None,
@@ -1964,10 +2096,10 @@ class Simulation:
                     np.savetxt(out, table, fmt="%.17g")
             temp_path.replace(path)
 
-        self.set_feature(yorp=enabled, yorp_file=path.name, verbose=False)
+        self.set_parameter(yorp=enabled, yorp_file=path.name, verbose=False, _verbose_call_only=True)
         return path
 
-    def set_feature(
+    def _set_feature(
         self,
         close_encounter_check: bool | None = None,
         general_relativity: bool | None = None,
@@ -2190,9 +2322,6 @@ class Simulation:
                     and minimum_fragment_gmass is None
                 ):
                     _warn.warn("Minimum fragment mass is not set. Set it using minimum_fragment_gmass or minimum_fragment_mass")
-            if not self._resolves_collisions:
-                # The solver merges every collision for these integrators: keep the parameter file truthful
-                self.param["COLLISION_MODEL"] = "MERGE"
 
             if minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
                 raise ValueError("Give either minimum_fragment_mass or minimum_fragment_gmass, not both")
@@ -2251,9 +2380,6 @@ class Simulation:
                 self.param["YORP"] = yorp
                 update_list.append("yorp")
 
-            if self.param.get("YORP", False):
-                self.param["ROTATION"] = True
-
             if yarkovsky_model is not None:
                 self.param["YARKOVSKY_MODEL"] = self._choice("yarkovsky_model", yarkovsky_model, ("VOKROUHLICKY", "VERAS"))
                 update_list.append("yarkovsky_model")
@@ -2268,12 +2394,10 @@ class Simulation:
             if yarkovsky is not None:
                 self.param["YARKOVSKY"] = yarkovsky
                 update_list.append("yarkovsky")
-                self.param["ROTATION"] = True  # rotation needed for yarkovsky model
 
             if yarkovsky_schach is not None:
                 self.param["YARKOVSKY_SCHACH"] = yarkovsky_schach
                 update_list.append("yarkovsky_schach")
-                self.param["ROTATION"] = True  # rotation needed for yarkovsky model
 
             if radiation is not None:
                 if radiation:
@@ -2298,20 +2422,6 @@ class Simulation:
                 else:
                     self.param["ROTATION"] = rotation
                 update_list.append("rotation")
-            elif self.integrator == "ias15" and self.param.get("CHK_CLOSE", False) and not self.param.get("ROTATION", False):
-                # Collisions exchange orbital and spin angular momentum
-                self.param["ROTATION"] = True
-                update_list.append("rotation")
-
-            if self.param["COLLISION_MODEL"] == "FRAGGLE" and not self.param["ROTATION"]:
-                self.param["ROTATION"] = True
-                update_list.append("rotation")
-
-            if self._in_symba_family:
-                self.param["ENERGY"] = True
-
-            if self._is_ringmoons_integrator:
-                tides = True
 
             if compute_conservation_values is not None:
                 if self._acts_as_symba:
@@ -2435,7 +2545,7 @@ class Simulation:
 
         return feature_dict
 
-    def set_init_cond_files(
+    def _set_init_cond_files(
         self,
         init_cond_file_type: Literal["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"] | None = None,
         init_cond_file_name: str | os.PathLike | dict[str, str] | dict[str, os.PathLike] | None = None,
@@ -2636,7 +2746,7 @@ class Simulation:
 
         return init_cond_file_dict
 
-    def set_output_files(
+    def _set_output_files(
         self,
         output_file_type: Literal["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "REAL4", "REAL8", "XDR4", "XDR8"] | None = None,
         output_file_name: os.PathLike | str | None = None,
@@ -2801,7 +2911,7 @@ class Simulation:
 
         return output_file_dict
 
-    def set_unit_system(
+    def _set_unit_system(
         self,
         MU: str | None = None,
         DU: str | None = None,
@@ -3097,11 +3207,14 @@ class Simulation:
                 self.param[key] = value * factor
         return
 
-    def set_distance_range(
+    def _set_distance_range(
         self,
         rmin: float | None = None,
         rmax: float | None = None,
         qmin_coord: Literal["HELIO", "BARY"] | None = None,
+        qmin: float | None = None,
+        qmin_range: Sequence[float] | None = None,
+        eject: float | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -3117,6 +3230,12 @@ class Simulation:
             have been set to values of their own.
         qmin_coord : str, {"HELIO", "BARY"}
             coordinate frame to use for CHK_QMIN
+        qmin : float, optional
+            Bodies whose pericenter falls below this are discarded (CHK_QMIN).
+        qmin_range : pair of float, optional
+            The semimajor axes between which the pericenter check applies (CHK_QMIN_RANGE).
+        eject : float, optional
+            Unbound bodies farther than this are discarded (CHK_EJECT).
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -3128,8 +3247,17 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        if rmax is None and rmin is None and qmin_coord is None:
+        if all(v is None for v in (rmin, rmax, qmin_coord, qmin, qmin_range, eject)):
             return {}
+        if qmin_range is not None:
+            if isinstance(qmin_range, str):
+                qmin_range = qmin_range.split()
+            qmin_range = [float(v) for v in qmin_range]
+            if len(qmin_range) != 2:
+                raise ValueError(f"qmin_range must be two semimajor axes, not {qmin_range}")
+        for label, value in (("qmin", qmin), ("eject", eject)):
+            if value is not None and not np.isfinite(float(value)):
+                raise ValueError(f"{label} must be finite, not {value}")
 
         if qmin_coord is not None:
             qmin_coord = self._choice("qmin_coord", qmin_coord, ("HELIO", "BARY"))
@@ -3181,6 +3309,16 @@ class Simulation:
         if qmin_coord is not None:
             self.param["CHK_QMIN_COORD"] = qmin_coord
             update_list.append("qmin_coord")
+        # Given explicitly, these win over the values that follow rmin and rmax
+        if qmin is not None:
+            self.param["CHK_QMIN"] = float(qmin)
+            update_list.append("qmin")
+        if qmin_range is not None:
+            CHK_QMIN_RANGE = qmin_range
+            update_list.append("qmin_range")
+        if eject is not None:
+            self.param["CHK_EJECT"] = float(eject)
+            update_list.append("eject")
 
         self.param["CHK_QMIN_RANGE"] = f"{CHK_QMIN_RANGE[0]} {CHK_QMIN_RANGE[1]}"
 
@@ -6717,7 +6855,7 @@ class Simulation:
             or current < cb_radius
         )
         if follows:
-            self.set_distance_range(rmin=cb_radius, verbose=verbose)
+            self.set_parameter(rmin=cb_radius, verbose=verbose, _verbose_call_only=True)
             self._rmin_from_cb = cb_radius
 
     @property
@@ -7150,6 +7288,8 @@ class Simulation:
             raise ValueError(_invalid_choice("integrator", value, list(valid_integrator)))
 
         self._integrator = value
+        if getattr(self, "_param", None):
+            self._apply_parameter_rules()
         return
 
     @property

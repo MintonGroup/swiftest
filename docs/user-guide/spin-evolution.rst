@@ -120,7 +120,7 @@ file directly. The keys are the names used in ``add_body``.
     )
 
 A scalar efficiency applies to every supplied table. Use
-``sim.set_feature(yorp=False)`` to disable YORP and retain the tables.
+``sim.set_parameter(yorp=False)`` to disable YORP and retain the tables.
 The generated ``yorp.python.in`` file belongs with the restart parameters.
 
 The YORP file begins with the number of tables. Each table starts with a body
