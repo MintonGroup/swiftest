@@ -33,7 +33,7 @@ class TestSwiftestParamRead(unittest.TestCase):
         """
         sim = swiftest.Simulation(simdir=self.simdir)
 
-        self.assertEqual(str(sim.param_file), "param.in")
+        self.assertEqual(str(sim.param_file), "param.yaml")
 
     def test_param_read(self):
         """
@@ -65,7 +65,7 @@ class TestSwiftestParamRead(unittest.TestCase):
         # read in param file from a simulation
         sim_restart1 = swiftest.Simulation(simdir=self.simdir, read_param=True, read_collisions=True, read_data=True)
 
-        self.assertEqual(str(sim_restart1.param_file), "param.in")
+        self.assertEqual(str(sim_restart1.param_file), "param.yaml")
 
         # read in user-defined param file
 

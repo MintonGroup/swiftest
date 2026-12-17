@@ -269,7 +269,7 @@ This can be done in multiple ways:
 
 The timestep should be less than or equal to 1/20 of the orbital period of the innermost body.
 
-You can write the parameters to ``param.in`` by using :meth:`write_param <swiftest.Simulation.write_param>`,
+You can write the parameters to ``param.yaml`` by using :meth:`write_param <swiftest.Simulation.write_param>`,
 and inspect current settings using :meth:`sim.get_parameter <swiftest.Simulation.get_parameter>`.
 
 Running the Simulation

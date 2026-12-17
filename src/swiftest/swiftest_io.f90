@@ -722,20 +722,26 @@ contains
       integer(I4B),               intent(out)   :: iostat     !! IO status code
       character(len=*),           intent(inout) :: iomsg      !! Message to pass if iostat /= 0
       ! Internals
-      logical                        :: tstart_set = .false.              !! Is the final time set in the input file?
-      logical                        :: tstop_set = .false.               !! Is the final time set in the input file?
-      logical                        :: dt_set = .false.                  !! Is the step size set in the input file?
+      logical                        :: tstart_set              !! Is the start time set in the input file?
+      logical                        :: tstop_set               !! Is the final time set in the input file?
+      logical                        :: dt_set                  !! Is the step size set in the input file?
       integer(I4B)                   :: ilength, ifirst, ilast, i         !! Variables used to parse input file
       character(STRMAX)              :: line                              !! Line of the input file
       character(len=:), allocatable  :: line_trim, param_name, param_value !! Strings used to parse the param file
       character(*), parameter         :: linefmt = '(A)'                   !! Format code for simple text string
       integer(I4B)                   :: nseeds, nseeds_from_file
-      logical                        :: seed_set = .false.      !! Is the random seed set in the input file?
+      logical                        :: seed_set                !! Is the random seed set in the input file?
       real(DP)                       :: tratio, y
       logical                        :: lyaml                   !! Is the parameter file in the YAML profile?
       character(STRMAX), allocatable :: yaml_lines(:)           !! The YAML file as classic parameter lines
       logical, allocatable           :: yaml_core(:)            !! Whether each of those keys is a core key
       integer(I4B)                   :: iyaml, yaml_ierr
+      ! Set here, not in the declarations, which would SAVE them from one call to the next (a nested simulation reads
+      ! its own parameter file in the same process)
+      tstart_set = .false.
+      tstop_set = .false.
+      dt_set = .false.
+      seed_set = .false.
       associate(param => self)
          ! Parse the file line by line, extracting tokens then matching them up with known parameters if possible
          call random_seed(size = nseeds)
@@ -1041,11 +1047,12 @@ contains
          iostat = 0
 
          ! Do basic sanity checks on the input values
-         if ((.not. tstart_set) .or. (.not. tstop_set) .or. (.not. dt_set)) then
-            write(iomsg, *) 'Valid simulation time not set'
+         if ((.not. tstop_set) .or. (.not. dt_set)) then
+            write(iomsg, *) 'Valid simulation time not set: give TSTOP and DT'
             iostat = -1
             return
          end if
+         if (.not. tstart_set) param%tstart = param%t0 ! A new run starts at T0
          if (param%dt <= 0.0_DP) then
             write(iomsg, *) 'Invalid timestep: '
             iostat = -1

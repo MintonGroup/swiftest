@@ -1874,7 +1874,7 @@ def convert_legacy_simulation(
     cb_name: str = "Central Body",
     cb_radius: float | None = None,
     convert_output: bool = True,
-    out_param_file: str = "param.in",
+    out_param_file: str = "param.yaml",
     verbose: bool = True,
 ) -> LegacyConversionResult:
     """
@@ -1887,9 +1887,9 @@ def convert_legacy_simulation(
         Directory containing legacy Swift or Swifter input (and optionally output) files.
     output_dir : path-like, optional
         Destination directory for the converted Swiftest files. Defaults to ``source_dir``
-        (writing ``init_cond.swiftest``, ``data.swiftest``, and ``param.swiftest.in`` if
-        ``output_dir`` equals ``source_dir`` and ``out_param_file`` is left at ``"param.in"``
-        so the original legacy ``param.in`` is preserved).
+        (writing ``init_cond.swiftest``, ``data.swiftest`` and ``param.yaml`` beside the legacy files; an
+        ``out_param_file`` with the name of the legacy parameter file becomes ``param.swiftest.in``, so that the
+        legacy file is preserved).
     codename : {"Swift", "Swifter"}, optional
         Explicit legacy code format. Auto-detected if omitted.
     integrator : str, optional
@@ -1913,8 +1913,9 @@ def convert_legacy_simulation(
     convert_output : bool, default True
         If True and a legacy binary output file exists in ``source_dir``, migrate its frames
         into ``data.swiftest`` (Arrow IPC).
-    out_param_file : str, default "param.in"
-        Output parameter filename written into ``output_dir``.
+    out_param_file : str, default "param.yaml"
+        Output parameter filename written into ``output_dir``: a YAML parameter file if it ends in ``.yaml`` or
+        ``.yml``, else a classic one.
     verbose : bool, default True
         Print conversion progress messages.
 
@@ -1999,7 +2000,10 @@ def convert_legacy_simulation(
             n_frames = len(out_frames)
 
     out_param_path = dst / out_param_file
-    io.write_labeled_param(swiftest_param, out_param_path)
+    if out_param_path.suffix.lower() in (".yaml", ".yml"):
+        io.write_yaml_param(swiftest_param, out_param_path)
+    else:
+        io.write_labeled_param(swiftest_param, out_param_path)
 
     _log.info(
         f"Converted {eff_code} simulation '{src}' -> Swiftest ({eff_integrator}, {unit_label}) at '{dst}': "

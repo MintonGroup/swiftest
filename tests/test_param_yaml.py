@@ -25,6 +25,9 @@ import yaml
 import swiftest
 from swiftest import _params, _solver, io
 
+# These tests write classic param.in files on purpose, to compare them with param.yaml
+pytestmark = pytest.mark.filterwarnings("ignore:The classic parameter file:FutureWarning")
+
 YAML_MODULE = Path(__file__).resolve().parents[1] / "src" / "misc" / "param_yaml_module.f90"
 
 
@@ -35,7 +38,9 @@ def _same(a, b) -> bool:
 
 
 def _new_sim(simdir: Path, **kwargs) -> swiftest.Simulation:
-    sim = swiftest.Simulation(simdir=simdir, tstop=0.1, dt=0.01, tstep_out=0.05, integrator="whm", verbose=False, **kwargs)
+    sim = swiftest.Simulation(
+        simdir=simdir, param_file="param.in", tstop=0.1, dt=0.01, tstep_out=0.05, integrator="whm", verbose=False, **kwargs
+    )
     sim.add_solar_system_body(["Sun", "Jupiter", "Saturn"])
     return sim
 
@@ -212,7 +217,7 @@ def test_solver_refuses_bad_yaml(tmp_path: Path, text: str, message: str) -> Non
 def test_migrate_param_converts_both_ways(tmp_path: Path) -> None:
     from swiftest import migrate
 
-    sim = swiftest.Simulation(simdir=tmp_path, tstop=4.0, dt=0.25, seed=[3, 4], verbose=False)
+    sim = swiftest.Simulation(simdir=tmp_path, param_file="param.in", tstop=4.0, dt=0.25, seed=[3, 4], verbose=False)
     sim.write_param()
     assert migrate.main(["--param", "-q", str(tmp_path)]) == 0
     classic = io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)
@@ -233,7 +238,7 @@ def test_migrate_param_converts_both_ways(tmp_path: Path) -> None:
 def test_migrate_param_refuses_wrong_direction_and_dry_run_writes_nothing(tmp_path: Path) -> None:
     from swiftest import migrate
 
-    swiftest.Simulation(simdir=tmp_path, verbose=False).write_param()
+    swiftest.Simulation(simdir=tmp_path, param_file="param.in", verbose=False).write_param()
     with pytest.raises(ValueError, match="already a classic"):
         migrate.convert_param_file(tmp_path / "param.in", to="classic")
     target = migrate.convert_param_file(tmp_path, dry_run=True, verbose=False)
@@ -241,3 +246,36 @@ def test_migrate_param_refuses_wrong_direction_and_dry_run_writes_nothing(tmp_pa
     assert not target.exists()
     with pytest.raises(SystemExit):
         migrate.main(["--to-classic", str(tmp_path)])
+
+
+def test_new_simulation_uses_param_yaml(tmp_path: Path) -> None:
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    assert str(sim.param_file) == "param.yaml"
+    sim.add_solar_system_body(["Sun", "Jupiter"])
+    sim.save()
+    assert (tmp_path / "param.yaml").is_file()
+    assert not (tmp_path / "param.in").exists()
+
+
+@pytest.mark.filterwarnings("default")
+def test_classic_param_in_is_found_and_deprecated(tmp_path: Path) -> None:
+    with pytest.warns(FutureWarning, match="swiftest-migrate --param"):
+        swiftest.Simulation(simdir=tmp_path, param_file="param.in", tstop=2.0, dt=0.5, verbose=False).write_param()
+    # A directory with only a param.in (an older run) reads it, with the warning
+    with pytest.warns(FutureWarning, match="classic parameter file"):
+        sim = swiftest.Simulation(simdir=tmp_path, read_param=True, verbose=False)
+    assert str(sim.param_file) == "param.in"
+    assert sim.param["TSTOP"] == 2.0
+    # Once converted, the YAML file is preferred
+    io.write_yaml_param(dict(sim.param, TSTOP=3.0), tmp_path / "param.yaml")
+    sim = swiftest.Simulation(simdir=tmp_path, read_param=True, verbose=False)
+    assert str(sim.param_file) == "param.yaml"
+    assert sim.param["TSTOP"] == 3.0
+
+
+def test_swifter_export_keeps_a_classic_name(tmp_path: Path) -> None:
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    sim.add_solar_system_body(["Sun", "Jupiter"])
+    sim.save(codename="Swifter")
+    assert (tmp_path / "param.in").is_file()
+    assert not (tmp_path / "param.yaml").exists()

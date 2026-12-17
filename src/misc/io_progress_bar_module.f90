@@ -83,8 +83,9 @@ contains
       real(DP)     :: frac
       integer(I4B) :: bar_pos
          !! The current integer position of the progress bar
-      logical :: update = .false.
+      logical :: update
 
+      update = .false. ! Not initialized in the declaration, which would SAVE it from one call to the next
       ! Compute the current position
       frac = real(i, kind=DP) / real(self%loop_length, kind=DP)
       bar_pos = min(int(ceiling(frac * self%PBARSIZE), kind=I4B), self%PBARSIZE)

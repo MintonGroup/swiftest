@@ -105,16 +105,17 @@ module is imported:
        "symba-mine",           # the name the Fortran side writes to metadata.json
        family="symba",         # treated as SyMBA: GMTINY, Fraggle, ENERGY and rotation always on
        param_prefix="MINE",
-       param_keys={"MINE_DENSITY": "mine_density"},  # read from and written to param.in
+       param_keys={"MINE_DENSITY": "mine_density"},  # read from and written to the parameter file
        setter=set_mine,        # set_mine(sim, verbose=..., density=...) -> {"MINE_DENSITY": ...}
        getter=get_mine,        # get_mine(sim, arg_list, verbose=...) -> {"MINE_DENSITY": ...}
-       extra_kwargs=("mine_mass_ref",),  # passed to the setter, but not a param.in key
+       extra_kwargs=("mine_mass_ref",),  # passed to the setter, but not a parameter file key
        pl_state_columns=("mass_ps",),    # extra per-body columns of pl_states.arrows
    )
 
 Keyword arguments that start with ``mine_`` and are named in ``param_keys`` or ``extra_kwargs`` then go, without the
-prefix, from ``set_parameter`` and the ``Simulation`` constructor to the setter, and the values read from ``param.in``
-reach it as strings. The built-in integrators are listed once, in ``swiftest.constants.IntegratorName``; the ones
+prefix, from ``set_parameter`` and the ``Simulation`` constructor to the setter, and the values read from the parameter file
+reach it as strings. In ``param.yaml`` the integrator's keys go in a block named for it (``mine-symba:``), in lower
+case. The built-in integrators are listed once, in ``swiftest.constants.IntegratorName``; the ones
 built on SyMBA are ``swiftest.constants.SYMBA_FAMILY``, and ``swiftest.extensions.symba_family()`` adds the registered
 ones. See the docstring of ``register_integrator`` for the details, and ``tests/test_extensions.py`` for an example.
 

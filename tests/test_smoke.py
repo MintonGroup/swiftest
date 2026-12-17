@@ -178,7 +178,7 @@ class TestSmoke(unittest.TestCase):
             from contextlib import chdir
 
             with chdir(self.simdir):
-                swiftest.core.driver("whm", "param.in", "quiet")
+                swiftest.core.driver("whm", "param.yaml", "quiet")
             frames_path = pathlib.Path(self.simdir) / "data.swiftest" / "frames.arrows"
             self.assertTrue(frames_path.is_file() and frames_path.stat().st_size > 0)
             return
@@ -228,7 +228,7 @@ class TestSmoke(unittest.TestCase):
             from contextlib import chdir
 
             with chdir(self.simdir):
-                swiftest.core.driver("symba", "param.in", "quiet")
+                swiftest.core.driver("symba", "param.yaml", "quiet")
             frames_path = pathlib.Path(self.simdir) / "data.swiftest" / "frames.arrows"
             self.assertTrue(frames_path.is_file() and frames_path.stat().st_size > 0)
             return

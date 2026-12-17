@@ -57,7 +57,7 @@ returns NaN for undefined values.
 Gravitational precession
 ========================
 
-``rotation=True`` in Python or ``ROTATION YES`` in ``param.in`` enables
+``rotation=True`` in Python or ``rotation: true`` (under ``physics``) in ``param.yaml`` enables
 gravitational spin precession for massive orbiting bodies. Supply ``rot`` in
 degrees per time unit and the normalized principal moments ``Ip=[A, B, C]``,
 with spin along the third principal axis. For a sphere with equal moments

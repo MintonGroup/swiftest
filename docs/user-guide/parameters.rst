@@ -12,12 +12,13 @@ with, and the units are those of the simulation's unit system. This page is gene
 Keys without an argument are set by Swiftest itself while it sets up a run (the input file names of ASCII initial
 conditions, the external perturber simulation and the ring), or written back by the solver as it runs.
 
-The YAML parameter file
-=======================
+The parameter file
+==================
 
-Besides the classic ``param.in``, of one ``KEY value`` line per parameter, the solver reads a parameter file in YAML
-when its name ends in ``.yaml`` or ``.yml``. The keys are those of the tables below, in lower case, grouped in the
-sections of the tables:
+The parameter file of a simulation is ``param.yaml``, written in YAML. The solver reads it when the file's name ends in
+``.yaml`` or ``.yml``, and otherwise reads the classic form of earlier versions, ``param.in``, of one ``KEY value`` line
+per parameter, which is deprecated and will be removed two releases from now. The keys are those of the tables below,
+in lower case, grouped in the sections of the tables:
 
 .. code-block:: yaml
 

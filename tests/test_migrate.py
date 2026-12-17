@@ -90,6 +90,10 @@ def _convert_run_to_legacy_nc_fixture(sim: swiftest.Simulation, *, has_ring: boo
         if dpath.exists():
             shutil.rmtree(dpath)
 
+    # The NetCDF4 era wrote only classic parameter files
+    if (simdir / "param.yaml").is_file():
+        sw_io.write_labeled_param(sw_io.read_yaml_param(simdir / "param.yaml", {}, verbose=False), simdir / "param.in")
+        (simdir / "param.yaml").unlink()
     for pfile in simdir.glob("param*.in"):
         _rewrite_param_to_legacy_nc(pfile, ring=has_ring)
 

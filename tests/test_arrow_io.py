@@ -25,6 +25,7 @@ vector = pytest.importorskip("vector")
 from swiftest.core import _arrow_io_selftest, driver  # noqa: E402
 
 import swiftest  # noqa: E402
+from swiftest import io as sw_io  # noqa: E402
 
 
 def _read_arrow_table(path: Path) -> pa.Table:
@@ -34,7 +35,12 @@ def _read_arrow_table(path: Path) -> pa.Table:
 
 
 def _patch_param_file(param_path: Path, updates: dict[str, str]) -> None:
-    """Update or append key-value pairs in a Swiftest param.in file."""
+    """Update or append key-value pairs in a Swiftest parameter file, param.yaml or a classic one."""
+    if param_path.suffix == ".yaml":
+        param = sw_io.read_yaml_param(param_path, {}, verbose=False)
+        param.update({k.upper(): v for k, v in updates.items()})
+        sw_io.write_yaml_param(param, param_path)
+        return
     lines = param_path.read_text().splitlines()
     seen: set[str] = set()
     out_lines: list[str] = []
@@ -65,7 +71,6 @@ def _to_vec3(regular_xyz: ak.Array) -> ak.Array:
     )
 
 
-
 def _add_lamp(sim) -> None:
     """A luminous body of negligible mass where Mars sees the Sun, at 25 degrees over its equator."""
     d = 1.5237 * swiftest.constants.AU2M / sim.DU2M
@@ -80,6 +85,7 @@ def _add_lamp(sim) -> None:
         luminosity=lum,
         verbose=False,
     )
+
 
 def test_fortran_arrow_ipc_bidirectional_roundtrip(tmp_path: Path):
     """
@@ -233,7 +239,7 @@ def test_fortran_arrow_integrators_and_precision_parity(tmp_path: Path, integrat
     sim_f64.run(verbose=False)
 
     _patch_param_file(
-        f32_dir / "param.in",
+        f32_dir / "param.yaml",
         {
             "OUT_TYPE": "ARROW_FLOAT",
             "OUT_FORM": "XVEL",
@@ -241,7 +247,7 @@ def test_fortran_arrow_integrators_and_precision_parity(tmp_path: Path, integrat
         },
     )
     with chdir(f32_dir):
-        driver(integrator, "param.in", "QUIET")
+        driver(integrator, "param.yaml", "QUIET")
 
     for ds_parent, expected_out_type in ((f64_dir, "ARROW"), (f32_dir, "ARROW_FLOAT")):
         ds_dir = ds_parent / "data.swiftest"
@@ -340,19 +346,19 @@ def test_fortran_arrow_bitwise_exact_restart_and_midbatch_rewind(tmp_path: Path)
 
     # 1. Continuous reference run t = 0..4
     _patch_param_file(
-        full_dir / "param.in",
+        full_dir / "param.yaml",
         {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"},
     )
     with chdir(full_dir):
-        driver("symba", "param.in", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     # 2. Split run: t = 0..2, then RESTART from param.restart.in to t = 4
     _patch_param_file(
-        part_dir / "param.in",
+        part_dir / "param.yaml",
         {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest", "TSTOP": "2.0"},
     )
     with chdir(part_dir):
-        driver("symba", "param.in", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     _patch_param_file(part_dir / "param.restart.in", {"TSTOP": "4.0"})
     with chdir(part_dir):
@@ -446,16 +452,16 @@ def _run_to_format_v2(tmp_path: Path) -> tuple[Path, Path]:
     sim.save()
     shutil.copytree(full_dir, part_dir)
 
-    _patch_param_file(full_dir / "param.in", {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"})
+    _patch_param_file(full_dir / "param.yaml", {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"})
     with chdir(full_dir):
-        driver("symba", "param.in", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     _patch_param_file(
-        part_dir / "param.in",
+        part_dir / "param.yaml",
         {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest", "TSTOP": "2.0"},
     )
     with chdir(part_dir):
-        driver("symba", "param.in", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
     _convert_to_format_v2(part_dir / "data.swiftest")
     _patch_param_file(part_dir / "param.restart.in", {"TSTOP": "4.0"})
     return full_dir, part_dir
@@ -753,11 +759,11 @@ def test_fortran_arrow_fraggle_collisions_genealogy_and_encounters(tmp_path: Pat
     sim.save()
 
     _patch_param_file(
-        simdir / "param.in",
+        simdir / "param.yaml",
         {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"},
     )
     with chdir(simdir):
-        driver("symba", "param.in", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     ds_dir = simdir / "data.swiftest"
     frames_tbl = _read_arrow_table(ds_dir / "frames.arrows")
@@ -889,19 +895,19 @@ def test_fortran_arrow_ringmoons_and_restart(tmp_path: Path):
 
     # Full Arrow Ringmoons run (t = 0..400)
     _patch_param_file(
-        full_dir / "param.in",
+        full_dir / "param.yaml",
         {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest"},
     )
     with chdir(full_dir):
-        driver("ringmoons", "param.in", "QUIET")
+        driver("ringmoons", "param.yaml", "QUIET")
 
     # Split Arrow Ringmoons run (t = 0..200 -> Arrow RESTART to t = 400)
     _patch_param_file(
-        part_dir / "param.in",
+        part_dir / "param.yaml",
         {"OUT_TYPE": "ARROW", "OUT_FORM": "XV", "BIN_OUT": "data.swiftest", "TSTOP": "200.0"},
     )
     with chdir(part_dir):
-        driver("ringmoons", "param.in", "QUIET")
+        driver("ringmoons", "param.yaml", "QUIET")
 
     _patch_param_file(part_dir / "param.restart.in", {"TSTOP": "400.0"})
     with chdir(part_dir):

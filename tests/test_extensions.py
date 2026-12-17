@@ -130,9 +130,9 @@ def test_kwargs_routing(dummy, tmp_path):
 def test_param_round_trip(dummy, tmp_path):
     sim = _quiet_sim(tmp_path, integrator=NAME, dummy_gmref=2.5e-9, dummy_nbin=12)
     sim.write_param(verbose=False)
-    text = (tmp_path / "param.in").read_text()
-    assert "DUMMY_GMREF" in text
-    assert "DUMMY_NBIN" in text
+    text = (tmp_path / "param.yaml").read_text()
+    assert "dummy_gmref" in text
+    assert "dummy_nbin" in text
 
     setter_calls.clear()
     sim2 = _quiet_sim(tmp_path, integrator=NAME, read_param=True)

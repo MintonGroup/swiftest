@@ -756,6 +756,7 @@ contains
       character(len=:), allocatable :: integrator, param_file_name, display_style
       real(DP) :: dtc, tol, GMsys
       integer(I4B) :: i, ihost, unit
+      logical :: lyaml
 
       unit = param%display_unit
       child%dir = trim(adjustl(param%ext_pert_dir))
@@ -766,7 +767,13 @@ contains
       if (param%lrestart) then
          param_file_name = PARAM_RESTART_FILE
       else
-         param_file_name = "param.in"
+         ! The child's parameter file is param.yaml, or the classic param.in of a child written by an older version
+         inquire(file="param.yaml", exist=lyaml)
+         if (lyaml) then
+            param_file_name = "param.yaml"
+         else
+            param_file_name = "param.in"
+         end if
       end if
       display_style = "NESTED"
       call swiftest_io_get_args(integrator, param_file_name, display_style, from_cli=.false.)

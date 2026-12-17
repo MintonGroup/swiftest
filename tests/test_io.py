@@ -106,7 +106,7 @@ class TestSwiftestIO(unittest.TestCase):
         # Files that are expected to be generated:
         simdir_path = Path(self.simdir)
         expected_ic = simdir_path / "init_cond.swiftest"
-        file_list = [simdir_path, simdir_path / "param.in", expected_ic]
+        file_list = [simdir_path, simdir_path / "param.yaml", expected_ic]
 
         sim = swiftest.Simulation(simdir=self.simdir)
 
@@ -721,7 +721,7 @@ class TestSwiftestIO(unittest.TestCase):
             sim.clean()
             sim.save()
             with chdir(sim.simdir):
-                proc = subprocess.run(["swiftest", "symba", "param.in", "quiet"], capture_output=True)
+                proc = subprocess.run(["swiftest", "symba", "param.yaml", "quiet"], capture_output=True)
                 res = proc.stdout.decode()
             if proc.returncode != 0 or "error" in res or "Usage:" in res:
                 raise SimulationError(f"Error in simulation (rc={proc.returncode}): {res}")
@@ -755,17 +755,17 @@ class TestSwiftestIO(unittest.TestCase):
         sim.param["ENERGY"] = False
         sim.save()
         with chdir(self.simdir):
-            res = subprocess.run(["swiftest", "symba", "param.in", "quiet"], capture_output=True).stdout.decode()
+            res = subprocess.run(["swiftest", "symba", "param.yaml", "quiet"], capture_output=True).stdout.decode()
             if "error" not in res:
-                self.fail(f'Failed to throw error when setting ENERGY to "NO" param.in\n{res}')
+                self.fail(f'Failed to throw error when setting ENERGY to "NO" param.yaml\n{res}')
 
         sim.param["ENERGY"] = True
         sim.param["ROTATION"] = False
         sim.save()
         with chdir(self.simdir):
-            res = subprocess.run(["swiftest", "symba", "param.in", "quiet"], capture_output=True).stdout.decode()
+            res = subprocess.run(["swiftest", "symba", "param.yaml", "quiet"], capture_output=True).stdout.decode()
             if "error" not in res:
-                self.fail(f'Failed to throw error when setting ROTATION to "NO" param.in\n{res}')
+                self.fail(f'Failed to throw error when setting ROTATION to "NO" param.yaml\n{res}')
 
     def test_netcdf_file_types_retired(self):
         """Verify NETCDF_DOUBLE / NETCDF_FLOAT raise clear migration guidance once NetCDF4 is retired."""

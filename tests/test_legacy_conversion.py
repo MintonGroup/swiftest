@@ -455,7 +455,7 @@ class TestLegacySimulationIntegration:
 
                 sim.convert(output_dir=work_dst, verbose=False)
                 assert sim.codename == "Swiftest"
-                assert (work_dst / "param.in").is_file()
+                assert (work_dst / "param.yaml").is_file()
                 assert (work_dst / "init_cond.swiftest" / "frames.arrows").is_file()
                 assert (work_dst / "data.swiftest" / "frames.arrows").is_file()
 

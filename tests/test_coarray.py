@@ -63,13 +63,13 @@ def _run_caf(exe: Path, simdir: Path, integrator: str, num_images: int = 4, disp
         cafrun = shutil.which("cafrun")
         mpirun = shutil.which("mpirun")
         if cafrun is not None:
-            cmd = [cafrun, "-n", str(num_images), str(exe), integrator, "param.in", display_style]
+            cmd = [cafrun, "-n", str(num_images), str(exe), integrator, "param.yaml", display_style]
         elif mpirun is not None:
-            cmd = [mpirun, "-n", str(num_images), str(exe), integrator, "param.in", display_style]
+            cmd = [mpirun, "-n", str(num_images), str(exe), integrator, "param.yaml", display_style]
         else:
             pytest.skip("swiftest_caf links libcaf_mpi but neither cafrun nor mpirun is on PATH")
     else:
-        cmd = [str(exe), integrator, "param.in", display_style]
+        cmd = [str(exe), integrator, "param.yaml", display_style]
 
     res = subprocess.run(  # noqa: S603
         cmd,

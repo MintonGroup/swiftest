@@ -19,6 +19,7 @@ import fnmatch
 import functools
 import inspect
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -156,7 +157,13 @@ def _remove_simulation_products(simdir: Path, names: set[str], child_dirs: set[s
     for entry in list(simdir.iterdir()):
         name = entry.name
         if name in child_dirs and entry.is_dir() and not entry.is_symlink():
-            child_names = set(_RUN_OUTPUT_NAMES) | {"param.in", "param.restart.in", "init_cond.swiftest", "data.swiftest"}
+            child_names = set(_RUN_OUTPUT_NAMES) | {
+                "param.yaml",
+                "param.in",
+                "param.restart.in",
+                "init_cond.swiftest",
+                "data.swiftest",
+            }
             if not _remove_simulation_products(entry, child_names, set()):
                 entry.rmdir()
             continue
@@ -185,6 +192,17 @@ def _called_from_outside_package() -> bool:
     return module != "swiftest" and not module.startswith("swiftest.")
 
 
+def _default_param_file(simdir: Path) -> str:
+    """The parameter file of ``simdir`` when none is named: ``param.yaml``, or an existing ``param.in`` without one."""
+    if not (simdir / "param.yaml").is_file() and (simdir / "param.in").is_file():
+        return "param.in"
+    return "param.yaml"
+
+
+def _is_yaml_name(name: os.PathLike | str) -> bool:
+    return Path(name).suffix.lower() in (".yaml", ".yml")
+
+
 class Simulation:
     """
     Defines the basic Swift/Swifter/Swiftest simulation object.
@@ -194,7 +212,7 @@ class Simulation:
     def __init__(
         self,
         simdir: os.PathLike | Path | str = "simdata",
-        param_file: os.PathLike | Path | str = "param.in",
+        param_file: os.PathLike | Path | str | None = None,
         read_param: bool | None = None,
         read_data: bool = False,
         read_init_cond: bool | None = None,
@@ -228,7 +246,7 @@ class Simulation:
         #. The parameter input file given by `param_file` under the following conditions
 
             - `read_param` is True, or is implied by one of the other `read_*` arguments.
-            - The file given by `param_file` exists. The default file is `param.in` in the directory `simdir`.
+            - The file given by `param_file` exists. The default file is `param.yaml` in the directory `simdir`.
             - The argument has an equivalent parameter or set of parameters in the parameter input file.
 
         #. Default values (see below)
@@ -237,9 +255,12 @@ class Simulation:
         ----------
         simdir : str, path-like, or None, default "simdata"
             The directory where the simulation data will be stored.
-        param_file : str, path-like, or None, default "param.in"
+        param_file : str, path-like, or None, optional
             The name of the parameter input file that will be passed to the integrator, relative to `simdir`. It is
-            written when the simulation is saved or run.
+            written when the simulation is saved or run. If not given, it is ``param.yaml``, unless `simdir` holds a
+            ``param.in`` and no ``param.yaml``, when it is that ``param.in``: the classic parameter file of an older
+            Swiftest, which Swiftest reads for two more releases (convert it with ``swiftest-migrate --param``) or the
+            parameter file of a Swift or Swifter run.
         read_param : bool, optional
             If True, read the parameter file given by `param_file` if it exists (its values are overridden by the other
             arguments).
@@ -357,6 +378,8 @@ class Simulation:
             integrator = "symba"
         self.integrator = integrator
         self.simdir = simdir
+        if param_file is None:
+            param_file = _default_param_file(self.simdir)
 
         explicit_read_init_cond = bool(read_init_cond)
         if read_init_cond is None:
@@ -490,7 +513,7 @@ class Simulation:
         cb_name: str = "Central Body",
         cb_radius: float | None = None,
         convert_output: bool = True,
-        out_param_file: str = "param.in",
+        out_param_file: str = "param.yaml",
         verbose: bool = True,
         **kwargs: Any,
     ) -> Simulation:
@@ -503,8 +526,7 @@ class Simulation:
         source_dir : path-like or str
             Directory containing legacy Swift or Swifter input (and optionally output) files.
         output_dir : path-like or str, optional
-            Destination directory for converted Swiftest files. Defaults to ``source_dir``
-            (preserving the original legacy ``param.in`` by writing ``param.swiftest.in``).
+            Destination directory for converted Swiftest files. Defaults to ``source_dir``.
         codename : {"Swift", "Swifter"}, optional
             Legacy code format; auto-detected when omitted.
         integrator : str, optional
@@ -527,7 +549,7 @@ class Simulation:
         convert_output : bool, default True
             Migrate existing legacy binary outputs (``bin.dat`` / ``mass.bin.dat``) into
             ``data.swiftest`` (Arrow IPC) when present.
-        out_param_file : str, default "param.in"
+        out_param_file : str, default "param.yaml"
             Name of the converted Swiftest parameter file written into ``output_dir``.
         verbose : bool, default True
             Print conversion progress messages.
@@ -1037,7 +1059,7 @@ class Simulation:
         """
         if self._external_perturbers is None and self.param.get("EXT_PERT_DIR"):
             childdir = self.simdir / self.param["EXT_PERT_DIR"]
-            if (childdir / "param.in").exists():
+            if (childdir / "param.yaml").exists() or (childdir / "param.in").exists():
                 self._external_perturbers = Simulation(
                     simdir=childdir,
                     integrator=str(self.param.get("EXT_PERT_INTEGRATOR", "whm")).lower(),
@@ -5548,9 +5570,10 @@ class Simulation:
             raise FileNotFoundError(f"Parameter file {param_file} not found.")
 
         if codename == "Swiftest":
-            if Path(param_file).suffix.lower() in (".yaml", ".yml"):
+            if _is_yaml_name(param_file):
                 self.param = io.read_yaml_param(param_file, self.param, verbose=verbose)
             else:
+                self._warn_classic_param_file(param_file)
                 self.param = io.read_swiftest_param(param_file, self.param, verbose=verbose)
         elif codename == "Swifter":
             self.param = io.read_swifter_param(param_file, verbose=verbose)
@@ -5708,6 +5731,9 @@ class Simulation:
             raise ValueError(_invalid_choice("code name", codename, ["Swiftest", "Swifter", "Swift"]))
         if param_file is None:
             param_file = self.param_file
+        if codename != "Swiftest" and _is_yaml_name(param_file):
+            # Swift and Swifter read only the classic form
+            param_file = Path(param_file).with_suffix(".in")
         # A copy: writing a file never changes the simulation's parameters or the caller's dictionary
         param = dict(self.param if param is None else param)
 
@@ -5723,18 +5749,34 @@ class Simulation:
                 param.pop("CB_IN", None)
                 param.pop("PL_IN", None)
                 param.pop("TP_IN", None)
-            if codename == "Swiftest" and Path(param_file).suffix.lower() in (".yaml", ".yml"):
+            if codename == "Swiftest" and _is_yaml_name(param_file):
                 io.write_yaml_param(param, self.simdir / param_file)
             else:
+                if codename == "Swiftest":
+                    self._warn_classic_param_file(self.simdir / param_file)
                 io.write_labeled_param(param, self.simdir / param_file)
         else:
             io.write_swift_param(param, self.simdir / param_file)
 
         return
 
+    def _warn_classic_param_file(self, param_file: os.PathLike | str) -> None:
+        """Warn, once per simulation, that a Swiftest parameter file in the classic ``param.in`` form is deprecated."""
+        if getattr(self, "_warned_classic_param", False):
+            return
+        if re.fullmatch(r"param\.(restart|\d+)\.in", Path(param_file).name):
+            # The solver's own restart files, which retire with the run state's move into the output
+            return
+        self._warned_classic_param = True
+        _warn.warn(
+            f"The classic parameter file {param_file} is deprecated: Swiftest reads and writes it for two more "
+            "releases. Convert it to param.yaml with `swiftest-migrate --param`, or pass param_file='param.yaml'.",
+            FutureWarning,
+        )
+
     def convert(
         self,
-        param_file: str = "param.in",
+        param_file: str | None = None,
         newcodename: str = "Swiftest",
         plname: str = "pl.swiftest.in",
         tpname: str = "tp.swiftest.in",
@@ -5760,13 +5802,13 @@ class Simulation:
 
         When converting to ``"Swiftest"``, migrates inputs into Arrow IPC (``init_cond.swiftest``),
         migrates any existing binary output into ``data.swiftest`` when ``convert_output=True``,
-        writes the Swiftest ``param.in``, and switches this ``Simulation`` instance to ``codename="Swiftest"``
+        writes the Swiftest ``param.yaml``, and switches this ``Simulation`` instance to ``codename="Swiftest"``
         so it is immediately ready to inspect or run.
 
         Parameters
         ----------
-        param_file : str, default "param.in"
-            Name of the parameter file to write.
+        param_file : str, optional
+            Name of the parameter file to write: ``param.yaml`` for Swiftest and ``param.in`` for Swifter if not given.
         newcodename : {"Swiftest", "Swifter"}, default "Swiftest"
             The code to convert to.
         plname, tpname : str, optional
@@ -5814,6 +5856,8 @@ class Simulation:
         TypeError
             For an unknown keyword argument.
         """
+        if param_file is None:
+            param_file = "param.yaml" if newcodename == "Swiftest" else "param.in"
         verbose = kwargs.pop("verbose", self.verbose)
         _reject_unknown_kwargs("convert", kwargs, list(inspect.signature(self.convert).parameters))
         conversion_questions = dict(conversion_questions) if conversion_questions is not None else {}
@@ -6735,8 +6779,9 @@ class Simulation:
 
     def _simulation_product_names(self) -> set[str]:
         """Names, relative to ``simdir``, of the files and directories this simulation writes."""
-        names = set(_RUN_OUTPUT_NAMES) | {"param.in", "param.restart.in", "data.parquet"}
-        names.add(Path(self.param_file).name if getattr(self, "_param_file", None) else "param.in")
+        names = set(_RUN_OUTPUT_NAMES) | {"param.yaml", "param.in", "param.restart.in", "data.parquet"}
+        if getattr(self, "_param_file", None):
+            names.add(Path(self.param_file).name)
         for key in ("BIN_OUT", "NC_IN", "RING_FILE"):
             value = self.param.get(key)
             if value:

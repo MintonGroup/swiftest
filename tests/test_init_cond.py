@@ -40,7 +40,7 @@ def test_edits_go_to_init_cond_and_nothing_is_written(tmp_path: Path) -> None:
 
     sim.save()
     assert (tmp_path / "run" / "init_cond.swiftest").is_dir()
-    assert (tmp_path / "run" / "param.in").is_file()
+    assert (tmp_path / "run" / "param.yaml").is_file()
     # Saving writes only the input variables, and leaves the dataset being edited alone
     assert "a" in sim.init_cond
 
