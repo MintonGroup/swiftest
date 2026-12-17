@@ -33,7 +33,8 @@ sections of the tables:
    random:
      seed: [1, 2, 3]
 
-Give ``param_file="param.yaml"`` to :class:`~swiftest.Simulation` to have it write and read this form;
+To convert an existing ``param.in``, run ``swiftest-migrate --param path/to/simdir`` (or name the file), which writes
+``param.yaml`` beside it and keeps the original; ``--to-classic`` converts back. Give ``param_file="param.yaml"`` to :class:`~swiftest.Simulation` to have it write and read this form;
 :func:`swiftest.io.write_yaml_param` and :func:`swiftest.io.read_yaml_param` convert a parameter dictionary on their own.
 
 The solver reads the part of YAML that is enough for a parameter file: ``key: value`` pairs, either at the top level or in

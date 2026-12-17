@@ -207,3 +207,37 @@ def test_solver_refuses_bad_yaml(tmp_path: Path, text: str, message: str) -> Non
     (tmp_path / "param.yaml").write_text(text + (tmp_path / "param.yaml").read_text())
     with pytest.raises(_solver.SolverError, match=message):
         _solver.run("whm", tmp_path / "param.yaml", tmp_path, "quiet")
+
+
+def test_migrate_param_converts_both_ways(tmp_path: Path) -> None:
+    from swiftest import migrate
+
+    sim = swiftest.Simulation(simdir=tmp_path, tstop=4.0, dt=0.25, seed=[3, 4], verbose=False)
+    sim.write_param()
+    assert migrate.main(["--param", "-q", str(tmp_path)]) == 0
+    classic = io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)
+    new = io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)
+    assert classic.keys() == new.keys()
+    assert all(_same(classic[k], new[k]) for k in classic)
+
+    # The source is kept, and an existing target is replaced only with --overwrite
+    assert migrate.main(["--param", "-q", str(tmp_path / "param.in")]) == 1
+    assert migrate.main(["--param", "-q", "--overwrite", str(tmp_path / "param.in")]) == 0
+
+    (tmp_path / "param.in").unlink()
+    assert migrate.main(["--param", "--to-classic", "-q", str(tmp_path / "param.yaml")]) == 0
+    back = io.read_swiftest_param(tmp_path / "param.in", {}, verbose=False)
+    assert all(_same(classic[k], back[k]) for k in classic)
+
+
+def test_migrate_param_refuses_wrong_direction_and_dry_run_writes_nothing(tmp_path: Path) -> None:
+    from swiftest import migrate
+
+    swiftest.Simulation(simdir=tmp_path, verbose=False).write_param()
+    with pytest.raises(ValueError, match="already a classic"):
+        migrate.convert_param_file(tmp_path / "param.in", to="classic")
+    target = migrate.convert_param_file(tmp_path, dry_run=True, verbose=False)
+    assert target == tmp_path / "param.yaml"
+    assert not target.exists()
+    with pytest.raises(SystemExit):
+        migrate.main(["--to-classic", str(tmp_path)])

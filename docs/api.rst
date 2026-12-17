@@ -136,6 +136,7 @@ Legacy NetCDF4 Migration Tools
     migrate.upgrade_arrow_dataset
     migrate.split_arrow_conservation
     migrate.split_arrow_anomalies
+    migrate.convert_param_file
     migrate.LegacySimulationInfo
     migrate.MigrationReport
 
