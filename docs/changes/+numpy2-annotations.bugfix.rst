@@ -1,0 +1,1 @@
+Type annotations no longer name ``np.float_``, which NumPy 2.0 removed, or subscript ``npt.ArrayLike``: ``typing.get_type_hints`` works on every ``Simulation`` method, so Sphinx, IDEs and other tools that evaluate the annotations no longer fail.
