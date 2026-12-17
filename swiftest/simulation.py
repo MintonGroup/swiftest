@@ -19,7 +19,7 @@ import os
 import shutil
 import tempfile
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Union
 
@@ -27,7 +27,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import _fsutil, constants, extensions, init_cond, io, legacy, tool, units
+from . import _fsutil, _warn, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -56,9 +56,9 @@ def _cwd(newdir: Path):
         os.chdir(str(olddir))
 
 
-
 _UNIT_FACTOR_KEYS = ("MU2KG", "DU2M", "TU2S")
 _KEEP = object()  # marks a unit name that set_unit_system leaves unchanged
+_COLLISION_MODELS = ("MERGE", "BOUNCE", "FRAGGLE")
 
 # Files a run writes beside its output store; clean() deletes them before a new run
 _RUN_OUTPUT_NAMES = (
@@ -285,6 +285,7 @@ class Simulation:
             "YARKOVSKY_MODEL": "yarkovsky_model",
             "YARKOVSKY_RHO_CP": "yarkovsky_rho_cp",
             "YARKOVSKY_SCHACH": "yarkovsky_schach",
+            "RADIATION": "radiation",
         }
 
         # Define default parameters
@@ -1108,20 +1109,19 @@ class Simulation:
         Parameters
         ----------
         t0 : float, optional
-            The reference time for the start of the simulation. Defaults is 0.0
+            The reference time for the start of the simulation. Default is 0.0
         tstart : float, optional
             The start time for a restarted simulation. For a new simulation, tstart will be set to t0 automatically.
         tstop : float, optional
-            The stopping time for a simulation. `tstop` must be greater than `tstart`.
+            The stopping time for a simulation. `tstop` must not be less than `tstart`.
         dt : float, optional
-            The step size of the simulation. `dt` must be less than or equal to `tstop-dstart`.
+            The step size of the simulation, a positive number.
         istep_out : int, optional
             The number of time steps between output saves to file. Only `istep_out` or `tstep_out` can be set.
             Parameter input file equivalent is `ISTEP_OUT`
         tstep_out : float, optional
-            The approximate time between when outputs are written to file. Passing this computes::
-
-                `istep_out = floor(tstep_out/dt)`.
+            The time between outputs written to file. It is converted to the nearest whole number of steps,
+            ``istep_out = round(tstep_out / dt)``, with a warning if it is not a whole number of steps.
 
             Only `istep_out` or `tstep_out` can be set.
             Parameter input file equivalent is None
@@ -1132,13 +1132,13 @@ class Simulation:
 
             where `f` is a factor that can stretch (or shrink) the time between outputs. Setting::
 
-                nstep_out = int((tstart - tstop) / (tstep_out))
+                nstep_out = int((tstop - tstart) / tstep_out)
 
             is equivalent to the standard linear output (i.e. `f==1`) and is the same as not passing anything for this argument.
             Passing `nstep_out` requires passing either `istep_out` or `tstep_out` as well.
         dump_cadence : int, optional
             The number of output steps (given by `istep_out`) between when the saved data is dumped to a file. Setting it to 0
-            is equivalent to only dumping data to file at the end of the simulation. Default value is 10.
+            is equivalent to only dumping data to file at the end of the simulation. Default value is 1.
             Parameter input file equivalent is `DUMP_CADENCE`
         **kwargs
             A dictionary of additional keyword argument. This allows this method to be called by the more general
@@ -1149,98 +1149,110 @@ class Simulation:
         time_dict : dict
            A dictionary containing the requested parameters
         """
-        if (
-            t0 is None
-            and tstart is None
-            and tstop is None
-            and dt is None
-            and istep_out is None
-            and tstep_out is None
-            and dump_cadence is None
-        ):
+        if all(v is None for v in (t0, tstart, tstop, dt, istep_out, tstep_out, nstep_out, dump_cadence)):
             return {}
+        if istep_out is not None and tstep_out is not None:
+            raise ValueError("Give istep_out or tstep_out, not both")
 
         update_list = []
 
         if t0 is None:
-            t0 = self.param.pop("T0", None)
+            t0 = self.param.get("T0")
             if t0 is None:
                 t0 = 0.0
         else:
             update_list.append("t0")
 
         if tstart is None:
-            tstart = self.param.pop("TSTART", None)
+            tstart = self.param.get("TSTART")
             if tstart is None:
                 tstart = t0
         else:
             update_list.append("tstart")
 
-        self.param["T0"] = t0
-        self.param["TSTART"] = tstart
-
         if tstop is None:
-            tstop = self.param.pop("TSTOP", None)
+            tstop = self.param.get("TSTOP")
         else:
             update_list.append("tstop")
-
         if tstop is not None and tstop < tstart:
-            warnings.warn("tstop should be greater than tstart.", stacklevel=2)
-
-        if tstop is not None:
-            self.param["TSTOP"] = tstop
+            raise ValueError(f"tstop ({tstop}) must not be less than tstart ({tstart})")
 
         if dt is None:
-            dt = self.param.pop("DT", None)
+            dt = self.param.get("DT")
         else:
+            if not np.isfinite(dt) or dt <= 0:
+                raise ValueError(f"dt must be a positive number, not {dt}")
             update_list.append("dt")
 
-        if dt is not None:
-            self.param["DT"] = dt
-
-        if istep_out is None and tstep_out is None:
-            istep_out = self.param.pop("ISTEP_OUT", None)
-        elif istep_out is not None and tstep_out is not None:
-            warnings.warn("istep_out and tstep_out cannot both be set", stacklevel=2)
-            return {}
-        else:
+        if istep_out is not None:
+            if int(istep_out) != istep_out or istep_out < 1:
+                raise ValueError(f"istep_out must be a positive whole number of steps, not {istep_out}")
             update_list.append("istep_out")
-
-        if tstep_out is not None and tstep_out > tstop:
-            warnings.warn(
-                "tstep_out must be less than tstop. Setting tstep_out=tstop",
-                stacklevel=2,
-            )
-            tstep_out = tstop
+        elif tstep_out is not None:
+            if not np.isfinite(tstep_out) or tstep_out <= 0:
+                raise ValueError(f"tstep_out must be a positive number, not {tstep_out}")
+            update_list.append("istep_out")
+            if tstop is not None and tstep_out > tstop - tstart:
+                _warn.warn(f"tstep_out ({tstep_out}) is longer than the run ({tstop - tstart}); using tstop - tstart")
+                tstep_out = tstop - tstart
+        else:
+            istep_out = self.param.get("ISTEP_OUT")
 
         if tstep_out is not None and dt is not None:
-            istep_out = int(tstep_out / dt)
+            istep_out = self._steps_per_output(tstep_out, dt)
             self._pending_tstep_out = None
         elif tstep_out is not None:
             # Resolved when the step size is known (run() can choose one with suggest_dt)
             self._pending_tstep_out = tstep_out
 
-        if istep_out is not None:
-            self.param["ISTEP_OUT"] = int(istep_out)
-
         if nstep_out is not None:
-            if istep_out is None:
-                warnings.warn(
-                    "nstep_out requires either istep_out or tstep_out to also be set",
-                    stacklevel=2,
-                )
-            else:
-                self.param["NSTEP_OUT"] = int(nstep_out)
+            if istep_out is None and tstep_out is None:
+                raise ValueError("nstep_out requires istep_out or tstep_out as well")
+            if int(nstep_out) != nstep_out or nstep_out < 1:
+                raise ValueError(f"nstep_out must be a positive whole number, not {nstep_out}")
+            update_list.append("nstep_out")
 
         if dump_cadence is None:
-            dump_cadence = self.param.pop("DUMP_CADENCE", 1)
+            dump_cadence = self.param.get("DUMP_CADENCE", 1)
         else:
+            if int(dump_cadence) != dump_cadence or dump_cadence < 0:
+                raise ValueError(f"dump_cadence must be a whole number >= 0, not {dump_cadence}")
             update_list.append("dump_cadence")
-        self.param["DUMP_CADENCE"] = dump_cadence
+
+        # Everything is valid: store it
+        self.param["T0"] = t0
+        self.param["TSTART"] = tstart
+        if tstop is not None:
+            self.param["TSTOP"] = tstop
+        if dt is not None:
+            self.param["DT"] = dt
+        if istep_out is not None:
+            self.param["ISTEP_OUT"] = int(istep_out)
+        if nstep_out is not None:
+            self.param["NSTEP_OUT"] = int(nstep_out)
+        self.param["DUMP_CADENCE"] = int(dump_cadence)
 
         time_dict = self.get_simulation_time(update_list)
 
         return time_dict
+
+    @staticmethod
+    def _steps_per_output(tstep_out: float, dt: float) -> int:
+        """
+        The whole number of steps closest to ``tstep_out / dt``.
+
+        Raises ``ValueError`` if that is less than one step, and warns when ``tstep_out`` is not a whole number of steps,
+        stating the interval used.
+        """
+        ratio = tstep_out / dt
+        istep_out = round(ratio)
+        if istep_out < 1:
+            raise ValueError(f"tstep_out ({tstep_out}) is shorter than the step size dt ({dt})")
+        if abs(ratio - istep_out) > 1e-9 * ratio:
+            _warn.warn(
+                f"tstep_out ({tstep_out}) is not a whole number of steps of {dt}; output every {istep_out} steps ({istep_out * dt})"
+            )
+        return istep_out
 
     def get_simulation_time(self, arg_list: str | list[str] | None = None, **kwargs: Any) -> dict[str, Any]:
         """
@@ -1333,7 +1345,7 @@ class Simulation:
             The start time for a restarted simulation. For a new simulation, tstart will be set to t0 automatically.
             Parameter input file equivalent is `TSTART`
         tstop : float, optional
-            The stopping time for a simulation. `tstop` must be greater than `tstart`.
+            The stopping time for a simulation. `tstop` must not be less than `tstart`.
             Parameter input file equivalent is `TSTOP`
         dt : float, optional
             The step size of the simulation. `dt` must be less than or equal to `tstop-tstart`.
@@ -1357,13 +1369,13 @@ class Simulation:
 
             where `f` is a factor that can stretch (or shrink) the time between outputs.  Setting::
 
-                nstep_out = int((tstart - tstop) / (tstep_out))
+                nstep_out = int((tstop - tstart) / tstep_out)
 
             is equivalent to the standard linear output (i.e. `f==1`) and is the same as not passing anything for this argument.
             Passing `nstep_out` requires passing either `istep_out` or `tstep_out` as well.
         dump_cadence : int, optional
             The number of output steps (given by `istep_out`) between when the saved data is dumped to a file. Setting it to 0
-            is equivalent to only dumping data to file at the end of the simulation. Default value is 10.
+            is equivalent to only dumping data to file at the end of the simulation. Default value is 1.
             Parameter input file equivalent is `DUMP_CADENCE`
         init_cond_file_type : {"NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"}, default "NETCDF_DOUBLE"
             The file type containing initial conditions for the simulation.
@@ -2096,11 +2108,7 @@ class Simulation:
         verbose = kwargs.pop("verbose", self.verbose)
 
         if "spin_precession" in kwargs:
-            warnings.warn(
-                "Use rotation to control gravitational spin precession. spin_precession is ignored.",
-                FutureWarning,
-                stacklevel=2,
-            )
+            _warn.warn("Use rotation to control gravitational spin precession. spin_precession is ignored.", FutureWarning)
 
         update_list = []
         if close_encounter_check is not None:
@@ -2130,44 +2138,38 @@ class Simulation:
                 self.param["GR"] = general_relativity
                 update_list.append("general_relativity")
 
-            fragmentation_models = ["FRAGGLE"]
             if collision_model is not None:
-                collision_model = collision_model.upper()
-                fragmentation = collision_model in fragmentation_models
-                if self.codename != "Swiftest" and not self._in_symba_family and fragmentation:
-                    if verbose:
-                        warnings.warn(
-                            "Fragmentation is only available on Swiftest SyMBA and its Ringmoons variant.",
-                            stacklevel=2,
+                collision_model = self._choice("collision_model", collision_model, _COLLISION_MODELS)
+                if collision_model != "MERGE" and not self._resolves_collisions:
+                    if not getattr(self, "_reading_param_file", False):
+                        _warn.warn(
+                            f"The {self.integrator} integrator merges every collision; only SyMBA, its variants, and IAS15 can "
+                            f"use collision_model={collision_model}. Using MERGE."
                         )
-                    self.param["COLLISION_MODEL"] = "MERGE"
-                else:
-                    self.param["COLLISION_MODEL"] = collision_model
-                    update_list.append("collision_model")
-                    if fragmentation:
-                        if "MIN_GMFRAG" not in self.param and minimum_fragment_mass is None and minimum_fragment_gmass is None:
-                            if verbose:
-                                warnings.warn(
-                                    "Minimum fragment mass is not set. Set it using minimum_fragment_gmass or minimum_fragment_mass",
-                                    stacklevel=2,
-                                )
-                        else:
-                            update_list.append("minimum_fragment_gmass")
+                    collision_model = "MERGE"
+                self.param["COLLISION_MODEL"] = collision_model
+                update_list.append("collision_model")
+                if (
+                    collision_model == "FRAGGLE"
+                    and "MIN_GMFRAG" not in self.param
+                    and minimum_fragment_mass is None
+                    and minimum_fragment_gmass is None
+                ):
+                    _warn.warn("Minimum fragment mass is not set. Set it using minimum_fragment_gmass or minimum_fragment_mass")
+            if not self._resolves_collisions:
+                # The solver merges every collision for these integrators: keep the parameter file truthful
+                self.param["COLLISION_MODEL"] = "MERGE"
 
-            if verbose and minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
-                warnings.warn(
-                    "Only set either minimum_fragment_mass or minimum_fragment_gmass, but not both!",
-                    stacklevel=2,
-                )
-
+            if minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
+                raise ValueError("Give either minimum_fragment_mass or minimum_fragment_gmass, not both")
+            if minimum_fragment_mass is not None:
+                minimum_fragment_gmass = float(minimum_fragment_mass) * self.GU
             if minimum_fragment_gmass is not None:
+                minimum_fragment_gmass = float(minimum_fragment_gmass)
+                if not np.isfinite(minimum_fragment_gmass) or minimum_fragment_gmass < 0.0:
+                    raise ValueError("The minimum fragment mass must be finite and not negative")
                 self.param["MIN_GMFRAG"] = minimum_fragment_gmass
-                if "minmum_fragment_gmass" not in update_list:
-                    update_list.append("minimum_fragment_gmass")
-            elif minimum_fragment_mass is not None:
-                self.param["MIN_GMFRAG"] = minimum_fragment_mass * self.GU
-                if "minimum_fragment_gmass" not in update_list:
-                    update_list.append("minimum_fragment_gmass")
+                update_list.append("minimum_fragment_gmass")
 
             if nfrag_reduction is not None:
                 self.param["NFRAG_REDUCTION"] = nfrag_reduction
@@ -2219,10 +2221,7 @@ class Simulation:
                 self.param["ROTATION"] = True
 
             if yarkovsky_model is not None:
-                model = str(yarkovsky_model).strip().upper()
-                if model not in ("VOKROUHLICKY", "VERAS"):
-                    raise ValueError("yarkovsky_model must be VOKROUHLICKY or VERAS")
-                self.param["YARKOVSKY_MODEL"] = model
+                self.param["YARKOVSKY_MODEL"] = self._choice("yarkovsky_model", yarkovsky_model, ("VOKROUHLICKY", "VERAS"))
                 update_list.append("yarkovsky_model")
 
             if yarkovsky_rho_cp is not None:
@@ -2243,23 +2242,23 @@ class Simulation:
                 self.param["ROTATION"] = True  # rotation needed for yarkovsky model
 
             if radiation is not None:
-                self.param["RADIATION"] = radiation
+                if radiation:
+                    raise NotImplementedError(
+                        "Radiation forces are not available yet (see https://github.com/MintonGroup/swiftest/issues/218)"
+                    )
+                self.param["RADIATION"] = False
                 update_list.append("radiation")
 
             if rotation is not None:
                 if self._acts_as_symba or self.integrator == "ringmoons":
-                    if not rotation and verbose:
-                        warnings.warn(
-                            "SyMBA always tracks rotation: rotation=False is ignored",
-                            stacklevel=2,
-                        )
+                    if not rotation:
+                        _warn.warn("SyMBA always tracks rotation: rotation=False is ignored")
                     self.param["ROTATION"] = True
                 elif self.integrator == "ias15" and self.param.get("CHK_CLOSE", False):
                     if not rotation:
-                        warnings.warn(
+                        _warn.warn(
                             "IAS15 tracks rotation when it checks for collisions (close_encounter_check=True): "
-                            "rotation=False is ignored",
-                            stacklevel=2,
+                            "rotation=False is ignored"
                         )
                     self.param["ROTATION"] = True
                 else:
@@ -2284,10 +2283,9 @@ class Simulation:
 
             if compute_conservation_values is not None:
                 if self._acts_as_symba:
-                    if not compute_conservation_values and verbose:
-                        warnings.warn(
-                            "Energy, angular momentum, and mass conservation values are computed by default for SyMBA. This option is ignored",
-                            stacklevel=2,
+                    if not compute_conservation_values:
+                        _warn.warn(
+                            "Energy, angular momentum, and mass conservation values are computed by default for SyMBA. This option is ignored"
                         )
                     self.param["ENERGY"] = True
                 else:
@@ -2296,56 +2294,27 @@ class Simulation:
                 update_list.append("compute_conservation_values")
 
             if interaction_loops is not None:
-                valid_vals = ["TRIANGULAR", "FLAT"]
-                interaction_loops = interaction_loops.upper()
-                if interaction_loops not in valid_vals:
-                    if verbose:
-                        msg = f"{interaction_loops} is not a valid option for interaction loops."
-                        msg += f"\nMust be one of {valid_vals}"
-                        warnings.warn(msg, stacklevel=2)
-                    if "INTERACTION_LOOPS" not in self.param:
-                        self.param["INTERACTION_LOOPS"] = valid_vals[0]
-                else:
-                    self.param["INTERACTION_LOOPS"] = interaction_loops
-                    update_list.append("interaction_loops")
+                self.param["INTERACTION_LOOPS"] = self._choice("interaction_loops", interaction_loops, ["TRIANGULAR", "FLAT"])
+                update_list.append("interaction_loops")
 
             if encounter_check_loops is not None:
-                valid_vals = ["SORTSWEEP", "TRIANGULAR"]
-                encounter_check_loops = encounter_check_loops.upper()
-                if encounter_check_loops not in valid_vals:
-                    if verbose:
-                        msg = f"{encounter_check_loops} is not a valid option for encounter check loops."
-                        msg += f"\nMust be one of {valid_vals}"
-                        warnings.warn(msg, stacklevel=2)
-                    if "ENCOUNTER_CHECK" not in self.param:
-                        self.param["ENCOUNTER_CHECK"] = valid_vals[0]
-                else:
-                    self.param["ENCOUNTER_CHECK"] = encounter_check_loops
-                    update_list.append("encounter_check_loops")
+                self.param["ENCOUNTER_CHECK"] = self._choice(
+                    "encounter_check_loops", encounter_check_loops, ["SORTSWEEP", "TRIANGULAR"]
+                )
+                update_list.append("encounter_check_loops")
 
             if encounter_save is not None:
-                valid_vals = ["NONE", "TRAJECTORY", "CLOSEST", "BOTH"]
-                encounter_save = encounter_save.upper()
-                if encounter_save not in valid_vals:
-                    if verbose:
-                        msg = f"{encounter_save} is not a valid option for encounter_save."
-                        msg += f"\nMust be one of {valid_vals}"
-                        warnings.warn(msg, stacklevel=2)
-                    if "ENCOUNTER_SAVE" not in self.param:
-                        self.param["ENCOUNTER_SAVE"] = valid_vals[0]
-                else:
-                    self.param["ENCOUNTER_SAVE"] = encounter_save
-                    update_list.append("encounter_save")
+                self.param["ENCOUNTER_SAVE"] = self._choice(
+                    "encounter_save", encounter_save, ["NONE", "TRAJECTORY", "CLOSEST", "BOTH"]
+                )
+                update_list.append("encounter_save")
 
             if coarray is not None and self.codename == "Swiftest":
                 self.param["COARRAY"] = coarray
                 update_list.append("coarray")
 
             if tide_model is not None:
-                model = str(tide_model).strip().upper()
-                if model not in {"CONSTANT_TIME_LAG", "CONSTANT_Q"}:
-                    raise ValueError("tide_model must be CONSTANT_TIME_LAG or CONSTANT_Q")
-                self.param["TIDE_MODEL"] = model
+                self.param["TIDE_MODEL"] = self._choice("tide_model", tide_model, ("CONSTANT_TIME_LAG", "CONSTANT_Q"))
                 update_list.append("tide_model")
 
             if tides is not None:
@@ -2550,7 +2519,7 @@ class Simulation:
 
         valid_types = {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}
         if init_cond_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
-            if not getattr(self, "_reading_legacy_param", False):
+            if not getattr(self, "_reading_param_file", False):
                 raise ValueError(
                     f"init_cond_file_type='{init_cond_file_type}' has been retired in Swiftest. "
                     "Use 'ARROW', 'ARROW_DOUBLE', 'ARROW_FLOAT', or 'ASCII' (or run `swiftest-migrate` to convert legacy .nc runs)."
@@ -2739,7 +2708,7 @@ class Simulation:
                 if output_file_type is None:
                     output_file_type = default_out
             elif output_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
-                if not getattr(self, "_reading_legacy_param", False):
+                if not getattr(self, "_reading_param_file", False):
                     raise ValueError(
                         f"output_file_type='{output_file_type}' has been retired in Swiftest. "
                         "Use 'ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT' (or run `swiftest-migrate` to convert legacy .nc runs)."
@@ -4827,11 +4796,7 @@ class Simulation:
                 CB_TYPE_NAME,
                 xr.where(np.isnan(Gmass) | (Gmass == 0.0), TP_TYPE_NAME, PL_TYPE_NAME),
             )
-            if (
-                self._in_symba_family
-                and "GMTINY" in self.param
-                and self.param["GMTINY"] is not None
-            ):
+            if self._in_symba_family and "GMTINY" in self.param and self.param["GMTINY"] is not None:
                 ds["particle_type"] = xr.where(
                     (ds["particle_type"] == PL_TYPE_NAME) & (Gmass < self.param["GMTINY"]),
                     PL_TINY_TYPE_NAME,
@@ -4867,20 +4832,12 @@ class Simulation:
             Gmass = ds.Gmass
             ds["ntp"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass == 0.0))).count(dim=[count_dim])
             ds["npl"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass > 0.0))).count(dim=[count_dim])
-            if (
-                self._in_symba_family
-                and "GMTINY" in self.param
-                and self.param["GMTINY"] is not None
-            ):
+            if self._in_symba_family and "GMTINY" in self.param and self.param["GMTINY"] is not None:
                 ds["nplm"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass > self.param["GMTINY"]))).count(dim=[count_dim])
         else:
             ds["ntp"] = ds.id.where(ds.id != 0).count(dim=[count_dim])
             ds["npl"] = xr.zeros_like(ds["ntp"])
-            if (
-                self._in_symba_family
-                and "GMTINY" in self.param
-                and self.param["GMTINY"] is not None
-            ):
+            if self._in_symba_family and "GMTINY" in self.param and self.param["GMTINY"] is not None:
                 ds["nplm"] = xr.zeros_like(ds["ntp"])
         return ds
 
@@ -4925,9 +4882,7 @@ class Simulation:
             id_to_name = dict(zip(existing_ids, existing_names, strict=True))
             invalid_ids = ", ".join([f"{i}" for i in id if i not in id_to_name])
             if len(invalid_ids) > 0:
-                warnings.warn(
-                    f"id number(s) {invalid_ids} not found in the Dataset. Ignoring these ids.", stacklevel=2
-                )
+                warnings.warn(f"id number(s) {invalid_ids} not found in the Dataset. Ignoring these ids.", stacklevel=2)
             name = [id_to_name[i] for i in id if i in id_to_name]
 
         return name
@@ -5136,7 +5091,9 @@ class Simulation:
 
         if new_id_arr is not None:
             if len(new_id_arr) != len(modnames):
-                raise ValueError(f"Length of new_id ({len(new_id_arr)}) must match number of bodies being modified ({len(modnames)}).")
+                raise ValueError(
+                    f"Length of new_id ({len(new_id_arr)}) must match number of bodies being modified ({len(modnames)})."
+                )
             if np.any(new_id_arr < 0):
                 raise ValueError("Body id values must be non-negative integers.")
             if len(np.unique(new_id_arr)) != len(new_id_arr):
@@ -5144,7 +5101,11 @@ class Simulation:
 
             cb_names = set()
             if "particle_type" in self.data:
-                pt0 = self.data["particle_type"].isel(time=0) if "time" in self.data["particle_type"].dims else self.data["particle_type"]
+                pt0 = (
+                    self.data["particle_type"].isel(time=0)
+                    if "time" in self.data["particle_type"].dims
+                    else self.data["particle_type"]
+                )
                 cb_names = set(self.data["name"].where(pt0 == CB_TYPE_NAME, drop=True).values.tolist())
             for bname, nid in zip(modnames, new_id_arr.tolist(), strict=True):
                 if bname in cb_names and nid != 0:
@@ -5436,11 +5397,11 @@ class Simulation:
         kwargs = {self._param_to_argument[key]: value for key, value in self.param.items() if key in self._param_to_argument}
         if "restart" in kwargs and isinstance(kwargs["restart"], str):
             kwargs["restart"] = kwargs["restart"].strip().upper() == "APPEND"
-        self._reading_legacy_param = True
+        self._reading_param_file = True
         try:
             self.set_parameter(**kwargs)
         finally:
-            self._reading_legacy_param = False
+            self._reading_param_file = False
 
         return
 
@@ -6972,6 +6933,23 @@ class Simulation:
         return self.integrator in extensions.symba_family()
 
     @property
+    def _resolves_collisions(self) -> bool:
+        """
+        bool: True if the integrator can bounce or fragment colliding bodies. The solver merges every collision for the
+        other integrators, whatever collision model is set.
+        """
+        return self._in_symba_family or self.integrator == "ias15"
+
+    @staticmethod
+    def _choice(name: str, value: Any, choices: Sequence[str]) -> str:
+        """
+        Return value upper-cased if it is one of choices, and raise ValueError otherwise.
+        """
+        if not isinstance(value, str) or value.strip().upper() not in choices:
+            raise ValueError(f"{name} must be one of {', '.join(choices)}, not {value!r}")
+        return value.strip().upper()
+
+    @property
     def _acts_as_symba(self) -> bool:
         """
         bool: True for SyMBA itself and for integrators registered in its family, but not for the Ringmoons variants.
@@ -6999,10 +6977,7 @@ class Simulation:
 
         valid_codename = ["Swiftest", "Swifter", "Swift"]
         if value.title() not in valid_codename:
-            raise ValueError(
-                f"{value} is not a valid code name. Valid options are ",
-                ",".join(valid_codename),
-            )
+            raise ValueError(f"{value} is not a valid code name. Valid options are {', '.join(valid_codename)}")
 
         self._codename = value.title()
         return
