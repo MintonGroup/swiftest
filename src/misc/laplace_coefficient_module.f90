@@ -71,7 +71,7 @@ module laplace_coefficients
          real(DP)           :: ans
             !! Laplace coefficient b_s^(j)(alpha)
          real(DP) :: num, denom, T1, F
-         real(DP), parameter :: tol=1e-25_DP
+         real(DP), parameter :: tol = epsilon(1.0_DP) ! Stop when a term no longer changes the sum
          real(DP), parameter :: alphaG=0.9_DP ! Switchover alpha to go to G series instead of F series
          integer(I4B) :: i, j, v
          real(DP), parameter :: x1=0.4_DP ! For G series near alpha=1. Intermediate value that converges fast using F series
@@ -102,19 +102,20 @@ module laplace_coefficients
             ans = 2._DP * T1 * F
          case(2) ! G(y) series: based on solution to problem 6.2 in Murray & Dermott (1999)
 
-            ! Use an "easy" problem for the F(x) series to bootstrap a solution to the G(y) series coefficients A0 and C2
-            G(1, 1) = Gseries(1._DP-x1, 1._DP, 0._DP, s, jp, tol)
-            G(1, 2) = Gseries(1._DP-x1, 0._DP, 1._DP, s, jp, tol)
-            G(2, 1) = Gseries(1._DP-x2, 1._DP, 0._DP, s, jp, tol)
-            G(2, 2) = Gseries(1._DP-x2, 0._DP, 1._DP, s, jp, tol)
+            ! Use an "easy" problem for the F(x) series to bootstrap a solution to the G(y) series coefficients A0 and C2.
+            ! Every series uses |j|, since b_s^(-j) = b_s^(j) (Murray & Dermott 1999, eq. 6.69)
+            G(1, 1) = Gseries(1._DP-x1, 1._DP, 0._DP, s, j, tol)
+            G(1, 2) = Gseries(1._DP-x1, 0._DP, 1._DP, s, j, tol)
+            G(2, 1) = Gseries(1._DP-x2, 1._DP, 0._DP, s, j, tol)
+            G(2, 2) = Gseries(1._DP-x2, 0._DP, 1._DP, s, j, tol)
             det = (G(1, 1) * G(2, 2) - G(1, 2) * G(2, 1))
             Ginv(1, 1) = G(2, 2)
             Ginv(1, 2) = -G(1, 2)
             Ginv(2, 1) = -G(2, 1)
             Ginv(2, 2) = G(1, 1)
             Ginv = Ginv / det
-            F1 = Fseries(x1, s, jp, tol)
-            F2 = Fseries(x2, s, jp, tol)
+            F1 = Fseries(x1, s, j, tol)
+            F2 = Fseries(x2, s, j, tol)
 
             A0 = Ginv(1, 1) * F1 + Ginv(1, 2) * F2
             C2 = Ginv(2, 1)*F1+Ginv(2, 2)*F2
@@ -163,7 +164,7 @@ module laplace_coefficients
             F0 = F
             F = F + tmp
             k = k + 1
-            if (abs(1._DP - F / F0) < tol) exit
+            if (abs(F - F0) <= tol * abs(F)) exit
          end do
          ans = F
          return
@@ -194,8 +195,8 @@ module laplace_coefficients
 
          s2 = nint(2 * s)
          allocate(Bold(s2))
-         ans = 1e-8_DP
-         G0 = -1._DP
+         ans = 0.0_DP
+         G0 = 0.0_DP
          Al = A0
          l = 0
          if (s2 == 1) then
@@ -203,7 +204,7 @@ module laplace_coefficients
             do l = 0, lmax
                G0 = ans
                ans = ans + Al * y**(l - s2 + 1) + log(y) * Bl * y**l
-               if (abs(1._DP - ans / G0) < tol) exit
+               if (abs(ans - G0) <= tol * abs(ans)) exit
                Bold(1) = Bl
                Bl = Blp1(Bl, s, jp, l)
                Al = Alp1(Al, Bold(1), Bl, s, jp, l)
@@ -217,7 +218,7 @@ module laplace_coefficients
             do l =0, lmax
                G0 = ans
                ans = ans + Al*y**(l - s2 + 1) + log(y) * Bl * y**l
-               if ((l > s2 - 2) .and. (abs(1._DP - ans / G0) < tol)) exit
+               if ((l > s2 - 2) .and. (abs(ans - G0) <= tol * abs(ans))) exit
                if (l /= s2 - 2) then
                   if (l - s2 + 1 >= 0) then
                   toc = tic - s2 + 1

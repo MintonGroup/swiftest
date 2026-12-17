@@ -931,7 +931,7 @@ contains
       integer(I4B), dimension(:), allocatable, intent(out) :: pair_i, pair_j
          !! Group-1 and group-2 body indices of each overlapping pair
       ! Internals
-      integer(I4B) :: nv1, nv2, ns, k, ks, ke, tag, i, j, head1, head2
+      integer(I4B) :: nv1, nv2, ns, ks, ke, tag, i, j, head1, head2
       integer(I8B) :: np
       integer(I4B), dimension(:), allocatable :: tag_s, tag_e, ord_s, ord_e
       integer(I4B), dimension(cache%n1) :: next1, prev1
@@ -964,9 +964,9 @@ contains
          do while (key_e(ord_e(ke)) < key_s(ord_s(ks)))
             tag = tag_e(ord_e(ke))
             if (tag > 0) then
-               call unlink(tag, head1, next1, prev1)
+               call list_unlink(tag, head1, next1, prev1)
             else
-               call unlink(-tag, head2, next2, prev2)
+               call list_unlink(-tag, head2, next2, prev2)
             end if
             ke = ke + 1
          end do
@@ -982,7 +982,7 @@ contains
                end if
                j = next2(j)
             end do
-            call link(i, head1, next1, prev1)
+            call list_link(i, head1, next1, prev1)
          else
             j = -tag
             i = head1
@@ -994,7 +994,7 @@ contains
                end if
                i = next1(i)
             end do
-            call link(j, head2, next2, prev2)
+            call list_link(j, head2, next2, prev2)
          end if
       end do
 
@@ -1004,7 +1004,7 @@ contains
 
    contains
 
-      pure subroutine link(n, head, next, prev)
+      pure subroutine list_link(n, head, next, prev)
          !! author: David A. Minton
          !!
          !! Insert entry `n` at the head of a doubly linked list
@@ -1018,9 +1018,9 @@ contains
          prev(n) = 0
          if (head > 0) prev(head) = n
          head = n
-      end subroutine link
+      end subroutine list_link
 
-      pure subroutine unlink(n, head, next, prev)
+      pure subroutine list_unlink(n, head, next, prev)
          !! author: David A. Minton
          !!
          !! Remove entry `n` from a doubly linked list
@@ -1036,7 +1036,7 @@ contains
             head = next(n)
          end if
          if (next(n) > 0) prev(next(n)) = prev(n)
-      end subroutine unlink
+      end subroutine list_unlink
 
    end subroutine list_opik_overlaps
 
@@ -1968,7 +1968,7 @@ contains
       !$ nt = omp_tuning_nthreads(nenc / 4_I8B)
       !$omp parallel do simd num_threads(nt) if(nt > 1) default(private) schedule(simd: static)&
       !$omp shared(ragged_list, index1, index2, ibeg, lvdotr) &
-      !$omp firstprivate(n1)
+      !$omp firstprivate(n1, nt)
       do i = 1, n1
          if (ragged_list(i)%nenc == 0_I8B) cycle
          nenci = ragged_list(i)%nenc

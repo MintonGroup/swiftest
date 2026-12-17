@@ -1817,7 +1817,7 @@ module swiftest
             !! central body's reaction is carried implicitly by the barycentric momenta.
       end subroutine swiftest_non_spherical_cb_acc_pl
 
-      module function swiftest_obl_spin_turns(nbody_system, param) result(lturns)
+      pure module function swiftest_obl_spin_turns(nbody_system, param) result(lturns)
          implicit none
          class(swiftest_nbody_system), target, intent(in) :: nbody_system
             !! Swiftest nbody system object
@@ -3089,7 +3089,7 @@ module swiftest
          class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
          class(swiftest_parameters),        intent(inout) :: param
-            !! Current run configuration parameters. Returns with new values of the scale vactors and GU
+            !! Current run configuration parameters. Returns with new values of the scale vectors and GU
          real(DP),                          intent(in)    :: mscale, dscale, tscale
             !! Scale factors for mass, distance, and time units, respectively.
       end subroutine swiftest_util_rescale_system
@@ -3265,8 +3265,20 @@ module swiftest
             !! Id of the body to insert or update
          class(swiftest_particle_info), intent(in)    :: info
             !! Particle information of the body
-         real(DP), optional,            intent(in)    :: albedo, emissivity, rot_k, gamma, k2, Q, tlag
-            !! Static properties of the body to store (Yarkovsky and tidal parameters); those absent are left unchanged
+         real(DP), optional,            intent(in)    :: albedo
+            !! Bond albedo of the body (left unchanged if absent)
+         real(DP), optional,            intent(in)    :: emissivity
+            !! Emissivity of the body for Yarkovsky calculations (left unchanged if absent)
+         real(DP), optional,            intent(in)    :: rot_k
+            !! Rotation-rate constant of the body for Yarkovsky calculations (left unchanged if absent)
+         real(DP), optional,            intent(in)    :: gamma
+            !! Thermal inertia of the body for Yarkovsky calculations (left unchanged if absent)
+         real(DP), optional,            intent(in)    :: k2
+            !! Tidal Love number of the body (left unchanged if absent)
+         real(DP), optional,            intent(in)    :: Q
+            !! Tidal quality factor of the body (left unchanged if absent)
+         real(DP), optional,            intent(in)    :: tlag
+            !! Tidal time lag of the body in simulation time units (left unchanged if absent)
       end subroutine swiftest_util_upsert_body_registry
 
       module subroutine swiftest_util_record_cb_system(self, param)
@@ -3585,7 +3597,7 @@ module swiftest
          !! Finalizer for the storage data type
          implicit none
          ! Arguments
-         type(swiftest_storage) :: self
+         type(swiftest_storage), intent(inout) :: self
             !! Swiftest storage object
          call self%dealloc()
          return

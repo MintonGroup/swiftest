@@ -294,6 +294,7 @@ module rmvs
       module subroutine rmvs_util_dealloc_system(self)
          implicit none
          class(rmvs_nbody_system), target, intent(inout) :: self
+            !! RMVS nbody system object
       end subroutine rmvs_util_dealloc_system
 
       module subroutine rmvs_util_dealloc_tp(self)

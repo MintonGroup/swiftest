@@ -554,7 +554,9 @@ contains
       elemental function one_minus_exp(x) result(y)
          !! 1 - exp(-x), without the loss of precision of the difference when x is small
          real(DP), intent(in) :: x
+            !! Argument of the exponential
          real(DP)             :: y
+            !! 1 - exp(-x)
          if (abs(x) < 1e-4_DP) then
             y = x * (1.0_DP - x * (0.5_DP - x * (1.0_DP / 6.0_DP - x / 24.0_DP)))
          else

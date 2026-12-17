@@ -82,8 +82,21 @@ contains
       !!
       !! Calculate the linear drift for a single body
       implicit none
-      real(DP), intent(inout) :: rhx, rhy, rhz
-      real(DP), intent(in) :: ptx, pty, ptz, dt
+      ! Arguments
+      real(DP), intent(inout) :: rhx
+         !! x component of the heliocentric position
+      real(DP), intent(inout) :: rhy
+         !! y component of the heliocentric position
+      real(DP), intent(inout) :: rhz
+         !! z component of the heliocentric position
+      real(DP), intent(in)    :: ptx
+         !! x component of the bodies' total barycentric momentum divided by the central body's mass
+      real(DP), intent(in)    :: pty
+         !! y component of the bodies' total barycentric momentum divided by the central body's mass
+      real(DP), intent(in)    :: ptz
+         !! z component of the bodies' total barycentric momentum divided by the central body's mass
+      real(DP), intent(in)    :: dt
+         !! Step size
 
       rhx = rhx + ptx * dt
       rhy = rhy + pty * dt
@@ -100,10 +113,15 @@ contains
       implicit none
       ! Arguments
       real(DP), dimension(:,:), intent(inout) :: rh
+         !! Heliocentric positions of the bodies
       real(DP), dimension(:),   intent(in)    :: pt
+         !! Total barycentric momentum of the bodies divided by the central body's mass
       real(DP),                 intent(in)    :: dt
+         !! Step size
       integer(I4B),             intent(in)    :: n
+         !! Number of bodies
       logical,  dimension(:),   intent(in)    :: lmask
+         !! Which bodies to drift
       ! Internals
       integer(I4B) :: i
 

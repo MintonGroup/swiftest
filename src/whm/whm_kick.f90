@@ -138,10 +138,14 @@ contains
       implicit none
       ! Arguments
       real(DP), dimension(:),   intent(in)         :: mu
+         !! G * mass of each body
       real(DP), dimension(:,:), intent(in)         :: rhp
+         !! Heliocentric position of each body
       integer(I4B),             intent(in)         :: n
+         !! Number of bodies
       ! Result
       real(DP), dimension(NDIM)                    :: ah0
+         !! Acceleration of the central body's frame due to the bodies
       ! Internals
       real(DP)                                     :: fac, r2, ir3h
       integer(I4B)                                 :: i

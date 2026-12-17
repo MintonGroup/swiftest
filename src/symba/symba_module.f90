@@ -460,6 +460,7 @@ module symba
       module subroutine symba_util_dealloc_system(self)
          implicit none
          class(symba_nbody_system), target, intent(inout) :: self
+            !! SyMBA nbody system object
       end subroutine symba_util_dealloc_system
 
 

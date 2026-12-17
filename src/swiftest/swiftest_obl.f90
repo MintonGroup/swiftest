@@ -137,7 +137,7 @@ contains
    end subroutine swiftest_non_spherical_cb_acc_pl
 
 
-   module function swiftest_obl_spin_turns(nbody_system, param) result(lturns)
+   pure module function swiftest_obl_spin_turns(nbody_system, param) result(lturns)
       !! author: David A. Minton
       !!
       !! Whether the central body's spin, and with it the axis of its non-spherical field, can turn during a step (see

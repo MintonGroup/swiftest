@@ -243,7 +243,7 @@ contains
       real(DP),                   intent(in)    :: phase1
          !! Rotation phase of the central body at the end of the step (degrees)
       ! Internals
-      integer(I4B)                              :: outer_index, j, i
+      integer(I4B)                              :: outer_index, j
       real(DP)                                  :: dto, outer_time
       logical                                   :: lencounter, lfirsttp
       class(rmvs_cb), pointer                   :: cb
@@ -443,6 +443,7 @@ contains
       subroutine set_inner_phase(k)
          !! Set the time tk of inner substep k, and the central body's rotation phase there
          integer(I4B), intent(in) :: k
+            !! Index of the inner substep
          tk = outer_time + k * (dt / dntphenc)
          cb%rotphase = rmvs_phase(phase0, cb%rot, (outer_index - 1) * dt + k * (dt / dntphenc))
          cb%rotphase_end = cb%rotphase

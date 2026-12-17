@@ -427,8 +427,9 @@ contains
          function calc_c_star(Rc1) result(c_star)
             !! author: David A. Minton
             !!
-            !! Calculates c_star as a function of impact equivalent radius. It interpolates between 5 for ~1 km sized bodies to
-            !! 1.8 for ~10000 km sized bodies. See LS12 Fig. 4 for details.
+            !! Calculates c_star as a function of impact equivalent radius. It interpolates in log radius between 5 for ~1 km sized
+            !! bodies and 1.9 for ~10000 km sized bodies (LS12: c* = 5 +/- 2 for small bodies, 1.9 +/- 0.3 for strengthless planets).
+            !! See LS12 Fig. 4 for details.
             !!
             implicit none
             ! Arguments
@@ -821,8 +822,9 @@ contains
          function calc_c_star(Rc1) result(c_star)
             !! author: David A. Minton
             !!
-            !! Calculates c_star as a function of impact equivalent radius. It interpolates between 5 for ~1 km sized bodies to
-            !! 1.8 for ~10000 km sized bodies. See LS12 Fig. 4 for details.
+            !! Calculates c_star as a function of impact equivalent radius. It interpolates in log radius between 5 for ~1 km sized
+            !! bodies and 1.9 for ~10000 km sized bodies (LS12: c* = 5 +/- 2 for small bodies, 1.9 +/- 0.3 for strengthless planets).
+            !! See LS12 Fig. 4 for details.
             !!
             implicit none
             ! Arguments

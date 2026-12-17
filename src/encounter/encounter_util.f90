@@ -152,6 +152,7 @@ contains
       implicit none
       ! Arguments
       class(encounter_list), intent(inout) :: self
+         !! Encounter list object
 
       self%nenc = 0
 
