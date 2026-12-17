@@ -1,0 +1,1 @@
+Parameter files are written atomically, so an interruption can no longer leave a truncated ``param.in``. ``swiftest-migrate`` swaps migrated datasets into place without a moment when neither copy exists, writes rewritten parameter files atomically and keeps each original beside it as ``<name>.bak``.

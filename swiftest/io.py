@@ -21,6 +21,7 @@ from typing import Any, Literal
 import numpy as np
 import xarray as xr
 
+from ._fsutil import atomic_open
 from .arrow_data import SwiftestArrowStore, is_arrow_dataset_dir, is_arrow_type, write_arrow_init_cond
 from .constants import AU2M, GC, JD2S, YR2S, MSun
 from .data import SwiftestDataArray, SwiftestDataset
@@ -406,7 +407,7 @@ def write_swift_param(param: dict, param_file_name: os.PathLike | str) -> None:
     -------
     None
     """
-    with Path(param_file_name).open("w", encoding="utf-8") as outfile:
+    with atomic_open(param_file_name) as outfile:
         print(param["T0"], param["TSTOP"], param["DT"], file=outfile)
         print(param["DTOUT"], param["DTDUMP"], file=outfile)
         print(param["L1"], param["L2"], param["L3"], param["L4"], param["L5"], param["L6"], file=outfile)
@@ -437,7 +438,7 @@ def write_labeled_param(param: dict, param_file_name: os.PathLike | str) -> None
     -----
     Using str(val) instead of f-strings prevents np.longdouble from being cast as float before printing.
     """
-    with Path(param_file_name).open("w", encoding="utf-8") as outfile:
+    with atomic_open(param_file_name) as outfile:
         ptmp = param.copy()
         # Print the list of key/value pairs in the preferred order
         for key in param_keys:
