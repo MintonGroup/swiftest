@@ -753,9 +753,10 @@ class Simulation:
         # Write out the current parameter set before executing run
         self.write_param(verbose=verbose, **kwargs)
 
-        if self.param["DT"] > (self.param["TSTOP"] - self.param["TSTART"]) and verbose:
-            msg = "dt should be smaller than tstop-tstart"
-            warnings.warn(msg, stacklevel=2)
+        if self.param["DT"] > (self.param["TSTOP"] - self.param["TSTART"]):
+            _warn.warn(
+                f"dt ({self.param['DT']}) is longer than the run (tstop - tstart = {self.param['TSTOP'] - self.param['TSTART']})"
+            )
 
         if verbose:
             print(
@@ -1832,11 +1833,10 @@ class Simulation:
             self.integrator = integrator
 
         if mtiny is not None or gmtiny is not None:
-            if verbose:
-                if not self._acts_as_symba:
-                    warnings.warn("mtiny and gmtiny are only used by SyMBA.", stacklevel=2)
-                if mtiny is not None and gmtiny is not None:
-                    warnings.warn("Only set mtiny or gmtiny, not both. Using gmtiny", stacklevel=2)
+            if mtiny is not None and gmtiny is not None:
+                raise ValueError("Give either mtiny or gmtiny, not both")
+            if not self._acts_as_symba and not getattr(self, "_reading_param_file", False):
+                _warn.warn(f"mtiny and gmtiny are only used by SyMBA, not by {self.integrator}")
 
             if gmtiny is not None:
                 self.param["GMTINY"] = gmtiny
@@ -1848,8 +1848,8 @@ class Simulation:
         if ias15_epsilon is not None:
             if ias15_epsilon < 0.0:
                 raise ValueError("ias15_epsilon must not be negative")
-            if verbose and self.integrator != "ias15":
-                warnings.warn("ias15_epsilon is only used by IAS15.", stacklevel=2)
+            if self.integrator != "ias15" and not getattr(self, "_reading_param_file", False):
+                _warn.warn(f"ias15_epsilon is only used by IAS15, not by {self.integrator}")
             self.param["IAS15_EPSILON"] = float(ias15_epsilon)
             update_list.append("ias15_epsilon")
 
@@ -1888,15 +1888,8 @@ class Simulation:
             "param_file": str(self.param_file),
         }
 
-        if not hasattr(self, "integrator") or self.integrator is None:
-            if verbose:
-                warnings.warn("integrator is not set", stacklevel=2)
-            return {}
-
-        if not hasattr(self, "codename") or self.codename is None:
-            if verbose:
-                warnings.warn("codename is not set", stacklevel=2)
-            return {}
+        if getattr(self, "integrator", None) is None or getattr(self, "codename", None) is None:
+            return {}  # only while __init__ is still setting them
 
         if not bool(kwargs) and arg_list is None:
             arg_list = list(valid_instance_vars.keys())
@@ -4034,19 +4027,12 @@ class Simulation:
         time = [self.param["TSTART"]]
 
         if "name" in self.data:
-            bad_names = [n for n in name if n in self.data.name.values]
-            if len(bad_names) > 0:
-                name = [n for n in name if n not in bad_names]
-                bad_names = ", ".join(bad_names)
-                if verbose:
-                    warnings.warn(
-                        f"The following names are already in use and will not be added: {bad_names}",
-                        stacklevel=2,
-                    )
+            bad_names = [str(n) for n in name if n in self.data.name.values]
+            if bad_names:
+                # Dropping them from name alone would pair the remaining names with the wrong values
+                raise ValueError(f"These names are already in use: {', '.join(bad_names)}. Use modify_body to change those bodies.")
         if len(name) == 0:
-            if verbose:
-                print("No valid names found")
-            return
+            raise ValueError("add_body needs at least one body")
         if verbose:
             name_str = ", ".join(name)
             print(f"Adding bodies: {name_str}")
@@ -5332,12 +5318,7 @@ class Simulation:
         elif codename == "Swift":
             self.param = io.read_swift_param(param_file, verbose=verbose)
         else:
-            if verbose:
-                warnings.warn(
-                    f'{codename} is not a recognized code name. Valid options are "Swiftest", "Swifter", or "Swift".',
-                    stacklevel=2,
-                )
-            return
+            raise ValueError(_invalid_choice("code name", codename, ["Swiftest", "Swifter", "Swift"]))
 
         # Set all the Simulation parameters based on values retrieved from the parameter file
         kwargs = {self._param_to_argument[key]: value for key, value in self.param.items() if key in self._param_to_argument}
@@ -5628,11 +5609,7 @@ class Simulation:
                     try:
                         self.read_init_cond(dask=dask, verbose=verbose)
                     except Exception as e:
-                        if verbose:
-                            warnings.warn(
-                                f"{e} No initial conditions file found. Generating from the first time step of the output file.",
-                                stacklevel=2,
-                            )
+                        _warn.warn(f"{e} No initial conditions file found. Generating from the first time step of the output file.")
                         self.init_cond = self.data.isel(time=[0]).copy(deep=True)
                         self._scrub_init_cond()
                 if self._arrow_store.ring is not None:
@@ -5662,11 +5639,7 @@ class Simulation:
                     if not datafilefound:
                         self.data = self.init_cond.copy(deep=True)
                 except Exception as e:
-                    if verbose:
-                        warnings.warn(
-                            f"{e} No initial conditions file found. Generating from the first time step of the output file.",
-                            stacklevel=2,
-                        )
+                    _warn.warn(f"{e} No initial conditions file found. Generating from the first time step of the output file.")
                     self.init_cond = self.data.isel(time=[0]).copy(deep=True)
                     self._scrub_init_cond()
 
@@ -5723,11 +5696,7 @@ class Simulation:
                 bin_key = "BINARY_OUTPUTFILE" if self.codename == "Swift" else "BIN_OUT"
                 print(f"Output file {self.simdir / str(leg_param.get(bin_key, 'bin.dat'))} not found.")
         else:
-            if verbose:
-                warnings.warn(
-                    'Cannot process unknown code type. Call the read_param method with a valid code name. Valid options are "Swiftest", "Swifter", or "Swift".',
-                    stacklevel=2,
-                )
+            raise ValueError(_invalid_choice("code name", self.codename, ["Swiftest", "Swifter", "Swift"]))
         return
 
     def read_encounter_file(self, dask: bool = False, **kwargs: Any) -> None:
@@ -6347,12 +6316,7 @@ class Simulation:
         verbose = kwargs.pop("verbose", self.verbose)
 
         if "Gmass" not in self.data:
-            if verbose:
-                warnings.warn(
-                    "No bodies with Gmass values found in dataset. Cannot set central body.",
-                    stacklevel=2,
-                )
-            return
+            return  # no massive bodies yet: nothing to choose from
 
         if "name" in self.data.dims:
             cbidx = self.data.Gmass.argmax(dim="name").values[0]

@@ -331,3 +331,38 @@ def test_add_solar_system_body_needs_a_body(sim: swiftest.Simulation) -> None:
 def test_add_solar_system_body_bad_date(sim: swiftest.Simulation) -> None:
     with pytest.raises(ValueError, match="ephemeris date"):
         sim.add_solar_system_body("Mars", date="yesterday")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# remaining warnings that depended on verbose
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def test_mtiny_and_gmtiny_together_raise(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError, match="mtiny or gmtiny"):
+        sim.set_integrator(mtiny=1e-9, gmtiny=1e-9)
+
+
+def test_unused_integrator_options_warn_when_quiet(tmp_path: Path) -> None:
+    sim = swiftest.Simulation(simdir=tmp_path, integrator="helio", verbose=False)
+    with pytest.warns(UserWarning, match="only used by SyMBA"):
+        sim.set_integrator(gmtiny=1e-9)
+    with pytest.warns(UserWarning, match="only used by IAS15"):
+        sim.set_integrator(ias15_epsilon=1e-9)
+
+
+def test_add_body_duplicate_names_raise(sim: swiftest.Simulation) -> None:
+    sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005)
+    sim.add_body(name="A", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=3e-6, radius=4e-5)
+    with pytest.raises(ValueError, match="already in use: A"):
+        sim.add_body(
+            name=["A", "B"],
+            a=[1.0, 2.0],
+            e=[0.0, 0.0],
+            inc=[0.0, 0.0],
+            capom=[0.0, 0.0],
+            omega=[0.0, 0.0],
+            capm=[0.0, 0.0],
+            mass=[3e-6, 3e-6],
+            radius=[4e-5, 4e-5],
+        )
