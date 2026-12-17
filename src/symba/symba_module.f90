@@ -46,6 +46,22 @@ module symba
       real(DP),                  dimension(:), allocatable :: rhill_shell
          !! Hill radius at the body's distance from the central body at the start of the step, which sets the smallest
          !! encounter radius (see symba_util_shell_radius_pl)
+      real(DP),                  dimension(:), allocatable :: rshell_ff
+         !! Cache of symba_util_shell_radius(Gmass, dt_shell) of each body, valid where rshell_ff_gm equals the body's Gmass and
+         !! rshell_ff_dt equals dt_shell (see symba_util_set_rhill_shell)
+      real(DP),                  dimension(:), allocatable :: rshell_ff_gm
+         !! Gmass that rshell_ff was computed from
+      real(DP)                                             :: rshell_ff_dt = -huge(1.0_DP)
+         !! dt_shell that rshell_ff was computed from
+      real(DP),                  dimension(:), allocatable :: hill_fac
+         !! Cache of (G m / 3 G M)**(1/3) of each body, valid where hill_fac_gm equals the body's Gmass and hill_fac_gmcb equals
+         !! the central body's (see symba_util_set_rhill_shell)
+      real(DP),                  dimension(:), allocatable :: hill_fac_gm
+         !! Gmass that hill_fac was computed from
+      real(DP)                                             :: hill_fac_gmcb = -huge(1.0_DP)
+         !! G * mass of the central body that hill_fac was computed from
+      logical,                   dimension(:), allocatable :: ltaken
+         !! Scratch flags of symba_util_pl_at_level, all false between calls
    contains
       procedure :: flatten         => symba_util_flatten_eucl_plpl
          !! Sets up the (i, j) -> k indexing used for the single-loop blocking Euclidean distance matrix

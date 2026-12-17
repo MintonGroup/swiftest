@@ -74,29 +74,15 @@ contains
       real(DP),                   intent(in)    :: dt
          !! Current stepsize
       ! Internals
-      real(DP)                                  :: dth
-         !! Half step size
-      class(symba_cb), pointer :: cb
       class(symba_pl), pointer :: pl
       class(symba_tp), pointer :: tp
 
-      call symba_parts(self, cb=cb, pl=pl, tp=tp)
+      call symba_parts(self, pl=pl, tp=tp)
       associate(nbody_system => self)
-         dth = 0.5_DP * dt
+         ! Helio's step with the recursion between its halves. Unlike Helio, the flags lfirst are left as they are.
          nbody_system%irec = -1
-         if (pl%lfirst) call pl%vh2vb(cb)
-         call pl%lindrift(cb, dth, lbeg=.true.)
-         call pl%kick(nbody_system, param, t, dth, lbeg=.true.)
-         if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
-         call pl%drift(nbody_system, param, dt)
-
-         if (tp%nbody > 0) then
-            if (tp%lfirst) call tp%vh2vb(vbcb = -cb%ptbeg)
-            call tp%lindrift(cb, dth, lbeg=.true.)
-            call tp%kick(nbody_system, param, t, dth, lbeg=.true.)
-            if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
-            call tp%drift(nbody_system, param, dt)
-         end if
+         call helio_step_pl_begin(pl, nbody_system, param, t, dt)
+         if (tp%nbody > 0) call helio_step_tp_begin(tp, nbody_system, param, t, dt)
 
          call nbody_system%recursive_step(param, t, 0)
          nbody_system%irec = -1
@@ -104,17 +90,8 @@ contains
          if (pl%nbody > 0) pl%lmask(1:pl%nbody) = pl%status(1:pl%nbody) /= INACTIVE
          if (tp%nbody > 0) tp%lmask(1:tp%nbody) = tp%status(1:tp%nbody) /= INACTIVE
 
-         if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
-         call pl%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
-         call pl%lindrift(cb, dth, lbeg=.false.)
-         call pl%vb2vh(cb)
-
-         if (tp%nbody > 0) then
-            if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
-            call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
-            call tp%lindrift(cb, dth, lbeg=.false.)
-            call tp%vb2vh(vbcb = -cb%ptend)
-         end if
+         call helio_step_pl_end(pl, nbody_system, param, t, dt)
+         if (tp%nbody > 0) call helio_step_tp_end(tp, nbody_system, param, t, dt)
       end associate
 
       return
