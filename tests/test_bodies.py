@@ -190,3 +190,66 @@ def test_shadow_width_hand_values(planet_sim: swiftest.Simulation) -> None:
     assert tilted[0] == 0.0
     assert tilted[1] == 180.0
     assert 0.0 < tilted[2] <= 60.0
+
+
+# Argument checks in add_body and modify_body
+
+
+def test_unknown_keyword_raises_with_suggestion(sim: swiftest.Simulation) -> None:
+    with pytest.raises(TypeError, match="did you mean 'radius'"):
+        sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-9, raduis=1e-6)
+    sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-9, radius=1e-6)
+    with pytest.raises(TypeError, match="modify_body"):
+        sim.modify_body(name="P", raduis=2e-6)
+
+
+def test_zero_dimensional_array_accepted(sim: swiftest.Simulation) -> None:
+    sim.add_body(name="P", a=np.array(1.5), e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0)
+    assert sim.data["name"].values[-1] == "P"
+
+
+def test_two_dimensional_scalar_argument_rejected(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError):
+        sim.add_body(name=["P", "Q"], a=[[1.0], [2.0]], e=[0.0, 0.0], inc=0.0, capom=0.0, omega=0.0, capm=0.0)
+
+
+def test_caller_arrays_not_mutated(sim: swiftest.Simulation) -> None:
+    gmass = np.array([np.nan, 1e-9])
+    a = np.array([-1.0, 2.0])
+    sim.add_body(name=["P", "Q"], a=np.abs(a), e=[0.0, 0.0], inc=[0.0, 0.0], capom=[0.0, 0.0], omega=[0.0, 0.0], capm=[0.0, 0.0],
+        Gmass=gmass, radius=[1e-6, 1e-6])
+    assert np.isnan(gmass[0])
+    np.testing.assert_array_equal(a, [-1.0, 2.0])
+
+
+@pytest.mark.parametrize(
+    "orbit, match",
+    [
+        ({"a": 1.0, "e": -0.1, "inc": 0.0}, "e"),
+        ({"a": 1.0, "e": 0.1, "inc": 190.0}, "inc"),
+        ({"a": 1.0, "e": 0.1, "inc": -1.0}, "inc"),
+        ({"a": -1.0, "e": 0.1, "inc": 0.0}, "a"),
+        ({"a": 0.0, "e": 0.1, "inc": 0.0}, "a"),
+    ],
+)
+def test_out_of_range_elements_raise(sim: swiftest.Simulation, orbit: dict, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        sim.add_body(name="P", capom=0.0, omega=0.0, capm=0.0, **orbit)
+
+
+@pytest.mark.parametrize("field", ["mass", "radius"])
+def test_negative_physical_properties_raise(sim: swiftest.Simulation, field: str) -> None:
+    kwargs = {"mass": 1e-9, "radius": 1e-6, field: -1.0}
+    with pytest.raises(ValueError, match=field):
+        sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, **kwargs)
+
+
+def test_hyperbolic_orbit_takes_positive_a(sim: swiftest.Simulation) -> None:
+    sim.add_body(name="H", a=-2.0, e=1.5, inc=0.0, capom=0.0, omega=0.0, capm=0.0)
+    assert sim.data["name"].values[-1] == "H"
+
+
+def test_gmass_stored_exactly(sim: swiftest.Simulation) -> None:
+    gmass = 2.959122082855911e-04 / 1047.0
+    sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, Gmass=gmass, radius=1e-6)
+    assert sim.data["Gmass"].sel(name="P").values.item() == gmass

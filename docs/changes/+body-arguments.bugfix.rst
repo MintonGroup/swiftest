@@ -1,0 +1,1 @@
+``add_body`` accepts a 0-d NumPy array where it takes a scalar, never changes an array passed to it, and stores a given ``Gmass`` exactly. The docstring states the defaults applied when rotation is on: zero spin, normalized moments of inertia of 0.4 and zero rotation phase.

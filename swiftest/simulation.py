@@ -16,11 +16,12 @@ import contextlib
 import datetime
 import difflib
 import fnmatch
+import inspect
 import os
 import shutil
 import tempfile
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Union
 
@@ -88,6 +89,19 @@ def _as_list(value: Any) -> list:
     if isinstance(value, (str, bytes, int, np.integer, np.str_)):
         return [value]
     return list(value)
+
+
+def _reject_unknown_kwargs(function: str, kwargs: Mapping[str, Any], valid: Sequence[str]) -> None:
+    """
+    Raise ``TypeError`` for keyword arguments a method does not take, suggesting the closest valid name.
+    """
+    if not kwargs:
+        return
+    messages = []
+    for key in kwargs:
+        close = difflib.get_close_matches(key, list(valid), n=1)
+        messages.append(f"{key!r}" + (f" (did you mean {close[0]!r}?)" if close else ""))
+    raise TypeError(f"{function}() got unexpected keyword argument(s) {', '.join(messages)}")
 
 
 def _invalid_choice(name: str, value: Any, choices: Sequence[str]) -> str:
@@ -1849,7 +1863,7 @@ class Simulation:
         if mtiny is not None or gmtiny is not None:
             if mtiny is not None and gmtiny is not None:
                 raise ValueError("Give either mtiny or gmtiny, not both")
-            if not self._acts_as_symba and not getattr(self, "_reading_param_file", False):
+            if not self._in_symba_family and not getattr(self, "_reading_param_file", False):
                 _warn.warn(f"mtiny and gmtiny are only used by SyMBA, not by {self.integrator}")
 
             if gmtiny is not None:
@@ -3622,7 +3636,7 @@ class Simulation:
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
-    ) -> None:
+    ) -> dict[str, Any]:
         """
         Validates and formats the input the add_body and modify_body methods.
 
@@ -3663,7 +3677,7 @@ class Simulation:
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
         rotphase : float, optional
-            rotation phase angle in degreesif these are massive bodies with rotation enabled
+            rotation phase angle in degrees if these are massive bodies with rotation enabled
         j2rp2 : float, optional
             Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
@@ -3692,8 +3706,15 @@ class Simulation:
 
         Returns
         -------
-        None
-            Sets the data and init_cond instance variables each with a SwiftestDataset containing the body or bodies that were added
+        arguments : dict
+            The validated values (1-D or (n, 3) float arrays, copies of the inputs) by argument name, with ``nbodies``
+            and the unrecognized keyword arguments under ``kwargs``.
+
+        Raises
+        ------
+        ValueError
+            For inconsistent lengths or combinations, and for values out of range: negative ``e``, ``mass``, ``Gmass``,
+            ``radius`` or ``rhill``; ``inc`` outside 0 to 180 degrees; a non-positive ``a`` on a bound orbit.
         """
 
         # convert all inputs to numpy arrays
@@ -3707,21 +3728,19 @@ class Simulation:
 
             if val is None:
                 return None, n
-            elif isinstance(val, np.ndarray):
-                pass
-            elif np.isscalar(val):
-                val = np.array([val], dtype=t)
-            else:
-                try:
-                    val = np.array(val, dtype=t)
-                except Exception as exc:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
+            try:
+                # A copy, so that later steps never change the caller's array, and at least 1-D
+                val = np.array(val, dtype=t, ndmin=1)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{val} cannot be converted to a numpy array") from exc
+            if val.ndim != 1:
+                raise ValueError(f"Expected one value per body, got an array of shape {val.shape}")
 
             if n is None:
                 return val, len(val)
             else:
                 if n != len(val):
-                    raise ValueError(f"Mismatched array lengths in add_body. Got {len(val)} when expecting {n}")
+                    raise ValueError(f"Mismatched array lengths. Got {len(val)} when expecting {n}")
                 return val, n
 
         def input_to_array_3d(val, n=None):
@@ -3821,13 +3840,57 @@ class Simulation:
 
         if (j2rp2 is not None or j4rp4 is not None) and c_lm is not None:
             raise ValueError("Cannot use J2/J4 and c_lm inputs simultaneously!")
+
+        def _check(values: npt.NDArray | None, label: str, ok: Callable[[npt.NDArray], npt.NDArray]) -> None:
+            if values is not None and np.any(~ok(values) & ~np.isnan(values)):
+                raise ValueError(f"{label}: got {values[~ok(values) & ~np.isnan(values)]}")
+
+        _check(e, "Eccentricity e must not be negative", lambda v: v >= 0.0)
+        _check(inc, "Inclination inc must be between 0 and 180 degrees", lambda v: (v >= 0.0) & (v <= 180.0))
+        _check(mass, "mass must not be negative (0 or NaN makes a test particle)", lambda v: v >= 0.0)
+        _check(Gmass, "Gmass must not be negative (0 or NaN makes a test particle)", lambda v: v >= 0.0)
+        _check(radius, "radius must not be negative", lambda v: v >= 0.0)
+        _check(rhill, "rhill must not be negative", lambda v: v >= 0.0)
         if a is not None:
-            a = np.abs(a)  # Ensure that the semimajor axis is positive, per Swiftest convention for hyperbolic orbits
+            if e is not None:
+                bound = e < 1.0
+                if np.any(bound & (a <= 0.0)):
+                    raise ValueError(f"A bound orbit (e < 1) needs a positive semimajor axis a: got {a[bound & (a <= 0.0)]}")
+            # Unbound orbits may give a with either sign: Swiftest stores its magnitude
+            a = np.abs(a)
 
-        validated_arguments = locals().copy()
-        validated_arguments.pop("self")
-
-        return validated_arguments
+        return {
+            "name": name,
+            "id": id,
+            "a": a,
+            "e": e,
+            "inc": inc,
+            "capom": capom,
+            "omega": omega,
+            "capm": capm,
+            "f": f,
+            "rh": rh,
+            "vh": vh,
+            "mass": mass,
+            "Gmass": Gmass,
+            "radius": radius,
+            "rhill": rhill,
+            "rot": rot,
+            "Ip": Ip,
+            "rotphase": rotphase,
+            "j2rp2": j2rp2,
+            "j4rp4": j4rp4,
+            "c_lm": c_lm,
+            "albedo": albedo,
+            "emissivity": emissivity,
+            "rot_k": rot_k,
+            "gamma": gamma,
+            "k2": k2,
+            "Q": Q,
+            "tidal_time_lag": tidal_time_lag,
+            "nbodies": nbodies,
+            "kwargs": kwargs,
+        }
 
     def add_body(
         self,
@@ -3903,7 +3966,9 @@ class Simulation:
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
-            Rotation rate vectors if these are massive bodies with rotation enabled.
+            Rotation rate vectors in degrees per simulation time unit if these are massive bodies with rotation
+            enabled. When rotation is enabled and neither rot nor the spin elements are given, massive bodies start
+            with zero spin.
         obliquity : float or array-like of float, optional
             Angle between the spin axis and the osculating orbit normal in degrees, in [0, 180].
         precession_angle : float or array-like of float, optional
@@ -3914,9 +3979,10 @@ class Simulation:
             bodies and cannot be combined with rot. Scalars apply to every selected body.
             Required when specifying obliquity or precession_angle. Omitted angles default to zero.
         Ip : (3) or (n,3) array-like of float, optional
-            Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
+            Principal moments of inertia, normalized by mass times radius squared, if these are massive bodies with
+            rotation enabled. Defaults to (0.4, 0.4, 0.4), a uniform-density sphere.
         rotphase : float, optional
-            rotation phase angle in degreesif these are massive bodies with rotation enabled
+            Rotation phase angle in degrees if these are massive bodies with rotation enabled. Defaults to zero.
         j2rp2 : float, optional
             Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
@@ -3951,6 +4017,7 @@ class Simulation:
         from .constants import CB_TYPE_NAME
 
         verbose = kwargs.pop("verbose", self.verbose)
+        _reject_unknown_kwargs("add_body", kwargs, list(inspect.signature(self.add_body).parameters))
 
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
@@ -4012,8 +4079,8 @@ class Simulation:
 
         if Gmass is not None:
             mass = Gmass / self.GU
-        if mass is not None:
-            Gmass = mass * self.GU
+        elif mass is not None:
+            Gmass = mass * self.GU  # derive only the form that was not given, so the given one is kept exactly
         if self.param["CHK_CLOSE"] and Gmass is not None and radius is None:
             raise ValueError("Massive bodies need a radius when close_encounter_check is on: pass radius")
 
@@ -4999,7 +5066,7 @@ class Simulation:
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
         rotphase : float, optional
-            rotation phase angle in degreesif these are massive bodies with rotation enabled
+            rotation phase angle in degrees if these are massive bodies with rotation enabled
         j2rp2 : float, optional
             Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
@@ -5036,6 +5103,7 @@ class Simulation:
         from .constants import CB_TYPE_NAME
 
         verbose = kwargs.pop("verbose", self.verbose)
+        _reject_unknown_kwargs("modify_body", kwargs, list(inspect.signature(self.modify_body).parameters))
 
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
