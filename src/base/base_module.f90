@@ -23,7 +23,10 @@ module base
    !>    Each parameter is initialized to a default values.
    type, abstract :: base_parameters
       character(STRMAX) :: integrator
-         !! Name of the nbody integrator used
+         !! Name of the nbody integrator used. For an extension's integrator this is the built-in integrator it runs as
+      character(STRMAX) :: extension = ""
+         !! Name of the extension's integrator the run uses, such as one built on SyMBA outside this repository (see
+         !! swiftest_extension.f90). Empty for a built-in integrator
       character(STRMAX) :: param_file_name
          !! The name of the parameter file
       real(DP)  :: t0 =  0.0_DP
@@ -203,6 +206,11 @@ module base
          !! Turn on Yarkovsky-Schach effect
       character(STRMAX) :: ring_file            = RING_FILE
          !! Name of binary file for ring data in Ringmoons
+      character(STRMAX), dimension(:), allocatable :: ext_param_name
+         !! Names of the parameters that belong to an extension (see swiftest_extension_owns_param), which the extension
+         !! parses itself. They are written back out unchanged, so restarts keep them
+      character(STRMAX), dimension(:), allocatable :: ext_param_value
+         !! Values of the extension parameters, as text
       logical :: lext_pert = .false.
          !! A child simulation of external perturbers drives a tidal field on this one (set when ext_pert_dir is given)
       character(STRMAX) :: ext_pert_dir = ""

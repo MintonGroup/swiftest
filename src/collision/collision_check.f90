@@ -82,6 +82,7 @@ contains
       ! Internals
       logical, dimension(:), allocatable        :: lcollision, lmask
       real(DP), dimension(NDIM)                 :: xr, vr
+      real(DP), dimension(:), allocatable       :: rlim_enc
       integer(I4B)                              :: i, j
       integer(I8B)                              :: k, nenc
       real(DP)                                  :: rlim, Gmtot
@@ -107,8 +108,22 @@ contains
          lcollision(:) = .false.
          self%lclosest(:) = .false.
 
+         ! Collision separation of each pair. The symba_pl hook lets extended types (e.g. LIPAD tracers) collide at a
+         ! separation other than the sum of the radii
+         allocate(rlim_enc(nenc))
+         select type(pl)
+         class is (symba_pl)
+            do k = 1_I8B, nenc
+               if (lmask(k)) rlim_enc(k) = pl%collision_radius(self%index1(k), self%index2(k))
+            end do
+         class default
+            do k = 1_I8B, nenc
+               if (lmask(k)) rlim_enc(k) = pl%radius(self%index1(k)) + pl%radius(self%index2(k))
+            end do
+         end select
+
 #ifdef DOCONLOC
-         do concurrent(k = 1_I8B:nenc) shared(self, pl, lmask, dt, lcollision) local(i, j, xr, vr, rlim, Gmtot)
+         do concurrent(k = 1_I8B:nenc) shared(self, pl, lmask, dt, lcollision, rlim_enc) local(i, j, xr, vr, rlim, Gmtot)
 #else
          do concurrent(k = 1_I8B:nenc)
 #endif
@@ -117,7 +132,7 @@ contains
                j = self%index2(k)
                xr(:) = pl%rh(:, i) - pl%rh(:, j)
                vr(:) = pl%vb(:, i) - pl%vb(:, j)
-               rlim = pl%radius(i) + pl%radius(j)
+               rlim = rlim_enc(k)
                Gmtot = pl%Gmass(i) + pl%Gmass(j)
                call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), Gmtot, rlim, dt, self%lvdotr(k), lcollision(k), &
                                         self%lclosest(k))

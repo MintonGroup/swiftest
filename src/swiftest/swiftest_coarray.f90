@@ -80,6 +80,7 @@ contains
 
 
       call co_broadcast(param%integrator, 1)
+      call co_broadcast(param%extension, 1)
       call co_broadcast(param%param_file_name, 1)
       call co_broadcast(param%t0, 1)
       call co_broadcast(param%tstart, 1)

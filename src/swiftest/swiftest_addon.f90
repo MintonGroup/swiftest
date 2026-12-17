@@ -13,6 +13,25 @@ submodule(swiftest) s_swiftest_addon
 
 contains
 
+   module subroutine swiftest_addon_setup(self, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Prepares the add-on as soon as the system is built, before any body is read in: for example, it reads its own
+      !! parameters (see ext_param_name) when they decide how many extra state columns its bodies carry. Does nothing by
+      !! default.
+      implicit none
+      ! Arguments
+      class(swiftest_addon),        target, intent(inout) :: self
+         !! Add-on
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object, built but with no bodies read in yet
+      class(swiftest_parameters),           intent(inout) :: param
+         !! Current run configuration parameters, read from the parameter file
+
+      return
+   end subroutine swiftest_addon_setup
+
+
    module subroutine swiftest_addon_initialize(self, nbody_system, system_history, param)
       !! author: David A. Minton
       !!
@@ -107,6 +126,30 @@ contains
 
       return
    end subroutine swiftest_addon_prepare_snapshot
+
+
+   module subroutine swiftest_addon_generate_collision(self, nbody_system, param, t, lhandled)
+      !! author: David A. Minton
+      !!
+      !! Resolves the collision whose impactors the system's collider holds, in place of the run's collision model, for an
+      !! add-on whose bodies collide by rules of their own. Takes no collision by default.
+      implicit none
+      ! Arguments
+      class(swiftest_addon),        target, intent(inout) :: self
+         !! Add-on
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object, whose collider holds the impactors
+      class(swiftest_parameters),           intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                             intent(in)    :: t
+         !! Time of the collision
+      logical,                              intent(out)   :: lhandled
+         !! True if the add-on resolved the collision, so the run's collision model is not called
+
+      lhandled = .false.
+
+      return
+   end subroutine swiftest_addon_generate_collision
 
 
    module subroutine swiftest_addon_dealloc(self)
