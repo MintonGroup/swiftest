@@ -41,17 +41,7 @@ contains
             call pl%accel_non_spherical_cb(nbody_system, t, lreflex=.false.)
          end if
          if (param%lgr) call pl%accel_gr(param)
-         ! Non-gravitational forces are computed on their own and recorded, so that the kick can book the work they do
-         ! into the energy ledger (see swiftest_util_book_ledger_kick_system)
-         if (param%lyarkovsky) then
-            if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
-            call pl%accel_yarkovsky(nbody_system, param)
-            if (param%lenergy) then
-               if (nbody_system%ledger_id_yarkovsky == 0) &
-                  nbody_system%ledger_id_yarkovsky = nbody_system%get_ledger_id("yarkovsky")
-               call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_yarkovsky)
-            end if
-         end if
+         if (param%lyarkovsky) call swiftest_kick_accel_yarkovsky_pl(pl, nbody_system, param)
          call swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary=.true.)
       end associate
 
