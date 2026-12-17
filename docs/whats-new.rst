@@ -76,6 +76,8 @@ Internal Changes
 - Typed accessors replace most of the ``select type`` boilerplate around systems. ``swiftest_parts``, ``whm_parts``, ``helio_parts``, ``rmvs_parts`` and ``symba_parts`` take a system of any class and return pointers to it and to the parts asked for (central body, massive bodies, test particles and, for SyMBA, the encounter lists) as the integrator's own types, so a routine makes one call where it used to open up to six nested ``select type`` blocks. To keep those pointers valid, every dummy argument that holds a whole system now has the ``target`` attribute; code that overrides a type-bound procedure taking a system (such as a user-defined acceleration, see ``src/user/README.md``) must declare that argument ``target`` as well. A system or part of an unexpected type now stops the run instead of silently skipping the routine. About 50 ``select type`` blocks are gone, including some that narrowed nothing. The ``select type`` blocks that remain are real dispatch on type. Results are bit-for-bit unchanged (including Fraggle collisions with a fixed seed) and so is the speed.
 - ``collision_util_add_fragments_to_collider`` used the number of fragments before setting it. Nothing calls it.
 - ``swiftest_pl`` has an ``accel_yarkovsky`` binding, a default that takes the heliocentric positions and velocities, and the call wrapped in the energy ledger is shared as ``swiftest_kick_accel_yarkovsky_pl`` by WHM, Helio and the integrators that use ``accel_total`` (TU4, IAS15). WHM's own binding, which was the same as the default, is removed; Helio keeps its override, which takes the barycentric velocities. Results are bit-for-bit unchanged.
+
+
 .. _whats-new.2026.12.5:
 
 :release:`v2026.12.5`
