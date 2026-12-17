@@ -1,1 +1,0 @@
-The Radau 15 and Bulirsch-Stoer integrators, never enabled in Swiftest, are removed with their integrator names (``RA15`` and ``BS``): IAS15 supersedes Radau 15, and the Swifter versions of both cannot be carried over for licensing reasons.

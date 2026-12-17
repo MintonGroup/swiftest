@@ -1,1 +1,0 @@
-Massive bodies kept a placeholder density of 1 instead of the one their mass and radius give. Ringmoons uses the density: the bodies of ringmoons-symba took a new radius from it when the ring changed their mass, and a body that became a seed jumped in binding energy when its radius was next set from it. The density is now set from the mass and radius when the bodies are read in.

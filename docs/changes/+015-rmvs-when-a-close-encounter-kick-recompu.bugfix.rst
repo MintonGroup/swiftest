@@ -1,1 +1,0 @@
-RMVS: when a close-encounter kick recomputed accelerations at the start of an inner substep (as it does when the central body's spin axis turns), the encountered planet's position from the end of the substep was used for the central body's non-spherical gravity and other heliocentric forces.

@@ -1,1 +1,0 @@
-Ringmoons: a seed destroyed inside the rigid Roche limit was spread into the ring as a Gaussian sampled on the ring's bins, and whatever the samples missed of the seed's mass was lost. With coarse bins this was up to about 1% of the seed. The distribution is now normalized over the bins, so the ring takes all of it.
