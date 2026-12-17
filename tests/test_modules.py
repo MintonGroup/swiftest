@@ -138,3 +138,21 @@ def test_trajectory_unknown_id_raises(sim: swiftest.Simulation) -> None:
         sim.trajectory(99)
     with SwiftestArrowStore(sim.simdir / sim.param["BIN_OUT"]) as store:
         assert store.resolve_body_id(1) == 1
+
+
+# init_cond.py
+
+
+def test_horizons_vectors_reuses_the_last_answer() -> None:
+    from types import SimpleNamespace
+
+    from swiftest import init_cond
+
+    def no_request():
+        raise AssertionError("a second request was made")
+
+    table = {"x": [1.0]}
+    response = SimpleNamespace(text="text", raise_for_status=lambda: None)
+    jpl = SimpleNamespace(query_type="vectors", table=table, last_response=response, vectors=no_request)
+    assert init_cond._horizons_vectors(jpl) is table
+    assert init_cond._horizons_vectors_text(jpl) == "text"

@@ -162,3 +162,70 @@ def test_swifter_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.chdir(tmp_path)
     io.swifter_xr2infile(sim.init_cond, swifter_param)
     assert (tmp_path / swifter_param["PL_IN"]).is_file()
+
+
+# Construction: reading and writing only when asked
+
+
+def test_constructor_writes_nothing(tmp_path: Path) -> None:
+    swiftest.Simulation(simdir=tmp_path, verbose=False)
+    assert not (tmp_path / "param.in").exists()
+
+
+def test_existing_param_file_read_only_when_asked(tmp_path: Path) -> None:
+    import warnings
+
+    sim = swiftest.Simulation(simdir=tmp_path, tstop=5.0, dt=0.01, verbose=False)
+    sim.write_param()
+    with pytest.warns(FutureWarning, match="read_param=True"):
+        implicit = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    assert implicit.param["TSTOP"] == 5.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        explicit = swiftest.Simulation(simdir=tmp_path, read_param=True, verbose=False)
+        fresh = swiftest.Simulation(simdir=tmp_path, read_param=False, verbose=False)
+    assert explicit.param["TSTOP"] == 5.0
+    assert "TSTOP" not in fresh.param or fresh.param["TSTOP"] != 5.0
+
+
+def test_param_file_setter_only_renames(sim: swiftest.Simulation) -> None:
+    before = dict(sim.param)
+    sim.param_file = "other.in"
+    assert not (sim.simdir / "other.in").exists()
+    assert sim.param == before
+    with pytest.raises(TypeError):
+        sim.param_file = 3  # type: ignore[assignment]
+
+
+def test_explicit_reads_report_missing_files(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="read_init_cond=True"):
+        swiftest.Simulation(simdir=tmp_path, read_init_cond=True, verbose=False)
+    with pytest.warns(UserWarning, match="no output dataset"):
+        swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
+
+
+def test_legacy_arguments_are_in_the_signature() -> None:
+    import inspect
+
+    parameters = inspect.signature(swiftest.Simulation).parameters
+    for name in ("start_file", "units", "cb_name", "cb_radius"):
+        assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_internal_data_access_does_not_warn(sim: swiftest.Simulation) -> None:
+    import warnings
+
+    sim.run(verbose=False)
+    sim._data = type(sim._data)()  # as when the run was read from disk
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        sim.modify_body(name="P", radius=5e-5)
+    sim._data = type(sim._data)()
+    with pytest.warns(DeprecationWarning, match="Simulation.data"):
+        sim.data  # noqa: B018
+
+
+def test_ring_file_and_setter_message(sim: swiftest.Simulation) -> None:
+    assert sim.ring_file == sim.simdir / sim.param["NC_IN"]
+    with pytest.raises(TypeError, match="Ring value"):
+        sim.ring = 3  # type: ignore[assignment]

@@ -162,6 +162,16 @@ def _remove_simulation_products(simdir: Path, names: set[str], child_dirs: set[s
     return [entry.name for entry in simdir.iterdir()]
 
 
+def _called_from_outside_package() -> bool:
+    """True if the code that called the caller of this function is outside the swiftest package."""
+    frame = inspect.currentframe()
+    caller = frame.f_back.f_back if frame is not None and frame.f_back is not None else None
+    if caller is None:
+        return True
+    module = str(caller.f_globals.get("__name__", ""))
+    return module != "swiftest" and not module.startswith("swiftest.")
+
+
 class Simulation:
     """
     Defines the basic Swift/Swifter/Swiftest simulation object.
@@ -172,7 +182,7 @@ class Simulation:
         self,
         simdir: os.PathLike | Path | str = "simdata",
         param_file: os.PathLike | Path | str = "param.in",
-        read_param: bool = False,
+        read_param: bool | None = None,
         read_data: bool = False,
         read_init_cond: bool | None = None,
         read_collisions: bool | None = None,
@@ -183,6 +193,11 @@ class Simulation:
         integrator: IntegratorName | str | None = None,
         coarray: bool = False,
         verbose: bool = True,
+        *,
+        start_file: os.PathLike | str | None = None,
+        units: str | None = None,
+        cb_name: str = "Central Body",
+        cb_radius: float | None = None,
         **kwargs: Any,
     ):
         """
@@ -198,9 +213,8 @@ class Simulation:
         #. Arguments to Simulation()
         #. The parameter input file given by `param_file` under the following conditions
 
-            - `read_param` is set to True (default behavior).
-            - The file given by `param_file` exists. The default file is `param.in` located in the `simdata` directory
-              inside the current working directory, which can be changed by passing `param_file` as an argument.
+            - `read_param` is True, or is implied by one of the other `read_*` arguments.
+            - The file given by `param_file` exists. The default file is `param.in` in the directory `simdir`.
             - The argument has an equivalent parameter or set of parameters in the parameter input file.
 
         #. Default values (see below)
@@ -210,25 +224,26 @@ class Simulation:
         simdir : str, path-like, or None, default "simdata"
             The directory where the simulation data will be stored.
         param_file : str, path-like, or None, default "param.in"
-            The name of the parameter input file that will be passed to the integrator. The parameter file should be
-            located in the directory set by `simdir`. If the file does not exist, it will be created.
-        read_param : bool, default True
-            If true, read in a pre-existing parameter input file given by the argument `param_file` if it exists.
-            Otherwise, create a new parameter file using the arguments passed to Simulation or defaults
+            The name of the parameter input file that will be passed to the integrator, relative to `simdir`. It is
+            written when the simulation is saved or run.
+        read_param : bool, optional
+            If True, read the parameter file given by `param_file` if it exists (its values are overridden by the other
+            arguments).
+            If False, start from the defaults. If not given, an existing parameter file is still read, with a
+            FutureWarning: a future release will read it only when `read_param` is True.
         read_data : bool, default False
-            If True, read in a pre-existing binary input file given by the argument `output_file_name` if it exists.
-            If True, then `read_param` will also be set to True.
+            If True, read the output dataset (the parameter `BIN_OUT`, default "data.swiftest") if it exists, and warn if
+            it doesn't. If True, then `read_param` will also be set to True.
         read_init_cond: bool, default None
-            If True, read in a pre-existing initial condition file given by the param.in parameter `NC_IN` or the argument
-            `init_cond_file_name` if it exists.
-            If None, then it will take the value of `read_data`.
-            If True, then `read_param` will also be set to True
+            If True, read the initial conditions (the parameter `NC_IN`, default "init_cond.swiftest"), and raise
+            FileNotFoundError if they don't exist. If None, then it will take the value of `read_data`, and missing
+            initial conditions are skipped. If True, then `read_param` will also be set to True.
         read_collisions : bool, default None
-            If True, read in a pre-existing collision file `collisions.nc`.
+            If True, read the collision history of the output dataset.
             If None, then it will take the value of `read_data`.
             If True, then `read_param` will also be set to True
         read_encounters : bool, default None
-            If True, read in a pre-existing encounter file `encounters.nc`.
+            If True, read the encounter history of the output dataset.
             If True, then `read_param` will also be set to True
             If None, then it will take the value of `read_data`.
         clean : bool, default False
@@ -248,11 +263,22 @@ class Simulation:
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
             In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators can use
             Coarrays. RMVS, WHM, Helio are all compatible, but SyMBA and Ringmoons are not, due to the way tp-pl close encounters are handled.
-        verbose : bool, default False
+        verbose : bool, default True
             If set to True, then more information is printed by Simulation methods as they are executed. Setting to
-            False suppresses most messages other than errors and some warnings.
+            False suppresses progress and informational messages; warnings and errors are reported either way.
+        start_file : path-like, optional
+            For a Swift run read with `read_param`: the Swift start file (``start.in`` or ``swift.in``), if it is not
+            found automatically.
+        units : str, optional
+            For a Swift or Swifter run: the name of its unit system, if it is one of the named systems. Swift and
+            Swifter are scale-free, so give this or `MU2KG`, `DU2M` and `TU2S` for the simulation to carry units.
+        cb_name : str, default "Central Body"
+            For a Swift or Swifter run: the name of the central body.
+        cb_radius : float, optional
+            For a Swift or Swifter run: the radius of the central body.
         **kwargs : Any
-            Any valid keyword arguments accepted by :meth:`~swiftest.Simulation.set_parameter` (see below)
+            Any valid keyword arguments accepted by :meth:`~swiftest.Simulation.set_parameter`, including
+            `init_cond_file_name`, `output_file_name` and the other file settings.
         """
         self.verbose = verbose
 
@@ -408,14 +434,12 @@ class Simulation:
         self._codename_explicit = codename != "Swiftest"
         # None means "not specified": SyMBA for new simulations, or whatever a legacy or existing run used
         self._integrator_explicit = integrator is not None
-        # Set once compute_conservation_values is given, by the caller or by a parameter file, so later calls to
-        # set_parameter keep it instead of restoring the integrator's default
-        self._energy_explicit = False
         if integrator is None:
             integrator = "symba"
         self.integrator = integrator
         self.simdir = simdir
 
+        explicit_read_init_cond = bool(read_init_cond)
         if read_init_cond is None:
             read_init_cond = read_data
 
@@ -428,14 +452,26 @@ class Simulation:
         if read_init_cond or read_data or read_collisions or read_encounters:
             read_param = True
 
+        if read_param is None:
+            # Deprecated: the parameter file was always read when it existed, whatever read_param said
+            read_param = False
+            if not clean and self.codename == "Swiftest" and (self.simdir / param_file).is_file():
+                _warn.warn(
+                    f"Reading the existing parameter file {self.simdir / param_file} because it exists. Pass "
+                    "read_param=True to keep reading it, or read_param=False to start from the defaults; a future "
+                    "release will read it only when read_param=True.",
+                    FutureWarning,
+                )
+                read_param = True
+
         if clean and not read_param:
             self.clean(deep=True)
 
-        # Auto-detect legacy Swift or Swifter directories BEFORE param_file setter attempts to parse param.in
-        legacy_start_file = kwargs.pop("start_file", None)
-        legacy_units = kwargs.pop("units", None)
-        legacy_cb_name = kwargs.pop("cb_name", "Central Body")
-        legacy_cb_radius = kwargs.pop("cb_radius", None)
+        # Auto-detect legacy Swift or Swifter directories before the parameter file is read
+        legacy_start_file = start_file
+        legacy_units = units
+        legacy_cb_name = cb_name
+        legacy_cb_radius = cb_radius
         legacy_info: legacy.LegacyCodeInfo | None = None
         if read_param and self.simdir.is_dir():
             legacy_info = legacy.detect_legacy_code(self.simdir, param_file=param_file, start_file=legacy_start_file)
@@ -444,10 +480,7 @@ class Simulation:
                 if legacy_info.param_file is not None:
                     param_file = legacy_info.param_file.name
 
-        if self.codename in {"Swift", "Swifter"}:
-            self._param_file = param_file
-        else:
-            self.param_file = param_file
+        self.param_file = param_file
 
         # Parameters are set in reverse priority order. First the defaults, then values from a pre-existing input file,
         # then using the arguments passed via **kwargs.
@@ -479,7 +512,7 @@ class Simulation:
                     TU2S_override=kwargs.get("TU2S"),
                     verbose=verbose,
                 )
-            else:
+            elif (self.simdir / self.param_file).is_file():
                 self.read_param(**kwargs)
 
         # -----------------------------------------------------------------
@@ -498,6 +531,8 @@ class Simulation:
                 icpath = self.simdir / self.param["NC_IN"]
                 if icpath.exists():
                     self.read_init_cond(dask=dask)
+                elif explicit_read_init_cond:
+                    raise FileNotFoundError(f"read_init_cond=True, but there are no initial conditions at {icpath}")
 
             if read_data:
                 binpath = self.simdir / self.param["BIN_OUT"]
@@ -507,6 +542,8 @@ class Simulation:
                         read_collisions=read_collisions,
                         read_encounters=read_encounters,
                     )
+                else:
+                    _warn.warn(f"read_data=True, but there is no output dataset at {binpath}: nothing was read")
             else:
                 if read_encounters:
                     self._read_legacy_encounter_file(dask=dask, verbose=verbose)
@@ -946,6 +983,7 @@ class Simulation:
 
         child = Simulation(
             simdir=self.simdir / simdir,
+            read_param=False,
             integrator=integrator,
             MU2KG=self.MU2KG,
             DU2M=self.DU2M,
@@ -1616,9 +1654,10 @@ class Simulation:
             so does IAS15 when it checks for collisions (close_encounter_check=True).
             See :ref:`gravitational-spin-precession`.
             Parameter input file equivalent is `ROTATION`
-        compute_conservation_values : bool, default True for SyMBA, otherwise False
+        compute_conservation_values : bool, default True
             Turns on the computation of energy, angular momentum, and mass conservation and reports the values
-            every output step of a running simulation.
+            every output step of a running simulation. Always on for the SyMBA family. The energy ledger is written
+            only when it is on.
             Parameter input file equivalent is `ENERGY`
         extra_force : bool, default False
             Turns on user-defined force function.
@@ -1708,10 +1747,13 @@ class Simulation:
         ]
         valid_args = builtin_args + extensions.extension_kwargs()
 
-        unrecognized = [k for k, v in kwargs.items() if k not in valid_args]
-        if len(unrecognized) > 0:
-            for k in unrecognized:
-                warnings.warn(f'Unrecognized argument "{k}"', stacklevel=2)
+        unrecognized = {k: v for k, v in kwargs.items() if k not in valid_args}
+        if unrecognized:
+            # Deprecated: unknown arguments will raise TypeError, as in an ordinary call
+            try:
+                _reject_unknown_kwargs("set_parameter", unrecognized, valid_args)
+            except TypeError as exc:
+                _warn.warn(f"{exc}. They are ignored; a future release will raise TypeError.", FutureWarning)
 
         # Setters returning parameter dictionary values
         param_dict = {}
@@ -2341,8 +2383,6 @@ class Simulation:
 
             if self._in_symba_family:
                 self.param["ENERGY"] = True
-            elif not getattr(self, "_energy_explicit", False):
-                self.param["ENERGY"] = False
 
             if self._is_ringmoons_integrator:
                 tides = True
@@ -2356,7 +2396,6 @@ class Simulation:
                     self.param["ENERGY"] = True
                 else:
                     self.param["ENERGY"] = compute_conservation_values
-                self._energy_explicit = True
                 update_list.append("compute_conservation_values")
 
             if interaction_loops is not None:
@@ -5428,7 +5467,8 @@ class Simulation:
             raise ValueError(_invalid_choice("code name", codename, ["Swiftest", "Swifter", "Swift"]))
 
         # Set all the Simulation parameters based on values retrieved from the parameter file
-        kwargs = {self._param_to_argument[key]: value for key, value in self.param.items() if key in self._param_to_argument}
+        param_to_argument = self._param_to_argument
+        kwargs = {param_to_argument[key]: value for key, value in self.param.items() if key in param_to_argument}
         if "restart" in kwargs and isinstance(kwargs["restart"], str):
             kwargs["restart"] = kwargs["restart"].strip().upper() == "APPEND"
         self._reading_param_file = True
@@ -5834,7 +5874,7 @@ class Simulation:
                 self._read_legacy_encounter_file(dask=dask, verbose=verbose)
             if read_collisions:
                 self._read_legacy_collision_file(dask=dask, verbose=verbose)
-            if self.ring_file.exists():
+            if self._legacy_ring_file.exists():
                 self._read_legacy_ring_file(dask=dask, verbose=verbose)
             if verbose:
                 print("Finished reading Swiftest dataset files.")
@@ -6009,14 +6049,14 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        if not self.ring_file.exists():
+        if not self._legacy_ring_file.exists():
             return
 
         if verbose:
             print("Reading ring history file as .ring")
 
-        io._require_legacy_netcdf4(f"Reading legacy ring file '{self.ring_file}'")
-        with xr.open_dataset(self.ring_file, engine="netcdf4", mask_and_scale=False) as ds:
+        io._require_legacy_netcdf4(f"Reading legacy ring file '{self._legacy_ring_file}'")
+        with xr.open_dataset(self._legacy_ring_file, engine="netcdf4", mask_and_scale=False) as ds:
             ds.load()
             self.ring = io.process_netcdf_input(ds, self.param)
 
@@ -6219,7 +6259,7 @@ class Simulation:
 
         if self._is_ringmoons_integrator and len(self.ring) > 1 and not is_arrow_type(self.param["IN_TYPE"]):
             io.swiftest_xr2infile(
-                ds=self.ring, param=param, in_type=self.param["IN_TYPE"], infile_name=self.ring_file, verbose=verbose
+                ds=self.ring, param=param, in_type=self.param["IN_TYPE"], infile_name=self._legacy_ring_file, verbose=verbose
             )
         return
 
@@ -6744,12 +6784,13 @@ class Simulation:
             (or call ``sim.to_xarray("data")`` explicitly).
         """
         if len(self._data) == 0 and self._arrow_store is not None:
-            warnings.warn(
-                "Simulation.data on an Arrow-backed dataset is deprecated; use sim.frames / sim.bodies "
-                "or call sim.to_xarray('data') explicitly.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
+            if _called_from_outside_package():
+                warnings.warn(
+                    "Simulation.data on an Arrow-backed dataset is deprecated; use sim.frames / sim.bodies "
+                    "or call sim.to_xarray('data') explicitly.",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
             self._data = self._arrow_store.to_xarray(kind="data")
         return self._data
 
@@ -6790,12 +6831,13 @@ class Simulation:
             (or call ``sim.to_xarray("encounters")`` explicitly).
         """
         if len(self._encounters) == 0 and self._arrow_store is not None:
-            warnings.warn(
-                "Simulation.encounters on an Arrow-backed dataset is deprecated; use sim.encounter_log "
-                "or call sim.to_xarray('encounters') explicitly.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
+            if _called_from_outside_package():
+                warnings.warn(
+                    "Simulation.encounters on an Arrow-backed dataset is deprecated; use sim.encounter_log "
+                    "or call sim.to_xarray('encounters') explicitly.",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
             self._encounters = self._arrow_store.to_xarray(kind="encounters")
         return self._encounters
 
@@ -6819,12 +6861,13 @@ class Simulation:
             (or call ``sim.to_xarray("collisions")`` explicitly).
         """
         if len(self._collisions) == 0 and self._arrow_store is not None:
-            warnings.warn(
-                "Simulation.collisions on an Arrow-backed dataset is deprecated; use sim.collision_tree "
-                "or call sim.to_xarray('collisions') explicitly.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
+            if _called_from_outside_package():
+                warnings.warn(
+                    "Simulation.collisions on an Arrow-backed dataset is deprecated; use sim.collision_tree "
+                    "or call sim.to_xarray('collisions') explicitly.",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
             self._collisions = self._arrow_store.to_xarray(kind="collisions")
         return self._collisions
 
@@ -6851,7 +6894,7 @@ class Simulation:
             if isinstance(value, xr.Dataset):
                 value = SwiftestDataset(value)
             else:
-                raise TypeError("Collisions value must be a SwiftestDataset")
+                raise TypeError("Ring value must be a SwiftestDataset")
         self._ring = value
         return
 
@@ -6880,18 +6923,16 @@ class Simulation:
     @property
     def param_file(self) -> Path:
         """
-        Path: The parameter file.
+        Path: The parameter file, relative to `simdir`. Setting it changes only the name: the file is written when the
+        simulation is saved or run, and read with :meth:`read_param`.
         """
         return self._param_file
 
     @param_file.setter
-    def param_file(self, value: os.PathLike | Path) -> None:
-        if not (self.simdir / value).exists():
-            self.write_param(param_file=value)
-        param_path = self.simdir / value
-        if not param_path.exists():
-            raise FileNotFoundError(f"Parameter file {param_path} not found.")
-        self.read_param(param_file=param_path)
+    def param_file(self, value: os.PathLike | Path | str) -> None:
+        # Only the name changes: read or write the file with read_param() and write_param()
+        if not isinstance(value, (str, os.PathLike)):
+            raise TypeError(f"param_file must be a path, not {type(value).__name__}")
         self._param_file = value
         return
 
@@ -7187,6 +7228,17 @@ class Simulation:
     @property
     def ring_file(self) -> Path:
         """
-        Path to the ring file in a Ringmoons integrator.
+        Path to the ring file in a Ringmoons integrator. An Arrow run keeps the ring in its initial conditions dataset;
+        other runs have a separate file (``RING_FILE``, by default ring.nc).
         """
+        if is_arrow_type(self.param.get("IN_TYPE")):
+            return Path(self.simdir) / self.param["NC_IN"]
+        return self._legacy_ring_file
+
+    @property
+    def _legacy_ring_file(self) -> Path:
+        """Path to a separate ring file, as retired NetCDF runs and ASCII initial conditions have."""
+        ring = self.param.get("RING_FILE")
+        if ring and Path(ring).suffix.lower() not in ("", ".swiftest"):
+            return Path(self.simdir) / ring
         return Path(self.simdir) / "ring.nc"
