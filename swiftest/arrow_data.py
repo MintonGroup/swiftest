@@ -27,7 +27,7 @@ from typing import Any, Literal
 import numpy as np
 import xarray as xr
 
-from . import core
+from . import core, extensions
 from .constants import CB_TYPE_NAME, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
 from .data import SwiftestDataset
 from .tool import _SPIN_ELEMENT_NAMES, _angular_momentum_direction, _spin_elements
@@ -1807,6 +1807,13 @@ class SwiftestArrowStore:
         if Ip is not None and "Ip" in cb.fields:
             Ip[cb_slot, :, :] = _vector3d_to_numpy(cb["Ip"])
 
+        # Extra per-body columns of registered integrators, read only where the file has them
+        extra_pl = {
+            col: np.full((nb, nt), np.nan, dtype=np.float64)
+            for col in extensions.pl_state_columns()
+            if col in frames["pl"].fields
+        }
+
         # Fill massive bodies (vectorized scatter over flat pl_states!)
         npl_counts = np.asarray(frames["npl"], dtype=np.int64)
         if int(np.sum(npl_counts)) > 0:
@@ -1834,6 +1841,8 @@ class SwiftestArrowStore:
                 rot[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["rot"])
             if Ip is not None and "Ip" in pl_flat.fields:
                 Ip[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["Ip"])
+            for col, arr in extra_pl.items():
+                arr[pl_slots, pl_t_idx] = np.asarray(pl_flat[col], dtype=np.float64)
 
         # Fill test particles (vectorized scatter over flat tp_states!)
         ntp_counts = np.asarray(ak.num(frames["tp"], axis=1), dtype=np.int64)
@@ -1873,6 +1882,8 @@ class SwiftestArrowStore:
             data_vars["rot"] = (("name", "time", "space"), rot)
         if Ip is not None:
             data_vars["Ip"] = (("name", "time", "space"), Ip)
+        for col, arr in extra_pl.items():
+            data_vars[col] = (("name", "time"), arr)
 
         # Orbital elements: use stored columns if present, else compute lazily via core.xv2el
         el_names = ("a", "e", "inc", "capom", "omega", "capm", "varpi", "lam", "f", "cape", "capf")
@@ -2485,6 +2496,11 @@ def write_arrow_init_cond(
     if lrot:
         pl_cols.append(("Ip", _pa_fixed_list_array(Ip_all[pl_idx_arr], ftype)))
         pl_cols.append(("rot", _pa_fixed_list_array(rot_all[pl_idx_arr], ftype)))
+    # Extra per-body columns of registered integrators, after the standard ones as the Fortran writer puts them
+    for col in extensions.pl_state_columns():
+        if col in frame:
+            vals = _extract_1d_body_var(frame, col, default=0.0)
+            pl_cols.append((col, pa.array(vals[pl_idx_arr].astype(np_ftype), type=ftype)))
     _write_arrow_stream(out_path / "pl_states.arrows", pa.table(dict(pl_cols)))
 
     # 4. Write tp_states.arrows
