@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule(helio) s_helio_util
    use swiftest
@@ -123,12 +123,12 @@ contains
       !!
       implicit none
       ! Arguments
-      class(helio_nbody_system),               target, intent(inout) :: self   
+      class(helio_nbody_system),               target, intent(inout) :: self
          !! Helio nbody system object
-      class(swiftest_storage),    allocatable, intent(inout) :: system_history 
+      class(swiftest_storage),    allocatable, intent(inout) :: system_history
          !! Stores the system history between output dumps
-      class(swiftest_parameters),              intent(inout) :: param          
-         !! Current run configuration parameters 
+      class(swiftest_parameters),              intent(inout) :: param
+         !! Current run configuration parameters
 
       call swiftest_util_setup_initialize_system(self, system_history, param)
       call swiftest_util_sort_pl_canonical(self%pl)
@@ -141,7 +141,7 @@ contains
       call self%pl%set_mu(self%cb)
       call self%tp%set_mu(self%cb)
 
-      if (param%lgr_pseudovel .and. param%in_type == "ASCII") then 
+      if (param%lgr_pseudovel .and. param%in_type == "ASCII") then
          !! pseudovelocity conversion for Arrow IPC input files is handled by Arrow I/O routines
          call self%pl%v2pv(param)
          call self%tp%v2pv(param)

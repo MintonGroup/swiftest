@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 submodule (encounter) s_encounter_check
    use swiftest
@@ -29,25 +29,25 @@ contains
       !! Sort & Sweep method based on user inputs.
       implicit none
       ! Arguments
-      class(base_parameters),                  intent(inout) :: param  
+      class(base_parameters),                  intent(inout) :: param
          !! Current Swiftest run configuration parameters
-      integer(I4B),                            intent(in)    :: npl    
+      integer(I4B),                            intent(in)    :: npl
          !! Total number of massive bodies
-      real(DP),     dimension(:,:),            intent(in)    :: r      
+      real(DP),     dimension(:,:),            intent(in)    :: r
          !! Position vectors of massive bodies
-      real(DP),     dimension(:,:),            intent(in)    :: v      
+      real(DP),     dimension(:,:),            intent(in)    :: v
          !! Velocity vectors of massive bodies
-      real(DP),     dimension(:),              intent(in)    :: renc   
-         !! Critical radii of massive bodies that defines an encounter 
-      real(DP),                                intent(in)    :: dt     
+      real(DP),     dimension(:),              intent(in)    :: renc
+         !! Critical radii of massive bodies that defines an encounter
+      real(DP),                                intent(in)    :: dt
          !! Step size
-      integer(I8B),                            intent(out)   :: nenc   
+      integer(I8B),                            intent(out)   :: nenc
          !! Total number of encounters
-      integer(I4B), dimension(:), allocatable, intent(out)   :: index1 
+      integer(I4B), dimension(:), allocatable, intent(out)   :: index1
          !! List of indices for body 1 in each encounter
-      integer(I4B), dimension(:), allocatable, intent(out)   :: index2 
+      integer(I4B), dimension(:), allocatable, intent(out)   :: index2
          !! List of indices for body 2 in each encounter
-      logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
+      logical,      dimension(:), allocatable, intent(out)   :: lvdotr
          !! Logical flag indicating the sign of v .dot. x
 
       nenc = 0_I8B
@@ -56,7 +56,7 @@ contains
       if (param%lencounter_sas_plpl .and. npl > PLPL_BRUTE_THRESHOLD) then
          call encounter_check_all_sort_and_sweep_plpl(param%iloop, npl, r, v, renc, dt, nenc, index1, index2, lvdotr)
       else
-         call encounter_check_all_triangular_plpl(npl, r, v, renc, dt, nenc, index1, index2, lvdotr) 
+         call encounter_check_all_triangular_plpl(npl, r, v, renc, dt, nenc, index1, index2, lvdotr)
       end if
 
       return
@@ -71,45 +71,45 @@ contains
       !! standard triangular or the two-tier Opik + Sort & Sweep method based on user inputs.
       implicit none
       ! Arguments
-      class(base_parameters),                  intent(inout) :: param  
+      class(base_parameters),                  intent(inout) :: param
          !! Current Swiftest run configuration parameters
-      integer(I4B),                            intent(in)    :: nplm   
-         !! Total number of fully interacting massive bodies 
-      integer(I4B),                            intent(in)    :: nplt   
-         !! Total number of partially interacting massive bodies (GM < GMTINY) 
-      real(DP),     dimension(:,:),            intent(in)    :: rplm   
+      integer(I4B),                            intent(in)    :: nplm
+         !! Total number of fully interacting massive bodies
+      integer(I4B),                            intent(in)    :: nplt
+         !! Total number of partially interacting massive bodies (GM < GMTINY)
+      real(DP),     dimension(:,:),            intent(in)    :: rplm
          !! Position vectors of fully interacting massive bodies
-      real(DP),     dimension(:,:),            intent(in)    :: vplm   
+      real(DP),     dimension(:,:),            intent(in)    :: vplm
          !! Velocity vectors of fully interacting massive bodies
-      real(DP),     dimension(:,:),            intent(in)    :: rplt   
+      real(DP),     dimension(:,:),            intent(in)    :: rplt
          !! Position vectors of partially interacting massive bodies
-      real(DP),     dimension(:,:),            intent(in)    :: vplt   
+      real(DP),     dimension(:,:),            intent(in)    :: vplt
          !! Velocity vectors of partially interacting massive bodies
-      real(DP),     dimension(:),              intent(in)    :: rencm  
+      real(DP),     dimension(:),              intent(in)    :: rencm
          !! Critical radii of fully interacting massive bodies that defines an encounter
-      real(DP),     dimension(:),              intent(in)    :: renct  
+      real(DP),     dimension(:),              intent(in)    :: renct
          !! Critical radii of partially interacting massive bodies that defines an encounter
-      real(DP),                                intent(in)    :: dt     
+      real(DP),                                intent(in)    :: dt
          !! Step size
-      integer(I8B),                            intent(out)   :: nenc   
+      integer(I8B),                            intent(out)   :: nenc
          !! Total number of encounters
-      integer(I4B), dimension(:), allocatable, intent(out)   :: index1 
+      integer(I4B), dimension(:), allocatable, intent(out)   :: index1
          !! List of indices for body 1 in each encounter
-      integer(I4B), dimension(:), allocatable, intent(out)   :: index2 
+      integer(I4B), dimension(:), allocatable, intent(out)   :: index2
          !! List of indices for body 2 in each encounter
-      logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
+      logical,      dimension(:), allocatable, intent(out)   :: lvdotr
          !! Logical flag indicating the sign of v .dot. x
       real(DP),                      optional, intent(in)    :: GMcb
          !! Optional central body G*mass
       ! Internals
       type(encounter_opik_cache), save        :: plplm_cache
-      logical,      dimension(:), allocatable :: plmplt_lvdotr 
+      logical,      dimension(:), allocatable :: plmplt_lvdotr
          !! Logical flag indicating the sign of v .dot. x in the plm-plt group
-      integer(I4B), dimension(:), allocatable :: plmplt_index1 
+      integer(I4B), dimension(:), allocatable :: plmplt_index1
          !! List of indices for body 1 in each encounter in the plm-plt group
-      integer(I4B), dimension(:), allocatable :: plmplt_index2 
+      integer(I4B), dimension(:), allocatable :: plmplt_index2
          !! List of indices for body 2 in each encounter in the plm-plt group
-      integer(I8B)                            :: plmplt_nenc   
+      integer(I8B)                            :: plmplt_nenc
          !! Number of encounters of the plm-plt group
       integer(I8B), dimension(:), allocatable :: ind
       integer(I4B), dimension(:), allocatable :: itmp
@@ -133,7 +133,7 @@ contains
                                                         plmplt_nenc, plmplt_index1, plmplt_index2, plmplt_lvdotr)
       else
          call encounter_check_all_triangular_plplm(nplm, nplt, rplm, vplm, rplt, vplt, rencm, renct, dt, &
-                                                   plmplt_nenc, plmplt_index1, plmplt_index2, plmplt_lvdotr) 
+                                                   plmplt_nenc, plmplt_index1, plmplt_index2, plmplt_lvdotr)
       end if
 
       if (plmplt_nenc > 0_I8B) then ! Consolidate the two lists
@@ -172,31 +172,31 @@ contains
       !! radial sweep over the sorted massive bodies (encounter_check_all_sweep_pltp) based on user inputs.
       implicit none
       ! Arguments
-      class(base_parameters),                  intent(inout) :: param  
+      class(base_parameters),                  intent(inout) :: param
          !! Current Swiftest run configuration parameters
-      integer(I4B),                            intent(in)    :: npl    
-         !! Total number of massive bodies 
-      integer(I4B),                            intent(in)    :: ntp    
-         !! Total number of test particles 
-      real(DP),     dimension(:,:),            intent(in)    :: rpl    
+      integer(I4B),                            intent(in)    :: npl
+         !! Total number of massive bodies
+      integer(I4B),                            intent(in)    :: ntp
+         !! Total number of test particles
+      real(DP),     dimension(:,:),            intent(in)    :: rpl
          !! Position vectors of massive bodies
-      real(DP),     dimension(:,:),            intent(in)    :: vpl    
+      real(DP),     dimension(:,:),            intent(in)    :: vpl
          !! Velocity vectors of massive bodies
-      real(DP),     dimension(:,:),            intent(in)    :: rtp    
+      real(DP),     dimension(:,:),            intent(in)    :: rtp
          !! Position vectors of test particles
-      real(DP),     dimension(:,:),            intent(in)    :: vtp    
+      real(DP),     dimension(:,:),            intent(in)    :: vtp
          !! Velocity vectors of test particles
-      real(DP),     dimension(:),              intent(in)    :: renc   
+      real(DP),     dimension(:),              intent(in)    :: renc
          !! Critical radii of massive bodies that defines an encounter
-      real(DP),                                intent(in)    :: dt     
+      real(DP),                                intent(in)    :: dt
          !! Step size
-      integer(I8B),                            intent(out)   :: nenc   
+      integer(I8B),                            intent(out)   :: nenc
          !! Total number of encounters
-      integer(I4B), dimension(:), allocatable, intent(out)   :: index1 
+      integer(I4B), dimension(:), allocatable, intent(out)   :: index1
          !! List of indices for body 1 in each encounter
-      integer(I4B), dimension(:), allocatable, intent(out)   :: index2 
+      integer(I4B), dimension(:), allocatable, intent(out)   :: index2
          !! List of indices for body 2 in each encounter
-      logical,      dimension(:), allocatable, intent(out)   :: lvdotr 
+      logical,      dimension(:), allocatable, intent(out)   :: lvdotr
          !! Logical flag indicating the sign of v .dot. x
       logical,                       optional, intent(in)    :: lbrute
          !! Check every pair directly (cheaper for a handful of test particles)
@@ -211,7 +211,7 @@ contains
       if (lsas) then
          call encounter_check_all_sweep_pltp(npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr)
       else
-         call encounter_check_all_triangular_pltp(npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr) 
+         call encounter_check_all_triangular_pltp(npl, ntp, rpl, vpl, rtp, vtp, renc, dt, nenc, index1, index2, lvdotr)
       end if
 
       return
@@ -1051,23 +1051,23 @@ contains
       ! Arguments
       integer(I8B),                            intent(in)  :: iloop
          !! Current simulation step index
-      integer(I4B),                            intent(in)  :: npl    
+      integer(I4B),                            intent(in)  :: npl
          !! Total number of massive bodies
-      real(DP),     dimension(:,:),            intent(in)  :: r      
+      real(DP),     dimension(:,:),            intent(in)  :: r
          !! Position vectors of massive bodies
-      real(DP),     dimension(:,:),            intent(in)  :: v      
+      real(DP),     dimension(:,:),            intent(in)  :: v
          !! Velocity vectors of massive bodies
-      real(DP),     dimension(:),              intent(in)  :: renc   
-         !! Critical radii of massive bodies that defines an encounter 
-      real(DP),                                intent(in)  :: dt     
+      real(DP),     dimension(:),              intent(in)  :: renc
+         !! Critical radii of massive bodies that defines an encounter
+      real(DP),                                intent(in)  :: dt
          !! Step size
-      integer(I8B),                            intent(out) :: nenc   
+      integer(I8B),                            intent(out) :: nenc
          !! Total number of encounters
-      integer(I4B), dimension(:), allocatable, intent(out) :: index1 
+      integer(I4B), dimension(:), allocatable, intent(out) :: index1
          !! List of indices for body 1 in each encounter
-      integer(I4B), dimension(:), allocatable, intent(out) :: index2 
+      integer(I4B), dimension(:), allocatable, intent(out) :: index2
          !! List of indices for body 2 in each encounter
-      logical,      dimension(:), allocatable, intent(out) :: lvdotr 
+      logical,      dimension(:), allocatable, intent(out) :: lvdotr
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
       integer(I4B) :: nt
@@ -1630,29 +1630,29 @@ contains
       !! This is the upper triangular (double loop) version.
       implicit none
       ! Arguments
-      integer(I4B),                       intent(in)  :: i             
+      integer(I4B),                       intent(in)  :: i
          !! Index of the ith body that is being checked
-      integer(I4B),                       intent(in)  :: n             
+      integer(I4B),                       intent(in)  :: n
          !! Total number of bodies being checked
-      real(DP),                           intent(in)  :: xi, yi, zi    
+      real(DP),                           intent(in)  :: xi, yi, zi
          !! Position vector components of the ith body
-      real(DP),                           intent(in)  :: vxi, vyi, vzi 
+      real(DP),                           intent(in)  :: vxi, vyi, vzi
          !! Velocity vector components of the ith body
-      real(DP),             dimension(:), intent(in)  :: x, y, z       
+      real(DP),             dimension(:), intent(in)  :: x, y, z
          !! Arrays of position vector components of all bodies
-      real(DP),             dimension(:), intent(in)  :: vx, vy, vz    
+      real(DP),             dimension(:), intent(in)  :: vx, vy, vz
          !! Arrays of velocity vector components of all bodies
-      real(DP),                           intent(in)  :: renci         
+      real(DP),                           intent(in)  :: renci
          !! Encounter radius of the ith body
-      real(DP),             dimension(:), intent(in)  :: renc          
+      real(DP),             dimension(:), intent(in)  :: renc
          !! Array of encounter radii of all bodies
-      real(DP),                           intent(in)  :: dt            
+      real(DP),                           intent(in)  :: dt
          !! Step size
-      integer(I4B),         dimension(:), intent(in)  :: ind_arr       
+      integer(I4B),         dimension(:), intent(in)  :: ind_arr
          !! Index array [1, 2, ..., n]
-      class(encounter_list),              intent(out) :: lenci         
+      class(encounter_list),              intent(out) :: lenci
          !! Output encounter lists containing number of encounters, the v.dot.r direction array, and the index list of encountering
-         !! bodies 
+         !! bodies
       ! Internals
       integer(I4B) :: j
       integer(I8B) :: nenci
@@ -1660,7 +1660,7 @@ contains
       logical, dimension(n) :: lencounteri, lvdotri
 
 #ifdef DOCONLOC
-      do concurrent(j = i+1:n) shared(lencounteri, lvdotri, renci, renc) local(xr,yr,zr,vxr,vyr,vzr,renc12)
+      do concurrent(j = i+1:n) shared(lencounteri, lvdotri, renci, renc) local(xr, yr, zr, vxr, vyr, vzr, renc12)
 #else
       do concurrent(j = i+1:n)
 #endif
@@ -1678,8 +1678,8 @@ contains
          allocate(lenci%lvdotr(nenci), lenci%index1(nenci), lenci%index2(nenci))
          lenci%nenc = nenci
          lenci%index1(:) = i
-         lenci%index2(:) = pack(ind_arr(i+1:n), lencounteri(i+1:n)) 
-         lenci%lvdotr(:) = pack(lvdotri(i+1:n), lencounteri(i+1:n)) 
+         lenci%index2(:) = pack(ind_arr(i+1:n), lencounteri(i+1:n))
+         lenci%lvdotr(:) = pack(lvdotri(i+1:n), lencounteri(i+1:n))
       end if
 
       return
@@ -1693,23 +1693,23 @@ contains
       !! This is the upper triangular (double loop) version.
       implicit none
       ! Arguments
-      integer(I4B),                            intent(in)  :: npl    
+      integer(I4B),                            intent(in)  :: npl
          !! Total number of massive bodies
-      real(DP),     dimension(:,:),            intent(in)  :: r      
+      real(DP),     dimension(:,:),            intent(in)  :: r
          !! Position vectors of massive bodies
-      real(DP),     dimension(:,:),            intent(in)  :: v      
+      real(DP),     dimension(:,:),            intent(in)  :: v
          !! Velocity vectors of massive bodies
-      real(DP),     dimension(:),              intent(in)  :: renc   
-         !! Critical radii of massive bodies that defines an encounter 
-      real(DP),                                intent(in)  :: dt     
+      real(DP),     dimension(:),              intent(in)  :: renc
+         !! Critical radii of massive bodies that defines an encounter
+      real(DP),                                intent(in)  :: dt
          !! Step size
-      integer(I8B),                            intent(out) :: nenc   
+      integer(I8B),                            intent(out) :: nenc
          !! Total number of encounters
-      integer(I4B), dimension(:), allocatable, intent(out) :: index1 
+      integer(I4B), dimension(:), allocatable, intent(out) :: index1
          !! List of indices for body 1 in each encounter
-      integer(I4B), dimension(:), allocatable, intent(out) :: index2 
+      integer(I4B), dimension(:), allocatable, intent(out) :: index2
          !! List of indices for body 2 in each encounter
-      logical,      dimension(:), allocatable, intent(out) :: lvdotr 
+      logical,      dimension(:), allocatable, intent(out) :: lvdotr
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
       integer(I4B) :: nt
@@ -1717,7 +1717,7 @@ contains
       integer(I4B), dimension(:), allocatable, save :: ind_arr
       type(collision_list_plpl), dimension(npl) :: lenc
 
-      call swiftest_util_index_array(ind_arr, npl) 
+      call swiftest_util_index_array(ind_arr, npl)
 
       nt = 1 ! team size for this loop's work (1: serial)
       !$ nt = omp_tuning_nthreads(int(npl, I8B) * (npl - 1))
@@ -1725,10 +1725,10 @@ contains
       !$omp shared(r, v, renc, lenc, ind_arr) &
       !$omp firstprivate(npl, dt)
       do i = 1, npl
-         call encounter_check_all_triangular_one(i, npl, r(1,i), r(2,i), r(3,i), &
-                                                         v(1,i), v(2,i), v(3,i), &
-                                                         r(1,:), r(2,:), r(3,:), &
-                                                         v(1,:), v(2,:), v(3,:), &
+         call encounter_check_all_triangular_one(i, npl, r(1, i), r(2, i), r(3, i), &
+                                                         v(1, i), v(2, i), v(3, i), &
+                                                         r(1, :), r(2, :), r(3, :), &
+                                                         v(1, :), v(2, :), v(3, :), &
                                                          renc(i), renc(:), dt, ind_arr(:), lenc(i))
          if (lenc(i)%nenc > 0_I8B) lenc(i)%index1(:) = i
       end do
@@ -1748,31 +1748,31 @@ contains
       !! for performance. This is the upper triangular (double loop) version.
       implicit none
       ! Arguments
-      integer(I4B),                            intent(in)  :: nplm   
-         !! Total number of fully interacting massive bodies 
-      integer(I4B),                            intent(in)  :: nplt   
-         !! Total number of partially interacting massive bodies (GM < GMTINY) 
-      real(DP),     dimension(:,:),            intent(in)  :: rplm   
+      integer(I4B),                            intent(in)  :: nplm
+         !! Total number of fully interacting massive bodies
+      integer(I4B),                            intent(in)  :: nplt
+         !! Total number of partially interacting massive bodies (GM < GMTINY)
+      real(DP),     dimension(:,:),            intent(in)  :: rplm
          !! Position vectors of fully interacting massive bodies
-      real(DP),     dimension(:,:),            intent(in)  :: vplm   
+      real(DP),     dimension(:,:),            intent(in)  :: vplm
          !! Velocity vectors of fully interacting massive bodies
-      real(DP),     dimension(:,:),            intent(in)  :: rplt   
+      real(DP),     dimension(:,:),            intent(in)  :: rplt
          !! Position vectors of partially interacting massive bodies
-      real(DP),     dimension(:,:),            intent(in)  :: vplt   
+      real(DP),     dimension(:,:),            intent(in)  :: vplt
          !! Velocity vectors of partially interacting massive bodies
-      real(DP),     dimension(:),              intent(in)  :: rencm  
+      real(DP),     dimension(:),              intent(in)  :: rencm
          !! Critical radii of fully interacting massive bodies that defines an encounter
-      real(DP),     dimension(:),              intent(in)  :: renct  
+      real(DP),     dimension(:),              intent(in)  :: renct
          !! Critical radii of partially interacting massive bodies that defines an encounter
-      real(DP),                                intent(in)  :: dt     
+      real(DP),                                intent(in)  :: dt
          !! Step size
-      integer(I8B),                            intent(out) :: nenc   
+      integer(I8B),                            intent(out) :: nenc
          !! Total number of encounters
-      integer(I4B), dimension(:), allocatable, intent(out) :: index1 
+      integer(I4B), dimension(:), allocatable, intent(out) :: index1
          !! List of indices for body 1 in each encounter
-      integer(I4B), dimension(:), allocatable, intent(out) :: index2 
+      integer(I4B), dimension(:), allocatable, intent(out) :: index2
          !! List of indices for body 2 in each encounter
-      logical,      dimension(:), allocatable, intent(out) :: lvdotr 
+      logical,      dimension(:), allocatable, intent(out) :: lvdotr
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
       integer(I4B) :: nt
@@ -1788,10 +1788,10 @@ contains
       !$omp shared(rplm, vplm, rplt, vplt, rencm, renct, lenc, ind_arr) &
       !$omp firstprivate(nplm, nplt, dt)
       do i = 1, nplm
-         call encounter_check_all_triangular_one(0, nplt, rplm(1,i), rplm(2,i), rplm(3,i), &
-                                                          vplm(1,i), vplm(2,i), vplm(3,i), &
-                                                          rplt(1,:), rplt(2,:), rplt(3,:), &
-                                                          vplt(1,:), vplt(2,:), vplt(3,:), &
+         call encounter_check_all_triangular_one(0, nplt, rplm(1, i), rplm(2, i), rplm(3, i), &
+                                                          vplm(1, i), vplm(2, i), vplm(3, i), &
+                                                          rplt(1, :), rplt(2, :), rplt(3, :), &
+                                                          vplt(1, :), vplt(2, :), vplt(3, :), &
                                                           rencm(i), renct(:), dt, ind_arr(:), lenc(i))
          if (lenc(i)%nenc > 0_I8B) lenc(i)%index1(:) = i
       end do
@@ -1811,29 +1811,29 @@ contains
       !! This is the upper triangular (double loop) version.
       implicit none
       ! Arguments
-      integer(I4B),                            intent(in)  :: npl    
-         !! Total number of massive bodies 
-      integer(I4B),                            intent(in)  :: ntp    
-         !! Total number of test particles 
-      real(DP),     dimension(:,:),            intent(in)  :: rpl    
+      integer(I4B),                            intent(in)  :: npl
+         !! Total number of massive bodies
+      integer(I4B),                            intent(in)  :: ntp
+         !! Total number of test particles
+      real(DP),     dimension(:,:),            intent(in)  :: rpl
          !! Position vectors of massive bodies
-      real(DP),     dimension(:,:),            intent(in)  :: vpl    
+      real(DP),     dimension(:,:),            intent(in)  :: vpl
          !! Velocity vectors of massive bodies
-      real(DP),     dimension(:,:),            intent(in)  :: rtp    
+      real(DP),     dimension(:,:),            intent(in)  :: rtp
          !! Position vectors of test particles
-      real(DP),     dimension(:,:),            intent(in)  :: vtp    
+      real(DP),     dimension(:,:),            intent(in)  :: vtp
          !! Velocity vectors of test particles
-      real(DP),     dimension(:),              intent(in)  :: renc   
+      real(DP),     dimension(:),              intent(in)  :: renc
          !! Critical radii of massive bodies that defines an encounter
-      real(DP),                                intent(in)  :: dt     
+      real(DP),                                intent(in)  :: dt
          !! Step size
-      integer(I8B),                            intent(out) :: nenc   
+      integer(I8B),                            intent(out) :: nenc
          !! Total number of encounters
-      integer(I4B), dimension(:), allocatable, intent(out) :: index1 
+      integer(I4B), dimension(:), allocatable, intent(out) :: index1
          !! List of indices for body 1 in each encounter
-      integer(I4B), dimension(:), allocatable, intent(out) :: index2 
+      integer(I4B), dimension(:), allocatable, intent(out) :: index2
          !! List of indices for body 2 in each encounter
-      logical,      dimension(:), allocatable, intent(out) :: lvdotr 
+      logical,      dimension(:), allocatable, intent(out) :: lvdotr
          !! Logical flag indicating the sign of v .dot. x
       ! Internals
       integer(I4B) :: nt
@@ -1851,10 +1851,10 @@ contains
       !$omp shared(rpl, vpl, rtp, vtp, renc, renct, lenc, ind_arr) &
       !$omp firstprivate(npl, ntp, dt)
       do i = 1, npl
-         call encounter_check_all_triangular_one(0, ntp, rpl(1,i), rpl(2,i), rpl(3,i), &
-                                                         vpl(1,i), vpl(2,i), vpl(3,i), &
-                                                         rtp(1,:), rtp(2,:), rtp(3,:), &
-                                                         vtp(1,:), vtp(2,:), vtp(3,:), &
+         call encounter_check_all_triangular_one(0, ntp, rpl(1, i), rpl(2, i), rpl(3, i), &
+                                                         vpl(1, i), vpl(2, i), vpl(3, i), &
+                                                         rtp(1, :), rtp(2, :), rtp(3, :), &
+                                                         vtp(1, :), vtp(2, :), vtp(3, :), &
                                                          renc(i), renct(:), dt, ind_arr(:), lenc(i))
          if (lenc(i)%nenc > 0_I8B) lenc(i)%index1(:) = i
       end do
@@ -1875,17 +1875,17 @@ contains
       !! Adapted from Hal Levison's Swift routine rmvs_chk_ind.f
       implicit none
       ! Arguments
-      real(DP), intent(in)  :: xr, yr, zr    
+      real(DP), intent(in)  :: xr, yr, zr
          !! Relative distance vector components
-      real(DP), intent(in)  :: vxr, vyr, vzr 
+      real(DP), intent(in)  :: vxr, vyr, vzr
          !! Relative velocity vector components
-      real(DP), intent(in)  :: renc        
+      real(DP), intent(in)  :: renc
          !! Critical encounter distance
-      real(DP), intent(in)  :: dt            
+      real(DP), intent(in)  :: dt
          !! Step size
-      logical,  intent(out) :: lencounter    
+      logical,  intent(out) :: lencounter
          !! Flag indicating that an encounter has occurred
-      logical,  intent(out) :: lvdotr        
+      logical,  intent(out) :: lvdotr
          !! Logical flag indicating the direction of the v .dot. r vector
       ! Internals
       real(DP) :: r2crit, r2min, r2, v2, vdotr, tmin
@@ -1893,7 +1893,7 @@ contains
       r2 = xr**2 + yr**2 + zr**2
       r2crit = renc**2
 
-      if (r2 > r2crit) then 
+      if (r2 > r2crit) then
          vdotr = vxr * xr + vyr * yr + vzr * zr
          if (vdotr > 0.0_DP) then
             r2min = r2
@@ -1903,7 +1903,7 @@ contains
                r2min = r2
             else
                tmin = -vdotr / v2
-         
+
                if (tmin < dt) then
                   r2min = r2 - vdotr**2 / v2
                else
@@ -1917,7 +1917,7 @@ contains
       end if
 
       lvdotr = (vdotr < 0.0_DP)
-      lencounter = lvdotr .and. (r2min <= r2crit) 
+      lencounter = lvdotr .and. (r2min <= r2crit)
 
       return
    end subroutine encounter_check_one
@@ -1925,21 +1925,21 @@ contains
 
    module subroutine encounter_check_collapse_ragged_list(ragged_list, n1, nenc, index1, index2, lvdotr)
       !! author: David A. Minton
-      !!    
+      !!
       !! Collapses a ragged index list (one encounter list per body) into a pair of index arrays and a vdotr logical array (optional)
       implicit none
       ! Arguments
-      class(encounter_list), dimension(:),              intent(in)            :: ragged_list 
+      class(encounter_list), dimension(:),              intent(in)            :: ragged_list
          !! The ragged encounter list
-      integer(I4B),                                     intent(in)            :: n1          
+      integer(I4B),                                     intent(in)            :: n1
          !! Number of bodies 1
-      integer(I8B),                                     intent(out)           :: nenc        
-         !! Total number of encounters 
-      integer(I4B),          dimension(:), allocatable, intent(out)           :: index1      
+      integer(I8B),                                     intent(out)           :: nenc
+         !! Total number of encounters
+      integer(I4B),          dimension(:), allocatable, intent(out)           :: index1
          !! Array of indices for body 1
-      integer(I4B),          dimension(:), allocatable, intent(out)           :: index2      
+      integer(I4B),          dimension(:), allocatable, intent(out)           :: index2
          !! Array of indices for body 2
-      logical,               dimension(:), allocatable, intent(out), optional :: lvdotr      
+      logical,               dimension(:), allocatable, intent(out), optional :: lvdotr
          !! Array indicating which bodies are approaching
       ! Internals
       integer(I4B) :: nt

@@ -391,7 +391,7 @@ module ringmoons
                 !! Torque on each body. The Lindblad torque from the ring is added to the body and vice versa
             class(swiftest_parameters), intent(in)    :: param
                 !! Current run configuration parameters
-            real(DP), dimension(0:,:),  intent(out), optional :: Torque_by_body
+            real(DP), dimension(0:, :),  intent(out), optional :: Torque_by_body
                 !! Lindblad torque of each body (second index) on each ring bin (first index)
             real(DP), dimension(0:self%nbins+1)       :: Torque
                 !! Lindblad torque on each ring bin

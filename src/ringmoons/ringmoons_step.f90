@@ -467,7 +467,7 @@ contains
          !! Lindblad torque on each ring bin, integrated over dt
       real(DP), dimension(0:),       intent(out)   :: mringf
          !! Mass of each ring bin at the end of dt
-      real(DP), dimension(0:,:),     intent(out)   :: dTorque_bin
+      real(DP), dimension(0:, :),     intent(out)   :: dTorque_bin
          !! Lindblad torque of each body (second index) on each ring bin (first index), integrated over dt
       real(DP),                      intent(out)   :: dtmax
          !! Longest next step for the accuracy the bodies need
@@ -579,7 +579,7 @@ contains
          !! Mass of each body
       real(DP), dimension(:),    intent(in)    :: mu
          !! G * (central body mass + body mass) for each body
-      real(DP), dimension(0:,:), intent(in)    :: dTorque_bin
+      real(DP), dimension(0:, :), intent(in)    :: dTorque_bin
          !! Lindblad torque of each body (second index) on each ring bin (first index), integrated over the step
       real(DP), dimension(0:),   intent(in)    :: torque_frac
          !! Fraction of the bodies' torque that the ring took up in each bin

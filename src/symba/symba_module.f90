@@ -1,11 +1,11 @@
 ! Copyright 2026 - The Minton Group at Purdue University
 ! This file is part of Swiftest.
-! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License 
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 ! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
-! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty 
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
 ! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
-! You should have received a copy of the GNU General Public License along with Swiftest. 
-! If not, see: https://www.gnu.org/licenses. 
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
 
 module symba
    !! author: The Purdue Swiftest Team - David A. Minton, Carlisle A. Wishard, Jennifer L.L. Pouplin, and Jacob R. Elliott
@@ -19,15 +19,15 @@ module symba
 
    integer(I4B), private, parameter :: NENMAX  = 32767
    integer(I4B), private, parameter :: NTENC   = 3
-   real(DP),     private, parameter :: RSHELL  = 0.48075_DP 
-      !! Ratio of the encounter radii of successive recursion levels, NTENC**(-2/3), so that the free-fall time across a 
+   real(DP),     private, parameter :: RSHELL  = 0.48075_DP
+      !! Ratio of the encounter radii of successive recursion levels, NTENC**(-2/3), so that the free-fall time across a
       !! shell keeps the same ratio to the step size of its level
    real(DP),     private, parameter :: SHELL_G1 = 30.0_DP
-      !! Ratio of the free-fall time to the step size at the outermost encounter shell (Hernandez & Dehnen 2024, MNRAS 530, 
-      !! 3870). A pair enters the encounter at level L when sqrt(r**3 / G(m1 + m2)) < SHELL_G1 * dt / NTENC**L. With a step 
+      !! Ratio of the free-fall time to the step size at the outermost encounter shell (Hernandez & Dehnen 2024, MNRAS 530,
+      !! 3870). A pair enters the encounter at level L when sqrt(r**3 / G(m1 + m2)) < SHELL_G1 * dt / NTENC**L. With a step
       !! of 1/20 of an orbit this matches the 6.5 mutual Hill radii that SyMBA used before (Duncan et al. 1998)
    real(DP),     private, parameter :: RHSCALE = 6.5_DP
-      !! The smallest outermost encounter radius, in Hill radii (Duncan et al. 1998). It keeps the shells from shrinking 
+      !! The smallest outermost encounter radius, in Hill radii (Duncan et al. 1998). It keeps the shells from shrinking
       !! inside the Hill sphere when the step is short (see symba_util_shell_radius_pl)
 
    !> SyMBA central body particle class
@@ -37,84 +37,84 @@ module symba
 
    !> SyMBA massive body class
    type, extends(helio_pl) :: symba_pl
-      integer(I4B),              dimension(:), allocatable :: levelg     
+      integer(I4B),              dimension(:), allocatable :: levelg
          !! level at which this body should be moved
-      integer(I4B),              dimension(:), allocatable :: levelm     
+      integer(I4B),              dimension(:), allocatable :: levelm
          !! deepest encounter level achieved this time step
       real(DP)                                             :: dt_shell = 0.0_DP
          !! Step size that sets the encounter radii (see symba_util_shell_radius)
       real(DP),                  dimension(:), allocatable :: rhill_shell
-         !! Hill radius at the body's distance from the central body at the start of the step, which sets the smallest 
+         !! Hill radius at the body's distance from the central body at the start of the step, which sets the smallest
          !! encounter radius (see symba_util_shell_radius_pl)
    contains
-      procedure :: flatten         => symba_util_flatten_eucl_plpl      
+      procedure :: flatten         => symba_util_flatten_eucl_plpl
          !! Sets up the (i, j) -> k indexing used for the single-loop blocking Euclidean distance matrix
-      procedure :: discard         => symba_discard_pl                  
+      procedure :: discard         => symba_discard_pl
          !! Process massive body discards
-      procedure :: drift           => symba_drift_pl                    
+      procedure :: drift           => symba_drift_pl
          !! Method for Kepler drift in Democratic Heliocentric coordinates. Sets the mask to the current recursion level
-      procedure :: encounter_check => symba_encounter_check_pl          
+      procedure :: encounter_check => symba_encounter_check_pl
          !! Checks if massive bodies are going through close encounters with each other
-      procedure :: gr_pos_kick     => symba_gr_p4_pl                    
+      procedure :: gr_pos_kick     => symba_gr_p4_pl
          !! Position kick due to p**4 term in the post-Newtonian correction
-      procedure :: accel_int       => symba_kick_getacch_int_pl         
-         !! Compute direct cross (third) term heliocentric accelerations of massive bodiess, with no mutual interactions between 
+      procedure :: accel_int       => symba_kick_getacch_int_pl
+         !! Compute direct cross (third) term heliocentric accelerations of massive bodiess, with no mutual interactions between
          !! bodies below GMTINY
-      procedure :: accel           => symba_kick_getacch_pl             
+      procedure :: accel           => symba_kick_getacch_pl
          !! Compute heliocentric accelerations of massive bodies
-      procedure :: setup           => symba_util_setup_pl                    
+      procedure :: setup           => symba_util_setup_pl
          !! Constructor method - Allocates space for the input number of bodies
-      procedure :: append          => symba_util_append_pl              
+      procedure :: append          => symba_util_append_pl
          !! Appends elements from one structure to another
-      procedure :: dealloc         => symba_util_dealloc_pl             
+      procedure :: dealloc         => symba_util_dealloc_pl
          !! Deallocates all allocatable arrays
-      procedure :: fill            => symba_util_fill_pl                
+      procedure :: fill            => symba_util_fill_pl
          !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
-      procedure :: resize          => symba_util_resize_pl              
+      procedure :: resize          => symba_util_resize_pl
          !! Checks the current size of a SyMBA massive body against the requested size and resizes it if it is too small.
-      procedure :: set_renc_I4B    => symba_util_set_renc               
+      procedure :: set_renc_I4B    => symba_util_set_renc
          !! Sets the critical radius for encounter given an input recursion depth
       procedure :: shell_radius    => symba_util_shell_radius_pl
          !! The body's share of the outermost encounter radius of a pair. Integrators built on SyMBA may override it
-      procedure :: sort            => symba_util_sort_pl                
+      procedure :: sort            => symba_util_sort_pl
          !! Sorts body arrays by a sortable componen
-      procedure :: rearrange       => symba_util_sort_rearrange_pl      
+      procedure :: rearrange       => symba_util_sort_rearrange_pl
          !! Rearranges the order of array elements of body based on an input index array. Used in sorting methods
-      procedure :: spill           => symba_util_spill_pl               
+      procedure :: spill           => symba_util_spill_pl
          !! "Spills" bodies from one object to another depending on the results of a mask (uses the PACK intrinsic)
    end type symba_pl
 
 
    !> SyMBA test particle class
    type, extends(helio_tp) :: symba_tp
-      integer(I4B), dimension(:), allocatable :: levelg  
+      integer(I4B), dimension(:), allocatable :: levelg
          !! level at which this particle should be moved
-      integer(I4B), dimension(:), allocatable :: levelm  
+      integer(I4B), dimension(:), allocatable :: levelm
          !! deepest encounter level achieved this time step
    contains
-      procedure :: drift           => symba_drift_tp               
+      procedure :: drift           => symba_drift_tp
          !! Method for Kepler drift in Democratic Heliocentric coordinates. Sets the mask to the current recursion level
-      procedure :: encounter_check => symba_encounter_check_tp     
+      procedure :: encounter_check => symba_encounter_check_tp
          !! Checks if any test particles are undergoing a close encounter with a massive body
-      procedure :: gr_pos_kick     => symba_gr_p4_tp               
+      procedure :: gr_pos_kick     => symba_gr_p4_tp
          !! Position kick due to p**4 term in the post-Newtonian correction
-      procedure :: accel           => symba_kick_getacch_tp        
+      procedure :: accel           => symba_kick_getacch_tp
          !! Compute heliocentric accelerations of test particles
-      procedure :: setup           => symba_util_setup_tp               
+      procedure :: setup           => symba_util_setup_tp
          !! Constructor method - Allocates space for the input number of bodies
-      procedure :: append          => symba_util_append_tp         
+      procedure :: append          => symba_util_append_tp
          !! Appends elements from one structure to another
-      procedure :: dealloc         => symba_util_dealloc_tp        
+      procedure :: dealloc         => symba_util_dealloc_tp
          !! Deallocates all allocatable arrays
-      procedure :: fill            => symba_util_fill_tp           
+      procedure :: fill            => symba_util_fill_tp
          !! "Fills" bodies from one object into another depending on the results of a mask (uses the UNPACK intrinsic)
-      procedure :: resize          => symba_util_resize_tp         
+      procedure :: resize          => symba_util_resize_tp
          !! Checks the current size of a Swiftest body against the requested size and resizes it if it is too small.
-      procedure :: sort            => symba_util_sort_tp           
+      procedure :: sort            => symba_util_sort_tp
          !! Sorts body arrays by a sortable componen
-      procedure :: rearrange       => symba_util_sort_rearrange_tp 
+      procedure :: rearrange       => symba_util_sort_rearrange_tp
          !! Rearranges the order of array elements of body based on an input index array. Used in sorting methods
-      procedure :: spill           => symba_util_spill_tp          
+      procedure :: spill           => symba_util_spill_tp
          !! "Spills" bodies from one object to another depending on the results of a mask (uses the PACK intrinsic)
    end type symba_tp
 
@@ -122,9 +122,9 @@ module symba
    !> SyMBA class for tracking close encounters in a step
    type, extends(collision_list_plpl) :: symba_list_plpl
    contains
-      procedure :: encounter_check => symba_encounter_check_list_plpl 
+      procedure :: encounter_check => symba_encounter_check_list_plpl
          !! Checks if massive bodies are going through close encounters with each other
-      procedure :: kick            => symba_kick_list_plpl            
+      procedure :: kick            => symba_kick_list_plpl
          !! Kick barycentric velocities of active massive bodies within SyMBA recursion
    end type symba_list_plpl
 
@@ -132,38 +132,38 @@ module symba
    !> SyMBA class for tracking close encounters in a step
    type, extends(collision_list_pltp) :: symba_list_pltp
    contains
-      procedure :: encounter_check => symba_encounter_check_list_pltp 
+      procedure :: encounter_check => symba_encounter_check_list_pltp
          !! Checks if massive bodies are going through close encounters with test particles
-      procedure :: kick            => symba_kick_list_pltp            
+      procedure :: kick            => symba_kick_list_pltp
          !! Kick barycentric velocities of active test particles within SyMBA recursion
    end type symba_list_pltp
 
 
    type, extends(helio_nbody_system) :: symba_nbody_system
-      integer(I4B)  :: irec = -1 
+      integer(I4B)  :: irec = -1
          !! nbody_system recursion level
       integer(I4B), dimension(:), allocatable :: pl_deep
-         !! Massive bodies inside the recursion (level >= 0) found after the last collision resolved in it in this step. A 
-         !! collision can leave bodies inside the recursion that are in no encounter list, such as a merged body, which takes 
+         !! Massive bodies inside the recursion (level >= 0) found after the last collision resolved in it in this step. A
+         !! collision can leave bodies inside the recursion that are in no encounter list, such as a merged body, which takes
          !! the level of the larger impactor. Only pl_deep(1:npl_deep) is meaningful.
       integer(I4B)  :: npl_deep = 0
          !! Number of bodies in pl_deep
    contains
-      procedure :: dealloc         => symba_util_dealloc_system          
+      procedure :: dealloc         => symba_util_dealloc_system
          !! Deallocates all allocatables
-      procedure :: initialize       => symba_util_setup_initialize_system 
+      procedure :: initialize       => symba_util_setup_initialize_system
          !! Performs SyMBA-specific initilization steps
-      procedure :: step_orbits => symba_step_orbits                  
+      procedure :: step_orbits => symba_step_orbits
          !! Advance the SyMBA nbody system forward in time by one step
-      procedure :: interp           => symba_step_interp_system           
-         !! Perform an interpolation step on the SymBA nbody system 
-      procedure :: set_recur_levels => symba_step_set_recur_levels_system 
+      procedure :: interp           => symba_step_interp_system
+         !! Perform an interpolation step on the SymBA nbody system
+      procedure :: set_recur_levels => symba_step_set_recur_levels_system
          !! Sets recursion levels of bodies and encounter lists to the current nbody_system level
-      procedure :: recursive_step   => symba_step_recur_system            
+      procedure :: recursive_step   => symba_step_recur_system
          !! Step interacting planets and active test particles ahead in democratic heliocentric coordinates at the current recursion
          !! level, if applicable, and descend to the next deeper level if necessary
-      procedure :: reset            => symba_step_reset_system            
-         !! Resets pl, tp,and encounter structures at the start of a new step 
+      procedure :: reset            => symba_step_reset_system
+         !! Resets pl, tp,and encounter structures at the start of a new step
       procedure :: register_ledger_entries => symba_util_register_ledger_entries_system
          !! Registers the ledger entries of the processes active in this run, without "discards"
    end type symba_nbody_system
@@ -191,144 +191,144 @@ module symba
    interface
       module subroutine symba_discard_pl(self, nbody_system, param)
          implicit none
-         class(symba_pl),              intent(inout) :: self   
+         class(symba_pl),              intent(inout) :: self
             !! SyMBA test particle object
-         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(inout) :: param  
-            !! Current run configuration parameters 
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
       end subroutine symba_discard_pl
 
       module subroutine symba_drift_pl(self, nbody_system, param, dt)
          implicit none
-         class(symba_pl),              intent(inout) :: self   
+         class(symba_pl),              intent(inout) :: self
             !! Helio massive body object
-         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(in)    :: param  
-            !! Current run configuration parameters 
-         real(DP),                     intent(in)    :: dt     
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
             !! Stepsize
       end subroutine symba_drift_pl
-   
+
       module subroutine symba_drift_tp(self, nbody_system, param, dt)
          implicit none
-         class(symba_tp),              intent(inout) :: self   
+         class(symba_tp),              intent(inout) :: self
             !! Helio massive body object
-         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(in)    :: param  
-            !! Current run configuration parameters 
-         real(DP),                     intent(in)    :: dt     
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
             !! Stepsize
       end subroutine symba_drift_tp
 
       module function symba_encounter_check_pl(self, param, nbody_system, dt, irec) result(lany_encounter)
          implicit none
-         class(symba_pl),            intent(inout) :: self           
-            !! SyMBA test particle object  
-         class(swiftest_parameters), intent(inout) :: param          
+         class(symba_pl),            intent(inout) :: self
+            !! SyMBA test particle object
+         class(swiftest_parameters), intent(inout) :: param
             !! Current Swiftest run configuration parameters
-         class(symba_nbody_system),  target, intent(inout) :: nbody_system         
+         class(symba_nbody_system),  target, intent(inout) :: nbody_system
             !! SyMBA nbody system object
-         real(DP),                   intent(in)    :: dt             
+         real(DP),                   intent(in)    :: dt
             !! step size
-         integer(I4B),               intent(in)    :: irec           
+         integer(I4B),               intent(in)    :: irec
             !! Current recursion level
-         logical                                   :: lany_encounter 
-            !! Returns true if there is at least one close encounter      
+         logical                                   :: lany_encounter
+            !! Returns true if there is at least one close encounter
       end function symba_encounter_check_pl
 
       module function symba_encounter_check_list_plpl(self, param, nbody_system, dt, irec) result(lany_encounter)
          implicit none
-         class(symba_list_plpl),     intent(inout) :: self           
+         class(symba_list_plpl),     intent(inout) :: self
             !! SyMBA pl-pl encounter list object
-         class(swiftest_parameters), intent(inout) :: param          
+         class(swiftest_parameters), intent(inout) :: param
             !! Current Swiftest run configuration parameters
-         class(symba_nbody_system),  target, intent(inout) :: nbody_system         
+         class(symba_nbody_system),  target, intent(inout) :: nbody_system
             !! SyMBA nbody system object
-         real(DP),                   intent(in)    :: dt             
+         real(DP),                   intent(in)    :: dt
             !! step size
-         integer(I4B),               intent(in)    :: irec           
-            !! Current recursion level 
-         logical                                   :: lany_encounter 
-            !! Returns true if there is at least one close encounter      
+         integer(I4B),               intent(in)    :: irec
+            !! Current recursion level
+         logical                                   :: lany_encounter
+            !! Returns true if there is at least one close encounter
       end function symba_encounter_check_list_plpl
 
       module function symba_encounter_check_list_pltp(self, param, nbody_system, dt, irec) result(lany_encounter)
          implicit none
-         class(symba_list_pltp),     intent(inout) :: self           
+         class(symba_list_pltp),     intent(inout) :: self
             !! SyMBA pl-tp encounter list object
-         class(swiftest_parameters), intent(inout) :: param          
+         class(swiftest_parameters), intent(inout) :: param
             !! Current Swiftest run configuration parameters
-         class(symba_nbody_system),  target, intent(inout) :: nbody_system         
+         class(symba_nbody_system),  target, intent(inout) :: nbody_system
             !! SyMBA nbody system object
-         real(DP),                   intent(in)    :: dt             
+         real(DP),                   intent(in)    :: dt
             !! step size
-         integer(I4B),               intent(in)    :: irec           
-            !! Current recursion level 
-         logical                                   :: lany_encounter 
-            !! Returns true if there is at least one close encounter      
+         integer(I4B),               intent(in)    :: irec
+            !! Current recursion level
+         logical                                   :: lany_encounter
+            !! Returns true if there is at least one close encounter
       end function symba_encounter_check_list_pltp
 
       module function symba_encounter_check_tp(self, param, nbody_system, dt, irec) result(lany_encounter)
          implicit none
-         class(symba_tp),            intent(inout) :: self           
-            !! SyMBA test particle object  
-         class(swiftest_parameters), intent(inout) :: param          
+         class(symba_tp),            intent(inout) :: self
+            !! SyMBA test particle object
+         class(swiftest_parameters), intent(inout) :: param
             !! Current Swiftest run configuration parameters
-         class(symba_nbody_system),  target, intent(inout) :: nbody_system         
+         class(symba_nbody_system),  target, intent(inout) :: nbody_system
             !! SyMBA nbody system object
-         real(DP),                   intent(in)    :: dt             
+         real(DP),                   intent(in)    :: dt
             !! step size
-         integer(I4B),               intent(in)    :: irec           
-            !! Current recursion level 
-         logical                                   :: lany_encounter 
-            !! Returns true if there is at least one close encounter      
+         integer(I4B),               intent(in)    :: irec
+            !! Current recursion level
+         logical                                   :: lany_encounter
+            !! Returns true if there is at least one close encounter
       end function symba_encounter_check_tp
 
       pure module subroutine symba_gr_p4_pl(self, nbody_system, param, dt)
          implicit none
-         class(symba_pl),              intent(inout) :: self   
+         class(symba_pl),              intent(inout) :: self
             !! SyMBA massive body object
-         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(in)    :: param  
-            !! Current run configuration parameters 
-         real(DP),                     intent(in)    :: dt     
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
             !! Step size
       end subroutine symba_gr_p4_pl
-   
+
       pure module subroutine symba_gr_p4_tp(self, nbody_system, param, dt)
          implicit none
-         class(symba_tp),              intent(inout) :: self   
+         class(symba_tp),              intent(inout) :: self
             !! SyMBA test particle object
-         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(in)    :: param  
-            !! Current run configuration parameters 
-         real(DP),                     intent(in)    :: dt     
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: dt
             !! Step size
       end subroutine symba_gr_p4_tp
 
       pure module subroutine symba_util_pl_at_level(pl, plpl, pltp, extra, nextra, ilev, plist, m)
          !! Lists the massive bodies at recursion level `ilev`, each once.
          implicit none
-         class(symba_pl),                         intent(inout) :: pl 
+         class(symba_pl),                         intent(inout) :: pl
             !! SyMBA massive body object
-         class(encounter_list),                   intent(in)    :: plpl 
+         class(encounter_list),                   intent(in)    :: plpl
             !! pl-pl encounter list
-         class(encounter_list),                   intent(in)    :: pltp 
+         class(encounter_list),                   intent(in)    :: pltp
             !! pl-tp encounter list
          integer(I4B), dimension(:), allocatable, intent(in)    :: extra
             !! Other massive bodies that may be inside the recursion (symba_nbody_system%pl_deep)
          integer(I4B),                            intent(in)    :: nextra
             !! Number of bodies in extra
-         integer(I4B),                            intent(in)    :: ilev 
+         integer(I4B),                            intent(in)    :: ilev
             !! Recursion level
-         integer(I4B), dimension(:), allocatable, intent(inout) :: plist 
+         integer(I4B), dimension(:), allocatable, intent(inout) :: plist
             !! Indices of the massive bodies at the level. Only plist(1:m) is meaningful.
-         integer(I4B),                            intent(out)   :: m 
+         integer(I4B),                            intent(out)   :: m
             !! Number of massive bodies at the level
       end subroutine symba_util_pl_at_level
 
@@ -372,7 +372,7 @@ module symba
       end function symba_util_shell_radius_pl
 
       pure module subroutine symba_util_set_rhill_shell(pl, cb, idx)
-         !! Sets the Hill radii that floor the encounter radii of the bodies `idx` from their current distance from the central 
+         !! Sets the Hill radii that floor the encounter radii of the bodies `idx` from their current distance from the central
          !! body.
          implicit none
          class(symba_pl),        intent(inout) :: pl
@@ -385,56 +385,56 @@ module symba
 
       module subroutine symba_util_set_renc(self, scale)
          implicit none
-         class(symba_pl), intent(inout) :: self 
+         class(symba_pl), intent(inout) :: self
             !! SyMBA massive body object
-         integer(I4B),    intent(in)    :: scale 
+         integer(I4B),    intent(in)    :: scale
             !! Current recursion depth
       end subroutine symba_util_set_renc
-   
+
       module subroutine symba_kick_getacch_int_pl(self, param)
          implicit none
-         class(symba_pl),            intent(inout) :: self  
+         class(symba_pl),            intent(inout) :: self
             !! SyMBA massive body object
-         class(swiftest_parameters), intent(inout) :: param 
+         class(swiftest_parameters), intent(inout) :: param
             !! Current Swiftest run configuration parameters
       end subroutine symba_kick_getacch_int_pl
 
       module subroutine symba_kick_getacch_pl(self, nbody_system, param, t)
          implicit none
-         class(symba_pl),              intent(inout) :: self   
+         class(symba_pl),              intent(inout) :: self
             !! SyMBA massive body particle data structure
-         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(inout) :: param  
-            !! Current run configuration parameters 
-         real(DP),                     intent(in)    :: t      
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
             !! Current simulation time
       end subroutine symba_kick_getacch_pl
 
       module subroutine symba_kick_getacch_tp(self, nbody_system, param, t)
          implicit none
-         class(symba_tp),              intent(inout) :: self   
+         class(symba_tp),              intent(inout) :: self
             !! SyMBA test particle data structure
-         class(swiftest_nbody_system), target, intent(inout) :: nbody_system 
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(inout) :: param  
-            !! Current run configuration parameters 
-         real(DP),                     intent(in)    :: t      
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
             !! Current time
       end subroutine symba_kick_getacch_tp
 
       module subroutine symba_kick_list_plpl(self, nbody_system, dt, irec, sgn, sub)
          !! Kicks the barycentric velocities of massive bodies within SyMBA recursion.
          implicit none
-         class(symba_list_plpl),    intent(in)    :: self   
+         class(symba_list_plpl),    intent(in)    :: self
             !! SyMBA pl-tp encounter list object
-         class(symba_nbody_system), target, intent(inout) :: nbody_system 
+         class(symba_nbody_system), target, intent(inout) :: nbody_system
             !! SyMBA nbody system object
-         real(DP),                  intent(in)    :: dt     
+         real(DP),                  intent(in)    :: dt
             !! step size
-         integer(I4B),              intent(in)    :: irec   
+         integer(I4B),              intent(in)    :: irec
             !! Current recursion level
-         integer(I4B),              intent(in)    :: sgn    
+         integer(I4B),              intent(in)    :: sgn
             !! sign to be applied to acceleration
          integer(I8B), dimension(:), intent(in), optional :: sub
             !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
@@ -443,15 +443,15 @@ module symba
       module subroutine symba_kick_list_pltp(self, nbody_system, dt, irec, sgn, sub)
          !! Kicks the barycentric velocities of active test particles within SyMBA recursion.
          implicit none
-         class(symba_list_pltp),    intent(in)    :: self   
+         class(symba_list_pltp),    intent(in)    :: self
             !! SyMBA pl-tp encounter list object
-         class(symba_nbody_system), target, intent(inout) :: nbody_system 
+         class(symba_nbody_system), target, intent(inout) :: nbody_system
             !! SyMBA nbody system object
-         real(DP),                  intent(in)    :: dt     
+         real(DP),                  intent(in)    :: dt
             !! step size
-         integer(I4B),              intent(in)    :: irec   
+         integer(I4B),              intent(in)    :: irec
             !! Current recursion level
-         integer(I4B),              intent(in)    :: sgn    
+         integer(I4B),              intent(in)    :: sgn
             !! sign to be applied to acceleration
          integer(I8B), dimension(:), intent(in), optional :: sub
             !! Ascending list indices that contain every entry that can take part at this level (default: all of them)
@@ -474,146 +474,146 @@ module symba
 
       module subroutine symba_util_setup_initialize_system(self, system_history, param)
          implicit none
-         class(symba_nbody_system),               target, intent(inout) :: self           
+         class(symba_nbody_system),               target, intent(inout) :: self
             !! SyMBA nbody_system object
-         class(swiftest_storage),    allocatable, intent(inout) :: system_history 
+         class(swiftest_storage),    allocatable, intent(inout) :: system_history
             !! Stores the system history between output dumps
-         class(swiftest_parameters),              intent(inout) :: param          
-            !! Current run configuration parameters 
+         class(swiftest_parameters),              intent(inout) :: param
+            !! Current run configuration parameters
       end subroutine symba_util_setup_initialize_system
 
       module subroutine symba_util_setup_pl(self, n, param)
          implicit none
-         class(symba_pl),            intent(inout) :: self  
+         class(symba_pl),            intent(inout) :: self
             !! SyMBA massive body object
-         integer(I4B),               intent(in)    :: n     
+         integer(I4B),               intent(in)    :: n
             !! Number of particles to allocate space for
-         class(swiftest_parameters), intent(in)    :: param 
+         class(swiftest_parameters), intent(in)    :: param
             !! Current run configuration parameters
       end subroutine symba_util_setup_pl
 
       module subroutine symba_util_setup_tp(self, n, param)
          implicit none
-         class(symba_tp),            intent(inout) :: self  
+         class(symba_tp),            intent(inout) :: self
             !! SyMBA test particle object
-         integer(I4B),               intent(in)    :: n     
+         integer(I4B),               intent(in)    :: n
             !! Number of particles to allocate space for
-         class(swiftest_parameters), intent(in)    :: param 
+         class(swiftest_parameters), intent(in)    :: param
             !! Current run configuration parameter
       end subroutine symba_util_setup_tp
 
       module subroutine symba_step_orbits(self, param, t, dt)
          implicit none
-         class(symba_nbody_system),  target, intent(inout) :: self  
+         class(symba_nbody_system),  target, intent(inout) :: self
             !! SyMBA nbody system object
-         class(swiftest_parameters), intent(inout) :: param 
-            !! Current run configuration parameters 
-         real(DP),                   intent(in)    :: t     
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
             !! Simulation time
-         real(DP),                   intent(in)    :: dt    
+         real(DP),                   intent(in)    :: dt
             !! Current stepsize
       end subroutine symba_step_orbits
 
       module subroutine symba_step_interp_system(self, param, t, dt)
          implicit none
-         class(symba_nbody_system),  target, intent(inout) :: self  
+         class(symba_nbody_system),  target, intent(inout) :: self
             !! SyMBA nbody system object
-         class(swiftest_parameters), intent(inout) :: param 
-            !! Current run configuration parameters 
-         real(DP),                   intent(in)    :: t     
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
             !! Simulation time
-         real(DP),                   intent(in)    :: dt    
+         real(DP),                   intent(in)    :: dt
             !! Current stepsize
       end subroutine symba_step_interp_system
 
       module subroutine symba_step_set_recur_levels_system(self, ireci)
          implicit none
-         class(symba_nbody_system),  target, intent(inout) :: self  
+         class(symba_nbody_system),  target, intent(inout) :: self
             !! SyMBA nbody system objec
-         integer(I4B),               intent(in)    :: ireci 
+         integer(I4B),               intent(in)    :: ireci
             !! Input recursion level
       end subroutine symba_step_set_recur_levels_system
 
       recursive module subroutine symba_step_recur_system(self, param, t, ireci)
          implicit none
-         class(symba_nbody_system),  target, intent(inout) :: self  
+         class(symba_nbody_system),  target, intent(inout) :: self
             !! SyMBA nbody system object
-         class(swiftest_parameters), intent(inout) :: param 
-            !! Current run configuration parameters 
-         real(DP),                   intent(in)    :: t     
+         class(swiftest_parameters), intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                   intent(in)    :: t
             !! Current simulation time
-         integer(I4B),               intent(in)    :: ireci 
+         integer(I4B),               intent(in)    :: ireci
             !! input recursion level
       end subroutine symba_step_recur_system
 
       module subroutine symba_step_reset_system(self, param)
          implicit none
-         class(symba_nbody_system), target, intent(inout) :: self  
+         class(symba_nbody_system), target, intent(inout) :: self
             !! SyMBA nbody system object
-         class(swiftest_parameters),   intent(in)    :: param 
+         class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters with SyMBA additions
       end subroutine symba_step_reset_system
 
       module subroutine symba_util_append_pl(self, source, lsource_mask)
          implicit none
-         class(symba_pl),                 intent(inout) :: self         
+         class(symba_pl),                 intent(inout) :: self
             !! SyMBA massive body object
-         class(swiftest_body),            intent(in)    :: source       
+         class(swiftest_body),            intent(in)    :: source
             !! Source object to append
-         logical, dimension(:),           intent(in)    :: lsource_mask 
+         logical, dimension(:),           intent(in)    :: lsource_mask
             !! Logical mask indicating which elements to append to
       end subroutine symba_util_append_pl
 
       module subroutine symba_util_append_tp(self, source, lsource_mask)
          implicit none
-         class(symba_tp),                 intent(inout) :: self        
+         class(symba_tp),                 intent(inout) :: self
             !! SyMBA test particle object
-         class(swiftest_body),            intent(in)    :: source       
+         class(swiftest_body),            intent(in)    :: source
             !! Source object to append
-         logical, dimension(:),           intent(in)    :: lsource_mask 
+         logical, dimension(:),           intent(in)    :: lsource_mask
             !! Logical mask indicating which elements to append to
       end subroutine symba_util_append_tp
 
       module subroutine symba_util_dealloc_pl(self)
          implicit none
-         class(symba_pl),  intent(inout) :: self 
+         class(symba_pl),  intent(inout) :: self
             !! SyMBA massive body object
       end subroutine symba_util_dealloc_pl
 
       module subroutine symba_util_dealloc_tp(self)
          implicit none
-         class(symba_tp),  intent(inout) :: self 
+         class(symba_tp),  intent(inout) :: self
             !! SyMBA test particle object
       end subroutine symba_util_dealloc_tp
-   end interface 
+   end interface
 
 
    interface
       module subroutine symba_util_fill_pl(self, inserts, lfill_list)
          implicit none
-         class(symba_pl),       intent(inout) :: self       
+         class(symba_pl),       intent(inout) :: self
             !! SyMBA massive body object
-         class(swiftest_body),  intent(in)    :: inserts    
-            !! Inserted object 
-         logical, dimension(:), intent(in)    :: lfill_list 
+         class(swiftest_body),  intent(in)    :: inserts
+            !! Inserted object
+         logical, dimension(:), intent(in)    :: lfill_list
             !! Logical array of bodies to merge into the keeps
       end subroutine symba_util_fill_pl
 
       module subroutine symba_util_fill_tp(self, inserts, lfill_list)
          implicit none
-         class(symba_tp),       intent(inout) :: self       
+         class(symba_tp),       intent(inout) :: self
             !! SyMBA test particle object
-         class(swiftest_body),  intent(in)    :: inserts    
-            !! Inserted object 
-         logical, dimension(:), intent(in)    :: lfill_list 
+         class(swiftest_body),  intent(in)    :: inserts
+            !! Inserted object
+         logical, dimension(:), intent(in)    :: lfill_list
             !! Logical array of bodies to merge into the keeps
       end subroutine symba_util_fill_tp
 
       module subroutine symba_util_flatten_eucl_plpl(self, param)
          implicit none
-         class(symba_pl),            intent(inout) :: self  
+         class(symba_pl),            intent(inout) :: self
             !! SyMBA massive body object
-         class(swiftest_parameters), intent(inout) :: param 
+         class(swiftest_parameters), intent(inout) :: param
             !! Current run configuration parameters
       end subroutine symba_util_flatten_eucl_plpl
 
@@ -622,37 +622,37 @@ module symba
    interface
       module subroutine symba_util_resize_pl(self, nnew)
          implicit none
-         class(symba_pl), intent(inout) :: self  
+         class(symba_pl), intent(inout) :: self
             !! SyMBA massive body object
-         integer(I4B),    intent(in)    :: nnew  
+         integer(I4B),    intent(in)    :: nnew
             !! New size neded
       end subroutine symba_util_resize_pl
 
       module subroutine symba_util_resize_tp(self, nnew)
          implicit none
-         class(symba_tp), intent(inout) :: self  
+         class(symba_tp), intent(inout) :: self
             !! SyMBA massive body object
-         integer(I4B),    intent(in)    :: nnew  
+         integer(I4B),    intent(in)    :: nnew
             !! New size neded
       end subroutine symba_util_resize_tp
 
       module subroutine symba_util_sort_pl(self, sortby, ascending)
          implicit none
-         class(symba_pl), intent(inout) :: self      
+         class(symba_pl), intent(inout) :: self
             !! SyMBA massive body object
-         character(*),    intent(in)    :: sortby    
+         character(*),    intent(in)    :: sortby
             !! Sorting attribute
-         logical,         intent(in)    :: ascending 
+         logical,         intent(in)    :: ascending
             !! Logical flag indicating whether or not the sorting should be in ascending or descending order
-      end subroutine symba_util_sort_pl 
+      end subroutine symba_util_sort_pl
 
       module subroutine symba_util_sort_tp(self, sortby, ascending)
          implicit none
-         class(symba_tp), intent(inout) :: self      
+         class(symba_tp), intent(inout) :: self
             !! SyMBA test particle object
-         character(*),    intent(in)    :: sortby    
+         character(*),    intent(in)    :: sortby
             !! Sorting attribute
-         logical,         intent(in)    :: ascending 
+         logical,         intent(in)    :: ascending
             !! Logical flag indicating whether or not the sorting should be in ascending or descending order
       end subroutine symba_util_sort_tp
    end interface
@@ -660,17 +660,17 @@ module symba
    interface
       module subroutine symba_util_sort_rearrange_pl(self, ind)
          implicit none
-         class(symba_pl),               intent(inout) :: self 
+         class(symba_pl),               intent(inout) :: self
             !! SyMBA massive body object
-         integer(I4B),    dimension(:), intent(in)    :: ind  
+         integer(I4B),    dimension(:), intent(in)    :: ind
             !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
       end subroutine symba_util_sort_rearrange_pl
 
       module subroutine symba_util_sort_rearrange_tp(self, ind)
          implicit none
-         class(symba_tp),               intent(inout) :: self 
+         class(symba_tp),               intent(inout) :: self
             !! SyMBA massive body object
-         integer(I4B),    dimension(:), intent(in)    :: ind  
+         integer(I4B),    dimension(:), intent(in)    :: ind
             !! Index array used to restructure the body (should contain all 1:n index values in the desired order)
       end subroutine symba_util_sort_rearrange_tp
    end interface
@@ -678,25 +678,25 @@ module symba
    interface
       module subroutine symba_util_spill_pl(self, discards, lspill_list, ldestructive)
          implicit none
-         class(symba_pl),       intent(inout) :: self         
+         class(symba_pl),       intent(inout) :: self
             !! SyMBA massive body object
-         class(swiftest_body),  intent(inout) :: discards     
-            !! Discarded object 
-         logical, dimension(:), intent(in)    :: lspill_list  
+         class(swiftest_body),  intent(inout) :: discards
+            !! Discarded object
+         logical, dimension(:), intent(in)    :: lspill_list
             !! Logical array of bodies to spill into the discards
-         logical,               intent(in)    :: ldestructive 
+         logical,               intent(in)    :: ldestructive
             !! Logical flag indicating whether or not this operation should alter the keeps array or not
       end subroutine symba_util_spill_pl
 
       module subroutine symba_util_spill_tp(self, discards, lspill_list, ldestructive)
          implicit none
-         class(symba_tp),       intent(inout) :: self         
+         class(symba_tp),       intent(inout) :: self
             !! SyMBA test particle object
-         class(swiftest_body),  intent(inout) :: discards     
-            !! Discarded object 
-         logical, dimension(:), intent(in)    :: lspill_list  
+         class(swiftest_body),  intent(inout) :: discards
+            !! Discarded object
+         logical, dimension(:), intent(in)    :: lspill_list
             !! Logical array of bodies to spill into the discards
-         logical,               intent(in)    :: ldestructive 
+         logical,               intent(in)    :: ldestructive
             !! Logical flag indicating whether or not this operation should alter the keeps array or not
       end subroutine symba_util_spill_tp
    end interface
