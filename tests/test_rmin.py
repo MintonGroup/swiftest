@@ -49,7 +49,7 @@ def test_rmin_follows_central_body_by_default():
     with tempfile.TemporaryDirectory() as d:
         sim = new_sim(d)
         sim.add_solar_system_body("Sun")
-        rsun = float(sim.data.radius.isel(name=0).values.item())
+        rsun = float(sim.init_cond.radius.isel(name=0).values.item())
         assert float(sim.param["CHK_RMIN"]) == pytest.approx(rsun)
         sim.add_body(name="a", a=5.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0)
         assert float(sim.param["CHK_RMIN"]) == pytest.approx(rsun)
@@ -60,7 +60,7 @@ def test_rmin_inside_central_body_is_raised():
     with tempfile.TemporaryDirectory() as d:
         sim = new_sim(d, rmin=1e-4)
         sim.add_solar_system_body("Sun")
-        rsun = float(sim.data.radius.isel(name=0).values.item())
+        rsun = float(sim.init_cond.radius.isel(name=0).values.item())
         assert float(sim.param["CHK_RMIN"]) == pytest.approx(rsun)
 
 
@@ -89,7 +89,7 @@ def test_symba_keeps_discarding_inside_rmin():
         sim.param["CHK_QMIN"] = -1.0
         with contextlib.redirect_stdout(io.StringIO()):
             sim.run(dt=0.001, tstop=1.0, istep_out=100, dump_cadence=1)
-        last = sim.data.isel(time=-1)
+        last = sim.to_xarray().isel(time=-1)
         remaining = [str(n) for n, gm in zip(last.name.values, last.Gmass.values, strict=True) if np.isfinite(gm)]
         assert "inside" not in remaining
         assert "plunger" not in remaining, "the second body inside rmin was not discarded"

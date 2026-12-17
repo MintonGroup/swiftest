@@ -159,7 +159,7 @@ def test_symba_family(dummy, tmp_path):
     # Bodies below GMTINY are semi-interacting, as in SyMBA
     sim.set_parameter(gmtiny=4e-6 * sim.GU, verbose=False)
     _add_bodies(sim)
-    assert int(sim.data["nplm"].values[0]) == 1
+    assert int(sim.init_cond["nplm"].values[0]) == 1
 
     # A built-in integrator outside the family still warns
     with pytest.warns(UserWarning, match="only used by SyMBA"):
@@ -169,17 +169,17 @@ def test_symba_family(dummy, tmp_path):
 def test_pl_state_columns(dummy, tmp_path):
     sim = _quiet_sim(tmp_path, integrator=NAME)
     _add_bodies(sim)
-    mass_ps = xr.full_like(sim.data["Gmass"], np.nan)
+    mass_ps = xr.full_like(sim.init_cond["Gmass"], np.nan)
     mass_ps.loc[{"name": "P1"}] = 1.5e-12
-    sim.data["mass_ps"] = mass_ps
+    sim.init_cond["mass_ps"] = mass_ps
     sim.save(verbose=False)
 
     with pa.memory_map(str(tmp_path / "init_cond.swiftest" / "pl_states.arrows")) as src:
         tbl = pa_ipc.open_stream(src).read_all()
     assert tbl.schema.names[-1] == "mass_ps"
     by_id = dict(zip(tbl["id"].to_pylist(), tbl["mass_ps"].to_pylist(), strict=True))
-    p1 = int(sim.data["id"].sel(name="P1"))
-    p2 = int(sim.data["id"].sel(name="P2"))
+    p1 = int(sim.init_cond["id"].sel(name="P1"))
+    p2 = int(sim.init_cond["id"].sel(name="P2"))
     assert by_id[p1] == pytest.approx(1.5e-12)
     assert by_id[p2] == 0.0  # missing values are written as 0.0
 

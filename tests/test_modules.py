@@ -31,23 +31,23 @@ def sim(tmp_path: Path) -> swiftest.Simulation:
 
 
 def test_rotate_returns_a_new_dataset(sim: swiftest.Simulation) -> None:
-    data = sim.data
+    data = sim.init_cond
     vh = data["vh"].values.copy()
     rotated = data.rotate(pole=[0.0, 1.0, 1.0])
-    np.testing.assert_array_equal(sim.data["vh"].values, vh)
+    np.testing.assert_array_equal(sim.init_cond["vh"].values, vh)
     assert not np.allclose(rotated["vh"].values, vh, equal_nan=True)
 
 
 def test_xv2el_without_time_dimension(sim: swiftest.Simulation) -> None:
-    frame = sim.data.isel(time=0).drop_vars(["a", "e", "inc", "capom", "omega", "capm"], errors="ignore")
+    frame = sim.init_cond.isel(time=0).drop_vars(["a", "e", "inc", "capom", "omega", "capm"], errors="ignore")
     elements = frame.xv2el()
     assert float(elements["a"].sel(name="P")) == pytest.approx(1.0)
 
 
 def test_magnitude(sim: swiftest.Simulation) -> None:
-    mag = sim.data["rh"].magnitude()
+    mag = sim.init_cond["rh"].magnitude()
     assert mag.name == "rh_mag"
-    np.testing.assert_allclose(mag.isel(time=0).values, np.linalg.norm(sim.data["rh"].isel(time=0).values, axis=-1))
+    np.testing.assert_allclose(mag.isel(time=0).values, np.linalg.norm(sim.init_cond["rh"].isel(time=0).values, axis=-1))
 
 
 # tool.py
@@ -103,6 +103,7 @@ def test_arrow_init_cond_keeps_cb_rotphase_and_gu(sim: swiftest.Simulation) -> N
 
     import pyarrow.ipc as ipc
 
+    sim.save()
     ic = sim.simdir / sim.param["NC_IN"]
     with ipc.open_stream(ic / "frames.arrows") as reader:
         frames = reader.read_all()

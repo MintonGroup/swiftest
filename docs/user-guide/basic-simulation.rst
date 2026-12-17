@@ -153,6 +153,26 @@ So the following are all equivalent:
 
     Setting ``SWIFTEST_OMP_DEBUG=1`` writes a summary of the parallel loops and the threads they used to ``swiftest.log``.
 
+Initial Conditions, Saving, and Continuing a Run
+================================================
+
+The bodies that a run starts from are the simulation's initial conditions, :attr:`~swiftest.Simulation.init_cond`, an
+xarray dataset. :meth:`~swiftest.Simulation.add_body`, :meth:`~swiftest.Simulation.add_solar_system_body`,
+:meth:`~swiftest.Simulation.modify_body` and :meth:`~swiftest.Simulation.remove_body` edit it in memory. Nothing is
+written to the simulation directory until :meth:`~swiftest.Simulation.save` is called, or
+:meth:`~swiftest.Simulation.run`, which saves first. Call ``sim.save()`` to write the input files for the
+:doc:`standalone executable <standalone-executable>`.
+
+A run does not change the initial conditions, so running again repeats the run. To continue from where a run stopped,
+or from any other output frame, make that frame the initial conditions and set a later ``tstop``:
+
+.. code-block:: python
+
+    sim.init_cond_from_frame(-1)  # the last frame; tstart becomes its time
+    sim.run(tstop=2.0e4)
+
+The next run replaces the output of the previous one, so copy the simulation directory first if you need to keep it.
+
 Analyzing Simulation Output
 =============================
 

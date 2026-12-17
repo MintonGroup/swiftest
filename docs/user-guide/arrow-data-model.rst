@@ -152,8 +152,10 @@ To interoperate with existing Xarray workflows, call :meth:`Simulation.to_xarray
    ds_coll = sim.to_xarray("collisions")
    ds_enc = sim.to_xarray("encounters")
 
-``sim.data``, ``sim.collisions``, and ``sim.encounters`` remain available as deprecated convenience
-properties that delegate to :meth:`Simulation.to_xarray`. Native NetCDF4/HDF5 I/O
+``to_xarray`` converts the whole run unless ``frames`` selects part of it, for example
+``sim.to_xarray(frames=slice(-1, None))`` for the last frame. ``sim.data``, ``sim.collisions``, and ``sim.encounters``
+remain available as deprecated convenience properties that delegate to :meth:`Simulation.to_xarray`; the bodies being
+set up for a run are :attr:`Simulation.init_cond`. Native NetCDF4/HDF5 I/O
 (``NETCDF_DOUBLE`` / ``NETCDF_FLOAT``) has been retired from Fortran and core builds.
 
 .. _migrating-legacy-netcdf:

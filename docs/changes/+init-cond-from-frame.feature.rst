@@ -1,0 +1,1 @@
+:meth:`~swiftest.Simulation.init_cond_from_frame` makes an output frame the initial conditions of the next run, and sets ``tstart`` to its time, to continue a run from any frame. :meth:`~swiftest.Simulation.to_xarray` (and ``SwiftestArrowStore.to_xarray``) take ``frames=`` to convert only part of a run, for example ``frames=slice(-1, None)`` for the last frame.

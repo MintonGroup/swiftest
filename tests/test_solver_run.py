@@ -50,7 +50,7 @@ def test_run_in_non_ascii_directory(tmp_path: Path):
 def test_accel_total_from_another_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # R6: accel_total needed the caller to change into the simulation directory first
     sim = _small_sim(tmp_path / "ünïcode")
-    sim.write_param()
+    sim.save()
     monkeypatch.chdir(tmp_path)
     ids, acc, _ = core.accel_total(sim.integrator, sim.simdir / sim.param_file, 4)
     assert len(ids) == 1

@@ -328,7 +328,7 @@ class TestEnergyLedger(unittest.TestCase):
                 sim.add_body(name="plunger", a=1.0, e=0.9, inc=1.0, capom=10.0, omega=0.0, capm=180.0, mass=2e-6, radius=1e-5)
                 sim.set_parameter(rmin=0.2, compute_conservation_values=True, verbose=False)
                 sim.run()
-                ds = sim.data
+                ds = sim.to_xarray()
 
                 self.assertEqual(sorted(ledger_names(list(ds.data_vars))), ["discards", "spin_precession"])
                 Gm_removed = float(ds["Gmass"].sel(name=["escaper", "plunger"]).isel(time=0).sum())
@@ -346,7 +346,7 @@ class TestEnergyLedger(unittest.TestCase):
         """
         sim = _make_ring_simulation(self.simdir, r_outer=4.0)
         sim.run()
-        ds = sim.data
+        ds = sim.to_xarray()
         self.assertGreater(int(ds["nseed"][-1]), 0)
         self.assertLess(np.abs(_bodies_mass_balance(ds)).max(), 1e-13)
 

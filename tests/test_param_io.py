@@ -21,6 +21,7 @@ def sim(tmp_path: Path) -> swiftest.Simulation:
     sim = swiftest.Simulation(simdir=tmp_path, tstop=1.0, dt=0.01, istep_out=10, verbose=False)
     sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005)
     sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=3e-6, radius=4e-5)
+    sim.save()
     return sim
 
 
@@ -118,6 +119,7 @@ def _three_bodies(sim: swiftest.Simulation) -> None:
 def test_ascii_writer_keeps_test_particles_apart(tmp_path: Path) -> None:
     sim = swiftest.Simulation(simdir=tmp_path, init_cond_file_type="ASCII", tstop=1.0, dt=0.01, verbose=False)
     _three_bodies(sim)
+    sim.save()
     pl_lines = (tmp_path / sim.param["PL_IN"]).read_text().split()
     tp_lines = (tmp_path / sim.param["TP_IN"]).read_text().split()
     assert pl_lines[0] == "1" and "T1" not in pl_lines
