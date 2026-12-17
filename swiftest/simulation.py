@@ -1242,11 +1242,8 @@ class Simulation:
         }
 
         tstep_out = None
-        if (
-            arg_list is None
-            or "tstep_out" in arg_list
-            or "istep_out" in arg_list
-            and ("ISTEP_OUT" in self.param and "DT" in self.param)
+        if (arg_list is None or "tstep_out" in arg_list or "istep_out" in arg_list) and (
+            "ISTEP_OUT" in self.param and "DT" in self.param
         ):
             istep_out = self.param["ISTEP_OUT"]
             dt = self.param["DT"]
