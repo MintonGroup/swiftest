@@ -94,13 +94,13 @@ def test_unrelated_call_keeps_time_parameters(sim: swiftest.Simulation) -> None:
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
-        ({"collision_model": "smash"}, "collision_model must be one of"),
-        ({"collision_model": 1}, "collision_model must be one of"),
-        ({"interaction_loops": "diagonal"}, "interaction_loops must be one of"),
-        ({"encounter_check_loops": "brute"}, "encounter_check_loops must be one of"),
-        ({"encounter_save": "all"}, "encounter_save must be one of"),
-        ({"tide_model": "constant_k"}, "tide_model must be one of"),
-        ({"yarkovsky_model": "other"}, "yarkovsky_model must be one of"),
+        ({"collision_model": "smash"}, "is not a valid collision_model"),
+        ({"collision_model": 1}, "is not a valid collision_model"),
+        ({"interaction_loops": "diagonal"}, "is not a valid interaction_loops"),
+        ({"encounter_check_loops": "brute"}, "is not a valid encounter_check_loops"),
+        ({"encounter_save": "all"}, "is not a valid encounter_save"),
+        ({"tide_model": "constant_k"}, "is not a valid tide_model"),
+        ({"yarkovsky_model": "other"}, "is not a valid yarkovsky_model"),
         ({"minimum_fragment_mass": 1e-10, "minimum_fragment_gmass": 1e-10}, "not both"),
         ({"minimum_fragment_gmass": -1.0}, "not negative"),
     ],
@@ -153,3 +153,181 @@ def test_forced_changes_warn_when_quiet(sim: swiftest.Simulation) -> None:
         sim.set_feature(rotation=False)
     with pytest.warns(UserWarning, match="computed by default for SyMBA"):
         sim.set_feature(compute_conservation_values=False)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# getters
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def test_getters_accept_a_single_name(sim: swiftest.Simulation) -> None:
+    assert sim.get_simulation_time(arg_list="tstop") == {"TSTOP": 1.0}
+    sim.get_integrator(arg_list="integrator")
+    assert sim.get_parameter(arg_list="dt") == {"DT": 0.01}
+    assert sim.get_unit_system(arg_list="MU") == {"MU2KG": sim.MU2KG}
+
+
+def test_getters_reject_unknown_names(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError, match="bogus"):
+        sim.get_simulation_time(arg_list=["tstop", "bogus"])
+    with pytest.raises(ValueError, match="bogus"):
+        sim.get_parameter(arg_list=["dt", "bogus"])
+    with pytest.raises(ValueError, match="bogus"):
+        sim.get_ephemeris_date(arg_list="bogus")
+
+
+def test_get_distance_range_leaves_callers_list_alone(sim: swiftest.Simulation) -> None:
+    names = ["rmin"]
+    sim.get_distance_range(names)
+    sim.get_distance_range(names)
+    assert names == ["rmin"]
+
+
+def test_qmin_range_name(sim: swiftest.Simulation) -> None:
+    assert "CHK_QMIN_RANGE" in sim.get_distance_range("qmin_range")
+    with pytest.warns(DeprecationWarning, match="qmin_range"):
+        assert "CHK_QMIN_RANGE" in sim.get_distance_range("qminR")
+
+
+def test_get_unit_system_reports_factors(sim: swiftest.Simulation) -> None:
+    assert sim.get_unit_system() == {"MU2KG": sim.MU2KG, "DU2M": sim.DU2M, "TU2S": sim.TU2S}
+
+
+def test_get_ephemeris_date_returns_the_date(sim: swiftest.Simulation) -> None:
+    assert sim.get_ephemeris_date() == sim.ephemeris_date
+
+
+def test_internal_quiet_calls_keep_verbose(tmp_path: Path) -> None:
+    sim = swiftest.Simulation(simdir=tmp_path, tstop=0.02, istep_out=1, verbose=True)
+    sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005, verbose=False)
+    sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=3e-6, radius=4e-5, verbose=False)
+    sim.param.pop("DT", None)
+    sim.run(verbose=False)  # chooses dt itself, quietly
+    assert sim.verbose is True
+
+
+def test_set_parameter_verbose_still_persists_with_warning(tmp_path: Path) -> None:
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=True)
+    with pytest.warns(FutureWarning, match="sim.verbose"):
+        sim.set_parameter(dt=0.01, verbose=False)
+    assert sim.verbose is False
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# distance range
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def test_rmin_must_be_below_rmax(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError, match="rmin"):
+        sim.set_distance_range(rmin=10.0, rmax=1.0)
+    with pytest.raises(ValueError, match="rmin"):
+        sim.set_distance_range(rmin=1e6)
+    sim.set_distance_range(rmin=-1.0)  # the solver reads a negative rmin as the central body radius
+    assert sim.param["CHK_RMIN"] == -1.0
+
+
+def test_qmin_coord_is_validated(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError, match="qmin_coord"):
+        sim.set_distance_range(qmin_coord="planetocentric")
+    sim.set_distance_range(qmin_coord="bary")
+    assert sim.param["CHK_QMIN_COORD"] == "BARY"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# file settings
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def test_custom_output_name_survives_other_settings(sim: swiftest.Simulation) -> None:
+    sim.set_output_files(output_file_name="mine.swiftest")
+    sim.set_parameter(restart=True)
+    sim.set_output_files(output_format="XVEL")
+    assert sim.param["BIN_OUT"] == "mine.swiftest"
+    assert sim.param["OUT_STAT"] == "APPEND"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"output_file_type": "ARROWS"}, "ARROWS"),
+        ({"output_file_type": "REAL8"}, "REAL8"),
+        ({"output_format": "BOGUS"}, "BOGUS"),
+    ],
+)
+def test_set_output_files_rejects(sim: swiftest.Simulation, kwargs: dict, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        sim.set_output_files(**kwargs)
+
+
+def test_output_format_el(sim: swiftest.Simulation) -> None:
+    sim.set_output_files(output_format="el")
+    assert sim.param["OUT_FORM"] == "EL"
+
+
+def test_set_output_files_simdir_is_deprecated(sim: swiftest.Simulation, tmp_path: Path) -> None:
+    with pytest.warns(DeprecationWarning, match="simdir"):
+        sim.set_output_files(simdir=tmp_path / "other")
+    assert sim.simdir == tmp_path / "other"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"init_cond_file_type": "ARROWS"}, "ARROWS"),
+        ({"init_cond_format": "KEPLER"}, "KEPLER"),
+        ({"init_cond_file_type": "ASCII", "init_cond_file_name": "pl.in"}, "dictionary"),
+        ({"init_cond_file_type": "ASCII", "init_cond_file_name": {"PL": "pl.in"}}, "dictionary"),
+        ({"init_cond_file_name": {"CB": "cb.in", "PL": "pl.in", "TP": "tp.in"}}, "single name"),
+    ],
+)
+def test_set_init_cond_files_rejects(sim: swiftest.Simulation, kwargs: dict, match: str) -> None:
+    before = dict(sim.param)
+    with pytest.raises(ValueError, match=match):
+        sim.set_init_cond_files(**kwargs)
+    assert sim.param == before
+
+
+def test_custom_init_cond_name_survives_format_change(sim: swiftest.Simulation) -> None:
+    sim.set_init_cond_files(init_cond_file_name="start.swiftest")
+    sim.set_init_cond_files(init_cond_format="EL")
+    assert sim.param["NC_IN"] == "start.swiftest"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# integrator, code name, and ephemeris date
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def test_misspelled_integrator_suggests(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError, match="Did you mean 'symba'"):
+        sim.integrator = "simba"
+
+
+def test_codename_error_is_one_message(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError) as info:
+        sim.codename = "Swifty"
+    assert len(info.value.args) == 1
+
+
+@pytest.mark.parametrize("value", ["2020-13-45", "MCBL", "2020-01-01T12:00:00"])
+def test_bad_ephemeris_date_raises(sim: swiftest.Simulation, value: str) -> None:
+    with pytest.raises(ValueError, match="ephemeris"):
+        sim.ephemeris_date = value
+
+
+def test_ephemeris_date_keywords(sim: swiftest.Simulation) -> None:
+    sim.ephemeris_date = "mbcl"
+    assert sim.ephemeris_date == swiftest.constants.MINTON_BCL
+    sim.ephemeris_date = "2020-01-01"
+    assert sim.ephemeris_date == "2020-01-01"
+
+
+def test_add_solar_system_body_needs_a_body(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError, match="name or an ephemeris_id"):
+        sim.add_solar_system_body()
+
+
+def test_add_solar_system_body_bad_date(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError, match="ephemeris date"):
+        sim.add_solar_system_body("Mars", date="yesterday")

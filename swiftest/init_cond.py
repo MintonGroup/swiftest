@@ -322,7 +322,9 @@ def horizons_query(
     """
     Queries JPL/Horizons for a body matching the id.
 
-    If one is found, a HorizonsClass object is returned for the first object that matches the passed id string. If more than one match is found, a list of alternate ids is also returned. If no object is found then None is returned.
+    If one is found, a HorizonsClass object is returned for it. If the id matches more than one body, the first match
+    is used with a warning that lists the others. If Horizons knows no such body, None is returned. Other failures
+    (network errors, keyword typos, unexpected answers) raise.
 
     Parameters
     ----------
@@ -343,41 +345,42 @@ def horizons_query(
         A list of alternate ids if more than one object matches the list
     """
 
-    def get_altid(errstr, exclude_spacecraft=True):
+    def get_altid(errstr: str, exclude_spacecraft: bool = True) -> tuple[list[str], list[str]]:
         """
-        Parses the error message returned from a failed Horizons query.
-
-        If the query failed because of an ambiguous id, then it will return a list of id values that could possibly match the query.
+        Parse the candidates listed in Horizons' answer to an ambiguous name.
 
         Parameters
         ----------
         errstr : string
             The error message returned from the Horizons query
         exclude_spacecraft: bool (optional) - Default True
-            Indicate whether spacecraft ids should be exluded from the alternate id list
+            Leave out spacecraft, whose Horizons ids are negative
 
         Returns
         -------
-        altid: string list | None
-            A list of alternate ids if more than one object matches the list
-        altname: string list | None
-            A list of alternate names if more than one object matches the list
-
+        altid: list of str
+            The ids of the matching bodies, possibly empty
+        altname: list of str
+            Their names
         """
-        if "ID" in errstr:
-            altid = errstr.split("ID")[1]
-            altid = altid.split("\n")[2:-1]
-            altname = []
-            for n, v in enumerate(altid):
-                altid[n] = v.strip().split(" ")[0]
-                altname.append(" ".join(v.strip().split(" ")[1:]).strip().split("  ")[0])
-            if exclude_spacecraft:
-                altname = [altname[i] for i, n in enumerate(altid) if int(n) > 0]
-                altid = [n for n in altid if int(n) > 0]
-
+        altid: list[str] = []
+        altname: list[str] = []
+        if "ID" not in errstr:
             return altid, altname
-        else:
-            return None, None
+        for line in errstr.split("ID", 1)[1].split("\n")[2:]:
+            fields = line.strip().split(" ")
+            if not fields[0] or set(fields[0]) <= {"-"}:
+                continue
+            ident = fields[0]
+            try:
+                spacecraft = int(ident) < 0
+            except ValueError:
+                spacecraft = False  # a designation such as "2000 AB": not a spacecraft
+            if exclude_spacecraft and spacecraft:
+                continue
+            altid.append(ident)
+            altname.append(" ".join(fields[1:]).strip().split("  ")[0])
+        return altid, altname
 
     # Horizons date time internal variables
     from astroquery.jplhorizons import Horizons
@@ -387,41 +390,41 @@ def horizons_query(
     tend = tstart + tstep
     ephemerides_end_date = tend.isoformat()
     ephemerides_step = "1d"
+    epochs = {"start": ephemerides_start_date, "stop": ephemerides_end_date, "step": ephemerides_step}
 
+    # Construction errors (such as a misspelled keyword) and network or parse failures propagate. Only Horizons' own
+    # answers "unknown target" and "ambiguous target name" are handled here.
+    jpl = Horizons(id=id, location="@sun", epochs=epochs, **kwargs)
     try:
-        jpl = Horizons(
-            id=id,
-            location="@sun",
-            epochs={"start": ephemerides_start_date, "stop": ephemerides_end_date, "step": ephemerides_step},
-            **kwargs,
-        )
         _ = _horizons_request(jpl.vectors if vectors_only else jpl.ephemerides)
-        altid = [id]
+        altid = [str(id)]
         altname = [jpl.table["targetname"][0]]
-    except Exception as e:
-        if _is_transient_horizons_error(e):
-            raise
-        altid, altname = get_altid(str(e))
-        if altid is not None and len(altid) > 0:  # Return the first matching id
-            id = altid[0]
-            jpl = Horizons(
-                id=id,
-                location="@sun",
-                epochs={"start": ephemerides_start_date, "stop": ephemerides_end_date, "step": ephemerides_step},
-                **kwargs,
-            )
-            _ = _horizons_request(jpl.vectors if vectors_only else jpl.ephemerides)
-        else:
-            if verbose:
-                warnings.warn(f"Could not find {id} in the JPL/Horizons system", stacklevel=2)
+    except ValueError as e:
+        message = str(e)
+        if message.startswith("Unknown target"):
             return None, None, None
+        if not message.startswith("Ambiguous target name"):
+            raise
+        altid, altname = get_altid(message, exclude_spacecraft=exclude_spacecraft)
+        if not altid:
+            return None, None, None
+        exact = [k for k, n in enumerate(altname) if n.strip().lower() == str(id).strip().lower()]
+        if len(exact) == 1:
+            # "Titan" also matches Titania: a candidate named exactly as asked is the one meant
+            k = exact[0]
+            altid = [altid[k]] + altid[:k] + altid[k + 1 :]
+            altname = [altname[k]] + altname[:k] + altname[k + 1 :]
+        else:
+            choices = ", ".join(f"{n} ({i})" for i, n in zip(altid, altname, strict=True))
+            warnings.warn(
+                f"{id!r} matches more than one body in JPL/Horizons: {choices}. Using {altname[0]} ({altid[0]}); pass "
+                "ephemeris_id to choose another.",
+                stacklevel=2,
+            )
+        jpl = Horizons(id=altid[0], location="@sun", epochs=epochs, **kwargs)
+        _ = _horizons_request(jpl.vectors if vectors_only else jpl.ephemerides)
     if verbose:
         print(f"Found matching body: {altname[0]} ({altid[0]})")
-        if len(altid) > 1:
-            print("    Alternate matching bodies:")
-            for i, v in enumerate(altid):
-                if i > 0:
-                    print(f"    {altname[i]} ({v})")
 
     return jpl, altid, altname
 
