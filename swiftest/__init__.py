@@ -10,7 +10,7 @@ You should have received a copy of the GNU General Public License along with Swi
 If not, see: https://www.gnu.org/licenses.
 """
 
-from . import core
+from . import core, extensions
 from ._version import version as __version__
 from .arrow_data import HAS_ARROW_STACK, SwiftestArrowStore, SwiftestEncounterLog, SwiftestLineage
 from .constants import *

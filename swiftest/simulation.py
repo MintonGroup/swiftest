@@ -26,7 +26,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import constants, init_cond, io, legacy, tool
+from . import constants, extensions, init_cond, io, legacy, tool
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -37,6 +37,7 @@ from .arrow_data import (
     is_arrow_type,
     write_arrow_init_cond,
 )
+from .constants import IntegratorName
 from .data import SwiftestDataset
 from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
 from .physical_properties import get_physical_properties
@@ -72,7 +73,7 @@ class Simulation:
         clean: bool = False,
         dask: bool = False,
         codename: Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"] | None = None,
+        integrator: IntegratorName | str | None = None,
         coarray: bool = False,
         verbose: bool = True,
         **kwargs: Any,
@@ -133,9 +134,9 @@ class Simulation:
             the legacy format is detected automatically: its inputs (and, with `read_data`, its binary output) are
             loaded without modifying `simdir`, ready for inspection or for :meth:`~swiftest.Simulation.convert`.
             See also :meth:`~swiftest.Simulation.from_legacy`.
-        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "tu4", "ias15"}, optional
-            The integrator to use. Defaults to "symba" for new simulations; for an existing or legacy simulation it
-            defaults to the integrator recorded in (or inferred from) its files.
+        integrator : str, optional
+            The integrator to use (see :attr:`integrator` for the names). Defaults to "symba" for new simulations; for an
+            existing or legacy simulation it defaults to the integrator recorded in (or inferred from) its files.
         coarray : bool, default False
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
             In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators can use
@@ -177,8 +178,9 @@ class Simulation:
         self._restart = False
         self._external_perturbers: Simulation | None = None
 
-        # Define a dictionary that maps parameter names used in `param.in` files to arguments passed to Simulation() and `set_parameter()`
-        self._param_to_argument = {
+        # Define a dictionary that maps parameter names used in `param.in` files to arguments passed to Simulation() and
+        # `set_parameter()`. The `_param_to_argument` property adds those of registered integrators.
+        self._builtin_param_to_argument = {
             "T0": "t0",
             "TSTART": "tstart",
             "TSTOP": "tstop",
@@ -409,7 +411,7 @@ class Simulation:
         output_dir: os.PathLike | str | None = None,
         *,
         codename: Literal["Swift", "Swifter"] | None = None,
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "tu4", "ias15"] | None = None,
+        integrator: IntegratorName | str | None = None,
         param_file: os.PathLike | str = "param.in",
         start_file: os.PathLike | str | None = None,
         gmtiny: float | None = None,
@@ -437,8 +439,8 @@ class Simulation:
             (preserving the original legacy ``param.in`` by writing ``param.swiftest.in``).
         codename : {"Swift", "Swifter"}, optional
             Legacy code format; auto-detected when omitted.
-        integrator : {"symba", "rmvs", "whm", "helio", "ringmoons", "tu4", "ias15"}, optional
-            Target Swiftest integrator; inferred from legacy flags when omitted.
+        integrator : str, optional
+            Target Swiftest integrator (see :attr:`integrator`); inferred from legacy flags when omitted.
         param_file : path-like or str, default "param.in"
             Legacy parameter filename inside ``source_dir``.
         start_file : path-like or str, optional
@@ -1280,8 +1282,8 @@ class Simulation:
         codename : {"Swiftest", "Swifter", "Swift"}, default "Swiftest"
             Name of the n-body code that will be used.
             Parameter input file equivalent is None
-        integrator : {"symba","rmvs","whm","helio","ringmoons","ringmoons-symba","tu4","ias15"}, default "symba"
-            Name of the n-body integrator that will be used when executing a run.
+        integrator : str, default "symba"
+            Name of the n-body integrator that will be used when executing a run (see :attr:`integrator`).
             Parameter input file equivalent is None
         t0 : float, default 0.0
             The reference time for the start of the simulation. Defaults is 0.0.
@@ -1572,7 +1574,7 @@ class Simulation:
         if "verbose" in kwargs:
             self.verbose = kwargs.pop("verbose")
 
-        valid_args = list(self._param_to_argument.values()) + [
+        builtin_args = list(self._builtin_param_to_argument.values()) + [
             "codename",
             "integrator",
             "coarray",
@@ -1591,6 +1593,7 @@ class Simulation:
             "nfrag_reference_mass",
             "ephemeris_date",
         ]
+        valid_args = builtin_args + extensions.extension_kwargs()
 
         unrecognized = [k for k, v in kwargs.items() if k not in valid_args]
         if len(unrecognized) > 0:
@@ -1606,6 +1609,11 @@ class Simulation:
         param_dict.update(self.set_output_files(**kwargs))
         param_dict.update(self.set_distance_range(**kwargs))
         param_dict.update(self.set_feature(**kwargs))
+        # Arguments of registered integrators go to their setters; the built-in arguments are never theirs
+        ext_kwargs = {k: v for k, v in kwargs.items() if k not in builtin_args}
+        if ext_kwargs:
+            for ext in extensions.registered_integrators():
+                param_dict.update(ext.set(self, ext_kwargs, self.verbose))
 
         # Non-returning setters
         if "ephemeris_date" in kwargs:
@@ -1638,6 +1646,15 @@ class Simulation:
         param_dict.update(self.get_output_files(**kwargs))
         param_dict.update(self.get_distance_range(**kwargs))
         param_dict.update(self.get_feature(**kwargs))
+        ext = extensions.get_extension(self.integrator)
+        if ext is not None:
+            arg_list = kwargs.get("arg_list")
+            if isinstance(arg_list, str):
+                arg_list = [arg_list]
+            if arg_list is not None:
+                arg_list = [a for a in arg_list if a in ext.kwargs]
+            if arg_list is None or arg_list:
+                param_dict.update(ext.get(self, arg_list, kwargs.get("verbose", self.verbose)))
 
         self.get_ephemeris_date(**kwargs)
 
@@ -1646,7 +1663,7 @@ class Simulation:
     def set_integrator(
         self,
         codename: None | Literal["Swiftest", "Swifter", "Swift"] = None,
-        integrator: Literal["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"] | None = None,
+        integrator: IntegratorName | str | None = None,
         mtiny: float | None = None,
         gmtiny: float | None = None,
         ias15_epsilon: float | None = None,
@@ -1660,8 +1677,8 @@ class Simulation:
         codename : {"swiftest", "swifter", "swift"}, optional
             The name of the code to use. Case-insensitive valid options are swiftest, swifter, and swift. Currently only swiftest is
             is supported for excuting runs with the run() method.
-        integrator : {"symba","rmvs","whm","helio","ringmoons","ringmoons-symba","tu4","ias15"}, optional
-            Name of the n-body integrator that will be used when executing a run.
+        integrator : str, optional
+            Name of the n-body integrator that will be used when executing a run (see :attr:`integrator`).
         mtiny : float, optional
             The minimum mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
@@ -1698,7 +1715,7 @@ class Simulation:
 
         if mtiny is not None or gmtiny is not None:
             if verbose:
-                if self.integrator != "symba":
+                if not self._acts_as_symba:
                     warnings.warn("mtiny and gmtiny are only used by SyMBA.", stacklevel=2)
                 if mtiny is not None and gmtiny is not None:
                     warnings.warn("Only set mtiny or gmtiny, not both. Using gmtiny", stacklevel=2)
@@ -1777,7 +1794,7 @@ class Simulation:
                 key = valid_var[arg]
                 if key in integrator_dict:
                     if arg == "gmtiny":
-                        if self.integrator == "symba" or self._is_ringmoons_integrator:
+                        if self._in_symba_family:
                             print(f"{arg:<{self._getter_column_width}} {integrator_dict[key]} {self.DU_name}^3 / {self.TU_name}^2 ")
                             print(f"{'mtiny':<{self._getter_column_width}} {integrator_dict[key] / self.GU} {self.MU_name}")
                     else:
@@ -2076,7 +2093,7 @@ class Simulation:
             if collision_model is not None:
                 collision_model = collision_model.upper()
                 fragmentation = collision_model in fragmentation_models
-                if self.codename != "Swiftest" and self.integrator != "symba" and not self._is_ringmoons_integrator and fragmentation:
+                if self.codename != "Swiftest" and not self._in_symba_family and fragmentation:
                     if verbose:
                         warnings.warn(
                             "Fragmentation is only available on Swiftest SyMBA and its Ringmoons variant.",
@@ -2189,7 +2206,7 @@ class Simulation:
                 update_list.append("radiation")
 
             if rotation is not None:
-                if self.integrator == "symba" or self.integrator == "ringmoons":
+                if self._acts_as_symba or self.integrator == "ringmoons":
                     if not rotation and verbose:
                         warnings.warn(
                             "SyMBA always tracks rotation: rotation=False is ignored",
@@ -2216,7 +2233,7 @@ class Simulation:
                 self.param["ROTATION"] = True
                 update_list.append("rotation")
 
-            if self.integrator == "symba" or self._is_ringmoons_integrator:
+            if self._in_symba_family:
                 self.param["ENERGY"] = True
             elif not getattr(self, "_energy_explicit", False):
                 self.param["ENERGY"] = False
@@ -2225,7 +2242,7 @@ class Simulation:
                 tides = True
 
             if compute_conservation_values is not None:
-                if self.integrator == "symba":
+                if self._acts_as_symba:
                     if not compute_conservation_values and verbose:
                         warnings.warn(
                             "Energy, angular momentum, and mass conservation values are computed by default for SyMBA. This option is ignored",
@@ -4798,7 +4815,7 @@ class Simulation:
                 xr.where(np.isnan(Gmass) | (Gmass == 0.0), TP_TYPE_NAME, PL_TYPE_NAME),
             )
             if (
-                (self.integrator == "symba" or self._is_ringmoons_integrator)
+                self._in_symba_family
                 and "GMTINY" in self.param
                 and self.param["GMTINY"] is not None
             ):
@@ -4838,7 +4855,7 @@ class Simulation:
             ds["ntp"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass == 0.0))).count(dim=[count_dim])
             ds["npl"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass > 0.0))).count(dim=[count_dim])
             if (
-                (self.integrator == "symba" or self._is_ringmoons_integrator)
+                self._in_symba_family
                 and "GMTINY" in self.param
                 and self.param["GMTINY"] is not None
             ):
@@ -4847,7 +4864,7 @@ class Simulation:
             ds["ntp"] = ds.id.where(ds.id != 0).count(dim=[count_dim])
             ds["npl"] = xr.zeros_like(ds["ntp"])
             if (
-                (self.integrator == "symba" or self._is_ringmoons_integrator)
+                self._in_symba_family
                 and "GMTINY" in self.param
                 and self.param["GMTINY"] is not None
             ):
@@ -5681,8 +5698,8 @@ class Simulation:
                     # Python writes its own integrator names here, the Fortran writer its long ones ("Wisdom-Holman
                     # Method", "RINGMOONS_SyMBA", ...)
                     meta_integ = str(self._arrow_store.metadata.get("integrator", "")).strip().lower()
-                    meta_integ = constants.INTEGRATOR_FORTRAN_NAMES.get(meta_integ, meta_integ)
-                    if meta_integ in {"symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"}:
+                    meta_integ = extensions.python_integrator_name(meta_integ) or meta_integ
+                    if meta_integ in extensions.integrator_names():
                         self.integrator = meta_integ
                 self._data = SwiftestDataset()
                 self._collisions = SwiftestDataset()
@@ -5986,6 +6003,7 @@ class Simulation:
             "k2",
             "tidal_time_lag",
             "Q",
+            *extensions.pl_state_columns(),
         ]
 
         vars = [k for k in ic_vars if k in ds]
@@ -6883,7 +6901,10 @@ class Simulation:
     @property
     def integrator(self) -> str:
         """
-        Literal["symba","rmvs","whm","helio","ringmoons","ringmoons-symba","tu4","ias15"]: The name of the integrator used in the simulation. Currently supports "symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4" and "ias15".
+        str: The name of the integrator used in the simulation. The built-in integrators are "symba" (SyMBA), "rmvs"
+        (Regularized Mixed Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric),
+        "ringmoons" and "ringmoons-symba" (SyMBA with a Ringmoons ring and seeds), "tu4" (T+U 4th order) and "ias15"
+        (IAS15). Integrators registered with :func:`swiftest.extensions.register_integrator` are accepted as well.
         """
         return self._integrator
 
@@ -6892,8 +6913,8 @@ class Simulation:
         if not isinstance(value, str):
             raise TypeError("Integrator value must be a string")
 
-        valid_integrator = ["symba", "rmvs", "whm", "helio", "ringmoons", "ringmoons-symba", "tu4", "ias15"]
-        value = value.lower().replace("_", "-")
+        valid_integrator = extensions.integrator_names()
+        value = extensions.normalize_integrator_name(value)
         if value not in valid_integrator:
             raise ValueError(
                 f"{value} is not a valid integrator. Valid options are ",
@@ -6902,6 +6923,29 @@ class Simulation:
 
         self._integrator = value
         return
+
+    @property
+    def _param_to_argument(self) -> dict[str, str]:
+        """
+        dict: Parameter-file keys mapped to the arguments of :meth:`set_parameter`, with those of the integrators
+        registered with :func:`swiftest.extensions.register_integrator`.
+        """
+        return {**self._builtin_param_to_argument, **extensions.param_key_map()}
+
+    @property
+    def _in_symba_family(self) -> bool:
+        """
+        bool: True if the integrator is built on SyMBA (:data:`~swiftest.constants.SYMBA_FAMILY`, or registered in its
+        family with :func:`swiftest.extensions.register_integrator`).
+        """
+        return self.integrator in extensions.symba_family()
+
+    @property
+    def _acts_as_symba(self) -> bool:
+        """
+        bool: True for SyMBA itself and for integrators registered in its family, but not for the Ringmoons variants.
+        """
+        return extensions.acts_as_symba(self.integrator)
 
     @property
     def _is_ringmoons_integrator(self) -> bool:
