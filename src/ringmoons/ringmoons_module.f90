@@ -148,14 +148,14 @@ module ringmoons
          !! Constant based on rotation rate for Yarkovsky calculations
       real(DP), allocatable   :: gamma
          !! Thermal inertia for Yarkovsky-Schach calculations
-      real(DP), dimension(:), allocatable   :: Y_21
-         !! 2nd row-1st column term of the Yarkovsky directional matrix (Ferich, et al, 2022; Veras, et al, 2015)
-      real(DP), allocatable   :: a_pl
-         !! semi-major axis of the planet from the Sun
-      real(DP), allocatable   :: obliquity
-         !! obliquity of the planet from the Sun
-      real(DP), dimension(:), allocatable :: delta
-         !! planetary shadow width
+      integer(I4B)                          :: nlight = 0
+         !! Number of light sources lighting the ring (set before each half-step by ringmoons_step_set_lighting)
+      real(DP), dimension(:,:), allocatable :: light_r
+         !! Position of each light source relative to the central body
+      real(DP), dimension(:),   allocatable :: light_lum
+         !! Luminosity of each light source
+      real(DP), dimension(:),   allocatable :: light_radius
+         !! Radius of each light source
 
       real(DP)                        :: t = -1.0_DP
          !! Integration current time (set internally from the nbody_system)

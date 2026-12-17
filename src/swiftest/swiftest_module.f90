@@ -180,6 +180,7 @@ module swiftest
       real(DP),                     dimension(:),   allocatable :: k2
       real(DP),                     dimension(:),   allocatable :: Q
       real(DP),                     dimension(:),   allocatable :: tlag
+      real(DP),                     dimension(:),   allocatable :: luminosity
    contains
       procedure :: dealloc => swiftest_util_dealloc_body_registry
       procedure :: upsert  => swiftest_util_upsert_body_registry
@@ -351,6 +352,8 @@ module swiftest
          !! Tidal quality factor
       real(DP)                                    :: tlag     = 0.0_DP
          !! Tidal time lag in simulation time units
+      real(DP)                                    :: luminosity = 0.0_DP
+         !! Luminosity (units MU DU**2 / TU**3); a body with a positive luminosity is a light source for the radiation forces
       real(DP), dimension(NDIM)                   :: L0       = 0.0_DP
          !! Initial angular momentum of the central body
       real(DP), dimension(NDIM)                   :: dL       = 0.0_DP
@@ -401,6 +404,8 @@ module swiftest
          !! Constant based on rotation rate for yarkovsky calculations
       real(DP),                dimension(:),   allocatable :: gamma
          !! Thermal inertia for Yarkovsky calculations
+      real(DP),                dimension(:),   allocatable :: luminosity
+         !! Luminosity (units MU DU**2 / TU**3); a body with a positive luminosity is a light source for the radiation forces
       real(DP),                dimension(:,:), allocatable :: rbeg
          !! Position at beginning of step
       real(DP),                dimension(:,:), allocatable :: rend
@@ -621,6 +626,10 @@ module swiftest
          !! Id of each perturber in the child simulation
       real(DP), dimension(:),   allocatable :: Gmass
          !! G*mass of each perturber
+      real(DP), dimension(:),   allocatable :: radius
+         !! Radius of each perturber
+      real(DP), dimension(:),   allocatable :: luminosity
+         !! Luminosity of each perturber (0 for one that does not shine)
       real(DP), dimension(:,:), allocatable :: rbeg, vbeg
          !! Position and velocity of each perturber relative to the host at the start of the child's step
       real(DP), dimension(:,:), allocatable :: rend, vend
@@ -2553,6 +2562,99 @@ module swiftest
             !! Acceleration vector for all bodies
       end subroutine swiftest_yarkovsky_getacch_pl_all
 
+      module subroutine swiftest_radiation_sources(nbody_system, t, lexclude_cb, nsrc, rsrc, lum, radius)
+         !! author: David A. Minton
+         !!
+         !! The light sources of a system at time t: its luminous central body and massive bodies, and the luminous bodies of
+         !! its external perturber simulation
+         implicit none
+         class(swiftest_nbody_system),          intent(in)  :: nbody_system
+            !! Swiftest nbody system object
+         real(DP),                              intent(in)  :: t
+            !! Time
+         logical,                               intent(in)  :: lexclude_cb
+            !! Leave out the central body
+         integer(I4B),                          intent(out) :: nsrc
+            !! Number of light sources
+         real(DP), dimension(:,:), allocatable, intent(out) :: rsrc
+            !! Position of each source relative to the central body
+         real(DP), dimension(:),   allocatable, intent(out) :: lum, radius
+            !! Luminosity and radius of each source
+      end subroutine swiftest_radiation_sources
+
+      module subroutine swiftest_radiation_check_eclipse_sources(nbody_system, param)
+         !! author: David A. Minton
+         !!
+         !! Stops the run if the Yarkovsky-Schach (eclipse) torque has no light source to be eclipsed
+         implicit none
+         class(swiftest_nbody_system), intent(in) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_radiation_check_eclipse_sources
+
+      pure elemental module function swiftest_radiation_occulted_fraction(alpha_occ, alpha_src, theta) result(frac)
+         !! author: David A. Minton
+         !!
+         !! Fraction of a uniform source disk hidden by an occulting disk, on a flat sky
+         implicit none
+         real(DP), intent(in) :: alpha_occ
+            !! Angular radius of the occulting body (radians)
+         real(DP), intent(in) :: alpha_src
+            !! Angular radius of the source (radians)
+         real(DP), intent(in) :: theta
+            !! Angular separation of their centres (radians)
+         real(DP)             :: frac
+            !! Fraction of the source hidden, between 0 and 1
+      end function swiftest_radiation_occulted_fraction
+
+      pure elemental module function swiftest_radiation_shadow_coefficient(rho, sin_beta, sin_alpha_src) result(c1)
+         !! author: David A. Minton
+         !!
+         !! First Fourier coefficient of the shadow on a circular orbit in the occulter's equatorial plane
+         implicit none
+         real(DP), intent(in) :: rho
+            !! Occulter radius divided by orbital radius
+         real(DP), intent(in) :: sin_beta
+            !! Sine of the source's declination over the orbital plane
+         real(DP), intent(in) :: sin_alpha_src
+            !! Sine of the source's angular radius (0 for a point source)
+         real(DP)             :: c1
+            !! The coefficient; sin(delta/2) / pi for a point source
+      end function swiftest_radiation_shadow_coefficient
+
+      pure elemental module function swiftest_radiation_shadow_orbit_average(rho, sin_eps) result(avg)
+         !! author: David A. Minton
+         !!
+         !! Average over a circular orbit of the occulter around a point source of sin(delta/2), the shadow half-width seen
+         !! from a circular orbit in the occulter's equatorial plane
+         implicit none
+         real(DP), intent(in) :: rho
+            !! Occulter radius divided by orbital radius
+         real(DP), intent(in) :: sin_eps
+            !! Sine of the occulter's obliquity
+         real(DP)             :: avg
+            !! The average
+      end function swiftest_radiation_shadow_orbit_average
+
+      pure elemental module function swiftest_radiation_seasonal_lag(lag_angle_constants, emissivity, gamma, albedo, period, &
+                                                                    distance) result(zeta)
+         !! author: Kaustub P. Anand and David A. Minton
+         !!
+         !! Thermal lag angle of a body heated with a period, at a distance from a source (Veras et al. 2015, Eqs. 19-20)
+         implicit none
+         real(DP), intent(in) :: lag_angle_constants
+            !! 0.5 (sigma / pi**5)**(1/4) L**(3/4), for the source's luminosity L
+         real(DP), intent(in) :: emissivity, gamma, albedo
+            !! Emissivity, thermal inertia, and Bond albedo of the body
+         real(DP), intent(in) :: period
+            !! Period of the heating cycle
+         real(DP), intent(in) :: distance
+            !! Distance from the source
+         real(DP)             :: zeta
+            !! Lag angle (radians)
+      end function swiftest_radiation_seasonal_lag
+
       module subroutine swiftest_radiation_getacch_pl(self, nbody_system, param)
          implicit none
          ! Arguments
@@ -3411,7 +3513,8 @@ module swiftest
             !! Body registry object
       end subroutine swiftest_util_dealloc_body_registry
 
-      module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag)
+      module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag, &
+                                                           luminosity)
          implicit none
          class(swiftest_body_registry), intent(inout) :: self
             !! Body registry object
@@ -3433,6 +3536,8 @@ module swiftest
             !! Tidal quality factor of the body (left unchanged if absent)
          real(DP), optional,            intent(in)    :: tlag
             !! Tidal time lag of the body in simulation time units (left unchanged if absent)
+         real(DP), optional,            intent(in)    :: luminosity
+            !! Luminosity of the body
       end subroutine swiftest_util_upsert_body_registry
 
       module subroutine swiftest_util_record_cb_system(self, param)

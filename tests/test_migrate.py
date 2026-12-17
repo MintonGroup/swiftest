@@ -415,6 +415,18 @@ def test_migrate_ringmoons_and_float32_precision(tmp_path: Path):
         j4rp4=-1.5e-5,
         verbose=False,
     )
+    # A luminous body of negligible mass where Mars sees the Sun, 25 degrees over its equator, lights the ring
+    d = 1.5237 * swiftest.constants.AU2M / sim.DU2M
+    eps = np.deg2rad(25.0)
+    sim.add_body(
+        name="Lamp",
+        mass=1e-20,
+        radius=swiftest.constants.RSun / sim.DU2M,
+        rh=[d * np.cos(eps), 0.0, d * np.sin(eps)],
+        vh=[0.0, np.sqrt(sim.GU / d), 0.0],
+        luminosity=swiftest.constants.L_SUN * sim.TU2S**3 / (sim.MU2KG * sim.DU2M**2),
+        verbose=False,
+    )
     r_p = 0.25 * sim.M2DU
     rho_p = 1500.0 * sim.KG2MU / sim.M2DU**3
     m_p = 4.0 / 3.0 * np.pi * r_p**3 * rho_p
@@ -433,8 +445,6 @@ def test_migrate_ringmoons_and_float32_precision(tmp_path: Path):
         emissivity=0.9,
         gamma=thermal_inertia_scaled,
         rot_k=0.25,
-        a_pl=67248.67,
-        obliquity=25.0,
         verbose=False,
     )
     sim.run(verbose=False)

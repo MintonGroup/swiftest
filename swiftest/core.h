@@ -6,6 +6,13 @@ extern void bindings_coord_b2h(int nbody, const double *rbcb, const double *vbcb
 extern void bindings_drift_kepler(int nbody, const double *mu, double *rx, double *ry, double *rz, double *vx, double *vy, double *vz, double dt, int *iflag);
 double bindings_laplace_coefficient(double alpha, double s, int j, int n);
 void bindings_ext_pert_tidal(int n, double GM, const double *rpert, const double *rbody, double *acc);
+void bindings_radiation_occulted_fraction(int n, const double *alpha_occ, const double *alpha_src, const double *theta,
+    double *frac);
+void bindings_radiation_shadow_coefficient(int n, const double *rho, const double *sin_beta, const double *sin_alpha_src,
+    double *c1);
+void bindings_radiation_shadow_orbit_average(int n, const double *rho, const double *sin_eps, double *avg);
+void bindings_radiation_seasonal_lag(int n, double luminosity, double sigma, double emissivity, double gamma,
+    double albedo, const double *period, const double *distance, double *zeta);
 void bindings_collision_regime(const double *mass, const double *radius, const double *Ip, const double *rb,
     const double *vb, const double *Lrot, double Mcb, double min_mfrag, double max_rot, int *regime, double *mass_dist,
     double *Qloss, int *lbelow_min, double *hr_orbit);

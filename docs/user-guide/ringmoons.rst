@@ -107,6 +107,50 @@ A sub-step lasts at most the integrator's step, at most about half the time visc
 and at most the time in which any seed's mass or angular momentum changes by about 30%. The ring is stable at any
 sub-step length, so these limits are there only for accuracy.
 
+The Yarkovsky–Schach torque
+===========================
+
+A ring particle that passes through the planet's shadow cools on one side of its orbit and not the other. Its thermal
+emission then gives it a net torque, the Yarkovsky–Schach effect. Switch it on with ``yarkovsky_schach=True``, and give
+the ring its thermal properties (``albedo``, ``emissivity``, ``gamma``, ``rot_k``) in
+:meth:`~swiftest.Simulation.add_ring`.
+
+The light comes from the bodies in the simulation that have a ``luminosity``. The central body does not count. For a
+planet's ring, put the Sun in an external perturber simulation and give it the solar luminosity:
+
+.. code-block:: python
+
+    sim = swiftest.Simulation(integrator="ringmoons", ..., yarkovsky_schach=True)
+    # ... the planet and its ring, as above ...
+    from swiftest import constants
+
+    # The planet's orbit around the Sun, in the planet's equatorial frame: tilting it sets the obliquity
+    child = sim.add_external_perturbers(host_rh=host_rh, host_vh=host_vh)
+    child.add_body(
+        name="Sun",
+        Gmass=constants.GMSun * sim.TU2S**2 / sim.DU2M**3,
+        radius=constants.RSun / sim.DU2M,
+        rh=[0.0, 0.0, 0.0],
+        vh=[0.0, 0.0, 0.0],
+        luminosity=constants.L_SUN * sim.TU2S**3 / (sim.MU2KG * sim.DU2M**2),
+    )
+
+Each step, the solver takes the positions of the light sources relative to the planet. From them it finds each source's
+distance, its declination above the ring plane (which gives the planet's obliquity), and each ring bin's shadow and
+seasonal thermal lag. Each source is a uniform disk of its own radius, so the shadow has a penumbra. Its edge is found
+from the overlap of two circles on a flat sky, which is accurate while the source looks small. The obliquity changes
+during the run if the planet's spin or orbit does. A run with the torque switched on, a ring and no light source stops
+with an error.
+
+:meth:`~swiftest.Simulation.calc_planet_shadow_width` and
+:meth:`~swiftest.Simulation.calc_Yarkovsky_direction_matrix_Y_21` give the orbit-averaged shadow and the seasonal lag
+term from the same code as the solver, for plots and checks.
+
+.. note::
+
+   Ringmoons assumes that the ring lies in the reference plane, so set the simulation up in the planet's equatorial
+   frame. The declination of each light source is measured from the central body's spin axis.
+
 Tides
 =====
 

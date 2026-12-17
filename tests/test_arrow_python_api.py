@@ -61,6 +61,22 @@ def _assert_ranged_reads_match(store: SwiftestArrowStore) -> None:
     assert [float(rec.time) for rec in store.iter_frames(batch_size=2, start=1, stop=4)] == ak.to_list(full.time[1:4])
 
 
+
+def _add_lamp(sim) -> None:
+    """A luminous body of negligible mass where Mars sees the Sun, at 25 degrees over its equator."""
+    d = 1.5237 * swiftest.constants.AU2M / sim.DU2M
+    eps = np.deg2rad(25.0)
+    lum = swiftest.constants.L_SUN * sim.TU2S**3 / (sim.MU2KG * sim.DU2M**2)
+    sim.add_body(
+        name="Lamp",
+        mass=1e-20,
+        radius=swiftest.constants.RSun / sim.DU2M,
+        rh=[d * np.cos(eps), 0.0, d * np.sin(eps)],
+        vh=[0.0, np.sqrt(sim.GU / d), 0.0],
+        luminosity=lum,
+        verbose=False,
+    )
+
 def test_pure_arrow_simulation_awkward_vector_and_exports(tmp_path: Path):
     """
     End-to-end pure Arrow run (IN_TYPE=ARROW, OUT_TYPE=ARROW, OUT_FORM=XV) with zero .nc files:
@@ -390,6 +406,7 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
             j2rp2=1.9555e-3,
             j4rp4=-1.5e-5,
         )
+        _add_lamp(sim)  # the light the ring's Yarkovsky-Schach torque is eclipsed from
         r_p = 0.25 * sim.M2DU
         rho_p = 1500.0 * sim.KG2MU / sim.M2DU**3
         m_p = 4.0 / 3.0 * np.pi * r_p**3 * rho_p
@@ -409,8 +426,6 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
             emissivity=0.9,
             gamma=thermal_inertia_scaled,
             rot_k=0.25,
-            a_pl=67248.67,
-            obliquity=25.0,
         )
         sim.run()
 
@@ -419,7 +434,7 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
         assert sim.ring.sizes["time"] == 3  # t = 0, 100, 200
         assert sim.ring.sizes["ringbin"] == 64
         assert not np.any(np.isnan(sim.ring["sigma"].values))
-        assert "Y_21" in sim.ring and "Q" in sim.ring and "nu" in sim.ring
+        assert "Y_21" not in sim.ring and "Q" in sim.ring and "nu" in sim.ring  # Y_21 is computed at each step, not stored
 
     with SwiftestArrowStore(simdir / "data.swiftest") as store:
         _assert_ranged_reads_match(store)
