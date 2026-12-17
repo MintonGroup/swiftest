@@ -452,7 +452,9 @@ module swiftest
       procedure :: accel_non_spherical_cb => swiftest_non_spherical_cb_acc_pl
          !! Compute the barycentric accelerations of bodies due to the oblateness of the central body
       procedure :: accel_radiation => swiftest_radiation_getacch_pl
-      !    !! Compute the heliocentric accelerations of bodies due to radiation pressure and Poynting-Robertson drag
+         !! Compute the heliocentric accelerations of bodies due to radiation pressure and Poynting-Robertson drag
+      procedure :: accel_yarkovsky => swiftest_kick_yarkovsky_getacch_pl
+         !! Add the Yarkovsky acceleration, from the bodies' heliocentric positions and velocities
       procedure :: setup => swiftest_util_setup_pl
          !! A base constructor that sets the number of bodies and allocates and initializes all arrays
       procedure :: append => swiftest_util_append_pl
@@ -1608,6 +1610,26 @@ module swiftest
          logical,                      intent(in),   optional :: lvelocity
             !! Include the forces that depend on the velocities (default .true.)
       end subroutine swiftest_kick_accel_total_system
+
+      module subroutine swiftest_kick_yarkovsky_getacch_pl(self, nbody_system, param)
+         implicit none
+         class(swiftest_pl),           intent(inout) :: self
+            !! Swiftest massive body object
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_kick_yarkovsky_getacch_pl
+
+      module subroutine swiftest_kick_accel_yarkovsky_pl(pl, nbody_system, param)
+         implicit none
+         class(swiftest_pl),           intent(inout) :: pl
+            !! Swiftest massive body object (nbody_system%pl)
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_kick_accel_yarkovsky_pl
 
       module subroutine swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary)
          implicit none

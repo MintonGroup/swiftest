@@ -62,17 +62,7 @@ contains
          end if
 
          if (param%lgr) call pl%accel_gr(param)
-         ! Non-gravitational forces are computed on their own and recorded, so that the kick can book the work they do
-         ! into the energy ledger (see swiftest_util_book_ledger_kick_system)
-         if (param%lyarkovsky) then
-            if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
-            call pl%accel_yarkovsky(nbody_system, param)
-            if (param%lenergy) then
-               if (nbody_system%ledger_id_yarkovsky == 0) &
-                  nbody_system%ledger_id_yarkovsky = nbody_system%get_ledger_id("yarkovsky")
-               call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_yarkovsky)
-            end if
-         end if
+         if (param%lyarkovsky) call swiftest_kick_accel_yarkovsky_pl(pl, nbody_system, param)
          call swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary=.false.)
       end associate
 
@@ -378,32 +368,5 @@ contains
 
       return
    end subroutine whm_kick_vh_tp
-
-   module subroutine whm_kick_yarkovsky_getacch_pl(self, nbody_system, param)
-      !! author: Kaustub P. Anand and David A. Minton
-      !!
-      !! Calculate the Yarkovsky effect on massive bodies.
-      !! Based on Ferich, et al, 2022 (https://iopscience.iop.org/article/10.3847/1538-4365/ac8d60) and Veras, et al, 2015 (https://academic.oup.com/mnras/article/451/3/2814/1180328)
-      implicit none
-
-      ! Arguments
-      class(whm_pl),           intent(inout) :: self
-         !! whm massive body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
-         !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in)    :: param
-         !! Current run configuration parameters
-
-      ! The force depends on the body's position and motion relative to the Sun, so it uses the heliocentric coordinates (which
-      ! whm_coord_j2h_pl has brought up to date before each kick), not the Jacobi ones
-      associate(pl => self)
-         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), &
-            pl%vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), &
-            pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
-            param%iyarkovsky_model, param%yark_rho_cp_sys)
-      end associate
-
-      return
-   end subroutine whm_kick_yarkovsky_getacch_pl
 
 end submodule s_whm_kick
