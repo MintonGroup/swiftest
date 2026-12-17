@@ -31,7 +31,6 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Stepsize
       ! Internals
-      real(DP) :: dth   !! Half step size
       class(helio_cb), pointer :: cb
 
       call helio_parts(nbody_system, cb=cb)
@@ -45,21 +44,10 @@ contains
          return
       end if
 
-      associate(pl => self)
-         dth = 0.5_DP * dt
-         if (pl%lfirst) then
-            call pl%vh2vb(cb)
-            pl%lfirst = .false.
-         end if
-         call pl%lindrift(cb, dth, lbeg=.true.)
-         call pl%kick(nbody_system, param, t, dth, lbeg=.true.)
-         if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
-         call pl%drift(nbody_system, param, dt)
-         if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
-         call pl%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
-         call pl%lindrift(cb, dth, lbeg=.false.)
-         call pl%vb2vh(cb)
-      end associate
+      call helio_step_pl_begin(self, nbody_system, param, t, dt)
+      ! The barycentric velocities are carried from here on (nothing in the step reads the flag)
+      self%lfirst = .false.
+      call helio_step_pl_end(self, nbody_system, param, t, dt)
 
       return
    end subroutine helio_step_pl
@@ -84,23 +72,146 @@ contains
          !! Current simulation time
       real(DP),                     intent(in)    :: dt
          !! Stepsize
+
+      if (self%nbody == 0) return
+
+      call helio_step_tp_begin(self, nbody_system, param, t, dt)
+      ! The barycentric velocities are carried from here on (nothing in the step reads the flag)
+      self%lfirst = .false.
+      call helio_step_tp_end(self, nbody_system, param, t, dt)
+
+      return
+   end subroutine helio_step_tp
+
+
+   module subroutine helio_step_pl_begin(self, nbody_system, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! The first half of the step of the massive bodies, up to and including the Kepler drift: the linear drift and kick of
+      !! the first half step, then the drift. SyMBA runs its recursion between the two halves (see symba_step_interp_system).
+      !! The caller clears lfirst after this, once the barycentric velocities are set.
+      implicit none
+      ! Arguments
+      class(helio_pl),              intent(inout) :: self
+         !! Helio massive body particle data structure
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time at the start of the step
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
       ! Internals
       real(DP) :: dth   !! Half step size
       class(helio_cb), pointer :: cb
 
-      if (self%nbody == 0) return
+      call helio_parts(nbody_system, cb=cb)
+      associate(pl => self)
+         dth = 0.5_DP * dt
+         if (pl%lfirst) call pl%vh2vb(cb)
+         call pl%lindrift(cb, dth, lbeg=.true.)
+         call pl%kick(nbody_system, param, t, dth, lbeg=.true.)
+         if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
+         call pl%drift(nbody_system, param, dt)
+      end associate
+
+      return
+   end subroutine helio_step_pl_begin
+
+
+   module subroutine helio_step_pl_end(self, nbody_system, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! The second half of the step of the massive bodies, after the Kepler drift: the kick and linear drift of the last
+      !! half step, then the heliocentric velocities (see helio_step_pl_begin).
+      implicit none
+      ! Arguments
+      class(helio_pl),              intent(inout) :: self
+         !! Helio massive body particle data structure
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time at the start of the step
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
+      ! Internals
+      real(DP) :: dth   !! Half step size
+      class(helio_cb), pointer :: cb
+
+      call helio_parts(nbody_system, cb=cb)
+      associate(pl => self)
+         dth = 0.5_DP * dt
+         if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
+         call pl%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
+         call pl%lindrift(cb, dth, lbeg=.false.)
+         call pl%vb2vh(cb)
+      end associate
+
+      return
+   end subroutine helio_step_pl_end
+
+
+   module subroutine helio_step_tp_begin(self, nbody_system, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! The first half of the step of the test particles, up to and including the Kepler drift (see helio_step_pl_begin).
+      !! The caller clears lfirst after this, once the barycentric velocities are set.
+      implicit none
+      ! Arguments
+      class(helio_tp),              intent(inout) :: self
+         !! Helio test particle data structure
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time at the start of the step
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
+      ! Internals
+      real(DP) :: dth   !! Half step size
+      class(helio_cb), pointer :: cb
 
       call helio_parts(nbody_system, cb=cb)
       associate(tp => self)
          dth = 0.5_DP * dt
-         if (tp%lfirst) then
-            call tp%vh2vb(vbcb = -cb%ptbeg)
-            tp%lfirst = .false.
-         end if
+         if (tp%lfirst) call tp%vh2vb(vbcb = -cb%ptbeg)
          call tp%lindrift(cb, dth, lbeg=.true.)
          call tp%kick(nbody_system, param, t, dth, lbeg=.true.)
          if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
          call tp%drift(nbody_system, param, dt)
+      end associate
+
+      return
+   end subroutine helio_step_tp_begin
+
+
+   module subroutine helio_step_tp_end(self, nbody_system, param, t, dt)
+      !! author: David A. Minton
+      !!
+      !! The second half of the step of the test particles, after the Kepler drift (see helio_step_pl_end).
+      implicit none
+      ! Arguments
+      class(helio_tp),              intent(inout) :: self
+         !! Helio test particle data structure
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time at the start of the step
+      real(DP),                     intent(in)    :: dt
+         !! Stepsize
+      ! Internals
+      real(DP) :: dth   !! Half step size
+      class(helio_cb), pointer :: cb
+
+      call helio_parts(nbody_system, cb=cb)
+      associate(tp => self)
+         dth = 0.5_DP * dt
          if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
          call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
          call tp%lindrift(cb, dth, lbeg=.false.)
@@ -108,6 +219,6 @@ contains
       end associate
 
       return
-   end subroutine helio_step_tp
+   end subroutine helio_step_tp_end
 
 end submodule s_helio_step
