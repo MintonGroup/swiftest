@@ -203,6 +203,11 @@ module base
          !! Turn on Yarkovsky-Schach effect
       character(STRMAX) :: ring_file            = RING_FILE
          !! Name of binary file for ring data in Ringmoons
+      character(STRMAX), dimension(:), allocatable :: ext_param_name
+         !! Names of the parameters that belong to an extension (see swiftest_extension_owns_param), which the extension
+         !! parses itself. They are written back out unchanged, so restarts keep them
+      character(STRMAX), dimension(:), allocatable :: ext_param_value
+         !! Values of the extension parameters, as text
       logical :: lext_pert = .false.
          !! A child simulation of external perturbers drives a tidal field on this one (set when ext_pert_dir is given)
       character(STRMAX) :: ext_pert_dir = ""

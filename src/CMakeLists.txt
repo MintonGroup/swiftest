@@ -46,6 +46,7 @@ SET(STRICT_MATH_FILES
             ${SRC}/swiftest/swiftest_spin.f90
             ${SRC}/swiftest/swiftest_step.f90
             ${SRC}/swiftest/swiftest_addon.f90
+            ${SRC}/swiftest/swiftest_extension.f90
             ${SRC}/swiftest/swiftest_tides.f90
             ${SRC}/swiftest/swiftest_ext_pert.f90
             ${SRC}/symba/symba_drift.f90

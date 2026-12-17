@@ -457,6 +457,14 @@ module swiftest
          !! Add the Yarkovsky acceleration, from the bodies' heliocentric positions and velocities
       procedure :: setup => swiftest_util_setup_pl
          !! A base constructor that sets the number of bodies and allocates and initializes all arrays
+      procedure :: nextra_state => swiftest_util_nextra_state_pl
+         !! Number of extra per-body state values that an extended type saves in pl_states.arrows (none for the base type)
+      procedure :: extra_state_name => swiftest_util_extra_state_name_pl
+         !! Column name of an extra per-body state value
+      procedure :: get_extra_state => swiftest_util_get_extra_state_pl
+         !! Value of an extra per-body state value of one body, for output
+      procedure :: set_extra_state => swiftest_util_set_extra_state_pl
+         !! Set an extra per-body state value of a range of bodies, from input
       procedure :: append => swiftest_util_append_pl
          !! Appends elements from one structure to another
       procedure :: h2b  => swiftest_util_coord_h2b_pl
@@ -629,6 +637,8 @@ module swiftest
          !! Adds the add-on's own energy, angular momentum and mass to those of the system
       procedure :: prepare_snapshot => swiftest_addon_prepare_snapshot
          !! Brings the add-on's state on the live system up to date before a snapshot of it is taken
+      procedure :: generate_collision => swiftest_addon_generate_collision
+         !! Resolves a collision in place of the run's collision model, if the add-on takes it
       procedure :: dealloc          => swiftest_addon_dealloc
          !! Deallocates all allocatables
    end type swiftest_addon
@@ -873,6 +883,9 @@ module swiftest
          !! Records the acceleration of a ledger process and restores the total acceleration
       procedure :: book_ledger_kick        => swiftest_util_book_ledger_kick_system
          !! Books the work and torque of each recorded ledger acceleration over one velocity kick
+      procedure :: generate_collision      => swiftest_util_generate_collision_system
+         !! Resolves one consolidated collision with the collision model. Extended integrators override it to treat some
+         !! collisions their own way
 #ifdef COARRAY
       procedure :: coarray_collect         => swiftest_coarray_collect_system
          !! Collects all the test particles from other images into the image #1 test particle system
@@ -2307,6 +2320,20 @@ module swiftest
             !! Current run configuration parameters
       end subroutine swiftest_addon_prepare_snapshot
 
+      module subroutine swiftest_addon_generate_collision(self, nbody_system, param, t, lhandled)
+         implicit none
+         class(swiftest_addon),        target, intent(inout) :: self
+            !! Add-on
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object, whose collider holds the impactors
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                             intent(in)    :: t
+            !! Time of the collision
+         logical,                              intent(out)   :: lhandled
+            !! True if the add-on resolved the collision, so the run's collision model is not called
+      end subroutine swiftest_addon_generate_collision
+
       module subroutine swiftest_addon_dealloc(self)
          implicit none
          class(swiftest_addon), intent(inout) :: self
@@ -2322,6 +2349,36 @@ module swiftest
          class(swiftest_parameters),                   intent(inout) :: param
             !! Current run configuration parameters
       end subroutine swiftest_addon_initialize_system
+   end interface
+
+   interface
+      module function swiftest_extension_owns_param(param_name) result(lowns)
+         implicit none
+         character(len=*), intent(in) :: param_name
+            !! Name of a parameter that Swiftest itself does not recognize, in upper case
+         logical                      :: lowns
+            !! True if the parameter belongs to an extension, which reads it from ext_param_name and ext_param_value
+      end function swiftest_extension_owns_param
+
+      module function swiftest_extension_integrator(name, integrator) result(lfound)
+         implicit none
+         character(len=*), intent(in)    :: name
+            !! Integrator name given on the command line, in upper case
+         character(len=*), intent(inout) :: integrator
+            !! The built-in integrator the extension's integrator runs as (one of the INT_ names), if it is found
+         logical                         :: lfound
+            !! True if the name is the integrator of an extension
+      end function swiftest_extension_integrator
+
+      module subroutine swiftest_extension_construct_system(nbody_system, param, lhandled)
+         implicit none
+         class(swiftest_nbody_system), allocatable, target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object, to be allocated by the extension
+         class(swiftest_parameters),                intent(inout) :: param
+            !! Current run configuration parameters
+         logical,                                   intent(out)   :: lhandled
+            !! True if the extension built the system, so the integrator's own constructor is skipped
+      end subroutine swiftest_extension_construct_system
    end interface
 
    interface
@@ -2725,6 +2782,50 @@ module swiftest
    end interface
 
    interface
+      pure module function swiftest_util_nextra_state_pl(self) result(n)
+         implicit none
+         class(swiftest_pl), intent(in) :: self
+            !! Swiftest massive body object
+         integer(I4B)                   :: n
+            !! Number of extra per-body state values
+      end function swiftest_util_nextra_state_pl
+
+      pure module function swiftest_util_extra_state_name_pl(self, k) result(name)
+         implicit none
+         class(swiftest_pl), intent(in) :: self
+            !! Swiftest massive body object
+         integer(I4B),       intent(in) :: k
+            !! Index of the extra state value, 1 to nextra_state()
+         character(len=:), allocatable  :: name
+            !! Column name in pl_states.arrows
+      end function swiftest_util_extra_state_name_pl
+
+      pure module function swiftest_util_get_extra_state_pl(self, k, i) result(val)
+         implicit none
+         class(swiftest_pl), intent(in) :: self
+            !! Swiftest massive body object
+         integer(I4B),       intent(in) :: k
+            !! Index of the extra state value, 1 to nextra_state()
+         integer(I4B),       intent(in) :: i
+            !! Index of the body
+         real(DP)                       :: val
+            !! The value
+      end function swiftest_util_get_extra_state_pl
+
+      module subroutine swiftest_util_set_extra_state_pl(self, k, i1, i2, vals)
+         implicit none
+         class(swiftest_pl),     intent(inout) :: self
+            !! Swiftest massive body object
+         integer(I4B),           intent(in)    :: k
+            !! Index of the extra state value, 1 to nextra_state()
+         integer(I4B),           intent(in)    :: i1, i2
+            !! First and last index of the bodies to set
+         real(DP), dimension(:), intent(in)    :: vals
+            !! Values for bodies i1 to i2
+      end subroutine swiftest_util_set_extra_state_pl
+   end interface
+
+   interface
       pure module subroutine swiftest_util_flatten_eucl_ij_to_k(n, i, j, k)
          !$omp declare simd(swiftest_util_flatten_eucl_ij_to_k)
          implicit none
@@ -2961,6 +3062,16 @@ module swiftest
          real(DP),                  optional, intent(in)    :: dGM
             !! Change in nbody_system G*mass
       end subroutine swiftest_util_book_ledger_system
+
+      module subroutine swiftest_util_generate_collision_system(self, param, t)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the collision
+      end subroutine swiftest_util_generate_collision_system
 
       pure module subroutine swiftest_util_get_ledger_totals_system(self, E, L, GM)
          implicit none

@@ -543,9 +543,12 @@ contains
          case('RINGMOONS-SYMBA', 'RINGMOONS_SYMBA')
             integrator = INT_RINGMOONS_SYMBA
          case default
-            integrator = UNKNOWN_INTEGRATOR
-            write(*,*) trim(adjustl(arg(1))) // ' is not a valid integrator.'
-            call base_util_exit(USAGE)
+            ! An extension's integrator runs as the built-in integrator it builds on (see swiftest_extension.f90)
+            if (.not. swiftest_extension_integrator(arg(1), integrator)) then
+               integrator = UNKNOWN_INTEGRATOR
+               write(*,*) trim(adjustl(arg(1))) // ' is not a valid integrator.'
+               call base_util_exit(USAGE)
+            end if
          end select
          param_file_name = trim(adjustl(arg(2)))
       end if
@@ -730,6 +733,8 @@ contains
          call random_seed(size = nseeds)
          if (allocated(param%seed)) deallocate(param%seed)
          allocate(param%seed(nseeds))
+         if (allocated(param%ext_param_name)) deallocate(param%ext_param_name)
+         if (allocated(param%ext_param_value)) deallocate(param%ext_param_value)
 #ifdef COARRAY
       if (this_image() == 1) then
 #endif
@@ -988,7 +993,14 @@ contains
                ! Accept obsolete settings in existing parameter and restart files.
                case ("NPLMAX", "NTPMAX", "SPIN_PRECESSION")
                case default
-                  write(*,*) "Ignoring unknown parameter -> ", param_name
+                  if (swiftest_extension_owns_param(param_name)) then
+                     ! Kept for the extension that reads it (see ext_param_name), and written back out
+                     if (.not. allocated(param%ext_param_name)) allocate(param%ext_param_name(0), param%ext_param_value(0))
+                     param%ext_param_name = [param%ext_param_name, [character(STRMAX) :: param_name]]
+                     param%ext_param_value = [param%ext_param_value, [character(STRMAX) :: param_value]]
+                  else
+                     write(*,*) "Ignoring unknown parameter -> ", param_name
+                  end if
                end select
             end if
          end do
@@ -1469,7 +1481,7 @@ contains
       integer, intent(out)                      :: iostat     !! IO status code
       character(len=*), intent(inout)           :: iomsg      !! Message to pass if iostat /= 0
       ! Internals
-      integer(I4B)                   :: nseeds
+      integer(I4B)                   :: nseeds, i
       integer(I4B), dimension(:), allocatable :: seed_now
 
       associate(param => self)
@@ -1552,6 +1564,11 @@ contains
          end if
          if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
             call io_param_writer_one("RING_FILE", param%ring_file, unit)
+         if (allocated(param%ext_param_name)) then
+            do i = 1, size(param%ext_param_name)
+               call io_param_writer_one(trim(param%ext_param_name(i)), param%ext_param_value(i), unit)
+            end do
+         end if
          if (param%integrator == INT_IAS15) call io_param_writer_one("IAS15_EPSILON", param%ias15_epsilon, unit)
          if (len_trim(param%ext_pert_dir) > 0) then
             call io_param_writer_one("EXT_PERT_DIR", param%ext_pert_dir, unit)

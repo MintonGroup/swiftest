@@ -3123,109 +3123,13 @@ contains
          !! Swiftest nbody_system object
       class(swiftest_parameters),                intent(inout) :: param
          !! Current run configuration parameters
-      select case(param%integrator)
-       case (INT_HELIO)
-         allocate(helio_nbody_system :: nbody_system)
-         select type(nbody_system)
-         class is (helio_nbody_system)
-            allocate(helio_cb :: nbody_system%cb)
-            allocate(helio_pl :: nbody_system%pl)
-            allocate(helio_tp :: nbody_system%tp)
-            allocate(helio_pl :: nbody_system%pl_discards)
-            allocate(helio_tp :: nbody_system%tp_discards)
-         end select
-         param%collision_model = "MERGE"
-      case (INT_IAS15)
-         allocate(ias15_nbody_system :: nbody_system)
-         select type(nbody_system)
-         class is (ias15_nbody_system)
-            allocate(ias15_cb :: nbody_system%cb)
-            allocate(ias15_pl :: nbody_system%pl)
-            allocate(ias15_tp :: nbody_system%tp)
-            allocate(ias15_pl :: nbody_system%pl_discards)
-            allocate(ias15_tp :: nbody_system%tp_discards)
-            ! IAS15 resolves its sub-steps finely enough to find collisions between bodies (see ias15_collision_check)
-            allocate(ias15_pl :: nbody_system%pl_adds)
-            allocate(collision_list_pltp :: nbody_system%pltp_encounter)
-            allocate(collision_list_plpl :: nbody_system%plpl_encounter)
-            allocate(collision_list_plpl :: nbody_system%plpl_collision)
-            allocate(collision_list_pltp :: nbody_system%pltp_collision)
-         end select
-      case (INT_TU4)
-         allocate(tu4_nbody_system :: nbody_system)
-         select type(nbody_system)
-         class is (tu4_nbody_system)
-            allocate(tu4_cb :: nbody_system%cb)
-            allocate(tu4_pl :: nbody_system%pl)
-            allocate(tu4_tp :: nbody_system%tp)
-            allocate(tu4_pl :: nbody_system%pl_discards)
-            allocate(tu4_tp :: nbody_system%tp_discards)
-         end select
-         param%collision_model = "MERGE"
-      case (INT_WHM)
-         allocate(whm_nbody_system :: nbody_system)
-         select type(nbody_system)
-         class is (whm_nbody_system)
-            allocate(whm_cb :: nbody_system%cb)
-            allocate(whm_pl :: nbody_system%pl)
-            allocate(whm_tp :: nbody_system%tp)
-            allocate(whm_pl :: nbody_system%pl_discards)
-            allocate(whm_tp :: nbody_system%tp_discards)
-         end select
-         param%collision_model = "MERGE"
-      case (INT_RMVS)
-         allocate(rmvs_nbody_system :: nbody_system)
-         select type(nbody_system)
-         class is (rmvs_nbody_system)
-            allocate(rmvs_cb :: nbody_system%cb)
-            allocate(rmvs_pl :: nbody_system%pl)
-            allocate(rmvs_tp :: nbody_system%tp)
-            allocate(rmvs_pl :: nbody_system%pl_discards)
-            allocate(rmvs_tp :: nbody_system%tp_discards)
-         end select
-         param%collision_model = "MERGE"
-      case (INT_SYMBA)
-         allocate(symba_nbody_system :: nbody_system)
-         select type(nbody_system)
-         class is (symba_nbody_system)
-            allocate(symba_cb :: nbody_system%cb)
-            allocate(symba_pl :: nbody_system%pl)
-            allocate(symba_tp :: nbody_system%tp)
+      ! Internals
+      logical :: lhandled
 
-            allocate(symba_tp :: nbody_system%tp_discards)
-            allocate(symba_pl :: nbody_system%pl_adds)
-            allocate(symba_pl :: nbody_system%pl_discards)
+      ! An extension may build the system itself (see swiftest_extension.f90)
+      call swiftest_extension_construct_system(nbody_system, param, lhandled)
+      if (.not. lhandled) call construct_integrator_system()
 
-            allocate(symba_list_pltp     :: nbody_system%pltp_encounter)
-            allocate(symba_list_plpl     :: nbody_system%plpl_encounter)
-            allocate(collision_list_plpl :: nbody_system%plpl_collision)
-            allocate(collision_list_pltp :: nbody_system%pltp_collision)
-         end select
-      case (INT_RINGMOONS, INT_RINGMOONS_SYMBA)
-         ! A SyMBA system with the Ringmoons ring and seeds as its add-on
-         allocate(symba_nbody_system :: nbody_system)
-         select type(nbody_system)
-         class is (symba_nbody_system)
-            allocate(symba_cb :: nbody_system%cb)
-            allocate(symba_pl :: nbody_system%pl)
-            allocate(symba_tp :: nbody_system%tp)
-
-            allocate(symba_tp :: nbody_system%tp_discards)
-            allocate(symba_pl :: nbody_system%pl_adds)
-            allocate(symba_pl :: nbody_system%pl_discards)
-
-            allocate(nbody_system%addons(1))
-            allocate(ringmoons_addon :: nbody_system%addons(1)%item)
-
-            allocate(symba_list_pltp     :: nbody_system%pltp_encounter)
-            allocate(symba_list_plpl     :: nbody_system%plpl_encounter)
-            allocate(collision_list_plpl :: nbody_system%plpl_collision)
-            allocate(collision_list_pltp :: nbody_system%pltp_collision)
-         end select
-      case default
-         write(*,*) 'Unkown integrator', param%integrator
-         call base_util_exit(FAILURE, param%display_unit)
-      end select
       nbody_system%lfirst_io = .true.
       nbody_system%lfirst_peri = .true.
 
@@ -3234,6 +3138,116 @@ contains
       nbody_system%t = param%tstart
 
       return
+
+   contains
+
+      subroutine construct_integrator_system()
+         !! Allocates the system and its bodies with the classes of the run's integrator
+         select case(param%integrator)
+          case (INT_HELIO)
+            allocate(helio_nbody_system :: nbody_system)
+            select type(nbody_system)
+            class is (helio_nbody_system)
+               allocate(helio_cb :: nbody_system%cb)
+               allocate(helio_pl :: nbody_system%pl)
+               allocate(helio_tp :: nbody_system%tp)
+               allocate(helio_pl :: nbody_system%pl_discards)
+               allocate(helio_tp :: nbody_system%tp_discards)
+            end select
+            param%collision_model = "MERGE"
+         case (INT_IAS15)
+            allocate(ias15_nbody_system :: nbody_system)
+            select type(nbody_system)
+            class is (ias15_nbody_system)
+               allocate(ias15_cb :: nbody_system%cb)
+               allocate(ias15_pl :: nbody_system%pl)
+               allocate(ias15_tp :: nbody_system%tp)
+               allocate(ias15_pl :: nbody_system%pl_discards)
+               allocate(ias15_tp :: nbody_system%tp_discards)
+               ! IAS15 resolves its sub-steps finely enough to find collisions between bodies (see ias15_collision_check)
+               allocate(ias15_pl :: nbody_system%pl_adds)
+               allocate(collision_list_pltp :: nbody_system%pltp_encounter)
+               allocate(collision_list_plpl :: nbody_system%plpl_encounter)
+               allocate(collision_list_plpl :: nbody_system%plpl_collision)
+               allocate(collision_list_pltp :: nbody_system%pltp_collision)
+            end select
+         case (INT_TU4)
+            allocate(tu4_nbody_system :: nbody_system)
+            select type(nbody_system)
+            class is (tu4_nbody_system)
+               allocate(tu4_cb :: nbody_system%cb)
+               allocate(tu4_pl :: nbody_system%pl)
+               allocate(tu4_tp :: nbody_system%tp)
+               allocate(tu4_pl :: nbody_system%pl_discards)
+               allocate(tu4_tp :: nbody_system%tp_discards)
+            end select
+            param%collision_model = "MERGE"
+         case (INT_WHM)
+            allocate(whm_nbody_system :: nbody_system)
+            select type(nbody_system)
+            class is (whm_nbody_system)
+               allocate(whm_cb :: nbody_system%cb)
+               allocate(whm_pl :: nbody_system%pl)
+               allocate(whm_tp :: nbody_system%tp)
+               allocate(whm_pl :: nbody_system%pl_discards)
+               allocate(whm_tp :: nbody_system%tp_discards)
+            end select
+            param%collision_model = "MERGE"
+         case (INT_RMVS)
+            allocate(rmvs_nbody_system :: nbody_system)
+            select type(nbody_system)
+            class is (rmvs_nbody_system)
+               allocate(rmvs_cb :: nbody_system%cb)
+               allocate(rmvs_pl :: nbody_system%pl)
+               allocate(rmvs_tp :: nbody_system%tp)
+               allocate(rmvs_pl :: nbody_system%pl_discards)
+               allocate(rmvs_tp :: nbody_system%tp_discards)
+            end select
+            param%collision_model = "MERGE"
+         case (INT_SYMBA)
+            allocate(symba_nbody_system :: nbody_system)
+            select type(nbody_system)
+            class is (symba_nbody_system)
+               allocate(symba_cb :: nbody_system%cb)
+               allocate(symba_pl :: nbody_system%pl)
+               allocate(symba_tp :: nbody_system%tp)
+
+               allocate(symba_tp :: nbody_system%tp_discards)
+               allocate(symba_pl :: nbody_system%pl_adds)
+               allocate(symba_pl :: nbody_system%pl_discards)
+
+               allocate(symba_list_pltp     :: nbody_system%pltp_encounter)
+               allocate(symba_list_plpl     :: nbody_system%plpl_encounter)
+               allocate(collision_list_plpl :: nbody_system%plpl_collision)
+               allocate(collision_list_pltp :: nbody_system%pltp_collision)
+            end select
+         case (INT_RINGMOONS, INT_RINGMOONS_SYMBA)
+            ! A SyMBA system with the Ringmoons ring and seeds as its add-on
+            allocate(symba_nbody_system :: nbody_system)
+            select type(nbody_system)
+            class is (symba_nbody_system)
+               allocate(symba_cb :: nbody_system%cb)
+               allocate(symba_pl :: nbody_system%pl)
+               allocate(symba_tp :: nbody_system%tp)
+
+               allocate(symba_tp :: nbody_system%tp_discards)
+               allocate(symba_pl :: nbody_system%pl_adds)
+               allocate(symba_pl :: nbody_system%pl_discards)
+
+               allocate(nbody_system%addons(1))
+               allocate(ringmoons_addon :: nbody_system%addons(1)%item)
+
+               allocate(symba_list_pltp     :: nbody_system%pltp_encounter)
+               allocate(symba_list_plpl     :: nbody_system%plpl_encounter)
+               allocate(collision_list_plpl :: nbody_system%plpl_collision)
+               allocate(collision_list_pltp :: nbody_system%pltp_collision)
+            end select
+         case default
+            write(*,*) 'Unkown integrator', param%integrator
+            call base_util_exit(FAILURE, param%display_unit)
+         end select
+         return
+      end subroutine construct_integrator_system
    end subroutine swiftest_util_setup_construct_system
 
 
@@ -3432,6 +3446,84 @@ contains
 
       return
    end subroutine swiftest_util_setup_body
+
+
+   pure module function swiftest_util_nextra_state_pl(self) result(n)
+      !! author: David A. Minton
+      !!
+      !! Number of extra per-body state values that a type extending swiftest_pl saves in pl_states.arrows, beyond the
+      !! columns every massive body has. Each one is a real value per body, written on every dump and read back from the
+      !! initial conditions and on restart. The base type has none.
+      implicit none
+      ! Arguments
+      class(swiftest_pl), intent(in) :: self
+         !! Swiftest massive body object
+      integer(I4B)                   :: n
+         !! Number of extra per-body state values
+
+      n = 0
+
+      return
+   end function swiftest_util_nextra_state_pl
+
+
+   pure module function swiftest_util_extra_state_name_pl(self, k) result(name)
+      !! author: David A. Minton
+      !!
+      !! Column name of extra per-body state value k. The base type has none.
+      implicit none
+      ! Arguments
+      class(swiftest_pl), intent(in) :: self
+         !! Swiftest massive body object
+      integer(I4B),       intent(in) :: k
+         !! Index of the extra state value, 1 to nextra_state()
+      character(len=:), allocatable  :: name
+         !! Column name in pl_states.arrows
+
+      name = ""
+
+      return
+   end function swiftest_util_extra_state_name_pl
+
+
+   pure module function swiftest_util_get_extra_state_pl(self, k, i) result(val)
+      !! author: David A. Minton
+      !!
+      !! Extra per-body state value k of body i, for output. The base type has none.
+      implicit none
+      ! Arguments
+      class(swiftest_pl), intent(in) :: self
+         !! Swiftest massive body object
+      integer(I4B),       intent(in) :: k
+         !! Index of the extra state value, 1 to nextra_state()
+      integer(I4B),       intent(in) :: i
+         !! Index of the body
+      real(DP)                       :: val
+         !! The value
+
+      val = 0.0_DP
+
+      return
+   end function swiftest_util_get_extra_state_pl
+
+
+   module subroutine swiftest_util_set_extra_state_pl(self, k, i1, i2, vals)
+      !! author: David A. Minton
+      !!
+      !! Sets extra per-body state value k of bodies i1 to i2, from input. The base type has none.
+      implicit none
+      ! Arguments
+      class(swiftest_pl),     intent(inout) :: self
+         !! Swiftest massive body object
+      integer(I4B),           intent(in)    :: k
+         !! Index of the extra state value, 1 to nextra_state()
+      integer(I4B),           intent(in)    :: i1, i2
+         !! First and last index of the bodies to set
+      real(DP), dimension(:), intent(in)    :: vals
+         !! Values for bodies i1 to i2
+
+      return
+   end subroutine swiftest_util_set_extra_state_pl
 
 
    module subroutine swiftest_util_setup_pl(self, n, param)
@@ -4648,6 +4740,36 @@ contains
 
       return
    end subroutine swiftest_util_book_ledger_system
+
+
+   module subroutine swiftest_util_generate_collision_system(self, param, t)
+      !! author: David A. Minton
+      !!
+      !! Resolves the collision whose impactors the collider holds, by the collision model of the run (merge, bounce, or
+      !! Fraggle). Called by collision_resolve_plpl after the impactors are consolidated. Each add-on is offered the
+      !! collision first, in order, and the first that takes it resolves it instead.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the collision
+      ! Internals
+      integer(I4B) :: i
+      logical      :: lhandled
+
+      if (allocated(self%addons)) then
+         do i = 1, size(self%addons)
+            call self%addons(i)%item%generate_collision(self, param, t, lhandled)
+            if (lhandled) return
+         end do
+      end if
+      call self%collider%generate(self, param, t)
+
+      return
+   end subroutine swiftest_util_generate_collision_system
 
 
    pure module subroutine swiftest_util_get_ledger_totals_system(self, E, L, GM)

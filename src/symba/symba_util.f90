@@ -702,6 +702,57 @@ contains
    end subroutine symba_util_set_renc
 
 
+   pure module function symba_util_collision_radius(self, i, j) result(rlim)
+      !! author: David A. Minton
+      !!
+      !! Returns the separation at which the encountering pair (i, j) is considered to collide: the sum of the radii.
+      implicit none
+      ! Arguments
+      class(symba_pl), intent(in) :: self
+         !! SyMBA massive body object
+      integer(I4B),    intent(in) :: i, j
+         !! Indices of the pair of bodies
+      real(DP)                    :: rlim
+         !! Separation at which the pair is considered to collide
+
+      rlim = self%radius(i) + self%radius(j)
+
+      return
+   end function symba_util_collision_radius
+
+
+   pure module subroutine symba_util_encounter_pair_gm(self, i, j, Gm_on_i, Gm_on_j, id)
+      !! author: David A. Minton
+      !!
+      !! Returns the G*mass that pulls each body of an encountering pair in the close encounter kicks. In SyMBA the pair
+      !! attracts each other by their own masses if they interact at all (swiftest_util_pair_interacts), and the force is
+      !! conservative.
+      implicit none
+      ! Arguments
+      class(symba_pl), intent(in)  :: self
+         !! SyMBA massive body object
+      integer(I4B),    intent(in)  :: i, j
+         !! Indices of the pair of bodies
+      real(DP),        intent(out) :: Gm_on_i
+         !! G*mass whose attraction body i feels from body j
+      real(DP),        intent(out) :: Gm_on_j
+         !! G*mass whose attraction body j feels from body i
+      integer(I4B),    intent(out) :: id
+         !! Ledger entry to book the pair's force to if it is not conservative, or 0
+
+      id = 0
+      if (swiftest_util_pair_interacts(self%Gmass(i), self%Gmass(j), self%GMtiny, self%GMfull)) then
+         Gm_on_i = self%Gmass(j)
+         Gm_on_j = self%Gmass(i)
+      else
+         Gm_on_i = 0.0_DP
+         Gm_on_j = 0.0_DP
+      end if
+
+      return
+   end subroutine symba_util_encounter_pair_gm
+
+
    module subroutine symba_util_register_ledger_entries_system(self, param)
       !! author: David A. Minton
       !!
