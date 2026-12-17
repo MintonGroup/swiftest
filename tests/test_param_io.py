@@ -104,3 +104,61 @@ def test_convert_conversion_questions_deprecated() -> None:
             assert sim.codename == "Swiftest"
             assert param == sim.param and param is not sim.param
             assert sim.init_cond.name.values[0] == "Sol"
+
+
+# Initial-condition writers
+
+
+def _three_bodies(sim: swiftest.Simulation) -> None:
+    sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005)
+    sim.add_body(name="P", a=1.0, e=0.01, inc=1.0, capom=0.0, omega=0.0, capm=0.0, mass=3e-6, radius=4e-5)
+    sim.add_body(name="T1", a=1.5, e=0.02, inc=2.0, capom=10.0, omega=20.0, capm=30.0)
+
+
+def test_ascii_writer_keeps_test_particles_apart(tmp_path: Path) -> None:
+    sim = swiftest.Simulation(simdir=tmp_path, init_cond_file_type="ASCII", tstop=1.0, dt=0.01, verbose=False)
+    _three_bodies(sim)
+    pl_lines = (tmp_path / sim.param["PL_IN"]).read_text().split()
+    tp_lines = (tmp_path / sim.param["TP_IN"]).read_text().split()
+    assert pl_lines[0] == "1" and "T1" not in pl_lines
+    assert tp_lines[0] == "1" and tp_lines[1] == "T1"
+
+
+def test_writer_refusals_raise(sim: swiftest.Simulation, tmp_path: Path) -> None:
+    from swiftest import io
+
+    with pytest.raises(ValueError, match="not an initial conditions file type"):
+        io.swiftest_xr2infile(sim.init_cond, sim.param, in_type="XDR8")
+    param = dict(sim.param, IN_FORM="XVEL")
+    with pytest.raises(ValueError, match="IN_FORM"):
+        io.swiftest_xr2infile(sim.init_cond, param, in_type="ASCII", infile_name=tmp_path / "x")
+    with pytest.raises(ValueError, match="OUT_TYPE"):
+        io.swiftest2xr(dict(sim.param, OUT_TYPE="REAL8", BIN_OUT=tmp_path / "bin.dat"), verbose=False)
+    with pytest.raises(FileNotFoundError):
+        io.read_swiftest_param(tmp_path / "missing.in", {}, verbose=False)
+
+
+def test_swifter_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from swiftest import io, legacy
+
+    sim = swiftest.Simulation(simdir=tmp_path / "sim", tstop=1.0, dt=0.01, istep_out=10, verbose=False)
+    _three_bodies(sim)  # no J2 or J4 on the central body
+    before = dict(sim.param)
+    out = tmp_path / "swifter"
+    out.mkdir()
+    sim.simdir = out
+    sim.save(codename="Swifter")
+    assert sim.param == before
+
+    swp = legacy.read_swifter_param(out / "param.in", verbose=False)
+    assert swp["IN_TYPE"] == "ASCII" and swp["J2"] == 0.0
+    cb, pl = legacy.read_swifter_pl(out / swp["PL_IN"], lclose=bool(swp["CHK_CLOSE"]))
+    tp = legacy.read_swifter_tp(out / swp["TP_IN"])
+    assert len(pl["id"]) == 1 and len(tp["id"]) == 1
+    assert cb["Gmass"] == pytest.approx(sim.init_cond["Gmass"].sel(name="Sun").item())
+
+    # IO3: the default directory is the working directory
+    swifter_param = io.swiftest2swifter_param(sim.param)
+    monkeypatch.chdir(tmp_path)
+    io.swifter_xr2infile(sim.init_cond, swifter_param)
+    assert (tmp_path / swifter_param["PL_IN"]).is_file()
