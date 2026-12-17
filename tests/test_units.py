@@ -196,6 +196,20 @@ def test_rescale_refuses_after_a_run(tmp_path: Path):
         sim.rescale_units(TU="d")
 
 
+def test_catalogue_bodies_in_any_units(tmp_path: Path):
+    # A5: catalogue and Horizons values (SI) are converted through units.DATA_UNITS
+    a = swiftest.Simulation(simdir=tmp_path / "a", rotation=True, verbose=False)
+    a.add_solar_system_body(["Sun", "Earth"], verbose=False)
+    b = swiftest.Simulation(simdir=tmp_path / "b", rotation=True, MU="kg", DU="km", TU="d", verbose=False)
+    b.add_solar_system_body(["Sun", "Earth"], verbose=False)
+    old = units.UnitSystem(a.MU2KG, a.DU2M, a.TU2S)
+    new = units.UnitSystem(b.MU2KG, b.DU2M, b.TU2S)
+    for var in ("Gmass", "mass", "radius", "rh", "vh", "rot", "j2rp2"):
+        expected = a.data[var].sel(name="Earth").values * old.factor_to(units.DATA_UNITS[var], new)
+        np.testing.assert_allclose(b.data[var].sel(name="Earth").values, expected, rtol=1e-12, err_msg=var)
+    np.testing.assert_allclose(b.data.Ip.sel(name="Earth").values, a.data.Ip.sel(name="Earth").values, rtol=1e-15)
+
+
 def test_convert_dataset_refuses_unknown_variables(tmp_path: Path):
     sim = _sim(tmp_path)
     _add_two_bodies(sim)

@@ -3519,7 +3519,8 @@ class Simulation:
         vector_floats = ["rh", "vh", "Ip", "rot"]
         scalar_ints = ["id"]
 
-        # Unit conversion factors
+        si = units.UnitSystem(1.0, 1.0, 1.0)
+        sim_units = units.UnitSystem(self.MU2KG, self.DU2M, self.TU2S)
         for k, v in vec2xr_kwargs.items():
             if k in scalar_ints:
                 v[v is None] = -1
@@ -3535,21 +3536,9 @@ class Simulation:
                     vec2xr_kwargs[k] = None
             else:
                 vec2xr_kwargs[k] = np.array(v)
-            if vec2xr_kwargs[k] is not None:
-                if k == "Gmass":
-                    vec2xr_kwargs[k] *= self.M2DU**3 / self.S2TU**2
-                if k == "mass":
-                    vec2xr_kwargs[k] *= self.KG2MU
-                if k == "rh" or k == "radius" or k == "rhill":
-                    vec2xr_kwargs[k] *= self.M2DU
-                if k == "vh":
-                    vec2xr_kwargs[k] *= self.M2DU / self.S2TU
-                if k == "rot":
-                    vec2xr_kwargs[k] /= self.S2TU
-                if k == "j2rp2":
-                    vec2xr_kwargs[k] *= self.M2DU**2
-                if k == "j4rp4":
-                    vec2xr_kwargs[k] *= self.M2DU**4
+            # The catalogue and Horizons give SI values; Ip and c_lm are dimensionless (units.DIMENSIONLESS_DATA)
+            if vec2xr_kwargs[k] is not None and k in units.DATA_UNITS:
+                vec2xr_kwargs[k] *= si.factor_to(units.DATA_UNITS[k], sim_units)
 
         vec2xr_kwargs["time"] = np.array([self.param["TSTART"]])
 
@@ -6855,7 +6844,7 @@ class Simulation:
     def MU2KG(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Mass unit to kilogram conversion value must be a float")
-        self._MU2KG = np.longdouble(value)
+        self._MU2KG = float(value)
         self._KG2MU = 1.0 / self._MU2KG
         return
 
@@ -6870,7 +6859,7 @@ class Simulation:
     def KG2MU(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Kilogram to mass unit conversion value must be a float")
-        self._KG2MU = np.longdouble(value)
+        self._KG2MU = float(value)
         self._MU2KG = 1.0 / self._KG2MU
         return
 
@@ -6885,7 +6874,7 @@ class Simulation:
     def DU2M(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Distance unit to meter conversion value must be a float")
-        self._DU2M = np.longdouble(value)
+        self._DU2M = float(value)
         self._M2DU = 1.0 / self._DU2M
         return
 
@@ -6900,7 +6889,7 @@ class Simulation:
     def M2DU(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Meter to distance unit conversion value must be a float")
-        self._M2DU = np.longdouble(value)
+        self._M2DU = float(value)
         self._DU2M = 1.0 / self._M2DU
         return
 
@@ -6915,7 +6904,7 @@ class Simulation:
     def TU2S(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Time unit to second conversion value must be a float")
-        self._TU2S = np.longdouble(value)
+        self._TU2S = float(value)
         self._S2TU = 1.0 / self._TU2S
         return
 
@@ -6930,7 +6919,7 @@ class Simulation:
     def S2TU(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Second to time unit conversion value must be a float")
-        self._S2TU = np.longdouble(value)
+        self._S2TU = float(value)
         self._TU2S = 1.0 / self._S2TU
         return
 

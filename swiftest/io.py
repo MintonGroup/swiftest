@@ -221,7 +221,7 @@ def _real2float(realstr):
 
 def _real2quad(realstr):
     """
-    Converts a Fortran-generated ASCII string of a real value into a numpy longdouble type.
+    Converts a Fortran-generated ASCII string of a real value into a float.
 
     Handles cases where double precision numbers in exponential notation use 'd' or 'D' instead of 'e' or 'E'
 
@@ -232,10 +232,10 @@ def _real2quad(realstr):
 
     Returns
     -------
-    np.longdouble
+    float
         The converted floating point value of the input string
     """
-    return np.longdouble(realstr.replace("d", "E").replace("D", "E"))
+    return float(realstr.replace("d", "E").replace("D", "E"))
 
 
 def read_swiftest_param(param_file_name: os.PathLike, param: dict, verbose: bool = True) -> dict:
@@ -436,7 +436,7 @@ def write_labeled_param(param: dict, param_file_name: os.PathLike | str) -> None
 
     Notes
     -----
-    Using str(val) instead of f-strings prevents np.longdouble from being cast as float before printing.
+    Values are written with str(val), which keeps the full precision of a float.
     """
     with atomic_open(param_file_name) as outfile:
         ptmp = param.copy()

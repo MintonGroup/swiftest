@@ -17,19 +17,19 @@ import numpy as np
 
 # Constants in SI units (IAU 2015 nominal / CODATA 2018 values matching astropy.constants;
 # defined directly so importing swiftest on free-threaded Python does not load non-GIL-free C extensions)
-GC = np.longdouble(6.6743e-11)
-AU2M = np.longdouble(149597870700.0)
-GMSun = np.longdouble(1.3271244e20)
-MSun = np.longdouble(1.3271244e20 / 6.6743e-11)
-RSun = np.longdouble(6.957e8)
-GMEarth = np.longdouble(3.986004e14)
-MEarth = np.longdouble(3.986004e14 / 6.6743e-11)
-REarth = np.longdouble(6.3781e6)
-L_SUN = np.longdouble(3.828e26)
-SB_SIGMA = np.longdouble(1.380649e-23)
-JD2S = 86400
-YR2S = np.longdouble(365.25 * JD2S)
-einsteinC = np.longdouble(299792458.0)
+GC = 6.6743e-11
+AU2M = 149597870700.0
+GMSun = 1.3271244e20
+MSun = 1.3271244e20 / 6.6743e-11
+RSun = 6.957e8
+GMEarth = 3.986004e14
+MEarth = 3.986004e14 / 6.6743e-11
+REarth = 6.3781e6
+L_SUN = 3.828e26
+SB_SIGMA = 1.380649e-23
+JD2S = 86400.0
+YR2S = 365.25 * JD2S
+einsteinC = 299792458.0
 CB_TYPE_NAME = "Central Body"
 PL_TYPE_NAME = "Massive Body"
 TP_TYPE_NAME = "Test Particle"
