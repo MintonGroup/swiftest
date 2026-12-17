@@ -1086,6 +1086,60 @@ contains
    end subroutine swiftest_kick_accel_total_system
 
 
+   module subroutine swiftest_kick_yarkovsky_getacch_pl(self, nbody_system, param)
+      !! author: Kaustub P. Anand and David A. Minton
+      !!
+      !! Add the Yarkovsky acceleration on the massive bodies to pl%ah. The force depends on the body's position and motion
+      !! relative to the Sun, so it takes the heliocentric positions and velocities. An integrator that carries other
+      !! velocities overrides this (see helio_kick_yarkovsky_getacch_pl).
+      !!
+      !! Based on Ferich, et al, 2022 (https://iopscience.iop.org/article/10.3847/1538-4365/ac8d60) and Veras, et al, 2015
+      !! (https://academic.oup.com/mnras/article/451/3/2814/1180328)
+      implicit none
+      ! Arguments
+      class(swiftest_pl),           intent(inout) :: self
+         !! Swiftest massive body object
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+
+      associate(pl => self)
+         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), &
+            pl%vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), &
+            param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
+            param%iyarkovsky_model, param%yark_rho_cp_sys)
+      end associate
+
+      return
+   end subroutine swiftest_kick_yarkovsky_getacch_pl
+
+
+   module subroutine swiftest_kick_accel_yarkovsky_pl(pl, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Adds the Yarkovsky acceleration of the massive bodies to pl%ah (see pl%accel_yarkovsky). It is recorded on its own,
+      !! so that the kick can book the work it does into the energy ledger (see swiftest_util_book_ledger_kick_system).
+      implicit none
+      ! Arguments
+      class(swiftest_pl),           intent(inout) :: pl
+         !! Swiftest massive body object (nbody_system%pl)
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+
+      if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
+      call pl%accel_yarkovsky(nbody_system, param)
+      if (param%lenergy) then
+         if (nbody_system%ledger_id_yarkovsky == 0) nbody_system%ledger_id_yarkovsky = nbody_system%get_ledger_id("yarkovsky")
+         call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_yarkovsky)
+      end if
+
+      return
+   end subroutine swiftest_kick_accel_yarkovsky_pl
+
+
    module subroutine swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary)
       !! author: David A. Minton
       !!
@@ -1172,19 +1226,7 @@ contains
                   if (pl%lmask(i)) pl%ah(:, i) = pl%ah(:, i) + pl%agr(:, i)
                end do
             end if
-            ! Recorded on its own, so that the energy ledger can book the work it does (see
-            ! swiftest_util_book_ledger_kick_system)
-            if (param%lyarkovsky) then
-               if (param%lenergy) call self%begin_ledger_accel(pl)
-               call swiftest_yarkovsky_getacch_pl_all(npl, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), &
-                  pl%vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), &
-                  param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
-                  param%iyarkovsky_model, param%yark_rho_cp_sys)
-               if (param%lenergy) then
-                  if (self%ledger_id_yarkovsky == 0) self%ledger_id_yarkovsky = self%get_ledger_id("yarkovsky")
-                  call self%end_ledger_accel(pl, self%ledger_id_yarkovsky)
-               end if
-            end if
+            if (param%lyarkovsky) call swiftest_kick_accel_yarkovsky_pl(pl, self, param)
          end if
          if ((ntp > 0) .and. param%lgr) then
             call swiftest_gr_kick_getaccb_ns_body(tp, self, param)
