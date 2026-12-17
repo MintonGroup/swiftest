@@ -1450,51 +1450,30 @@ class Simulation:
             The number of output steps (given by `istep_out`) between when the saved data is dumped to a file. Setting it to 0
             is equivalent to only dumping data to file at the end of the simulation. Default value is 1.
             Parameter input file equivalent is `DUMP_CADENCE`
-        init_cond_file_type : {"NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"}, default "NETCDF_DOUBLE"
-            The file type containing initial conditions for the simulation.
-
-            * "NETCDF_DOUBLE" A single initial conditions input file in NetCDF file format of type NETCDF_DOUBLE.
-            * "NETCDF_FLOAT" A single initial conditions input file in NetCDF file format of type NETCDF_FLOAT.
-            * "ASCII"  Three initial conditions files in ASCII format. The individual files define the central body,
-
-            massive body, and test particle initial conditions.
+        init_cond_file_type : {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}, optional
+            The file type containing initial conditions for the simulation. See :meth:`set_init_cond_files`.
             Parameter input file equivalent is `IN_TYPE`
         init_cond_file_name : str, path-like, or dict, optional
-            Name of the input initial condition file or files. Whether to pass a single file name or a dictionary
-            depends on the argument passed to `init_cond_file_type`. If `init_cond_file_type={"NETCDF_DOUBLE","NETCDF_FLOAT"}`,
-            then this will be a single file name. If `init_cond_file_type="ASCII"` then this must be a dictionary where::
-
-                init_cond_file_name = {
-                    "CB" - [path to central body initial conditions file] (Swiftest only),
-                    "PL" - [path to massive body initial conditions file],
-                    "TP" - [path to test particle initial conditions file] }
-
-            If no file name is provided then the following default file names will be used.
-
-            * "NETCDF_DOUBLE", "NETCDF_FLOAT" `init_cond_file_name = "init_cond.nc"`
-            * "ASCII" `init_cond_file_name = {"CB" : "cb.in", "PL" : "pl.in", "TP" : "tp.in"}`
-
+            Name of the input initial condition file, relative to the simulation directory, or for "ASCII" a dictionary
+            with "CB" (Swiftest only), "PL" and "TP" file names. The defaults are "init_cond.swiftest" for the Arrow types
+            and cb.in, pl.in and tp.in for ASCII. See :meth:`set_init_cond_files`.
             Parameter input file equivalent is `NC_IN`, `CB_IN`, `PL_IN`, `TP_IN`
         init_cond_format : {"EL", "XV"}, default "XV"
             Indicates whether the input initial conditions are given as orbital elements or cartesian position and
             velocity vectors.
             If `codename` is "Swift" or "Swifter", EL initial conditions are converted to XV.
             Parameter input file equivalent is `IN_FORM`
-        output_file_type : {"NETCDF_DOUBLE", "NETCDF_FLOAT","REAL4","REAL8","XDR4","XDR8"}, default "NETCDF_DOUBLE"
-            The file type for the outputs of the simulation. Compatible file types depend on the `codename` argument.
-
-            * Swiftest - Only "NETCDF_DOUBLE" or "NETCDF_FLOAT" supported.
-            * Swifter - Only "REAL4","REAL8","XDR4" or "XDR8"  supported.
-            * Swift - Only "REAL4" supported.
-
+        output_file_type : {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "REAL4", "REAL8", "XDR4", "XDR8"}, optional
+            The file type for the outputs of the simulation: "ARROW" (the default, same as "ARROW_DOUBLE") or
+            "ARROW_FLOAT" for Swiftest; "REAL4", "REAL8", "XDR4" or "XDR8" for Swifter; "REAL4" for Swift.
             Parameter input file equivalent is `OUT_TYPE`
         output_file_name : str or path-like, optional
-            Name of output file to generate. If not supplied, then one of the default file names are used, depending on
-            the value passed to `output_file_type`. The default is "data.nc".
+            Name of the output file, relative to the simulation directory. The default is "data.swiftest" for the Arrow
+            types and "bin.dat" for the others.
             Parameter input file equivalent is `BIN_OUT`
-        output_format : {"XV","XVEL"}, default "XVEL"
-            Specifies the format for the data saved to the output file. If "XV" then cartesian position and velocity
-            vectors for all bodies are stored. If "XVEL" then the orbital elements are also stored.
+        output_format : {"XV", "XVEL", "EL"}, default "XVEL"
+            Specifies the format for the data saved to the output file: cartesian position and velocity vectors ("XV"),
+            both those and orbital elements ("XVEL"), or orbital elements only ("EL").
             Parameter input file equivalent is `OUT_FORM`
         simdir : PathLike, optional
             Directory where simulation data will be stored, including the parameter file, initial conditions file, output file
@@ -3074,7 +3053,7 @@ class Simulation:
         self._apply_unit_system(resolved)
         self._update_param_units(old, new)
         if self._has_bodies():
-            self.save(verbose=False)
+            self._autosave(verbose=False)
         return self.get_unit_system(verbose=verbose)
 
     def get_unit_system(self, arg_list: str | list[str] | None = None, **kwargs) -> dict[str, Any]:
@@ -3535,7 +3514,7 @@ class Simulation:
         dsnew = dsnew.xv2el(GMcb)
 
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
-        self.save(verbose=verbose)
+        self._autosave(verbose=verbose)
 
         self._solar_system_targets.update(targets)
         return
@@ -4169,7 +4148,7 @@ class Simulation:
             self._apply_spin_elements(dsnew, **spin_elements)
 
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
-        self.save(verbose=verbose)
+        self._autosave(verbose=verbose)
 
         return
 
@@ -5237,7 +5216,7 @@ class Simulation:
             self._apply_spin_elements(dsnew, **spin_elements)
 
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
-        self.save(verbose=verbose)
+        self._autosave(verbose=verbose)
 
         return
 
@@ -5406,7 +5385,7 @@ class Simulation:
         param_file: os.PathLike | str | None = None,
         codename: Literal["Swiftest", "Swifter", "Swift"] | None = None,
         **kwargs: Any,
-    ) -> bool:
+    ) -> None:
         """
         Reads in an input parameter file and stores the values in the param dictionary.
 
@@ -5420,6 +5399,13 @@ class Simulation:
         Returns
         -------
         None
+
+        Raises
+        ------
+        FileNotFoundError
+            If the parameter file does not exist.
+        ValueError
+            For a code name other than those above.
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
@@ -5455,86 +5441,96 @@ class Simulation:
     def read_init_cond(
         self,
         init_cond_file_name: os.PathLike | str | None = None,
-        init_cond_file_type: Literal["NETCDF", "ASCII"] | None = None,
+        init_cond_file_type: Literal["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"] | None = None,
         init_cond_format: Literal["EL", "XV"] | None = None,
         dask: bool = False,
         **kwargs: Any,
-    ) -> bool:
+    ) -> None:
         """
-        Reads in a set of initial conditions from file and stores them as the init_cond and data instance variables.
+        Reads in a set of initial conditions from file and stores them as the init_cond instance variable.
 
         Parameters
         ----------
-        init_cond_file_name : str, path-like, or dict, optional
-            Name of the input initial condition file or files. Whether to pass a single file name or a dictionary
-            depends on the argument passed to `init_cond_file_type`. If `init_cond_file_type={"NETCDF_DOUBLE","NETCDF_FLOAT"}`,
-            then this will be a single file name. If `init_cond_file_type="ASCII"` then this must be a dictionary where::
-
-                init_cond_file_name = {
-                    "CB" - [path to central body initial conditions file] (Swiftest only),
-                    "PL" - [path to massive body initial conditions file],
-                    "TP" - [path to test particle initial conditions file] }
-
-            If no file name is provided then the following default file names will be used.
-
-            * "NETCDF_DOUBLE", "NETCDF_FLOAT" `init_cond_file_name = "init_cond.nc"`
-            * "ASCII" `init_cond_file_name = {"CB" : "cb.in", "PL" : "pl.in", "TP" : "tp.in"}`
-
-            Parameter input file equivalent is `NC_IN`, `CB_IN`, `PL_IN`, `TP_IN`
-        init_cond_file_type : {"NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"}, default "NETCDF_DOUBLE"
-            The file type containing initial conditions for the simulation.
-
-            * "NETCDF_DOUBLE" A single initial conditions input file in NetCDF file format of type NETCDF_DOUBLE.
-            * "NETCDF_FLOAT" A single initial conditions input file in NetCDF file format of type NETCDF_FLOAT.
-            * "ASCII"  Three initial conditions files in ASCII format. The individual files define the central body,
-
-            massive body, and test particle initial conditions.
-            Parameter input file equivalent is `IN_TYPE`
-
-        init_cond_format : {"EL", "XV"}, default "XV"
-            Indicates whether the input initial conditions are given as orbital elements or cartesian position and
-            velocity vectors.
-            If `codename` is "Swift" or "Swifter", EL initial conditions are converted to XV.
-            Parameter input file equivalent is `IN_FORM`
+        init_cond_file_name : str or path-like, optional
+            The initial conditions dataset, relative to the simulation directory unless absolute. Defaults to the
+            parameter `NC_IN`.
+        init_cond_file_type : {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}, optional
+            The file type. Defaults to the parameter `IN_TYPE`. Only the Arrow types can be read in Python.
+        init_cond_format : {"EL", "XV"}, optional
+            Used only for retired NetCDF files: an Arrow dataset records its own format.
         dask : bool, default False
-            Use Dask to lazily load data (useful for very large datasets)
+            Used only for retired NetCDF files: Arrow datasets are memory mapped.
 
         Returns
         -------
         None
+
+        Raises
+        ------
+        FileNotFoundError
+            If the initial conditions file does not exist.
+        NotImplementedError
+            For ASCII initial conditions.
+
+        Warns
+        -----
+        DeprecationWarning
+            For retired NetCDF initial conditions, which are still read. Convert them with ``swiftest-migrate``.
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
         if init_cond_file_name is None:
             init_cond_file_name = self.param["NC_IN"]
-        init_cond_file = self.simdir / self.param["NC_IN"]
-        if not Path(init_cond_file).exists():
-            raise FileNotFoundError(f"Initial conditions file {init_cond_file} not found.")
-        if verbose:
-            print("Reading initial conditions file as .init_cond")
+        init_cond_file = Path(init_cond_file_name)
+        if not init_cond_file.is_absolute():
+            init_cond_file = self.simdir / init_cond_file
         if init_cond_file_type is None:
             init_cond_file_type = self.param["IN_TYPE"]
-        if init_cond_format is None:
-            init_cond_format = self.param["IN_FORM"]
-        if is_arrow_type(init_cond_file_type) or is_arrow_dataset_dir(init_cond_file):
-            with SwiftestArrowStore(init_cond_file) as store:
-                self.init_cond = store.to_xarray(kind="data")
-                if store.ring is not None:
-                    self.ring = store.ring
-        elif "NETCDF" in init_cond_file_type:
-            param_tmp = self.param.copy()
-            param_tmp["BIN_OUT"] = init_cond_file
-            param_tmp["IN_TYPE"] = init_cond_file_type
-            param_tmp["IN_FORM"] = init_cond_format
-            self.init_cond = io.swiftest2xr(param_tmp, verbose=verbose, dask=dask)
-            self.init_cond.load()
-        elif verbose:
-            warnings.warn(
-                "Reading in ASCII initial conditions files in Python is not yet supported",
-                stacklevel=2,
+        file_type = str(init_cond_file_type).strip().upper()
+        if file_type == "ASCII":
+            raise NotImplementedError("Reading ASCII initial conditions in Python is not supported")
+        if not init_cond_file.exists():
+            raise FileNotFoundError(f"Initial conditions file {init_cond_file} not found.")
+        if "NETCDF" in file_type:
+            _warn.warn(
+                f"NetCDF initial conditions ({init_cond_file_type}) are retired and will not be readable in a future "
+                "release. Convert the run with sim.migrate() or `swiftest-migrate`.",
+                DeprecationWarning,
             )
+            self._read_legacy_init_cond(init_cond_file, file_type, init_cond_format, dask=dask, verbose=verbose)
+            return
+        if not (is_arrow_type(file_type) or is_arrow_dataset_dir(init_cond_file)):
+            raise ValueError(_invalid_choice("init_cond_file_type", init_cond_file_type, ["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"]))
+        if verbose:
+            print("Reading initial conditions file as .init_cond")
+        with SwiftestArrowStore(init_cond_file) as store:
+            self.init_cond = store.to_xarray(kind="data")
+            if store.ring is not None:
+                self.ring = store.ring
 
         return
+
+    def _read_init_cond_quietly(self, dask: bool, verbose: bool) -> None:
+        """read_init_cond for a run already reported as legacy: NetCDF is read without a second warning."""
+        file_type = str(self.param["IN_TYPE"]).strip().upper()
+        if "NETCDF" not in file_type:
+            self.read_init_cond(dask=dask, verbose=verbose)
+            return
+        init_cond_file = self.simdir / self.param["NC_IN"]
+        if not init_cond_file.exists():
+            raise FileNotFoundError(f"Initial conditions file {init_cond_file} not found.")
+        self._read_legacy_init_cond(init_cond_file, file_type, None, dask=dask, verbose=verbose)
+
+    def _read_legacy_init_cond(
+        self, init_cond_file: Path, file_type: str, init_cond_format: str | None, dask: bool, verbose: bool
+    ) -> None:
+        """Read retired NetCDF initial conditions into init_cond, for runs that still have to be migrated."""
+        param_tmp = self.param.copy()
+        param_tmp["BIN_OUT"] = init_cond_file
+        param_tmp["IN_TYPE"] = file_type
+        param_tmp["IN_FORM"] = init_cond_format if init_cond_format is not None else self.param["IN_FORM"]
+        self.init_cond = io.swiftest2xr(param_tmp, verbose=verbose, dask=dask)
+        self.init_cond.load()
 
     def write_param(
         self,
@@ -5556,20 +5552,27 @@ class Simulation:
         param : Dict, optional
             An alternative parameter dictionary to write out. Defaults to the current instance variable self.param
         **kwargs : Any
-            A dictionary of additional keyword argument. These are ignored.
+            Accepts ``verbose`` for this call only. Other keyword arguments are ignored.
 
         Returns
         -------
         None
+
+        Raises
+        ------
+        ValueError
+            For a code name other than those above.
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
         if codename is None:
             codename = self.codename
+        if codename not in ("Swiftest", "Swifter", "Swift"):
+            raise ValueError(_invalid_choice("code name", codename, ["Swiftest", "Swifter", "Swift"]))
         if param_file is None:
             param_file = self.param_file
-        if param is None:
-            param = self.param
+        # A copy: writing a file never changes the simulation's parameters or the caller's dictionary
+        param = dict(self.param if param is None else param)
 
         if verbose:
             print(f"Writing parameter inputs to file {str(self.simdir / param_file)}")
@@ -5585,13 +5588,8 @@ class Simulation:
                 param.pop("PL_IN", None)
                 param.pop("TP_IN", None)
             io.write_labeled_param(param, self.simdir / param_file)
-        elif codename == "Swift":
+        else:
             io.write_swift_param(param, self.simdir / param_file)
-        elif verbose:
-            warnings.warn(
-                'Cannot process unknown code type. Call the read_param method with a valid code name. Valid options are "Swiftest", "Swifter", or "Swift".',
-                stacklevel=2,
-            )
 
         return
 
@@ -5606,47 +5604,117 @@ class Simulation:
         dask: bool = False,
         output_dir: os.PathLike | str | None = None,
         convert_output: bool = True,
+        *,
+        integrator: str | None = None,
+        gmtiny: float | None = None,
+        units: str | None = None,
+        MU2KG: float | None = None,
+        DU2M: float | None = None,
+        TU2S: float | None = None,
+        cb_name: str | None = None,
+        cb_radius: float | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
-        Converts simulation input files (and optionally binary outputs) from Swift or Swifter into Swiftest.
+        Converts simulation input files (and optionally binary outputs) from Swift or Swifter into Swiftest, or from Swift
+        into Swifter.
 
         When converting to ``"Swiftest"``, migrates inputs into Arrow IPC (``init_cond.swiftest``),
         migrates any existing binary output into ``data.swiftest`` when ``convert_output=True``,
         writes the Swiftest ``param.in``, and switches this ``Simulation`` instance to ``codename="Swiftest"``
         so it is immediately ready to inspect or run.
+
+        Parameters
+        ----------
+        param_file : str, default "param.in"
+            Name of the parameter file to write.
+        newcodename : {"Swiftest", "Swifter"}, default "Swiftest"
+            The code to convert to.
+        plname, tpname : str, optional
+            Massive body and test particle file names for a Swift to Swifter conversion.
+        cbname : str, optional
+            Unused.
+        conversion_questions : dict, optional
+            Overrides for a Swift to Swifter conversion (see :func:`swiftest.io.swift2swifter`). Its keys ``UNITS``,
+            ``MU2KG``, ``DU2M``, ``TU2S``, ``CNAME`` and ``CBRAD`` are deprecated for a conversion to Swiftest: pass the
+            keyword arguments below.
+        dask : bool, default False
+            Accepted for compatibility.
+        output_dir : path-like, optional
+            Directory for the converted Swiftest run. Defaults to the simulation directory.
+        convert_output : bool, default True
+            Also convert existing binary output to Swiftest.
+        integrator : str, optional
+            Integrator of the converted Swiftest run. Defaults to the current integrator.
+        gmtiny : float, optional
+            GMTINY of the converted run. Defaults to the parameter ``GMTINY``.
+        units : str, optional
+            Name of the unit system of the legacy run, if it is one of the named systems.
+        MU2KG, DU2M, TU2S : float, optional
+            Unit conversion factors of the legacy run. Swift and Swifter are scale-free, so give either ``units`` or
+            these factors if the converted run should carry units.
+        cb_name : str, optional
+            Name of the central body. Defaults to "Central Body".
+        cb_radius : float, optional
+            Radius of the central body.
+        **kwargs : Any
+            Accepts ``verbose`` for this call only.
+
+        Returns
+        -------
+        param : dict
+            A copy of the parameters of the converted simulation.
+
+        Raises
+        ------
+        ValueError
+            For a code name other than "Swiftest", "Swifter" or "Swift", or if the simulation already uses
+            ``newcodename``.
+        NotImplementedError
+            For a conversion other than Swift or Swifter to Swiftest, or Swift to Swifter.
+        TypeError
+            For an unknown keyword argument.
         """
         verbose = kwargs.pop("verbose", self.verbose)
-        if conversion_questions is None:
-            conversion_questions = {}
-        oldparam = self.param.copy()
-        if self.codename == newcodename:
-            warnings.warn(
-                f"This parameter configuration is already in {newcodename} format",
-                stacklevel=2,
-            )
-            return oldparam
+        _reject_unknown_kwargs("convert", kwargs, list(inspect.signature(self.convert).parameters))
+        conversion_questions = dict(conversion_questions) if conversion_questions is not None else {}
         if newcodename not in {"Swift", "Swifter", "Swiftest"}:
-            warnings.warn(
-                f'{newcodename} is an invalid code type. Valid options are "Swiftest", "Swifter", or "Swift".',
-                stacklevel=2,
-            )
-            return oldparam
+            raise ValueError(_invalid_choice("code name", newcodename, ["Swiftest", "Swifter", "Swift"]))
+        if self.codename == newcodename:
+            raise ValueError(f"This simulation is already in {newcodename} format")
 
         if self.codename in {"Swift", "Swifter"} and newcodename == "Swiftest":
+            explicit = {
+                "UNITS": ("units", units),
+                "MU2KG": ("MU2KG", MU2KG),
+                "DU2M": ("DU2M", DU2M),
+                "TU2S": ("TU2S", TU2S),
+                "CNAME": ("cb_name", cb_name),
+                "CBRAD": ("cb_radius", cb_radius),
+            }
+            resolved = {}
+            for key, (argument, value) in explicit.items():
+                if key in conversion_questions:
+                    _warn.warn(
+                        f"conversion_questions[{key!r}] is deprecated: pass convert({argument}=...)",
+                        DeprecationWarning,
+                    )
+                    if value is None:
+                        value = conversion_questions[key]
+                resolved[argument] = value
             result = legacy.convert_legacy_simulation(
                 source_dir=self.simdir,
                 output_dir=output_dir if output_dir is not None else self.simdir,
                 codename=self.codename,  # type: ignore[arg-type]
-                integrator=kwargs.pop("integrator", self.integrator),
+                integrator=integrator if integrator is not None else self.integrator,
                 param_file=self.param_file,
-                gmtiny=kwargs.pop("gmtiny", self.param.get("GMTINY")),
-                units=kwargs.pop("units", conversion_questions.get("UNITS")),
-                MU2KG=kwargs.pop("MU2KG", conversion_questions.get("MU2KG")),
-                DU2M=kwargs.pop("DU2M", conversion_questions.get("DU2M")),
-                TU2S=kwargs.pop("TU2S", conversion_questions.get("TU2S")),
-                cb_name=kwargs.pop("cb_name", conversion_questions.get("CNAME", "Central Body")),
-                cb_radius=kwargs.pop("cb_radius", conversion_questions.get("CBRAD")),
+                gmtiny=gmtiny if gmtiny is not None else self.param.get("GMTINY"),
+                units=resolved["units"],
+                MU2KG=resolved["MU2KG"],
+                DU2M=resolved["DU2M"],
+                TU2S=resolved["TU2S"],
+                cb_name=resolved["cb_name"] if resolved["cb_name"] is not None else "Central Body",
+                cb_radius=resolved["cb_radius"],
                 convert_output=convert_output,
                 out_param_file=param_file,
                 verbose=verbose,
@@ -5662,20 +5730,16 @@ class Simulation:
             self.read_init_cond(dask=dask, verbose=verbose)
             if result.data_dir is not None and result.data_dir.is_dir():
                 self.read_output_file(dask=dask, verbose=verbose)
-            return oldparam
+            return dict(self.param)
 
         if self.codename == "Swift" and newcodename == "Swifter":
             leg_param = self._legacy_param if self._legacy_param is not None else self.param
             self.param = io.swift2swifter(leg_param, plname, tpname, conversion_questions, simdir=self.simdir)
             self.codename = "Swifter"
             self.write_param(codename="Swifter", param_file=param_file, verbose=verbose)
-            return oldparam
+            return dict(self.param)
 
-        warnings.warn(
-            f"Conversion from {self.codename} to {newcodename} is not supported.",
-            stacklevel=2,
-        )
-        return oldparam
+        raise NotImplementedError(f"Conversion from {self.codename} to {newcodename} is not supported")
 
     def read_output_file(
         self,
@@ -5757,7 +5821,7 @@ class Simulation:
                 print(f"Output file {param_tmp['BIN_OUT']} not found.")
             if read_init_cond:
                 try:
-                    self.read_init_cond(dask=dask, verbose=verbose)
+                    self._read_init_cond_quietly(dask=dask, verbose=verbose)
                     if not datafilefound:
                         self.data = self.init_cond.copy(deep=True)
                 except FileNotFoundError as e:
@@ -6075,15 +6139,27 @@ class Simulation:
         Returns
         -------
         None
+
+        Raises
+        ------
+        NotImplementedError
+            For ``codename="Swift"``.
+        ValueError
+            For any other code name than "Swiftest" or "Swifter".
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
         if codename is None:
             codename = self.codename
+        if codename == "Swift":
+            raise NotImplementedError("Saving to Swift is not supported")
+        if codename not in ("Swiftest", "Swifter"):
+            raise ValueError(_invalid_choice("code name", codename, ["Swiftest", "Swifter"]))
         if param_file is None:
             param_file = self.param_file
-        if param is None:
-            param = self.param
+        param_is_own = param is None
+        # A copy, so that saving never changes the caller's dictionary
+        param = dict(self.param if param is None else param)
 
         if not self.simdir.exists():
             self.simdir.mkdir(parents=True, exist_ok=True)
@@ -6114,7 +6190,10 @@ class Simulation:
                     verbose=verbose,
                 )
                 if self._is_ringmoons_integrator:
+                    # The ring is stored in the initial conditions dataset
                     param["RING_FILE"] = str(param["NC_IN"])
+                    if param_is_own:
+                        self.param["RING_FILE"] = param["RING_FILE"]
             else:
                 io.swiftest_xr2infile(
                     ds=self.init_cond,
@@ -6123,8 +6202,8 @@ class Simulation:
                     infile_name=infile_name,
                     verbose=verbose,
                 )
-            self.write_param(param_file=param_file, verbose=verbose, **kwargs)
-        elif codename == "Swifter":
+            self.write_param(param_file=param_file, param=param, verbose=verbose, **kwargs)
+        else:
             swifter_param = io.swiftest2swifter_param(param)
             if "rhill" in self.data:
                 swifter_param["RHILL_PRESENT"] = "YES"
@@ -6136,14 +6215,22 @@ class Simulation:
                 verbose=verbose,
                 **kwargs,
             )
-        else:
-            _warn.warn(f"Saving to {codename} is not supported: nothing was written")
 
         if self._is_ringmoons_integrator and len(self.ring) > 1 and not is_arrow_type(self.param["IN_TYPE"]):
             io.swiftest_xr2infile(
                 ds=self.ring, param=param, in_type=self.param["IN_TYPE"], infile_name=self.ring_file, verbose=verbose
             )
         return
+
+    def _autosave(self, verbose: bool) -> None:
+        """
+        Save after a change to the bodies or units, as the editing methods always have. A Swift simulation can't be
+        saved, so the change stays in memory with a warning.
+        """
+        if self.codename == "Swift":
+            _warn.warn("Saving to Swift is not supported: the change is kept in memory only")
+            return
+        self.save(verbose=verbose)
 
     def _close_arrow_store(self) -> None:
         """Close the active Arrow IPC store and release any open memory maps."""
