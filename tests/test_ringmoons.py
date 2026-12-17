@@ -99,11 +99,24 @@ def _energy_budget(sim) -> np.ndarray:
     names = set(ledger.name)
     ledger_total = sum(np.asarray(ledger[ledger.name == name].E) for name in names)
     mars = sim.to_xarray("data").sel(name="Mars")
-    be_mars = -3 * np.asarray(mars.Gmass) ** 2 / (5 * sim.GU * np.asarray(mars.radius))
+    # The change in Mars's binding energy, -3 G M**2 / (5 R), written so that it does not cancel: the binding energy is
+    # hundreds of times the system's energy, so a difference of two values of it would carry a rounding error of order
+    # 1e-13 of the energy. The other terms are also taken relative to their first values before they are added.
+    gm = np.asarray(mars.Gmass)
+    r = np.asarray(mars.radius)
+    dgm = gm - gm[0]
+    dr = r - r[0]
+    dbe_mars = -3 * ((2 * gm[0] * dgm + dgm**2) * r[0] - gm[0] ** 2 * dr) / (5 * sim.GU * r[0] * r)
     te = np.asarray(c.TE)
-    assert len(be_mars) == len(te)
-    budget = te + be_mars - ledger_total - np.asarray(c.E_untracked) - np.asarray(c.E_collisions)
-    return (budget - budget[0]) / abs(te[0])
+    assert len(dbe_mars) == len(te)
+    budget = (
+        (te - te[0])
+        + dbe_mars
+        - (ledger_total - ledger_total[0])
+        - (np.asarray(c.E_untracked) - np.asarray(c.E_untracked)[0])
+        - (np.asarray(c.E_collisions) - np.asarray(c.E_collisions)[0])
+    )
+    return budget / abs(te[0])
 
 
 def _mass_change(sim) -> np.ndarray:
@@ -145,7 +158,9 @@ def test_seed_merges_into_body_in_its_feeding_zone(tmp_path):
 
     merged = np.asarray(sim.ledger[sim.ledger.name == "ringmoons"].E)
     assert merged[-1] != 0.0
-    np.testing.assert_allclose(_energy_budget(sim), 0, atol=1e-14)
+    # The budget also holds SyMBA's own energy error for the Moon's orbit, about 1e-14 of the energy at this step (Mars's
+    # spin makes up nearly all of the energy), which halving the step brings below 1e-15
+    np.testing.assert_allclose(_energy_budget(sim), 0, atol=3e-14)
     np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
 
 
@@ -271,3 +286,60 @@ def test_ringmoons_symba_restart(tmp_path):
         e_full = np.asarray(full.ledger[full.ledger.name == ledger_name].E)
         e_part = np.asarray(part.ledger[part.ledger.name == ledger_name].E)
         assert e_part[-1] == e_full[-1]
+
+
+def test_body_and_oblate_mars_keep_angular_momentum(tmp_path):
+    """
+    A SyMBA moon around an oblate Mars that takes in ring material every step. The J2 kick on Mars's spin and the ring
+    material landing on Mars both set Mars's spin from its angular momentum. They used separate copies of the formula,
+    compiled with different floating-point rules, so the J2 kick rounded the spin differently every step, and the
+    system lost angular momentum steadily: 3e-13 over these 2000 steps.
+    """
+    sim = _mars_ring_sim(tmp_path, tstop=2000 * DT, sigma0=1e3)
+    sim.modify_body(name="Mars", j2rp2=1.96e-3)
+    _add_moon(sim, "Moon", a=5.0, mass=1e-6)
+    _run(sim)
+
+    mars_mass = np.asarray(sim.to_xarray("data").sel(name="Mars").mass)
+    assert mars_mass[-1] > mars_mass[0]
+    np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
+
+
+def test_ring_and_seeds_keep_angular_momentum(tmp_path):
+    """
+    The Hesselbrock & Minton (2017) Mars ring under ringmoons: the ring spreads, spawns seeds, and the seeds grow and
+    migrate. The ring, seeds and Mars keep the system's z angular momentum and mass to rounding error, and no ring bin
+    goes negative. Seeds overdrawing the ring bins they accrete from, and torques that empty a bin, used to leak angular
+    momentum of order 1e-11 per thousand years (issue 207).
+    """
+    sim = swiftest.Simulation(
+        simdir=tmp_path,
+        integrator="ringmoons",
+        **MARS_UNITS,
+        tstop=2000.0,
+        dt=100.0,
+        tstep_out=100.0,
+        tide_model="CONSTANT_Q",
+        verbose=False,
+    )
+    sim.clean()
+    sim.add_body(name="Mars", mass=1.0, radius=1.0, rh=[0, 0, 0], vh=[0, 0, 0], rot=[0, 0, SPIN], Ip=[0.366] * 3, k2=0.164, Q=99.5)
+    r_p = 0.25 * sim.M2DU
+    sim.add_ring(
+        r_p=r_p,
+        m_p=4.0 / 3.0 * np.pi * r_p**3 * 1500.0 * sim.KG2MU / sim.M2DU**3,
+        mass_distribution={
+            "type": "powerlaw",
+            "sigma0": 1.05e7 * sim.KG2MU / sim.M2DU**2,
+            "alpha": -8.0,
+            "nbins": 128,
+            "r_outer": 8.0,
+        },
+    )
+    sim.ring["sigma"] = sim.ring.sigma.where(sim.ring.r < 6.4, 0.0)
+    sim.run()
+
+    assert len(sim.read_frames().seed[-1]) > 0
+    assert float(sim.ring.sigma.min()) >= 0.0
+    np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
+    np.testing.assert_allclose(_mass_change(sim), 0, atol=1e-14)

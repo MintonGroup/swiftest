@@ -87,6 +87,26 @@ mass :math:`m`, density and radius. Its angular momentum is :math:`m\sqrt{\mu a}
 * **Destruction.** A seed whose orbit decays inside the rigid Roche limit is spread back into the ring. The ring keeps its
   mass and angular momentum.
 
+How the ring and seeds are advanced
+===================================
+
+Each step of the integrator is split into sub-steps, and each sub-step advances the seeds, then the ring:
+
+* **Seeds, and bodies in the ring.** The Lindblad torques on them are found once, at the start of the sub-step. The
+  integrator advances a seed's angular momentum rather than its semimajor axis, so the angular momentum a seed gains is
+  exactly what the ring loses. Growth uses an exponential update, so a seed never takes more material than its ring bin
+  holds, however long the sub-step.
+* **The ring.** Viscous spreading and the torques from the seeds are solved together, implicitly (backward Euler, with
+  the torques upwinded), as a single tridiagonal system. The surface density stays non-negative whatever the sub-step
+  length. When the ring cannot deliver all of the torque a seed asks for, the seed gives back the part not delivered,
+  and angular momentum still balances.
+* **Other torques on the ring**, such as the Yarkovsky–Schach effect, are applied explicitly. A sub-step on which they
+  would make the surface density negative is repeated with a shorter one.
+
+A sub-step lasts at most the integrator's step, at most about half the time viscosity takes to spread material across a bin,
+and at most the time in which any seed's mass or angular momentum changes by about 30%. The ring is stable at any
+sub-step length, so these limits are there only for accuracy.
+
 Tides
 =====
 

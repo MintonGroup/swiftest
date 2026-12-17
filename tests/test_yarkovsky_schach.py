@@ -311,8 +311,12 @@ class TestRadiation(unittest.TestCase):
 
                 print(f"r_p = {r_p_SI}, obliquity = {obliquities_names[i]} ")
                 # compare with pre-tested results that ring surface mass density --> 0 at r = 1.94 R_Mars (ringbin = 55) 32 -> 1.5 R_Mars
+                # The bound sits between the largest value with the effect on (5.6e-10, r_p = 1 m at 25 deg; the
+                # upwind body/torque transport of the ring spreads the foot of the edge about a bin further in than
+                # the old centred scheme, while the 1e-9 contour lands at the same radius) and the value with the
+                # effect off (1.3e-9 to 1.4e-9 at 25 deg).
                 sigma = sim.ring.sel(time = 2e6, ringbin = 50).sigma.values
-                self.assertLessEqual(sigma, 5e-10)
+                self.assertLessEqual(sigma, 8e-10)
 
                 sim.clean()
         return

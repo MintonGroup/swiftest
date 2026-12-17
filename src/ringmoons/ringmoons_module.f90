@@ -17,8 +17,13 @@ module ringmoons
 
     integer(I4B), parameter        :: LOOPMAX = 2147483646
     integer(I4B), public, parameter  :: N_DISK_FACTOR = 10000
-    real(DP),     parameter        :: RKF_TOL_PL = 1.0e-6_DP
-        !! Error tolerance of the Runge-Kutta-Fehlberg integrator when it advances massive bodies through the ring
+    real(DP),     parameter        :: BODY_DT_FRAC = 0.3_DP
+        !! Largest fraction by which a step may change the mass or angular momentum of any seed or body that interacts with
+        !! the ring (see ringmoons_step_bodies)
+    real(DP),     parameter        :: BODY_DT_SLACK = 2.0_DP
+        !! A step this many times longer than BODY_DT_FRAC allows is repeated with a shorter one
+    real(DP),     parameter        :: RING_DT_FAC = 0.5_DP
+        !! Largest fac * nu of the ring step (see ringmoons_util_get_dt_ring)
 
     type, extends(base_object) :: ringmoons_seed
         integer(I4B)                                            :: nbody = 0
@@ -49,8 +54,6 @@ module ringmoons
             !! Total torque acting on the seed
         real(DP)                                                :: feeding_zone_factor = 10._DP
             !! Width of feeding zone for seed mergers in units of mutual Hill's sphere
-        real(DP)                                                :: rkf_tol   = 1.0e-6_DP
-            !! Error tolerance for Runge-Kutta-Fehlberg integrator for seed evolution
         real(DP)                                                :: mass_init
             !! initial mass of seeds
         integer(I4B)                                            :: maxid
@@ -122,7 +125,13 @@ module ringmoons
         real(DP), dimension(:), allocatable :: nkep
             !! Keplerian angular velocity of ring bin
         real(DP), dimension(:), allocatable :: Torque
-            !! total satellite torque density acting on the ring bin
+            !! Torque on the ring bin that no body takes up: the correction for the change of the central body's mass in
+            !! ringmoons_util_accrete_cb and the Yarkovsky-Schach torque
+        real(DP), dimension(:), allocatable :: Torque_body
+            !! Lindblad torque of the seeds and massive bodies on the ring bin, averaged over the step
+        real(DP), dimension(:), allocatable :: torque_frac
+            !! Fraction of Torque_body that the last ring step took up in each bin (see ringmoons_step_ring)
+            !! Fraction of Torque_body that the last ring step took up in each bin (see ringmoons_step_ring)
         real(DP), dimension(:), allocatable :: r_p
             !! ring particle radius per bin
         real(DP), dimension(:), allocatable :: m_p
@@ -243,7 +252,7 @@ module ringmoons
                 !! True if the step failed
         end subroutine ringmoons_step_ring
 
-        module subroutine ringmoons_step_seed(self, cb, ring, dt, param, stepfail)
+        module subroutine ringmoons_step_seed(self, cb, ring, dt, param, stepfail, dTorque_bin, dtnext)
             implicit none
             class(ringmoons_seed),      intent(inout) :: self
                 !! Ringmoons seed object
@@ -257,9 +266,14 @@ module ringmoons
                 !! Current run configuration parameters
             logical,                    intent(out)   :: stepfail
                 !! True if the step failed to converge
+            real(DP), dimension(:,:), allocatable, intent(out), optional :: dTorque_bin
+                !! Lindblad torque of each seed (second index) on each ring bin (first index, from 0), integrated over dt
+            real(DP),                   intent(out), optional :: dtnext
+                !! Longest step the seeds allow next. If dt was too long, the step fails and this is the step to repeat it with
         end subroutine ringmoons_step_seed
 
-        module subroutine ringmoons_step_ring_pl(self, cb, ring, dt, param, apl, mpl, stepfail)
+        module subroutine ringmoons_step_ring_pl(self, cb, ring, dt, param, apl, mpl, stepfail, iring_out, dTorque_bin, &
+                                                 dtnext)
             implicit none
             class(swiftest_pl),                  intent(in)    :: self
                 !! Swiftest massive body object
@@ -277,6 +291,14 @@ module ringmoons
                 !! 1D mass of each body for the current half-step. Set from the bodies' masses if not allocated
             logical,                             intent(out)   :: stepfail
                 !! Set to .true. if the integration did not finish
+            integer(I4B), dimension(:), allocatable, intent(out), optional :: iring_out
+                !! Index of each body that interacts with the ring
+            real(DP), dimension(:,:), allocatable, intent(out), optional :: dTorque_bin
+                !! Lindblad torque of each body in iring_out (second index) on each ring bin (first index, from 0),
+                !! integrated over dt
+            real(DP),                             intent(out), optional :: dtnext
+                !! Longest step the bodies allow next. If dt was too long, the step fails and this is the step to repeat it
+                !! with
         end subroutine ringmoons_step_ring_pl
 
         module subroutine ringmoons_step_kick_pl(self, cb, param, apl, mpl)
@@ -355,7 +377,7 @@ module ringmoons
                 !! The system's Ringmoons add-on, or null if it has none
         end function ringmoons_addon_of
 
-        module function ringmoons_torque_lindblad_ring(self, cb, a, mass, Tbody, param) result(Torque)
+        module function ringmoons_torque_lindblad_ring(self, cb, a, mass, Tbody, param, Torque_by_body) result(Torque)
             implicit none
             class(ringmoons_ring),      intent(inout) :: self
                 !! Ringmoons ring object
@@ -369,6 +391,8 @@ module ringmoons
                 !! Torque on each body. The Lindblad torque from the ring is added to the body and vice versa
             class(swiftest_parameters), intent(in)    :: param
                 !! Current run configuration parameters
+            real(DP), dimension(0:,:),  intent(out), optional :: Torque_by_body
+                !! Lindblad torque of each body (second index) on each ring bin (first index)
             real(DP), dimension(0:self%nbins+1)       :: Torque
                 !! Lindblad torque on each ring bin
         end function ringmoons_torque_lindblad_ring
