@@ -1,1 +1,0 @@
-SyMBA's step with encounters (``symba_step_interp_system``) no longer repeats Helio's step: Helio's step is split into ``helio_step_pl_begin``/``_end`` and ``helio_step_tp_begin``/``_end``, and SyMBA runs its recursion between the halves. Results are bit-for-bit unchanged.

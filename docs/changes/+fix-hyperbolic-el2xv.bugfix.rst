@@ -1,1 +1,0 @@
-A hyperbolic orbit given in orbital elements with a negative semimajor axis (a common convention) was turned into the reflection of the intended orbit, through the central body. Either sign now gives the same orbit; positive values, which ``xv2el`` returns, give the same results as before.
