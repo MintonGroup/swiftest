@@ -172,7 +172,7 @@ test-command = "pytest -v -n 4 --dist worksteal {package}/tests"
 # in a subprocess with PYTHON_GIL unset).
 [[tool.cibuildwheel.overrides]]
 select = "cp3??t-*"
-before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'pyarrow>=17.0.0', 'awkward>=2.6.0', 'vector>=1.4.0', 'xarray>=2024.10.0', 'scipy', 'bottleneck', 'matplotlib', 'requests', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env)" """
+before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'pyarrow>=17.0.0', 'awkward>=2.6.0', 'vector>=1.4.0', 'xarray>=2024.10.0', 'scipy', 'bottleneck', 'pyyaml>=6.0', 'matplotlib', 'requests', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env)" """
 test-environment = { PIP_NO_DEPS = "1", PYTHON_GIL = "0", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
 
 [tool.cibuildwheel.macos.environment]
