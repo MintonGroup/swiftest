@@ -90,6 +90,23 @@ def test_year_average_of_the_instantaneous_shadow(degrees: float) -> None:
     np.testing.assert_allclose(year, core.radiation_shadow_orbit_average(rho, sin_eps), rtol=2e-4, atol=1e-9)
 
 
+
+def test_eclipse_factor_projects_onto_the_ring_plane() -> None:
+    # Vokrouhlicky et al. (2007), Eqs. 50 and 53: the torque goes as c1 sin(theta_0), with sin(theta_0) = cos(beta). For a
+    # point source that is sqrt(rho**2 - sin(beta)**2) / pi, and 0 where the orbit is never shadowed
+    rho = np.linspace(0.05, 1.0, 37)[:, None]
+    sin_beta = np.linspace(-0.99, 0.99, 41)[None, :]
+    expected = np.sqrt(np.maximum(rho**2 - sin_beta**2, 0.0)) / np.pi
+    np.testing.assert_allclose(core.radiation_eclipse_factor(rho, sin_beta, 0.0), expected, rtol=1e-12, atol=1e-15)
+    # A source disk: the same projection of the penumbral shadow coefficient
+    sin_alpha = 0.01
+    c1 = core.radiation_shadow_coefficient(rho, sin_beta, sin_alpha)
+    np.testing.assert_allclose(
+        core.radiation_eclipse_factor(rho, sin_beta, sin_alpha), c1 * np.sqrt(1.0 - sin_beta**2), rtol=1e-12, atol=1e-15
+    )
+    # Source over the pole: no shadow and no in-plane component
+    assert float(core.radiation_eclipse_factor(0.5, 1.0, 0.0)) == 0.0
+
 def test_seasonal_lag_matches_the_formula() -> None:
     lum, sigma, emis, gamma, albedo = 2.0, 0.3, 0.9, 1.5, 0.07
     period = np.array([0.1, 1.0, 10.0])

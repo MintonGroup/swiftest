@@ -54,6 +54,8 @@ cdef extern from "core.h":
                                               const double *theta, double *frac) nogil
     void bindings_radiation_shadow_coefficient(int n, const double *rho, const double *sin_beta,
                                                const double *sin_alpha_src, double *c1) nogil
+    void bindings_radiation_eclipse_factor(int n, const double *rho, const double *sin_beta,
+                                           const double *sin_alpha_src, double *f) nogil
     void bindings_radiation_shadow_orbit_average(int n, const double *rho, const double *sin_eps, double *avg) nogil
     void bindings_radiation_seasonal_lag(int n, double luminosity, double sigma, double emissivity, double gamma,
                                          double albedo, const double *period, const double *distance, double *zeta) nogil
@@ -656,6 +658,42 @@ def radiation_shadow_coefficient(rho, sin_beta, sin_alpha_src=0.0):
     cdef double[::1] o_v = out
     with nogil:
         bindings_radiation_shadow_coefficient(n, &q_v[0], &sb_v[0], &sa_v[0], &o_v[0])
+    return out.reshape(shape)
+
+
+def radiation_eclipse_factor(rho, sin_beta, sin_alpha_src=0.0):
+    """
+    The geometric factor of the Yarkovsky-Schach (eclipse) torque on a circular orbit in an occulter's equatorial plane.
+
+    It is the shadow coefficient (:func:`radiation_shadow_coefficient`) times ``cos(beta)``, the projection of the
+    direction to the source onto the orbital plane (``sin(theta_0)`` of Vokrouhlicky et al. 2007, Eq. 53). For a point
+    source it is ``sqrt(max(rho**2 - sin_beta**2, 0)) / pi``. The solver's torque uses it.
+
+    Parameters
+    ----------
+    rho : float or array-like
+        Occulter radius divided by orbital radius
+    sin_beta : float or array-like
+        Sine of the source's declination over the orbital plane
+    sin_alpha_src : float or array-like, default 0
+        Sine of the source's angular radius (0 for a point source)
+
+    Returns
+    -------
+    ndarray
+        The factor, broadcast over the arguments
+    """
+    (q, sb, sa), shape = _broadcast_doubles(rho, sin_beta, sin_alpha_src)
+    cdef int n = <int>q.size
+    out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out.reshape(shape)
+    cdef const double[::1] q_v = q
+    cdef const double[::1] sb_v = sb
+    cdef const double[::1] sa_v = sa
+    cdef double[::1] o_v = out
+    with nogil:
+        bindings_radiation_eclipse_factor(n, &q_v[0], &sb_v[0], &sa_v[0], &o_v[0])
     return out.reshape(shape)
 
 

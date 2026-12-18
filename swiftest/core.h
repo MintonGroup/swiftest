@@ -10,6 +10,8 @@ void bindings_radiation_occulted_fraction(int n, const double *alpha_occ, const 
     double *frac);
 void bindings_radiation_shadow_coefficient(int n, const double *rho, const double *sin_beta, const double *sin_alpha_src,
     double *c1);
+void bindings_radiation_eclipse_factor(int n, const double *rho, const double *sin_beta, const double *sin_alpha_src,
+    double *f);
 void bindings_radiation_shadow_orbit_average(int n, const double *rho, const double *sin_eps, double *avg);
 void bindings_radiation_seasonal_lag(int n, double luminosity, double sigma, double emissivity, double gamma,
     double albedo, const double *period, const double *distance, double *zeta);
