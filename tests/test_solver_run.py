@@ -111,6 +111,28 @@ def test_solver_error_raises_with_log_tail(tmp_path: Path):
     assert excinfo.value.log_tail in str(excinfo.value)
 
 
+def test_solver_error_keeps_windows_output_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # The solver built with Intel Fortran on Windows ends its lines with CR LF. Reading the CR as a progress bar's
+    # redraw used to blank every line, so an error raised with no message
+    import subprocess
+    import sys
+
+    script = tmp_path / "fake_solver.py"
+    script.write_text(
+        "import sys\n"
+        "sys.stdout.buffer.write(b'Error reading param file: param.yaml:2: a tab\\r\\n 50%\\r100%\\r\\n')\n"
+        "sys.exit(1)\n"
+    )
+    real_popen = subprocess.Popen
+    monkeypatch.setattr(
+        swiftest._solver.subprocess, "Popen", lambda args, **kwargs: real_popen([sys.executable, str(script)], **kwargs)
+    )
+    monkeypatch.setattr(swiftest._solver, "executable", lambda: Path(sys.executable))
+    with pytest.raises(swiftest.SolverError, match="param.yaml:2: a tab") as excinfo:
+        swiftest._solver.run("whm", tmp_path / "param.in", tmp_path, "quiet")
+    assert excinfo.value.log_tail.splitlines() == ["Error reading param file: param.yaml:2: a tab", "100%"]
+
+
 def test_solver_error_message_names_the_signal():
     err = swiftest.SolverError(-signal.SIGSEGV, "")
     assert "SIGSEGV" in str(err)

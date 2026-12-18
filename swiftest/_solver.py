@@ -178,8 +178,11 @@ def _stream(proc: subprocess.Popen, tail: collections.deque[str], echo: bool = T
 
 
 def _last_redraw(line: str) -> str:
-    """What a terminal shows of an output line: a progress bar redraws its line after a carriage return."""
-    return line.rsplit("\r", 1)[-1]
+    """
+    What a terminal shows of an output line: a progress bar redraws its line after a carriage return. A carriage return
+    that ends the line is part of the Windows line ending (Intel Fortran writes one), not a redraw.
+    """
+    return line.rstrip("\r").rsplit("\r", 1)[-1]
 
 
 def _interrupt(proc: subprocess.Popen) -> None:
