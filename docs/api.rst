@@ -22,6 +22,9 @@ The Simulation class is the main class for the Swiftest project.
    :members: returncode, log_tail, log_file
    :no-index-entry:
 
+.. autoexception:: swiftest.SolverWarning
+   :no-index-entry:
+
 Data Representation
 ===================
 

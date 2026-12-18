@@ -11,7 +11,7 @@ If not, see: https://www.gnu.org/licenses.
 """
 
 from . import extensions
-from ._solver import SolverError
+from ._solver import SolverError, SolverWarning
 from ._version import version as __version__
 from .arrow_data import HAS_ARROW_STACK, SwiftestArrowStore, SwiftestEncounterLog, SwiftestLineage
 from .constants import *

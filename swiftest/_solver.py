@@ -29,12 +29,42 @@ import sys
 import time
 from pathlib import Path
 
+from ._warn import warn
 from .cli import _resolve_binary_path
 
 LOG_FILE = "swiftest.log"
 _TAIL_LINES = 15
 _BACKTRACE = re.compile(r"^(#\d+\s+0x[0-9a-fA-F]+|Error termination\. Backtrace:)")  # gfortran's, no use to readers
+_WARNING = re.compile(r"^\s?(SWIFTEST )?Warning:")
 _INTERRUPT_GRACE = 10.0  # seconds the solver has to stop after an interrupt before it is killed
+
+
+class SolverWarning(UserWarning):
+    """A warning the solver wrote to its output or to ``swiftest.log``, raised again in Python when the run ends."""
+
+
+class _WarningCollector:
+    """
+    Picks the solver's warnings out of its output, line by line: a line that starts with "Warning:" (after the leading
+    space of Fortran's list-directed output), with the lines indented under it.
+    """
+
+    def __init__(self) -> None:
+        self.blocks: list[list[str]] = []
+        self._open = False
+
+    def feed(self, line: str) -> None:
+        text = line.rstrip()
+        if _WARNING.match(text):
+            self.blocks.append([text.strip()])
+            self._open = True
+        elif self._open and text.startswith("  ") and text.strip():
+            self.blocks[-1].append(text.strip())
+        else:
+            self._open = False
+
+    def messages(self) -> list[str]:
+        return [" ".join(block) for block in self.blocks]
 
 
 class SolverError(RuntimeError):
@@ -102,7 +132,8 @@ def run(integrator: str, param_file: Path, simdir: Path, display_style: str) -> 
     Run the solver on ``param_file`` in ``simdir`` and wait for it.
 
     The solver's output is copied to ``sys.stdout`` as it arrives, unless ``display_style`` is "quiet"; its last
-    lines go into the :class:`SolverError` if it fails. An interrupt (Ctrl-C, or a notebook's stop button)
+    lines go into the :class:`SolverError` if it fails. The warnings it wrote, to its output or to ``swiftest.log``, are
+    raised again as :class:`SolverWarning` when it ends, since a quiet or progress-bar run shows them nowhere else. An interrupt (Ctrl-C, or a notebook's stop button)
     is passed on to the solver, which is killed if it has not stopped within a few seconds; the interrupt is then
     raised again.
 
@@ -135,9 +166,12 @@ def run(integrator: str, param_file: Path, simdir: Path, display_style: str) -> 
         creationflags=creationflags,
     )
     started = time.time()
+    log_path = simdir / LOG_FILE
+    log_offset = log_path.stat().st_size if log_path.is_file() else 0
     tail: collections.deque[str] = collections.deque(maxlen=_TAIL_LINES)
+    collector = _WarningCollector()
     try:
-        _stream(proc, tail, echo=display_style.lower() != "quiet")
+        _stream(proc, tail, echo=display_style.lower() != "quiet", collector=collector)
         returncode = proc.wait()
     except KeyboardInterrupt:
         _interrupt(proc)
@@ -152,10 +186,31 @@ def run(integrator: str, param_file: Path, simdir: Path, display_style: str) -> 
         log = _log_tail(simdir / LOG_FILE, since=started)
         lines = "\n".join(part for part in (log, output) if part).splitlines()[-_TAIL_LINES:]
         raise SolverError(returncode, "\n".join(lines), simdir / LOG_FILE if log else None)
+    _raise_warnings(collector, log_path, log_offset)
 
 
-def _stream(proc: subprocess.Popen, tail: collections.deque[str], echo: bool = True) -> None:
-    """Read the solver's output until it closes, keeping its last lines in ``tail``; copy it to ``sys.stdout`` if ``echo``."""
+def _raise_warnings(collector: _WarningCollector, log_path: Path, log_offset: int) -> None:
+    """Raise again, as :class:`SolverWarning`, each warning the solver wrote to its output or to the log after ``log_offset``."""
+    try:
+        with log_path.open("rb") as f:
+            if log_path.stat().st_size >= log_offset:
+                f.seek(log_offset)
+            text = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        text = ""
+    for line in text.splitlines():
+        collector.feed(_last_redraw(line))
+    for message in dict.fromkeys(collector.messages()):  # once each, in order
+        warn(f"Swiftest solver: {message}", SolverWarning)
+
+
+def _stream(
+    proc: subprocess.Popen, tail: collections.deque[str], echo: bool = True, collector: _WarningCollector | None = None
+) -> None:
+    """
+    Read the solver's output until it closes, keeping its last lines in ``tail`` and its warnings in ``collector``; copy
+    it to ``sys.stdout`` if ``echo``.
+    """
     if proc.stdout is None:
         return
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
@@ -169,11 +224,16 @@ def _stream(proc: subprocess.Popen, tail: collections.deque[str], echo: bool = T
                 sys.stdout.write(text)
                 sys.stdout.flush()
             *done, line = (line + text).split("\n")
+            if collector is not None:
+                for d in done:
+                    collector.feed(_last_redraw(d))
             tail.extend(_last_redraw(d) + "\n" for d in done if not _BACKTRACE.match(_last_redraw(d)))
         if not chunk:
             break
     if line and not _BACKTRACE.match(_last_redraw(line)):
         tail.append(_last_redraw(line))
+        if collector is not None:
+            collector.feed(_last_redraw(line))
     proc.stdout.close()
 
 

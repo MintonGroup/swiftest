@@ -96,6 +96,12 @@ last one:
 ``restart_from`` leaves the parameter file as it was, with ``TSTART = T0``. A run with external perturbers restarts
 only from its last frame.
 
+A restart compares the parameters it runs with against ``param.resolved.in``, the record of the run segment it
+continues, and warns naming each one that changed (``GR: T -> F``), since the run from there on is no longer the one
+the original parameters would have made. The times, the input source, the output cadence and the run state are left
+out of the comparison, as a restart changes them as a matter of course. The warning is in ``swiftest.log``, and
+:meth:`Simulation.run` raises it again as a :class:`SolverWarning`, as it does every warning the solver writes.
+
 Older Swiftest wrote ``param.restart.in`` to restart from and a ``param.<step>.in`` file at every dump; it no longer
 writes either. Those that older runs left behind are still read during the deprecation window of ``param.in``.
 

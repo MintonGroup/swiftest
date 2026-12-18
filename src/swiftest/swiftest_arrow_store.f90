@@ -1558,6 +1558,111 @@ contains
    ! Output initialization & RESTART preparation
    ! =========================================================================
 
+   subroutine read_param_echo(fpath, keys, values, n)
+      !! author: David A. Minton
+      !!
+      !! Reads the key-value lines of a parameter echo written by the solver. n is 0 if the file is not there.
+      implicit none
+      character(len=*), intent(in) :: fpath
+         !! The parameter echo to read
+      character(len=NAMELEN), dimension(:), allocatable, intent(out) :: keys
+         !! The keys, upper case as the solver writes them
+      character(len=STRMAX), dimension(:), allocatable, intent(out) :: values
+         !! The rest of each line, trimmed
+      integer(I4B), intent(out) :: n
+         !! The number of key-value lines read
+      character(len=4096) :: line
+      character(len=NAMELEN), dimension(:), allocatable :: ktmp
+      character(len=STRMAX), dimension(:), allocatable :: vtmp
+      integer(I4B) :: iu, ierr, ifirst
+
+      n = 0
+      allocate(keys(64), values(64))
+      open(newunit=iu, file=fpath, status="old", action="read", iostat=ierr)
+      if (ierr /= 0) return
+      do
+         read(iu, '(A)', iostat=ierr) line
+         if (ierr /= 0) exit
+         line = adjustl(line)
+         if (len_trim(line) == 0 .or. line(1:1) == "!") cycle
+         ifirst = index(line, " ")
+         if (n == size(keys)) then
+            allocate(ktmp(2 * n), vtmp(2 * n))
+            ktmp(1:n) = keys(1:n)
+            vtmp(1:n) = values(1:n)
+            call move_alloc(ktmp, keys)
+            call move_alloc(vtmp, values)
+         end if
+         n = n + 1
+         keys(n) = line(1:ifirst - 1)
+         values(n) = adjustl(line(ifirst:))
+      end do
+      close(iu)
+   end subroutine read_param_echo
+
+
+   subroutine compare_resolved_params(okeys, ovals, nold, new_path, display_unit)
+      !! author: David A. Minton
+      !!
+      !! Warns when a restart runs with other parameters than the run segment it continues, naming each parameter that
+      !! changed, so a restart that is meant to repeat the run bit for bit is not silently changed. Run control (the
+      !! times, the input source, the output cadence) and the run state are left out: a restart changes those as a
+      !! matter of course.
+      implicit none
+      character(len=NAMELEN), dimension(:), intent(in) :: okeys
+         !! The keys of the echo of the run segment this one continues
+      character(len=STRMAX), dimension(:), intent(in) :: ovals
+         !! Their values
+      integer(I4B), intent(in) :: nold
+         !! The number of keys in that echo
+      character(len=*), intent(in) :: new_path
+         !! The echo of this run segment
+      integer(I4B), intent(in) :: display_unit
+         !! Where to write the warning
+      character(len=*), dimension(*), parameter :: IGNORED = [character(len=16) :: &
+         "RESTART", "TSTART", "TSTOP", "IN_TYPE", "NC_IN", "IN_FORM", "CB_IN", "PL_IN", "TP_IN", "OUT_STAT", &
+         "DUMP_CADENCE", "ISTEP_OUT", "SEED", "FIRSTKICK", "FIRSTENERGY", "EORBIT_ORIG", "GMTOT_ORIG", "LTOT_ORIG", &
+         "LORBIT_ORIG", "LROT_ORIG", "LESCAPE", "GMESCAPE", "ECOLLISIONS", "EUNTRACKED"]
+      character(len=NAMELEN), dimension(:), allocatable :: nkeys
+      character(len=STRMAX), dimension(:), allocatable :: nvals
+      character(len=STRMAX) :: oval, nval
+      integer(I4B) :: nnew, i, j
+      logical :: lheader
+
+      call read_param_echo(new_path, nkeys, nvals, nnew)
+      lheader = .false.
+      ! Every key either echo names, once
+      do i = 1, nold + nnew
+         if (i <= nold) then
+            if (any(IGNORED(:) == okeys(i))) cycle
+            oval = ovals(i)
+            nval = "(not set)"
+            do j = 1, nnew
+               if (nkeys(j) == okeys(i)) nval = nvals(j)
+            end do
+            if (oval == nval) cycle
+            call report(okeys(i), oval, nval)
+         else
+            j = i - nold
+            if (any(IGNORED(:) == nkeys(j)) .or. any(okeys(1:nold) == nkeys(j))) cycle
+            call report(nkeys(j), "(not set)", nvals(j))
+         end if
+      end do
+      if (lheader) write(display_unit, '(A)') "   The run from here on will differ from one that kept the old values."
+
+      contains
+
+         subroutine report(key, before, after)
+            character(len=*), intent(in) :: key, before, after
+            if (.not. lheader) then
+               write(display_unit, '(A)') "Warning: this restart runs with other parameters than the run it continues:"
+               lheader = .true.
+            end if
+            write(display_unit, '(4A)') "   " // trim(key) // ": ", trim(before), " -> ", trim(after)
+         end subroutine report
+   end subroutine compare_resolved_params
+
+
    subroutine swiftest_arrow_initialize_output(nbody_system, system_history, param)
       !! author: David A. Minton
       !!
@@ -1573,6 +1678,9 @@ contains
       type(arrow_schema) :: schema
       character(len=:), allocatable :: outdir, frames_path
       logical :: ldir_exists, lringmoons
+      character(len=NAMELEN), dimension(:), allocatable :: prev_keys
+      character(len=STRMAX), dimension(:), allocatable :: prev_vals
+      integer(I4B) :: nprev
 #ifdef COARRAY
       character(len=32) :: part_suffix
 #endif
@@ -1675,8 +1783,13 @@ contains
             end if
             call schema%destroy()
          end if
-         ! The parameters this run segment was made with, every default filled in, as the solver understood them
+         ! The parameters this run segment was made with, every default filled in, as the solver understood them. A
+         ! restart that runs with other parameters than the run it continues says which
+         nprev = 0
+         if (param%lrestart) call read_param_echo(join_path(outdir, "param.resolved.in"), prev_keys, prev_vals, nprev)
          call param%dump(join_path(outdir, "param.resolved.in"))
+         if (nprev > 0) call compare_resolved_params(prev_keys, prev_vals, nprev, join_path(outdir, "param.resolved.in"), &
+                                                     param%display_unit)
 #ifdef COARRAY
       end if
       if (param%lcoarray) then
