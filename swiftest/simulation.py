@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import fnmatch
 import os
 import shutil
 import tempfile
@@ -26,7 +27,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import constants, extensions, init_cond, io, legacy, tool
+from . import _fsutil, constants, extensions, init_cond, io, legacy, tool
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -53,6 +54,51 @@ def _cwd(newdir: Path):
         yield
     finally:
         os.chdir(str(olddir))
+
+
+
+# Files a run writes beside its output store; clean() deletes them before a new run
+_RUN_OUTPUT_NAMES = (
+    "fraggle.log",
+    "swiftest.log",
+    "collisions.log",
+    "collisions.nc",
+    "encounters.nc",
+    "ext_pert.restart.bin",
+)
+
+# Leftovers of interrupted writes (see _fsutil.staging_dir_for and replace_dir) and of migrations
+_LEFTOVER_PATTERNS = (".*.staging", ".*.old-*", ".*.tmp", ".*.migrating")
+
+
+def _remove_simulation_products(simdir: Path, names: set[str], child_dirs: set[str]) -> list[str]:
+    """
+    Delete what Swiftest wrote in ``simdir`` and return the names of the entries that were kept.
+
+    An entry is Swiftest's if its name is in ``names``, it is a ``param.*.in`` file, it is a leftover of an interrupted
+    write, or it is a ``*.swiftest`` Arrow store (a directory holding ``metadata.json``). A directory named in
+    ``child_dirs`` holds a child simulation and is cleaned the same way, then removed if empty.
+    """
+    for entry in list(simdir.iterdir()):
+        name = entry.name
+        if name in child_dirs and entry.is_dir() and not entry.is_symlink():
+            child_names = set(_RUN_OUTPUT_NAMES) | {"param.in", "param.restart.in", "init_cond.swiftest", "data.swiftest"}
+            if not _remove_simulation_products(entry, child_names, set()):
+                entry.rmdir()
+            continue
+        is_store = name.endswith(".swiftest") and entry.is_dir() and (entry / "metadata.json").is_file()
+        if not (
+            name in names
+            or is_store
+            or (fnmatch.fnmatch(name, "param.*.in") and not entry.is_dir())
+            or any(fnmatch.fnmatch(name, pat) for pat in _LEFTOVER_PATTERNS)
+        ):
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    return [entry.name for entry in simdir.iterdir()]
 
 
 class Simulation:
@@ -824,6 +870,9 @@ class Simulation:
         from .constants import CB_TYPE_NAME, TP_TYPE_NAME
 
         verbose = kwargs.pop("verbose", self.verbose)
+        simdir = _fsutil.validate_relative_name(simdir, "simdir of the external perturbers")
+        if simdir in self._simulation_product_names():
+            raise ValueError(f"simdir of the external perturbers must not be one of this simulation's own files: {simdir!r}")
         ds = self._first_frame()
         if "particle_type" not in ds or CB_TYPE_NAME not in ds.particle_type:
             raise ValueError("Add the central body and its satellites before the external perturbers")
@@ -2535,7 +2584,9 @@ class Simulation:
             else:
                 # A valid initial conditions file dictionary was passed.
                 for key in init_cond_keys:
-                    self.param[f"{key}_IN"] = init_cond_file_name[key]
+                    self.param[f"{key}_IN"] = _fsutil.validate_relative_name(
+                        init_cond_file_name[key], f"init_cond_file_name[{key!r}]"
+                    )
         else:
             if init_cond_file_name is None:
                 # No file names passed, so we will just use the default.
@@ -2549,7 +2600,7 @@ class Simulation:
                         stacklevel=2,
                     )
             else:
-                self.param["NC_IN"] = init_cond_file_name
+                self.param["NC_IN"] = _fsutil.validate_relative_name(init_cond_file_name, "init_cond_file_name")
 
         init_cond_file_dict = self.get_init_cond_files(update_list)
 
@@ -2739,7 +2790,7 @@ class Simulation:
             else:
                 self.param["BIN_OUT"] = "bin.dat"
         else:
-            self.param["BIN_OUT"] = output_file_name
+            self.param["BIN_OUT"] = _fsutil.validate_relative_name(output_file_name, "output_file_name")
 
         if output_format is not None:
             if output_format != "XV" and self.codename != "Swiftest":
@@ -6310,13 +6361,21 @@ class Simulation:
         Parameters
         ----------
         deep : bool, default False
-            If True, also delete the entire simulation directory.
+            If True, delete everything Swiftest wrote in the simulation directory, including the initial conditions and
+            parameter files, and then the directory itself if nothing else is left in it. Files that Swiftest did not
+            write (a YORP table, a script, notes) are kept, with a warning, and so is the directory that holds them.
         **kwargs : Any
             A dictionary of additional keyword arguments.
 
         Returns
         -------
         None
+
+        Raises
+        ------
+        ValueError
+            If ``deep`` is True and the simulation directory is a file-system root, the home directory, the current
+            working directory, or a directory containing one of them.
         """
         verbose = kwargs.pop("verbose", self.verbose)
         self._close_arrow_store()
@@ -6328,9 +6387,21 @@ class Simulation:
         self.collisions = SwiftestDataset()
         if deep:
             self.close()
-            if verbose and self.simdir.exists():
-                print(f"Removing simulation directory {self.simdir}")
-            shutil.rmtree(self.simdir, ignore_errors=True)
+            simdir = self.simdir
+            if simdir.is_dir():
+                _fsutil.check_removable_dir(simdir)
+                if verbose:
+                    print(f"Removing simulation directory {simdir}")
+                kept = _remove_simulation_products(simdir, self._simulation_product_names(), self._simulation_child_dirs())
+                if kept:
+                    shown = ", ".join(sorted(kept)[:5]) + (", ..." if len(kept) > 5 else "")
+                    warnings.warn(
+                        f"Kept {simdir} because it holds files that Swiftest did not write: {shown}. "
+                        "Delete them yourself if they are not needed.",
+                        stacklevel=2,
+                    )
+                else:
+                    simdir.rmdir()
             self.init_cond = SwiftestDataset()
             self.data = SwiftestDataset()
             if self._is_ringmoons_integrator:
@@ -6355,35 +6426,32 @@ class Simulation:
         if verbose:
             print(f"Cleaning up simulation directory {self.simdir} of old output files.")
 
-        old_files = [
-            self.simdir / self.param["BIN_OUT"],
-            self.simdir / "fraggle.log",
-            self.simdir / "swiftest.log",
-            self.simdir / "collisions.log",
-            self.simdir / "collisions.nc",
-            self.simdir / "encounters.nc",
-            self.simdir / "ext_pert.restart.bin",
-        ]
-
-        glob_files = [self.simdir.glob("**/param.*.in")]
+        old_files = [self.simdir / name for name in _RUN_OUTPUT_NAMES]
+        old_files.append(self.simdir / self.param["BIN_OUT"])
+        old_files.extend(self.simdir.glob("param.*.in"))
 
         for f in old_files:
-            if f.is_dir():
-                shutil.rmtree(f, ignore_errors=True)
-            elif f.exists():
+            if f.is_dir() and not f.is_symlink():
+                shutil.rmtree(f)
+            elif f.exists() or f.is_symlink():
                 f.unlink()
-        if deep and self.ring_file.exists():
-            if self.ring_file.is_dir():
-                shutil.rmtree(self.ring_file, ignore_errors=True)
-            else:
-                self.ring_file.unlink()
-
-        for g in glob_files:
-            for f in g:
-                if f.exists():
-                    f.unlink()
 
         return
+
+    def _simulation_product_names(self) -> set[str]:
+        """Names, relative to ``simdir``, of the files and directories this simulation writes."""
+        names = set(_RUN_OUTPUT_NAMES) | {"param.in", "param.restart.in", "data.parquet"}
+        names.add(Path(self.param_file).name if getattr(self, "_param_file", None) else "param.in")
+        for key in ("BIN_OUT", "NC_IN", "RING_FILE"):
+            value = self.param.get(key)
+            if value:
+                names.add(os.fspath(value))
+        return names
+
+    def _simulation_child_dirs(self) -> set[str]:
+        """Directories inside ``simdir`` that hold child simulations (the external perturbers)."""
+        value = self.param.get("EXT_PERT_DIR")
+        return {os.fspath(value)} if value else set()
 
     def _set_central_body(
         self,
@@ -6719,9 +6787,10 @@ class Simulation:
             raise TypeError("Simulation directory value must be a a valid path") from e
 
         if value.exists() and not value.is_dir():
-            msg = f"Cannot create the {self.simdir} directory: File exists."
-            msg += "\nDelete the file or change the location of param_file"
-            raise NotADirectoryError(msg)
+            raise NotADirectoryError(
+                f"Cannot use {value} as the simulation directory: a file of that name exists. "
+                "Delete the file or choose another simdir."
+            )
         self._simdir = value
         return
 

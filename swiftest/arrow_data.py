@@ -28,6 +28,7 @@ import numpy as np
 import xarray as xr
 
 from . import core, extensions
+from ._fsutil import replace_dir, staging_dir_for
 from .constants import CB_TYPE_NAME, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
 from .data import SwiftestDataset
 from .tool import _SPIN_ELEMENT_NAMES, _angular_momentum_direction, _spin_elements
@@ -2302,19 +2303,47 @@ def write_arrow_init_cond(
     """
     Write a Swiftest Arrow IPC initial-condition dataset directory (``init_cond.swiftest/``)
     readable directly by the Fortran engine (``IN_TYPE = ARROW | ARROW_DOUBLE | ARROW_FLOAT``).
+
+    The dataset is built in a hidden directory beside ``outdir`` and swapped into place only once it is complete, so
+    an error while writing leaves the previous initial conditions intact.
+
+    Raises
+    ------
+    FileExistsError
+        If ``outdir`` is a file, or a non-empty directory that is not a Swiftest Arrow dataset.
     """
     _require_arrow_stack()
     out_path = Path(outdir)
-    if out_path.exists():
-        if out_path.is_dir():
-            shutil.rmtree(out_path)
-        else:
-            out_path.unlink()
-    out_path.mkdir(parents=True, exist_ok=True)
+    if out_path.is_symlink() or (out_path.exists() and not out_path.is_dir()):
+        raise FileExistsError(f"Cannot write initial conditions to {out_path}: a file of that name exists")
+    if out_path.is_dir() and any(out_path.iterdir()) and not is_arrow_dataset_dir(out_path):
+        raise FileExistsError(
+            f"Refusing to replace {out_path}: it is not a Swiftest Arrow dataset. "
+            "Choose another init_cond_file_name, or move the directory's contents elsewhere."
+        )
 
     if verbose:
         print(f"Writing initial conditions to Arrow dataset {out_path}")
 
+    staging = staging_dir_for(out_path)
+    try:
+        _write_arrow_init_cond_into(staging, ds, param, in_type=in_type, ring_ds=ring_ds)
+        replace_dir(staging, out_path)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return out_path
+
+
+def _write_arrow_init_cond_into(
+    out_path: Path,
+    ds: SwiftestDataset,
+    param: dict[str, Any],
+    *,
+    in_type: str,
+    ring_ds: SwiftestDataset | None,
+) -> None:
+    """Write the initial-condition dataset files into the existing, empty directory ``out_path``."""
     is_float32 = str(in_type).strip().upper() == "ARROW_FLOAT"
     ftype = pa.float32() if is_float32 else pa.float64()
     np_ftype = np.float32 if is_float32 else np.float64
@@ -2339,7 +2368,7 @@ def write_arrow_init_cond(
     # If caller passed a Ringmoons ring dataset directly into swiftest_xr2infile
     if "ringbin" in frame.dims:
         _write_ring_init_arrow(out_path, frame, ftype, np_ftype, lyark_schach, t0)
-        return out_path
+        return
 
     names = _extract_str_body_var(frame, "name", default="UNNAMED")
     ptypes = _extract_str_body_var(frame, "particle_type", default="")
@@ -2601,7 +2630,7 @@ def write_arrow_init_cond(
     if is_ringmoons and ring_ds is not None:
         _write_ring_init_arrow(out_path, ring_ds, ftype, np_ftype, lyark_schach, t0)
 
-    return out_path
+    return
 
 
 def _write_ring_init_arrow(

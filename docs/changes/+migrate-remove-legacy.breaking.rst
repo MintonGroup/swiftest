@@ -1,0 +1,1 @@
+``migrate_simulation(remove_legacy=True)`` and ``swiftest-migrate --remove-legacy`` now require verification: combining them with ``verify=False`` / ``--no-verify`` raises an error instead of deleting the legacy NetCDF files unverified.

@@ -25,6 +25,7 @@ from typing import Any, Literal
 import numpy as np
 
 from . import constants, io
+from ._fsutil import atomic_write_text, replace_dir
 from .arrow_data import (
     HAS_ARROW_STACK,
     SwiftestArrowStore,
@@ -2410,13 +2411,8 @@ def _rewrite_param_file_text(
 
 
 def _atomic_replace_dir(staging_dir: Path, target_dir: Path) -> None:
-    """Replace ``target_dir`` with ``staging_dir`` cleanly."""
-    if target_dir.exists():
-        if target_dir.is_dir():
-            shutil.rmtree(target_dir)
-        else:
-            target_dir.unlink()
-    staging_dir.rename(target_dir)
+    """Replace ``target_dir`` with ``staging_dir``, keeping the old copy until the new one is in place."""
+    replace_dir(staging_dir, target_dir)
 
 
 def migrate_simulation(
@@ -2467,8 +2463,8 @@ def migrate_simulation(
         Read back and cross-check migrated Arrow datasets against the legacy NetCDF4 files
         before finalizing (and before any legacy file deletion).
     remove_legacy : bool, default False
-        Delete the legacy ``.nc`` files after migration succeeds. Ignored if ``dry_run=True``
-        or ``output_dir`` differs from ``simdir``. Requires verification to pass if ``verify=True``.
+        Delete the legacy ``.nc`` files after migration and verification succeed. Requires ``verify=True``.
+        Ignored if ``dry_run=True`` or ``output_dir`` differs from ``simdir``.
     overwrite : bool, default False
         Overwrite existing ``data.swiftest/`` or ``init_cond.swiftest/`` directories if present.
     dry_run : bool, default False
@@ -2486,6 +2482,8 @@ def migrate_simulation(
     MigrationReport
         Detailed report of migrated datasets, byte savings, verification status, and cleaned files.
     """
+    if remove_legacy and not verify:
+        raise ValueError("remove_legacy=True requires verify=True: the legacy files are deleted only after verification")
     _require_arrow_stack()
     src_dir = Path(simdir).resolve()
     dst_dir = Path(output_dir).resolve() if output_dir is not None else src_dir
@@ -2668,7 +2666,10 @@ def migrate_simulation(
             )
             dst_pf = dst_dir / pf.name
             if dst_dir != src_dir or updated_txt != orig_txt:
-                dst_pf.write_text(updated_txt, encoding="utf-8")
+                if dst_pf == pf:
+                    # Keep the original beside the rewritten file
+                    atomic_write_text(pf.with_name(pf.name + ".bak"), orig_txt)
+                atomic_write_text(dst_pf, updated_txt)
                 params_updated.append(dst_pf)
 
     # 5. Optional Parquet archive export
@@ -2848,6 +2849,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.out_dir is not None and len(targets) > 1:
         parser.error("--out-dir can only be used when migrating a single simulation directory.")
+    if args.remove_legacy and args.no_verify:
+        parser.error("--remove-legacy cannot be combined with --no-verify: legacy files are deleted only after verification.")
 
     reports: list[MigrationReport] = []
     errors = 0

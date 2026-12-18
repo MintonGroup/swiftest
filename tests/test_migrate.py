@@ -283,6 +283,9 @@ def test_migrate_symba_gr_and_fortran_restart(tmp_path: Path):
     restart_txt = (part_dir / "param.restart.in").read_text(encoding="utf-8")
     assert "ARROW" in restart_txt
     assert "data.swiftest" in restart_txt
+    # The rewritten parameter files keep their originals beside them
+    restart_bak = (part_dir / "param.restart.in.bak").read_text(encoding="utf-8")
+    assert "NETCDF" in restart_bak
     sim_part.close()
 
     # Continue the migrated simulation to t=4.0 via Fortran RESTART = T
