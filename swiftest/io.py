@@ -302,8 +302,8 @@ def read_swiftest_param(param_file_name: os.PathLike, param: dict, verbose: bool
         for b in bool_param:
             if b in param:
                 param[b] = _str2bool(param[b])
-    except OSError:
-        print(f"{param_file_name} not found.")
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Parameter file {param_file_name} not found.") from exc
     return param
 
 
@@ -349,12 +349,7 @@ def read_swifter_param(param_file_name: os.PathLike | str, verbose: bool = True)
     """
     from . import legacy
 
-    try:
-        return legacy.read_swifter_param(param_file_name, verbose=verbose)
-    except OSError:
-        if verbose:
-            print(f"{param_file_name} not found.")
-        return {}
+    return legacy.read_swifter_param(param_file_name, verbose=verbose)
 
 
 def read_swift_param(
@@ -384,12 +379,7 @@ def read_swift_param(
     """
     from . import legacy
 
-    try:
-        return legacy.read_swift_param(param_file_name, startfile=startfile, simdir=simdir, verbose=verbose)
-    except OSError:
-        if verbose:
-            print(f"{param_file_name} not found.")
-        return {}
+    return legacy.read_swift_param(param_file_name, startfile=startfile, simdir=simdir, verbose=verbose)
 
 
 def write_swift_param(param: dict, param_file_name: os.PathLike | str) -> None:
@@ -463,150 +453,6 @@ def write_labeled_param(param: dict, param_file_name: os.PathLike | str) -> None
     return
 
 
-def _swifter_stream(f, param):
-    """
-    Reads in a Swifter bin.dat file and returns a single frame of data as a datastream.
-
-    Parameters
-    ----------
-    f : file object
-        File object of the Swifter bin.dat file
-    param : dict
-        Swifter parameters
-
-    Yields
-    ------
-    t    : float
-        Time of this frame
-    npl  : int
-        Number of massive bodies
-    plid : int array
-        IDs of massive bodies
-    pvec : float array
-        (npl,N) - vector of N quantities or each particle (6 of XV/EL + Gmass, radius, etc)
-    plab : string list
-        Labels for the pvec data
-    ntp  : int
-        Number of test particles
-    tpid : int array
-        Ids of test particles
-    tvec : float array
-        (ntp,N) - vector of N quantities for each particle (6 of XV/EL, etc.)
-    tlab : string list
-        Labels for the tvec data
-    """
-    while True:  # Loop until you read the end of file
-        try:
-            # Read single-line header
-            record = f.read_record("<f8", "<i4", "<i4", "<i4")
-        except Exception:
-            break
-        t = record[0]
-        npl = record[1][0] - 1
-        ntp = record[2][0]
-
-        if param["OUT_FORM"] == "XV":
-            rpvec = np.empty((npl, 3))
-            vpvec = np.empty((npl, 3))
-            rtvec = np.empty((ntp, 3))
-            vtvec = np.empty((ntp, 3))
-        elif param["OUT_FORM"] == "EL":
-            elempvec = np.empty((npl, 6))
-            elemtvec = np.empty((ntp, 6))
-        plid = np.empty(npl, dtype="int")
-        tpid = np.empty(ntp, dtype="int")
-        if npl > 0:
-            GMpl = np.empty(npl)
-            Rpl = np.empty(npl)
-            for i in range(npl):
-                # Read single-line pl frame for
-                if param["OUT_FORM"] == "XV":
-                    record = f.read_record("<i4", "<f8", "<f8", "(3,)<f8", "(3,)<f8")
-                elif param["OUT_FORM"] == "EL":
-                    record = f.read_record("<i4", "<f8", "<f8", "(6,)<f8")
-                plid[i] = record[0]
-                GMpl[i] = record[1]
-                Rpl[i] = record[2]
-                if param["OUT_FORM"] == "XV":
-                    rpvec[i, :] = record[3]
-                    vpvec[i, :] = record[4]
-                elif param["OUT_FORM"] == "EL":
-                    elempvec[i, :] = record[3]
-        if ntp > 0:
-            for i in range(ntp):
-                if param["OUT_FORM"] == "XV":
-                    record = f.read_record("<i4", "(3,)<f8", "(3,)<f8")
-                elif param["OUT_FORM"] == "EL":
-                    record = f.read_record("<i4", "(6,)<f8")
-                tpid[i] = record[0]
-                if param["OUT_FORM"] == "XV":
-                    rtvec[i, :] = record[1]
-                    vtvec[i, :] = record[2]
-                elif param["OUT_FORM"] == "EL":
-                    elemtvec[i, :] = record[1]
-
-        tlab = ["id"]
-        if param["OUT_FORM"] == "XV":
-            tlab.append("rh")
-            tlab.append("vh")
-        elif param["OUT_FORM"] == "EL":
-            tlab.append("a")
-            tlab.append("e")
-            tlab.append("inc")
-            tlab.append("capom")
-            tlab.append("omega")
-            tlab.append("capm")
-        plab = tlab.copy()
-        plab.append("Gmass")
-        plab.append("radius")
-
-        if param["OUT_FORM"] == "XV":
-            yield t, npl, [plid, rpvec, vpvec, GMpl, Rpl], plab, ntp, [tpid, rtvec, vtvec], tlab
-        elif param["OUT_FORM"] == "EL":
-            yield t, npl, [plid, elempvec, GMpl, Rpl], plab, ntp, [tpid, elemtvec], tlab
-
-
-# def swifter2xr(param, verbose=True):
-#     """
-#     Converts a Swifter binary data file into an SwiftestDataset.
-
-#     Parameters
-#     ----------
-#     param : dict
-#         Swifter parameters
-#     verbose : bool, default True
-#         Print out information about the file being read
-#     Returns
-#     -------
-#     SwiftestDataset
-#     """
-#     dims = ['time', 'id','vec']
-#     pl = []
-#     tp = []
-#     with FortranFile(param['BIN_OUT'], 'r') as f:
-#         for t, npl, pvec, plab, \
-#             ntp, tvec, tlab in _swifter_stream(f, param):
-
-#             sys.stdout.write('\r' + f"Reading in time {t[0]:.3e}")
-#             sys.stdout.flush()
-
-#             pvec_args = dict(zip(plab,pvec))
-#             pl.append(vec2xr(param,time=t,**pvec_args))
-#             if ntp > 0:
-#                 tvec_args = dict(zip(tlab,tvec))
-#                 tp.append(vec2xr(param,time=t,**tvec_args))
-
-#         plds = xr.concat(pl, dim='time')
-#         if len(tp) > 0:
-#             tpds = xr.concat(tp, dim='time')
-
-#         if verbose: print('\nCreating Dataset')
-#         if len(tp) > 0:
-#             ds = xr.combine_by_coords([plds, tpds])
-#         if verbose: print(f"Successfully converted {ds.sizes['time']} output frames.")
-#     return SwiftestDataset(ds)
-
-
 def process_netcdf_input(ds: xr.Dataset, param: dict) -> SwiftestDataset:
     """
     Performs several tasks to convert raw NetCDF files output by the Fortran program into a form that is used by the Python side.
@@ -656,6 +502,11 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
     Returns
     -------
     SwiftestDataset
+
+    Raises
+    ------
+    ValueError
+        For an output type other than Arrow or legacy NetCDF.
     """
     if is_arrow_type(param.get("OUT_TYPE")) or is_arrow_dataset_dir(param["BIN_OUT"]):
         if verbose:
@@ -670,8 +521,7 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
             ds.load()
             ds = process_netcdf_input(ds, param)
     else:
-        print(f"Error encountered. OUT_TYPE {param['OUT_TYPE']} not recognized.")
-        return None
+        raise ValueError(f"OUT_TYPE {param['OUT_TYPE']!r} is not an output type Python can read")
     if verbose:
         print(f"Successfully converted {ds.sizes['time']} output frames.")
 
@@ -913,6 +763,29 @@ def select_active_from_frame(ds: SwiftestDataset, param: dict, framenum: int = -
     return frame
 
 
+def _split_bodies(frame: SwiftestDataset, dim: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Boolean masks over ``dim`` selecting the central body, the massive bodies and the test particles of one frame.
+
+    Uses ``particle_type`` when present. Otherwise the central body has id 0 and a test particle has a Gmass that is
+    NaN or zero, as :meth:`Simulation._set_particle_type` classifies them.
+    """
+    from .constants import CB_TYPE_NAME, TP_TYPE_NAME
+
+    if "particle_type" in frame and frame["particle_type"].dims == (dim,):
+        ptype = np.asarray(frame["particle_type"].values).astype(str)
+        is_cb = ptype == CB_TYPE_NAME
+        is_tp = ptype == TP_TYPE_NAME
+    else:
+        ids = np.asarray(frame["id"].values).reshape(-1)
+        gmass = np.asarray(frame["Gmass"].values, dtype=np.float64).reshape(-1)
+        is_cb = ids == 0
+        is_tp = ~is_cb & (np.isnan(gmass) | (gmass == 0.0))
+    if is_cb.sum() != 1:
+        raise ValueError(f"Expected one central body in the frame, found {int(is_cb.sum())}")
+    return is_cb, ~is_cb & ~is_tp, is_tp
+
+
 def swiftest_xr2infile(
     ds: SwiftestDataset,
     param: dict,
@@ -942,7 +815,16 @@ def swiftest_xr2infile(
     Returns
     -------
     None
+
+    Raises
+    ------
+    ValueError
+        For an unknown file type or input format, or a frame without exactly one central body.
     """
+    if not (is_arrow_type(in_type) or in_type in {"ASCII", "NETCDF_DOUBLE", "NETCDF_FLOAT"}):
+        raise ValueError(f"{in_type!r} is not an initial conditions file type (use 'ARROW', 'ARROW_FLOAT' or 'ASCII')")
+    if in_type == "ASCII" and param["IN_FORM"] not in ("XV", "EL"):
+        raise ValueError(f"IN_FORM {param['IN_FORM']!r} is not an input format (use 'XV' or 'EL')")
     param_tmp = param.copy()
     param_tmp["OUT_FORM"] = param["IN_FORM"]
     frame = select_active_from_frame(ds, param_tmp, framenum)
@@ -951,7 +833,7 @@ def swiftest_xr2infile(
         if infile_name is None:
             infile_name = param.get("NC_IN", "init_cond.swiftest")
         write_arrow_init_cond(frame, param, infile_name, in_type=in_type, verbose=verbose)
-        return frame
+        return
 
     if in_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
         raise ValueError(
@@ -975,10 +857,10 @@ def swiftest_xr2infile(
             vals.append(default)
         return vals[0], vals[1], vals[2]
 
-    cb = frame.isel(name=0)
-    pl = frame.where(frame["name"] != cb["name"], drop=True)
-    pl = pl.where(np.invert(np.isnan(pl["Gmass"])), drop=True).drop_vars(["j2rp2", "j4rp4"], errors="ignore")
-    tp = frame.where(np.isnan(frame["Gmass"]), drop=True).drop_vars(["Gmass", "radius", "j2rp2", "j4rp4"], errors="ignore")
+    is_cb, is_pl, is_tp = _split_bodies(frame, "name")
+    cb = frame.isel(name=int(np.flatnonzero(is_cb)[0]))
+    pl = frame.isel(name=np.flatnonzero(is_pl)).drop_vars(["j2rp2", "j4rp4"], errors="ignore")
+    tp = frame.isel(name=np.flatnonzero(is_tp)).drop_vars(["Gmass", "radius", "j2rp2", "j4rp4"], errors="ignore")
 
     GMSun = _scalar(cb["Gmass"])
     if param["CHK_CLOSE"]:
@@ -992,65 +874,58 @@ def swiftest_xr2infile(
         Ip1cb, Ip2cb, Ip3cb = _vec3(cb["Ip"]) if "Ip" in cb else (0.0, 0.0, 0.0)
         rotxcb, rotycb, rotzcb = _vec3(cb["rot"]) if "rot" in cb else (0.0, 0.0, 0.0)
 
-    if in_type == "ASCII":
-        # Swiftest Central body file
-        with Path.open(outdir / param["CB_IN"], "w") as cbfile:
-            print(cbname, file=cbfile)
-            print(GMSun, file=cbfile)
-            print(RSun, file=cbfile)
-            print(J2, file=cbfile)
-            print(J4, file=cbfile)
+    # Swiftest Central body file
+    with Path.open(outdir / param["CB_IN"], "w") as cbfile:
+        print(cbname, file=cbfile)
+        print(GMSun, file=cbfile)
+        print(RSun, file=cbfile)
+        print(J2, file=cbfile)
+        print(J4, file=cbfile)
+        if param["ROTATION"]:
+            print(Ip1cb, Ip2cb, Ip3cb, file=cbfile)
+            print(rotxcb, rotycb, rotzcb, file=cbfile)
+
+    with Path.open(outdir / param["PL_IN"], "w") as plfile:
+        pl_names = list(pl["name"].values) if "name" in pl.dims else []
+        print(len(pl_names), file=plfile)
+        for bname in pl_names:
+            pli = pl.sel(name=bname)
+            if param["RHILL_PRESENT"]:
+                print(str(bname), _scalar(pli["Gmass"]), _scalar(pli["rhill"]), file=plfile)
+            else:
+                print(str(bname), _scalar(pli["Gmass"]), file=plfile)
+            if param["CHK_CLOSE"]:
+                print(_scalar(pli["radius"]), file=plfile)
+            if param["IN_FORM"] == "XV":
+                print(*_vec3(pli["rh"]), file=plfile)
+                print(*_vec3(pli["vh"]), file=plfile)
+            else:
+                print(_scalar(pli["a"]), _scalar(pli["e"]), _scalar(pli["inc"]), file=plfile)
+                print(_scalar(pli["capom"]), _scalar(pli["omega"]), _scalar(pli["capm"]), file=plfile)
             if param["ROTATION"]:
-                print(Ip1cb, Ip2cb, Ip3cb, file=cbfile)
-                print(rotxcb, rotycb, rotzcb, file=cbfile)
+                print(*(_vec3(pli["Ip"]) if "Ip" in pli else (0.0, 0.0, 0.0)), file=plfile)
+                print(*(_vec3(pli["rot"]) if "rot" in pli else (0.0, 0.0, 0.0)), file=plfile)
+            if param.get("TIDES", False):
+                print(_scalar(pli["k2"]) if "k2" in pli else 0.0, file=plfile)
+                print(_scalar(pli["Q"]) if "Q" in pli else 0.0, file=plfile)
 
-        with Path.open(outdir / param["PL_IN"], "w") as plfile:
-            pl_names = list(pl["name"].values) if "name" in pl.dims else []
-            print(len(pl_names), file=plfile)
-            for bname in pl_names:
-                pli = pl.sel(name=bname)
-                if param["RHILL_PRESENT"]:
-                    print(str(bname), _scalar(pli["Gmass"]), _scalar(pli["rhill"]), file=plfile)
-                else:
-                    print(str(bname), _scalar(pli["Gmass"]), file=plfile)
-                if param["CHK_CLOSE"]:
-                    print(_scalar(pli["radius"]), file=plfile)
-                if param["IN_FORM"] == "XV":
-                    print(*_vec3(pli["rh"]), file=plfile)
-                    print(*_vec3(pli["vh"]), file=plfile)
-                elif param["IN_FORM"] == "EL":
-                    print(_scalar(pli["a"]), _scalar(pli["e"]), _scalar(pli["inc"]), file=plfile)
-                    print(_scalar(pli["capom"]), _scalar(pli["omega"]), _scalar(pli["capm"]), file=plfile)
-                else:
-                    print(f"{param['IN_FORM']} is not a valid input format type.")
-                if param["ROTATION"]:
-                    print(*(_vec3(pli["Ip"]) if "Ip" in pli else (0.0, 0.0, 0.0)), file=plfile)
-                    print(*(_vec3(pli["rot"]) if "rot" in pli else (0.0, 0.0, 0.0)), file=plfile)
-                if param.get("TIDES", False):
-                    print(_scalar(pli["k2"]) if "k2" in pli else 0.0, file=plfile)
-                    print(_scalar(pli["Q"]) if "Q" in pli else 0.0, file=plfile)
-
-        # TP file
-        with Path.open(outdir / param["TP_IN"], "w") as tpfile:
-            tp_names = list(tp["name"].values) if "name" in tp.dims else []
-            print(len(tp_names), file=tpfile)
-            for bname in tp_names:
-                tpi = tp.sel(name=bname)
-                print(str(bname), file=tpfile)
-                if param["IN_FORM"] == "XV":
-                    print(*_vec3(tpi["rh"]), file=tpfile)
-                    print(*_vec3(tpi["vh"]), file=tpfile)
-                elif param["IN_FORM"] == "EL":
-                    print(_scalar(tpi["a"]), _scalar(tpi["e"]), _scalar(tpi["inc"]), file=tpfile)
-                    print(_scalar(tpi["capom"]), _scalar(tpi["omega"]), _scalar(tpi["capm"]), file=tpfile)
-                else:
-                    print(f"{param['IN_FORM']} is not a valid input format type.")
-    else:
-        print(f"{in_type} is an unknown file type")
+    # TP file
+    with Path.open(outdir / param["TP_IN"], "w") as tpfile:
+        tp_names = list(tp["name"].values) if "name" in tp.dims else []
+        print(len(tp_names), file=tpfile)
+        for bname in tp_names:
+            tpi = tp.sel(name=bname)
+            print(str(bname), file=tpfile)
+            if param["IN_FORM"] == "XV":
+                print(*_vec3(tpi["rh"]), file=tpfile)
+                print(*_vec3(tpi["vh"]), file=tpfile)
+            else:
+                print(_scalar(tpi["a"]), _scalar(tpi["e"]), _scalar(tpi["inc"]), file=tpfile)
+                print(_scalar(tpi["capom"]), _scalar(tpi["omega"]), _scalar(tpi["capm"]), file=tpfile)
     return
 
 
-def swifter_xr2infile(ds: SwiftestDataset, param: dict, simdir: os.PathLike = os.getcwd, framenum: int = -1) -> None:
+def swifter_xr2infile(ds: SwiftestDataset, param: dict, simdir: os.PathLike | str | None = None, framenum: int = -1) -> None:
     """
     Writes a set of Swifter input files from a single frame of a Swiftest xarray dataset.
 
@@ -1058,39 +933,51 @@ def swifter_xr2infile(ds: SwiftestDataset, param: dict, simdir: os.PathLike = os
     ----------
     ds : SwiftestDataset
         Dataset containing Swifter n-body data in XV format
+    param : dict
+        Swifter input parameters. This method uses the names of the pl and tp files, and sets ``J2`` and ``J4`` from
+        the central body (zero when it has no oblateness terms).
+    simdir : path-like, optional
+        Directory to write the files in. Defaults to the current working directory.
     framenum : int
         Time frame to use to generate the initial conditions. If this argument is not passed, the default is to use the last frame in the dataset.
-    param : dict
-        Swifter input parameters. This method uses the names of the pl and tp files from the input
 
     Returns
     -------
     None
+
+    Raises
+    ------
+    ValueError
+        If ``IN_TYPE`` is not "ASCII", the only input type Swifter reads, or the frame does not have exactly one
+        central body.
     """
+    if param["IN_TYPE"] != "ASCII":
+        raise ValueError(f"Swifter reads ASCII initial conditions, not IN_TYPE {param['IN_TYPE']!r}")
+    outdir = Path(simdir) if simdir is not None else Path.cwd()
     frame = ds.isel(time=framenum)
 
     if "name" in frame.dims:
         frame = frame.swap_dims({"name": "id"})
         frame = frame.reset_coords("name")
 
-    cb = frame.where(frame.id == 0, drop=True)
-    pl = frame.where(frame.id > 0, drop=True)
-    pl = pl.where(np.invert(np.isnan(pl["Gmass"])), drop=True).drop_vars(
-        ["j2rp2", "j4rp4", "c_lm", "sign", "l", "m"], errors="ignore"
-    )
-    tp = frame.where(np.isnan(frame["Gmass"]), drop=True).drop_vars(
-        ["Gmass", "radius", "j2rp2", "j4rp4", "c_lm", "sign", "l", "m"], errors="ignore"
-    )
+    is_cb, is_pl, is_tp = _split_bodies(frame, "id")
+    cb = frame.isel(id=int(np.flatnonzero(is_cb)[0]))
+    pl = frame.isel(id=np.flatnonzero(is_pl))
+    tp = frame.isel(id=np.flatnonzero(is_tp))
 
-    GMSun = np.double(cb["Gmass"])
-    param["J2"] = np.double(cb["j2rp2"])
-    param["J4"] = np.double(cb["j4rp4"])
+    def _cb_scalar(var: str) -> float:
+        if var not in cb:
+            return 0.0
+        value = float(np.asarray(cb[var].values).reshape(-1)[0])
+        return 0.0 if np.isnan(value) else value
 
-    if param["IN_TYPE"] == "ASCII":
-        # Swiftest Central body file
-        plfile = Path.open(Path(simdir) / param["PL_IN"], "w")
-        print(pl.id.count().values + 1, file=plfile)
-        print(cb.id.values[0], GMSun, file=plfile)
+    GMSun = _cb_scalar("Gmass")
+    param["J2"] = _cb_scalar("j2rp2")
+    param["J4"] = _cb_scalar("j4rp4")
+
+    with Path.open(outdir / param["PL_IN"], "w") as plfile:
+        print(pl.sizes["id"] + 1, file=plfile)
+        print(int(cb["id"].values), GMSun, file=plfile)
         print("0.0 0.0 0.0", file=plfile)
         print("0.0 0.0 0.0", file=plfile)
         for i in pl.id:
@@ -1103,19 +990,14 @@ def swifter_xr2infile(ds: SwiftestDataset, param: dict, simdir: os.PathLike = os
                 print(pli["radius"].values, file=plfile)
             print(pli["rh"].values[0], pli["rh"].values[1], pli["rh"].values[2], file=plfile)
             print(pli["vh"].values[0], pli["vh"].values[1], pli["vh"].values[2], file=plfile)
-        plfile.close()
 
-        # TP file
-        tpfile = Path.open(Path(simdir) / param["TP_IN"], "w")
-        print(tp.id.count().values, file=tpfile)
+    with Path.open(outdir / param["TP_IN"], "w") as tpfile:
+        print(tp.sizes["id"], file=tpfile)
         for i in tp.id:
             tpi = tp.sel(id=i)
             print(i.values, file=tpfile)
             print(tpi["rh"].values[0], tpi["rh"].values[1], tpi["rh"].values[2], file=tpfile)
             print(tpi["vh"].values[0], tpi["vh"].values[1], tpi["vh"].values[2], file=tpfile)
-        tpfile.close()
-    else:
-        print(f"{param['IN_TYPE']} is an unknown input file type")
 
     return
 
@@ -1474,21 +1356,17 @@ def swiftest2swifter_param(swiftest_param, J2=0.0, J4=0.0):
 
     Returns
     -------
-    swifter_param : A set of input files for a new Swifter run
+    swifter_param : dict
+        The parameters of the new Swifter run. ``swiftest_param`` is not changed.
     """
-    swifter_param = swiftest_param
-    # CBIN = swifter_param.pop("CB_IN", None)
-    # GMTINY = swifter_param.pop("GMTINY", None)
-    # DISCARD_OUT = swifter_param.pop("DISCARD_OUT", None)
-    # MU2KG = swifter_param.pop("MU2KG", 1.0)
-    # DU2M = swifter_param.pop("DU2M", 1.0)
-    # TU2S = swifter_param.pop("TU2S", 1.0)
-    # GR = swifter_param.pop("GR", None)
-    # if GR is not None:
-    #     if GR:
-    #        swifter_param['C'] =  swiftest.einsteinC * np.longdouble(TU2S) / np.longdouble(DU2M)
+    swifter_param = dict(swiftest_param)
     for key in newfeaturelist:
         swifter_param.pop(key, None)
+    # Swifter reads ASCII initial conditions only, and has no central body file
+    swifter_param.pop("CB_IN", None)
+    swifter_param["IN_TYPE"] = "ASCII"
+    swifter_param.setdefault("PL_IN", "pl.in")
+    swifter_param.setdefault("TP_IN", "tp.in")
     if "ISTEP_DUMP" not in swifter_param:
         swifter_param["ISTEP_DUMP"] = swifter_param["ISTEP_OUT"]
     swifter_param["J2"] = J2
@@ -1504,66 +1382,3 @@ def swiftest2swifter_param(swiftest_param, J2=0.0, J4=0.0):
     swifter_param["! VERSION"] = "Swifter parameter file converted from Swiftest"
 
     return swifter_param
-
-
-def swifter2swift_param(swifter_param, J2=0.0, J4=0.0):
-    """
-    Converts from a Swifter run to a Swift run.
-
-    Parameters
-    ----------
-    swifter_param : dictionary
-        Swifter input parameters.
-    J2 : float
-        Central body oblateness term. Default spherical.
-    J4 : float
-        Central body oblateness term. Default spherical.
-
-    Returns
-    -------
-    swift_param : A set of input files for a new Swift run
-    """
-    swift_param = {
-        "! VERSION": "Swift parameter input file converted from Swifter",
-        "T0": 0.0,
-        "TSTOP": 0.0,
-        "DT": 0.0,
-        "DTOUT": 0.0,
-        "DTDUMP": 0.0,
-        "L1": "F",
-        "L2": "F",
-        "L3": "F",
-        "L4": "F",
-        "L5": "T",
-        "L6": "F",
-        "RMIN": -1,
-        "RMAX": -1,
-        "RMAXU": -1,
-        "QMIN": -1,
-        "LCLOSE": "F",
-        "BINARY_OUTPUTFILE": "bin.dat",
-        "STATUS_FLAG_FOR_OPEN_STATEMENTS": "NEW",
-    }
-
-    swift_param["T0"] = swifter_param["T0"]
-    swift_param["TSTOP"] = swifter_param["TSTOP"]
-    swift_param["DT"] = swifter_param["DT"]
-    # Convert the parameter file values
-    swift_param["DTOUT"] = swifter_param["ISTEP_OUT"] * swifter_param["DT"]
-    swift_param["DTDUMP"] = swifter_param["ISTEP_DUMP"] * swifter_param["DT"]
-    swift_param["BINARY_OUTPUTFILE"] = swifter_param["BIN_OUT"]
-    swift_param["STATUS_FLAG_FOR_OPEN_STATEMENTS"] = swifter_param["OUT_STAT"]
-
-    if swifter_param["CHK_CLOSE"]:
-        swift_param["LCLOSE"] = "T"
-    else:
-        swift_param["LCLOSE"] = "F"
-
-    swift_param["RMIN"] = swifter_param["CHK_RMIN"]
-    swift_param["RMAX"] = swifter_param["CHK_RMAX"]
-    swift_param["QMIN"] = swifter_param["CHK_QMIN"]
-
-    if swift_param["RMIN"] > 0 or swift_param["RMAX"] > 0 or swift_param["QMIN"] > 0:
-        swift_param["L2"] = "T"
-
-    return swift_param
