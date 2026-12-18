@@ -243,7 +243,9 @@ def _patch_param_file(param_path: Path, updates: dict[str, str]) -> None:
 def test_ringmoons_symba_restart(tmp_path):
     """
     A ringmoons-symba run restarted halfway ends where the run made in one go does, seeds, bodies made from seeds,
-    ring and ledger alike, and reopens as ringmoons-symba.
+    ring and ledger alike, and reopens as ringmoons-symba. Ringmoons keeps a body's density fixed as its mass changes,
+    so the output saves the densities: worked out again from the masses and radii they would differ in the last bit on
+    some platforms, and the radii they give would drift apart from there.
     """
     full_dir = tmp_path / "full"
     part_dir = tmp_path / "part"
@@ -272,20 +274,59 @@ def test_ringmoons_symba_restart(tmp_path):
     assert len(_final_bodies(full)) > 1
     assert _final_bodies(part) == _final_bodies(full)
     names = list(_final_bodies(full))
-    for var in ("rh", "vh"):
+    assert np.all(full_final.density.sel(name=names).values > 0)
+    for var in ("rh", "vh", "radius", "density"):
         np.testing.assert_array_equal(part_final[var].sel(name=names).values, full_final[var].sel(name=names).values)
-    # Densities are not in the output, so a restart works them out again from the masses and radii, to the last bit
-    np.testing.assert_allclose(part_final.radius.sel(name=names).values, full_final.radius.sel(name=names).values, rtol=1e-14)
 
     full_seeds, part_seeds = _final_seeds(full_dir), _final_seeds(part_dir)
     assert part_seeds.num_rows == full_seeds.num_rows
-    for col in ("id", "a", "mass"):
+    for col in ("id", "a", "mass", "radius", "density"):
         np.testing.assert_array_equal(part_seeds[col].to_numpy(), full_seeds[col].to_numpy())
 
     for ledger_name in ("ringmoons", "ringmoons_conversions", "tides"):
         e_full = np.asarray(full.ledger[full.ledger.name == ledger_name].E)
         e_part = np.asarray(part.ledger[part.ledger.name == ledger_name].E)
         assert e_part[-1] == e_full[-1]
+
+
+def _drop_stream_columns(path: Path, prefix: str = "") -> None:
+    """Rewrites an Arrow stream without its density column, as output from before densities were saved."""
+    with pa.OSFile(str(path), "rb") as src:
+        table = pa_ipc.open_stream(src).read_all()
+    table = table.drop_columns([prefix + "density"])
+    with pa.OSFile(str(path), "wb") as sink, pa_ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+
+
+def test_restart_of_output_without_densities(tmp_path):
+    """
+    Output from before densities were saved restarts: the densities follow from the masses and radii, and the run
+    goes on writing every stream without them, so each keeps one schema and the output reads back.
+    """
+    tstop = 40 * DT
+    sim = _spawning_ring_sim(tmp_path, tstop)
+    sim.save()
+    _patch_param_file(tmp_path / "param.in", {"TSTOP": repr(tstop / 2)})
+    with chdir(tmp_path):
+        driver("ringmoons-symba", "param.in", "QUIET")
+    ddir = tmp_path / "data.swiftest"
+    _drop_stream_columns(ddir / "frames.arrows", prefix="cb_")
+    _drop_stream_columns(ddir / "pl_states.arrows")
+    _drop_stream_columns(ddir / "seed_states.arrows")
+
+    _patch_param_file(tmp_path / "param.restart.in", {"TSTOP": repr(tstop)})
+    with chdir(tmp_path):
+        driver("ringmoons-symba", "param.restart.in", "QUIET")
+
+    for name in ("frames.arrows", "pl_states.arrows", "seed_states.arrows"):
+        with pa.OSFile(str(ddir / name), "rb") as src:
+            table = pa_ipc.open_stream(src).read_all()
+        assert not any(col.endswith("density") for col in table.schema.names)
+    done = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
+    final = done.to_xarray("data").isel(time=-1)
+    assert float(final.time) == pytest.approx(tstop)
+    assert "density" not in final
+    assert len(_final_bodies(done)) > 1
 
 
 def test_body_and_oblate_mars_keep_angular_momentum(tmp_path):

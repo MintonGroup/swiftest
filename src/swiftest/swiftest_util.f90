@@ -899,6 +899,7 @@ contains
       self%arrow_seed_offset = 0_I8B
       self%larrow_restart_prepared = .false.
       self%larrow_frames_energy = .false.
+      self%larrow_density = .true.
       call base_util_dealloc_storage(self)
 
       return
@@ -3324,13 +3325,16 @@ contains
 
       associate(nbody_system => self, cb => self%cb, pl => self%pl, tp => self%tp)
          call nbody_system%read_in(param)
-         ! The input gives each body a radius, not a density, so the density follows from the two. Without this it would
-         ! keep the placeholder set up with the body, and an operator that keeps the density fixed while the mass changes
-         ! (Ringmoons) would give the body a new radius
-         if (param%lclose .and. allocated(pl%radius) .and. (pl%nbody > 0)) then
-            where (pl%radius(1:pl%nbody) > 0.0_DP)
-               pl%density(1:pl%nbody) = pl%mass(1:pl%nbody) / (4.0_DP / 3.0_DP * PI * pl%radius(1:pl%nbody)**3)
-            end where
+         ! ASCII input gives each body a radius, not a density, so the density follows from the two (the Arrow reader
+         ! does the same where no density was saved). Without this it would keep the placeholder set up with the body,
+         ! and an operator that keeps the density fixed while the mass changes (Ringmoons) would give the body a new radius
+         if (param%in_type == "ASCII") then
+            if (cb%radius > 0.0_DP) cb%density = cb%mass / (4.0_DP / 3.0_DP * PI * cb%radius**3)
+            if (param%lclose .and. allocated(pl%radius) .and. (pl%nbody > 0)) then
+               where (pl%radius(1:pl%nbody) > 0.0_DP)
+                  pl%density(1:pl%nbody) = pl%mass(1:pl%nbody) / (4.0_DP / 3.0_DP * PI * pl%radius(1:pl%nbody)**3)
+               end where
+            end if
          end if
          call nbody_system%validate_ids(param)
          call nbody_system%set_msys()

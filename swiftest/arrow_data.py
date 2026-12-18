@@ -1798,6 +1798,8 @@ class SwiftestArrowStore:
         has_gr = "gr_pseudo_vh" in frames["pl"].fields or "gr_pseudo_vh" in frames["tp"].fields
         gr_pseudo_vh = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_gr else None
         has_rot = "rot" in frames["cb"].fields or "rot" in frames["pl"].fields
+        has_density = "density" in frames["cb"].fields or "density" in frames["pl"].fields
+        density = np.full((nb, nt), np.nan, dtype=np.float64) if has_density else None
         rot = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
         Ip = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
 
@@ -1808,6 +1810,8 @@ class SwiftestArrowStore:
         Gmass[cb_slot, :] = np.asarray(cb["Gmass"], dtype=np.float64)
         mass[cb_slot, :] = np.asarray(cb["mass"], dtype=np.float64)
         radius[cb_slot, :] = np.asarray(cb["radius"], dtype=np.float64)
+        if density is not None and "density" in cb.fields:
+            density[cb_slot, :] = np.asarray(cb["density"], dtype=np.float64)
         status[cb_slot, :] = 0.0
         if rot is not None and "rot" in cb.fields:
             rot[cb_slot, :, :] = _vector3d_to_numpy(cb["rot"])
@@ -1838,6 +1842,8 @@ class SwiftestArrowStore:
                 mass[pl_slots, pl_t_idx] = np.asarray(pl_flat["mass"], dtype=np.float64)
             if "radius" in pl_flat.fields:
                 radius[pl_slots, pl_t_idx] = np.asarray(pl_flat["radius"], dtype=np.float64)
+            if density is not None and "density" in pl_flat.fields:
+                density[pl_slots, pl_t_idx] = np.asarray(pl_flat["density"], dtype=np.float64)
             if "rhill" in pl_flat.fields:
                 rhill[pl_slots, pl_t_idx] = np.asarray(pl_flat["rhill"], dtype=np.float64)
             if "status" in pl_flat.fields:
@@ -1883,6 +1889,8 @@ class SwiftestArrowStore:
         }
         if gr_pseudo_vh is not None:
             data_vars["gr_pseudo_vh"] = (("name", "time", "space"), gr_pseudo_vh)
+        if density is not None:
+            data_vars["density"] = (("name", "time"), density)
         if rot is not None:
             data_vars["rot"] = (("name", "time", "space"), rot)
         if Ip is not None:
@@ -2433,6 +2441,10 @@ def _write_arrow_init_cond_into(
     if "mass" not in frame or np.all(mass_all == 0.0):
         mass_all = gmass_all / gu if gu > 0 else gmass_all
     rad_all = _extract_1d_body_var(frame, "radius", default=0.0)
+    # Densities are written only when the frame has them (an output frame used as initial conditions). Where one is
+    # missing (NaN) the solver takes the density the mass and radius imply
+    has_density = "density" in frame
+    dens_all = _extract_1d_body_var(frame, "density", default=np.nan) if has_density else None
     rhill_all = _extract_1d_body_var(frame, "rhill", default=0.0)
     rh_all = _extract_vec3_body_var(frame, "rh", default=0.0)
     vh_all = _extract_vec3_body_var(frame, "vh", default=0.0)
@@ -2506,6 +2518,7 @@ def _write_arrow_init_cond_into(
             ("cb_Gmass", pa.array([np_ftype(gmass_all[cb_idx])], type=ftype)),
             ("cb_mass", pa.array([np_ftype(mass_all[cb_idx])], type=ftype)),
             ("cb_radius", pa.array([np_ftype(rad_all[cb_idx])], type=ftype)),
+            *([("cb_density", pa.array([np_ftype(dens_all[cb_idx])], type=ftype))] if dens_all is not None else []),
             ("cb_rb", _pa_fixed_list_array(np.zeros((1, 3), dtype=np.float64), ftype)),
             ("cb_vb", _pa_fixed_list_array(np.zeros((1, 3), dtype=np.float64), ftype)),
             ("cb_j2rp2", pa.array([np_ftype(j2)], type=ftype)),
@@ -2535,6 +2548,8 @@ def _write_arrow_init_cond_into(
     ]
     if lclose:
         pl_cols.append(("radius", pa.array(rad_all[pl_idx_arr].astype(np_ftype), type=ftype)))
+        if dens_all is not None:
+            pl_cols.append(("density", pa.array(dens_all[pl_idx_arr].astype(np_ftype), type=ftype)))
     if lxv:
         pl_cols.append(("rh", _pa_fixed_list_array(rh_all[pl_idx_arr], ftype)))
         pl_cols.append(("vh", _pa_fixed_list_array(vh_all[pl_idx_arr], ftype)))
@@ -2716,6 +2731,7 @@ def _write_ring_init_arrow(
             "Gmass": pa.array([], type=ftype),
             "radius": pa.array([], type=ftype),
             "rhill": pa.array([], type=ftype),
+            "density": pa.array([], type=ftype),
         }
     )
     _write_arrow_stream(out_path / "seed_states.arrows", seed_tbl)

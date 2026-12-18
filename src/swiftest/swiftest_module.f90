@@ -67,6 +67,9 @@ module swiftest
          !! Whether the conservation values go in frames.arrows rather than conservation.arrows and ledger.arrows. Only
          !! output written before those files existed (format version 2) has them in frames.arrows, and a run restarted
          !! from it keeps writing them there so the stream keeps one schema
+      logical      :: larrow_density = .true.
+         !! Whether frames.arrows, pl_states.arrows and seed_states.arrows carry the bodies' densities. Output written before
+         !! they did lacks them, and a run restarted from it keeps writing without them so each stream keeps one schema
    contains
       procedure :: dump             => swiftest_io_dump_storage
          !! Dumps storage object contents to file

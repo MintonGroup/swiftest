@@ -246,7 +246,7 @@ contains
    ! Schema builders
    ! =========================================================================
 
-   subroutine build_frames_schema(schema, param, lringmoons, lenergy_cols)
+   subroutine build_frames_schema(schema, param, lringmoons, lenergy_cols, ldensity)
       !! author: David A. Minton
       !!
       !! Schema of frames.arrows: one row per output frame with the body counts, offsets into the body streams, and the
@@ -260,6 +260,8 @@ contains
          !! Whether to include the ring seed count and offset columns
       logical, intent(in) :: lenergy_cols
          !! Whether to include the conservation columns of format version 2 (see swiftest_storage%larrow_frames_energy)
+      logical, intent(in) :: ldensity
+         !! Whether to include the central body's density (see swiftest_storage%larrow_density)
       integer(I4B) :: s_type, v3_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
@@ -267,6 +269,7 @@ contains
       ncols = 14
       if (param%lmtiny_pl) ncols = ncols + 1
       if (lringmoons) ncols = ncols + 2
+      if (ldensity) ncols = ncols + 1
       if (param%lenergy .or. param%lclose) ncols = ncols + 4 ! cb_GM0, cb_dGM, cb_R0, cb_dR
       if (param%lrotation) ncols = ncols + 5 ! cb_Ip, cb_rot, cb_rotphase, cb_L0, cb_dL
       if (lenergy_cols) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
@@ -290,6 +293,9 @@ contains
       c = c + 1; call schema%set_col(c, "cb_Gmass",  s_type)
       c = c + 1; call schema%set_col(c, "cb_mass",   s_type)
       c = c + 1; call schema%set_col(c, "cb_radius", s_type)
+      if (ldensity) then
+         c = c + 1; call schema%set_col(c, "cb_density", s_type)
+      end if
       c = c + 1; call schema%set_col(c, "cb_rb",     v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "cb_vb",     v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "cb_j2rp2",  s_type)
@@ -631,7 +637,7 @@ contains
    end subroutine build_tp_frames_schema
 
 
-   subroutine build_pl_schema(schema, param, pl)
+   subroutine build_pl_schema(schema, param, ldensity, pl)
       !! author: David A. Minton
       !!
       !! Schema of pl_states.arrows: one row per massive body per output frame. Columns for positions/velocities,
@@ -642,6 +648,8 @@ contains
          !! Schema to build
       class(swiftest_parameters), intent(in) :: param
          !! Current run configuration parameters
+      logical, intent(in) :: ldensity
+         !! Whether to include the density next to the radius (see swiftest_storage%larrow_density)
       class(swiftest_pl), optional, intent(in) :: pl
          !! Massive body object whose type supplies any extra state columns
       integer(I4B) :: s_type, v3_type, ncols, c, k, nextra
@@ -653,6 +661,7 @@ contains
 
       ncols = 5 ! id, status, Gmass, mass, rhill
       if (param%lclose) ncols = ncols + 1
+      if (param%lclose .and. ldensity) ncols = ncols + 1
       if (lxv) then
          ncols = ncols + 2
          if (param%lgr_pseudovel) ncols = ncols + 1
@@ -672,6 +681,9 @@ contains
       c = c + 1; call schema%set_col(c, "rhill",  s_type)
       if (param%lclose) then
          c = c + 1; call schema%set_col(c, "radius", s_type)
+         if (ldensity) then
+            c = c + 1; call schema%set_col(c, "density", s_type)
+         end if
       end if
       if (lxv) then
          c = c + 1; call schema%set_col(c, "rh", v3_type, NDIM)
@@ -1044,7 +1056,7 @@ contains
    end subroutine build_ring_schema
 
 
-   subroutine build_seed_schema(schema, param)
+   subroutine build_seed_schema(schema, param, ldensity)
       !! author: David A. Minton
       !!
       !! Schema of seed_states.arrows: one row per Ringmoons satellite seed per output frame.
@@ -1053,10 +1065,12 @@ contains
          !! Schema to build
       class(swiftest_parameters), intent(in) :: param
          !! Current run configuration parameters
+      logical, intent(in) :: ldensity
+         !! Whether to include the density (see swiftest_storage%larrow_density)
       integer(I4B) :: s_type, v3_type
 
       call arrow_float_types(param%out_type, s_type, v3_type)
-      call schema%init(7_I4B, "build_seed_schema")
+      call schema%init(merge(8_I4B, 7_I4B, ldensity), "build_seed_schema")
       call schema%set_col(1_I4B, "id",     ARROW_INT32)
       call schema%set_col(2_I4B, "status", ARROW_INT32)
       call schema%set_col(3_I4B, "a",      s_type)
@@ -1064,6 +1078,7 @@ contains
       call schema%set_col(5_I4B, "Gmass",  s_type)
       call schema%set_col(6_I4B, "radius", s_type)
       call schema%set_col(7_I4B, "rhill",  s_type)
+      if (ldensity) call schema%set_col(8_I4B, "density", s_type)
    end subroutine build_seed_schema
 
 
@@ -1547,6 +1562,8 @@ contains
       ! New runs keep the conservation values out of frames.arrows. A restart from older output may switch this back on
       ! (swiftest_arrow_prepare_restart)
       system_history%larrow_frames_energy = .false.
+      ! New runs save the densities. A restart from older output may switch this off (swiftest_arrow_prepare_restart)
+      system_history%larrow_density = .true.
 
 #ifdef COARRAY
       if (this_image() == 1 .or. .not. param%lcoarray) then
@@ -1578,7 +1595,7 @@ contains
                end if
             end if
 
-            call build_frames_schema(schema, param, lringmoons, lenergy_cols=.false.)
+            call build_frames_schema(schema, param, lringmoons, lenergy_cols=.false., ldensity=.true.)
             call init_empty_stream(frames_path, schema, "init frames.arrows")
 
             if (param%lenergy) then
@@ -1590,9 +1607,9 @@ contains
 
             ! The body type sets any extra per-body state columns, and appended batches must match this schema
             if (allocated(nbody_system%pl)) then
-               call build_pl_schema(schema, param, nbody_system%pl)
+               call build_pl_schema(schema, param, .true., nbody_system%pl)
             else
-               call build_pl_schema(schema, param)
+               call build_pl_schema(schema, param, .true.)
             end if
             call init_empty_stream(join_path(outdir, "pl_states.arrows"), schema, "init pl_states.arrows")
 
@@ -1622,7 +1639,7 @@ contains
                call init_empty_stream(join_path(outdir, "encounter_tp_states.arrows"), schema, "init encounter_tp_states.arrows")
             end if
             if (lringmoons) then
-               call build_seed_schema(schema, param)
+               call build_seed_schema(schema, param, .true.)
                call init_empty_stream(join_path(outdir, "seed_states.arrows"), schema, "init seed_states.arrows")
             end if
             call schema%destroy()
@@ -1719,6 +1736,8 @@ contains
             lhas_seed = reader%has_col("nseed") .and. reader%has_col("seed_offset")
             ! Output from before conservation.arrows existed keeps its conservation values in frames.arrows
             system_history%larrow_frames_energy = reader%has_col("KE_orbit")
+            ! Output from before the densities were saved has none, in any of the streams
+            system_history%larrow_density = reader%has_col("cb_density")
             outer_frames: do b = 1_I8B, nbatches
                call reader%read_batch(b, nrows, "prepare_restart frames")
                if (nrows <= 0_I8B) cycle
@@ -1962,7 +1981,7 @@ contains
       ! Frame-level buffers
       integer(I8B), dimension(:), allocatable :: f_id, f_pl_off, f_tp_off, f_seed_off
       integer(I4B), dimension(:), allocatable :: f_npl, f_ntp, f_nplm, f_nseed, f_cb_id
-      real(DP), dimension(:), allocatable :: f_time, f_cb_Gmass, f_cb_mass, f_cb_radius, f_cb_rotphase
+      real(DP), dimension(:), allocatable :: f_time, f_cb_Gmass, f_cb_mass, f_cb_radius, f_cb_density, f_cb_rotphase
       real(DP), dimension(:), allocatable :: f_cb_j2, f_cb_j4, f_cb_GM0, f_cb_dGM, f_cb_R0, f_cb_dR
       real(DP), dimension(:), allocatable :: f_ke_orb, f_ke_rot, f_pe, f_be, f_te, f_ecoll, f_euntr, f_gmesc, f_gmbod
       real(DP), dimension(:,:), allocatable :: f_cb_rb, f_cb_vb, f_cb_Ip, f_cb_rot, f_cb_L0, f_cb_dL
@@ -1980,7 +1999,7 @@ contains
 
       ! Massive-body buffers
       integer(I4B), dimension(:), allocatable :: p_id, p_stat
-      real(DP), dimension(:), allocatable :: p_Gmass, p_mass, p_rhill, p_rad
+      real(DP), dimension(:), allocatable :: p_Gmass, p_mass, p_rhill, p_rad, p_dens
       real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot
       real(DP), dimension(:), allocatable :: p_a, p_e, p_inc, p_capom, p_omega, p_capm, p_varpi, p_lam, p_f, p_cape, p_capf
       ! Extra per-body state values of an extended massive body type (one column each), and a body object of that type
@@ -1997,7 +2016,7 @@ contains
       real(DP), dimension(:), allocatable :: r_inner, r_outer, r_alb, r_emis, r_rk, r_gam, r_apl, r_obl
       real(DP), dimension(:,:), allocatable :: r_r, r_sig, r_rp, r_mp, r_tau, r_nu, r_Q, r_vrel, r_Y21, r_del
       integer(I4B), dimension(:), allocatable :: s_id, s_stat
-      real(DP), dimension(:), allocatable :: s_a, s_mass, s_Gmass, s_rad, s_rhill
+      real(DP), dimension(:), allocatable :: s_a, s_mass, s_Gmass, s_rad, s_rhill, s_dens
 
       real(DP), dimension(NDIM) :: vh_true
       real(DP) :: oa, oe, oinc, ocapom, oomega, ocapm, ovarpi, olam, of, ocape, ocapf
@@ -2053,7 +2072,7 @@ contains
 
       ! Allocate frame arrays
       allocate(f_id(nf), f_time(nf), f_npl(nf), f_ntp(nf), f_pl_off(nf), f_tp_off(nf))
-      allocate(f_cb_id(nf), f_cb_Gmass(nf), f_cb_mass(nf), f_cb_radius(nf))
+      allocate(f_cb_id(nf), f_cb_Gmass(nf), f_cb_mass(nf), f_cb_radius(nf), f_cb_density(nf))
       allocate(f_cb_rb(NDIM, nf), f_cb_vb(NDIM, nf), f_cb_j2(nf), f_cb_j4(nf))
       if (param%lmtiny_pl) allocate(f_nplm(nf))
       if (lringmoons) allocate(f_nseed(nf), f_seed_off(nf))
@@ -2074,7 +2093,7 @@ contains
       ! Allocate ragged pl buffers
       if (tot_pl > 0_I8B) then
          allocate(p_id(tot_pl), p_stat(tot_pl), p_Gmass(tot_pl), p_mass(tot_pl), p_rhill(tot_pl))
-         if (param%lclose) allocate(p_rad(tot_pl))
+         if (param%lclose) allocate(p_rad(tot_pl), p_dens(tot_pl))
          if (lxv) then
             allocate(p_rh(NDIM, tot_pl), p_vh(NDIM, tot_pl))
             if (param%lgr_pseudovel) allocate(p_pvh(NDIM, tot_pl))
@@ -2114,7 +2133,7 @@ contains
       end if
       if (lringmoons .and. tot_seed > 0_I8B) then
          allocate(s_id(tot_seed), s_stat(tot_seed), s_a(tot_seed), s_mass(tot_seed), &
-                  s_Gmass(tot_seed), s_rad(tot_seed), s_rhill(tot_seed))
+                  s_Gmass(tot_seed), s_rad(tot_seed), s_rhill(tot_seed), s_dens(tot_seed))
       end if
 
       ! Pack all frames
@@ -2139,6 +2158,7 @@ contains
             f_cb_Gmass(iframe)  = snap%cb%Gmass
             f_cb_mass(iframe)   = snap%cb%mass
             f_cb_radius(iframe) = snap%cb%radius
+            f_cb_density(iframe) = snap%cb%density
             f_cb_rb(:, iframe)  = snap%cb%rb(:)
             f_cb_vb(:, iframe)  = snap%cb%vb(:)
             f_cb_j2(iframe)     = snap%cb%j2rp2
@@ -2189,7 +2209,10 @@ contains
                   p_Gmass(pos_pl) = snap%pl%Gmass(j)
                   p_mass(pos_pl)  = snap%pl%mass(j)
                   p_rhill(pos_pl) = snap%pl%rhill(j)
-                  if (param%lclose) p_rad(pos_pl) = snap%pl%radius(j)
+                  if (param%lclose) then
+                     p_rad(pos_pl)  = snap%pl%radius(j)
+                     p_dens(pos_pl) = snap%pl%density(j)
+                  end if
                   do k = 1, nextra
                      p_extra(pos_pl, k) = snap%pl%get_extra_state(k, j)
                   end do
@@ -2319,6 +2342,7 @@ contains
                         s_mass(pos_seed)  = rm%seed%mass(j)
                         s_Gmass(pos_seed) = rm%seed%Gmass(j)
                         s_rad(pos_seed)   = rm%seed%radius(j)
+                        s_dens(pos_seed)  = rm%seed%density(j)
                         s_rhill(pos_seed) = rm%seed%rhill(j)
                      end do
                      deallocate(ind)
@@ -2333,7 +2357,8 @@ contains
 #ifdef COARRAY
       if (this_image() == 1 .or. .not. param%lcoarray) then
 #endif
-         call build_frames_schema(schema, param, lringmoons, param%lenergy .and. system_history%larrow_frames_energy)
+         call build_frames_schema(schema, param, lringmoons, param%lenergy .and. system_history%larrow_frames_energy, &
+                                  system_history%larrow_density)
          call writer%open(join_path(outdir, "frames.arrows"), schema, lappend=.true., call_identifier="dump frames.arrows")
          call writer%begin_batch(int(nf, I8B), "dump frames.arrows")
          c = 0
@@ -2354,6 +2379,9 @@ contains
          c = c + 1; call writer%set_col(c, f_cb_Gmass,  "dump frames.arrows")
          c = c + 1; call writer%set_col(c, f_cb_mass,   "dump frames.arrows")
          c = c + 1; call writer%set_col(c, f_cb_radius, "dump frames.arrows")
+         if (system_history%larrow_density) then
+            c = c + 1; call writer%set_col(c, f_cb_density, "dump frames.arrows")
+         end if
          c = c + 1; call writer%set_col(c, f_cb_rb,     "dump frames.arrows")
          c = c + 1; call writer%set_col(c, f_cb_vb,     "dump frames.arrows")
          c = c + 1; call writer%set_col(c, f_cb_j2,     "dump frames.arrows")
@@ -2444,7 +2472,7 @@ contains
          end if
 
          if (tot_pl > 0_I8B) then
-            call build_pl_schema(schema, param, pl_type)
+            call build_pl_schema(schema, param, system_history%larrow_density, pl_type)
             call writer%open(join_path(outdir, "pl_states.arrows"), schema, lappend=.true., call_identifier="dump pl_states.arrows")
             call writer%begin_batch(tot_pl, "dump pl_states.arrows")
             c = 0
@@ -2455,6 +2483,9 @@ contains
             c = c + 1; call writer%set_col(c, p_rhill, "dump pl_states.arrows")
             if (param%lclose) then
                c = c + 1; call writer%set_col(c, p_rad, "dump pl_states.arrows")
+               if (system_history%larrow_density) then
+                  c = c + 1; call writer%set_col(c, p_dens, "dump pl_states.arrows")
+               end if
             end if
             if (lxv) then
                c = c + 1; call writer%set_col(c, p_rh, "dump pl_states.arrows")
@@ -2521,7 +2552,7 @@ contains
          end if
 
          if (lringmoons .and. tot_seed > 0_I8B) then
-            call build_seed_schema(schema, param)
+            call build_seed_schema(schema, param, system_history%larrow_density)
             call writer%open(join_path(outdir, "seed_states.arrows"), schema, lappend=.true., &
                              call_identifier="dump seed_states.arrows")
             call writer%begin_batch(tot_seed, "dump seed_states.arrows")
@@ -2532,6 +2563,7 @@ contains
             call writer%set_col(5_I4B, s_Gmass, "dump seed_states.arrows")
             call writer%set_col(6_I4B, s_rad,   "dump seed_states.arrows")
             call writer%set_col(7_I4B, s_rhill, "dump seed_states.arrows")
+            if (system_history%larrow_density) call writer%set_col(8_I4B, s_dens, "dump seed_states.arrows")
             call writer%write_batch("dump seed_states.arrows")
             call writer%close("dump seed_states.arrows")
          end if
@@ -3395,19 +3427,23 @@ contains
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
       integer(I4B) :: ncols, k
-      logical :: lhas_mass, lhas_rhill, lhas_rad, lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_rot, lhas_stat
+      logical :: lhas_mass, lhas_rhill, lhas_rad, lhas_dens, lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_rot, lhas_stat
       integer(I4B), dimension(:), allocatable :: i_buf
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
+      logical, dimension(:), allocatable :: lderive
 
       lpseudo_found = .false.
       if (npl <= 0) return
+      allocate(lderive(npl))
+      lderive(:) = .true.
 
       call reader%open(filepath, nbatches, ncols, "read_pl_slice")
       lhas_stat  = reader%has_col("status")
       lhas_mass  = reader%has_col("mass")
       lhas_rhill = reader%has_col("rhill")
       lhas_rad   = reader%has_col("radius")
+      lhas_dens  = reader%has_col("density")
       lhas_rh    = reader%has_col("rh")
       lhas_vh    = reader%has_col("vh")
       lhas_pvh   = reader%has_col("gr_pseudo_vh")
@@ -3479,6 +3515,11 @@ contains
             else
                pl%radius(d1:d2) = 0.0_DP
             end if
+            if (lhas_dens) then
+               call reader%get_col("density", r_buf, "read_pl_slice")
+               lderive(d1:d2) = .not. (r_buf(lo_b:hi_b) > 0.0_DP)
+               where (.not. lderive(d1:d2)) pl%density(d1:d2) = r_buf(lo_b:hi_b)
+            end if
          end if
 
          if ((param%in_form == "XV" .or. param%in_form == "XVEL") .and. lhas_rh) then
@@ -3522,6 +3563,15 @@ contains
       end do
 
       call reader%close()
+
+      ! A body without a saved density (output from before densities were saved, or initial conditions that give only
+      ! a radius) has the one its mass and radius imply. A saved density is kept as it is: recomputing it from the
+      ! mass and radius would not give back the same bits, and a restart would not continue the run exactly
+      if (param%lclose) then
+         where (lderive(:) .and. (pl%radius(1:npl) > 0.0_DP))
+            pl%density(1:npl) = pl%mass(1:npl) / (4.0_DP / 3.0_DP * PI * pl%radius(1:npl)**3)
+         end where
+      end if
    end subroutine read_pl_slice
 
 
@@ -3798,10 +3848,18 @@ contains
          else
             cb%radius = param%rmin
          end if
-         if (cb%radius > 0.0_DP) then
-            cb%density = cb%mass / (4.0_DP / 3.0_DP * PI * cb%radius**3)
-         else
-            cb%density = 1.0_DP
+         ! A saved density is kept as it is (see read_pl_slice); without one it follows from the mass and radius
+         cb%density = 0.0_DP
+         if (reader%has_col("cb_density")) then
+            call reader%get_col("cb_density", r_buf, "read_frame cb_density")
+            cb%density = r_buf(f_row)
+         end if
+         if (.not. (cb%density > 0.0_DP)) then
+            if (cb%radius > 0.0_DP) then
+               cb%density = cb%mass / (4.0_DP / 3.0_DP * PI * cb%radius**3)
+            else
+               cb%density = 1.0_DP
+            end if
          end if
 
          if (reader%has_col("cb_rb")) then
@@ -4360,6 +4418,11 @@ contains
          call reader%get_col("Gmass",  r_buf, "arrow_read_seed"); seed%Gmass(d1:d2)  = r_buf(lo_b:hi_b)
          call reader%get_col("radius", r_buf, "arrow_read_seed"); seed%radius(d1:d2) = r_buf(lo_b:hi_b)
          call reader%get_col("rhill",  r_buf, "arrow_read_seed"); seed%rhill(d1:d2)  = r_buf(lo_b:hi_b)
+         if (reader%has_col("density")) then
+            call reader%get_col("density", r_buf, "arrow_read_seed"); seed%density(d1:d2) = r_buf(lo_b:hi_b)
+         else
+            seed%density(d1:d2) = 0.0_DP
+         end if
          deallocate(i_buf, r_buf)
 
          copied = copied + ncopy
@@ -4369,10 +4432,13 @@ contains
       call reader%close()
 
       do i = 1, nseed
-         if (seed%radius(i) > tiny(1.0_DP)) then
-            seed%density(i) = seed%mass(i) / ((4.0_DP / 3.0_DP) * PI * seed%radius(i)**3)
-         else
-            seed%density(i) = 0.0_DP
+         ! A saved density is kept as it is (see read_pl_slice); without one it follows from the mass and radius
+         if (.not. (seed%density(i) > 0.0_DP)) then
+            if (seed%radius(i) > tiny(1.0_DP)) then
+               seed%density(i) = seed%mass(i) / ((4.0_DP / 3.0_DP) * PI * seed%radius(i)**3)
+            else
+               seed%density(i) = 0.0_DP
+            end if
          end if
          idx = 0
          if (present(reg_opt)) then

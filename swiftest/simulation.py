@@ -6073,6 +6073,7 @@ class Simulation:
             "Gmass",
             "mass",
             "radius",
+            "density",
             "rhill",
             "j2rp2",
             "j4rp4",
