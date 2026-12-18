@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import codecs
 import collections
+import contextlib
 import os
 import re
 import signal
@@ -114,6 +115,11 @@ def run(integrator: str, param_file: Path, simdir: Path, display_style: str) -> 
     """
     simdir = Path(simdir).resolve()
     param_file = Path(param_file).resolve()  # relative to the caller's directory, not the solver's
+    # The solver runs in simdir, so a parameter file there is passed by its relative path. That keeps the path on the
+    # command line short and free of the directory's name, which on Windows may not survive the conversion to the
+    # solver's code page if it is not ASCII.
+    with contextlib.suppress(ValueError):
+        param_file = param_file.relative_to(simdir)
     binary = executable()
     args = [str(binary), integrator, str(param_file), display_style]
     # On Windows the solver gets its own process group, so that an interrupt can be passed on to it alone
