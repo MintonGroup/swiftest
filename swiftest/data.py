@@ -411,7 +411,7 @@ class SwiftestDatasetAccessor:
         dataset = xr.Dataset(new_vars)
         if "name" in dataset.variables:
             dataset = dataset.drop_vars("name")
-        dsnew = xr.merge([dataset, ds], compat="override")
+        dsnew = xr.merge([dataset, ds], compat="override", join="outer")
 
         return dsnew
 
@@ -488,7 +488,7 @@ class SwiftestDatasetAccessor:
         dataset = xr.Dataset({var: result[i] for i, var in enumerate(varnames)})
         if "name" in dataset.variables:
             dataset = dataset.drop_vars("name")
-        dsnew = xr.merge([dataset, ds], compat="override")
+        dsnew = xr.merge([dataset, ds], compat="override", join="outer")
 
         return dsnew
 
@@ -547,7 +547,7 @@ class SwiftestDatasetAccessor:
         dataset = xr.Dataset({"rb": rb, "vb": vb})
         if "name" in dataset.variables:
             dataset = dataset.drop_vars("name")
-        dsnew = xr.merge([dataset, ds], compat="override")
+        dsnew = xr.merge([dataset, ds], compat="override", join="outer")
         return dsnew
 
     def b2h(self) -> xr.Dataset:
@@ -603,7 +603,7 @@ class SwiftestDatasetAccessor:
         dataset = xr.Dataset({"rh": rh, "vh": vh})
         if "name" in dataset.variables:
             dataset = dataset.drop_vars("name")
-        dsnew = xr.merge([dataset, ds], compat="override")
+        dsnew = xr.merge([dataset, ds], compat="override", join="outer")
         return dsnew
 
 

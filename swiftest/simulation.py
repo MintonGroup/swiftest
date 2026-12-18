@@ -192,6 +192,19 @@ def _called_from_outside_package() -> bool:
     return module != "swiftest" and not module.startswith("swiftest.")
 
 
+def _central_body_name(ds: xr.Dataset) -> str | None:
+    """The name of the dataset's central body (particle type ``CB_TYPE_NAME``), or None if it has none."""
+    if "particle_type" not in ds.variables or "name" not in ds.variables:
+        return None
+    pt = ds["particle_type"]
+    if "time" in pt.dims:
+        pt = pt.isel(time=0)
+    is_cb = (pt == constants.CB_TYPE_NAME).compute()
+    if pt.ndim != 1 or not is_cb.any():
+        return None
+    return str(ds["name"].isel({pt.dims[0]: is_cb}).values[0])
+
+
 # Dimensional parameters for which a negative value is a flag (a check turned off, or MIN_GMFRAG taken from GMTINY), kept
 # as it is when the unit system changes
 _NEGATIVE_MEANS_UNSET = frozenset({"CHK_RMIN", "CHK_RMAX", "CHK_EJECT", "CHK_QMIN", "MIN_GMFRAG"})
@@ -860,10 +873,10 @@ class Simulation:
         if not needs_units:
             return
         gm_cb = None
-        if "Gmass" in self.init_cond and "particle_type" in self.init_cond:
-            central = self.init_cond["Gmass"].where(self.init_cond["particle_type"] == constants.CB_TYPE_NAME)
-            values = central.values[np.isfinite(central.values)]
-            gm_cb = float(values[0]) if values.size else None
+        cbname = _central_body_name(self.init_cond)
+        if cbname is not None and "Gmass" in self.init_cond and "name" in self.init_cond["Gmass"].dims:
+            gm = float(self.init_cond["Gmass"].sel(name=cbname).isel(time=0, missing_dims="ignore"))
+            gm_cb = gm if np.isfinite(gm) else None
         suggestion = units.suggest_units(gm_cb) if gm_cb is not None else None
         hint = f" Its central body's G*M is near the Sun's in {suggestion} units." if suggestion else ""
         raise ValueError(
@@ -3648,10 +3661,7 @@ class Simulation:
         date = self.ephemeris_date if date is None else _parse_ephemeris_date(date)
 
         # Sun is the default central body
-        if "particle_type" in self.init_cond.variables and CB_TYPE_NAME in self.init_cond.particle_type:
-            cbname = self.init_cond["name"].where(self.init_cond.isel(time=0).particle_type == CB_TYPE_NAME, drop=True).values[0]
-        else:
-            cbname = "Sun"
+        cbname = _central_body_name(self.init_cond) or "Sun"
 
         # Keep each label paired with its Horizons target when skipping duplicates.
         requested = list(zip(name, ephemeris_id, strict=True))
@@ -4527,8 +4537,8 @@ class Simulation:
             r_outer = float(mass_distribution["r_outer"])
         else:
             nbins = int(mass_distribution["nbins"])
-            r_planet = self.init_cond.isel(name=0).radius.values.item()
-            m_planet = self.init_cond.isel(name=0).mass.values.item()
+            r_planet = self.init_cond.isel(name=0).radius.item()
+            m_planet = self.init_cond.isel(name=0).mass.item()
             rho_planet = m_planet / (4.0 / 3.0 * np.pi * r_planet**3)
             rho_p = m_p / (4.0 / 3.0 * np.pi * r_p**3)
             frl = 2.456 * r_planet * (rho_planet / rho_p) ** (1.0 / 3.0)
@@ -4608,7 +4618,7 @@ class Simulation:
                 coords={"time": time, "ringbin": np.arange(nbins)},
             )
 
-            dsnew = xr.combine_by_coords([dsnew, dsnew_ys])
+            dsnew = xr.combine_by_coords([dsnew, dsnew_ys], compat="no_conflicts", join="outer")
 
         if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
@@ -5416,7 +5426,7 @@ class Simulation:
                     if "time" in self.init_cond["particle_type"].dims
                     else self.init_cond["particle_type"]
                 )
-                cb_names = set(self.init_cond["name"].where(pt0 == CB_TYPE_NAME, drop=True).values.tolist())
+                cb_names = {str(n) for n in self.init_cond["name"].isel({pt0.dims[0]: pt0 == CB_TYPE_NAME}).values}
             for bname, nid in zip(modnames, new_id_arr.tolist(), strict=True):
                 if bname in cb_names and nid != 0:
                     raise ValueError(f"Cannot change the central body '{bname}' id away from 0.")
@@ -5474,16 +5484,14 @@ class Simulation:
                     self.init_cond
                 )  # Make sure we update the original dataset if there is going to be a central body change
 
-            if CB_TYPE_NAME in dsnew["particle_type"]:
-                cbname = dsnew["name"].where(dsnew["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
+            if (cbname := _central_body_name(dsnew)) is not None:
                 GMcb = dsnew["Gmass"].sel(name=cbname).isel(time=framenum)
-            elif CB_TYPE_NAME in self.init_cond.particle_type:
-                cbname = self.init_cond["name"].where(self.init_cond["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
+            elif (cbname := _central_body_name(self.init_cond)) is not None:
                 GMcb = self.init_cond["Gmass"].sel(name=cbname).isel(time=framenum)
             else:
                 raise ValueError("No central body found in either the old or new Dataset")
         else:
-            cbname = self.init_cond["name"].where(self.init_cond["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
+            cbname = _central_body_name(self.init_cond)
             GMcb = self.init_cond["Gmass"].sel(name=cbname).isel(time=framenum)
 
         if any(arguments[var] is not None for var in ["rh", "vh"]):
@@ -6232,8 +6240,7 @@ class Simulation:
         tgood, tid = np.unique(self.encounters.time, return_index=True)
         self.encounters = self.encounters.isel(time=tid)
         # Remove any NaN values
-        tgood = self.encounters.time.where(~np.isnan(self.encounters.time), drop=True).values
-        self.encounters = self.encounters.sel(time=tgood)
+        self.encounters = self.encounters.isel(time=self.encounters.time.notnull())
 
         return
 
@@ -6376,12 +6383,10 @@ class Simulation:
             *extensions.pl_state_columns(),
         ]
 
-        vars = [k for k in ic_vars if k in ds]
-        ds = ds[vars]
+        ds = ds[[k for k in ic_vars if k in ds]]
         if "c_lm" in ds and ds.c_lm.isnull().all():
             ds = ds.drop_vars(["c_lm", "sign", "l", "m"])
-        iscb = ds["particle_type"].compute() == constants.CB_TYPE_NAME
-        cbname = ds["name"].where(iscb, drop=True).values[0]
+        cbname = _central_body_name(ds)
         if "rotphase" in ds:
             if "name" in ds.rotphase.dims:
                 rotphase = ds.rotphase.sel(name=cbname)
@@ -6945,22 +6950,21 @@ class Simulation:
             return  # no massive bodies yet: nothing to choose from
 
         if "name" in self.init_cond.dims:
-            cbidx = self.init_cond.Gmass.argmax(dim="name").values[0]
-            cbid = self.init_cond.id.isel(name=cbidx).values[()]
-            cbname = self.init_cond.name.isel(name=cbidx).values[()]
+            dim = "name"
         elif "id" in self.init_cond.dims:
-            cbidx = self.init_cond.Gmass.argmax(dim="id").values[0]
-            cbid = self.init_cond.id.isel(id=cbidx).values[()]
-            cbname = self.init_cond.name.isel(id=cbidx).values[()]
+            dim = "id"
         else:
             raise ValueError("No 'name' or 'id' dimensions found in dataset.")
+        cbidx = int(self.init_cond.Gmass.isel(time=0, missing_dims="ignore").argmax(dim=dim))
+        cbid = self.init_cond.id.isel({dim: cbidx}).item()
+        cbname = self.init_cond.name.isel({dim: cbidx}).item()
 
         recompute_el = False
         if cbid != 0:
             recompute_el = True
             if "name" in self.init_cond.dims:
                 if 0 in self.init_cond.id.values:
-                    name_0 = self.init_cond.name.where(self.init_cond.id == 0, drop=True).values[()]
+                    name_0 = str(self.init_cond.name.isel(name=self.init_cond.id == 0).values[0])
                     self.init_cond["id"].loc[{"name": name_0}] = cbid
                 self.init_cond["id"].loc[{"name": cbname}] = 0
                 self.init_cond["particle_type"].loc[{"name": cbname}] = constants.CB_TYPE_NAME
@@ -6982,8 +6986,8 @@ class Simulation:
             if (
                 "space" in self.init_cond[var].dims
                 and var not in pos_skip
-                and not np.isnan(self.init_cond[var].values).any()
-                and np.any(cbda[var].values != 0.0)
+                and bool(self.init_cond[var].notnull().all())
+                and bool((cbda[var] != 0.0).any())
             ):
                 recompute_el = True
                 self.init_cond[var] = self.init_cond[var] - cbda[var]
@@ -6994,7 +6998,7 @@ class Simulation:
             align_to_central_body_rotation
             and (recompute_el or cb_in_dsnew)
             and "rot" in cbda
-            and not np.isnan(cbda.rot.isel(time=0).values).any()
+            and bool(cbda.rot.isel(time=0).notnull().all())
         ):
             cb_rot = cbda.rot.isel(time=0).values
             cb_rot_norm = np.linalg.norm(cb_rot)
