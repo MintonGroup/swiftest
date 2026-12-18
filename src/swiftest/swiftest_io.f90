@@ -736,12 +736,14 @@ contains
       character(STRMAX), allocatable :: yaml_lines(:)           !! The YAML file as classic parameter lines
       logical, allocatable           :: yaml_core(:)            !! Whether each of those keys is a core key
       integer(I4B)                   :: iyaml, yaml_ierr
+      logical                        :: lbad_flag               !! Was a logical parameter given a value that is not one?
       ! Set here, not in the declarations, which would SAVE them from one call to the next (a nested simulation reads
       ! its own parameter file in the same process)
       tstart_set = .false.
       tstop_set = .false.
       dt_set = .false.
       seed_set = .false.
+      lbad_flag = .false.
       associate(param => self)
          ! Parse the file line by line, extracting tokens then matching them up with known parameters if possible
          call random_seed(size = nseeds)
@@ -826,7 +828,8 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%dump_cadence
                case ("CHK_CLOSE")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lclose = .true.
+                  call set_flag(param%lclose)
+                  if (lbad_flag) go to 667
                case ("CHK_RMIN")
                   read(param_value, *, err = 667, iomsg = iomsg) param%rmin
                case ("CHK_RMAX")
@@ -845,13 +848,16 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%qmin_ahi
                case ("EXTRA_FORCE")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lextra_force = .true.
+                  call set_flag(param%lextra_force)
+                  if (lbad_flag) go to 667
                case ("BIG_DISCARD")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T' ) param%lbig_discard = .true.
+                  call set_flag(param%lbig_discard)
+                  if (lbad_flag) go to 667
                case ("RHILL_PRESENT")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T' ) param%lrhill_present = .true.
+                  call set_flag(param%lrhill_present)
+                  if (lbad_flag) go to 667
                case ("MU2KG")
                   read(param_value, *, err = 667, iomsg = iomsg) param%MU2KG
                case ("TU2S")
@@ -860,22 +866,28 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%DU2M
                case ("ENERGY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lenergy = .true.
+                  call set_flag(param%lenergy)
+                  if (lbad_flag) go to 667
                case ("GR")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lgr = .true.
+                  call set_flag(param%lgr)
+                  if (lbad_flag) go to 667
                case ("ROTATION")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lrotation = .true.
+                  call set_flag(param%lrotation)
+                  if (lbad_flag) go to 667
                case ("TIDES")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%ltides = .true.
+                  call set_flag(param%ltides)
+                  if (lbad_flag) go to 667
                case("RADIATION")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lradiation = .true.
+                  call set_flag(param%lradiation)
+                  if (lbad_flag) go to 667
                case("YARKOVSKY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lyarkovsky = .true.
+                  call set_flag(param%lyarkovsky)
+                  if (lbad_flag) go to 667
                case("TIDE_MODEL")
                   call swiftest_io_toupper(param_value)
                   param%tide_model = trim(param_value)
@@ -886,7 +898,8 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%yarkovsky_rho_cp
                case("YARKOVSKY_SCHACH")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lyarkovsky_schach = .true.
+                  call set_flag(param%lyarkovsky_schach)
+                  if (lbad_flag) go to 667
                case ("INTERACTION_LOOPS")
                   call swiftest_io_toupper(param_value)
                   param%interaction_loops = param_value
@@ -902,10 +915,12 @@ contains
                   param%encounter_check_pltp = param_value
                case ("FIRSTKICK")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "NO" .or. param_value == 'F') param%lfirstkick = .false.
+                  call set_flag(param%lfirstkick)
+                  if (lbad_flag) go to 667
                case ("FIRSTENERGY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "NO" .or. param_value == 'F') param%lfirstenergy = .false.
+                  call set_flag(param%lfirstenergy)
+                  if (lbad_flag) go to 667
                case("EORBIT_ORIG")
                   read(param_value, *, err = 667, iomsg = iomsg) param%E_orbit_orig
                case("GMTOT_ORIG")
@@ -968,7 +983,8 @@ contains
                   read(param_value, *) param%encounter_save
                case ("COARRAY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lcoarray = .true.
+                  call set_flag(param%lcoarray)
+                  if (lbad_flag) go to 667
                case("RING_FILE")
                   read(param_value, *) param%ring_file
                case("EXT_PERT_DIR")
@@ -1010,14 +1026,11 @@ contains
                   end if
                   seed_set = .true.
                case ("RESTART")
-                  if (param_value == "NO" .or. param_value == 'F') then
-                     param%lrestart = .false.
-                  else if (param_value == "YES" .or. param_value == 'T') then
-                     param%lrestart = .true.
-                  end if
+                  call set_flag(param%lrestart)
+                  if (lbad_flag) go to 667
                case ("YORP")
-                  call swiftest_io_toupper(param_value)
-                  param%lyorp = param_value == "YES" .or. param_value == "T"
+                  call set_flag(param%lyorp)
+                  if (lbad_flag) go to 667
                case ("YORP_FILE")
                   param%yorp_file = param_value
                ! Accept obsolete settings in existing parameter and restart files.
@@ -1132,8 +1145,9 @@ contains
                iostat = -1
                return
             end if
-            if ((param%qmin_alo <= 0.0_DP) .or. (param%qmin_ahi <= 0.0_DP)) then
-               write(iomsg, *) 'Invalid qmin vals'
+            ! A bound of CHK_QMIN_RANGE that is not positive is not set: the range is open on that side
+            if ((param%qmin_alo > 0.0_DP) .and. (param%qmin_ahi > 0.0_DP) .and. (param%qmin_ahi < param%qmin_alo)) then
+               write(iomsg, *) 'Invalid CHK_QMIN_RANGE: the upper bound is below the lower one'
                iostat = -1
                return
             end if
@@ -1478,6 +1492,28 @@ contains
       write(*,*) "Error reading param file: ", trim(adjustl(iomsg))
 
       contains
+         subroutine set_flag(flag)
+            !! Set a logical parameter from its value, either way: YES, Y, T, TRUE or .TRUE. sets it, and NO, N, F, FALSE or
+            !! .FALSE. clears it (in any case). Any other value is an error.
+            implicit none
+            logical, intent(inout) :: flag !! The parameter to set
+            character(len=:), allocatable :: value
+
+            value = trim(adjustl(param_value))
+            call swiftest_io_toupper(value)
+            select case (value)
+            case ("YES", "Y", "T", "TRUE", ".TRUE.")
+               flag = .true.
+            case ("NO", "N", "F", "FALSE", ".FALSE.")
+               flag = .false.
+            case default
+               write(iomsg, *) trim(param_name) // " must be YES or NO, not " // trim(param_value)
+               iostat = -1
+               lbad_flag = .true.
+            end select
+            return
+         end subroutine set_flag
+
          function time_stretcher(fstep_out) result(ans)
             !! author: David A. Minton
             !!

@@ -192,6 +192,11 @@ def _called_from_outside_package() -> bool:
     return module != "swiftest" and not module.startswith("swiftest.")
 
 
+# Dimensional parameters for which a negative value is a flag (a check turned off, or MIN_GMFRAG taken from GMTINY), kept
+# as it is when the unit system changes
+_NEGATIVE_MEANS_UNSET = frozenset({"CHK_RMIN", "CHK_RMAX", "CHK_EJECT", "CHK_QMIN", "MIN_GMFRAG"})
+
+
 def _default_param_file(simdir: Path) -> str:
     """The parameter file of ``simdir`` when none is named: ``param.yaml``, or an existing ``param.in`` without one."""
     if not (simdir / "param.yaml").is_file() and (simdir / "param.in").is_file():
@@ -1551,8 +1556,9 @@ class Simulation:
         rmin : float, default value is the radius of the central body in the unit system defined by the unit input arguments.
             Minimum distance of the simulation
             Parameter input file equivalent are `CHK_QMIN`, `CHK_RMIN`, `CHK_QMIN_RANGE[0]`
-        rmax : float, default value is 10000 AU in the unit system defined by the unit input arguments.
-            Maximum distance of the simulation (CHK_RMAX, CHK_QMIN_RANGE[1])
+        rmax : float, optional
+            Maximum distance of the simulation (CHK_RMAX, CHK_QMIN_RANGE[1]). By default there is none: bodies are not
+            discarded for their distance.
             Parameter input file equivalent are `CHK_RMAX`, `CHK_QMIN_RANGE[1]`
         qmin_coord : str, {"HELIO", "BARY"}, default "HELIO"
             coordinate frame to use for checking the minimum periapsis distance
@@ -1604,7 +1610,7 @@ class Simulation:
             Parameter input file equivalent is None
         minimum_fragment_mass : float, optional
             If fragmentation is turned on, this sets the mimimum mass of a collisional fragment that can be generated. if a
-            fragmentation model is enabled. Ignored otherwise
+            fragmentation model is enabled. Ignored otherwise. If not set, Fraggle uses GMTINY.
             Only set one of minimum_fragment_gmass or minimum_fragment_mass
             Parameter input file equivalent is `MIN_GMFRAG`
         nfrag_reduction : float, optional
@@ -2184,7 +2190,7 @@ class Simulation:
             Parameter input file equivalent is None
         minimum_fragment_mass : float, optional
             If fragmentation is turned on, this sets the mimimum mass of a collisional fragment that can be generated. if a
-            fragmentation model is enabled. Ignored otherwise
+            fragmentation model is enabled. Ignored otherwise. If not set, Fraggle uses GMTINY.
             Only set one of minimum_fragment_gmass or minimum_fragment_mass
             Parameter input file equivalent is `MIN_GMFRAG`
         nfrag_reduction : float, optional
@@ -2337,13 +2343,6 @@ class Simulation:
                     collision_model = "MERGE"
                 self.param["COLLISION_MODEL"] = collision_model
                 update_list.append("collision_model")
-                if (
-                    collision_model == "FRAGGLE"
-                    and "MIN_GMFRAG" not in self.param
-                    and minimum_fragment_mass is None
-                    and minimum_fragment_gmass is None
-                ):
-                    _warn.warn("Minimum fragment mass is not set. Set it using minimum_fragment_gmass or minimum_fragment_mass")
 
             if minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
                 raise ValueError("Give either minimum_fragment_mass or minimum_fragment_gmass, not both")
@@ -2351,8 +2350,10 @@ class Simulation:
                 minimum_fragment_gmass = float(minimum_fragment_mass) * self.GU
             if minimum_fragment_gmass is not None:
                 minimum_fragment_gmass = float(minimum_fragment_gmass)
-                if not np.isfinite(minimum_fragment_gmass) or minimum_fragment_gmass < 0.0:
-                    raise ValueError("The minimum fragment mass must be finite and not negative")
+                if not np.isfinite(minimum_fragment_gmass):
+                    raise ValueError("The minimum fragment mass must be finite")
+                if minimum_fragment_gmass < 0.0:
+                    minimum_fragment_gmass = -1.0  # Fraggle uses GMTINY
                 self.param["MIN_GMFRAG"] = minimum_fragment_gmass
                 update_list.append("minimum_fragment_gmass")
 
@@ -3225,6 +3226,8 @@ class Simulation:
             if key == "CHK_QMIN_RANGE":  # two values in one string; a negative one means "not set"
                 values = [float(v) for v in str(value).split()]
                 self.param[key] = " ".join(str(v * factor if v > 0.0 else v) for v in values)
+            elif key in _NEGATIVE_MEANS_UNSET and value < 0.0:
+                continue  # a check turned off, or a value derived from another (MIN_GMFRAG from GMTINY)
             else:
                 self.param[key] = value * factor
         return
@@ -3287,8 +3290,8 @@ class Simulation:
         new_rmax = float(rmax) if rmax is not None else float(self.param.get("CHK_RMAX", np.inf))
         if not np.isfinite(new_rmax) and rmax is not None:
             raise ValueError(f"rmax must be finite, not {rmax}")
-        if new_rmin >= 0.0 and new_rmin >= new_rmax:
-            # A negative rmin means "the central body radius" to the solver
+        if new_rmin >= 0.0 and new_rmax >= 0.0 and new_rmin >= new_rmax:
+            # A negative rmin means "the central body radius" to the solver, and a negative rmax no limit
             raise ValueError(f"rmin ({new_rmin}) must be less than rmax ({new_rmax})")
 
         update_list = []

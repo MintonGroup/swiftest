@@ -102,12 +102,18 @@ def test_unrelated_call_keeps_time_parameters(sim: swiftest.Simulation) -> None:
         ({"tide_model": "constant_k"}, "is not a valid tide_model"),
         ({"yarkovsky_model": "other"}, "is not a valid yarkovsky_model"),
         ({"minimum_fragment_mass": 1e-10, "minimum_fragment_gmass": 1e-10}, "not both"),
-        ({"minimum_fragment_gmass": -1.0}, "not negative"),
+        ({"minimum_fragment_gmass": float("nan")}, "must be finite"),
     ],
 )
 def test_set_feature_rejects(sim: swiftest.Simulation, kwargs: dict, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         sim.set_parameter(**kwargs)
+
+
+def test_negative_minimum_fragment_mass_means_gmtiny(sim: swiftest.Simulation) -> None:
+    sim.set_parameter(minimum_fragment_gmass=1e-10)
+    sim.set_parameter(minimum_fragment_gmass=-5.0)
+    assert sim.param["MIN_GMFRAG"] == -1.0
 
 
 def test_choices_are_case_insensitive(sim: swiftest.Simulation) -> None:
@@ -221,6 +227,8 @@ def test_set_parameter_verbose_still_persists_with_warning(tmp_path: Path) -> No
 def test_rmin_must_be_below_rmax(sim: swiftest.Simulation) -> None:
     with pytest.raises(ValueError, match="rmin"):
         sim.set_parameter(rmin=10.0, rmax=1.0)
+    sim.set_parameter(rmin=1e6)  # no rmax by default
+    sim.set_parameter(rmin=0.01, rmax=100.0)
     with pytest.raises(ValueError, match="rmin"):
         sim.set_parameter(rmin=1e6)
     sim.set_parameter(rmin=-1.0)  # the solver reads a negative rmin as the central body radius

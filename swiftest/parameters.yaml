@@ -220,18 +220,18 @@ parameters:
     swifter: true
     argument: rmax
     type: float
-    default: 10000.0
+    default: -1.0
     units: DU
     section: checks
-    description: Bodies farther than this from the central body are discarded
+    description: Bodies farther than this from the central body are discarded; a negative value turns the check off
   - key: CHK_EJECT
     swifter: true
     argument: eject
     type: float
-    default: 10000.0
+    default: -1.0
     units: DU
     section: checks
-    description: Unbound bodies farther than this are discarded
+    description: Unbound bodies farther than this are discarded; a negative value turns the check off
   - key: CHK_QMIN
     swifter: true
     argument: qmin
@@ -252,10 +252,10 @@ parameters:
     swifter: true
     argument: qmin_range
     type: float_pair
-    default: [-1.0, 10000.0]
+    default: [-1.0, -1.0]
     units: DU
     section: checks
-    description: The range of semimajor axes over which the pericenter check applies
+    description: The range of semimajor axes over which the pericenter check applies; a negative bound is not set
 
   # collisions
   - key: COLLISION_MODEL
@@ -278,11 +278,11 @@ parameters:
   - key: MIN_GMFRAG
     argument: minimum_fragment_gmass
     type: float
-    default: 0.0
+    default: -1.0
     units: DU**3 / TU**2
     section: collisions
     integrators: [symba, ringmoons-symba, ias15]
-    description: The smallest G*mass of a collisional fragment
+    description: The smallest G*mass of a collisional fragment; a negative value means GMTINY
   - key: NFRAG_REDUCTION
     argument: nfrag_reduction
     type: float

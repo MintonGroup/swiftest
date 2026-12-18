@@ -101,7 +101,8 @@ class TestCollisions(unittest.TestCase):
         """
         Tests that escaping bodies are handled correctly.
         """
-        sim = swiftest.Simulation(simdir=self.simdir, compute_conservation_values=True, rotation=True)
+        # Bodies are discarded for their distance only when rmax is set
+        sim = swiftest.Simulation(simdir=self.simdir, compute_conservation_values=True, rotation=True, rmax=10000.0)
 
         # Add the modern planets and the Sun using the JPL Horizons Database.
         sim.add_solar_system_body(["Sun", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto"])

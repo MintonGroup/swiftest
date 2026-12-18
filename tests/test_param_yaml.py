@@ -279,3 +279,34 @@ def test_swifter_export_keeps_a_classic_name(tmp_path: Path) -> None:
     sim.save(codename="Swifter")
     assert (tmp_path / "param.in").is_file()
     assert not (tmp_path / "param.yaml").exists()
+
+
+def test_solver_defaults_match_the_schema(tmp_path: Path) -> None:
+    """A parameter file that leaves keys out gets the schema's defaults from the solver, as it does from Python."""
+    sim = swiftest.Simulation(simdir=tmp_path, integrator="symba", tstop=0.02, dt=0.01, verbose=False)
+    sim.add_solar_system_body(["Sun", "Jupiter"])
+    sim.save()
+    given = ("TSTOP", "DT", "MU2KG", "DU2M", "TU2S", "NC_IN", "GMTINY", "CHK_RMIN")
+    io.write_yaml_param({k: sim.param[k] for k in given}, tmp_path / "param.yaml")
+    _solver.run("symba", tmp_path / "param.yaml", tmp_path, "quiet")
+    echo = io.read_swiftest_param(tmp_path / "param.restart.in", {}, verbose=False)
+    schema = _params.schema()
+    derived = {"MIN_GMFRAG"}  # -1 means GMTINY, which the solver writes back
+    derived |= {"TSTART", "OUT_STAT", "RESTART"}  # param.restart.in records the run itself
+    differ = []
+    for key, default in schema.param_defaults().items():
+        p = schema.by_key[key]
+        if key in given or key in derived or p.run_state or p.retired or key not in echo:
+            continue
+        value = echo[key]
+        if isinstance(value, np.ndarray):
+            same = np.array_equal(value, np.fromstring(str(default), sep=" ", dtype=np.int64))
+        elif isinstance(default, float):
+            same = np.isclose(value, default)
+        elif p.type == "float_pair":
+            same = np.allclose([float(v) for v in str(value).split()], [float(v) for v in str(default).split()])
+        else:
+            same = value == default
+        if not same:
+            differ.append((key, default, value))
+    assert differ == []
