@@ -63,7 +63,7 @@ module base
          !! Data representation type of input data files
       character(STRMAX) :: in_form              = "XV"
          !! Format of input data files ("EL" or ["XV"])
-      integer(I4B)      :: istep_out            = -1
+      integer(I4B)      :: istep_out            =  1
          !! Number of time steps between saved outputs
       integer(I4B)      :: nstep_out            = -1
          !! Total number of saved outputs
@@ -79,7 +79,7 @@ module base
          !! Data to write to output file
       character(STRMAX) :: out_stat             = 'NEW'
          !! Open status for output binary file
-      integer(I4B)      :: dump_cadence         =  10
+      integer(I4B)      :: dump_cadence         =  1
          !! Number of output steps between dumping simulation data to file
       real(DP)          :: rmin                 = -1.0_DP
          !! Minimum heliocentric radius for test particle
@@ -135,7 +135,7 @@ module base
          !! Random seeds for fragmentation modeling
       logical           :: lmtiny_pl            = .false.
          !! Include semi-interacting massive bodies
-      character(STRMAX) :: collision_model      = "MERGE"
+      character(STRMAX) :: collision_model      = "FRAGGLE"
          !! The Coll
       character(STRMAX) :: encounter_save       = "NONE"
          !! Indicate if and how encounter data should be saved
@@ -171,15 +171,15 @@ module base
          !! User defined force function turned on
       logical :: lbig_discard   = .false.
          !! Save big bodies on every discard
-      logical :: lclose         = .false.
+      logical :: lclose         = .true.
          !! Turn on close encounters
-      logical :: lenergy        = .false.
+      logical :: lenergy        = .true.
          !! Track the total energy of the system
       logical :: lnon_spherical_cb = .false.
          !! Calculate acceleration from oblate central body (automatically turns true if nonzero J2, J4, or c_lm is input)
-      logical :: lrotation      = .false.
+      logical :: lrotation      = .true.
          !! Include rotation states of big bodies
-      logical :: lgr            = .false.
+      logical :: lgr            = .true.
          !! Turn on GR
       logical :: lgr_pseudovel  = .false.
          !! The velocities the integrator carries are the pseudovelocities of Saha & Tremaine (1994), as they are for the
@@ -255,6 +255,9 @@ module base
          !! Initiate the first kick in a symplectic step
       logical                   :: lrestart     = .false.
          !! Indicates whether or not this is a restarted run
+      logical                   :: lforce_restart = .false.
+         !! Set before reading the parameter file to restart whatever it says (the external perturber simulation of a
+         !! restarted run)
       character(NAMELEN)       :: display_style
          !! Style of the output display [{"PROGRESS"}, "CLASSIC", "QUIET", "COMPACT"]).
       integer(I4B)             :: display_unit = OUTPUT_UNIT

@@ -23,6 +23,7 @@ pytest.importorskip("pyarrow.compute")
 from swiftest.core import driver  # noqa: E402
 
 import swiftest  # noqa: E402
+from swiftest import io as sw_io  # noqa: E402
 
 MARS_UNITS = {"MU2KG": 6.4171e23, "DU2M": 3.3895e6, "TU": "yr"}
 SPIN = 360.0 * 365.25 / 1.025957  # Mars's rotation rate, degrees / yr
@@ -229,7 +230,12 @@ def test_seeds_turn_into_bodies(tmp_path):
 
 
 def _patch_param_file(param_path: Path, updates: dict[str, str]) -> None:
-    """Update or append key-value pairs in a Swiftest param.in file."""
+    """Update or append key-value pairs in a Swiftest parameter file, param.yaml or a classic one."""
+    if param_path.suffix == ".yaml":
+        param = sw_io.read_yaml_param(param_path, {}, verbose=False)
+        param.update({k.upper(): v for k, v in updates.items()})
+        sw_io.write_yaml_param(param, param_path)
+        return
     lines = param_path.read_text().splitlines()
     upper = {k.upper(): str(v) for k, v in updates.items()}
     out = []
@@ -255,13 +261,13 @@ def test_ringmoons_symba_restart(tmp_path):
     shutil.copytree(full_dir, part_dir)
 
     with chdir(full_dir):
-        driver("ringmoons-symba", "param.in", "QUIET")
-    _patch_param_file(part_dir / "param.in", {"TSTOP": repr(tstop / 2)})
+        driver("ringmoons-symba", "param.yaml", "QUIET")
+    _patch_param_file(part_dir / "param.yaml", {"TSTOP": repr(tstop / 2)})
     with chdir(part_dir):
-        driver("ringmoons-symba", "param.in", "QUIET")
-    _patch_param_file(part_dir / "param.restart.in", {"TSTOP": repr(tstop)})
+        driver("ringmoons-symba", "param.yaml", "QUIET")
+    _patch_param_file(part_dir / "param.yaml", {"TSTOP": repr(tstop), "RESTART": True})
     with chdir(part_dir):
-        driver("ringmoons-symba", "param.restart.in", "QUIET")
+        driver("ringmoons-symba", "param.yaml", "QUIET")
 
     full = swiftest.Simulation(simdir=full_dir, read_data=True, verbose=False)
     part = swiftest.Simulation(simdir=part_dir, read_data=True, verbose=False)
@@ -306,17 +312,17 @@ def test_restart_of_output_without_densities(tmp_path):
     tstop = 40 * DT
     sim = _spawning_ring_sim(tmp_path, tstop)
     sim.save()
-    _patch_param_file(tmp_path / "param.in", {"TSTOP": repr(tstop / 2)})
+    _patch_param_file(tmp_path / "param.yaml", {"TSTOP": repr(tstop / 2)})
     with chdir(tmp_path):
-        driver("ringmoons-symba", "param.in", "QUIET")
+        driver("ringmoons-symba", "param.yaml", "QUIET")
     ddir = tmp_path / "data.swiftest"
     _drop_stream_columns(ddir / "frames.arrows", prefix="cb_")
     _drop_stream_columns(ddir / "pl_states.arrows")
     _drop_stream_columns(ddir / "seed_states.arrows")
 
-    _patch_param_file(tmp_path / "param.restart.in", {"TSTOP": repr(tstop)})
+    _patch_param_file(tmp_path / "param.yaml", {"TSTOP": repr(tstop), "RESTART": True})
     with chdir(tmp_path):
-        driver("ringmoons-symba", "param.restart.in", "QUIET")
+        driver("ringmoons-symba", "param.yaml", "QUIET")
 
     for name in ("frames.arrows", "pl_states.arrows", "seed_states.arrows"):
         with pa.OSFile(str(ddir / name), "rb") as src:

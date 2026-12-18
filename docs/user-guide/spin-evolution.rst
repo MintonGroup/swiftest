@@ -45,7 +45,7 @@ Use either output view to get the elements after running the simulation.
 .. code-block:: python
 
     traj = sim.trajectory("Asteroid", compute_spin_elements=True)
-    elements = sim.to_xarray("data").spin_elements()
+    elements = sim.to_xarray("data").swiftest.spin_elements()
 
 The dense method also works on ``sim.init_cond``. Obliquity and precession
 angle are undefined for the central body, a radial orbit, or a body without
@@ -57,7 +57,7 @@ returns NaN for undefined values.
 Gravitational precession
 ========================
 
-``rotation=True`` in Python or ``ROTATION YES`` in ``param.in`` enables
+``rotation=True`` in Python or ``rotation: true`` (under ``physics``) in ``param.yaml`` enables
 gravitational spin precession for massive orbiting bodies. Supply ``rot`` in
 degrees per time unit and the normalized principal moments ``Ip=[A, B, C]``,
 with spin along the third principal axis. For a sphere with equal moments
@@ -120,7 +120,7 @@ file directly. The keys are the names used in ``add_body``.
     )
 
 A scalar efficiency applies to every supplied table. Use
-``sim.set_feature(yorp=False)`` to disable YORP and retain the tables.
+``sim.set_parameter(yorp=False)`` to disable YORP and retain the tables.
 The generated ``yorp.python.in`` file belongs with the restart parameters.
 
 The YORP file begins with the number of tables. Each table starts with a body

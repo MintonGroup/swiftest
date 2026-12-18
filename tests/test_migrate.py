@@ -85,11 +85,28 @@ def _convert_run_to_legacy_nc_fixture(sim: swiftest.Simulation, *, has_ring: boo
 
     sim.close()
 
+    # The NetCDF4 era also left a param.restart.in to continue from the last dump: the solver's echo of the run, set to
+    # restart from the output at TSTOP
+    resolved = simdir / "data.swiftest" / "param.resolved.in"
+    if resolved.is_file():
+        param = sw_io.read_swiftest_param(resolved, {}, verbose=False)
+        patch = {"RESTART": "YES", "TSTART": repr(float(param["TSTOP"])), "NC_IN": "data.swiftest", "OUT_STAT": "APPEND"}
+        lines = []
+        for line in resolved.read_text(encoding="utf-8").splitlines():
+            key = line.split()[0].upper() if line.strip() and not line.lstrip().startswith("!") else None
+            lines.append(f"{key:<32} {patch.pop(key)}" if key in patch else line)
+        lines += [f"{key:<32} {val}" for key, val in patch.items()]
+        (simdir / "param.restart.in").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
     for dname in ("data.swiftest", "init_cond.swiftest"):
         dpath = simdir / dname
         if dpath.exists():
             shutil.rmtree(dpath)
 
+    # The NetCDF4 era wrote only classic parameter files
+    if (simdir / "param.yaml").is_file():
+        sw_io.write_labeled_param(sw_io.read_yaml_param(simdir / "param.yaml", {}, verbose=False), simdir / "param.in")
+        (simdir / "param.yaml").unlink()
     for pfile in simdir.glob("param*.in"):
         _rewrite_param_to_legacy_nc(pfile, ring=has_ring)
 

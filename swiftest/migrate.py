@@ -2701,6 +2701,91 @@ def migrate_simulation(
     return report
 
 
+def _is_yaml_name(path: Path) -> bool:
+    return path.suffix.lower() in (".yaml", ".yml")
+
+
+def convert_param_file(
+    param_file: os.PathLike | str,
+    to: Literal["yaml", "classic"] = "yaml",
+    output: os.PathLike | str | None = None,
+    overwrite: bool = False,
+    dry_run: bool = False,
+    verbose: bool = True,
+) -> Path:
+    """
+    Convert a Swiftest parameter file between the classic ``param.in`` form and the YAML form (``param.yaml``).
+
+    The source file is kept. Comments of the source are not carried over.
+
+    Parameters
+    ----------
+    param_file : PathLike or str
+        The parameter file to convert, or a simulation directory, whose ``param.in`` (``param.yaml`` when ``to`` is
+        "classic") is converted.
+    to : {"yaml", "classic"}, default "yaml"
+        The form to write.
+    output : PathLike or str, optional
+        The file to write. Defaults to the source with its suffix replaced by ``.yaml`` or ``.in``.
+    overwrite : bool, default False
+        Replace ``output`` if it exists.
+    dry_run : bool, default False
+        Report what would be written without writing it.
+    verbose : bool, default True
+        Report the conversion.
+
+    Returns
+    -------
+    Path
+        The file written (or that would be written).
+
+    Raises
+    ------
+    FileNotFoundError
+        The parameter file does not exist.
+    FileExistsError
+        ``output`` exists and ``overwrite`` is False.
+    ValueError
+        ``to`` is not "yaml" or "classic", or the source is already in that form.
+    """
+    if to not in ("yaml", "classic"):
+        raise ValueError(f'to must be "yaml" or "classic", not {to!r}')
+    source = Path(param_file)
+    if source.is_dir():
+        source = source / ("param.in" if to == "yaml" else "param.yaml")
+    if not source.is_file():
+        raise FileNotFoundError(f"Parameter file {source} not found.")
+    if _is_yaml_name(source) == (to == "yaml"):
+        raise ValueError(f"{source} is already a {'YAML' if to == 'yaml' else 'classic'} parameter file")
+    target = Path(output) if output is not None else source.with_suffix(".yaml" if to == "yaml" else ".in")
+    if target.exists() and not overwrite:
+        raise FileExistsError(f"{target} exists; pass overwrite=True (--overwrite) to replace it")
+    if to == "yaml":
+        param = io.read_swiftest_param(source, {}, verbose=False)
+    else:
+        param = io.read_yaml_param(source, {}, verbose=False)
+    if not dry_run:
+        if to == "yaml":
+            io.write_yaml_param(param, target)
+        else:
+            io.write_labeled_param(param, target)
+    _log.info(f"{'Would convert' if dry_run else 'Converted'} {source} -> {target}", verbose)
+    return target
+
+
+def _param_main(args: argparse.Namespace) -> int:
+    """Run ``swiftest-migrate --param`` over the parameter files or simulation directories in ``args.paths``."""
+    to: Literal["yaml", "classic"] = "classic" if args.to_classic else "yaml"
+    errors = 0
+    for raw_p in args.paths:
+        try:
+            convert_param_file(raw_p, to=to, overwrite=args.overwrite, dry_run=args.dry_run, verbose=not args.quiet)
+        except Exception as exc:
+            errors += 1
+            print(f"ERROR converting {raw_p}: {type(exc).__name__}: {exc}", file=sys.stderr)
+    return 1 if errors > 0 else 0
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="swiftest-migrate",
@@ -2708,7 +2793,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
             "Migrate legacy Swiftest NetCDF4 simulation directories (data.nc, init_cond.nc, "
             "collisions.nc, encounters.nc, ring.nc) to the Swiftest Arrow IPC format "
             "(data.swiftest/, init_cond.swiftest/) and optionally clean up old .nc files. "
-            "With --upgrade, bring Arrow datasets written by an earlier Swiftest version up to the current format."
+            "With --upgrade, bring Arrow datasets written by an earlier Swiftest version up to the current format. "
+            "With --param, convert param.in parameter files to param.yaml."
         ),
     )
     parser.add_argument(
@@ -2796,6 +2882,20 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--param",
+        action="store_true",
+        help=(
+            "Instead of migrating NetCDF4 files, convert parameter files from the classic param.in form to the YAML "
+            "form (param.yaml), written beside the source, which is kept. Each path may be a parameter file or a "
+            "simulation directory (its param.in). With --overwrite, an existing YAML file is replaced."
+        ),
+    )
+    parser.add_argument(
+        "--to-classic",
+        action="store_true",
+        help="With --param, convert the other way: a param.yaml to a classic param.in.",
+    )
+    parser.add_argument(
         "-q",
         "--quiet",
         action="store_true",
@@ -2811,6 +2911,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.upgrade and args.split_anomalies:
         parser.error("--upgrade already splits the anomaly columns; give only one of --upgrade and --split-anomalies.")
+    if args.to_classic and not args.param:
+        parser.error("--to-classic goes with --param.")
+    if args.param and (args.upgrade or args.split_anomalies):
+        parser.error("give only one of --param, --upgrade and --split-anomalies.")
+    if args.param and args.out_dir is not None:
+        parser.error("--out-dir does not apply to --param.")
+    if args.param:
+        return _param_main(args)
     if args.upgrade:
         return _upgrade_main(args)
     if args.split_anomalies:

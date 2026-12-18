@@ -35,6 +35,8 @@ module swiftest_arrow_store
    public :: swiftest_arrow_read_frame_system
    public :: swiftest_arrow_get_t0_values_system
    public :: swiftest_arrow_read_ring_and_seed
+   public :: swiftest_arrow_read_run_state
+   public :: swiftest_arrow_last_frame_time
 
    real(DP), parameter :: TIME_REL_TOL = 1.0e-11_DP
 
@@ -384,6 +386,26 @@ contains
       c = c + 1; call schema%set_col(c, "L",        v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "GM",       s_type)
    end subroutine build_ledger_schema
+
+
+   subroutine build_run_state_schema(schema)
+      !! author: David A. Minton
+      !!
+      !! Schema of run_state.arrows: one row per output frame with what a run needs, besides the frame itself, to restart
+      !! from that frame exactly: whether the next step starts with a full kick, whether the conservation values have yet
+      !! to be computed, and the state of the random number generator (its size followed by its values, as the SEED
+      !! parameter is written). The time is always double precision, to find the frame exactly.
+      implicit none
+      type(arrow_schema), intent(inout) :: schema
+         !! Schema to build
+
+      call schema%init(5_I4B, "build_run_state_schema")
+      call schema%set_col(1, "frame_id",    ARROW_INT64)
+      call schema%set_col(2, "time",        ARROW_FLOAT64)
+      call schema%set_col(3, "firstkick",   ARROW_INT32)
+      call schema%set_col(4, "firstenergy", ARROW_INT32)
+      call schema%set_col(5, "rng_state",   ARROW_UTF8)
+   end subroutine build_run_state_schema
 
 
    subroutine read_conservation_row(reader, nbody_system, row, call_identifier)
@@ -1536,6 +1558,111 @@ contains
    ! Output initialization & RESTART preparation
    ! =========================================================================
 
+   subroutine read_param_echo(fpath, keys, values, n)
+      !! author: David A. Minton
+      !!
+      !! Reads the key-value lines of a parameter echo written by the solver. n is 0 if the file is not there.
+      implicit none
+      character(len=*), intent(in) :: fpath
+         !! The parameter echo to read
+      character(len=NAMELEN), dimension(:), allocatable, intent(out) :: keys
+         !! The keys, upper case as the solver writes them
+      character(len=STRMAX), dimension(:), allocatable, intent(out) :: values
+         !! The rest of each line, trimmed
+      integer(I4B), intent(out) :: n
+         !! The number of key-value lines read
+      character(len=4096) :: line
+      character(len=NAMELEN), dimension(:), allocatable :: ktmp
+      character(len=STRMAX), dimension(:), allocatable :: vtmp
+      integer(I4B) :: iu, ierr, ifirst
+
+      n = 0
+      allocate(keys(64), values(64))
+      open(newunit=iu, file=fpath, status="old", action="read", iostat=ierr)
+      if (ierr /= 0) return
+      do
+         read(iu, '(A)', iostat=ierr) line
+         if (ierr /= 0) exit
+         line = adjustl(line)
+         if (len_trim(line) == 0 .or. line(1:1) == "!") cycle
+         ifirst = index(line, " ")
+         if (n == size(keys)) then
+            allocate(ktmp(2 * n), vtmp(2 * n))
+            ktmp(1:n) = keys(1:n)
+            vtmp(1:n) = values(1:n)
+            call move_alloc(ktmp, keys)
+            call move_alloc(vtmp, values)
+         end if
+         n = n + 1
+         keys(n) = line(1:ifirst - 1)
+         values(n) = adjustl(line(ifirst:))
+      end do
+      close(iu)
+   end subroutine read_param_echo
+
+
+   subroutine compare_resolved_params(okeys, ovals, nold, new_path, display_unit)
+      !! author: David A. Minton
+      !!
+      !! Warns when a restart runs with other parameters than the run segment it continues, naming each parameter that
+      !! changed, so a restart that is meant to repeat the run bit for bit is not silently changed. Run control (the
+      !! times, the input source, the output cadence) and the run state are left out: a restart changes those as a
+      !! matter of course.
+      implicit none
+      character(len=NAMELEN), dimension(:), intent(in) :: okeys
+         !! The keys of the echo of the run segment this one continues
+      character(len=STRMAX), dimension(:), intent(in) :: ovals
+         !! Their values
+      integer(I4B), intent(in) :: nold
+         !! The number of keys in that echo
+      character(len=*), intent(in) :: new_path
+         !! The echo of this run segment
+      integer(I4B), intent(in) :: display_unit
+         !! Where to write the warning
+      character(len=*), dimension(*), parameter :: IGNORED = [character(len=16) :: &
+         "RESTART", "TSTART", "TSTOP", "IN_TYPE", "NC_IN", "IN_FORM", "CB_IN", "PL_IN", "TP_IN", "OUT_STAT", &
+         "DUMP_CADENCE", "ISTEP_OUT", "SEED", "FIRSTKICK", "FIRSTENERGY", "EORBIT_ORIG", "GMTOT_ORIG", "LTOT_ORIG", &
+         "LORBIT_ORIG", "LROT_ORIG", "LESCAPE", "GMESCAPE", "ECOLLISIONS", "EUNTRACKED"]
+      character(len=NAMELEN), dimension(:), allocatable :: nkeys
+      character(len=STRMAX), dimension(:), allocatable :: nvals
+      character(len=STRMAX) :: oval, nval
+      integer(I4B) :: nnew, i, j
+      logical :: lheader
+
+      call read_param_echo(new_path, nkeys, nvals, nnew)
+      lheader = .false.
+      ! Every key either echo names, once
+      do i = 1, nold + nnew
+         if (i <= nold) then
+            if (any(IGNORED(:) == okeys(i))) cycle
+            oval = ovals(i)
+            nval = "(not set)"
+            do j = 1, nnew
+               if (nkeys(j) == okeys(i)) nval = nvals(j)
+            end do
+            if (oval == nval) cycle
+            call report(okeys(i), oval, nval)
+         else
+            j = i - nold
+            if (any(IGNORED(:) == nkeys(j)) .or. any(okeys(1:nold) == nkeys(j))) cycle
+            call report(nkeys(j), "(not set)", nvals(j))
+         end if
+      end do
+      if (lheader) write(display_unit, '(A)') "   The run from here on will differ from one that kept the old values."
+
+      contains
+
+         subroutine report(key, before, after)
+            character(len=*), intent(in) :: key, before, after
+            if (.not. lheader) then
+               write(display_unit, '(A)') "Warning: this restart runs with other parameters than the run it continues:"
+               lheader = .true.
+            end if
+            write(display_unit, '(4A)') "   " // trim(key) // ": ", trim(before), " -> ", trim(after)
+         end subroutine report
+   end subroutine compare_resolved_params
+
+
    subroutine swiftest_arrow_initialize_output(nbody_system, system_history, param)
       !! author: David A. Minton
       !!
@@ -1551,6 +1678,9 @@ contains
       type(arrow_schema) :: schema
       character(len=:), allocatable :: outdir, frames_path
       logical :: ldir_exists, lringmoons
+      character(len=NAMELEN), dimension(:), allocatable :: prev_keys
+      character(len=STRMAX), dimension(:), allocatable :: prev_vals
+      integer(I4B) :: nprev
 #ifdef COARRAY
       character(len=32) :: part_suffix
 #endif
@@ -1604,6 +1734,8 @@ contains
 
             call build_frames_schema(schema, param, lringmoons, lenergy_cols=.false., ldensity=.true.)
             call init_empty_stream(frames_path, schema, "init frames.arrows")
+            call build_run_state_schema(schema)
+            call init_empty_stream(join_path(outdir, "run_state.arrows"), schema, "init run_state.arrows")
 
             if (param%lenergy) then
                call build_conservation_schema(schema, param)
@@ -1651,6 +1783,13 @@ contains
             end if
             call schema%destroy()
          end if
+         ! The parameters this run segment was made with, every default filled in, as the solver understood them. A
+         ! restart that runs with other parameters than the run it continues says which
+         nprev = 0
+         if (param%lrestart) call read_param_echo(join_path(outdir, "param.resolved.in"), prev_keys, prev_vals, nprev)
+         call param%dump(join_path(outdir, "param.resolved.in"))
+         if (nprev > 0) call compare_resolved_params(prev_keys, prev_vals, nprev, join_path(outdir, "param.resolved.in"), &
+                                                     param%display_unit)
 #ifdef COARRAY
       end if
       if (param%lcoarray) then
@@ -1780,6 +1919,7 @@ contains
          end if
          call truncate_by_time(join_path(outdir, "conservation.arrows"), tcut, tol, "truncate conservation.arrows")
          call truncate_by_time(join_path(outdir, "ledger.arrows"), tcut, tol, "truncate ledger.arrows")
+         call truncate_by_time(join_path(outdir, "run_state.arrows"), tcut, tol, "truncate run_state.arrows")
 
          system_history%arrow_frame_count = keep_frames
          system_history%arrow_pl_offset   = keep_pl
@@ -2003,6 +2143,9 @@ contains
       real(DP), dimension(:,:), allocatable :: l_L
       character(len=NAMELEN), dimension(:), allocatable :: l_name
       logical :: lc_exists
+      ! Run state rows (one per frame)
+      integer(I4B), dimension(:), allocatable :: rs_kick, rs_energy
+      character(len=STRMAX), dimension(:), allocatable :: rs_rng
 
       ! Massive-body buffers
       integer(I4B), dimension(:), allocatable :: p_id, p_stat
@@ -2079,6 +2222,7 @@ contains
 
       ! Allocate frame arrays
       allocate(f_id(nf), f_time(nf), f_npl(nf), f_ntp(nf), f_pl_off(nf), f_tp_off(nf))
+      allocate(rs_kick(nf), rs_energy(nf), rs_rng(nf))
       allocate(f_cb_id(nf), f_cb_Gmass(nf), f_cb_mass(nf), f_cb_radius(nf), f_cb_density(nf))
       allocate(f_cb_rb(NDIM, nf), f_cb_vb(NDIM, nf), f_cb_j2(nf), f_cb_j4(nf))
       if (param%lmtiny_pl) allocate(f_nplm(nf))
@@ -2154,6 +2298,13 @@ contains
             ntp_f = snap%tp%nbody
             f_id(iframe)     = system_history%arrow_frame_count + int(iframe - 1, I8B)
             f_time(iframe)   = snap%t
+            rs_kick(iframe)   = merge(1_I4B, 0_I4B, snap%lfirstkick_state)
+            rs_energy(iframe) = merge(1_I4B, 0_I4B, snap%lfirstenergy_state)
+            if (allocated(snap%rng_state)) then
+               write(rs_rng(iframe), '(I0,*(1X,I0))') size(snap%rng_state), snap%rng_state(:)
+            else
+               rs_rng(iframe) = ""
+            end if
             f_npl(iframe)    = npl_f
             f_ntp(iframe)    = ntp_f
             f_pl_off(iframe) = system_history%arrow_pl_offset + pos_pl
@@ -2472,6 +2623,20 @@ contains
                call writer%close("dump ledger.arrows")
             end if
          end if
+
+         ! The run state of each frame, for restarting from it
+         rpath = join_path(outdir, "run_state.arrows")
+         inquire(file=rpath, exist=lc_exists)
+         call build_run_state_schema(schema)
+         call writer%open(rpath, schema, lappend=lc_exists, call_identifier="dump run_state.arrows")
+         call writer%begin_batch(int(nf, I8B), "dump run_state.arrows")
+         call writer%set_col(1, f_id,      "dump run_state.arrows")
+         call writer%set_col(2, f_time,    "dump run_state.arrows")
+         call writer%set_col(3, rs_kick,   "dump run_state.arrows")
+         call writer%set_col(4, rs_energy, "dump run_state.arrows")
+         call writer%set_col(5, rs_rng,    "dump run_state.arrows")
+         call writer%write_batch("dump run_state.arrows")
+         call writer%close("dump run_state.arrows")
 
          if (tot_pl > 0_I8B) then
             call build_pl_schema(schema, param, system_history%larrow_density, pl_type)
@@ -4471,5 +4636,102 @@ contains
          if (I0 > 0.0_DP) ke0 = dot_product(cb%L0, cb%L0) / (2 * I0)
       end associate
    end function cb_spin_energy0
+
+
+   subroutine swiftest_arrow_last_frame_time(dataset_dir, t, lfound)
+      !! author: David A. Minton
+      !!
+      !! The time of the last output frame of a dataset, from run_state.arrows (whose time is always double precision), or
+      !! from frames.arrows for output written before it existed.
+      implicit none
+      character(len=*), intent(in)  :: dataset_dir
+         !! Arrow dataset directory
+      real(DP),         intent(out) :: t
+         !! Time of the last frame
+      logical,          intent(out) :: lfound
+         !! .false. if the dataset has no frames
+      type(arrow_reader) :: reader
+      character(len=:), allocatable :: fpath
+      integer(I8B) :: nbatches, nrows, b
+      integer(I4B) :: ncols, k
+      real(DP), dimension(:), allocatable :: t_col
+      logical :: lexists
+      character(len=*), dimension(2), parameter :: STREAMS = [character(len=16) :: "run_state.arrows", "frames.arrows"]
+
+      lfound = .false.
+      t = 0.0_DP
+      do k = 1, size(STREAMS)
+         fpath = join_path(dataset_dir, trim(STREAMS(k)))
+         inquire(file=fpath, exist=lexists)
+         if (.not. lexists) cycle
+         call reader%open(fpath, nbatches, ncols, "last_frame_time")
+         do b = nbatches, 1_I8B, -1_I8B
+            call reader%read_batch(b, nrows, "last_frame_time")
+            if (nrows <= 0_I8B) cycle
+            allocate(t_col(nrows))
+            call reader%get_col("time", t_col, "last_frame_time")
+            t = t_col(nrows)
+            lfound = .true.
+            deallocate(t_col)
+            exit
+         end do
+         call reader%close()
+         if (lfound) return
+      end do
+   end subroutine swiftest_arrow_last_frame_time
+
+
+   subroutine swiftest_arrow_read_run_state(dataset_dir, param)
+      !! author: David A. Minton
+      !!
+      !! Restores the run state recorded with the frame at param%tstart in run_state.arrows: param%lfirstkick,
+      !! param%lfirstenergy and the state of the random number generator. Output written before run_state.arrows existed
+      !! has none, and then the values from the parameter file stand.
+      implicit none
+      character(len=*),           intent(in)    :: dataset_dir
+         !! Arrow dataset directory
+      class(swiftest_parameters), intent(inout) :: param
+         !! Current run configuration parameters
+      type(arrow_reader) :: reader
+      character(len=:), allocatable :: fpath
+      integer(I8B) :: nbatches, nrows, b, r
+      integer(I4B) :: ncols, n, nnow
+      real(DP) :: tfound
+      logical :: lexists, lfound
+      integer(I4B), dimension(:), allocatable :: kick, energy, state
+      character(len=STRMAX), dimension(:), allocatable :: rng
+
+      fpath = join_path(dataset_dir, "run_state.arrows")
+      inquire(file=fpath, exist=lexists)
+      if (.not. lexists) return
+      call reader%open(fpath, nbatches, ncols, "read_run_state")
+      call find_time_row(reader, param%tstart, param%dt, b, r, tfound, .true., lfound)
+      if (.not. lfound .or. abs(tfound - param%tstart) > time_tol(param%tstart, param%dt)) then
+         call reader%close()
+         return
+      end if
+      call reader%read_batch(b, nrows, "read_run_state")
+      allocate(kick(nrows), energy(nrows), rng(nrows))
+      call reader%get_col("firstkick",   kick,   "read_run_state")
+      call reader%get_col("firstenergy", energy, "read_run_state")
+      call reader%get_col("rng_state",   rng,    "read_run_state")
+      call reader%close()
+
+      param%lfirstkick   = (kick(r) /= 0_I4B)
+      param%lfirstenergy = (energy(r) /= 0_I4B)
+      if (len_trim(rng(r)) > 0) then
+         read(rng(r), *) n
+         call random_seed(size=nnow)
+         if (n == nnow) then
+            allocate(state(n))
+            read(rng(r), *) n, state(:)
+            call random_seed(put=state)
+         else
+            ! Another compiler's generator: the run goes on, but its random draws differ from the original run's
+            write(param%display_unit, *) "Warning: the random number generator state of the restart frame does not fit ", &
+                                         "this build's generator, so random draws will differ from the original run"
+         end if
+      end if
+   end subroutine swiftest_arrow_read_run_state
 
 end module swiftest_arrow_store

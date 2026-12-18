@@ -129,14 +129,14 @@ def test_ias15_restart_is_bit_identical(tmp_path):
     """
     full = _mars(tmp_path / "full", "ias15", 0.5, tstop=4.0, tstep_out=2.0)
     part = _mars(tmp_path / "part", "ias15", 0.5, tstop=2.0)
-    param_file = Path(part.simdir) / "param.restart.in"
-    text = param_file.read_text().splitlines()
-    text = [("TSTOP 4.0" if line.split() and line.split()[0] == "TSTOP" else line) for line in text]
-    param_file.write_text("\n".join(text) + "\n")
+    # Restart from the last frame: the run's own parameter file with RESTART on and a later TSTOP
+    param_file = Path(part.simdir) / "param.yaml"
+    param = swiftest.io.read_yaml_param(param_file, {}, verbose=False)
+    swiftest.io.write_yaml_param(dict(param, TSTOP=4.0, RESTART=True), param_file)
     with chdir(part.simdir):
-        driver("ias15", "param.restart.in", "QUIET")
+        driver("ias15", "param.yaml", "QUIET")
     full_ds = swiftest.Simulation(simdir=full.simdir, read_data=True, verbose=False).to_xarray("data")
-    part_ds = swiftest.Simulation(simdir=part.simdir, param_file="param.restart.in", read_data=True,
+    part_ds = swiftest.Simulation(simdir=part.simdir, read_data=True,
                                   verbose=False).to_xarray("data")  # fmt: skip
     np.testing.assert_array_equal(full_ds.time.values[-1], part_ds.time.values[-1])
     for name in ("Phobos", "Deimos", "Tp"):
@@ -193,9 +193,17 @@ V_CIRC = 2.0 * np.pi
 SEPARATION = 0.01
 
 
-def _two_bodies(simdir: Path, model: str = "merge", dt: float = 0.01, tstop: float = 0.02, epsilon: float | None = None,
-                offset: float = 0.0, tp: bool = False, tstep_out: float | None = None,
-                seed: int | None = None) -> swiftest.Simulation:
+def _two_bodies(
+    simdir: Path,
+    model: str = "merge",
+    dt: float = 0.01,
+    tstop: float = 0.02,
+    epsilon: float | None = None,
+    offset: float = 0.0,
+    tp: bool = False,
+    tstep_out: float | None = None,
+    seed: int | None = None,
+) -> swiftest.Simulation:
     """
     Body A on a prograde circular orbit at 1 AU, and body B (or test particle T) 0.01 AU ahead of it on a retrograde
     one, offset by `offset` outward, so that they meet head on (offset 0) or at impact parameter `offset`.
@@ -373,14 +381,14 @@ def test_ias15_restart_after_a_collision_is_bit_identical(tmp_path):
     full = _two_bodies(tmp_path / "full", tstop=0.04, tstep_out=0.02, offset=R_BODY)
     part = _two_bodies(tmp_path / "part", tstop=0.02, tstep_out=0.02, offset=R_BODY)
     assert len(part.collision_tree) == 1
-    param_file = Path(part.simdir) / "param.restart.in"
-    text = param_file.read_text().splitlines()
-    text = [("TSTOP 0.04" if line.split() and line.split()[0] == "TSTOP" else line) for line in text]
-    param_file.write_text("\n".join(text) + "\n")
+    # Restart from the last frame: the run's own parameter file with RESTART on and a later TSTOP
+    param_file = Path(part.simdir) / "param.yaml"
+    param = swiftest.io.read_yaml_param(param_file, {}, verbose=False)
+    swiftest.io.write_yaml_param(dict(param, TSTOP=0.04, RESTART=True), param_file)
     with chdir(part.simdir):
-        driver("ias15", "param.restart.in", "QUIET")
+        driver("ias15", "param.yaml", "QUIET")
     full_ds = swiftest.Simulation(simdir=full.simdir, read_data=True, verbose=False).to_xarray("data").isel(time=-1)
-    part_ds = swiftest.Simulation(simdir=part.simdir, param_file="param.restart.in", read_data=True,
+    part_ds = swiftest.Simulation(simdir=part.simdir, read_data=True,
                                   verbose=False).to_xarray("data").isel(time=-1)  # fmt: skip
     np.testing.assert_array_equal(full_ds.time.values, part_ds.time.values)
     np.testing.assert_array_equal(full_ds.rh.sel(name="A").values, part_ds.rh.sel(name="A").values)

@@ -320,7 +320,9 @@ contains
          do i = 1, pl%nbody
             if (pl%status(i) == ACTIVE) then
                if ((pl%isperi(i) == 0) .and. (pl%nplenc(i)== 0)) then
-                  if ((pl%atp(i) >= param%qmin_alo) .and. (pl%atp(i) <= param%qmin_ahi) .and. (pl%peri(i) <= param%qmin)) then
+                  ! An unset (non-positive) bound of CHK_QMIN_RANGE leaves the range open on that side; bound orbits only
+                  if ((pl%atp(i) >= max(param%qmin_alo, 0.0_DP)) .and. &
+                      ((param%qmin_ahi <= 0.0_DP) .or. (pl%atp(i) <= param%qmin_ahi)) .and. (pl%peri(i) <= param%qmin)) then
                      pl%ldiscard(i) = .true.
                      pl%lcollision(i) = .false.
                      pl%status(i) = DISCARDED_PERI

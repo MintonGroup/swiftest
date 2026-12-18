@@ -1,0 +1,1 @@
+:meth:`~swiftest.Simulation.set_parameter` takes ``qmin``, ``qmin_range`` and ``eject``, which set ``CHK_QMIN``, ``CHK_QMIN_RANGE`` and ``CHK_EJECT`` directly. Without them, they follow ``rmin`` and ``rmax`` as before.

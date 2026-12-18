@@ -21,13 +21,13 @@ def test_spin_elements_round_trip(tmp_path):
         rotation_period=0.25,
     )
     ic = sim.init_cond.sel(name=["Inclined", "Coplanar"]).isel(time=0)
-    elements = ic.spin_elements()
+    elements = ic.swiftest.spin_elements()
     np.testing.assert_allclose(elements.obliquity, [120, 90], atol=1e-12)
     np.testing.assert_allclose(elements.precession_angle, [345, 90], atol=1e-12)
     np.testing.assert_allclose(elements.rotation_period, 0.25)
     # A retrograde orbit uses the negative y direction as the forward transverse direction.
     np.testing.assert_allclose(ic.rot.sel(name="Coplanar") / (360 / 0.25), [0, -1, 0], atol=1e-12)
-    angles = ic.xv2el(GMcb=sim.init_cond.Gmass.sel(name="Sun").item()).drop_vars(["rh", "vh"]).spin_elements()
+    angles = ic.swiftest.xv2el(GMcb=sim.init_cond.Gmass.sel(name="Sun").item()).drop_vars(["rh", "vh"]).swiftest.spin_elements()
     np.testing.assert_allclose(angles.obliquity, elements.obliquity, atol=1e-12)
 
     sim.modify_body(name="Inclined", obliquity=65, rotation_period=0.5)
@@ -37,7 +37,7 @@ def test_spin_elements_round_trip(tmp_path):
     np.testing.assert_allclose(traj.obliquity, 65, atol=1e-10)
     np.testing.assert_allclose(traj.precession_angle, 345, atol=1e-10)
     np.testing.assert_allclose(traj.rotation_period, 0.5)
-    np.testing.assert_allclose(sim.to_xarray().spin_elements().sel(name="Inclined").obliquity, traj.obliquity)
+    np.testing.assert_allclose(sim.to_xarray().swiftest.spin_elements().sel(name="Inclined").obliquity, traj.obliquity)
 
 
 def test_spin_elements_from_cartesian_state(tmp_path):
@@ -48,7 +48,7 @@ def test_spin_elements_from_cartesian_state(tmp_path):
     sim.add_body(**info, obliquity=90, rotation_period=2)
     np.testing.assert_allclose(sim.init_cond.rot.sel(name="Polar orbit").isel(time=0), [-180, 0, 0], atol=1e-12)
     sim.modify_body(name="Polar orbit", obliquity=0)
-    pole = sim.init_cond.spin_elements().sel(name="Polar orbit")
+    pole = sim.init_cond.swiftest.spin_elements().sel(name="Polar orbit")
     np.testing.assert_allclose(pole.obliquity, 0, atol=1e-12)
     assert np.isnan(pole.precession_angle).all()
     np.testing.assert_allclose(pole.rotation_period, 2)
@@ -57,6 +57,6 @@ def test_spin_elements_from_cartesian_state(tmp_path):
     with pytest.raises(ValueError, match="between 0 and 180"):
         sim.modify_body(name="Polar orbit", obliquity=181)
     sim.modify_body(name="Polar orbit", rot=[0, 0, 0])
-    assert np.isnan(sim.init_cond.spin_elements().sel(name="Polar orbit").obliquity).all()
+    assert np.isnan(sim.init_cond.swiftest.spin_elements().sel(name="Polar orbit").obliquity).all()
     with pytest.raises(ValueError, match="Supply rotation_period"):
         sim.modify_body(name="Polar orbit", obliquity=45)

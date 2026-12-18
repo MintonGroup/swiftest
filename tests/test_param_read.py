@@ -13,6 +13,7 @@ If not, see: https://www.gnu.org/licenses.
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 import swiftest
 
@@ -33,7 +34,7 @@ class TestSwiftestParamRead(unittest.TestCase):
         """
         sim = swiftest.Simulation(simdir=self.simdir)
 
-        self.assertEqual(str(sim.param_file), "param.in")
+        self.assertEqual(str(sim.param_file), "param.yaml")
 
     def test_param_read(self):
         """
@@ -53,7 +54,7 @@ class TestSwiftestParamRead(unittest.TestCase):
 
     def test_param_read_restart(self):
         """
-        Test that a param.restart.in file is read correctly
+        A finished run reads back from its param.yaml, and the solver leaves no param.restart.in to restart from
         """
         sim = swiftest.Simulation(simdir=self.simdir, integrator="symba", dump_cadence=1, tstep_out=0.5, tstop=1, dt=0.01)
         sim.clean()
@@ -65,16 +66,8 @@ class TestSwiftestParamRead(unittest.TestCase):
         # read in param file from a simulation
         sim_restart1 = swiftest.Simulation(simdir=self.simdir, read_param=True, read_collisions=True, read_data=True)
 
-        self.assertEqual(str(sim_restart1.param_file), "param.in")
-
-        # read in user-defined param file
-
-        restarted_param_file = "param.restart.in"
-        sim_restart2 = swiftest.Simulation(
-            simdir=self.simdir, read_param=True, read_collisions=True, read_data=True, param_file=restarted_param_file
-        )
-
-        self.assertEqual(str(sim_restart2.param_file), restarted_param_file)
+        self.assertEqual(str(sim_restart1.param_file), "param.yaml")
+        self.assertFalse((Path(self.simdir) / "param.restart.in").exists())
 
 
 if __name__ == "__main__":

@@ -16,8 +16,10 @@ import contextlib
 import datetime
 import difflib
 import fnmatch
+import functools
 import inspect
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -31,7 +33,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import _compiled, _fsutil, _log, _solver, _warn, constants, extensions, init_cond, io, legacy, tool, units
+from . import _compiled, _fsutil, _log, _params, _solver, _warn, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -43,7 +45,7 @@ from .arrow_data import (
     write_arrow_init_cond,
 )
 from .constants import IntegratorName
-from .data import SwiftestDataset
+from .data import _held
 from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
 from .physical_properties import get_physical_properties
 
@@ -91,6 +93,17 @@ def _as_list(value: Any) -> list:
     if isinstance(value, (str, bytes, int, np.integer, np.str_)):
         return [value]
     return list(value)
+
+
+@functools.cache
+def _setter_argument_names(function: Callable[..., Any]) -> frozenset[str]:
+    names = inspect.signature(function).parameters
+    return frozenset(n for n, p in names.items() if p.kind is p.POSITIONAL_OR_KEYWORD and n not in ("self", "verbose"))
+
+
+def _setter_arguments(setter: Callable[..., Any]) -> frozenset[str]:
+    """The named arguments of one of Simulation's grouped setters (a bound method)."""
+    return _setter_argument_names(getattr(setter, "__func__", setter))
 
 
 def _reject_unknown_kwargs(function: str, kwargs: Mapping[str, Any], valid: Sequence[str]) -> None:
@@ -144,7 +157,13 @@ def _remove_simulation_products(simdir: Path, names: set[str], child_dirs: set[s
     for entry in list(simdir.iterdir()):
         name = entry.name
         if name in child_dirs and entry.is_dir() and not entry.is_symlink():
-            child_names = set(_RUN_OUTPUT_NAMES) | {"param.in", "param.restart.in", "init_cond.swiftest", "data.swiftest"}
+            child_names = set(_RUN_OUTPUT_NAMES) | {
+                "param.yaml",
+                "param.in",
+                "param.restart.in",
+                "init_cond.swiftest",
+                "data.swiftest",
+            }
             if not _remove_simulation_products(entry, child_names, set()):
                 entry.rmdir()
             continue
@@ -173,6 +192,35 @@ def _called_from_outside_package() -> bool:
     return module != "swiftest" and not module.startswith("swiftest.")
 
 
+def _central_body_name(ds: xr.Dataset) -> str | None:
+    """The name of the dataset's central body (particle type ``CB_TYPE_NAME``), or None if it has none."""
+    if "particle_type" not in ds.variables or "name" not in ds.variables:
+        return None
+    pt = ds["particle_type"]
+    if "time" in pt.dims:
+        pt = pt.isel(time=0)
+    is_cb = (pt == constants.CB_TYPE_NAME).compute()
+    if pt.ndim != 1 or not is_cb.any():
+        return None
+    return str(ds["name"].isel({pt.dims[0]: is_cb}).values[0])
+
+
+# Dimensional parameters for which a negative value is a flag (a check turned off, or MIN_GMFRAG taken from GMTINY), kept
+# as it is when the unit system changes
+_NEGATIVE_MEANS_UNSET = frozenset({"CHK_RMIN", "CHK_RMAX", "CHK_EJECT", "CHK_QMIN", "MIN_GMFRAG"})
+
+
+def _default_param_file(simdir: Path) -> str:
+    """The parameter file of ``simdir`` when none is named: ``param.yaml``, or an existing ``param.in`` without one."""
+    if not (simdir / "param.yaml").is_file() and (simdir / "param.in").is_file():
+        return "param.in"
+    return "param.yaml"
+
+
+def _is_yaml_name(name: os.PathLike | str) -> bool:
+    return Path(name).suffix.lower() in (".yaml", ".yml")
+
+
 class Simulation:
     """
     Defines the basic Swift/Swifter/Swiftest simulation object.
@@ -182,7 +230,7 @@ class Simulation:
     def __init__(
         self,
         simdir: os.PathLike | Path | str = "simdata",
-        param_file: os.PathLike | Path | str = "param.in",
+        param_file: os.PathLike | Path | str | None = None,
         read_param: bool | None = None,
         read_data: bool = False,
         read_init_cond: bool | None = None,
@@ -216,7 +264,7 @@ class Simulation:
         #. The parameter input file given by `param_file` under the following conditions
 
             - `read_param` is True, or is implied by one of the other `read_*` arguments.
-            - The file given by `param_file` exists. The default file is `param.in` in the directory `simdir`.
+            - The file given by `param_file` exists. The default file is `param.yaml` in the directory `simdir`.
             - The argument has an equivalent parameter or set of parameters in the parameter input file.
 
         #. Default values (see below)
@@ -225,9 +273,12 @@ class Simulation:
         ----------
         simdir : str, path-like, or None, default "simdata"
             The directory where the simulation data will be stored.
-        param_file : str, path-like, or None, default "param.in"
+        param_file : str, path-like, or None, optional
             The name of the parameter input file that will be passed to the integrator, relative to `simdir`. It is
-            written when the simulation is saved or run.
+            written when the simulation is saved or run. If not given, it is ``param.yaml``, unless `simdir` holds a
+            ``param.in`` and no ``param.yaml``, when it is that ``param.in``: the classic parameter file of an older
+            Swiftest, which Swiftest reads for two more releases (convert it with ``swiftest-migrate --param``) or the
+            parameter file of a Swift or Swifter run.
         read_param : bool, optional
             If True, read the parameter file given by `param_file` if it exists (its values are overridden by the other
             arguments).
@@ -297,11 +348,11 @@ class Simulation:
         self._getter_column_width = 32
         self._param = {}
         self._param_file = None
-        self._data = SwiftestDataset()
-        self._init_cond = SwiftestDataset()
-        self._ring = SwiftestDataset()
-        self._encounters = SwiftestDataset()
-        self._collisions = SwiftestDataset()
+        self._data = _held()
+        self._init_cond = _held()
+        self._ring = _held()
+        self._encounters = _held()
+        self._collisions = _held()
         self._arrow_store: SwiftestArrowStore | None = None
         self._legacy_tempdir: tempfile.TemporaryDirectory[str] | None = None
         self._legacy_param: dict[str, Any] | None = None
@@ -323,67 +374,9 @@ class Simulation:
         self._restart = False
         self._external_perturbers: Simulation | None = None
 
-        # Define a dictionary that maps parameter names used in `param.in` files to arguments passed to Simulation() and
-        # `set_parameter()`. The `_param_to_argument` property adds those of registered integrators.
-        self._builtin_param_to_argument = {
-            "T0": "t0",
-            "TSTART": "tstart",
-            "TSTOP": "tstop",
-            "DT": "dt",
-            "ISTEP_OUT": "istep_out",
-            "NSTEP_OUT": "nstep_out",
-            "DUMP_CADENCE": "dump_cadence",
-            "GMTINY": "gmtiny",
-            "IAS15_EPSILON": "ias15_epsilon",
-            "CHK_CLOSE": "close_encounter_check",
-            "COLLISION_MODEL": "collision_model",
-            "ENCOUNTER_SAVE": "encounter_save",
-            "MIN_GMFRAG": "minimum_fragment_gmass",
-            "NFRAG_REDUCTION": "nfrag_reduction",
-            "COEFFICIENT_OF_RESTITUTION": "coefficient_of_restitution",
-            "BOUNCE_MASS_RATIO": "bounce_mass_ratio",
-            "NFRAG_MAX": "nfrag_max",
-            "NFRAG_REF_GMASS": "nfrag_reference_gmass",
-            "ROTATION": "rotation",
-            "GR": "general_relativity",
-            "ENERGY": "compute_conservation_values",
-            "RHILL_PRESENT": "rhill_present",
-            "EXTRA_FORCE": "extra_force",
-            "BIG_DISCARD": "big_discard",
-            "INTERACTION_LOOPS": "interaction_loops",
-            "ENCOUNTER_CHECK": "encounter_check_loops",
-            "COARRAY": "coarray",
-            "RESTART": "restart",
-            "IN_TYPE": "init_cond_file_type",
-            "IN_FORM": "init_cond_format",
-            "NC_IN": "init_cond_file_name",
-            "CB_IN": "init_cond_file_name['CB']",
-            "PL_IN": "init_cond_file_name['PL']",
-            "TP_IN": "init_cond_file_name['TP']",
-            "OUT_TYPE": "output_file_type",
-            "BIN_OUT": "output_file_name",
-            "OUT_FORM": "output_format",
-            "OUT_STAT": "restart",
-            "MU2KG": "MU2KG",
-            "DU2M": "DU2M",
-            "TU2S": "TU2S",
-            "CHK_RMIN": "rmin",
-            "CHK_RMAX": "rmax",
-            "CHK_QMIN_COORD": "qmin_coord",
-            "CHK_QMIN": "qmin",
-            "CHK_QMIN_RANGE": "qmin_range",
-            "CHK_EJECT": "eject",
-            "SEED": "seed",
-            "TIDES": "tides",
-            "TIDE_MODEL": "tide_model",
-            "YORP": "yorp",
-            "YORP_FILE": "yorp_file",
-            "YARKOVSKY": "yarkovsky",
-            "YARKOVSKY_MODEL": "yarkovsky_model",
-            "YARKOVSKY_RHO_CP": "yarkovsky_rho_cp",
-            "YARKOVSKY_SCHACH": "yarkovsky_schach",
-            "RADIATION": "radiation",
-        }
+        # The parameter file keys that users set, and their arguments of Simulation() and set_parameter(), from the
+        # parameter schema. The `_param_to_argument` property adds those of registered integrators.
+        self._builtin_param_to_argument = _params.schema().key_to_argument()
 
         # Define default parameters
         self.MU_name = "MSun"
@@ -392,54 +385,8 @@ class Simulation:
         self.DU2M = constants.AU2M
         self.TU_name = "y"
         self.TU2S = constants.YR2S
-        default_file_type = "ARROW"
-        default_in_file = "init_cond.swiftest"
-        default_out_file = "data.swiftest"
-        default_out_form = "XV"
-        self.param = {
-            "T0": 0.0,
-            "TSTART": 0.0,
-            "ISTEP_OUT": 1,
-            "DUMP_CADENCE": 1,
-            "IN_TYPE": default_file_type,
-            "NC_IN": default_in_file,
-            "IN_FORM": "XV",
-            "OUT_TYPE": default_file_type,
-            "BIN_OUT": default_out_file,
-            "OUT_FORM": default_out_form,
-            "OUT_STAT": "REPLACE",
-            "MU2KG": self.MU2KG,
-            "DU2M": self.DU2M,
-            "TU2S": self.TU2S,
-            "CHK_RMIN": constants.RSun * self.M2DU,
-            "CHK_RMAX": 10000.0,
-            "CHK_EJECT": 10000.0,
-            "CHK_QMIN_RANGE": "-1 10000.0",
-            "CHK_QMIN_COORD": "HELIO",
-            "CHK_CLOSE": True,
-            "GR": True,
-            "GMTINY": 0.0,
-            "COLLISION_MODEL": "FRAGGLE",
-            "MIN_GMFRAG": 0.0,
-            "NFRAG_REDUCTION": 30.0,
-            "ROTATION": True,
-            "ENERGY": True,
-            "EXTRA_FORCE": False,
-            "BIG_DISCARD": False,
-            "RHILL_PRESENT": False,
-            "INTERACTION_LOOPS": "TRIANGULAR",
-            "ENCOUNTER_CHECK": "SORTSWEEP",
-            "RESTART": False,
-            "ENCOUNTER_SAVE": "NONE",
-            "TIDES": False,
-            "TIDE_MODEL": "CONSTANT_TIME_LAG",
-            "YORP": False,
-            "YORP_FILE": "",
-            "YARKOVSKY": False,
-            "YARKOVSKY_MODEL": "VOKROUHLICKY",
-            "YARKOVSKY_RHO_CP": 1.02e6,
-            "YARKOVSKY_SCHACH": False,
-        }
+        self.param = _params.schema().param_defaults()
+        self.param["CHK_RMIN"] = constants.RSun * self.M2DU
 
         self.codename = codename
         self._codename_explicit = codename != "Swiftest"
@@ -449,6 +396,8 @@ class Simulation:
             integrator = "symba"
         self.integrator = integrator
         self.simdir = simdir
+        if param_file is None:
+            param_file = _default_param_file(self.simdir)
 
         explicit_read_init_cond = bool(read_init_cond)
         if read_init_cond is None:
@@ -498,8 +447,10 @@ class Simulation:
         # --------------------------
         # Lowest Priority: Defaults:
         # --------------------------
-        # Set all parameters to their defaults.
-        self.set_parameter()
+        # The defaults come from the parameter schema (above); apply the default unit system (GU and the unit names) and
+        # the rules that tie the parameters to the integrator.
+        self._set_unit_system(verbose=False)
+        self._apply_parameter_rules()
 
         # -----------------------------------------------------------------
         # Higher Priority: Values from a file (if requested and it exists)
@@ -533,7 +484,7 @@ class Simulation:
             self.set_parameter(**kwargs)
 
         if self._is_ringmoons_integrator:
-            self._ring = SwiftestDataset()
+            self._ring = _held()
             self.param["RING_FILE"] = self.ring_file.name
 
         # Read in an old simulation file if requested (legacy Swift/Swifter already loaded above)
@@ -580,7 +531,7 @@ class Simulation:
         cb_name: str = "Central Body",
         cb_radius: float | None = None,
         convert_output: bool = True,
-        out_param_file: str = "param.in",
+        out_param_file: str = "param.yaml",
         verbose: bool = True,
         **kwargs: Any,
     ) -> Simulation:
@@ -593,8 +544,7 @@ class Simulation:
         source_dir : path-like or str
             Directory containing legacy Swift or Swifter input (and optionally output) files.
         output_dir : path-like or str, optional
-            Destination directory for converted Swiftest files. Defaults to ``source_dir``
-            (preserving the original legacy ``param.in`` by writing ``param.swiftest.in``).
+            Destination directory for converted Swiftest files. Defaults to ``source_dir``.
         codename : {"Swift", "Swifter"}, optional
             Legacy code format; auto-detected when omitted.
         integrator : str, optional
@@ -606,8 +556,9 @@ class Simulation:
         gmtiny : float, optional
             Smallest self-gravitating ``G * mass`` for SyMBA runs.
         units : str, optional
-            Unit system preset (``"MSun-AU-yr"``, ``"MSun-AU-day"``, ``"SI"``, ``"CGS"``).
-            Auto-inferred from central body ``G * M`` when omitted.
+            Unit system preset (``"MSun-AU-yr"``, ``"MSun-AU-day"``, ``"SI"``, ``"CGS"``). Without it (or all three
+            factors) the run is imported scale-free (G = 1, numbers unchanged), with a warning that suggests units when
+            the central body's ``G * M`` looks like the Sun's; attach units later with ``set_unit_system``.
         MU2KG, DU2M, TU2S : float, optional
             Explicit SI unit scale overrides.
         cb_name : str, default "Central Body"
@@ -617,7 +568,7 @@ class Simulation:
         convert_output : bool, default True
             Migrate existing legacy binary outputs (``bin.dat`` / ``mass.bin.dat``) into
             ``data.swiftest`` (Arrow IPC) when present.
-        out_param_file : str, default "param.in"
+        out_param_file : str, default "param.yaml"
             Name of the converted Swiftest parameter file written into ``output_dir``.
         verbose : bool, default True
             Print conversion progress messages.
@@ -760,7 +711,7 @@ class Simulation:
             driver(self.integrator, str(self.simdir / self.param_file), display_style)
         return
 
-    def run(self, dask: bool = False, *, in_process: bool | None = None, **kwargs: Any) -> None:
+    def run(self, dask: bool = False, *, in_process: bool | None = None, restart_from: int | None = None, **kwargs: Any) -> None:
         """
         Runs a Swiftest integration.
 
@@ -779,6 +730,12 @@ class Simulation:
             Run the solver inside this Python process instead. A solver error then ends the Python session, and the
             solver's output goes to the process's own standard output, which a notebook does not show. The default
             (None) runs in-process only on platforms that cannot start processes (Pyodide).
+        restart_from : int, optional
+            Restart the run from this frame of its output (a negative index counts from the end, so -1 continues from
+            the last frame), discarding the frames after it. The run continues exactly as it went from there, random
+            draws included, unless parameters changed; raise ``tstop`` to take it further. Afterwards the simulation
+            stays a restart (``restart=True``), so a later ``run()`` continues from the last frame. A run with external
+            perturbers restarts only from its last frame.
         **kwargs : Any
             Any valid keyword arguments accepted by :meth:`~swiftest.Simulation.set_parameter`
 
@@ -803,6 +760,14 @@ class Simulation:
                 f"This simulation holds {self.codename} data, which Swiftest cannot run directly. Convert it first with "
                 "swiftest.convert_legacy_simulation."
             )
+
+        restart_tstart = None
+        if restart_from is not None:
+            restart_tstart = self._restart_frame_time(restart_from)
+            self.set_parameter(restart=True, verbose=False, _verbose_call_only=True)
+
+        if self.is_scale_free:
+            self._refuse_unit_physics_when_scale_free()
 
         # Seeds can only become SyMBA bodies when MIN_GMFRAG is positive
         if self.integrator == "ringmoons-symba":
@@ -846,7 +811,10 @@ class Simulation:
         # The external perturber simulation sets EXT_PERT_HOST_ID and EXT_PERT_NSUB, so it is written first
         child = self._write_external_perturbers(verbose=verbose)
 
-        # Write out the current parameter set before executing run
+        # Write out the current parameter set before executing run. A restart from a frame names it by its time, for
+        # this run only: with TSTART at T0, a restart continues from the last frame
+        if restart_tstart is not None:
+            self.param["TSTART"] = restart_tstart
         self.write_param(verbose=verbose, **kwargs)
 
         if self._has_ring and not self._is_ringmoons_integrator:
@@ -865,7 +833,12 @@ class Simulation:
         # Release any open Arrow memory-mapped file handles before Fortran writes or truncates data.swiftest/
         self._close_arrow_store()
 
-        self._run_swiftest_driver(in_process=in_process, verbose=verbose)
+        try:
+            self._run_swiftest_driver(in_process=in_process, verbose=verbose)
+        finally:
+            if restart_tstart is not None:
+                self.param["TSTART"] = self.param["T0"]
+                self.write_param(verbose=False)
         if child is not None:
             child.read_output_file(read_encounters=False, read_collisions=False, verbose=False)
         # The compiled solver consumes only the active central field. Retain the
@@ -881,6 +854,61 @@ class Simulation:
         self.read_output_file(dask=dask, read_encounters=True, read_collisions=True, verbose=verbose)
 
         return
+
+    def _refuse_unit_physics_when_scale_free(self) -> None:
+        """Raise ValueError if a scale-free simulation turns on physics that needs physical units."""
+        needs_units = [
+            label
+            for label, on in (
+                ("general_relativity", self.param.get("GR", False)),
+                ("tides", self.param.get("TIDES", False)),
+                ("yarkovsky", self.param.get("YARKOVSKY", False)),
+                ("yorp", self.param.get("YORP", False)),
+                ("radiation", self.param.get("RADIATION", False)),
+                ("collision_model='fraggle'", str(self.param.get("COLLISION_MODEL", "")).upper() == "FRAGGLE"),
+                (f"integrator={self.integrator!r}", self._is_ringmoons_integrator),
+            )
+            if on
+        ]
+        if not needs_units:
+            return
+        gm_cb = None
+        cbname = _central_body_name(self.init_cond)
+        if cbname is not None and "Gmass" in self.init_cond and "name" in self.init_cond["Gmass"].dims:
+            gm = float(self.init_cond["Gmass"].sel(name=cbname).isel(time=0, missing_dims="ignore"))
+            gm_cb = gm if np.isfinite(gm) else None
+        suggestion = units.suggest_units(gm_cb) if gm_cb is not None else None
+        hint = f" Its central body's G*M is near the Sun's in {suggestion} units." if suggestion else ""
+        raise ValueError(
+            f"This simulation is scale-free (G = 1, no physical units), but {', '.join(needs_units)} needs physical "
+            f"units. Attach the units its numbers are in with set_unit_system(MU=..., DU=..., TU=...), or turn those "
+            f"off.{hint}"
+        )
+
+    def _restart_frame_time(self, frame: int) -> float:
+        """The time of the output frame a run restarts from (see :meth:`run`)."""
+        if isinstance(frame, bool) or not isinstance(frame, (int, np.integer)):
+            raise TypeError(f"restart_from must be the index of an output frame, not {frame!r}")
+        store = self._arrow_store
+        opened = None
+        if store is None:
+            path = self.simdir / str(self.param.get("BIN_OUT", "data.swiftest"))
+            if not is_arrow_dataset_dir(path):
+                raise ValueError(f"There is no output in {path} to restart from")
+            store = opened = SwiftestArrowStore(path)
+        try:
+            nframes = store.nframes
+            if not -nframes <= int(frame) < nframes:
+                raise IndexError(f"Frame {frame} is out of range: the output has {nframes} frames")
+            if int(frame) % nframes == 0:
+                raise ValueError(
+                    "Frame 0 is the start of the run: to run it again from there, use run() with restart=False, or "
+                    "init_cond_from_frame(0)"
+                )
+            return store.frame_time(int(frame))
+        finally:
+            if opened is not None:
+                opened.close()
 
     def _has_eclipse_light_source(self) -> bool:
         """Whether a body other than the central body shines: a massive body here or in the external perturbers."""
@@ -898,7 +926,7 @@ class Simulation:
         child = self.external_perturbers if self.param.get("EXT_PERT_DIR") else None
         return shines(self, central=False) or (child is not None and shines(child, central=True))
 
-    def _first_frame(self) -> SwiftestDataset:
+    def _first_frame(self) -> xr.Dataset:
         """The bodies of the initial conditions, without the time dimension."""
         ds = self.init_cond
         return ds.isel(time=0) if "time" in ds.dims else ds
@@ -1127,7 +1155,7 @@ class Simulation:
         """
         if self._external_perturbers is None and self.param.get("EXT_PERT_DIR"):
             childdir = self.simdir / self.param["EXT_PERT_DIR"]
-            if (childdir / "param.in").exists():
+            if (childdir / "param.yaml").exists() or (childdir / "param.in").exists():
                 self._external_perturbers = Simulation(
                     simdir=childdir,
                     integrator=str(self.param.get("EXT_PERT_INTEGRATOR", "whm")).lower(),
@@ -1250,7 +1278,7 @@ class Simulation:
 
         return valid_var
 
-    def set_simulation_time(
+    def _set_simulation_time(
         self,
         t0: float | None = None,
         tstart: float | None = None,
@@ -1270,7 +1298,8 @@ class Simulation:
         t0 : float, optional
             The reference time for the start of the simulation. Default is 0.0
         tstart : float, optional
-            The start time for a restarted simulation. For a new simulation, tstart will be set to t0 automatically.
+            For a restart, the time of the output frame to restart from; left at t0, a restart continues from the last
+            frame. For a new simulation, tstart will be set to t0 automatically.
         tstop : float, optional
             The stopping time for a simulation. `tstop` must not be less than `tstart`.
         dt : float, optional
@@ -1481,9 +1510,12 @@ class Simulation:
 
     def set_parameter(self, **kwargs: Any) -> dict[str, Any]:
         """
-        Setter for all possible parameters. This will call each of the specialized setters using keyword arguments.
+        Set any of the run parameters. Only the parameters given change.
 
-        If no arguments are passed, then either values from the param_file or default values will be used.
+        Each argument is validated and converted by the group of parameters it belongs to, the unit system first, and
+        then the rules that tie the parameters to each other and to the integrator are applied (for example, SyMBA
+        always tracks rotation). The :ref:`parameter reference <parameter-reference>` lists every parameter file key
+        with its argument, default and units.
 
         Parameters
         ----------
@@ -1502,7 +1534,8 @@ class Simulation:
             The reference time for the start of the simulation. Defaults is 0.0.
             Parameter input file equivalent is `T0`
         tstart : float, default 0.0
-            The start time for a restarted simulation. For a new simulation, tstart will be set to t0 automatically.
+            For a restart, the time of the output frame to restart from; left at t0, a restart continues from the last
+            frame. For a new simulation, tstart will be set to t0 automatically.
             Parameter input file equivalent is `TSTART`
         tstop : float, optional
             The stopping time for a simulation. `tstop` must not be less than `tstart`.
@@ -1558,7 +1591,7 @@ class Simulation:
             Name of the output file, relative to the simulation directory. The default is "data.swiftest" for the Arrow
             types and "bin.dat" for the others.
             Parameter input file equivalent is `BIN_OUT`
-        output_format : {"XV", "XVEL", "EL"}, default "XVEL"
+        output_format : {"XV", "XVEL", "EL"}, default "XV"
             Specifies the format for the data saved to the output file: cartesian position and velocity vectors ("XV"),
             both those and orbital elements ("XVEL"), or orbital elements only ("EL").
             Parameter input file equivalent is `OUT_FORM`
@@ -1616,12 +1649,22 @@ class Simulation:
         rmin : float, default value is the radius of the central body in the unit system defined by the unit input arguments.
             Minimum distance of the simulation
             Parameter input file equivalent are `CHK_QMIN`, `CHK_RMIN`, `CHK_QMIN_RANGE[0]`
-        rmax : float, default value is 10000 AU in the unit system defined by the unit input arguments.
-            Maximum distance of the simulation (CHK_RMAX, CHK_QMIN_RANGE[1])
+        rmax : float, optional
+            Maximum distance of the simulation (CHK_RMAX, CHK_QMIN_RANGE[1]). By default there is none: bodies are not
+            discarded for their distance.
             Parameter input file equivalent are `CHK_RMAX`, `CHK_QMIN_RANGE[1]`
         qmin_coord : str, {"HELIO", "BARY"}, default "HELIO"
             coordinate frame to use for checking the minimum periapsis distance
-            Parameter input file equivalent is `QMIN_COORD`
+            Parameter input file equivalent is `CHK_QMIN_COORD`
+        qmin : float, optional
+            Bodies whose pericenter falls below this are discarded. Follows `rmin` unless set.
+            Parameter input file equivalent is `CHK_QMIN`
+        qmin_range : pair of float, optional
+            The semimajor axes between which the pericenter check applies. Follows `rmin` and `rmax` unless set.
+            Parameter input file equivalent is `CHK_QMIN_RANGE`
+        eject : float, optional
+            Unbound bodies farther than this are discarded. Follows `rmax` unless set.
+            Parameter input file equivalent is `CHK_EJECT`
         mtiny : float, optional
             The minimum mass of fully interacting bodies. Bodies below this mass interact with the larger bodies,
             but not each other (SyMBA only). Only mtiny or gmtiny is accepted, not both.
@@ -1648,7 +1691,7 @@ class Simulation:
         general_relativity : bool, default True
             Include the post-Newtonian correction in acceleration calculations.
             Parameter input file equivalent is "GR"
-        collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "MERGE"
+        collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "FRAGGLE"
             This is used to set the collision/fragmentation model.
             This argument only applies to the Swiftest integrators that find collisions between bodies (SyMBA, Ringmoons
             and IAS15) and will be ignored otherwise.
@@ -1660,7 +1703,7 @@ class Simulation:
             Parameter input file equivalent is None
         minimum_fragment_mass : float, optional
             If fragmentation is turned on, this sets the mimimum mass of a collisional fragment that can be generated. if a
-            fragmentation model is enabled. Ignored otherwise
+            fragmentation model is enabled. Ignored otherwise. If not set, Fraggle uses GMTINY.
             Only set one of minimum_fragment_gmass or minimum_fragment_mass
             Parameter input file equivalent is `MIN_GMFRAG`
         nfrag_reduction : float, optional
@@ -1717,7 +1760,8 @@ class Simulation:
             Include the Hill's radius with the input files .
             Parameter input file equivalent is `RHILL_PRESENT`
         restart : bool, default False
-            If true, will restart an old run. The file given by `output_file_name` must exist before the run can
+            If true, will restart an old run from its output, from the frame at `tstart` or, with `tstart` at `t0`,
+            from the last frame. The file given by `output_file_name` must exist before the run can
             execute. If false, will start a new run. If the file given by `output_file_name` exists, it will be replaced
             when the run is executed.
             Parameter input file equivalent is `OUT_STAT`
@@ -1774,25 +1818,7 @@ class Simulation:
             )
             self.verbose = verbose
 
-        builtin_args = list(self._builtin_param_to_argument.values()) + [
-            "codename",
-            "integrator",
-            "coarray",
-            "verbose",
-            "dask",
-            "MU",
-            "DU",
-            "TU",
-            "MU_name",
-            "DU_name",
-            "TU_name",
-            "tstep_out",
-            "nstep_out",
-            "mtiny",
-            "minimum_fragment_mass",
-            "nfrag_reference_mass",
-            "ephemeris_date",
-        ]
+        builtin_args = list(self._builtin_param_to_argument.values()) + [a.argument for a in _params.schema().arguments]
         valid_args = builtin_args + extensions.extension_kwargs()
 
         unrecognized = {k: v for k, v in kwargs.items() if k not in valid_args}
@@ -1803,15 +1829,17 @@ class Simulation:
             except TypeError as exc:
                 _warn.warn(f"{exc}. They are ignored; a future release will raise TypeError.", FutureWarning)
 
-        # Setters returning parameter dictionary values
+        # Each argument goes to the one group of parameters it belongs to, units first, since the other groups convert
+        # with them. A group none of whose arguments is given is not called.
         param_dict = {}
-        param_dict.update(self.set_unit_system(**kwargs))
-        param_dict.update(self.set_integrator(**kwargs))
-        param_dict.update(self.set_simulation_time(**kwargs))
-        param_dict.update(self.set_init_cond_files(**kwargs))
-        param_dict.update(self.set_output_files(**kwargs))
-        param_dict.update(self.set_distance_range(**kwargs))
-        param_dict.update(self.set_feature(**kwargs))
+        for setter in self._parameter_setters():
+            own = {k: v for k, v in kwargs.items() if k in _setter_arguments(setter)}
+            if own and setter != self._set_unit_system:
+                # An astropy Quantity is converted to the simulation's units, which are set by now
+                own = self._parameters_from_quantities(own)
+            if own:
+                param_dict.update(setter(verbose=verbose, **own))
+        self._apply_parameter_rules()
         # Arguments of registered integrators go to their setters; the built-in arguments are never theirs
         ext_kwargs = {k: v for k, v in kwargs.items() if k not in builtin_args}
         if ext_kwargs:
@@ -1825,6 +1853,150 @@ class Simulation:
         # self.save(verbose=self.verbose)
 
         return param_dict
+
+    def _unit_system(self) -> units.UnitSystem:
+        return units.UnitSystem(**{key: self.param[key] for key in _UNIT_FACTOR_KEYS})
+
+    def _annotate_units(self, ds: xr.Dataset) -> xr.Dataset:
+        """Record the simulation's units on a dataset it hands out, in place (see :func:`units.annotate`)."""
+        if all(self.param.get(key) is not None for key in _UNIT_FACTOR_KEYS):
+            names = (
+                getattr(self, "MU_name", None) or "MU",
+                getattr(self, "DU_name", None) or "DU",
+                getattr(self, "TU_name", None) or "TU",
+            )
+            units.annotate(ds, self._unit_system(), names)
+        return ds
+
+    def _parameters_from_quantities(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """The arguments of set_parameter with each astropy Quantity converted to the simulation's units."""
+        if not any(units.is_quantity(value) for value in arguments.values()):
+            return arguments
+        schema = _params.schema()
+        argument_units = {a.argument: a.units for a in schema.arguments if a.units is not None}
+        out = {}
+        for name, value in arguments.items():
+            parameter = schema.by_argument.get(name)
+            expression = parameter.units if parameter is not None and parameter.units else argument_units.get(name, "1")
+            out[name] = units.from_quantity(value, expression, self._unit_system(), name)
+        return out
+
+    def _body_arguments_from_quantities(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """The arguments of add_body or modify_body with each astropy Quantity converted to the simulation's units."""
+        if not any(units.is_quantity(value) for value in arguments.values()):
+            return arguments
+        system = self._unit_system()
+        return {
+            name: units.from_quantity(value, units.BODY_ARGUMENT_UNITS.get(name, "1"), system, name)
+            for name, value in arguments.items()
+        }
+
+    def _parameter_setters(self) -> tuple[Callable[..., dict[str, Any]], ...]:
+        """The setters of the groups of parameters, in the order :meth:`set_parameter` calls them."""
+        return (
+            self._set_unit_system,
+            self._set_integrator,
+            self._set_simulation_time,
+            self._set_init_cond_files,
+            self._set_output_files,
+            self._set_distance_range,
+            self._set_feature,
+        )
+
+    def _apply_parameter_rules(self) -> None:
+        """
+        Make the parameters consistent with each other and with the integrator, after any of them changes.
+
+        The integrators that resolve collisions only by merging use MERGE. YORP, the Yarkovsky effects, Fraggle and an
+        IAS15 that checks for collisions need rotation, and so do SyMBA and Ringmoons, which also always compute the
+        conservation values. Ringmoons always applies tides.
+        """
+        if self.codename != "Swiftest" or not self.param:
+            return
+        param = self.param
+        if not self._resolves_collisions:
+            param["COLLISION_MODEL"] = "MERGE"
+        needs_rotation = (
+            param.get("YORP", False)
+            or param.get("YARKOVSKY", False)
+            or param.get("YARKOVSKY_SCHACH", False)
+            or param.get("COLLISION_MODEL") == "FRAGGLE"
+            or self._acts_as_symba
+            or self.integrator == "ringmoons"
+            or (self.integrator == "ias15" and param.get("CHK_CLOSE", False))
+        )
+        if needs_rotation:
+            param["ROTATION"] = True
+        if self._in_symba_family:
+            param["ENERGY"] = True
+        if self._is_ringmoons_integrator:
+            param["TIDES"] = True
+
+    def _deprecated_setter(self, name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """A grouped setter's call, made through set_parameter with a deprecation warning."""
+        _warn.warn(f"{name}() is deprecated: use set_parameter(), which takes the same arguments", DeprecationWarning)
+        setter = getattr(self, f"_{name}")
+        own = {k: v for k, v in kwargs.items() if k in _setter_arguments(setter) or k == "verbose"}
+        return self.set_parameter(_verbose_call_only=True, **own)
+
+    def set_simulation_time(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``t0``, ``tstart``, ``tstop``, ``dt``, ``istep_out``, ``tstep_out``, ``nstep_out`` or ``dump_cadence``."""
+        return self._deprecated_setter("set_simulation_time", kwargs)
+
+    def set_integrator(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``codename``, ``integrator``, ``mtiny``, ``gmtiny`` or ``ias15_epsilon``."""
+        return self._deprecated_setter("set_integrator", kwargs)
+
+    def set_feature(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter`, which takes the same arguments."""
+        return self._deprecated_setter("set_feature", kwargs)
+
+    def set_init_cond_files(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``init_cond_file_type``, ``init_cond_file_name`` or ``init_cond_format``."""
+        return self._deprecated_setter("set_init_cond_files", kwargs)
+
+    def set_output_files(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``output_file_type``, ``output_file_name``, ``output_format`` or ``restart``."""
+        return self._deprecated_setter("set_output_files", kwargs)
+
+    def set_distance_range(self, **kwargs: Any) -> dict[str, Any]:
+        """Deprecated: use :meth:`set_parameter` with ``rmin``, ``rmax``, ``qmin``, ``qmin_range``, ``qmin_coord`` or ``eject``."""
+        return self._deprecated_setter("set_distance_range", kwargs)
+
+    def set_unit_system(
+        self,
+        MU: str | Any | None = None,
+        DU: str | Any | None = None,
+        TU: str | Any | None = None,
+        MU2KG: float | None = None,
+        DU2M: float | None = None,
+        TU2S: float | None = None,
+        MU_name: str | None = None,
+        DU_name: str | None = None,
+        TU_name: str | None = None,
+        recompute_unit_values: bool = True,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """
+        Set the unit system: the units of mass, distance and time. See :meth:`_set_unit_system` for the arguments.
+
+        The units can be changed only before bodies are added; :meth:`rescale_units` converts a simulation with bodies.
+        """
+        result = self._set_unit_system(
+            MU=MU,
+            DU=DU,
+            TU=TU,
+            MU2KG=MU2KG,
+            DU2M=DU2M,
+            TU2S=TU2S,
+            MU_name=MU_name,
+            DU_name=DU_name,
+            TU_name=TU_name,
+            recompute_unit_values=recompute_unit_values,
+            **kwargs,
+        )
+        self._apply_parameter_rules()
+        return result
 
     def get_parameter(self, **kwargs: Any) -> dict[str, Any]:
         """
@@ -1877,7 +2049,7 @@ class Simulation:
 
         return param_dict
 
-    def set_integrator(
+    def _set_integrator(
         self,
         codename: None | Literal["Swiftest", "Swifter", "Swift"] = None,
         integrator: IntegratorName | str | None = None,
@@ -2086,10 +2258,10 @@ class Simulation:
                     np.savetxt(out, table, fmt="%.17g")
             temp_path.replace(path)
 
-        self.set_feature(yorp=enabled, yorp_file=path.name, verbose=False)
+        self.set_parameter(yorp=enabled, yorp_file=path.name, verbose=False, _verbose_call_only=True)
         return path
 
-    def set_feature(
+    def _set_feature(
         self,
         close_encounter_check: bool | None = None,
         general_relativity: bool | None = None,
@@ -2141,7 +2313,7 @@ class Simulation:
             WARNING - Enabling this feature could lead to very large files.
         general_relativity : bool, optional
             Include the post-Newtonian correction in acceleration calculations.
-        collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "MERGE"
+        collision_model : {"MERGE","BOUNCE","FRAGGLE"}, default "FRAGGLE"
             This is used to set the collision/fragmentation model. This argument only applies to the Swiftest integrators
             that find collisions between bodies (SyMBA, Ringmoons and IAS15). It will be ignored otherwise. Parameter input
             file equivalent is `COLLISION_MODEL`
@@ -2152,7 +2324,7 @@ class Simulation:
             Parameter input file equivalent is None
         minimum_fragment_mass : float, optional
             If fragmentation is turned on, this sets the mimimum mass of a collisional fragment that can be generated. if a
-            fragmentation model is enabled. Ignored otherwise
+            fragmentation model is enabled. Ignored otherwise. If not set, Fraggle uses GMTINY.
             Only set one of minimum_fragment_gmass or minimum_fragment_mass
             Parameter input file equivalent is `MIN_GMFRAG`
         nfrag_reduction : float, optional
@@ -2305,16 +2477,6 @@ class Simulation:
                     collision_model = "MERGE"
                 self.param["COLLISION_MODEL"] = collision_model
                 update_list.append("collision_model")
-                if (
-                    collision_model == "FRAGGLE"
-                    and "MIN_GMFRAG" not in self.param
-                    and minimum_fragment_mass is None
-                    and minimum_fragment_gmass is None
-                ):
-                    _warn.warn("Minimum fragment mass is not set. Set it using minimum_fragment_gmass or minimum_fragment_mass")
-            if not self._resolves_collisions:
-                # The solver merges every collision for these integrators: keep the parameter file truthful
-                self.param["COLLISION_MODEL"] = "MERGE"
 
             if minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
                 raise ValueError("Give either minimum_fragment_mass or minimum_fragment_gmass, not both")
@@ -2322,8 +2484,10 @@ class Simulation:
                 minimum_fragment_gmass = float(minimum_fragment_mass) * self.GU
             if minimum_fragment_gmass is not None:
                 minimum_fragment_gmass = float(minimum_fragment_gmass)
-                if not np.isfinite(minimum_fragment_gmass) or minimum_fragment_gmass < 0.0:
-                    raise ValueError("The minimum fragment mass must be finite and not negative")
+                if not np.isfinite(minimum_fragment_gmass):
+                    raise ValueError("The minimum fragment mass must be finite")
+                if minimum_fragment_gmass < 0.0:
+                    minimum_fragment_gmass = -1.0  # Fraggle uses GMTINY
                 self.param["MIN_GMFRAG"] = minimum_fragment_gmass
                 update_list.append("minimum_fragment_gmass")
 
@@ -2373,9 +2537,6 @@ class Simulation:
                 self.param["YORP"] = yorp
                 update_list.append("yorp")
 
-            if self.param.get("YORP", False):
-                self.param["ROTATION"] = True
-
             if yarkovsky_model is not None:
                 self.param["YARKOVSKY_MODEL"] = self._choice("yarkovsky_model", yarkovsky_model, ("VOKROUHLICKY", "VERAS"))
                 update_list.append("yarkovsky_model")
@@ -2390,12 +2551,10 @@ class Simulation:
             if yarkovsky is not None:
                 self.param["YARKOVSKY"] = yarkovsky
                 update_list.append("yarkovsky")
-                self.param["ROTATION"] = True  # rotation needed for yarkovsky model
 
             if yarkovsky_schach is not None:
                 self.param["YARKOVSKY_SCHACH"] = yarkovsky_schach
                 update_list.append("yarkovsky_schach")
-                self.param["ROTATION"] = True  # rotation needed for yarkovsky model
 
             if radiation is not None:
                 if radiation:
@@ -2420,20 +2579,6 @@ class Simulation:
                 else:
                     self.param["ROTATION"] = rotation
                 update_list.append("rotation")
-            elif self.integrator == "ias15" and self.param.get("CHK_CLOSE", False) and not self.param.get("ROTATION", False):
-                # Collisions exchange orbital and spin angular momentum
-                self.param["ROTATION"] = True
-                update_list.append("rotation")
-
-            if self.param["COLLISION_MODEL"] == "FRAGGLE" and not self.param["ROTATION"]:
-                self.param["ROTATION"] = True
-                update_list.append("rotation")
-
-            if self._in_symba_family:
-                self.param["ENERGY"] = True
-
-            if self._is_ringmoons_integrator:
-                tides = True
 
             if compute_conservation_values is not None:
                 if self._acts_as_symba:
@@ -2557,7 +2702,7 @@ class Simulation:
 
         return feature_dict
 
-    def set_init_cond_files(
+    def _set_init_cond_files(
         self,
         init_cond_file_type: Literal["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"] | None = None,
         init_cond_file_name: str | os.PathLike | dict[str, str] | dict[str, os.PathLike] | None = None,
@@ -2758,7 +2903,7 @@ class Simulation:
 
         return init_cond_file_dict
 
-    def set_output_files(
+    def _set_output_files(
         self,
         output_file_type: Literal["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "REAL4", "REAL8", "XDR4", "XDR8"] | None = None,
         output_file_name: os.PathLike | str | None = None,
@@ -2923,7 +3068,7 @@ class Simulation:
 
         return output_file_dict
 
-    def set_unit_system(
+    def _set_unit_system(
         self,
         MU: str | None = None,
         DU: str | None = None,
@@ -2948,7 +3093,9 @@ class Simulation:
         MSun-AU-y.
 
         The units are fixed once bodies have been added: changing them then raises, because the stored values would be
-        read in the new units. Use :meth:`rescale_units` to convert a simulation to new units.
+        read in the new units. Use :meth:`rescale_units` to convert a simulation to new units. The exception is a
+        scale-free simulation (:attr:`is_scale_free`), such as an imported Swift or Swifter run: setting all three
+        units attaches them, and its numbers, unchanged, are read in those units from then on.
 
         Parameters
         ----------
@@ -2995,7 +3142,14 @@ class Simulation:
         old = {key: self.param.get(key) for key in _UNIT_FACTOR_KEYS}
         new = {key: (factor if factor is not None else old[key]) for key, (factor, _) in resolved.items()}
         changed = any(old[key] is not None and new[key] != old[key] for key in _UNIT_FACTOR_KEYS)
-        if changed and self._has_bodies():
+        attaching = changed and self.is_scale_free
+        if attaching:
+            # A scale-free simulation (such as an imported Swift or Swifter run) gets units: its numbers are read in
+            # them, unchanged, and so are the parameters'
+            if not all(factor is not None for factor, _ in resolved.values()):
+                raise ValueError("A scale-free simulation needs all three units at once: give MU, DU and TU")
+            recompute_unit_values = False
+        elif changed and self._has_bodies():
             raise ValueError(
                 "The unit system cannot be changed after bodies have been added: the stored values would be read in the "
                 "new units. Set the units before adding bodies, or call rescale_units(...) to convert every stored "
@@ -3057,11 +3211,24 @@ class Simulation:
                 setattr(self, key, factor)  # the setter also stores the inverse, without rounding the factor
             if name is not _KEEP:
                 setattr(self, name_attr, name)
+        if units.is_scale_free(*(self.param.get(key) for key in _UNIT_FACTOR_KEYS)):
+            for name_attr in ("MU_name", "DU_name", "TU_name"):
+                if resolved[{"MU_name": "MU2KG", "DU_name": "DU2M", "TU_name": "TU2S"}[name_attr]][1] in (None, _KEEP):
+                    setattr(self, name_attr, units.SCALE_FREE_NAME)
         DU_name = getattr(self, "DU_name", None)
         TU_name = getattr(self, "TU_name", None)
         self.VU_name = f"{DU_name or 'distance unit'}/{TU_name or 'time unit'}"
         if all(key in self.param for key in _UNIT_FACTOR_KEYS):
             self.GU = constants.GC * self.param["TU2S"] ** 2 * self.param["MU2KG"] / self.param["DU2M"] ** 3
+
+    @property
+    def is_scale_free(self) -> bool:
+        """
+        True for a simulation without physical units, as a Swift or Swifter run imported without ``units`` is: G = 1,
+        and the units are ``"scaled"``. Physics that needs units refuses to run until :meth:`set_unit_system` attaches
+        them.
+        """
+        return units.is_scale_free(*(self.param.get(key) for key in _UNIT_FACTOR_KEYS))
 
     def _has_bodies(self) -> bool:
         """True if any body has been added to (or read into) the simulation."""
@@ -3126,7 +3293,7 @@ class Simulation:
         new = units.UnitSystem(
             **{key: (factor if factor is not None else self.param[key]) for key, (factor, _) in resolved.items()}
         )
-        if self._is_ringmoons_integrator and "ringbin" in getattr(self, "_ring", SwiftestDataset()).dims:
+        if self._is_ringmoons_integrator and "ringbin" in getattr(self, "_ring", _held()).dims:
             raise NotImplementedError("rescale_units does not support simulations with a Ringmoons ring yet")
         if self._has_output():
             raise ValueError(
@@ -3209,21 +3376,26 @@ class Simulation:
         """
         for key, expression in units.PARAM_UNITS.items():
             value = self.param.get(key)
-            if value is not None:
-                self.param[key] = value * old.factor_to(expression, new)
-
-        qmin_range = self.param.get("CHK_QMIN_RANGE")
-        if qmin_range is not None:
-            factor = old.factor_to("DU", new)
-            values = [float(v) for v in str(qmin_range).split()]
-            self.param["CHK_QMIN_RANGE"] = " ".join(str(v * factor if v > 0.0 else v) for v in values)
+            if value is None:
+                continue
+            factor = old.factor_to(expression, new)
+            if key == "CHK_QMIN_RANGE":  # two values in one string; a negative one means "not set"
+                values = [float(v) for v in str(value).split()]
+                self.param[key] = " ".join(str(v * factor if v > 0.0 else v) for v in values)
+            elif key in _NEGATIVE_MEANS_UNSET and value < 0.0:
+                continue  # a check turned off, or a value derived from another (MIN_GMFRAG from GMTINY)
+            else:
+                self.param[key] = value * factor
         return
 
-    def set_distance_range(
+    def _set_distance_range(
         self,
         rmin: float | None = None,
         rmax: float | None = None,
         qmin_coord: Literal["HELIO", "BARY"] | None = None,
+        qmin: float | None = None,
+        qmin_range: Sequence[float] | None = None,
+        eject: float | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -3239,6 +3411,12 @@ class Simulation:
             have been set to values of their own.
         qmin_coord : str, {"HELIO", "BARY"}
             coordinate frame to use for CHK_QMIN
+        qmin : float, optional
+            Bodies whose pericenter falls below this are discarded (CHK_QMIN).
+        qmin_range : pair of float, optional
+            The semimajor axes between which the pericenter check applies (CHK_QMIN_RANGE).
+        eject : float, optional
+            Unbound bodies farther than this are discarded (CHK_EJECT).
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -3250,8 +3428,17 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        if rmax is None and rmin is None and qmin_coord is None:
+        if all(v is None for v in (rmin, rmax, qmin_coord, qmin, qmin_range, eject)):
             return {}
+        if qmin_range is not None:
+            if isinstance(qmin_range, str):
+                qmin_range = qmin_range.split()
+            qmin_range = [float(v) for v in qmin_range]
+            if len(qmin_range) != 2:
+                raise ValueError(f"qmin_range must be two semimajor axes, not {qmin_range}")
+        for label, value in (("qmin", qmin), ("eject", eject)):
+            if value is not None and not np.isfinite(float(value)):
+                raise ValueError(f"{label} must be finite, not {value}")
 
         if qmin_coord is not None:
             qmin_coord = self._choice("qmin_coord", qmin_coord, ("HELIO", "BARY"))
@@ -3259,8 +3446,8 @@ class Simulation:
         new_rmax = float(rmax) if rmax is not None else float(self.param.get("CHK_RMAX", np.inf))
         if not np.isfinite(new_rmax) and rmax is not None:
             raise ValueError(f"rmax must be finite, not {rmax}")
-        if new_rmin >= 0.0 and new_rmin >= new_rmax:
-            # A negative rmin means "the central body radius" to the solver
+        if new_rmin >= 0.0 and new_rmax >= 0.0 and new_rmin >= new_rmax:
+            # A negative rmin means "the central body radius" to the solver, and a negative rmax no limit
             raise ValueError(f"rmin ({new_rmin}) must be less than rmax ({new_rmax})")
 
         update_list = []
@@ -3303,6 +3490,16 @@ class Simulation:
         if qmin_coord is not None:
             self.param["CHK_QMIN_COORD"] = qmin_coord
             update_list.append("qmin_coord")
+        # Given explicitly, these win over the values that follow rmin and rmax
+        if qmin is not None:
+            self.param["CHK_QMIN"] = float(qmin)
+            update_list.append("qmin")
+        if qmin_range is not None:
+            CHK_QMIN_RANGE = qmin_range
+            update_list.append("qmin_range")
+        if eject is not None:
+            self.param["CHK_EJECT"] = float(eject)
+            update_list.append("eject")
 
         self.param["CHK_QMIN_RANGE"] = f"{CHK_QMIN_RANGE[0]} {CHK_QMIN_RANGE[1]}"
 
@@ -3376,11 +3573,16 @@ class Simulation:
         *,
         include_moons: bool = True,
         gravity_model: Literal["j2j4", "shtools"] = "j2j4",
-        horizons_physical_fallback: bool = False,
+        horizons_physical_fallback: bool | None = None,
         **kwargs: Any,
     ) -> None:
         """
-        Add Solar System bodies using JPL Horizons states and cataloged physical properties.
+        Add Solar System bodies, with their states and physical properties from Swiftest's catalogue or JPL Horizons.
+
+        At the default date (MBCL) the bodies in the catalogue need no network: their states are stored with it. Any other
+        date, or a body outside the catalogue, gets its state from JPL Horizons, which needs ``swiftest[horizons]``.
+        Physical properties come only from the catalogue; a body outside it is added as a test particle unless its mass
+        is set afterwards.
 
         Parameters
         ----------
@@ -3406,8 +3608,8 @@ class Simulation:
             initialization uses its individual state, GM, and figure in either mode.
         gravity_model : {"j2j4", "shtools"}, default "j2j4"
             Store catalog zonals as J2 R² and J4 R⁴ or as equivalent normalized spherical harmonics.
-        horizons_physical_fallback : bool, default False
-            Read physical properties from Horizons text for bodies with no GM in the catalog.
+        horizons_physical_fallback : bool, optional
+            Retired and ignored, with a warning: physical properties come only from the catalogue.
         **kwargs : Any
             Additional keyword arguments to pass to the query method (i.e. astroquery.Horizons)
 
@@ -3435,6 +3637,7 @@ class Simulation:
         from .constants import CB_TYPE_NAME
 
         verbose = kwargs.pop("verbose", self.verbose)
+        init_cond._retired_fallback(horizons_physical_fallback)
 
         if name is None and ephemeris_id is None:
             raise ValueError("add_solar_system_body needs a name or an ephemeris_id")
@@ -3458,10 +3661,7 @@ class Simulation:
         date = self.ephemeris_date if date is None else _parse_ephemeris_date(date)
 
         # Sun is the default central body
-        if "particle_type" in self.init_cond.variables and CB_TYPE_NAME in self.init_cond.particle_type:
-            cbname = self.init_cond["name"].where(self.init_cond.isel(time=0).particle_type == CB_TYPE_NAME, drop=True).values[0]
-        else:
-            cbname = "Sun"
+        cbname = _central_body_name(self.init_cond) or "Sun"
 
         # Keep each label paired with its Horizons target when skipping duplicates.
         requested = list(zip(name, ephemeris_id, strict=True))
@@ -3485,7 +3685,6 @@ class Simulation:
                 central_body_name=central_target,
                 verbose=verbose,
                 gravity_model=gravity_model,
-                horizons_physical_fallback=horizons_physical_fallback,
                 include_moons=use_system,
                 **kwargs,
             )
@@ -3583,25 +3782,7 @@ class Simulation:
 
         # Create a Dataset containing the new bodies
         dsnew = self._vec2xr(**vec2xr_kwargs)
-        dsnew = self._set_id_number(dsnew)
-        dsnew = self._set_particle_type(dsnew)
-        if (
-            "particle_type" in self.init_cond
-            and CB_TYPE_NAME in self.init_cond["particle_type"]
-            and CB_TYPE_NAME in dsnew["particle_type"]
-        ):
-            self.init_cond = self._set_particle_type(
-                self.init_cond
-            )  # Make sure we update the original dataset if there is going to be a central body change
-
-        if CB_TYPE_NAME in dsnew["particle_type"]:
-            cbname = dsnew["name"].where(dsnew["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
-            GMcb = dsnew["Gmass"].sel(name=cbname)
-        elif CB_TYPE_NAME in self.init_cond.particle_type:
-            cbname = self.init_cond["name"].where(self.init_cond["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
-            GMcb = self.init_cond["Gmass"].sel(name=cbname)
-        else:
-            raise ValueError("No central body found in either the new dataset or the existing dataset")
+        dsnew, cbname, GMcb = self._place_new_bodies(dsnew)
 
         if (
             align_to_central_body_rotation and cbname not in dsnew["name"]
@@ -3609,9 +3790,9 @@ class Simulation:
             rot = init_cond.get_solar_system_body_mass_rotation(central_target, ephemerides_start_date=date, verbose=verbose)["rot"]
             if rot is not None and not np.isnan(rot).any():
                 rot *= self.param["TU2S"]
-                dsnew = dsnew.rotate(pole=rot)
+                dsnew = dsnew.swiftest.rotate(pole=rot)
 
-        dsnew = dsnew.xv2el(GMcb)
+        dsnew = dsnew.swiftest.xv2el(GMcb)
 
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
         self._edited(verbose=verbose)
@@ -4115,6 +4296,7 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        arguments = self._body_arguments_from_quantities(arguments)
         spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
         set_spin = any(value is not None for value in spin_elements.values())
         if set_spin and rot is not None:
@@ -4178,13 +4360,10 @@ class Simulation:
         if self.param["CHK_CLOSE"] and Gmass is not None and radius is None:
             raise ValueError("Massive bodies need a radius when close_encounter_check is on: pass radius")
 
-        if name is None or len(name) == 0:
-            if len(self.init_cond) == 0:
-                maxid = -1
-            else:
-                maxid = self.init_cond.id.max().values[()]
-            id = np.arange(start=maxid + 1, stop=maxid + 1 + nbodies, dtype=int)
-            name = np.char.mod("Body%d", id)
+        # Unnamed bodies get placeholder names here and are named Body{id} once their ids are known
+        default_named = name is None or len(name) == 0
+        if default_named:
+            name = np.array([f"_unnamed_{i}" for i in range(nbodies)])
 
         if self.param["YARKOVSKY"]:
             if albedo is None:
@@ -4205,7 +4384,7 @@ class Simulation:
                 raise ValueError(f"These names are already in use: {', '.join(bad_names)}. Use modify_body to change those bodies.")
         if len(name) == 0:
             raise ValueError("add_body needs at least one body")
-        _log.info(f"Adding bodies: {', '.join(name)}", verbose)
+        _log.info(f"Adding {len(name)} unnamed bodies" if default_named else f"Adding bodies: {', '.join(name)}", verbose)
         dsnew = self._vec2xr(
             name=name,
             a=a,
@@ -4237,30 +4416,12 @@ class Simulation:
             luminosity=luminosity,
         )
 
-        dsnew = self._set_id_number(dsnew)
-        dsnew = self._set_particle_type(dsnew)
-        if (
-            "particle_type" in self.init_cond
-            and CB_TYPE_NAME in self.init_cond["particle_type"]
-            and CB_TYPE_NAME in dsnew["particle_type"]
-        ):
-            self.init_cond = self._set_particle_type(
-                self.init_cond
-            )  # Make sure we update the original dataset if there is going to be a central body change
-
-        if CB_TYPE_NAME in dsnew["particle_type"]:
-            cbname = dsnew["name"].where(dsnew["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
-            GMcb = dsnew["Gmass"].sel(name=cbname)
-        elif CB_TYPE_NAME in self.init_cond.particle_type:
-            cbname = self.init_cond["name"].where(self.init_cond["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
-            GMcb = self.init_cond["Gmass"].sel(name=cbname)
-        else:
-            raise ValueError("No central body found in either the old or new Dataset")
+        dsnew, _, GMcb = self._place_new_bodies(dsnew, default_named=default_named)
 
         if rh is None or vh is None:
-            dsnew = dsnew.el2xv(GMcb)
+            dsnew = dsnew.swiftest.el2xv(GMcb)
         if a is None:
-            dsnew = dsnew.xv2el(GMcb)
+            dsnew = dsnew.swiftest.xv2el(GMcb)
 
         if set_spin:
             self._apply_spin_elements(dsnew, **spin_elements)
@@ -4344,7 +4505,7 @@ class Simulation:
             )
 
         # check if the simulation has a central body
-        if not isinstance(self.init_cond, SwiftestDataset) or len(self.init_cond) == 0 or "Gmass" not in self.init_cond:
+        if len(self.init_cond) == 0 or "Gmass" not in self.init_cond:
             raise ValueError("Simulation must have a central body to add a ring.")
         if not self._is_ringmoons_integrator:
             _warn.warn(
@@ -4376,8 +4537,8 @@ class Simulation:
             r_outer = float(mass_distribution["r_outer"])
         else:
             nbins = int(mass_distribution["nbins"])
-            r_planet = self.init_cond.isel(name=0).radius.values.item()
-            m_planet = self.init_cond.isel(name=0).mass.values.item()
+            r_planet = self.init_cond.isel(name=0).radius.item()
+            m_planet = self.init_cond.isel(name=0).mass.item()
             rho_planet = m_planet / (4.0 / 3.0 * np.pi * r_planet**3)
             rho_p = m_p / (4.0 / 3.0 * np.pi * r_p**3)
             frl = 2.456 * r_planet * (rho_planet / rho_p) ** (1.0 / 3.0)
@@ -4457,10 +4618,8 @@ class Simulation:
                 coords={"time": time, "ringbin": np.arange(nbins)},
             )
 
-            dsnew = xr.combine_by_coords([dsnew, dsnew_ys])
+            dsnew = xr.combine_by_coords([dsnew, dsnew_ys], compat="no_conflicts", join="outer")
 
-        if not isinstance(dsnew, SwiftestDataset):
-            dsnew = SwiftestDataset(dsnew)
         if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
         elif self.param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
@@ -4614,7 +4773,7 @@ class Simulation:
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
-    ) -> SwiftestDataset:
+    ) -> xr.Dataset:
         """
         Converts and stores the variables of all bodies in an xarray dataset.
 
@@ -4692,7 +4851,7 @@ class Simulation:
 
         Returns
         -------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset containing the variables of all bodies passed in kwargs
         """
         # Validate the inputs
@@ -4809,7 +4968,7 @@ class Simulation:
         for v in time_vars:
             ds[v] = ds[v].expand_dims(dim={"time": 1}, axis=0).assign_coords({"time": time})
 
-        return SwiftestDataset(ds)
+        return ds
 
     def _attribute_central_gravity(self) -> None:
         """Associate scalar gravity fields from older datasets with their central body."""
@@ -4819,26 +4978,35 @@ class Simulation:
             if key in self.init_cond and not {"name", "id"} & set(self.init_cond[key].dims):
                 self.init_cond[key] = self.init_cond[key].where(self.init_cond["id"] == 0)
 
-    def _set_id_number(self, ds: SwiftestDataset) -> SwiftestDataset:
+    def _place_new_bodies(self, ds: xr.Dataset, default_named: bool = False) -> tuple[xr.Dataset, str, xr.DataArray]:
         """
-        Sets the id numbers for new bodies to be added to the Dataset.
+        Give new bodies their ids, particle types and, if asked, default names: the one place that does so.
 
-        It will set the most massive body of both the old and new Dataset to have id=0 to indicate that it is to be considered the central body.
+        The most massive body of the old and new bodies together is the central body, with id 0. New bodies take the
+        ids after the largest id in use. When a new body displaces the central body, the old central body takes the id
+        the new one would have had (and, if it was named ``Body0``, is renamed to match its new id). New bodies without
+        names are named ``Body{id}`` from their final ids.
 
         Parameters
         ----------
-        ds : SwiftestDataset
-            Dataset to evaluate
+        ds : xr.Dataset
+            The new bodies, indexed by name.
+        default_named : bool, default False
+            Name the new bodies ``Body{id}``.
 
         Returns
         -------
-        ds : SwiftestDataset
-            Dataset with updated id values.
+        ds : xr.Dataset
+            The new bodies with ids, particle types and names.
+        cbname : str
+            The name of the central body, which is old or new.
+        GMcb : xr.DataArray
+            The central body's G*mass.
 
-        Notes
-        -----
-        If a body from the new Dataset is found to be more massive than one from the existing Dataset, then the id of the old central
-        body will be modified to no longer be id==0.
+        Raises
+        ------
+        ValueError
+            If there is no central body, or a default name is already in use.
         """
         self._attribute_central_gravity()
         # Make sure neither the old nor the new Dataset is indexed by id, as these will shift
@@ -4847,57 +5015,68 @@ class Simulation:
         if "id" in self.init_cond.dims:
             self.init_cond = self.init_cond.swap_dims({"id": "name"})
 
-        nnew = ds.name.size
-        # Increment id numbers
-        if len(self.init_cond) == 0 or self.init_cond.id.sizes["name"] == 0:
-            maxid = 0
-        else:
-            maxid = self.init_cond.id.max().values[()]
+        have_old = "id" in self.init_cond and self.init_cond.id.sizes["name"] > 0
+        nnew = ds.sizes["name"]
+        first_id = int(self.init_cond.id.max()) + 1 if have_old else 1  # 0 is kept for the central body
 
-        # Find out which body will be the central body (i.e. the most massive)
-        if "Gmass" in ds:
-            new_bigidx = ds["Gmass"].argmax(dim="name")
-            new_bigname = ds["name"].isel(name=new_bigidx).values[()]
-            new_Gmass = ds["Gmass"].isel(name=new_bigidx).values[0]
-        else:
-            new_bigname = None
+        def heaviest(d: xr.Dataset) -> tuple[int, float] | None:
+            if "Gmass" not in d or d.sizes["name"] == 0:
+                return None
+            gm = np.nan_to_num(d["Gmass"].isel(time=0).values, nan=0.0)
+            i = int(np.argmax(gm))
+            return i, float(gm[i])
 
-        if "Gmass" in self.init_cond and self.init_cond.Gmass.sizes["name"] > 0:
-            old_bigidx = self.init_cond["Gmass"].argmax(dim="name")
-            old_bigname = self.init_cond["name"].isel(name=old_bigidx).values[()]
-            old_Gmass = self.init_cond["Gmass"].isel(name=old_bigidx).values[0]
-        else:
-            old_bigname = None
-
-        if new_bigname is None and old_bigname is None:
+        new_big = heaviest(ds)
+        old_big = heaviest(self.init_cond) if have_old else None
+        if new_big is None and old_big is None:
             raise ValueError("No central body found in either the old or new Dataset")
 
-        # Establish a new id variable for the new Dataset
-        ds["id"] = xr.DataArray(np.arange(start=maxid + 1, stop=maxid + 1 + nnew, dtype=int), dims="name")
-        if old_bigname is None:
-            oldid = ds["id"].sel(name=new_bigname).values[()]
-            ds["id"].loc[{"name": new_bigname}] = 0
-            # Ensure we don't have a gap:
-            ds["id"] = xr.where(ds["id"] > oldid, ds["id"] - 1, ds["id"])
-        elif new_bigname is not None and new_Gmass > old_Gmass:
-            oldid = ds["id"].sel(name=new_bigname).values[()]
-            ds["id"].loc[{"name": new_bigname}] = 0
-            self.init_cond["id"].loc[{"name": old_bigname}] = oldid
+        ids = np.arange(first_id, first_id + nnew, dtype=int)
+        cb_is_new = new_big is not None and (old_big is None or new_big[1] > old_big[1])
+        if new_big is not None and cb_is_new:
+            displaced_id = ids[new_big[0]]
+            if old_big is None:
+                # The first bodies: the central body takes 0 and the rest follow in order
+                ids = np.where(ids > displaced_id, ids - 1, ids)
+            else:
+                old_names = self.init_cond["name"].values
+                old_cb = str(old_names[old_big[0]])
+                self.init_cond["id"].loc[{"name": old_cb}] = displaced_id
+                if old_cb == "Body0":
+                    renamed = f"Body{displaced_id}"
+                    self.init_cond = self.init_cond.assign_coords(name=[renamed if str(n) == old_cb else str(n) for n in old_names])
+                    _log.info(f"The central body Body0 is now {renamed}: a heavier body becomes the central body", self.verbose)
+            ids[new_big[0]] = 0
+        ds["id"] = xr.DataArray(ids, dims="name")
 
-        return SwiftestDataset(ds)
+        if default_named:
+            names = [f"Body{i}" for i in ids]
+            if "name" in self.init_cond:
+                taken = sorted(set(names) & {str(n) for n in self.init_cond.name.values})
+                if taken:
+                    raise ValueError(f"These names are already in use: {', '.join(taken)}. Pass name to add_body.")
+            ds = ds.assign_coords(name=names)
 
-    def _set_particle_type(self, ds: SwiftestDataset) -> SwiftestDataset:
+        ds = self._set_particle_type(ds)
+        if cb_is_new and "particle_type" in self.init_cond:
+            self.init_cond = self._set_particle_type(self.init_cond)  # the old central body is no longer central
+
+        cb_ds = ds if cb_is_new else self.init_cond
+        cbname = str(cb_ds["name"].values[int(np.argmax(cb_ds["id"].values == 0))])
+        return ds, cbname, cb_ds["Gmass"].sel(name=cbname)
+
+    def _set_particle_type(self, ds: xr.Dataset) -> xr.Dataset:
         """
         Sets the particle type based on the values of Gmass.
 
         Parameters
         ----------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset to evaluate
 
         Returns
         -------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset with updated particle type values.
         """
         from .constants import (
@@ -4924,18 +5103,18 @@ class Simulation:
             ds["particle_type"] = xr.full_like(ds["name"], TP_TYPE_NAME, dtype="<U32")
         return ds
 
-    def _get_nvals(self, ds: SwiftestDataset) -> SwiftestDataset:
+    def _get_nvals(self, ds: xr.Dataset) -> xr.Dataset:
         """
         Computes the values of ntp, npl, and nplm.
 
         Parameters
         ----------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset to evaluate
 
         Returns
         -------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset with updated values of ntp, npl, and nplm values.
         """
         if "name" in ds.dims:
@@ -5197,6 +5376,7 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        arguments = self._body_arguments_from_quantities(arguments)
         spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
         set_spin = any(value is not None for value in spin_elements.values())
         if set_spin and rot is not None:
@@ -5246,7 +5426,7 @@ class Simulation:
                     if "time" in self.init_cond["particle_type"].dims
                     else self.init_cond["particle_type"]
                 )
-                cb_names = set(self.init_cond["name"].where(pt0 == CB_TYPE_NAME, drop=True).values.tolist())
+                cb_names = {str(n) for n in self.init_cond["name"].isel({pt0.dims[0]: pt0 == CB_TYPE_NAME}).values}
             for bname, nid in zip(modnames, new_id_arr.tolist(), strict=True):
                 if bname in cb_names and nid != 0:
                     raise ValueError(f"Cannot change the central body '{bname}' id away from 0.")
@@ -5304,24 +5484,22 @@ class Simulation:
                     self.init_cond
                 )  # Make sure we update the original dataset if there is going to be a central body change
 
-            if CB_TYPE_NAME in dsnew["particle_type"]:
-                cbname = dsnew["name"].where(dsnew["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
+            if (cbname := _central_body_name(dsnew)) is not None:
                 GMcb = dsnew["Gmass"].sel(name=cbname).isel(time=framenum)
-            elif CB_TYPE_NAME in self.init_cond.particle_type:
-                cbname = self.init_cond["name"].where(self.init_cond["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
+            elif (cbname := _central_body_name(self.init_cond)) is not None:
                 GMcb = self.init_cond["Gmass"].sel(name=cbname).isel(time=framenum)
             else:
                 raise ValueError("No central body found in either the old or new Dataset")
         else:
-            cbname = self.init_cond["name"].where(self.init_cond["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
+            cbname = _central_body_name(self.init_cond)
             GMcb = self.init_cond["Gmass"].sel(name=cbname).isel(time=framenum)
 
         if any(arguments[var] is not None for var in ["rh", "vh"]):
-            dsnew = dsnew.xv2el(GMcb)
+            dsnew = dsnew.swiftest.xv2el(GMcb)
         if any(arguments[var] is not None for var in ["a", "e", "inc", "capom", "omega", "capm", "f"]):
-            dsnew = dsnew.el2xv(GMcb)
+            dsnew = dsnew.swiftest.el2xv(GMcb)
         if any(arguments[var] is not None for var in ["mass", "Gmass"]):
-            dsnew = dsnew.xv2el(GMcb)
+            dsnew = dsnew.swiftest.xv2el(GMcb)
 
         if set_spin:
             self._apply_spin_elements(dsnew, **spin_elements)
@@ -5331,7 +5509,7 @@ class Simulation:
 
         return
 
-    def _check_yarkovsky_properties(self, ds: SwiftestDataset) -> None:
+    def _check_yarkovsky_properties(self, ds: xr.Dataset) -> None:
         """
         Raise ``ValueError`` if a body other than the central body lacks a value the Yarkovsky model needs, after an
         update has been merged with the values the bodies already had.
@@ -5347,7 +5525,7 @@ class Simulation:
 
     def _apply_spin_elements(
         self,
-        frame: SwiftestDataset,
+        frame: xr.Dataset,
         *,
         obliquity: npt.ArrayLike | None,
         precession_angle: npt.ArrayLike | None,
@@ -5403,16 +5581,16 @@ class Simulation:
 
     def _combine_and_fix_dsnew(
         self,
-        dsnew: SwiftestDataset,
+        dsnew: xr.Dataset,
         align_to_central_body_rotation: bool = False,
         **kwargs: Any,
-    ) -> SwiftestDataset:
+    ) -> xr.Dataset:
         """
         Combines the new Dataset with the old one. Also computes the values of ntp and npl and sets the proper types.
 
         Parameters
         ----------
-        dsnew : SwiftestDataset
+        dsnew : xr.Dataset
             Dataset with new bodies
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
@@ -5420,13 +5598,10 @@ class Simulation:
 
         Returns
         -------
-        dsnew : SwiftestDataset
+        dsnew : xr.Dataset
             Updated Dataset with ntp, npl values and types fixed.
         """
         verbose = kwargs.pop("verbose", self.verbose)
-
-        if not isinstance(dsnew, SwiftestDataset):
-            dsnew = SwiftestDataset(dsnew)
 
         if "id" not in self.init_cond.dims and len(np.unique(dsnew["name"])) != len(dsnew["name"]):
             _warn.warn(
@@ -5476,9 +5651,6 @@ class Simulation:
             self.init_cond = xr.merge([self.init_cond, dsnew], compat="no_conflicts", join="outer")
 
         cb_in_dsnew = "particle_type" in dsnew and constants.CB_TYPE_NAME in dsnew["particle_type"]
-        if not isinstance(self.init_cond, SwiftestDataset):
-            self.init_cond = SwiftestDataset(self.init_cond)
-
         self._set_central_body(align_to_central_body_rotation, cb_in_dsnew=cb_in_dsnew, verbose=verbose)
         dsnew = self._get_nvals(dsnew)
         self.init_cond = self._get_nvals(self.init_cond)
@@ -5532,7 +5704,11 @@ class Simulation:
             raise FileNotFoundError(f"Parameter file {param_file} not found.")
 
         if codename == "Swiftest":
-            self.param = io.read_swiftest_param(param_file, self.param, verbose=verbose)
+            if _is_yaml_name(param_file):
+                self.param = io.read_yaml_param(param_file, self.param, verbose=verbose)
+            else:
+                self._warn_classic_param_file(param_file)
+                self.param = io.read_swiftest_param(param_file, self.param, verbose=verbose)
         elif codename == "Swifter":
             self.param = io.read_swifter_param(param_file, verbose=verbose)
         elif codename == "Swift":
@@ -5543,8 +5719,12 @@ class Simulation:
         # Set all the Simulation parameters based on values retrieved from the parameter file
         param_to_argument = self._param_to_argument
         kwargs = {param_to_argument[key]: value for key, value in self.param.items() if key in param_to_argument}
-        if "restart" in kwargs and isinstance(kwargs["restart"], str):
-            kwargs["restart"] = kwargs["restart"].strip().upper() == "APPEND"
+        if "restart" not in kwargs and "OUT_STAT" in self.param:  # older files say APPEND instead of RESTART
+            kwargs["restart"] = str(self.param["OUT_STAT"]).strip().upper() == "APPEND"
+        if codename == "Swiftest" and str(self.param.get("IN_TYPE", "")).upper() == "ASCII":
+            ascii_files = {kind: self.param[f"{kind}_IN"] for kind in ("CB", "PL", "TP") if self.param.get(f"{kind}_IN")}
+            if ascii_files:
+                kwargs["init_cond_file_name"] = ascii_files
         self._reading_param_file = True
         try:
             self.set_parameter(**kwargs)
@@ -5685,6 +5865,9 @@ class Simulation:
             raise ValueError(_invalid_choice("code name", codename, ["Swiftest", "Swifter", "Swift"]))
         if param_file is None:
             param_file = self.param_file
+        if codename != "Swiftest" and _is_yaml_name(param_file):
+            # Swift and Swifter read only the classic form
+            param_file = Path(param_file).with_suffix(".in")
         # A copy: writing a file never changes the simulation's parameters or the caller's dictionary
         param = dict(self.param if param is None else param)
 
@@ -5700,15 +5883,34 @@ class Simulation:
                 param.pop("CB_IN", None)
                 param.pop("PL_IN", None)
                 param.pop("TP_IN", None)
-            io.write_labeled_param(param, self.simdir / param_file)
+            if codename == "Swiftest" and _is_yaml_name(param_file):
+                io.write_yaml_param(param, self.simdir / param_file)
+            else:
+                if codename == "Swiftest":
+                    self._warn_classic_param_file(self.simdir / param_file)
+                io.write_labeled_param(param, self.simdir / param_file)
         else:
             io.write_swift_param(param, self.simdir / param_file)
 
         return
 
+    def _warn_classic_param_file(self, param_file: os.PathLike | str) -> None:
+        """Warn, once per simulation, that a Swiftest parameter file in the classic ``param.in`` form is deprecated."""
+        if getattr(self, "_warned_classic_param", False):
+            return
+        if re.fullmatch(r"param\.(restart|\d+)\.in", Path(param_file).name):
+            # The solver's own restart files, which retire with the run state's move into the output
+            return
+        self._warned_classic_param = True
+        _warn.warn(
+            f"The classic parameter file {param_file} is deprecated: Swiftest reads and writes it for two more "
+            "releases. Convert it to param.yaml with `swiftest-migrate --param`, or pass param_file='param.yaml'.",
+            FutureWarning,
+        )
+
     def convert(
         self,
-        param_file: str = "param.in",
+        param_file: str | None = None,
         newcodename: str = "Swiftest",
         plname: str = "pl.swiftest.in",
         tpname: str = "tp.swiftest.in",
@@ -5734,13 +5936,13 @@ class Simulation:
 
         When converting to ``"Swiftest"``, migrates inputs into Arrow IPC (``init_cond.swiftest``),
         migrates any existing binary output into ``data.swiftest`` when ``convert_output=True``,
-        writes the Swiftest ``param.in``, and switches this ``Simulation`` instance to ``codename="Swiftest"``
+        writes the Swiftest ``param.yaml``, and switches this ``Simulation`` instance to ``codename="Swiftest"``
         so it is immediately ready to inspect or run.
 
         Parameters
         ----------
-        param_file : str, default "param.in"
-            Name of the parameter file to write.
+        param_file : str, optional
+            Name of the parameter file to write: ``param.yaml`` for Swiftest and ``param.in`` for Swifter if not given.
         newcodename : {"Swiftest", "Swifter"}, default "Swiftest"
             The code to convert to.
         plname, tpname : str, optional
@@ -5788,6 +5990,8 @@ class Simulation:
         TypeError
             For an unknown keyword argument.
         """
+        if param_file is None:
+            param_file = "param.yaml" if newcodename == "Swiftest" else "param.in"
         verbose = kwargs.pop("verbose", self.verbose)
         _reject_unknown_kwargs("convert", kwargs, list(inspect.signature(self.convert).parameters))
         conversion_questions = dict(conversion_questions) if conversion_questions is not None else {}
@@ -5901,9 +6105,9 @@ class Simulation:
                     meta_integ = extensions.python_integrator_name(meta_integ) or meta_integ
                     if meta_integ in extensions.integrator_names():
                         self.integrator = meta_integ
-                self._data = SwiftestDataset()
-                self._collisions = SwiftestDataset()
-                self._encounters = SwiftestDataset()
+                self._data = _held()
+                self._collisions = _held()
+                self._encounters = _held()
                 if read_init_cond:
                     try:
                         self.read_init_cond(dask=dask, verbose=verbose)
@@ -5912,7 +6116,7 @@ class Simulation:
                         self.init_cond = self._output_frame(0)
                         self._scrub_init_cond()
                 if self._arrow_store.ring is not None:
-                    self._ring = self._arrow_store.ring
+                    self._ring = _held(self._arrow_store.ring)
                 _log.info("Finished reading Swiftest dataset files.", verbose)
                 return
 
@@ -5926,7 +6130,7 @@ class Simulation:
                         DeprecationWarning,
                         stacklevel=2,
                     )
-                self._data = SwiftestDataset(io.swiftest2xr(param_tmp, verbose=verbose, dask=dask))
+                self._data = _held(io.swiftest2xr(param_tmp, verbose=verbose, dask=dask))
                 _log.info("Read the Swiftest simulation output (sim.to_xarray())", verbose)
             _log.info(f"Output file {param_tmp['BIN_OUT']} not found.", verbose)
             if read_init_cond:
@@ -5984,7 +6188,7 @@ class Simulation:
                 )
                 self._close_arrow_store()
                 self._arrow_store = SwiftestArrowStore(stage_data_dir)
-                self._data = SwiftestDataset()
+                self._data = _held()
                 _log.info(f"Loaded {len(out_frames)} {self.codename} output frames into Swiftest Arrow IPC store.", verbose)
             else:
                 bin_key = "BINARY_OUTPUTFILE" if self.codename == "Swift" else "BIN_OUT"
@@ -6007,7 +6211,7 @@ class Simulation:
 
     def _read_legacy_encounter_file(self, dask: bool = False, **kwargs: Any) -> None:
         """
-        Reads in an encounter history file and stores it as a SwiftestDataset in the `encounters` instance variable.
+        Reads in an encounter history file and stores it as an xarray Dataset in the `encounters` instance variable.
 
         Parameters
         ----------
@@ -6017,7 +6221,7 @@ class Simulation:
         Returns
         -------
         None
-            Sets the encounters instance variable SwiftestDataset
+            Sets the encounters instance variable, an xarray Dataset
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
@@ -6036,8 +6240,7 @@ class Simulation:
         tgood, tid = np.unique(self.encounters.time, return_index=True)
         self.encounters = self.encounters.isel(time=tid)
         # Remove any NaN values
-        tgood = self.encounters.time.where(~np.isnan(self.encounters.time), drop=True).values
-        self.encounters = self.encounters.sel(time=tgood)
+        self.encounters = self.encounters.isel(time=self.encounters.time.notnull())
 
         return
 
@@ -6130,7 +6333,7 @@ class Simulation:
         """Keep in :attr:`init_cond` only the variables needed for input (see :meth:`_scrubbed_init_cond`)."""
         self.init_cond = self._scrubbed_init_cond(self.init_cond)
 
-    def _scrubbed_init_cond(self, ds: SwiftestDataset) -> SwiftestDataset:
+    def _scrubbed_init_cond(self, ds: xr.Dataset) -> xr.Dataset:
         """
         The variables of ``ds`` needed for input, preserving each body's gravity field.
         """
@@ -6180,12 +6383,10 @@ class Simulation:
             *extensions.pl_state_columns(),
         ]
 
-        vars = [k for k in ic_vars if k in ds]
-        ds = ds[vars]
+        ds = ds[[k for k in ic_vars if k in ds]]
         if "c_lm" in ds and ds.c_lm.isnull().all():
             ds = ds.drop_vars(["c_lm", "sign", "l", "m"])
-        iscb = ds["particle_type"].compute() == constants.CB_TYPE_NAME
-        cbname = ds["name"].where(iscb, drop=True).values[0]
+        cbname = _central_body_name(ds)
         if "rotphase" in ds:
             if "name" in ds.rotphase.dims:
                 rotphase = ds.rotphase.sel(name=cbname)
@@ -6218,7 +6419,7 @@ class Simulation:
                 ],
                 errors="ignore",
             )
-        return SwiftestDataset(ds)
+        return ds
 
     def save(
         self,
@@ -6386,7 +6587,7 @@ class Simulation:
 
         Set ``compute_spin_elements=True`` to include obliquity and precession angle
         in degrees and rotation period in simulation time units. See
-        :meth:`SwiftestDataset.spin_elements` for the angle conventions.
+        :meth:`~swiftest.data.SwiftestDatasetAccessor.spin_elements` for the angle conventions.
 
         Returns
         -------
@@ -6468,9 +6669,9 @@ class Simulation:
         *,
         compute_elements: bool = True,
         frames: slice | None = None,
-    ) -> SwiftestDataset:
+    ) -> xr.Dataset:
         """
-        Convert the simulation's output to a dense :class:`SwiftestDataset` (xarray), one time per output frame.
+        Convert the simulation's output to a dense xarray Dataset, one time per output frame.
 
         With an Arrow output store (after a run, or when ``data.swiftest`` has been read) the dataset is built from the
         store, which converts the whole run unless ``frames`` selects part of it. Without output, "data" gives the
@@ -6491,7 +6692,8 @@ class Simulation:
             For an unknown ``kind``.
         """
         if self._arrow_store is not None:
-            return self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements, frames=frames)
+            out = _held(self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements, frames=frames))
+            return self._annotate_units(out) if kind == "data" else out
         if kind == "data":
             if len(self._data) > 0:
                 return self._data if frames is None else self._data.isel(time=frames)
@@ -6512,7 +6714,7 @@ class Simulation:
             return int(self._data.sizes.get("time", 1))
         raise ValueError("The simulation has no output to take a frame from: run it, or read a run's output")
 
-    def _output_frame(self, frame: int) -> SwiftestDataset:
+    def _output_frame(self, frame: int) -> xr.Dataset:
         """One output frame as a dataset with a time dimension of length 1, read from the run's output."""
         nframes = self._output_frame_count()
         if not -nframes <= frame < nframes:
@@ -6522,7 +6724,7 @@ class Simulation:
             ds = self._arrow_store.to_xarray(kind="data", frames=slice(index, index + 1))
         else:
             ds = self._data.isel(time=[index])
-        return SwiftestDataset(ds.copy(deep=True).load())
+        return ds.copy(deep=True).load()
 
     def init_cond_from_frame(self, frame: int = -1, **kwargs: Any) -> None:
         """
@@ -6659,8 +6861,8 @@ class Simulation:
             self._encounters.close()
         if getattr(self, "_collisions", None) is not None:
             self._collisions.close()
-        self.encounters = SwiftestDataset()
-        self.collisions = SwiftestDataset()
+        self.encounters = _held()
+        self.collisions = _held()
         if deep:
             self.close()
             simdir = self.simdir
@@ -6677,10 +6879,10 @@ class Simulation:
                     )
                 else:
                     simdir.rmdir()
-            self.init_cond = SwiftestDataset()
-            self._data = SwiftestDataset()
+            self.init_cond = _held()
+            self._data = _held()
             if self._is_ringmoons_integrator:
-                self.ring = SwiftestDataset()
+                self.ring = _held()
             return
         else:
             self.init_cond.load()
@@ -6691,7 +6893,7 @@ class Simulation:
 
         # Forget the output read from the files about to be removed
         self._data.close()
-        self._data = SwiftestDataset()
+        self._data = _held()
 
         _log.info(f"Cleaning up simulation directory {self.simdir} of old output files.", verbose)
 
@@ -6709,8 +6911,9 @@ class Simulation:
 
     def _simulation_product_names(self) -> set[str]:
         """Names, relative to ``simdir``, of the files and directories this simulation writes."""
-        names = set(_RUN_OUTPUT_NAMES) | {"param.in", "param.restart.in", "data.parquet"}
-        names.add(Path(self.param_file).name if getattr(self, "_param_file", None) else "param.in")
+        names = set(_RUN_OUTPUT_NAMES) | {"param.yaml", "param.in", "param.restart.in", "data.parquet"}
+        if getattr(self, "_param_file", None):
+            names.add(Path(self.param_file).name)
         for key in ("BIN_OUT", "NC_IN", "RING_FILE"):
             value = self.param.get(key)
             if value:
@@ -6747,22 +6950,21 @@ class Simulation:
             return  # no massive bodies yet: nothing to choose from
 
         if "name" in self.init_cond.dims:
-            cbidx = self.init_cond.Gmass.argmax(dim="name").values[0]
-            cbid = self.init_cond.id.isel(name=cbidx).values[()]
-            cbname = self.init_cond.name.isel(name=cbidx).values[()]
+            dim = "name"
         elif "id" in self.init_cond.dims:
-            cbidx = self.init_cond.Gmass.argmax(dim="id").values[0]
-            cbid = self.init_cond.id.isel(id=cbidx).values[()]
-            cbname = self.init_cond.name.isel(id=cbidx).values[()]
+            dim = "id"
         else:
             raise ValueError("No 'name' or 'id' dimensions found in dataset.")
+        cbidx = int(self.init_cond.Gmass.isel(time=0, missing_dims="ignore").argmax(dim=dim))
+        cbid = self.init_cond.id.isel({dim: cbidx}).item()
+        cbname = self.init_cond.name.isel({dim: cbidx}).item()
 
         recompute_el = False
         if cbid != 0:
             recompute_el = True
             if "name" in self.init_cond.dims:
                 if 0 in self.init_cond.id.values:
-                    name_0 = self.init_cond.name.where(self.init_cond.id == 0, drop=True).values[()]
+                    name_0 = str(self.init_cond.name.isel(name=self.init_cond.id == 0).values[0])
                     self.init_cond["id"].loc[{"name": name_0}] = cbid
                 self.init_cond["id"].loc[{"name": cbname}] = 0
                 self.init_cond["particle_type"].loc[{"name": cbname}] = constants.CB_TYPE_NAME
@@ -6784,8 +6986,8 @@ class Simulation:
             if (
                 "space" in self.init_cond[var].dims
                 and var not in pos_skip
-                and not np.isnan(self.init_cond[var].values).any()
-                and np.any(cbda[var].values != 0.0)
+                and bool(self.init_cond[var].notnull().all())
+                and bool((cbda[var] != 0.0).any())
             ):
                 recompute_el = True
                 self.init_cond[var] = self.init_cond[var] - cbda[var]
@@ -6796,16 +6998,16 @@ class Simulation:
             align_to_central_body_rotation
             and (recompute_el or cb_in_dsnew)
             and "rot" in cbda
-            and not np.isnan(cbda.rot.isel(time=0).values).any()
+            and bool(cbda.rot.isel(time=0).notnull().all())
         ):
             cb_rot = cbda.rot.isel(time=0).values
             cb_rot_norm = np.linalg.norm(cb_rot)
             if cb_rot_norm > 0.0 and (np.hypot(cb_rot[0], cb_rot[1]) > 1e-12 * cb_rot_norm or cb_rot[2] < 0.0):
-                self.init_cond = self.init_cond.rotate(pole=cb_rot)
+                self.init_cond = self.init_cond.swiftest.rotate(pole=cb_rot)
                 recompute_el = True
 
         if recompute_el:
-            self.init_cond = self.init_cond.xv2el()
+            self.init_cond = self.init_cond.swiftest.xv2el()
 
         radius = cbda.radius.isel(time=0) if "time" in cbda.radius.dims else cbda.radius
         self._set_rmin_from_central_body(float(radius.item()), verbose=verbose)
@@ -6835,7 +7037,7 @@ class Simulation:
             or current < cb_radius
         )
         if follows:
-            self.set_distance_range(rmin=cb_radius, verbose=verbose)
+            self.set_parameter(rmin=cb_radius, verbose=verbose, _verbose_call_only=True)
             self._rmin_from_cb = cb_radius
 
     @property
@@ -6916,7 +7118,7 @@ class Simulation:
         return self._require_arrow_store().encounter_log
 
     @property
-    def data(self) -> SwiftestDataset:
+    def data(self) -> xr.Dataset:
         """
         Deprecated: the bodies being set up are :attr:`init_cond`, and a run's output is read with :attr:`frames`,
         :attr:`bodies` or :meth:`to_xarray`.
@@ -6935,12 +7137,12 @@ class Simulation:
             )
         if self._has_output():
             if len(self._data) == 0:
-                self._data = self._arrow_store.to_xarray(kind="data")
+                self._data = _held(self._arrow_store.to_xarray(kind="data"))
             return self._data
         return self._init_cond
 
     @data.setter
-    def data(self, value: SwiftestDataset) -> None:
+    def data(self, value: xr.Dataset) -> None:
         if _called_from_outside_package():
             warnings.warn(
                 "Setting Simulation.data is deprecated: set sim.init_cond, or edit the bodies with add_body, "
@@ -6948,11 +7150,9 @@ class Simulation:
                 DeprecationWarning,
                 stacklevel=2,
             )
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Data value must be a SwiftestDataset")
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Data value must be an xarray Dataset")
+        value = _held(value)
         if self._has_output():
             self._data = value
         else:
@@ -6960,30 +7160,31 @@ class Simulation:
         return
 
     @property
-    def init_cond(self) -> SwiftestDataset:
+    def init_cond(self) -> xr.Dataset:
         """
-        SwiftestDataset: the initial conditions, the bodies that the next run starts from.
+        xarray.Dataset: the initial conditions, the bodies that the next run starts from.
 
         The body methods (:meth:`add_body`, :meth:`modify_body`, :meth:`remove_body`, ...) edit this dataset, and
         :meth:`save` writes it. A run does not change it: to start from an output frame, use
         :meth:`init_cond_from_frame`.
+
+        It records the simulation's units (see :meth:`~swiftest.data.SwiftestDatasetAccessor.to_units`).
         """
+        self._annotate_units(self._init_cond)
         return self._init_cond
 
     @init_cond.setter
-    def init_cond(self, value: SwiftestDataset) -> None:
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Initial conditions value must be a SwiftestDataset")
+    def init_cond(self, value: xr.Dataset) -> None:
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Initial conditions value must be an xarray Dataset")
+        value = _held(value)
         self._init_cond = value
         return
 
     @property
-    def encounters(self) -> SwiftestDataset:
+    def encounters(self) -> xr.Dataset:
         """
-        SwiftestDataset: A dataset containing the encounter history.
+        xarray.Dataset: A dataset containing the encounter history.
 
         .. deprecated::
             When backed by a Swiftest Arrow IPC dataset, prefer ``sim.encounter_log``
@@ -6997,23 +7198,21 @@ class Simulation:
                     DeprecationWarning,
                     stacklevel=2,
                 )
-            self._encounters = self._arrow_store.to_xarray(kind="encounters")
+            self._encounters = _held(self._arrow_store.to_xarray(kind="encounters"))
         return self._encounters
 
     @encounters.setter
-    def encounters(self, value: SwiftestDataset) -> None:
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Encounters value must be a SwiftestDataset")
+    def encounters(self, value: xr.Dataset) -> None:
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Encounters value must be an xarray Dataset")
+        value = _held(value)
         self._encounters = value
         return
 
     @property
-    def collisions(self) -> SwiftestDataset:
+    def collisions(self) -> xr.Dataset:
         """
-        SwiftestDataset: A dataset containing the collision history.
+        xarray.Dataset: A dataset containing the collision history.
 
         .. deprecated::
             When backed by a Swiftest Arrow IPC dataset, prefer ``sim.collision_tree``
@@ -7027,33 +7226,29 @@ class Simulation:
                     DeprecationWarning,
                     stacklevel=2,
                 )
-            self._collisions = self._arrow_store.to_xarray(kind="collisions")
+            self._collisions = _held(self._arrow_store.to_xarray(kind="collisions"))
         return self._collisions
 
     @collisions.setter
-    def collisions(self, value: SwiftestDataset) -> None:
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Collisions value must be a SwiftestDataset")
+    def collisions(self, value: xr.Dataset) -> None:
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Collisions value must be an xarray Dataset")
+        value = _held(value)
         self._collisions = value
         return
 
     @property
-    def ring(self) -> SwiftestDataset:
+    def ring(self) -> xr.Dataset:
         """
-        SwiftestDataset: A dataset containing the ring model in the Ringmoons integrator.
+        xarray.Dataset: A dataset containing the ring model in the Ringmoons integrator.
         """
         return self._ring
 
     @ring.setter
-    def ring(self, value: SwiftestDataset) -> None:
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Ring value must be a SwiftestDataset")
+    def ring(self, value: xr.Dataset) -> None:
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Ring value must be an xarray Dataset")
+        value = _held(value)
         self._ring = value
         return
 
@@ -7268,6 +7463,8 @@ class Simulation:
             raise ValueError(_invalid_choice("integrator", value, list(valid_integrator)))
 
         self._integrator = value
+        if getattr(self, "_param", None):
+            self._apply_parameter_rules()
         return
 
     @property
@@ -7313,7 +7510,7 @@ class Simulation:
     @property
     def _has_ring(self) -> bool:
         """bool: True if a ring has been added (whether or not the integrator uses it)."""
-        return "ringbin" in getattr(self, "_ring", SwiftestDataset()).dims
+        return "ringbin" in getattr(self, "_ring", _held()).dims
 
     @property
     def _is_ringmoons_integrator(self) -> bool:

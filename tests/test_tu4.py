@@ -146,14 +146,14 @@ def test_tu4_restart_is_bit_identical(tmp_path):
     """A T+U run stopped and restarted matches an uninterrupted run bit for bit."""
     full = _mars(tmp_path / "full", "tu4", 0.002, tstop=4.0)
     part = _mars(tmp_path / "part", "tu4", 0.002, tstop=2.0)
-    param_file = Path(part.simdir) / "param.restart.in"
-    text = param_file.read_text().splitlines()
-    text = [("TSTOP 4.0" if line.split() and line.split()[0] == "TSTOP" else line) for line in text]
-    param_file.write_text("\n".join(text) + "\n")
+    # Restart from the last frame: the run's own parameter file with RESTART on and a later TSTOP
+    param_file = Path(part.simdir) / "param.yaml"
+    param = swiftest.io.read_yaml_param(param_file, {}, verbose=False)
+    swiftest.io.write_yaml_param(dict(param, TSTOP=4.0, RESTART=True), param_file)
     with chdir(part.simdir):
-        driver("tu4", "param.restart.in", "QUIET")
+        driver("tu4", "param.yaml", "QUIET")
     full_ds = swiftest.Simulation(simdir=full.simdir, read_data=True, verbose=False).to_xarray("data")
-    part_ds = swiftest.Simulation(simdir=part.simdir, param_file="param.restart.in", read_data=True,
+    part_ds = swiftest.Simulation(simdir=part.simdir, read_data=True,
                                   verbose=False).to_xarray("data")  # fmt: skip
     np.testing.assert_array_equal(full_ds.time.values[-1], part_ds.time.values[-1])
     for name in ("Phobos", "Deimos", "Tp"):

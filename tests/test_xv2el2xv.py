@@ -44,8 +44,8 @@ class TestXV2EL2XV(unittest.TestCase):
         # make dummy changes to the bodies
         sim.modify_body(name="Sun", c_lm=np.ones([2, 3, 3]))
         sim.modify_body(name="Mars", e=0.1)
-        sim.init_cond.el2xv()
-        sim.init_cond.xv2el()
+        sim.init_cond.swiftest.el2xv()
+        sim.init_cond.swiftest.xv2el()
 
         # check that rh and vh have the same dimensions
         self.assertTrue(sim.init_cond.rh.dims == xv_dims)
@@ -72,8 +72,8 @@ class TestXV2EL2XV(unittest.TestCase):
         sim = swiftest.Simulation(simdir=self.simdir)
         sim.add_solar_system_body(["Sun", "Mercury"])
         GMcb = swiftest.GMSun * sim.M2DU**3 / sim.S2TU**2
-        sim.init_cond.xv2el(GMcb)
-        sim.init_cond.el2xv(GMcb)
+        sim.init_cond.swiftest.xv2el(GMcb)
+        sim.init_cond.swiftest.el2xv(GMcb)
 
 
 class TestHyperbolicAnomaly(unittest.TestCase):

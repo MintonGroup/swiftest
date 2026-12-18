@@ -441,111 +441,62 @@ Python
 
 Now we will navigate to the Python side of Swiftest. The relevant directory is *swiftest/swiftest/*
 
-- Add the new feature as a valid parameter flag in *io.py*
+- Add the new parameter to the parameter schema, *parameters.yaml*.
 
-    - We will add the previously defined name of this to ``newfeaturelist``. Also add it to ``bool_param`` if it is a boolean argument.
-    - We defined this as "YARKOVSKY" earlier.
+    - Every run parameter has one entry there: its parameter file key, the argument that sets it, its type, default,
+      section and a one-line description. The Python side builds its parameter maps, defaults, type lists and the
+      :doc:`parameter reference <parameters>` from it, and a test checks that its keys are the ones the Fortran reader
+      (``swiftest_io_param_reader``) knows.
+    - Following our example:
 
-    .. code-block:: python
+    .. code-block:: yaml
 
-        newfeaturelist = (
-            .
-            .
-            "YARKOVSKY",
-            .
-            .
-            )
-        
-        bool_param = [
-            .
-            .
-            "YARKVOSKY",
-            .
-            .
-            ]
+        - key: YARKOVSKY
+          argument: yarkovsky
+          type: bool
+          default: false
+          section: physics
+          description: Apply the Yarkovsky thermal recoil force to rotating massive bodies
 
-- Add and check param flags in *simulation.py*.
+- Handle the argument in *simulation.py*.
 
-    - In ``__init__()``, add the above parameter flag name and a name for user interaction (typically the flag name in lowercase) to the dictionary of ``self._param_to_argument``.
-    - Then, define the default value of the flag below the dictionary in ``self.param``.
+    - Add it as an argument of ``_set_feature()``, the setter of the physics options that :meth:`~swiftest.Simulation.set_parameter`
+      calls with the arguments that belong to it, and describe it in the docstring of
+      :meth:`~swiftest.Simulation.set_parameter`.
 
     .. code-block:: python
 
-        def __init__(...):
+        def _set_feature(
+            self,
             .
             .
-            self._param_to_argument = {
-                .
-                .
-                "YARKOVSKY" : "yarkovsky"
-                .
-                .
-                }
+            yarkovsky: bool | None = None,
             .
             .
-            self.param = {
-                .
-                .
-                "YARKOVSKY" : False
-                .
-                .
-                }
-
-    
-    - We will add the name we chose above (typically the flag name in lowercase) as a valid body argument in ``get_feature()``.
-
-    .. code-block:: python
-
-        def get_feature(...):
+        ):
             .
             .
-            valid_arg = [
-                .
-                .
-                "yarkovsky",
-                .
-                .
-            ]
-
-    - Next, we can define how to handle the user input in ``set_feature()``.
-    - First, we define it as a passable argument of ``set_feature()`` with it's data type and describe it in the description.
-
-    .. code-block:: python
-
-        def set_feature(
-            self, 
-            .
-            .
-            yarkovsky: bool | None = None
-            .
-            .
-            )
-            """
-            Turns on or off various features of a simulation.
-
-            Parameters
-            ----------
-            .
-            .
-            yarkovsky : bool, optional
-                Turns on Yarkovsky model
-            .
-            .
-    
-    - Now we can read in and handle the parameter flag for the new feature in ``set_feature()``. We check if the parameter has been set by the user and accordingly set any dependent flags.
-    - In our example, rotation is also needed by the Yarkovsky effect and will be set accordingly.
-
-    .. code-block:: python
-
-        .
-        .
-        if yarkovsky is not None:
+            if yarkovsky is not None:
                 self.param["YARKOVSKY"] = yarkovsky
                 update_list.append("yarkovsky")
-                self.param["ROTATION"] = True # rotation needed for yarkovsky model
-        .
-        .
-    
+
+    - If the new parameter needs others, say so in ``_apply_parameter_rules()``, which runs after every change to the
+      parameters or the integrator. The Yarkovsky effect needs rotation:
+
+    .. code-block:: python
+
+        def _apply_parameter_rules(self):
+            .
+            .
+            needs_rotation = (
+                .
+                .
+                or param.get("YARKOVSKY", False)
+                .
+                .
+            )
+
+    - Add the argument to the names that ``get_feature()`` reports.
 
 - We will now add the new particle features and related checks to *simulation.py* 
 

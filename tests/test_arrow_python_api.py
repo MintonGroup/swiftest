@@ -61,7 +61,6 @@ def _assert_ranged_reads_match(store: SwiftestArrowStore) -> None:
     assert [float(rec.time) for rec in store.iter_frames(batch_size=2, start=1, stop=4)] == ak.to_list(full.time[1:4])
 
 
-
 def _add_lamp(sim) -> None:
     """A luminous body of negligible mass where Mars sees the Sun, at 25 degrees over its equator."""
     d = 1.5237 * swiftest.constants.AU2M / sim.DU2M
@@ -76,6 +75,7 @@ def _add_lamp(sim) -> None:
         luminosity=lum,
         verbose=False,
     )
+
 
 def test_pure_arrow_simulation_awkward_vector_and_exports(tmp_path: Path):
     """
@@ -618,11 +618,9 @@ def test_pure_arrow_python_restart_and_float32_and_clm(tmp_path: Path):
         assert sim._arrow_store.c_lm is not None
         np.testing.assert_allclose(sim._arrow_store.c_lm[0, 2, 0], -1.08e-3, rtol=1e-14)
 
-    # Restart directly from param.restart.in via Python Simulation API
-    with swiftest.Simulation(
-        simdir=simdir, integrator="whm", param_file="param.restart.in", read_param=True, verbose=False
-    ) as sim_r:
-        sim_r.run(tstop=2.0)
+    # Restart from the last frame via the Python Simulation API
+    with swiftest.Simulation(simdir=simdir, integrator="whm", read_param=True, verbose=False) as sim_r:
+        sim_r.run(tstop=2.0, restart_from=-1)
         times = ak.to_numpy(sim_r.frames.time)
         assert len(times) == 11
         assert len(np.unique(times)) == 11

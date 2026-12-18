@@ -8,6 +8,7 @@
 ! If not, see: https://www.gnu.org/licenses.
 
 submodule (swiftest) s_swiftest_io
+   use param_yaml
    use symba
    use ringmoons
    use swiftest_arrow_store
@@ -401,20 +402,13 @@ contains
    module subroutine swiftest_io_dump_system(self, param, system_history)
       !! author: David A. Minton
       !!
-      !! Dumps the state of the nbody_system to files in case the simulation is interrupted.
-      !! As a safety mechanism, there are two dump files that are written in alternating order
-      !! so that if a dump file gets corrupted during writing, the user can restart from the older one.
+      !! Dumps the buffered frames of the nbody_system, with their run state, and its collision and encounter histories to
+      !! the output, from which the run can restart if it is interrupted.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self  !! Swiftest nbody_system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       class(swiftest_storage),      intent(inout) :: system_history    !! Stores the system history between output dumps
-      ! Internals
-      class(swiftest_parameters), allocatable :: param_restart !! Local parameters variable used to parameters change input file
-                                                               !! names to dump file-specific values without changing the
-                                                               !! user-defined values
-      character(len=:), allocatable :: param_file_name
-      character(len=STRMAX) :: time_text
 
       call swiftest_arrow_prepare_restart(self, system_history, param)
 
@@ -424,29 +418,10 @@ contains
             call self%encounter_history%dump(param)
       if (allocated(self%collision_history)) call self%collision_history%dump(param)
 
-      ! Dump the nbody_system history to file
+      ! Dump the nbody_system history to file. Each frame carries its run state (run_state.arrows), so a run restarts from
+      ! any of its frames with RESTART and TSTART alone
       call swiftest_arrow_dump_storage(system_history, param, nbody_system_live=self)
 
-#ifdef COARRAY
-      if (this_image() == 1) then
-#endif
-         allocate(param_restart, source=param)
-         param_restart%in_form  = "XV"
-         param_restart%out_stat = 'APPEND'
-         param_restart%in_type  = "ARROW"
-         if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
-            param_restart%ring_file = param%outfile
-         param_restart%nc_in = param%outfile
-         param_restart%lrestart = .true.
-         param_restart%tstart = self%t
-         param_file_name    = trim(adjustl(PARAM_RESTART_FILE))
-         call param_restart%dump(param_file_name)
-         write(time_text, '(I0.20)') param%iloop
-         param_file_name = "param." // trim(adjustl(time_text)) // ".in"
-         call param_restart%dump(param_file_name)
-#ifdef COARRAY
-      end if ! (this_image() == 1)
-#endif
       return
    end subroutine swiftest_io_dump_system
 
@@ -721,16 +696,30 @@ contains
       integer(I4B),               intent(out)   :: iostat     !! IO status code
       character(len=*),           intent(inout) :: iomsg      !! Message to pass if iostat /= 0
       ! Internals
-      logical                        :: tstart_set = .false.              !! Is the final time set in the input file?
-      logical                        :: tstop_set = .false.               !! Is the final time set in the input file?
-      logical                        :: dt_set = .false.                  !! Is the step size set in the input file?
+      logical                        :: tstart_set              !! Is the start time set in the input file?
+      logical                        :: tstop_set               !! Is the final time set in the input file?
+      logical                        :: dt_set                  !! Is the step size set in the input file?
       integer(I4B)                   :: ilength, ifirst, ilast, i         !! Variables used to parse input file
       character(STRMAX)              :: line                              !! Line of the input file
       character(len=:), allocatable  :: line_trim, param_name, param_value !! Strings used to parse the param file
       character(*), parameter         :: linefmt = '(A)'                   !! Format code for simple text string
       integer(I4B)                   :: nseeds, nseeds_from_file
-      logical                        :: seed_set = .false.      !! Is the random seed set in the input file?
+      logical                        :: seed_set                !! Is the random seed set in the input file?
       real(DP)                       :: tratio, y
+      logical                        :: lyaml                   !! Is the parameter file in the YAML profile?
+      character(STRMAX), allocatable :: yaml_lines(:)           !! The YAML file as classic parameter lines
+      logical, allocatable           :: yaml_core(:)            !! Whether each of those keys is a core key
+      integer(I4B)                   :: iyaml, yaml_ierr
+      logical                        :: lbad_flag               !! Was a logical parameter given a value that is not one?
+      real(DP)                       :: tlast                   !! Time of the last output frame, for a restart
+      logical                        :: lfound_last             !! Whether the output has a frame to restart from
+      ! Set here, not in the declarations, which would SAVE them from one call to the next (a nested simulation reads
+      ! its own parameter file in the same process)
+      tstart_set = .false.
+      tstop_set = .false.
+      dt_set = .false.
+      seed_set = .false.
+      lbad_flag = .false.
       associate(param => self)
          ! Parse the file line by line, extracting tokens then matching them up with known parameters if possible
          call random_seed(size = nseeds)
@@ -741,9 +730,25 @@ contains
 #ifdef COARRAY
       if (this_image() == 1) then
 #endif
-         open(unit = unit, file = param%param_file_name, status = 'old', err = 667, iomsg = iomsg)
+         lyaml = param_yaml_is_yaml(param%param_file_name)
+         if (lyaml) then
+            call param_yaml_to_lines(param%param_file_name, yaml_lines, yaml_core, yaml_ierr, iomsg)
+            if (yaml_ierr /= 0) then
+               iostat = -1
+               go to 667
+            end if
+         else
+            open(unit = unit, file = param%param_file_name, status = 'old', err = 667, iomsg = iomsg)
+         end if
+         iyaml = 0
          do
-            read(unit = unit, fmt = linefmt, end = 1, err = 667, iomsg = iomsg) line
+            if (lyaml) then
+               iyaml = iyaml + 1
+               if (iyaml > size(yaml_lines)) go to 1
+               line = yaml_lines(iyaml)
+            else
+               read(unit = unit, fmt = linefmt, end = 1, err = 667, iomsg = iomsg) line
+            end if
             line_trim = trim(adjustl(line))
             ilength = len(line_trim)
             if ((ilength /= 0)) then
@@ -799,7 +804,8 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%dump_cadence
                case ("CHK_CLOSE")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lclose = .true.
+                  call set_flag(param%lclose)
+                  if (lbad_flag) go to 667
                case ("CHK_RMIN")
                   read(param_value, *, err = 667, iomsg = iomsg) param%rmin
                case ("CHK_RMAX")
@@ -818,13 +824,16 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%qmin_ahi
                case ("EXTRA_FORCE")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lextra_force = .true.
+                  call set_flag(param%lextra_force)
+                  if (lbad_flag) go to 667
                case ("BIG_DISCARD")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T' ) param%lbig_discard = .true.
+                  call set_flag(param%lbig_discard)
+                  if (lbad_flag) go to 667
                case ("RHILL_PRESENT")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T' ) param%lrhill_present = .true.
+                  call set_flag(param%lrhill_present)
+                  if (lbad_flag) go to 667
                case ("MU2KG")
                   read(param_value, *, err = 667, iomsg = iomsg) param%MU2KG
                case ("TU2S")
@@ -833,22 +842,28 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%DU2M
                case ("ENERGY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lenergy = .true.
+                  call set_flag(param%lenergy)
+                  if (lbad_flag) go to 667
                case ("GR")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lgr = .true.
+                  call set_flag(param%lgr)
+                  if (lbad_flag) go to 667
                case ("ROTATION")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lrotation = .true.
+                  call set_flag(param%lrotation)
+                  if (lbad_flag) go to 667
                case ("TIDES")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%ltides = .true.
+                  call set_flag(param%ltides)
+                  if (lbad_flag) go to 667
                case("RADIATION")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lradiation = .true.
+                  call set_flag(param%lradiation)
+                  if (lbad_flag) go to 667
                case("YARKOVSKY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lyarkovsky = .true.
+                  call set_flag(param%lyarkovsky)
+                  if (lbad_flag) go to 667
                case("TIDE_MODEL")
                   call swiftest_io_toupper(param_value)
                   param%tide_model = trim(param_value)
@@ -859,7 +874,8 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%yarkovsky_rho_cp
                case("YARKOVSKY_SCHACH")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lyarkovsky_schach = .true.
+                  call set_flag(param%lyarkovsky_schach)
+                  if (lbad_flag) go to 667
                case ("INTERACTION_LOOPS")
                   call swiftest_io_toupper(param_value)
                   param%interaction_loops = param_value
@@ -875,10 +891,12 @@ contains
                   param%encounter_check_pltp = param_value
                case ("FIRSTKICK")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "NO" .or. param_value == 'F') param%lfirstkick = .false.
+                  call set_flag(param%lfirstkick)
+                  if (lbad_flag) go to 667
                case ("FIRSTENERGY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "NO" .or. param_value == 'F') param%lfirstenergy = .false.
+                  call set_flag(param%lfirstenergy)
+                  if (lbad_flag) go to 667
                case("EORBIT_ORIG")
                   read(param_value, *, err = 667, iomsg = iomsg) param%E_orbit_orig
                case("GMTOT_ORIG")
@@ -941,7 +959,8 @@ contains
                   read(param_value, *) param%encounter_save
                case ("COARRAY")
                   call swiftest_io_toupper(param_value)
-                  if (param_value == "YES" .or. param_value == 'T') param%lcoarray = .true.
+                  call set_flag(param%lcoarray)
+                  if (lbad_flag) go to 667
                case("RING_FILE")
                   read(param_value, *) param%ring_file
                case("EXT_PERT_DIR")
@@ -983,14 +1002,11 @@ contains
                   end if
                   seed_set = .true.
                case ("RESTART")
-                  if (param_value == "NO" .or. param_value == 'F') then
-                     param%lrestart = .false.
-                  else if (param_value == "YES" .or. param_value == 'T') then
-                     param%lrestart = .true.
-                  end if
+                  call set_flag(param%lrestart)
+                  if (lbad_flag) go to 667
                case ("YORP")
-                  call swiftest_io_toupper(param_value)
-                  param%lyorp = param_value == "YES" .or. param_value == "T"
+                  call set_flag(param%lyorp)
+                  if (lbad_flag) go to 667
                case ("YORP_FILE")
                   param%yorp_file = param_value
                ! Accept obsolete settings in existing parameter and restart files.
@@ -1001,6 +1017,14 @@ contains
                      if (.not. allocated(param%ext_param_name)) allocate(param%ext_param_name(0), param%ext_param_value(0))
                      param%ext_param_name = [param%ext_param_name, [character(STRMAX) :: param_name]]
                      param%ext_param_value = [param%ext_param_value, [character(STRMAX) :: param_value]]
+                  else if (lyaml) then
+                     ! A YAML file's core sections hold only the keys of the parameter schema
+                     if (yaml_core(iyaml)) then
+                        iomsg = "Unknown parameter " // param_name // " in " // trim(param%param_file_name)
+                        iostat = -1
+                        go to 667
+                     end if
+                     write(*,*) "Ignoring unknown parameter -> ", param_name
                   else
                      write(*,*) "Ignoring unknown parameter -> ", param_name
                   end if
@@ -1008,15 +1032,16 @@ contains
             end if
          end do
          1 continue
-         close(unit)
+         if (.not. lyaml) close(unit)
          iostat = 0
 
          ! Do basic sanity checks on the input values
-         if ((.not. tstart_set) .or. (.not. tstop_set) .or. (.not. dt_set)) then
-            write(iomsg, *) 'Valid simulation time not set'
+         if ((.not. tstop_set) .or. (.not. dt_set)) then
+            write(iomsg, *) 'Valid simulation time not set: give TSTOP and DT'
             iostat = -1
             return
          end if
+         if (.not. tstart_set) param%tstart = param%t0 ! A new run starts at T0
          if (param%dt <= 0.0_DP) then
             write(iomsg, *) 'Invalid timestep: '
             iostat = -1
@@ -1067,7 +1092,26 @@ contains
             iostat = -1
             return
          end if
-         param%lrestart = (param%out_stat == "APPEND")
+         param%lrestart = param%lrestart .or. (param%out_stat == "APPEND") .or. param%lforce_restart
+         if (param%lrestart) then
+            ! A restart reads the run's own output, from the frame at TSTART, or from the last frame if TSTART is not after
+            ! T0. The run state of that frame (FIRSTKICK, FIRSTENERGY, the random number generator) is read with it.
+            param%out_stat = "APPEND"
+            param%nc_in = param%outfile
+            param%in_type = "ARROW"
+            param%in_form = merge("EL", "XV", param%out_form == "EL")
+            if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
+               param%ring_file = param%outfile
+            if (param%tstart <= param%t0) then
+               call swiftest_arrow_last_frame_time(param%outfile, tlast, lfound_last)
+               if (.not. lfound_last) then
+                  write(iomsg, *) 'RESTART: there is no output in ' // trim(adjustl(param%outfile)) // ' to restart from'
+                  iostat = -1
+                  return
+               end if
+               param%tstart = tlast
+            end if
+         end if
          if (param%outfile /= "") then
             if (.not. swiftest_arrow_is_arrow_type(param%out_type)) then
                if (param%out_type == "NETCDF_FLOAT" .or. param%out_type == "NETCDF_DOUBLE") then
@@ -1096,8 +1140,9 @@ contains
                iostat = -1
                return
             end if
-            if ((param%qmin_alo <= 0.0_DP) .or. (param%qmin_ahi <= 0.0_DP)) then
-               write(iomsg, *) 'Invalid qmin vals'
+            ! A bound of CHK_QMIN_RANGE that is not positive is not set: the range is open on that side
+            if ((param%qmin_alo > 0.0_DP) .and. (param%qmin_ahi > 0.0_DP) .and. (param%qmin_ahi < param%qmin_alo)) then
+               write(iomsg, *) 'Invalid CHK_QMIN_RANGE: the upper bound is below the lower one'
                iostat = -1
                return
             end if
@@ -1442,6 +1487,28 @@ contains
       write(*,*) "Error reading param file: ", trim(adjustl(iomsg))
 
       contains
+         subroutine set_flag(flag)
+            !! Set a logical parameter from its value, either way: YES, Y, T, TRUE or .TRUE. sets it, and NO, N, F, FALSE or
+            !! .FALSE. clears it (in any case). Any other value is an error.
+            implicit none
+            logical, intent(inout) :: flag !! The parameter to set
+            character(len=:), allocatable :: value
+
+            value = trim(adjustl(param_value))
+            call swiftest_io_toupper(value)
+            select case (value)
+            case ("YES", "Y", "T", "TRUE", ".TRUE.")
+               flag = .true.
+            case ("NO", "N", "F", "FALSE", ".FALSE.")
+               flag = .false.
+            case default
+               write(iomsg, *) trim(param_name) // " must be YES or NO, not " // trim(param_value)
+               iostat = -1
+               lbad_flag = .true.
+            end select
+            return
+         end subroutine set_flag
+
          function time_stretcher(fstep_out) result(ans)
             !! author: David A. Minton
             !!
@@ -1926,6 +1993,7 @@ contains
          ierr = swiftest_arrow_read_frame_system(self, param%nc_in, tmp_param)
          deallocate(tmp_param)
          if (ierr /= 0) call base_util_exit(FAILURE, param%display_unit)
+         if (param%lrestart) call swiftest_arrow_read_run_state(param%nc_in, param)
       end if
 
       param%lnon_spherical_cb = (self%cb%j2rp2 /= 0.0_DP) .or. (self%cb%j4rp4 /= 0.0_DP) .or. allocated(self%cb%c_lm)

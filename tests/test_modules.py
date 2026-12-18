@@ -33,21 +33,44 @@ def sim(tmp_path: Path) -> swiftest.Simulation:
 def test_rotate_returns_a_new_dataset(sim: swiftest.Simulation) -> None:
     data = sim.init_cond
     vh = data["vh"].values.copy()
-    rotated = data.rotate(pole=[0.0, 1.0, 1.0])
+    rotated = data.swiftest.rotate(pole=[0.0, 1.0, 1.0])
     np.testing.assert_array_equal(sim.init_cond["vh"].values, vh)
     assert not np.allclose(rotated["vh"].values, vh, equal_nan=True)
 
 
 def test_xv2el_without_time_dimension(sim: swiftest.Simulation) -> None:
     frame = sim.init_cond.isel(time=0).drop_vars(["a", "e", "inc", "capom", "omega", "capm"], errors="ignore")
-    elements = frame.xv2el()
+    elements = frame.swiftest.xv2el()
     assert float(elements["a"].sel(name="P")) == pytest.approx(1.0)
 
 
 def test_magnitude(sim: swiftest.Simulation) -> None:
-    mag = sim.init_cond["rh"].magnitude()
+    mag = sim.init_cond["rh"].swiftest.magnitude()
     assert mag.name == "rh_mag"
     np.testing.assert_allclose(mag.isel(time=0).values, np.linalg.norm(sim.init_cond["rh"].isel(time=0).values, axis=-1))
+
+
+def test_accessor_on_a_plain_dataset(sim: swiftest.Simulation) -> None:
+    import xarray as xr
+
+    plain = xr.Dataset(sim.init_cond.data_vars, coords=sim.init_cond.coords)
+    assert type(plain) is xr.Dataset
+    elements = plain.swiftest.xv2el()
+    assert type(elements) is xr.Dataset
+    assert float(elements["a"].sel(name="P").isel(time=0)) == pytest.approx(1.0)
+    assert type(plain["vh"].swiftest.magnitude()) is xr.DataArray
+
+
+def test_old_dataset_methods_warn_and_still_chain(sim: swiftest.Simulation) -> None:
+    """The methods of the deprecated SwiftestDataset forward to the accessor, and their results keep the old methods."""
+    with pytest.warns(DeprecationWarning, match=r"ds\.swiftest\.h2b\(\)"):
+        barycentric = sim.init_cond.h2b()
+    assert isinstance(barycentric, swiftest.SwiftestDataset)
+    with pytest.warns(DeprecationWarning, match=r"ds\.swiftest\.b2h\(\)"):
+        back = barycentric.b2h()
+    np.testing.assert_allclose(back["rh"].values, sim.init_cond["rh"].values, atol=1e-14, equal_nan=True)
+    with pytest.warns(DeprecationWarning, match=r"da\.swiftest\.magnitude\(\)"):
+        sim.init_cond["rh"].magnitude()
 
 
 # tool.py
@@ -153,10 +176,8 @@ def test_horizons_vectors_reuses_the_last_answer() -> None:
         raise AssertionError("a second request was made")
 
     table = {"x": [1.0]}
-    response = SimpleNamespace(text="text", raise_for_status=lambda: None)
-    jpl = SimpleNamespace(query_type="vectors", table=table, last_response=response, vectors=no_request)
+    jpl = SimpleNamespace(query_type="vectors", table=table, vectors=no_request)
     assert init_cond._horizons_vectors(jpl) is table
-    assert init_cond._horizons_vectors_text(jpl) == "text"
 
 
 # _log.py

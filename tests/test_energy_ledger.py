@@ -28,6 +28,11 @@ import swiftest
 from swiftest.arrow_data import ledger_names
 
 
+def _frame_at(sim, t):
+    """The index of the output frame at time t."""
+    return int(np.argmin(np.abs(np.asarray(sim.frames.time) - t)))
+
+
 def _frame_states(sim: swiftest.Simulation):
     """Per-frame central body G*mass, and heliocentric positions, velocities, and G*masses of the massive bodies."""
     frames = sim.frames
@@ -305,12 +310,10 @@ class TestEnergyLedger(unittest.TestCase):
         self.assertNotEqual(e_full[-1], 0.0)
 
         restart_iout = 1000
-        sim_restart = swiftest.Simulation(
-            simdir=self.simdir, read_data=True, param_file=f"param.{restart_iout:020d}.in", verbose=False
-        )
+        sim_restart = swiftest.Simulation(simdir=self.simdir, read_data=True, verbose=False)
         self.assertEqual(sim_restart.param["YARKOVSKY_MODEL"], "VOKROUHLICKY")
         self.assertEqual(sim_restart.param["YARKOVSKY_RHO_CP"], 850000.0)
-        sim_restart.run()
+        sim_restart.run(restart_from=_frame_at(sim_restart, restart_iout * sim_restart.param["DT"]))
         e_restart = np.asarray(_ledger_entry(sim_restart, "yarkovsky").E)
         np.testing.assert_array_equal(e_restart, e_full)
 
@@ -336,7 +339,12 @@ class TestEnergyLedger(unittest.TestCase):
                 self.assertLess(np.abs(_bodies_mass_balance(ds)).max(), 1e-14)
 
                 E = np.asarray(ds["TE"]) - np.asarray(ds["E_discards"])
-                L = np.asarray(ds["L_orbit"]) + np.asarray(ds["L_rot"]) - np.asarray(ds["L_discards"]) - np.asarray(ds["L_spin_precession"])
+                L = (
+                    np.asarray(ds["L_orbit"])
+                    + np.asarray(ds["L_rot"])
+                    - np.asarray(ds["L_discards"])
+                    - np.asarray(ds["L_spin_precession"])
+                )
                 self.assertLess(np.abs((E - E[0]) / E[0]).max(), 1e-7)
                 self.assertLess(np.linalg.norm(L - L[0], axis=1).max() / np.linalg.norm(L[0]), 1e-6)
 
@@ -356,7 +364,7 @@ class TestEnergyLedger(unittest.TestCase):
         sim.save()
         # The driver stops the process it runs in, so run it in its own
         run = subprocess.run(
-            [sys.executable, "-c", "from swiftest.core import driver; driver('ringmoons', 'param.in', 'QUIET')"],
+            [sys.executable, "-c", "from swiftest.core import driver; driver('ringmoons', 'param.yaml', 'QUIET')"],
             cwd=self.simdir,
             capture_output=True,
             text=True,

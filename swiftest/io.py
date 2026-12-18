@@ -21,11 +21,10 @@ from typing import Any, Literal
 import numpy as np
 import xarray as xr
 
-from . import _log
+from . import _log, _params
 from ._fsutil import atomic_open
 from .arrow_data import SwiftestArrowStore, is_arrow_dataset_dir, is_arrow_type, write_arrow_init_cond
 from .constants import AU2M, GC, JD2S, YR2S, MSun
-from .data import SwiftestDataArray, SwiftestDataset
 
 
 def _require_legacy_netcdf4(context: str = "Reading legacy NetCDF4 (.nc) files") -> Any:
@@ -46,87 +45,23 @@ def dask_netcdf_engine() -> str:
     return "netcdf4"
 
 
-# This defines features that are new in Swiftest and not in Swifter (for conversion between param.in files)
-newfeaturelist = (
-    "RESTART",
-    "FRAGMENTATION",
-    "ROTATION",
-    "TIDES",
-    "TIDE_MODEL",
-    "ENERGY",
-    "GR",
-    "YARKOVSKY",
-    "YARKOVSKY_MODEL",
-    "YARKOVSKY_RHO_CP",
-    "YARKOVSKY_SCHACH",
-    "RADIATION",
-    "YORP",
-    "YORP_FILE",
-    "IN_FORM",
-    "NC_IN",
-    "SEED",
-    "INTERACTION_LOOPS",
-    "ENCOUNTER_CHECK",
-    "ENCOUNTER_CHECK_PLPL",
-    "ENCOUNTER_CHECK_PLTP",
-    "TSTART",
-    "DUMP_CADENCE",
-    "ENCOUNTER_SAVE",
-    "MIN_GMFRAG",
-    "NFRAG_REDUCTION",
-    "COLLISION_MODEL",
-    "COARRAY",
-)
+# The parameter file keys by type, from the parameter schema (swiftest/parameters.yaml)
+_SCHEMA = _params.schema()
 
-# This list defines features that are booleans, so must be converted to/from string when writing/reading from file
-bool_param = [
-    "RESTART",
-    "CHK_CLOSE",
-    "EXTRA_FORCE",
-    "RHILL_PRESENT",
-    "BIG_DISCARD",
-    "FRAGMENTATION",
-    "ROTATION",
-    "TIDES",
-    "ENERGY",
-    "GR",
-    "YARKOVSKY",
-    "YARKOVSKY_SCHACH",
-    "RADIATION",
-    "YORP",
-    "COARRAY",
-]
+# Keys that Swiftest has and Swifter does not, dropped when converting a parameter file for Swifter
+newfeaturelist = (*(p.key for p in _SCHEMA.parameters if not p.swifter), "FRAGMENTATION")
 
-int_param = ["ISTEP_OUT", "DUMP_CADENCE", "NFRAG_MAX", "EXT_PERT_HOST_ID", "EXT_PERT_NSUB"]
-float_param = [
-    "YARKOVSKY_RHO_CP",
-    "T0",
-    "TSTART",
-    "TSTOP",
-    "DT",
-    "CHK_RMIN",
-    "CHK_RMAX",
-    "CHK_EJECT",
-    "CHK_QMIN",
-    "MIN_GMFRAG",
-    "GMTINY",
-    "IAS15_EPSILON",
-    "NFRAG_REDUCTION",
-    "COEFFICIENT_OF_RESTITUTION",
-    "BOUNCE_MASS_RATIO",
-    "NFRAG_REF_GMASS",
-]
-quad_param = ["DU2M", "MU2KG", "TU2S"]
+# Values converted from their text when a parameter file is read
+bool_param = _SCHEMA.keys_of_type("bool")
+int_param = _SCHEMA.keys_of_type("int")
+float_param = _SCHEMA.keys_of_type("float")
+quad_param = _SCHEMA.keys_of_type("quad")
+upper_str_param = _SCHEMA.keys_of_type("choice")
 
-upper_str_param = [
-    "TIDE_MODEL", "YARKOVSKY_MODEL", "OUT_TYPE", "OUT_FORM", "OUT_STAT", "IN_TYPE", "IN_FORM", "ENCOUNTER_SAVE", "CHK_QMIN_COORD",
-    "EXT_PERT_INTEGRATOR", "EXT_PERT_INTERP",
-]  # fmt: skip
-lower_str_param = ["NC_IN", "PL_IN", "TP_IN", "CB_IN", "CHK_QMIN_RANGE"]
+# The order in which the keys are written; SEED and keys outside the schema follow
+param_keys = ["! VERSION"] + [p.key for p in _SCHEMA.parameters if p.key != "SEED"]
 
-param_keys = ["! VERSION"] + int_param + float_param + quad_param + upper_str_param + lower_str_param + bool_param
-
-# This defines SwiftestDataset variables that are strings, which must be processed due to quirks in how NetCDF-Fortran
+# This defines the dataset variables that are strings, which must be processed due to quirks in how NetCDF-Fortran
 # handles strings differently than Python's Xarray.
 string_varnames = ["name", "particle_type", "origin_type", "stage", "regime"]
 char_varnames = ["space"]
@@ -307,17 +242,17 @@ def read_swiftest_param(param_file_name: os.PathLike, param: dict, verbose: bool
     return param
 
 
-def reorder_dims(ds: SwiftestDataset) -> SwiftestDataset:
+def reorder_dims(ds: xr.Dataset) -> xr.Dataset:
     """
     Re-order dimension coordinates so that they are in the same order as the Fortran side.
 
     Parameters
     ----------
-    ds : SwiftestDataset
+    ds : xarray.Dataset
 
     Returns
     -------
-    ds : SwiftestDataset with the dimensions re-ordered
+    ds : xarray.Dataset with the dimensions re-ordered
     """
     idx = ds.indexes
     if "id" in idx:
@@ -433,7 +368,7 @@ def write_labeled_param(param: dict, param_file_name: os.PathLike | str) -> None
         # Print the list of key/value pairs in the preferred order
         for key in param_keys:
             val = ptmp.pop(key, None)
-            if val is not None:
+            if val is not None and not (isinstance(val, str) and val == ""):
                 if type(val) is bool:
                     print(f"{key:<32} {_bool2yesno(val)}", file=outfile)
                 else:
@@ -453,7 +388,151 @@ def write_labeled_param(param: dict, param_file_name: os.PathLike | str) -> None
     return
 
 
-def process_netcdf_input(ds: xr.Dataset, param: dict) -> SwiftestDataset:
+_YAML_PLAIN = re.compile(r"^[A-Za-z0-9_./+-][A-Za-z0-9_./+ -]*$")
+_YAML_WORDS = {"true", "false", "yes", "no", "on", "off", "null", "y", "n", "~"}
+
+
+def _yaml_scalar(value: Any) -> str:
+    """Format one value as a scalar of the Swiftest YAML profile."""
+    if isinstance(value, (bool, np.bool_)):
+        return "true" if value else "false"
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        return str(value)
+    import yaml
+
+    text = str(value)
+    if _YAML_PLAIN.match(text) and text == text.strip() and text.lower() not in _YAML_WORDS and yaml.safe_load(text) == text:
+        return text
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _yaml_value(key: str, value: Any) -> str:
+    """Format the value of one parameter for the Swiftest YAML profile."""
+    p = _SCHEMA.by_key.get(key)
+    if p is not None and p.type in ("float_pair", "int_list"):
+        items = value.split() if isinstance(value, str) else list(np.atleast_1d(value))
+        convert = _real2quad if p.type == "float_pair" else int
+        items = [convert(str(v)) for v in items]
+        return "[" + ", ".join(_yaml_scalar(v) for v in items) + "]"
+    if p is not None and p.type == "bool":
+        return _yaml_scalar(_str2bool(value) if isinstance(value, str) else bool(value))
+    return _yaml_scalar(value)
+
+
+def write_yaml_param(param: dict, param_file_name: os.PathLike | str) -> None:
+    """
+    Write a parameter dictionary as a Swiftest YAML parameter file (``param.yaml``).
+
+    The keys are grouped in the sections of the parameter schema, in lower case. The keys of a registered integrator
+    extension go in a block named for it, and any other key the schema does not know goes in an ``extra`` block, which
+    the Fortran reader passes on to the extensions like the classic parameter file does.
+
+    Parameters
+    ----------
+    param : dict
+        The parameter dictionary.
+    param_file_name : PathLike or str
+        The file to write.
+    """
+    from . import extensions
+
+    ext_of_key = {key: ext.name for ext in extensions.registered_integrators() for key in ext.param_keys}
+    blocks: dict[str, list[tuple[str, Any]]] = {section: [] for section in _SCHEMA.sections}
+    for key, value in param.items():
+        if key == "! VERSION" or value is None or (isinstance(value, str) and value == ""):
+            continue
+        p = _SCHEMA.by_key.get(key)
+        if p is not None:
+            blocks[p.section].append((key, value))
+        else:
+            blocks.setdefault(ext_of_key.get(key, "extra"), []).append((key, value))
+    order = {p.key: i for i, p in enumerate(_SCHEMA.parameters)}
+    with atomic_open(param_file_name) as outfile:
+        print(f"# Swiftest parameters (schema {_SCHEMA.version})", file=outfile)
+        for section, entries in blocks.items():
+            if not entries:
+                continue
+            print(f"{section}:", file=outfile)
+            for key, value in sorted(entries, key=lambda kv: order.get(kv[0], len(order))):
+                print(f"  {key.lower()}: {_yaml_value(key, value)}", file=outfile)
+    return
+
+
+def read_yaml_param(param_file_name: os.PathLike | str, param: dict, verbose: bool = True) -> dict:
+    """
+    Read a Swiftest YAML parameter file (``param.yaml``) into a parameter dictionary.
+
+    The values are converted to the types of the parameter schema, so the dictionary holds what
+    :func:`read_swiftest_param` gives for the same parameters in a classic ``param.in``. Keys the schema does not know,
+    those of the integrator extensions, are kept as strings, with booleans as ``YES`` or ``NO``.
+
+    Parameters
+    ----------
+    param_file_name : PathLike or str
+        The file to read.
+    param : dict
+        The dictionary to store the parameters in.
+    verbose : bool, default True
+        Print out information about the file being read.
+
+    Returns
+    -------
+    dict
+        The parameter dictionary.
+    """
+    import yaml
+
+    _log.info(f"Reading Swiftest file {param_file_name}", verbose)
+    try:
+        text = Path(param_file_name).read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Parameter file {param_file_name} not found.") from exc
+    raw = yaml.safe_load(text) or {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{param_file_name}: a parameter file is a mapping of sections and keys")  # noqa: TRY004 (a malformed file)
+    flat: dict[str, Any] = {}
+    for name, value in raw.items():
+        if isinstance(value, dict):
+            for key, val in value.items():
+                if isinstance(val, dict):
+                    raise ValueError(f"{param_file_name}: sections nest only one level deep ({name}.{key})")  # noqa: TRY004 (a malformed file)
+                flat[str(key).upper()] = val
+        else:
+            flat[str(name).upper()] = value
+
+    param["! VERSION"] = "Swiftest parameter input file"
+    for key, value in flat.items():
+        if value is None:
+            continue
+        p = _SCHEMA.by_key.get(key)
+        kind = p.type if p is not None else None
+        if kind == "int_list":
+            param[key] = np.array([int(v) for v in np.atleast_1d(value)], np.int64)
+        elif kind == "float_pair":
+            lo, hi = (_real2float(str(v)) for v in value)
+            param[key] = f"{lo} {hi}"
+        elif kind == "bool":
+            param[key] = value if isinstance(value, bool) else _str2bool(str(value))
+        elif kind == "int":
+            param[key] = int(float(str(value)))
+        elif kind == "float":
+            param[key] = _real2float(str(value))
+        elif kind == "quad":
+            param[key] = _real2quad(str(value))
+        elif kind == "choice":
+            param[key] = str(value).upper()
+        elif kind == "str":
+            param[key] = str(value)
+        elif isinstance(value, bool):
+            param[key] = _bool2yesno(value)
+        elif isinstance(value, list):
+            param[key] = " ".join(str(v) for v in value)
+        else:
+            param[key] = str(value)
+    return param
+
+
+def process_netcdf_input(ds: xr.Dataset, param: dict) -> xr.Dataset:
     """
     Performs several tasks to convert raw NetCDF files output by the Fortran program into a form that is used by the Python side.
 
@@ -466,11 +545,9 @@ def process_netcdf_input(ds: xr.Dataset, param: dict) -> SwiftestDataset:
 
     Returns
     -------
-    ds : SwiftestDataset
+    ds : xarray.Dataset
     """
     close = ds._close
-    if not isinstance(ds, SwiftestDataset):
-        ds = SwiftestDataset(ds)
 
     if param["OUT_TYPE"] == "NETCDF_DOUBLE":
         ds = fix_types(ds, ftype=np.float64)
@@ -486,7 +563,7 @@ def process_netcdf_input(ds: xr.Dataset, param: dict) -> SwiftestDataset:
     return ds
 
 
-def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> SwiftestDataset:
+def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> xr.Dataset:
     """
     Converts a Swiftest binary data file into an xarray DataSet.
 
@@ -501,7 +578,7 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
 
     Returns
     -------
-    SwiftestDataset
+    xarray.Dataset
 
     Raises
     ------
@@ -525,18 +602,18 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
     return ds
 
 
-def _xstrip_nonstr(da: SwiftestDataArray) -> SwiftestDataArray:
+def _xstrip_nonstr(da: xr.DataArray) -> xr.DataArray:
     """
     Cleans up the string values in the DataArray to remove extra white space.
 
     Parameters
     ----------
-    da  : SwiftestDataArray
+    da  : xarray.DataArray
         Input dataset
 
     Returns
     -------
-    SwiftestDataset with the strings cleaned up
+    xarray.Dataset with the strings cleaned up
     """
 
     def func(x):
@@ -545,18 +622,18 @@ def _xstrip_nonstr(da: SwiftestDataArray) -> SwiftestDataArray:
     return xr.apply_ufunc(func, da.str.decode(encoding="utf-8"), dask="parallelized")
 
 
-def _xstrip_str(da: SwiftestDataset) -> SwiftestDataset:
+def _xstrip_str(da: xr.Dataset) -> xr.Dataset:
     """
     Cleans up the string values in the DataArray to remove extra white space.
 
     Parameters
     ----------
-    da    : SwiftestDataArray
+    da    : xarray.DataArray
         Input DataArray padded with spaces.
 
     Returns
     -------
-    SwiftestDataset with the strings cleaned up
+    xarray.Dataset with the strings cleaned up
     """
 
     def func(x):
@@ -565,18 +642,18 @@ def _xstrip_str(da: SwiftestDataset) -> SwiftestDataset:
     return xr.apply_ufunc(func, da, dask="parallelized")
 
 
-def _string_converter(da: SwiftestDataArray) -> SwiftestDataArray:
+def _string_converter(da: xr.DataArray) -> xr.DataArray:
     """
     Converts a string to a unicode string.
 
     Parameters
     ----------
-    da    : SwiftestDataArray
+    da    : xarray.DataArray
         Input DataArray with non-unicode strings
 
     Returns
     -------
-    da : SwiftestDataArray with the strings cleaned up
+    da : xarray.DataArray with the strings cleaned up
     """
     da = da.astype("<U32")
     da = _xstrip_str(da)
@@ -584,13 +661,13 @@ def _string_converter(da: SwiftestDataArray) -> SwiftestDataArray:
     return da
 
 
-def _char_converter(da: SwiftestDataArray) -> SwiftestDataArray:
+def _char_converter(da: xr.DataArray) -> xr.DataArray:
     """
     Converts a string to a unicode string.
 
     Parameters
     ----------
-    da    : SwiftestDataArray
+    da    : xarray.DataArray
 
     Returns
     -------
@@ -603,17 +680,17 @@ def _char_converter(da: SwiftestDataArray) -> SwiftestDataArray:
     return da
 
 
-def _clean_string_values(ds: SwiftestDataset) -> SwiftestDataset:
+def _clean_string_values(ds: xr.Dataset) -> xr.Dataset:
     """
     Cleans up the string values in the DataSet that have artifacts as a result of coming from NetCDF Fortran.
 
     Parameters
     ----------
-    ds    : SwiftestDataset
+    ds    : xarray.Dataset
 
     Returns
     -------
-    ds : SwiftestDataset with the strings cleaned up
+    ds : xarray.Dataset with the strings cleaned up
     """
     for n in string_varnames:
         if n in ds:
@@ -625,17 +702,17 @@ def _clean_string_values(ds: SwiftestDataset) -> SwiftestDataset:
     return ds
 
 
-def _unclean_string_values(ds: SwiftestDataset) -> SwiftestDataset:
+def _unclean_string_values(ds: xr.Dataset) -> xr.Dataset:
     """
     Returns strings back to a format readable to NetCDF Fortran.
 
     Parameters
     ----------
-    ds    : SwiftestDataset
+    ds    : xarray.Dataset
 
     Returns
     -------
-    ds : SwiftestDataset with the strings cleaned up
+    ds : xarray.Dataset with the strings cleaned up
     """
     for c in string_varnames:
         if c in ds:
@@ -649,13 +726,13 @@ def _unclean_string_values(ds: SwiftestDataset) -> SwiftestDataset:
     return ds
 
 
-def fix_types(ds: SwiftestDataset, itype: np.dtype = np.int64, ftype: np.dtype = np.float64) -> SwiftestDataset:
+def fix_types(ds: xr.Dataset, itype: np.dtype = np.int64, ftype: np.dtype = np.float64) -> xr.Dataset:
     """
     Converts all variables in the dataset to the specified type.
 
     Parameters
     ----------
-    ds : SwiftestDataset
+    ds : xarray.Dataset
         Input dataset to convert
     itype : numpy type, default np.int64
         Integer type to convert to
@@ -664,7 +741,7 @@ def fix_types(ds: SwiftestDataset, itype: np.dtype = np.int64, ftype: np.dtype =
 
     Returns
     -------
-    ds : SwiftestDataset with the types converted
+    ds : xarray.Dataset with the types converted
     """
     ds = _clean_string_values(ds)
     for intvar in int_varnames:
@@ -685,22 +762,22 @@ def fix_types(ds: SwiftestDataset, itype: np.dtype = np.int64, ftype: np.dtype =
     return ds
 
 
-def fix_name_and_id(ds: SwiftestDataset) -> SwiftestDataset:
+def fix_name_and_id(ds: xr.Dataset) -> xr.Dataset:
     """
     Removes empty name/id slots that arise when bodies are created and destroyed between output frames, leaving gaps in the name and id arrays.
 
     Parameters
     ----------
-    ds : SwiftestDataset
+    ds : xarray.Dataset
         Input dataset
 
     Returns
     -------
-    ds : SwiftestDataset with the empty name slots removed
+    ds : xarray.Dataset with the empty name slots removed
     """
     if (ds["id"] >= 0).all():
         return ds  # No bad values, so return the dataset as is
-    ds["id"] = SwiftestDataArray(np.sign(ds.id) * np.arange(ds.name.size), dims="name")
+    ds["id"] = xr.DataArray(np.sign(ds.id) * np.arange(ds.name.size), dims="name")
     ds = ds.swap_dims({"name": "id"})
     goodid = ds.id.where(ds.id >= 0, drop=True).astype(np.int64).values
     ds = ds.sel(id=goodid)
@@ -709,13 +786,13 @@ def fix_name_and_id(ds: SwiftestDataset) -> SwiftestDataset:
     return ds
 
 
-def select_active_from_frame(ds: SwiftestDataset, param: dict, framenum: int = -1) -> SwiftestDataset:
+def select_active_from_frame(ds: xr.Dataset, param: dict, framenum: int = -1) -> xr.Dataset:
     """
     Selects a particular frame from a DataSet and returns only the active particles in that frame.
 
     Parameters
     ----------
-    ds : SwiftestDataset
+    ds : xarray.Dataset
         Dataset containing Swiftest n-body data
     param : dict
         Swiftest input parameters. This method uses the names of the cb, pl, and tp files from the input
@@ -760,7 +837,7 @@ def select_active_from_frame(ds: SwiftestDataset, param: dict, framenum: int = -
     return frame
 
 
-def _split_bodies(frame: SwiftestDataset, dim: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _split_bodies(frame: xr.Dataset, dim: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Boolean masks over ``dim`` selecting the central body, the massive bodies and the test particles of one frame.
 
@@ -784,7 +861,7 @@ def _split_bodies(frame: SwiftestDataset, dim: str) -> tuple[np.ndarray, np.ndar
 
 
 def swiftest_xr2infile(
-    ds: SwiftestDataset,
+    ds: xr.Dataset,
     param: dict,
     in_type: str = "ARROW",
     infile_name: os.PathLike = None,
@@ -796,7 +873,7 @@ def swiftest_xr2infile(
 
     Parameters
     ----------
-    ds : SwiftestDataset
+    ds : xarray.Dataset
         Dataset containing Swiftest n-body data in XV format
     param : dict
         Swiftest input parameters. This method uses the names of the cb, pl, and tp files from the input
@@ -922,13 +999,13 @@ def swiftest_xr2infile(
     return
 
 
-def swifter_xr2infile(ds: SwiftestDataset, param: dict, simdir: os.PathLike | str | None = None, framenum: int = -1) -> None:
+def swifter_xr2infile(ds: xr.Dataset, param: dict, simdir: os.PathLike | str | None = None, framenum: int = -1) -> None:
     """
     Writes a set of Swifter input files from a single frame of a Swiftest xarray dataset.
 
     Parameters
     ----------
-    ds : SwiftestDataset
+    ds : xarray.Dataset
         Dataset containing Swifter n-body data in XV format
     param : dict
         Swifter input parameters. This method uses the names of the pl and tp files, and sets ``J2`` and ``J4`` from

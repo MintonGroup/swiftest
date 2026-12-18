@@ -25,26 +25,27 @@ classifiers=[
 ]
 keywords=['astronomy','astrophysics', 'planetary', 'n-body',  'integrator', 'symplectic', 'wisdom-holman', 'symba']
 dependencies = [
-    'numpy',
+    'numpy>=1.24.4',
     'pyarrow>=17.0.0',
     'awkward>=2.6.0',
     'vector>=1.4.0',
     'xarray>=2024.10.0',
-    'scipy',
-    'bottleneck',  # not imported: xarray uses it, when present, for faster reductions
-    'astropy>=6',
-    'pywinpty; platform_system == "Windows"'
+    'scipy>=1.11.1',
+    'bottleneck>=1.4.0',  # not imported: xarray uses it, when present, for faster reductions
+    'astropy>=6.0',
+    'pyyaml>=6.0',  # the parameter schema (swiftest/parameters.yaml)
+    'pywinpty>=2.0.0; platform_system == "Windows"'
 ]
 
 [project.optional-dependencies]
 # JPL Horizons queries (add_solar_system_body for a date or body outside the built-in catalogue)
-horizons = ["astroquery", "requests"]
-plot = ["matplotlib"]
+horizons = ["astroquery>=0.4.7", "requests>=2.28.0"]
+plot = ["matplotlib>=3.7.0"]
 all = ["swiftest[horizons,plot]"]
 pyshtools = ["pyshtools>=4.13.1"]
 hep = ["pyarrow>=17.0.0", "awkward>=2.6.0", "vector>=1.4.0", "uproot>=5.7.0", "hist>=2.7.0", "dask-awkward>=2024.1.0"]
 analytics = ["pyarrow>=17.0.0", "polars>=1.0.0", "duckdb>=1.0.0"]
-legacy = ["netcdf4"]
+legacy = ["netcdf4>=1.6.2"]
 
 [project.urls]
 repository = 'https://github.com/MintonGroup/swiftest'
@@ -80,6 +81,7 @@ sdist.include = [
     "src/arrow_io/vendor/*.txt",
     "swiftest/*.py",
     "swiftest/solar_system_properties.json",
+    "swiftest/parameters.yaml",
     "swiftest/*.pyx",
     "swiftest/*.h",
     "buildscripts/*.sh",
@@ -170,7 +172,7 @@ test-command = "pytest -v -n 4 --dist worksteal {package}/tests"
 # in a subprocess with PYTHON_GIL unset).
 [[tool.cibuildwheel.overrides]]
 select = "cp3??t-*"
-before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'pyarrow>=17.0.0', 'awkward>=2.6.0', 'vector>=1.4.0', 'xarray>=2024.10.0', 'scipy', 'bottleneck', 'matplotlib', 'requests', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env)" """
+before-test = """python -c "import os, platform, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'PIP_NO_DEPS'}; pkgs = ['numpy', 'pyarrow>=17.0.0', 'awkward>=2.6.0', 'vector>=1.4.0', 'xarray>=2024.10.0', 'scipy', 'bottleneck', 'pyyaml>=6.0', 'matplotlib', 'requests', 'pytest>=8.0.0', 'pytest-xdist', 'pytest-rerunfailures'] + (['pywinpty'] if platform.system() == 'Windows' else []); subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', *pkgs], env=env)" """
 test-environment = { PIP_NO_DEPS = "1", PYTHON_GIL = "0", OMP_NUM_THREADS = "1", PYTEST_ADDOPTS = "--reruns 2 --reruns-delay 15 --only-rerun ConnectionError --only-rerun Timeout --only-rerun HTTPError" }
 
 [tool.cibuildwheel.macos.environment]

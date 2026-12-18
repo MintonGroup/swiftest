@@ -136,11 +136,10 @@ class TestEmptyBodies(unittest.TestCase):
             simdir=self.simdir,
             integrator="rmvs",
             read_param=True,
-            param_file="param.restart.in",
             tstop=3.0,
             verbose=False,
         )
-        sim_restart.run()
+        sim_restart.run(restart_from=-1)
         self.assertAlmostEqual(float(sim_restart.frames.time[-1]), 3.0)
         p_a = float(sim_restart.trajectory("Planet", compute_elements=True).a[-1])
         self.assertTrue(np.isfinite(p_a))

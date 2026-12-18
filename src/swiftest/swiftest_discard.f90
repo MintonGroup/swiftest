@@ -345,8 +345,9 @@ contains
                      if (r2 <= (pl%rhill(j))**2) ih = 0
                   end do
                   if (ih == 1) then
-                     if ((body%atp(i) >= param%qmin_alo) .and.    &
-                        (body%atp(i) <= param%qmin_ahi) .and.    &
+                     ! An unset (non-positive) bound leaves the range open on that side; bound orbits only
+                     if ((body%atp(i) >= max(param%qmin_alo, 0.0_DP)) .and.    &
+                        ((param%qmin_ahi <= 0.0_DP) .or. (body%atp(i) <= param%qmin_ahi)) .and.    &
                         (body%peri(i) <= param%qmin)) then
                         call swiftest_spin_finish_pending(nbody_system, param)
                         body%status(i) = DISCARDED_PERI

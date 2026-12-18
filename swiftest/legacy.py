@@ -24,6 +24,7 @@ from typing import Any, Literal
 import numpy as np
 
 from . import _log, constants
+from . import units as units_module
 from ._compiled import core
 from .arrow_data import (
     HAS_ARROW_STACK,
@@ -150,10 +151,11 @@ def _parse_tokens(line: str) -> list[str]:
 
 def infer_units_from_gmcb(gm_cb: float) -> tuple[float, float, float, str]:
     """
-    Infer ``(MU2KG, DU2M, TU2S, label)`` from a central body ``G * M`` value.
+    Guess ``(MU2KG, DU2M, TU2S, label)`` from a central body ``G * M`` value.
 
-    Recognizes common solar-mass unit systems (MSun-AU-yr, MSun-AU-day, SI, CGS) within
-    20% of the canonical solar value and defaults to MSun-AU-yr otherwise.
+    Recognizes common solar-mass unit systems (MSun-AU-yr, MSun-AU-day, SI, CGS) when the value is near the Sun's in
+    them, and defaults to MSun-AU-yr otherwise. Only a guess: a conversion no longer applies it (see
+    :func:`resolve_unit_scales`).
     """
     candidates = [
         ("MSun-AU-yr", float(constants.MSun), float(constants.AU2M), float(constants.YR2S)),
@@ -178,7 +180,15 @@ def resolve_unit_scales(
     DU2M: float | None = None,
     TU2S: float | None = None,
 ) -> tuple[float, float, float, str]:
-    """Resolve ``(MU2KG, DU2M, TU2S, label)`` from explicit overrides, named preset, or ``gm_cb``."""
+    """
+    Resolve ``(MU2KG, DU2M, TU2S, label)`` from explicit overrides or a named preset.
+
+    Swift and Swifter runs carry no units: their masses are G*M in G = 1 units of whatever distance and time the run
+    used. Without ``units`` or all three factors, the run is imported scale-free (:data:`swiftest.units.SCALE_FREE`,
+    label "scaled"), with its numbers unchanged, and a warning suggests units when the central body's G*M looks like the
+    Sun's in a common system. Unit-dependent physics refuses to run until units are attached with
+    ``set_unit_system``.
+    """
     if MU2KG is not None and DU2M is not None and TU2S is not None:
         return float(MU2KG), float(DU2M), float(TU2S), "custom"
     if units is not None:
@@ -199,13 +209,22 @@ def resolve_unit_scales(
             float(TU2S) if TU2S is not None else tu,
             label,
         )
-    mu, du, tu, label = infer_units_from_gmcb(gm_cb)
-    return (
-        float(MU2KG) if MU2KG is not None else mu,
-        float(DU2M) if DU2M is not None else du,
-        float(TU2S) if TU2S is not None else tu,
-        label,
+    if MU2KG is not None or DU2M is not None or TU2S is not None:
+        raise ValueError("Give all three of MU2KG, DU2M and TU2S, or a units preset")
+    suggestion = units_module.suggest_units(gm_cb)
+    hint = (
+        f" The central body's G*M is near the Sun's in {suggestion} units; if those are the run's units, pass units={suggestion!r}."
+        if suggestion
+        else ""
     )
+    warnings.warn(
+        "The legacy run carries no units, so it is imported scale-free (G = 1, with its numbers unchanged). Pass units= "
+        "(or MU2KG=, DU2M= and TU2S=) to give it units, or attach them later with set_unit_system; physics that needs "
+        f"units (GR, tides, radiation, Fraggle) refuses to run until then.{hint}",
+        stacklevel=3,
+    )
+    free = units_module.SCALE_FREE
+    return float(free.MU2KG), float(free.DU2M), float(free.TU2S), units_module.SCALE_FREE_NAME
 
 
 def _is_swift_param_file(path: Path) -> bool:
@@ -1874,7 +1893,7 @@ def convert_legacy_simulation(
     cb_name: str = "Central Body",
     cb_radius: float | None = None,
     convert_output: bool = True,
-    out_param_file: str = "param.in",
+    out_param_file: str = "param.yaml",
     verbose: bool = True,
 ) -> LegacyConversionResult:
     """
@@ -1887,9 +1906,9 @@ def convert_legacy_simulation(
         Directory containing legacy Swift or Swifter input (and optionally output) files.
     output_dir : path-like, optional
         Destination directory for the converted Swiftest files. Defaults to ``source_dir``
-        (writing ``init_cond.swiftest``, ``data.swiftest``, and ``param.swiftest.in`` if
-        ``output_dir`` equals ``source_dir`` and ``out_param_file`` is left at ``"param.in"``
-        so the original legacy ``param.in`` is preserved).
+        (writing ``init_cond.swiftest``, ``data.swiftest`` and ``param.yaml`` beside the legacy files; an
+        ``out_param_file`` with the name of the legacy parameter file becomes ``param.swiftest.in``, so that the
+        legacy file is preserved).
     codename : {"Swift", "Swifter"}, optional
         Explicit legacy code format. Auto-detected if omitted.
     integrator : str, optional
@@ -1902,8 +1921,9 @@ def convert_legacy_simulation(
     gmtiny : float, optional
         Value of ``GMTINY`` for SyMBA runs.
     units : str, optional
-        Unit preset (``"MSun-AU-yr"``, ``"MSun-AU-day"``, ``"SI"``, ``"CGS"``).
-        Auto-inferred from central body ``G * M`` when omitted.
+        Unit preset (``"MSun-AU-yr"``, ``"MSun-AU-day"``, ``"SI"``, ``"CGS"``). Without it (or all three factors)
+        the run is imported scale-free (G = 1, numbers unchanged), with a warning that suggests units when the central
+        body's ``G * M`` looks like the Sun's.
     MU2KG, DU2M, TU2S : float, optional
         Explicit unit scale overrides.
     cb_name : str, default "Central Body"
@@ -1913,8 +1933,9 @@ def convert_legacy_simulation(
     convert_output : bool, default True
         If True and a legacy binary output file exists in ``source_dir``, migrate its frames
         into ``data.swiftest`` (Arrow IPC).
-    out_param_file : str, default "param.in"
-        Output parameter filename written into ``output_dir``.
+    out_param_file : str, default "param.yaml"
+        Output parameter filename written into ``output_dir``: a YAML parameter file if it ends in ``.yaml`` or
+        ``.yml``, else a classic one.
     verbose : bool, default True
         Print conversion progress messages.
 
@@ -1999,7 +2020,10 @@ def convert_legacy_simulation(
             n_frames = len(out_frames)
 
     out_param_path = dst / out_param_file
-    io.write_labeled_param(swiftest_param, out_param_path)
+    if out_param_path.suffix.lower() in (".yaml", ".yml"):
+        io.write_yaml_param(swiftest_param, out_param_path)
+    else:
+        io.write_labeled_param(swiftest_param, out_param_path)
 
     _log.info(
         f"Converted {eff_code} simulation '{src}' -> Swiftest ({eff_integrator}, {unit_label}) at '{dst}': "

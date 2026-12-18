@@ -14,6 +14,8 @@ In this user guide, you will find detailed descriptions and examples that descri
 
 - Using the :doc:`Standalone Executable <standalone-executable>`
 
+- Looking up a run parameter in the :doc:`Parameter Reference <parameters>`
+
 - Understanding the :doc:`Gravitational Harmonics capabilities <gravitational-harmonics>`
 
 - Modeling the :doc:`Yarkovsky effect <Yarkovsky-effect>`
@@ -36,6 +38,7 @@ In this user guide, you will find detailed descriptions and examples that descri
    Planetocentric Initial Conditions <planetocentric-init_cond>
    Swiftest Arrow & Scikit-HEP data model <arrow-data-model>
    Using the standalone executable <standalone-executable>
+   Parameter reference <parameters>
    Using SHTOOLS to model non-spherical central bodies <gravitational-harmonics>
    The Yarkovsky effect <Yarkovsky-effect>
    Secular spin evolution <spin-evolution>

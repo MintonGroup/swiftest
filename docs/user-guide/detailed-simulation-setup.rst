@@ -56,8 +56,13 @@ We can add other small bodies too:
    # Add in some big KBOs
    sim.add_solar_system_body(name=["Pluto", "Eris", "Haumea", "Quaoar"])
 
-   # Add in some Centaurs
-   sim.add_solar_system_body(name=["Chiron", "Chariklo"], horizons_physical_fallback=True)
+   # Add in some Centaurs: they are not in the catalogue, so they come in as test particles
+   sim.add_solar_system_body(name=["Chiron", "Chariklo"])
+
+At the default date (``"MBCL"``), the bodies in Swiftest's catalogue are added from states stored with it, with no
+network access. Any other date, and any body outside the catalogue, is looked up in JPL Horizons, which needs
+``pip install swiftest[horizons]``. Horizons supplies only the state: masses, radii, spins and gravity fields come from
+the catalogue.
 
 Satellite systems
 -----------------
@@ -107,20 +112,50 @@ Use :func:`~swiftest.get_physical_properties` to inspect the physical body, its 
    print(earth_moon.gm)
 
 If the catalog has no GM, Swiftest warns and adds the body as a test particle. To use a published GM of your own,
-set ``Gmass`` with :meth:`~swiftest.Simulation.modify_body` in simulation units. To try the physical metadata in the
-Horizons response, pass ``horizons_physical_fallback=True``.
+set ``Gmass`` with :meth:`~swiftest.Simulation.modify_body` in simulation units. (Swiftest no longer reads physical
+properties from the text of a Horizons response: that text is not standardized, and its parser was fragile.
+``horizons_physical_fallback`` is retired and ignored.)
 
 When available, Swiftest loads zonals into ``j2rp2`` and ``j4rp4``. Use ``gravity_model="shtools"`` to store
 their equivalent spherical harmonics. The integrator applies the central body's field.
+
+Values with units
+=========================
+
+Numbers given to Swiftest are in the simulation's units (by default solar masses, AU and years). You can instead give
+any value an `astropy <https://docs.astropy.org/en/stable/units/>`__ unit, and Swiftest converts it to the
+simulation's units. This works for parameters, for :meth:`~swiftest.Simulation.add_body` and for
+:meth:`~swiftest.Simulation.modify_body`:
+
+.. code-block:: python
+
+   import astropy.units as u
+
+   sim.set_parameter(tstop=1e4 * u.yr, dt=5 * u.day, mtiny=1 * u.Mearth)
+   sim.add_body(name="Pebble", a=2.5 * u.au, inc=0.1 * u.rad, mass=1e18 * u.kg, radius=50 * u.km)
+
+A value whose unit is the wrong kind, such as a radius in seconds, raises an error. Angles take any angular unit;
+plain numbers are in degrees, as before.
+
+The datasets Swiftest hands out (``sim.init_cond`` and ``sim.to_xarray()``) record their units: each
+variable has a ``units`` attribute, and the dataset's attributes hold the unit system. To get a copy in other units,
+use :meth:`ds.swiftest.to_units <swiftest.data.SwiftestDatasetAccessor.to_units>`. The dataset itself is not
+changed:
+
+.. code-block:: python
+
+   ds_si = sim.init_cond.swiftest.to_units(MU="kg", DU="m", TU="s")
 
 User-defined bodies
 =========================
 
 You can add a user-defined body with arbitrary initial conditions using :meth:`sim.add_body <swiftest.Simulation.add_body>`. This method contains a number of optional arguments, and different combinations of arguments can result in different kinds of bodies:
 
-- ``id``: A unique, positive integer id for the body. Usually you would not pass this argument, as an id will be automatically assigned in the order in which it was added, and the central body is always assigned to be id 0.
-
 - ``name``: A unique, string name for the body. If you do not pass this, then the name will be set to ``"Body{id}"``.
+
+Swiftest gives each body an integer id in the order bodies are added. The most massive body is the central body and
+always has id 0. If you add a body more massive than the current central body, the new body takes id 0 and the old
+central body takes the id the new one would have had (a central body named ``Body0`` is renamed to match).
 
 - ``rh``, ``vh``: The position and velocity vectors of the body in Cartesian coordinates.
 
@@ -269,7 +304,7 @@ This can be done in multiple ways:
 
 The timestep should be less than or equal to 1/20 of the orbital period of the innermost body.
 
-You can write the parameters to ``param.in`` by using :meth:`write_param <swiftest.Simulation.write_param>`,
+You can write the parameters to ``param.yaml`` by using :meth:`write_param <swiftest.Simulation.write_param>`,
 and inspect current settings using :meth:`sim.get_parameter <swiftest.Simulation.get_parameter>`.
 
 Running the Simulation

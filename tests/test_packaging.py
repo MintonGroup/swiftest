@@ -51,3 +51,19 @@ def test_missing_core_message(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "swiftest.core", None)
     with pytest.raises(ImportError, match="compiled core"):
         _compiled.load()
+
+
+def test_every_dependency_has_a_tested_lower_bound() -> None:
+    """The minimum-versions CI job installs each dependency's lower bound, so every dependency needs one."""
+    from pathlib import Path
+
+    tool = Path(__file__).resolve().parent.parent / "tools" / "min_versions.py"
+    if not tool.exists():
+        pytest.skip("needs the source tree's tools/min_versions.py")
+    out = subprocess.run(
+        [sys.executable, str(tool), "horizons", "plot", "legacy", "pyshtools", "hep", "analytics"],
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert "numpy==" in out.stdout

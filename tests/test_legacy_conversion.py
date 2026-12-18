@@ -455,7 +455,7 @@ class TestLegacySimulationIntegration:
 
                 sim.convert(output_dir=work_dst, verbose=False)
                 assert sim.codename == "Swiftest"
-                assert (work_dst / "param.in").is_file()
+                assert (work_dst / "param.yaml").is_file()
                 assert (work_dst / "init_cond.swiftest" / "frames.arrows").is_file()
                 assert (work_dst / "data.swiftest" / "frames.arrows").is_file()
 
@@ -499,3 +499,42 @@ class TestLegacySimulationIntegration:
                     ]
                 )
                 assert np.allclose(new_pl_rh, legacy_pl_rh, rtol=1e-12, atol=1e-13)
+
+
+def test_legacy_run_without_units_is_scale_free(tmp_path: Path):
+    """
+    A Swift or Swifter run imported without units is scale-free: its numbers are unchanged, physics that needs units
+    refuses to run, and set_unit_system attaches units without changing a number.
+    """
+    src = FIXTURE_ROOT / "helio_discards" / "swifter"
+    with pytest.warns(UserWarning, match="imported scale-free.*units='MSun-AU-y'"):
+        sim = swiftest.Simulation.from_legacy(src, output_dir=tmp_path / "scaled", integrator="helio", verbose=False)
+    with sim:
+        assert sim.is_scale_free
+        assert pytest.approx(1.0, rel=1e-12) == sim.GU
+        assert (sim.MU_name, sim.DU_name, sim.TU_name) == ("scaled", "scaled", "scaled")
+        gmass = sim.init_cond["Gmass"].values.copy()
+        rh = sim.init_cond["rh"].values.copy()
+        tstop = sim.param["TSTOP"]
+
+        sim.set_parameter(general_relativity=True, verbose=False)
+        with pytest.raises(ValueError, match=r"scale-free.*general_relativity.*set_unit_system.*MSun-AU-y"):
+            sim.run(verbose=False)
+
+        with pytest.raises(ValueError, match="all three units"):
+            sim.set_unit_system(MU="MSun")
+        sim.set_unit_system(MU="MSun", DU="AU", TU="y", verbose=False)
+        assert not sim.is_scale_free
+        assert sim.MU_name == "MSun"
+        np.testing.assert_array_equal(sim.init_cond["Gmass"].values, gmass)
+        np.testing.assert_array_equal(sim.init_cond["rh"].values, rh)
+        assert sim.param["TSTOP"] == tstop
+        assert pytest.approx(4 * np.pi**2, rel=1e-3) == sim.GU
+
+    # Given units, the run has them from the start and nothing is said
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*scale-free.*")
+        with swiftest.Simulation.from_legacy(
+            src, output_dir=tmp_path / "united", integrator="helio", units="MSun-AU-yr", verbose=False
+        ) as sim:
+            assert not sim.is_scale_free

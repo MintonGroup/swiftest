@@ -21,6 +21,11 @@ DT = 0.025
 STEP = {"tu4": DT / 8}
 
 
+def _frame_at(sim, t):
+    """The index of the output frame at time t."""
+    return int(np.argmin(np.abs(np.asarray(sim.frames.time) - t)))
+
+
 def _setup(simdir, integrator="rmvs", **kwargs):
     dt = STEP.get(integrator, DT)
     sim = swiftest.Simulation(
@@ -116,11 +121,10 @@ def test_yorp_precession_and_restart(tmp_path, integrator):
     np.testing.assert_allclose(np.sum(delta_L, axis=0) / (inertia * sim.TU2S), spin[-1] - spin[0], rtol=2e-7, atol=1e-16)
 
     istep_restart = round(5.0 / STEP.get(integrator, DT))
-    restart = swiftest.Simulation(simdir=tmp_path, read_data=True, param_file=f"param.{istep_restart:020d}.in",
-                                  verbose=False)  # fmt: skip
+    restart = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
     assert restart.param["YORP"] and restart.param["ROTATION"]
     assert restart.param["YORP_FILE"] == table.name
-    restart.run()
+    restart.run(restart_from=_frame_at(restart, istep_restart * STEP.get(integrator, DT)))
     actual = restart.to_xarray("data").sel(name="Test asteroid").rot.values
     np.testing.assert_allclose(actual, data.rot.values, rtol=1e-12, atol=1e-8)
 
@@ -190,6 +194,6 @@ def test_whm_fused_precession_at_output_and_discard(tmp_path, event):
     np.testing.assert_array_equal(sparse_events.name, dense_events.name)
     np.testing.assert_allclose(sparse_events.rot, dense_events.rot, rtol=1e-11, atol=1e-11)
 
-    restart = swiftest.Simulation(simdir=sparse.simdir, read_data=True, param_file=f"param.{80:020d}.in", verbose=False)
-    restart.run()
+    restart = swiftest.Simulation(simdir=sparse.simdir, read_data=True, verbose=False)
+    restart.run(restart_from=_frame_at(restart, 80 * restart.param["DT"]))
     np.testing.assert_array_equal(restart.to_xarray("data").rot, sparse_data.rot)

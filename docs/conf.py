@@ -48,6 +48,18 @@ def _write_unreleased_changes():
 
 _write_unreleased_changes()
 
+
+# The parameter reference (user-guide/parameters.rst) is rendered from the parameter schema, swiftest/parameters.yaml
+def _write_parameter_reference():
+    from swiftest._params import reference_rst
+
+    out = Path(__file__).parent / "_generated" / "parameters.rst"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(reference_rst())
+
+
+_write_parameter_reference()
+
 extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.doctest",

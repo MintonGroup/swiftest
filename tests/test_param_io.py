@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import swiftest
+from swiftest import io
 
 LEGACY_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "legacy_validation"
 
@@ -49,7 +50,7 @@ def test_write_param_leaves_state_alone(sim: swiftest.Simulation) -> None:
     assert sim.param == before
     custom = dict(sim.param)
     custom_before = dict(custom)
-    sim.write_param(param=custom, param_file="custom.in")
+    sim.write_param(param=custom, param_file="custom.yaml")
     assert custom == custom_before
 
 
@@ -64,8 +65,7 @@ def test_save_writes_the_param_it_was_given(sim: swiftest.Simulation) -> None:
     custom_before = dict(custom)
     sim.save(param=custom)
     assert custom == custom_before
-    text = (sim.simdir / sim.param_file).read_text()
-    assert any(line.split()[:2] == ["TSTOP", "999.0"] for line in text.splitlines())
+    assert io.read_yaml_param(sim.simdir / sim.param_file, {}, verbose=False)["TSTOP"] == 999.0
     assert sim.param["TSTOP"] == 1.0
 
 
@@ -171,7 +171,7 @@ def test_swifter_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
 def test_constructor_writes_nothing(tmp_path: Path) -> None:
     swiftest.Simulation(simdir=tmp_path, verbose=False)
-    assert not (tmp_path / "param.in").exists()
+    assert not (tmp_path / "param.yaml").exists()
 
 
 def test_existing_param_file_read_only_when_asked(tmp_path: Path) -> None:

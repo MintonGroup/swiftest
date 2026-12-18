@@ -11,7 +11,7 @@ If not, see: https://www.gnu.org/licenses.
 """
 
 from . import extensions
-from ._solver import SolverError
+from ._solver import SolverError, SolverWarning
 from ._version import version as __version__
 from .arrow_data import HAS_ARROW_STACK, SwiftestArrowStore, SwiftestEncounterLog, SwiftestLineage
 from .constants import *
@@ -30,7 +30,7 @@ from .migrate import (
     find_legacy_simulations,
     migrate_simulation,
 )
-from .physical_properties import PhysicalProperties, get_physical_properties
+from .physical_properties import CatalogueState, PhysicalProperties, get_catalogue_state, get_physical_properties
 from .shgrav import clm_from_ellipsoid, clm_from_relief
 from .simulation import Simulation
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import signal
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -161,7 +162,7 @@ def test_interrupt_stops_the_solver(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         procs.append(proc)
         return proc
 
-    def stream(proc, tail, echo):
+    def stream(proc, tail, echo, collector=None):
         assert proc.stdout is not None
         proc.stdout.readline()
         raise KeyboardInterrupt
@@ -172,3 +173,42 @@ def test_interrupt_stops_the_solver(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     with pytest.raises(KeyboardInterrupt):
         swiftest._solver.run("whm", tmp_path / "param.in", tmp_path, "quiet")
     assert procs[0].poll() is not None
+
+
+def test_warning_collector_keeps_indented_lines():
+    from swiftest._solver import _WarningCollector
+
+    collector = _WarningCollector()
+    for line in [
+        "Time = 1.0",
+        " Warning: the first one",
+        "Warning: a second one, with",
+        "   GR: T -> F",
+        "   and an indented line",
+        "Time = 2.0",
+        "   not part of any warning",
+        "SWIFTEST Warning:",
+        "   from SyMBA",
+    ]:
+        collector.feed(line)
+    assert collector.messages() == [
+        "Warning: the first one",
+        "Warning: a second one, with GR: T -> F and an indented line",
+        "SWIFTEST Warning: from SyMBA",
+    ]
+
+
+def test_restart_with_changed_parameters_warns(tmp_path: Path):
+    """A restart says which parameters differ from the run it continues; one that changes none says nothing."""
+    sim = _small_sim(tmp_path)
+    sim.run()
+    tstop = float(sim.param["TSTOP"])
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        sim.run(tstop=2 * tstop, restart_from=-1)
+    assert not [w for w in record if issubclass(w.category, swiftest.SolverWarning)]
+
+    sim.set_parameter(general_relativity=not sim.param["GR"])
+    with pytest.warns(swiftest.SolverWarning, match=r"other parameters.*GR: [TF] -> [TF]") as record:
+        sim.run(tstop=3 * tstop, restart_from=-1)
+    assert len([w for w in record if issubclass(w.category, swiftest.SolverWarning)]) == 1

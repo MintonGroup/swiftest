@@ -466,17 +466,15 @@ def test_restart_is_bit_identical(tmp_path):
 
     part = _make_simulation(tmp_path / "part", integrator="symba", tstop=2.0, step_multiplier=30, child_integrator="helio")
     part.run()
-    param_file = Path(part.simdir) / "param.restart.in"
-    text = param_file.read_text().splitlines()
-    text = [("TSTOP 4.0" if line.split() and line.split()[0] == "TSTOP" else line) for line in text]
-    param_file.write_text("\n".join(text) + "\n")
+    # Restart from the last frame: the run's own parameter file with RESTART on and a later TSTOP
+    param_file = Path(part.simdir) / "param.yaml"
+    param = swiftest.io.read_yaml_param(param_file, {}, verbose=False)
+    swiftest.io.write_yaml_param(dict(param, TSTOP=4.0, RESTART=True), param_file)
     with chdir(part.simdir):
-        driver("symba", "param.restart.in", "QUIET")
+        driver("symba", "param.yaml", "QUIET")
 
     full_ds = swiftest.Simulation(simdir=full.simdir, read_data=True, verbose=False).to_xarray("data")
-    part_ds = swiftest.Simulation(simdir=part.simdir, param_file="param.restart.in", read_data=True, verbose=False).to_xarray(
-        "data"
-    )
+    part_ds = swiftest.Simulation(simdir=part.simdir, read_data=True, verbose=False).to_xarray("data")
     np.testing.assert_array_equal(full_ds.time.values, part_ds.time.values)
     for name in ["Phobos", "Deimos", "Tp"]:
         np.testing.assert_array_equal(full_ds.rh.sel(name=name).values, part_ds.rh.sel(name=name).values)
@@ -485,6 +483,6 @@ def test_restart_is_bit_identical(tmp_path):
     child_full = Path(full.simdir) / "external_perturbers"
     child_part = Path(part.simdir) / "external_perturbers"
     full_c = swiftest.Simulation(simdir=child_full, read_data=True, verbose=False).to_xarray("data")
-    part_c = swiftest.Simulation(simdir=child_part, param_file="param.restart.in", read_data=True, verbose=False).to_xarray("data")
+    part_c = swiftest.Simulation(simdir=child_part, read_data=True, verbose=False).to_xarray("data")
     np.testing.assert_array_equal(full_c.time.values, part_c.time.values)
     np.testing.assert_array_equal(full_c.rh.values, part_c.rh.values)

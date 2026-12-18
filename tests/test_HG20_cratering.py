@@ -44,7 +44,6 @@ class TestCollisions(unittest.TestCase):
 
         for angle in impact_angles[:]:
             for velocity in impact_velocities[:]:
-
                 sim = swiftest.Simulation(
                     simdir=self.simdir,
                     tstop=0.01,
@@ -68,7 +67,7 @@ class TestCollisions(unittest.TestCase):
                 # set up impactor "behind" deimos => r_hat = - vh_deimos_hat
                 # we want the impact in the first time step
                 r_mag = 1.07 * float(deimos_radius)  # 1 v_esc * 0.005 days ~ 0.38 deimos radii
-                vhat_deimos = np.asarray(deimos_vh, dtype=float) / float(deimos_vh.magnitude())
+                vhat_deimos = np.asarray(deimos_vh, dtype=float) / float(deimos_vh.swiftest.magnitude())
                 r_hat = -vhat_deimos
                 r = r_mag * r_hat
 
@@ -158,9 +157,14 @@ class TestCollisions(unittest.TestCase):
                 if ref["regime"] == ref_model.MERGE:  # Less than the impactor's mass escapes, and Deimos keeps all of it
                     expected_mass_change = 1.0
                 else:
-                    expected_mass_change = (ref["Mlr"] - Gmass_before * to_si / ref_model.G) / (impactor_gmass * to_si / ref_model.G)
+                    expected_mass_change = (ref["Mlr"] - Gmass_before * to_si / ref_model.G) / (
+                        impactor_gmass * to_si / ref_model.G
+                    )
                 self.assertAlmostEqual(
-                    impact_mass_change, expected_mass_change, places=2, msg=f"Mass change due to impact not as expected at {angle} deg, {velocity} vesc"
+                    impact_mass_change,
+                    expected_mass_change,
+                    places=2,
+                    msg=f"Mass change due to impact not as expected at {angle} deg, {velocity} vesc",
                 )
 
         return

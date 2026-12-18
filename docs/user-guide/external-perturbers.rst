@@ -33,7 +33,7 @@ by the Sun and the planets, with all states from JPL Horizons:
 
     perturbers = sim.external_perturbers   # the child, a Simulation of its own
 
-The child lives in its own directory, ``mars/external_perturbers``, with its own ``param.in``, output
+The child lives in its own directory, ``mars/external_perturbers``, with its own ``param.yaml``, output
 (``data.swiftest``) and log (``swiftest.log``). It uses the same units as the main simulation. The host is added to
 the child when the main simulation is run, so bodies can be added to the returned child before then:
 
@@ -159,7 +159,7 @@ A restarted nested run is bit-for-bit identical to one that was not interrupted.
 Parameters
 ----------
 
-The main simulation's ``param.in`` gains these parameters. :meth:`~Simulation.add_external_perturbers` sets all of them.
+The main simulation's parameter file gains these parameters. :meth:`~Simulation.add_external_perturbers` sets all of them.
 
 =========================  ==================================================================================
 Parameter                  Meaning

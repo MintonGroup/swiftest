@@ -44,6 +44,7 @@ def _assert_arrow_frames_equal(tc: unittest.TestCase, sim_a: swiftest.Simulation
 
     _compare_ak(fa, fb, "frames")
 
+
 # Colliion initial conditions taken from Fragmentation_Movie.py in the example directory
 
 collision_type = [
@@ -351,14 +352,15 @@ class TestSwiftestRestart(unittest.TestCase):
 
         # restart run
 
-        sim_restart = swiftest.Simulation(simdir=self.simdir, read_data=True, param_file="param.restart.in", tstop=365.25 * 10)
+        sim_restart = swiftest.Simulation(simdir=self.simdir, read_data=True, read_param=True, tstop=365.25 * 10)
 
         try:
-            sim_restart.run()
+            sim_restart.run(restart_from=-1)
         except Exception as e:
             self.fail(f"Failed restart with Exception: {e}")
 
-        self.assertTrue((Path(self.simdir) / "param.00000000000000365250.in").is_file())
+        # The run state is in the output: no restart parameter files
+        self.assertEqual(sorted(Path(self.simdir).glob("param.*.in")), [])
         self.assertEqual(len(sim_restart.frames), 11)
         return
 
@@ -372,8 +374,7 @@ class TestSwiftestRestart(unittest.TestCase):
 
         integrators = ["whm", "helio", "rmvs", "symba"]
         bodies = ["Sun", "Mercury", "Venus", "Earth", "Mars"]
-        restart_iout = 500
-        param_restart = f"param.{restart_iout:020d}.in"
+        restart_frame = 5  # halfway
         for i in integrators:
             print(f"Testing integrator: {i}")
             sim = swiftest.Simulation(simdir=self.simdir, integrator=i, **run_args, clean=True)
@@ -397,12 +398,10 @@ class TestSwiftestRestart(unittest.TestCase):
             _assert_arrow_frames_equal(self, sim, sim_repeat, f"{i} REPEAT")
 
             # restarted run (from halfway mark in this case)
-            sim_restart = swiftest.Simulation(
-                simdir=self.simdir, integrator=i, read_data=True, param_file=param_restart, compute_conservation_values=True
-            )
+            sim_restart = swiftest.Simulation(simdir=self.simdir, integrator=i, read_data=True, compute_conservation_values=True)
 
             try:
-                sim_restart.run()
+                sim_restart.run(restart_from=restart_frame)
             except Exception as e:
                 self.fail(f"Failed restart run with Exception: {e}")
 
@@ -442,14 +441,9 @@ class TestSwiftestRestart(unittest.TestCase):
 
             # Restart the second run after the discard
             sim_restart = swiftest.Simulation(
-                simdir=self.simdir_repeat,
-                integrator=i,
-                read_data=True,
-                param_file=f"param.{100:020d}.in",
-                compute_conservation_values=True,
-                verbose=False,
+                simdir=self.simdir_repeat, integrator=i, read_data=True, compute_conservation_values=True, verbose=False
             )
-            sim_restart.run()
+            sim_restart.run(restart_from=10)
             _assert_arrow_frames_equal(self, sims[0], sim_restart, f"{i} EQUAL MASS RESTART")
         return
 
@@ -523,12 +517,8 @@ class TestSwiftestRestart(unittest.TestCase):
 
             # restarted run (from the halfway mark in this case)
 
-            restart_iout = 2
-            param_restart = f"param.{restart_iout:020d}.in"
-
-            sim.set_parameter(param_file=param_restart)
             try:
-                sim.run()
+                sim.run(restart_from=2)
             except Exception as e:
                 self.fail(f"Failed restart run with Exception: {e}")
 

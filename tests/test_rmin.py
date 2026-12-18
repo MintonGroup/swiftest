@@ -93,8 +93,8 @@ def test_symba_keeps_discarding_inside_rmin():
         remaining = [str(n) for n, gm in zip(last.name.values, last.Gmass.values, strict=True) if np.isfinite(gm)]
         assert "inside" not in remaining
         assert "plunger" not in remaining, "the second body inside rmin was not discarded"
-        dumps = sorted(Path(d).glob("param.*.in"))
-        assert dumps, "no dump parameter files were written"
+        dumps = [Path(d) / "data.swiftest" / "param.resolved.in"]
+        assert dumps[0].is_file(), "the solver did not record its parameters"
         for dump in dumps:
             values = dict(
                 line.split(None, 1) for line in dump.read_text().splitlines() if line.strip() and not line.startswith("!")

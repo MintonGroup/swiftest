@@ -3677,7 +3677,7 @@ contains
                                                                          !!  in collision snapshots)
       ! Internals
       class(swiftest_nbody_system), allocatable :: snapshot
-      integer(I4B) :: i
+      integer(I4B) :: i, nrng
 
       ! To allow for runs to be restarted in a bit-identical way, we'll need to run the same coordinate conversion routines we would
       !  run upon restarting
@@ -3712,6 +3712,12 @@ contains
       end if
 
       snapshot%t                 = nbody_system%t
+      ! The run state, so that a run can restart from this frame exactly
+      call random_seed(size=nrng)
+      allocate(snapshot%rng_state(nrng))
+      call random_seed(get=snapshot%rng_state)
+      snapshot%lfirstkick_state   = param%lfirstkick
+      snapshot%lfirstenergy_state = param%lfirstenergy
       snapshot%GMtot             = nbody_system%GMtot
       snapshot%ke_orbit          = nbody_system%ke_orbit
       ! The output holds the whole spin energy, including the central body's spin energy at the start (see ke_rot_cb0)
