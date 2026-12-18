@@ -312,17 +312,17 @@ def test_restart_of_output_without_densities(tmp_path):
     tstop = 40 * DT
     sim = _spawning_ring_sim(tmp_path, tstop)
     sim.save()
-    _patch_param_file(tmp_path / "param.in", {"TSTOP": repr(tstop / 2)})
+    _patch_param_file(tmp_path / "param.yaml", {"TSTOP": repr(tstop / 2)})
     with chdir(tmp_path):
-        driver("ringmoons-symba", "param.in", "QUIET")
+        driver("ringmoons-symba", "param.yaml", "QUIET")
     ddir = tmp_path / "data.swiftest"
     _drop_stream_columns(ddir / "frames.arrows", prefix="cb_")
     _drop_stream_columns(ddir / "pl_states.arrows")
     _drop_stream_columns(ddir / "seed_states.arrows")
 
-    _patch_param_file(tmp_path / "param.restart.in", {"TSTOP": repr(tstop)})
+    _patch_param_file(tmp_path / "param.yaml", {"TSTOP": repr(tstop), "RESTART": True})
     with chdir(tmp_path):
-        driver("ringmoons-symba", "param.restart.in", "QUIET")
+        driver("ringmoons-symba", "param.yaml", "QUIET")
 
     for name in ("frames.arrows", "pl_states.arrows", "seed_states.arrows"):
         with pa.OSFile(str(ddir / name), "rb") as src:

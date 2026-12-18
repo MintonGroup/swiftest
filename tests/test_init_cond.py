@@ -24,8 +24,8 @@ import pytest
 import swiftest
 
 
-def _sim(simdir: Path, **kwargs) -> swiftest.Simulation:
-    sim = swiftest.Simulation(simdir=simdir, integrator="whm", tstop=0.5, dt=0.01, istep_out=10, verbose=False, **kwargs)
+def _sim(simdir: Path, integrator: str = "whm", **kwargs) -> swiftest.Simulation:
+    sim = swiftest.Simulation(simdir=simdir, integrator=integrator, tstop=0.5, dt=0.01, istep_out=10, verbose=False, **kwargs)
     sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005, verbose=False)
     sim.add_body(name="P", a=1.0, e=0.1, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=3e-6, radius=4e-5, verbose=False)
     return sim
@@ -80,6 +80,19 @@ def test_init_cond_from_frame(tmp_path: Path) -> None:
     sim.run(tstop=1.0)
     assert sim.to_xarray()["time"].values[0] == pytest.approx(0.5)
     assert sim.to_xarray()["time"].values[-1] == pytest.approx(1.0)
+
+
+def test_init_cond_from_frame_keeps_the_densities(tmp_path: Path) -> None:
+    """The densities a run saves go into initial conditions made from its frame, and the next run starts with them."""
+    sim = _sim(tmp_path / "run", integrator="symba")
+    sim.run()
+    density = sim.to_xarray()["density"].isel(time=-1)
+    assert np.all(density.values > 0)
+    with pytest.warns(UserWarning, match="set a later tstop"):
+        sim.init_cond_from_frame(-1)
+    np.testing.assert_array_equal(sim.init_cond["density"].values.ravel(), density.values)
+    sim.run(tstop=1.0)
+    np.testing.assert_array_equal(sim.to_xarray()["density"].isel(time=0).values, density.values)
 
 
 def test_init_cond_recovered_from_output(tmp_path: Path) -> None:
