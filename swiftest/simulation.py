@@ -697,7 +697,7 @@ class Simulation:
             driver(self.integrator, str(self.simdir / self.param_file), display_style)
         return
 
-    def run(self, dask: bool = False, *, in_process: bool | None = None, **kwargs: Any) -> None:
+    def run(self, dask: bool = False, *, in_process: bool | None = None, restart_from: int | None = None, **kwargs: Any) -> None:
         """
         Runs a Swiftest integration.
 
@@ -716,6 +716,12 @@ class Simulation:
             Run the solver inside this Python process instead. A solver error then ends the Python session, and the
             solver's output goes to the process's own standard output, which a notebook does not show. The default
             (None) runs in-process only on platforms that cannot start processes (Pyodide).
+        restart_from : int, optional
+            Restart the run from this frame of its output (a negative index counts from the end, so -1 continues from
+            the last frame), discarding the frames after it. The run continues exactly as it went from there, random
+            draws included, unless parameters changed; raise ``tstop`` to take it further. Afterwards the simulation
+            stays a restart (``restart=True``), so a later ``run()`` continues from the last frame. A run with external
+            perturbers restarts only from its last frame.
         **kwargs : Any
             Any valid keyword arguments accepted by :meth:`~swiftest.Simulation.set_parameter`
 
@@ -740,6 +746,11 @@ class Simulation:
                 f"This simulation holds {self.codename} data, which Swiftest cannot run directly. Convert it first with "
                 "swiftest.convert_legacy_simulation."
             )
+
+        restart_tstart = None
+        if restart_from is not None:
+            restart_tstart = self._restart_frame_time(restart_from)
+            self.set_parameter(restart=True, verbose=False, _verbose_call_only=True)
 
         # Seeds can only become SyMBA bodies when MIN_GMFRAG is positive
         if self.integrator == "ringmoons-symba":
@@ -783,7 +794,10 @@ class Simulation:
         # The external perturber simulation sets EXT_PERT_HOST_ID and EXT_PERT_NSUB, so it is written first
         child = self._write_external_perturbers(verbose=verbose)
 
-        # Write out the current parameter set before executing run
+        # Write out the current parameter set before executing run. A restart from a frame names it by its time, for
+        # this run only: with TSTART at T0, a restart continues from the last frame
+        if restart_tstart is not None:
+            self.param["TSTART"] = restart_tstart
         self.write_param(verbose=verbose, **kwargs)
 
         if self._has_ring and not self._is_ringmoons_integrator:
@@ -802,7 +816,12 @@ class Simulation:
         # Release any open Arrow memory-mapped file handles before Fortran writes or truncates data.swiftest/
         self._close_arrow_store()
 
-        self._run_swiftest_driver(in_process=in_process, verbose=verbose)
+        try:
+            self._run_swiftest_driver(in_process=in_process, verbose=verbose)
+        finally:
+            if restart_tstart is not None:
+                self.param["TSTART"] = self.param["T0"]
+                self.write_param(verbose=False)
         if child is not None:
             child.read_output_file(read_encounters=False, read_collisions=False, verbose=False)
         # The compiled solver consumes only the active central field. Retain the
@@ -818,6 +837,31 @@ class Simulation:
         self.read_output_file(dask=dask, read_encounters=True, read_collisions=True, verbose=verbose)
 
         return
+
+    def _restart_frame_time(self, frame: int) -> float:
+        """The time of the output frame a run restarts from (see :meth:`run`)."""
+        if isinstance(frame, bool) or not isinstance(frame, (int, np.integer)):
+            raise TypeError(f"restart_from must be the index of an output frame, not {frame!r}")
+        store = self._arrow_store
+        opened = None
+        if store is None:
+            path = self.simdir / str(self.param.get("BIN_OUT", "data.swiftest"))
+            if not is_arrow_dataset_dir(path):
+                raise ValueError(f"There is no output in {path} to restart from")
+            store = opened = SwiftestArrowStore(path)
+        try:
+            nframes = store.nframes
+            if not -nframes <= int(frame) < nframes:
+                raise IndexError(f"Frame {frame} is out of range: the output has {nframes} frames")
+            if int(frame) % nframes == 0:
+                raise ValueError(
+                    "Frame 0 is the start of the run: to run it again from there, use run() with restart=False, or "
+                    "init_cond_from_frame(0)"
+                )
+            return store.frame_time(int(frame))
+        finally:
+            if opened is not None:
+                opened.close()
 
     def _has_eclipse_light_source(self) -> bool:
         """Whether a body other than the central body shines: a massive body here or in the external perturbers."""
@@ -1207,7 +1251,8 @@ class Simulation:
         t0 : float, optional
             The reference time for the start of the simulation. Default is 0.0
         tstart : float, optional
-            The start time for a restarted simulation. For a new simulation, tstart will be set to t0 automatically.
+            For a restart, the time of the output frame to restart from; left at t0, a restart continues from the last
+            frame. For a new simulation, tstart will be set to t0 automatically.
         tstop : float, optional
             The stopping time for a simulation. `tstop` must not be less than `tstart`.
         dt : float, optional
@@ -1442,7 +1487,8 @@ class Simulation:
             The reference time for the start of the simulation. Defaults is 0.0.
             Parameter input file equivalent is `T0`
         tstart : float, default 0.0
-            The start time for a restarted simulation. For a new simulation, tstart will be set to t0 automatically.
+            For a restart, the time of the output frame to restart from; left at t0, a restart continues from the last
+            frame. For a new simulation, tstart will be set to t0 automatically.
             Parameter input file equivalent is `TSTART`
         tstop : float, optional
             The stopping time for a simulation. `tstop` must not be less than `tstart`.
@@ -1667,7 +1713,8 @@ class Simulation:
             Include the Hill's radius with the input files .
             Parameter input file equivalent is `RHILL_PRESENT`
         restart : bool, default False
-            If true, will restart an old run. The file given by `output_file_name` must exist before the run can
+            If true, will restart an old run from its output, from the frame at `tstart` or, with `tstart` at `t0`,
+            from the last frame. The file given by `output_file_name` must exist before the run can
             execute. If false, will start a new run. If the file given by `output_file_name` exists, it will be replaced
             when the run is executed.
             Parameter input file equivalent is `OUT_STAT`

@@ -758,6 +758,13 @@ module swiftest
          !! Initial orbital energy
       real(DP)                        :: GMtot_orig = 0.0_DP
          !! Initial nbody_system mass
+      integer(I4B), dimension(:), allocatable :: rng_state
+         !! The state of the random number generator when a snapshot was taken (snapshots only), so that a run restarted
+         !! from that frame draws the same numbers
+      logical                         :: lfirstkick_state = .true.
+         !! param%lfirstkick when a snapshot was taken (snapshots only)
+      logical                         :: lfirstenergy_state = .true.
+         !! param%lfirstenergy when a snapshot was taken (snapshots only)
       real(DP)                        :: GMbodies = 0.0_DP
          !! Mass of everything in the nbody_system except the central body's initial mass: massive bodies, ring and seeds
          !! (ringmoons), and the mass the central body has gained since the start (cb%dGM). The central body is usually

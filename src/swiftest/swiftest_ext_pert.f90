@@ -26,6 +26,7 @@ submodule(swiftest) s_swiftest_ext_pert
    !! the orbiting bodies are torqued in swiftest_spin_step_system, and RMVS test particles in close encounters take the
    !! tidal acceleration about the planet they encounter (rmvs_kick_getacch_tp).
    use shgrav
+   use swiftest_arrow_store, only: swiftest_arrow_last_frame_time
    implicit none
 
    character(*), parameter :: EXT_PERT_RESTART_FILE = "ext_pert.restart.bin"
@@ -754,7 +755,8 @@ contains
          !! Run configuration parameters of the system it perturbs
       ! Internals
       character(len=:), allocatable :: integrator, param_file_name, display_style
-      real(DP) :: dtc, tol, GMsys
+      real(DP) :: dtc, tol, GMsys, tlast
+      logical :: lfound
       integer(I4B) :: i, ihost, unit
       logical :: lyaml
 
@@ -764,21 +766,19 @@ contains
 
       call ext_pert_chdir(child%dir, unit)
       integrator = trim(adjustl(param%ext_pert_integrator))
-      if (param%lrestart) then
-         param_file_name = PARAM_RESTART_FILE
+      ! The child's parameter file is param.yaml, or the classic param.in of a child written by an older version. A
+      ! restarted run restarts the child from its last frame, which its last dump wrote along with this run's
+      inquire(file="param.yaml", exist=lyaml)
+      if (lyaml) then
+         param_file_name = "param.yaml"
       else
-         ! The child's parameter file is param.yaml, or the classic param.in of a child written by an older version
-         inquire(file="param.yaml", exist=lyaml)
-         if (lyaml) then
-            param_file_name = "param.yaml"
-         else
-            param_file_name = "param.in"
-         end if
+         param_file_name = "param.in"
       end if
       display_style = "NESTED"
       call swiftest_io_get_args(integrator, param_file_name, display_style, from_cli=.false.)
       call child%param%set_integrator(integrator)
       child%param%display_style = display_style
+      child%param%lforce_restart = param%lrestart
       call child%param%read_in(param_file_name)
 
       associate(cp => child%param)
@@ -856,6 +856,13 @@ contains
       nbody_system%ext_pert%nsub = param%ext_pert_nsub
 
       if (param%lrestart) then
+         ! The perturbers' states are kept for the last dump only
+         call swiftest_arrow_last_frame_time(param%outfile, tlast, lfound)
+         if (lfound .and. abs(tlast - param%tstart) > 1e-6_DP * param%dt) then
+            write(unit, *) "External perturbers: a run with external perturbers restarts only from its last frame, at ", &
+                           tlast
+            call base_util_exit(FAILURE, unit)
+         end if
          call ext_pert_read_restart(nbody_system%ext_pert, param, child)
       else
          if (abs(child%nbody_system%t - nbody_system%t) > 1e-6_DP * param%dt) then

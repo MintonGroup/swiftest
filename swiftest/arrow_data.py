@@ -872,6 +872,20 @@ class SwiftestArrowStore:
             for k in range(len(batch)):
                 yield batch[k]
 
+    def frame_time(self, frame: int) -> float:
+        """
+        The time of output frame ``frame`` (a negative index counts from the end), in double precision even for
+        ``ARROW_FLOAT`` output: it comes from ``run_state.arrows`` when the output has it.
+        """
+        nframes = self.nframes
+        if not -nframes <= frame < nframes:
+            raise IndexError(f"Frame {frame} is out of range: the output has {nframes} frames")
+        index = frame % nframes
+        run_state = self._read_stream_table("run_state.arrows")
+        if run_state is not None and run_state.num_rows == nframes:
+            return float(run_state.column("time")[index].as_py())
+        return float(self._frames_table().column("time")[index].as_py())
+
     def _frames_table(self) -> Any:
         frames_tbl = self._read_stream_table("frames.arrows")
         if frames_tbl is None:

@@ -162,9 +162,17 @@ def _run_pair(tmp_path: Path, yaml_text: str | None = None) -> tuple[Path, Path]
 
 
 def _assert_same_run(a: Path, b: Path) -> None:
-    assert (a / "param.restart.in").read_text() == (b / "param.restart.in").read_text()
+    # With no SEED given, each run seeds its random number generator afresh, and the run state records that state
+    unseeded = {"run_state.arrows", "param.resolved.in"}
     for f in sorted((a / "data.swiftest").iterdir()):
-        assert f.read_bytes() == (b / "data.swiftest" / f.name).read_bytes(), f.name
+        if f.name not in unseeded:
+            assert f.read_bytes() == (b / "data.swiftest" / f.name).read_bytes(), f.name
+
+    def resolved(d: Path) -> list[str]:
+        text = (d / "data.swiftest" / "param.resolved.in").read_text().splitlines()
+        return [line for line in text if not line.startswith("SEED")]
+
+    assert resolved(a) == resolved(b)
 
 
 def test_solver_runs_the_same_from_param_yaml(tmp_path: Path) -> None:
@@ -289,10 +297,10 @@ def test_solver_defaults_match_the_schema(tmp_path: Path) -> None:
     given = ("TSTOP", "DT", "MU2KG", "DU2M", "TU2S", "NC_IN", "GMTINY", "CHK_RMIN")
     io.write_yaml_param({k: sim.param[k] for k in given}, tmp_path / "param.yaml")
     _solver.run("symba", tmp_path / "param.yaml", tmp_path, "quiet")
-    echo = io.read_swiftest_param(tmp_path / "param.restart.in", {}, verbose=False)
+    echo = io.read_swiftest_param(tmp_path / "data.swiftest" / "param.resolved.in", {}, verbose=False)
     schema = _params.schema()
     derived = {"MIN_GMFRAG"}  # -1 means GMTINY, which the solver writes back
-    derived |= {"TSTART", "OUT_STAT", "RESTART"}  # param.restart.in records the run itself
+    derived |= {"TSTART", "OUT_STAT", "RESTART"}  # the echo records the run itself
     differ = []
     for key, default in schema.param_defaults().items():
         p = schema.by_key[key]

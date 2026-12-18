@@ -255,6 +255,9 @@ module base
          !! Initiate the first kick in a symplectic step
       logical                   :: lrestart     = .false.
          !! Indicates whether or not this is a restarted run
+      logical                   :: lforce_restart = .false.
+         !! Set before reading the parameter file to restart whatever it says (the external perturber simulation of a
+         !! restarted run)
       character(NAMELEN)       :: display_style
          !! Style of the output display [{"PROGRESS"}, "CLASSIC", "QUIET", "COMPACT"]).
       integer(I4B)             :: display_unit = OUTPUT_UNIT

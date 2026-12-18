@@ -31,6 +31,11 @@ SPIN_RATE = 360.0 * 50  # deg/y
 NMOON = 6
 
 
+def _frame_at(sim, t):
+    """The index of the output frame at time t."""
+    return int(np.argmin(np.abs(np.asarray(sim.frames.time) - t)))
+
+
 def _rotation_matrix(axis, angle):
     """Rotation by angle (radians) about axis (Rodrigues)."""
     u = np.asarray(axis, dtype=float)
@@ -203,16 +208,18 @@ class TestCentralBodySpinTorque(unittest.TestCase):
             with self.subTest(integrator=integrator), tempfile.TemporaryDirectory() as d:
                 sim = _run(d, "sh", integrator, dt=dt, C22=1e-3)
                 istep = round(0.3 / dt)
-                restart = swiftest.Simulation(simdir=sim.simdir, read_data=True, param_file=f"param.{istep:020d}.in",
-                                              verbose=False)  # fmt: skip
-                restart.run()
+                restart = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False)
+                restart.run(restart_from=_frame_at(restart, istep * dt))
                 np.testing.assert_array_equal(_final_rh(restart), _final_rh(sim))
 
     def test_field_follows_the_spin_axis(self):
         """Rotating the spin and every orbit by the same rotation gives the same motion, rotated."""
         for field, integrator in [("j2", "symba"), ("sh", "symba"), ("sh", "tu4"), ("sh", "ias15")]:
-            with self.subTest(field=field, integrator=integrator), tempfile.TemporaryDirectory() as d0, \
-                 tempfile.TemporaryDirectory() as d1:
+            with (
+                self.subTest(field=field, integrator=integrator),
+                tempfile.TemporaryDirectory() as d0,
+                tempfile.TemporaryDirectory() as d1,
+            ):
                 r_untilted = _final_rh(_run(d0, field, integrator, Q=np.eye(3)))
                 r_tilted = _final_rh(_run(d1, field, integrator, Q=TILT)) @ TILT
                 np.testing.assert_allclose(r_tilted, r_untilted, rtol=0, atol=1e-8)

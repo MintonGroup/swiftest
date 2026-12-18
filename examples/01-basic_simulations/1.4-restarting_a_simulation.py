@@ -3,9 +3,9 @@ Checkpointing and Restarting a Simulation
 =========================================
 
 Long N-body integrations are routinely broken into stages or resumed after a wall-time limit.
-Swiftest writes self-framing Arrow IPC streams and periodic restart checkpoints
-(``param.restart.in`` and ``data.swiftest/``), enabling bitwise-exact continuations with
-``restart=True``. This example runs a two-stage integration and verifies seamless trajectory
+Every frame Swiftest writes to ``data.swiftest/`` holds the whole state of the run, so a run
+continues bit-for-bit from its last frame with ``restart=True``, or from an earlier frame with
+``restart_from``. This example runs a two-stage integration and verifies seamless trajectory
 continuity across the restart epoch.
 """
 
@@ -20,7 +20,7 @@ import swiftest
 # %%
 # Stage 1: Initial 50-Year Integration
 # ------------------------------------
-# We enable ``dump_cadence=10`` so Swiftest saves restart checkpoints during the run.
+# ``dump_cadence=10`` writes the frames to disk ten at a time.
 
 with tempfile.TemporaryDirectory() as tmpdir:
     sim_stage1 = swiftest.Simulation(simdir=tmpdir, integrator="symba", verbose=False)
@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
     # Stage 2: Reopen from Disk and Continue to 100 Years
     # ---------------------------------------------------
     # Instantiating a fresh ``Simulation`` pointing at the same ``simdir`` with ``read_param=True``
-    # and calling ``run(tstop=100.0, restart=True)`` resumes seamlessly from the checkpoint and
+    # and calling ``run(tstop=100.0, restart=True)`` resumes seamlessly from the last frame and
     # appends new frames to the Arrow IPC streams.
 
     sim_stage2 = swiftest.Simulation(simdir=tmpdir, read_param=True, verbose=False)

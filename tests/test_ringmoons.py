@@ -265,9 +265,9 @@ def test_ringmoons_symba_restart(tmp_path):
     _patch_param_file(part_dir / "param.yaml", {"TSTOP": repr(tstop / 2)})
     with chdir(part_dir):
         driver("ringmoons-symba", "param.yaml", "QUIET")
-    _patch_param_file(part_dir / "param.restart.in", {"TSTOP": repr(tstop)})
+    _patch_param_file(part_dir / "param.yaml", {"TSTOP": repr(tstop), "RESTART": True})
     with chdir(part_dir):
-        driver("ringmoons-symba", "param.restart.in", "QUIET")
+        driver("ringmoons-symba", "param.yaml", "QUIET")
 
     full = swiftest.Simulation(simdir=full_dir, read_data=True, verbose=False)
     part = swiftest.Simulation(simdir=part_dir, read_data=True, verbose=False)

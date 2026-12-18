@@ -8,6 +8,11 @@ import swiftest
 INTEGRATORS = ["whm", "rmvs", "helio", "symba", "tu4", "ias15"]
 
 
+def _frame_at(sim, t):
+    """The index of the output frame at time t."""
+    return int(np.argmin(np.abs(np.asarray(sim.frames.time) - t)))
+
+
 def _run(
     simdir,
     lags,
@@ -109,8 +114,8 @@ def test_tides_conserve_angular_momentum_and_restart(tmp_path, integrator):
     assert dissipated[-1] > 0
     np.testing.assert_allclose(energy[-1] + dissipated[-1], energy[0], atol=1e-9, rtol=0)
 
-    restarted = swiftest.Simulation(simdir=tmp_path, read_data=True, param_file=f"param.{20:020d}.in", verbose=False)
-    restarted.run()
+    restarted = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
+    restarted.run(restart_from=_frame_at(restarted, 20 * restarted.param["DT"]))
     restarted_ledger = restarted.ledger[restarted.ledger.name == "tides"]
     np.testing.assert_allclose(restarted_ledger.E, -dissipated, rtol=1e-10, atol=1e-14)
     np.testing.assert_allclose(restarted.to_xarray("data").rot, data.rot, rtol=1e-12, atol=1e-10)
@@ -180,9 +185,9 @@ def test_constant_q_conservation_and_restart(tmp_path, integrator):
     np.testing.assert_allclose(angular_momentum - angular_momentum[0], 0, atol=1e-12)
     assert np.linalg.norm(data.rot.isel(time=-1) - data.rot.isel(time=0)) > 1e-3
 
-    restarted = swiftest.Simulation(simdir=tmp_path, read_data=True, param_file=f"param.{20:020d}.in", verbose=False)
+    restarted = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
     assert restarted.param["TIDE_MODEL"] == "CONSTANT_Q"
-    restarted.run()
+    restarted.run(restart_from=_frame_at(restarted, 20 * restarted.param["DT"]))
     restarted_data = restarted.to_xarray("data")
     np.testing.assert_array_equal(restarted_data.Q, [10.0, 30.0])
     for field in ("rh", "vh", "rot"):

@@ -12,7 +12,7 @@ and exposed in Python as zero-copy **Scikit-HEP** ``Awkward Array`` + ``Vector``
 
 This design eliminates dense NaN padding for Lagrangian simulations where bodies are frequently created and
 destroyed (such as ``SyMBA + Fraggle`` collisional fragmentation runs), supports OS ``mmap`` zero-copy loading,
-enables lock-free per-image Coarray output, and guarantees bitwise-exact ``RESTART = T`` continuations.
+enables lock-free per-image Coarray output, and guarantees bitwise-exact restarts from any frame (see :ref:`restarting`).
 
 On-Disk Layout (``data.swiftest/`` & ``init_cond.swiftest/``)
 =============================================================
@@ -36,6 +36,10 @@ Each dataset directory is self-contained and consists of self-framing Arrow IPC 
      - Written when ``ENERGY = T``. One row per output frame, keyed by ``frame_id``: kinetic, potential, binding and total energy (``KE_orbit``, ``KE_rot``, ``PE``, ``BE``, ``TE``), the energy ledgers ``E_collisions`` and ``E_untracked``, the mass totals ``GMescape`` and ``GMbodies``, and the angular momentum vectors ``L_orbit``, ``L_rot`` and ``L_escape``.
    * - ``ledger.arrows``
      - Written when ``ENERGY = T``. Long format, one row per output frame per non-conservative process (for example ``yarkovsky``, ``user_force`` or ``discards``): ``frame_id``, ``time``, ``name``, and the cumulative energy ``E``, angular momentum ``L`` and mass ``GM`` that process has added to the system.
+   * - ``run_state.arrows``
+     - One row per output frame, keyed by ``frame_id``: what a restart from that frame needs beyond the bodies' state, namely ``firstkick``, ``firstenergy`` and the state of the random number generator (``rng_state``, so a restarted Fraggle run draws the same fragments).
+   * - ``param.resolved.in``
+     - The parameters the latest run segment was made with, every default filled in, as the solver read them. A record of the run, not an input.
    * - ``bodies.arrows``
      - Persistent body registry (one row per unique body ID ever present): ``id``, ``name``, ``particle_type``, collisional genealogy (``parent_id``, ``origin_collision_id``, ``discard_collision_id``, ``discard_body_id``), origin/discard kinematics, and static physical parameters (``albedo``, ``emissivity``, ``rot_k``, ``gamma``, ``k2``, ``Q``).
    * - ``pl_states.arrows``
@@ -58,6 +62,42 @@ radius and goes on writing without them.
 
 Streams are uncompressed by default (``OUT_COMPRESSION = "NONE"``) so Python maps them directly with OS ``mmap``.
 Optional ``ZSTD`` compression is supported in Fortran via vendored ``zstd``.
+
+.. _restarting:
+
+Restarting a run
+================
+
+Every output frame holds the whole state of the run, so a run restarts from any of its frames. Set ``RESTART`` in
+the run's own parameter file and raise ``TSTOP``:
+
+.. code-block:: yaml
+
+   time:
+     tstop: 200.0
+   output:
+     restart: true
+
+The solver then reads its input from ``BIN_OUT`` instead of ``NC_IN`` and appends to it. With ``TSTART`` left at
+``T0`` the run continues from its last frame. A ``TSTART`` that is the time of an earlier frame restarts from that
+frame instead: the output after it is dropped and written again, and is bit-for-bit what the uninterrupted run
+wrote. A restart from the first frame is the same as running again from the start, so ``TSTART = T0`` always means
+the last frame.
+
+From Python, :meth:`Simulation.run` takes ``restart_from``, the index of the frame to restart from, ``-1`` for the
+last one:
+
+.. code-block:: python
+
+   sim = swiftest.Simulation(simdir="simdata", read_param=True)
+   sim.run(tstop=200.0, restart_from=-1)  # continue from the last frame
+   sim.run(tstop=200.0, restart_from=5)   # go back to frame 5 and run again from there
+
+``restart_from`` leaves the parameter file as it was, with ``TSTART = T0``. A run with external perturbers restarts
+only from its last frame.
+
+Older Swiftest wrote ``param.restart.in`` to restart from and a ``param.<step>.in`` file at every dump; it no longer
+writes either. Those that older runs left behind are still read during the deprecation window of ``param.in``.
 
 Primary Python API (Awkward Array + Vector)
 ===========================================

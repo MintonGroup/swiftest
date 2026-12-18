@@ -16,7 +16,7 @@
 #   section      the group the key belongs to
 #   integrators  the integrators that use it, if not all
 #   internal     true if Python sets it while setting up a run; users do not set it
-#   run_state    true for the bookkeeping the solver writes back at each dump (to move to the output store)
+#   run_state    true for the bookkeeping older solvers wrote back at each dump; the output store now keeps it
 #   retired      true if the solver accepts the key but ignores it
 #   swifter      true if Swifter's parameter file has the key too (the others are dropped when writing for Swifter)
 #   description  one line
@@ -39,7 +39,7 @@ sections:
   external_perturbers: An external perturber simulation, set by add_external_perturbers
   ringmoons: The Ringmoons ring, set by add_ring
   swifter: Settings used only by Swifter and Swift
-  run_state: Bookkeeping the solver writes back at each dump
+  run_state: Bookkeeping that older solvers wrote back at each dump, now kept in the output
   retired: Keys the solver still reads but ignores
 
 parameters:
@@ -58,7 +58,7 @@ parameters:
     default: 0.0
     units: TU
     section: time
-    description: The time the run starts from; for a new simulation, the same as t0
+    description: The time the run starts from; for a new simulation, the same as t0. For a restart, the time of the frame to restart from, and at t0 the last frame
   - key: TSTOP
     swifter: true
     argument: tstop
@@ -175,7 +175,7 @@ parameters:
     type: bool
     default: false
     section: output
-    description: Continue an interrupted run from its last dump instead of starting a new one
+    description: Continue a run from its output (the frame at tstart, or the last frame) instead of starting a new one
 
   # units
   - key: MU2KG

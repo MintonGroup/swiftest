@@ -118,7 +118,6 @@ module globals
 
    !> Standard file names
    integer(I4B), parameter :: NDUMPFILES = 2
-   character(*), parameter :: PARAM_RESTART_FILE = "param.restart.in"
 #ifdef COARRAY
    character(STRMAX)       :: SWIFTEST_LOG_FILE                  !! Name of file to use to log output when using "COMPACT" or
                                                                  !! "PROGRESS" display style (each co-image gets its own log file)

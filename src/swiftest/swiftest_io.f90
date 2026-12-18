@@ -402,20 +402,13 @@ contains
    module subroutine swiftest_io_dump_system(self, param, system_history)
       !! author: David A. Minton
       !!
-      !! Dumps the state of the nbody_system to files in case the simulation is interrupted.
-      !! As a safety mechanism, there are two dump files that are written in alternating order
-      !! so that if a dump file gets corrupted during writing, the user can restart from the older one.
+      !! Dumps the buffered frames of the nbody_system, with their run state, and its collision and encounter histories to
+      !! the output, from which the run can restart if it is interrupted.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self  !! Swiftest nbody_system object
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       class(swiftest_storage),      intent(inout) :: system_history    !! Stores the system history between output dumps
-      ! Internals
-      class(swiftest_parameters), allocatable :: param_restart !! Local parameters variable used to parameters change input file
-                                                               !! names to dump file-specific values without changing the
-                                                               !! user-defined values
-      character(len=:), allocatable :: param_file_name
-      character(len=STRMAX) :: time_text
 
       call swiftest_arrow_prepare_restart(self, system_history, param)
 
@@ -425,29 +418,10 @@ contains
             call self%encounter_history%dump(param)
       if (allocated(self%collision_history)) call self%collision_history%dump(param)
 
-      ! Dump the nbody_system history to file
+      ! Dump the nbody_system history to file. Each frame carries its run state (run_state.arrows), so a run restarts from
+      ! any of its frames with RESTART and TSTART alone
       call swiftest_arrow_dump_storage(system_history, param, nbody_system_live=self)
 
-#ifdef COARRAY
-      if (this_image() == 1) then
-#endif
-         allocate(param_restart, source=param)
-         param_restart%in_form  = "XV"
-         param_restart%out_stat = 'APPEND'
-         param_restart%in_type  = "ARROW"
-         if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
-            param_restart%ring_file = param%outfile
-         param_restart%nc_in = param%outfile
-         param_restart%lrestart = .true.
-         param_restart%tstart = self%t
-         param_file_name    = trim(adjustl(PARAM_RESTART_FILE))
-         call param_restart%dump(param_file_name)
-         write(time_text, '(I0.20)') param%iloop
-         param_file_name = "param." // trim(adjustl(time_text)) // ".in"
-         call param_restart%dump(param_file_name)
-#ifdef COARRAY
-      end if ! (this_image() == 1)
-#endif
       return
    end subroutine swiftest_io_dump_system
 
@@ -737,6 +711,8 @@ contains
       logical, allocatable           :: yaml_core(:)            !! Whether each of those keys is a core key
       integer(I4B)                   :: iyaml, yaml_ierr
       logical                        :: lbad_flag               !! Was a logical parameter given a value that is not one?
+      real(DP)                       :: tlast                   !! Time of the last output frame, for a restart
+      logical                        :: lfound_last             !! Whether the output has a frame to restart from
       ! Set here, not in the declarations, which would SAVE them from one call to the next (a nested simulation reads
       ! its own parameter file in the same process)
       tstart_set = .false.
@@ -1116,7 +1092,26 @@ contains
             iostat = -1
             return
          end if
-         param%lrestart = (param%out_stat == "APPEND")
+         param%lrestart = param%lrestart .or. (param%out_stat == "APPEND") .or. param%lforce_restart
+         if (param%lrestart) then
+            ! A restart reads the run's own output, from the frame at TSTART, or from the last frame if TSTART is not after
+            ! T0. The run state of that frame (FIRSTKICK, FIRSTENERGY, the random number generator) is read with it.
+            param%out_stat = "APPEND"
+            param%nc_in = param%outfile
+            param%in_type = "ARROW"
+            param%in_form = merge("EL", "XV", param%out_form == "EL")
+            if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
+               param%ring_file = param%outfile
+            if (param%tstart <= param%t0) then
+               call swiftest_arrow_last_frame_time(param%outfile, tlast, lfound_last)
+               if (.not. lfound_last) then
+                  write(iomsg, *) 'RESTART: there is no output in ' // trim(adjustl(param%outfile)) // ' to restart from'
+                  iostat = -1
+                  return
+               end if
+               param%tstart = tlast
+            end if
+         end if
          if (param%outfile /= "") then
             if (.not. swiftest_arrow_is_arrow_type(param%out_type)) then
                if (param%out_type == "NETCDF_FLOAT" .or. param%out_type == "NETCDF_DOUBLE") then
@@ -1998,6 +1993,7 @@ contains
          ierr = swiftest_arrow_read_frame_system(self, param%nc_in, tmp_param)
          deallocate(tmp_param)
          if (ierr /= 0) call base_util_exit(FAILURE, param%display_unit)
+         if (param%lrestart) call swiftest_arrow_read_run_state(param%nc_in, param)
       end if
 
       param%lnon_spherical_cb = (self%cb%j2rp2 /= 0.0_DP) .or. (self%cb%j4rp4 /= 0.0_DP) .or. allocated(self%cb%c_lm)
