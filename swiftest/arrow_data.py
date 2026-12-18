@@ -31,7 +31,6 @@ from . import _log, extensions
 from ._compiled import core
 from ._fsutil import replace_dir, staging_dir_for
 from .constants import CB_TYPE_NAME, GC, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
-from .data import SwiftestDataset
 from .tool import _SPIN_ELEMENT_NAMES, _angular_momentum_direction, _spin_elements
 
 #: Oldest pyarrow that Swiftest's Arrow stack works with. Awkward >= 2.10 needs pyarrow >= 17 for its Arrow
@@ -663,7 +662,7 @@ class SwiftestArrowStore:
         self._bodies_cache: Any = None
         self._collision_tree_cache: Any = None
         self._encounter_log_cache: SwiftestEncounterLog | None = None
-        self._ring_cache: SwiftestDataset | None = None
+        self._ring_cache: xr.Dataset | None = None
         self._ring_loaded = False
         self._clm_cache: np.ndarray | None = None
         self._clm_loaded = False
@@ -1247,9 +1246,9 @@ class SwiftestArrowStore:
         return self._encounter_log_cache
 
     @property
-    def ring(self) -> SwiftestDataset | None:
+    def ring(self) -> xr.Dataset | None:
         """
-        2D ``(time, ringbin)`` :class:`SwiftestDataset` for Ringmoons simulations (D9),
+        2D ``(time, ringbin)`` xarray Dataset for Ringmoons simulations (D9),
         or ``None`` if ``ring_states.arrows`` is not present.
         """
         if self._ring_loaded:
@@ -1282,7 +1281,7 @@ class SwiftestArrowStore:
             data_vars=data_vars,
             coords={"time": times, "ringbin": np.arange(nbins, dtype=np.int64)},
         )
-        self._ring_cache = SwiftestDataset(ds)
+        self._ring_cache = ds
         return self._ring_cache
 
     @property
@@ -1743,9 +1742,9 @@ class SwiftestArrowStore:
         *,
         compute_elements: bool = True,
         frames: slice | None = None,
-    ) -> SwiftestDataset:
+    ) -> xr.Dataset:
         """
-        Materialize a dense legacy :class:`SwiftestDataset` (Xarray) view from this Arrow dataset (D4/D5).
+        Materialize a dense xarray Dataset view from this Arrow dataset (D4/D5).
 
         Parameters
         ----------
@@ -1759,7 +1758,7 @@ class SwiftestArrowStore:
         """
         if kind == "ring":
             ring_ds = self.ring
-            return ring_ds if ring_ds is not None else SwiftestDataset()
+            return ring_ds if ring_ds is not None else xr.Dataset()
 
         if kind == "collisions":
             return self._collisions_to_xarray()
@@ -1771,15 +1770,15 @@ class SwiftestArrowStore:
             raise TypeError(f"frames must be a slice, not {type(frames).__name__}")
         return self._frames_to_xarray(compute_elements=compute_elements, frames=frames)
 
-    def _frames_to_xarray(self, *, compute_elements: bool = True, frames: slice | None = None) -> SwiftestDataset:
+    def _frames_to_xarray(self, *, compute_elements: bool = True, frames: slice | None = None) -> xr.Dataset:
         frames_tbl = self._read_stream_table("frames.arrows")
         if frames_tbl is None or frames_tbl.num_rows == 0:
-            return SwiftestDataset()
+            return xr.Dataset()
 
         selection = frames
         frames = self.frames if selection is None else self.read_frames(selection.start, selection.stop, selection.step)
         if len(frames) == 0:
-            return SwiftestDataset()
+            return xr.Dataset()
         bodies = self.bodies
         nt = len(frames)
         times = np.asarray(frames["time"], dtype=np.float64)
@@ -1809,7 +1808,7 @@ class SwiftestArrowStore:
         id_to_slot = {int(bid): slot for slot, bid in enumerate(all_ids)}
         space_coords = np.asarray(["x", "y", "z"], dtype=str)
 
-        # Allocate dense (name, time[, space]) arrays matching legacy SwiftestDataset conventions
+        # Allocate dense (name, time[, space]) arrays matching the legacy xarray conventions
         rh = np.full((nb, nt, 3), np.nan, dtype=np.float64)
         vh = np.full((nb, nt, 3), np.nan, dtype=np.float64)
         Gmass = np.full((nb, nt), np.nan, dtype=np.float64)
@@ -1993,7 +1992,7 @@ class SwiftestArrowStore:
 
         ds = xr.Dataset(data_vars=data_vars, coords=coords)
         ds = _restore_body_gravity(ds, self.dataset_dir / BODY_GRAVITY_FILENAME, cb_slot)
-        return SwiftestDataset(ds)
+        return ds
 
     def _bookkeeping_data_vars(self, frame_ids: np.ndarray) -> dict[str, Any]:
         """Conservation values and ledger entries as xarray data variables on the frames' time axis.
@@ -2049,10 +2048,10 @@ class SwiftestArrowStore:
                 data_vars[f"GM_{name}"] = ("time", gm_arr)
         return data_vars
 
-    def _collisions_to_xarray(self) -> SwiftestDataset:
+    def _collisions_to_xarray(self) -> xr.Dataset:
         ctree = self.collision_tree
         if len(ctree) == 0:
-            return SwiftestDataset()
+            return xr.Dataset()
 
         nev = len(ctree)
         cids = np.asarray(ctree["collision_id"], dtype=np.int64)
@@ -2136,14 +2135,14 @@ class SwiftestArrowStore:
                 "space": space,
             },
         )
-        return SwiftestDataset(ds)
+        return ds
 
-    def _encounters_to_xarray(self) -> SwiftestDataset:
+    def _encounters_to_xarray(self) -> xr.Dataset:
         enc = self.encounter_log
         traj = enc.trajectory
         if len(traj) == 0:
             if len(enc.closest) == 0:
-                return SwiftestDataset()
+                return xr.Dataset()
             c = enc.closest
             ds = xr.Dataset(
                 data_vars={
@@ -2159,7 +2158,7 @@ class SwiftestArrowStore:
                 },
                 coords={"encounter": np.arange(len(c), dtype=np.int64), "space": np.asarray(["x", "y", "z"], dtype=str)},
             )
-            return SwiftestDataset(ds)
+            return ds
 
         nt = len(traj)
         times = np.asarray(traj["time"], dtype=np.float64)
@@ -2202,7 +2201,7 @@ class SwiftestArrowStore:
             },
             coords={"name": names, "time": times, "space": np.asarray(["x", "y", "z"], dtype=str)},
         )
-        return SwiftestDataset(ds)
+        return ds
 
 
 # =============================================================================
@@ -2338,12 +2337,12 @@ def _restore_body_gravity(ds: xr.Dataset, path: Path, central_slot: int) -> xr.D
 
 
 def write_arrow_init_cond(
-    ds: SwiftestDataset,
+    ds: xr.Dataset,
     param: dict[str, Any],
     outdir: os.PathLike | str,
     *,
     in_type: str = "ARROW",
-    ring_ds: SwiftestDataset | None = None,
+    ring_ds: xr.Dataset | None = None,
     verbose: bool = True,
 ) -> Path:
     """
@@ -2382,11 +2381,11 @@ def write_arrow_init_cond(
 
 def _write_arrow_init_cond_into(
     out_path: Path,
-    ds: SwiftestDataset,
+    ds: xr.Dataset,
     param: dict[str, Any],
     *,
     in_type: str,
-    ring_ds: SwiftestDataset | None,
+    ring_ds: xr.Dataset | None,
 ) -> None:
     """Write the initial-condition dataset files into the existing, empty directory ``out_path``."""
     is_float32 = str(in_type).strip().upper() == "ARROW_FLOAT"

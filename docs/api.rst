@@ -54,23 +54,30 @@ SwiftestLineage
     :undoc-members:
     :no-index-entry:
 
-SwiftestDataset
----------------
+The ``swiftest`` xarray accessor
+--------------------------------
+
+Importing swiftest gives every ``xarray.Dataset`` and ``xarray.DataArray`` a ``swiftest`` accessor with Swiftest's
+methods, such as ``sim.init_cond.swiftest.xv2el()`` or ``ds["vh"].swiftest.magnitude()``. They return new objects.
+
+.. autoclass:: swiftest.data.SwiftestDatasetAccessor
+    :members:
+    :no-index-entry:
+
+.. autoclass:: swiftest.data.SwiftestDataArrayAccessor
+    :members:
+    :no-index-entry:
+
+SwiftestDataset and SwiftestDataArray (deprecated)
+--------------------------------------------------
 
 .. autoclass:: swiftest.data.SwiftestDataset
-    :members:
-    :undoc-members:
+    :members: rotate, spin_elements, el2xv, xv2el, h2b, b2h
     :no-index-entry:
-
-
-SwiftestDataArray
------------------
 
 .. autoclass:: swiftest.data.SwiftestDataArray
-    :members:
-    :undoc-members:
+    :members: magnitude, rotate
     :no-index-entry:
-
 
 
 Initial Conditions Generation Functions

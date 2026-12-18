@@ -136,7 +136,7 @@ def test_add_and_modify_body_true_anomaly(tmp_path: Path) -> None:
         f=[c[6] for c in cases],
     )
 
-    ds_el = sim.init_cond.xv2el()
+    ds_el = sim.init_cond.swiftest.xv2el()
     for bname, a_in, e_in, inc_in, capom_in, omega_in, f_in in cases:
         ds_b = ds_el.sel(name=bname).isel(time=0)
         f_out = float(ds_b["f"].values) % 360.0
@@ -152,7 +152,7 @@ def test_add_and_modify_body_true_anomaly(tmp_path: Path) -> None:
 
     # Modify true anomaly on an existing body (reusing its existing eccentricity)
     sim.modify_body(name="ellip_45", f=215.5)
-    f_mod = float(sim.init_cond.xv2el()["f"].sel(name="ellip_45").isel(time=0).values) % 360.0
+    f_mod = float(sim.init_cond.swiftest.xv2el()["f"].sel(name="ellip_45").isel(time=0).values) % 360.0
     assert np.isclose(f_mod, 215.5, atol=1e-10)
 
     # Validation errors
@@ -218,7 +218,7 @@ def test_modify_body_id_and_run(tmp_path: Path) -> None:
 # Issue #100: Barycentric <-> heliocentric conversion bindings
 # ---------------------------------------------------------------------------
 def test_core_h2b_and_b2h_bindings_and_dataset(tmp_path: Path) -> None:
-    """Verify swiftest.core.h2b/b2h and SwiftestDataset.h2b/b2h match Fortran barycentric conservation and round-trip."""
+    """Verify swiftest.core.h2b/b2h and ds.swiftest.h2b/b2h match Fortran barycentric conservation and round-trip."""
     sim = swiftest.Simulation(simdir=str(tmp_path / "coords"), rotation=False, general_relativity=False)
     sim.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
     sim.add_body(name="Jupiter", a=5.2, e=0.048, inc=1.3, capom=100.0, omega=273.0, capm=20.0, mass=9.5479e-4, radius=0.000478)
@@ -263,11 +263,11 @@ def test_core_h2b_and_b2h_bindings_and_dataset(tmp_path: Path) -> None:
     np.testing.assert_allclose(rbcb_end, [float(f_end.cb.rb.x), float(f_end.cb.rb.y), float(f_end.cb.rb.z)], atol=1e-14, rtol=1e-14)
     np.testing.assert_allclose(vbcb_end, [float(f_end.cb.vb.x), float(f_end.cb.vb.y), float(f_end.cb.vb.z)], atol=1e-14, rtol=1e-14)
 
-    # 4. SwiftestDataset.h2b() / .b2h() round-trip
-    ds_b = sim.init_cond.h2b()
+    # 4. ds.swiftest.h2b() / .b2h() round-trip
+    ds_b = sim.init_cond.swiftest.h2b()
     np.testing.assert_allclose(ds_b["rb"].isel(time=0).values, rb, atol=1e-14, rtol=1e-14)
     np.testing.assert_allclose(ds_b["vb"].isel(time=0).values, vb, atol=1e-14, rtol=1e-14)
-    ds_h = ds_b.b2h()
+    ds_h = ds_b.swiftest.b2h()
     np.testing.assert_allclose(ds_h["rh"].isel(time=0).values, rh, atol=1e-14, rtol=1e-14)
     np.testing.assert_allclose(ds_h["vh"].isel(time=0).values, vh, atol=1e-14, rtol=1e-14)
 

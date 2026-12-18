@@ -1,48 +1,43 @@
+"""
+Swiftest's methods on xarray objects, as the ``swiftest`` accessor of every ``xarray.Dataset`` and ``xarray.DataArray``.
+
+.. code-block:: python
+
+    elements = sim.init_cond.swiftest.xv2el()
+    speed = ds["vh"].swiftest.magnitude()
+
+The methods return new objects and leave the one they are called on unchanged. ``SwiftestDataset`` and
+``SwiftestDataArray``, the subclasses that held these methods before, are deprecated.
+"""
+
 from __future__ import annotations
 
 import numpy as np
 import xarray as xr
 from scipy.spatial.transform import Rotation as R  # noqa: N817
 
+from . import _warn
 from .constants import CB_TYPE_NAME
 from .tool import _SPIN_ELEMENT_NAMES, _angular_momentum_direction, _spin_elements
 
 
-class SwiftestDataArray(xr.DataArray):
-    """
-    N-dimensional ``xarray.DataArray``-like array. Inherits from ``xarray.DataArray`` and has its own set of methods and attributes specific to the Swiftest project.
+def _index_dim(ds: xr.Dataset) -> str:
+    """The body dimension of a dataset: ``id`` or ``name``."""
+    if "id" in ds.dims:
+        return "id"
+    if "name" in ds.dims:
+        return "name"
+    raise ValueError("Dataset must have an 'id' or 'name' dimension")
 
-    Parameters
-    ----------
-    *args:
-        Arguments for the ``xarray.DataArray`` class
-    **kwargs:
-        Keyword arguments for the ``xarray.DataArray`` class
 
-    Notes
-    -----
-    See `xarray.DataArray <https://docs.xarray.dev/en/stable/generated/xarray.DataArray.html>`__
-    for further information about DataArrays.
-    """
+@xr.register_dataarray_accessor("swiftest")
+class SwiftestDataArrayAccessor:
+    """Swiftest's methods on an ``xarray.DataArray``, as ``da.swiftest``."""
 
-    __slots__ = ()
+    def __init__(self, da: xr.DataArray):
+        self._obj = da
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
-    @classmethod
-    def _construct_direct(cls, *args, **kwargs):
-        """
-        Override to make the result a ``swiftest.SwiftestDataArray`` class.
-        """
-        return cls(xr.DataArray._construct_direct(*args, **kwargs))
-
-    def to_dataset(self):
-        """Converts a ``SwiftestDataArray`` into a ``SwiftestDataset`` with a single data variable."""
-        xrds = super().to_dataset()
-        return SwiftestDataset(xrds)
-
-    def magnitude(self, name: str | None = None):
+    def magnitude(self, name: str | None = None) -> xr.DataArray:
         """
         Computes the magnitude of a vector quantity. Note: The DataArray must have the "space" dimension.
 
@@ -53,36 +48,42 @@ class SwiftestDataArray(xr.DataArray):
 
         Returns
         -------
-        mag : SwiftestDataArray
+        mag : xarray.DataArray
             DataArray containing the magnitude of the vector quantity
         """
+        da = self._obj
         dim = "space"
-        if dim not in self.dims:
+        if dim not in da.dims:
             raise ValueError(f"Dimension {dim} not found in DataArray")
-        if name is None and isinstance(self.name, str):
-            name = self.name + "_mag"
-        da = xr.apply_ufunc(np.linalg.norm, self, input_core_dims=[[dim]], kwargs={"axis": -1}, dask="allowed")
+        if name is None and isinstance(da.name, str):
+            name = da.name + "_mag"
+        mag = xr.apply_ufunc(np.linalg.norm, da, input_core_dims=[[dim]], kwargs={"axis": -1}, dask="allowed")
+        return mag.rename(name)
 
-        da = da.rename(name)
-        return SwiftestDataArray(da)
-
-    def rotate(self, rotation):
+    def rotate(self, rotation: R) -> xr.DataArray:
         """
-        Rotates a vector quantity using a rotation matrix. The DataArray must have the "space" dimension.
+        Rotates a vector quantity. The DataArray must have the "space" dimension.
 
         Parameters
         ----------
-        rotation : (3) float array
-            Rotation vector
+        rotation : scipy.spatial.transform.Rotation
+            The rotation to apply
+
+        Returns
+        -------
+        xarray.DataArray
+            The rotated vectors
         """
-        if "space" not in self.dims:
+        da = self._obj
+        if "space" not in da.dims:
             raise ValueError("DataArray must have a 'space' dimension")
 
         # Define a function to apply the rotation, which will be used with apply_ufunc
         def apply_rotation(vector, rotation):
             vcopy = vector.copy()
             if not rotation.single:
-                # If 'rotation' is a stack of rotations, apply each rotation sequentially
+                # DA3 in the 2026-12-17 audit, kept as it is for now: the comment says a stack of rotations is applied
+                # in sequence, but each one is applied to the original vector and only the last result is kept
                 for single_rotation in rotation:
                     vector = single_rotation.apply(vcopy)
                 return vector
@@ -90,102 +91,24 @@ class SwiftestDataArray(xr.DataArray):
                 # If 'rotation' represents a single rotation, apply it directly
                 return rotation.apply(vcopy)
 
-        da = xr.apply_ufunc(
+        return xr.apply_ufunc(
             apply_rotation,
-            self,
+            da,
             kwargs={"rotation": rotation},
             input_core_dims=[["space"]],
             output_core_dims=[["space"]],
             vectorize=True,
             dask="parallelized",
-            output_dtypes=[self.dtype],
-        )
-        return SwiftestDataArray(da)
-
-
-class SwiftestDataset(xr.Dataset):
-    """
-    A ``xarray.Dataset``-like, multi-dimensional, in memory, array database.  Inherits from ``xarray.Dataset`` and has its own set of methods and attributes specific to the Swiftest project.
-
-    Parameters
-    ----------
-    *args:
-        Arguments for the ``xarray.Dataset`` class
-    **kwargs:
-        Keyword arguments for the ``xarray.Dataset`` class
-
-    Notes
-    -----
-    See `xarray.Dataset <https://docs.xarray.dev/en/stable/generated/xarray.Dataset.html>`__ for further information about Datasets.
-    """
-
-    __slots__ = ()
-
-    def __init__(
-        self,
-        ds: xr.Dataset | None = None,
-        **kwargs,
-    ):
-        if ds is not None and isinstance(ds, xr.Dataset):
-            super().__init__(data_vars=ds.data_vars, coords=ds.coords, attrs=ds.attrs)
-        else:
-            super().__init__(**kwargs)
-
-    def __getitem__(self, key):
-        """Override to make sure the result is an instance of ``swiftest.SwiftestDataArray`` or ``swiftest.SwiftestDataset``."""
-        value = super().__getitem__(key)
-
-        if isinstance(value, xr.DataArray):
-            value = SwiftestDataArray(value)
-        elif isinstance(value, xr.Dataset):
-            value = SwiftestDataset(value)
-
-        return value
-
-    def _calculate_binary_op(self, *args, **kwargs):
-        """Override to make the result a complete instance of ``swiftest.SwiftestDataset``."""
-        ds = super()._calculate_binary_op(*args, **kwargs)
-        if not isinstance(ds, SwiftestDataset):
-            ds = SwiftestDataset(ds)
-        ds = SwiftestDataset(ds)
-
-        return ds
-
-    def _construct_dataarray(self, name) -> SwiftestDataArray:
-        """Override to make the result an instance of ``swiftest.SwiftestDataArray``."""
-        xarr = super()._construct_dataarray(name)
-        return SwiftestDataArray(xarr)
-
-    @classmethod
-    def _construct_direct(cls, *args, **kwargs):
-        """Override to make the result an ``swiftest.SwiftestDataset`` class."""
-        return cls(xr.Dataset._construct_direct(*args, **kwargs))
-
-    def _replace(self, *args, **kwargs):
-        """Override to make the result a complete instance of ``swiftest.SwiftestDataset``."""
-        ds = super()._replace(*args, **kwargs)
-
-        if not isinstance(ds, SwiftestDataset):
-            ds = SwiftestDataset(ds)
-
-        return ds
-
-    @classmethod
-    def from_dataframe(cls, dataframe):
-        """Override to make the result a ``swiftest.SwiftestDataset`` class."""
-        return cls(
-            {col: ("index", dataframe[col].values) for col in dataframe.columns},
-            coords={"index": dataframe.index},
+            output_dtypes=[da.dtype],
         )
 
-    @classmethod
-    def from_dict(cls, data, **kwargs):
-        """Override to make the result a ``swiftest.SwiftestDataset`` class."""
-        return cls(
-            {key: ("index", val) for key, val in data.items()},
-            coords={"index": range(len(next(iter(data.values()))))},
-            **kwargs,
-        )
+
+@xr.register_dataset_accessor("swiftest")
+class SwiftestDatasetAccessor:
+    """Swiftest's methods on an ``xarray.Dataset``, as ``ds.swiftest``."""
+
+    def __init__(self, ds: xr.Dataset):
+        self._obj = ds
 
     def rotate(self, rotvec=None, pole=None, skip_vars=("space", "Ip")):
         """
@@ -205,7 +128,7 @@ class SwiftestDataset(xr.Dataset):
 
         Returns
         -------
-        ds : SwiftestDataset
+        ds : xarray.Dataset
             A new dataset with the rotation applied to all variables with the "space" dimension
 
         Notes
@@ -217,7 +140,7 @@ class SwiftestDataset(xr.Dataset):
         if rotvec is None and pole is None:
             raise ValueError("You must pass either rotvec or pole")
 
-        if "space" not in self.dims:
+        if "space" not in self._obj.dims:
             raise ValueError("Dataset must have a 'space' dimension")
 
         # Verify that the new pole is a 3-element array
@@ -243,20 +166,20 @@ class SwiftestDataset(xr.Dataset):
             rotvec = R.from_rotvec(rotvec)
 
         # Rotate a copy, so that the caller's dataset is left unchanged
-        ds = self.copy()
-        for var in self.variables:
-            if "space" in self[var].dims and var not in skip_vars:
-                ds[var] = self[var].rotate(rotvec)
+        ds = self._obj.copy()
+        for var in self._obj.variables:
+            if "space" in self._obj[var].dims and var not in skip_vars:
+                ds[var] = self._obj[var].swiftest.rotate(rotvec)
 
         return ds
 
-    def spin_elements(self) -> SwiftestDataset:
+    def spin_elements(self) -> xr.Dataset:
         """
         Compute the spin elements from the current state of each body.
 
         Returns
         -------
-        SwiftestDataset
+        xarray.Dataset
             The obliquity and precession angle in degrees and rotation period in
             simulation time units. Obliquity is the angle between the spin axis
             and the orbit normal. Precession angle is measured in the orbital
@@ -270,22 +193,23 @@ class SwiftestDataset(xr.Dataset):
         precession angle is also undefined when the spin is parallel or
         antiparallel to the orbit normal.
         """
+        ds = self._obj
         h = None
-        if "rh" in self and "vh" in self:
+        if "rh" in ds and "vh" in ds:
             h = xr.apply_ufunc(
                 np.cross,
-                self["rh"],
-                self["vh"],
+                ds["rh"],
+                ds["vh"],
                 input_core_dims=[["space"], ["space"]],
                 output_core_dims=[["space"]],
                 dask="parallelized",
                 output_dtypes=[float],
             )
-        if "inc" in self and "capom" in self:
+        if "inc" in ds and "capom" in ds:
             normal = xr.apply_ufunc(
                 _angular_momentum_direction,
-                self["inc"],
-                self["capom"],
+                ds["inc"],
+                ds["capom"],
                 output_core_dims=[["space"]],
                 dask="parallelized",
                 output_dtypes=[float],
@@ -293,13 +217,13 @@ class SwiftestDataset(xr.Dataset):
             ).assign_coords(space=["x", "y", "z"])
             h = normal if h is None else h.where(np.isfinite(h).all("space"), normal)
         if h is None:
-            if "rot" not in self:
+            if "rot" not in ds:
                 raise ValueError("Spin elements require orbital states or rotation vectors")
-            h = xr.full_like(self["rot"], np.nan, dtype=float)
+            h = xr.full_like(ds["rot"], np.nan, dtype=float)
 
-        if "particle_type" in self:
-            h = h.where(self["particle_type"] != CB_TYPE_NAME)
-        rot = self["rot"] if "rot" in self else xr.full_like(h, np.nan, dtype=float)
+        if "particle_type" in ds:
+            h = h.where(ds["particle_type"] != CB_TYPE_NAME)
+        rot = ds["rot"] if "rot" in ds else xr.full_like(h, np.nan, dtype=float)
         elements = xr.apply_ufunc(
             _spin_elements,
             h,
@@ -309,13 +233,13 @@ class SwiftestDataset(xr.Dataset):
             dask="parallelized",
             output_dtypes=[float, float, float],
         )
-        result = SwiftestDataset(data_vars=dict(zip(_SPIN_ELEMENT_NAMES, elements, strict=True)))
+        result = xr.Dataset(data_vars=dict(zip(_SPIN_ELEMENT_NAMES, elements, strict=True)))
         result["obliquity"].attrs["units"] = "degree"
         result["precession_angle"].attrs["units"] = "degree"
         result["rotation_period"].attrs["units"] = "TU"
         return result
 
-    def el2xv(self, GMcb: xr.DataArray | float | None = None) -> SwiftestDataset:
+    def el2xv(self, GMcb: xr.DataArray | float | None = None) -> xr.Dataset:
         """
         Converts a Dataset's orbital elements to Cartesian state vectors. The DataArray must have the appropriate dimensions for orbital elements.
 
@@ -326,34 +250,29 @@ class SwiftestDataset(xr.Dataset):
 
         Returns
         -------
-        SwiftestDataset
+        xarray.Dataset
             Dataset containing the computed state vectors (position 'rh' and velocity 'vh').
         """
+        ds = self._obj
         from .core import el2xv, xv2el
 
-        if "space" not in self.dims:
+        if "space" not in ds.dims:
             raise ValueError("Dataset must have a 'space' dimension")
 
         required_vars = ["a", "e", "inc", "capom", "omega", "capm"]
         for var in required_vars:
-            if var not in self.variables:
+            if var not in ds.variables:
                 raise ValueError(f"Dataset must have '{var}' variables")
 
-        # Identify the index dimension
-        if "id" in self.dims:
-            index_dim = "id"
-        elif "name" in self.dims:
-            index_dim = "name"
-        else:
-            raise ValueError("Dataset must have an 'id' or 'name' dimension")
+        index_dim = _index_dim(ds)
 
         if GMcb is None:
-            if "Gmass" not in self:
+            if "Gmass" not in ds:
                 raise ValueError("Dataset must have a 'Gmass' variable for the central body")
-            if "particle_type" in self.variables:
-                gmcb_da: xr.DataArray = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
+            if "particle_type" in ds.variables:
+                gmcb_da: xr.DataArray = ds["Gmass"].where(ds["particle_type"] == CB_TYPE_NAME, drop=True)
             else:
-                gmcb_da = self["Gmass"].where(self["id"] == 0, drop=True)
+                gmcb_da = ds["Gmass"].where(ds["id"] == 0, drop=True)
             if gmcb_da.size != 1:
                 raise ValueError("Dataset must have a single central body")
         elif isinstance(GMcb, xr.DataArray):
@@ -366,22 +285,22 @@ class SwiftestDataset(xr.Dataset):
         elif "name" in gmcb_da.dims:
             gmcb_da = gmcb_da.isel(name=0)
 
-        for dim in self.a.dims:
+        for dim in ds.a.dims:
             if dim not in gmcb_da.dims:
-                gmcb_da = gmcb_da.expand_dims(dim={dim: self[dim]})
+                gmcb_da = gmcb_da.expand_dims(dim={dim: ds[dim]})
 
-        if "Gmass" in self:
-            mu = xr.where(self["Gmass"] > 0.0, gmcb_da + self["Gmass"], gmcb_da)
+        if "Gmass" in ds:
+            mu = xr.where(ds["Gmass"] > 0.0, gmcb_da + ds["Gmass"], gmcb_da)
         else:
             mu = gmcb_da
 
         # Prepare the orbital elements for the function call
-        a = self["a"].astype(np.float64)
-        e = self["e"].astype(np.float64)
-        inc = self["inc"].astype(np.float64)
-        capom = self["capom"].astype(np.float64)
-        omega = self["omega"].astype(np.float64)
-        capm = self["capm"].astype(np.float64)
+        a = ds["a"].astype(np.float64)
+        e = ds["e"].astype(np.float64)
+        inc = ds["inc"].astype(np.float64)
+        capom = ds["capom"].astype(np.float64)
+        omega = ds["omega"].astype(np.float64)
+        capm = ds["capm"].astype(np.float64)
         mu = mu.astype(np.float64)
 
         # Use apply_ufunc to convert orbital elements back to state vectors
@@ -431,11 +350,11 @@ class SwiftestDataset(xr.Dataset):
         dataset = xr.Dataset(new_vars)
         if "name" in dataset.variables:
             dataset = dataset.drop_vars("name")
-        dsnew = xr.merge([dataset, self], compat="override")
+        dsnew = xr.merge([dataset, ds], compat="override")
 
-        return SwiftestDataset(dsnew)
+        return dsnew
 
-    def xv2el(self, GMcb: xr.DataArray | float | None = None) -> SwiftestDataset:
+    def xv2el(self, GMcb: xr.DataArray | float | None = None) -> xr.Dataset:
         """
         Converts A Dataset's Cartesian state vectors to orbital elements. The DataArray must have the "space" dimension.
 
@@ -446,30 +365,26 @@ class SwiftestDataset(xr.Dataset):
 
         Returns
         -------
-        SwiftestDataset
+        xarray.Dataset
             Dataset containing the computed orbital elements.
         """
+        ds = self._obj
         from .core import xv2el
 
-        if "space" not in self.dims:
+        if "space" not in ds.dims:
             raise ValueError("Dataset must have a 'space' dimension")
-        if "rh" not in self.variables or "vh" not in self.variables:
+        if "rh" not in ds.variables or "vh" not in ds.variables:
             raise ValueError("Dataset must have 'rh' and 'vh' variables")
 
-        if "id" in self.dims:
-            index_dim = "id"
-        elif "name" in self.dims:
-            index_dim = "name"
-        else:
-            raise ValueError("Dataset must have an 'id' or 'name' dimension")
+        index_dim = _index_dim(ds)
 
         if GMcb is None:
-            if "Gmass" not in self:
+            if "Gmass" not in ds:
                 raise ValueError("Dataset must have a 'Gmass' variable for the central body")
-            if "particle_type" in self.variables:
-                gmcb_da: xr.DataArray = self["Gmass"].where(self["particle_type"] == CB_TYPE_NAME, drop=True)
+            if "particle_type" in ds.variables:
+                gmcb_da: xr.DataArray = ds["Gmass"].where(ds["particle_type"] == CB_TYPE_NAME, drop=True)
             else:
-                gmcb_da = self["Gmass"].where(self["id"] == 0, drop=True)
+                gmcb_da = ds["Gmass"].where(ds["id"] == 0, drop=True)
             if (gmcb_da.isel(time=0) if "time" in gmcb_da.dims else gmcb_da).size != 1:
                 raise ValueError("Dataset must have a single central body")
         elif isinstance(GMcb, xr.DataArray):
@@ -482,18 +397,18 @@ class SwiftestDataset(xr.Dataset):
         elif "name" in gmcb_da.dims:
             gmcb_da = gmcb_da.isel(name=0)
 
-        for dim in self.rh.dims:
+        for dim in ds.rh.dims:
             if dim not in gmcb_da.dims and dim not in ["space"]:
-                gmcb_da = gmcb_da.expand_dims(dim={dim: self[dim]})
+                gmcb_da = gmcb_da.expand_dims(dim={dim: ds[dim]})
 
-        if "Gmass" in self:
-            mu = xr.where(self["Gmass"] > 0.0, gmcb_da + self["Gmass"], gmcb_da)
+        if "Gmass" in ds:
+            mu = xr.where(ds["Gmass"] > 0.0, gmcb_da + ds["Gmass"], gmcb_da)
         else:
             mu = gmcb_da
 
-        # Prepare the cartesian state vectorsfor the function call
-        rh = self["rh"].astype(np.float64)
-        vh = self["vh"].astype(np.float64)
+        # Prepare the cartesian state vectors for the function call
+        rh = ds["rh"].astype(np.float64)
+        vh = ds["vh"].astype(np.float64)
         mu = mu.astype(np.float64)
 
         result = xr.apply_ufunc(
@@ -512,50 +427,46 @@ class SwiftestDataset(xr.Dataset):
         dataset = xr.Dataset({var: result[i] for i, var in enumerate(varnames)})
         if "name" in dataset.variables:
             dataset = dataset.drop_vars("name")
-        dsnew = xr.merge([dataset, self], compat="override")
+        dsnew = xr.merge([dataset, ds], compat="override")
 
-        return SwiftestDataset(dsnew)
+        return dsnew
 
-    def h2b(self) -> SwiftestDataset:
+    def h2b(self) -> xr.Dataset:
         """
         Convert heliocentric state vectors (``rh``, ``vh``) to barycentric state vectors (``rb``, ``vb``)
         using the Fortran coordinate conversion bindings.
 
         Returns
         -------
-        SwiftestDataset
+        xarray.Dataset
             Dataset with ``rb`` and ``vb`` variables added/updated.
         """
+        ds = self._obj
         from .core import h2b
 
-        if "space" not in self.dims:
+        if "space" not in ds.dims:
             raise ValueError("Dataset must have a 'space' dimension")
-        if "rh" not in self.variables or "vh" not in self.variables:
+        if "rh" not in ds.variables or "vh" not in ds.variables:
             raise ValueError("Dataset must have 'rh' and 'vh' variables")
-        if "Gmass" not in self.variables:
+        if "Gmass" not in ds.variables:
             raise ValueError("Dataset must have a 'Gmass' variable")
 
-        if "id" in self.dims:
-            index_dim = "id"
-        elif "name" in self.dims:
-            index_dim = "name"
-        else:
-            raise ValueError("Dataset must have an 'id' or 'name' dimension")
+        index_dim = _index_dim(ds)
 
-        gmass = self["Gmass"].astype(np.float64)
-        rh = self["rh"].astype(np.float64)
-        vh = self["vh"].astype(np.float64)
+        gmass = ds["Gmass"].astype(np.float64)
+        rh = ds["rh"].astype(np.float64)
+        vh = ds["vh"].astype(np.float64)
 
         # In Arrow-loaded datasets the central body may have NaN in rh/vh; by definition
         # the central body sits at the heliocentric origin (rh = 0, vh = 0).
         cb_mask = None
-        if "particle_type" in self.variables:
-            pt = self["particle_type"]
+        if "particle_type" in ds.variables:
+            pt = ds["particle_type"]
             if "time" in pt.dims:
                 pt = pt.isel(time=0)
             cb_mask = pt == CB_TYPE_NAME
-        elif "id" in self.variables:
-            cb_mask = self["id"] == 0
+        elif "id" in ds.variables:
+            cb_mask = ds["id"] == 0
         if cb_mask is not None:
             rh = xr.where(cb_mask & np.isnan(rh), 0.0, rh)
             vh = xr.where(cb_mask & np.isnan(vh), 0.0, vh)
@@ -575,50 +486,46 @@ class SwiftestDataset(xr.Dataset):
         dataset = xr.Dataset({"rb": rb, "vb": vb})
         if "name" in dataset.variables:
             dataset = dataset.drop_vars("name")
-        dsnew = xr.merge([dataset, self], compat="override")
-        return SwiftestDataset(dsnew)
+        dsnew = xr.merge([dataset, ds], compat="override")
+        return dsnew
 
-    def b2h(self) -> SwiftestDataset:
+    def b2h(self) -> xr.Dataset:
         """
         Convert barycentric state vectors (``rb``, ``vb``) to heliocentric state vectors (``rh``, ``vh``)
         using the Fortran coordinate conversion bindings.
 
         Returns
         -------
-        SwiftestDataset
+        xarray.Dataset
             Dataset with ``rh`` and ``vh`` variables added/updated.
         """
+        ds = self._obj
         from .core import b2h
 
-        if "space" not in self.dims:
+        if "space" not in ds.dims:
             raise ValueError("Dataset must have a 'space' dimension")
-        if "rb" not in self.variables or "vb" not in self.variables:
+        if "rb" not in ds.variables or "vb" not in ds.variables:
             raise ValueError("Dataset must have 'rb' and 'vb' variables")
 
-        if "id" in self.dims:
-            index_dim = "id"
-        elif "name" in self.dims:
-            index_dim = "name"
-        else:
-            raise ValueError("Dataset must have an 'id' or 'name' dimension")
+        index_dim = _index_dim(ds)
 
         # Locate the central body index (id == 0, or particle_type == Central Body, or fallback 0)
         cb_idx = 0
-        if "particle_type" in self.variables:
-            pt = self["particle_type"]
+        if "particle_type" in ds.variables:
+            pt = ds["particle_type"]
             if "time" in pt.dims:
                 pt = pt.isel(time=0)
             matches = np.flatnonzero(pt.values == CB_TYPE_NAME)
             if matches.size > 0:
                 cb_idx = int(matches[0])
-        elif "id" in self.variables:
-            ids = self["id"].values
+        elif "id" in ds.variables:
+            ids = ds["id"].values
             matches = np.flatnonzero(ids == 0)
             if matches.size > 0:
                 cb_idx = int(matches[0])
 
-        rb = self["rb"].astype(np.float64)
-        vb = self["vb"].astype(np.float64)
+        rb = ds["rb"].astype(np.float64)
+        vb = ds["vb"].astype(np.float64)
 
         rh, vh = xr.apply_ufunc(
             b2h,
@@ -635,5 +542,94 @@ class SwiftestDataset(xr.Dataset):
         dataset = xr.Dataset({"rh": rh, "vh": vh})
         if "name" in dataset.variables:
             dataset = dataset.drop_vars("name")
-        dsnew = xr.merge([dataset, self], compat="override")
-        return SwiftestDataset(dsnew)
+        dsnew = xr.merge([dataset, ds], compat="override")
+        return dsnew
+
+
+def _deprecated(old: str, new: str) -> None:
+    _warn.warn(f"{old} is deprecated: use {new}", DeprecationWarning)
+
+
+class SwiftestDataArray(xr.DataArray):
+    """
+    Deprecated: an ``xarray.DataArray`` with Swiftest's methods. Use a plain ``xarray.DataArray`` and its ``swiftest``
+    accessor (``da.swiftest.magnitude()``) instead.
+    """
+
+    __slots__ = ()
+
+    def to_dataset(self, *args, **kwargs) -> SwiftestDataset:
+        return SwiftestDataset(super().to_dataset(*args, **kwargs))
+
+    def magnitude(self, name: str | None = None) -> SwiftestDataArray:
+        """Deprecated: use ``da.swiftest.magnitude()``."""
+        _deprecated("SwiftestDataArray.magnitude()", "da.swiftest.magnitude()")
+        return SwiftestDataArray(self.swiftest.magnitude(name))
+
+    def rotate(self, rotation: R) -> SwiftestDataArray:
+        """Deprecated: use ``da.swiftest.rotate()``."""
+        _deprecated("SwiftestDataArray.rotate()", "da.swiftest.rotate()")
+        return SwiftestDataArray(self.swiftest.rotate(rotation))
+
+
+class SwiftestDataset(xr.Dataset):
+    """
+    Deprecated: an ``xarray.Dataset`` with Swiftest's methods. Use a plain ``xarray.Dataset`` and its ``swiftest``
+    accessor (``ds.swiftest.xv2el()``) instead.
+
+    The datasets a :class:`~swiftest.Simulation` holds are still of this class for the deprecation period, so that code
+    calling the old methods on them keeps working, with a warning. Its variables come out as
+    :class:`SwiftestDataArray` for the same reason.
+    """
+
+    __slots__ = ()
+
+    def __init__(self, ds: xr.Dataset | None = None, **kwargs):
+        if ds is not None and isinstance(ds, xr.Dataset):
+            super().__init__(data_vars=ds.data_vars, coords=ds.coords, attrs=ds.attrs)
+        else:
+            super().__init__(**kwargs)
+
+    # Only for the methods of the deprecated SwiftestDataArray; goes with this class
+    def _construct_dataarray(self, name) -> SwiftestDataArray:
+        return SwiftestDataArray(super()._construct_dataarray(name))
+
+    def rotate(self, rotvec=None, pole=None, skip_vars=("space", "Ip")) -> SwiftestDataset:
+        """Deprecated: use ``ds.swiftest.rotate()``."""
+        _deprecated("SwiftestDataset.rotate()", "ds.swiftest.rotate()")
+        return SwiftestDataset(self.swiftest.rotate(rotvec=rotvec, pole=pole, skip_vars=skip_vars))
+
+    def spin_elements(self) -> SwiftestDataset:
+        """Deprecated: use ``ds.swiftest.spin_elements()``."""
+        _deprecated("SwiftestDataset.spin_elements()", "ds.swiftest.spin_elements()")
+        return SwiftestDataset(self.swiftest.spin_elements())
+
+    def el2xv(self, GMcb: xr.DataArray | float | None = None) -> SwiftestDataset:
+        """Deprecated: use ``ds.swiftest.el2xv()``."""
+        _deprecated("SwiftestDataset.el2xv()", "ds.swiftest.el2xv()")
+        return SwiftestDataset(self.swiftest.el2xv(GMcb))
+
+    def xv2el(self, GMcb: xr.DataArray | float | None = None) -> SwiftestDataset:
+        """Deprecated: use ``ds.swiftest.xv2el()``."""
+        _deprecated("SwiftestDataset.xv2el()", "ds.swiftest.xv2el()")
+        return SwiftestDataset(self.swiftest.xv2el(GMcb))
+
+    def h2b(self) -> SwiftestDataset:
+        """Deprecated: use ``ds.swiftest.h2b()``."""
+        _deprecated("SwiftestDataset.h2b()", "ds.swiftest.h2b()")
+        return SwiftestDataset(self.swiftest.h2b())
+
+    def b2h(self) -> SwiftestDataset:
+        """Deprecated: use ``ds.swiftest.b2h()``."""
+        _deprecated("SwiftestDataset.b2h()", "ds.swiftest.b2h()")
+        return SwiftestDataset(self.swiftest.b2h())
+
+
+def _held(ds: xr.Dataset | None = None) -> SwiftestDataset:
+    """
+    A dataset as a Simulation holds it: for the deprecation period a :class:`SwiftestDataset`, so the old methods still
+    work on it; afterwards the plain dataset.
+    """
+    if ds is None:
+        return SwiftestDataset()
+    return ds if isinstance(ds, SwiftestDataset) else SwiftestDataset(ds)

@@ -45,7 +45,7 @@ from .arrow_data import (
     write_arrow_init_cond,
 )
 from .constants import IntegratorName
-from .data import SwiftestDataset
+from .data import _held
 from .migrate import MigrationReport, detect_legacy_simulation, migrate_simulation
 from .physical_properties import get_physical_properties
 
@@ -335,11 +335,11 @@ class Simulation:
         self._getter_column_width = 32
         self._param = {}
         self._param_file = None
-        self._data = SwiftestDataset()
-        self._init_cond = SwiftestDataset()
-        self._ring = SwiftestDataset()
-        self._encounters = SwiftestDataset()
-        self._collisions = SwiftestDataset()
+        self._data = _held()
+        self._init_cond = _held()
+        self._ring = _held()
+        self._encounters = _held()
+        self._collisions = _held()
         self._arrow_store: SwiftestArrowStore | None = None
         self._legacy_tempdir: tempfile.TemporaryDirectory[str] | None = None
         self._legacy_param: dict[str, Any] | None = None
@@ -471,7 +471,7 @@ class Simulation:
             self.set_parameter(**kwargs)
 
         if self._is_ringmoons_integrator:
-            self._ring = SwiftestDataset()
+            self._ring = _held()
             self.param["RING_FILE"] = self.ring_file.name
 
         # Read in an old simulation file if requested (legacy Swift/Swifter already loaded above)
@@ -879,7 +879,7 @@ class Simulation:
         child = self.external_perturbers if self.param.get("EXT_PERT_DIR") else None
         return shines(self, central=False) or (child is not None and shines(child, central=True))
 
-    def _first_frame(self) -> SwiftestDataset:
+    def _first_frame(self) -> xr.Dataset:
         """The bodies of the initial conditions, without the time dimension."""
         ds = self.init_cond
         return ds.isel(time=0) if "time" in ds.dims else ds
@@ -3184,7 +3184,7 @@ class Simulation:
         new = units.UnitSystem(
             **{key: (factor if factor is not None else self.param[key]) for key, (factor, _) in resolved.items()}
         )
-        if self._is_ringmoons_integrator and "ringbin" in getattr(self, "_ring", SwiftestDataset()).dims:
+        if self._is_ringmoons_integrator and "ringbin" in getattr(self, "_ring", _held()).dims:
             raise NotImplementedError("rescale_units does not support simulations with a Ringmoons ring yet")
         if self._has_output():
             raise ValueError(
@@ -3697,9 +3697,9 @@ class Simulation:
             rot = init_cond.get_solar_system_body_mass_rotation(central_target, ephemerides_start_date=date, verbose=verbose)["rot"]
             if rot is not None and not np.isnan(rot).any():
                 rot *= self.param["TU2S"]
-                dsnew = dsnew.rotate(pole=rot)
+                dsnew = dsnew.swiftest.rotate(pole=rot)
 
-        dsnew = dsnew.xv2el(GMcb)
+        dsnew = dsnew.swiftest.xv2el(GMcb)
 
         dsnew = self._combine_and_fix_dsnew(dsnew, align_to_central_body_rotation, verbose=verbose, **kwargs)
         self._edited(verbose=verbose)
@@ -4346,9 +4346,9 @@ class Simulation:
             raise ValueError("No central body found in either the old or new Dataset")
 
         if rh is None or vh is None:
-            dsnew = dsnew.el2xv(GMcb)
+            dsnew = dsnew.swiftest.el2xv(GMcb)
         if a is None:
-            dsnew = dsnew.xv2el(GMcb)
+            dsnew = dsnew.swiftest.xv2el(GMcb)
 
         if set_spin:
             self._apply_spin_elements(dsnew, **spin_elements)
@@ -4432,7 +4432,7 @@ class Simulation:
             )
 
         # check if the simulation has a central body
-        if not isinstance(self.init_cond, SwiftestDataset) or len(self.init_cond) == 0 or "Gmass" not in self.init_cond:
+        if len(self.init_cond) == 0 or "Gmass" not in self.init_cond:
             raise ValueError("Simulation must have a central body to add a ring.")
         if not self._is_ringmoons_integrator:
             _warn.warn(
@@ -4547,8 +4547,6 @@ class Simulation:
 
             dsnew = xr.combine_by_coords([dsnew, dsnew_ys])
 
-        if not isinstance(dsnew, SwiftestDataset):
-            dsnew = SwiftestDataset(dsnew)
         if self.param["OUT_TYPE"] in {"NETCDF_DOUBLE", "ARROW", "ARROW_DOUBLE"}:
             dsnew = io.fix_types(dsnew, ftype=np.float64)
         elif self.param["OUT_TYPE"] in {"NETCDF_FLOAT", "ARROW_FLOAT"}:
@@ -4702,7 +4700,7 @@ class Simulation:
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
-    ) -> SwiftestDataset:
+    ) -> xr.Dataset:
         """
         Converts and stores the variables of all bodies in an xarray dataset.
 
@@ -4780,7 +4778,7 @@ class Simulation:
 
         Returns
         -------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset containing the variables of all bodies passed in kwargs
         """
         # Validate the inputs
@@ -4897,7 +4895,7 @@ class Simulation:
         for v in time_vars:
             ds[v] = ds[v].expand_dims(dim={"time": 1}, axis=0).assign_coords({"time": time})
 
-        return SwiftestDataset(ds)
+        return ds
 
     def _attribute_central_gravity(self) -> None:
         """Associate scalar gravity fields from older datasets with their central body."""
@@ -4907,7 +4905,7 @@ class Simulation:
             if key in self.init_cond and not {"name", "id"} & set(self.init_cond[key].dims):
                 self.init_cond[key] = self.init_cond[key].where(self.init_cond["id"] == 0)
 
-    def _set_id_number(self, ds: SwiftestDataset) -> SwiftestDataset:
+    def _set_id_number(self, ds: xr.Dataset) -> xr.Dataset:
         """
         Sets the id numbers for new bodies to be added to the Dataset.
 
@@ -4915,12 +4913,12 @@ class Simulation:
 
         Parameters
         ----------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset to evaluate
 
         Returns
         -------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset with updated id values.
 
         Notes
@@ -4972,20 +4970,20 @@ class Simulation:
             ds["id"].loc[{"name": new_bigname}] = 0
             self.init_cond["id"].loc[{"name": old_bigname}] = oldid
 
-        return SwiftestDataset(ds)
+        return ds
 
-    def _set_particle_type(self, ds: SwiftestDataset) -> SwiftestDataset:
+    def _set_particle_type(self, ds: xr.Dataset) -> xr.Dataset:
         """
         Sets the particle type based on the values of Gmass.
 
         Parameters
         ----------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset to evaluate
 
         Returns
         -------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset with updated particle type values.
         """
         from .constants import (
@@ -5012,18 +5010,18 @@ class Simulation:
             ds["particle_type"] = xr.full_like(ds["name"], TP_TYPE_NAME, dtype="<U32")
         return ds
 
-    def _get_nvals(self, ds: SwiftestDataset) -> SwiftestDataset:
+    def _get_nvals(self, ds: xr.Dataset) -> xr.Dataset:
         """
         Computes the values of ntp, npl, and nplm.
 
         Parameters
         ----------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset to evaluate
 
         Returns
         -------
-        ds : SwiftestDataset
+        ds : xr.Dataset
             Dataset with updated values of ntp, npl, and nplm values.
         """
         if "name" in ds.dims:
@@ -5405,11 +5403,11 @@ class Simulation:
             GMcb = self.init_cond["Gmass"].sel(name=cbname).isel(time=framenum)
 
         if any(arguments[var] is not None for var in ["rh", "vh"]):
-            dsnew = dsnew.xv2el(GMcb)
+            dsnew = dsnew.swiftest.xv2el(GMcb)
         if any(arguments[var] is not None for var in ["a", "e", "inc", "capom", "omega", "capm", "f"]):
-            dsnew = dsnew.el2xv(GMcb)
+            dsnew = dsnew.swiftest.el2xv(GMcb)
         if any(arguments[var] is not None for var in ["mass", "Gmass"]):
-            dsnew = dsnew.xv2el(GMcb)
+            dsnew = dsnew.swiftest.xv2el(GMcb)
 
         if set_spin:
             self._apply_spin_elements(dsnew, **spin_elements)
@@ -5419,7 +5417,7 @@ class Simulation:
 
         return
 
-    def _check_yarkovsky_properties(self, ds: SwiftestDataset) -> None:
+    def _check_yarkovsky_properties(self, ds: xr.Dataset) -> None:
         """
         Raise ``ValueError`` if a body other than the central body lacks a value the Yarkovsky model needs, after an
         update has been merged with the values the bodies already had.
@@ -5435,7 +5433,7 @@ class Simulation:
 
     def _apply_spin_elements(
         self,
-        frame: SwiftestDataset,
+        frame: xr.Dataset,
         *,
         obliquity: npt.ArrayLike | None,
         precession_angle: npt.ArrayLike | None,
@@ -5491,16 +5489,16 @@ class Simulation:
 
     def _combine_and_fix_dsnew(
         self,
-        dsnew: SwiftestDataset,
+        dsnew: xr.Dataset,
         align_to_central_body_rotation: bool = False,
         **kwargs: Any,
-    ) -> SwiftestDataset:
+    ) -> xr.Dataset:
         """
         Combines the new Dataset with the old one. Also computes the values of ntp and npl and sets the proper types.
 
         Parameters
         ----------
-        dsnew : SwiftestDataset
+        dsnew : xr.Dataset
             Dataset with new bodies
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
@@ -5508,13 +5506,10 @@ class Simulation:
 
         Returns
         -------
-        dsnew : SwiftestDataset
+        dsnew : xr.Dataset
             Updated Dataset with ntp, npl values and types fixed.
         """
         verbose = kwargs.pop("verbose", self.verbose)
-
-        if not isinstance(dsnew, SwiftestDataset):
-            dsnew = SwiftestDataset(dsnew)
 
         if "id" not in self.init_cond.dims and len(np.unique(dsnew["name"])) != len(dsnew["name"]):
             _warn.warn(
@@ -5564,9 +5559,6 @@ class Simulation:
             self.init_cond = xr.merge([self.init_cond, dsnew], compat="no_conflicts", join="outer")
 
         cb_in_dsnew = "particle_type" in dsnew and constants.CB_TYPE_NAME in dsnew["particle_type"]
-        if not isinstance(self.init_cond, SwiftestDataset):
-            self.init_cond = SwiftestDataset(self.init_cond)
-
         self._set_central_body(align_to_central_body_rotation, cb_in_dsnew=cb_in_dsnew, verbose=verbose)
         dsnew = self._get_nvals(dsnew)
         self.init_cond = self._get_nvals(self.init_cond)
@@ -6021,9 +6013,9 @@ class Simulation:
                     meta_integ = extensions.python_integrator_name(meta_integ) or meta_integ
                     if meta_integ in extensions.integrator_names():
                         self.integrator = meta_integ
-                self._data = SwiftestDataset()
-                self._collisions = SwiftestDataset()
-                self._encounters = SwiftestDataset()
+                self._data = _held()
+                self._collisions = _held()
+                self._encounters = _held()
                 if read_init_cond:
                     try:
                         self.read_init_cond(dask=dask, verbose=verbose)
@@ -6032,7 +6024,7 @@ class Simulation:
                         self.init_cond = self._output_frame(0)
                         self._scrub_init_cond()
                 if self._arrow_store.ring is not None:
-                    self._ring = self._arrow_store.ring
+                    self._ring = _held(self._arrow_store.ring)
                 _log.info("Finished reading Swiftest dataset files.", verbose)
                 return
 
@@ -6046,7 +6038,7 @@ class Simulation:
                         DeprecationWarning,
                         stacklevel=2,
                     )
-                self._data = SwiftestDataset(io.swiftest2xr(param_tmp, verbose=verbose, dask=dask))
+                self._data = _held(io.swiftest2xr(param_tmp, verbose=verbose, dask=dask))
                 _log.info("Read the Swiftest simulation output (sim.to_xarray())", verbose)
             _log.info(f"Output file {param_tmp['BIN_OUT']} not found.", verbose)
             if read_init_cond:
@@ -6104,7 +6096,7 @@ class Simulation:
                 )
                 self._close_arrow_store()
                 self._arrow_store = SwiftestArrowStore(stage_data_dir)
-                self._data = SwiftestDataset()
+                self._data = _held()
                 _log.info(f"Loaded {len(out_frames)} {self.codename} output frames into Swiftest Arrow IPC store.", verbose)
             else:
                 bin_key = "BINARY_OUTPUTFILE" if self.codename == "Swift" else "BIN_OUT"
@@ -6127,7 +6119,7 @@ class Simulation:
 
     def _read_legacy_encounter_file(self, dask: bool = False, **kwargs: Any) -> None:
         """
-        Reads in an encounter history file and stores it as a SwiftestDataset in the `encounters` instance variable.
+        Reads in an encounter history file and stores it as an xarray Dataset in the `encounters` instance variable.
 
         Parameters
         ----------
@@ -6137,7 +6129,7 @@ class Simulation:
         Returns
         -------
         None
-            Sets the encounters instance variable SwiftestDataset
+            Sets the encounters instance variable, an xarray Dataset
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
@@ -6250,7 +6242,7 @@ class Simulation:
         """Keep in :attr:`init_cond` only the variables needed for input (see :meth:`_scrubbed_init_cond`)."""
         self.init_cond = self._scrubbed_init_cond(self.init_cond)
 
-    def _scrubbed_init_cond(self, ds: SwiftestDataset) -> SwiftestDataset:
+    def _scrubbed_init_cond(self, ds: xr.Dataset) -> xr.Dataset:
         """
         The variables of ``ds`` needed for input, preserving each body's gravity field.
         """
@@ -6338,7 +6330,7 @@ class Simulation:
                 ],
                 errors="ignore",
             )
-        return SwiftestDataset(ds)
+        return ds
 
     def save(
         self,
@@ -6506,7 +6498,7 @@ class Simulation:
 
         Set ``compute_spin_elements=True`` to include obliquity and precession angle
         in degrees and rotation period in simulation time units. See
-        :meth:`SwiftestDataset.spin_elements` for the angle conventions.
+        :meth:`~swiftest.data.SwiftestDatasetAccessor.spin_elements` for the angle conventions.
 
         Returns
         -------
@@ -6588,9 +6580,9 @@ class Simulation:
         *,
         compute_elements: bool = True,
         frames: slice | None = None,
-    ) -> SwiftestDataset:
+    ) -> xr.Dataset:
         """
-        Convert the simulation's output to a dense :class:`SwiftestDataset` (xarray), one time per output frame.
+        Convert the simulation's output to a dense xarray Dataset, one time per output frame.
 
         With an Arrow output store (after a run, or when ``data.swiftest`` has been read) the dataset is built from the
         store, which converts the whole run unless ``frames`` selects part of it. Without output, "data" gives the
@@ -6611,7 +6603,7 @@ class Simulation:
             For an unknown ``kind``.
         """
         if self._arrow_store is not None:
-            return self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements, frames=frames)
+            return _held(self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements, frames=frames))
         if kind == "data":
             if len(self._data) > 0:
                 return self._data if frames is None else self._data.isel(time=frames)
@@ -6632,7 +6624,7 @@ class Simulation:
             return int(self._data.sizes.get("time", 1))
         raise ValueError("The simulation has no output to take a frame from: run it, or read a run's output")
 
-    def _output_frame(self, frame: int) -> SwiftestDataset:
+    def _output_frame(self, frame: int) -> xr.Dataset:
         """One output frame as a dataset with a time dimension of length 1, read from the run's output."""
         nframes = self._output_frame_count()
         if not -nframes <= frame < nframes:
@@ -6642,7 +6634,7 @@ class Simulation:
             ds = self._arrow_store.to_xarray(kind="data", frames=slice(index, index + 1))
         else:
             ds = self._data.isel(time=[index])
-        return SwiftestDataset(ds.copy(deep=True).load())
+        return ds.copy(deep=True).load()
 
     def init_cond_from_frame(self, frame: int = -1, **kwargs: Any) -> None:
         """
@@ -6779,8 +6771,8 @@ class Simulation:
             self._encounters.close()
         if getattr(self, "_collisions", None) is not None:
             self._collisions.close()
-        self.encounters = SwiftestDataset()
-        self.collisions = SwiftestDataset()
+        self.encounters = _held()
+        self.collisions = _held()
         if deep:
             self.close()
             simdir = self.simdir
@@ -6797,10 +6789,10 @@ class Simulation:
                     )
                 else:
                     simdir.rmdir()
-            self.init_cond = SwiftestDataset()
-            self._data = SwiftestDataset()
+            self.init_cond = _held()
+            self._data = _held()
             if self._is_ringmoons_integrator:
-                self.ring = SwiftestDataset()
+                self.ring = _held()
             return
         else:
             self.init_cond.load()
@@ -6811,7 +6803,7 @@ class Simulation:
 
         # Forget the output read from the files about to be removed
         self._data.close()
-        self._data = SwiftestDataset()
+        self._data = _held()
 
         _log.info(f"Cleaning up simulation directory {self.simdir} of old output files.", verbose)
 
@@ -6922,11 +6914,11 @@ class Simulation:
             cb_rot = cbda.rot.isel(time=0).values
             cb_rot_norm = np.linalg.norm(cb_rot)
             if cb_rot_norm > 0.0 and (np.hypot(cb_rot[0], cb_rot[1]) > 1e-12 * cb_rot_norm or cb_rot[2] < 0.0):
-                self.init_cond = self.init_cond.rotate(pole=cb_rot)
+                self.init_cond = self.init_cond.swiftest.rotate(pole=cb_rot)
                 recompute_el = True
 
         if recompute_el:
-            self.init_cond = self.init_cond.xv2el()
+            self.init_cond = self.init_cond.swiftest.xv2el()
 
         radius = cbda.radius.isel(time=0) if "time" in cbda.radius.dims else cbda.radius
         self._set_rmin_from_central_body(float(radius.item()), verbose=verbose)
@@ -7037,7 +7029,7 @@ class Simulation:
         return self._require_arrow_store().encounter_log
 
     @property
-    def data(self) -> SwiftestDataset:
+    def data(self) -> xr.Dataset:
         """
         Deprecated: the bodies being set up are :attr:`init_cond`, and a run's output is read with :attr:`frames`,
         :attr:`bodies` or :meth:`to_xarray`.
@@ -7056,12 +7048,12 @@ class Simulation:
             )
         if self._has_output():
             if len(self._data) == 0:
-                self._data = self._arrow_store.to_xarray(kind="data")
+                self._data = _held(self._arrow_store.to_xarray(kind="data"))
             return self._data
         return self._init_cond
 
     @data.setter
-    def data(self, value: SwiftestDataset) -> None:
+    def data(self, value: xr.Dataset) -> None:
         if _called_from_outside_package():
             warnings.warn(
                 "Setting Simulation.data is deprecated: set sim.init_cond, or edit the bodies with add_body, "
@@ -7069,11 +7061,9 @@ class Simulation:
                 DeprecationWarning,
                 stacklevel=2,
             )
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Data value must be a SwiftestDataset")
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Data value must be an xarray Dataset")
+        value = _held(value)
         if self._has_output():
             self._data = value
         else:
@@ -7081,9 +7071,9 @@ class Simulation:
         return
 
     @property
-    def init_cond(self) -> SwiftestDataset:
+    def init_cond(self) -> xr.Dataset:
         """
-        SwiftestDataset: the initial conditions, the bodies that the next run starts from.
+        xarray.Dataset: the initial conditions, the bodies that the next run starts from.
 
         The body methods (:meth:`add_body`, :meth:`modify_body`, :meth:`remove_body`, ...) edit this dataset, and
         :meth:`save` writes it. A run does not change it: to start from an output frame, use
@@ -7092,19 +7082,17 @@ class Simulation:
         return self._init_cond
 
     @init_cond.setter
-    def init_cond(self, value: SwiftestDataset) -> None:
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Initial conditions value must be a SwiftestDataset")
+    def init_cond(self, value: xr.Dataset) -> None:
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Initial conditions value must be an xarray Dataset")
+        value = _held(value)
         self._init_cond = value
         return
 
     @property
-    def encounters(self) -> SwiftestDataset:
+    def encounters(self) -> xr.Dataset:
         """
-        SwiftestDataset: A dataset containing the encounter history.
+        xarray.Dataset: A dataset containing the encounter history.
 
         .. deprecated::
             When backed by a Swiftest Arrow IPC dataset, prefer ``sim.encounter_log``
@@ -7118,23 +7106,21 @@ class Simulation:
                     DeprecationWarning,
                     stacklevel=2,
                 )
-            self._encounters = self._arrow_store.to_xarray(kind="encounters")
+            self._encounters = _held(self._arrow_store.to_xarray(kind="encounters"))
         return self._encounters
 
     @encounters.setter
-    def encounters(self, value: SwiftestDataset) -> None:
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Encounters value must be a SwiftestDataset")
+    def encounters(self, value: xr.Dataset) -> None:
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Encounters value must be an xarray Dataset")
+        value = _held(value)
         self._encounters = value
         return
 
     @property
-    def collisions(self) -> SwiftestDataset:
+    def collisions(self) -> xr.Dataset:
         """
-        SwiftestDataset: A dataset containing the collision history.
+        xarray.Dataset: A dataset containing the collision history.
 
         .. deprecated::
             When backed by a Swiftest Arrow IPC dataset, prefer ``sim.collision_tree``
@@ -7148,33 +7134,29 @@ class Simulation:
                     DeprecationWarning,
                     stacklevel=2,
                 )
-            self._collisions = self._arrow_store.to_xarray(kind="collisions")
+            self._collisions = _held(self._arrow_store.to_xarray(kind="collisions"))
         return self._collisions
 
     @collisions.setter
-    def collisions(self, value: SwiftestDataset) -> None:
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Collisions value must be a SwiftestDataset")
+    def collisions(self, value: xr.Dataset) -> None:
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Collisions value must be an xarray Dataset")
+        value = _held(value)
         self._collisions = value
         return
 
     @property
-    def ring(self) -> SwiftestDataset:
+    def ring(self) -> xr.Dataset:
         """
-        SwiftestDataset: A dataset containing the ring model in the Ringmoons integrator.
+        xarray.Dataset: A dataset containing the ring model in the Ringmoons integrator.
         """
         return self._ring
 
     @ring.setter
-    def ring(self, value: SwiftestDataset) -> None:
-        if not isinstance(value, SwiftestDataset):
-            if isinstance(value, xr.Dataset):
-                value = SwiftestDataset(value)
-            else:
-                raise TypeError("Ring value must be a SwiftestDataset")
+    def ring(self, value: xr.Dataset) -> None:
+        if not isinstance(value, xr.Dataset):
+            raise TypeError("Ring value must be an xarray Dataset")
+        value = _held(value)
         self._ring = value
         return
 
@@ -7436,7 +7418,7 @@ class Simulation:
     @property
     def _has_ring(self) -> bool:
         """bool: True if a ring has been added (whether or not the integrator uses it)."""
-        return "ringbin" in getattr(self, "_ring", SwiftestDataset()).dims
+        return "ringbin" in getattr(self, "_ring", _held()).dims
 
     @property
     def _is_ringmoons_integrator(self) -> bool:

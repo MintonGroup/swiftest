@@ -45,7 +45,7 @@ Use either output view to get the elements after running the simulation.
 .. code-block:: python
 
     traj = sim.trajectory("Asteroid", compute_spin_elements=True)
-    elements = sim.to_xarray("data").spin_elements()
+    elements = sim.to_xarray("data").swiftest.spin_elements()
 
 The dense method also works on ``sim.init_cond``. Obliquity and precession
 angle are undefined for the central body, a radial orbit, or a body without
