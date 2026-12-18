@@ -38,30 +38,30 @@ class TestXV2EL2XV(unittest.TestCase):
         sim = swiftest.Simulation(simdir=self.simdir, tstop=0.5, dt=0.1)
 
         sim.add_solar_system_body(["Sun", "Mars"])
-        xv_dims = sim.data.rh.dims
-        el_dims = sim.data.a.dims
+        xv_dims = sim.init_cond.rh.dims
+        el_dims = sim.init_cond.a.dims
 
         # make dummy changes to the bodies
         sim.modify_body(name="Sun", c_lm=np.ones([2, 3, 3]))
         sim.modify_body(name="Mars", e=0.1)
-        sim.data.el2xv()
-        sim.data.xv2el()
+        sim.init_cond.el2xv()
+        sim.init_cond.xv2el()
 
         # check that rh and vh have the same dimensions
-        self.assertTrue(sim.data.rh.dims == xv_dims)
-        self.assertTrue(sim.data.vh.dims == xv_dims)
+        self.assertTrue(sim.init_cond.rh.dims == xv_dims)
+        self.assertTrue(sim.init_cond.vh.dims == xv_dims)
 
         # check that all orbital elements have the same dimensions
-        self.assertTrue(sim.data.a.dims == el_dims)
-        self.assertTrue(sim.data.e.dims == el_dims)
-        self.assertTrue(sim.data.inc.dims == el_dims)
-        self.assertTrue(sim.data.omega.dims == el_dims)
-        self.assertTrue(sim.data.capom.dims == el_dims)
-        self.assertTrue(sim.data.capm.dims == el_dims)
-        self.assertTrue(sim.data.capf.dims == el_dims)
-        self.assertTrue(sim.data.cape.dims == el_dims)
-        self.assertTrue(sim.data.varpi.dims == el_dims)
-        self.assertTrue(sim.data.lam.dims == el_dims)
+        self.assertTrue(sim.init_cond.a.dims == el_dims)
+        self.assertTrue(sim.init_cond.e.dims == el_dims)
+        self.assertTrue(sim.init_cond.inc.dims == el_dims)
+        self.assertTrue(sim.init_cond.omega.dims == el_dims)
+        self.assertTrue(sim.init_cond.capom.dims == el_dims)
+        self.assertTrue(sim.init_cond.capm.dims == el_dims)
+        self.assertTrue(sim.init_cond.capf.dims == el_dims)
+        self.assertTrue(sim.init_cond.cape.dims == el_dims)
+        self.assertTrue(sim.init_cond.varpi.dims == el_dims)
+        self.assertTrue(sim.init_cond.lam.dims == el_dims)
 
         return
 
@@ -72,8 +72,8 @@ class TestXV2EL2XV(unittest.TestCase):
         sim = swiftest.Simulation(simdir=self.simdir)
         sim.add_solar_system_body(["Sun", "Mercury"])
         GMcb = swiftest.GMSun * sim.M2DU**3 / sim.S2TU**2
-        sim.data.xv2el(GMcb)
-        sim.data.el2xv(GMcb)
+        sim.init_cond.xv2el(GMcb)
+        sim.init_cond.el2xv(GMcb)
 
 
 class TestHyperbolicAnomaly(unittest.TestCase):

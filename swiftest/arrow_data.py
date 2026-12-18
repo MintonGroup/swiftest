@@ -1728,6 +1728,7 @@ class SwiftestArrowStore:
         kind: Literal["data", "collisions", "encounters", "ring"] = "data",
         *,
         compute_elements: bool = True,
+        frames: slice | None = None,
     ) -> SwiftestDataset:
         """
         Materialize a dense legacy :class:`SwiftestDataset` (Xarray) view from this Arrow dataset (D4/D5).
@@ -1738,6 +1739,9 @@ class SwiftestArrowStore:
             Which dataset view to construct.
         compute_elements : bool, default True
             For ``kind="data"``, lazily compute missing orbital elements (``a, e, inc, ...``) via ``core.xv2el``.
+        frames : slice, optional
+            For ``kind="data"``, convert only these output frames (read with :meth:`read_frames`), for example
+            ``slice(-1, None)`` for the last one. The default converts the whole run.
         """
         if kind == "ring":
             ring_ds = self.ring
@@ -1749,14 +1753,19 @@ class SwiftestArrowStore:
         if kind == "encounters":
             return self._encounters_to_xarray()
 
-        return self._frames_to_xarray(compute_elements=compute_elements)
+        if frames is not None and not isinstance(frames, slice):
+            raise TypeError(f"frames must be a slice, not {type(frames).__name__}")
+        return self._frames_to_xarray(compute_elements=compute_elements, frames=frames)
 
-    def _frames_to_xarray(self, *, compute_elements: bool = True) -> SwiftestDataset:
+    def _frames_to_xarray(self, *, compute_elements: bool = True, frames: slice | None = None) -> SwiftestDataset:
         frames_tbl = self._read_stream_table("frames.arrows")
         if frames_tbl is None or frames_tbl.num_rows == 0:
             return SwiftestDataset()
 
-        frames = self.frames
+        selection = frames
+        frames = self.frames if selection is None else self.read_frames(selection.start, selection.stop, selection.step)
+        if len(frames) == 0:
+            return SwiftestDataset()
         bodies = self.bodies
         nt = len(frames)
         times = np.asarray(frames["time"], dtype=np.float64)

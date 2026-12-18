@@ -45,7 +45,7 @@ def sim(tmp_path: Path) -> swiftest.Simulation:
 def test_remove_unknown_name_raises_and_removes_nothing(sim: swiftest.Simulation) -> None:
     with pytest.raises(KeyError, match="nope"):
         sim.remove_body(name=["B0", "nope"])
-    assert "B0" in sim.data.name.values
+    assert "B0" in sim.init_cond.name.values
     with pytest.raises(KeyError, match="99"):
         sim.remove_body(id=[1, 99])
 
@@ -56,16 +56,16 @@ def test_modify_unknown_name_raises(sim: swiftest.Simulation) -> None:
 
 
 def test_numpy_string_name_is_one_body(sim: swiftest.Simulation) -> None:
-    name = sim.data.name.values[1]
+    name = sim.init_cond.name.values[1]
     assert isinstance(name, np.str_)
     sim.remove_body(name=name)
-    assert name not in sim.data.name.values
+    assert name not in sim.init_cond.name.values
 
 
 def test_modify_mass_keeps_existing_radius(sim: swiftest.Simulation) -> None:
     gm = 2e-9 * sim.GU
     sim.modify_body(name="B0", Gmass=gm)
-    assert sim.data.Gmass.sel(name="B0").isel(time=0).item() == pytest.approx(gm)
+    assert sim.init_cond.Gmass.sel(name="B0").isel(time=0).item() == pytest.approx(gm)
 
 
 def test_add_massive_body_needs_radius(sim: swiftest.Simulation) -> None:
@@ -76,7 +76,7 @@ def test_add_massive_body_needs_radius(sim: swiftest.Simulation) -> None:
 def test_modify_body_id_overload_is_deprecated(sim: swiftest.Simulation) -> None:
     with pytest.warns(DeprecationWarning, match="new_id"):
         sim.modify_body(name="B0", id=10)
-    assert sim.data.id.sel(name="B0").item() == 10
+    assert sim.init_cond.id.sel(name="B0").item() == 10
 
 
 def test_modify_many_bodies_updates_every_value(tmp_path: Path) -> None:
@@ -86,9 +86,9 @@ def test_modify_many_bodies_updates_every_value(tmp_path: Path) -> None:
     sim.add_body(**bodies)
     new_a = np.linspace(1.5, 2.5, 50)
     sim.modify_body(name=bodies["name"], a=new_a, radius=np.full(50, 2e-6))
-    np.testing.assert_allclose(sim.data.a.sel(name=bodies["name"]).isel(time=0).values, new_a, rtol=1e-12)
-    np.testing.assert_allclose(sim.data.radius.sel(name=bodies["name"]).isel(time=0).values, 2e-6)
-    assert int(sim.data.npl.isel(time=0)) == 50
+    np.testing.assert_allclose(sim.init_cond.a.sel(name=bodies["name"]).isel(time=0).values, new_a, rtol=1e-12)
+    np.testing.assert_allclose(sim.init_cond.radius.sel(name=bodies["name"]).isel(time=0).values, 2e-6)
+    assert int(sim.init_cond.npl.isel(time=0)) == 50
 
 
 def test_yarkovsky_modify_needs_no_resupply(tmp_path: Path) -> None:
@@ -99,15 +99,15 @@ def test_yarkovsky_modify_needs_no_resupply(tmp_path: Path) -> None:
         name="A", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-12, radius=1e-9, rot=[0.0, 0.0, 1e3], **thermal
     )
     sim.modify_body(name="A", a=1.5)
-    assert sim.data.a.sel(name="A").isel(time=0).item() == pytest.approx(1.5)
+    assert sim.init_cond.a.sel(name="A").isel(time=0).item() == pytest.approx(1.5)
 
 
 def test_nplm_counts_body_at_gmtiny(tmp_path: Path) -> None:
     sim = _sim(tmp_path)
     sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005)
     sim.add_body(name="A", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-9, radius=1e-6)
-    sim.set_parameter(gmtiny=sim.data.Gmass.sel(name="A").isel(time=0).item())
-    ds = sim._get_nvals(sim.data)
+    sim.set_parameter(gmtiny=sim.init_cond.Gmass.sel(name="A").isel(time=0).item())
+    ds = sim._get_nvals(sim.init_cond)
     # The solver treats a body as tiny only below GMTINY
     assert int(ds.nplm.isel(time=0)) == 1
 
@@ -228,7 +228,7 @@ def test_unknown_keyword_raises_with_suggestion(sim: swiftest.Simulation) -> Non
 
 def test_zero_dimensional_array_accepted(sim: swiftest.Simulation) -> None:
     sim.add_body(name="P", a=np.array(1.5), e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0)
-    assert sim.data["name"].values[-1] == "P"
+    assert sim.init_cond["name"].values[-1] == "P"
 
 
 def test_two_dimensional_scalar_argument_rejected(sim: swiftest.Simulation) -> None:
@@ -278,10 +278,10 @@ def test_negative_physical_properties_raise(sim: swiftest.Simulation, field: str
 
 def test_hyperbolic_orbit_takes_positive_a(sim: swiftest.Simulation) -> None:
     sim.add_body(name="H", a=-2.0, e=1.5, inc=0.0, capom=0.0, omega=0.0, capm=0.0)
-    assert sim.data["name"].values[-1] == "H"
+    assert sim.init_cond["name"].values[-1] == "H"
 
 
 def test_gmass_stored_exactly(sim: swiftest.Simulation) -> None:
     gmass = 2.959122082855911e-04 / 1047.0
     sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, Gmass=gmass, radius=1e-6)
-    assert sim.data["Gmass"].sel(name="P").values.item() == gmass
+    assert sim.init_cond["Gmass"].sel(name="P").values.item() == gmass

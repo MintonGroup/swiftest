@@ -17,6 +17,7 @@ def _small_sim(simdir: Path, **kwargs) -> swiftest.Simulation:
     sim = swiftest.Simulation(simdir=simdir, tstop=0.1, dt=0.01, verbose=False, **kwargs)
     sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005, verbose=False)
     sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=3e-6, radius=4e-5, verbose=False)
+    sim.save()
     return sim
 
 
@@ -97,7 +98,7 @@ def test_clean_deep_refuses_working_directory(tmp_path: Path, monkeypatch: pytes
 def test_clean_deep_keeps_files_swiftest_did_not_write(tmp_path: Path):
     simdir = tmp_path / "run"
     sim = _small_sim(simdir)
-    sim.write_param()
+    sim.save()
     (simdir / "param.00000000000000000002.in").write_text("snapshot")
     (simdir / "swiftest.log").write_text("log")
     (simdir / "yorp_table.txt").write_text("user input")

@@ -49,7 +49,7 @@ def test_merge_cascade_energy_closes(tmp_path):
     times = [line.split("t =")[1].strip() for line in log.splitlines() if "Collision between massive bodies" in line]
     assert len(times) == 2
     assert times[0] == times[1]
-    final = sim.data.isel(time=-1)
+    final = sim.to_xarray().isel(time=-1)
     assert int(np.isfinite(final.mass.values).sum()) == 2  # The Sun and one merged body
 
     c = sim.conservation

@@ -157,7 +157,7 @@ def test_whm_fused_precession_at_output_and_discard(tmp_path, event):
             sim.add_body(name="Escaper", a=3.0, e=0.2, mass=1e-8, radius=1e-4, Ip=IP, rot=[30.0, 0.0, 20.0])
             sim.set_parameter(rmax=3.2, verbose=False)
         else:
-            asteroid = sim.data.sel(name="Test asteroid").isel(time=0)
+            asteroid = sim.init_cond.sel(name="Test asteroid").isel(time=0)
             sim.add_body(name="Tracer", rh=asteroid.rh.values + [0.0001, 0, 0], vh=asteroid.vh.values)
         sim.run(istep_out=cadence)
         return sim

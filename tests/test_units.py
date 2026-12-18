@@ -147,10 +147,10 @@ def test_parameter_round_trip_is_identity(tmp_path: Path):
 def test_units_fixed_once_bodies_exist(tmp_path: Path):
     sim = _sim(tmp_path, tstop=1.0, dt=0.01)
     _add_two_bodies(sim)
-    gm = sim.data.Gmass.values.copy()
+    gm = sim.init_cond.Gmass.values.copy()
     with pytest.raises(ValueError, match="rescale_units"):
         sim.set_unit_system(TU="d")
-    np.testing.assert_array_equal(sim.data.Gmass.values, gm)
+    np.testing.assert_array_equal(sim.init_cond.Gmass.values, gm)
     assert sim.TU_name == "y"
     sim.set_unit_system(TU="y", TU_name="year")  # no change of size: allowed
     assert sim.TU_name == "year"
@@ -159,22 +159,23 @@ def test_units_fixed_once_bodies_exist(tmp_path: Path):
 def test_rescale_units(tmp_path: Path):
     sim = _sim(tmp_path, tstop=1.0, dt=0.01)
     _add_two_bodies(sim)
-    ref = sim.data.copy(deep=True)
+    ref = sim.init_cond.copy(deep=True)
     with pytest.warns(UserWarning, match="rewrote every stored value"):
         sim.rescale_units(DU="km", TU="d")
     km_per_au = constants.AU2M / 1000.0
     d_per_y = constants.YR2S / constants.JD2S
-    np.testing.assert_allclose(sim.data.rh.values, ref.rh.values * km_per_au, rtol=1e-14)
-    np.testing.assert_allclose(sim.data.vh.values, ref.vh.values * km_per_au / d_per_y, rtol=1e-14)
-    np.testing.assert_allclose(sim.data.Gmass.values, ref.Gmass.values * km_per_au**3 / d_per_y**2, rtol=1e-14)
-    np.testing.assert_allclose(sim.data.mass.values, ref.mass.values, rtol=1e-14)
-    np.testing.assert_allclose(sim.data.e.values, ref.e.values, rtol=0, atol=0)
+    np.testing.assert_allclose(sim.init_cond.rh.values, ref.rh.values * km_per_au, rtol=1e-14)
+    np.testing.assert_allclose(sim.init_cond.vh.values, ref.vh.values * km_per_au / d_per_y, rtol=1e-14)
+    np.testing.assert_allclose(sim.init_cond.Gmass.values, ref.Gmass.values * km_per_au**3 / d_per_y**2, rtol=1e-14)
+    np.testing.assert_allclose(sim.init_cond.mass.values, ref.mass.values, rtol=1e-14)
+    np.testing.assert_allclose(sim.init_cond.e.values, ref.e.values, rtol=0, atol=0)
     assert sim.param["TSTOP"] == pytest.approx(d_per_y, rel=1e-14)
     assert (sim.DU_name, sim.TU_name) == ("km", "d")
     gu_expected = float(constants.GC * constants.JD2S**2 * constants.MSun / 1e9)
     assert float(sim.GU) == pytest.approx(gu_expected, rel=1e-12)
 
-    # The initial conditions on disk were rewritten in the new units
+    # Saved, the initial conditions are in the new units
+    sim.save()
     reread = swiftest.Simulation(simdir=tmp_path / "run", read_init_cond=True, verbose=False)
     np.testing.assert_allclose(
         reread.init_cond.rh.sel(name="P").values.ravel(), sim.init_cond.rh.sel(name="P").values.ravel(), rtol=1e-14
@@ -184,8 +185,8 @@ def test_rescale_units(tmp_path: Path):
 
     with pytest.warns(UserWarning):
         sim.rescale_units(DU="AU", TU="y")
-    np.testing.assert_allclose(sim.data.vh.values, ref.vh.values, rtol=1e-13)
-    np.testing.assert_allclose(sim.data.Gmass.values, ref.Gmass.values, rtol=1e-13)
+    np.testing.assert_allclose(sim.init_cond.vh.values, ref.vh.values, rtol=1e-13)
+    np.testing.assert_allclose(sim.init_cond.Gmass.values, ref.Gmass.values, rtol=1e-13)
 
 
 def test_rescale_refuses_after_a_run(tmp_path: Path):
@@ -205,15 +206,15 @@ def test_catalogue_bodies_in_any_units(tmp_path: Path):
     old = units.UnitSystem(a.MU2KG, a.DU2M, a.TU2S)
     new = units.UnitSystem(b.MU2KG, b.DU2M, b.TU2S)
     for var in ("Gmass", "mass", "radius", "rh", "vh", "rot", "j2rp2"):
-        expected = a.data[var].sel(name="Earth").values * old.factor_to(units.DATA_UNITS[var], new)
-        np.testing.assert_allclose(b.data[var].sel(name="Earth").values, expected, rtol=1e-12, err_msg=var)
-    np.testing.assert_allclose(b.data.Ip.sel(name="Earth").values, a.data.Ip.sel(name="Earth").values, rtol=1e-15)
+        expected = a.init_cond[var].sel(name="Earth").values * old.factor_to(units.DATA_UNITS[var], new)
+        np.testing.assert_allclose(b.init_cond[var].sel(name="Earth").values, expected, rtol=1e-12, err_msg=var)
+    np.testing.assert_allclose(b.init_cond.Ip.sel(name="Earth").values, a.init_cond.Ip.sel(name="Earth").values, rtol=1e-15)
 
 
 def test_convert_dataset_refuses_unknown_variables(tmp_path: Path):
     sim = _sim(tmp_path)
     _add_two_bodies(sim)
-    ds = sim.data.copy()
+    ds = sim.init_cond.copy()
     ds["mystery"] = ds.mass * 2
     old = units.UnitSystem(sim.MU2KG, sim.DU2M, sim.TU2S)
     new = units.UnitSystem(sim.MU2KG, 1000.0, sim.TU2S)

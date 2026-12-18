@@ -212,6 +212,6 @@ Output
 ======
 
 The ring and seeds are written to ``ring_states.arrows`` and ``seed_states.arrows`` in the run's data directory, one
-batch per output frame. In Python, ``sim.ring`` holds the ring, and seeds appear in ``sim.data`` by name and
-particle type. A seed that becomes a SyMBA body keeps its id and name, so its history continues in ``sim.data``.
+batch per output frame. In Python, ``sim.ring`` holds the ring, and seeds appear in ``sim.to_xarray()`` by name and
+particle type. A seed that becomes a SyMBA body keeps its id and name, so its history continues in ``sim.to_xarray()``.
 Runs restart from their last dump like any other run.

@@ -98,8 +98,8 @@ def test_dormant_gravity_field_promotes_on_reload(tmp_path, model):
     if model == "shtools":
         reloaded.remove_body(name="Sun")
     else:
-        reloaded.modify_body(name="Secondary", mass=1.1, framenum=0)
-    reloaded.save(framenum=0)
+        reloaded.modify_body(name="Secondary", mass=1.1)
+    reloaded.save()
     with swiftest.SwiftestArrowStore(tmp_path / "init_cond.swiftest") as store:
         assert store.bodies.name[0] == "Secondary"
         if model == "shtools":
