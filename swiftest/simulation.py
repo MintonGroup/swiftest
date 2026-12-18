@@ -27,7 +27,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import _fsutil, constants, extensions, init_cond, io, legacy, tool
+from . import _fsutil, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -56,6 +56,9 @@ def _cwd(newdir: Path):
         os.chdir(str(olddir))
 
 
+
+_UNIT_FACTOR_KEYS = ("MU2KG", "DU2M", "TU2S")
+_KEEP = object()  # marks a unit name that set_unit_system leaves unchanged
 
 # Files a run writes beside its output store; clean() deletes them before a new run
 _RUN_OUTPUT_NAMES = (
@@ -285,11 +288,11 @@ class Simulation:
         }
 
         # Define default parameters
-        self.MU_name = "Msun"
+        self.MU_name = "MSun"
         self.MU2KG = constants.MSun
         self.DU_name = "AU"
         self.DU2M = constants.AU2M
-        self.TU_name = "YR"
+        self.TU_name = "y"
         self.TU2S = constants.YR2S
         default_file_type = "ARROW"
         default_in_file = "init_cond.swiftest"
@@ -2874,66 +2877,41 @@ class Simulation:
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
-        Setter for setting the unit conversion between one of the standard sets.
+        Set the simulation's mass, distance and time units.
 
-        The units can be set one of two ways
+        Each unit can be given by name (``MU``, ``DU``, ``TU``) or as its conversion factor to SI (``MU2KG``, ``DU2M``,
+        ``TU2S``), but not both for the same unit. Names are parsed by :mod:`astropy.units`, so any astropy mass,
+        distance or time unit works (``"Msun"``, ``"Mjup"``, ``"au"``, ``"km"``, ``"day"``, ``"Myr"``...), as do
+        astropy units and Quantities (``u.km``, ``1000 * u.km``) and Swiftest's traditional spellings, which are
+        case-insensitive (``"MSun"``, ``"MEarth"``, ``"AU"``, ``"REarth"``, ``"YR"``, ``"JD"``...). The default system is
+        MSun-AU-y.
 
-        #. The user can supply string values to the arguments MU, DU, and TU to select between common systems
-        #. The user can supply float values to the arguments MU2KG, DU2M, and TU2S to manually set the conversion
-           factor between the desired unit and the SI unit (kg-m-s).
-
-        The two sets of arguments are mutually exclusive. Any values passed to MU2KG, DU2M, or TU2S will override any
-        specified in MU, DU, or TU, respectively. The default system is Msun-AU-YR. MU, DU, and TU are case-insenstive
+        The units are fixed once bodies have been added: changing them then raises, because the stored values would be
+        read in the new units. Use :meth:`rescale_units` to convert a simulation to new units.
 
         Parameters
         ----------
-        MU : str, optional
-           The mass unit system to use. Case-insensitive valid options are
-
-           * "Msun"   - Solar mass
-           * "Mearth" - Earth mass
-           * "kg"     - kilograms
-           * "g","gm" - grams
-
-        DU : str, optional
-            The distance unit system to use. Case-insensitive valid options are
-
-            * "AU"     - Astronomical Unit
-            * "Rearth" - Earth radius
-            * "km"     - kilometer
-            * "m"      - meter
-            * "cm"     - centimeter
-
-        TU : str, optional
-            The time unit system to use. Case-insensitive valid options are
-
-            * "y","YR","year","years"      - Year
-            * "d","day","days"             - Julian day
-            * "s","sec","seconds","second" - second
-
+        MU : str, astropy unit or Quantity, optional
+            The mass unit.
+        DU : str, astropy unit or Quantity, optional
+            The distance unit.
+        TU : str, astropy unit or Quantity, optional
+            The time unit.
         MU2KG : float, optional
-            The conversion factor to multiply by the mass unit that would convert it to kilogram.
-            Setting this overrides MU
-        DU2M  : float, optional
-            The conversion factor to multiply by the distance unit that would convert it to meter.
-            Setting this overrides DU
-        TU2S  : float, optional
-            The conversion factor to multiply by the time unit that would convert it to seconds.
-            Setting this overrides TU
+            The mass unit in kilograms.
+        DU2M : float, optional
+            The distance unit in meters.
+        TU2S : float, optional
+            The time unit in seconds.
         MU_name : str, optional
-            The name of the mass unit. When setting one of the standard units via `MU` a name will be
-            automatically set for the unit, so this argument will override the automatic name.
+            Display name of the mass unit. By default the unit's own name, or "MU" when only ``MU2KG`` is given.
         DU_name : str, optional
-            The name of the distance unit. When setting one of the standard units via `DU` a name will be
-            automatically set for the unit, so this argument will override the automatic name.
+            Display name of the distance unit. By default the unit's own name, or "DU" when only ``DU2M`` is given.
         TU_name : str, optional
-            The name of the time unit. When setting one of the standard units via `TU` a name will be
-            automatically set for the unit, so this argument will override the automatic name.
+            Display name of the time unit. By default the unit's own name, or "TU" when only ``TU2S`` is given.
         recompute_unit_values : bool, default True
-            Recompute all values into the new unit system.
-            This is a destructive operation, however if not executed then the values contained in the parameter
-            file and input/output data files computed previously may not be consistent with the new unit conversion
-            factors.
+            Convert the unit-bearing parameters (``TSTART``, ``TSTOP``, ``DT``, ``CHK_RMIN``, ``GMTINY``...) to the new
+            units. If False, their numbers are kept and read in the new units.
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -2942,135 +2920,169 @@ class Simulation:
         -------
         unit_dict : dict
            A dictionary containing the requested unit conversion parameters
+
+        Raises
+        ------
+        ValueError
+            If a unit is not recognized, a unit is given both by name and by factor, or the units would change after
+            bodies have been added.
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        MU2KG_old = None
-        DU2M_old = None
-        TU2S_old = None
-
-        update_list = []
-        if MU is not None or MU2KG is not None:
-            update_list.append("MU")
-        if DU is not None or DU2M is not None:
-            update_list.append("DU")
-        if TU is not None or TU2S is not None:
-            update_list.append("TU")
-
-        if MU2KG is not None or MU is not None:
-            MU2KG_old = self.param.pop("MU2KG", None)
-            if MU2KG is not None:
-                self.param["MU2KG"] = MU2KG
-                self.MU_name = None
-            else:
-                if MU.upper() == "MSUN":
-                    self.param["MU2KG"] = constants.MSun
-                    self.MU_name = "MSun"
-                elif MU.upper() == "MEARTH":
-                    self.param["MU2KG"] = constants.MEarth
-                    self.MU_name = "MEarth"
-                elif MU.upper() == "KG":
-                    self.param["MU2KG"] = 1.0
-                    self.MU_name = "kg"
-                elif MU.upper() == "G" or MU.upper() == "GM":
-                    self.param["MU2KG"] = 1e-3
-                    self.MU_name = "g"
-                else:
-                    if verbose:
-                        warnings.warn(
-                            f"{MU} not a recognized unit system. Using MSun as a default.",
-                            stacklevel=2,
-                        )
-                    self.param["MU2KG"] = constants.MSun
-                    self.MU_name = "MSun"
-            self.MU2KG = self.param["MU2KG"]
-            self.KG2MU = 1.0 / self.MU2KG
-
-        if DU2M is not None or DU is not None:
-            DU2M_old = self.param.pop("DU2M", None)
-            if DU2M is not None:
-                self.param["DU2M"] = DU2M
-                self.DU_name = None
-            else:
-                if DU.upper() == "AU":
-                    self.param["DU2M"] = constants.AU2M
-                    self.DU_name = "AU"
-                elif DU.upper() == "REARTH":
-                    self.param["DU2M"] = constants.REarth
-                    self.DU_name = "REarth"
-                elif DU.upper() == "KM":
-                    self.param["DU2M"] = 1000.0
-                    self.DU_name = "km"
-                elif DU.upper() == "M":
-                    self.param["DU2M"] = 1.0
-                    self.DU_name = "m"
-                elif DU.upper() == "CM":
-                    self.param["DU2M"] = 1e-2
-                    self.DU_name = "cm"
-                else:
-                    if verbose:
-                        warnings.warn(
-                            f"{DU} not a recognized unit system. Using AU as a default.",
-                            stacklevel=2,
-                        )
-                    self.param["DU2M"] = constants.AU2M
-                    self.DU_name = "AU"
-            self.DU2M = self.param["DU2M"]
-            self.M2DU = 1.0 / self.DU2M
-
-        if TU2S is not None or TU is not None:
-            TU2S_old = self.param.pop("TU2S", None)
-            if TU2S is not None:
-                self.param["TU2S"] = TU2S
-                self.TU_name = None
-            else:
-                if TU.upper() == "YR" or TU.upper() == "Y" or TU.upper() == "YEAR" or TU.upper() == "YEARS":
-                    self.param["TU2S"] = constants.YR2S
-                    self.TU_name = "y"
-                elif TU.upper() == "DAY" or TU.upper() == "D" or TU.upper() == "JD" or TU.upper() == "DAYS":
-                    self.param["TU2S"] = constants.JD2S
-                    self.TU_name = "d"
-                elif TU.upper() == "S" or TU.upper() == "SECONDS" or TU.upper() == "SEC" or TU.upper() == "SECOND":
-                    self.param["TU2S"] = 1.0
-                    self.TU_name = "s"
-                else:
-                    warnings.warn(
-                        f"{TU} not a recognized unit system. Using YR as a default.",
-                        stacklevel=2,
-                    )
-                    self.param["TU2S"] = constants.YR2S
-                    self.TU_name = "y"
-            self.TU2S = self.param["TU2S"]
-            self.S2TU = 1.0 / self.TU2S
-
-        if MU_name is not None:
-            self.MU_name = MU_name
-        if DU_name is not None:
-            self.DU_name = DU_name
-        if TU_name is not None:
-            self.TU_name = TU_name
-
-        if "DU_name" in dir(self) and "TU_name" in dir(self):
-            self.VU_name = f"{self.DU_name}/{self.TU_name}"
-        if all(key in self.param for key in ["MU2KG", "DU2M", "TU2S"]):
-            self.GU = constants.GC * self.param["TU2S"] ** 2 * self.param["MU2KG"] / self.param["DU2M"] ** 3
-
-        if (
-            "MU2KG" in self.param
-            and "DU2M" in self.param
-            and "TU2S" in self.param
-            and (
-                recompute_unit_values
-                and MU2KG_old != self.param["MU2KG"]
-                or DU2M_old != self.param["DU2M"]
-                or TU2S_old != self.param["TU2S"]
+        resolved = self._resolve_unit_arguments(MU, DU, TU, MU2KG, DU2M, TU2S, MU_name, DU_name, TU_name)
+        update_list = [unit for unit, (factor, _) in zip(("MU", "DU", "TU"), resolved.values(), strict=True) if factor is not None]
+        old = {key: self.param.get(key) for key in _UNIT_FACTOR_KEYS}
+        new = {key: (factor if factor is not None else old[key]) for key, (factor, _) in resolved.items()}
+        changed = any(old[key] is not None and new[key] != old[key] for key in _UNIT_FACTOR_KEYS)
+        if changed and self._has_bodies():
+            raise ValueError(
+                "The unit system cannot be changed after bodies have been added: the stored values would be read in the "
+                "new units. Set the units before adding bodies, or call rescale_units(...) to convert every stored "
+                "value to new units."
             )
-        ):
-            self._update_param_units(MU2KG_old, DU2M_old, TU2S_old)
+
+        self._apply_unit_system(resolved)
+        if recompute_unit_values and changed:
+            old_units = units.UnitSystem(**{key: (old[key] if old[key] is not None else new[key]) for key in _UNIT_FACTOR_KEYS})
+            self._update_param_units(old_units, units.UnitSystem(**new))
 
         unit_dict = self.get_unit_system(update_list, verbose=verbose)
 
         return unit_dict
+
+    @staticmethod
+    def _resolve_unit_arguments(MU, DU, TU, MU2KG, DU2M, TU2S, MU_name, DU_name, TU_name) -> dict[str, tuple[Any, Any]]:
+        """
+        Turn the unit arguments into ``{factor_key: (factor or None, display name)}``.
+
+        A display name of ``_KEEP`` means the name is left as it is. Raises ``ValueError`` for an unknown unit name, or
+        when both a name and a factor are given for the same unit.
+        """
+        resolved = {}
+        for kind, key, unit, factor, name, label in (
+            ("mass", "MU2KG", MU, MU2KG, MU_name, "MU"),
+            ("distance", "DU2M", DU, DU2M, DU_name, "DU"),
+            ("time", "TU2S", TU, TU2S, TU_name, "TU"),
+        ):
+            if unit is not None and factor is not None:
+                raise ValueError(f"Give either {label} or {key}, not both")
+            if factor is not None:
+                if not np.isfinite(factor) or factor <= 0:
+                    raise ValueError(f"{key} must be a positive, finite number, not {factor!r}")
+                resolved[key] = (factor, name)
+            elif unit is not None:
+                display, factor = units.parse_unit(kind, unit)
+                resolved[key] = (factor, name if name is not None else display)
+            else:
+                resolved[key] = (None, name if name is not None else _KEEP)
+        return resolved
+
+    def _apply_unit_system(self, resolved: dict[str, tuple[Any, Any]]) -> None:
+        """Store resolved unit factors and names (see :meth:`_resolve_unit_arguments`)."""
+        for key, kind, name_attr, inverse_attr in (
+            ("MU2KG", "mass", "MU_name", "KG2MU"),
+            ("DU2M", "distance", "DU_name", "M2DU"),
+            ("TU2S", "time", "TU_name", "S2TU"),
+        ):
+            factor, name = resolved[key]
+            if factor is not None and name is None:
+                current = getattr(self, f"_{key}", None)
+                if current is not None and factor == current:
+                    name = _KEEP  # the same unit passed again (set_parameter re-passes the factors): keep its name
+                else:
+                    name = units.name_for_factor(kind, factor)
+            if factor is not None:
+                self.param[key] = factor
+                setattr(self, key, factor)
+                setattr(self, inverse_attr, 1.0 / factor)
+            if name is not _KEEP:
+                setattr(self, name_attr, name)
+        DU_name = getattr(self, "DU_name", None)
+        TU_name = getattr(self, "TU_name", None)
+        self.VU_name = f"{DU_name or 'distance unit'}/{TU_name or 'time unit'}"
+        if all(key in self.param for key in _UNIT_FACTOR_KEYS):
+            self.GU = constants.GC * self.param["TU2S"] ** 2 * self.param["MU2KG"] / self.param["DU2M"] ** 3
+
+    def _has_bodies(self) -> bool:
+        """True if any body has been added to (or read into) the simulation."""
+        for attr in ("_init_cond", "_data"):
+            ds = getattr(self, attr, None)
+            if ds is not None and "name" in ds.dims and ds.sizes["name"] > 0:
+                return True
+        return False
+
+    def rescale_units(
+        self,
+        MU: str | None = None,
+        DU: str | None = None,
+        TU: str | None = None,
+        MU2KG: float | None = None,
+        DU2M: float | None = None,
+        TU2S: float | None = None,
+        MU_name: str | None = None,
+        DU_name: str | None = None,
+        TU_name: str | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """
+        Convert the whole simulation, bodies and parameters, to a new unit system.
+
+        Every stored quantity with units is multiplied by its conversion factor and the initial conditions are saved
+        again. This rewrites the stored floating-point values, so it can lose precision in the last bits; to look at
+        the data in other units without changing them, convert a copy instead. Units not given are kept.
+
+        Parameters
+        ----------
+        MU, DU, TU : str, optional
+            The new mass, distance and time units by name, as for :meth:`set_unit_system`.
+        MU2KG, DU2M, TU2S : float, optional
+            The new units as conversion factors to SI. Give either the name or the factor of a unit, not both.
+        MU_name, DU_name, TU_name : str, optional
+            Display names for the new units.
+        **kwargs : Any
+            ``verbose`` is accepted.
+
+        Returns
+        -------
+        dict
+            The new unit system, as from :meth:`get_unit_system`.
+
+        Raises
+        ------
+        ValueError
+            If the simulation already holds output from a run, or a body variable has no known units.
+        NotImplementedError
+            For a simulation with a Ringmoons ring.
+        """
+        verbose = kwargs.pop("verbose", self.verbose)
+        if not all(self.param.get(key) is not None for key in _UNIT_FACTOR_KEYS):
+            raise ValueError("The simulation has no unit system to rescale from; use set_unit_system")
+        resolved = self._resolve_unit_arguments(MU, DU, TU, MU2KG, DU2M, TU2S, MU_name, DU_name, TU_name)
+        old = units.UnitSystem(**{key: self.param[key] for key in _UNIT_FACTOR_KEYS})
+        new = units.UnitSystem(
+            **{key: (factor if factor is not None else self.param[key]) for key, (factor, _) in resolved.items()}
+        )
+        if self._is_ringmoons_integrator and "ringbin" in getattr(self, "_ring", SwiftestDataset()).dims:
+            raise NotImplementedError("rescale_units does not support simulations with a Ringmoons ring yet")
+        if getattr(self, "_arrow_store", None) is not None or ("time" in self._data.dims and self._data.sizes["time"] > 1):
+            raise ValueError(
+                "The simulation holds output from a run, which rescale_units would not rewrite. Rescale before running."
+            )
+
+        init_cond = units.convert_dataset(self.init_cond, old, new)
+        data = units.convert_dataset(self.data, old, new)
+        if new != old:
+            warnings.warn(
+                "rescale_units rewrote every stored value with units; the last bits of precision may change.",
+                stacklevel=2,
+            )
+        self.init_cond = init_cond
+        self.data = data
+        self._apply_unit_system(resolved)
+        self._update_param_units(old, new)
+        if self._has_bodies():
+            self.save(verbose=False)
+        return self.get_unit_system(verbose=verbose)
 
     def get_unit_system(self, arg_list: str | list[str] | None = None, **kwargs) -> dict[str, Any]:
         """
@@ -3098,15 +3110,15 @@ class Simulation:
         valid_arg = ["MU", "DU", "TU"]
         valid_var = self._create_valid_var(valid_arg)
 
-        if "MU_name" not in dir(self) or self.MU_name is None:
+        if getattr(self, "MU_name", None) is None:
             MU_name = "mass unit"
         else:
             MU_name = self.MU_name
-        if "DU_name" not in dir(self) or self.DU_name is None:
+        if getattr(self, "DU_name", None) is None:
             DU_name = "distance unit"
         else:
             DU_name = self.DU_name
-        if "TU_name" not in dir(self) or self.TU_name is None:
+        if getattr(self, "TU_name", None) is None:
             TU_name = "time unit"
         else:
             TU_name = self.TU_name
@@ -3128,50 +3140,22 @@ class Simulation:
 
         return unit_dict
 
-    def _update_param_units(self, MU2KG_old, DU2M_old, TU2S_old):
+    def _update_param_units(self, old: units.UnitSystem, new: units.UnitSystem) -> None:
         """
-        Updates the values of parameters that have units when the units have changed.
+        Convert the parameters that carry units from the unit system ``old`` to ``new``.
 
-        Parameters
-        ----------
-        MU2KG_old : float
-            Old value of the mass unit conversion factor
-        DU2M_old : float
-            Old value of the distance unit conversion factor
-        TU2S_old : float
-            Old value of the time unit conversion factor
-
-        Returns
-        -------
-        Updates the set of param dictionary values for the new unit system
+        Each parameter's units come from :data:`swiftest.units.PARAM_UNITS`.
         """
-        mass_keys = ["GMTINY", "MIN_GMFRAG"]
-        distance_keys = ["CHK_QMIN", "CHK_RMIN", "CHK_RMAX", "CHK_EJECT"]
-        time_keys = ["T0", "TSTOP", "DT"]
+        for key, expression in units.PARAM_UNITS.items():
+            value = self.param.get(key)
+            if value is not None:
+                self.param[key] = value * old.factor_to(expression, new)
 
-        if MU2KG_old is not None:
-            for k in mass_keys:
-                if k in self.param:
-                    self.param[k] *= MU2KG_old / self.param["MU2KG"]
-
-        if DU2M_old is not None:
-            for k in distance_keys:
-                if k in self.param:
-                    self.param[k] *= DU2M_old / self.param["DU2M"]
-
-            CHK_QMIN_RANGE = self.param.pop("CHK_QMIN_RANGE", None)
-            if CHK_QMIN_RANGE is not None:
-                CHK_QMIN_RANGE = CHK_QMIN_RANGE.split(" ")
-                for i, v in enumerate(CHK_QMIN_RANGE):
-                    if float(v) > 0.0:
-                        CHK_QMIN_RANGE[i] = float(v) * DU2M_old / self.param["DU2M"]
-                self.param["CHK_QMIN_RANGE"] = f"{CHK_QMIN_RANGE[0]} {CHK_QMIN_RANGE[1]}"
-
-        if TU2S_old is not None:
-            for k in time_keys:
-                if k in self.param:
-                    self.param[k] *= TU2S_old / self.param["TU2S"]
-
+        qmin_range = self.param.get("CHK_QMIN_RANGE")
+        if qmin_range is not None:
+            factor = old.factor_to("DU", new)
+            values = [float(v) for v in str(qmin_range).split()]
+            self.param["CHK_QMIN_RANGE"] = " ".join(str(v * factor if v > 0.0 else v) for v in values)
         return
 
     def set_distance_range(
@@ -3535,7 +3519,8 @@ class Simulation:
         vector_floats = ["rh", "vh", "Ip", "rot"]
         scalar_ints = ["id"]
 
-        # Unit conversion factors
+        si = units.UnitSystem(1.0, 1.0, 1.0)
+        sim_units = units.UnitSystem(self.MU2KG, self.DU2M, self.TU2S)
         for k, v in vec2xr_kwargs.items():
             if k in scalar_ints:
                 v[v is None] = -1
@@ -3551,21 +3536,9 @@ class Simulation:
                     vec2xr_kwargs[k] = None
             else:
                 vec2xr_kwargs[k] = np.array(v)
-            if vec2xr_kwargs[k] is not None:
-                if k == "Gmass":
-                    vec2xr_kwargs[k] *= self.M2DU**3 / self.S2TU**2
-                if k == "mass":
-                    vec2xr_kwargs[k] *= self.KG2MU
-                if k == "rh" or k == "radius" or k == "rhill":
-                    vec2xr_kwargs[k] *= self.M2DU
-                if k == "vh":
-                    vec2xr_kwargs[k] *= self.M2DU / self.S2TU
-                if k == "rot":
-                    vec2xr_kwargs[k] /= self.S2TU
-                if k == "j2rp2":
-                    vec2xr_kwargs[k] *= self.M2DU**2
-                if k == "j4rp4":
-                    vec2xr_kwargs[k] *= self.M2DU**4
+            # The catalogue and Horizons give SI values; Ip and c_lm are dimensionless (units.DIMENSIONLESS_DATA)
+            if vec2xr_kwargs[k] is not None and k in units.DATA_UNITS:
+                vec2xr_kwargs[k] *= si.factor_to(units.DATA_UNITS[k], sim_units)
 
         vec2xr_kwargs["time"] = np.array([self.param["TSTART"]])
 
@@ -6871,7 +6844,7 @@ class Simulation:
     def MU2KG(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Mass unit to kilogram conversion value must be a float")
-        self._MU2KG = np.longdouble(value)
+        self._MU2KG = float(value)
         self._KG2MU = 1.0 / self._MU2KG
         return
 
@@ -6886,7 +6859,7 @@ class Simulation:
     def KG2MU(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Kilogram to mass unit conversion value must be a float")
-        self._KG2MU = np.longdouble(value)
+        self._KG2MU = float(value)
         self._MU2KG = 1.0 / self._KG2MU
         return
 
@@ -6901,7 +6874,7 @@ class Simulation:
     def DU2M(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Distance unit to meter conversion value must be a float")
-        self._DU2M = np.longdouble(value)
+        self._DU2M = float(value)
         self._M2DU = 1.0 / self._DU2M
         return
 
@@ -6916,7 +6889,7 @@ class Simulation:
     def M2DU(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Meter to distance unit conversion value must be a float")
-        self._M2DU = np.longdouble(value)
+        self._M2DU = float(value)
         self._DU2M = 1.0 / self._M2DU
         return
 
@@ -6931,7 +6904,7 @@ class Simulation:
     def TU2S(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Time unit to second conversion value must be a float")
-        self._TU2S = np.longdouble(value)
+        self._TU2S = float(value)
         self._S2TU = 1.0 / self._TU2S
         return
 
@@ -6946,7 +6919,7 @@ class Simulation:
     def S2TU(self, value: FloatLike) -> None:
         if not isinstance(value, (float, int, np.number)):
             raise TypeError("Second to time unit conversion value must be a float")
-        self._S2TU = np.longdouble(value)
+        self._S2TU = float(value)
         self._TU2S = 1.0 / self._S2TU
         return
 
