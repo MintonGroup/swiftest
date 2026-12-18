@@ -824,6 +824,7 @@ module base
          case default
             write(iu, FAIL_MSG) VERSION
             write(iu, BAR)
+            flush(iu) ! error termination need not flush files, and this may be the log file
             error stop 1 ! The message is written above; FAIL_MSG is a format, not a message
          end select
 #ifdef COARRAY

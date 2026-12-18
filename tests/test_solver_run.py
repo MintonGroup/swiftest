@@ -6,6 +6,7 @@ CLI wrapper's exit codes, and the domain of laplace_coefficient.
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 from pathlib import Path
 
@@ -74,3 +75,100 @@ def test_cli_exit_code_from_wait_status():
     assert cli._exit_code(3 << 8) == 3
     assert cli._exit_code(signal.SIGKILL) == 128 + signal.SIGKILL
     assert cli._exit_code(signal.SIGSEGV) == 128 + signal.SIGSEGV
+
+
+def test_run_uses_a_subprocess_and_keeps_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # R1/G7: the solver runs as its own process in the simulation directory; the session's directory is left alone
+    sim = _small_sim(tmp_path / "run")
+    monkeypatch.chdir(tmp_path)
+    called = []
+    real_run = swiftest._solver.run
+    monkeypatch.setattr(swiftest._solver, "run", lambda *a: called.append(a) or real_run(*a))
+    sim.run(verbose=False)
+    assert len(called) == 1
+    assert Path.cwd() == tmp_path
+    assert len(sim.frames) == 3
+
+
+def test_run_in_process_on_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    sim = _small_sim(tmp_path / "run")
+    monkeypatch.setattr(swiftest._solver, "run", lambda *a: pytest.fail("the subprocess runner was used"))
+    sim.run(verbose=False, in_process=True)
+    assert len(sim.frames) == 3
+
+
+def test_solver_error_raises_with_log_tail(tmp_path: Path):
+    # R1: a solver error used to end the Python session
+    sim = _small_sim(tmp_path / "run")
+    sim.write_param()
+    sim.save()
+    param = sim.simdir / sim.param_file
+    shutil.rmtree(sim.simdir / sim.param["NC_IN"])  # the solver cannot read its initial conditions
+    with pytest.raises(swiftest.SolverError) as excinfo:
+        swiftest._solver.run(sim.integrator, param, sim.simdir, "quiet")
+    assert excinfo.value.returncode != 0
+    assert excinfo.value.log_tail
+    assert excinfo.value.log_tail in str(excinfo.value)
+
+
+def test_solver_error_keeps_windows_output_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # The solver built with Intel Fortran on Windows ends its lines with CR LF. Reading the CR as a progress bar's
+    # redraw used to blank every line, so an error raised with no message
+    import subprocess
+    import sys
+
+    script = tmp_path / "fake_solver.py"
+    script.write_text(
+        "import sys\n"
+        "sys.stdout.buffer.write(b'Error reading param file: param.yaml:2: a tab\\r\\n 50%\\r100%\\r\\n')\n"
+        "sys.exit(1)\n"
+    )
+    real_popen = subprocess.Popen
+    monkeypatch.setattr(
+        swiftest._solver.subprocess, "Popen", lambda args, **kwargs: real_popen([sys.executable, str(script)], **kwargs)
+    )
+    monkeypatch.setattr(swiftest._solver, "executable", lambda: Path(sys.executable))
+    with pytest.raises(swiftest.SolverError, match="param.yaml:2: a tab") as excinfo:
+        swiftest._solver.run("whm", tmp_path / "param.in", tmp_path, "quiet")
+    assert excinfo.value.log_tail.splitlines() == ["Error reading param file: param.yaml:2: a tab", "100%"]
+
+
+def test_solver_error_message_names_the_signal():
+    err = swiftest.SolverError(-signal.SIGSEGV, "")
+    assert "SIGSEGV" in str(err)
+    assert swiftest.SolverError(2, "last line").log_tail == "last line"
+
+
+def test_missing_executable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setattr(swiftest._solver, "_resolve_binary_path", lambda name: tmp_path / "no_such_solver")
+    with pytest.raises(FileNotFoundError, match="in_process=True"):
+        swiftest._solver.executable()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+def test_interrupt_stops_the_solver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # R1: Ctrl-C reaches the solver, which stops; the interrupt is raised again
+    import subprocess
+    import sys
+
+    script = tmp_path / "fake_solver.py"
+    script.write_text("import time\nprint('started', flush=True)\ntime.sleep(60)\n")
+    procs = []
+    real_popen = subprocess.Popen
+
+    def popen(args, **kwargs):
+        proc = real_popen([sys.executable, str(script)], **kwargs)
+        procs.append(proc)
+        return proc
+
+    def stream(proc, tail, echo):
+        assert proc.stdout is not None
+        proc.stdout.readline()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(swiftest._solver.subprocess, "Popen", popen)
+    monkeypatch.setattr(swiftest._solver, "_stream", stream)
+    monkeypatch.setattr(swiftest._solver, "executable", lambda: Path(sys.executable))
+    with pytest.raises(KeyboardInterrupt):
+        swiftest._solver.run("whm", tmp_path / "param.in", tmp_path, "quiet")
+    assert procs[0].poll() is not None

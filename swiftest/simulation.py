@@ -19,6 +19,7 @@ import fnmatch
 import inspect
 import os
 import shutil
+import sys
 import tempfile
 import warnings
 from collections.abc import Callable, Mapping, Sequence
@@ -30,7 +31,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import _compiled, _fsutil, _log, _warn, constants, extensions, init_cond, io, legacy, tool, units
+from . import _compiled, _fsutil, _log, _solver, _warn, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -728,43 +729,59 @@ class Simulation:
             self.read_output_file(verbose=verbose)
         return
 
-    def _run_swiftest_driver(self, **kwargs: Any) -> None:
+    def _run_swiftest_driver(self, in_process: bool | None = None, **kwargs: Any) -> None:
         """
-        Internal callable function that executes the swiftest_driver run.
-        """
-        driver = _compiled.load().driver
+        Run the compiled solver on the simulation's parameter file, in the simulation directory.
 
+        The solver runs as a separate process (see :mod:`swiftest._solver`) unless ``in_process`` is true, or unless
+        ``in_process`` is None and the platform cannot start processes (Pyodide).
+        """
         verbose = kwargs.pop("verbose", self.verbose)
+        display_style = kwargs.pop("display_style", "progress" if verbose else "quiet")
+        if in_process is None:
+            in_process = sys.platform == "emscripten"
 
-        if "display_style" in kwargs:
-            display_style = kwargs.pop("display_style")
-        else:
-            if verbose:
-                display_style = "progress"
-            else:
-                display_style = "quiet"
+        if not in_process:
+            _solver.run(self.integrator, self.simdir / self.param_file, self.simdir, display_style)
+            return
 
+        driver = _compiled.load().driver
         with _cwd(self.simdir):
-            driver(self.integrator, str(self.param_file), display_style)
-
+            driver(self.integrator, str(self.simdir / self.param_file), display_style)
         return
 
-    def run(self, dask: bool = False, **kwargs: Any) -> None:
+    def run(self, dask: bool = False, *, in_process: bool | None = None, **kwargs: Any) -> None:
         """
         Runs a Swiftest integration.
 
         Uses the parameters set by the `param` dictionary unless overridden by keyword arguments. Accepts any keyword arguments that can be passed to `set_parameter`.
 
+        The solver runs as a separate process, in the simulation directory. Its progress is shown in the notebook or
+        terminal when ``verbose`` is true, an interrupt (Ctrl-C, or a notebook's stop button) stops it, and a solver
+        that stops on an error raises :class:`~swiftest.SolverError` with the end of its ``swiftest.log``, leaving the
+        Python session running.
+
         Parameters
         ----------
         dask : bool, default False
             If true, will use Dask to lazily load data (useful for very large datasets)
+        in_process : bool, optional
+            Run the solver inside this Python process instead. A solver error then ends the Python session, and the
+            solver's output goes to the process's own standard output, which a notebook does not show. The default
+            (None) runs in-process only on platforms that cannot start processes (Pyodide).
         **kwargs : Any
             Any valid keyword arguments accepted by :meth:`~swiftest.Simulation.set_parameter`
 
         Returns
         -------
         None
+
+        Raises
+        ------
+        SolverError
+            The solver stopped with an error.
+        FileNotFoundError
+            The solver executable is missing from the installation.
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
@@ -831,7 +848,7 @@ class Simulation:
         # Release any open Arrow memory-mapped file handles before Fortran writes or truncates data.swiftest/
         self._close_arrow_store()
 
-        self._run_swiftest_driver(verbose=verbose)
+        self._run_swiftest_driver(in_process=in_process, verbose=verbose)
         if child is not None:
             child.read_output_file(read_encounters=False, read_collisions=False, verbose=False)
         # The compiled solver consumes only the active central field. Retain the

@@ -2114,7 +2114,7 @@ contains
       if (ierr == 0) return
 
       write(self%display_unit, *) "Error reading parameter file: " // trim(adjustl(errmsg))
-      call base_util_exit(FAILURE)
+      call base_util_exit(FAILURE, self%display_unit)
    end subroutine swiftest_io_read_in_param
 
 
