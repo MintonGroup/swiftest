@@ -636,6 +636,23 @@ module bindings_module
          return
       end subroutine bindings_radiation_shadow_coefficient
 
+      subroutine bindings_radiation_eclipse_factor(n, rho, sin_beta, sin_alpha_src, f) &
+            bind(c, name="bindings_radiation_eclipse_factor")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for `swiftest_radiation_eclipse_factor`, element by element over n values
+         implicit none
+         integer(c_int), value,        intent(in)  :: n             !! Number of values
+         real(c_double), dimension(n), intent(in)  :: rho           !! Occulter radius over orbital radius
+         real(c_double), dimension(n), intent(in)  :: sin_beta      !! Sine of the source's declination
+         real(c_double), dimension(n), intent(in)  :: sin_alpha_src !! Sine of the source's angular radius
+         real(c_double), dimension(n), intent(out) :: f             !! Geometric factor of the eclipse torque
+
+         f(:) = swiftest_radiation_eclipse_factor(real(rho, DP), real(sin_beta, DP), real(sin_alpha_src, DP))
+
+         return
+      end subroutine bindings_radiation_eclipse_factor
+
       subroutine bindings_radiation_shadow_orbit_average(n, rho, sin_eps, avg) &
             bind(c, name="bindings_radiation_shadow_orbit_average")
          !! author: David A. Minton

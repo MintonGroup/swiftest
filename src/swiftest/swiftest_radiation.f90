@@ -619,6 +619,34 @@ contains
    end function swiftest_radiation_shadow_coefficient
 
 
+   pure elemental module function swiftest_radiation_eclipse_factor(rho, sin_beta, sin_alpha_src) result(f)
+      !! author: David A. Minton
+      !!
+      !! The factor of the Yarkovsky-Schach (eclipse) torque on a circular orbit in an occulter's equatorial plane that the
+      !! geometry sets: the shadow's first Fourier coefficient \( c_1 \) (swiftest_radiation_shadow_coefficient) times
+      !! \( \sin\theta_0 = \cos\beta \), the projection of the direction to the source onto the orbital plane, where
+      !! \( \theta_0 \) is the source's angle from the plane's normal (Vokrouhlicky et al. 2007, Eqs. 48-53). For a point
+      !! source the two combine into
+      !!
+      !! \[ f = c_1 \cos\beta = \frac{1}{\pi} \sqrt{\max(\rho^2 - \sin^2\beta, 0)}. \]
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: rho
+         !! Occulter radius divided by orbital radius
+      real(DP), intent(in) :: sin_beta
+         !! Sine of the source's declination over the orbital plane
+      real(DP), intent(in) :: sin_alpha_src
+         !! Sine of the source's angular radius (0 for a point source)
+      ! Result
+      real(DP)             :: f
+         !! The factor
+
+      f = swiftest_radiation_shadow_coefficient(rho, sin_beta, sin_alpha_src) * sqrt(max(0.0_DP, 1.0_DP - sin_beta**2))
+
+      return
+   end function swiftest_radiation_eclipse_factor
+
+
    pure elemental module function swiftest_radiation_shadow_orbit_average(rho, sin_eps) result(avg)
       !! author: David A. Minton
       !!

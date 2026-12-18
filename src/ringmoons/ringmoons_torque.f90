@@ -166,8 +166,9 @@ contains
       !!
       !! The Yarkovsky-Schach (eclipse) torque on each ring bin, from the light sources set by ringmoons_step_set_lighting.
       !! The torque is averaged over a particle's orbit around the planet, through the first Fourier coefficient of the
-      !! planet's shadow (swiftest_radiation_shadow_coefficient); the planet's year is resolved by the steps. For each
-      !! source, at distance d and declination beta over the planet's equator:
+      !! planet's shadow times cos(beta), the projection of the source direction onto the ring plane
+      !! (swiftest_radiation_eclipse_factor; sin(theta_0) in Vokrouhlicky et al. 2007, Eq. 53); the planet's year is
+      !! resolved by the steps. For each source, at distance d and declination beta over the planet's equator:
       !!
       !! - the flux at the planet is L / (4 pi d**2);
       !! - beta comes from the direction to the source and the planet's spin axis (z if the planet does not spin), so the
@@ -194,7 +195,7 @@ contains
          !! Torque on each ring bin, to which the Yarkovsky-Schach torque is added
       ! Internals
       integer(I4B)                         :: k, i
-      real(DP)                             :: binwidth, d, sin_beta, sin_as, lag_c, rho, period, zeta, c1, Y_21, a_ys_mag
+      real(DP)                             :: binwidth, d, sin_beta, sin_as, lag_c, rho, period, zeta, f_ecl, Y_21, a_ys_mag
       real(DP), dimension(NDIM)            :: khat, shat
 
       if (self%nlight <= 0) return
@@ -216,15 +217,15 @@ contains
             do i = 1, nbins
                if (ring%m_p(i) <= 0.0_DP .or. ring%r(i) <= 0.0_DP) cycle
                rho = cb%radius / ring%r(i)
-               c1 = swiftest_radiation_shadow_coefficient(rho, sin_beta, sin_as)
-               if (c1 == 0.0_DP) cycle
+               f_ecl = swiftest_radiation_eclipse_factor(rho, sin_beta, sin_as)
+               if (f_ecl == 0.0_DP) cycle
                period = 2 * PI * sqrt(ring%r(i)**3 / cb%Gmass)
                zeta = swiftest_radiation_seasonal_lag(lag_c, ring%emissivity, ring%gamma, ring%albedo, period, d)
                Y_21 = -sin(zeta)
                ! The torque on the annulus: (1 - A) L / c times the optical depth and the annulus area, over 2 d**2
                a_ys_mag = ring%rot_k * (1.0_DP - ring%albedo) * ring%light_lum(k) * sqrt(param%inv_c2) * ring%tau(i) &
                           * ring%r(i) * binwidth / (2.0_DP * d**2)
-               Torque(i) = Torque(i) - a_ys_mag * ring%r(i) * c1 * Y_21
+               Torque(i) = Torque(i) - a_ys_mag * ring%r(i) * f_ecl * Y_21
             end do
          end do
       end associate

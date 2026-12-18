@@ -4733,6 +4733,10 @@ class Simulation:
         (``swiftest.core.radiation_shadow_orbit_average``). Bins inside ``r = R / sin(obliquity)`` are shadowed for the
         whole orbit; bins outside it only near the equinoxes, so their average falls off as
         ``rho**2 / (2 sin(obliquity))`` far from the planet.
+
+        This is the shadow's geometry alone. The torque also carries the projection of the source direction onto the
+        ring plane, ``cos(beta)`` (``sin(theta_0)`` of Vokrouhlicky et al. 2007), which the solver applies at each step
+        (``swiftest.core.radiation_eclipse_factor``).
         """
         radius = float(self._central_body_radius())
         r = np.asarray(r, dtype=np.float64)

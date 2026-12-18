@@ -2703,6 +2703,22 @@ module swiftest
             !! The coefficient; sin(delta/2) / pi for a point source
       end function swiftest_radiation_shadow_coefficient
 
+      pure elemental module function swiftest_radiation_eclipse_factor(rho, sin_beta, sin_alpha_src) result(f)
+         !! author: David A. Minton
+         !!
+         !! The geometric factor of the Yarkovsky-Schach torque: the shadow coefficient times cos(beta), the projection of
+         !! the source direction onto the orbital plane (sin(theta_0) of Vokrouhlicky et al. 2007)
+         implicit none
+         real(DP), intent(in) :: rho
+            !! Occulter radius divided by orbital radius
+         real(DP), intent(in) :: sin_beta
+            !! Sine of the source's declination over the orbital plane
+         real(DP), intent(in) :: sin_alpha_src
+            !! Sine of the source's angular radius (0 for a point source)
+         real(DP)             :: f
+            !! The factor; sqrt(rho**2 - sin(beta)**2) / pi for a point source
+      end function swiftest_radiation_eclipse_factor
+
       pure elemental module function swiftest_radiation_shadow_orbit_average(rho, sin_eps) result(avg)
          !! author: David A. Minton
          !!
