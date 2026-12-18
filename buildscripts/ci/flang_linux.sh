@@ -27,19 +27,26 @@ ARCH="$(uname -m)"
 case "${ARCH}" in
     x86_64)
         CONDA_SUBDIR="linux-64"
-        MICROMAMBA_SHA256="701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd"
+        # sha256 of the conda-forge package micromamba-${MICROMAMBA_VERSION}.tar.bz2, as conda-forge lists it
+        MICROMAMBA_SHA256="9a97976244929bbae28fb1fae504e74a3e7e6d1932870e3a03321f01b7fbd07b"
         ;;
     *) echo "conda-forge has LLVM Flang for linux-64 only; run this in an x86_64 container, not ${ARCH}" >&2; exit 2 ;;
 esac
 TRIPLE="${ARCH}-conda-linux-gnu"
 
 # micromamba lives in the container, not in FLANG_ENV, so a new container that reuses a cached FLANG_ENV volume must
-# fetch it again before it can activate the toolchain
+# fetch it again before it can activate the toolchain. It comes from its conda-forge package, which never changes once
+# uploaded: the standalone binaries of mamba-org/micromamba-releases can be regenerated under the same tag (2.10.0-0
+# was, on 2026-12-18), which breaks a checksum of the binary.
 ensure_micromamba() {
     if ! command -v micromamba > /dev/null; then
-        curl -fsSL --retry 5 -o /usr/local/bin/micromamba \
-            "https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}/micromamba-${CONDA_SUBDIR}"
-        echo "${MICROMAMBA_SHA256}  /usr/local/bin/micromamba" | sha256sum -c -
+        local pkg
+        pkg="$(mktemp -d)/micromamba.tar.bz2"
+        curl -fsSL --retry 5 -o "${pkg}" \
+            "https://conda.anaconda.org/conda-forge/${CONDA_SUBDIR}/micromamba-${MICROMAMBA_VERSION}.tar.bz2"
+        echo "${MICROMAMBA_SHA256}  ${pkg}" | sha256sum -c -
+        tar -xjf "${pkg}" -C /usr/local bin/micromamba
+        rm -f "${pkg}"
         chmod +x /usr/local/bin/micromamba
     fi
 }
