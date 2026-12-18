@@ -73,6 +73,7 @@ def test_check_removable_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         with pytest.raises(ValueError, match="Refusing to delete"):
             _fsutil.check_removable_dir(bad)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # Path.home() reads this on Windows
     (tmp_path / "home").mkdir()
     with pytest.raises(ValueError, match="home directory"):
         _fsutil.check_removable_dir(tmp_path / "home")
