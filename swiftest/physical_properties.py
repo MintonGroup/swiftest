@@ -268,3 +268,43 @@ def _catalog() -> Mapping[str, PhysicalProperties]:
 def get_physical_properties(body: str | int) -> PhysicalProperties | None:
     """Look up a physical body by name, Horizons/NAIF identifier, or parenthesized asteroid number."""
     return _catalog().get(str(body).strip().casefold())
+
+
+@dataclass(frozen=True)
+class CatalogueState:
+    """A body's state from the catalogue, relative to the solar system barycenter in the J2000 ecliptic frame, in SI."""
+
+    epoch: str
+    """ISO date of the state, at 00:00 TDB"""
+    rb: np.ndarray
+    """Position in m"""
+    vb: np.ndarray
+    """Velocity in m/s"""
+
+
+@cache
+def _states() -> Mapping[str, CatalogueState]:
+    data = json.loads(files("swiftest").joinpath("solar_system_properties.json").read_text(encoding="utf-8"))
+    table = data.get("states")
+    if not table:
+        return MappingProxyType({})
+    result = {}
+    for number, row in table["bodies"].items():
+        rb = np.array(row["rb"], dtype=np.float64)
+        vb = np.array(row["vb"], dtype=np.float64)
+        rb.flags.writeable = False  # the one cached copy is shared
+        vb.flags.writeable = False
+        result[number] = CatalogueState(epoch=table["epoch"], rb=rb, vb=vb)
+    return MappingProxyType(result)
+
+
+def get_catalogue_state(body: str | int, epoch: str) -> CatalogueState | None:
+    """
+    The catalogue's barycentric state of a body at ``epoch``, or None when the catalogue has no state for that body at
+    that epoch. The catalogue holds states at one epoch, MBCL.
+    """
+    entry = get_physical_properties(body)
+    if entry is None:
+        return None
+    state = _states().get(entry.id)
+    return state if state is not None and state.epoch == epoch else None

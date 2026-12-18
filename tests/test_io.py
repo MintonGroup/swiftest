@@ -43,19 +43,6 @@ class TestSwiftestIO(unittest.TestCase):
         # Clean up temporary directory
         self.tmpdir.cleanup()
 
-    def test_jpl_parser(self):
-        """The opt-in Horizons parser still recognizes major-body and satellite metadata."""
-        cases = {
-            "Mars": (6.416908921385015e23, 3389920.0),
-            "Titan": (1.3451807680206165e23, 2575500.0),
-        }
-        for name, (mass, radius) in cases.items():
-            with self.subTest(name=name):
-                props = swiftest.init_cond._read_horizons_physical(name)
-                self.assertTrue(np.isclose(props["mass"], mass))
-                self.assertTrue(np.isclose(props["radius"], radius))
-                self.assertTrue(np.all(np.isfinite(props["rot"])))
-
     @pytest.mark.live_horizons
     def test_live_horizons_query(self):
         """

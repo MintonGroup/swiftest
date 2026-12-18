@@ -28,6 +28,8 @@
 !swiftest/*.py
 !swiftest/solar_system_properties.json
 !swiftest/parameters.yaml
+!tools/
+!tools/*.py
 !swiftest/core.pyx
 !swiftest/core.h
 !swiftest/CMakeLists.txt

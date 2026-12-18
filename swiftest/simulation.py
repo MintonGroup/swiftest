@@ -3464,11 +3464,16 @@ class Simulation:
         *,
         include_moons: bool = True,
         gravity_model: Literal["j2j4", "shtools"] = "j2j4",
-        horizons_physical_fallback: bool = False,
+        horizons_physical_fallback: bool | None = None,
         **kwargs: Any,
     ) -> None:
         """
-        Add Solar System bodies using JPL Horizons states and cataloged physical properties.
+        Add Solar System bodies, with their states and physical properties from Swiftest's catalogue or JPL Horizons.
+
+        At the default date (MBCL) the bodies in the catalogue need no network: their states are stored with it. Any other
+        date, or a body outside the catalogue, gets its state from JPL Horizons, which needs ``swiftest[horizons]``.
+        Physical properties come only from the catalogue; a body outside it is added as a test particle unless its mass
+        is set afterwards.
 
         Parameters
         ----------
@@ -3494,8 +3499,8 @@ class Simulation:
             initialization uses its individual state, GM, and figure in either mode.
         gravity_model : {"j2j4", "shtools"}, default "j2j4"
             Store catalog zonals as J2 R² and J4 R⁴ or as equivalent normalized spherical harmonics.
-        horizons_physical_fallback : bool, default False
-            Read physical properties from Horizons text for bodies with no GM in the catalog.
+        horizons_physical_fallback : bool, optional
+            Retired and ignored, with a warning: physical properties come only from the catalogue.
         **kwargs : Any
             Additional keyword arguments to pass to the query method (i.e. astroquery.Horizons)
 
@@ -3523,6 +3528,7 @@ class Simulation:
         from .constants import CB_TYPE_NAME
 
         verbose = kwargs.pop("verbose", self.verbose)
+        init_cond._retired_fallback(horizons_physical_fallback)
 
         if name is None and ephemeris_id is None:
             raise ValueError("add_solar_system_body needs a name or an ephemeris_id")
@@ -3573,7 +3579,6 @@ class Simulation:
                 central_body_name=central_target,
                 verbose=verbose,
                 gravity_model=gravity_model,
-                horizons_physical_fallback=horizons_physical_fallback,
                 include_moons=use_system,
                 **kwargs,
             )

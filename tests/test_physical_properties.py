@@ -50,11 +50,7 @@ def test_horizons_provides_states_only(monkeypatch):
         queried.append((target, epoch))
         return SimpleNamespace(vectors=lambda: vectors), [target], ["Resolved target"]
 
-    def forbidden(*args, **kwargs):
-        pytest.fail("Cataloged bodies should never scrape the Horizons header")
-
     monkeypatch.setattr(init_cond, "horizons_query", query)
-    monkeypatch.setattr(init_cond, "_read_horizons_physical", forbidden)
     epoch = "2000-01-01"
     earth = init_cond.get_solar_system_body("Earth", ephemerides_start_date=epoch)
     center = init_cond.get_solar_system_body("Earth", ephemeris_id="399", ephemerides_start_date=epoch)
@@ -64,16 +60,52 @@ def test_horizons_provides_states_only(monkeypatch):
     assert center["Gmass"] == swiftest.get_physical_properties("Earth").gm
     assert pluto["Gmass"] == swiftest.get_physical_properties(9).gm
     assert np.isfinite(earth["rhill"])
-    with pytest.warns(UserWarning, match="No physical GM"):
+    with pytest.warns(UserWarning, match="catalogue has no mass for Unknown"):
         assert init_cond.get_solar_system_body("Unknown")["Gmass"] is None
-    monkeypatch.setattr(
-        init_cond,
-        "_read_horizons_physical",
-        lambda *args, **kwargs: {"Gmass": 1e10, "radius": 1000, "rot": np.zeros(3)},
-    )
-    fallback = init_cond.get_solar_system_body("Unknown", horizons_physical_fallback=True)
-    assert fallback["Gmass"] == 1e10
-    assert fallback["radius"] == 1000
+    # The Horizons header parser is retired: asking for it warns, and the body still has no physical properties
+    with pytest.warns(FutureWarning, match="horizons_physical_fallback is retired"), pytest.warns(UserWarning):
+        assert init_cond.get_solar_system_body("Unknown", horizons_physical_fallback=True)["Gmass"] is None
+
+
+def test_catalogue_states_need_no_network(monkeypatch):
+    """At MBCL, a catalogued body relative to a catalogued central body comes from the catalogue's states."""
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A catalogued body at MBCL should not query Horizons")
+
+    monkeypatch.setattr(init_cond, "horizons_query", forbidden)
+    epoch = swiftest.constants.MINTON_BCL
+    sun = swiftest.get_catalogue_state("Sun", epoch)
+    for name, ident in [("Jupiter", "5"), ("Eris", "Eris")]:
+        body = init_cond.get_solar_system_body(name, ephemerides_start_date=epoch)
+        state = swiftest.get_catalogue_state(ident, epoch)
+        np.testing.assert_array_equal(body["rh"], state.rb - sun.rb)
+        np.testing.assert_array_equal(body["vh"], state.vb - sun.vb)
+    # Relative to another central body (here Jupiter's system barycenter, as include_moons=None resolves it): the
+    # difference of the two barycentric states
+    io = init_cond.get_solar_system_body("Io", central_body_name="Jupiter", ephemerides_start_date=epoch)
+    expected = swiftest.get_catalogue_state("Io", epoch).rb - swiftest.get_catalogue_state("5", epoch).rb
+    np.testing.assert_allclose(io["rh"], expected, rtol=1e-12)
+    # Another epoch, or a Horizons keyword, goes to Horizons
+    with pytest.raises(pytest.fail.Exception):
+        init_cond.get_solar_system_body("Jupiter", ephemerides_start_date="2000-01-01")
+    with pytest.raises(pytest.fail.Exception):
+        init_cond.get_solar_system_body("Jupiter", ephemerides_start_date=epoch, refplane="earth")
+
+
+def test_catalogue_states_match_horizons():
+    """The catalogue's heliocentric states are what Horizons gives relative to the Sun at MBCL (recorded responses)."""
+    epoch = swiftest.constants.MINTON_BCL
+    sun = swiftest.get_catalogue_state("Sun", epoch)
+    for ident in ["599", "301", "2000001"]:
+        jpl, _, _ = init_cond.horizons_query(ident, epoch, vectors_only=True)
+        table = init_cond._horizons_vectors(jpl)
+        rh = np.array([table[k][0] for k in ("x", "y", "z")], dtype=float) * swiftest.constants.AU2M
+        vh = np.array([table[k][0] for k in ("vx", "vy", "vz")], dtype=float) * swiftest.constants.AU2M / swiftest.constants.JD2S
+        state = swiftest.get_catalogue_state(ident, epoch)
+        # The catalogue stores the heliocentric state plus the Sun's, so taking the Sun's back out loses only rounding
+        np.testing.assert_allclose(state.rb - sun.rb, rh, rtol=1e-14, atol=1e-3)
+        np.testing.assert_allclose(state.vb - sun.vb, vh, rtol=1e-14, atol=1e-12)
 
 
 @pytest.mark.parametrize("model", ["zonal", "shtools"])
@@ -194,8 +226,9 @@ def test_explicit_moon_and_central_alias(tmp_path, monkeypatch):
 
     monkeypatch.setattr(init_cond, "horizons_query", query)
     sim = swiftest.Simulation(simdir=tmp_path / "planetocentric", verbose=False)
-    sim.add_solar_system_body("Primary", ephemeris_id=599)
-    sim.add_solar_system_body("Io")
+    # A date other than MBCL, whose states are in the catalogue, so that the states come from Horizons
+    sim.add_solar_system_body("Primary", ephemeris_id=599, date="2000-01-01")
+    sim.add_solar_system_body("Io", date="2000-01-01")
     assert queried[-2:] == ["501", "599"]
     assert sim.init_cond.sel(name="Io").rh.values[0, 0] == pytest.approx(0.003)
 

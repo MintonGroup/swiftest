@@ -56,8 +56,13 @@ We can add other small bodies too:
    # Add in some big KBOs
    sim.add_solar_system_body(name=["Pluto", "Eris", "Haumea", "Quaoar"])
 
-   # Add in some Centaurs
-   sim.add_solar_system_body(name=["Chiron", "Chariklo"], horizons_physical_fallback=True)
+   # Add in some Centaurs: they are not in the catalogue, so they come in as test particles
+   sim.add_solar_system_body(name=["Chiron", "Chariklo"])
+
+At the default date (``"MBCL"``), the bodies in Swiftest's catalogue are added from states stored with it, with no
+network access. Any other date, and any body outside the catalogue, is looked up in JPL Horizons, which needs
+``pip install swiftest[horizons]``. Horizons supplies only the state: masses, radii, spins and gravity fields come from
+the catalogue.
 
 Satellite systems
 -----------------
@@ -107,8 +112,9 @@ Use :func:`~swiftest.get_physical_properties` to inspect the physical body, its 
    print(earth_moon.gm)
 
 If the catalog has no GM, Swiftest warns and adds the body as a test particle. To use a published GM of your own,
-set ``Gmass`` with :meth:`~swiftest.Simulation.modify_body` in simulation units. To try the physical metadata in the
-Horizons response, pass ``horizons_physical_fallback=True``.
+set ``Gmass`` with :meth:`~swiftest.Simulation.modify_body` in simulation units. (Swiftest no longer reads physical
+properties from the text of a Horizons response: that text is not standardized, and its parser was fragile.
+``horizons_physical_fallback`` is retired and ignored.)
 
 When available, Swiftest loads zonals into ``j2rp2`` and ``j4rp4``. Use ``gravity_model="shtools"`` to store
 their equivalent spherical harmonics. The integrator applies the central body's field.

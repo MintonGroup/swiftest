@@ -176,10 +176,8 @@ def test_horizons_vectors_reuses_the_last_answer() -> None:
         raise AssertionError("a second request was made")
 
     table = {"x": [1.0]}
-    response = SimpleNamespace(text="text", raise_for_status=lambda: None)
-    jpl = SimpleNamespace(query_type="vectors", table=table, last_response=response, vectors=no_request)
+    jpl = SimpleNamespace(query_type="vectors", table=table, vectors=no_request)
     assert init_cond._horizons_vectors(jpl) is table
-    assert init_cond._horizons_vectors_text(jpl) == "text"
 
 
 # _log.py

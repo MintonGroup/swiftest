@@ -90,6 +90,7 @@ Initial Conditions Generation Functions
     init_cond.horizons_query
     init_cond.get_solar_system_body_mass_rotation
     get_physical_properties
+    get_catalogue_state
     PhysicalProperties
 
 Gravitional Harmonics Functions
