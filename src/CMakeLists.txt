@@ -108,6 +108,7 @@ SET(FAST_MATH_FILES
             ${SRC}/ias15/ias15_util.f90
             ${SRC}/ias15/ias15_collision.f90
             ${SRC}/ringmoons/ringmoons_util.f90
+            ${SRC}/ringmoons/ringmoons_io.f90
 )
 
 SET(SIMD_MATH_FILES

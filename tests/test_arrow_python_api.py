@@ -438,6 +438,13 @@ def test_pure_arrow_ringmoons_simulation(tmp_path: Path):
 
     with SwiftestArrowStore(simdir / "data.swiftest") as store:
         _assert_ranged_reads_match(store)
+        # The ring is an add-on stream: read as it is, with the frame_id of each row's frame
+        ring = store.addon_stream("ring_states.arrows")
+        assert ring is not None and ring.num_rows == 3  # one row per frame, the bins in FixedSizeList columns
+        assert sorted(set(ring["frame_id"].to_pylist())) == [0, 1, 2]
+        assert store.addon_stream("no_such_stream.arrows") is None
+        with pytest.raises(ValueError, match="arrows"):
+            store.addon_stream("../frames.arrows")
 
     # Fortran saves the integrator as "SyMBA-RINGMOONS"; a reopened run must still load as ringmoons, with its ring
     with swiftest.Simulation(simdir=simdir, read_data=True, verbose=False) as reopened:

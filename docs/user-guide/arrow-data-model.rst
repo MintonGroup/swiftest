@@ -53,7 +53,13 @@ Each dataset directory is self-contained and consists of self-framing Arrow IPC 
    * - ``encounter_frames.arrows`` & ``encounter_{pl,tp}_states.arrows``
      - Ragged active-only substep encounter snapshots when ``ENCOUNTER_SAVE`` includes ``TRAJECTORY`` or ``BOTH``.
    * - ``ring_states.arrows`` & ``seed_states.arrows``
-     - Ringmoons radial bin evolution (``FixedSizeList[nbins]``) and seed body states, densities included.
+     - Ringmoons radial bin evolution (``FixedSizeList[nbins]``, one row per frame, keyed by ``frame_id``) and seed
+       body states, densities included. ``frames.arrows`` has the ``nseed`` and ``seed_offset`` of each frame's seeds.
+
+An integrator built as an add-on to SyMBA, like Ringmoons, may write streams of its own and add columns to
+``frames.arrows``. A restart from an earlier frame cuts those back with the rest of the output.
+:meth:`SwiftestArrowStore.addon_stream <swiftest.arrow_data.SwiftestArrowStore.addon_stream>` reads one as a
+``pyarrow.Table``.
 
 The densities are saved because they are state, not a property derived from the mass and radius: Ringmoons keeps a
 body's density fixed while its mass changes, and a seed keeps its density when it becomes a massive body and back.

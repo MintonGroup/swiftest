@@ -295,6 +295,59 @@ def test_ringmoons_symba_restart(tmp_path):
         assert e_part[-1] == e_full[-1]
 
 
+def _read_stream(path: Path) -> pa.Table:
+    with pa.OSFile(str(path), "rb") as src:
+        return pa_ipc.open_stream(src).read_all()
+
+
+def test_restart_from_an_earlier_frame_rewinds_ring_and_seed_output(tmp_path):
+    """
+    A run restarted from a frame before its last cuts the ring and seed streams it writes as an add-on back to that
+    frame, like the core streams, and rewrites them as the run made in one go did: the frames still point at their own
+    seeds (seed_offset, nseed).
+
+    The frame restarted from is written again, and in it the diagnostics a restart works out afresh (the ring's tau,
+    nu and Q_toomre, the seeds' rhill) may differ from what the run in one go wrote there: it writes the ring after
+    ring%reset has set nu to zero, before ring%update.
+    """
+    full_dir = tmp_path / "full"
+    rewind_dir = tmp_path / "rewind"
+    tstop = 40 * DT
+    sim = _spawning_ring_sim(full_dir, tstop)
+    sim.save()
+    with chdir(full_dir):
+        driver("ringmoons-symba", "param.yaml", "QUIET")
+    shutil.copytree(full_dir, rewind_dir)
+
+    _patch_param_file(rewind_dir / "param.yaml", {"TSTART": repr(tstop / 2), "TSTOP": repr(tstop), "RESTART": True})
+    with chdir(rewind_dir):
+        driver("ringmoons-symba", "param.yaml", "QUIET")
+
+    full_frames = _read_stream(full_dir / "data.swiftest" / "frames.arrows")
+    rewind_frames = _read_stream(rewind_dir / "data.swiftest" / "frames.arrows")
+    assert rewind_frames.num_rows == full_frames.num_rows
+    for col in ("frame_id", "time", "nseed", "seed_offset"):
+        assert rewind_frames[col].to_pylist() == full_frames[col].to_pylist()
+    assert sum(full_frames["nseed"].to_pylist()) > 0
+    restart_frame = full_frames["time"].to_pylist().index(pytest.approx(tstop / 2))
+    restart_diagnostics = {"ring_states.arrows": ("tau", "nu", "Q_toomre"), "seed_states.arrows": ("rhill",)}
+    for name, diagnostics in restart_diagnostics.items():
+        full_table = _read_stream(full_dir / "data.swiftest" / name)
+        rewind_table = _read_stream(rewind_dir / "data.swiftest" / name)
+        assert rewind_table.schema.equals(full_table.schema), name
+        assert rewind_table.num_rows == full_table.num_rows, name
+        if "frame_id" in full_table.column_names:
+            frame_of_row = np.asarray(full_table["frame_id"])
+        else:  # seeds: by the frames' offsets
+            offsets = np.asarray(full_frames["seed_offset"])
+            frame_of_row = np.searchsorted(offsets, np.arange(full_table.num_rows), side="right") - 1
+        for col in full_table.column_names:
+            same = np.asarray([a == b for a, b in zip(rewind_table[col].to_pylist(), full_table[col].to_pylist(), strict=True)])
+            if col in diagnostics:
+                same |= frame_of_row == restart_frame
+            assert same.all(), f"{name}: {col} differs in frames {sorted(set(frame_of_row[~same]))}"
+
+
 def _drop_stream_columns(path: Path, prefix: str = "") -> None:
     """Rewrites an Arrow stream without its density column, as output from before densities were saved."""
     with pa.OSFile(str(path), "rb") as src:

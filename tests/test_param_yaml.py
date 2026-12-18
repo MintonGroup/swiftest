@@ -96,6 +96,17 @@ def test_strings_that_need_quotes_survive(tmp_path: Path, text: str) -> None:
     assert io.read_yaml_param(tmp_path / "param.yaml", {}, verbose=False)["NC_IN"] == text
 
 
+@pytest.mark.parametrize("value", [1e-09, 2e20, -3e-5, np.float64(4e-12), 0.5, 1.0])
+def test_floats_come_back_floats(tmp_path: Path, value: float) -> None:
+    # PyYAML reads ``1e-09`` (no decimal point) as a string; the writer must give every float one.
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    param = dict(sim.param, extra_float_key=value)
+    io.write_yaml_param(param, tmp_path / "param.yaml")
+    raw = yaml.safe_load((tmp_path / "param.yaml").read_text())
+    assert isinstance(raw["extra"]["extra_float_key"], float)
+    assert raw["extra"]["extra_float_key"] == value
+
+
 def test_reader_accepts_hand_written_forms(tmp_path: Path) -> None:
     (tmp_path / "param.yaml").write_text(
         "# a comment\n"

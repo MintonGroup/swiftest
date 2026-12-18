@@ -396,8 +396,15 @@ def _yaml_scalar(value: Any) -> str:
     """Format one value as a scalar of the Swiftest YAML profile."""
     if isinstance(value, (bool, np.bool_)):
         return "true" if value else "false"
-    if isinstance(value, (int, float, np.integer, np.floating)):
+    if isinstance(value, (int, np.integer)):
         return str(value)
+    if isinstance(value, (float, np.floating)):
+        text = repr(float(value))
+        # YAML 1.1 readers (PyYAML) take a float only with a decimal point: ``1e-09`` would come back a string.
+        if "e" in text and "." not in text:
+            mantissa, exponent = text.split("e")
+            text = f"{mantissa}.0e{exponent}"
+        return text
     import yaml
 
     text = str(value)

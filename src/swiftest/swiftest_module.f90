@@ -59,8 +59,6 @@ module swiftest
          !! Cumulative number of active massive-body rows written to pl_states.arrows
       integer(I8B) :: arrow_tp_offset = 0_I8B
          !! Cumulative number of active test-particle rows written to tp_states.arrows
-      integer(I8B) :: arrow_seed_offset = 0_I8B
-         !! Cumulative number of active seed rows written to seed_states.arrows
       logical      :: larrow_restart_prepared = .false.
          !! Tracks whether trailing frames >= tstart have been truncated before the initial restart dump
       logical      :: larrow_frames_energy = .false.
@@ -639,8 +637,15 @@ module swiftest
 
    !> An add-on: physics that is not part of the orbital integration, such as a ring, and that can run alongside any
    !> integrator. The system holds a list of them and calls each one's hooks at fixed points of the run: after the system
-   !> is initialized, before and after the orbital step, when the energy and momentum are computed, and when a snapshot
-   !> is taken. Every hook does nothing by default, so an add-on overrides only those it needs.
+   !> is initialized, before and after the orbital step, when the energy and momentum are computed, when a snapshot
+   !> is taken, and when the output is started, written and cut back for a restart. Every hook does nothing by default,
+   !> so an add-on overrides only those it needs.
+   !>
+   !> Output: an add-on writes its own Arrow streams in the run's output directory (output_streams, initialize_output,
+   !> dump_output), and may add integer columns to frames.arrows (frame_columns), for example the count and offset of its
+   !> rows in a stream that holds several rows per frame. Each stream named by output_streams has a frame_id column, by
+   !> which the default prepare_restart_output cuts it back to the frames a restart keeps; an add-on whose streams index
+   !> their rows otherwise overrides it. An add-on reads its state back on a restart in its own setup or initialize hook.
    type :: swiftest_addon
    contains
       procedure :: setup            => swiftest_addon_setup
@@ -657,6 +662,16 @@ module swiftest
          !! Brings the add-on's state on the live system up to date before a snapshot of it is taken
       procedure :: generate_collision => swiftest_addon_generate_collision
          !! Resolves a collision in place of the run's collision model, if the add-on takes it
+      procedure :: output_streams   => swiftest_addon_output_streams
+         !! Names the add-on's output streams that have a frame_id column
+      procedure :: frame_columns    => swiftest_addon_frame_columns
+         !! Names the integer columns the add-on adds to frames.arrows, and their widths
+      procedure :: initialize_output => swiftest_addon_initialize_output
+         !! Starts the add-on's output streams on a new run
+      procedure :: dump_output      => swiftest_addon_dump_output
+         !! Writes the add-on's rows for the buffered frames, and its values of its frames.arrows columns
+      procedure :: prepare_restart_output => swiftest_addon_prepare_restart_output
+         !! Cuts the add-on's output streams back to the frames a restart keeps
       procedure :: dealloc          => swiftest_addon_dealloc
          !! Deallocates all allocatables
    end type swiftest_addon
@@ -2390,6 +2405,64 @@ module swiftest
          class(swiftest_addon), intent(inout) :: self
             !! Add-on
       end subroutine swiftest_addon_dealloc
+
+      module function swiftest_addon_output_streams(self) result(names)
+         implicit none
+         class(swiftest_addon), intent(in) :: self
+            !! Add-on
+         character(len=STRMAX), dimension(:), allocatable :: names
+            !! File names, in the output directory, of the add-on's streams that have a frame_id column
+      end function swiftest_addon_output_streams
+
+      module subroutine swiftest_addon_frame_columns(self, names, nbits)
+         implicit none
+         class(swiftest_addon),                             intent(in)  :: self
+            !! Add-on
+         character(len=NAMELEN), dimension(:), allocatable, intent(out) :: names
+            !! Names of the integer columns the add-on adds to frames.arrows
+         integer(I4B),           dimension(:), allocatable, intent(out) :: nbits
+            !! Width of each, 32 or 64 bits
+      end subroutine swiftest_addon_frame_columns
+
+      module subroutine swiftest_addon_initialize_output(self, nbody_system, param)
+         implicit none
+         class(swiftest_addon),        target, intent(inout) :: self
+            !! Add-on
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_addon_initialize_output
+
+      module subroutine swiftest_addon_dump_output(self, system_history, islot, nframes, frame_id0, frame_values, param)
+         implicit none
+         class(swiftest_addon),                  intent(inout) :: self
+            !! Add-on on the live system (or, without one, on the first buffered frame), which keeps any running counts
+         class(swiftest_storage),        target, intent(inout) :: system_history
+            !! The buffered frames: each is a snapshot of the system, holding a copy of the add-on in slot islot
+         integer(I4B),                           intent(in)    :: islot
+            !! The add-on's slot in each snapshot's list of add-ons
+         integer(I4B),                           intent(in)    :: nframes
+            !! Number of buffered frames to write
+         integer(I8B),                           intent(in)    :: frame_id0
+            !! frame_id of the first of them; the others follow in order
+         integer(I8B), dimension(:,:),           intent(out)   :: frame_values
+            !! The add-on's values of its frames.arrows columns, one row per frame and one column per frame_columns entry
+         class(swiftest_parameters),             intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_addon_dump_output
+
+      module subroutine swiftest_addon_prepare_restart_output(self, nbody_system, keep_frames, param)
+         implicit none
+         class(swiftest_addon),        target, intent(inout) :: self
+            !! Add-on on the live system
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         integer(I8B),                         intent(in)    :: keep_frames
+            !! Number of frames the restart keeps: those with frame_id below it
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine swiftest_addon_prepare_restart_output
 
       module subroutine swiftest_addon_initialize_system(self, system_history, param)
          implicit none

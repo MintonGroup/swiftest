@@ -898,7 +898,6 @@ contains
       self%arrow_frame_count = 0_I8B
       self%arrow_pl_offset = 0_I8B
       self%arrow_tp_offset = 0_I8B
-      self%arrow_seed_offset = 0_I8B
       self%larrow_restart_prepared = .false.
       self%larrow_frames_energy = .false.
       self%larrow_density = .true.
