@@ -23,9 +23,9 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 import pytest
-import requests
 
 if TYPE_CHECKING:
+    import requests
     from astroquery.query import AstroQuery, BaseQuery
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "horizons_responses.json.gz"
@@ -67,6 +67,8 @@ def _save_recorded_responses(data: dict[str, dict[str, object]]) -> None:
 
 
 def _build_response(url: str, params: dict | None, entry: dict[str, object]) -> requests.Response:
+    import requests  # only with swiftest[horizons], which the replay needs anyway
+
     resp = requests.Response()
     resp.status_code = int(entry["status_code"])
     text = str(entry["text"])

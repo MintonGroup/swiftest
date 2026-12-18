@@ -27,7 +27,8 @@ from typing import Any, Literal
 import numpy as np
 import xarray as xr
 
-from . import core, extensions
+from . import extensions
+from ._compiled import core
 from ._fsutil import replace_dir, staging_dir_for
 from .constants import CB_TYPE_NAME, PL_TINY_TYPE_NAME, PL_TYPE_NAME, SEED_TYPE_NAME, TP_TYPE_NAME
 from .data import SwiftestDataset

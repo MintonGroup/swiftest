@@ -15,6 +15,14 @@ pip install swiftest
 
 This will install the `swiftest` Python package, which can be incorporated into Python projects using `import swiftest`. It also will install a standalone executable called `swiftest`, which can execute simulations from the command line, provided that initial conditions and configuration files are available in the path. 
 
+Querying JPL Horizons for ephemerides (`add_solar_system_body` for bodies or dates outside the built-in catalogue) and the plotting helpers need optional packages. Install them with:
+
+```
+python -m pip install "swiftest[all]"
+```
+
+or only one group with `swiftest[horizons]` or `swiftest[plot]`.
+
 #### Migrating Legacy NetCDF4 Simulations
 
 Swiftest (v2026.12.1+) replaces NetCDF4/HDF5 (`.nc`) output with normalized Apache Arrow IPC datasets (`data.swiftest/`). To convert existing NetCDF4 simulation directories (and update `param*.in` for `RESTART = T`), install the optional `legacy` extra and run `swiftest-migrate`:

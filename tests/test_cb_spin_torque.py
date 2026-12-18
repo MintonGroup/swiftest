@@ -55,7 +55,7 @@ def _moons():
             inc=rng.uniform(0.0, 10.0, NMOON),
             capom=rng.uniform(0.0, 360.0, NMOON),
             omega=rng.uniform(0.0, 360.0, NMOON),
-            M=rng.uniform(0.0, 360.0, NMOON),
+            capm=rng.uniform(0.0, 360.0, NMOON),
             mass=np.full(NMOON, 1e-5),
             radius=np.full(NMOON, 1e-5),
         )
@@ -256,7 +256,7 @@ class TestCentralBodySpinTorque(unittest.TestCase):
                 inc=rng.rayleigh(0.5, n),
                 capom=rng.uniform(0, 360, n),
                 omega=rng.uniform(0, 360, n),
-                M=rng.uniform(0, 360, n),
+                capm=rng.uniform(0, 360, n),
                 mass=np.full(n, 1e-9 * swiftest.MSun / sim.MU2KG),
                 radius=np.full(n, 1e-6),
             )

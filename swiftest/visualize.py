@@ -14,12 +14,26 @@ from __future__ import annotations
 from typing import Any
 
 import awkward as ak
-import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
 
 
+def _pyplot() -> Any:
+    """
+    Return ``matplotlib.pyplot``, or raise ``ImportError`` saying how to install it.
+    """
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as exc:
+        raise ImportError(
+            "Plotting needs matplotlib, which is not installed. Install it with `pip install swiftest[plot]` "
+            "(or `pip install matplotlib`)."
+        ) from exc
+    return plt
+
+
 def _square_plot():
+    plt = _pyplot()
     figsize = (4, 4)
     fig = plt.figure(figsize=figsize, dpi=300)
     plt.tight_layout(pad=0)

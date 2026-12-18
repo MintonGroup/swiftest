@@ -16,11 +16,12 @@ import contextlib
 import datetime
 import difflib
 import fnmatch
+import inspect
 import os
 import shutil
 import tempfile
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Union
 
@@ -28,7 +29,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import _fsutil, _warn, constants, extensions, init_cond, io, legacy, tool, units
+from . import _compiled, _fsutil, _warn, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -78,6 +79,29 @@ def _parse_ephemeris_date(value: str) -> str:
         raise ValueError(
             f"{value!r} is not a valid ephemeris date. Valid options are 'MBCL', 'TODAY', or a date 'YYYY-MM-DD'"
         ) from None
+
+
+def _as_list(value: Any) -> list:
+    """
+    One name or id (``str``, ``np.str_``, ``int`` or ``np.integer``) as a one-item list; anything else iterable as a list.
+    A NumPy string is not split into its characters.
+    """
+    if isinstance(value, (str, bytes, int, np.integer, np.str_)):
+        return [value]
+    return list(value)
+
+
+def _reject_unknown_kwargs(function: str, kwargs: Mapping[str, Any], valid: Sequence[str]) -> None:
+    """
+    Raise ``TypeError`` for keyword arguments a method does not take, suggesting the closest valid name.
+    """
+    if not kwargs:
+        return
+    messages = []
+    for key in kwargs:
+        close = difflib.get_close_matches(key, list(valid), n=1)
+        messages.append(f"{key!r}" + (f" (did you mean {close[0]!r}?)" if close else ""))
+    raise TypeError(f"{function}() got unexpected keyword argument(s) {', '.join(messages)}")
 
 
 def _invalid_choice(name: str, value: Any, choices: Sequence[str]) -> str:
@@ -237,6 +261,7 @@ class Simulation:
         self._param_file = None
         self._data = SwiftestDataset()
         self._init_cond = SwiftestDataset()
+        self._ring = SwiftestDataset()
         self._encounters = SwiftestDataset()
         self._collisions = SwiftestDataset()
         self._arrow_store: SwiftestArrowStore | None = None
@@ -483,9 +508,9 @@ class Simulation:
                     )
             else:
                 if read_encounters:
-                    self.read_encounter_file(dask=dask, verbose=verbose)
+                    self._read_legacy_encounter_file(dask=dask, verbose=verbose)
                 if read_collisions:
-                    self.read_collision_file(dask=dask, verbose=verbose)
+                    self._read_legacy_collision_file(dask=dask, verbose=verbose)
         return
 
     @classmethod
@@ -669,7 +694,7 @@ class Simulation:
         """
         Internal callable function that executes the swiftest_driver run.
         """
-        from .core import driver
+        driver = _compiled.load().driver
 
         verbose = kwargs.pop("verbose", self.verbose)
 
@@ -752,6 +777,9 @@ class Simulation:
 
         # Write out the current parameter set before executing run
         self.write_param(verbose=verbose, **kwargs)
+
+        if self._has_ring and not self._is_ringmoons_integrator:
+            _warn.warn(f"The simulation has a ring, but the {self.integrator} integrator ignores it (Ringmoons is not active)")
 
         if self.param["DT"] > (self.param["TSTOP"] - self.param["TSTART"]):
             _warn.warn(
@@ -1835,7 +1863,7 @@ class Simulation:
         if mtiny is not None or gmtiny is not None:
             if mtiny is not None and gmtiny is not None:
                 raise ValueError("Give either mtiny or gmtiny, not both")
-            if not self._acts_as_symba and not getattr(self, "_reading_param_file", False):
+            if not self._in_symba_family and not getattr(self, "_reading_param_file", False):
                 _warn.warn(f"mtiny and gmtiny are only used by SyMBA, not by {self.integrator}")
 
             if gmtiny is not None:
@@ -3341,12 +3369,11 @@ class Simulation:
 
         if name is None and ephemeris_id is None:
             raise ValueError("add_solar_system_body needs a name or an ephemeris_id")
-        if name is not None and (type(name) is str or type(name) is int):
-            name = [name]
+        if name is not None:
+            name = _as_list(name)
 
         if ephemeris_id is not None:
-            if type(ephemeris_id) is int or type(ephemeris_id) is str:
-                ephemeris_id = [ephemeris_id]
+            ephemeris_id = _as_list(ephemeris_id)
             if name is None:
                 name = [None] * len(ephemeris_id)
             elif len(ephemeris_id) != len(name):
@@ -3458,15 +3485,11 @@ class Simulation:
 
         scalar_floats = ["Gmass", "mass", "radius", "rhill", "j2rp2", "j4rp4"]
         vector_floats = ["rh", "vh", "Ip", "rot"]
-        scalar_ints = ["id"]
 
         si = units.UnitSystem(1.0, 1.0, 1.0)
         sim_units = units.UnitSystem(self.MU2KG, self.DU2M, self.TU2S)
         for k, v in vec2xr_kwargs.items():
-            if k in scalar_ints:
-                v[v is None] = -1
-                vec2xr_kwargs[k] = np.array(v, dtype=int)
-            elif k in scalar_floats:
+            if k in scalar_floats:
                 vec2xr_kwargs[k] = np.array(v, dtype=np.float64)
                 if all(np.isnan(vec2xr_kwargs[k])):
                     vec2xr_kwargs[k] = None
@@ -3586,34 +3609,34 @@ class Simulation:
         self,
         name: str | list[str] | npt.NDArray[np.str_] | None = None,
         id: int | list[int] | npt.NDArray[np.int_] | None = None,
-        a: float | list[float] | npt.NDArray[np.float_] | None = None,
-        e: float | list[float] | npt.NDArray[np.float_] | None = None,
-        inc: float | list[float] | npt.NDArray[np.float_] | None = None,
-        capom: float | list[float] | npt.NDArray[np.float_] | None = None,
-        omega: float | list[float] | npt.NDArray[np.float_] | None = None,
-        capm: float | list[float] | npt.NDArray[np.float_] | None = None,
-        f: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        vh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        mass: float | list[float] | npt.NDArray[np.float_] | None = None,
-        Gmass: float | list[float] | npt.NDArray[np.float_] | None = None,
-        radius: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rhill: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rot: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        Ip: list[float] | npt.NDArray[np.float_] | None = None,
-        rotphase: float | list[float] | npt.NDArray[np.float_] | None = None,
-        j2rp2: float | list[float] | npt.NDArray[np.float_] | None = None,
-        j4rp4: float | list[float] | npt.NDArray[np.float_] | None = None,
-        c_lm: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        albedo: float | list[float] | npt.NDArray[np.float_] | None = None,
-        emissivity: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rot_k: float | list[float] | npt.NDArray[np.float_] | None = None,
-        gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
-        k2: float | list[float] | npt.NDArray[np.float_] | None = None,
-        Q: float | list[float] | npt.NDArray[np.float_] | None = None,
-        tidal_time_lag: float | list[float] | npt.NDArray[np.float_] | None = None,
+        a: float | list[float] | npt.NDArray[np.float64] | None = None,
+        e: float | list[float] | npt.NDArray[np.float64] | None = None,
+        inc: float | list[float] | npt.NDArray[np.float64] | None = None,
+        capom: float | list[float] | npt.NDArray[np.float64] | None = None,
+        omega: float | list[float] | npt.NDArray[np.float64] | None = None,
+        capm: float | list[float] | npt.NDArray[np.float64] | None = None,
+        f: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rh: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        vh: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        mass: float | list[float] | npt.NDArray[np.float64] | None = None,
+        Gmass: float | list[float] | npt.NDArray[np.float64] | None = None,
+        radius: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        Ip: list[float] | npt.NDArray[np.float64] | None = None,
+        rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
+        j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
+        c_lm: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        albedo: float | list[float] | npt.NDArray[np.float64] | None = None,
+        emissivity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rot_k: float | list[float] | npt.NDArray[np.float64] | None = None,
+        gamma: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        Q: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
-    ) -> None:
+    ) -> dict[str, Any]:
         """
         Validates and formats the input the add_body and modify_body methods.
 
@@ -3654,7 +3677,7 @@ class Simulation:
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
         rotphase : float, optional
-            rotation phase angle in degreesif these are massive bodies with rotation enabled
+            rotation phase angle in degrees if these are massive bodies with rotation enabled
         j2rp2 : float, optional
             Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
@@ -3683,8 +3706,15 @@ class Simulation:
 
         Returns
         -------
-        None
-            Sets the data and init_cond instance variables each with a SwiftestDataset containing the body or bodies that were added
+        arguments : dict
+            The validated values (1-D or (n, 3) float arrays, copies of the inputs) by argument name, with ``nbodies``
+            and the unrecognized keyword arguments under ``kwargs``.
+
+        Raises
+        ------
+        ValueError
+            For inconsistent lengths or combinations, and for values out of range: negative ``e``, ``mass``, ``Gmass``,
+            ``radius`` or ``rhill``; ``inc`` outside 0 to 180 degrees; a non-positive ``a`` on a bound orbit.
         """
 
         # convert all inputs to numpy arrays
@@ -3698,21 +3728,19 @@ class Simulation:
 
             if val is None:
                 return None, n
-            elif isinstance(val, np.ndarray):
-                pass
-            elif np.isscalar(val):
-                val = np.array([val], dtype=t)
-            else:
-                try:
-                    val = np.array(val, dtype=t)
-                except Exception as exc:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
+            try:
+                # A copy, so that later steps never change the caller's array, and at least 1-D
+                val = np.array(val, dtype=t, ndmin=1)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{val} cannot be converted to a numpy array") from exc
+            if val.ndim != 1:
+                raise ValueError(f"Expected one value per body, got an array of shape {val.shape}")
 
             if n is None:
                 return val, len(val)
             else:
                 if n != len(val):
-                    raise ValueError(f"Mismatched array lengths in add_body. Got {len(val)} when expecting {n}")
+                    raise ValueError(f"Mismatched array lengths. Got {len(val)} when expecting {n}")
                 return val, n
 
         def input_to_array_3d(val, n=None):
@@ -3812,44 +3840,88 @@ class Simulation:
 
         if (j2rp2 is not None or j4rp4 is not None) and c_lm is not None:
             raise ValueError("Cannot use J2/J4 and c_lm inputs simultaneously!")
+
+        def _check(values: npt.NDArray | None, label: str, ok: Callable[[npt.NDArray], npt.NDArray]) -> None:
+            if values is not None and np.any(~ok(values) & ~np.isnan(values)):
+                raise ValueError(f"{label}: got {values[~ok(values) & ~np.isnan(values)]}")
+
+        _check(e, "Eccentricity e must not be negative", lambda v: v >= 0.0)
+        _check(inc, "Inclination inc must be between 0 and 180 degrees", lambda v: (v >= 0.0) & (v <= 180.0))
+        _check(mass, "mass must not be negative (0 or NaN makes a test particle)", lambda v: v >= 0.0)
+        _check(Gmass, "Gmass must not be negative (0 or NaN makes a test particle)", lambda v: v >= 0.0)
+        _check(radius, "radius must not be negative", lambda v: v >= 0.0)
+        _check(rhill, "rhill must not be negative", lambda v: v >= 0.0)
         if a is not None:
-            a = np.abs(a)  # Ensure that the semimajor axis is positive, per Swiftest convention for hyperbolic orbits
+            if e is not None:
+                bound = e < 1.0
+                if np.any(bound & (a <= 0.0)):
+                    raise ValueError(f"A bound orbit (e < 1) needs a positive semimajor axis a: got {a[bound & (a <= 0.0)]}")
+            # Unbound orbits may give a with either sign: Swiftest stores its magnitude
+            a = np.abs(a)
 
-        validated_arguments = locals().copy()
-        validated_arguments.pop("self")
-
-        return validated_arguments
+        return {
+            "name": name,
+            "id": id,
+            "a": a,
+            "e": e,
+            "inc": inc,
+            "capom": capom,
+            "omega": omega,
+            "capm": capm,
+            "f": f,
+            "rh": rh,
+            "vh": vh,
+            "mass": mass,
+            "Gmass": Gmass,
+            "radius": radius,
+            "rhill": rhill,
+            "rot": rot,
+            "Ip": Ip,
+            "rotphase": rotphase,
+            "j2rp2": j2rp2,
+            "j4rp4": j4rp4,
+            "c_lm": c_lm,
+            "albedo": albedo,
+            "emissivity": emissivity,
+            "rot_k": rot_k,
+            "gamma": gamma,
+            "k2": k2,
+            "Q": Q,
+            "tidal_time_lag": tidal_time_lag,
+            "nbodies": nbodies,
+            "kwargs": kwargs,
+        }
 
     def add_body(
         self,
         name: str | list[str] | npt.NDArray[np.str_] | None = None,
-        a: float | list[float] | npt.NDArray[np.float_] | None = None,
-        e: float | list[float] | npt.NDArray[np.float_] | None = None,
-        inc: float | list[float] | npt.NDArray[np.float_] | None = None,
-        capom: float | list[float] | npt.NDArray[np.float_] | None = None,
-        omega: float | list[float] | npt.NDArray[np.float_] | None = None,
-        capm: float | list[float] | npt.NDArray[np.float_] | None = None,
-        f: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        vh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        mass: float | list[float] | npt.NDArray[np.float_] | None = None,
-        Gmass: float | list[float] | npt.NDArray[np.float_] | None = None,
-        radius: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rhill: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rot: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        Ip: list[float] | npt.NDArray[np.float_] | None = None,
-        rotphase: float | list[float] | npt.NDArray[np.float_] | None = None,
-        j2rp2: float | list[float] | npt.NDArray[np.float_] | None = None,
-        j4rp4: float | list[float] | npt.NDArray[np.float_] | None = None,
-        c_lm: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
+        a: float | list[float] | npt.NDArray[np.float64] | None = None,
+        e: float | list[float] | npt.NDArray[np.float64] | None = None,
+        inc: float | list[float] | npt.NDArray[np.float64] | None = None,
+        capom: float | list[float] | npt.NDArray[np.float64] | None = None,
+        omega: float | list[float] | npt.NDArray[np.float64] | None = None,
+        capm: float | list[float] | npt.NDArray[np.float64] | None = None,
+        f: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rh: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        vh: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        mass: float | list[float] | npt.NDArray[np.float64] | None = None,
+        Gmass: float | list[float] | npt.NDArray[np.float64] | None = None,
+        radius: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        Ip: list[float] | npt.NDArray[np.float64] | None = None,
+        rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
+        j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
+        c_lm: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         align_to_central_body_rotation: bool = False,
-        albedo: float | list[float] | npt.NDArray[np.float_] | None = None,
-        emissivity: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rot_k: float | list[float] | npt.NDArray[np.float_] | None = None,
-        gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
-        k2: float | list[float] | npt.NDArray[np.float_] | None = None,
-        Q: float | list[float] | npt.NDArray[np.float_] | None = None,
-        tidal_time_lag: float | list[float] | npt.NDArray[np.float_] | None = None,
+        albedo: float | list[float] | npt.NDArray[np.float64] | None = None,
+        emissivity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rot_k: float | list[float] | npt.NDArray[np.float64] | None = None,
+        gamma: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        Q: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         *,
         obliquity: npt.ArrayLike | None = None,
         precession_angle: npt.ArrayLike | None = None,
@@ -3894,7 +3966,9 @@ class Simulation:
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
-            Rotation rate vectors if these are massive bodies with rotation enabled.
+            Rotation rate vectors in degrees per simulation time unit if these are massive bodies with rotation
+            enabled. When rotation is enabled and neither rot nor the spin elements are given, massive bodies start
+            with zero spin.
         obliquity : float or array-like of float, optional
             Angle between the spin axis and the osculating orbit normal in degrees, in [0, 180].
         precession_angle : float or array-like of float, optional
@@ -3905,9 +3979,10 @@ class Simulation:
             bodies and cannot be combined with rot. Scalars apply to every selected body.
             Required when specifying obliquity or precession_angle. Omitted angles default to zero.
         Ip : (3) or (n,3) array-like of float, optional
-            Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
+            Principal moments of inertia, normalized by mass times radius squared, if these are massive bodies with
+            rotation enabled. Defaults to (0.4, 0.4, 0.4), a uniform-density sphere.
         rotphase : float, optional
-            rotation phase angle in degreesif these are massive bodies with rotation enabled
+            Rotation phase angle in degrees if these are massive bodies with rotation enabled. Defaults to zero.
         j2rp2 : float, optional
             Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
@@ -3942,6 +4017,7 @@ class Simulation:
         from .constants import CB_TYPE_NAME
 
         verbose = kwargs.pop("verbose", self.verbose)
+        _reject_unknown_kwargs("add_body", kwargs, list(inspect.signature(self.add_body).parameters))
 
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
@@ -4003,8 +4079,10 @@ class Simulation:
 
         if Gmass is not None:
             mass = Gmass / self.GU
-        if mass is not None:
-            Gmass = mass * self.GU
+        elif mass is not None:
+            Gmass = mass * self.GU  # derive only the form that was not given, so the given one is kept exactly
+        if self.param["CHK_CLOSE"] and Gmass is not None and radius is None:
+            raise ValueError("Massive bodies need a radius when close_encounter_check is on: pass radius")
 
         if name is None or len(name) == 0:
             if len(self.data) == 0:
@@ -4097,8 +4175,8 @@ class Simulation:
 
     def add_ring(
         self,
-        r_p: float | list[float] | npt.NDArray[np.float_],
-        m_p: float | list[float] | npt.NDArray[np.float_],
+        r_p: float | list[float] | npt.NDArray[np.float64],
+        m_p: float | list[float] | npt.NDArray[np.float64],
         mass_distribution: dict,
         albedo: float | None = None,
         emissivity: float | None = None,
@@ -4106,8 +4184,8 @@ class Simulation:
         gamma: float | None = None,
         obliquity: float | None = None,
         a_pl: float | None = None,
-        Y_21: float | list[float] | npt.NDArray[np.float_] | None = None,
-        delta: float | list[float] | npt.NDArray[np.float_] | None = None,
+        Y_21: float | list[float] | npt.NDArray[np.float64] | None = None,
+        delta: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs,
     ) -> None:
         """
@@ -4120,10 +4198,19 @@ class Simulation:
         m_p: float
             Mass of ring particles in each bin (MU).
         mass_distribution: dict
-            Dictionary describing the mass distribution of the ring. Options are:
-            - "powerlaw": Power-law mass distribution. Must also contain keys "nbins", "alpha", "sigma0", "r_outer".
-            - "gaussian": Gaussian mass distribution. Must also contain keys "nbins", "sigma0", "mu" and "dev".
-            - "arbitrary": Arbitrary mass distribution. Must also contain keys "sigma" (an array of surface mass densities), "r_inner" and "r_outer" (the inner and outer radii of the ring).
+            Dictionary describing the mass distribution of the ring, with its kind under the key "type":
+
+            - "powerlaw": ``sigma0 * (r / R_planet)**alpha`` out to ``r_outer``. Keys "nbins", "alpha", "sigma0",
+              "r_outer".
+            - "gaussian": ``sigma0 * exp(-(r - mu)**2 / (2 dev**2))``. Keys "nbins", "sigma0", "mu", "dev", and
+              optionally "r_outer" (default 1.2 times the fluid Roche limit).
+            - "arbitrary": Keys "sigma" (the surface mass density of each bin), "r_inner" and "r_outer".
+
+            The bins are always evenly spaced in ``sqrt(r)``, the radial variable of the Bath & Pringle model that
+            Ringmoons is built on: bin ``i`` of ``n`` is centred at
+            ``r_i = (sqrt(r_inner) + (i + 1/2) (sqrt(r_outer) - sqrt(r_inner)) / n)**2``. For "arbitrary", ``sigma[i]``
+            is the density at ``r_i``; bin radii cannot be given. The power-law and Gaussian rings start at
+            ``r_inner = 0.99 R_planet``.
         albedo: float, optional
             Bond albedo of ring particles (for Yarkovsky-Schach effect)
         emissivity : float, optional
@@ -4137,105 +4224,90 @@ class Simulation:
         a_pl: float, optional
             semi-major axis of the planet from the Sun
         Y_21: list of floats, optional
-            2nd row-1st column element of the Yarkovsky directional matrix (for Yarkovsky-Schach effect)
+            Not used: computed from the other properties with :meth:`calc_Yarkovsky_direction_matrix_Y_21`
         delta: list of floats, optional
-            Planetary shadow width at various distances
+            Not used: computed with :meth:`calc_planet_shadow_width`
         **kwargs: Any
-            Additional keyword arguments. These are ignored.
+            ``verbose``. Other arguments are ignored with a ``FutureWarning``.
+
+        Raises
+        ------
+        ValueError
+            If the simulation has no central body, the distribution type is unknown, a required key is missing, bin
+            radii are given, or the grid is empty or inverted.
+
+        Notes
+        -----
+        A ring can be added under any integrator, and it is saved with the initial conditions, so the same inputs can
+        be run with and without Ringmoons. Only the Ringmoons integrators evolve it; the others warn that it is
+        ignored.
         """
-
-        # section below is added to check YS effect variables. Can be cleaned up with a '_validate_ring_arguments()' function
-        # convert all inputs to numpy arrays
-        def input_to_array(val, t, n=None):
-            if t == "f":
-                t = np.float64
-            elif t == "i":
-                t = np.int64
-            elif t == "s":
-                t = str
-
-            if val is None:
-                return None, n
-            elif isinstance(val, np.ndarray):
-                pass
-            elif np.isscalar(val):
-                val = np.array([val], dtype=t)
-            else:
-                try:
-                    val = np.array(val, dtype=t)
-                except Exception as exc:
-                    raise ValueError(f"{val} cannot be converted to a numpy array") from exc
-
-            if n is None:
-                return val, len(val)
-            else:
-                if n != len(val):
-                    raise ValueError(f"Mismatched array lengths in add_body. Got {len(val)} when expecting {n}")
-                return val, n
-
         verbose = kwargs.pop("verbose", self.verbose)
+        if kwargs:
+            _warn.warn(
+                f"add_ring ignores the argument(s) {', '.join(kwargs)}; a future release will raise TypeError for them",
+                FutureWarning,
+            )
 
         # check if the simulation has a central body
         if not isinstance(self.data, SwiftestDataset) or len(self.data) == 0 or "Gmass" not in self.data:
             raise ValueError("Simulation must have a central body to add a ring.")
+        if not self._is_ringmoons_integrator:
+            _warn.warn(
+                f"The ring is kept with the initial conditions, but the {self.integrator} integrator ignores it: "
+                "Ringmoons is not active"
+            )
 
-        # check if the mass distribution type is valid
-        if mass_distribution["type"] not in ["powerlaw", "gaussian", "arbitrary"]:
-            raise ValueError("mass_distribution['type'] must be one of 'powerlaw', 'gaussian', or 'arbitrary'.")
+        dist_type = mass_distribution.get("type")
+        required = {
+            "powerlaw": ("nbins", "alpha", "sigma0", "r_outer"),
+            "gaussian": ("nbins", "sigma0", "mu", "dev"),
+            "arbitrary": ("sigma", "r_inner", "r_outer"),
+        }
+        if dist_type not in required:
+            raise ValueError(_invalid_choice("mass_distribution['type']", dist_type, list(required)))
+        missing = [key for key in required[dist_type] if key not in mass_distribution]
+        if missing:
+            raise ValueError(f"A {dist_type} mass_distribution needs the key(s) {', '.join(missing)}")
+        if "r" in mass_distribution:
+            raise ValueError(
+                "mass_distribution cannot give bin radii: the Ringmoons grid is evenly spaced in sqrt(r) between "
+                "r_inner and r_outer"
+            )
 
-        if mass_distribution["type"] == "arbitrary":
-            if "sigma" not in mass_distribution or "r_inner" not in mass_distribution or "r_outer" not in mass_distribution:
-                raise ValueError("mass_distribution must contain key 'sigma' with an array of surface mass densities.")
-            sigma = np.asarray(mass_distribution["sigma"])
+        if dist_type == "arbitrary":
+            sigma = np.asarray(mass_distribution["sigma"], dtype=np.float64)
             nbins = sigma.size
-            r_inner = mass_distribution["r_inner"]
-            r_outer = mass_distribution["r_outer"]
+            r_inner = float(mass_distribution["r_inner"])
+            r_outer = float(mass_distribution["r_outer"])
         else:
-            nbins = mass_distribution["nbins"]
+            nbins = int(mass_distribution["nbins"])
             r_planet = self.data.isel(name=0).radius.values.item()
             m_planet = self.data.isel(name=0).mass.values.item()
             rho_planet = m_planet / (4.0 / 3.0 * np.pi * r_planet**3)
             rho_p = m_p / (4.0 / 3.0 * np.pi * r_p**3)
             frl = 2.456 * r_planet * (rho_planet / rho_p) ** (1.0 / 3.0)
             r_inner = 0.99 * r_planet
-            if "r_outer" in mass_distribution:
-                r_outer = mass_distribution["r_outer"]
-            else:
-                r_outer = 1.2 * frl
+            r_outer = float(mass_distribution.get("r_outer", 1.2 * frl))
+        if nbins < 1 or not 0.0 < r_inner < r_outer:
+            raise ValueError(f"A ring needs at least one bin and 0 < r_inner < r_outer (got {nbins}, {r_inner}, {r_outer})")
 
-        r = []
+        # Bin centres evenly spaced in x = 2 sqrt(r), the variable of the Bath & Pringle model behind Ringmoons
         delta_x = (2 * np.sqrt(r_outer) - 2 * np.sqrt(r_inner)) / nbins
-        for a in range(int(nbins)):
-            x = 2 * np.sqrt(r_inner) + delta_x * (a + 0.5)
-            r.append((0.5 * x) ** 2)
+        r = (0.5 * (2 * np.sqrt(r_inner) + delta_x * (np.arange(nbins) + 0.5))) ** 2
 
-        if mass_distribution["type"] != "arbitrary":
-            sigma = []
-            if mass_distribution["type"] == "powerlaw":
-                alpha = mass_distribution["alpha"]
-                sigma0 = mass_distribution["sigma0"]
-                r_outer = mass_distribution["r_outer"]
+        if dist_type == "powerlaw":
+            alpha = mass_distribution["alpha"]
+            sigma0 = mass_distribution["sigma0"]
+            inside = (r > r_planet) & (r <= r_outer)
+            sigma = np.where(inside, sigma0 * (r / r_planet) ** alpha, 0.0)
+        elif dist_type == "gaussian":
+            mu = mass_distribution["mu"]
+            dev = mass_distribution["dev"]
+            sigma0 = mass_distribution["sigma0"]
+            sigma = np.where(r > r_planet, sigma0 * np.exp(-((r - mu) ** 2) / (2 * dev**2)), 0.0)
 
-                for a in range(int(nbins)):
-                    if r[a] <= r_planet or r[a] > r_outer:
-                        sigma.append(0.0)
-                    else:
-                        sigma.append(sigma0 * (r[a] / r_planet) ** alpha)
-            elif mass_distribution["type"] == "gaussian":
-                mu = mass_distribution["mu"]
-                dev = mass_distribution["dev"]
-                sigma0 = mass_distribution["sigma0"]
-                for a in range(int(nbins)):
-                    if r[a] <= r_planet:
-                        sigma.append(0.0)
-                    else:
-                        sigma.append(sigma0 * np.exp(-((r[a] - mu) ** 2) / (2 * dev**2)))
-            sigma = np.array(sigma)
-
-        if "time" in self.data:
-            time = self.data["time"].values[-1:]
-        else:
-            time = np.array([0.0])
+        time = np.array([self.param["TSTART"]])
 
         # check if r_p and m_p are scalars, and if so, make them arrays, if not, convert them to arrays
         r_p = np.full_like(sigma, r_p)
@@ -4275,15 +4347,12 @@ class Simulation:
             gamma = np.array(gamma, dtype=np.float64)
             a_pl = np.array(a_pl, dtype=np.float64)
             obliquity = np.array(obliquity, dtype=np.float64)
-            delta, nbins = input_to_array(None, "f", nbins)  # value will be calculated later
-            Y_21, nbins = input_to_array(None, "f", nbins)  # value will be calculated later
-
-            if Y_21 is None:
-                Y_21 = self.calc_Yarkovsky_direction_matrix_Y_21(nbins, r, albedo, emissivity, gamma)
-                Y_21, nbins = input_to_array(Y_21, "f", nbins)
-            if delta is None:
-                delta = self.calc_planet_shadow_width(r, np.deg2rad(obliquity))
-                delta, nbins = input_to_array(delta, "f", nbins)
+            # Y_21 and delta are computed here; values passed in are not used
+            Y_21 = np.broadcast_to(
+                np.asarray(self.calc_Yarkovsky_direction_matrix_Y_21(nbins, r, albedo, emissivity, gamma), dtype=np.float64),
+                (nbins,),
+            )
+            delta = np.broadcast_to(np.asarray(self.calc_planet_shadow_width(r, np.deg2rad(obliquity)), dtype=np.float64), (nbins,))
 
             # combine the new variables into dataset
             # we don't use vec2xr to prevent any degeneracy issues with similarly named variables in the N-body Swiftest dataset
@@ -4316,15 +4385,43 @@ class Simulation:
 
         return
 
-    def calc_Yarkovsky_direction_matrix_Y_21(self, nbins, rmag, albedo, emissivity, gamma):
-        # Calculates the thermal lag angles and Yarkovsky direction matrix
-        # for Yarkovsky and Yarkovsky-Schach calculations and returns Y_21
-        # Based on swiftest_radiation.f90
-        #
-        # References:
-        # Based on Ferich, et al, 2022 (https://iopscience.iop.org/article/10.3847/1538-4365/ac8d60)
-        # Veras, et al, 2015 (https://academic.oup.com/mnras/article/451/3/2814/1180328)
+    def calc_Yarkovsky_direction_matrix_Y_21(
+        self,
+        nbins: int,
+        rmag: npt.ArrayLike,
+        albedo: float,
+        emissivity: float,
+        gamma: float,
+    ) -> npt.NDArray[np.float64]:
+        """
+        The (2, 1) element of the Yarkovsky direction matrix for ring particles, ``Y_21 = -sin(zeta)``.
 
+        ``zeta`` is the seasonal thermal lag angle of Veras et al. (2015) and Ferich et al. (2022), as in
+        ``swiftest_radiation.f90``, for particles with no spin on prograde orbits (angular momentum along z).
+
+        Parameters
+        ----------
+        nbins : int
+            Number of ring bins (kept for compatibility; the length of ``rmag`` sets the result's length)
+        rmag : array-like of float
+            Distance of each bin from the planet, in simulation distance units (DU)
+        albedo : float
+            Bond albedo of the ring particles
+        emissivity : float
+            Emissivity of the ring particles
+        gamma : float
+            Thermal inertia of the ring particles, in simulation units (MU / TU**(5/2))
+
+        Returns
+        -------
+        Y_21 : ndarray of float
+            One value per bin, between -1 and 0
+
+        Notes
+        -----
+        The physics of this term (where the solar flux is evaluated, and the frequency in the lag angle) is under
+        review: see the Python frontend audit, items C1 and S2.
+        """
         lag_angle_constants = 0.5 * (constants.SB_SIGMA / np.pi**5) ** (0.25) * (constants.L_SUN) ** (0.75) * np.sqrt(2.0 * np.pi)
         rmag = np.array(rmag) * self.param["DU2M"]
         mu = self.data.isel(name=0, time=0).Gmass.values * self.param["DU2M"] ** 3 / self.param["TU2S"] ** 2
@@ -4347,88 +4444,104 @@ class Simulation:
 
         return Y_21
 
-    def calc_planet_shadow_width(self, r, obliquity):
-        # Calculate the angular width of the planetary shadow at each radius for a given obliquity
-        # average the sin(delta/2) over a revolution of the planet around the Sun
+    def calc_planet_shadow_width(self, r: npt.ArrayLike, obliquity: float) -> npt.NDArray[np.float64]:
+        """
+        The angular width of the planet's shadow seen from a ring particle, as used by the eclipse (Yarkovsky-Schach)
+        force, averaged over the planet's orbit around the Sun.
 
-        radius = self.data.isel(name=0, time=0).radius.values
-        r = np.array(r)
+        At equinox the shadow subtends ``delta_max = 2 atan(R / sqrt(r**2 - R**2))``. At solstice a ring tilted by
+        ``obliquity`` is shadowed less, ``delta_min``, and not at all where ``r sin(obliquity) > R``. ``sin(delta/2)``
+        is averaged between the two, and the average is scaled for the part of the orbit in which a ring at ``r`` is
+        not shadowed.
 
-        # calculate the maximum delta vs r (at equinoxes; obliquity = 0)
-        max_delta = 2.0 * np.arctan2(np.repeat(radius, len(r)), np.sqrt(r**2 - radius**2))
+        Parameters
+        ----------
+        r : array-like of float
+            Distance of each ring bin from the planet, in simulation distance units (DU)
+        obliquity : float
+            The planet's obliquity, in radians
+
+        Returns
+        -------
+        delta : ndarray of float
+            Shadow width of each bin, in degrees. Bins inside the planet get 0, and a bin at the planet's surface 180.
+
+        Notes
+        -----
+        The scaling for the unshadowed part of the orbit is ``pi/2 - f_threshold`` rather than the analytic
+        ``(pi/2 - f_threshold) / (pi/2)``. The extra factor of pi/2 is empirical: Kaustub Anand found that it makes the
+        orbit-averaged torque match the torque accumulated over an orbit in his tests (a factor of 3/2 came close, pi/2
+        matched). It stands in for averaging over time rather than over shadow width, and is least accurate near
+        ``r = R / sin(obliquity)``. See the Python frontend audit, items C1, S2 and K4.
+        """
+        radius = float(np.asarray(self.data.isel(name=0, time=0).radius.values))
+        r = np.asarray(r, dtype=np.float64)
+        inside = r < radius
+        # sqrt(r**2 - R**2) is the distance from the particle to the planet's limb; zero (not NaN) inside the planet
+        limb = np.sqrt(np.clip(r**2 - radius**2, 0.0, None))
+
+        # Shadow at equinox (widest)
+        max_delta = 2.0 * np.arctan2(np.full_like(r, radius), limb)
 
         if obliquity == 0.0:
-            max_delta[np.isnan(max_delta)] = 0.0
-            return np.rad2deg(max_delta)
+            return np.rad2deg(np.where(inside, 0.0, max_delta))
 
-        # Calculate mininum delta vs r (at the highest angular tilt; perihelion and aphelion)
-        # angular tilt = pi/2 - obliquity = 90 deg - obliquity
+        # Shadow at solstice (narrowest); none where r sin(obliquity) > R
+        min_delta = 2.0 * np.arctan2(np.sqrt(np.clip(radius**2 - (r * np.sin(obliquity)) ** 2, 0.0, None)), limb)
 
-        tan_delta_over_2_y = np.sqrt(radius**2 - (r * np.cos(np.pi / 2 - obliquity)) ** 2)  # numerator
-        idx = np.where(np.isnan(tan_delta_over_2_y))
-        tan_delta_over_2_y[idx] = 0.0
+        # Average sin(delta/2) between the two; where they are equal the average is that value
+        span = max_delta - min_delta
+        with np.errstate(divide="ignore", invalid="ignore"):
+            sin_delta_over_2_avg = np.where(
+                span > 0.0,
+                2.0 * (np.cos(min_delta / 2) - np.cos(max_delta / 2)) / np.where(span > 0.0, span, 1.0),
+                np.sin(max_delta / 2),
+            )
 
-        tan_delta_over_2_x = np.sqrt(r**2 - radius**2)  # denominator
-        idx = np.where(np.isnan(tan_delta_over_2_x))
-        tan_delta_over_2_x[idx] = 0.0
-
-        min_delta = 2.0 * np.arctan2(
-            tan_delta_over_2_y, tan_delta_over_2_x
-        )  # should not happen but CHECK if it ever returns a negative value
-
-        # average sin(delta/2) over a revolution of the planet around the Sun
-        # ensure correct units, (max_delta - min_delta) should be in radians
-        sin_delta_over_2_avg = 2.0 * (np.cos(min_delta / 2) - np.cos(max_delta / 2)) / (max_delta - min_delta)
-
-        # scale the <sin(delta/2)> for distance ranges where the shadow is not present at higher angular tilts
-        f_threshold = np.arccos(np.arcsin(radius / r) / obliquity)
-
-        # analytically scaling is (pi/2 - f_threshold) / (pi/2).
-        # Tests of averaged cumulative torque vs averaged torque over 1 orbit shows that an additional factor of pi/2 is needed to match the cumulative torque.
-        # a factor of 3/2 shows similar agreement but pi/2 is exact.
-        # => final scaling = (pi/2 - f_threshold) / (pi/2) * (pi/2) = (pi/2 - f_threshold)
-        # Unsure why this empirical factor is pi / 2. Likely a factor arising from the integration variable change.
-
-        scaling = np.pi / 2.0 - f_threshold  # / (np.pi / 2) * (np.pi / 2)
-        scaling[np.isnan(scaling)] = 1.0
+        # Scale for the part of the orbit in which the bin is not shadowed: the empirical pi/2 is discussed above
+        threshold_ratio = np.arcsin(np.clip(radius / np.where(inside, radius, r), -1.0, 1.0)) / obliquity
+        scaling = np.where(threshold_ratio <= 1.0, np.pi / 2.0 - np.arccos(np.clip(threshold_ratio, -1.0, 1.0)), 1.0)
         sin_delta_over_2_avg = scaling * sin_delta_over_2_avg
+        # The empirical pi/2 can push the average above 1 near the surface at high obliquity. That gave NaN and then a
+        # width of 0 before this function masked explicitly, and still does: the physics review (C1/S2) will settle it.
+        over = sin_delta_over_2_avg > 1.0
 
-        delta_over_2 = np.arcsin(sin_delta_over_2_avg)
+        delta_over_2 = np.arcsin(np.where(over, 0.0, sin_delta_over_2_avg))
         delta_over_2 = np.where(r == radius, np.pi / 2.0, delta_over_2)
-        delta_over_2[np.isnan(delta_over_2)] = 0.0
+        delta_over_2 = np.where(inside | (over & (r != radius)), 0.0, delta_over_2)
 
         return np.rad2deg(2.0 * delta_over_2)
 
     def _vec2xr(
         self,
-        name: str | npt.ArrayLike[str],
-        id: int | npt.ArrayLike[int] | None = None,
-        a: float | npt.ArrayLike[float] | None = None,
-        e: float | npt.ArrayLike[float] | None = None,
-        inc: float | npt.ArrayLike[float] | None = None,
-        capom: float | npt.ArrayLike[float] | None = None,
-        omega: float | npt.ArrayLike[float] | None = None,
-        capm: float | npt.ArrayLike[float] | None = None,
-        rh: npt.ArrayLike[float] | None = None,
-        vh: npt.ArrayLike[float] | None = None,
-        Gmass: float | npt.ArrayLike[float] | None = None,
-        mass: float | npt.ArrayLike[float] | None = None,
-        radius: float | npt.ArrayLike[float] | None = None,
-        rhill: float | npt.ArrayLike[float] | None = None,
-        rot: npt.ArrayLike[float] | None = None,
+        name: str | npt.ArrayLike,
+        id: int | npt.ArrayLike | None = None,
+        a: float | npt.ArrayLike | None = None,
+        e: float | npt.ArrayLike | None = None,
+        inc: float | npt.ArrayLike | None = None,
+        capom: float | npt.ArrayLike | None = None,
+        omega: float | npt.ArrayLike | None = None,
+        capm: float | npt.ArrayLike | None = None,
+        rh: npt.ArrayLike | None = None,
+        vh: npt.ArrayLike | None = None,
+        Gmass: float | npt.ArrayLike | None = None,
+        mass: float | npt.ArrayLike | None = None,
+        radius: float | npt.ArrayLike | None = None,
+        rhill: float | npt.ArrayLike | None = None,
+        rot: npt.ArrayLike | None = None,
         rotphase: float | None = None,
-        Ip: npt.ArrayLike[float] | None = None,
-        j2rp2: float | npt.ArrayLike[float] | None = None,
-        j4rp4: float | npt.ArrayLike[float] | None = None,
-        c_lm: npt.ArrayLike[float] | None = None,
-        time: npt.ArrayLike[float] | None = None,
-        albedo: float | list[float] | npt.NDArray[np.float_] | None = None,
-        emissivity: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rot_k: float | list[float] | npt.NDArray[np.float_] | None = None,
-        gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
-        k2: float | list[float] | npt.NDArray[np.float_] | None = None,
-        Q: float | list[float] | npt.NDArray[np.float_] | None = None,
-        tidal_time_lag: float | list[float] | npt.NDArray[np.float_] | None = None,
+        Ip: npt.ArrayLike | None = None,
+        j2rp2: float | npt.ArrayLike | None = None,
+        j4rp4: float | npt.ArrayLike | None = None,
+        c_lm: npt.ArrayLike | None = None,
+        time: npt.ArrayLike | None = None,
+        albedo: float | list[float] | npt.NDArray[np.float64] | None = None,
+        emissivity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rot_k: float | list[float] | npt.NDArray[np.float64] | None = None,
+        gamma: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        Q: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> SwiftestDataset:
         """
@@ -4580,9 +4693,6 @@ class Simulation:
                 time = self.data["time"].values[-1:]
             else:
                 time = np.array([0.0])
-
-        if self.param["CHK_CLOSE"] and Gmass is not None and radius is None:
-            raise ValueError("If Gmass is passed, then radius must also be passed when CHK_CLOSE is True")
 
         if Gmass is not None:
             Gmass[np.isnan(Gmass)] = 0.0
@@ -4756,6 +4866,8 @@ class Simulation:
             count_dim = "name"
         elif "id" in ds.dims:
             count_dim = "id"
+        else:
+            raise ValueError("The dataset has neither a name nor an id dimension")
 
         if "particle_type" not in ds:
             ds = self._set_particle_type(ds)
@@ -4765,7 +4877,7 @@ class Simulation:
             ds["ntp"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass == 0.0))).count(dim=[count_dim])
             ds["npl"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass > 0.0))).count(dim=[count_dim])
             if self._in_symba_family and "GMTINY" in self.param and self.param["GMTINY"] is not None:
-                ds["nplm"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass > self.param["GMTINY"]))).count(dim=[count_dim])
+                ds["nplm"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass >= self.param["GMTINY"]))).count(dim=[count_dim])
         else:
             ds["ntp"] = ds.id.where(ds.id != 0).count(dim=[count_dim])
             ds["npl"] = xr.zeros_like(ds["ntp"])
@@ -4792,30 +4904,31 @@ class Simulation:
         -------
         name : list of str
             List of valid body names
+
+        Raises
+        ------
+        KeyError
+            If a name or id is not in the simulation.
         """
         if name is None and id is None:
             raise ValueError("You must pass either name or id as arguments")
         if name is not None and id is not None:
             raise ValueError("You must pass only name or id as arguments, but not both")
 
+        existing_names = self.data.name.values.tolist() if "name" in self.data.dims else []
         if name is not None:
-            if type(name) is str or type(name) is int:
-                name = [name]
-            invalid_names = ", ".join([n for n in name if n not in self.data.name.values])
-            if len(invalid_names) > 0:
-                warnings.warn(f"{invalid_names} not found in the Dataset. remove_body is ignoring these names.", stacklevel=2)
+            name = [str(n) for n in _as_list(name)]
+            missing = [n for n in name if n not in existing_names]
+            if missing:
+                raise KeyError(f"No bodies named {', '.join(missing)} in the simulation")
         else:
-            if isinstance(id, (int, np.integer)):
-                id = [int(id)]
-            else:
-                id = [int(i) for i in id]
-            existing_ids = self.data.id.values.tolist()
-            existing_names = self.data.name.values.tolist()
+            id = [int(i) for i in _as_list(id)]
+            existing_ids = self.data.id.values.tolist() if existing_names else []
             id_to_name = dict(zip(existing_ids, existing_names, strict=True))
-            invalid_ids = ", ".join([f"{i}" for i in id if i not in id_to_name])
-            if len(invalid_ids) > 0:
-                warnings.warn(f"id number(s) {invalid_ids} not found in the Dataset. Ignoring these ids.", stacklevel=2)
-            name = [id_to_name[i] for i in id if i in id_to_name]
+            missing_ids = [str(i) for i in id if i not in id_to_name]
+            if missing_ids:
+                raise KeyError(f"No bodies with id {', '.join(missing_ids)} in the simulation")
+            name = [id_to_name[i] for i in id]
 
         return name
 
@@ -4841,14 +4954,16 @@ class Simulation:
         Returns
         -------
         None
+
+        Raises
+        ------
+        KeyError
+            If a name or id is not in the simulation. Nothing is removed.
         """
         names = self._get_valid_body_list(name=name, id=id)
         keepnames = [n for n in self.data.name.values if n not in names]
         if len(keepnames) == 0:
-            warnings.warn("No bodies left in the Dataset after remove_body", stacklevel=2)
-        if len(keepnames) == len(self.data.name):
-            warnings.warn("No bodies found that can be removed from the Dataset.", stacklevel=2)
-            return
+            _warn.warn("remove_body removed every body from the simulation")
 
         removing_central_body = np.any(self.data.id.sel(name=names) == 0)
         self._attribute_central_gravity()
@@ -4865,32 +4980,32 @@ class Simulation:
         name: str | list[str] | npt.NDArray[np.str_] | None = None,
         id: int | list[int] | npt.NDArray[np.int_] | None = None,
         new_id: int | list[int] | npt.NDArray[np.int_] | None = None,
-        a: float | list[float] | npt.NDArray[np.float_] | None = None,
-        e: float | list[float] | npt.NDArray[np.float_] | None = None,
-        inc: float | list[float] | npt.NDArray[np.float_] | None = None,
-        capom: float | list[float] | npt.NDArray[np.float_] | None = None,
-        omega: float | list[float] | npt.NDArray[np.float_] | None = None,
-        capm: float | list[float] | npt.NDArray[np.float_] | None = None,
-        f: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        vh: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        mass: float | list[float] | npt.NDArray[np.float_] | None = None,
-        Gmass: float | list[float] | npt.NDArray[np.float_] | None = None,
-        radius: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rhill: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rot: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        Ip: list[float] | npt.NDArray[np.float_] | None = None,
-        rotphase: float | list[float] | npt.NDArray[np.float_] | None = None,
-        j2rp2: float | list[float] | npt.NDArray[np.float_] | None = None,
-        j4rp4: float | list[float] | npt.NDArray[np.float_] | None = None,
-        c_lm: list[float] | list[npt.NDArray[np.float_]] | npt.NDArray[np.float_] | None = None,
-        albedo: float | list[float] | npt.NDArray[np.float_] | None = None,
-        emissivity: float | list[float] | npt.NDArray[np.float_] | None = None,
-        rot_k: float | list[float] | npt.NDArray[np.float_] | None = None,
-        gamma: float | list[float] | npt.NDArray[np.float_] | None = None,
-        k2: float | list[float] | npt.NDArray[np.float_] | None = None,
-        Q: float | list[float] | npt.NDArray[np.float_] | None = None,
-        tidal_time_lag: float | list[float] | npt.NDArray[np.float_] | None = None,
+        a: float | list[float] | npt.NDArray[np.float64] | None = None,
+        e: float | list[float] | npt.NDArray[np.float64] | None = None,
+        inc: float | list[float] | npt.NDArray[np.float64] | None = None,
+        capom: float | list[float] | npt.NDArray[np.float64] | None = None,
+        omega: float | list[float] | npt.NDArray[np.float64] | None = None,
+        capm: float | list[float] | npt.NDArray[np.float64] | None = None,
+        f: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rh: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        vh: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        mass: float | list[float] | npt.NDArray[np.float64] | None = None,
+        Gmass: float | list[float] | npt.NDArray[np.float64] | None = None,
+        radius: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        Ip: list[float] | npt.NDArray[np.float64] | None = None,
+        rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
+        j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
+        c_lm: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
+        albedo: float | list[float] | npt.NDArray[np.float64] | None = None,
+        emissivity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        rot_k: float | list[float] | npt.NDArray[np.float64] | None = None,
+        gamma: float | list[float] | npt.NDArray[np.float64] | None = None,
+        k2: float | list[float] | npt.NDArray[np.float64] | None = None,
+        Q: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         align_to_central_body_rotation: bool = False,
         framenum: int = -1,
         *,
@@ -4951,7 +5066,7 @@ class Simulation:
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
         rotphase : float, optional
-            rotation phase angle in degreesif these are massive bodies with rotation enabled
+            rotation phase angle in degrees if these are massive bodies with rotation enabled
         j2rp2 : float, optional
             Non-normalized J2 values (e.g. J2*R**2, where R is the body radius) for a massive body (applied only while it is central)
         j4rp4 : float, optional
@@ -4988,6 +5103,7 @@ class Simulation:
         from .constants import CB_TYPE_NAME
 
         verbose = kwargs.pop("verbose", self.verbose)
+        _reject_unknown_kwargs("modify_body", kwargs, list(inspect.signature(self.modify_body).parameters))
 
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
@@ -5003,6 +5119,10 @@ class Simulation:
 
         # If both name and id are supplied without new_id, treat name as the selector and id as the new id value(s).
         if name is not None and id is not None and raw_new_id is None:
+            _warn.warn(
+                "modify_body(name=..., id=...) changing the id is deprecated; pass new_id=... instead",
+                DeprecationWarning,
+            )
             new_id_arr = np.asarray(id, dtype=np.int64)
             selector_id = None
         else:
@@ -5063,16 +5183,6 @@ class Simulation:
             e_eff = arguments["e"] if arguments["e"] is not None else dsnew["e"].isel(time=0).values
             arguments["capm"] = self._f2capm(e_eff, arguments["f"])
 
-        if self.param["YARKOVSKY"]:  # ADD FLAG TO NOT BE RAISED FOR CENTRAL BODY/SUN
-            if arguments["albedo"] is None:
-                raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
-            if arguments["emissivity"] is None:
-                raise ValueError("Yarkovsky effect modeling requires emissivity values for all bodies")
-            if self.param["YARKOVSKY_MODEL"] == "VERAS" and arguments["rot_k"] is None:
-                raise ValueError("The Veras Yarkovsky model requires rot_k values for all bodies")
-            if arguments["gamma"] is None:
-                raise ValueError("Yarkovsky effect modeling requires thermal inertia (gamma) values for all bodies")
-
         if arguments["c_lm"] is not None:
             if "j2rp2" in dsnew:
                 dsnew["j2rp2"] = xr.full_like(dsnew["j2rp2"], np.nan)
@@ -5091,6 +5201,8 @@ class Simulation:
             coords = {dim: np.union1d(dsnew[dim], dsmod[dim]) for dim in ("l", "m")}
             dsnew = dsnew.reindex(coords)
         dsnew.update(dsmod)
+        if self.param["YARKOVSKY"]:
+            self._check_yarkovsky_properties(dsnew)
         if arguments["mass"] is not None or arguments["Gmass"] is not None:
             dsnew = self._set_particle_type(dsnew)
             if (
@@ -5128,6 +5240,20 @@ class Simulation:
         self.save(verbose=verbose)
 
         return
+
+    def _check_yarkovsky_properties(self, ds: SwiftestDataset) -> None:
+        """
+        Raise ``ValueError`` if a body other than the central body lacks a value the Yarkovsky model needs, after an
+        update has been merged with the values the bodies already had.
+        """
+        required = {"albedo": "albedo", "emissivity": "emissivity", "gamma": "thermal inertia (gamma)"}
+        if self.param.get("YARKOVSKY_MODEL") == "VERAS":
+            required["rot_k"] = "rot_k"
+        orbiting = ds["id"] != 0 if "id" in ds else xr.ones_like(ds["name"], dtype=bool)
+        for var, label in required.items():
+            values = ds.get(var)
+            if values is None or bool(values.where(orbiting).isnull().where(orbiting, False).any()):
+                raise ValueError(f"Yarkovsky effect modeling requires {label} values for all bodies")
 
     def _apply_spin_elements(
         self,
@@ -5181,6 +5307,8 @@ class Simulation:
             frame["Ip"] = xr.full_like(frame["rot"], 0.4)
         else:
             frame["Ip"] = frame["Ip"].fillna(0.4)
+        if not self.param.get("ROTATION", False):
+            _warn.warn("Spin elements need rotation: rotation is now on")
         self.param["ROTATION"] = True
 
     def _combine_and_fix_dsnew(
@@ -5230,34 +5358,26 @@ class Simulation:
                     self.data = self.data.reindex(coords)
                     dsnew = dsnew.reindex(coords)
 
-                for name in overlap:
-                    for time in dsnew.coords["time"].values:
-                        # Create a selector for the combination of name and time
-                        selector_name_time = {"name": name, "time": time}
-                        selector_name = {"name": name}
-                        # Check if this combination exists in the old dataset
-                        if ((self.data.coords["name"] == name) & (self.data.coords["time"] == time)).any():
-                            # If it exists, update the corresponding values
-                            for var in dsnew.data_vars:
-                                if "name" in dsnew[var].dims:
-                                    if var in self.data:
-                                        if "name" not in self.data[var].dims:
-                                            self.data[var] = (
-                                                self.data[var]
-                                                .expand_dims(
-                                                    dim={"name": self.data.name.values},
-                                                    axis=1,
-                                                )
-                                                .copy(deep=True)
-                                            )
-                                        # Check if the variable depends on both name and time
-                                        if "time" in self.data[var].dims:
-                                            self.data[var].loc[selector_name_time] = dsnew[var].loc[selector_name_time].values
-                                        else:
-                                            # Update based only on name if time is not a dimension
-                                            self.data[var].loc[selector_name] = dsnew[var].loc[selector_name].values
-                                    else:
-                                        self.data[var] = dsnew[var]
+                times = [t for t in dsnew.coords["time"].values if t in self.data.coords["time"].values]
+                if times:
+                    for var in dsnew.data_vars:
+                        if "name" not in dsnew[var].dims:
+                            continue
+                        if var not in self.data:
+                            self.data[var] = dsnew[var]
+                            continue
+                        if "name" not in self.data[var].dims:
+                            self.data[var] = self.data[var].expand_dims(dim={"name": self.data.name.values}, axis=1).copy(deep=True)
+                        # One assignment per variable for all overlapping bodies (and frames)
+                        target_sel: dict[str, Any] = {"name": overlap}
+                        source = dsnew[var].sel(name=overlap)
+                        if "time" in self.data[var].dims:
+                            target_sel["time"] = times
+                            source = source.sel(time=times)
+                        elif "time" in source.dims:
+                            source = source.sel(time=times[-1])
+                        target = self.data[var].loc[target_sel]
+                        self.data[var].loc[target_sel] = source.transpose(*target.dims).values
         else:
             # If `name` is not a coord in either dataset, fall back to a safe outer-merge.
             self.data = xr.merge([self.data, dsnew], compat="no_conflicts", join="outer")
@@ -5399,7 +5519,7 @@ class Simulation:
         if is_arrow_type(init_cond_file_type) or is_arrow_dataset_dir(init_cond_file):
             with SwiftestArrowStore(init_cond_file) as store:
                 self.init_cond = store.to_xarray(kind="data")
-                if self._is_ringmoons_integrator and store.ring is not None:
+                if store.ring is not None:
                     self.ring = store.ring
         elif "NETCDF" in init_cond_file_type:
             param_tmp = self.param.copy()
@@ -5593,6 +5713,8 @@ class Simulation:
                 is_arrow_type(self.param.get("OUT_TYPE")) or is_arrow_dataset_dir(param_tmp["BIN_OUT"])
             )
             if is_arrow_out:
+                if dask:
+                    _warn.warn("dask has no effect on Arrow output, which is already read lazily")
                 self._close_arrow_store()
                 self._arrow_store = SwiftestArrowStore(param_tmp["BIN_OUT"])
                 if not getattr(self, "_integrator_explicit", True):
@@ -5608,8 +5730,8 @@ class Simulation:
                 if read_init_cond:
                     try:
                         self.read_init_cond(dask=dask, verbose=verbose)
-                    except Exception as e:
-                        _warn.warn(f"{e} No initial conditions file found. Generating from the first time step of the output file.")
+                    except FileNotFoundError as e:
+                        _warn.warn(f"{e} Using the first output frame as the initial conditions.")
                         self.init_cond = self.data.isel(time=[0]).copy(deep=True)
                         self._scrub_init_cond()
                 if self._arrow_store.ring is not None:
@@ -5638,17 +5760,17 @@ class Simulation:
                     self.read_init_cond(dask=dask, verbose=verbose)
                     if not datafilefound:
                         self.data = self.init_cond.copy(deep=True)
-                except Exception as e:
-                    _warn.warn(f"{e} No initial conditions file found. Generating from the first time step of the output file.")
+                except FileNotFoundError as e:
+                    _warn.warn(f"{e} Using the first output frame as the initial conditions.")
                     self.init_cond = self.data.isel(time=[0]).copy(deep=True)
                     self._scrub_init_cond()
 
             if read_encounters:
-                self.read_encounter_file(dask=dask, verbose=verbose)
+                self._read_legacy_encounter_file(dask=dask, verbose=verbose)
             if read_collisions:
-                self.read_collision_file(dask=dask, verbose=verbose)
+                self._read_legacy_collision_file(dask=dask, verbose=verbose)
             if self.ring_file.exists():
-                self.read_ring_file(dask=dask, verbose=verbose)
+                self._read_legacy_ring_file(dask=dask, verbose=verbose)
             if verbose:
                 print("Finished reading Swiftest dataset files.")
 
@@ -5701,6 +5823,18 @@ class Simulation:
 
     def read_encounter_file(self, dask: bool = False, **kwargs: Any) -> None:
         """
+        Deprecated: reads only the retired NetCDF encounter file. Arrow runs provide ``sim.encounters`` from the output store;
+        convert an old NetCDF run with ``swiftest-migrate``.
+        """
+        _warn.warn(
+            "read_encounter_file reads only retired NetCDF files and will be removed. Arrow runs provide sim.encounters from "
+            "the output store; convert an old run with swiftest-migrate.",
+            DeprecationWarning,
+        )
+        self._read_legacy_encounter_file(dask=dask, **kwargs)
+
+    def _read_legacy_encounter_file(self, dask: bool = False, **kwargs: Any) -> None:
+        """
         Reads in an encounter history file and stores it as a SwiftestDataset in the `encounters` instance variable.
 
         Parameters
@@ -5738,6 +5872,18 @@ class Simulation:
 
     def read_collision_file(self, dask: bool = False, **kwargs: Any) -> None:
         """
+        Deprecated: reads only the retired NetCDF collision file. Arrow runs provide ``sim.collisions`` from the output store;
+        convert an old NetCDF run with ``swiftest-migrate``.
+        """
+        _warn.warn(
+            "read_collision_file reads only retired NetCDF files and will be removed. Arrow runs provide sim.collisions from "
+            "the output store; convert an old run with swiftest-migrate.",
+            DeprecationWarning,
+        )
+        self._read_legacy_collision_file(dask=dask, **kwargs)
+
+    def _read_legacy_collision_file(self, dask: bool = False, **kwargs: Any) -> None:
+        """
         Reads in a collision history file and stores it as an Xarray Dataset in the `collisions` instance variable.
 
         Parameters
@@ -5770,6 +5916,18 @@ class Simulation:
 
     def read_ring_file(self, dask: bool = False, **kwargs: Any) -> None:
         """
+        Deprecated: reads only the retired NetCDF ring file. Arrow runs provide ``sim.ring`` from the output store;
+        convert an old NetCDF run with ``swiftest-migrate``.
+        """
+        _warn.warn(
+            "read_ring_file reads only retired NetCDF files and will be removed. Arrow runs provide sim.ring from "
+            "the output store; convert an old run with swiftest-migrate.",
+            DeprecationWarning,
+        )
+        self._read_legacy_ring_file(dask=dask, **kwargs)
+
+    def _read_legacy_ring_file(self, dask: bool = False, **kwargs: Any) -> None:
+        """
         Reads in a Ringmoons history file and stores it as an Xarray Dataset in the `ring` instance variable.
 
         Parameters
@@ -5798,53 +5956,6 @@ class Simulation:
             self.ring = io.process_netcdf_input(ds, self.param)
 
         return
-
-    def follow(self, codestyle: str = "Swifter", dask: bool = False, **kwargs: Any) -> SwiftestDataset:
-        """
-        An implementation of the Swift tool_follow algorithm. Under development. Currently only for Swift simulations.
-
-        Parameters
-        ----------
-        codestyle : str, default "Swifter"
-            Name of the desired format (Swift/Swifter/Swiftest)
-        dask : bool, default False
-            Use Dask to lazily load data (useful for very large datasets)
-        **kwargs : Any
-            A dictionary of additional keyword arguments.
-
-        Returns
-        -------
-        xarray dataset
-            Dataset containing the variables retrieved from the follow algorithm
-        """
-        verbose = kwargs.pop("verbose", self.verbose)
-
-        if self.data is None:
-            self.read_output_file(dask=dask, verbose=verbose)
-        if codestyle == "Swift":
-            try:
-                with Path.open("follow.in") as f:
-                    line = f.readline()  # Parameter file (ignored because read_output_file already takes care of it
-                    line = f.readline()  # PL file (ignored)
-                    line = f.readline()  # TP file (ignored)
-                    line = f.readline()  # ifol
-                    i_list = [i for i in line.split(" ") if i.strip()]
-                    ifol = int(i_list[0])
-                    line = f.readline()  # nskp
-                    i_list = [i for i in line.split(" ") if i.strip()]
-                    nskp = int(i_list[0])
-            except OSError:
-                if verbose:
-                    warnings.warn("No follow.in file found", stacklevel=2)
-                ifol = None
-                nskp = None
-            fol = tool.follow_swift(self.data, ifol=ifol, nskp=nskp)
-        else:
-            fol = None
-
-        if verbose:
-            print("follow.out written")
-        return fol
 
     def _scrub_init_cond(self):
         """
@@ -5990,7 +6101,7 @@ class Simulation:
         if codename == "Swiftest":
             infile_name = Path(self.simdir) / param.get("NC_IN", "init_cond.swiftest")
             if is_arrow_type(self.param["IN_TYPE"]):
-                ring_to_write = self.ring if (self._is_ringmoons_integrator and len(self.ring) > 1) else None
+                ring_to_write = self.ring if self._has_ring else None
                 param_tmp = param.copy()
                 param_tmp["OUT_FORM"] = param["IN_FORM"]
                 frame = io.select_active_from_frame(self.init_cond, param_tmp, framenum=0)
@@ -6025,8 +6136,8 @@ class Simulation:
                 verbose=verbose,
                 **kwargs,
             )
-        elif verbose:
-            warnings.warn(f"Saving to {codename} not supported", stacklevel=2)
+        else:
+            _warn.warn(f"Saving to {codename} is not supported: nothing was written")
 
         if self._is_ringmoons_integrator and len(self.ring) > 1 and not is_arrow_type(self.param["IN_TYPE"]):
             io.swiftest_xr2infile(
@@ -6862,6 +6973,11 @@ class Simulation:
         bool: True for SyMBA itself and for integrators registered in its family, but not for the Ringmoons variants.
         """
         return extensions.acts_as_symba(self.integrator)
+
+    @property
+    def _has_ring(self) -> bool:
+        """bool: True if a ring has been added (whether or not the integrator uses it)."""
+        return "ringbin" in getattr(self, "_ring", SwiftestDataset()).dims
 
     @property
     def _is_ringmoons_integrator(self) -> bool:

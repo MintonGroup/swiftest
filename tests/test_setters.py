@@ -351,6 +351,14 @@ def test_unused_integrator_options_warn_when_quiet(tmp_path: Path) -> None:
         sim.set_integrator(ias15_epsilon=1e-9)
 
 
+@pytest.mark.parametrize("integrator", ["symba", "ringmoons", "ringmoons-symba"])
+def test_gmtiny_is_quiet_for_symba_family(tmp_path: Path, integrator: str) -> None:
+    sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, verbose=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        sim.set_integrator(gmtiny=1e-9)
+
+
 def test_add_body_duplicate_names_raise(sim: swiftest.Simulation) -> None:
     sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005)
     sim.add_body(name="A", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=3e-6, radius=4e-5)

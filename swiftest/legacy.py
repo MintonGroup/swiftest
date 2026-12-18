@@ -23,7 +23,8 @@ from typing import Any, Literal
 
 import numpy as np
 
-from . import constants, core
+from . import constants
+from ._compiled import core
 from .arrow_data import (
     HAS_ARROW_STACK,
     _pa_fixed_list_array,

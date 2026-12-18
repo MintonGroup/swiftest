@@ -183,7 +183,7 @@ phase_test() {
     export PATH="${pybin}:${PATH}"
     "${pybin}/python" -m pip install --upgrade pip
     "${pybin}/python" -m pip install pytest pytest-xdist pytest-rerunfailures
-    "${pybin}/python" -m pip install -v . \
+    "${pybin}/python" -m pip install -v ".[all]" \
         --config-settings=cmake.define.MACHINE_CODE_VALUE=generic \
         --config-settings=cmake.define.USE_COARRAY=OFF
 

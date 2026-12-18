@@ -1,0 +1,255 @@
+"""
+Tests for adding, modifying and removing bodies and rings: unknown names raise, checks apply to the merged state rather
+than to the arguments of one call, and ring inputs are validated and kept whatever the integrator.
+"""
+
+from __future__ import annotations
+
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import swiftest
+
+
+def _sim(simdir: Path, **kwargs) -> swiftest.Simulation:
+    sim = swiftest.Simulation(simdir=simdir, tstop=0.02, dt=0.01, istep_out=1, verbose=False, **kwargs)
+    return sim
+
+
+def _planets(n: int) -> dict:
+    rng = np.random.default_rng(3)
+    return {
+        "name": [f"B{i}" for i in range(n)],
+        "a": rng.uniform(1.0, 3.0, n),
+        "e": rng.uniform(0.0, 0.1, n),
+        "inc": rng.uniform(0.0, 5.0, n),
+        "capom": rng.uniform(0.0, 360.0, n),
+        "omega": rng.uniform(0.0, 360.0, n),
+        "capm": rng.uniform(0.0, 360.0, n),
+        "mass": np.full(n, 1e-9),
+        "radius": np.full(n, 1e-6),
+    }
+
+
+@pytest.fixture
+def sim(tmp_path: Path) -> swiftest.Simulation:
+    sim = _sim(tmp_path)
+    sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005)
+    sim.add_body(**_planets(3))
+    return sim
+
+
+def test_remove_unknown_name_raises_and_removes_nothing(sim: swiftest.Simulation) -> None:
+    with pytest.raises(KeyError, match="nope"):
+        sim.remove_body(name=["B0", "nope"])
+    assert "B0" in sim.data.name.values
+    with pytest.raises(KeyError, match="99"):
+        sim.remove_body(id=[1, 99])
+
+
+def test_modify_unknown_name_raises(sim: swiftest.Simulation) -> None:
+    with pytest.raises(KeyError, match="nope"):
+        sim.modify_body(name="nope", a=2.0)
+
+
+def test_numpy_string_name_is_one_body(sim: swiftest.Simulation) -> None:
+    name = sim.data.name.values[1]
+    assert isinstance(name, np.str_)
+    sim.remove_body(name=name)
+    assert name not in sim.data.name.values
+
+
+def test_modify_mass_keeps_existing_radius(sim: swiftest.Simulation) -> None:
+    gm = 2e-9 * sim.GU
+    sim.modify_body(name="B0", Gmass=gm)
+    assert sim.data.Gmass.sel(name="B0").isel(time=0).item() == pytest.approx(gm)
+
+
+def test_add_massive_body_needs_radius(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError, match="radius"):
+        sim.add_body(name="X", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-9)
+
+
+def test_modify_body_id_overload_is_deprecated(sim: swiftest.Simulation) -> None:
+    with pytest.warns(DeprecationWarning, match="new_id"):
+        sim.modify_body(name="B0", id=10)
+    assert sim.data.id.sel(name="B0").item() == 10
+
+
+def test_modify_many_bodies_updates_every_value(tmp_path: Path) -> None:
+    sim = _sim(tmp_path)
+    sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005)
+    bodies = _planets(50)
+    sim.add_body(**bodies)
+    new_a = np.linspace(1.5, 2.5, 50)
+    sim.modify_body(name=bodies["name"], a=new_a, radius=np.full(50, 2e-6))
+    np.testing.assert_allclose(sim.data.a.sel(name=bodies["name"]).isel(time=0).values, new_a, rtol=1e-12)
+    np.testing.assert_allclose(sim.data.radius.sel(name=bodies["name"]).isel(time=0).values, 2e-6)
+    assert int(sim.data.npl.isel(time=0)) == 50
+
+
+def test_yarkovsky_modify_needs_no_resupply(tmp_path: Path) -> None:
+    sim = _sim(tmp_path, yarkovsky=True)
+    thermal = {"albedo": 0.1, "emissivity": 0.9, "gamma": 1e3}
+    sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005, rot=[0.0, 0.0, 1.0], **thermal)
+    sim.add_body(
+        name="A", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-12, radius=1e-9, rot=[0.0, 0.0, 1e3], **thermal
+    )
+    sim.modify_body(name="A", a=1.5)
+    assert sim.data.a.sel(name="A").isel(time=0).item() == pytest.approx(1.5)
+
+
+def test_nplm_counts_body_at_gmtiny(tmp_path: Path) -> None:
+    sim = _sim(tmp_path)
+    sim.add_body(name="Sun", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=1.0, radius=0.005)
+    sim.add_body(name="A", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-9, radius=1e-6)
+    sim.set_parameter(gmtiny=sim.data.Gmass.sel(name="A").isel(time=0).item())
+    ds = sim._get_nvals(sim.data)
+    # The solver treats a body as tiny only below GMTINY
+    assert int(ds.nplm.isel(time=0)) == 1
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# readers
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("method", ["read_encounter_file", "read_collision_file", "read_ring_file"])
+def test_netcdf_readers_are_deprecated(sim: swiftest.Simulation, method: str) -> None:
+    with pytest.warns(DeprecationWarning, match="swiftest-migrate"):
+        getattr(sim, method)()
+
+
+def test_follow_is_gone(sim: swiftest.Simulation) -> None:
+    assert not hasattr(sim, "follow")
+    assert not hasattr(swiftest.tool, "follow_swift")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# rings
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def planet_sim(tmp_path: Path) -> swiftest.Simulation:
+    sim = _sim(tmp_path)
+    sim.add_body(name="Saturn", rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], mass=2.857e-4, radius=4.0e-4)
+    return sim
+
+
+_ARBITRARY = {"type": "arbitrary", "sigma": [1.0, 2.0, 3.0, 4.0], "r_inner": 5.0e-4, "r_outer": 1.0e-3}
+
+
+def test_ring_without_ringmoons_warns_and_is_kept(planet_sim: swiftest.Simulation, tmp_path: Path) -> None:
+    with pytest.warns(UserWarning, match="Ringmoons is not active"):
+        planet_sim.add_ring(r_p=1e-12, m_p=1e-30, mass_distribution=_ARBITRARY)
+    planet_sim.save()
+    reread = swiftest.Simulation(simdir=tmp_path, read_param=True, read_init_cond=True, verbose=False)
+    assert "ringbin" in reread.ring.dims
+    np.testing.assert_allclose(reread.ring.sigma.isel(time=0).values, _ARBITRARY["sigma"])
+
+
+def test_ring_grid_is_even_in_sqrt_r(planet_sim: swiftest.Simulation) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        planet_sim.add_ring(r_p=1e-12, m_p=1e-30, mass_distribution=_ARBITRARY)
+    r = planet_sim.ring.r.isel(time=0).values
+    np.testing.assert_allclose(np.diff(np.sqrt(r)), (np.sqrt(1.0e-3) - np.sqrt(5.0e-4)) / 4)
+    assert planet_sim.ring.time.values[0] == planet_sim.param["TSTART"]
+
+
+@pytest.mark.parametrize(
+    ("distribution", "match"),
+    [
+        ({"type": "spiral"}, "not a valid"),
+        ({"type": "powerlaw", "nbins": 10, "alpha": -1.0, "sigma0": 1.0}, "r_outer"),
+        ({"type": "gaussian", "nbins": 10, "sigma0": 1.0, "mu": 1e-3}, "dev"),
+        ({**_ARBITRARY, "r": [6e-4, 7e-4, 8e-4, 9e-4]}, "sqrt"),
+        ({**_ARBITRARY, "r_inner": 2e-3}, "r_inner < r_outer"),
+    ],
+)
+def test_add_ring_validates_distribution(planet_sim: swiftest.Simulation, distribution: dict, match: str) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        with pytest.raises(ValueError, match=match):
+            planet_sim.add_ring(r_p=1e-12, m_p=1e-30, mass_distribution=distribution)
+
+
+def test_shadow_width_hand_values(planet_sim: swiftest.Simulation) -> None:
+    R = 4.0e-4
+    r = np.array([0.5 * R, R, 2.0 * R])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # no NumPy warnings for bins inside the planet
+        delta = planet_sim.calc_planet_shadow_width(r, 0.0)
+        tilted = planet_sim.calc_planet_shadow_width(r, np.deg2rad(26.7))
+    # At zero obliquity the shadow subtends 2 asin(R / r): 60 degrees at r = 2R
+    np.testing.assert_allclose(delta, [0.0, 180.0, 60.0])
+    assert tilted[0] == 0.0
+    assert tilted[1] == 180.0
+    assert 0.0 < tilted[2] <= 60.0
+
+
+# Argument checks in add_body and modify_body
+
+
+def test_unknown_keyword_raises_with_suggestion(sim: swiftest.Simulation) -> None:
+    with pytest.raises(TypeError, match="did you mean 'radius'"):
+        sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-9, raduis=1e-6)
+    sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, mass=1e-9, radius=1e-6)
+    with pytest.raises(TypeError, match="modify_body"):
+        sim.modify_body(name="P", raduis=2e-6)
+
+
+def test_zero_dimensional_array_accepted(sim: swiftest.Simulation) -> None:
+    sim.add_body(name="P", a=np.array(1.5), e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0)
+    assert sim.data["name"].values[-1] == "P"
+
+
+def test_two_dimensional_scalar_argument_rejected(sim: swiftest.Simulation) -> None:
+    with pytest.raises(ValueError):
+        sim.add_body(name=["P", "Q"], a=[[1.0], [2.0]], e=[0.0, 0.0], inc=0.0, capom=0.0, omega=0.0, capm=0.0)
+
+
+def test_caller_arrays_not_mutated(sim: swiftest.Simulation) -> None:
+    gmass = np.array([np.nan, 1e-9])
+    a = np.array([-1.0, 2.0])
+    sim.add_body(name=["P", "Q"], a=np.abs(a), e=[0.0, 0.0], inc=[0.0, 0.0], capom=[0.0, 0.0], omega=[0.0, 0.0], capm=[0.0, 0.0],
+        Gmass=gmass, radius=[1e-6, 1e-6])
+    assert np.isnan(gmass[0])
+    np.testing.assert_array_equal(a, [-1.0, 2.0])
+
+
+@pytest.mark.parametrize(
+    "orbit, match",
+    [
+        ({"a": 1.0, "e": -0.1, "inc": 0.0}, "e"),
+        ({"a": 1.0, "e": 0.1, "inc": 190.0}, "inc"),
+        ({"a": 1.0, "e": 0.1, "inc": -1.0}, "inc"),
+        ({"a": -1.0, "e": 0.1, "inc": 0.0}, "a"),
+        ({"a": 0.0, "e": 0.1, "inc": 0.0}, "a"),
+    ],
+)
+def test_out_of_range_elements_raise(sim: swiftest.Simulation, orbit: dict, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        sim.add_body(name="P", capom=0.0, omega=0.0, capm=0.0, **orbit)
+
+
+@pytest.mark.parametrize("field", ["mass", "radius"])
+def test_negative_physical_properties_raise(sim: swiftest.Simulation, field: str) -> None:
+    kwargs = {"mass": 1e-9, "radius": 1e-6, field: -1.0}
+    with pytest.raises(ValueError, match=field):
+        sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, **kwargs)
+
+
+def test_hyperbolic_orbit_takes_positive_a(sim: swiftest.Simulation) -> None:
+    sim.add_body(name="H", a=-2.0, e=1.5, inc=0.0, capom=0.0, omega=0.0, capm=0.0)
+    assert sim.data["name"].values[-1] == "H"
+
+
+def test_gmass_stored_exactly(sim: swiftest.Simulation) -> None:
+    gmass = 2.959122082855911e-04 / 1047.0
+    sim.add_body(name="P", a=1.0, e=0.0, inc=0.0, capom=0.0, omega=0.0, capm=0.0, Gmass=gmass, radius=1e-6)
+    assert sim.data["Gmass"].sel(name="P").values.item() == gmass

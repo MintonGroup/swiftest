@@ -158,7 +158,6 @@ Miscellaneous helper functions
     :toctree: generated/
 
     tool.wrap_angle
-    tool.follow_swift
 
 
 Core
