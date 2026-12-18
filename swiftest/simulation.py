@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import difflib
 import fnmatch
 import os
 import shutil
 import tempfile
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Union
 
@@ -27,7 +28,7 @@ import numpy as np
 import numpy.typing as npt
 import xarray as xr
 
-from . import _fsutil, constants, extensions, init_cond, io, legacy, tool, units
+from . import _fsutil, _warn, constants, extensions, init_cond, io, legacy, tool, units
 from .arrow_data import (
     BODY_GRAVITY_FILENAME,
     HAS_ARROW_STACK,
@@ -56,9 +57,41 @@ def _cwd(newdir: Path):
         os.chdir(str(olddir))
 
 
-
 _UNIT_FACTOR_KEYS = ("MU2KG", "DU2M", "TU2S")
 _KEEP = object()  # marks a unit name that set_unit_system leaves unchanged
+_COLLISION_MODELS = ("MERGE", "BOUNCE", "FRAGGLE")
+
+
+def _parse_ephemeris_date(value: str) -> str:
+    """
+    The ISO date (YYYY-MM-DD) for "MBCL", "TODAY", or a date in that format; ``ValueError`` for anything else.
+    """
+    if not isinstance(value, str):
+        raise TypeError("ephemeris_date must be a string")
+    if value.strip().upper() == "MBCL":
+        return constants.MINTON_BCL
+    if value.strip().upper() == "TODAY":
+        return datetime.date.today().isoformat()
+    try:
+        return datetime.date.fromisoformat(value.strip()).isoformat()
+    except ValueError:
+        raise ValueError(
+            f"{value!r} is not a valid ephemeris date. Valid options are 'MBCL', 'TODAY', or a date 'YYYY-MM-DD'"
+        ) from None
+
+
+def _invalid_choice(name: str, value: Any, choices: Sequence[str]) -> str:
+    """
+    The message for a value outside its choices, with the closest choice when one is near.
+    """
+    message = f"{value!r} is not a valid {name}. Valid options are {', '.join(choices)}"
+    if isinstance(value, str):
+        close = difflib.get_close_matches(value.strip().upper(), [c.upper() for c in choices], n=1)
+        if close:
+            match = next(c for c in choices if c.upper() == close[0])
+            message += f". Did you mean {match!r}?"
+    return message
+
 
 # Files a run writes beside its output store; clean() deletes them before a new run
 _RUN_OUTPUT_NAMES = (
@@ -189,7 +222,7 @@ class Simulation:
         coarray : bool, default False
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
             In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators can use
-            Coarrays. RMVS, WHM, Helio are all compatible, but SyMBA and Ringmoons are not, due to the way tp-pl close encounters are handeled.
+            Coarrays. RMVS, WHM, Helio are all compatible, but SyMBA and Ringmoons are not, due to the way tp-pl close encounters are handled.
         verbose : bool, default False
             If set to True, then more information is printed by Simulation methods as they are executed. Setting to
             False suppresses most messages other than errors and some warnings.
@@ -275,7 +308,8 @@ class Simulation:
             "CHK_RMAX": "rmax",
             "CHK_QMIN_COORD": "qmin_coord",
             "CHK_QMIN": "qmin",
-            "CHK_QMIN_RANGE": "qminR",
+            "CHK_QMIN_RANGE": "qmin_range",
+            "CHK_EJECT": "eject",
             "SEED": "seed",
             "TIDES": "tides",
             "TIDE_MODEL": "tide_model",
@@ -285,6 +319,7 @@ class Simulation:
             "YARKOVSKY_MODEL": "yarkovsky_model",
             "YARKOVSKY_RHO_CP": "yarkovsky_rho_cp",
             "YARKOVSKY_SCHACH": "yarkovsky_schach",
+            "RADIATION": "radiation",
         }
 
         # Define default parameters
@@ -671,9 +706,7 @@ class Simulation:
         verbose = kwargs.pop("verbose", self.verbose)
 
         if len(kwargs) > 0:
-            old_verbose = self.verbose
-            self.set_parameter(verbose=verbose, **kwargs)
-            self.verbose = old_verbose
+            self.set_parameter(verbose=verbose, _verbose_call_only=True, **kwargs)
 
         if self.codename != "Swiftest":
             raise NotImplementedError(
@@ -705,9 +738,9 @@ class Simulation:
             dt = self.suggest_dt()
             if verbose:
                 print(f"No step size was set: using dt = {dt:.6g} {self.TU_name}, 1/20 of the shortest orbital period")
-            self.set_parameter(dt=dt, verbose=False)
+            self.set_parameter(dt=dt, verbose=False, _verbose_call_only=True)
         if getattr(self, "_pending_tstep_out", None) is not None:
-            self.set_parameter(tstep_out=self._pending_tstep_out, verbose=False)
+            self.set_parameter(tstep_out=self._pending_tstep_out, verbose=False, _verbose_call_only=True)
 
         # Save initial conditions
         if not self.restart:
@@ -720,9 +753,10 @@ class Simulation:
         # Write out the current parameter set before executing run
         self.write_param(verbose=verbose, **kwargs)
 
-        if self.param["DT"] > (self.param["TSTOP"] - self.param["TSTART"]) and verbose:
-            msg = "dt should be smaller than tstop-tstart"
-            warnings.warn(msg, stacklevel=2)
+        if self.param["DT"] > (self.param["TSTOP"] - self.param["TSTART"]):
+            _warn.warn(
+                f"dt ({self.param['DT']}) is longer than the run (tstop - tstart = {self.param['TSTOP'] - self.param['TSTART']})"
+            )
 
         if verbose:
             print(
@@ -872,7 +906,7 @@ class Simulation:
         if "particle_type" not in ds or CB_TYPE_NAME not in ds.particle_type:
             raise ValueError("Add the central body and its satellites before the external perturbers")
         if "DT" not in self.param or self.param["DT"] is None:
-            self.set_parameter(dt=self.suggest_dt(), verbose=False)
+            self.set_parameter(dt=self.suggest_dt(), verbose=False, _verbose_call_only=True)
         dt = float(self.param["DT"])
         if host_name is None:
             host_name = str(ds.name.values[(ds.particle_type == CB_TYPE_NAME).values][0])
@@ -1033,7 +1067,12 @@ class Simulation:
         child.write_param(verbose=False)
         return child
 
-    def _get_valid_arg_list(self, arg_list: str | list[str] | None = None, valid_var: dict | None = None) -> tuple[list[str], dict]:
+    def _get_valid_arg_list(
+        self,
+        arg_list: str | Sequence[str] | None = None,
+        valid_var: dict | None = None,
+        extra: Sequence[str] = (),
+    ) -> tuple[list[str], dict]:
         """
         Internal function for getters that extracts subset of arguments that is contained in the dictionary of valid argument/parameter variable pairs.
 
@@ -1045,6 +1084,8 @@ class Simulation:
         valid_var : valid_var: Dict
             A dictionary where the key is the argument name and the value is the equivalent key in the Simulation
             parameter dictionary (i.e. the left-hand column of a param.in file)
+        extra : sequence of str, optional
+            Other names the getter reports itself, such as instance variables. They are accepted but not returned here.
 
         Returns
         -------
@@ -1054,18 +1095,22 @@ class Simulation:
             A dictionary that is the subset of the Simulation parameter dictionary corresponding to the arguments listed
             in arg_list.
         """
+        if valid_var is None:
+            valid_var = {}
         if arg_list is None:
-            valid_arg = None
-        else:
-            valid_arg = arg_list.copy()
-
-        if valid_arg is None:
             valid_arg = list(valid_var.keys())
-        elif type(arg_list) is str:
-            valid_arg = [arg_list]
         else:
-            # Only allow arg_lists to be checked if they are valid. Otherwise ignore.
-            valid_arg = [k for k in arg_list if k in list(valid_var.keys())]
+            names = [arg_list] if isinstance(arg_list, str) else list(arg_list)
+            recognized = getattr(self, "_recognized_args", None)
+            if recognized is not None:
+                # get_parameter sends every name to every getter, and checks the names none of them knows
+                recognized.update(k for k in names if k in valid_var or k in extra)
+            else:
+                unknown = [k for k in names if k not in valid_var and k not in extra]
+                if unknown:
+                    valid = ", ".join(sorted(set(valid_var) | set(extra)))
+                    raise ValueError(f"Unknown parameter name(s): {', '.join(unknown)}. Valid names here: {valid}")
+            valid_arg = [k for k in names if k in valid_var]
 
         # Extract the arg_list dictionary
         param = {valid_var[arg]: self.param[valid_var[arg]] for arg in valid_arg if valid_var[arg] in self.param}
@@ -1108,20 +1153,19 @@ class Simulation:
         Parameters
         ----------
         t0 : float, optional
-            The reference time for the start of the simulation. Defaults is 0.0
+            The reference time for the start of the simulation. Default is 0.0
         tstart : float, optional
             The start time for a restarted simulation. For a new simulation, tstart will be set to t0 automatically.
         tstop : float, optional
-            The stopping time for a simulation. `tstop` must be greater than `tstart`.
+            The stopping time for a simulation. `tstop` must not be less than `tstart`.
         dt : float, optional
-            The step size of the simulation. `dt` must be less than or equal to `tstop-dstart`.
+            The step size of the simulation, a positive number.
         istep_out : int, optional
             The number of time steps between output saves to file. Only `istep_out` or `tstep_out` can be set.
             Parameter input file equivalent is `ISTEP_OUT`
         tstep_out : float, optional
-            The approximate time between when outputs are written to file. Passing this computes::
-
-                `istep_out = floor(tstep_out/dt)`.
+            The time between outputs written to file. It is converted to the nearest whole number of steps,
+            ``istep_out = round(tstep_out / dt)``, with a warning if it is not a whole number of steps.
 
             Only `istep_out` or `tstep_out` can be set.
             Parameter input file equivalent is None
@@ -1132,13 +1176,13 @@ class Simulation:
 
             where `f` is a factor that can stretch (or shrink) the time between outputs. Setting::
 
-                nstep_out = int((tstart - tstop) / (tstep_out))
+                nstep_out = int((tstop - tstart) / tstep_out)
 
             is equivalent to the standard linear output (i.e. `f==1`) and is the same as not passing anything for this argument.
             Passing `nstep_out` requires passing either `istep_out` or `tstep_out` as well.
         dump_cadence : int, optional
             The number of output steps (given by `istep_out`) between when the saved data is dumped to a file. Setting it to 0
-            is equivalent to only dumping data to file at the end of the simulation. Default value is 10.
+            is equivalent to only dumping data to file at the end of the simulation. Default value is 1.
             Parameter input file equivalent is `DUMP_CADENCE`
         **kwargs
             A dictionary of additional keyword argument. This allows this method to be called by the more general
@@ -1149,98 +1193,111 @@ class Simulation:
         time_dict : dict
            A dictionary containing the requested parameters
         """
-        if (
-            t0 is None
-            and tstart is None
-            and tstop is None
-            and dt is None
-            and istep_out is None
-            and tstep_out is None
-            and dump_cadence is None
-        ):
+        verbose = kwargs.pop("verbose", self.verbose)
+        if all(v is None for v in (t0, tstart, tstop, dt, istep_out, tstep_out, nstep_out, dump_cadence)):
             return {}
+        if istep_out is not None and tstep_out is not None:
+            raise ValueError("Give istep_out or tstep_out, not both")
 
         update_list = []
 
         if t0 is None:
-            t0 = self.param.pop("T0", None)
+            t0 = self.param.get("T0")
             if t0 is None:
                 t0 = 0.0
         else:
             update_list.append("t0")
 
         if tstart is None:
-            tstart = self.param.pop("TSTART", None)
+            tstart = self.param.get("TSTART")
             if tstart is None:
                 tstart = t0
         else:
             update_list.append("tstart")
 
-        self.param["T0"] = t0
-        self.param["TSTART"] = tstart
-
         if tstop is None:
-            tstop = self.param.pop("TSTOP", None)
+            tstop = self.param.get("TSTOP")
         else:
             update_list.append("tstop")
-
         if tstop is not None and tstop < tstart:
-            warnings.warn("tstop should be greater than tstart.", stacklevel=2)
-
-        if tstop is not None:
-            self.param["TSTOP"] = tstop
+            raise ValueError(f"tstop ({tstop}) must not be less than tstart ({tstart})")
 
         if dt is None:
-            dt = self.param.pop("DT", None)
+            dt = self.param.get("DT")
         else:
+            if not np.isfinite(dt) or dt <= 0:
+                raise ValueError(f"dt must be a positive number, not {dt}")
             update_list.append("dt")
 
-        if dt is not None:
-            self.param["DT"] = dt
-
-        if istep_out is None and tstep_out is None:
-            istep_out = self.param.pop("ISTEP_OUT", None)
-        elif istep_out is not None and tstep_out is not None:
-            warnings.warn("istep_out and tstep_out cannot both be set", stacklevel=2)
-            return {}
-        else:
+        if istep_out is not None:
+            if int(istep_out) != istep_out or istep_out < 1:
+                raise ValueError(f"istep_out must be a positive whole number of steps, not {istep_out}")
             update_list.append("istep_out")
-
-        if tstep_out is not None and tstep_out > tstop:
-            warnings.warn(
-                "tstep_out must be less than tstop. Setting tstep_out=tstop",
-                stacklevel=2,
-            )
-            tstep_out = tstop
+        elif tstep_out is not None:
+            if not np.isfinite(tstep_out) or tstep_out <= 0:
+                raise ValueError(f"tstep_out must be a positive number, not {tstep_out}")
+            update_list.append("istep_out")
+            if tstop is not None and tstep_out > tstop - tstart:
+                _warn.warn(f"tstep_out ({tstep_out}) is longer than the run ({tstop - tstart}); using tstop - tstart")
+                tstep_out = tstop - tstart
+        else:
+            istep_out = self.param.get("ISTEP_OUT")
 
         if tstep_out is not None and dt is not None:
-            istep_out = int(tstep_out / dt)
+            istep_out = self._steps_per_output(tstep_out, dt)
             self._pending_tstep_out = None
         elif tstep_out is not None:
             # Resolved when the step size is known (run() can choose one with suggest_dt)
             self._pending_tstep_out = tstep_out
 
-        if istep_out is not None:
-            self.param["ISTEP_OUT"] = int(istep_out)
-
         if nstep_out is not None:
-            if istep_out is None:
-                warnings.warn(
-                    "nstep_out requires either istep_out or tstep_out to also be set",
-                    stacklevel=2,
-                )
-            else:
-                self.param["NSTEP_OUT"] = int(nstep_out)
+            if istep_out is None and tstep_out is None:
+                raise ValueError("nstep_out requires istep_out or tstep_out as well")
+            if int(nstep_out) != nstep_out or nstep_out < 1:
+                raise ValueError(f"nstep_out must be a positive whole number, not {nstep_out}")
+            update_list.append("nstep_out")
 
         if dump_cadence is None:
-            dump_cadence = self.param.pop("DUMP_CADENCE", 1)
+            dump_cadence = self.param.get("DUMP_CADENCE", 1)
         else:
+            if int(dump_cadence) != dump_cadence or dump_cadence < 0:
+                raise ValueError(f"dump_cadence must be a whole number >= 0, not {dump_cadence}")
             update_list.append("dump_cadence")
-        self.param["DUMP_CADENCE"] = dump_cadence
 
-        time_dict = self.get_simulation_time(update_list)
+        # Everything is valid: store it
+        self.param["T0"] = t0
+        self.param["TSTART"] = tstart
+        if tstop is not None:
+            self.param["TSTOP"] = tstop
+        if dt is not None:
+            self.param["DT"] = dt
+        if istep_out is not None:
+            self.param["ISTEP_OUT"] = int(istep_out)
+        if nstep_out is not None:
+            self.param["NSTEP_OUT"] = int(nstep_out)
+        self.param["DUMP_CADENCE"] = int(dump_cadence)
+
+        time_dict = self.get_simulation_time(update_list, verbose=verbose)
 
         return time_dict
+
+    @staticmethod
+    def _steps_per_output(tstep_out: float, dt: float) -> int:
+        """
+        The whole number of steps closest to ``tstep_out / dt``.
+
+        Raises ``ValueError`` if that is less than one step, and warns when ``tstep_out`` is not a whole number of steps,
+        stating the interval used.
+        """
+        ratio = tstep_out / dt
+        istep_out = round(ratio)
+        if istep_out < 1:
+            raise ValueError(f"tstep_out ({tstep_out}) is shorter than the step size dt ({dt})")
+        if abs(ratio - istep_out) > 1e-9 * ratio:
+            _warn.warn(
+                f"tstep_out ({tstep_out}) is not a whole number of steps of {dt}; output every {istep_out} steps ({istep_out * dt})"
+            )
+        return istep_out
 
     def get_simulation_time(self, arg_list: str | list[str] | None = None, **kwargs: Any) -> dict[str, Any]:
         """
@@ -1293,7 +1350,7 @@ class Simulation:
             dt = self.param["DT"]
             tstep_out = istep_out * dt
 
-        valid_arg, time_dict = self._get_valid_arg_list(arg_list, valid_var)
+        valid_arg, time_dict = self._get_valid_arg_list(arg_list, valid_var, extra=["tstep_out"])
 
         if verbose:
             for arg in valid_arg:
@@ -1333,7 +1390,7 @@ class Simulation:
             The start time for a restarted simulation. For a new simulation, tstart will be set to t0 automatically.
             Parameter input file equivalent is `TSTART`
         tstop : float, optional
-            The stopping time for a simulation. `tstop` must be greater than `tstart`.
+            The stopping time for a simulation. `tstop` must not be less than `tstart`.
             Parameter input file equivalent is `TSTOP`
         dt : float, optional
             The step size of the simulation. `dt` must be less than or equal to `tstop-tstart`.
@@ -1357,13 +1414,13 @@ class Simulation:
 
             where `f` is a factor that can stretch (or shrink) the time between outputs.  Setting::
 
-                nstep_out = int((tstart - tstop) / (tstep_out))
+                nstep_out = int((tstop - tstart) / tstep_out)
 
             is equivalent to the standard linear output (i.e. `f==1`) and is the same as not passing anything for this argument.
             Passing `nstep_out` requires passing either `istep_out` or `tstep_out` as well.
         dump_cadence : int, optional
             The number of output steps (given by `istep_out`) between when the saved data is dumped to a file. Setting it to 0
-            is equivalent to only dumping data to file at the end of the simulation. Default value is 10.
+            is equivalent to only dumping data to file at the end of the simulation. Default value is 1.
             Parameter input file equivalent is `DUMP_CADENCE`
         init_cond_file_type : {"NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"}, default "NETCDF_DOUBLE"
             The file type containing initial conditions for the simulation.
@@ -1592,10 +1649,10 @@ class Simulation:
         coarray : bool, default False
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
             In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators can use
-            Coarrays. RMVS, WHM, Helio are all compatible, but SyMBA is not, due to the way tp-pl close encounters are handeled.
-        verbose : bool, default False
-            If set to True, then more information is printed by Simulation methods as they are executed. Setting to
-            False suppresses most messages other than errors and some warnings.
+            Coarrays. RMVS, WHM, Helio are all compatible, but SyMBA is not, due to the way tp-pl close encounters are handled.
+        verbose : bool, optional
+            Print the values set by this call. Defaults to ``sim.verbose``. Passing it also sets ``sim.verbose``, with a
+            ``FutureWarning``: in a future release it will apply to this call only. Warnings are issued either way.
         seed : ArrayLike of int, optional
             Seed for the random number generator. If not set, then a random seed is generated.
             Parameter input file equivalent is `SEED`
@@ -1612,8 +1669,15 @@ class Simulation:
         if param_file is not None:
             self.param_file = param_file
 
-        if "verbose" in kwargs:
-            self.verbose = kwargs.pop("verbose")
+        verbose = kwargs.get("verbose", self.verbose)
+        if not kwargs.pop("_verbose_call_only", False) and "verbose" in kwargs and verbose != self.verbose:
+            # Deprecated: verbose will apply to this call only, as it does in the other methods
+            _warn.warn(
+                "set_parameter(verbose=...) changes sim.verbose for every later call. In a future release it will apply "
+                "to this call only; set sim.verbose to change it for good.",
+                FutureWarning,
+            )
+            self.verbose = verbose
 
         builtin_args = list(self._builtin_param_to_argument.values()) + [
             "codename",
@@ -1654,7 +1718,7 @@ class Simulation:
         ext_kwargs = {k: v for k, v in kwargs.items() if k not in builtin_args}
         if ext_kwargs:
             for ext in extensions.registered_integrators():
-                param_dict.update(ext.set(self, ext_kwargs, self.verbose))
+                param_dict.update(ext.set(self, ext_kwargs, verbose))
 
         # Non-returning setters
         if "ephemeris_date" in kwargs:
@@ -1679,25 +1743,39 @@ class Simulation:
             A dictionary of all Simulation parameters requested
         """
         # Getters returning parameter dictionary values
+        names = kwargs.get("arg_list")
+        if isinstance(names, str):
+            names = [names]
+        if names is not None:
+            kwargs["arg_list"] = names = list(names)
         param_dict = {}
-        param_dict.update(self.get_unit_system(**kwargs))
-        param_dict.update(self.get_integrator(**kwargs))
-        param_dict.update(self.get_simulation_time(**kwargs))
-        param_dict.update(self.get_init_cond_files(**kwargs))
-        param_dict.update(self.get_output_files(**kwargs))
-        param_dict.update(self.get_distance_range(**kwargs))
-        param_dict.update(self.get_feature(**kwargs))
+        self._recognized_args: set[str] | None = set()
+        try:
+            param_dict.update(self.get_unit_system(**kwargs))
+            param_dict.update(self.get_integrator(**kwargs))
+            param_dict.update(self.get_simulation_time(**kwargs))
+            param_dict.update(self.get_init_cond_files(**kwargs))
+            param_dict.update(self.get_output_files(**kwargs))
+            param_dict.update(self.get_distance_range(**kwargs))
+            param_dict.update(self.get_feature(**kwargs))
+            recognized = self._recognized_args
+        finally:
+            self._recognized_args = None
         ext = extensions.get_extension(self.integrator)
+        if names is not None:
+            ext_names = set(ext.kwargs) if ext is not None else set()
+            unknown = [a for a in names if a not in recognized and a not in ext_names and a != "ephemeris_date"]
+            if unknown:
+                raise ValueError(f"Unknown parameter name(s): {', '.join(unknown)}")
         if ext is not None:
-            arg_list = kwargs.get("arg_list")
-            if isinstance(arg_list, str):
-                arg_list = [arg_list]
+            arg_list = names
             if arg_list is not None:
                 arg_list = [a for a in arg_list if a in ext.kwargs]
             if arg_list is None or arg_list:
                 param_dict.update(ext.get(self, arg_list, kwargs.get("verbose", self.verbose)))
 
-        self.get_ephemeris_date(**kwargs)
+        if names is None or "ephemeris_date" in names:
+            self.get_ephemeris_date(verbose=kwargs.get("verbose", self.verbose))
 
         return param_dict
 
@@ -1755,11 +1833,10 @@ class Simulation:
             self.integrator = integrator
 
         if mtiny is not None or gmtiny is not None:
-            if verbose:
-                if not self._acts_as_symba:
-                    warnings.warn("mtiny and gmtiny are only used by SyMBA.", stacklevel=2)
-                if mtiny is not None and gmtiny is not None:
-                    warnings.warn("Only set mtiny or gmtiny, not both. Using gmtiny", stacklevel=2)
+            if mtiny is not None and gmtiny is not None:
+                raise ValueError("Give either mtiny or gmtiny, not both")
+            if not self._acts_as_symba and not getattr(self, "_reading_param_file", False):
+                _warn.warn(f"mtiny and gmtiny are only used by SyMBA, not by {self.integrator}")
 
             if gmtiny is not None:
                 self.param["GMTINY"] = gmtiny
@@ -1771,8 +1848,8 @@ class Simulation:
         if ias15_epsilon is not None:
             if ias15_epsilon < 0.0:
                 raise ValueError("ias15_epsilon must not be negative")
-            if verbose and self.integrator != "ias15":
-                warnings.warn("ias15_epsilon is only used by IAS15.", stacklevel=2)
+            if self.integrator != "ias15" and not getattr(self, "_reading_param_file", False):
+                _warn.warn(f"ias15_epsilon is only used by IAS15, not by {self.integrator}")
             self.param["IAS15_EPSILON"] = float(ias15_epsilon)
             update_list.append("ias15_epsilon")
 
@@ -1811,21 +1888,14 @@ class Simulation:
             "param_file": str(self.param_file),
         }
 
-        if not hasattr(self, "integrator") or self.integrator is None:
-            if verbose:
-                warnings.warn("integrator is not set", stacklevel=2)
-            return {}
-
-        if not hasattr(self, "codename") or self.codename is None:
-            if verbose:
-                warnings.warn("codename is not set", stacklevel=2)
-            return {}
+        if getattr(self, "integrator", None) is None or getattr(self, "codename", None) is None:
+            return {}  # only while __init__ is still setting them
 
         if not bool(kwargs) and arg_list is None:
             arg_list = list(valid_instance_vars.keys())
             arg_list.extend([a for a in valid_var if a not in valid_instance_vars])
 
-        valid_arg, integrator_dict = self._get_valid_arg_list(arg_list, valid_var)
+        valid_arg, integrator_dict = self._get_valid_arg_list(arg_list, valid_var, extra=[*valid_instance_vars, "mtiny"])
 
         if verbose:
             for arg in arg_list:
@@ -2054,7 +2124,7 @@ class Simulation:
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
             In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators
             can use Coarrays: RMVS, WHM, Helio are all compatible, but SyMBA is not, due to the way tp-pl close encounters
-            are handeled.
+            are handled.
         tides : bool, optional
             Enable tidal dissipation with any integrator. Tides require ``rotation=True`` and
             ``close_encounter_check=True`` when using a dissipating body.
@@ -2096,11 +2166,7 @@ class Simulation:
         verbose = kwargs.pop("verbose", self.verbose)
 
         if "spin_precession" in kwargs:
-            warnings.warn(
-                "Use rotation to control gravitational spin precession. spin_precession is ignored.",
-                FutureWarning,
-                stacklevel=2,
-            )
+            _warn.warn("Use rotation to control gravitational spin precession. spin_precession is ignored.", FutureWarning)
 
         update_list = []
         if close_encounter_check is not None:
@@ -2130,44 +2196,38 @@ class Simulation:
                 self.param["GR"] = general_relativity
                 update_list.append("general_relativity")
 
-            fragmentation_models = ["FRAGGLE"]
             if collision_model is not None:
-                collision_model = collision_model.upper()
-                fragmentation = collision_model in fragmentation_models
-                if self.codename != "Swiftest" and not self._in_symba_family and fragmentation:
-                    if verbose:
-                        warnings.warn(
-                            "Fragmentation is only available on Swiftest SyMBA and its Ringmoons variant.",
-                            stacklevel=2,
+                collision_model = self._choice("collision_model", collision_model, _COLLISION_MODELS)
+                if collision_model != "MERGE" and not self._resolves_collisions:
+                    if not getattr(self, "_reading_param_file", False):
+                        _warn.warn(
+                            f"The {self.integrator} integrator merges every collision; only SyMBA, its variants, and IAS15 can "
+                            f"use collision_model={collision_model}. Using MERGE."
                         )
-                    self.param["COLLISION_MODEL"] = "MERGE"
-                else:
-                    self.param["COLLISION_MODEL"] = collision_model
-                    update_list.append("collision_model")
-                    if fragmentation:
-                        if "MIN_GMFRAG" not in self.param and minimum_fragment_mass is None and minimum_fragment_gmass is None:
-                            if verbose:
-                                warnings.warn(
-                                    "Minimum fragment mass is not set. Set it using minimum_fragment_gmass or minimum_fragment_mass",
-                                    stacklevel=2,
-                                )
-                        else:
-                            update_list.append("minimum_fragment_gmass")
+                    collision_model = "MERGE"
+                self.param["COLLISION_MODEL"] = collision_model
+                update_list.append("collision_model")
+                if (
+                    collision_model == "FRAGGLE"
+                    and "MIN_GMFRAG" not in self.param
+                    and minimum_fragment_mass is None
+                    and minimum_fragment_gmass is None
+                ):
+                    _warn.warn("Minimum fragment mass is not set. Set it using minimum_fragment_gmass or minimum_fragment_mass")
+            if not self._resolves_collisions:
+                # The solver merges every collision for these integrators: keep the parameter file truthful
+                self.param["COLLISION_MODEL"] = "MERGE"
 
-            if verbose and minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
-                warnings.warn(
-                    "Only set either minimum_fragment_mass or minimum_fragment_gmass, but not both!",
-                    stacklevel=2,
-                )
-
+            if minimum_fragment_gmass is not None and minimum_fragment_mass is not None:
+                raise ValueError("Give either minimum_fragment_mass or minimum_fragment_gmass, not both")
+            if minimum_fragment_mass is not None:
+                minimum_fragment_gmass = float(minimum_fragment_mass) * self.GU
             if minimum_fragment_gmass is not None:
+                minimum_fragment_gmass = float(minimum_fragment_gmass)
+                if not np.isfinite(minimum_fragment_gmass) or minimum_fragment_gmass < 0.0:
+                    raise ValueError("The minimum fragment mass must be finite and not negative")
                 self.param["MIN_GMFRAG"] = minimum_fragment_gmass
-                if "minmum_fragment_gmass" not in update_list:
-                    update_list.append("minimum_fragment_gmass")
-            elif minimum_fragment_mass is not None:
-                self.param["MIN_GMFRAG"] = minimum_fragment_mass * self.GU
-                if "minimum_fragment_gmass" not in update_list:
-                    update_list.append("minimum_fragment_gmass")
+                update_list.append("minimum_fragment_gmass")
 
             if nfrag_reduction is not None:
                 self.param["NFRAG_REDUCTION"] = nfrag_reduction
@@ -2219,10 +2279,7 @@ class Simulation:
                 self.param["ROTATION"] = True
 
             if yarkovsky_model is not None:
-                model = str(yarkovsky_model).strip().upper()
-                if model not in ("VOKROUHLICKY", "VERAS"):
-                    raise ValueError("yarkovsky_model must be VOKROUHLICKY or VERAS")
-                self.param["YARKOVSKY_MODEL"] = model
+                self.param["YARKOVSKY_MODEL"] = self._choice("yarkovsky_model", yarkovsky_model, ("VOKROUHLICKY", "VERAS"))
                 update_list.append("yarkovsky_model")
 
             if yarkovsky_rho_cp is not None:
@@ -2243,23 +2300,23 @@ class Simulation:
                 self.param["ROTATION"] = True  # rotation needed for yarkovsky model
 
             if radiation is not None:
-                self.param["RADIATION"] = radiation
+                if radiation:
+                    raise NotImplementedError(
+                        "Radiation forces are not available yet (see https://github.com/MintonGroup/swiftest/issues/218)"
+                    )
+                self.param["RADIATION"] = False
                 update_list.append("radiation")
 
             if rotation is not None:
                 if self._acts_as_symba or self.integrator == "ringmoons":
-                    if not rotation and verbose:
-                        warnings.warn(
-                            "SyMBA always tracks rotation: rotation=False is ignored",
-                            stacklevel=2,
-                        )
+                    if not rotation and not getattr(self, "_reading_param_file", False):
+                        _warn.warn("SyMBA always tracks rotation: rotation=False is ignored")
                     self.param["ROTATION"] = True
                 elif self.integrator == "ias15" and self.param.get("CHK_CLOSE", False):
-                    if not rotation:
-                        warnings.warn(
+                    if not rotation and not getattr(self, "_reading_param_file", False):
+                        _warn.warn(
                             "IAS15 tracks rotation when it checks for collisions (close_encounter_check=True): "
-                            "rotation=False is ignored",
-                            stacklevel=2,
+                            "rotation=False is ignored"
                         )
                     self.param["ROTATION"] = True
                 else:
@@ -2284,10 +2341,9 @@ class Simulation:
 
             if compute_conservation_values is not None:
                 if self._acts_as_symba:
-                    if not compute_conservation_values and verbose:
-                        warnings.warn(
-                            "Energy, angular momentum, and mass conservation values are computed by default for SyMBA. This option is ignored",
-                            stacklevel=2,
+                    if not compute_conservation_values and not getattr(self, "_reading_param_file", False):
+                        _warn.warn(
+                            "Energy, angular momentum, and mass conservation values are computed by default for SyMBA. This option is ignored"
                         )
                     self.param["ENERGY"] = True
                 else:
@@ -2296,56 +2352,27 @@ class Simulation:
                 update_list.append("compute_conservation_values")
 
             if interaction_loops is not None:
-                valid_vals = ["TRIANGULAR", "FLAT"]
-                interaction_loops = interaction_loops.upper()
-                if interaction_loops not in valid_vals:
-                    if verbose:
-                        msg = f"{interaction_loops} is not a valid option for interaction loops."
-                        msg += f"\nMust be one of {valid_vals}"
-                        warnings.warn(msg, stacklevel=2)
-                    if "INTERACTION_LOOPS" not in self.param:
-                        self.param["INTERACTION_LOOPS"] = valid_vals[0]
-                else:
-                    self.param["INTERACTION_LOOPS"] = interaction_loops
-                    update_list.append("interaction_loops")
+                self.param["INTERACTION_LOOPS"] = self._choice("interaction_loops", interaction_loops, ["TRIANGULAR", "FLAT"])
+                update_list.append("interaction_loops")
 
             if encounter_check_loops is not None:
-                valid_vals = ["SORTSWEEP", "TRIANGULAR"]
-                encounter_check_loops = encounter_check_loops.upper()
-                if encounter_check_loops not in valid_vals:
-                    if verbose:
-                        msg = f"{encounter_check_loops} is not a valid option for encounter check loops."
-                        msg += f"\nMust be one of {valid_vals}"
-                        warnings.warn(msg, stacklevel=2)
-                    if "ENCOUNTER_CHECK" not in self.param:
-                        self.param["ENCOUNTER_CHECK"] = valid_vals[0]
-                else:
-                    self.param["ENCOUNTER_CHECK"] = encounter_check_loops
-                    update_list.append("encounter_check_loops")
+                self.param["ENCOUNTER_CHECK"] = self._choice(
+                    "encounter_check_loops", encounter_check_loops, ["SORTSWEEP", "TRIANGULAR"]
+                )
+                update_list.append("encounter_check_loops")
 
             if encounter_save is not None:
-                valid_vals = ["NONE", "TRAJECTORY", "CLOSEST", "BOTH"]
-                encounter_save = encounter_save.upper()
-                if encounter_save not in valid_vals:
-                    if verbose:
-                        msg = f"{encounter_save} is not a valid option for encounter_save."
-                        msg += f"\nMust be one of {valid_vals}"
-                        warnings.warn(msg, stacklevel=2)
-                    if "ENCOUNTER_SAVE" not in self.param:
-                        self.param["ENCOUNTER_SAVE"] = valid_vals[0]
-                else:
-                    self.param["ENCOUNTER_SAVE"] = encounter_save
-                    update_list.append("encounter_save")
+                self.param["ENCOUNTER_SAVE"] = self._choice(
+                    "encounter_save", encounter_save, ["NONE", "TRAJECTORY", "CLOSEST", "BOTH"]
+                )
+                update_list.append("encounter_save")
 
             if coarray is not None and self.codename == "Swiftest":
                 self.param["COARRAY"] = coarray
                 update_list.append("coarray")
 
             if tide_model is not None:
-                model = str(tide_model).strip().upper()
-                if model not in {"CONSTANT_TIME_LAG", "CONSTANT_Q"}:
-                    raise ValueError("tide_model must be CONSTANT_TIME_LAG or CONSTANT_Q")
-                self.param["TIDE_MODEL"] = model
+                self.param["TIDE_MODEL"] = self._choice("tide_model", tide_model, ("CONSTANT_TIME_LAG", "CONSTANT_Q"))
                 update_list.append("tide_model")
 
             if tides is not None:
@@ -2437,7 +2464,7 @@ class Simulation:
 
     def set_init_cond_files(
         self,
-        init_cond_file_type: Literal["NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"] | None = None,
+        init_cond_file_type: Literal["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"] | None = None,
         init_cond_file_name: str | os.PathLike | dict[str, str] | dict[str, os.PathLike] | None = None,
         init_cond_format: Literal["EL", "XV"] | None = None,
         **kwargs: Any,
@@ -2447,17 +2474,17 @@ class Simulation:
 
         Parameters
         ----------
-        init_cond_file_type : {"NETCDF_DOUBLE", "NETCDF_FLOAT", "ASCII"}, optional
+        init_cond_file_type : {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}, optional
             The file type containing initial conditions for the simulation
 
-            * NETCDF_DOUBLE: A single initial conditions input file in NetCDF file format of type NETCDF_DOUBLE
-            * NETCDF_FLOAT: A single initial conditions input file in NetCDF file format of type NETCDF_FLOAT
-            * ASCII : Three initial conditions files in ASCII format. The individual files define the central body, massive body, and test particle initial conditions.
+            * ARROW, ARROW_DOUBLE: A single initial conditions dataset directory in Arrow format, in double precision
+            * ARROW_FLOAT: The same in single precision
+            * ASCII : Three initial conditions files in ASCII format. The individual files define the central body,
+              massive body, and test particle initial conditions. Swift and Swifter read only this type.
 
         init_cond_file_name : str, path-like, or dict, optional
-            Name of the input initial condition file or files. Whether to pass a single file name or a dictionary
-            depends on the argument passed to `init_cond_file_type`: If `init_cond_file_type={"NETCDF_DOUBLE","NETCDF_FLOAT"}`,
-            then this will be a single file name. If `init_cond_file_type="ASCII"` then this must be a dictionary where::
+            Name of the input initial condition file or files, relative to the simulation directory. For the Arrow
+            types this is a single name. If `init_cond_file_type="ASCII"` then this must be a dictionary where::
 
                 init_cond_file_name = {
                     "CB" : *path to central body initial conditions file* (Swiftest only),
@@ -2465,9 +2492,9 @@ class Simulation:
                     "TP" : *path to test particle initial conditions file*
                     }
 
-            If no file name is provided then the following default file names will be used.
+            If no file name is provided, names already set are kept, and otherwise these defaults are used:
 
-            * NETCDF_DOUBLE, NETCDF_FLOAT: `init_cond_file_name = "init_cond.nc"`
+            * Arrow types: `init_cond_file_name = "init_cond.swiftest"`
             * ASCII: `init_cond_file_name = {"CB" : "cb.in", "PL" : "pl.in", "TP" : "tp.in"}`
 
         init_cond_format : {"EL", "XV"}
@@ -2482,6 +2509,12 @@ class Simulation:
         -------
         init_cond_file_dict : dict
            A dictionary containing the requested parameters
+
+        Raises
+        ------
+        ValueError
+            For a type or format outside the choices above, a non-ASCII type for Swift or Swifter, or file names that do
+            not match the type.
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
@@ -2496,108 +2529,65 @@ class Simulation:
         if len(update_list) == 0:
             return {}
 
-        def ascii_file_input_error_msg(codename):
-            msg = "in set_init_cond_files: init_cond_file_name must be a dictionary of the form: "
-            msg += "\n {"
-            if codename == "Swiftest":
-                msg += '\n"CB" : *path to central body initial conditions file*,'
-            msg += '\n"PL" : *path to massive body initial conditions file*,'
-            msg += '\n"TP" : *path to test particle initial conditions file*'
-            msg += "\n}"
-            warnings.warn(msg, stacklevel=2)
-            return {}
+        reading = getattr(self, "_reading_param_file", False)
+        swiftest_code = self.codename.title() == "Swiftest"
+        init_cond_keys = ["CB", "PL", "TP"] if swiftest_code else ["PL", "TP"]
 
-        if init_cond_format is None:
-            if "IN_FORM" in self.param:
-                init_cond_format = self.param["IN_FORM"]
-            else:
-                init_cond_format = "XV"
-
-        if init_cond_file_type is None:
-            if "IN_TYPE" in self.param:
-                init_cond_file_type = self.param["IN_TYPE"]
-            else:
-                if self.codename.title() == "Swiftest":
-                    init_cond_file_type = "ARROW"
-                else:
-                    init_cond_file_type = "ASCII"
-
-        if self.codename.title() == "Swiftest":
-            init_cond_keys = ["CB", "PL", "TP"]
+        if init_cond_format is not None:
+            init_cond_format = self._choice("init_cond_format", init_cond_format, ("EL", "XV"))
         else:
-            init_cond_keys = ["PL", "TP"]
-            if init_cond_file_type != "ASCII":
-                if verbose:
-                    warnings.warn(
-                        f"{init_cond_file_type} is not supported by {self.codename}. Using ASCII instead",
-                        stacklevel=2,
+            init_cond_format = self.param.get("IN_FORM", "XV")
+
+        explicit_type = init_cond_file_type is not None
+        if explicit_type:
+            file_type = str(init_cond_file_type).strip().upper()
+            if file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+                if not reading:
+                    raise ValueError(
+                        f"init_cond_file_type='{init_cond_file_type}' has been retired in Swiftest. "
+                        "Use 'ARROW', 'ARROW_DOUBLE', 'ARROW_FLOAT', or 'ASCII' (or run `swiftest-migrate` to convert "
+                        "legacy .nc runs)."
                     )
-                init_cond_file_type = "ASCII"
+            else:
+                file_type = self._choice("init_cond_file_type", file_type, ("ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"))
+        else:
+            file_type = self.param.get("IN_TYPE", "ARROW" if swiftest_code else "ASCII")
+
+        if not swiftest_code:
+            if file_type != "ASCII":
+                if explicit_type and not reading:
+                    raise ValueError(f"{self.codename} reads only ASCII initial conditions, not {file_type}")
+                file_type = "ASCII"
             if init_cond_format != "XV":
-                if verbose:
-                    warnings.warn(
-                        f"{init_cond_format} is not supported by {self.codename}. Using XV instead",
-                        stacklevel=2,
-                    )
+                _warn.warn(f"{self.codename} reads only XV initial conditions: EL elements are converted to XV")
                 init_cond_format = "XV"
 
-        valid_formats = {"EL", "XV"}
-        if init_cond_format not in valid_formats:
-            if verbose:
-                warnings.warn(f"{init_cond_format} is not a valid input format", stacklevel=2)
-        else:
-            self.param["IN_FORM"] = init_cond_format
-
-        valid_types = {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}
-        if init_cond_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
-            if not getattr(self, "_reading_legacy_param", False):
-                raise ValueError(
-                    f"init_cond_file_type='{init_cond_file_type}' has been retired in Swiftest. "
-                    "Use 'ARROW', 'ARROW_DOUBLE', 'ARROW_FLOAT', or 'ASCII' (or run `swiftest-migrate` to convert legacy .nc runs)."
-                )
-            self.param["IN_TYPE"] = init_cond_file_type
-        elif init_cond_file_type not in valid_types:
-            if verbose:
-                warnings.warn(f"{init_cond_file_type} is not a valid input type", stacklevel=2)
-        else:
-            self.param["IN_TYPE"] = init_cond_file_type
-
-        if init_cond_file_type == "ASCII":
+        if file_type == "ASCII":
             if init_cond_file_name is None:
-                # No file names passed, so we will just use the defaults.
-                for key in init_cond_keys:
-                    self.param[f"{key}_IN"] = f"{key.lower()}.in"
-            elif type(init_cond_file_name) is not dict:
-                # Oops, accidentally passed a single string or path-like instead of the expected dictionary for ASCII
-                # input type.
-                if verbose:
-                    ascii_file_input_error_msg(self.codename)
-            elif not all(key in init_cond_file_name for key in init_cond_keys):
-                # This is the case where the dictionary doesn't have all the keys we expect. Print an error message.
-                if verbose:
-                    ascii_file_input_error_msg(self.codename)
+                names = {key: self.param.get(f"{key}_IN") or f"{key.lower()}.in" for key in init_cond_keys}
+            elif not isinstance(init_cond_file_name, Mapping) or not all(key in init_cond_file_name for key in init_cond_keys):
+                keys = ", ".join(f'"{key}"' for key in init_cond_keys)
+                raise ValueError(f"For ASCII initial conditions, init_cond_file_name must be a dictionary with the keys {keys}")
             else:
-                # A valid initial conditions file dictionary was passed.
-                for key in init_cond_keys:
-                    self.param[f"{key}_IN"] = _fsutil.validate_relative_name(
-                        init_cond_file_name[key], f"init_cond_file_name[{key!r}]"
-                    )
+                names = {
+                    key: _fsutil.validate_relative_name(init_cond_file_name[key], f"init_cond_file_name[{key!r}]")
+                    for key in init_cond_keys
+                }
         else:
             if init_cond_file_name is None:
-                # No file names passed, so we will just use the default.
-                self.param["NC_IN"] = "init_cond.swiftest" if is_arrow_type(init_cond_file_type) else "init_cond.nc"
-            elif type(init_cond_file_name) is dict:
-                # Oops, accidentally passed a dictionary instead of the expected single string or path-like for NetCDF/Arrow
-                # input type.
-                if verbose:
-                    warnings.warn(
-                        "Only a single input file or dataset directory is used for NetCDF/Arrow files",
-                        stacklevel=2,
-                    )
+                names = {"NC": self.param.get("NC_IN") or "init_cond.swiftest"}
+            elif isinstance(init_cond_file_name, Mapping):
+                raise ValueError("init_cond_file_name must be a single name for Arrow initial conditions, not a dictionary")
             else:
-                self.param["NC_IN"] = _fsutil.validate_relative_name(init_cond_file_name, "init_cond_file_name")
+                names = {"NC": _fsutil.validate_relative_name(init_cond_file_name, "init_cond_file_name")}
 
-        init_cond_file_dict = self.get_init_cond_files(update_list)
+        # Everything is valid: store it
+        self.param["IN_FORM"] = init_cond_format
+        self.param["IN_TYPE"] = file_type
+        for key, name in names.items():
+            self.param[f"{key}_IN"] = name
+
+        init_cond_file_dict = self.get_init_cond_files(update_list, verbose=verbose)
 
         return init_cond_file_dict
 
@@ -2647,10 +2637,10 @@ class Simulation:
         # We have to figure out which initial conditions file model we are using (1 vs. 3 files)
         if arg_list is None:
             valid_arg = list(valid_var.keys())
-        elif type(arg_list) is str:
+        elif isinstance(arg_list, str):
             valid_arg = [arg_list]
         else:
-            valid_arg = [k for k in arg_list if k in list(valid_var.keys())]
+            valid_arg = list(arg_list)
 
         # Figure out which input file model we need to use
         if "init_cond_file_name" in valid_arg:
@@ -2675,9 +2665,9 @@ class Simulation:
 
     def set_output_files(
         self,
-        output_file_type: Literal["NETCDF_DOUBLE", "NETCDF_FLOAT", "REAL4", "REAL8", "XDR4", "XDR8"] | None = None,
+        output_file_type: Literal["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "REAL4", "REAL8", "XDR4", "XDR8"] | None = None,
         output_file_name: os.PathLike | str | None = None,
-        output_format: Literal["XV", "XVEL"] | None = None,
+        output_format: Literal["XV", "XVEL", "EL"] | None = None,
         restart: bool | None = None,
         simdir: os.PathLike | str | None = None,
         **kwargs: Any,
@@ -2687,24 +2677,24 @@ class Simulation:
 
         Parameters
         ----------
-        output_file_type : {"NETCDF_DOUBLE", "NETCDF_FLOAT","REAL4","REAL8","XDR4","XDR8"}, optional
+        output_file_type : {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "REAL4", "REAL8", "XDR4", "XDR8"}, optional
             The file type for the outputs of the simulation. Compatible file types depend on the `codename` argument.
 
-            * Swiftest: Only "NETCDF_DOUBLE" or "NETCDF_FLOAT" supported.
-            * Swifter: Only "REAL4","REAL8","XDR4" or "XDR8"  supported.
-            * Swift: Only "REAL4" supported.
+            * Swiftest: "ARROW" (same as "ARROW_DOUBLE") or "ARROW_FLOAT".
+            * Swifter: "REAL4", "REAL8", "XDR4" or "XDR8".
+            * Swift: "REAL4".
 
         output_file_name : str or path-like, optional
-            Name of output file to generate. If not supplied, then one of the default file names are used, depending on
-            the value passed to `output_file_type`. If one of the NetCDF types are used, the default is "data.nc".
-            Otherwise, the default is "bin.dat".
-        output_format : {"XV","XVEL"}, optional
+            Name of the output file, relative to the simulation directory. If not supplied, a name already set is kept;
+            otherwise the default is "data.swiftest" for the Arrow types and "bin.dat" for the others.
+        output_format : {"XV", "XVEL", "EL"}, optional
             Specifies the format for the data saved to the output file. If "XV" then cartesian position and velocity
-            vectors for all bodies are stored. If "XVEL" then the orbital elements are also stored.
+            vectors for all bodies are stored. If "XVEL" then the orbital elements are also stored, and if "EL" only the
+            orbital elements. Swift and Swifter write only "XV".
         restart : bool, optional
             Indicates whether this is a restart of an old run or a new run.
         simdir : PathLike, optional
-            Directory where simulation data will be stored, including the parameter file, initial conditions file, output file
+            Deprecated: set the simulation directory with ``Simulation(simdir=...)`` or ``sim.simdir``.
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -2713,8 +2703,20 @@ class Simulation:
         -------
         output_file_dict : dict
            A dictionary containing the requested parameters
+
+        Raises
+        ------
+        ValueError
+            For a type or format the code does not write.
         """
         verbose = kwargs.pop("verbose", self.verbose)
+
+        if simdir is not None:
+            _warn.warn(
+                "set_output_files(simdir=...) is deprecated; use Simulation(simdir=...) or set sim.simdir",
+                DeprecationWarning,
+            )
+            self.simdir = simdir
 
         update_list = []
         if output_file_type is not None:
@@ -2724,85 +2726,63 @@ class Simulation:
         if output_format is not None:
             update_list.append("output_format")
         if restart is not None:
-            self.restart = restart
             update_list.append("restart")
-        if simdir is not None:
-            self.simdir = simdir
-            update_list.append("simdir")
         if len(update_list) == 0:
             return {}
 
-        if self.codename == "Swiftest":
-            default_out = "ARROW"
-            if output_file_type is None:
-                output_file_type = self.param.pop("OUT_TYPE", None)
-                if output_file_type is None:
-                    output_file_type = default_out
-            elif output_file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
-                if not getattr(self, "_reading_legacy_param", False):
+        reading = getattr(self, "_reading_param_file", False)
+        compatible = {
+            "Swiftest": ("ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"),
+            "Swifter": ("REAL4", "REAL8", "XDR4", "XDR8"),
+            "Swift": ("REAL4",),
+        }[self.codename]
+        default_type = {"Swiftest": "ARROW", "Swifter": "REAL8", "Swift": "REAL4"}[self.codename]
+
+        old_type = self.param.get("OUT_TYPE")
+        if output_file_type is not None:
+            file_type = str(output_file_type).strip().upper()
+            if self.codename == "Swiftest" and file_type in {"NETCDF_DOUBLE", "NETCDF_FLOAT"}:
+                if not reading:
                     raise ValueError(
                         f"output_file_type='{output_file_type}' has been retired in Swiftest. "
                         "Use 'ARROW', 'ARROW_DOUBLE', or 'ARROW_FLOAT' (or run `swiftest-migrate` to convert legacy .nc runs)."
                     )
-            elif output_file_type not in ["ARROW", "ARROW_DOUBLE", "ARROW_FLOAT"]:
-                if verbose:
-                    warnings.warn(
-                        f"{output_file_type} is not compatible with Swiftest. Setting to {default_out}",
-                        stacklevel=2,
-                    )
-                output_file_type = default_out
-        elif self.codename == "Swifter":
-            if output_file_type is None:
-                output_file_type = self.param.pop("OUT_TYPE", None)
-                if output_file_type is None:
-                    output_file_type = "REAL8"
-            elif output_file_type not in ["REAL4", "REAL8", "XDR4", "XDR8"]:
-                if verbose:
-                    warnings.warn(
-                        f"{output_file_type} is not compatible with Swifter. Setting to REAL8",
-                        stacklevel=2,
-                    )
-                output_file_type = "REAL8"
-        elif self.codename == "Swift":
-            if output_file_type is None:
-                output_file_type = self.param.pop("OUT_TYPE", None)
-                if output_file_type is None:
-                    output_file_type = "REAL4"
-            if output_file_type not in ["REAL4"]:
-                if verbose:
-                    warnings.warn(
-                        f"{output_file_type} is not compatible with Swift. Setting to REAL4",
-                        stacklevel=2,
-                    )
-                output_file_type = "REAL4"
-
-        self.param["OUT_TYPE"] = output_file_type
-        if output_file_name is None:
-            if is_arrow_type(output_file_type):
-                self.param["BIN_OUT"] = "data.swiftest"
-            elif output_file_type in ["NETCDF_DOUBLE", "NETCDF_FLOAT"]:
-                self.param["BIN_OUT"] = "data.nc"
-            else:
-                self.param["BIN_OUT"] = "bin.dat"
+            elif file_type not in compatible:
+                raise ValueError(f"{self.codename} writes output_file_type {', '.join(compatible)}, not {output_file_type!r}")
         else:
-            self.param["BIN_OUT"] = _fsutil.validate_relative_name(output_file_name, "output_file_name")
+            file_type = old_type if old_type in compatible else default_type
 
+        def default_name(kind: str | None) -> str:
+            return "data.swiftest" if kind is not None and is_arrow_type(kind) else "bin.dat"
+
+        if output_file_name is not None:
+            out_name = _fsutil.validate_relative_name(output_file_name, "output_file_name")
+        else:
+            out_name = self.param.get("BIN_OUT")
+            if out_name is None or (out_name == default_name(old_type) and default_name(old_type) != default_name(file_type)):
+                # Unset, or still the old type's default name: use the new type's default. Keep a name of the user's.
+                out_name = default_name(file_type)
+
+        out_format = None
         if output_format is not None:
-            if output_format != "XV" and self.codename != "Swiftest":
-                if verbose:
-                    warnings.warn(
-                        f"{output_format} is not compatible with {self.codename}. Setting to XV",
-                        stacklevel=2,
-                    )
-                output_format = "XV"
-            self.param["OUT_FORM"] = output_format
+            formats = ("XV", "XVEL", "EL") if self.codename == "Swiftest" else ("XV",)
+            out_format = str(output_format).strip().upper()
+            if out_format not in formats:
+                if reading and self.codename != "Swiftest":
+                    out_format = "XV"
+                else:
+                    raise ValueError(f"{self.codename} writes output_format {', '.join(formats)}, not {output_format!r}")
 
-        if self.restart:
-            self.param["OUT_STAT"] = "APPEND"
-        else:
-            self.param["OUT_STAT"] = "REPLACE"
+        # Everything is valid: store it
+        if restart is not None:
+            self.restart = restart
+        self.param["OUT_TYPE"] = file_type
+        self.param["BIN_OUT"] = out_name
+        if out_format is not None:
+            self.param["OUT_FORM"] = out_format
+        self.param["OUT_STAT"] = "APPEND" if self.restart else "REPLACE"
 
-        output_file_dict = self.get_output_files(update_list)
+        output_file_dict = self.get_output_files(update_list, verbose=verbose)
 
         return output_file_dict
 
@@ -2839,13 +2819,7 @@ class Simulation:
 
         valid_var = self._create_valid_var(valid_arg)
 
-        valid_instance_vars = {"simdir": self.simdir}
-
-        if not bool(kwargs) and arg_list is None:
-            arg_list = list(valid_instance_vars.keys())
-            arg_list += [a for a in valid_var if a not in valid_instance_vars]
-
-        valid_arg, output_file_dict = self._get_valid_arg_list(arg_list, valid_var)
+        valid_arg, output_file_dict = self._get_valid_arg_list(arg_list, valid_var, extra=["simdir"])
 
         if verbose:
             for arg in valid_arg:
@@ -2971,10 +2945,10 @@ class Simulation:
 
     def _apply_unit_system(self, resolved: dict[str, tuple[Any, Any]]) -> None:
         """Store resolved unit factors and names (see :meth:`_resolve_unit_arguments`)."""
-        for key, kind, name_attr, inverse_attr in (
-            ("MU2KG", "mass", "MU_name", "KG2MU"),
-            ("DU2M", "distance", "DU_name", "M2DU"),
-            ("TU2S", "time", "TU_name", "S2TU"),
+        for key, kind, name_attr in (
+            ("MU2KG", "mass", "MU_name"),
+            ("DU2M", "distance", "DU_name"),
+            ("TU2S", "time", "TU_name"),
         ):
             factor, name = resolved[key]
             if factor is not None and name is None:
@@ -2985,8 +2959,7 @@ class Simulation:
                     name = units.name_for_factor(kind, factor)
             if factor is not None:
                 self.param[key] = factor
-                setattr(self, key, factor)
-                setattr(self, inverse_attr, 1.0 / factor)
+                setattr(self, key, factor)  # the setter also stores the inverse, without rounding the factor
             if name is not _KEEP:
                 setattr(self, name_attr, name)
         DU_name = getattr(self, "DU_name", None)
@@ -3099,8 +3072,7 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        valid_arg = ["MU", "DU", "TU"]
-        valid_var = self._create_valid_var(valid_arg)
+        valid_var = {"MU": "MU2KG", "DU": "DU2M", "TU": "TU2S"}
 
         if getattr(self, "MU_name", None) is None:
             MU_name = "mass unit"
@@ -3184,12 +3156,22 @@ class Simulation:
         if rmax is None and rmin is None and qmin_coord is None:
             return {}
 
+        if qmin_coord is not None:
+            qmin_coord = self._choice("qmin_coord", qmin_coord, ("HELIO", "BARY"))
+        new_rmin = float(rmin) if rmin is not None else float(self.param.get("CHK_RMIN", -1.0))
+        new_rmax = float(rmax) if rmax is not None else float(self.param.get("CHK_RMAX", np.inf))
+        if not np.isfinite(new_rmax) and rmax is not None:
+            raise ValueError(f"rmax must be finite, not {rmax}")
+        if new_rmin >= 0.0 and new_rmin >= new_rmax:
+            # A negative rmin means "the central body radius" to the solver
+            raise ValueError(f"rmin ({new_rmin}) must be less than rmax ({new_rmax})")
+
         update_list = []
-        CHK_QMIN_RANGE = self.param.pop("CHK_QMIN_RANGE", None)
+        CHK_QMIN_RANGE = self.param.get("CHK_QMIN_RANGE")
         if CHK_QMIN_RANGE is None:
             CHK_QMIN_RANGE = [-1, -1]
         else:
-            CHK_QMIN_RANGE = CHK_QMIN_RANGE.split(" ")
+            CHK_QMIN_RANGE = CHK_QMIN_RANGE.split()
 
         # CHK_QMIN and the lower CHK_QMIN_RANGE bound follow rmin, and CHK_EJECT and the upper bound follow rmax, but
         # only while they still track them (unset, or equal to the previous rmin/rmax). A parameter file that sets
@@ -3222,17 +3204,7 @@ class Simulation:
             self.param["CHK_RMAX"] = rmax
             update_list.append("rmax")
         if qmin_coord is not None:
-            valid_qmin_coord = ["HELIO", "BARY"]
-            if qmin_coord.upper() not in valid_qmin_coord:
-                if verbose:
-                    warnings.warn(
-                        f"qmin_coord = {qmin_coord} is not a valid option.  Must be one of",
-                        ",".join(valid_qmin_coord),
-                        stacklevel=2,
-                    )
-                self.param["CHK_QMIN_COORD"] = valid_qmin_coord[0]
-            else:
-                self.param["CHK_QMIN_COORD"] = qmin_coord.upper()
+            self.param["CHK_QMIN_COORD"] = qmin_coord
             update_list.append("qmin_coord")
 
         self.param["CHK_QMIN_RANGE"] = f"{CHK_QMIN_RANGE[0]} {CHK_QMIN_RANGE[1]}"
@@ -3267,36 +3239,34 @@ class Simulation:
             "rmax": "CHK_RMAX",
             "qmin_coord": "CHK_QMIN_COORD",
             "qmin": "CHK_QMIN",
-            "qminR": "CHK_QMIN_RANGE",
+            "qmin_range": "CHK_QMIN_RANGE",
+            "eject": "CHK_EJECT",
         }
 
-        units = {
-            "rmin": self.DU_name,
-            "rmax": self.DU_name,
-            "qmin": self.DU_name,
-            "qminR": self.DU_name,
-        }
-
-        if type(arg_list) is str:
+        if isinstance(arg_list, str):
             arg_list = [arg_list]
         if arg_list is not None:
+            arg_list = list(arg_list)  # never extend the caller's list
+            if "qminR" in arg_list:
+                _warn.warn("The name qminR is deprecated; use qmin_range", DeprecationWarning)
+                arg_list = ["qmin_range" if a == "qminR" else a for a in arg_list]
             if "rmin" in arg_list:
                 arg_list.append("qmin")
+            if "rmax" in arg_list:
+                arg_list.append("eject")
             if "rmax" in arg_list or "rmin" in arg_list:
-                arg_list.append("qminR")
+                arg_list.append("qmin_range")
+            arg_list = list(dict.fromkeys(arg_list))
 
         valid_arg, range_dict = self._get_valid_arg_list(arg_list, valid_var)
 
         if verbose:
-            if "rmin" in valid_arg:
-                key = valid_var["rmin"]
-                print(f"{'rmin':<{self._getter_column_width}} {range_dict[key]} {units['rmin']}")
-            if "rmax" in valid_arg:
-                key = valid_var["rmax"]
-                print(f"{'rmax':<{self._getter_column_width}} {range_dict[key]} {units['rmax']}")
-            if "qmin_coord" in valid_arg:
-                key = valid_var["qmin_coord"]
-                print(f"{'qmin_coord':<{self._getter_column_width}} {range_dict[key]}")
+            for arg in valid_arg:
+                key = valid_var[arg]
+                if key not in range_dict:
+                    continue
+                unit = "" if arg == "qmin_coord" else f" {self.DU_name}"
+                print(f"{arg:<{self._getter_column_width}} {range_dict[key]}{unit}")
 
         return range_dict
 
@@ -3326,7 +3296,7 @@ class Simulation:
             For a cataloged planet and its system barycenter, ``include_moons``
             selects the state and GM even when a numeric ID is supplied.
         date : str, optional
-            Horizons epoch in YYYY-MM-DD format. Defaults to ``ephemeris_date``.
+            Horizons epoch: "MBCL", "TODAY", or YYYY-MM-DD. Defaults to ``ephemeris_date``.
         align_to_central_body_rotation : bool, default False
             Align the Cartesian coordinates to the central body's spin pole when
             rotation is enabled.
@@ -3352,9 +3322,12 @@ class Simulation:
         Raises
         ------
         ValueError
-            If a cataloged system overlaps an explicitly added primary or moon,
-            or if body-center initialization requires an individual GM and
-            ephemeris that the catalog does not provide.
+            If neither name nor ephemeris_id is given, if date is not "MBCL",
+            "TODAY" or YYYY-MM-DD, if a cataloged system overlaps an explicitly
+            added primary or moon, or if body-center initialization requires an
+            individual GM and ephemeris that the catalog does not provide.
+            Bodies that are already present or not found are skipped with a
+            warning.
 
         Notes
         -----
@@ -3367,9 +3340,7 @@ class Simulation:
         verbose = kwargs.pop("verbose", self.verbose)
 
         if name is None and ephemeris_id is None:
-            if verbose:
-                warnings.warn("Either `name` and/or `ephemeris_id` must be supplied to add_solar_system_body", stacklevel=2)
-            return None
+            raise ValueError("add_solar_system_body needs a name or an ephemeris_id")
         if name is not None and (type(name) is str or type(name) is int):
             name = [name]
 
@@ -3386,19 +3357,9 @@ class Simulation:
             ephemeris_id = [None] * len(name)
 
         if self.ephemeris_date is None:
-            self.ephemeris_date = "MCBL"
+            self.ephemeris_date = constants.MINTON_BCL
 
-        if date is None:
-            date = self.ephemeris_date
-        try:
-            datetime.datetime.fromisoformat(date)
-        except Exception:
-            if verbose:
-                warnings.warn(
-                    f"{date} is not a valid date format. Must be 'YYYY-MM-DD'. Setting to {self.ephemeris_date}",
-                    stacklevel=2,
-                )
-            date = self.ephemeris_date
+        date = self.ephemeris_date if date is None else _parse_ephemeris_date(date)
 
         # Sun is the default central body
         if "particle_type" in self.data.variables and CB_TYPE_NAME in self.data.particle_type:
@@ -3412,11 +3373,8 @@ class Simulation:
             existing = set(self.data.name.values)
             duplicates = [str(label) for label, _ in requested if label in existing]
             requested = [(label, target) for label, target in requested if label not in existing]
-            if duplicates and verbose:
-                warnings.warn(
-                    f"The following names are already in use and will not be added: {', '.join(duplicates)}",
-                    stacklevel=2,
-                )
+            if duplicates:
+                _warn.warn(f"The following names are already in use and will not be added: {', '.join(duplicates)}")
 
         if verbose and requested:
             labels = ", ".join(str(label if label is not None else target) for label, target in requested)
@@ -3440,24 +3398,15 @@ class Simulation:
         for n, target in requested:
             body = fetch(n, target, include_moons)
             if body is None:
-                if verbose:
-                    warnings.warn(
-                        f"Body with name {n} not found in the ephemerides. Skipping",
-                        stacklevel=2,
-                    )
+                _warn.warn(f"{n if n is not None else target} was not found in the ephemerides and is not added")
                 continue
             if "name" in self.data and body["name"] in self.data.name.values:
-                if verbose:
-                    warnings.warn(
-                        f"Body with name {body['name']} already exists in the dataset. Skipping",
-                        stacklevel=2,
-                    )
+                _warn.warn(f"A body named {body['name']} is already in the simulation and is not added again")
                 continue
             body_list.append(body)
 
         if not body_list:
-            if verbose:
-                print("No valid bodies found")
+            _warn.warn("No solar system bodies were added")
             return
 
         # A prospective central body must use its individual mass and ephemeris.
@@ -3568,73 +3517,32 @@ class Simulation:
         self._solar_system_targets.update(targets)
         return
 
-    def get_ephemeris_date(self, arg_list: str | list[str] | None = None, **kwargs: Any) -> str:
+    def get_ephemeris_date(self, arg_list: str | list[str] | None = None, **kwargs: Any) -> str | None:
         """
-        Prints the current value of the ephemeris date.
+        Return the date used to obtain ephemerides, and print it if verbose.
 
         Parameters
         ----------
         arg_list : str | List[str], optional
-            A single string or list of strings containing the names of the features to extract. Default is all of:
-            ["integrator"]
+            Accepted for consistency with the other getters: the only name is "ephemeris_date".
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             get_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
 
         Returns
         -------
-        ephemeris_date : str
-            The ISO-formatted date string for the ephemeris computation
+        ephemeris_date : str or None
+            The ISO-formatted date (YYYY-MM-DD), or None if it is not set
         """
         verbose = kwargs.pop("verbose", self.verbose)
-
-        if not hasattr(self, "ephemeris_date") or self.ephemeris_date is None:
-            if verbose:
-                warnings.warn("ephemeris_date is not set", stacklevel=2)
-            return
-
-        valid_arg = {"ephemeris_date": self.ephemeris_date}
-
-        ephemeris_date = self._get_instance_var(arg_list, valid_arg, **kwargs)
-
-        return ephemeris_date
-
-    def _get_instance_var(
-        self,
-        arg_list: str | list[str] | None = None,
-        valid_arg: dict | None = None,
-        **kwargs: Any,
-    ) -> tuple[Any, ...]:
-        """
-        Prints the current value of an instance variable.
-
-        Parameters
-        ----------
-        arg_list : str | List[str]
-            A single string or list of strings containing the names of the the instance variable to get.
-        valid_arg : dict
-            A dictionary where the key is the parameter argument and the value is the equivalent instance variable value.
-        **kwargs : Any
-            A dictionary of additional keyword argument. This allows this method to be called by the more general
-            get_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
-
-        Returns
-        -------
-        Tuple[Any, ...]
-            Instance variable values given by the arg_list
-        """
-        verbose = kwargs.pop("verbose", self.verbose)
-
-        arg_vals = []
+        names = [arg_list] if isinstance(arg_list, str) else list(arg_list or [])
+        unknown = [n for n in names if n != "ephemeris_date"]
+        if unknown:
+            raise ValueError(f"Unknown parameter name(s): {', '.join(unknown)}. Valid names here: ephemeris_date")
+        date = getattr(self, "_ephemeris_date", None)
         if verbose:
-            if arg_list is None:
-                arg_list = list(valid_arg.keys())
-            for arg in arg_list:
-                if arg in valid_arg:
-                    print(f"{arg:<{self._getter_column_width}} {valid_arg[arg]}")
-                    arg_vals.append(valid_arg[arg])
-
-        return tuple(arg_vals)
+            print(f"{'ephemeris_date':<{self._getter_column_width}} {date if date is not None else 'NOT SET'}")
+        return date
 
     @staticmethod
     def _f2capm(e: npt.NDArray[np.float64], f: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
@@ -4119,19 +4027,12 @@ class Simulation:
         time = [self.param["TSTART"]]
 
         if "name" in self.data:
-            bad_names = [n for n in name if n in self.data.name.values]
-            if len(bad_names) > 0:
-                name = [n for n in name if n not in bad_names]
-                bad_names = ", ".join(bad_names)
-                if verbose:
-                    warnings.warn(
-                        f"The following names are already in use and will not be added: {bad_names}",
-                        stacklevel=2,
-                    )
+            bad_names = [str(n) for n in name if n in self.data.name.values]
+            if bad_names:
+                # Dropping them from name alone would pair the remaining names with the wrong values
+                raise ValueError(f"These names are already in use: {', '.join(bad_names)}. Use modify_body to change those bodies.")
         if len(name) == 0:
-            if verbose:
-                print("No valid names found")
-            return
+            raise ValueError("add_body needs at least one body")
         if verbose:
             name_str = ", ".join(name)
             print(f"Adding bodies: {name_str}")
@@ -4827,11 +4728,7 @@ class Simulation:
                 CB_TYPE_NAME,
                 xr.where(np.isnan(Gmass) | (Gmass == 0.0), TP_TYPE_NAME, PL_TYPE_NAME),
             )
-            if (
-                self._in_symba_family
-                and "GMTINY" in self.param
-                and self.param["GMTINY"] is not None
-            ):
+            if self._in_symba_family and "GMTINY" in self.param and self.param["GMTINY"] is not None:
                 ds["particle_type"] = xr.where(
                     (ds["particle_type"] == PL_TYPE_NAME) & (Gmass < self.param["GMTINY"]),
                     PL_TINY_TYPE_NAME,
@@ -4867,20 +4764,12 @@ class Simulation:
             Gmass = ds.Gmass
             ds["ntp"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass == 0.0))).count(dim=[count_dim])
             ds["npl"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass > 0.0))).count(dim=[count_dim])
-            if (
-                self._in_symba_family
-                and "GMTINY" in self.param
-                and self.param["GMTINY"] is not None
-            ):
+            if self._in_symba_family and "GMTINY" in self.param and self.param["GMTINY"] is not None:
                 ds["nplm"] = Gmass.where((ds.id != 0) & (~np.isnan(Gmass) & (Gmass > self.param["GMTINY"]))).count(dim=[count_dim])
         else:
             ds["ntp"] = ds.id.where(ds.id != 0).count(dim=[count_dim])
             ds["npl"] = xr.zeros_like(ds["ntp"])
-            if (
-                self._in_symba_family
-                and "GMTINY" in self.param
-                and self.param["GMTINY"] is not None
-            ):
+            if self._in_symba_family and "GMTINY" in self.param and self.param["GMTINY"] is not None:
                 ds["nplm"] = xr.zeros_like(ds["ntp"])
         return ds
 
@@ -4925,9 +4814,7 @@ class Simulation:
             id_to_name = dict(zip(existing_ids, existing_names, strict=True))
             invalid_ids = ", ".join([f"{i}" for i in id if i not in id_to_name])
             if len(invalid_ids) > 0:
-                warnings.warn(
-                    f"id number(s) {invalid_ids} not found in the Dataset. Ignoring these ids.", stacklevel=2
-                )
+                warnings.warn(f"id number(s) {invalid_ids} not found in the Dataset. Ignoring these ids.", stacklevel=2)
             name = [id_to_name[i] for i in id if i in id_to_name]
 
         return name
@@ -5136,7 +5023,9 @@ class Simulation:
 
         if new_id_arr is not None:
             if len(new_id_arr) != len(modnames):
-                raise ValueError(f"Length of new_id ({len(new_id_arr)}) must match number of bodies being modified ({len(modnames)}).")
+                raise ValueError(
+                    f"Length of new_id ({len(new_id_arr)}) must match number of bodies being modified ({len(modnames)})."
+                )
             if np.any(new_id_arr < 0):
                 raise ValueError("Body id values must be non-negative integers.")
             if len(np.unique(new_id_arr)) != len(new_id_arr):
@@ -5144,7 +5033,11 @@ class Simulation:
 
             cb_names = set()
             if "particle_type" in self.data:
-                pt0 = self.data["particle_type"].isel(time=0) if "time" in self.data["particle_type"].dims else self.data["particle_type"]
+                pt0 = (
+                    self.data["particle_type"].isel(time=0)
+                    if "time" in self.data["particle_type"].dims
+                    else self.data["particle_type"]
+                )
                 cb_names = set(self.data["name"].where(pt0 == CB_TYPE_NAME, drop=True).values.tolist())
             for bname, nid in zip(modnames, new_id_arr.tolist(), strict=True):
                 if bname in cb_names and nid != 0:
@@ -5425,22 +5318,17 @@ class Simulation:
         elif codename == "Swift":
             self.param = io.read_swift_param(param_file, verbose=verbose)
         else:
-            if verbose:
-                warnings.warn(
-                    f'{codename} is not a recognized code name. Valid options are "Swiftest", "Swifter", or "Swift".',
-                    stacklevel=2,
-                )
-            return
+            raise ValueError(_invalid_choice("code name", codename, ["Swiftest", "Swifter", "Swift"]))
 
         # Set all the Simulation parameters based on values retrieved from the parameter file
         kwargs = {self._param_to_argument[key]: value for key, value in self.param.items() if key in self._param_to_argument}
         if "restart" in kwargs and isinstance(kwargs["restart"], str):
             kwargs["restart"] = kwargs["restart"].strip().upper() == "APPEND"
-        self._reading_legacy_param = True
+        self._reading_param_file = True
         try:
             self.set_parameter(**kwargs)
         finally:
-            self._reading_legacy_param = False
+            self._reading_param_file = False
 
         return
 
@@ -5721,11 +5609,7 @@ class Simulation:
                     try:
                         self.read_init_cond(dask=dask, verbose=verbose)
                     except Exception as e:
-                        if verbose:
-                            warnings.warn(
-                                f"{e} No initial conditions file found. Generating from the first time step of the output file.",
-                                stacklevel=2,
-                            )
+                        _warn.warn(f"{e} No initial conditions file found. Generating from the first time step of the output file.")
                         self.init_cond = self.data.isel(time=[0]).copy(deep=True)
                         self._scrub_init_cond()
                 if self._arrow_store.ring is not None:
@@ -5755,11 +5639,7 @@ class Simulation:
                     if not datafilefound:
                         self.data = self.init_cond.copy(deep=True)
                 except Exception as e:
-                    if verbose:
-                        warnings.warn(
-                            f"{e} No initial conditions file found. Generating from the first time step of the output file.",
-                            stacklevel=2,
-                        )
+                    _warn.warn(f"{e} No initial conditions file found. Generating from the first time step of the output file.")
                     self.init_cond = self.data.isel(time=[0]).copy(deep=True)
                     self._scrub_init_cond()
 
@@ -5816,11 +5696,7 @@ class Simulation:
                 bin_key = "BINARY_OUTPUTFILE" if self.codename == "Swift" else "BIN_OUT"
                 print(f"Output file {self.simdir / str(leg_param.get(bin_key, 'bin.dat'))} not found.")
         else:
-            if verbose:
-                warnings.warn(
-                    'Cannot process unknown code type. Call the read_param method with a valid code name. Valid options are "Swiftest", "Swifter", or "Swift".',
-                    stacklevel=2,
-                )
+            raise ValueError(_invalid_choice("code name", self.codename, ["Swiftest", "Swifter", "Swift"]))
         return
 
     def read_encounter_file(self, dask: bool = False, **kwargs: Any) -> None:
@@ -6440,12 +6316,7 @@ class Simulation:
         verbose = kwargs.pop("verbose", self.verbose)
 
         if "Gmass" not in self.data:
-            if verbose:
-                warnings.warn(
-                    "No bodies with Gmass values found in dataset. Cannot set central body.",
-                    stacklevel=2,
-                )
-            return
+            return  # no massive bodies yet: nothing to choose from
 
         if "name" in self.data.dims:
             cbidx = self.data.Gmass.argmax(dim="name").values[0]
@@ -6947,10 +6818,7 @@ class Simulation:
         valid_integrator = extensions.integrator_names()
         value = extensions.normalize_integrator_name(value)
         if value not in valid_integrator:
-            raise ValueError(
-                f"{value} is not a valid integrator. Valid options are ",
-                ",".join(valid_integrator),
-            )
+            raise ValueError(_invalid_choice("integrator", value, list(valid_integrator)))
 
         self._integrator = value
         return
@@ -6970,6 +6838,23 @@ class Simulation:
         family with :func:`swiftest.extensions.register_integrator`).
         """
         return self.integrator in extensions.symba_family()
+
+    @property
+    def _resolves_collisions(self) -> bool:
+        """
+        bool: True if the integrator can bounce or fragment colliding bodies. The solver merges every collision for the
+        other integrators, whatever collision model is set.
+        """
+        return self._in_symba_family or self.integrator == "ias15"
+
+    @staticmethod
+    def _choice(name: str, value: Any, choices: Sequence[str]) -> str:
+        """
+        Return value upper-cased if it is one of choices, and raise ValueError otherwise.
+        """
+        if not isinstance(value, str) or value.strip().upper() not in choices:
+            raise ValueError(_invalid_choice(name, value, choices))
+        return value.strip().upper()
 
     @property
     def _acts_as_symba(self) -> bool:
@@ -6999,10 +6884,7 @@ class Simulation:
 
         valid_codename = ["Swiftest", "Swifter", "Swift"]
         if value.title() not in valid_codename:
-            raise ValueError(
-                f"{value} is not a valid code name. Valid options are ",
-                ",".join(valid_codename),
-            )
+            raise ValueError(_invalid_choice("code name", value, valid_codename))
 
         self._codename = value.title()
         return
@@ -7045,39 +6927,10 @@ class Simulation:
     @ephemeris_date.setter
     def ephemeris_date(self, value: str) -> None:
         """
-        Sets the date to use when obtaining the ephemerides.
-
-        Parameters
-        ----------
-        ephemeris_date : str, optional
-            Date to use when obtaining the ephemerides.
-            Valid options are "today", "MBCL", or date in the format YYYY-MM-DD.
-        **kwargs : Any
-            A dictionary of additional keyword argument. This allows this method to be called by the more general
-            set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
-        if not isinstance(str, bool):
-            raise TypeError("ephemeris_date value must be a string")
+        Sets the date to use when obtaining the ephemerides: "MBCL", "TODAY", or a date in the format YYYY-MM-DD.
+        Raises ``ValueError`` for anything else.
         """
-        if value.upper() == "MBCL":
-            value = constants.MINTON_BCL
-        elif value.upper() == "TODAY":
-            value = datetime.date.today().isoformat()
-        else:
-            try:
-                datetime.datetime.fromisoformat(value)
-            except Exception as e:
-                valid_date_args = ['"MBCL"', '"TODAY"', '"YYYY-MM-DD"']
-                msg = (
-                    f"{e}: {value} is not a valid format. Valid options include:",
-                    ", ".join(valid_date_args),
-                )
-                msg += "\nUsing MBCL for date."
-                warnings.warn(msg, stacklevel=2)
-                value = constants.MINTON_BCL
-
-        self._ephemeris_date = value
-
-        return
+        self._ephemeris_date = _parse_ephemeris_date(value)
 
     @property
     def ring_file(self) -> Path:
