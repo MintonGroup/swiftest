@@ -574,7 +574,7 @@ arguments:
   - {argument: MU_name, description: The display name of the mass unit}
   - {argument: DU_name, description: The display name of the distance unit}
   - {argument: TU_name, description: The display name of the time unit}
-  - {argument: tstep_out, sets: ISTEP_OUT, description: "The time between outputs, rounded to a whole number of steps"}
-  - {argument: mtiny, sets: GMTINY, description: GMTINY given as a mass}
-  - {argument: minimum_fragment_mass, sets: MIN_GMFRAG, description: MIN_GMFRAG given as a mass}
-  - {argument: nfrag_reference_mass, sets: NFRAG_REF_GMASS, description: NFRAG_REF_GMASS given as a mass}
+  - {argument: tstep_out, sets: ISTEP_OUT, units: TU, description: "The time between outputs, rounded to a whole number of steps"}
+  - {argument: mtiny, sets: GMTINY, units: MU, description: GMTINY given as a mass}
+  - {argument: minimum_fragment_mass, sets: MIN_GMFRAG, units: MU, description: MIN_GMFRAG given as a mass}
+  - {argument: nfrag_reference_mass, sets: NFRAG_REF_GMASS, units: MU, description: NFRAG_REF_GMASS given as a mass}

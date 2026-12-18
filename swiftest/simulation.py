@@ -1821,6 +1821,9 @@ class Simulation:
         param_dict = {}
         for setter in self._parameter_setters():
             own = {k: v for k, v in kwargs.items() if k in _setter_arguments(setter)}
+            if own and setter != self._set_unit_system:
+                # An astropy Quantity is converted to the simulation's units, which are set by now
+                own = self._parameters_from_quantities(own)
             if own:
                 param_dict.update(setter(verbose=verbose, **own))
         self._apply_parameter_rules()
@@ -1837,6 +1840,39 @@ class Simulation:
         # self.save(verbose=self.verbose)
 
         return param_dict
+
+    def _unit_system(self) -> units.UnitSystem:
+        return units.UnitSystem(**{key: self.param[key] for key in _UNIT_FACTOR_KEYS})
+
+    def _annotate_units(self, ds: xr.Dataset) -> xr.Dataset:
+        """Record the simulation's units on a dataset it hands out, in place (see :func:`units.annotate`)."""
+        if all(self.param.get(key) is not None for key in _UNIT_FACTOR_KEYS):
+            names = (getattr(self, "MU_name", None) or "MU", getattr(self, "DU_name", None) or "DU", getattr(self, "TU_name", None) or "TU")
+            units.annotate(ds, self._unit_system(), names)
+        return ds
+
+    def _parameters_from_quantities(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """The arguments of set_parameter with each astropy Quantity converted to the simulation's units."""
+        if not any(units.is_quantity(value) for value in arguments.values()):
+            return arguments
+        schema = _params.schema()
+        argument_units = {a.argument: a.units for a in schema.arguments if a.units is not None}
+        out = {}
+        for name, value in arguments.items():
+            parameter = schema.by_argument.get(name)
+            expression = parameter.units if parameter is not None and parameter.units else argument_units.get(name, "1")
+            out[name] = units.from_quantity(value, expression, self._unit_system(), name)
+        return out
+
+    def _body_arguments_from_quantities(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """The arguments of add_body or modify_body with each astropy Quantity converted to the simulation's units."""
+        if not any(units.is_quantity(value) for value in arguments.values()):
+            return arguments
+        system = self._unit_system()
+        return {
+            name: units.from_quantity(value, units.BODY_ARGUMENT_UNITS.get(name, "1"), system, name)
+            for name, value in arguments.items()
+        }
 
     def _parameter_setters(self) -> tuple[Callable[..., dict[str, Any]], ...]:
         """The setters of the groups of parameters, in the order :meth:`set_parameter` calls them."""
@@ -4264,6 +4300,7 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        arguments = self._body_arguments_from_quantities(arguments)
         spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
         set_spin = any(value is not None for value in spin_elements.values())
         if set_spin and rot is not None:
@@ -5344,6 +5381,7 @@ class Simulation:
         # This allows us to re-use the same validation function for both add_body and modify_body
         arguments = locals().copy()
         arguments.pop("self")
+        arguments = self._body_arguments_from_quantities(arguments)
         spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
         set_spin = any(value is not None for value in spin_elements.values())
         if set_spin and rot is not None:
@@ -6664,7 +6702,8 @@ class Simulation:
             For an unknown ``kind``.
         """
         if self._arrow_store is not None:
-            return _held(self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements, frames=frames))
+            out = _held(self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements, frames=frames))
+            return self._annotate_units(out) if kind == "data" else out
         if kind == "data":
             if len(self._data) > 0:
                 return self._data if frames is None else self._data.isel(time=frames)
@@ -7139,7 +7178,10 @@ class Simulation:
         The body methods (:meth:`add_body`, :meth:`modify_body`, :meth:`remove_body`, ...) edit this dataset, and
         :meth:`save` writes it. A run does not change it: to start from an output frame, use
         :meth:`init_cond_from_frame`.
+
+        It records the simulation's units (see :meth:`~swiftest.data.SwiftestDatasetAccessor.to_units`).
         """
+        self._annotate_units(self._init_cond)
         return self._init_cond
 
     @init_cond.setter

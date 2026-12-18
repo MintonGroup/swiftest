@@ -60,6 +60,7 @@ class Argument:
     argument: str
     description: str
     sets: str | None = None
+    units: str | None = None
 
 
 @dataclass(frozen=True)

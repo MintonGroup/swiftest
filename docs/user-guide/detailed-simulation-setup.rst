@@ -119,6 +119,33 @@ properties from the text of a Horizons response: that text is not standardized, 
 When available, Swiftest loads zonals into ``j2rp2`` and ``j4rp4``. Use ``gravity_model="shtools"`` to store
 their equivalent spherical harmonics. The integrator applies the central body's field.
 
+Values with units
+=========================
+
+Numbers given to Swiftest are in the simulation's units (by default solar masses, AU and years). You can instead give
+any value an `astropy <https://docs.astropy.org/en/stable/units/>`__ unit, and Swiftest converts it to the
+simulation's units. This works for parameters, for :meth:`~swiftest.Simulation.add_body` and for
+:meth:`~swiftest.Simulation.modify_body`:
+
+.. code-block:: python
+
+   import astropy.units as u
+
+   sim.set_parameter(tstop=1e4 * u.yr, dt=5 * u.day, mtiny=1 * u.Mearth)
+   sim.add_body(name="Pebble", a=2.5 * u.au, inc=0.1 * u.rad, mass=1e18 * u.kg, radius=50 * u.km)
+
+A value whose unit is the wrong kind, such as a radius in seconds, raises an error. Angles take any angular unit;
+plain numbers are in degrees, as before.
+
+The datasets Swiftest hands out (``sim.init_cond`` and ``sim.to_xarray()``) record their units: each
+variable has a ``units`` attribute, and the dataset's attributes hold the unit system. To get a copy in other units,
+use :meth:`ds.swiftest.to_units <swiftest.data.SwiftestDatasetAccessor.to_units>`. The dataset itself is not
+changed:
+
+.. code-block:: python
+
+   ds_si = sim.init_cond.swiftest.to_units(MU="kg", DU="m", TU="s")
+
 User-defined bodies
 =========================
 

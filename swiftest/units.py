@@ -250,6 +250,20 @@ DATA_UNITS: Mapping[str, str] = {
     "gamma": "MU / TU**(5/2)",
     "tidal_time_lag": "TU",
     "luminosity": "MU * DU**2 / TU**3",
+    "gr_pseudo_vh": "DU / TU",
+    # Where and when a body was made or discarded
+    "origin_rh": "DU",
+    "origin_vh": "DU / TU",
+    "origin_time": "TU",
+    "discard_rh": "DU",
+    "discard_vh": "DU / TU",
+    "discard_time": "TU",
+    # Conservation diagnostics of the output
+    **dict.fromkeys(
+        ["KE_orbit", "KE_rot", "PE", "BE", "TE", "E_collisions", "E_untracked", "E_spin_precession"], "MU * DU**2 / TU**2"
+    ),
+    **dict.fromkeys(["L_orbit", "L_rot", "L_escape", "L_spin_precession"], "MU * DU**2 / TU"),
+    **dict.fromkeys(["GMescape", "GMbodies", "GM_spin_precession"], "DU**3 / TU**2"),
 }
 
 # Body variables without units: angles (degrees), ratios, counts, identifiers and normalized coefficients
@@ -274,6 +288,10 @@ DIMENSIONLESS_DATA: frozenset[str] = frozenset(
         "k2",
         "Q",
         "id",
+        "parent_id",
+        "origin_collision_id",
+        "discard_collision_id",
+        "discard_body_id",
         "name",
         "particle_type",
         "status",
@@ -284,6 +302,85 @@ DIMENSIONLESS_DATA: frozenset[str] = frozenset(
         "space",
     }
 )
+
+# Units of the body arguments of add_body and modify_body that an astropy Quantity can be given for. Angles are in
+# degrees, and so is the angle in a rotation rate.
+BODY_ARGUMENT_UNITS: Mapping[str, str] = {
+    **{name: expression for name, expression in DATA_UNITS.items() if name not in ("time", "q", "rb", "vb")},
+    **dict.fromkeys(["inc", "capom", "omega", "capm", "f", "rotphase", "obliquity", "precession_angle"], "deg"),
+    "rot": "deg / TU",
+    "rotation_period": "TU",
+}
+
+
+def is_quantity(value: Any) -> bool:
+    """True for an astropy Quantity, or a list or tuple of them, without importing astropy."""
+    if isinstance(value, (list, tuple)):
+        return any(is_quantity(item) for item in value)
+    return type(value).__module__.startswith("astropy") and hasattr(value, "unit") and hasattr(value, "to_value")
+
+
+def from_quantity(value: Any, expression: str, system: UnitSystem, name: str = "value") -> Any:
+    """
+    The number(s) of ``value`` in a simulation's units, when it is an astropy Quantity; anything else unchanged.
+
+    Parameters
+    ----------
+    value : Any
+        A Quantity (or a list of them), or a plain value, which is returned as it is.
+    expression : str
+        The units of the quantity in the simulation, as in :data:`DATA_UNITS` (``"DU / TU"``); ``deg`` marks an angle.
+    system : UnitSystem
+        The simulation's units.
+    name : str
+        What the value is, for the error message.
+
+    Raises
+    ------
+    ValueError
+        If the Quantity's units are not those of the quantity (a distance given in seconds).
+    """
+    if not is_quantity(value):
+        return value
+    au = _astropy_units()
+    quantity = au.Quantity(value)
+    m, length, t = _exponents(expression.replace("deg", "1"))
+    target = au.kg**m * au.m**length * au.s**t
+    if "deg" in expression:
+        target = target * au.deg
+    try:
+        si = quantity.to_value(target)
+    except au.UnitConversionError as exc:
+        raise ValueError(f"{name} is given in {quantity.unit}, which is not a unit of {target.physical_type}") from exc
+    return si / (float(system.MU2KG) ** m * float(system.DU2M) ** length * float(system.TU2S) ** t)
+
+
+def annotate(ds, system: UnitSystem, names: tuple[str, str, str]):
+    """
+    Record a simulation's unit system on a dataset, in place: its factors and names in ``ds.attrs``, and the units of
+    each variable with units in its ``units`` attribute (``"AU / y"``). :meth:`~swiftest.data.SwiftestDatasetAccessor.to_units`
+    reads them.
+    """
+    ds.attrs.update(
+        {"MU2KG": float(system.MU2KG), "DU2M": float(system.DU2M), "TU2S": float(system.TU2S)}
+        | {"MU_name": names[0], "DU_name": names[1], "TU_name": names[2]}
+    )
+    for name in list(ds.data_vars) + list(ds.coords):
+        expression = DATA_UNITS.get(name)
+        if expression is not None:
+            ds.variables[name].attrs["units"] = expression.replace("MU", names[0]).replace("DU", names[1]).replace("TU", names[2])
+    return ds
+
+
+def system_of(ds) -> UnitSystem:
+    """The unit system :func:`annotate` recorded on a dataset; ValueError if there is none."""
+    try:
+        return UnitSystem(MU2KG=ds.attrs["MU2KG"], DU2M=ds.attrs["DU2M"], TU2S=ds.attrs["TU2S"])
+    except KeyError:
+        raise ValueError(
+            "This dataset does not record its units (MU2KG, DU2M and TU2S in its attrs), as the datasets a Simulation hands out do"
+        ) from None
+
 
 # Units of the unit-bearing entries of the parameter dictionary
 # The units of the dimensional parameters, from the parameter schema (swiftest/parameters.yaml)

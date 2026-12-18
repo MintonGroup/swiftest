@@ -173,6 +173,62 @@ class SwiftestDatasetAccessor:
 
         return ds
 
+    def to_units(
+        self,
+        MU: str | None = None,
+        DU: str | None = None,
+        TU: str | None = None,
+        MU2KG: float | None = None,
+        DU2M: float | None = None,
+        TU2S: float | None = None,
+    ) -> xr.Dataset:
+        """
+        Return a copy of the dataset with every quantity converted to other units. The dataset is not changed.
+
+        The dataset must record its units, as the datasets a :class:`~swiftest.Simulation` hands out do
+        (``sim.init_cond``, ``sim.to_xarray()``). Units not given are kept.
+
+        Parameters
+        ----------
+        MU, DU, TU : str, astropy unit or Quantity, optional
+            The mass, distance and time units, by name as for :meth:`~swiftest.Simulation.set_unit_system`.
+        MU2KG, DU2M, TU2S : float, optional
+            The units as conversion factors to SI. Give either the name or the factor of a unit, not both.
+
+        Returns
+        -------
+        xarray.Dataset
+            The converted copy, recording its new units.
+
+        Raises
+        ------
+        ValueError
+            If the dataset does not record its units, a unit is not recognized, or a variable's units are not known.
+        """
+        from . import units
+
+        ds = self._obj
+        old = units.system_of(ds)
+        factors, names = {}, []
+        for kind, key, unit, factor, label in (
+            ("mass", "MU2KG", MU, MU2KG, "MU"),
+            ("distance", "DU2M", DU, DU2M, "DU"),
+            ("time", "TU2S", TU, TU2S, "TU"),
+        ):
+            if unit is not None and factor is not None:
+                raise ValueError(f"Give either {label} or {key}, not both")
+            if unit is not None:
+                name, factors[key] = units.parse_unit(kind, unit)
+            elif factor is not None:
+                factors[key] = float(factor)
+                name = units.name_for_factor(kind, factor) or label
+            else:
+                factors[key] = float(getattr(old, key))
+                name = ds.attrs.get(f"{label}_name", label)
+            names.append(name)
+        new = units.UnitSystem(**factors)
+        return units.annotate(units.convert_dataset(ds, old, new), new, (names[0], names[1], names[2]))
+
     def spin_elements(self) -> xr.Dataset:
         """
         Compute the spin elements from the current state of each body.

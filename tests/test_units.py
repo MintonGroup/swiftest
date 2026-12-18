@@ -263,6 +263,57 @@ class TestSwiftestUnits(unittest.TestCase):
         self.assertAlmostEqual(sim.DU2M, np.longdouble(1e3))
 
 
-
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_quantity_inputs_are_converted(tmp_path: Path):
+    """Astropy Quantities given to set_parameter, add_body and modify_body are converted to the simulation's units."""
+    u = pytest.importorskip("astropy.units")
+    sim = swiftest.Simulation(simdir=tmp_path, tstop=2 * u.yr, dt=1 * u.day, verbose=False)
+    assert sim.param["TSTOP"] == pytest.approx(2.0)
+    assert sim.param["DT"] == pytest.approx(swiftest.JD2S / swiftest.YR2S)
+    # Set together with new units, a Quantity is converted to those
+    sim.set_parameter(DU="km", rmin=1 * u.au, verbose=False)
+    assert sim.param["CHK_RMIN"] == pytest.approx(swiftest.AU2M / 1000.0)
+    sim.set_parameter(DU="AU", rmin=0.005, mtiny=1 * u.Mearth, verbose=False)
+    assert sim.param["GMTINY"] == pytest.approx(sim.GU * swiftest.MEarth / swiftest.MSun)
+
+    sim.add_body(name="Sun", rh=[0, 0, 0], vh=[0, 0, 0], mass=1 * u.Msun, radius=696000 * u.km)
+    sim.add_body(name="P", a=1 * u.au, inc=0.1 * u.rad, mass=1 * u.Mearth, radius=6371 * u.km, rot=[0, 0, 360] * u.deg / u.day)
+    p = sim.init_cond.sel(name="P").isel(time=0)
+    assert float(p.a) == pytest.approx(1.0)
+    assert float(p.inc) == pytest.approx(np.rad2deg(0.1))
+    assert float(p.radius) == pytest.approx(6371e3 / swiftest.AU2M)
+    assert float(p.rot[2]) == pytest.approx(360 * swiftest.YR2S / swiftest.JD2S)
+    sim.modify_body(name="P", radius=2 * 6371 * u.km)
+    assert float(sim.init_cond.sel(name="P").isel(time=0).radius) == pytest.approx(2 * 6371e3 / swiftest.AU2M)
+
+    with pytest.raises(ValueError, match="radius is given in s"):
+        sim.modify_body(name="P", radius=1 * u.s)
+    with pytest.raises(ValueError, match="tstop is given in AU"):
+        sim.set_parameter(tstop=1 * u.au)
+
+
+def test_to_units_returns_a_converted_copy(tmp_path: Path):
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    sim.add_body(name="Sun", rh=[0, 0, 0], vh=[0, 0, 0], mass=1.0, radius=0.005)
+    sim.add_body(name="P", a=1.0, mass=3e-6, radius=4e-5)
+    ic = sim.init_cond
+    assert ic.attrs["DU_name"] == "AU"
+    assert ic["rh"].attrs["units"] == "AU"
+    assert ic["vh"].attrs["units"] == "AU / y"
+    rh = ic["rh"].values.copy()
+
+    km = ic.swiftest.to_units(DU="km", TU="s")
+    np.testing.assert_allclose(km["rh"].values, rh * swiftest.AU2M / 1000.0, equal_nan=True)
+    assert km["vh"].attrs["units"] == "km / s"
+    assert km.attrs["TU2S"] == 1.0
+    np.testing.assert_array_equal(sim.init_cond["rh"].values, rh)  # the simulation's data is not changed
+    back = km.swiftest.to_units(DU="AU", TU="y")
+    np.testing.assert_allclose(back["rh"].values, rh, rtol=1e-15, equal_nan=True)
+
+    import xarray as xr
+
+    with pytest.raises(ValueError, match="does not record its units"):
+        xr.Dataset({"rh": ic["rh"]}).swiftest.to_units(DU="km")
