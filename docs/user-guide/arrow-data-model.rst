@@ -31,7 +31,7 @@ Each dataset directory is self-contained and consists of self-framing Arrow IPC 
    * - ``metadata.json``
      - Schema version, unit conversion factors, and parameter snapshot.
    * - ``frames.arrows``
-     - One row per output frame: ``time``, ``npl``, ``ntp``, row offsets, and central-body state (``cb_*``). State only; the conservation diagnostics are in the two files below.
+     - One row per output frame: ``time``, ``npl``, ``ntp``, row offsets, and central-body state (``cb_*``, including ``cb_density``). State only; the conservation diagnostics are in the two files below.
    * - ``conservation.arrows``
      - Written when ``ENERGY = T``. One row per output frame, keyed by ``frame_id``: kinetic, potential, binding and total energy (``KE_orbit``, ``KE_rot``, ``PE``, ``BE``, ``TE``), the energy ledgers ``E_collisions`` and ``E_untracked``, the mass totals ``GMescape`` and ``GMbodies``, and the angular momentum vectors ``L_orbit``, ``L_rot`` and ``L_escape``.
    * - ``ledger.arrows``
@@ -39,7 +39,7 @@ Each dataset directory is self-contained and consists of self-framing Arrow IPC 
    * - ``bodies.arrows``
      - Persistent body registry (one row per unique body ID ever present): ``id``, ``name``, ``particle_type``, collisional genealogy (``parent_id``, ``origin_collision_id``, ``discard_collision_id``, ``discard_body_id``), origin/discard kinematics, and static physical parameters (``albedo``, ``emissivity``, ``rot_k``, ``gamma``, ``k2``, ``Q``).
    * - ``pl_states.arrows``
-     - Active massive-body states concatenated across frames (``id``, ``rh``, ``vh``, optional ``gr_pseudo_vh``, ``Gmass``, ``radius``, ``rhill``, ``rot``, ``Ip``).
+     - Active massive-body states concatenated across frames (``id``, ``rh``, ``vh``, optional ``gr_pseudo_vh``, ``Gmass``, ``radius`` and ``density`` (with close encounters), ``rhill``, ``rot``, ``Ip``).
    * - ``tp_states.arrows``
      - Active test-particle states concatenated across frames (or lock-free Coarray shards ``tp_frames.part_000k.arrows``, ``tp_states.part_000k.arrows``, and ``bodies_tp.part_000k.arrows``).
    * - ``collisions.arrows`` & ``collision_bodies.arrows``
@@ -49,7 +49,12 @@ Each dataset directory is self-contained and consists of self-framing Arrow IPC 
    * - ``encounter_frames.arrows`` & ``encounter_{pl,tp}_states.arrows``
      - Ragged active-only substep encounter snapshots when ``ENCOUNTER_SAVE`` includes ``TRAJECTORY`` or ``BOTH``.
    * - ``ring_states.arrows`` & ``seed_states.arrows``
-     - Ringmoons radial bin evolution (``FixedSizeList[nbins]``) and seed body states.
+     - Ringmoons radial bin evolution (``FixedSizeList[nbins]``) and seed body states, densities included.
+
+The densities are saved because they are state, not a property derived from the mass and radius: Ringmoons keeps a
+body's density fixed while its mass changes, and a seed keeps its density when it becomes a massive body and back.
+Output written before they were saved has no density columns; a restart of it takes each density from the mass and
+radius and goes on writing without them.
 
 Streams are uncompressed by default (``OUT_COMPRESSION = "NONE"``) so Python maps them directly with OS ``mmap``.
 Optional ``ZSTD`` compression is supported in Fortran via vendored ``zstd``.

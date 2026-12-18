@@ -374,3 +374,9 @@ def test_add_body_duplicate_names_raise(sim: swiftest.Simulation) -> None:
             mass=[3e-6, 3e-6],
             radius=[4e-5, 4e-5],
         )
+
+
+def test_unknown_parameter_suggests_and_warns(tmp_path: Path) -> None:
+    with pytest.warns(FutureWarning, match="did you mean 'tstop'"):
+        sim = swiftest.Simulation(simdir=tmp_path, tsop=10.0, verbose=False)
+    assert sim.param.get("TSTOP") != 10.0

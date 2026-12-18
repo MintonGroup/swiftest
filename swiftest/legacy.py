@@ -23,7 +23,7 @@ from typing import Any, Literal
 
 import numpy as np
 
-from . import constants
+from . import _log, constants
 from ._compiled import core
 from .arrow_data import (
     HAS_ARROW_STACK,
@@ -452,8 +452,7 @@ def read_swift_param(
         if mtiny is not None:
             param["GMTINY"] = mtiny
 
-    if verbose:
-        print(f"Reading Swift file {pfile}")
+    _log.info(f"Reading Swift file {pfile}", verbose)
 
     with pfile.open("r", encoding="utf-8", errors="replace") as fh:
         toks = _parse_tokens(_next_data_line(fh))
@@ -525,8 +524,7 @@ def read_swifter_param(param_file_name: os.PathLike | str, verbose: bool = True)
     float_keys = {"T0", "TSTOP", "DT", "J2", "J4", "CHK_RMIN", "CHK_RMAX", "CHK_EJECT", "CHK_QMIN", "C", "GMTINY", "MTINY"}
     int_keys = {"ISTEP_OUT", "ISTEP_DUMP", "NPLMAX", "NTPMAX"}
 
-    if verbose:
-        print(f"Reading Swifter file {pfile}")
+    _log.info(f"Reading Swifter file {pfile}", verbose)
 
     with pfile.open("r", encoding="utf-8", errors="replace") as fh:
         for raw in fh:
@@ -2003,12 +2001,12 @@ def convert_legacy_simulation(
     out_param_path = dst / out_param_file
     io.write_labeled_param(swiftest_param, out_param_path)
 
-    if verbose:
-        print(
-            f"Converted {eff_code} simulation '{src}' -> Swiftest ({eff_integrator}, {unit_label}) at '{dst}': "
-            f"{len(init_frame.pl_id)} massive bodies, {len(init_frame.tp_id)} test particles"
-            + (f", {n_frames} output frames migrated." if n_frames > 0 else ".")
-        )
+    _log.info(
+        f"Converted {eff_code} simulation '{src}' -> Swiftest ({eff_integrator}, {unit_label}) at '{dst}': "
+        f"{len(init_frame.pl_id)} massive bodies, {len(init_frame.tp_id)} test particles"
+        + (f", {n_frames} output frames migrated." if n_frames > 0 else "."),
+        verbose,
+    )
 
     return LegacyConversionResult(
         source_dir=src,

@@ -21,9 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-import swiftest
-
-from . import constants
+from . import _log, constants
 from .physical_properties import get_physical_properties
 
 if TYPE_CHECKING:
@@ -79,15 +77,27 @@ def _horizons_request(method: Callable[..., Any], *args: Any, **kwargs: Any) -> 
     return None  # unreachable
 
 
+def _horizons_vectors(jpl: HorizonsClass) -> Any:
+    """
+    Return the table of a Horizons vectors query, reusing the object's last answer when that was a vectors query.
+
+    astroquery keeps the last table of a synchronous query in ``jpl.table`` and its response in ``jpl.last_response``.
+    """
+    if getattr(jpl, "query_type", None) == "vectors" and getattr(jpl, "table", None) is not None:
+        return jpl.table
+    return _horizons_request(jpl.vectors)
+
+
 def _horizons_vectors_text(jpl: HorizonsClass) -> str:
     """
     Return the raw text of a Horizons vectors query, which carries the body's physical parameters.
 
-    ``vectors_async`` returns and caches whatever the server sends, including error pages. Calling ``vectors`` first
-    raises on HTTP errors, discards any bad cached response, and caches a good one that ``vectors_async`` then reuses.
+    ``vectors`` raises on HTTP errors and drops a bad cached response, so the response it leaves is a good one. Callers
+    retry this function as a whole with :func:`_horizons_request`.
     """
-    jpl.vectors()
-    response = jpl.vectors_async()
+    if getattr(jpl, "query_type", None) != "vectors" or getattr(jpl, "last_response", None) is None:
+        jpl.vectors()
+    response = jpl.last_response
     response.raise_for_status()
     return response.text
 
@@ -180,8 +190,8 @@ def _read_horizons_physical(
                             mult = 1.0
                         M = M.split()[0].strip()
                         M = float(M) * mult * unit_conv
-                        return M * swiftest.GC * 1e-9  # Return units of km**3 / s**2 for consistency
-                    except Exception:
+                        return M * constants.GC * 1e-9  # Return units of km**3 / s**2 for consistency
+                    except (ValueError, IndexError, ZeroDivisionError):
                         return None
             return None
         GM = GM[0]
@@ -193,7 +203,7 @@ def _read_horizons_physical(
                     GM = GM[1].strip().split(" ")[0].split("+")[0]
         try:
             GM = float(GM)
-        except Exception:
+        except (ValueError, IndexError, ZeroDivisionError):
             GM = None
         return GM
 
@@ -215,7 +225,7 @@ def _read_horizons_physical(
                     for i, v in enumerate(radius):
                         radius[i] = float(v.split()[0].strip())
                     radius = np.average(radius)
-                except Exception:
+                except (ValueError, IndexError, ZeroDivisionError):
                     radius = None
             else:
                 radius = radius.split()[0].strip()
@@ -225,7 +235,7 @@ def _read_horizons_physical(
             radius = radius.split("=")[1].strip().split("+")[0].split()[0].strip()
         try:
             radius = float(radius)
-        except Exception:
+        except (ValueError, IndexError, ZeroDivisionError):
             radius = None
         return radius
 
@@ -235,23 +245,23 @@ def _read_horizons_physical(
             rotrate = rotrate[0].lower().split("rot. rat")[1].split("=")[1].strip().split("  ")[0].strip()
             try:
                 rotrate = float(rotrate)
-            except Exception:
+            except (ValueError, IndexError, ZeroDivisionError):
                 rotrate = None
         elif "ROTPER" in raw_response.upper():
             rotrate = [s for s in raw_response.split("\n") if "ROTPER" in s.upper()]  # Try the small body version
             rotrate = rotrate[0].split("ROTPER=")[1].strip()
             try:
                 rotrate = 2 * np.pi / (float(rotrate) * 3600)
-            except Exception:
+            except (ValueError, IndexError, ZeroDivisionError):
                 rotrate = None
         elif "Synchronous" in raw_response:  # Satellites have this:
             rotrate = [s for s in raw_response.split("\n") if "Orbital period" in s][0]
             rotrate = rotrate.split("Orbital period")[1].replace("~", " ").replace("d", " ").replace("=", " ").strip()
-            rotrate = 2 * np.pi / (float(rotrate) * swiftest.JD2S)
+            rotrate = 2 * np.pi / (float(rotrate) * constants.JD2S)
         elif "Orbital period" in raw_response:
             rotrate = [s for s in raw_response.split("\n") if "Orbital period" in s][0]
             rotrate = rotrate.split("Orbital period")[1].split("=")[1].strip().split()[0].strip()
-            rotrate = 2 * np.pi / (float(rotrate) * swiftest.JD2S)
+            rotrate = 2 * np.pi / (float(rotrate) * constants.JD2S)
         else:
             rotrate = None
         return rotrate
@@ -309,7 +319,7 @@ def _read_horizons_physical(
         mass = None
     else:
         Gmass *= 1e9  # JPL returns GM in units of km**3 / s**2, so convert to SI
-        mass = Gmass / swiftest.GC
+        mass = Gmass / constants.GC
     if Rpl is not None:
         rotrate = get_rotrate(raw_response)
         if rotrate is None:
@@ -320,8 +330,8 @@ def _read_horizons_physical(
         rot = rotpole * rotrate
     else:
         rot = np.full(3, np.nan)
-    if verbose and (Gmass is not None or Rpl is not None) and namelist:
-        print(f"Physical properties found for {namelist[0]}")
+    if (Gmass is not None or Rpl is not None) and namelist:
+        _log.info(f"Physical properties found for {namelist[0]}", verbose)
 
     return {"Gmass": Gmass, "mass": mass, "radius": Rpl, "rot": rot}
 
@@ -438,8 +448,7 @@ def horizons_query(
             )
         jpl = Horizons(id=altid[0], location="@sun", epochs=epochs, **kwargs)
         _ = _horizons_request(jpl.vectors if vectors_only else jpl.ephemerides)
-    if verbose:
-        print(f"Found matching body: {altname[0]} ({altid[0]})")
+    _log.info(f"Found matching body: {altname[0]} ({altid[0]})", verbose)
 
     return jpl, altid, altname
 
@@ -574,9 +583,9 @@ def get_solar_system_body(
         entry = entry or lookup(matched_ids[0], id_type)
         if name is None:
             name = entry.name if entry is not None else matched_names[0]
-        vectors = _horizons_request(jpl.vectors)
-        rh = np.array([vectors[k][0] for k in ("x", "y", "z")], dtype=float) * swiftest.AU2M
-        vh = np.array([vectors[k][0] for k in ("vx", "vy", "vz")], dtype=float) * swiftest.AU2M / swiftest.JD2S
+        vectors = _horizons_vectors(jpl)
+        rh = np.array([vectors[k][0] for k in ("x", "y", "z")], dtype=float) * constants.AU2M
+        vh = np.array([vectors[k][0] for k in ("vx", "vy", "vz")], dtype=float) * constants.AU2M / constants.JD2S
     elif name is None:
         name = "Sun"
 
@@ -591,9 +600,9 @@ def get_solar_system_body(
         central_jpl, central_ids, _ = horizons_query(central_target, epoch, verbose=verbose, vectors_only=True, **central_kwargs)
         if central_jpl is None or not central_ids:
             return None
-        vectors = _horizons_request(central_jpl.vectors)
-        rh -= np.array([vectors[k][0] for k in ("x", "y", "z")], dtype=float) * swiftest.AU2M
-        vh -= np.array([vectors[k][0] for k in ("vx", "vy", "vz")], dtype=float) * swiftest.AU2M / swiftest.JD2S
+        vectors = _horizons_vectors(central_jpl)
+        rh -= np.array([vectors[k][0] for k in ("x", "y", "z")], dtype=float) * constants.AU2M
+        vh -= np.array([vectors[k][0] for k in ("vx", "vy", "vz")], dtype=float) * constants.AU2M / constants.JD2S
         if central_gm is None and horizons_physical_fallback:
             central_gm = _read_horizons_physical(central_ids, central_jpl, epoch, verbose, **kwargs)["Gmass"]
 
@@ -638,7 +647,7 @@ def get_solar_system_body(
         "rh": rh,
         "vh": vh,
         "Gmass": gm,
-        "mass": gm / swiftest.GC if gm is not None else None,
+        "mass": gm / constants.GC if gm is not None else None,
         "radius": radius,
         "rhill": hill,
         "Ip": ip,

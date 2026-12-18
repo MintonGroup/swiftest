@@ -118,7 +118,7 @@ def test_kwargs_routing(dummy, tmp_path):
     assert changed["DUMMY_GMREF"] == pytest.approx(sim.GU * 1e-6)
     assert setter_calls[-1] == {"mass_ref": 1e-6}
 
-    with pytest.warns(UserWarning, match="Unrecognized argument"):
+    with pytest.warns(FutureWarning, match="unexpected keyword argument"):
         sim.set_parameter(dummy_bogus=1)
 
     assert sim.get_parameter(arg_list=["dummy_nbin"], verbose=False) == {"DUMMY_NBIN": 7}
@@ -209,7 +209,7 @@ def test_unregister(tmp_path):
     assert extensions.python_integrator_name(FORTRAN_NAME) is None
     with pytest.raises(ValueError):
         swiftest.Simulation(simdir=tmp_path, integrator=NAME, verbose=False)
-    with pytest.warns(UserWarning, match="Unrecognized argument"):
+    with pytest.warns(FutureWarning, match="unexpected keyword argument"):
         swiftest.Simulation(simdir=tmp_path, dummy_gmref=1.0, verbose=False)
 
 

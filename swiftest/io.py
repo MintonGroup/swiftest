@@ -21,6 +21,7 @@ from typing import Any, Literal
 import numpy as np
 import xarray as xr
 
+from . import _log
 from ._fsutil import atomic_open
 from .arrow_data import SwiftestArrowStore, is_arrow_dataset_dir, is_arrow_type, write_arrow_init_cond
 from .constants import AU2M, GC, JD2S, YR2S, MSun
@@ -259,8 +260,7 @@ def read_swiftest_param(param_file_name: os.PathLike, param: dict, verbose: bool
     param["! VERSION"] = "Swiftest parameter input file"
 
     # Read param.in file
-    if verbose:
-        print(f"Reading Swiftest file {param_file_name}")
+    _log.info(f"Reading Swiftest file {param_file_name}", verbose)
     try:
         with Path.open(param_file_name) as f:
             for line in f.readlines():
@@ -509,21 +509,18 @@ def swiftest2xr(param: dict, verbose: bool = True, dask: bool = False) -> Swifte
         For an output type other than Arrow or legacy NetCDF.
     """
     if is_arrow_type(param.get("OUT_TYPE")) or is_arrow_dataset_dir(param["BIN_OUT"]):
-        if verbose:
-            print("\nCreating Dataset from Arrow IPC dataset")
+        _log.info("\nCreating Dataset from Arrow IPC dataset", verbose)
         with SwiftestArrowStore(param["BIN_OUT"]) as store:
             ds = store.to_xarray(kind="data")
     elif (param["OUT_TYPE"] == "NETCDF_DOUBLE") or (param["OUT_TYPE"] == "NETCDF_FLOAT"):
         _require_legacy_netcdf4(f"Reading legacy NetCDF4 output '{param['BIN_OUT']}'")
-        if verbose:
-            print("\nCreating Dataset from legacy NetCDF4 file")
+        _log.info("\nCreating Dataset from legacy NetCDF4 file", verbose)
         with xr.open_dataset(param["BIN_OUT"], engine="netcdf4", mask_and_scale=False) as ds:
             ds.load()
             ds = process_netcdf_input(ds, param)
     else:
         raise ValueError(f"OUT_TYPE {param['OUT_TYPE']!r} is not an output type Python can read")
-    if verbose:
-        print(f"Successfully converted {ds.sizes['time']} output frames.")
+    _log.info(f"Successfully converted {ds.sizes['time']} output frames.", verbose)
 
     return ds
 
@@ -1105,8 +1102,7 @@ def swift2swifter(
     if not pl_out_path.is_absolute():
         pl_out_path = sdir / pl_out_path
     swifter_param["PL_IN"] = pl_out_path.name if pl_out_path.parent == sdir else str(pl_out_path)
-    if verbose:
-        print(f"Converting PL file: {pl_src} -> {pl_out_path}")
+    _log.info(f"Converting PL file: {pl_src} -> {pl_out_path}", verbose)
     npl = len(pl["id"])
     with pl_out_path.open("w", encoding="utf-8") as plnew:
         print(npl + 1, file=plnew)
@@ -1127,8 +1123,7 @@ def swift2swifter(
     if not tp_out_path.is_absolute():
         tp_out_path = sdir / tp_out_path
     swifter_param["TP_IN"] = tp_out_path.name if tp_out_path.parent == sdir else str(tp_out_path)
-    if verbose:
-        print(f"Converting TP file: {tp_src} -> {tp_out_path}")
+    _log.info(f"Converting TP file: {tp_src} -> {tp_out_path}", verbose)
     if tp_src.is_file():
         tp = legacy.read_swift_tp(tp_src, id_offset=npl + 1)
     else:
@@ -1198,8 +1193,7 @@ def _legacy_inputs_to_swiftest(
         cb_path = _in_odir(cbname, "cb.swiftest.in")
         pl_path = _in_odir(plname, "pl.swiftest.in")
         tp_path = _in_odir(tpname, "tp.swiftest.in")
-        if verbose:
-            print(f"Writing Swiftest ASCII inputs {cb_path.name}, {pl_path.name}, {tp_path.name} in {odir}")
+        _log.info(f"Writing Swiftest ASCII inputs {cb_path.name}, {pl_path.name}, {tp_path.name} in {odir}", verbose)
         swiftest_param["IN_TYPE"] = "ASCII"
         swiftest_param.pop("NC_IN", None)
         swiftest_param["CB_IN"] = cb_path.name if cb_path.parent == odir else str(cb_path)
@@ -1245,8 +1239,7 @@ def _legacy_inputs_to_swiftest(
                 print(init_frame.tp_rh[i, 0], init_frame.tp_rh[i, 1], init_frame.tp_rh[i, 2], file=tpnew)
                 print(init_frame.tp_vh[i, 0], init_frame.tp_vh[i, 1], init_frame.tp_vh[i, 2], file=tpnew)
     else:
-        if verbose:
-            print(f"Writing Swiftest Arrow IPC initial conditions {odir / swiftest_param['NC_IN']}")
+        _log.info(f"Writing Swiftest Arrow IPC initial conditions {odir / swiftest_param['NC_IN']}", verbose)
         legacy.write_legacy_frames_to_arrow(
             odir / swiftest_param["NC_IN"],
             [init_frame],
