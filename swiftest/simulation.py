@@ -543,8 +543,9 @@ class Simulation:
         gmtiny : float, optional
             Smallest self-gravitating ``G * mass`` for SyMBA runs.
         units : str, optional
-            Unit system preset (``"MSun-AU-yr"``, ``"MSun-AU-day"``, ``"SI"``, ``"CGS"``).
-            Auto-inferred from central body ``G * M`` when omitted.
+            Unit system preset (``"MSun-AU-yr"``, ``"MSun-AU-day"``, ``"SI"``, ``"CGS"``). Without it (or all three
+            factors) the run is imported scale-free (G = 1, numbers unchanged), with a warning that suggests units when
+            the central body's ``G * M`` looks like the Sun's; attach units later with ``set_unit_system``.
         MU2KG, DU2M, TU2S : float, optional
             Explicit SI unit scale overrides.
         cb_name : str, default "Central Body"
@@ -752,6 +753,9 @@ class Simulation:
             restart_tstart = self._restart_frame_time(restart_from)
             self.set_parameter(restart=True, verbose=False, _verbose_call_only=True)
 
+        if self.is_scale_free:
+            self._refuse_unit_physics_when_scale_free()
+
         # Seeds can only become SyMBA bodies when MIN_GMFRAG is positive
         if self.integrator == "ringmoons-symba":
             min_gmfrag = self.param.get("MIN_GMFRAG", -1.0)
@@ -837,6 +841,36 @@ class Simulation:
         self.read_output_file(dask=dask, read_encounters=True, read_collisions=True, verbose=verbose)
 
         return
+
+    def _refuse_unit_physics_when_scale_free(self) -> None:
+        """Raise ValueError if a scale-free simulation turns on physics that needs physical units."""
+        needs_units = [
+            label
+            for label, on in (
+                ("general_relativity", self.param.get("GR", False)),
+                ("tides", self.param.get("TIDES", False)),
+                ("yarkovsky", self.param.get("YARKOVSKY", False)),
+                ("yorp", self.param.get("YORP", False)),
+                ("radiation", self.param.get("RADIATION", False)),
+                ("collision_model='fraggle'", str(self.param.get("COLLISION_MODEL", "")).upper() == "FRAGGLE"),
+                (f"integrator={self.integrator!r}", self._is_ringmoons_integrator),
+            )
+            if on
+        ]
+        if not needs_units:
+            return
+        gm_cb = None
+        if "Gmass" in self.init_cond and "particle_type" in self.init_cond:
+            central = self.init_cond["Gmass"].where(self.init_cond["particle_type"] == constants.CB_TYPE_NAME)
+            values = central.values[np.isfinite(central.values)]
+            gm_cb = float(values[0]) if values.size else None
+        suggestion = units.suggest_units(gm_cb) if gm_cb is not None else None
+        hint = f" Its central body's G*M is near the Sun's in {suggestion} units." if suggestion else ""
+        raise ValueError(
+            f"This simulation is scale-free (G = 1, no physical units), but {', '.join(needs_units)} needs physical "
+            f"units. Attach the units its numbers are in with set_unit_system(MU=..., DU=..., TU=...), or turn those "
+            f"off.{hint}"
+        )
 
     def _restart_frame_time(self, frame: int) -> float:
         """The time of the output frame a run restarts from (see :meth:`run`)."""
@@ -3006,7 +3040,9 @@ class Simulation:
         MSun-AU-y.
 
         The units are fixed once bodies have been added: changing them then raises, because the stored values would be
-        read in the new units. Use :meth:`rescale_units` to convert a simulation to new units.
+        read in the new units. Use :meth:`rescale_units` to convert a simulation to new units. The exception is a
+        scale-free simulation (:attr:`is_scale_free`), such as an imported Swift or Swifter run: setting all three
+        units attaches them, and its numbers, unchanged, are read in those units from then on.
 
         Parameters
         ----------
@@ -3053,7 +3089,14 @@ class Simulation:
         old = {key: self.param.get(key) for key in _UNIT_FACTOR_KEYS}
         new = {key: (factor if factor is not None else old[key]) for key, (factor, _) in resolved.items()}
         changed = any(old[key] is not None and new[key] != old[key] for key in _UNIT_FACTOR_KEYS)
-        if changed and self._has_bodies():
+        attaching = changed and self.is_scale_free
+        if attaching:
+            # A scale-free simulation (such as an imported Swift or Swifter run) gets units: its numbers are read in
+            # them, unchanged, and so are the parameters'
+            if not all(factor is not None for factor, _ in resolved.values()):
+                raise ValueError("A scale-free simulation needs all three units at once: give MU, DU and TU")
+            recompute_unit_values = False
+        elif changed and self._has_bodies():
             raise ValueError(
                 "The unit system cannot be changed after bodies have been added: the stored values would be read in the "
                 "new units. Set the units before adding bodies, or call rescale_units(...) to convert every stored "
@@ -3115,11 +3158,24 @@ class Simulation:
                 setattr(self, key, factor)  # the setter also stores the inverse, without rounding the factor
             if name is not _KEEP:
                 setattr(self, name_attr, name)
+        if units.is_scale_free(*(self.param.get(key) for key in _UNIT_FACTOR_KEYS)):
+            for name_attr in ("MU_name", "DU_name", "TU_name"):
+                if resolved[{"MU_name": "MU2KG", "DU_name": "DU2M", "TU_name": "TU2S"}[name_attr]][1] in (None, _KEEP):
+                    setattr(self, name_attr, units.SCALE_FREE_NAME)
         DU_name = getattr(self, "DU_name", None)
         TU_name = getattr(self, "TU_name", None)
         self.VU_name = f"{DU_name or 'distance unit'}/{TU_name or 'time unit'}"
         if all(key in self.param for key in _UNIT_FACTOR_KEYS):
             self.GU = constants.GC * self.param["TU2S"] ** 2 * self.param["MU2KG"] / self.param["DU2M"] ** 3
+
+    @property
+    def is_scale_free(self) -> bool:
+        """
+        True for a simulation without physical units, as a Swift or Swifter run imported without ``units`` is: G = 1,
+        and the units are ``"scaled"``. Physics that needs units refuses to run until :meth:`set_unit_system` attaches
+        them.
+        """
+        return units.is_scale_free(*(self.param.get(key) for key in _UNIT_FACTOR_KEYS))
 
     def _has_bodies(self) -> bool:
         """True if any body has been added to (or read into) the simulation."""

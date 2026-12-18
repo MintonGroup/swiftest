@@ -160,6 +160,39 @@ class UnitSystem:
         )
 
 
+# A simulation with no physical units, as Swift and Swifter runs are: their masses are G*M, in G = 1 units of whatever
+# distance and time the run used. It is stored with unit factors that make G = 1 (kg/G, m, s), so the solver needs no
+# special case, and marked by those factors.
+SCALE_FREE_NAME = "scaled"
+SCALE_FREE = UnitSystem(MU2KG=1.0 / float(constants.GC), DU2M=1.0, TU2S=1.0)
+
+
+def is_scale_free(MU2KG: Any, DU2M: Any, TU2S: Any) -> bool:
+    """True for the unit factors of a scale-free simulation (:data:`SCALE_FREE`)."""
+    if MU2KG is None or DU2M is None or TU2S is None:
+        return False
+    return float(DU2M) == 1.0 and float(TU2S) == 1.0 and abs(float(MU2KG) * float(constants.GC) - 1.0) < 1e-12
+
+
+def suggest_units(gm_cb: float) -> str | None:
+    """
+    The name of a common unit system in which a central body's G*M is near the Sun's (MSun-AU-y, MSun-AU-d, SI, CGS),
+    or None. Only a suggestion to put to the user: a G*M near the Sun's says nothing for certain about the units.
+    """
+    candidates = [
+        ("MSun-AU-y", float(constants.AU2M), float(constants.YR2S)),
+        ("MSun-AU-d", float(constants.AU2M), float(constants.JD2S)),
+        ("SI", 1.0, 1.0),
+        ("CGS", 1.0e-2, 1.0),
+    ]
+    if gm_cb > 0.0:
+        for label, du2m, tu2s in candidates:
+            gm_sun = float(constants.GMSun) * tu2s**2 / du2m**3
+            if abs(gm_cb - gm_sun) / gm_sun < 0.25:
+                return label
+    return None
+
+
 @functools.cache
 def _exponents(expression: str) -> tuple[float, float, float]:
     """
