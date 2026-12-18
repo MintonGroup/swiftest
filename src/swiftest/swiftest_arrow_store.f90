@@ -779,7 +779,7 @@ contains
       integer(I4B) :: s_type, v3_type, ncols, c
 
       call arrow_float_types(param%out_type, s_type, v3_type)
-      ncols = 15
+      ncols = 16
       if (param%lyarkovsky) ncols = ncols + 4
       if (param%ltides) ncols = ncols + 3
 
@@ -800,6 +800,7 @@ contains
       c = c + 1; call schema%set_col(c, "discard_time",         s_type)
       c = c + 1; call schema%set_col(c, "discard_rh",           v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "discard_vh",           v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "luminosity",           s_type)
       if (param%lyarkovsky) then
          c = c + 1; call schema%set_col(c, "albedo",     s_type)
          c = c + 1; call schema%set_col(c, "emissivity", s_type)
@@ -1027,7 +1028,7 @@ contains
 
       call arrow_float_types(param%out_type, s_type, v3_type, vlist_type)
       ncols = 12
-      if (param%lyarkovsky_schach) ncols = ncols + 8
+      if (param%lyarkovsky_schach) ncols = ncols + 4
 
       call schema%init(ncols, "build_ring_schema")
       c = 0
@@ -1048,10 +1049,6 @@ contains
          c = c + 1; call schema%set_col(c, "emissivity", s_type)
          c = c + 1; call schema%set_col(c, "rot_k",      s_type)
          c = c + 1; call schema%set_col(c, "gamma",      s_type)
-         c = c + 1; call schema%set_col(c, "a_pl",       s_type)
-         c = c + 1; call schema%set_col(c, "obliquity",  s_type)
-         c = c + 1; call schema%set_col(c, "Y_21",       vlist_type, nbins)
-         c = c + 1; call schema%set_col(c, "delta",      vlist_type, nbins)
       end if
    end subroutine build_ring_schema
 
@@ -1233,6 +1230,7 @@ contains
       integer(I4B), dimension(:), allocatable :: ind, id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
       character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
       real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col
+      real(DP), dimension(:), allocatable :: lum_col
       real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
 
       call build_bodies_schema(schema, param)
@@ -1247,6 +1245,7 @@ contains
       allocate(id_col(n), parent_col(n), orig_cid_col(n), disc_cid_col(n), disc_bid_col(n))
       allocate(name_col(n), ptype_col(n), stat_col(n), otype_col(n))
       allocate(otime_col(n), dtime_col(n), orh_col(NDIM, n), ovh_col(NDIM, n), drh_col(NDIM, n), dvh_col(NDIM, n))
+      allocate(lum_col(n))
       if (param%lyarkovsky) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n))
       if (param%ltides) allocate(k2_col(n), q_col(n), tlag_col(n))
 
@@ -1267,6 +1266,7 @@ contains
          dtime_col(i)    = reg%info(j)%discard_time
          drh_col(:, i)   = reg%info(j)%discard_rh(:)
          dvh_col(:, i)   = reg%info(j)%discard_vh(:)
+         lum_col(i)      = reg%luminosity(j)
          if (param%lyarkovsky) then
             alb_col(i)  = reg%albedo(j)
             emis_col(i) = reg%emissivity(j)
@@ -1298,6 +1298,7 @@ contains
       c = c + 1; call writer%set_col(c, dtime_col,    "write_bodies_table")
       c = c + 1; call writer%set_col(c, drh_col,      "write_bodies_table")
       c = c + 1; call writer%set_col(c, dvh_col,      "write_bodies_table")
+      c = c + 1; call writer%set_col(c, lum_col,      "write_bodies_table")
       if (param%lyarkovsky) then
          c = c + 1; call writer%set_col(c, alb_col,  "write_bodies_table")
          c = c + 1; call writer%set_col(c, emis_col, "write_bodies_table")
@@ -1331,12 +1332,13 @@ contains
          !! Cut time for restarts
       type(arrow_reader) :: reader
       logical :: lexists, lhas_parent, lhas_ocid, lhas_otype, lhas_otime, lhas_orh, lhas_ovh
-      logical :: lhas_dcid, lhas_dbid, lhas_dtime, lhas_drh, lhas_dvh, lhas_stat, lhas_yark, lhas_tides, lhas_tlag
+      logical :: lhas_dcid, lhas_dbid, lhas_dtime, lhas_drh, lhas_dvh, lhas_stat, lhas_yark, lhas_tides, lhas_tlag, lhas_lum
       integer(I8B) :: nbatches, nrows, b, r
       integer(I4B) :: ncols
       integer(I4B), dimension(:), allocatable :: id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
       character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
       real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col
+      real(DP), dimension(:), allocatable :: lum_col
       real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
       type(swiftest_particle_info) :: pinfo
       real(DP) :: tol
@@ -1366,6 +1368,7 @@ contains
                    reader%has_col("rot_k") .and. reader%has_col("gamma")
       lhas_tides  = reader%has_col("k2") .and. reader%has_col("Q")
       lhas_tlag   = reader%has_col("tidal_time_lag")
+      lhas_lum    = reader%has_col("luminosity")
 
       tol = 0.0_DP
       if (present(t_cut_opt)) tol = time_tol(t_cut_opt, param%dt)
@@ -1378,6 +1381,8 @@ contains
          allocate(otime_col(nrows), dtime_col(nrows))
          allocate(orh_col(NDIM, nrows), ovh_col(NDIM, nrows), drh_col(NDIM, nrows), dvh_col(NDIM, nrows))
          allocate(alb_col(nrows), emis_col(nrows), rk_col(nrows), gam_col(nrows), k2_col(nrows), q_col(nrows), tlag_col(nrows))
+         allocate(lum_col(nrows))
+         lum_col = 0.0_DP
 
          parent_col = -1_I4B; orig_cid_col = 0_I4B; disc_cid_col = 0_I4B; disc_bid_col = -1_I4B
          stat_col = "ACTIVE"; otype_col = "Initial conditions"
@@ -1413,6 +1418,7 @@ contains
          end if
 
          if (lhas_tlag) call reader%get_col("tidal_time_lag", tlag_col, "read_bodies_into_registry")
+         if (lhas_lum) call reader%get_col("luminosity", lum_col, "read_bodies_into_registry")
 
          do r = 1_I8B, nrows
             if (present(t_cut_opt)) then
@@ -1432,13 +1438,14 @@ contains
                                  discard_time=dtime_col(r), discard_rh=drh_col(:, r), discard_vh=dvh_col(:, r), &
                                  discard_body_id=disc_bid_col(r), discard_collision_id=disc_cid_col(r))
             call reg%upsert(id_col(r), pinfo, albedo=alb_col(r), emissivity=emis_col(r), &
-                            rot_k=rk_col(r), gamma=gam_col(r), k2=k2_col(r), Q=q_col(r), tlag=tlag_col(r))
+                            rot_k=rk_col(r), gamma=gam_col(r), k2=k2_col(r), Q=q_col(r), tlag=tlag_col(r), &
+                            luminosity=lum_col(r))
          end do
 
          deallocate(id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col)
          deallocate(name_col, ptype_col, stat_col, otype_col)
          deallocate(otime_col, dtime_col, orh_col, ovh_col, drh_col, dvh_col)
-         deallocate(alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col)
+         deallocate(alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col, lum_col)
       end do
 
       call reader%close()
@@ -2013,8 +2020,8 @@ contains
       real(DP), dimension(:), allocatable :: t_a, t_e, t_inc, t_capom, t_omega, t_capm, t_varpi, t_lam, t_f, t_cape, t_capf
 
       ! Ringmoons buffers
-      real(DP), dimension(:), allocatable :: r_inner, r_outer, r_alb, r_emis, r_rk, r_gam, r_apl, r_obl
-      real(DP), dimension(:,:), allocatable :: r_r, r_sig, r_rp, r_mp, r_tau, r_nu, r_Q, r_vrel, r_Y21, r_del
+      real(DP), dimension(:), allocatable :: r_inner, r_outer, r_alb, r_emis, r_rk, r_gam
+      real(DP), dimension(:,:), allocatable :: r_r, r_sig, r_rp, r_mp, r_tau, r_nu, r_Q, r_vrel
       integer(I4B), dimension(:), allocatable :: s_id, s_stat
       real(DP), dimension(:), allocatable :: s_a, s_mass, s_Gmass, s_rad, s_rhill, s_dens
 
@@ -2127,8 +2134,7 @@ contains
          allocate(r_r(nbins, nf), r_sig(nbins, nf), r_rp(nbins, nf), r_mp(nbins, nf))
          allocate(r_tau(nbins, nf), r_nu(nbins, nf), r_Q(nbins, nf), r_vrel(nbins, nf))
          if (param%lyarkovsky_schach) then
-            allocate(r_alb(nf), r_emis(nf), r_rk(nf), r_gam(nf), r_apl(nf), r_obl(nf))
-            allocate(r_Y21(nbins, nf), r_del(nbins, nf))
+            allocate(r_alb(nf), r_emis(nf), r_rk(nf), r_gam(nf))
          end if
       end if
       if (lringmoons .and. tot_seed > 0_I8B) then
@@ -2324,10 +2330,6 @@ contains
                         r_emis(iframe)   = rm%ring%emissivity
                         r_rk(iframe)     = rm%ring%rot_k
                         r_gam(iframe)    = rm%ring%gamma
-                        r_apl(iframe)    = rm%ring%a_pl
-                        r_obl(iframe)    = rm%ring%obliquity
-                        r_Y21(:, iframe) = rm%ring%Y_21(1:nbins)
-                        r_del(:, iframe) = rm%ring%delta(1:nbins)
                      end if
                   end if
 
@@ -2542,10 +2544,6 @@ contains
                c = c + 1; call writer%set_col(c, r_emis, "dump ring_states.arrows")
                c = c + 1; call writer%set_col(c, r_rk,   "dump ring_states.arrows")
                c = c + 1; call writer%set_col(c, r_gam,  "dump ring_states.arrows")
-               c = c + 1; call writer%set_col(c, r_apl,  "dump ring_states.arrows")
-               c = c + 1; call writer%set_col(c, r_obl,  "dump ring_states.arrows")
-               c = c + 1; call writer%set_col(c, r_Y21,  "dump ring_states.arrows")
-               c = c + 1; call writer%set_col(c, r_del,  "dump ring_states.arrows")
             end if
             call writer%write_batch("dump ring_states.arrows")
             call writer%close("dump ring_states.arrows")
@@ -3706,6 +3704,7 @@ contains
          if (idx > 0) then
             call cb%info%copy(reg%info(idx))
             call cb%info%set_value(status="ACTIVE")
+            cb%luminosity = reg%luminosity(idx)
             if (param%ltides) then
                cb%k2 = reg%k2(idx)
                cb%Q  = reg%Q(idx)
@@ -3723,6 +3722,7 @@ contains
             if (idx > 0) then
                call pl%info(i)%copy(reg%info(idx))
                call pl%info(i)%set_value(status="ACTIVE")
+               pl%luminosity(i) = reg%luminosity(idx)
                if (param%lyarkovsky) then
                   pl%albedo(i)     = reg%albedo(idx)
                   pl%emissivity(i) = reg%emissivity(idx)
@@ -4354,10 +4354,6 @@ contains
          call reader%get_col("emissivity", r_buf, "arrow_read_ring"); ring%emissivity = r_buf(f_row)
          call reader%get_col("rot_k",      r_buf, "arrow_read_ring"); ring%rot_k      = r_buf(f_row)
          call reader%get_col("gamma",      r_buf, "arrow_read_ring"); ring%gamma      = r_buf(f_row)
-         call reader%get_col("a_pl",       r_buf, "arrow_read_ring"); ring%a_pl       = r_buf(f_row)
-         call reader%get_col("obliquity",  r_buf, "arrow_read_ring"); ring%obliquity  = r_buf(f_row)
-         call reader%get_col("Y_21",       m_buf, "arrow_read_ring"); ring%Y_21(1:nbins)  = m_buf(:, f_row)
-         call reader%get_col("delta",      m_buf, "arrow_read_ring"); ring%delta(1:nbins) = m_buf(:, f_row)
       end if
       deallocate(r_buf, m_buf)
       call reader%close()

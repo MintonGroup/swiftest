@@ -65,6 +65,22 @@ def _to_vec3(regular_xyz: ak.Array) -> ak.Array:
     )
 
 
+
+def _add_lamp(sim) -> None:
+    """A luminous body of negligible mass where Mars sees the Sun, at 25 degrees over its equator."""
+    d = 1.5237 * swiftest.constants.AU2M / sim.DU2M
+    eps = np.deg2rad(25.0)
+    lum = swiftest.constants.L_SUN * sim.TU2S**3 / (sim.MU2KG * sim.DU2M**2)
+    sim.add_body(
+        name="Lamp",
+        mass=1e-20,
+        radius=swiftest.constants.RSun / sim.DU2M,
+        rh=[d * np.cos(eps), 0.0, d * np.sin(eps)],
+        vh=[0.0, np.sqrt(sim.GU / d), 0.0],
+        luminosity=lum,
+        verbose=False,
+    )
+
 def test_fortran_arrow_ipc_bidirectional_roundtrip(tmp_path: Path):
     """
     End-to-end verification of Milestone 2.1 (Issue #125):
@@ -846,6 +862,7 @@ def test_fortran_arrow_ringmoons_and_restart(tmp_path: Path):
         j2rp2=1.9555e-3,
         j4rp4=-1.5e-5,
     )
+    _add_lamp(sim)  # the light the ring's Yarkovsky-Schach torque is eclipsed from
 
     r_p = 0.25 * sim.M2DU
     rho_p = 1500.0 * sim.KG2MU / sim.M2DU**3
@@ -866,8 +883,6 @@ def test_fortran_arrow_ringmoons_and_restart(tmp_path: Path):
         emissivity=0.9,
         gamma=thermal_inertia_scaled,
         rot_k=0.25,
-        a_pl=67248.67,
-        obliquity=25.0,
     )
     sim.save()
     shutil.copytree(full_dir, part_dir)

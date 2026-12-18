@@ -663,10 +663,13 @@ contains
             ext_pert%npert = npl
             if (allocated(ext_pert%id)) deallocate(ext_pert%id, ext_pert%Gmass, ext_pert%rbeg, ext_pert%vbeg, &
                                                    ext_pert%rend, ext_pert%vend)
+            if (allocated(ext_pert%radius)) deallocate(ext_pert%radius, ext_pert%luminosity)
             allocate(ext_pert%id(npl), ext_pert%Gmass(npl), ext_pert%rbeg(NDIM, npl), ext_pert%vbeg(NDIM, npl), &
-                     ext_pert%rend(NDIM, npl), ext_pert%vend(NDIM, npl))
+                     ext_pert%rend(NDIM, npl), ext_pert%vend(NDIM, npl), ext_pert%radius(npl), ext_pert%luminosity(npl))
             ext_pert%id(1) = cb%id
             ext_pert%Gmass(1) = cb%Gmass
+            ext_pert%radius(1) = cb%radius
+            ext_pert%luminosity(1) = cb%luminosity
             ext_pert%rbeg(:, 1) = -rhost(:)
             ext_pert%vbeg(:, 1) = -vhost(:)
             k = 1
@@ -675,6 +678,9 @@ contains
                k = k + 1
                ext_pert%id(k) = pl%id(i)
                ext_pert%Gmass(k) = pl%Gmass(i)
+               ext_pert%radius(k) = pl%radius(i)
+               ext_pert%luminosity(k) = 0.0_DP
+               if (allocated(pl%luminosity)) ext_pert%luminosity(k) = pl%luminosity(i)
                ext_pert%rbeg(:, k) = pl%rh(:, i) - rhost(:)
                ext_pert%vbeg(:, k) = pl%vh(:, i) - vhost(:)
             end do
@@ -689,6 +695,7 @@ contains
                   ext_pert%vend(:, k) = pl%vh(:, i) - vhost(:)
                else
                   ext_pert%Gmass(k) = 0.0_DP
+                  ext_pert%luminosity(k) = 0.0_DP
                   ext_pert%rend(:, k) = ext_pert%rbeg(:, k)
                   ext_pert%vend(:, k) = ext_pert%vbeg(:, k)
                end if
@@ -951,7 +958,7 @@ contains
       type(swiftest_ext_pert_child), intent(inout) :: child
          !! External perturber simulation
       ! Internals
-      integer(I4B) :: iu, ierr, n
+      integer(I4B) :: iu, ierr, n, i, k
       character(len=STRMAX) :: errmsg
 
       open(newunit=iu, file=EXT_PERT_RESTART_FILE, status="old", access="stream", form="unformatted", iostat=ierr, &
@@ -967,6 +974,23 @@ contains
       if (n > 0) read(iu) ext_pert%id(:), ext_pert%Gmass(:), ext_pert%rbeg(:,:), ext_pert%vbeg(:,:), ext_pert%rend(:,:), &
                           ext_pert%vend(:,:)
       close(iu)
+
+      ! Radii and luminosities are not in the restart file: they are the perturbers' own, read with the child's state
+      allocate(ext_pert%radius(n), ext_pert%luminosity(n))
+      ext_pert%radius(:) = 0.0_DP
+      ext_pert%luminosity(:) = 0.0_DP
+      associate(sys => child%nbody_system)
+         do k = 1, n
+            i = ext_pert_find(sys, ext_pert%id(k))
+            if (i == 0) then
+               ext_pert%radius(k) = sys%cb%radius
+               ext_pert%luminosity(k) = sys%cb%luminosity
+            else if (i > 0) then
+               ext_pert%radius(k) = sys%pl%radius(i)
+               if (allocated(sys%pl%luminosity)) ext_pert%luminosity(k) = sys%pl%luminosity(i)
+            end if
+         end do
+      end associate
 
       if (abs(child%nbody_system%t - (ext_pert%tbeg + ext_pert%dt)) > 1e-6_DP * param%dt) then
          write(param%display_unit, *) "External perturbers: the external perturber simulation restarts at ", &

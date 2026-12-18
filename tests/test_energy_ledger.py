@@ -135,8 +135,6 @@ def _make_ring_simulation(simdir: str, r_outer: float, tstop: float = 2000.0) ->
         emissivity=0.9,
         gamma=1500.0 * (sim.TU2S**2.5) / sim.MU2KG,
         rot_k=0.25,
-        a_pl=67248.67,
-        obliquity=25.0,
     )
     return sim
 

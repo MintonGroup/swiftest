@@ -383,4 +383,335 @@ contains
       return
    end subroutine swiftest_radiation_getacch_pl
 
+   module subroutine swiftest_radiation_sources(nbody_system, t, lexclude_cb, nsrc, rsrc, lum, radius)
+      !! author: David A. Minton
+      !!
+      !! The light sources of a system at time t, with their positions relative to the central body: the central body and
+      !! the massive bodies that have a positive luminosity, and the luminous bodies of the external perturber simulation,
+      !! at their interpolated positions. Only the luminosity is given by the user; where each source is, and how large,
+      !! comes from the simulation.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system),          intent(in)  :: nbody_system
+         !! Swiftest nbody system object
+      real(DP),                              intent(in)  :: t
+         !! Time
+      logical,                               intent(in)  :: lexclude_cb
+         !! Leave out the central body
+      integer(I4B),                          intent(out) :: nsrc
+         !! Number of light sources
+      real(DP), dimension(:,:), allocatable, intent(out) :: rsrc
+         !! Position of each source relative to the central body
+      real(DP), dimension(:),   allocatable, intent(out) :: lum, radius
+         !! Luminosity and radius of each source
+      ! Internals
+      integer(I4B) :: i, k, nmax, npl
+      real(DP), dimension(:,:), allocatable :: rp
+
+      npl = 0
+      if (allocated(nbody_system%pl)) npl = nbody_system%pl%nbody
+      nmax = 1 + npl
+      if (allocated(nbody_system%ext_pert)) nmax = nmax + nbody_system%ext_pert%npert
+      allocate(rsrc(NDIM, nmax), lum(nmax), radius(nmax))
+      nsrc = 0
+
+      associate(cb => nbody_system%cb)
+         if (.not. lexclude_cb .and. cb%luminosity > 0.0_DP) then
+            nsrc = nsrc + 1
+            rsrc(:, nsrc) = 0.0_DP
+            lum(nsrc) = cb%luminosity
+            radius(nsrc) = cb%radius
+         end if
+      end associate
+
+      if (npl > 0) then
+         associate(pl => nbody_system%pl)
+            if (allocated(pl%luminosity)) then
+               do i = 1, npl
+                  if (pl%luminosity(i) <= 0.0_DP) cycle
+                  nsrc = nsrc + 1
+                  rsrc(:, nsrc) = pl%rh(:, i)
+                  lum(nsrc) = pl%luminosity(i)
+                  radius(nsrc) = pl%radius(i)
+               end do
+            end if
+         end associate
+      end if
+
+      if (allocated(nbody_system%ext_pert)) then
+         associate(ext_pert => nbody_system%ext_pert)
+            if (ext_pert%npert > 0 .and. allocated(ext_pert%luminosity)) then
+               if (any(ext_pert%luminosity(1:ext_pert%npert) > 0.0_DP)) then
+                  allocate(rp(NDIM, ext_pert%npert))
+                  if (npl > 0) then
+                     call swiftest_ext_pert_positions_cb(ext_pert, t, nbody_system%cb%Gmass, npl, nbody_system%pl%Gmass, &
+                                                         nbody_system%pl%rh, rp)
+                  else
+                     call swiftest_ext_pert_positions_cb(ext_pert, t, nbody_system%cb%Gmass, 0, [0.0_DP], &
+                                                         reshape([0.0_DP], [NDIM, 0]), rp)
+                  end if
+                  do k = 1, ext_pert%npert
+                     if (ext_pert%luminosity(k) <= 0.0_DP) cycle
+                     nsrc = nsrc + 1
+                     rsrc(:, nsrc) = rp(:, k)
+                     lum(nsrc) = ext_pert%luminosity(k)
+                     radius(nsrc) = ext_pert%radius(k)
+                  end do
+               end if
+            end if
+         end associate
+      end if
+
+      return
+   end subroutine swiftest_radiation_sources
+
+
+   module subroutine swiftest_radiation_check_eclipse_sources(nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! The Yarkovsky-Schach (eclipse) torque comes from the central body's shadow, so it needs a light source other than the
+      !! central body: a luminous massive body, or, as for a planet lit by its star, a luminous body of an external perturber
+      !! simulation. Without one the run stops here rather than run without the torque it asked for.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in) :: param
+         !! Current run configuration parameters
+      ! Internals
+      integer(I4B) :: nsrc
+      real(DP), dimension(:,:), allocatable :: rsrc
+      real(DP), dimension(:),   allocatable :: lum, radius
+
+      call swiftest_radiation_sources(nbody_system, nbody_system%t, .true., nsrc, rsrc, lum, radius)
+      if (nsrc == 0) then
+         write(param%display_unit, *) "Yarkovsky-Schach needs a light source other than the central body: give a body a " &
+                                      // "luminosity, for example the Sun in an external perturber simulation"
+         call base_util_exit(FAILURE, param%display_unit)
+      end if
+
+      return
+   end subroutine swiftest_radiation_check_eclipse_sources
+
+
+   pure elemental module function swiftest_radiation_occulted_fraction(alpha_occ, alpha_src, theta) result(frac)
+      !! author: David A. Minton
+      !!
+      !! Fraction of a uniform source disk of angular radius alpha_src hidden by an occulting disk of angular radius
+      !! alpha_occ, their centres theta apart, from the area of overlap of two circles on a flat sky. The flat sky is good
+      !! while the source is small on the sky; a spherical-cap overlap for sources that are close and large is a planned
+      !! follow-up (notes/luminous_bodies_plan.md).
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: alpha_occ
+         !! Angular radius of the occulting body (radians)
+      real(DP), intent(in) :: alpha_src
+         !! Angular radius of the source (radians)
+      real(DP), intent(in) :: theta
+         !! Angular separation of their centres (radians)
+      ! Result
+      real(DP)             :: frac
+         !! Fraction of the source hidden, between 0 and 1
+      ! Internals
+      real(DP) :: a, b, d, area, ca, cb, k
+
+      a = alpha_occ
+      b = alpha_src
+      d = abs(theta)
+      if (b <= 0.0_DP) then
+         frac = merge(1.0_DP, 0.0_DP, d < a)
+         return
+      end if
+      if (d >= a + b) then
+         frac = 0.0_DP
+      else if (d <= abs(a - b)) then
+         frac = min(1.0_DP, (min(a, b) / b)**2)
+      else
+         ca = max(-1.0_DP, min(1.0_DP, (d**2 + a**2 - b**2) / (2 * d * a)))
+         cb = max(-1.0_DP, min(1.0_DP, (d**2 + b**2 - a**2) / (2 * d * b)))
+         k = max(0.0_DP, (-d + a + b) * (d + a - b) * (d - a + b) * (d + a + b))
+         area = a**2 * acos(ca) + b**2 * acos(cb) - 0.5_DP * sqrt(k)
+         frac = max(0.0_DP, min(1.0_DP, area / (PI * b**2)))
+      end if
+
+      return
+   end function swiftest_radiation_occulted_fraction
+
+
+   pure elemental module function swiftest_radiation_shadow_coefficient(rho, sin_beta, sin_alpha_src) result(c1)
+      !! author: David A. Minton
+      !!
+      !! First Fourier coefficient of the shadow seen by a body on a circular orbit of radius r in the equatorial plane of an
+      !! occulting body of radius R, lit by a source at declination beta over that plane (Vokrouhlicky et al. 2007, Eq. 50):
+      !!
+      !! \[ c_1 = \frac{1}{\pi} \int_0^\pi S(\phi) \cos\phi \, d\phi, \]
+      !!
+      !! where \( \phi \) is the body's orbital phase from the anti-source point and \( S \) is the fraction of the source
+      !! hidden by the occulter. Seen from the body, the occulter's disk has angular radius \( \alpha_p = \arcsin\rho \),
+      !! \( \rho = R/r \), and its centre is \( \theta \) from the source's, with \( \cos\theta = \cos\phi\cos\beta \).
+      !! For a point source \( S \) is 1 for \( \theta < \alpha_p \) and 0 otherwise, so
+      !! \( c_1 = \sin(\delta/2)/\pi \) with \( \sin(\delta/2) = \sqrt{(\rho^2 - \sin^2\beta)/\cos^2\beta} \).
+      !! For a source disk of angular radius \( \alpha_s \) the shadow has a penumbra: the umbra, where the source is hidden
+      !! entirely, is integrated exactly, and the penumbral ramp by composite Simpson's rule, with \( S \) from
+      !! swiftest_radiation_occulted_fraction. As \( \alpha_s \to 0 \) this reduces to the point-source value exactly.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: rho
+         !! Occulter radius divided by orbital radius
+      real(DP), intent(in) :: sin_beta
+         !! Sine of the source's declination over the orbital plane
+      real(DP), intent(in) :: sin_alpha_src
+         !! Sine of the source's angular radius (0 for a point source)
+      ! Result
+      real(DP)             :: c1
+         !! The coefficient
+      ! Internals
+      integer(I4B), parameter :: NSIMP = 64 ! Simpson intervals across the penumbra (even)
+      integer(I4B) :: j
+      real(DP) :: q, cos_b, sin_ap, cos_ap, sin_as, cos_as, alpha_p, alpha_s, c_in, c_out, phi_in, phi_out, h, phi, w, theta
+      real(DP) :: sum_s
+
+      c1 = 0.0_DP
+      q = min(max(rho, 0.0_DP), 1.0_DP)
+      cos_b = sqrt(max(0.0_DP, 1.0_DP - sin_beta**2))
+      if (cos_b <= 0.0_DP) return ! Source over the pole: the orbit is never in shadow
+      sin_ap = q
+      cos_ap = sqrt(1.0_DP - q**2)
+      sin_as = min(max(sin_alpha_src, 0.0_DP), 1.0_DP)
+      cos_as = sqrt(1.0_DP - sin_as**2)
+
+      ! Umbra: theta < alpha_p - alpha_s, i.e. cos(phi) > cos(alpha_p - alpha_s) / cos(beta)
+      phi_in = 0.0_DP
+      if (sin_as <= sin_ap) then
+         c_in = (cos_ap * cos_as + sin_ap * sin_as) / cos_b
+         if (c_in < 1.0_DP) then
+            c1 = sqrt(max(0.0_DP, 1.0_DP - max(c_in, -1.0_DP)**2)) / PI
+            phi_in = acos(max(c_in, -1.0_DP))
+         end if
+      end if
+      if (sin_as <= 0.0_DP) return
+
+      ! Penumbra: out to theta = alpha_p + alpha_s
+      c_out = (cos_ap * cos_as - sin_ap * sin_as) / cos_b
+      if (c_out >= 1.0_DP) return
+      phi_out = acos(max(c_out, -1.0_DP))
+      if (phi_out <= phi_in) return
+
+      alpha_p = asin(sin_ap)
+      alpha_s = asin(sin_as)
+      h = (phi_out - phi_in) / NSIMP
+      sum_s = 0.0_DP
+      do j = 0, NSIMP
+         phi = phi_in + j * h
+         if (j == 0 .or. j == NSIMP) then
+            w = 1.0_DP
+         else if (mod(j, 2) == 1) then
+            w = 4.0_DP
+         else
+            w = 2.0_DP
+         end if
+         theta = acos(max(-1.0_DP, min(1.0_DP, cos(phi) * cos_b)))
+         sum_s = sum_s + w * swiftest_radiation_occulted_fraction(alpha_p, alpha_s, theta) * cos(phi)
+      end do
+      c1 = c1 + sum_s * h / 3.0_DP / PI
+
+      return
+   end function swiftest_radiation_shadow_coefficient
+
+
+   pure elemental module function swiftest_radiation_shadow_orbit_average(rho, sin_eps) result(avg)
+      !! author: David A. Minton
+      !!
+      !! The average of \( \sin(\delta/2) = \sqrt{\max(\rho^2 - \sin^2\beta, 0) / (1 - \sin^2\beta)} \) over a circular orbit
+      !! of the occulter around a point source, with \( \sin\beta = \sin\epsilon \sin\lambda \) at the source's longitude
+      !! \( \lambda \). Used to check and plot the eclipse geometry; the runs themselves take the shadow at each step.
+      !!
+      !! By symmetry the average over \( \lambda \in [0, \pi/2] \) is the average over the orbit. Where the body is
+      !! shadowed all orbit (\( \rho \ge \sin\epsilon \)) the integrand is smooth there. Otherwise the shadow ends at
+      !! \( \sin\lambda = \rho/\sin\epsilon \), where the integrand has a square-root edge, and the substitution
+      !! \( \sin\lambda = (\rho/\sin\epsilon)\sin\theta \) makes it smooth. Either way composite Simpson's rule converges
+      !! fast.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: rho
+         !! Occulter radius divided by orbital radius
+      real(DP), intent(in) :: sin_eps
+         !! Sine of the occulter's obliquity
+      ! Result
+      real(DP)             :: avg
+         !! The average
+      ! Internals
+      integer(I4B), parameter :: NSIMP = 4096 ! a diagnostic: accuracy over speed, near the threshold sin(eps) = rho too
+      integer(I4B) :: j
+      real(DP) :: q, se, h, x, w, s2, sl, f, total
+
+      q = min(max(rho, 0.0_DP), 1.0_DP)
+      se = min(abs(sin_eps), 1.0_DP)
+      h = 0.5_DP * PI / NSIMP
+      total = 0.0_DP
+      do j = 0, NSIMP
+         x = j * h
+         if (j == 0 .or. j == NSIMP) then
+            w = 1.0_DP
+         else if (mod(j, 2) == 1) then
+            w = 4.0_DP
+         else
+            w = 2.0_DP
+         end if
+         if (q >= se) then
+            s2 = (se * sin(x))**2
+            if (s2 >= 1.0_DP) then
+               f = 1.0_DP ! rho = sin(eps) = 1: the limit of the integrand
+            else
+               f = sqrt(max(q**2 - s2, 0.0_DP) / (1.0_DP - s2))
+            end if
+         else
+            sl = q / se * sin(x)
+            s2 = (q * sin(x))**2
+            if (sl >= 1.0_DP) then
+               f = 0.0_DP
+            else
+               f = q * cos(x) / sqrt(1.0_DP - s2) * (q / se) * cos(x) / sqrt(1.0_DP - sl**2)
+            end if
+         end if
+         total = total + w * f
+      end do
+      avg = total * h / 3.0_DP / (0.5_DP * PI)
+
+      return
+   end function swiftest_radiation_shadow_orbit_average
+
+
+   pure elemental module function swiftest_radiation_seasonal_lag(lag_angle_constants, emissivity, gamma, albedo, period, &
+                                                                 distance) result(zeta)
+      !! author: Kaustub P. Anand and David A. Minton
+      !!
+      !! Thermal lag angle of a body heated with a given period at a distance from a source (Veras et al. 2015, Eqs. 19-20;
+      !! Ferich et al. 2022), as in swiftest_yarkovsky_getacch_pl_one:
+      !!
+      !! \[ \zeta = \arctan\frac{1}{1 + C \epsilon^{1/4} P^{1/2} (1 - A)^{3/4} / (\Gamma d^{3/2})}, \]
+      !!
+      !! with \( C = \frac{1}{2} (\sigma/\pi^5)^{1/4} L^{3/4} \) for the source's luminosity L.
+      implicit none
+      ! Arguments
+      real(DP), intent(in) :: lag_angle_constants
+         !! The constant C for the source
+      real(DP), intent(in) :: emissivity, gamma, albedo
+         !! Emissivity, thermal inertia, and Bond albedo of the body
+      real(DP), intent(in) :: period
+         !! Period of the heating cycle
+      real(DP), intent(in) :: distance
+         !! Distance from the source
+      ! Result
+      real(DP)             :: zeta
+         !! Lag angle (radians)
+
+      zeta = 0.0_DP
+      if (gamma <= 0.0_DP .or. distance <= 0.0_DP .or. period <= 0.0_DP) return
+      zeta = atan2(1.0_DP, 1.0_DP + lag_angle_constants * emissivity**(0.25_DP) * period**(0.5_DP) / gamma &
+                                    * (1.0_DP - albedo)**(0.75_DP) / distance**(1.5_DP))
+
+      return
+   end function swiftest_radiation_seasonal_lag
+
 end submodule s_swiftest_radiation

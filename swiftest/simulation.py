@@ -173,36 +173,6 @@ def _called_from_outside_package() -> bool:
     return module != "swiftest" and not module.startswith("swiftest.")
 
 
-_SHADOW_QUADRATURE = np.polynomial.legendre.leggauss(48)
-
-
-def _orbit_averaged_shadow(rho: npt.NDArray[np.float64], obliquity: float) -> npt.NDArray[np.float64]:
-    """
-    The average of ``sin(delta/2)`` over a circular orbit, for ``rho = R / r`` (see
-    :meth:`Simulation.calc_planet_shadow_width`).
-
-    By symmetry the average over a quarter orbit, ``lambda`` in [0, pi/2], is the average over the whole. Where the bin
-    is shadowed all orbit (``rho >= sin(obliquity)``) the integrand is smooth on that range. Elsewhere the shadow ends
-    at ``sin(lambda) = rho / sin(obliquity)``, where the integrand has a square-root edge, and the substitution
-    ``sin(lambda) = (rho / sin(obliquity)) sin(theta)`` makes it smooth again.
-    """
-    x, w = _SHADOW_QUADRATURE
-    t = (x + 1.0) * np.pi / 4.0  # nodes on [0, pi/2]; the weights then sum to 2, and (2/pi)(pi/4) sum(w f) is the mean
-    sin_eps = np.sin(abs(obliquity))
-    q = np.asarray(rho, dtype=np.float64)[..., None]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        # Shadowed all orbit
-        s2 = (sin_eps * np.sin(t)) ** 2
-        full = np.sqrt(np.clip(q**2 - s2, 0.0, None) / (1.0 - s2))
-        # Shadowed near the equinoxes only (q < sin_eps, so sin_eps > 0)
-        se = np.where(sin_eps > 0.0, sin_eps, 1.0)
-        sin_lam = q / se * np.sin(t)
-        s2 = (q * np.sin(t)) ** 2
-        part = q * np.cos(t) / np.sqrt(1.0 - s2) * (q / se) * np.cos(t) / np.sqrt(np.clip(1.0 - sin_lam**2, 1e-300, None))
-    integrand = np.where(q >= sin_eps, full, part)
-    return 0.5 * np.sum(w * integrand, axis=-1)
-
-
 class Simulation:
     """
     Defines the basic Swift/Swifter/Swiftest simulation object.
@@ -835,6 +805,13 @@ class Simulation:
                     "that seeds can become SyMBA bodies. Set one, or use integrator='ringmoons'."
                 )
 
+        if self.param.get("YARKOVSKY_SCHACH", False) and self._has_ring and not self._has_eclipse_light_source():
+            raise ValueError(
+                "The Yarkovsky-Schach torque needs a light source other than the central body. Add the Sun with "
+                "add_external_perturbers and add_solar_system_body('Sun') in the external perturber simulation (which "
+                "gives it its luminosity), or give a body a luminosity with add_body or modify_body."
+            )
+
         if self.param.get("YORP", False):
             if not self.param["CHK_CLOSE"]:
                 raise ValueError("YORP requires close_encounter_check to retain body radii")
@@ -894,6 +871,22 @@ class Simulation:
         self.read_output_file(dask=dask, read_encounters=True, read_collisions=True, verbose=verbose)
 
         return
+
+    def _has_eclipse_light_source(self) -> bool:
+        """Whether a body other than the central body shines: a massive body here or in the external perturbers."""
+
+        def shines(sim: Simulation, central: bool) -> bool:
+            if len(sim.data) == 0 or "luminosity" not in sim.data:
+                return False
+            frame = sim._first_frame()
+            lum = np.nan_to_num(np.asarray(frame["luminosity"].values, dtype=np.float64))
+            if central:
+                return bool(np.any(lum > 0.0))
+            not_cb = np.asarray(frame["particle_type"].values != constants.CB_TYPE_NAME)
+            return bool(np.any((lum > 0.0) & not_cb))
+
+        child = self.external_perturbers if self.param.get("EXT_PERT_DIR") else None
+        return shines(self, central=False) or (child is not None and shines(child, central=True))
 
     def _first_frame(self) -> SwiftestDataset:
         """The bodies at the first time of the simulation's data, read from its output if it has run."""
@@ -3542,12 +3535,14 @@ class Simulation:
             for key, value in body.items():
                 if key != "ephemeris_id":
                     vec2xr_kwargs.setdefault(key, []).append(value)
+        if "luminosity" in vec2xr_kwargs:  # given only for bodies that shine
+            vec2xr_kwargs["luminosity"] = [np.nan if body.get("luminosity") is None else body["luminosity"] for body in body_list]
 
         if "c_lm" in vec2xr_kwargs:
             missing = np.full_like(vec2xr_kwargs["c_lm"][0], np.nan)
             vec2xr_kwargs["c_lm"] = np.stack([body.get("c_lm", missing) for body in body_list])
 
-        scalar_floats = ["Gmass", "mass", "radius", "rhill", "j2rp2", "j4rp4"]
+        scalar_floats = ["Gmass", "mass", "radius", "rhill", "j2rp2", "j4rp4", "luminosity"]
         vector_floats = ["rh", "vh", "Ip", "rot"]
 
         si = units.UnitSystem(1.0, 1.0, 1.0)
@@ -3567,6 +3562,8 @@ class Simulation:
             # The catalogue and Horizons give SI values; Ip and c_lm are dimensionless (units.DIMENSIONLESS_DATA)
             if vec2xr_kwargs[k] is not None and k in units.DATA_UNITS:
                 vec2xr_kwargs[k] *= si.factor_to(units.DATA_UNITS[k], sim_units)
+            if k == "luminosity" and vec2xr_kwargs[k] is not None:
+                vec2xr_kwargs[k] = np.nan_to_num(vec2xr_kwargs[k], nan=0.0)  # bodies that do not shine
 
         vec2xr_kwargs["time"] = np.array([self.param["TSTART"]])
 
@@ -3699,6 +3696,7 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -3767,6 +3765,10 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
+        luminosity : float or array-like of float, optional
+            Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
+            positive luminosity is a light source for the radiation forces, which take its position and radius from the
+            simulation: for example the Sun, for the Yarkovsky-Schach torque on a planet's ring. Default 0.
 
         Returns
         -------
@@ -3884,6 +3886,9 @@ class Simulation:
         tidal_time_lag, nbodies = input_to_array(tidal_time_lag, "f", nbodies)
         if tidal_time_lag is not None and np.any(~np.isfinite(tidal_time_lag) | (tidal_time_lag < 0)):
             raise ValueError("tidal_time_lag must be finite and nonnegative")
+        luminosity, nbodies = input_to_array(luminosity, "f", nbodies)
+        if luminosity is not None and np.any(~np.isfinite(luminosity) | (luminosity < 0)):
+            raise ValueError("luminosity must be finite and nonnegative")
 
         if mass is not None and Gmass is not None:
             raise ValueError("Cannot use mass and Gmass inputs simultaneously!")
@@ -3952,6 +3957,7 @@ class Simulation:
             "k2": k2,
             "Q": Q,
             "tidal_time_lag": tidal_time_lag,
+            "luminosity": luminosity,
             "nbodies": nbodies,
             "kwargs": kwargs,
         }
@@ -3986,6 +3992,7 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         *,
         obliquity: npt.ArrayLike | None = None,
         precession_angle: npt.ArrayLike | None = None,
@@ -4072,6 +4079,10 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
+        luminosity : float or array-like of float, optional
+            Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
+            positive luminosity is a light source for the radiation forces, which take its position and radius from the
+            simulation: for example the Sun, for the Yarkovsky-Schach torque on a planet's ring. Default 0.
 
         Returns
         -------
@@ -4118,6 +4129,7 @@ class Simulation:
         gamma = arguments["gamma"]
         k2 = arguments["k2"]
         tidal_time_lag = arguments["tidal_time_lag"]
+        luminosity = arguments["luminosity"]
         Q = arguments["Q"]
 
         # Adding new bodies imposes additional constraints on arguments that are not present when modifying existing bodies
@@ -4204,6 +4216,7 @@ class Simulation:
             k2=k2,
             tidal_time_lag=tidal_time_lag,
             Q=Q,
+            luminosity=luminosity,
         )
 
         dsnew = self._set_id_number(dsnew)
@@ -4248,7 +4261,7 @@ class Simulation:
         a_pl: float | None = None,
         Y_21: float | list[float] | npt.NDArray[np.float64] | None = None,
         delta: float | list[float] | npt.NDArray[np.float64] | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         """
         Add a 1D eulerian ring to a simulation.
@@ -4281,14 +4294,11 @@ class Simulation:
             Rotational constant K values of ring particles (for Yarkovsky-Schach effect)
         gamma : float, optional
             Thermal inertia values of ring particles (for Yarkovsky-Schach effect)
-        obliquity: float, optional
-            Obliquity of the host planet
-        a_pl: float, optional
-            semi-major axis of the planet from the Sun
-        Y_21: list of floats, optional
-            Not used: computed from the other properties with :meth:`calc_Yarkovsky_direction_matrix_Y_21`
-        delta: list of floats, optional
-            Not used: computed with :meth:`calc_planet_shadow_width`
+        obliquity, a_pl, Y_21, delta : optional
+            No longer accepted: giving any raises ``ValueError``. The Yarkovsky-Schach torque now takes the planet's
+            obliquity and distance from the Sun, the shadow width and the thermal lag from the simulation at each step:
+            the planet's spin axis, and the position and radius of a luminous body (``luminosity`` in
+            :meth:`add_body`), such as the Sun in an external perturber simulation (:meth:`add_external_perturbers`).
         **kwargs: Any
             ``verbose``. Other arguments are ignored with a ``FutureWarning``.
 
@@ -4388,6 +4398,15 @@ class Simulation:
             coords={"time": time, "ringbin": np.arange(nbins)},
         )
 
+        retired = [k for k, v in {"obliquity": obliquity, "a_pl": a_pl, "Y_21": Y_21, "delta": delta}.items() if v is not None]
+        if retired:
+            raise ValueError(
+                f"add_ring no longer takes {', '.join(retired)}: the Yarkovsky-Schach torque takes the planet's obliquity "
+                "and distance from the Sun, and the shadow, from the simulation itself. Give the Sun a luminosity in an "
+                "external perturber simulation (add_external_perturbers; add_solar_system_body('Sun') sets it), and set "
+                "the central body's spin axis."
+            )
+
         # check for additional variable inputs
         if self.param["YARKOVSKY_SCHACH"]:
             if albedo is None:
@@ -4398,23 +4417,11 @@ class Simulation:
                 raise ValueError("Yarkovsky effect modeling requires rot_k value for the ring")
             if gamma is None:
                 raise ValueError("Yarkovsky effect modeling requires thermal inertia (gamma) value for the ring")
-            if a_pl is None:
-                raise ValueError("Yarkovsky effect modeling requires planetary semi-major axis value for the ring")
-            if obliquity is None:
-                raise ValueError("Yarkovsky effect modeling requires planet obliquity value for the ring")
 
             albedo = np.array(albedo, dtype=np.float64)
             emissivity = np.array(emissivity, dtype=np.float64)
             rot_k = np.array(rot_k, dtype=np.float64)
             gamma = np.array(gamma, dtype=np.float64)
-            a_pl = np.array(a_pl, dtype=np.float64)
-            obliquity = np.array(obliquity, dtype=np.float64)
-            # Y_21 and delta are computed here; values passed in are not used
-            Y_21 = np.broadcast_to(
-                np.asarray(self.calc_Yarkovsky_direction_matrix_Y_21(nbins, r, albedo, emissivity, gamma), dtype=np.float64),
-                (nbins,),
-            )
-            delta = np.broadcast_to(np.asarray(self.calc_planet_shadow_width(r, np.deg2rad(obliquity)), dtype=np.float64), (nbins,))
 
             # combine the new variables into dataset
             # we don't use vec2xr to prevent any degeneracy issues with similarly named variables in the N-body Swiftest dataset
@@ -4424,10 +4431,6 @@ class Simulation:
                     "emissivity": ([], emissivity),
                     "rot_k": ([], rot_k),
                     "gamma": ([], gamma),
-                    "Y_21": (["ringbin"], Y_21),
-                    "a_pl": ([], a_pl),
-                    "obliquity": ([], obliquity),
-                    "delta": (["ringbin"], delta),
                 },
                 coords={"time": time, "ringbin": np.arange(nbins)},
             )
@@ -4453,12 +4456,16 @@ class Simulation:
         albedo: float,
         emissivity: float,
         gamma: float,
+        source_distance: float | None = None,
+        luminosity: float | None = None,
     ) -> npt.NDArray[np.float64]:
         """
-        The (2, 1) element of the Yarkovsky direction matrix for ring particles, ``Y_21 = -sin(zeta)``.
+        The (2, 1) element of the Yarkovsky direction matrix for ring particles, ``Y_21 = -sin(zeta)``, as the solver
+        computes it at each step.
 
-        ``zeta`` is the seasonal thermal lag angle of Veras et al. (2015) and Ferich et al. (2022), as in
-        ``swiftest_radiation.f90``, for particles with no spin on prograde orbits (angular momentum along z).
+        ``zeta`` is the thermal lag angle of Veras et al. (2015) and Ferich et al. (2022) for a particle heated once per
+        orbit around the planet, at ``source_distance`` from the light source, for particles with no spin on prograde
+        orbits. It is computed by the compiled solver (``swiftest.core.radiation_seasonal_lag``).
 
         Parameters
         ----------
@@ -4472,38 +4479,38 @@ class Simulation:
             Emissivity of the ring particles
         gamma : float
             Thermal inertia of the ring particles, in simulation units (MU / TU**(5/2))
+        source_distance : float
+            Distance of the planet from the light source, in DU. Required.
+        luminosity : float, optional
+            Luminosity of the source in simulation units (MU DU**2 / TU**3). Default: the Sun's.
 
         Returns
         -------
         Y_21 : ndarray of float
             One value per bin, between -1 and 0
 
-        Notes
-        -----
-        The physics of this term (where the solar flux is evaluated, and the frequency in the lag angle) is under
-        review: see the Python frontend audit, items C1 and S2.
+        Raises
+        ------
+        ValueError
+            If ``source_distance`` is not given.
         """
-        lag_angle_constants = 0.5 * (constants.SB_SIGMA / np.pi**5) ** (0.25) * (constants.L_SUN) ** (0.75) * np.sqrt(2.0 * np.pi)
-        rmag = np.array(rmag) * self.param["DU2M"]
-        mu = self.data.isel(name=0, time=0).Gmass.values * self.param["DU2M"] ** 3 / self.param["TU2S"] ** 2
-        gamma = gamma / (self.param["TU2S"] ** (5.0 / 2)) * self.param["MU2KG"]
-
-        # calculate thermal lag angles from eqn. 19 and 20 in Veras, et. al. (2022)
-        # orbital/seasonal lag angle
-        zeta = np.arctan2(
-            1.0, 1.0 + lag_angle_constants * emissivity ** (0.25) / gamma * (1 - albedo) ** (0.75) / rmag ** (0.75) / mu ** (0.25)
+        if source_distance is None:
+            raise ValueError(
+                "Y_21 depends on the distance from the light source: pass source_distance (the solver takes it from the "
+                "simulation at each step)"
+            )
+        si = units.UnitSystem(1.0, 1.0, 1.0)
+        sim_units = units.UnitSystem(self.MU2KG, self.DU2M, self.TU2S)
+        if luminosity is None:
+            luminosity = constants.L_SUN * si.factor_to(units.DATA_UNITS["luminosity"], sim_units)
+        sigma = constants.SB_SIGMA * si.factor_to("MU / TU**3", sim_units)  # W m**-2 K**-4, with K kept as is
+        r = np.atleast_1d(np.asarray(rmag, dtype=np.float64))
+        gm = float(self._first_frame()["Gmass"].isel(name=0).values)
+        period = 2.0 * np.pi * np.sqrt(r**3 / gm)
+        zeta = _compiled.load().radiation_seasonal_lag(
+            float(luminosity), float(sigma), float(emissivity), float(gamma), float(albedo), period, float(source_distance)
         )
-
-        # For simplicity we will assume that ring particles have no spin and are in prograde motion around the planet (h = h_z)
-        # In this case Y_21 = -sin(zeta)
-        Y_21 = -np.sin(zeta)
-
-        # The section below is to be worked on.
-        # Here we allow general cases of ring particle spin (s) and angular momentum (h) vectors
-        # # diurnal lag angle
-        # phi = np.arctan2(1.0, 1.0 + lag_angle_constants * emissivity**(0.25) * T_rot**(0.5) / gamma * (1 - albedo)**(0.75) / rmag**(1.5))
-
-        return Y_21
+        return -np.sin(zeta)
 
     def _central_body_radius(self) -> float:
         """The central body's radius, in DU."""
@@ -4539,16 +4546,18 @@ class Simulation:
 
         Notes
         -----
-        Bins inside ``r = R / sin(obliquity)`` are shadowed for the whole orbit; bins outside it only near the
-        equinoxes, so their average falls off as ``rho**2 / (2 sin(obliquity))`` far from the planet. This replaces an
-        average over shadow width scaled by an empirical factor of pi/2, which matched the time average far from the
-        planet but was up to 19% off near ``R / sin(obliquity)`` (Python frontend audit, item K4).
+        The solver does not use this average: it takes the shadow at each step from the planet's spin axis and the
+        position of each light source, with the source as a disk. This year average, for a point source on a circular
+        orbit, is for checks and plots, and is computed by the compiled solver
+        (``swiftest.core.radiation_shadow_orbit_average``). Bins inside ``r = R / sin(obliquity)`` are shadowed for the
+        whole orbit; bins outside it only near the equinoxes, so their average falls off as
+        ``rho**2 / (2 sin(obliquity))`` far from the planet.
         """
         radius = float(self._central_body_radius())
         r = np.asarray(r, dtype=np.float64)
         inside = r < radius
         rho = np.where(inside, 1.0, radius / np.where(inside, radius, r))
-        sin_half = _orbit_averaged_shadow(rho, float(obliquity))
+        sin_half = _compiled.load().radiation_shadow_orbit_average(rho, np.sin(abs(float(obliquity))))
         return np.rad2deg(np.where(inside, 0.0, 2.0 * np.arcsin(np.clip(sin_half, 0.0, 1.0))))
 
     def _vec2xr(
@@ -4581,6 +4590,7 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> SwiftestDataset:
         """
@@ -4649,6 +4659,10 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. A positive lag enables
             dissipation in this massive body when using tides and rotation.
+        luminosity : float or array-like of float, optional
+            Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
+            positive luminosity is a light source for the radiation forces, which take its position and radius from the
+            simulation: for example the Sun, for the Yarkovsky-Schach torque on a planet's ring. Default 0.
         time : array of floats
             Time at start of simulation
         **kwargs : Any
@@ -4695,6 +4709,7 @@ class Simulation:
             "k2",
             "tidal_time_lag",
             "Q",
+            "luminosity",
         ]
         sph_vars = ["c_lm"]
         time_vars = [
@@ -5045,6 +5060,7 @@ class Simulation:
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
+        luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         align_to_central_body_rotation: bool = False,
         framenum: int = -1,
         *,
@@ -5128,6 +5144,10 @@ class Simulation:
         tidal_time_lag : float or array-like of float, optional
             Constant tidal time lag in simulation time units. Set to zero to turn
             off dissipation in this body.
+        luminosity : float or array-like of float, optional
+            Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
+            positive luminosity is a light source for the radiation forces, which take its position and radius from the
+            simulation: for example the Sun, for the Yarkovsky-Schach torque on a planet's ring. Default 0.
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -6119,6 +6139,7 @@ class Simulation:
             "k2",
             "tidal_time_lag",
             "Q",
+            "luminosity",
             *extensions.pl_state_columns(),
         ]
 

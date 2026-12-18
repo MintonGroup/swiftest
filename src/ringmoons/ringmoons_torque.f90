@@ -162,14 +162,26 @@ contains
    end function ringmoons_torque_lindblad_ring
 
    module subroutine ringmoons_torque_yarkovsky_schach_ring(self, cb, param, Torque)
-      !! author: Kaustub P. Anand
+      !! author: Kaustub P. Anand and David A. Minton
       !!
-      !! Calculates the Yarkovsky-Schach torque acting on the ring bin. Torque is averaged over 1 orbit around the planet for
-      !! a given angular tilt.
+      !! The Yarkovsky-Schach (eclipse) torque on each ring bin, from the light sources set by ringmoons_step_set_lighting.
+      !! The torque is averaged over a particle's orbit around the planet, through the first Fourier coefficient of the
+      !! planet's shadow (swiftest_radiation_shadow_coefficient); the planet's year is resolved by the steps. For each
+      !! source, at distance d and declination beta over the planet's equator:
+      !!
+      !! - the flux at the planet is L / (4 pi d**2);
+      !! - beta comes from the direction to the source and the planet's spin axis (z if the planet does not spin), so the
+      !!   torque follows changes of the planet's obliquity and orbit;
+      !! - the source is a disk of its own radius, so the shadow has a penumbra;
+      !! - the thermal lag of a particle is that of a body heated once per orbit around the planet, at distance d from the
+      !!   source (swiftest_radiation_seasonal_lag), and Y_21 = -sin(zeta) for non-spinning particles on prograde orbits.
+      !!
+      !! The ring and the seeds are taken to lie in the reference plane (z = 0), which should be the planet's equator.
       !!
       !! References:
-      !! Ferich, et al, 2022 (ADD doi)
-      !! Veras, et al 2015 (ADD doi)
+      !! Ferich, et al, 2022, ApJS 263, 2
+      !! Veras, et al, 2015, MNRAS 451, 2814
+      !! Vokrouhlicky, Nesvorny, Dones & Bottke, 2007, A&A 471, 717
       implicit none
       ! Arguments
       class(ringmoons_ring),               intent(inout) :: self
@@ -181,28 +193,43 @@ contains
       real(DP), dimension(0:self%nbins+1), intent(inout) :: Torque
          !! Torque on each ring bin, to which the Yarkovsky-Schach torque is added
       ! Internals
-      real(DP), dimension(0:self%nbins+1)                     :: YS_Torque
-      real(DP), dimension(0:self%nbins+1)                     :: a_ys_mag ! YS acceleration magnitude
-      real(DP)                                                :: binwidth ! ring binwidth
+      integer(I4B)                         :: k, i
+      real(DP)                             :: binwidth, d, sin_beta, sin_as, lag_c, rho, period, zeta, c1, Y_21, a_ys_mag
+      real(DP), dimension(NDIM)            :: khat, shat
 
-      YS_Torque(:) = 0.0_DP
+      if (self%nlight <= 0) return
       binwidth = (self%r_outer - self%r_inner) / self%nbins ! Assuming uniform bin widths
+      if (any(cb%rot(:) /= 0.0_DP)) then
+         khat(:) = .unit. cb%rot(:)
+      else
+         khat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
+      end if
 
       associate(ring => self, nbins => self%nbins)
-         where (ring%m_p > 0.0_DP) ! (ring%sigma > tiny(0.0_DP))
-            ! units of acceleration
-            a_ys_mag(:) = ring%rot_k * (1 - ring%albedo) * param%L_SUN_sys * sqrt(param%inv_c2) * ring%tau(:) * ring%r(:) &
-                       * binwidth / (2.0_DP * (ring%a_pl)**2)
-         elsewhere
-            a_ys_mag(:) = 0.0_DP
-         end where
-
-         YS_Torque(1:nbins) = -1.0_DP * a_ys_mag(1:nbins) * ring%r(1:nbins) * sin(ring%delta(1:nbins) * DEG2RAD / 2.0_DP) &
-                         * ring%Y_21(1:nbins) / PI
-         Torque(1:nbins) = Torque(1:nbins) + YS_Torque(1:nbins)
-
+         do k = 1, ring%nlight
+            d = .mag. ring%light_r(:, k)
+            if (d <= 0.0_DP .or. ring%light_lum(k) <= 0.0_DP) cycle
+            shat(:) = ring%light_r(:, k) / d
+            sin_beta = dot_product(shat(:), khat(:))
+            sin_as = min(1.0_DP, ring%light_radius(k) / d)
+            lag_c = 0.5_DP * (param%sigma_sys / PI**5)**0.25_DP * ring%light_lum(k)**0.75_DP
+            do i = 1, nbins
+               if (ring%m_p(i) <= 0.0_DP .or. ring%r(i) <= 0.0_DP) cycle
+               rho = cb%radius / ring%r(i)
+               c1 = swiftest_radiation_shadow_coefficient(rho, sin_beta, sin_as)
+               if (c1 == 0.0_DP) cycle
+               period = 2 * PI * sqrt(ring%r(i)**3 / cb%Gmass)
+               zeta = swiftest_radiation_seasonal_lag(lag_c, ring%emissivity, ring%gamma, ring%albedo, period, d)
+               Y_21 = -sin(zeta)
+               ! The torque on the annulus: (1 - A) L / c times the optical depth and the annulus area, over 2 d**2
+               a_ys_mag = ring%rot_k * (1.0_DP - ring%albedo) * ring%light_lum(k) * sqrt(param%inv_c2) * ring%tau(i) &
+                          * ring%r(i) * binwidth / (2.0_DP * d**2)
+               Torque(i) = Torque(i) - a_ys_mag * ring%r(i) * c1 * Y_21
+            end do
+         end do
       end associate
 
+      return
    end subroutine ringmoons_torque_yarkovsky_schach_ring
 
 end submodule s_ringmoons_torque

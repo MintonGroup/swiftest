@@ -452,6 +452,9 @@ contains
                plnew%k2 = pl%k2(ibiggest)
                plnew%tlag = pl%tlag(ibiggest)
             end if
+            ! The first (largest) product shines as the largest body did; the light is not copied to the other fragments
+            plnew%luminosity(:) = 0.0_DP
+            plnew%luminosity(1) = pl%luminosity(ibiggest)
             if (param%lyarkovsky) then
                plnew%albedo = pl%albedo(ibiggest)
                plnew%emissivity = pl%emissivity(ibiggest)

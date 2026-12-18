@@ -50,6 +50,13 @@ cdef extern from "core.h":
     ) nogil
     double bindings_laplace_coefficient(double alpha, double s, int j, int n) nogil
     void bindings_ext_pert_tidal(int n, double GM, const double *rpert, const double *rbody, double *acc) nogil
+    void bindings_radiation_occulted_fraction(int n, const double *alpha_occ, const double *alpha_src,
+                                              const double *theta, double *frac) nogil
+    void bindings_radiation_shadow_coefficient(int n, const double *rho, const double *sin_beta,
+                                               const double *sin_alpha_src, double *c1) nogil
+    void bindings_radiation_shadow_orbit_average(int n, const double *rho, const double *sin_eps, double *avg) nogil
+    void bindings_radiation_seasonal_lag(int n, double luminosity, double sigma, double emissivity, double gamma,
+                                         double albedo, const double *period, const double *distance, double *zeta) nogil
     void bindings_collision_regime(
         const double *mass, const double *radius, const double *Ip, const double *rb, const double *vb,
         const double *Lrot, double Mcb, double min_mfrag, double max_rot,
@@ -578,6 +585,144 @@ def laplace_coefficient(double alpha, double s, int j, int n):
     with nogil:
         ans = bindings_laplace_coefficient(alpha, s, j, n)
     return ans
+
+
+def _broadcast_doubles(*values):
+    """The arguments as contiguous float64 arrays of one common 1-D shape, and that shape."""
+    arrays = np.broadcast_arrays(*(np.asarray(v, dtype=np.float64) for v in values))
+    shape = arrays[0].shape
+    return [np.ascontiguousarray(a.reshape(-1)) for a in arrays], shape
+
+
+def radiation_occulted_fraction(alpha_occ, alpha_src, theta):
+    """
+    Fraction of a uniform source disk hidden by an occulting disk, on a flat sky.
+
+    Parameters
+    ----------
+    alpha_occ, alpha_src : float or array-like
+        Angular radii of the occulting body and of the source, in radians
+    theta : float or array-like
+        Angular separation of their centres, in radians
+
+    Returns
+    -------
+    ndarray
+        Fraction of the source hidden, between 0 and 1, broadcast over the arguments
+    """
+    (a, b, t), shape = _broadcast_doubles(alpha_occ, alpha_src, theta)
+    cdef int n = <int>a.size
+    out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out.reshape(shape)
+    cdef const double[::1] a_v = a
+    cdef const double[::1] b_v = b
+    cdef const double[::1] t_v = t
+    cdef double[::1] o_v = out
+    with nogil:
+        bindings_radiation_occulted_fraction(n, &a_v[0], &b_v[0], &t_v[0], &o_v[0])
+    return out.reshape(shape)
+
+
+def radiation_shadow_coefficient(rho, sin_beta, sin_alpha_src=0.0):
+    """
+    First Fourier coefficient of the shadow seen from a circular orbit in an occulter's equatorial plane.
+
+    It is the factor of the Yarkovsky-Schach (eclipse) torque that the shadow sets: ``sin(delta/2) / pi`` for a point
+    source, with a penumbra for a source disk.
+
+    Parameters
+    ----------
+    rho : float or array-like
+        Occulter radius divided by orbital radius
+    sin_beta : float or array-like
+        Sine of the source's declination over the orbital plane
+    sin_alpha_src : float or array-like, default 0
+        Sine of the source's angular radius (0 for a point source)
+
+    Returns
+    -------
+    ndarray
+        The coefficient, broadcast over the arguments
+    """
+    (q, sb, sa), shape = _broadcast_doubles(rho, sin_beta, sin_alpha_src)
+    cdef int n = <int>q.size
+    out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out.reshape(shape)
+    cdef const double[::1] q_v = q
+    cdef const double[::1] sb_v = sb
+    cdef const double[::1] sa_v = sa
+    cdef double[::1] o_v = out
+    with nogil:
+        bindings_radiation_shadow_coefficient(n, &q_v[0], &sb_v[0], &sa_v[0], &o_v[0])
+    return out.reshape(shape)
+
+
+def radiation_shadow_orbit_average(rho, sin_eps):
+    """
+    Average of ``sin(delta/2)``, the shadow half-width seen from a circular orbit in an occulter's equatorial plane, over a
+    circular orbit of the occulter around a point source.
+
+    Parameters
+    ----------
+    rho : float or array-like
+        Occulter radius divided by orbital radius
+    sin_eps : float or array-like
+        Sine of the occulter's obliquity
+
+    Returns
+    -------
+    ndarray
+        The average, broadcast over the arguments
+    """
+    (q, se), shape = _broadcast_doubles(rho, sin_eps)
+    cdef int n = <int>q.size
+    out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out.reshape(shape)
+    cdef const double[::1] q_v = q
+    cdef const double[::1] se_v = se
+    cdef double[::1] o_v = out
+    with nogil:
+        bindings_radiation_shadow_orbit_average(n, &q_v[0], &se_v[0], &o_v[0])
+    return out.reshape(shape)
+
+
+def radiation_seasonal_lag(double luminosity, double sigma, double emissivity, double gamma, double albedo, period,
+                           distance):
+    """
+    Thermal lag angle of a body heated with a period, at a distance from a source (Veras et al. 2015, Eqs. 19-20).
+
+    All quantities are in one system of units, ``sigma`` being the Stefan-Boltzmann constant in it.
+
+    Parameters
+    ----------
+    luminosity : float
+        Luminosity of the source
+    sigma : float
+        Stefan-Boltzmann constant
+    emissivity, gamma, albedo : float
+        Emissivity, thermal inertia, and Bond albedo of the body
+    period, distance : float or array-like
+        Period of the heating cycle, and distance from the source
+
+    Returns
+    -------
+    ndarray
+        Lag angle in radians, broadcast over ``period`` and ``distance``
+    """
+    (p, d), shape = _broadcast_doubles(period, distance)
+    cdef int n = <int>p.size
+    out = np.empty(n, dtype=np.float64)
+    if n == 0:
+        return out.reshape(shape)
+    cdef const double[::1] p_v = p
+    cdef const double[::1] d_v = d
+    cdef double[::1] o_v = out
+    with nogil:
+        bindings_radiation_seasonal_lag(n, luminosity, sigma, emissivity, gamma, albedo, &p_v[0], &d_v[0], &o_v[0])
+    return out.reshape(shape)
 
 
 def ext_pert_tidal(double GM, rpert, rbody):

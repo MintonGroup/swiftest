@@ -256,6 +256,7 @@ contains
          call util_append(self%emissivity, source%emissivity, lsource_mask=lsource_mask)
          call util_append(self%rot_k, source%rot_k, lsource_mask=lsource_mask)
          call util_append(self%gamma, source%gamma, lsource_mask=lsource_mask)
+         call util_append(self%luminosity, source%luminosity, lsource_mask=lsource_mask)
          call util_append(self%Ip, source%Ip, lsource_mask=lsource_mask)
          call util_append(self%rot, source%rot, lsource_mask=lsource_mask)
          call util_append(self%k2, source%k2, lsource_mask=lsource_mask)
@@ -857,6 +858,7 @@ contains
       if (allocated(self%emissivity)) deallocate(self%emissivity)
       if (allocated(self%rot_k)) deallocate(self%rot_k)
       if (allocated(self%gamma)) deallocate(self%gamma)
+      if (allocated(self%luminosity)) deallocate(self%luminosity)
       if (allocated(self%rbeg)) deallocate(self%rbeg)
       if (allocated(self%rend)) deallocate(self%rend)
       if (allocated(self%vbeg)) deallocate(self%vbeg)
@@ -1133,6 +1135,7 @@ contains
             call util_fill(keeps%emissivity, inserts%emissivity, lfill_list)
             call util_fill(keeps%rot_k,      inserts%rot_k,      lfill_list)
             call util_fill(keeps%gamma,      inserts%gamma,      lfill_list)
+            call util_fill(keeps%luminosity, inserts%luminosity, lfill_list)
             call util_fill(keeps%Ip,      inserts%Ip,      lfill_list)
             call util_fill(keeps%rot,     inserts%rot,     lfill_list)
             call util_fill(keeps%k2,      inserts%k2,      lfill_list)
@@ -2518,6 +2521,7 @@ contains
       call util_resize(self%emissivity, nnew)
       call util_resize(self%rot_k, nnew)
       call util_resize(self%gamma, nnew)
+      call util_resize(self%luminosity, nnew)
       call util_resize(self%Ip, nnew)
       call util_resize(self%rot, nnew)
       call util_resize(self%k2, nnew)
@@ -2865,13 +2869,15 @@ contains
       if (allocated(self%emissivity)) deallocate(self%emissivity)
       if (allocated(self%rot_k)) deallocate(self%rot_k)
       if (allocated(self%gamma)) deallocate(self%gamma)
+      if (allocated(self%luminosity)) deallocate(self%luminosity)
       if (allocated(self%k2)) deallocate(self%k2)
       if (allocated(self%Q)) deallocate(self%Q)
       if (allocated(self%tlag)) deallocate(self%tlag)
    end subroutine swiftest_util_dealloc_body_registry
 
 
-   module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag)
+   module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag, &
+                                                        luminosity)
       !! author: David A. Minton
       !!
       !! Inserts a body into the registry, or updates it if its id is already there, growing the
@@ -2898,6 +2904,8 @@ contains
          !! Tidal quality factor of the body
       real(DP), optional,            intent(in)    :: tlag
          !! Tidal time lag of the body in simulation time units
+      real(DP), optional,            intent(in)    :: luminosity
+         !! Luminosity of the body
       ! Internals
       integer(I4B) :: idx, new_cap, i
       integer(I4B),                 dimension(:), allocatable :: id_tmp
@@ -2932,6 +2940,10 @@ contains
             call move_alloc(r_tmp, self%emissivity)
 
             allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
+            if (self%n > 0) r_tmp(1:self%n) = self%luminosity(1:self%n)
+            call move_alloc(r_tmp, self%luminosity)
+
+            allocate(r_tmp(new_cap)); r_tmp = 0.0_DP
             if (self%n > 0) r_tmp(1:self%n) = self%rot_k(1:self%n)
             call move_alloc(r_tmp, self%rot_k)
 
@@ -2963,6 +2975,7 @@ contains
       if (present(emissivity)) self%emissivity(idx) = emissivity
       if (present(rot_k))      self%rot_k(idx)      = rot_k
       if (present(gamma))      self%gamma(idx)      = gamma
+      if (present(luminosity)) self%luminosity(idx) = luminosity
       if (present(k2))         self%k2(idx)         = k2
       if (present(Q))          self%Q(idx)          = Q
       if (present(tlag))       self%tlag(idx)       = tlag
@@ -2980,9 +2993,10 @@ contains
       if (.not. allocated(self%cb)) return
       if (.not. allocated(self%cb%info)) return
       if (param%ltides) then
-         call self%body_registry%upsert(self%cb%id, self%cb%info, k2=self%cb%k2, Q=self%cb%Q, tlag=self%cb%tlag)
+         call self%body_registry%upsert(self%cb%id, self%cb%info, k2=self%cb%k2, Q=self%cb%Q, tlag=self%cb%tlag, &
+                                        luminosity=self%cb%luminosity)
       else
-         call self%body_registry%upsert(self%cb%id, self%cb%info)
+         call self%body_registry%upsert(self%cb%id, self%cb%info, luminosity=self%cb%luminosity)
       end if
    end subroutine swiftest_util_record_cb_system
 
@@ -2997,11 +3011,13 @@ contains
       class(swiftest_pl),           intent(in)    :: pl !! Swiftest massive body object to record
       class(swiftest_parameters),   intent(in)    :: param !! Current run configuration parameters
       integer(I4B) :: i
-      real(DP) :: alb, emis, rk, gam, k2v, qv, tlagv
+      real(DP) :: alb, emis, rk, gam, k2v, qv, tlagv, lumv
 
       if (pl%nbody <= 0) return
       do i = 1, pl%nbody
          alb = 0.0_DP; emis = 0.0_DP; rk = 0.0_DP; gam = 0.0_DP; k2v = 0.0_DP; qv = 0.0_DP; tlagv = 0.0_DP
+         lumv = 0.0_DP
+         if (allocated(pl%luminosity)) lumv = pl%luminosity(i)
          if (param%lyarkovsky) then
             if (allocated(pl%albedo))     alb  = pl%albedo(i)
             if (allocated(pl%emissivity)) emis = pl%emissivity(i)
@@ -3014,7 +3030,8 @@ contains
             if (allocated(pl%tlag)) tlagv = pl%tlag(i)
          end if
          call self%body_registry%upsert(pl%id(i), pl%info(i), &
-                                        albedo=alb, emissivity=emis, rot_k=rk, gamma=gam, k2=k2v, Q=qv, tlag=tlagv)
+                                        albedo=alb, emissivity=emis, rot_k=rk, gamma=gam, k2=k2v, Q=qv, tlag=tlagv, &
+                                        luminosity=lumv)
       end do
    end subroutine swiftest_util_record_pl_system
 
@@ -3594,6 +3611,9 @@ contains
          self%Ip(:,:) = 0.0_DP
       end if
 
+      allocate(self%luminosity(n))
+      self%luminosity(:) = 0.0_DP
+
       if (param%ltides) then
          allocate(self%k2(n))
          allocate(self%Q(n))
@@ -4018,6 +4038,7 @@ contains
          call util_sort_rearrange(pl%emissivity, ind, npl)
          call util_sort_rearrange(pl%rot_k,      ind, npl)
          call util_sort_rearrange(pl%gamma,      ind, npl)
+         call util_sort_rearrange(pl%luminosity, ind, npl)
          call util_sort_rearrange(pl%rbeg,    ind, npl)
          call util_sort_rearrange(pl%vbeg,    ind, npl)
          call util_sort_rearrange(pl%Ip,      ind, npl)
@@ -4238,6 +4259,7 @@ contains
             call util_spill(keeps%emissivity, discards%emissivity, lspill_list, ldestructive)
             call util_spill(keeps%rot_k,      discards%rot_k,      lspill_list, ldestructive)
             call util_spill(keeps%gamma,      discards%gamma,      lspill_list, ldestructive)
+            call util_spill(keeps%luminosity, discards%luminosity, lspill_list, ldestructive)
             call util_spill(keeps%rend,    discards%rend,    lspill_list, ldestructive)
             call util_spill(keeps%vbeg,    discards%vbeg,    lspill_list, ldestructive)
             call util_spill(keeps%Ip,      discards%Ip,      lspill_list, ldestructive)

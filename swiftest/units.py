@@ -216,6 +216,7 @@ DATA_UNITS: Mapping[str, str] = {
     "j4rp4": "DU**4",
     "gamma": "MU / TU**(5/2)",
     "tidal_time_lag": "TU",
+    "luminosity": "MU * DU**2 / TU**3",
 }
 
 # Body variables without units: angles (degrees), ratios, counts, identifiers and normalized coefficients

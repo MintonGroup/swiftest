@@ -1947,6 +1947,7 @@ class SwiftestArrowStore:
                 "k2",
                 "tidal_time_lag",
                 "Q",
+                "luminosity",
             ):
                 if col in bodies_sorted.fields:
                     vals = bodies_sorted[col]
@@ -2638,6 +2639,7 @@ def _write_arrow_init_cond_into(
         )
     if ltides or "tidal_time_lag" in frame:
         b_cols.append(("tidal_time_lag", pa.array(tidal_lags, type=ftype)))
+    b_cols.append(("luminosity", pa.array(_extract_1d_body_var(frame, "luminosity", 0.0).astype(np_ftype), type=ftype)))
     _write_arrow_stream(out_path / "bodies.arrows", pa.table(dict(b_cols)))
 
     # 6. Write optional c_lm.arrows
@@ -2714,10 +2716,6 @@ def _write_ring_init_arrow(
                 ("emissivity", pa.array([np_ftype(_rscalar("emissivity"))], type=ftype)),
                 ("rot_k", pa.array([np_ftype(_rscalar("rot_k"))], type=ftype)),
                 ("gamma", pa.array([np_ftype(_rscalar("gamma"))], type=ftype)),
-                ("a_pl", pa.array([np_ftype(_rscalar("a_pl"))], type=ftype)),
-                ("obliquity", pa.array([np_ftype(_rscalar("obliquity"))], type=ftype)),
-                ("Y_21", _pa_fixed_list_array(_r1d("Y_21"), ftype)),
-                ("delta", _pa_fixed_list_array(_r1d("delta"), ftype)),
             ]
         )
     _write_arrow_stream(out_path / "ring_states.arrows", pa.table(dict(r_cols)))

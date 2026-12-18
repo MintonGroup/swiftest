@@ -602,6 +602,83 @@ module bindings_module
          return
    end function bindings_laplace_coefficient
 
+      subroutine bindings_radiation_occulted_fraction(n, alpha_occ, alpha_src, theta, frac) &
+            bind(c, name="bindings_radiation_occulted_fraction")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for `swiftest_radiation_occulted_fraction`, element by element over n values
+         implicit none
+         integer(c_int), value,        intent(in)  :: n         !! Number of values
+         real(c_double), dimension(n), intent(in)  :: alpha_occ !! Angular radius of the occulter (radians)
+         real(c_double), dimension(n), intent(in)  :: alpha_src !! Angular radius of the source (radians)
+         real(c_double), dimension(n), intent(in)  :: theta     !! Separation of their centres (radians)
+         real(c_double), dimension(n), intent(out) :: frac      !! Fraction of the source hidden
+
+         frac(:) = swiftest_radiation_occulted_fraction(real(alpha_occ, DP), real(alpha_src, DP), real(theta, DP))
+
+         return
+      end subroutine bindings_radiation_occulted_fraction
+
+      subroutine bindings_radiation_shadow_coefficient(n, rho, sin_beta, sin_alpha_src, c1) &
+            bind(c, name="bindings_radiation_shadow_coefficient")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for `swiftest_radiation_shadow_coefficient`, element by element over n values
+         implicit none
+         integer(c_int), value,        intent(in)  :: n             !! Number of values
+         real(c_double), dimension(n), intent(in)  :: rho           !! Occulter radius over orbital radius
+         real(c_double), dimension(n), intent(in)  :: sin_beta      !! Sine of the source's declination
+         real(c_double), dimension(n), intent(in)  :: sin_alpha_src !! Sine of the source's angular radius
+         real(c_double), dimension(n), intent(out) :: c1            !! First Fourier coefficient of the shadow
+
+         c1(:) = swiftest_radiation_shadow_coefficient(real(rho, DP), real(sin_beta, DP), real(sin_alpha_src, DP))
+
+         return
+      end subroutine bindings_radiation_shadow_coefficient
+
+      subroutine bindings_radiation_shadow_orbit_average(n, rho, sin_eps, avg) &
+            bind(c, name="bindings_radiation_shadow_orbit_average")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for `swiftest_radiation_shadow_orbit_average`, element by element over n values
+         implicit none
+         integer(c_int), value,        intent(in)  :: n       !! Number of values
+         real(c_double), dimension(n), intent(in)  :: rho     !! Occulter radius over orbital radius
+         real(c_double), dimension(n), intent(in)  :: sin_eps !! Sine of the occulter's obliquity
+         real(c_double), dimension(n), intent(out) :: avg     !! Orbit average of sin(delta/2)
+
+         avg(:) = swiftest_radiation_shadow_orbit_average(real(rho, DP), real(sin_eps, DP))
+
+         return
+      end subroutine bindings_radiation_shadow_orbit_average
+
+      subroutine bindings_radiation_seasonal_lag(n, luminosity, sigma, emissivity, gamma, albedo, period, distance, zeta) &
+            bind(c, name="bindings_radiation_seasonal_lag")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for `swiftest_radiation_seasonal_lag`, element by element over n periods and distances, for a
+         !! source of the given luminosity. All quantities are in the same (simulation) units, sigma being the
+         !! Stefan-Boltzmann constant in them.
+         implicit none
+         integer(c_int), value,        intent(in)  :: n          !! Number of values
+         real(c_double), value,        intent(in)  :: luminosity !! Luminosity of the source
+         real(c_double), value,        intent(in)  :: sigma      !! Stefan-Boltzmann constant
+         real(c_double), value,        intent(in)  :: emissivity !! Emissivity of the body
+         real(c_double), value,        intent(in)  :: gamma      !! Thermal inertia of the body
+         real(c_double), value,        intent(in)  :: albedo     !! Bond albedo of the body
+         real(c_double), dimension(n), intent(in)  :: period     !! Period of the heating cycle
+         real(c_double), dimension(n), intent(in)  :: distance   !! Distance from the source
+         real(c_double), dimension(n), intent(out) :: zeta       !! Lag angle (radians)
+         ! Internals
+         real(DP) :: lag_c
+
+         lag_c = 0.5_DP * (real(sigma, DP) / PI**5)**0.25_DP * real(luminosity, DP)**0.75_DP
+         zeta(:) = swiftest_radiation_seasonal_lag(lag_c, real(emissivity, DP), real(gamma, DP), real(albedo, DP), &
+                                                   real(period, DP), real(distance, DP))
+
+         return
+      end subroutine bindings_radiation_seasonal_lag
+
       subroutine bindings_ext_pert_tidal(n, GM, rpert, rbody, acc) bind(c, name="bindings_ext_pert_tidal")
          !! author: David A. Minton
          !!

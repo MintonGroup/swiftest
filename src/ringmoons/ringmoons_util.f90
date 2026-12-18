@@ -148,8 +148,8 @@ contains
       if (allocated(self%m_p))     deallocate(self%m_p)
       if (allocated(self%rho_p))   deallocate(self%rho_p)
       if (allocated(self%vrel_p))  deallocate(self%vrel_p)
-      if (allocated(self%Y_21))    deallocate(self%Y_21)
-      if (allocated(self%delta))   deallocate(self%delta)
+      if (allocated(self%light_r)) deallocate(self%light_r, self%light_lum, self%light_radius)
+      self%nlight = 0
 
       return
    end subroutine ringmoons_util_dealloc_ring
@@ -406,8 +406,6 @@ contains
       allocate(self%m_p(0:n+1))
       allocate(self%rho_p(0:n+1))
       allocate(self%vrel_p(0:n+1))
-      allocate(self%Y_21(0:n+1))
-      allocate(self%delta(0:n+1))
 
       self%r(:) = 0.0_DP
       self%X(:) = 0.0_DP
@@ -429,8 +427,6 @@ contains
       self%m_p(:) = 0.0_DP
       self%rho_p(:) = 0.0_DP
       self%vrel_p(:) = 0.0_DP
-      self%Y_21(:) = 0.0_DP
-      self%delta(:) = 0.0_DP
 
       return
    end subroutine ringmoons_util_setup_ring

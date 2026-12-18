@@ -654,5 +654,7 @@ def get_solar_system_body(
         "rot": spin,
         "j2rp2": j2,
         "j4rp4": j4,
+        # The Sun shines: radiation forces (such as the Yarkovsky-Schach torque on a planet's ring) take it as a source
+        "luminosity": constants.L_SUN if entry is not None and entry.id == "10" else None,
         **({"c_lm": clm} if clm is not None else {}),
     }

@@ -671,6 +671,7 @@ contains
          !! Step size
 
       call ringmoons_addon_tides(self, nbody_system, param, 0.5_DP * dt)
+      if (param%lyarkovsky_schach) call ringmoons_step_set_lighting(self%ring, nbody_system, t + 0.25_DP * dt)
       call ringmoons_step_ring_and_particles(self, nbody_system, param, 0.5_DP * dt)
 
       return
@@ -702,6 +703,7 @@ contains
       logical  :: lbook
       real(DP) :: E_before
 
+      if (param%lyarkovsky_schach) call ringmoons_step_set_lighting(self%ring, nbody_system, t + 0.75_DP * dt)
       call ringmoons_step_ring_and_particles(self, nbody_system, param, 0.5_DP * dt)
       call ringmoons_addon_tides(self, nbody_system, param, 0.5_DP * dt)
 
@@ -816,6 +818,37 @@ contains
 
       return
    end subroutine ringmoons_addon_tides
+
+   subroutine ringmoons_step_set_lighting(ring, nbody_system, t)
+      !! author: David A. Minton
+      !!
+      !! Sets the light sources that the ring's Yarkovsky-Schach torque uses over a half-step, at the middle of the half-step
+      !! (t): every luminous body but the central body, which casts the shadow. The half-step is short against the planet's
+      !! year, so the lighting is held fixed across its sub-steps.
+      implicit none
+      ! Arguments
+      class(ringmoons_ring),        intent(inout) :: ring
+         !! Ringmoons ring object
+      class(swiftest_nbody_system), intent(in)    :: nbody_system
+         !! Swiftest nbody system object
+      real(DP),                     intent(in)    :: t
+         !! Time at which to light the ring
+      ! Internals
+      integer(I4B) :: nsrc
+      real(DP), dimension(:,:), allocatable :: rsrc
+      real(DP), dimension(:),   allocatable :: lum, radius
+
+      call swiftest_radiation_sources(nbody_system, t, .true., nsrc, rsrc, lum, radius)
+      ring%nlight = nsrc
+      if (allocated(ring%light_r)) deallocate(ring%light_r, ring%light_lum, ring%light_radius)
+      allocate(ring%light_r(NDIM, nsrc), ring%light_lum(nsrc), ring%light_radius(nsrc))
+      ring%light_r(:, :) = rsrc(:, 1:nsrc)
+      ring%light_lum(:) = lum(1:nsrc)
+      ring%light_radius(:) = radius(1:nsrc)
+
+      return
+   end subroutine ringmoons_step_set_lighting
+
 
    subroutine ringmoons_step_ring_and_particles(self, nbody_system, param, dtstep)
       !! author: David A. Minton
