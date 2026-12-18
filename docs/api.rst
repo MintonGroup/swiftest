@@ -165,6 +165,7 @@ Registering integrators that are not built into Swiftest (see the contributing g
     extensions.registered_integrators
     extensions.integrator_names
     extensions.symba_family
+    extensions.output_streams
 
 
 Tools

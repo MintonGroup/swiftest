@@ -66,6 +66,7 @@ def _register():
         getter=_get_dummy,
         extra_kwargs=("dummy_mass_ref",),
         pl_state_columns=("mass_ps",),
+        output_streams=("dummy_state.arrows", "dummy_state.arrows"),
     )
 
 
@@ -226,4 +227,13 @@ def test_register_validation():
         extensions.register_integrator(NAME, "other", param_keys={"DUMMY_X": "dummy_x"})
     with pytest.raises(ValueError, match="family"):
         extensions.register_integrator(NAME, "other", family="helio")
+    with pytest.raises(ValueError, match="ending in .arrows"):
+        extensions.register_integrator(NAME, "other", output_streams=("dummy_state.nc",))
+    with pytest.raises(ValueError, match="ending in .arrows"):
+        extensions.register_integrator(NAME, "other", output_streams=("sub/dummy_state.arrows",))
     assert NAME not in extensions.integrator_names()
+
+
+def test_output_streams_are_listed_once(dummy):
+    assert dummy.output_streams == ("dummy_state.arrows",)
+    assert "dummy_state.arrows" in extensions.output_streams()

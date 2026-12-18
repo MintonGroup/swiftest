@@ -713,6 +713,28 @@ class SwiftestArrowStore:
         self._tables[filename] = table
         return table
 
+    def addon_stream(self, filename: str) -> Any | None:
+        """
+        An add-on's output stream, as a ``pyarrow.Table``, or ``None`` if the dataset has none of that name.
+
+        Add-ons write streams of their own next to the core ones (the Fortran hooks ``swiftest_addon%output_streams``
+        and ``dump_output``). Those with a row per frame, or several, carry a ``frame_id`` column that matches
+        ``frames.arrows``; registered integrators list theirs in :func:`swiftest.extensions.register_integrator`
+        (``output_streams``).
+
+        Parameters
+        ----------
+        filename : str
+            The stream's file name in the dataset directory, as in ``"ring_states.arrows"``
+
+        Returns
+        -------
+        pyarrow.Table or None
+        """
+        if Path(filename).name != filename or not filename.endswith(".arrows"):
+            raise ValueError(f"filename must be the name of an .arrows file in the dataset directory, not {filename!r}")
+        return self._read_stream_table(filename)
+
     def _discover_shards(self, prefix: str) -> list[str]:
         """Discover sorted Coarray shard filenames matching ``<prefix>.part_XXXX.arrows``."""
         if not self.dataset_dir.is_dir():

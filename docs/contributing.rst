@@ -113,6 +113,7 @@ module is imported:
        getter=get_mine,        # get_mine(sim, arg_list, verbose=...) -> {"MINE_DENSITY": ...}
        extra_kwargs=("mine_mass_ref",),  # passed to the setter, but not a parameter file key
        pl_state_columns=("mass_ps",),    # extra per-body columns of pl_states.arrows
+       output_streams=("mine_state.arrows",),  # Arrow streams of its own the add-on writes (see below)
    )
 
 Keyword arguments that start with ``mine_`` and are named in ``param_keys`` or ``extra_kwargs`` then go, without the
@@ -121,6 +122,37 @@ reach it as strings. In ``param.yaml`` the integrator's keys go in a block named
 case. The built-in integrators are listed once, in ``swiftest.constants.IntegratorName``; the ones
 built on SyMBA are ``swiftest.constants.SYMBA_FAMILY``, and ``swiftest.extensions.symba_family()`` adds the registered
 ones. See the docstring of ``register_integrator`` for the details, and ``tests/test_extensions.py`` for an example.
+
+Output of an add-on
+~~~~~~~~~~~~~~~~~~~
+
+The Fortran side of such an integrator is an add-on (``swiftest_addon``, attached to the system in
+``nbody_system%addons``). Whatever it must keep between output frames, so that a run restarts from any frame, it saves
+through the output hooks of ``swiftest_addon``, the same ones Ringmoons uses for its ring and seeds
+(``src/ringmoons/ringmoons_io.f90``). The defaults do nothing, so an add-on overrides only those it needs:
+
+``frame_columns(names, nbits)``
+   Columns of its own in ``frames.arrows``, one value per frame, integers of 32 or 64 bits (Ringmoons: ``nseed``
+   and ``seed_offset``).
+``output_streams()``
+   The file names of the streams it writes in the output directory.
+``initialize_output(nbody_system, param)``
+   Creates them, empty, when a new run starts (not on a restart). Called on image 1 only in a Coarray run.
+``dump_output(system_history, islot, nframes, frame_id0, frame_values, param)``
+   Called once per output buffer as it is written, from the add-on of the live system: writes the frames held in
+   ``system_history%frame(islot(i))`` (their own copies of the add-on, made with ``prepare_snapshot``), whose frame
+   ids start at ``frame_id0``, and returns the values of its ``frames.arrows`` columns, one row per frame.
+``prepare_restart_output(nbody_system, keep_frames, param)``
+   On a restart, cuts its streams back to the first ``keep_frames`` frames, the frame restarted from included, and
+   sets up what it needs to append to them. The default drops the rows with ``frame_id >= keep_frames`` of each
+   stream ``output_streams`` names, so a stream with a ``frame_id`` column needs nothing more.
+
+The add-on reads its state back in its own ``initialize``, from the dataset in ``param%nc_in`` (the output on a
+restart) at the time ``nbody_system%t``.
+``swiftest_arrow_store`` exports the helpers the Ringmoons streams use (``swiftest_arrow_join_path``,
+``swiftest_arrow_init_empty_stream``, ``swiftest_arrow_truncate_by_frame_id``, ``swiftest_arrow_truncate_by_time``,
+``swiftest_arrow_find_time_row``, ``swiftest_arrow_time_tol``). From
+Python, ``SwiftestArrowStore.addon_stream("mine_state.arrows")`` reads a stream as a ``pyarrow.Table``.
 
 
 .. _fortran_style_guide:

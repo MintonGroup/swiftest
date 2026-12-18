@@ -202,9 +202,11 @@ module ringmoons
          !! mergers and seed destruction (0 when energy is not tracked)
       integer(I4B)                       :: ledger_id_conversions = 0
          !! Ledger entry "ringmoons_conversions": energy changed when seeds and massive bodies turn into each other
+      integer(I8B)                       :: arrow_seed_offset = 0_I8B
+         !! Number of seed rows written so far to seed_states.arrows, where the next frame's seeds start
    contains
       procedure :: initialize       => ringmoons_addon_initialize
-         !! Reads the ring and seeds and sets up the ring output
+         !! Reads the ring and seeds and sets up the ring from them
       procedure :: before_orbits    => ringmoons_addon_before_orbits
          !! Advances the ring and seeds by the first half of the step
       procedure :: after_orbits     => ringmoons_addon_after_orbits
@@ -215,6 +217,16 @@ module ringmoons
          !! Gives permanent ids to new seeds and records them in the body registry
       procedure :: dealloc          => ringmoons_addon_dealloc
          !! Deallocates the ring and seeds
+      procedure :: output_streams   => ringmoons_io_output_streams
+         !! Names ring_states.arrows, the stream with a row per frame
+      procedure :: frame_columns    => ringmoons_io_frame_columns
+         !! Adds nseed and seed_offset to frames.arrows: where each frame's seeds are in seed_states.arrows
+      procedure :: initialize_output => ringmoons_io_initialize_output
+         !! Starts ring_states.arrows and seed_states.arrows on a new run
+      procedure :: dump_output      => ringmoons_io_dump_output
+         !! Writes the ring and seeds of the buffered frames
+      procedure :: prepare_restart_output => ringmoons_io_prepare_restart_output
+         !! Cuts ring_states.arrows and seed_states.arrows back to the frames a restart keeps
       procedure :: convert_to_pl    => ringmoons_util_convert_to_symba_pl
          !! Converts seeds that are massive enough into massive bodies
       procedure :: convert_to_seed  => ringmoons_util_convert_to_ringmoons_seed
@@ -368,6 +380,80 @@ module ringmoons
          class(ringmoons_addon), intent(inout) :: self
             !! Ringmoons add-on
       end subroutine ringmoons_addon_dealloc
+
+      module function ringmoons_io_output_streams(self) result(names)
+         implicit none
+         class(ringmoons_addon), intent(in) :: self
+            !! Ringmoons add-on
+         character(len=STRMAX), dimension(:), allocatable :: names
+            !! File names of the streams with a frame_id column
+      end function ringmoons_io_output_streams
+
+      module subroutine ringmoons_io_frame_columns(self, names, nbits)
+         implicit none
+         class(ringmoons_addon),                            intent(in)  :: self
+            !! Ringmoons add-on
+         character(len=NAMELEN), dimension(:), allocatable, intent(out) :: names
+            !! Column names
+         integer(I4B),           dimension(:), allocatable, intent(out) :: nbits
+            !! Width of each column, 32 or 64 bits
+      end subroutine ringmoons_io_frame_columns
+
+      module subroutine ringmoons_io_initialize_output(self, nbody_system, param)
+         implicit none
+         class(ringmoons_addon),       target, intent(inout) :: self
+            !! Ringmoons add-on
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine ringmoons_io_initialize_output
+
+      module subroutine ringmoons_io_dump_output(self, system_history, islot, nframes, frame_id0, frame_values, param)
+         implicit none
+         class(ringmoons_addon),                 intent(inout) :: self
+            !! Ringmoons add-on on the live system, which keeps the seed row count
+         class(swiftest_storage),        target, intent(inout) :: system_history
+            !! The buffered frames
+         integer(I4B),                           intent(in)    :: islot
+            !! The add-on's slot in each snapshot's list of add-ons
+         integer(I4B),                           intent(in)    :: nframes
+            !! Number of buffered frames to write
+         integer(I8B),                           intent(in)    :: frame_id0
+            !! frame_id of the first of them
+         integer(I8B), dimension(:,:),           intent(out)   :: frame_values
+            !! nseed and seed_offset of each frame
+         class(swiftest_parameters),             intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine ringmoons_io_dump_output
+
+      module subroutine ringmoons_io_prepare_restart_output(self, nbody_system, keep_frames, param)
+         implicit none
+         class(ringmoons_addon),       target, intent(inout) :: self
+            !! Ringmoons add-on on the live system
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         integer(I8B),                         intent(in)    :: keep_frames
+            !! Number of frames the restart keeps
+         class(swiftest_parameters),           intent(inout) :: param
+            !! Current run configuration parameters
+      end subroutine ringmoons_io_prepare_restart_output
+
+      module subroutine ringmoons_io_read_ring_and_seed(ring, seed, t, dataset_dir, param, reg_opt)
+         implicit none
+         class(ringmoons_ring),                 intent(inout) :: ring
+            !! Ringmoons ring object that receives the ring state
+         class(ringmoons_seed),                 intent(inout) :: seed
+            !! Ringmoons seed object that receives the seed states
+         real(DP),                              intent(in)    :: t
+            !! Time to read
+         character(len=*),                      intent(in)    :: dataset_dir
+            !! Arrow dataset directory
+         class(swiftest_parameters),            intent(in)    :: param
+            !! Current run configuration parameters
+         type(swiftest_body_registry), optional, intent(in)   :: reg_opt
+            !! Body genealogy registry
+      end subroutine ringmoons_io_read_ring_and_seed
 
       module function ringmoons_addon_of(nbody_system) result(addon)
          implicit none

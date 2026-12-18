@@ -9,6 +9,7 @@
 
 submodule(swiftest) s_swiftest_addon
    !! The default hooks of an add-on, which do nothing, and the loops over a system's add-ons
+   use swiftest_arrow_store, only: swiftest_arrow_truncate_by_frame_id, swiftest_arrow_join_path
    implicit none
 
 contains
@@ -165,10 +166,128 @@ contains
    end subroutine swiftest_addon_dealloc
 
 
+   module function swiftest_addon_output_streams(self) result(names)
+      !! author: David A. Minton
+      !!
+      !! Names the add-on's output streams that have a frame_id column, which the default prepare_restart_output cuts back
+      !! on a restart. The base add-on has none.
+      implicit none
+      ! Arguments
+      class(swiftest_addon), intent(in) :: self
+         !! Add-on
+      ! Result
+      character(len=STRMAX), dimension(:), allocatable :: names
+         !! File names, in the output directory
+
+      allocate(names(0))
+
+      return
+   end function swiftest_addon_output_streams
+
+
+   module subroutine swiftest_addon_frame_columns(self, names, nbits)
+      !! author: David A. Minton
+      !!
+      !! Names the integer columns the add-on adds to frames.arrows, after the body counts and offsets, and gives each one's
+      !! width. They are written on every frame of the run, and a restart writes the same ones, so the list must depend
+      !! only on the add-on's configuration. The base add-on adds none.
+      implicit none
+      ! Arguments
+      class(swiftest_addon),                             intent(in)  :: self
+         !! Add-on
+      character(len=NAMELEN), dimension(:), allocatable, intent(out) :: names
+         !! Column names
+      integer(I4B),           dimension(:), allocatable, intent(out) :: nbits
+         !! Width of each column, 32 or 64 bits
+
+      allocate(names(0), nbits(0))
+
+      return
+   end subroutine swiftest_addon_frame_columns
+
+
+   module subroutine swiftest_addon_initialize_output(self, nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Starts the add-on's output streams, empty, in the output directory of a new run, once the add-on is initialized.
+      !! A restart keeps the streams it continues. Does nothing by default.
+      implicit none
+      ! Arguments
+      class(swiftest_addon),        target, intent(inout) :: self
+         !! Add-on
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),           intent(inout) :: param
+         !! Current run configuration parameters
+
+      return
+   end subroutine swiftest_addon_initialize_output
+
+
+   module subroutine swiftest_addon_dump_output(self, system_history, islot, nframes, frame_id0, frame_values, param)
+      !! author: David A. Minton
+      !!
+      !! Writes the add-on's rows for the frames buffered in system_history, before the frames are written themselves, and
+      !! gives its values of the columns it adds to frames.arrows. Frame i (1 to nframes) is system_history%frame(i), a
+      !! snapshot of the system taken after the add-on's prepare_snapshot; its copy of the add-on is in slot islot of the
+      !! snapshot's list of add-ons, and its frame_id is frame_id0 + i - 1. Writes nothing by default.
+      implicit none
+      ! Arguments
+      class(swiftest_addon),                  intent(inout) :: self
+         !! Add-on on the live system (or, without one, on the first buffered frame)
+      class(swiftest_storage),        target, intent(inout) :: system_history
+         !! The buffered frames
+      integer(I4B),                           intent(in)    :: islot
+         !! The add-on's slot in each snapshot's list of add-ons
+      integer(I4B),                           intent(in)    :: nframes
+         !! Number of buffered frames to write
+      integer(I8B),                           intent(in)    :: frame_id0
+         !! frame_id of the first of them
+      integer(I8B), dimension(:,:),           intent(out)   :: frame_values
+         !! The add-on's values of its frames.arrows columns, one row per frame
+      class(swiftest_parameters),             intent(inout) :: param
+         !! Current run configuration parameters
+
+      frame_values(:,:) = 0_I8B
+
+      return
+   end subroutine swiftest_addon_dump_output
+
+
+   module subroutine swiftest_addon_prepare_restart_output(self, nbody_system, keep_frames, param)
+      !! author: David A. Minton
+      !!
+      !! Cuts each of the add-on's streams named by output_streams back to the rows whose frame_id is below keep_frames, the
+      !! frames a restart keeps, before the restart writes its first frame. A stream that does not exist is left alone.
+      implicit none
+      ! Arguments
+      class(swiftest_addon),        target, intent(inout) :: self
+         !! Add-on on the live system
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      integer(I8B),                         intent(in)    :: keep_frames
+         !! Number of frames the restart keeps
+      class(swiftest_parameters),           intent(inout) :: param
+         !! Current run configuration parameters
+      ! Internals
+      character(len=STRMAX), dimension(:), allocatable :: names
+      integer(I4B) :: i
+
+      names = self%output_streams()
+      do i = 1, size(names)
+         call swiftest_arrow_truncate_by_frame_id(swiftest_arrow_join_path(trim(adjustl(param%outfile)), trim(names(i))), &
+                                                 keep_frames, "truncate " // trim(names(i)))
+      end do
+
+      return
+   end subroutine swiftest_addon_prepare_restart_output
+
+
    module subroutine swiftest_addon_initialize_system(self, system_history, param)
       !! author: David A. Minton
       !!
-      !! Sets up each of the system's add-ons, in order, once the system itself has been initialized
+      !! Sets up each of the system's add-ons, in order, once the system itself has been initialized, and on a new run starts
+      !! each one's output
       implicit none
       ! Arguments
       class(swiftest_nbody_system),         target, intent(inout) :: self
@@ -183,6 +302,8 @@ contains
       if (.not. allocated(self%addons)) return
       do i = 1, size(self%addons)
          call self%addons(i)%item%initialize(self, system_history, param)
+         ! A new run starts the add-on's output now that the add-on knows its own shape (a restart continues its streams)
+         if (.not. param%lrestart) call self%addons(i)%item%initialize_output(self, param)
       end do
 
       return

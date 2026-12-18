@@ -74,6 +74,7 @@ class IntegratorExtension:
     getter: Callable[..., dict[str, Any]] | None = None
     extra_kwargs: tuple[str, ...] = ()
     pl_state_columns: tuple[str, ...] = ()
+    output_streams: tuple[str, ...] = ()
 
     @property
     def kwarg_prefix(self) -> str | None:
@@ -139,6 +140,7 @@ def register_integrator(
     getter: Callable[..., dict[str, Any]] | None = None,
     extra_kwargs: Iterable[str] = (),
     pl_state_columns: Iterable[str] = (),
+    output_streams: Iterable[str] = (),
 ) -> IntegratorExtension:
     """
     Register an integrator that is not built into Swiftest, so that :class:`swiftest.Simulation` accepts it.
@@ -186,6 +188,10 @@ def register_integrator(
         Extra per-body float columns of ``pl_states.arrows``. Each one present as a data variable of the initial
         conditions is written after the standard columns (missing values as 0.0), and each one present in a file is
         read back into the dataset as a ``(name, time)`` variable (NaN for bodies that are not massive bodies).
+    output_streams : iterable of str, optional
+        File names of the Arrow streams the integrator's add-on writes in the output directory, as in
+        ``"lipad_state.arrows"`` (the Fortran hooks ``swiftest_addon%output_streams`` and ``dump_output``). Read them with
+        :meth:`swiftest.SwiftestArrowStore.addon_stream`.
 
     Returns
     -------
@@ -207,6 +213,10 @@ def register_integrator(
     param_keys = dict(param_keys or {})
     extra_kwargs = tuple(extra_kwargs)
     pl_state_columns = tuple(dict.fromkeys(pl_state_columns))
+    output_streams = tuple(dict.fromkeys(output_streams))
+    bad = [f for f in output_streams if not f.endswith(".arrows") or "/" in f or "\\" in f]
+    if bad:
+        raise ValueError(f"Output streams are file names ending in .arrows: {', '.join(bad)}")
     if param_prefix is not None:
         if not param_prefix.isidentifier() or param_prefix != param_prefix.upper():
             raise ValueError(f"param_prefix must be an upper-case identifier, not {param_prefix!r}")
@@ -234,6 +244,7 @@ def register_integrator(
         getter=getter,
         extra_kwargs=extra_kwargs,
         pl_state_columns=pl_state_columns,
+        output_streams=output_streams,
     )
     _REGISTRY[name] = ext
     return ext
@@ -321,6 +332,11 @@ def param_key_map() -> dict[str, str]:
 def extension_kwargs() -> list[str]:
     """Return every keyword argument the registered integrators add to :meth:`swiftest.Simulation.set_parameter`."""
     return [arg for ext in _REGISTRY.values() for arg in ext.kwargs]
+
+
+def output_streams() -> tuple[str, ...]:
+    """Return the add-on output streams of every registered integrator, without repeats."""
+    return tuple(dict.fromkeys(f for ext in _REGISTRY.values() for f in ext.output_streams))
 
 
 def pl_state_columns() -> tuple[str, ...]:

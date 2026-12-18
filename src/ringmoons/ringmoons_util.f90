@@ -499,8 +499,8 @@ contains
    module subroutine ringmoons_addon_initialize(self, nbody_system, system_history, param)
       !! author: David A. Minton
       !!
-      !! Reads the ring and seeds at the system's time from the Arrow input, sets up the ring from them and the central
-      !! body, and on a new run starts the ring output. Registers the "ringmoons" ledger entry, and under ringmoons-symba
+      !! Reads the ring and seeds at the system's time from the Arrow input and sets up the ring from them and the central
+      !! body (a new run then starts the ring output: ringmoons_io_initialize_output). Registers the "ringmoons" ledger entry, and under ringmoons-symba
       !! the "ringmoons_conversions" entry, when energy is tracked.
       implicit none
       ! Arguments
@@ -520,13 +520,10 @@ contains
             write(*,*) trim(adjustl(param%in_type)), " is not supported for RINGMOONS (use ARROW)"
             call base_util_exit(FAILURE, param%display_unit)
          end if
-         call swiftest_arrow_read_ring_and_seed(ring, seed, nbody_system%t, param%nc_in, param, nbody_system%body_registry)
+         call ringmoons_io_read_ring_and_seed(ring, seed, nbody_system%t, param%nc_in, param, nbody_system%body_registry)
          call ring%reset(seed, cb, param)
          if (param%lrestart) call ring%update(cb, param)
-         if (.not. param%lrestart) then
-            call ringmoons_util_check_outer_edge(ring)
-            call swiftest_arrow_initialize_ring_output(ring, param)
-         end if
+         if (.not. param%lrestart) call ringmoons_util_check_outer_edge(ring)
       end associate
 
       ! Ledger entries for the energy Ringmoons changes. They are registered here, before a restart reads the ledger back
