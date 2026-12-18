@@ -151,9 +151,11 @@ User-defined bodies
 
 You can add a user-defined body with arbitrary initial conditions using :meth:`sim.add_body <swiftest.Simulation.add_body>`. This method contains a number of optional arguments, and different combinations of arguments can result in different kinds of bodies:
 
-- ``id``: A unique, positive integer id for the body. Usually you would not pass this argument, as an id will be automatically assigned in the order in which it was added, and the central body is always assigned to be id 0.
-
 - ``name``: A unique, string name for the body. If you do not pass this, then the name will be set to ``"Body{id}"``.
+
+Swiftest gives each body an integer id in the order bodies are added. The most massive body is the central body and
+always has id 0. If you add a body more massive than the current central body, the new body takes id 0 and the old
+central body takes the id the new one would have had (a central body named ``Body0`` is renamed to match).
 
 - ``rh``, ``vh``: The position and velocity vectors of the body in Cartesian coordinates.
 

@@ -1847,7 +1847,11 @@ class Simulation:
     def _annotate_units(self, ds: xr.Dataset) -> xr.Dataset:
         """Record the simulation's units on a dataset it hands out, in place (see :func:`units.annotate`)."""
         if all(self.param.get(key) is not None for key in _UNIT_FACTOR_KEYS):
-            names = (getattr(self, "MU_name", None) or "MU", getattr(self, "DU_name", None) or "DU", getattr(self, "TU_name", None) or "TU")
+            names = (
+                getattr(self, "MU_name", None) or "MU",
+                getattr(self, "DU_name", None) or "DU",
+                getattr(self, "TU_name", None) or "TU",
+            )
             units.annotate(ds, self._unit_system(), names)
         return ds
 
@@ -3768,25 +3772,7 @@ class Simulation:
 
         # Create a Dataset containing the new bodies
         dsnew = self._vec2xr(**vec2xr_kwargs)
-        dsnew = self._set_id_number(dsnew)
-        dsnew = self._set_particle_type(dsnew)
-        if (
-            "particle_type" in self.init_cond
-            and CB_TYPE_NAME in self.init_cond["particle_type"]
-            and CB_TYPE_NAME in dsnew["particle_type"]
-        ):
-            self.init_cond = self._set_particle_type(
-                self.init_cond
-            )  # Make sure we update the original dataset if there is going to be a central body change
-
-        if CB_TYPE_NAME in dsnew["particle_type"]:
-            cbname = dsnew["name"].where(dsnew["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
-            GMcb = dsnew["Gmass"].sel(name=cbname)
-        elif CB_TYPE_NAME in self.init_cond.particle_type:
-            cbname = self.init_cond["name"].where(self.init_cond["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
-            GMcb = self.init_cond["Gmass"].sel(name=cbname)
-        else:
-            raise ValueError("No central body found in either the new dataset or the existing dataset")
+        dsnew, cbname, GMcb = self._place_new_bodies(dsnew)
 
         if (
             align_to_central_body_rotation and cbname not in dsnew["name"]
@@ -4364,13 +4350,10 @@ class Simulation:
         if self.param["CHK_CLOSE"] and Gmass is not None and radius is None:
             raise ValueError("Massive bodies need a radius when close_encounter_check is on: pass radius")
 
-        if name is None or len(name) == 0:
-            if len(self.init_cond) == 0:
-                maxid = -1
-            else:
-                maxid = self.init_cond.id.max().values[()]
-            id = np.arange(start=maxid + 1, stop=maxid + 1 + nbodies, dtype=int)
-            name = np.char.mod("Body%d", id)
+        # Unnamed bodies get placeholder names here and are named Body{id} once their ids are known
+        default_named = name is None or len(name) == 0
+        if default_named:
+            name = np.array([f"_unnamed_{i}" for i in range(nbodies)])
 
         if self.param["YARKOVSKY"]:
             if albedo is None:
@@ -4391,7 +4374,7 @@ class Simulation:
                 raise ValueError(f"These names are already in use: {', '.join(bad_names)}. Use modify_body to change those bodies.")
         if len(name) == 0:
             raise ValueError("add_body needs at least one body")
-        _log.info(f"Adding bodies: {', '.join(name)}", verbose)
+        _log.info(f"Adding {len(name)} unnamed bodies" if default_named else f"Adding bodies: {', '.join(name)}", verbose)
         dsnew = self._vec2xr(
             name=name,
             a=a,
@@ -4423,25 +4406,7 @@ class Simulation:
             luminosity=luminosity,
         )
 
-        dsnew = self._set_id_number(dsnew)
-        dsnew = self._set_particle_type(dsnew)
-        if (
-            "particle_type" in self.init_cond
-            and CB_TYPE_NAME in self.init_cond["particle_type"]
-            and CB_TYPE_NAME in dsnew["particle_type"]
-        ):
-            self.init_cond = self._set_particle_type(
-                self.init_cond
-            )  # Make sure we update the original dataset if there is going to be a central body change
-
-        if CB_TYPE_NAME in dsnew["particle_type"]:
-            cbname = dsnew["name"].where(dsnew["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
-            GMcb = dsnew["Gmass"].sel(name=cbname)
-        elif CB_TYPE_NAME in self.init_cond.particle_type:
-            cbname = self.init_cond["name"].where(self.init_cond["particle_type"] == CB_TYPE_NAME, drop=True).values[0]
-            GMcb = self.init_cond["Gmass"].sel(name=cbname)
-        else:
-            raise ValueError("No central body found in either the old or new Dataset")
+        dsnew, _, GMcb = self._place_new_bodies(dsnew, default_named=default_named)
 
         if rh is None or vh is None:
             dsnew = dsnew.swiftest.el2xv(GMcb)
@@ -5003,26 +4968,35 @@ class Simulation:
             if key in self.init_cond and not {"name", "id"} & set(self.init_cond[key].dims):
                 self.init_cond[key] = self.init_cond[key].where(self.init_cond["id"] == 0)
 
-    def _set_id_number(self, ds: xr.Dataset) -> xr.Dataset:
+    def _place_new_bodies(self, ds: xr.Dataset, default_named: bool = False) -> tuple[xr.Dataset, str, xr.DataArray]:
         """
-        Sets the id numbers for new bodies to be added to the Dataset.
+        Give new bodies their ids, particle types and, if asked, default names: the one place that does so.
 
-        It will set the most massive body of both the old and new Dataset to have id=0 to indicate that it is to be considered the central body.
+        The most massive body of the old and new bodies together is the central body, with id 0. New bodies take the
+        ids after the largest id in use. When a new body displaces the central body, the old central body takes the id
+        the new one would have had (and, if it was named ``Body0``, is renamed to match its new id). New bodies without
+        names are named ``Body{id}`` from their final ids.
 
         Parameters
         ----------
         ds : xr.Dataset
-            Dataset to evaluate
+            The new bodies, indexed by name.
+        default_named : bool, default False
+            Name the new bodies ``Body{id}``.
 
         Returns
         -------
         ds : xr.Dataset
-            Dataset with updated id values.
+            The new bodies with ids, particle types and names.
+        cbname : str
+            The name of the central body, which is old or new.
+        GMcb : xr.DataArray
+            The central body's G*mass.
 
-        Notes
-        -----
-        If a body from the new Dataset is found to be more massive than one from the existing Dataset, then the id of the old central
-        body will be modified to no longer be id==0.
+        Raises
+        ------
+        ValueError
+            If there is no central body, or a default name is already in use.
         """
         self._attribute_central_gravity()
         # Make sure neither the old nor the new Dataset is indexed by id, as these will shift
@@ -5031,44 +5005,55 @@ class Simulation:
         if "id" in self.init_cond.dims:
             self.init_cond = self.init_cond.swap_dims({"id": "name"})
 
-        nnew = ds.name.size
-        # Increment id numbers
-        if len(self.init_cond) == 0 or self.init_cond.id.sizes["name"] == 0:
-            maxid = 0
-        else:
-            maxid = self.init_cond.id.max().values[()]
+        have_old = "id" in self.init_cond and self.init_cond.id.sizes["name"] > 0
+        nnew = ds.sizes["name"]
+        first_id = int(self.init_cond.id.max()) + 1 if have_old else 1  # 0 is kept for the central body
 
-        # Find out which body will be the central body (i.e. the most massive)
-        if "Gmass" in ds:
-            new_bigidx = ds["Gmass"].argmax(dim="name")
-            new_bigname = ds["name"].isel(name=new_bigidx).values[()]
-            new_Gmass = ds["Gmass"].isel(name=new_bigidx).values[0]
-        else:
-            new_bigname = None
+        def heaviest(d: xr.Dataset) -> tuple[int, float] | None:
+            if "Gmass" not in d or d.sizes["name"] == 0:
+                return None
+            gm = np.nan_to_num(d["Gmass"].isel(time=0).values, nan=0.0)
+            i = int(np.argmax(gm))
+            return i, float(gm[i])
 
-        if "Gmass" in self.init_cond and self.init_cond.Gmass.sizes["name"] > 0:
-            old_bigidx = self.init_cond["Gmass"].argmax(dim="name")
-            old_bigname = self.init_cond["name"].isel(name=old_bigidx).values[()]
-            old_Gmass = self.init_cond["Gmass"].isel(name=old_bigidx).values[0]
-        else:
-            old_bigname = None
-
-        if new_bigname is None and old_bigname is None:
+        new_big = heaviest(ds)
+        old_big = heaviest(self.init_cond) if have_old else None
+        if new_big is None and old_big is None:
             raise ValueError("No central body found in either the old or new Dataset")
 
-        # Establish a new id variable for the new Dataset
-        ds["id"] = xr.DataArray(np.arange(start=maxid + 1, stop=maxid + 1 + nnew, dtype=int), dims="name")
-        if old_bigname is None:
-            oldid = ds["id"].sel(name=new_bigname).values[()]
-            ds["id"].loc[{"name": new_bigname}] = 0
-            # Ensure we don't have a gap:
-            ds["id"] = xr.where(ds["id"] > oldid, ds["id"] - 1, ds["id"])
-        elif new_bigname is not None and new_Gmass > old_Gmass:
-            oldid = ds["id"].sel(name=new_bigname).values[()]
-            ds["id"].loc[{"name": new_bigname}] = 0
-            self.init_cond["id"].loc[{"name": old_bigname}] = oldid
+        ids = np.arange(first_id, first_id + nnew, dtype=int)
+        cb_is_new = new_big is not None and (old_big is None or new_big[1] > old_big[1])
+        if new_big is not None and cb_is_new:
+            displaced_id = ids[new_big[0]]
+            if old_big is None:
+                # The first bodies: the central body takes 0 and the rest follow in order
+                ids = np.where(ids > displaced_id, ids - 1, ids)
+            else:
+                old_names = self.init_cond["name"].values
+                old_cb = str(old_names[old_big[0]])
+                self.init_cond["id"].loc[{"name": old_cb}] = displaced_id
+                if old_cb == "Body0":
+                    renamed = f"Body{displaced_id}"
+                    self.init_cond = self.init_cond.assign_coords(name=[renamed if str(n) == old_cb else str(n) for n in old_names])
+                    _log.info(f"The central body Body0 is now {renamed}: a heavier body becomes the central body", self.verbose)
+            ids[new_big[0]] = 0
+        ds["id"] = xr.DataArray(ids, dims="name")
 
-        return ds
+        if default_named:
+            names = [f"Body{i}" for i in ids]
+            if "name" in self.init_cond:
+                taken = sorted(set(names) & {str(n) for n in self.init_cond.name.values})
+                if taken:
+                    raise ValueError(f"These names are already in use: {', '.join(taken)}. Pass name to add_body.")
+            ds = ds.assign_coords(name=names)
+
+        ds = self._set_particle_type(ds)
+        if cb_is_new and "particle_type" in self.init_cond:
+            self.init_cond = self._set_particle_type(self.init_cond)  # the old central body is no longer central
+
+        cb_ds = ds if cb_is_new else self.init_cond
+        cbname = str(cb_ds["name"].values[int(np.argmax(cb_ds["id"].values == 0))])
+        return ds, cbname, cb_ds["Gmass"].sel(name=cbname)
 
     def _set_particle_type(self, ds: xr.Dataset) -> xr.Dataset:
         """

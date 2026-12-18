@@ -57,3 +57,28 @@ class TestParticleType(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_default_names_follow_the_final_ids(tmp_path):
+    """Unnamed bodies are named Body{id} from the ids they end up with, also when the central body changes."""
+
+    def bodies(sim):
+        ic = sim.init_cond
+        return {
+            str(n): (int(i), float(g)) for n, i, g in zip(ic.name.values, ic.id.values, ic.Gmass.isel(time=0).values, strict=True)
+        }
+
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    # The central body is the second one given
+    sim.add_body(
+        Gmass=[1e-9, 1.0, 2e-9],
+        radius=[1e-6, 0.005, 1e-6],
+        rh=[[1, 0, 0], [0, 0, 0], [2, 0, 0]],
+        vh=[[0, 1, 0], [0, 0, 0], [0, 0.7, 0]],
+    )
+    assert bodies(sim) == {"Body0": (0, 1.0), "Body1": (1, 1e-9), "Body2": (2, 2e-9)}
+
+    # A heavier body becomes central: it takes id 0, and the old central body takes its id and name
+    sim.add_body(Gmass=[2.0], radius=[0.01], rh=[[0, 0, 0]], vh=[[0, 0, 0]])
+    assert bodies(sim) == {"Body0": (0, 2.0), "Body1": (1, 1e-9), "Body2": (2, 2e-9), "Body3": (3, 1.0)}
+    assert str(sim.init_cond.particle_type.sel(name="Body0").item()) == swiftest.constants.CB_TYPE_NAME
