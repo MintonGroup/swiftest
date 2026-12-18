@@ -18,10 +18,11 @@
 #                        Flang for linux-aarch64, so on Apple silicon Docker emulates x86_64 (about half speed)
 #   coarray              gfortran + OpenCoarrays build + Coarray tests in ubuntu:24.04 (coarray_linux.yml)
 #   sdist                build the sdist and install it in ubuntu:24.04 with system libraries (build_wheels.yml)
+#   min-versions         a wheel tested on Python 3.11 with every dependency at its lower bound (build_wheels.yml), native
 #
 # Groups:
 #   quick (default)      lint docs pytest stress
-#   full                 quick + wheel-macos wheel-linux-aarch64 flang coarray sdist
+#   full                 quick + wheel-macos wheel-linux-aarch64 flang coarray sdist min-versions
 #   all                  full + wheel-linux-x86_64
 #
 # Windows is not covered: its wheels are x64 only (*-win_arm64 is skipped) and need a Windows x64 machine.
@@ -47,7 +48,7 @@ ALL_PYTHONS=0
 NO_BUILD=0
 STOP=0
 NCPU="$(sysctl -n hw.ncpu 2> /dev/null || nproc)"
-ALL_JOBS="lint docs pytest stress wheel-macos wheel-linux-aarch64 wheel-linux-x86_64 flang coarray sdist"
+ALL_JOBS="lint docs pytest stress wheel-macos wheel-linux-aarch64 wheel-linux-x86_64 flang coarray sdist min-versions"
 GFORTRAN_MACOS="/usr/local/gfortran/bin/gfortran"
 
 log() { printf '%s\n' "$*"; }
@@ -267,6 +268,22 @@ job_sdist() {
         -- buildscripts/ci/sdist_linux.sh deps test /sdist
 }
 
+# The test suite on Python 3.11 with every dependency at the lower bound pyproject.toml gives it (tools/min_versions.py)
+job_min_versions() {
+    local dir="${WORK}/min-versions"
+    rm -rf "${dir}" && mkdir -p "${dir}/wheel" || return 1
+    uv build --wheel --out-dir "${dir}/wheel" || return 1
+    "$(dev_python)" tools/min_versions.py horizons plot legacy > "${dir}/constraints.txt" || return 1
+    cat "${dir}/constraints.txt"
+    uv venv --python 3.11 "${dir}/venv" || return 1
+    local wheel
+    wheel="$(ls "${dir}"/wheel/*.whl)"
+    VIRTUAL_ENV="${dir}/venv" uv pip install --only-binary :all: --constraint "${dir}/constraints.txt" \
+        "${wheel}[horizons,plot,legacy]" pytest pytest-xdist || return 1
+    # From tests/, so that the installed wheel is imported rather than the checkout's swiftest/
+    (cd tests && OMP_NUM_THREADS=1 "${dir}/venv/bin/python" -m pytest -n 4 --dist worksteal -q -p no:cacheprovider .)
+}
+
 run_job() {
     case "$1" in
         lint) job_lint ;;
@@ -279,6 +296,7 @@ run_job() {
         flang) job_flang ;;
         coarray) job_coarray ;;
         sdist) job_sdist ;;
+        min-versions) job_min_versions ;;
         *) die "unknown job: $1" ;;
     esac
 }
@@ -304,7 +322,7 @@ while [ "$#" -gt 0 ]; do
         --list) printf '%s\n' ${ALL_JOBS}; exit 0 ;;
         -h | --help) sed -n '2,/^set /p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
         quick) add_jobs lint docs pytest stress ;;
-        full) add_jobs lint docs pytest stress wheel-macos wheel-linux-aarch64 flang coarray sdist ;;
+        full) add_jobs lint docs pytest stress wheel-macos wheel-linux-aarch64 flang coarray sdist min-versions ;;
         all) add_jobs ${ALL_JOBS} ;;
         -*) die "unknown option: $1" ;;
         *)

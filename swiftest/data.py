@@ -153,11 +153,16 @@ class SwiftestDatasetAccessor:
             unit_pole = pole / pole_mag
 
             # Define the original and target vectors
-            target_vector = np.array([0, 0, 1])  # Rotate so that the z-axis is aligned with the new pole
-            original_vector = unit_pole.reshape(1, 3)
-
-            # Use align_vectors to get the rotation that aligns the z-axis with Mars_rot
-            rotvec, _ = R.align_vectors(target_vector, original_vector)
+            # The smallest rotation that takes the pole to the z-axis: about pole x z, by the angle between them.
+            # (Built here rather than with Rotation.align_vectors, whose answer for one pair of vectors depends on
+            # the SciPy version.)
+            axis = np.cross(unit_pole, [0.0, 0.0, 1.0])
+            sin_angle = np.linalg.norm(axis)
+            angle = np.arctan2(sin_angle, unit_pole[2])
+            if sin_angle > 0.0:
+                rotvec = R.from_rotvec(axis / sin_angle * angle)
+            else:  # the pole is already along +z (no rotation) or -z (half a turn about x)
+                rotvec = R.from_rotvec([angle, 0.0, 0.0])
         elif rotvec is not None:
             rotvec = np.asarray(rotvec)
             if (rotvec.shape[-1]) != 3:

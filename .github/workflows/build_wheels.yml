@@ -296,3 +296,37 @@ jobs:
           OMP_NUM_THREADS: "1"
           PYTHON: python
         run: buildscripts/ci/sdist_linux.sh test sdist
+
+  # Runs the test suite with every dependency at the lower bound pyproject.toml gives it (tools/min_versions.py), on
+  # the oldest supported Python, so the bounds stay true.
+  test_min_versions:
+    name: Test with the lowest supported dependency versions
+    needs: [build_wheels]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: cibw-wheels-ubuntu-latest-0
+          path: wheelhouse
+
+      - name: Install the wheel with the lowest dependency versions
+        run: |
+          python tools/min_versions.py horizons plot legacy > min-constraints.txt
+          cat min-constraints.txt
+          WHEEL=$(ls wheelhouse/*-cp311-abi3-manylinux*x86_64.whl)
+          python -m pip install --only-binary=:all: --constraint min-constraints.txt "${WHEEL}[horizons,plot,legacy]" pytest pytest-xdist
+          python -m pip list
+
+      # From tests/, so that the installed wheel is imported rather than the checkout's swiftest/
+      - name: Run the tests
+        working-directory: tests
+        env:
+          OMP_NUM_THREADS: "1"
+        run: python -m pytest -n 4 --dist worksteal -q .
