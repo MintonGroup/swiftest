@@ -169,6 +169,7 @@ contains
       call co_broadcast(param%yarkovsky_rho_cp, 1)
       call co_broadcast(param%yark_rho_cp_sys, 1)
       call co_broadcast(param%lyarkovsky_schach, 1)
+      call co_broadcast(param%ltp_physical, 1)
       call co_broadcast(param%lyorp, 1)
       call co_broadcast(param%yorp_file, 1)
       call co_broadcast(param%L_SUN_sys, 1)

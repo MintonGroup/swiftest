@@ -3896,6 +3896,7 @@ class Simulation:
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        density: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -3930,7 +3931,12 @@ class Simulation:
         Gmass : float or array-like of float, optional
             G*mass values if these are massive bodies (only one of mass or Gmass can be passed)
         radius : float or array-like of float, optional
-            Radius values if these are massive bodies
+            Radius values. A test particle given a radius carries physical properties (radius, density, the thermal
+            properties and spin) for the non-gravitational forces; a radius of zero makes it a point. Its radius
+            never gives it mass, gravity or collisions.
+        density : float or array-like of float, optional
+            Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
+            otherwise the one its mass and radius imply.
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
@@ -4065,6 +4071,7 @@ class Simulation:
         Gmass, nbodies = input_to_array(Gmass, "f", nbodies)
         rhill, nbodies = input_to_array(rhill, "f", nbodies)
         radius, nbodies = input_to_array(radius, "f", nbodies)
+        density, nbodies = input_to_array(density, "f", nbodies)
 
         rh, nbodies = input_to_array_3d(rh, nbodies)
         vh, nbodies = input_to_array_3d(vh, nbodies)
@@ -4118,6 +4125,7 @@ class Simulation:
         _check(mass, "mass must not be negative (0 or NaN makes a test particle)", lambda v: v >= 0.0)
         _check(Gmass, "Gmass must not be negative (0 or NaN makes a test particle)", lambda v: v >= 0.0)
         _check(radius, "radius must not be negative", lambda v: v >= 0.0)
+        _check(density, "density must be positive", lambda v: v > 0.0)
         _check(rhill, "rhill must not be negative", lambda v: v >= 0.0)
         if a is not None:
             if e is not None:
@@ -4142,6 +4150,7 @@ class Simulation:
             "mass": mass,
             "Gmass": Gmass,
             "radius": radius,
+            "density": density,
             "rhill": rhill,
             "rot": rot,
             "Ip": Ip,
@@ -4196,6 +4205,7 @@ class Simulation:
         obliquity: npt.ArrayLike | None = None,
         precession_angle: npt.ArrayLike | None = None,
         rotation_period: npt.ArrayLike | None = None,
+        density: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -4232,7 +4242,12 @@ class Simulation:
         Gmass : float or array-like of float, optional
             G*mass values if these are massive bodies (only one of mass or Gmass can be passed)
         radius : float or array-like of float, optional
-            Radius values if these are massive bodies
+            Radius values. A test particle given a radius carries physical properties (radius, density, the thermal
+            properties and spin) for the non-gravitational forces; a radius of zero makes it a point. Its radius
+            never gives it mass, gravity or collisions.
+        density : float or array-like of float, optional
+            Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
+            otherwise the one its mass and radius imply.
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
@@ -4315,6 +4330,7 @@ class Simulation:
         mass = arguments["mass"]
         Gmass = arguments["Gmass"]
         radius = arguments["radius"]
+        density = arguments["density"]
         rhill = arguments["rhill"]
         rot = arguments["rot"]
         Ip = arguments["Ip"]
@@ -4396,6 +4412,7 @@ class Simulation:
             Gmass=Gmass,
             mass=mass,
             radius=radius,
+            density=density,
             rhill=rhill,
             Ip=Ip,
             rh=rh,
@@ -4776,6 +4793,7 @@ class Simulation:
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
+        density: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> xr.Dataset:
         """
@@ -4812,7 +4830,12 @@ class Simulation:
         mass : float or array-like of float, optional
             Mass values if these are massive bodies. If Gmass is passed, then mass is calculated from Gmass, regardless of whether mass is passed.
         radius : float or array-like of float, optional
-            Radius values if these are massive bodies
+            Radius values. A test particle given a radius carries physical properties (radius, density, the thermal
+            properties and spin) for the non-gravitational forces; a radius of zero makes it a point. Its radius
+            never gives it mass, gravity or collisions.
+        density : float or array-like of float, optional
+            Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
+            otherwise the one its mass and radius imply.
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot:  (n,3) array-like of float, optional
@@ -4883,6 +4906,7 @@ class Simulation:
             "mass",
             "Gmass",
             "radius",
+            "density",
             "rhill",
             "j2rp2",
             "j4rp4",
@@ -4912,6 +4936,7 @@ class Simulation:
             "mass",
             "Gmass",
             "radius",
+            "density",
             "rhill",
             "j2rp2",
             "j4rp4",
@@ -5272,6 +5297,7 @@ class Simulation:
         obliquity: npt.ArrayLike | None = None,
         precession_angle: npt.ArrayLike | None = None,
         rotation_period: npt.ArrayLike | None = None,
+        density: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -5308,7 +5334,12 @@ class Simulation:
         Gmass : float or array-like of float, optional
             G*mass values if these are massive bodies (only one of mass or Gmass can be passed)
         radius : float or array-like of float, optional
-            Radius values if these are massive bodies
+            Radius values. A test particle given a radius carries physical properties (radius, density, the thermal
+            properties and spin) for the non-gravitational forces; a radius of zero makes it a point. Its radius
+            never gives it mass, gravity or collisions.
+        density : float or array-like of float, optional
+            Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
+            otherwise the one its mass and radius imply.
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional

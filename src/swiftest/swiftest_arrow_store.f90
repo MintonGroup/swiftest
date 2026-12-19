@@ -686,6 +686,27 @@ contains
    end subroutine swiftest_arrow_truncate_by_frame_id
 
 
+   function stream_has_column(fpath, name, call_identifier) result(lhas)
+      !! author: David A. Minton
+      !!
+      !! Whether the stream file at fpath exists and its schema has the column name.
+      implicit none
+      character(len=*), intent(in) :: fpath, name, call_identifier
+         !! Path of the stream file, column name, and identifier of the caller for error messages
+      logical :: lhas
+         !! True when the file exists and has the column
+      type(arrow_reader) :: reader
+      integer(I8B) :: nbatches
+      integer(I4B) :: ncols
+
+      inquire(file=fpath, exist=lhas)
+      if (.not. lhas) return
+      call reader%open(fpath, nbatches, ncols, call_identifier)
+      lhas = reader%has_col(name)
+      call reader%close()
+   end function stream_has_column
+
+
    subroutine addon_frame_columns(nbody_system, names, nbits)
       !! author: David A. Minton
       !!
@@ -858,6 +879,7 @@ contains
          if (param%lgr_pseudovel) ncols = ncols + 1
       end if
       if (lel) ncols = ncols + 11
+      if (param%ltp_physical) ncols = ncols + 3 ! radius, density, rot
 
       call schema%init(ncols, "build_tp_schema")
       c = 0
@@ -883,6 +905,12 @@ contains
          c = c + 1; call schema%set_col(c, "cape",  s_type)
          c = c + 1; call schema%set_col(c, "capf",  s_type)
       end if
+      ! The physical properties of test particles, for the non-gravitational forces (when any test particle has them)
+      if (param%ltp_physical) then
+         c = c + 1; call schema%set_col(c, "radius",  s_type)
+         c = c + 1; call schema%set_col(c, "density", s_type)
+         c = c + 1; call schema%set_col(c, "rot",     v3_type, NDIM)
+      end if
    end subroutine build_tp_schema
 
 
@@ -900,7 +928,7 @@ contains
 
       call arrow_float_types(param%out_type, s_type, v3_type)
       ncols = 16
-      if (param%lyarkovsky) ncols = ncols + 4
+      if (param%lyarkovsky .or. param%ltp_physical) ncols = ncols + 4
       if (param%ltides) ncols = ncols + 3
 
       call schema%init(ncols, "build_bodies_schema")
@@ -921,7 +949,7 @@ contains
       c = c + 1; call schema%set_col(c, "discard_rh",           v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "discard_vh",           v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "luminosity",           s_type)
-      if (param%lyarkovsky) then
+      if (param%lyarkovsky .or. param%ltp_physical) then
          c = c + 1; call schema%set_col(c, "albedo",     s_type)
          c = c + 1; call schema%set_col(c, "emissivity", s_type)
          c = c + 1; call schema%set_col(c, "rot_k",      s_type)
@@ -1299,7 +1327,7 @@ contains
       allocate(name_col(n), ptype_col(n), stat_col(n), otype_col(n))
       allocate(otime_col(n), dtime_col(n), orh_col(NDIM, n), ovh_col(NDIM, n), drh_col(NDIM, n), dvh_col(NDIM, n))
       allocate(lum_col(n))
-      if (param%lyarkovsky) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n))
+      if (param%lyarkovsky .or. param%ltp_physical) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n))
       if (param%ltides) allocate(k2_col(n), q_col(n), tlag_col(n))
 
       do i = 1, n
@@ -1320,7 +1348,7 @@ contains
          drh_col(:, i)   = reg%info(j)%discard_rh(:)
          dvh_col(:, i)   = reg%info(j)%discard_vh(:)
          lum_col(i)      = reg%luminosity(j)
-         if (param%lyarkovsky) then
+         if (param%lyarkovsky .or. param%ltp_physical) then
             alb_col(i)  = reg%albedo(j)
             emis_col(i) = reg%emissivity(j)
             rk_col(i)   = reg%rot_k(j)
@@ -1352,7 +1380,7 @@ contains
       c = c + 1; call writer%set_col(c, drh_col,      "write_bodies_table")
       c = c + 1; call writer%set_col(c, dvh_col,      "write_bodies_table")
       c = c + 1; call writer%set_col(c, lum_col,      "write_bodies_table")
-      if (param%lyarkovsky) then
+      if (param%lyarkovsky .or. param%ltp_physical) then
          c = c + 1; call writer%set_col(c, alb_col,  "write_bodies_table")
          c = c + 1; call writer%set_col(c, emis_col, "write_bodies_table")
          c = c + 1; call writer%set_col(c, rk_col,   "write_bodies_table")
@@ -2161,6 +2189,8 @@ contains
       integer(I4B), dimension(:), allocatable :: t_id, t_stat
       real(DP), dimension(:,:), allocatable :: t_rh, t_vh, t_pvh
       real(DP), dimension(:), allocatable :: t_a, t_e, t_inc, t_capom, t_omega, t_capm, t_varpi, t_lam, t_f, t_cape, t_capf
+      real(DP), dimension(:), allocatable :: t_rad, t_dens
+      real(DP), dimension(:,:), allocatable :: t_rot
 
 
       real(DP), dimension(NDIM) :: vh_true
@@ -2255,6 +2285,7 @@ contains
             allocate(t_a(tot_tp), t_e(tot_tp), t_inc(tot_tp), t_capom(tot_tp), t_omega(tot_tp))
             allocate(t_capm(tot_tp), t_varpi(tot_tp), t_lam(tot_tp), t_f(tot_tp), t_cape(tot_tp), t_capf(tot_tp))
          end if
+         if (param%ltp_physical) allocate(t_rad(tot_tp), t_dens(tot_tp), t_rot(NDIM, tot_tp))
       end if
 
 
@@ -2459,6 +2490,12 @@ contains
                      ! it is not an angle) only for hyperbolic ones; each column is NaN for the other orbits
                      t_cape(pos_tp) = merge(ocape, ieee_value(ocape, IEEE_QUIET_NAN), oe < 1.0_DP)
                      t_capf(pos_tp) = merge(ocapf, ieee_value(ocapf, IEEE_QUIET_NAN), oe > 1.0_DP)
+                  end if
+
+                  if (param%ltp_physical) then
+                     t_rad(pos_tp)    = snap%tp%radius(j)
+                     t_dens(pos_tp)   = snap%tp%density(j)
+                     t_rot(:, pos_tp) = snap%tp%rot(:, j)
                   end if
                end do
                deallocate(ind)
@@ -2683,6 +2720,11 @@ contains
                c = c + 1; call writer%set_col(c, t_cape,  "dump tp_states.arrows")
                c = c + 1; call writer%set_col(c, t_capf,  "dump tp_states.arrows")
             end if
+            if (param%ltp_physical) then
+               c = c + 1; call writer%set_col(c, t_rad,  "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_dens, "dump tp_states.arrows")
+               c = c + 1; call writer%set_col(c, t_rot,  "dump tp_states.arrows")
+            end if
             call writer%write_batch("dump tp_states.arrows")
             call writer%close("dump tp_states.arrows")
          end if
@@ -2727,6 +2769,11 @@ contains
                c = c + 1; call writer%set_col(c, t_f,     "dump tp_states shard")
                c = c + 1; call writer%set_col(c, t_cape,  "dump tp_states shard")
                c = c + 1; call writer%set_col(c, t_capf,  "dump tp_states shard")
+            end if
+            if (param%ltp_physical) then
+               c = c + 1; call writer%set_col(c, t_rad,  "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_dens, "dump tp_states shard")
+               c = c + 1; call writer%set_col(c, t_rot,  "dump tp_states shard")
             end if
             call writer%write_batch("dump tp_states shard")
             call writer%close("dump tp_states shard")
@@ -3679,7 +3726,7 @@ contains
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
       integer(I4B) :: ncols
-      logical :: lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_stat
+      logical :: lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_stat, lhas_rad, lhas_dens, lhas_rot
       integer(I4B), dimension(:), allocatable :: i_buf
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
@@ -3694,6 +3741,9 @@ contains
       lhas_pvh  = reader%has_col("gr_pseudo_vh")
       lhas_el   = reader%has_col("a") .and. reader%has_col("e") .and. reader%has_col("inc") .and. &
                  reader%has_col("capom") .and. reader%has_col("omega") .and. reader%has_col("capm")
+      lhas_rad  = param%ltp_physical .and. reader%has_col("radius")
+      lhas_dens = param%ltp_physical .and. reader%has_col("density")
+      lhas_rot  = param%ltp_physical .and. reader%has_col("rot")
 
       lpseudo_found = param%lgr_pseudovel .and. lhas_pvh
       if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. lhas_el) then
@@ -3756,6 +3806,16 @@ contains
             call reader%get_col("capom", r_buf, "read_tp_slice"); tp%capom(d1:d2) = r_buf(lo_b:hi_b)
             call reader%get_col("omega", r_buf, "read_tp_slice"); tp%omega(d1:d2) = r_buf(lo_b:hi_b)
             call reader%get_col("capm",  r_buf, "read_tp_slice"); tp%capm(d1:d2)  = r_buf(lo_b:hi_b)
+         end if
+
+         if (lhas_rad) then
+            call reader%get_col("radius", r_buf, "read_tp_slice"); tp%radius(d1:d2) = r_buf(lo_b:hi_b)
+         end if
+         if (lhas_dens) then
+            call reader%get_col("density", r_buf, "read_tp_slice"); tp%density(d1:d2) = r_buf(lo_b:hi_b)
+         end if
+         if (lhas_rot) then
+            call reader%get_col("rot", v_buf, "read_tp_slice"); tp%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
          end if
 
          deallocate(i_buf, r_buf, v_buf)
@@ -3839,6 +3899,12 @@ contains
             if (idx > 0) then
                call tp%info(i)%copy(reg%info(idx))
                call tp%info(i)%set_value(status="ACTIVE")
+               if (param%ltp_physical .and. allocated(tp%albedo)) then
+                  tp%albedo(i)     = reg%albedo(idx)
+                  tp%emissivity(i) = reg%emissivity(idx)
+                  tp%rot_k(i)      = reg%rot_k(idx)
+                  tp%gamma(i)      = reg%gamma(idx)
+               end if
             else
                write(def_name, '("TP",I0)') tp%id(i)
                call tp%info(i)%set_value(name=def_name, particle_type=TP_TYPE_NAME, status="ACTIVE", &
@@ -4054,6 +4120,8 @@ contains
          inquire(file=tp_path, exist=ltp_single_exists)
          lpseudo_tp = .false.
          if (ltp_single_exists) then
+            ! Test particles carry physical properties when the output has them (#218)
+            if (stream_has_column(tp_path, "radius", "read_frame tp_states")) param%ltp_physical = .true.
             call tp%setup(ntp, param)
             if (ntp > 0) then
                call read_tp_slice(tp_path, tp_off, ntp, 1_I4B, tp, param, lpseudo_tp)
@@ -4094,6 +4162,9 @@ contains
                   end if
                   call shard_reader%close()
                end do
+               write(part_suffix, '(".part_",I0.4,".arrows")') 1
+               spath = join_path(dataset_dir, "tp_states" // trim(part_suffix))
+               if (stream_has_column(spath, "radius", "read_frame tp_states shard")) param%ltp_physical = .true.
                call tp%setup(total_shard_tp, param)
                dest_pos = 1_I4B
                do shard_idx = 1, nshards

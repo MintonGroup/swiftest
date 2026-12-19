@@ -66,6 +66,10 @@ body's density fixed while its mass changes, and a seed keeps its density when i
 Output written before they were saved has no density columns; a restart of it takes each density from the mass and
 radius and goes on writing without them.
 
+Test particles given a radius (see :meth:`~swiftest.Simulation.add_body`) carry physical properties:
+``tp_states.arrows`` then has ``radius``, ``density`` and ``rot`` columns, and ``bodies.arrows`` the thermal properties
+(``albedo``, ``emissivity``, ``rot_k`` and ``gamma``) of every body. Without them the tp stream has neither.
+
 Streams are uncompressed by default (``OUT_COMPRESSION = "NONE"``) so Python maps them directly with OS ``mmap``.
 Optional ``ZSTD`` compression is supported in Fortran via vendored ``zstd``.
 
