@@ -136,8 +136,9 @@ ELSEIF (COMPILER_OPTIONS STREQUAL "Intel")
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
             Fortran "-pad" # Intel 
         )
+        # Link the Math Kernel Library (-mkl is the old spelling, deprecated in ifx)
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
-            Fortran "-mkl" # Intel 
+            Fortran "-qmkl" "-mkl" # Intel
         )
     ENDIF ()
 ENDIF ()
@@ -150,14 +151,18 @@ ENDIF()
 
 IF (NOT WINOPT)
     IF (COMPILER_OPTIONS STREQUAL "Intel")
-        # Use static Intel libraries
-        SET_COMPILE_FLAG(CMAKE_Fortran_LINK_FLAGS "${CMAKE_Fortran_LINK_FLAGS}"
-            Fortran "-static-intel"  # Intel
-        )
-        # Use static Intel MPI libraries
-        SET_COMPILE_FLAG(CMAKE_Fortran_LINK_FLAGS "${CMAKE_Fortran_LINK_FLAGS}"
-            Fortran "-static_mpi"  # Intel
-        )
+        # Use static Intel libraries (classic ifort only: ifx 2024 leaves the linker in static mode after -static-intel,
+        # so every library after it, the system's libm and libdl and any shared library such as FFTW, fails to link, and
+        # it does not know -static_mpi)
+        IF (CMAKE_Fortran_COMPILER_ID STREQUAL "Intel")
+            SET_COMPILE_FLAG(CMAKE_Fortran_LINK_FLAGS "${CMAKE_Fortran_LINK_FLAGS}"
+                Fortran "-static-intel"  # Intel
+            )
+            # Use static Intel MPI libraries
+            SET_COMPILE_FLAG(CMAKE_Fortran_LINK_FLAGS "${CMAKE_Fortran_LINK_FLAGS}"
+                Fortran "-static_mpi"  # Intel
+            )
+        ENDIF ()
         IF (USE_OPENMP)
             SET_COMPILE_FLAG(CMAKE_Fortran_LINK_FLAGS "${CMAKE_Fortran_LINK_FLAGS}"
                 Fortran "-qopenmp-link=static"  # Intel
@@ -609,10 +614,13 @@ IF (CMAKE_BUILD_TYPE STREQUAL "RELEASE" OR CMAKE_BUILD_TYPE STREQUAL "PROFILE")
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
                 Fortran "-fma"  # Intel
             )
-            # Enables additional interprocedural optimizations for a single file compilation
-            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
-                Fortran "-ip"  # Intel
-            )
+            # Enables additional interprocedural optimizations for a single file compilation (classic ifort; ifx does not
+            # support it)
+            IF (CMAKE_Fortran_COMPILER_ID STREQUAL "Intel")
+                SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
+                    Fortran "-ip"  # Intel
+                )
+            ENDIF ()
         ENDIF ()
 
     ELSEIF(COMPILER_OPTIONS STREQUAL "GNU")
