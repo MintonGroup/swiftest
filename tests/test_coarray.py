@@ -39,13 +39,22 @@ def _find_caf_executable() -> Path | None:
     return None
 
 
-def _uses_mpi_coarrays(exe: Path) -> bool:
-    """Return True if ``exe`` is linked against MPI/OpenCoarrays (``libcaf_mpi``) rather than GCC shmem."""
+def _linked_libraries(exe: Path) -> str:
+    """The shared libraries ``exe`` links, as ``ldd`` (``otool -L`` on macOS) lists them, or "" without the tool."""
     inspect_cmd = ["otool", "-L", str(exe)] if sys.platform == "darwin" else ["ldd", str(exe)]
     if shutil.which(inspect_cmd[0]) is None:
-        return False
-    res = subprocess.run(inspect_cmd, capture_output=True, text=True, check=False)  # noqa: S603
-    return any(tok in res.stdout for tok in ("caf_mpi", "caf_openmpi", "caf_mpich", "libmpi"))
+        return ""
+    return subprocess.run(inspect_cmd, capture_output=True, text=True, check=False).stdout  # noqa: S603
+
+
+def _uses_intel_coarrays(exe: Path) -> bool:
+    """Return True if ``exe`` is an Intel (ifx) Coarray build, which starts its own images (``libicaf``)."""
+    return "libicaf" in _linked_libraries(exe)
+
+
+def _uses_mpi_coarrays(exe: Path) -> bool:
+    """Return True if ``exe`` is linked against MPI/OpenCoarrays (``libcaf_mpi``) rather than GCC shmem."""
+    return any(tok in _linked_libraries(exe) for tok in ("caf_mpi", "caf_openmpi", "caf_mpich", "libmpi"))
 
 
 def _run_caf(exe: Path, simdir: Path, integrator: str, num_images: int = 4, display_style: str = "quiet") -> subprocess.CompletedProcess[str]:
@@ -60,7 +69,12 @@ def _run_caf(exe: Path, simdir: Path, integrator: str, num_images: int = 4, disp
     env.setdefault("OMPI_ALLOW_RUN_AS_ROOT", "1")
     env.setdefault("OMPI_ALLOW_RUN_AS_ROOT_CONFIRM", "1")
 
-    if _uses_mpi_coarrays(exe):
+    if _uses_intel_coarrays(exe):
+        # An Intel Coarray program starts FOR_COARRAY_NUM_IMAGES images itself: under mpirun every rank would start a
+        # full set. On one node Intel MPI can start them without a job scheduler's launcher.
+        env.setdefault("I_MPI_HYDRA_BOOTSTRAP", "fork")
+        cmd = [str(exe), integrator, "param.yaml", display_style]
+    elif _uses_mpi_coarrays(exe):
         cafrun = shutil.which("cafrun")
         mpirun = shutil.which("mpirun")
         if cafrun is not None:
