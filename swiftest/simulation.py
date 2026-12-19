@@ -2404,7 +2404,8 @@ class Simulation:
             constant-Q model for the central body and its massive orbiters.
             Supply per-body ``tidal_time_lag`` or ``Q``, respectively, along with ``k2``.
         yarkovsky : bool, optional
-            Enable thermal recoil on rotating massive bodies (default False).
+            Enable thermal recoil on rotating massive bodies and on test particles that have a radius and density
+            (default False). The light comes from every body with a luminosity, at least one of which is required.
         yarkovsky_model : {"VOKROUHLICKY", "VERAS"}, optional
             Select the linear finite-sphere model (default) or the original Veras rotation model.
             This option alone does not enable the force. Only VERAS requires rot_k.
@@ -4392,7 +4393,8 @@ class Simulation:
         if default_named:
             name = np.array([f"_unnamed_{i}" for i in range(nbodies)])
 
-        if self.param["YARKOVSKY"]:
+        # A test particle without a radius is a point, which the Yarkovsky force skips
+        if self.param["YARKOVSKY"] and not (Gmass is None and radius is None):
             if albedo is None:
                 raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
             if emissivity is None:
@@ -5558,12 +5560,17 @@ class Simulation:
     def _check_yarkovsky_properties(self, ds: xr.Dataset) -> None:
         """
         Raise ``ValueError`` if a body other than the central body lacks a value the Yarkovsky model needs, after an
-        update has been merged with the values the bodies already had.
+        update has been merged with the values the bodies already had. Test particles need them only when they have a
+        radius: a test particle without one is a point, which the force skips.
         """
         required = {"albedo": "albedo", "emissivity": "emissivity", "gamma": "thermal inertia (gamma)"}
         if self.param.get("YARKOVSKY_MODEL") == "VERAS":
             required["rot_k"] = "rot_k"
         orbiting = ds["id"] != 0 if "id" in ds else xr.ones_like(ds["name"], dtype=bool)
+        if "Gmass" in ds:
+            massive = ds["Gmass"].fillna(0.0) > 0
+            sized = ds["radius"].fillna(0.0) > 0 if "radius" in ds else xr.zeros_like(massive)
+            orbiting = orbiting & (massive | sized)
         for var, label in required.items():
             values = ds.get(var)
             if values is None or bool(values.where(orbiting).isnull().where(orbiting, False).any()):

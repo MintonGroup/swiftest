@@ -5,9 +5,29 @@ The Yarkovsky effect
 .. rubric:: by Kaustub Anand
 
 Thermal recoil changes the orbit of a rotating asteroid. Swiftest applies
-the force to active massive bodies with radii up to 25 km. WHM, RMVS,
-HELIO and SyMBA all use heliocentric positions and velocities. The central
-body supplies one solar luminosity. The force is off by default.
+the force to active massive bodies with radii up to 25 km, and to test
+particles of that size that have a radius and a density (see
+:doc:`radiation-forces`), which give them the mass the force acts on. The
+force is off by default.
+
+Light sources
+=============
+
+The light comes from every body with a luminosity: the central body,
+massive bodies such as a companion star, and the luminous bodies of an
+external perturber simulation. The Sun from ``add_solar_system_body``
+has the solar luminosity; give any other body one with ``luminosity`` in
+``add_body`` or ``modify_body``. A run with ``yarkovsky=True`` and no
+luminous body stops with an error. The force no longer assumes that the
+central body shines with one solar luminosity, so a central body built
+with ``add_body`` needs a ``luminosity`` to light the force.
+
+The diurnal term follows the body's direction from each source. The
+seasonal term follows the orbit along which that direction turns. For the
+central body this is the body's own orbit. For any other source it is the
+orbit of the central body about the source, as a planet's year sets the
+seasons of a moon lit by the Sun. Shadows are left out, because the
+thermal emission lags the light.
 
 Choose a model
 ==============

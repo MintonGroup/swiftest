@@ -18,23 +18,27 @@ submodule (swiftest) s_swiftest_radiation
 
 contains
 
-   module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, emissivity, &
-                                                       gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
+   subroutine yarkovsky_veras(lag_angle_constants, mass, radius, r_vec, rot, emissivity, gamma, albedo, rot_k, lum, inv_c2, &
+                              r_sea, v_sea, mu, a_yark)
       !! author: Kaustub P. Anand and David A. Minton
-      !! Calculate the Yarkovsky effect on one body
+      !! Calculate the Yarkovsky effect on one body from one light source
       !! Based on Ferich, et al, 2022 (https://doi.org/10.3847/1538-4365/ac8d60) and Veras, et al, 2015 &
       !! (https://doi.org/10.1093/mnras/stv1047)
       !!
+      !! The light comes along r_vec, the body's position relative to the source. The seasonal lag follows the orbit along
+      !! which the source's direction turns, given by r_sea, v_sea and mu (see swiftest_yarkovsky_accel).
       implicit none
       ! Arguments
-      real(DP), intent(in)                        :: lag_angle_constants, L_SUN_sys, inv_c2
-         !! constants and parameters needed for Yarkovsky calculations
+      real(DP), intent(in)                        :: lag_angle_constants, lum, inv_c2
+         !! constants and parameters needed for Yarkovsky calculations, and the luminosity of the source
       real(DP), intent(in)                        :: emissivity, gamma, albedo, rot_k
          !! particle characteristics for Yarkovsky calculations
       real(DP), intent(in)                        :: mass, radius, mu
-         !! mass, radius, and mu (G times the mass of the Sun and the particle) of the particle
-      real(DP), dimension(:), intent(in)       :: r_vec, v_vec
-         !! heliocentric position and velocity vectors of the particle
+         !! mass and radius of the particle, and G times the mass of the seasonal orbit
+      real(DP), dimension(:), intent(in)       :: r_vec
+         !! position of the particle relative to the source
+      real(DP), dimension(:), intent(in)       :: r_sea, v_sea
+         !! position and velocity of the seasonal orbit
       real(DP), dimension(:), intent(in)       :: rot
          !! rotation vector of the particle
       real(DP), dimension(NDIM), intent(out)      :: a_yark
@@ -65,16 +69,16 @@ contains
       UM(3, 3) = 1.0_DP
 
       rmag = .mag. r_vec(:)
-      vmag = .mag. v_vec(:)
+      vmag = .mag. v_sea(:)
 
-      h(:) = r_vec(:) .cross. v_vec(:)
+      h(:) = r_sea(:) .cross. v_sea(:)
       h_mag = .mag. h(:)
       s_mag = .mag. rot(:)
       if (h_mag == 0.0_DP .or. s_mag == 0.0_DP) return
       T_rot = 2 * PI / s_mag ! TU
       ! The orbital period sets the seasonal thermal lag. It comes from the osculating semi-major axis of the current state,
       ! so it follows the orbit as it evolves
-      call swiftest_orbel_xv2aeq(mu, r_vec(1), r_vec(2), r_vec(3), v_vec(1), v_vec(2), v_vec(3), a, e, q)
+      call swiftest_orbel_xv2aeq(mu, r_sea(1), r_sea(2), r_sea(3), v_sea(1), v_sea(2), v_sea(3), a, e, q)
 
       ! calculate thermal lag angles from eqn. 19 and 20 in Veras, et. al. (2022)
       phi  = atan2(1.0_DP, 1.0_DP + lag_angle_constants * emissivity**(0.25_DP) * T_rot**(0.5_DP) / gamma &
@@ -134,7 +138,7 @@ contains
       i_rad(:) = .unit. r_vec(:)! radiation direction vector
 
       ! yark acceleration magnitude from eqn. 1 in Ferich, et al (2022) / eqn. 26 in Veras, et al (2015)
-      a_yark_mag = rot_k * radius**2 * (1.0_DP - albedo) * L_SUN_sys * sqrt(inv_c2) / (4.0_DP * mass * rmag**2)
+      a_yark_mag = rot_k * radius**2 * (1.0_DP - albedo) * lum * sqrt(inv_c2) / (4.0_DP * mass * rmag**2)
 
       ! calculate yarkovsky direction matrix
       Y_dir = matmul(R_s(:, :), R_h(:, :))
@@ -148,7 +152,7 @@ contains
 
       return
 
-   end subroutine swiftest_yarkovsky_getacch_pl_one
+   end subroutine yarkovsky_veras
 
    pure function sphere_response(scaled_radius, lambda) result(response)
       !! author: Kaustub P. Anand and David A. Minton
@@ -178,23 +182,31 @@ contains
       response = 1.0_DP / (1.0_DP + lambda * derivative)
    end function sphere_response
 
-   subroutine yarkovsky_vokrouhlicky(mu, mass, radius, r, v, rot, emissivity, gamma, albedo, rho_cp, lum, inv_c2, sigma, acc)
+   subroutine yarkovsky_vokrouhlicky(mass, radius, r, rot, emissivity, gamma, albedo, rho_cp, lum, inv_c2, sigma, r_sea, v_sea, &
+                                     mu, acc)
       !! author: Kaustub P. Anand and David A. Minton
       !!
       !! Linear finite-sphere diurnal and seasonal recoil, following the conventions of
       !! Brož's swift_rmvs3_fp_ye_yorp. See Vokrouhlický (1998, A&A 335, 1093)
       !! and Vokrouhlický & Farinella (1999, AJ 118, 3049).
       !! All inputs in simulation units, spin in radians/TU.
+      !!
+      !! The light comes along r, the body's position relative to the source. The seasonal term follows the orbit along which
+      !! the source's direction turns, given by r_sea, v_sea and mu (see swiftest_yarkovsky_accel); for a body lit by the
+      !! central body it is the body's own orbit.
       implicit none
-      real(DP), intent(in) :: mu, mass, radius, r(NDIM), v(NDIM), rot(NDIM)
-         !! G*(central mass + body mass), mass, radius, heliocentric position and velocity, and spin vector (rad/TU)
+      real(DP), intent(in) :: mass, radius, r(NDIM), rot(NDIM)
+         !! Mass, radius, position relative to the source, and spin vector (rad/TU)
       real(DP), intent(in) :: emissivity, gamma, albedo, rho_cp, lum, inv_c2, sigma
-         !! Emissivity, thermal inertia, albedo, volumetric heat capacity, solar luminosity, $1/c^2$, and Stefan-Boltzmann constant
+         !! Emissivity, thermal inertia, albedo, volumetric heat capacity, luminosity of the source, $1/c^2$, and
+         !! Stefan-Boltzmann constant
+      real(DP), intent(in) :: r_sea(NDIM), v_sea(NDIM), mu
+         !! Position and velocity of the seasonal orbit, and G times the mass it orbits under
       real(DP), intent(out) :: acc(NDIM)
          !! Yarkovsky acceleration
       integer, parameter :: harmonics = 7
       integer :: k
-      real(DP) :: distance, omega, flux, scale, lambda, size_factor, projection
+      real(DP) :: distance, dsea, omega, flux, scale, lambda, size_factor, projection
       real(DP) :: rhat(NDIM), spin(NDIM), h(NDIM), p(NDIM), q(NDIM)
       real(DP) :: a_inv, n, eta, ecc, esin_e, mean, sp, sq, jm, jp, seasonal, v2, rv
       complex(DP) :: g, phase, step, forcing
@@ -213,25 +225,26 @@ contains
       acc = scale * (real(g, DP) * (rhat - projection * spin) - aimag(g) * (spin .cross. rhat) &
                      + projection * spin / (1.0_DP + lambda))
 
-      ! Only bound orbits have a seasonal cycle. Construct the perihelion basis
-      ! directly from the heliocentric state, including equatorial orbits.
-      v2 = dot_product(v, v)
-      rv = dot_product(r, v)
-      a_inv = 2.0_DP / distance - v2 / mu
+      ! Only bound orbits have a seasonal cycle. Construct the pericentre basis
+      ! directly from the state of the seasonal orbit, including equatorial orbits.
+      dsea = norm2(r_sea)
+      v2 = dot_product(v_sea, v_sea)
+      rv = dot_product(r_sea, v_sea)
+      a_inv = 2.0_DP / dsea - v2 / mu
       if (a_inv <= 0.0_DP) return
-      h = r .cross. v
+      h = r_sea .cross. v_sea
       if (norm2(h) == 0.0_DP) return
-      p = ((v2 - mu / distance) * r - rv * v) / mu
+      p = ((v2 - mu / dsea) * r_sea - rv * v_sea) / mu
       ecc = norm2(p)
       if (ecc >= 1.0_DP) return
       if (ecc < 32.0_DP * epsilon(1.0_DP)) then
-         p = rhat
+         p = r_sea / dsea
          mean = 0.0_DP
          ecc = 0.0_DP
       else
          p = p / ecc
          esin_e = rv * sqrt(a_inv / mu)
-         mean = atan2(esin_e, 1.0_DP - distance * a_inv) - esin_e
+         mean = atan2(esin_e, 1.0_DP - dsea * a_inv) - esin_e
       end if
       q = (h / norm2(h)) .cross. p
       sp = dot_product(spin, p)
@@ -240,8 +253,8 @@ contains
       n = sqrt(mu * a_inv**3)
       if (abs(sp) + abs(sq) < epsilon(1.0_DP)) return
       ! Seasonal temperature uses the orbit-averaged flux, amplitude uses flux at a.
-      lambda = lambda * (eta / (distance * a_inv)**2)**0.75_DP
-      scale = scale * (distance * a_inv)**2
+      lambda = lambda * (eta / (dsea * a_inv)**2)**0.75_DP
+      scale = scale * (dsea * a_inv)**2
       step = cmplx(cos(mean), sin(mean), kind=DP)
       phase = (1.0_DP, 0.0_DP)
       seasonal = 0.0_DP
@@ -258,57 +271,98 @@ contains
       acc = acc + scale * seasonal * spin
    end subroutine yarkovsky_vokrouhlicky
 
-   module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, &
-                                                       gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, &
-                                                       yark_radius_threshold_sys, model, rho_cp)
+   module subroutine swiftest_yarkovsky_accel(nbody_system, param, t, n, lmask, mass, radius, r, v, rot, emissivity, gamma, &
+                                              albedo, rot_k, rpl, vpl, acc)
       !! author: Kaustub P. Anand and David A. Minton
       !!
-      !! Apply the selected recoil law to active massive bodies below the radius cutoff.
+      !! Adds the Yarkovsky acceleration of each body from every light source, with the selected model. The light from a
+      !! source comes along the body's position relative to it, and its luminosity sets the flux. The seasonal term follows
+      !! the orbit along which the source's direction turns: for the central body, the body's own orbit; for any other
+      !! source (a luminous massive body, or a luminous body of an external perturber simulation), the orbit of the central
+      !! body about it, as the planet's year sets the seasons of a satellite lit by the Sun. Shadows are left out: the
+      !! thermal emission lags the light, so dimming the force with the lit fraction at each moment would not be right.
+      !! Bodies larger than the radius cutoff, or without a spin, thermal inertia or emissivity, are skipped.
       implicit none
       ! Arguments
-      integer(I4B), intent(in)                        :: nbody
-         !! number of bodies in the system)
-      logical, dimension(:), intent(in)               :: lmask
-         !! logical mask for active bodies in the system
-      real(DP), intent(in)                            :: L_SUN_sys, inv_c2, sigma_sys, yark_radius_threshold_sys
-         !! Solar luminosity, $1/c^2$, Stefan-Boltzmann constant, and largest radius to apply the force to (system units)
-      integer(I4B), intent(in)                        :: model
-         !! Yarkovsky model code: YARKOVSKY_MODEL_VOKROUHLICKY or YARKOVSKY_MODEL_VERAS
-      real(DP), intent(in)                            :: rho_cp
-         !! constants and parameters needed for Yarkovsky calculations
-      real(DP), dimension(:), intent(in)              :: emissivity, gamma, albedo, rot_k
-         !! particle characteristics for Yarkovsky calculations
-      real(DP), dimension(:), intent(in)              :: mass, radius, mu
-         !! mass, radius, and mu (G times the mass of the Sun and the particle) of the particle
-      real(DP), dimension(:, :), intent(in)           :: r_vec, v_vec
-         !! heliocentric position and velocity vectors of the particle
-      real(DP), dimension(:, :), intent(in)           :: rot
-         !! rotation vector of the particle
-      real(DP), dimension(:, :), intent(inout)        :: acc
-         !! Acceleration vector for all bodies
-
+      class(swiftest_nbody_system), intent(in)    :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the positions
+      integer(I4B),                 intent(in)    :: n
+         !! Number of bodies
+      logical,  dimension(:),       intent(in)    :: lmask
+         !! Bodies to include
+      real(DP), dimension(:),       intent(in)    :: mass, radius, emissivity, gamma, albedo, rot_k
+         !! Physical and thermal properties of each body
+      real(DP), dimension(:,:),     intent(in)    :: r, v, rot
+         !! Positions and velocities relative to the central body, and spin vectors (degrees per TU)
+      real(DP), dimension(:,:),     intent(in)    :: rpl, vpl
+         !! Positions and velocities of the massive bodies relative to the central body
+      real(DP), dimension(:,:),     intent(inout) :: acc
+         !! Accelerations, to which the Yarkovsky accelerations are added
       ! Internals
-      integer(I4B)                     :: i
-         !! looping index
-      real(DP) :: lag_angle_constants, a_yark(NDIM), spin(NDIM)
+      integer(I4B) :: i, s, nsrc, npl
+      real(DP) :: lag_angle_constants, mu, GMhost
+      real(DP), dimension(NDIM) :: a_yark, spin, d
+      real(DP), dimension(:,:), allocatable :: rsrc, vsrc
+      real(DP), dimension(:),   allocatable :: lum, rad_src, gm_src
+      integer(I4B), dimension(:), allocatable :: src_id
 
-      if (model == YARKOVSKY_MODEL_VERAS) lag_angle_constants = 0.5_DP * (sigma_sys / PI**5)**0.25_DP * L_SUN_sys**0.75_DP
-      do i = 1, nbody
-         if (.not. lmask(i) .or. radius(i) > yark_radius_threshold_sys) cycle
-         if (radius(i) <= 0.0_DP .or. mass(i) <= 0.0_DP .or. mu(i) <= 0.0_DP) cycle
+      call swiftest_radiation_sources(nbody_system, t, .false., nsrc, rsrc, lum, rad_src, rpl=rpl, vpl=vpl, vsrc=vsrc, &
+                                      src_id=src_id, gm_src=gm_src)
+      if (nsrc == 0) return
+      npl = 0
+      if (allocated(nbody_system%pl)) npl = nbody_system%pl%nbody
+      GMhost = nbody_system%cb%Gmass
+      if (npl > 0) GMhost = GMhost + sum(nbody_system%pl%Gmass(1:npl), mask=nbody_system%pl%lmask(1:npl))
+
+      do i = 1, n
+         if (.not. lmask(i) .or. radius(i) > param%yark_radius_threshold_sys) cycle
+         if (radius(i) <= 0.0_DP .or. mass(i) <= 0.0_DP) cycle
          if (gamma(i) <= 0.0_DP .or. emissivity(i) <= 0.0_DP .or. albedo(i) >= 1.0_DP) cycle
-         if (all(rot(:, i) == 0.0_DP) .or. all(r_vec(:, i) == 0.0_DP)) cycle
+         if (all(rot(:, i) == 0.0_DP)) cycle
          spin(:) = rot(:, i) * DEG2RAD
-         if (model == YARKOVSKY_MODEL_VOKROUHLICKY) then
-            call yarkovsky_vokrouhlicky(mu(i), mass(i), radius(i), r_vec(:, i), v_vec(:, i), spin, &
-                emissivity(i), gamma(i), albedo(i), rho_cp, L_SUN_sys, inv_c2, sigma_sys, a_yark)
-         else
-            call swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu(i), mass(i), radius(i), r_vec(:, i), &
-                v_vec(:, i), spin, emissivity(i), gamma(i), albedo(i), rot_k(i), L_SUN_sys, inv_c2, a_yark)
-         end if
-         acc(:, i) = acc(:, i) + a_yark
+         do s = 1, nsrc
+            d(:) = r(:, i) - rsrc(:, s)
+            if (norm2(d) <= rad_src(s)) cycle ! The body is the source
+            if (param%iyarkovsky_model == YARKOVSKY_MODEL_VERAS) &
+               lag_angle_constants = 0.5_DP * (param%sigma_sys / PI**5)**0.25_DP * lum(s)**0.75_DP
+            if (src_id(s) == 0) then
+               ! Lit by the central body: the seasons follow the body's own orbit about it
+               mu = nbody_system%cb%Gmass + param%GU * mass(i)
+               if (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY) then
+                  call yarkovsky_vokrouhlicky(mass(i), radius(i), d, spin, emissivity(i), gamma(i), albedo(i), &
+                                              param%yark_rho_cp_sys, lum(s), param%inv_c2, param%sigma_sys, r(:, i), &
+                                              v(:, i), mu, a_yark)
+               else
+                  call yarkovsky_veras(lag_angle_constants, mass(i), radius(i), d, spin, emissivity(i), gamma(i), &
+                                       albedo(i), rot_k(i), lum(s), param%inv_c2, r(:, i), v(:, i), mu, a_yark)
+               end if
+            else
+               ! Lit by another source: the seasons follow the orbit of the central body (with its massive bodies, for
+               ! an external perturber) about the source
+               if (src_id(s) > 0) then
+                  mu = nbody_system%cb%Gmass + gm_src(s)
+               else
+                  mu = GMhost + gm_src(s)
+               end if
+               if (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY) then
+                  call yarkovsky_vokrouhlicky(mass(i), radius(i), d, spin, emissivity(i), gamma(i), albedo(i), &
+                                              param%yark_rho_cp_sys, lum(s), param%inv_c2, param%sigma_sys, -rsrc(:, s), &
+                                              -vsrc(:, s), mu, a_yark)
+               else
+                  call yarkovsky_veras(lag_angle_constants, mass(i), radius(i), d, spin, emissivity(i), gamma(i), &
+                                       albedo(i), rot_k(i), lum(s), param%inv_c2, -rsrc(:, s), -vsrc(:, s), mu, a_yark)
+               end if
+            end if
+            acc(:, i) = acc(:, i) + a_yark(:)
+         end do
       end do
-   end subroutine swiftest_yarkovsky_getacch_pl_all
+
+      return
+   end subroutine swiftest_yarkovsky_accel
 
    ! module subroutine swiftest_yarkovsky_schach_getacch_pl(self, nbody_system, param)
    !     !! author: Kaustub P. Anand and David A. Minton
@@ -834,10 +888,8 @@ contains
       do iter = 1, niter
          if (param%lyarkovsky) then
             ay(:, :) = 0.0_DP
-            call swiftest_yarkovsky_getacch_pl_all(npl, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), &
-               vmid(:, :), ay(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), &
-               param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
-               param%iyarkovsky_model, param%yark_rho_cp_sys)
+            call swiftest_yarkovsky_accel(nbody_system, param, t, npl, pl%lmask, pl%mass, pl%radius, pl%rh, vmid, pl%rot, &
+                                          pl%emissivity, pl%gamma, pl%albedo, pl%rot_k, pl%rh, v0, ay)
          end if
          do i = 1, npl
             if (.not. pl%lmask(i)) then
@@ -946,8 +998,8 @@ contains
    module subroutine swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t, h, lbary, vbcb)
       !! author: David A. Minton
       !!
-      !! Advances the velocities of the test particles by h under the Poynting-Robertson drag, with the positions held
-      !! fixed, as swiftest_radiation_velocity_step_pl does for the massive bodies. The massive bodies are where they were
+      !! Advances the velocities of the test particles by h under the Poynting-Robertson drag and the Yarkovsky force, with
+      !! the positions held fixed, as swiftest_radiation_velocity_step_pl does for the massive bodies. The massive bodies are where they were
       !! at time t (pl%r_at); a luminous massive body moves the drag with its velocity, taken as it is now.
       implicit none
       ! Arguments
@@ -966,22 +1018,24 @@ contains
       real(DP), dimension(:),       intent(in), optional :: vbcb
          !! Barycentric velocity of the central body, with lbary
       ! Internals
-      integer(I4B) :: i, j, npl, ntp
-      real(DP), dimension(NDIM) :: vcb, vnew
+      integer(I4B) :: i, j, iter, niter, npl, ntp
+      real(DP), dimension(NDIM) :: vcb
       real(DP), dimension(NDIM, NDIM) :: amat, bmat
-      real(DP), dimension(:,:),   allocatable :: v0, dvec, vhpl
+      real(DP), dimension(:,:),   allocatable :: v0, vnew, vmid, dvec, ay, vhpl
       real(DP), dimension(:,:,:), allocatable :: dmat
       real(DP), dimension(:),     allocatable :: mass
       real(DP), dimension(:,:), pointer :: rpl
       real(DP), dimension(NDIM, 0), target :: rnone
 
       ntp = tp%nbody
-      if ((ntp == 0) .or. (.not. param%lradiation) .or. (.not. param%ltp_physical)) return
+      if ((ntp == 0) .or. (.not. param%ltp_physical)) return
+      if (.not. (param%lradiation .or. param%lyarkovsky)) return
       if (.not. allocated(tp%radius)) return
 
       vcb(:) = 0.0_DP
       if (lbary .and. present(vbcb)) vcb(:) = vbcb(:)
-      allocate(v0(NDIM, ntp), dvec(NDIM, ntp), dmat(NDIM, NDIM, ntp), mass(ntp))
+      allocate(v0(NDIM, ntp), vnew(NDIM, ntp), vmid(NDIM, ntp), dvec(NDIM, ntp), ay(NDIM, ntp), &
+               dmat(NDIM, NDIM, ntp), mass(ntp))
       do i = 1, ntp
          if (lbary) then
             v0(:, i) = tp%vb(:, i) - vcb(:)
@@ -1002,23 +1056,49 @@ contains
          rpl => rnone
          allocate(vhpl(NDIM, 0))
       end if
-      call radiation_drag_matrix(nbody_system, param, t, ntp, tp%lmask, mass, tp%radius, tp%albedo, tp%rh, rpl, vhpl, &
-                                 dmat, dvec)
+
+      if (param%lradiation) then
+         call radiation_drag_matrix(nbody_system, param, t, ntp, tp%lmask, mass, tp%radius, tp%albedo, tp%rh, rpl, vhpl, &
+                                    dmat, dvec)
+      else
+         dmat(:, :, :) = 0.0_DP
+         dvec(:, :) = 0.0_DP
+      end if
+
+      ! The Yarkovsky force depends on the velocity through the seasons, so it is taken halfway through, as for the
+      ! massive bodies
+      niter = 1
+      if (param%lyarkovsky) niter = 2
+      vmid(:, :) = v0(:, :)
+      ay(:, :) = 0.0_DP
+      do iter = 1, niter
+         if (param%lyarkovsky) then
+            ay(:, :) = 0.0_DP
+            call swiftest_yarkovsky_accel(nbody_system, param, t, ntp, tp%lmask, mass, tp%radius, tp%rh, vmid, tp%rot, &
+                                          tp%emissivity, tp%gamma, tp%albedo, tp%rot_k, rpl, vhpl, ay)
+         end if
+         do i = 1, ntp
+            if (.not. tp%lmask(i) .or. mass(i) <= 0.0_DP) then
+               vnew(:, i) = v0(:, i)
+               cycle
+            end if
+            amat(:, :) = 0.5_DP * h * dmat(:, :, i)
+            bmat(:, :) = -amat(:, :)
+            do j = 1, NDIM
+               amat(j, j) = amat(j, j) + 1.0_DP
+               bmat(j, j) = bmat(j, j) + 1.0_DP
+            end do
+            vnew(:, i) = radiation_solve3(amat, matmul(bmat, v0(:, i)) + h * (dvec(:, i) + ay(:, i)))
+            vmid(:, i) = 0.5_DP * (v0(:, i) + vnew(:, i))
+         end do
+      end do
 
       do i = 1, ntp
-         if (.not. tp%lmask(i)) cycle
-         if (mass(i) <= 0.0_DP) cycle
-         amat(:, :) = 0.5_DP * h * dmat(:, :, i)
-         bmat(:, :) = -amat(:, :)
-         do j = 1, NDIM
-            amat(j, j) = amat(j, j) + 1.0_DP
-            bmat(j, j) = bmat(j, j) + 1.0_DP
-         end do
-         vnew(:) = radiation_solve3(amat, matmul(bmat, v0(:, i)) + h * dvec(:, i))
+         if (.not. tp%lmask(i) .or. mass(i) <= 0.0_DP) cycle
          if (lbary) then
-            tp%vb(:, i) = tp%vb(:, i) + (vnew(:) - v0(:, i))
+            tp%vb(:, i) = tp%vb(:, i) + (vnew(:, i) - v0(:, i))
          else
-            tp%vh(:, i) = vnew(:)
+            tp%vh(:, i) = vnew(:, i)
          end if
       end do
 
@@ -1027,7 +1107,7 @@ contains
 
 
    module subroutine swiftest_radiation_sources(nbody_system, t, lexclude_cb, nsrc, rsrc, lum, radius, rpl, vpl, vsrc, &
-                                                src_id)
+                                                src_id, gm_src)
       !! author: David A. Minton
       !!
       !! The light sources of a system at time t, with their positions relative to the central body: the central body and
@@ -1055,6 +1135,8 @@ contains
          !! Velocity of each source relative to the central body
       integer(I4B), dimension(:), allocatable, optional, intent(out) :: src_id
          !! Which body each source is: 0 for the central body, i for massive body i, -k for external perturber k
+      real(DP), dimension(:), allocatable, optional, intent(out) :: gm_src
+         !! G*mass of each source
       ! Internals
       integer(I4B) :: i, k, nmax, npl
       real(DP) :: GMtot
@@ -1083,6 +1165,7 @@ contains
       allocate(rsrc(NDIM, nmax), lum(nmax), radius(nmax))
       if (lvel) allocate(vsrc(NDIM, nmax))
       if (present(src_id)) allocate(src_id(nmax))
+      if (present(gm_src)) allocate(gm_src(nmax))
       nsrc = 0
 
       associate(cb => nbody_system%cb)
@@ -1093,6 +1176,7 @@ contains
             radius(nsrc) = cb%radius
             if (lvel) vsrc(:, nsrc) = 0.0_DP
             if (present(src_id)) src_id(nsrc) = 0
+            if (present(gm_src)) gm_src(nsrc) = cb%Gmass
          end if
       end associate
 
@@ -1107,6 +1191,7 @@ contains
                   radius(nsrc) = pl%radius(i)
                   if (lvel) vsrc(:, nsrc) = vpl_t(:, i)
                   if (present(src_id)) src_id(nsrc) = i
+                  if (present(gm_src)) gm_src(nsrc) = pl%Gmass(i)
                end do
             end if
          end associate
@@ -1145,6 +1230,7 @@ contains
                      radius(nsrc) = ext_pert%radius(k)
                      if (lvel) vsrc(:, nsrc) = vp(:, k) + voffset(:)
                      if (present(src_id)) src_id(nsrc) = -k
+                     if (present(gm_src)) gm_src(nsrc) = ext_pert%Gmass(k)
                   end do
                end if
             end if
@@ -1158,9 +1244,9 @@ contains
    module subroutine swiftest_radiation_check_sources(nbody_system, param)
       !! author: David A. Minton
       !!
-      !! Radiation pressure needs a light source: a luminous central body or massive body, or a luminous body of an external
-      !! perturber simulation. And a test particle with a size needs a density, which gives it the mass the force divides
-      !! by. Without either the run stops here rather than run without the force it asked for.
+      !! Radiation pressure and the Yarkovsky force need a light source: a luminous central body or massive body, or a
+      !! luminous body of an external perturber simulation. And a test particle with a size needs a density, which gives it
+      !! the mass the force divides by. Without either the run stops here rather than run without the force it asked for.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), intent(in) :: nbody_system
@@ -1171,19 +1257,28 @@ contains
       integer(I4B) :: nsrc
       real(DP), dimension(:,:), allocatable :: rsrc
       real(DP), dimension(:),   allocatable :: lum, radius
+      character(len=:), allocatable :: force
+
+      if (param%lradiation .and. param%lyarkovsky) then
+         force = "Radiation pressure and the Yarkovsky force need"
+      else if (param%lradiation) then
+         force = "Radiation pressure needs"
+      else
+         force = "The Yarkovsky force needs"
+      end if
 
       call swiftest_radiation_sources(nbody_system, nbody_system%t, .false., nsrc, rsrc, lum, radius)
       if (nsrc == 0) then
-         write(param%display_unit, *) "Radiation pressure needs a light source: give a body a luminosity, for example the " &
-                                      // "Sun as the central body or in an external perturber simulation"
+         write(param%display_unit, *) force // " a light source: give a body a luminosity, for example the Sun as the " &
+                                      // "central body or in an external perturber simulation"
          call base_util_exit(FAILURE, param%display_unit)
       end if
       if (param%ltp_physical .and. allocated(nbody_system%tp)) then
          associate(tp => nbody_system%tp, ntp => nbody_system%tp%nbody)
             if (ntp > 0 .and. allocated(tp%radius) .and. allocated(tp%density)) then
                if (any((tp%radius(1:ntp) > 0.0_DP) .and. .not. (tp%density(1:ntp) > 0.0_DP))) then
-                  write(param%display_unit, *) "Radiation pressure needs a density for every test particle with a radius, " &
-                                               // "to give it a mass"
+                  write(param%display_unit, *) force // " a density for every test particle with a radius, to give it " &
+                                               // "a mass"
                   call base_util_exit(FAILURE, param%display_unit)
                end if
             end if

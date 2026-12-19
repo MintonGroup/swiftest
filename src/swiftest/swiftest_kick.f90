@@ -1086,40 +1086,13 @@ contains
    end subroutine swiftest_kick_accel_total_system
 
 
-   module subroutine swiftest_kick_yarkovsky_getacch_pl(self, nbody_system, param)
-      !! author: Kaustub P. Anand and David A. Minton
-      !!
-      !! Add the Yarkovsky acceleration on the massive bodies to pl%ah. The force depends on the body's position and motion
-      !! relative to the Sun, so it takes the heliocentric positions and velocities. An integrator that carries other
-      !! velocities overrides this (see helio_kick_yarkovsky_getacch_pl).
-      !!
-      !! Based on Ferich, et al, 2022 (https://iopscience.iop.org/article/10.3847/1538-4365/ac8d60) and Veras, et al, 2015
-      !! (https://academic.oup.com/mnras/article/451/3/2814/1180328)
-      implicit none
-      ! Arguments
-      class(swiftest_pl),           intent(inout) :: self
-         !! Swiftest massive body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
-         !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in)    :: param
-         !! Current run configuration parameters
-
-      associate(pl => self)
-         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), &
-            pl%vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), pl%rot_k(:), &
-            param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
-            param%iyarkovsky_model, param%yark_rho_cp_sys)
-      end associate
-
-      return
-   end subroutine swiftest_kick_yarkovsky_getacch_pl
-
-
-   module subroutine swiftest_kick_accel_yarkovsky_pl(pl, nbody_system, param)
+   module subroutine swiftest_kick_accel_yarkovsky_pl(pl, nbody_system, param, t)
       !! author: David A. Minton
       !!
-      !! Adds the Yarkovsky acceleration of the massive bodies to pl%ah (see pl%accel_yarkovsky). It is recorded on its own,
-      !! so that the kick can book the work it does into the energy ledger (see swiftest_util_book_ledger_kick_system).
+      !! Adds the Yarkovsky acceleration of the massive bodies to pl%ah, from their heliocentric positions and velocities (see
+      !! swiftest_yarkovsky_accel). It is recorded on its own, so that the kick can book the work it does into the energy
+      !! ledger (see swiftest_util_book_ledger_kick_system). Only the integrators that are not symplectic use this; the
+      !! symplectic ones apply the force apart from their kicks (swiftest_radiation_velocity_step_pl).
       implicit none
       ! Arguments
       class(swiftest_pl),           intent(inout) :: pl
@@ -1128,9 +1101,12 @@ contains
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the positions
 
       if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
-      call pl%accel_yarkovsky(nbody_system, param)
+      call swiftest_yarkovsky_accel(nbody_system, param, t, pl%nbody, pl%lmask, pl%mass, pl%radius, pl%rh, pl%vh, pl%rot, &
+                                    pl%emissivity, pl%gamma, pl%albedo, pl%rot_k, pl%rh, pl%vh, pl%ah)
       if (param%lenergy) then
          if (nbody_system%ledger_id_yarkovsky == 0) nbody_system%ledger_id_yarkovsky = nbody_system%get_ledger_id("yarkovsky")
          call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_yarkovsky)
@@ -1138,6 +1114,54 @@ contains
 
       return
    end subroutine swiftest_kick_accel_yarkovsky_pl
+
+
+   module subroutine swiftest_kick_accel_yarkovsky_tp(tp, nbody_system, param, t)
+      !! author: David A. Minton
+      !!
+      !! Adds the Yarkovsky acceleration of the test particles that have physical properties to tp%ah, from their
+      !! heliocentric positions and velocities (see swiftest_yarkovsky_accel). A test particle's mass, which the force acts
+      !! on, is 4/3 pi density radius**3. Only the integrators that are not symplectic use this; the symplectic ones apply
+      !! the force apart from their kicks (swiftest_radiation_velocity_step_tp).
+      implicit none
+      ! Arguments
+      class(swiftest_tp),           intent(inout) :: tp
+         !! Swiftest test particle object (nbody_system%tp)
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the positions
+      ! Internals
+      integer(I4B) :: i, ntp, npl
+      real(DP), dimension(:), allocatable :: mass
+      real(DP), dimension(:,:), pointer :: rpl
+      real(DP), dimension(:,:), allocatable :: vhpl
+      real(DP), dimension(NDIM, 0), target :: rnone
+
+      ntp = tp%nbody
+      if ((ntp == 0) .or. (.not. param%ltp_physical)) return
+      if (.not. allocated(tp%radius)) return
+      allocate(mass(ntp))
+      do i = 1, ntp
+         mass(i) = 0.0_DP
+         if (tp%density(i) > 0.0_DP) mass(i) = tp%density(i) * 4 * PI / 3 * tp%radius(i)**3
+      end do
+      npl = 0
+      if (allocated(nbody_system%pl)) npl = nbody_system%pl%nbody
+      if (npl > 0) then
+         rpl => nbody_system%pl%r_at(t)
+         allocate(vhpl, source=nbody_system%pl%vh(:, 1:npl))
+      else
+         rpl => rnone
+         allocate(vhpl(NDIM, 0))
+      end if
+      call swiftest_yarkovsky_accel(nbody_system, param, t, ntp, tp%lmask, mass, tp%radius, tp%rh, tp%vh, tp%rot, &
+                                    tp%emissivity, tp%gamma, tp%albedo, tp%rot_k, rpl, vhpl, tp%ah)
+
+      return
+   end subroutine swiftest_kick_accel_yarkovsky_tp
 
 
    module subroutine swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary)
@@ -1260,7 +1284,7 @@ contains
                   if (pl%lmask(i)) pl%ah(:, i) = pl%ah(:, i) + pl%agr(:, i)
                end do
             end if
-            if (param%lyarkovsky) call swiftest_kick_accel_yarkovsky_pl(pl, self, param)
+            if (param%lyarkovsky) call swiftest_kick_accel_yarkovsky_pl(pl, self, param, t)
             if (param%lradiation) call swiftest_kick_accel_radiation_pl(pl, self, param, t, lbary=.false., ldrag=.true.)
          end if
          if ((ntp > 0) .and. param%lgr) then
@@ -1271,6 +1295,7 @@ contains
          end if
          if ((ntp > 0) .and. param%lradiation) call swiftest_radiation_getacch_tp(tp, self, param, t, lbary=.false., &
                                                                                   ldrag=.true.)
+         if ((ntp > 0) .and. param%lyarkovsky) call swiftest_kick_accel_yarkovsky_tp(tp, self, param, t)
       end associate
 
       return

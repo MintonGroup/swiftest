@@ -107,8 +107,6 @@ module base
          !! Universal gravitational constant in the system units
       real(DP)          :: inv_c2               = -1.0_DP
          !! Inverse speed of light squared in the system units
-      real(DP)          :: L_SUN_sys            = -1.0_DP
-         !! Solar luminosity in system units (L_SUN converted to system units)
       real(DP)          :: sigma_sys            = -1.0_DP
          !! Stefan-Boltzmann constant in system units (SIGMA converted to system units)
       real(DP)          :: yark_radius_threshold_sys = -1.0_DP
