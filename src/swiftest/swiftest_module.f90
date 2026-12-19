@@ -995,6 +995,8 @@ module swiftest
          !! Output frames since its last dump
       type(walltimer)                           :: timer
          !! Wall time of the child's steps, for its status report
+      logical                                   :: lstepped = .false.
+         !! The child has taken a step since its last status report
       integer(I4B)                              :: echo_unit = -1
          !! Unit of the terminal of the run that drives it, where its status is shown too when that run uses the CLASSIC
          !! display style (-1 when it is not)
@@ -2385,6 +2387,12 @@ module swiftest
          class(swiftest_parameters),    intent(inout) :: param
             !! Run configuration parameters of the system it perturbs
       end subroutine swiftest_ext_pert_dump
+
+      module subroutine swiftest_ext_pert_report(child)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+      end subroutine swiftest_ext_pert_report
 
       module subroutine swiftest_ext_pert_finish(child)
          implicit none

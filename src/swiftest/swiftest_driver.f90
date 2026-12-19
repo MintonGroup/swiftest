@@ -163,6 +163,8 @@ contains
             end if
          end if
 #endif
+         ! The external perturbers report with the main simulation's frames, ahead of them
+         if (param%lext_pert) call swiftest_ext_pert_report(ext_pert_child)
          call nbody_system%display_run_information(param, integration_timer, phase="first")
 
          ! In WHM, pure precession at a shared orbital endpoint is a rotation
@@ -217,6 +219,7 @@ contains
 #ifdef COARRAY
                   end if
 #endif
+                  if (param%lext_pert) call swiftest_ext_pert_report(ext_pert_child)
                   call nbody_system%display_run_information(param, integration_timer)
                   call integration_timer%reset()
 

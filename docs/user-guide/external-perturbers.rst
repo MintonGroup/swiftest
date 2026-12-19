@@ -34,11 +34,13 @@ by the Sun and the planets, with all states from JPL Horizons:
     perturbers = sim.external_perturbers   # the child, a Simulation of its own
 
 The child lives in its own directory, ``mars/external_perturbers``, with its own ``param.yaml``, output
-(``data.swiftest``) and log (``swiftest.log``). Its log has a status table like the main one, a row for each of
-its output frames, with the wall time of its own steps but without the elapsed time and time left, which are the main
-simulation's. When the main simulation runs from the terminal with the ``classic`` display style, the child's frames
-are also shown there, as blocks headed ``external perturbers`` among those of the main simulation. The child runs one
-of its steps ahead, so its blocks come before the main simulation's of the same time. It uses the same units as the
+(``data.swiftest``) and log (``swiftest.log``). Its log has a status table like the main one, with the wall time
+of its own steps but without the elapsed time and time left, which are the main simulation's. The child reports with
+the main simulation's output frames, and only after it has taken a step since it last reported: when the frames are
+farther apart than its step, every frame has a child report; when they are closer together, only the first frame after
+each child step does. The child runs up to one of its steps ahead, so its report shows its state at or a little after
+the time of the frame. When the main simulation runs from the terminal with the ``classic`` display style, the child's
+reports are also shown there, each as a block headed ``external perturbers`` just before the main block of its frame. It uses the same units as the
 main simulation. The host is added to the child when the main simulation is run, so bodies can be added to the
 returned child before then:
 
