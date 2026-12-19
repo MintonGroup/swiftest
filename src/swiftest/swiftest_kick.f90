@@ -1262,8 +1262,9 @@ contains
       !!
       !! Adds to pl%ah and tp%ah the accelerations that depend on the bodies' velocities: general relativity (Quinn et al.
       !! 1991, for true velocities, not pseudovelocities), the Yarkovsky force, and Poynting-Robertson drag with the radiation
-      !! pressure that comes with it. Each depends only on the body's own
-      !! position and velocity, so an integrator can evaluate them again at other velocities, as an implicit kick does,
+      !! pressure that comes with it, and for the test particles the migration drag and the damping toward circular orbits
+      !! in the mean planes of their annuli. Each depends only on the body's own position and velocity (the planes are held
+      !! between their updates), so an integrator can evaluate them again at other velocities, as an implicit kick does,
       !! without recomputing the rest of the accelerations (see swiftest_kick_accel_total_system).
       implicit none
       ! Arguments
@@ -1275,6 +1276,8 @@ contains
          !! Time of the bodies' current positions and velocities
       ! Internals
       integer(I4B) :: i
+      real(DP), dimension(:,:,:), allocatable :: dmat
+      logical,  dimension(:),     allocatable :: ldamped
 
       associate(pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
          if (npl > 0) then
@@ -1303,6 +1306,16 @@ contains
                   if (tp%lmask(i) .and. (tp%tau_a(i) /= 0.0_DP)) tp%ah(:, i) = tp%ah(:, i) - tp%vh(:, i) / (2 * tp%tau_a(i))
                end do
             end if
+         end if
+         ! The damping toward circular orbits in the mean planes of the annuli, a drag -D v
+         if ((ntp > 0) .and. param%ltp_damping) then
+            allocate(dmat(NDIM, NDIM, ntp), ldamped(ntp))
+            dmat(:, :, :) = 0.0_DP
+            call swiftest_damping_matrix(self, param, ntp, tp%lmask, tp%rh, dmat, ldamped)
+            do i = 1, ntp
+               if (ldamped(i)) tp%ah(:, i) = tp%ah(:, i) - matmul(dmat(:, :, i), tp%vh(:, i))
+            end do
+            deallocate(dmat, ldamped)
          end if
       end associate
 

@@ -38,6 +38,7 @@ contains
       type(walltimer)                           :: integration_timer !! Object used for computing elapsed wall time
       integer(I4B)                              :: nsteps_interval   !! Steps taken since the last output
       logical                                   :: lfuse_spin, lwrite_frame
+      logical                                   :: lplanes_due       !! The damping planes are updated before the next step
       type(swiftest_ext_pert_child)             :: ext_pert_child    !! External perturber simulation (param%lext_pert)
 
       ! Underflow is harmless here (e.g. norm2 and the Kepler solvers underflow by design), so never halt on it. Debug builds
@@ -178,6 +179,9 @@ contains
          ! The timer covers each whole output interval (steps and discards, but not output) rather than being paused and
          ! resumed around every step: reading the clock twice a step costs more than a small system's step itself.
          nsteps_interval = 0
+         ! The mean planes toward which the test particles are damped are updated at the start, after every frame (so a run
+         ! restarted from a frame finds the planes it had) and every param%tp_damping_plane_steps steps
+         lplanes_due = .true.
          call integration_timer%start()
          do iloop = istart, nloops
             ! Step the nbody_system forward in time
@@ -191,6 +195,8 @@ contains
             end if
             ! Spin evolution, tides and the central body's rotation bracket the orbital step of every integrator (see
             ! swiftest_step_system). In WHM the closing spin half-step can be left pending, to combine with the next one.
+            if (param%ltp_damping) call swiftest_damping_update_planes(nbody_system, param, lforce=lplanes_due)
+            lplanes_due = .false.
             call nbody_system%step(param, nbody_system%t, dt, &
                                    lsync=(.not. lfuse_spin) .or. lwrite_frame .or. (iloop == nloops))
             nsteps_interval = nsteps_interval + 1
@@ -224,6 +230,7 @@ contains
                   call integration_timer%reset()
 
                   call system_history%take_snapshot(param, nbody_system)
+                  lplanes_due = .true.
 
                   if (idump == dump_cadence) then
                      idump = 0

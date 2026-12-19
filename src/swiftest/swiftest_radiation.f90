@@ -1001,8 +1001,10 @@ contains
       !! Advances the velocities of the test particles by h under the Poynting-Robertson drag, the Yarkovsky force and the
       !! migration drag -v / (2 tau_a), with the positions held fixed, as swiftest_radiation_velocity_step_pl does for the
       !! massive bodies. The migration drag needs no physical properties: it shrinks the semimajor axis as exp(-t / tau_a)
-      !! and, averaged over an orbit, leaves the eccentricity unchanged; it lies in the orbit plane, so it never tilts it. The massive bodies are where they were
-      !! at time t (pl%r_at); a luminous massive body moves the drag with its velocity, taken as it is now.
+      !! and, averaged over an orbit, leaves the eccentricity unchanged; it lies in the orbit plane, so it never tilts it.
+      !! The damping toward circular orbits in the mean planes of the annuli (swiftest_damping_matrix) is a drag of the same
+      !! kind. The massive bodies are where they were at time t (pl%r_at); a luminous massive body moves the drag with its
+      !! velocity, taken as it is now.
       implicit none
       ! Arguments
       class(swiftest_tp),           intent(inout) :: tp
@@ -1021,12 +1023,13 @@ contains
          !! Barycentric velocity of the central body, with lbary
       ! Internals
       integer(I4B) :: i, j, iter, niter, npl, ntp
-      logical :: lphys, lmig
+      logical :: lphys, lmig, ldamp
       real(DP), dimension(NDIM) :: vcb
       real(DP), dimension(NDIM, NDIM) :: amat, bmat
       real(DP), dimension(:,:),   allocatable :: v0, vnew, vmid, dvec, ay, vhpl
       real(DP), dimension(:,:,:), allocatable :: dmat
       real(DP), dimension(:),     allocatable :: mass
+      logical,  dimension(:),     allocatable :: ldamped
       real(DP), dimension(:,:), pointer :: rpl
       real(DP), dimension(NDIM, 0), target :: rnone
 
@@ -1034,12 +1037,13 @@ contains
       if (ntp == 0) return
       lphys = (param%lradiation .or. param%lyarkovsky) .and. param%ltp_physical .and. allocated(tp%radius)
       lmig = param%ltp_migration .and. allocated(tp%tau_a)
-      if (.not. (lphys .or. lmig)) return
+      ldamp = param%ltp_damping
+      if (.not. (lphys .or. lmig .or. ldamp)) return
 
       vcb(:) = 0.0_DP
       if (lbary .and. present(vbcb)) vcb(:) = vbcb(:)
       allocate(v0(NDIM, ntp), vnew(NDIM, ntp), vmid(NDIM, ntp), dvec(NDIM, ntp), ay(NDIM, ntp), &
-               dmat(NDIM, NDIM, ntp), mass(ntp))
+               dmat(NDIM, NDIM, ntp), mass(ntp), ldamped(ntp))
       do i = 1, ntp
          if (lbary) then
             v0(:, i) = tp%vb(:, i) - vcb(:)
@@ -1079,6 +1083,13 @@ contains
                dmat(j, j, i) = dmat(j, j, i) + 0.5_DP / tp%tau_a(i)
             end do
          end do
+      end if
+
+      ! The damping toward circular orbits in the mean plane of each test particle's annulus
+      if (ldamp) then
+         call swiftest_damping_matrix(nbody_system, param, ntp, tp%lmask, tp%rh, dmat, ldamped)
+      else
+         ldamped(:) = .false.
       end if
 
       ! The Yarkovsky force depends on the velocity through the seasons, so it is taken halfway through, as for the
@@ -1123,10 +1134,11 @@ contains
    contains
 
       logical function radiation_tp_forced(k)
-         !! Whether test particle k feels any of the forces: it is active, and has a mass or a migration timescale
+         !! Whether test particle k feels any of the forces: it is active, and has a mass, a migration timescale or damping
          integer(I4B), intent(in) :: k
          radiation_tp_forced = tp%lmask(k) .and. (mass(k) > 0.0_DP)
          if (lmig .and. tp%lmask(k)) radiation_tp_forced = radiation_tp_forced .or. (tp%tau_a(k) /= 0.0_DP)
+         radiation_tp_forced = radiation_tp_forced .or. ldamped(k)
       end function radiation_tp_forced
 
    end subroutine swiftest_radiation_velocity_step_tp
