@@ -303,6 +303,7 @@ contains
          call util_append(self%rot_k, source%rot_k, lsource_mask=lsource_mask)
          call util_append(self%gamma, source%gamma, lsource_mask=lsource_mask)
          call util_append(self%rot, source%rot, lsource_mask=lsource_mask)
+         call util_append(self%tau_a, source%tau_a, lsource_mask=lsource_mask)
 
          call swiftest_util_append_body(self, source, lsource_mask)
       class default
@@ -1018,6 +1019,7 @@ contains
       if (allocated(self%rot_k)) deallocate(self%rot_k)
       if (allocated(self%gamma)) deallocate(self%gamma)
       if (allocated(self%rot)) deallocate(self%rot)
+      if (allocated(self%tau_a)) deallocate(self%tau_a)
 
       call swiftest_util_dealloc_body(self)
 
@@ -1193,6 +1195,7 @@ contains
             call util_fill(keeps%rot_k, inserts%rot_k, lfill_list)
             call util_fill(keeps%gamma, inserts%gamma, lfill_list)
             call util_fill(keeps%rot, inserts%rot, lfill_list)
+            call util_fill(keeps%tau_a, inserts%tau_a, lfill_list)
 
             call swiftest_util_fill_body(keeps, inserts, lfill_list)
          class default
@@ -2583,6 +2586,7 @@ contains
       if (allocated(self%rot_k)) call util_resize(self%rot_k, nnew)
       if (allocated(self%gamma)) call util_resize(self%gamma, nnew)
       if (allocated(self%rot)) call util_resize(self%rot, nnew)
+      if (allocated(self%tau_a)) call util_resize(self%tau_a, nnew)
 
       return
    end subroutine swiftest_util_resize_tp
@@ -3708,6 +3712,10 @@ contains
          self%gamma(:) = 0.0_DP
          self%rot(:,:) = 0.0_DP
       end if
+      if (param%ltp_migration) then
+         allocate(self%tau_a(n))
+         self%tau_a(:) = 0.0_DP
+      end if
 
       return
    end subroutine swiftest_util_setup_tp
@@ -4136,6 +4144,7 @@ contains
          call util_sort_rearrange(tp%rot_k, ind, ntp)
          call util_sort_rearrange(tp%gamma, ind, ntp)
          call util_sort_rearrange(tp%rot, ind, ntp)
+         call util_sort_rearrange(tp%tau_a, ind, ntp)
 
          if (allocated(tp%k_pltp)) deallocate(tp%k_pltp)
 
@@ -4372,6 +4381,7 @@ contains
             call util_spill(keeps%rot_k, discards%rot_k, lspill_list, ldestructive)
             call util_spill(keeps%gamma, discards%gamma, lspill_list, ldestructive)
             call util_spill(keeps%rot, discards%rot, lspill_list, ldestructive)
+            call util_spill(keeps%tau_a, discards%tau_a, lspill_list, ldestructive)
             call swiftest_util_spill_body(keeps, discards, lspill_list, ldestructive)
          class default
             write(*,*) 'Error! spill method called for incompatible return type on swiftest_tp'

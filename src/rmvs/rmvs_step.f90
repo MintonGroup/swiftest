@@ -452,7 +452,7 @@ contains
       integer(I4B),               intent(in)    :: outer_index !! Outer substep number within the step
       real(DP),                   intent(in)    :: phase0     !! Rotation phase of the central body at the start of the step
       ! Internals
-      logical                                   :: lfirsttp, lradiation, lyarkovsky
+      logical                                   :: lfirsttp, lradiation, lyarkovsky, ltp_migration
       integer(I4B)                              :: i, j, k
       real(DP)                                  :: dti, inner_time
       real(DP), dimension(:,:), allocatable     :: rpert
@@ -519,14 +519,17 @@ contains
                   end if
 
                   ! Radiation and the Yarkovsky force are left out of the planetocentric substeps, which do not have
-                  ! the light sources
+                  ! the light sources, and so is the migration drag, which acts relative to the central body
                   lradiation = param%lradiation
                   lyarkovsky = param%lyarkovsky
+                  ltp_migration = param%ltp_migration
                   param%lradiation = .false.
                   param%lyarkovsky = .false.
+                  param%ltp_migration = .false.
                   call tpenci%step(planetocen_system, param, inner_time, dti)
                   param%lradiation = lradiation
                   param%lyarkovsky = lyarkovsky
+                  param%ltp_migration = ltp_migration
                   do j = 1, pl%nenc(i)
                      tpenci%rheliocentric(:, j) = tpenci%rh(:, j) + pl%inner(inner_index)%x(:, i)
                   end do

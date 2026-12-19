@@ -1296,6 +1296,14 @@ contains
          if ((ntp > 0) .and. param%lradiation) call swiftest_radiation_getacch_tp(tp, self, param, t, lbary=.false., &
                                                                                   ldrag=.true.)
          if ((ntp > 0) .and. param%lyarkovsky) call swiftest_kick_accel_yarkovsky_tp(tp, self, param, t)
+         ! The migration drag of the test particles that have a migration timescale
+         if ((ntp > 0) .and. param%ltp_migration) then
+            if (allocated(tp%tau_a)) then
+               do i = 1, ntp
+                  if (tp%lmask(i) .and. (tp%tau_a(i) /= 0.0_DP)) tp%ah(:, i) = tp%ah(:, i) - tp%vh(:, i) / (2 * tp%tau_a(i))
+               end do
+            end if
+         end if
       end associate
 
       return

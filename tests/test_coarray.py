@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from swiftest.core import el2xv
 
 import swiftest
 from swiftest.cli import _resolve_binary_path
@@ -83,8 +84,9 @@ def _run_caf(exe: Path, simdir: Path, integrator: str, num_images: int = 4, disp
     if res.returncode != 0:
         if "creating shared memory segment failed" in res.stderr:
             pytest.skip("POSIX shared memory (libcaf_shmem) is restricted in this environment")
+        logs = "".join(f"\n{log.name}:\n{log.read_text()[-3000:]}" for log in sorted(simdir.rglob("*.log")))
         raise AssertionError(
-            f"{cmd} exited with code {res.returncode}\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+            f"{cmd} exited with code {res.returncode}\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}\nLOGS:{logs}"
         )
     return res
 
@@ -317,3 +319,108 @@ def test_coarray_single_image_and_symba_fallback(tmp_path: Path, caf_exe: Path) 
     _run_caf(caf_exe, d_symba, "symba", num_images=4, display_style="quiet")
     reloaded = swiftest.Simulation(simdir=str(d_symba), read_data=True)
     assert len(reloaded.frames.time) == 3
+
+
+def _build_nested_mars(simdir: Path, *, coarray: bool) -> swiftest.Simulation:
+    """
+    The Task 4 setup in small: a spinning Mars with a spherical harmonic field and Phobos, the Sun (luminous) and
+    Jupiter as external perturbers, and sized, migrating ring particles under radiation pressure, Poynting-Robertson drag
+    and Mars's shadow.
+    """
+    msun, au = 1.98847e30, 1.495978707e11
+    mars_m, r_mars, j2 = 6.4171e23 / msun, 3389.5e3 / au, 1.9555e-3
+    spin = np.array([0.0, np.sin(np.deg2rad(25.19)), np.cos(np.deg2rad(25.19))]) * 360.0 / 1.025957
+    sim = swiftest.Simulation(
+        simdir=str(simdir),
+        integrator="whm",
+        MU="Msun",
+        DU="AU",
+        TU="d",
+        rotation=True,
+        radiation=True,
+        general_relativity=False,
+        compute_conservation_values=False,
+        verbose=False,
+    )
+    c_lm = np.zeros((2, 5, 5))
+    c_lm[0, 0, 0] = 1.0
+    c_lm[0, 2, 0] = -j2 / np.sqrt(5.0)
+    c_lm[0, 2, 2] = 1e-5
+    c_lm[1, 2, 2] = -5e-6
+    c_lm[0, 3, 0] = 5e-6
+    c_lm[0, 4, 4] = 2e-6
+    sim.add_body(name="Mars", mass=mars_m, radius=r_mars, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], rot=spin,
+                 Ip=[0.366] * 3, c_lm=c_lm)  # fmt: skip
+    sim.add_body(name="Phobos", mass=1.0659e16 / msun, radius=11.1e3 / au, a=9376e3 / au, e=0.0151, inc=1.08,
+                 capom=10, omega=20, capm=30)  # fmt: skip
+    rng = np.random.default_rng(7)
+    n = 12
+    sim.add_body(
+        name=[f"ring_{i}" for i in range(n)],
+        a=rng.uniform(2.0, 2.3, n) * r_mars,
+        e=rng.uniform(0.0, 0.01, n),
+        inc=rng.uniform(0.0, 2.0, n),
+        capom=rng.uniform(0.0, 360.0, n),
+        omega=rng.uniform(0.0, 360.0, n),
+        capm=rng.uniform(0.0, 360.0, n),
+        radius=np.full(n, 1e-5 / au),  # 10 um grains feel the radiation
+        density=np.full(n, 2000.0 * au**3 / msun),
+        tau_a=np.linspace(10.0, 100.0, n),  # d, so the migration shows in a short run
+    )
+    mu = np.array([0.000295912208 * (1.0 + mars_m)])
+    rh, vh = el2xv(mu, np.array([1.5237]), np.array([0.0934]), np.array([1.85]), np.array([49.6]),
+                   np.array([286.5]), np.array([19.4]))  # fmt: skip
+    child = sim.add_external_perturbers(host_rh=np.ravel(rh)[:3], host_vh=np.ravel(vh)[:3], verbose=False)
+    child.add_solar_system_body("Sun")
+    child.add_body(name="Jupiter", mass=9.5479e-4, radius=7e7 / au, a=5.2, e=0.048, inc=1.3, capom=100, omega=273,
+                   capm=20)  # fmt: skip
+    sim.set_parameter(tstop=2.0, dt=0.005, istep_out=100, dump_cadence=1, coarray=coarray)
+    sim.save()
+    return sim
+
+
+def test_coarray_nested_mars_ring_parity(tmp_path: Path, caf_exe: Path) -> None:
+    """
+    Every image runs its own copy of the external perturber simulation, so the test particles must follow the serial
+    run exactly with nested perturbers, a spinning spherical harmonic Mars, radiation with shadows and migration.
+    """
+    d_ser = tmp_path / "serial"
+    d_caf = tmp_path / "coarray"
+    sim_ser = _build_nested_mars(d_ser, coarray=False)
+    _build_nested_mars(d_caf, coarray=True)
+    sim_ser.run()
+    _run_caf(caf_exe, d_caf, "whm", num_images=4)
+    for img in range(1, 5):
+        assert (d_caf / "data.swiftest" / f"tp_states.part_{img:04d}.arrows").is_file()
+
+    ser = swiftest.Simulation(simdir=str(d_ser), read_data=True, verbose=False)
+    caf = swiftest.Simulation(simdir=str(d_caf), read_data=True, verbose=False)
+    np.testing.assert_allclose(np.asarray(caf.frames.time), np.asarray(ser.frames.time))
+    np.testing.assert_array_equal(np.asarray(caf.frames.ntp), np.asarray(ser.frames.ntp))
+    for name in ["Phobos"] + [f"ring_{i}" for i in range(12)]:
+        t_ser = ser.trajectory(name)
+        t_caf = caf.trajectory(name)
+        for comp in ("x", "y", "z"):
+            np.testing.assert_allclose(np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-16, rtol=1e-12)
+            np.testing.assert_allclose(np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-16, rtol=1e-12)
+    # The migration must have done something
+    a = ser.to_xarray()["a"].sel(name="ring_0").values
+    assert a[-1] < 0.95 * a[0]
+
+    # Restart both from the last frame; every image reads the child back, which the first image has cut back to its dump
+    ser.run(tstop=3.0, restart=True)
+    caf.set_parameter(tstop=3.0, restart=True)
+    caf.save()
+    _run_caf(caf_exe, d_caf, "whm", num_images=4)
+    ser = swiftest.Simulation(simdir=str(d_ser), read_data=True, verbose=False)
+    caf = swiftest.Simulation(simdir=str(d_caf), read_data=True, verbose=False)
+    np.testing.assert_allclose(np.asarray(caf.frames.time), np.asarray(ser.frames.time))
+    for name in [f"ring_{i}" for i in range(12)]:
+        t_ser = ser.trajectory(name)
+        t_caf = caf.trajectory(name)
+        for comp in ("x", "y", "z"):
+            np.testing.assert_allclose(np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-16, rtol=1e-12)
+    # The child's output was written once, not once per image
+    child_ser = swiftest.Simulation(simdir=str(d_ser / "external_perturbers"), read_data=True, verbose=False)
+    child_caf = swiftest.Simulation(simdir=str(d_caf / "external_perturbers"), read_data=True, verbose=False)
+    np.testing.assert_allclose(np.asarray(child_caf.frames.time), np.asarray(child_ser.frames.time))

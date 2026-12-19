@@ -541,6 +541,9 @@ module swiftest
          !! Thermal inertia
       real(DP),     dimension(:,:), allocatable :: rot
          !! Spin vector (degrees / time unit)
+      real(DP),     dimension(:),   allocatable :: tau_a
+         !! Migration timescale: the e-folding time of the semimajor axis under the drag -v / (2 tau_a), inward when
+         !! positive and outward when negative; zero for none. Allocated only when param%ltp_migration is set
 
       ! Note to developers: If you add components to this class, be sure to update methods and subroutines that traverse the
       ! component list, such as swiftest_util_setup_tp and util_spill_tp

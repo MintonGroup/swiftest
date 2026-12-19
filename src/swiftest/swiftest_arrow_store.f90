@@ -14,7 +14,7 @@ module swiftest_arrow_store
    !! encounter/collision stream writers, and bitwise-exact RESTART reader for Swiftest.
    !! Consolidated in a single submodule-free module to avoid gfortran 13/14 `.smod` ICEs.
    use, intrinsic :: iso_fortran_env, only: ERROR_UNIT
-   use, intrinsic :: ieee_arithmetic, only: ieee_value, IEEE_QUIET_NAN
+   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_is_nan, IEEE_QUIET_NAN
    use globals
    use base
    use arrow_io
@@ -880,6 +880,7 @@ contains
       end if
       if (lel) ncols = ncols + 11
       if (param%ltp_physical) ncols = ncols + 3 ! radius, density, rot
+      if (param%ltp_migration) ncols = ncols + 1 ! tau_a
 
       call schema%init(ncols, "build_tp_schema")
       c = 0
@@ -910,6 +911,10 @@ contains
          c = c + 1; call schema%set_col(c, "radius",  s_type)
          c = c + 1; call schema%set_col(c, "density", s_type)
          c = c + 1; call schema%set_col(c, "rot",     v3_type, NDIM)
+      end if
+      ! The migration timescale of test particles (when any test particle has one)
+      if (param%ltp_migration) then
+         c = c + 1; call schema%set_col(c, "tau_a",   s_type)
       end if
    end subroutine build_tp_schema
 
@@ -1761,6 +1766,8 @@ contains
       system_history%larrow_frames_energy = .false.
       ! New runs save the densities. A restart from older output may switch this off (swiftest_arrow_prepare_restart)
       system_history%larrow_density = .true.
+      ! A process that writes no output leaves the files to the one that does (see param%lno_output)
+      if (param%lno_output) return
 
 #ifdef COARRAY
       if (this_image() == 1 .or. .not. param%lcoarray) then
@@ -2189,7 +2196,7 @@ contains
       integer(I4B), dimension(:), allocatable :: t_id, t_stat
       real(DP), dimension(:,:), allocatable :: t_rh, t_vh, t_pvh
       real(DP), dimension(:), allocatable :: t_a, t_e, t_inc, t_capom, t_omega, t_capm, t_varpi, t_lam, t_f, t_cape, t_capf
-      real(DP), dimension(:), allocatable :: t_rad, t_dens
+      real(DP), dimension(:), allocatable :: t_rad, t_dens, t_taua
       real(DP), dimension(:,:), allocatable :: t_rot
 
 
@@ -2286,6 +2293,7 @@ contains
             allocate(t_capm(tot_tp), t_varpi(tot_tp), t_lam(tot_tp), t_f(tot_tp), t_cape(tot_tp), t_capf(tot_tp))
          end if
          if (param%ltp_physical) allocate(t_rad(tot_tp), t_dens(tot_tp), t_rot(NDIM, tot_tp))
+         if (param%ltp_migration) allocate(t_taua(tot_tp))
       end if
 
 
@@ -2497,6 +2505,7 @@ contains
                      t_dens(pos_tp)   = snap%tp%density(j)
                      t_rot(:, pos_tp) = snap%tp%rot(:, j)
                   end if
+                  if (param%ltp_migration) t_taua(pos_tp) = snap%tp%tau_a(j)
                end do
                deallocate(ind)
             end if
@@ -2725,6 +2734,9 @@ contains
                c = c + 1; call writer%set_col(c, t_dens, "dump tp_states.arrows")
                c = c + 1; call writer%set_col(c, t_rot,  "dump tp_states.arrows")
             end if
+            if (param%ltp_migration) then
+               c = c + 1; call writer%set_col(c, t_taua, "dump tp_states.arrows")
+            end if
             call writer%write_batch("dump tp_states.arrows")
             call writer%close("dump tp_states.arrows")
          end if
@@ -2774,6 +2786,9 @@ contains
                c = c + 1; call writer%set_col(c, t_rad,  "dump tp_states shard")
                c = c + 1; call writer%set_col(c, t_dens, "dump tp_states shard")
                c = c + 1; call writer%set_col(c, t_rot,  "dump tp_states shard")
+            end if
+            if (param%ltp_migration) then
+               c = c + 1; call writer%set_col(c, t_taua, "dump tp_states shard")
             end if
             call writer%write_batch("dump tp_states shard")
             call writer%close("dump tp_states shard")
@@ -3646,6 +3661,8 @@ contains
             end if
             if (lhas_dens) then
                call reader%get_col("density", r_buf, "read_pl_slice")
+               ! A missing density is NaN, which an ordered comparison would flag as invalid
+               where (ieee_is_nan(r_buf(lo_b:hi_b))) r_buf(lo_b:hi_b) = 0.0_DP
                lderive(d1:d2) = .not. (r_buf(lo_b:hi_b) > 0.0_DP)
                where (.not. lderive(d1:d2)) pl%density(d1:d2) = r_buf(lo_b:hi_b)
             end if
@@ -3726,7 +3743,7 @@ contains
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
       integer(I4B) :: ncols
-      logical :: lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_stat, lhas_rad, lhas_dens, lhas_rot
+      logical :: lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_stat, lhas_rad, lhas_dens, lhas_rot, lhas_taua
       integer(I4B), dimension(:), allocatable :: i_buf
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
@@ -3744,6 +3761,7 @@ contains
       lhas_rad  = param%ltp_physical .and. reader%has_col("radius")
       lhas_dens = param%ltp_physical .and. reader%has_col("density")
       lhas_rot  = param%ltp_physical .and. reader%has_col("rot")
+      lhas_taua = param%ltp_migration .and. reader%has_col("tau_a")
 
       lpseudo_found = param%lgr_pseudovel .and. lhas_pvh
       if ((param%in_form == "EL" .or. param%in_form == "XVEL") .and. lhas_el) then
@@ -3816,6 +3834,9 @@ contains
          end if
          if (lhas_rot) then
             call reader%get_col("rot", v_buf, "read_tp_slice"); tp%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
+         end if
+         if (lhas_taua) then
+            call reader%get_col("tau_a", r_buf, "read_tp_slice"); tp%tau_a(d1:d2) = r_buf(lo_b:hi_b)
          end if
 
          deallocate(i_buf, r_buf, v_buf)
@@ -4003,6 +4024,8 @@ contains
          if (reader%has_col("cb_density")) then
             call reader%get_col("cb_density", r_buf, "read_frame cb_density")
             cb%density = r_buf(f_row)
+            ! A missing density is NaN, which an ordered comparison would flag as invalid
+            if (ieee_is_nan(cb%density)) cb%density = 0.0_DP
          end if
          if (.not. (cb%density > 0.0_DP)) then
             if (cb%radius > 0.0_DP) then
@@ -4122,6 +4145,7 @@ contains
          if (ltp_single_exists) then
             ! Test particles carry physical properties when the output has them (#218)
             if (stream_has_column(tp_path, "radius", "read_frame tp_states")) param%ltp_physical = .true.
+            if (stream_has_column(tp_path, "tau_a", "read_frame tp_states")) param%ltp_migration = .true.
             call tp%setup(ntp, param)
             if (ntp > 0) then
                call read_tp_slice(tp_path, tp_off, ntp, 1_I4B, tp, param, lpseudo_tp)
@@ -4165,6 +4189,7 @@ contains
                write(part_suffix, '(".part_",I0.4,".arrows")') 1
                spath = join_path(dataset_dir, "tp_states" // trim(part_suffix))
                if (stream_has_column(spath, "radius", "read_frame tp_states shard")) param%ltp_physical = .true.
+               if (stream_has_column(spath, "tau_a", "read_frame tp_states shard")) param%ltp_migration = .true.
                call tp%setup(total_shard_tp, param)
                dest_pos = 1_I4B
                do shard_idx = 1, nshards

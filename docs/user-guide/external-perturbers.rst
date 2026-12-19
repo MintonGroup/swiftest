@@ -176,7 +176,9 @@ Limitations
 
 - The nesting is one way: the satellites do not perturb the child's bodies, and the host moves as a single point mass.
   The child's bodies feel neither the host's oblateness nor its satellites individually.
-- The child cannot have external perturbers of its own, and cannot use YORP. Nested runs cannot use coarrays.
+- The child cannot have external perturbers of its own, and cannot use YORP.
+- A nested run can spread its test particles over Coarray images (``coarray=True``). Every image steps its own copy of
+  the child, which is cheap next to the test particles, and the first image alone writes the child's files.
 
 Verification
 ============

@@ -69,6 +69,7 @@ radius and goes on writing without them.
 Test particles given a radius (see :meth:`~swiftest.Simulation.add_body`) carry physical properties:
 ``tp_states.arrows`` then has ``radius``, ``density`` and ``rot`` columns, and ``bodies.arrows`` the thermal properties
 (``albedo``, ``emissivity``, ``rot_k`` and ``gamma``) of every body. Without them the tp stream has neither.
+Test particles given a migration timescale have a ``tau_a`` column in ``tp_states.arrows``.
 
 Streams are uncompressed by default (``OUT_COMPRESSION = "NONE"``) so Python maps them directly with OS ``mmap``.
 Optional ``ZSTD`` compression is supported in Fortran via vendored ``zstd``.

@@ -1192,9 +1192,10 @@ class Simulation:
             verbose=False,
         )
 
-    def _write_external_perturbers(self, verbose: bool = False) -> Simulation | None:
+    def _write_external_perturbers(self, verbose: bool = False, clean: bool = True) -> Simulation | None:
         """
-        Write the child's initial conditions and parameters before a run.
+        Write the child's initial conditions and parameters, after adding this system to it as the host. Before a run
+        the child's old output is removed first (``clean``); :meth:`save` keeps it.
         """
         if not self.param.get("EXT_PERT_DIR"):
             return None
@@ -1205,7 +1206,8 @@ class Simulation:
             return child
         self._add_external_perturber_host(verbose=verbose)
         self._sync_external_perturbers()
-        child.clean(verbose=False)
+        if clean:
+            child.clean(verbose=False)
         child.save(verbose=False)
         child.write_param(verbose=False)
         return child
@@ -3909,6 +3911,7 @@ class Simulation:
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -3949,6 +3952,11 @@ class Simulation:
         density : float or array-like of float, optional
             Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
             otherwise the one its mass and radius imply.
+        tau_a : float or array-like of float, optional
+            Migration timescale of a test particle in TU: the e-folding time of its semimajor axis under the drag
+            ``-v / (2 tau_a)``, relative to the central body. Positive moves it inward, negative outward; zero or NaN
+            leaves it alone. Averaged over an orbit, the drag leaves the eccentricity unchanged, and it never tilts the
+            orbit. Test particles only.
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
@@ -4084,6 +4092,7 @@ class Simulation:
         rhill, nbodies = input_to_array(rhill, "f", nbodies)
         radius, nbodies = input_to_array(radius, "f", nbodies)
         density, nbodies = input_to_array(density, "f", nbodies)
+        tau_a, nbodies = input_to_array(tau_a, "f", nbodies)
 
         rh, nbodies = input_to_array_3d(rh, nbodies)
         vh, nbodies = input_to_array_3d(vh, nbodies)
@@ -4138,6 +4147,8 @@ class Simulation:
         _check(Gmass, "Gmass must not be negative (0 or NaN makes a test particle)", lambda v: v >= 0.0)
         _check(radius, "radius must not be negative", lambda v: v >= 0.0)
         _check(density, "density must be positive", lambda v: v > 0.0)
+        if tau_a is not None and np.any(np.isinf(tau_a)):
+            raise ValueError("tau_a must be finite (0 or NaN for no migration)")
         _check(rhill, "rhill must not be negative", lambda v: v >= 0.0)
         if a is not None:
             if e is not None:
@@ -4163,6 +4174,7 @@ class Simulation:
             "Gmass": Gmass,
             "radius": radius,
             "density": density,
+            "tau_a": tau_a,
             "rhill": rhill,
             "rot": rot,
             "Ip": Ip,
@@ -4218,6 +4230,7 @@ class Simulation:
         precession_angle: npt.ArrayLike | None = None,
         rotation_period: npt.ArrayLike | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -4260,6 +4273,11 @@ class Simulation:
         density : float or array-like of float, optional
             Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
             otherwise the one its mass and radius imply.
+        tau_a : float or array-like of float, optional
+            Migration timescale of a test particle in TU: the e-folding time of its semimajor axis under the drag
+            ``-v / (2 tau_a)``, relative to the central body. Positive moves it inward, negative outward; zero or NaN
+            leaves it alone. Averaged over an orbit, the drag leaves the eccentricity unchanged, and it never tilts the
+            orbit. Test particles only.
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
@@ -4343,6 +4361,7 @@ class Simulation:
         Gmass = arguments["Gmass"]
         radius = arguments["radius"]
         density = arguments["density"]
+        tau_a = arguments["tau_a"]
         rhill = arguments["rhill"]
         rot = arguments["rot"]
         Ip = arguments["Ip"]
@@ -4387,6 +4406,10 @@ class Simulation:
             Gmass = mass * self.GU  # derive only the form that was not given, so the given one is kept exactly
         if self.param["CHK_CLOSE"] and Gmass is not None and radius is None:
             raise ValueError("Massive bodies need a radius when close_encounter_check is on: pass radius")
+        if tau_a is not None and Gmass is not None:
+            migrating = np.isfinite(tau_a) & (np.nan_to_num(tau_a) != 0.0)
+            if np.any(migrating & (np.nan_to_num(np.broadcast_to(Gmass, migrating.shape)) > 0.0)):
+                raise ValueError("tau_a is for test particles: a massive body cannot be given a migration timescale")
 
         # Unnamed bodies get placeholder names here and are named Body{id} once their ids are known
         default_named = name is None or len(name) == 0
@@ -4426,6 +4449,7 @@ class Simulation:
             mass=mass,
             radius=radius,
             density=density,
+            tau_a=tau_a,
             rhill=rhill,
             Ip=Ip,
             rh=rh,
@@ -4807,6 +4831,7 @@ class Simulation:
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
         luminosity: float | list[float] | npt.NDArray[np.float64] | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> xr.Dataset:
         """
@@ -4849,6 +4874,11 @@ class Simulation:
         density : float or array-like of float, optional
             Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
             otherwise the one its mass and radius imply.
+        tau_a : float or array-like of float, optional
+            Migration timescale of a test particle in TU: the e-folding time of its semimajor axis under the drag
+            ``-v / (2 tau_a)``, relative to the central body. Positive moves it inward, negative outward; zero or NaN
+            leaves it alone. Averaged over an orbit, the drag leaves the eccentricity unchanged, and it never tilts the
+            orbit. Test particles only.
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot:  (n,3) array-like of float, optional
@@ -4920,6 +4950,7 @@ class Simulation:
             "Gmass",
             "radius",
             "density",
+            "tau_a",
             "rhill",
             "j2rp2",
             "j4rp4",
@@ -4950,6 +4981,7 @@ class Simulation:
             "Gmass",
             "radius",
             "density",
+            "tau_a",
             "rhill",
             "j2rp2",
             "j4rp4",
@@ -5311,6 +5343,7 @@ class Simulation:
         precession_angle: npt.ArrayLike | None = None,
         rotation_period: npt.ArrayLike | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
+        tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -5353,6 +5386,11 @@ class Simulation:
         density : float or array-like of float, optional
             Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
             otherwise the one its mass and radius imply.
+        tau_a : float or array-like of float, optional
+            Migration timescale of a test particle in TU: the e-folding time of its semimajor axis under the drag
+            ``-v / (2 tau_a)``, relative to the central body. Positive moves it inward, negative outward; zero or NaN
+            leaves it alone. Averaged over an orbit, the drag leaves the eccentricity unchanged, and it never tilts the
+            orbit. Test particles only.
         rhill : float or array-like of float, optional
             Hill's radius values if these are massive bodies
         rot : (3) or (n,3) array-like of float, optional
@@ -6412,6 +6450,7 @@ class Simulation:
             "mass",
             "radius",
             "density",
+            "tau_a",
             "rhill",
             "j2rp2",
             "j4rp4",
@@ -6525,6 +6564,13 @@ class Simulation:
         if param_file is None:
             param_file = self.param_file
         param_is_own = param is None
+        # A nested run needs its external perturber simulation written, with this system in it as the host, and
+        # EXT_PERT_HOST_ID and EXT_PERT_NSUB set, so that the saved files run as they are (from the command line, or on
+        # several Coarray images)
+        if param_is_own and codename == "Swiftest" and self.param.get("EXT_PERT_DIR"):
+            if not self.simdir.exists():
+                self.simdir.mkdir(parents=True, exist_ok=True)
+            self._write_external_perturbers(verbose=verbose, clean=False)
         # A copy, so that saving never changes the caller's dictionary
         param = dict(self.param if param is None else param)
 
