@@ -54,6 +54,7 @@ def test_rotate_applies_a_stack_in_sequence(sim: swiftest.Simulation) -> None:
         one["rh"].sel(name="P").values.reshape(-1, 3), Rotation.from_rotvec(stack[0]).apply(rh), rtol=1e-12, atol=1e-15
     )
 
+
 def test_xv2el_without_time_dimension(sim: swiftest.Simulation) -> None:
     frame = sim.init_cond.isel(time=0).drop_vars(["a", "e", "inc", "capom", "omega", "capm"], errors="ignore")
     elements = frame.swiftest.xv2el()
