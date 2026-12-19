@@ -240,7 +240,7 @@ class Simulation:
         dask: bool = False,
         codename: Literal["Swiftest", "Swifter", "Swift"] = "Swiftest",
         integrator: IntegratorName | str | None = None,
-        coarray: bool = False,
+        coarray: bool | None = None,
         verbose: bool = True,
         *,
         start_file: os.PathLike | str | None = None,
@@ -312,10 +312,11 @@ class Simulation:
         integrator : str, optional
             The integrator to use (see :attr:`integrator` for the names). Defaults to "symba" for new simulations; for an
             existing or legacy simulation it defaults to the integrator recorded in (or inferred from) its files.
-        coarray : bool, default False
+        coarray : bool, optional
             If true, will employ Coarrays on test particle structures to run in single program/multiple data parallel mode.
             In order to use this capability, Swiftest must be compiled for Coarray support. Only certain integrators can use
             Coarrays. RMVS, WHM, Helio are all compatible, but SyMBA and Ringmoons are not, due to the way tp-pl close encounters are handled.
+            Left out, an existing parameter file's setting is kept, and a new simulation does not use Coarrays.
         verbose : bool, default True
             If set to True, then more information is printed by Simulation methods as they are executed. Setting to
             False suppresses progress and informational messages; warnings and errors are reported either way.
@@ -441,6 +442,11 @@ class Simulation:
                     param_file = legacy_info.param_file.name
 
         self.param_file = param_file
+
+        # coarray is named in the signature, so it is not in kwargs: pass it on like the other parameters. Left out (None),
+        # it keeps the value of an existing parameter file, or the default, False
+        if coarray is not None:
+            kwargs["coarray"] = coarray
 
         # Parameters are set in reverse priority order. First the defaults, then values from a pre-existing input file,
         # then using the arguments passed via **kwargs.
