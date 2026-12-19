@@ -191,7 +191,13 @@ module base
       logical :: ltides         = .false.
          !! Include tidal dissipation
       logical :: lradiation     = .false.
-         !! Include radiation effects (PR-drag + radiation pressure) on massive bodies
+         !! Include radiation pressure and Poynting-Robertson drag from the luminous bodies, on the massive bodies and on the
+         !! test particles that have a size
+      real(DP) :: radiation_shadow_rmin = 0.0_DP
+         !! Smallest radius of a massive body that can cast a shadow for the radiation forces (system units); 0 lets every
+         !! massive body with a radius cast one
+      logical :: lthermal_pl = .false.
+         !! The massive bodies carry albedo, emissivity, thermal inertia and rot_k (set from lyarkovsky and lradiation)
       logical :: lyarkovsky = .false.
          !! Turn on Yarkovsky effect
       character(STRMAX) :: yarkovsky_model = "VOKROUHLICKY"

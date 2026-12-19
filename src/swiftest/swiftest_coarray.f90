@@ -163,6 +163,8 @@ contains
       call co_broadcast(param%lgr_pseudovel, 1)
       call co_broadcast(param%ias15_epsilon, 1)
       call co_broadcast(param%lradiation, 1)
+      call co_broadcast(param%radiation_shadow_rmin, 1)
+      call co_broadcast(param%lthermal_pl, 1)
       call co_broadcast(param%lyarkovsky, 1)
       call co_broadcast(param%yarkovsky_model, 1)
       call co_broadcast(param%iyarkovsky_model, 1)

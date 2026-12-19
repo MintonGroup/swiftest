@@ -1143,8 +1143,8 @@ contains
    module subroutine swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary)
       !! author: David A. Minton
       !!
-      !! Adds to pl%ah the accelerations of the massive bodies from radiation, the user-defined force and the external
-      !! perturbers, in that order. The user-defined force is recorded on its own, so that the kick can book the work it does
+      !! Adds to pl%ah the accelerations of the massive bodies from the user-defined force and the external perturbers, in
+      !! that order. Radiation is added with the forces that depend on the velocities (swiftest_kick_accel_radiation_pl). The user-defined force is recorded on its own, so that the kick can book the work it does
       !! into the energy ledger (see swiftest_util_book_ledger_kick_system).
       implicit none
       ! Arguments
@@ -1159,7 +1159,6 @@ contains
       logical,                      intent(in)    :: lbary
          !! The integrator kicks barycentric velocities (passed to the external perturbers)
 
-      if (param%lradiation) call pl%accel_radiation(nbody_system, param)
       if (param%lextra_force) then
          if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
          call pl%accel_user(nbody_system, param, t)
@@ -1178,8 +1177,9 @@ contains
    module subroutine swiftest_kick_accel_extra_tp(tp, nbody_system, param, t, lbary)
       !! author: David A. Minton
       !!
-      !! Adds to tp%ah the accelerations of the test particles from the user-defined force and the external perturbers, in
-      !! that order.
+      !! Adds to tp%ah the accelerations of the test particles from radiation pressure, the user-defined force and the
+      !! external perturbers, in that order. The symplectic integrators that call this apply the Poynting-Robertson drag
+      !! on its own (swiftest_radiation_velocity_step_tp).
       implicit none
       ! Arguments
       class(swiftest_tp),           intent(inout) :: tp
@@ -1193,6 +1193,7 @@ contains
       logical,                      intent(in)    :: lbary
          !! The integrator kicks barycentric velocities (passed to the external perturbers)
 
+      if (param%lradiation) call swiftest_radiation_getacch_tp(tp, nbody_system, param, t, lbary, ldrag=.false.)
       if (param%lextra_force) call tp%accel_user(nbody_system, param, t)
       if (param%lext_pert) call swiftest_ext_pert_accel_tp(nbody_system, param, t, lbary=lbary)
 
@@ -1200,11 +1201,44 @@ contains
    end subroutine swiftest_kick_accel_extra_tp
 
 
+   module subroutine swiftest_kick_accel_radiation_pl(pl, nbody_system, param, t, lbary, ldrag)
+      !! author: David A. Minton
+      !!
+      !! Adds the radiation pressure and Poynting-Robertson drag on the massive bodies to pl%ah (see
+      !! swiftest_radiation_getacch_pl). It is recorded on its own, so that the kick can book the work it does into the energy
+      !! ledger (see swiftest_util_book_ledger_kick_system).
+      implicit none
+      ! Arguments
+      class(swiftest_pl),           intent(inout) :: pl
+         !! Swiftest massive body object (nbody_system%pl)
+      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(inout) :: param
+         !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Current time
+      logical,                      intent(in)    :: lbary
+         !! The integrator carries barycentric velocities
+      logical,                      intent(in)    :: ldrag
+         !! Include the Poynting-Robertson drag
+
+      if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
+      call swiftest_radiation_getacch_pl(pl, nbody_system, param, t, lbary, ldrag)
+      if (param%lenergy) then
+         if (nbody_system%ledger_id_radiation == 0) nbody_system%ledger_id_radiation = nbody_system%get_ledger_id("radiation")
+         call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_radiation)
+      end if
+
+      return
+   end subroutine swiftest_kick_accel_radiation_pl
+
+
    module subroutine swiftest_kick_accel_velocity_system(self, param, t)
       !! author: David A. Minton
       !!
       !! Adds to pl%ah and tp%ah the accelerations that depend on the bodies' velocities: general relativity (Quinn et al.
-      !! 1991, for true velocities, not pseudovelocities) and the Yarkovsky force. Each depends only on the body's own
+      !! 1991, for true velocities, not pseudovelocities), the Yarkovsky force, and Poynting-Robertson drag with the radiation
+      !! pressure that comes with it. Each depends only on the body's own
       !! position and velocity, so an integrator can evaluate them again at other velocities, as an implicit kick does,
       !! without recomputing the rest of the accelerations (see swiftest_kick_accel_total_system).
       implicit none
@@ -1227,6 +1261,7 @@ contains
                end do
             end if
             if (param%lyarkovsky) call swiftest_kick_accel_yarkovsky_pl(pl, self, param)
+            if (param%lradiation) call swiftest_kick_accel_radiation_pl(pl, self, param, t, lbary=.false., ldrag=.true.)
          end if
          if ((ntp > 0) .and. param%lgr) then
             call swiftest_gr_kick_getaccb_ns_body(tp, self, param)
@@ -1234,6 +1269,8 @@ contains
                if (tp%lmask(i)) tp%ah(:, i) = tp%ah(:, i) + tp%agr(:, i)
             end do
          end if
+         if ((ntp > 0) .and. param%lradiation) call swiftest_radiation_getacch_tp(tp, self, param, t, lbary=.false., &
+                                                                                  ldrag=.true.)
       end associate
 
       return

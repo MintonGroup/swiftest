@@ -397,7 +397,14 @@ parameters:
     type: bool
     default: false
     section: physics
-    description: Radiation pressure and Poynting-Robertson drag (in development, ignored)
+    description: Apply radiation pressure and Poynting-Robertson drag from the luminous bodies, with their shadows
+  - key: RADIATION_SHADOW_MIN_RADIUS
+    argument: radiation_shadow_min_radius
+    type: float
+    default: 0.0
+    units: DU
+    section: physics
+    description: Smallest radius of a massive body that casts a shadow for the radiation forces; 0 lets all of them
   - key: YORP
     argument: yorp
     type: bool

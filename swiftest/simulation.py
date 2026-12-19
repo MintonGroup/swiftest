@@ -2282,6 +2282,7 @@ class Simulation:
         yarkovsky: bool | None = None,
         yarkovsky_schach: bool | None = None,
         radiation: bool | None = None,
+        radiation_shadow_min_radius: float | None = None,
         tides: bool | None = None,
         tide_model: Literal["CONSTANT_TIME_LAG", "CONSTANT_Q"] | None = None,
         interaction_loops: Literal["TRIANGULAR", "FLAT"] | None = None,
@@ -2413,7 +2414,13 @@ class Simulation:
         yarkovsky_schach : bool, optional
             Turns on Yarkovsky-Schach model
         radiation : bool, optional
-            Turns on radiation pressure + PR drag model (IN DEVELOPMENT - IGNORED)
+            Apply radiation pressure and Poynting-Robertson drag from every body with a luminosity, dimmed by the shadows
+            of the bodies in the way. It acts on the massive bodies and on test particles that have a radius and density.
+            At least one body must have a luminosity.
+        radiation_shadow_min_radius : float, optional
+            Smallest radius (in DU) of a massive body that casts a shadow for the radiation forces. The default, 0, lets
+            every massive body with a radius cast one; a larger value keeps the shadow search short in runs with many
+            small massive bodies. The central body always casts one.
         yorp : bool, optional
             Enable tabulated secular YORP torques for the bodies listed in yorp_file.
         yorp_file : str or PathLike, optional
@@ -2557,12 +2564,15 @@ class Simulation:
                 update_list.append("yarkovsky_schach")
 
             if radiation is not None:
-                if radiation:
-                    raise NotImplementedError(
-                        "Radiation forces are not available yet (see https://github.com/MintonGroup/swiftest/issues/218)"
-                    )
-                self.param["RADIATION"] = False
+                self.param["RADIATION"] = bool(radiation)
                 update_list.append("radiation")
+
+            if radiation_shadow_min_radius is not None:
+                rmin_shadow = float(radiation_shadow_min_radius)
+                if not np.isfinite(rmin_shadow) or rmin_shadow < 0:
+                    raise ValueError("radiation_shadow_min_radius must be finite and not negative")
+                self.param["RADIATION_SHADOW_MIN_RADIUS"] = rmin_shadow
+                update_list.append("radiation_shadow_min_radius")
 
             if rotation is not None:
                 if self._acts_as_symba or self.integrator == "ringmoons":
@@ -2680,6 +2690,7 @@ class Simulation:
             "yarkovsky_rho_cp",
             "yarkovsky_schach",
             "radiation",
+            "radiation_shadow_min_radius",
         ]
 
         valid_var = self._create_valid_var(valid_arg)

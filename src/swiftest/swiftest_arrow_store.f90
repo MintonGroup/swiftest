@@ -928,7 +928,7 @@ contains
 
       call arrow_float_types(param%out_type, s_type, v3_type)
       ncols = 16
-      if (param%lyarkovsky .or. param%ltp_physical) ncols = ncols + 4
+      if (param%lthermal_pl .or. param%ltp_physical) ncols = ncols + 4
       if (param%ltides) ncols = ncols + 3
 
       call schema%init(ncols, "build_bodies_schema")
@@ -949,7 +949,7 @@ contains
       c = c + 1; call schema%set_col(c, "discard_rh",           v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "discard_vh",           v3_type, NDIM)
       c = c + 1; call schema%set_col(c, "luminosity",           s_type)
-      if (param%lyarkovsky .or. param%ltp_physical) then
+      if (param%lthermal_pl .or. param%ltp_physical) then
          c = c + 1; call schema%set_col(c, "albedo",     s_type)
          c = c + 1; call schema%set_col(c, "emissivity", s_type)
          c = c + 1; call schema%set_col(c, "rot_k",      s_type)
@@ -1327,7 +1327,7 @@ contains
       allocate(name_col(n), ptype_col(n), stat_col(n), otype_col(n))
       allocate(otime_col(n), dtime_col(n), orh_col(NDIM, n), ovh_col(NDIM, n), drh_col(NDIM, n), dvh_col(NDIM, n))
       allocate(lum_col(n))
-      if (param%lyarkovsky .or. param%ltp_physical) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n))
+      if (param%lthermal_pl .or. param%ltp_physical) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n))
       if (param%ltides) allocate(k2_col(n), q_col(n), tlag_col(n))
 
       do i = 1, n
@@ -1348,7 +1348,7 @@ contains
          drh_col(:, i)   = reg%info(j)%discard_rh(:)
          dvh_col(:, i)   = reg%info(j)%discard_vh(:)
          lum_col(i)      = reg%luminosity(j)
-         if (param%lyarkovsky .or. param%ltp_physical) then
+         if (param%lthermal_pl .or. param%ltp_physical) then
             alb_col(i)  = reg%albedo(j)
             emis_col(i) = reg%emissivity(j)
             rk_col(i)   = reg%rot_k(j)
@@ -1380,7 +1380,7 @@ contains
       c = c + 1; call writer%set_col(c, drh_col,      "write_bodies_table")
       c = c + 1; call writer%set_col(c, dvh_col,      "write_bodies_table")
       c = c + 1; call writer%set_col(c, lum_col,      "write_bodies_table")
-      if (param%lyarkovsky .or. param%ltp_physical) then
+      if (param%lthermal_pl .or. param%ltp_physical) then
          c = c + 1; call writer%set_col(c, alb_col,  "write_bodies_table")
          c = c + 1; call writer%set_col(c, emis_col, "write_bodies_table")
          c = c + 1; call writer%set_col(c, rk_col,   "write_bodies_table")
@@ -3867,7 +3867,7 @@ contains
                call pl%info(i)%copy(reg%info(idx))
                call pl%info(i)%set_value(status="ACTIVE")
                pl%luminosity(i) = reg%luminosity(idx)
-               if (param%lyarkovsky) then
+               if (param%lthermal_pl) then
                   pl%albedo(i)     = reg%albedo(idx)
                   pl%emissivity(i) = reg%emissivity(idx)
                   pl%rot_k(i)      = reg%rot_k(idx)

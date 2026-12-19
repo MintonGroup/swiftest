@@ -20,6 +20,8 @@ In this user guide, you will find detailed descriptions and examples that descri
 
 - Modeling the :doc:`Yarkovsky effect <Yarkovsky-effect>`
 
+- Modeling :doc:`Radiation pressure and Poynting-Robertson drag <radiation-forces>`
+
 - Modeling :doc:`Secular Spin Evolution <spin-evolution>`
 
 - Perturbing a satellite system with :doc:`External Perturbers <external-perturbers>`
@@ -41,6 +43,7 @@ In this user guide, you will find detailed descriptions and examples that descri
    Parameter reference <parameters>
    Using SHTOOLS to model non-spherical central bodies <gravitational-harmonics>
    The Yarkovsky effect <Yarkovsky-effect>
+   Radiation pressure and Poynting-Robertson drag <radiation-forces>
    Secular spin evolution <spin-evolution>
    External perturbers <external-perturbers>
    Rings and satellites <ringmoons>

@@ -110,6 +110,10 @@ contains
       associate(pl => self)
          dth = 0.5_DP * dt
          if (pl%lfirst) call pl%vh2vb(cb)
+         ! The forces that depend on the velocities take half a step on their own at each end (see
+         ! swiftest_radiation_velocity_step_pl)
+         if (param%lradiation .or. param%lyarkovsky) &
+            call swiftest_radiation_velocity_step_pl(pl, nbody_system, param, t, dth, lbary=.true.)
          call pl%lindrift(cb, dth, lbeg=.true.)
          call pl%kick(nbody_system, param, t, dth, lbeg=.true.)
          if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
@@ -147,6 +151,8 @@ contains
          if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
          call pl%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
          call pl%lindrift(cb, dth, lbeg=.false.)
+         if (param%lradiation .or. param%lyarkovsky) &
+            call swiftest_radiation_velocity_step_pl(pl, nbody_system, param, t + dt, dth, lbary=.true.)
          call pl%vb2vh(cb)
       end associate
 
@@ -179,6 +185,8 @@ contains
       associate(tp => self)
          dth = 0.5_DP * dt
          if (tp%lfirst) call tp%vh2vb(vbcb = -cb%ptbeg)
+         if (param%lradiation) call swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t, dth, lbary=.true., &
+                                                                        vbcb=-cb%ptbeg)
          call tp%lindrift(cb, dth, lbeg=.true.)
          call tp%kick(nbody_system, param, t, dth, lbeg=.true.)
          if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
@@ -215,6 +223,8 @@ contains
          if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
          call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
          call tp%lindrift(cb, dth, lbeg=.false.)
+         if (param%lradiation) call swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t + dt, dth, &
+                                                                        lbary=.true., vbcb=-cb%ptend)
          call tp%vb2vh(vbcb = -cb%ptend)
       end associate
 

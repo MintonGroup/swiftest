@@ -3046,7 +3046,7 @@ contains
          alb = 0.0_DP; emis = 0.0_DP; rk = 0.0_DP; gam = 0.0_DP; k2v = 0.0_DP; qv = 0.0_DP; tlagv = 0.0_DP
          lumv = 0.0_DP
          if (allocated(pl%luminosity)) lumv = pl%luminosity(i)
-         if (param%lyarkovsky) then
+         if (param%lthermal_pl) then
             if (allocated(pl%albedo))     alb  = pl%albedo(i)
             if (allocated(pl%emissivity)) emis = pl%emissivity(i)
             if (allocated(pl%rot_k))      rk   = pl%rot_k(i)
@@ -3657,7 +3657,7 @@ contains
          self%tlag(:) = 0.0_DP
       end if
 
-      if (param%lyarkovsky) then
+      if (param%lthermal_pl) then
          allocate(self%albedo(n))
          allocate(self%emissivity(n))
          allocate(self%rot_k(n))
@@ -4734,6 +4734,7 @@ contains
 
       if (.not. param%lenergy) return
       if (param%lyarkovsky) id = self%register_ledger("yarkovsky")
+      if (param%lradiation) id = self%register_ledger("radiation")
       if (param%lyorp) id = self%register_ledger("yorp")
       if (param%ltides) id = self%register_ledger("tides")
       if (param%lrotation) id = self%register_ledger("spin_precession")

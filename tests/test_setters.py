@@ -123,12 +123,12 @@ def test_choices_are_case_insensitive(sim: swiftest.Simulation) -> None:
     assert sim.param["ENCOUNTER_SAVE"] == "CLOSEST"
 
 
-def test_radiation_is_not_available(sim: swiftest.Simulation) -> None:
-    with pytest.raises(NotImplementedError, match="218"):
-        sim.set_parameter(radiation=True)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        sim.set_parameter(radiation=False)
+def test_radiation_settings(sim: swiftest.Simulation) -> None:
+    sim.set_parameter(radiation=True, radiation_shadow_min_radius=1e-5)
+    assert sim.param["RADIATION"] is True
+    assert sim.param["RADIATION_SHADOW_MIN_RADIUS"] == 1e-5
+    with pytest.raises(ValueError, match="radiation_shadow_min_radius"):
+        sim.set_parameter(radiation_shadow_min_radius=-1.0)
 
 
 @pytest.mark.parametrize("integrator", ["helio", "whm", "rmvs"])

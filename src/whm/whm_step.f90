@@ -72,6 +72,10 @@ contains
 
       associate(pl => self, cb => nbody_system%cb)
          dth = 0.5_DP * dt
+         ! The forces that depend on the velocities take half a step on their own at each end (see
+         ! swiftest_radiation_velocity_step_pl)
+         if (param%lradiation .or. param%lyarkovsky) &
+            call swiftest_radiation_velocity_step_pl(pl, nbody_system, param, t, dth, lbary=.false.)
          call pl%kick(nbody_system, param, t, dth, lbeg=.true.)
          call pl%vh2vj(cb)
          if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
@@ -79,6 +83,8 @@ contains
          if (param%lgr) call pl%gr_pos_kick(nbody_system, param, dth)
          call pl%j2h(cb)
          call pl%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
+         if (param%lradiation .or. param%lyarkovsky) &
+            call swiftest_radiation_velocity_step_pl(pl, nbody_system, param, t + dt, dth, lbary=.false.)
       end associate
 
       return
@@ -113,11 +119,14 @@ contains
       call whm_parts(nbody_system, sys=sys)
       associate(nbody_system => sys, tp => self)
          dth = 0.5_DP * dt
+         if (param%lradiation) call swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t, dth, lbary=.false.)
          call tp%kick(nbody_system, param, t, dth, lbeg=.true.)
          if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
          call tp%drift(nbody_system, param, dt)
          if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
          call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
+         if (param%lradiation) call swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t + dt, dth, &
+                                                                        lbary=.false.)
       end associate
 
       return
