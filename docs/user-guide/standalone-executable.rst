@@ -42,8 +42,10 @@ from the terminal, navigate to the ``simdata`` directory and run the executable:
    cd simdata
    swiftest whm param.yaml classic
 
-This will execute the simulation using the basic Wisdom-Holman symplectic map integrator and report the progress to the terminal.
-For a more streamlined output that shows a progress bar and saves the terminal output to a file called ``swiftest.log`` you can instead run:
+This will execute the simulation using the basic Wisdom-Holman symplectic map integrator and report its progress to the
+terminal, frame by frame. Whatever the style, the run also writes its log, with the parameters it read and a table of
+its progress, to a file called ``swiftest.log``. For a more streamlined terminal that shows only a progress bar you can
+instead run:
 
 .. code-block:: bash
 
@@ -64,8 +66,8 @@ If you prefer no output be printed on the terminal at all, you can use the ``qui
 
 The run reports its state at the start, at every output frame and at the end: the time, the number of each kind of
 body, the energy, angular momentum and mass errors when ``compute_conservation_values`` is on, the wall time per step,
-the time elapsed, and an estimate of the time left (also shown next to the progress bar). The ``classic`` style writes
-one labelled block per frame to the terminal, each count followed by its change since the frame before:
+the time elapsed, and an estimate of the time left (also shown next to the progress bar). The ``classic`` style shows
+one labelled block per frame on the terminal, each count followed by its change since the frame before:
 
 .. code-block:: text
 
@@ -74,8 +76,9 @@ one labelled block per frame to the terminal, each count followed by its change 
       conserved  dE/|E0|: +4.87E-09   dL/L0: -3.21E-12   dM/M0: -1.10E-16
       wall       interval: 2m00s (12.0ms/step)   elapsed: 1d00h   ETA: 6d01h
 
-The other styles write ``swiftest.log`` as a table, one row per frame, with the header repeated every 40 rows, so that a
-column can be read down to follow a quantity through the run (and the file read with ``pandas.read_fwf``):
+``swiftest.log`` holds the same report, whatever the style, as a table with one row per frame and the header repeated
+every 40 rows, so that a column can be read down to follow a quantity through the run (and the file read with
+``pandas.read_fwf``):
 
 .. code-block:: text
 

@@ -833,7 +833,7 @@ contains
       display_style = "NESTED"
       ! The child shows its status on the terminal of this run too when this run shows a block for each frame
       child%echo_unit = -1
-      if (param%display_style == "CLASSIC") child%echo_unit = param%display_unit
+      if (param%display_style == "CLASSIC") child%echo_unit = OUTPUT_UNIT
       call swiftest_io_get_args(integrator, param_file_name, display_style, from_cli=.false.)
       call child%param%set_integrator(integrator)
       child%param%display_style = display_style
