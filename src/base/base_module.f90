@@ -204,6 +204,9 @@ module base
          !! Volumetric heat capacity in simulation units
       logical :: lyarkovsky_schach = .false.
          !! Turn on Yarkovsky-Schach effect
+      logical :: ltp_physical = .false.
+         !! Test particles carry physical properties (radius, density, albedo, emissivity, rot_k, gamma and spin), for the
+         !! non-gravitational forces. Set when the input (or, on a restart, the output) gives test particles a radius
       character(STRMAX) :: ring_file            = RING_FILE
          !! Name of binary file for ring data in Ringmoons
       character(STRMAX), dimension(:), allocatable :: ext_param_name

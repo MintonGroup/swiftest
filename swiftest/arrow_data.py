@@ -1841,8 +1841,8 @@ class SwiftestArrowStore:
 
         has_gr = "gr_pseudo_vh" in frames["pl"].fields or "gr_pseudo_vh" in frames["tp"].fields
         gr_pseudo_vh = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_gr else None
-        has_rot = "rot" in frames["cb"].fields or "rot" in frames["pl"].fields
-        has_density = "density" in frames["cb"].fields or "density" in frames["pl"].fields
+        has_rot = "rot" in frames["cb"].fields or "rot" in frames["pl"].fields or "rot" in frames["tp"].fields
+        has_density = "density" in frames["cb"].fields or "density" in frames["pl"].fields or "density" in frames["tp"].fields
         density = np.full((nb, nt), np.nan, dtype=np.float64) if has_density else None
         rot = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
         Ip = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
@@ -1915,6 +1915,13 @@ class SwiftestArrowStore:
                 gr_pseudo_vh[tp_slots, tp_t_idx, :] = _vector3d_to_numpy(tp_flat["gr_pseudo_vh"])
             if "status" in tp_flat.fields:
                 status[tp_slots, tp_t_idx] = np.asarray(tp_flat["status"], dtype=np.float64)
+            # Physical properties of test particles, when they have them (#218)
+            if "radius" in tp_flat.fields:
+                radius[tp_slots, tp_t_idx] = np.asarray(tp_flat["radius"], dtype=np.float64)
+            if density is not None and "density" in tp_flat.fields:
+                density[tp_slots, tp_t_idx] = np.asarray(tp_flat["density"], dtype=np.float64)
+            if rot is not None and "rot" in tp_flat.fields:
+                rot[tp_slots, tp_t_idx, :] = _vector3d_to_numpy(tp_flat["rot"])
 
         data_vars: dict[str, Any] = {
             "id": ("name", all_ids),
@@ -2628,6 +2635,15 @@ def _write_arrow_init_cond_into(
     if lel:
         for c in el_cols:
             tp_cols.append((c, pa.array(el_all[c][tp_idx_arr].astype(np_ftype), type=ftype)))
+    # Test particles given a radius carry physical properties for the non-gravitational forces: radius, density and
+    # spin here, the thermal properties in bodies.arrows. A radius column makes the solver allocate them (#218)
+    tp_rad = _extract_1d_body_var(frame, "radius", default=np.nan)[tp_idx_arr]
+    ltp_phys = bool(np.isfinite(tp_rad).any())
+    if ltp_phys:
+        tp_dens = _extract_1d_body_var(frame, "density", default=0.0)[tp_idx_arr]
+        tp_cols.append(("radius", pa.array(np.nan_to_num(tp_rad, nan=0.0).astype(np_ftype), type=ftype)))
+        tp_cols.append(("density", pa.array(tp_dens.astype(np_ftype), type=ftype)))
+        tp_cols.append(("rot", _pa_fixed_list_array(rot_all[tp_idx_arr], ftype)))
     _write_arrow_stream(out_path / "tp_states.arrows", pa.table(dict(tp_cols)))
 
     # 5. Write bodies.arrows (names, particle types, genealogy defaults, static parameters)
@@ -2665,7 +2681,7 @@ def _write_arrow_init_cond_into(
         ("discard_rh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
         ("discard_vh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
     ]
-    if lyark:
+    if lyark or ltp_phys:
         b_cols.extend(
             [
                 ("albedo", pa.array(_extract_1d_body_var(frame, "albedo", 0.0).astype(np_ftype), type=ftype)),

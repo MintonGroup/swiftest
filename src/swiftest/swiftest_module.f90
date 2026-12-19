@@ -530,6 +530,23 @@ module swiftest
          !! Number of pl-tp comparisons in the flattened upper triangular matrix
       integer(I4B), dimension(:),   allocatable :: nplenc
          !! number of encounters with planets this time step
+      ! Physical properties, for the non-gravitational forces. Allocated only when param%ltp_physical is set; a test particle
+      ! with a radius of zero is a point. They never give a test particle mass or gravity, and do not change how it is
+      ! treated in close encounters, collisions or discards
+      real(DP),     dimension(:),   allocatable :: radius
+         !! Radius
+      real(DP),     dimension(:),   allocatable :: density
+         !! Bulk density, which sets the physical mass 4/3 pi density radius**3 that a force acts on
+      real(DP),     dimension(:),   allocatable :: albedo
+         !! Bond albedo
+      real(DP),     dimension(:),   allocatable :: emissivity
+         !! Thermal emissivity
+      real(DP),     dimension(:),   allocatable :: rot_k
+         !! Yarkovsky efficiency factor (as rot_k of swiftest_pl)
+      real(DP),     dimension(:),   allocatable :: gamma
+         !! Thermal inertia
+      real(DP),     dimension(:,:), allocatable :: rot
+         !! Spin vector (degrees / time unit)
 
       ! Note to developers: If you add components to this class, be sure to update methods and subroutines that traverse the
       ! component list, such as swiftest_util_setup_tp and util_spill_tp

@@ -296,6 +296,13 @@ contains
       select type(source)
       class is (swiftest_tp)
          call util_append(self%nplenc, source%nplenc, lsource_mask=lsource_mask)
+         call util_append(self%radius, source%radius, lsource_mask=lsource_mask)
+         call util_append(self%density, source%density, lsource_mask=lsource_mask)
+         call util_append(self%albedo, source%albedo, lsource_mask=lsource_mask)
+         call util_append(self%emissivity, source%emissivity, lsource_mask=lsource_mask)
+         call util_append(self%rot_k, source%rot_k, lsource_mask=lsource_mask)
+         call util_append(self%gamma, source%gamma, lsource_mask=lsource_mask)
+         call util_append(self%rot, source%rot, lsource_mask=lsource_mask)
 
          call swiftest_util_append_body(self, source, lsource_mask)
       class default
@@ -1004,6 +1011,13 @@ contains
 
       if (allocated(self%k_pltp)) deallocate(self%k_pltp)
       if (allocated(self%nplenc)) deallocate(self%nplenc)
+      if (allocated(self%radius)) deallocate(self%radius)
+      if (allocated(self%density)) deallocate(self%density)
+      if (allocated(self%albedo)) deallocate(self%albedo)
+      if (allocated(self%emissivity)) deallocate(self%emissivity)
+      if (allocated(self%rot_k)) deallocate(self%rot_k)
+      if (allocated(self%gamma)) deallocate(self%gamma)
+      if (allocated(self%rot)) deallocate(self%rot)
 
       call swiftest_util_dealloc_body(self)
 
@@ -1172,6 +1186,13 @@ contains
          class is (swiftest_tp)
             !! Spill components specific to the test particle class
             call util_fill(keeps%nplenc,  inserts%nplenc,  lfill_list)
+            call util_fill(keeps%radius, inserts%radius, lfill_list)
+            call util_fill(keeps%density, inserts%density, lfill_list)
+            call util_fill(keeps%albedo, inserts%albedo, lfill_list)
+            call util_fill(keeps%emissivity, inserts%emissivity, lfill_list)
+            call util_fill(keeps%rot_k, inserts%rot_k, lfill_list)
+            call util_fill(keeps%gamma, inserts%gamma, lfill_list)
+            call util_fill(keeps%rot, inserts%rot, lfill_list)
 
             call swiftest_util_fill_body(keeps, inserts, lfill_list)
          class default
@@ -2554,6 +2575,14 @@ contains
       call util_resize(self%isperi, nnew)
       call util_resize(self%peri, nnew)
       call util_resize(self%atp, nnew)
+      ! The physical properties exist only when param%ltp_physical is set; util_resize would allocate them otherwise
+      if (allocated(self%radius)) call util_resize(self%radius, nnew)
+      if (allocated(self%density)) call util_resize(self%density, nnew)
+      if (allocated(self%albedo)) call util_resize(self%albedo, nnew)
+      if (allocated(self%emissivity)) call util_resize(self%emissivity, nnew)
+      if (allocated(self%rot_k)) call util_resize(self%rot_k, nnew)
+      if (allocated(self%gamma)) call util_resize(self%gamma, nnew)
+      if (allocated(self%rot)) call util_resize(self%rot, nnew)
 
       return
    end subroutine swiftest_util_resize_tp
@@ -3046,7 +3075,13 @@ contains
 
       if (tp%nbody <= 0) return
       do i = 1, tp%nbody
-         call self%body_registry%upsert(tp%id(i), tp%info(i))
+         if (allocated(tp%albedo)) then
+            ! Thermal properties of test particles with physical properties (#218)
+            call self%body_registry%upsert(tp%id(i), tp%info(i), albedo=tp%albedo(i), emissivity=tp%emissivity(i), &
+                                           rot_k=tp%rot_k(i), gamma=tp%gamma(i))
+         else
+            call self%body_registry%upsert(tp%id(i), tp%info(i))
+         end if
       end do
    end subroutine swiftest_util_record_tp_system
 
@@ -3657,6 +3692,22 @@ contains
 
       self%npltp = 0_I8B
       self%nplenc(:) = 0
+      if (param%ltp_physical) then
+         allocate(self%radius(n))
+         allocate(self%density(n))
+         allocate(self%albedo(n))
+         allocate(self%emissivity(n))
+         allocate(self%rot_k(n))
+         allocate(self%gamma(n))
+         allocate(self%rot(NDIM, n))
+         self%radius(:) = 0.0_DP
+         self%density(:) = 0.0_DP
+         self%albedo(:) = 0.0_DP
+         self%emissivity(:) = 0.0_DP
+         self%rot_k(:) = 0.0_DP
+         self%gamma(:) = 0.0_DP
+         self%rot(:,:) = 0.0_DP
+      end if
 
       return
    end subroutine swiftest_util_setup_tp
@@ -4078,6 +4129,13 @@ contains
 
       associate(tp => self, ntp => self%nbody)
          call util_sort_rearrange(tp%nplenc,  ind, ntp)
+         call util_sort_rearrange(tp%radius, ind, ntp)
+         call util_sort_rearrange(tp%density, ind, ntp)
+         call util_sort_rearrange(tp%albedo, ind, ntp)
+         call util_sort_rearrange(tp%emissivity, ind, ntp)
+         call util_sort_rearrange(tp%rot_k, ind, ntp)
+         call util_sort_rearrange(tp%gamma, ind, ntp)
+         call util_sort_rearrange(tp%rot, ind, ntp)
 
          if (allocated(tp%k_pltp)) deallocate(tp%k_pltp)
 
@@ -4307,6 +4365,13 @@ contains
          class is (swiftest_tp)
             !! Spill components specific to the test particle class
             call util_spill(keeps%nplenc,  discards%nplenc,  lspill_list, ldestructive)
+            call util_spill(keeps%radius, discards%radius, lspill_list, ldestructive)
+            call util_spill(keeps%density, discards%density, lspill_list, ldestructive)
+            call util_spill(keeps%albedo, discards%albedo, lspill_list, ldestructive)
+            call util_spill(keeps%emissivity, discards%emissivity, lspill_list, ldestructive)
+            call util_spill(keeps%rot_k, discards%rot_k, lspill_list, ldestructive)
+            call util_spill(keeps%gamma, discards%gamma, lspill_list, ldestructive)
+            call util_spill(keeps%rot, discards%rot, lspill_list, ldestructive)
             call swiftest_util_spill_body(keeps, discards, lspill_list, ldestructive)
          class default
             write(*,*) 'Error! spill method called for incompatible return type on swiftest_tp'

@@ -265,6 +265,16 @@ Here is an example with orbital elements:
        capm=capm_tp,
    )
 
+A test particle can also carry physical properties, for the non-gravitational forces that act on small bodies: give
+it a ``radius`` and, with it, a ``density``, and the thermal properties (``albedo``, ``emissivity``, ``rot_k`` and
+``gamma``) and spin (``rot``) as for a massive body. These never give it mass or gravity, and they do not change its
+encounters, collisions or discards: a sized test particle follows the same orbit as a point until a force that uses
+them acts on it. Once one test particle has a radius, the others are points with a radius of zero.
+
+.. code-block:: python
+
+   sim.add_body(name="Grain", a=1.2, e=0.05, radius=1e-12, density=1.7e6, albedo=0.1)
+
 
 Customizing Simulation Parameters
 ==================================

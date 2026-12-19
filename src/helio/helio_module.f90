@@ -428,6 +428,13 @@ contains
       call coclone(tp%capom)
       call coclone(tp%omega)
       call coclone(tp%capm)
+      call coclone(tp%radius)
+      call coclone(tp%density)
+      call coclone(tp%albedo)
+      call coclone(tp%emissivity)
+      call coclone(tp%rot_k)
+      call coclone(tp%gamma)
+      call coclone(tp%rot)
       call coclone(tp%nplenc)
       return
    end subroutine helio_coarray_coclone_tp
@@ -467,6 +474,13 @@ contains
       call cocollect(tp%capom)
       call cocollect(tp%omega)
       call cocollect(tp%capm)
+      call cocollect(tp%radius)
+      call cocollect(tp%density)
+      call cocollect(tp%albedo)
+      call cocollect(tp%emissivity)
+      call cocollect(tp%rot_k)
+      call cocollect(tp%gamma)
+      call cocollect(tp%rot)
       return
    end subroutine helio_coarray_cocollect_tp
 #endif
