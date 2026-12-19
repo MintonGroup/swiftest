@@ -92,8 +92,9 @@ def test_year_average_of_the_instantaneous_shadow(degrees: float) -> None:
 
 
 def test_eclipse_factor_projects_onto_the_ring_plane() -> None:
-    # Vokrouhlicky et al. (2007), Eqs. 50 and 53: the torque goes as c1 sin(theta_0), with sin(theta_0) = cos(beta). For a
-    # point source that is sqrt(rho**2 - sin(beta)**2) / pi, and 0 where the orbit is never shadowed
+    # Vokrouhlicky et al. (2007), Eqs. 50 and 51 (one orbit around the planet, before the paper averages over the year):
+    # the torque goes as c1 sin(theta_0), with sin(theta_0) = cos(beta). For a point source that is
+    # sqrt(rho**2 - sin(beta)**2) / pi, and 0 where the orbit is never shadowed
     rho = np.linspace(0.05, 1.0, 37)[:, None]
     sin_beta = np.linspace(-0.99, 0.99, 41)[None, :]
     expected = np.sqrt(np.maximum(rho**2 - sin_beta**2, 0.0)) / np.pi

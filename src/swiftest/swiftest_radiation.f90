@@ -625,10 +625,20 @@ contains
       !! The factor of the Yarkovsky-Schach (eclipse) torque on a circular orbit in an occulter's equatorial plane that the
       !! geometry sets: the shadow's first Fourier coefficient \( c_1 \) (swiftest_radiation_shadow_coefficient) times
       !! \( \sin\theta_0 = \cos\beta \), the projection of the direction to the source onto the orbital plane, where
-      !! \( \theta_0 \) is the source's angle from the plane's normal (Vokrouhlicky et al. 2007, Eqs. 48-53). For a point
-      !! source the two combine into
+      !! \( \theta_0 \) is the source's angle from the plane's normal. For a point source the two combine into
       !!
       !! \[ f = c_1 \cos\beta = \frac{1}{\pi} \sqrt{\max(\rho^2 - \sin^2\beta, 0)}. \]
+      !!
+      !! Where the factor comes from, and which of Vokrouhlicky et al. (2007) it follows. The paper averages the torque
+      !! three times: over one orbit around the planet (Eq. 51), over the planet's year (Eq. 53) and over randomly
+      !! oriented spin axes (Eq. 54). This factor is the one of Eq. 51, the average over one orbit only, which already
+      !! holds \( c_1 \) times \( \sin\theta_0 \): the thermal recoil follows the incoming light, and only its part in
+      !! the orbital plane, \( \cos\beta \) of it, pushes along the orbit. It is not a product of the later averages,
+      !! and Swiftest makes neither of them: the steps follow the actual direction of the source over the planet's year in
+      !! place of Eq. 53 (whose average only removes a term that changes sign between solstices), and ring particles do not
+      !! spin (Ferich et al. 2022) in place of Eq. 54. Only the orbit average is done analytically, because an orbit around
+      !! the planet takes hours, much less than a step, and the ring has no orbital phases to follow in and out of the
+      !! shadow.
       implicit none
       ! Arguments
       real(DP), intent(in) :: rho

@@ -2707,7 +2707,7 @@ module swiftest
          !! author: David A. Minton
          !!
          !! The geometric factor of the Yarkovsky-Schach torque: the shadow coefficient times cos(beta), the projection of
-         !! the source direction onto the orbital plane (sin(theta_0) of Vokrouhlicky et al. 2007)
+         !! the source direction onto the orbital plane (c1 sin(theta_0) of Vokrouhlicky et al. 2007, Eq. 51)
          implicit none
          real(DP), intent(in) :: rho
             !! Occulter radius divided by orbital radius
