@@ -197,43 +197,4 @@ contains
       return
    end subroutine helio_kick_vb_tp
 
-   module subroutine helio_kick_yarkovsky_getacch_pl(self, nbody_system, param)
-      !! author: Kaustub P. Anand and David A. Minton
-      !!
-      !! Calculate the Yarkovsky effect on massive bodies.
-      !! Based on Ferich, et al, 2022 (https://iopscience.iop.org/article/10.3847/1538-4365/ac8d60) and Veras, et al, 2015 (https://academic.oup.com/mnras/article/451/3/2814/1180328)
-      implicit none
-
-      ! Arguments
-      class(helio_pl),           intent(inout) :: self
-         !! helio massive body object
-      class(swiftest_nbody_system), target, intent(inout) :: nbody_system
-         !! Swiftest nbody system object
-      class(swiftest_parameters),   intent(in)    :: param
-         !! Current run configuration parameters
-      ! Internals
-      integer(I4B) :: i
-      real(DP), dimension(NDIM) :: vbcb
-      real(DP), dimension(:,:), allocatable :: vh
-
-      ! The force depends on the body's position and motion relative to the Sun. Helio carries barycentric velocities, so
-      ! subtract the Sun's barycentric velocity (as swiftest_util_coord_vb2vh_pl does, without changing the bodies' vh)
-      associate(pl => self, cb => nbody_system%cb)
-         vbcb(:) = 0.0_DP
-         do i = pl%nbody, 1, -1
-            if (pl%status(i) /= INACTIVE) vbcb(:) = vbcb(:) - pl%Gmass(i) * pl%vb(:, i) / cb%Gmass
-         end do
-         allocate(vh(NDIM, pl%nbody))
-         do i = 1, pl%nbody
-            vh(:, i) = pl%vb(:, i) - vbcb(:)
-         end do
-         call swiftest_yarkovsky_getacch_pl_all(pl%nbody, pl%lmask(:), pl%mu(:), pl%mass(:), pl%radius(:), pl%rh(:, :), &
-            vh(:, :), pl%ah(:, :), pl%rot(:, :), pl%emissivity(:), pl%gamma(:), pl%albedo(:), &
-            pl%rot_k(:), param%L_SUN_sys, param%inv_c2, param%sigma_sys, param%yark_radius_threshold_sys, &
-            param%iyarkovsky_model, param%yark_rho_cp_sys)
-      end associate
-
-      return
-   end subroutine helio_kick_yarkovsky_getacch_pl
-
 end submodule s_helio_kick

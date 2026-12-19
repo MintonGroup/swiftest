@@ -174,7 +174,6 @@ contains
       call co_broadcast(param%ltp_physical, 1)
       call co_broadcast(param%lyorp, 1)
       call co_broadcast(param%yorp_file, 1)
-      call co_broadcast(param%L_SUN_sys, 1)
       call co_broadcast(param%sigma_sys, 1)
       call co_broadcast(param%yark_radius_threshold_sys, 1)
       call co_broadcast(param%ring_file, 1)

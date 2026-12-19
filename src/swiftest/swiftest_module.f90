@@ -459,8 +459,6 @@ module swiftest
          !! Compute direct cross (third) term heliocentric accelerations of massive bodies
       procedure :: accel_non_spherical_cb => swiftest_non_spherical_cb_acc_pl
          !! Compute the barycentric accelerations of bodies due to the oblateness of the central body
-      procedure :: accel_yarkovsky => swiftest_kick_yarkovsky_getacch_pl
-         !! Add the Yarkovsky acceleration, from the bodies' heliocentric positions and velocities
       procedure :: setup => swiftest_util_setup_pl
          !! A base constructor that sets the number of bodies and allocates and initializes all arrays
       procedure :: nextra_state => swiftest_util_nextra_state_pl
@@ -1695,17 +1693,7 @@ module swiftest
             !! Include the forces that depend on the velocities (default .true.)
       end subroutine swiftest_kick_accel_total_system
 
-      module subroutine swiftest_kick_yarkovsky_getacch_pl(self, nbody_system, param)
-         implicit none
-         class(swiftest_pl),           intent(inout) :: self
-            !! Swiftest massive body object
-         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
-            !! Swiftest nbody system object
-         class(swiftest_parameters),   intent(in)    :: param
-            !! Current run configuration parameters
-      end subroutine swiftest_kick_yarkovsky_getacch_pl
-
-      module subroutine swiftest_kick_accel_yarkovsky_pl(pl, nbody_system, param)
+      module subroutine swiftest_kick_accel_yarkovsky_pl(pl, nbody_system, param, t)
          implicit none
          class(swiftest_pl),           intent(inout) :: pl
             !! Swiftest massive body object (nbody_system%pl)
@@ -1713,7 +1701,21 @@ module swiftest
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(inout) :: param
             !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the positions
       end subroutine swiftest_kick_accel_yarkovsky_pl
+
+      module subroutine swiftest_kick_accel_yarkovsky_tp(tp, nbody_system, param, t)
+         implicit none
+         class(swiftest_tp),           intent(inout) :: tp
+            !! Swiftest test particle object (nbody_system%tp)
+         class(swiftest_nbody_system), target, intent(inout) :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(inout) :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the positions
+      end subroutine swiftest_kick_accel_yarkovsky_tp
 
       module subroutine swiftest_kick_accel_radiation_pl(pl, nbody_system, param, t, lbary, ldrag)
          implicit none
@@ -2630,61 +2632,31 @@ module swiftest
             !! Current run configuration parameters
       end subroutine swiftest_spin_finish_pending
 
-      module subroutine swiftest_yarkovsky_getacch_pl_one(lag_angle_constants, mu, mass, radius, r_vec, v_vec, rot, &
-                                                          emissivity, gamma, albedo, rot_k, L_SUN_sys, inv_c2, a_yark)
-         !! author: Kaustub P. Anand and David A. Minton
-         !!
-         !! Calculate the Yarkovsky effect on one body
+      module subroutine swiftest_yarkovsky_accel(nbody_system, param, t, n, lmask, mass, radius, r, v, rot, emissivity, &
+                                                 gamma, albedo, rot_k, rpl, vpl, acc)
          implicit none
-         ! Arguments
-         real(DP),                  intent(in)  :: lag_angle_constants, L_SUN_sys, inv_c2
-            !! Constants and parameters needed for Yarkovsky calculations
-         real(DP),                  intent(in)  :: emissivity, gamma, albedo, rot_k
-            !! Particle characteristics for Yarkovsky calculations
-         real(DP),                  intent(in)  :: mass, radius, mu
-            !! Mass, radius, and mu of the particle
-         real(DP), dimension(:),    intent(in)  :: r_vec, v_vec
-            !! Position and velocity vectors of the particle
-         real(DP), dimension(:),    intent(in)  :: rot
-            !! Rotation vector of the particle
-         real(DP), dimension(NDIM), intent(out) :: a_yark
-            !! Yarkovsky acceleration vector
-      end subroutine swiftest_yarkovsky_getacch_pl_one
-
-      module subroutine swiftest_yarkovsky_getacch_pl_all(nbody, lmask, mu, mass, radius, r_vec, v_vec, acc, rot, emissivity, &
-                                                          gamma, albedo, rot_k, L_SUN_sys, inv_c2, sigma_sys, &
-                                                          yark_radius_threshold_sys, model, rho_cp)
-         !! author: Kaustub P. Anand and David A. Minton
-         !!
-         !! Loop over all bodies to calculate the Yarkovsky effect
-         implicit none
-         ! Arguments
-         integer(I4B),                intent(in)    :: nbody
-            !! Number of bodies in the system
-         logical,  dimension(:),      intent(in)    :: lmask
-            !! Logical mask for active bodies in the system
-         real(DP),                    intent(in)    :: L_SUN_sys, inv_c2, sigma_sys
-            !! Constants and parameters needed for Yarkovsky calculations
-         real(DP),                    intent(in)    :: yark_radius_threshold_sys
-            !! Bodies with a larger radius feel no Yarkovsky force
-         integer(I4B),                intent(in)    :: model
-            !! Yarkovsky model code (YARKOVSKY_MODEL_VOKROUHLICKY or YARKOVSKY_MODEL_VERAS)
-         real(DP),                    intent(in)    :: rho_cp
-            !! Volumetric heat capacity of the surface
-         real(DP), dimension(:),      intent(in)    :: emissivity, gamma, albedo, rot_k
-            !! Particle characteristics for Yarkovsky calculations
-         real(DP), dimension(:),      intent(in)    :: mass, radius, mu
-            !! Mass, radius, and mu of the particle
-         real(DP), dimension(:, :),   intent(in)    :: r_vec, v_vec
-            !! Position and velocity vectors of the particle
-         real(DP), dimension(:, :),   intent(in)    :: rot
-            !! Rotation vector of the particle
-         real(DP), dimension(:, :),   intent(inout) :: acc
-            !! Acceleration vector for all bodies
-      end subroutine swiftest_yarkovsky_getacch_pl_all
+         class(swiftest_nbody_system), intent(in)    :: nbody_system
+            !! Swiftest nbody system object
+         class(swiftest_parameters),   intent(in)    :: param
+            !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the positions
+         integer(I4B),                 intent(in)    :: n
+            !! Number of bodies
+         logical,  dimension(:),       intent(in)    :: lmask
+            !! Bodies to include
+         real(DP), dimension(:),       intent(in)    :: mass, radius, emissivity, gamma, albedo, rot_k
+            !! Physical and thermal properties of each body
+         real(DP), dimension(:,:),     intent(in)    :: r, v, rot
+            !! Positions and velocities relative to the central body, and spin vectors (degrees per TU)
+         real(DP), dimension(:,:),     intent(in)    :: rpl, vpl
+            !! Positions and velocities of the massive bodies relative to the central body
+         real(DP), dimension(:,:),     intent(inout) :: acc
+            !! Accelerations, to which the Yarkovsky accelerations are added
+      end subroutine swiftest_yarkovsky_accel
 
       module subroutine swiftest_radiation_sources(nbody_system, t, lexclude_cb, nsrc, rsrc, lum, radius, rpl, vpl, vsrc, &
-                                                   src_id)
+                                                   src_id, gm_src)
          !! author: David A. Minton
          !!
          !! The light sources of a system at time t: its luminous central body and massive bodies, and the luminous bodies of
@@ -2708,6 +2680,8 @@ module swiftest
             !! Velocity of each source relative to the central body
          integer(I4B), dimension(:), allocatable, optional, intent(out) :: src_id
             !! Which body each source is: 0 for the central body, i for massive body i, -k for external perturber k
+         real(DP), dimension(:), allocatable, optional, intent(out) :: gm_src
+            !! G*mass of each source
       end subroutine swiftest_radiation_sources
 
       module subroutine swiftest_radiation_check_eclipse_sources(nbody_system, param)
@@ -2868,7 +2842,8 @@ module swiftest
       module subroutine swiftest_radiation_check_sources(nbody_system, param)
          !! author: David A. Minton
          !!
-         !! Stops the run if radiation pressure has no light source, or a sized test particle has no density
+         !! Stops the run if radiation pressure or the Yarkovsky force has no light source, or a sized test particle has no
+         !! density
          implicit none
          class(swiftest_nbody_system), intent(in) :: nbody_system
             !! Swiftest nbody system object

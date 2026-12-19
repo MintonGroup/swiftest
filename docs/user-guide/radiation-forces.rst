@@ -64,8 +64,8 @@ The energy ledger records the work the force does under ``radiation``.
 Limitations
 ===========
 
-* RMVS test particles feel no radiation during the inner substeps of a close encounter with a planet, which follow the
-  particle about the planet and do not have the light sources.
+* RMVS test particles feel neither radiation nor the Yarkovsky force during the inner substeps of a close encounter with
+  a planet, which follow the particle about the planet and do not have the light sources.
 * A luminous massive body moves the drag it gives a test particle with its velocity at the end of the step, not where it
   was in the step. This matters only for a luminous massive body, such as a companion star.
 

@@ -124,7 +124,7 @@ def test_radiation_ledger_closes_energy(tmp_path: Path, integrator: str) -> None
         istep_out=4000,
         dump_cadence=0,
         radiation=True,
-        energy=True,
+        compute_conservation_values=True,
         rotation=True,
         general_relativity=False,
         clean=True,
