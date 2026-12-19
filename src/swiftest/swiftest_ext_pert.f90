@@ -1093,8 +1093,8 @@ contains
       !! author: David A. Minton
       !!
       !! Reports the state of the external perturber simulation, to its own log and to the terminal of the run that drives
-      !! it if that shows a block for each frame. Called at each output frame of the main simulation, just before the
-      !! main report, so that the two come together. The child reports only if it has taken a step since it last did,
+      !! it if that shows a block for each frame. Called at each output frame of the main simulation, just after the
+      !! main report, so that its block nests in the main one. The child reports only if it has taken a step since it last did,
       !! so it never reports more often than either simulation takes frames or it takes steps: with frames farther apart
       !! than its step, every main frame has its child report, a child step or less ahead of it; with frames closer
       !! together, only the frames after a child step do.

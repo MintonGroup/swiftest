@@ -4,5 +4,5 @@ frame is a labelled block on the terminal, with the change of each count since t
 ``swiftest.log`` as a table, one row per frame. The energy, angular momentum and mass errors, the wall time per step,
 the time elapsed and an estimate of the time left are part of the same report, and the progress bar shows the time left.
 An external perturber simulation writes the same table to its own log, reporting with the main simulation's frames but
-never more often than it steps, and with the ``classic`` style each of its reports is shown on the terminal just before
-the main block of its frame.
+never more often than it steps, and with the ``classic`` style each of its reports is shown on the terminal indented
+under the main block of its frame.
