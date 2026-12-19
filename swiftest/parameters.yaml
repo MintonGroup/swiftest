@@ -405,6 +405,46 @@ parameters:
     units: DU
     section: physics
     description: Smallest radius of a massive body that casts a shadow for the radiation forces; 0 lets all of them
+  - key: TP_DAMPING_TAU_E
+    argument: tp_damping_tau_e
+    type: float
+    default: 0.0
+    units: TU
+    section: physics
+    description: E-folding time of each test particle's eccentricity vector toward the mean of its annulus; 0 for none
+  - key: TP_DAMPING_TAU_I
+    argument: tp_damping_tau_i
+    type: float
+    default: 0.0
+    units: TU
+    section: physics
+    description: E-folding time of the test particles' inclination to the mean plane of their annulus; 0 for none
+  - key: TP_DAMPING_NBIN
+    argument: tp_damping_nbin
+    type: int
+    default: 1
+    section: physics
+    description: Number of annuli, of equal width between TP_DAMPING_RMIN and TP_DAMPING_RMAX, each with its own mean plane
+  - key: TP_DAMPING_RMIN
+    argument: tp_damping_rmin
+    type: float
+    default: 0.0
+    units: DU
+    section: physics
+    description: Inner edge of the innermost damping annulus
+  - key: TP_DAMPING_RMAX
+    argument: tp_damping_rmax
+    type: float
+    default: 0.0
+    units: DU
+    section: physics
+    description: Outer edge of the outermost damping annulus; 0 for none, with a single annulus
+  - key: TP_DAMPING_PLANE_STEPS
+    argument: tp_damping_plane_steps
+    type: int
+    default: 100
+    section: physics
+    description: Steps between updates of the damping annuli's mean orbits, which are also updated after every frame
   - key: YORP
     argument: yorp
     type: bool

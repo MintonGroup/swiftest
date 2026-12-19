@@ -1192,6 +1192,18 @@ contains
                   param%yarkovsky_model = trim(param_value)
                case("RADIATION_SHADOW_MIN_RADIUS")
                   read(param_value, *, err = 667, iomsg = iomsg) param%radiation_shadow_rmin
+               case("TP_DAMPING_TAU_E")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%tp_damping_tau_e
+               case("TP_DAMPING_TAU_I")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%tp_damping_tau_i
+               case("TP_DAMPING_NBIN")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%tp_damping_nbin
+               case("TP_DAMPING_RMIN")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%tp_damping_rmin
+               case("TP_DAMPING_RMAX")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%tp_damping_rmax
+               case("TP_DAMPING_PLANE_STEPS")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%tp_damping_plane_steps
                case("YARKOVSKY_RHO_CP")
                   read(param_value, *, err = 667, iomsg = iomsg) param%yarkovsky_rho_cp
                case("YARKOVSKY_SCHACH")
@@ -1519,6 +1531,34 @@ contains
             iostat = -1
             return
          end if
+         if (.not. (param%tp_damping_tau_e >= 0.0_DP .and. param%tp_damping_tau_e <= huge(1.0_DP) .and. &
+                    param%tp_damping_tau_i >= 0.0_DP .and. param%tp_damping_tau_i <= huge(1.0_DP))) then
+            write(iomsg, *) 'TP_DAMPING_TAU_E and TP_DAMPING_TAU_I must be finite and not negative'
+            iostat = -1
+            return
+         end if
+         if (param%tp_damping_nbin < 1 .or. param%tp_damping_plane_steps < 1) then
+            write(iomsg, *) 'TP_DAMPING_NBIN and TP_DAMPING_PLANE_STEPS must be at least 1'
+            iostat = -1
+            return
+         end if
+         if (.not. (param%tp_damping_rmin >= 0.0_DP .and. param%tp_damping_rmax >= 0.0_DP .and. &
+                    param%tp_damping_rmax <= huge(1.0_DP))) then
+            write(iomsg, *) 'TP_DAMPING_RMIN and TP_DAMPING_RMAX must be finite and not negative'
+            iostat = -1
+            return
+         end if
+         if ((param%tp_damping_rmax > 0.0_DP) .and. (param%tp_damping_rmax <= param%tp_damping_rmin)) then
+            write(iomsg, *) 'TP_DAMPING_RMAX must be larger than TP_DAMPING_RMIN'
+            iostat = -1
+            return
+         end if
+         if ((param%tp_damping_nbin > 1) .and. (param%tp_damping_rmax == 0.0_DP)) then
+            write(iomsg, *) 'TP_DAMPING_NBIN above 1 needs TP_DAMPING_RMAX'
+            iostat = -1
+            return
+         end if
+         param%ltp_damping = (param%tp_damping_tau_e > 0.0_DP) .or. (param%tp_damping_tau_i > 0.0_DP)
          param%lthermal_pl = param%lyarkovsky .or. param%lradiation
          if (param%lyorp .and. .not. param%lrotation) then
             iomsg = 'YORP requires ROTATION'
@@ -1809,6 +1849,9 @@ contains
 
       return
       667 continue
+      ! An err= branch does not set iostat, so a missing or unreadable file must be flagged here, or the caller would go on
+      ! with the default parameters
+      iostat = -1
       write(*,*) "Error reading param file: ", trim(adjustl(iomsg))
 
       contains
@@ -1924,6 +1967,14 @@ contains
          call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
          call io_param_writer_one("RADIATION_SHADOW_MIN_RADIUS", param%radiation_shadow_rmin, unit)
+         if (param%ltp_damping) then
+            call io_param_writer_one("TP_DAMPING_TAU_E", param%tp_damping_tau_e, unit)
+            call io_param_writer_one("TP_DAMPING_TAU_I", param%tp_damping_tau_i, unit)
+            call io_param_writer_one("TP_DAMPING_NBIN", param%tp_damping_nbin, unit)
+            call io_param_writer_one("TP_DAMPING_RMIN", param%tp_damping_rmin, unit)
+            call io_param_writer_one("TP_DAMPING_RMAX", param%tp_damping_rmax, unit)
+            call io_param_writer_one("TP_DAMPING_PLANE_STEPS", param%tp_damping_plane_steps, unit)
+         end if
          call io_param_writer_one("YORP", param%lyorp, unit)
          if (len_trim(param%yorp_file) > 0) call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
          call io_param_writer_one("YARKOVSKY", param%lyarkovsky, unit)

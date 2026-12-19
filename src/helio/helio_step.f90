@@ -185,7 +185,8 @@ contains
       associate(tp => self)
          dth = 0.5_DP * dt
          if (tp%lfirst) call tp%vh2vb(vbcb = -cb%ptbeg)
-         if (param%lradiation .or. param%lyarkovsky .or. param%ltp_migration) &
+         if (param%lradiation .or. param%lyarkovsky .or. param%ltp_migration .or. &
+             param%ltp_damping) &
             call swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t, dth, lbary=.true., &
                                                      vbcb=-cb%ptbeg)
          call tp%lindrift(cb, dth, lbeg=.true.)
@@ -224,7 +225,8 @@ contains
          if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
          call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
          call tp%lindrift(cb, dth, lbeg=.false.)
-         if (param%lradiation .or. param%lyarkovsky .or. param%ltp_migration) &
+         if (param%lradiation .or. param%lyarkovsky .or. param%ltp_migration .or. &
+             param%ltp_damping) &
             call swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t + dt, dth, lbary=.true., &
                                                      vbcb=-cb%ptend)
          call tp%vb2vh(vbcb = -cb%ptend)

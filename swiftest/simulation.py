@@ -2291,6 +2291,12 @@ class Simulation:
         yarkovsky_schach: bool | None = None,
         radiation: bool | None = None,
         radiation_shadow_min_radius: float | None = None,
+        tp_damping_tau_e: float | None = None,
+        tp_damping_tau_i: float | None = None,
+        tp_damping_nbin: int | None = None,
+        tp_damping_rmin: float | None = None,
+        tp_damping_rmax: float | None = None,
+        tp_damping_plane_steps: int | None = None,
         tides: bool | None = None,
         tide_model: Literal["CONSTANT_TIME_LAG", "CONSTANT_Q"] | None = None,
         interaction_loops: Literal["TRIANGULAR", "FLAT"] | None = None,
@@ -2430,6 +2436,26 @@ class Simulation:
             Smallest radius (in DU) of a massive body that casts a shadow for the radiation forces. The default, 0, lets
             every massive body with a radius cast one; a larger value keeps the shadow search short in runs with many
             small massive bodies. The central body always casts one.
+        tp_damping_tau_e : float, optional
+            E-folding time (in TU) of the random part of the test particles' eccentricities, an approximation of
+            collisional damping in a ring: each test particle's eccentricity vector relaxes toward the mean of its
+            annulus, so a shared (forced) eccentricity is kept. 0, the default, turns it off.
+        tp_damping_tau_i : float, optional
+            E-folding time (in TU) of the test particles' inclination to the mean plane of their annulus under the drag
+            ``-2 (v . n) n / tau_i``, where ``n`` is the plane's normal: the direction of the summed angular momenta of
+            the annulus's test particles. 0, the default, turns it off.
+        tp_damping_nbin : int, optional
+            Number of annuli, of equal width in distance from the central body between `tp_damping_rmin` and
+            `tp_damping_rmax`, each with its own mean plane. The default is 1. More than 1 needs `tp_damping_rmax`.
+        tp_damping_rmin : float, optional
+            Inner edge (in DU) of the innermost annulus. Test particles closer to the central body are not damped. The
+            default is 0.
+        tp_damping_rmax : float, optional
+            Outer edge (in DU) of the outermost annulus. Test particles at or beyond it are not damped. The default, 0,
+            sets no outer edge, with a single annulus.
+        tp_damping_plane_steps : int, optional
+            Steps between updates of the annuli's mean planes and eccentricity vectors, which are also updated after
+            every output frame. The default is 100.
         yorp : bool, optional
             Enable tabulated secular YORP torques for the bodies listed in yorp_file.
         yorp_file : str or PathLike, optional
@@ -2583,6 +2609,34 @@ class Simulation:
                 self.param["RADIATION_SHADOW_MIN_RADIUS"] = rmin_shadow
                 update_list.append("radiation_shadow_min_radius")
 
+            for arg, key, value in (
+                ("tp_damping_tau_e", "TP_DAMPING_TAU_E", tp_damping_tau_e),
+                ("tp_damping_tau_i", "TP_DAMPING_TAU_I", tp_damping_tau_i),
+                ("tp_damping_rmin", "TP_DAMPING_RMIN", tp_damping_rmin),
+                ("tp_damping_rmax", "TP_DAMPING_RMAX", tp_damping_rmax),
+            ):
+                if value is not None:
+                    value = float(value)
+                    if not np.isfinite(value) or value < 0:
+                        raise ValueError(f"{arg} must be finite and not negative")
+                    self.param[key] = value
+                    update_list.append(arg)
+            for arg, key, value in (
+                ("tp_damping_nbin", "TP_DAMPING_NBIN", tp_damping_nbin),
+                ("tp_damping_plane_steps", "TP_DAMPING_PLANE_STEPS", tp_damping_plane_steps),
+            ):
+                if value is not None:
+                    if int(value) != value or value < 1:
+                        raise ValueError(f"{arg} must be a whole number of at least 1")
+                    self.param[key] = int(value)
+                    update_list.append(arg)
+            damp_rmin = self.param.get("TP_DAMPING_RMIN", 0.0)
+            damp_rmax = self.param.get("TP_DAMPING_RMAX", 0.0)
+            if damp_rmax > 0 and damp_rmax <= damp_rmin:
+                raise ValueError("tp_damping_rmax must be larger than tp_damping_rmin")
+            if self.param.get("TP_DAMPING_NBIN", 1) > 1 and damp_rmax == 0:
+                raise ValueError("tp_damping_nbin above 1 needs tp_damping_rmax")
+
             if rotation is not None:
                 if self._acts_as_symba or self.integrator == "ringmoons":
                     if not rotation and not getattr(self, "_reading_param_file", False):
@@ -2700,6 +2754,12 @@ class Simulation:
             "yarkovsky_schach",
             "radiation",
             "radiation_shadow_min_radius",
+            "tp_damping_tau_e",
+            "tp_damping_tau_i",
+            "tp_damping_nbin",
+            "tp_damping_rmin",
+            "tp_damping_rmax",
+            "tp_damping_plane_steps",
         ]
 
         valid_var = self._create_valid_var(valid_arg)
