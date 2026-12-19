@@ -112,6 +112,13 @@ def test_solver_error_raises_with_log_tail(tmp_path: Path):
     assert excinfo.value.log_tail in str(excinfo.value)
 
 
+def test_missing_param_file_is_an_error(tmp_path: Path):
+    # The solver used to print "Error reading param file" and run its default parameters, taking no steps
+    with pytest.raises(swiftest.SolverError, match="Error reading param") as excinfo:
+        swiftest._solver.run("whm", tmp_path / "param.in", tmp_path, "quiet")
+    assert excinfo.value.returncode != 0
+
+
 def test_solver_error_keeps_windows_output_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # The solver built with Intel Fortran on Windows ends its lines with CR LF. Reading the CR as a progress bar's
     # redraw used to blank every line, so an error raised with no message

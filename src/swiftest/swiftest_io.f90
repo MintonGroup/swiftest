@@ -1849,6 +1849,9 @@ contains
 
       return
       667 continue
+      ! An err= branch does not set iostat, so a missing or unreadable file must be flagged here, or the caller would go on
+      ! with the default parameters
+      iostat = -1
       write(*,*) "Error reading param file: ", trim(adjustl(iomsg))
 
       contains
