@@ -464,19 +464,25 @@ contains
 
 
       subroutine write_block(unit, title)
-         !! Writes the report of a frame as a block of labelled lines, for the terminal
+         !! Writes the report of a frame as a block of labelled lines, for the terminal. The block of a simulation nested
+         !! in the run (one with a title) is indented under the run's block of the same frame, and has no wall times,
+         !! which are the run's.
          implicit none
          integer(I4B),     intent(in) :: unit
             !! Where to write it
          character(len=*), intent(in) :: title
             !! Name of the simulation, at the start of the block (none for the run itself)
-         character(len=:), allocatable :: text
+         character(len=:), allocatable :: text, indent
          character(len=32) :: buf
          integer(I4B) :: k
          integer(I8B) :: change
+         logical :: lnested
 
-         text = "--- "
-         if (len_trim(title) > 0) text = text // trim(title) // " | "
+         lnested = len_trim(title) > 0
+         indent = ""
+         if (lnested) indent = "    "
+         text = indent // "--- "
+         if (lnested) text = text // trim(title) // " | "
 #ifdef COARRAY
          if (param%lcoarray) text = text // "image " // count_text(int(this_image(), kind=I8B)) // " | "
 #endif
@@ -486,7 +492,7 @@ contains
                 tunit // " (" // trim(adjustl(buf)) // "%) ---"
          write(unit, '(A)') text
 
-         text = "   bodies     "
+         text = indent // "   bodies     "
          do k = 1, size(labels)
             if (k > 1) text = text // "   "
             text = text // trim(labels(k)) // ": " // count_text(counts(k))
@@ -502,21 +508,18 @@ contains
          write(unit, '(A)') text
 
          if (lenergy) then
-            write(unit, '(A)') "   conserved  dE/|E0|: " // signed_text(self%te_error) // &
+            write(unit, '(A)') indent // "   conserved  dE/|E0|: " // signed_text(self%te_error) // &
                                              "   dL/L0: " // signed_text(self%L_total_error) // &
                                              "   dM/M0: " // signed_text(self%Mtot_error)
          end if
 
+         if (lnested) return
          text = "   wall       "
          if (nsteps_interval > 0_I8B) then
             text = text // "interval: " // duration_text(wall_interval) // " (" // &
                    per_step_text(wall_interval / nsteps_interval) // "/step)   "
          end if
-         if (.not. lchild) then
-            text = text // "elapsed: " // duration_text(wall_elapsed) // "   ETA: " // eta_text
-         else if (nsteps_interval == 0_I8B) then
-            return
-         end if
+         text = text // "elapsed: " // duration_text(wall_elapsed) // "   ETA: " // eta_text
          write(unit, '(A)') trim(text)
       end subroutine write_block
 

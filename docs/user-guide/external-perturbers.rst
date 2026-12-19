@@ -40,7 +40,7 @@ the main simulation's output frames, and only after it has taken a step since it
 farther apart than its step, every frame has a child report; when they are closer together, only the first frame after
 each child step does. The child runs up to one of its steps ahead, so its report shows its state at or a little after
 the time of the frame. When the main simulation runs from the terminal with the ``classic`` display style, the child's
-reports are also shown there, each as a block headed ``external perturbers`` just before the main block of its frame. It uses the same units as the
+reports are also shown there, each as a block headed ``external perturbers``, indented under the main block of its frame. It uses the same units as the
 main simulation. The host is added to the child when the main simulation is run, so bodies can be added to the
 returned child before then:
 
