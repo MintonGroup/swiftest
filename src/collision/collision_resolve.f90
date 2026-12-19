@@ -455,7 +455,7 @@ contains
             ! The first (largest) product shines as the largest body did; the light is not copied to the other fragments
             plnew%luminosity(:) = 0.0_DP
             plnew%luminosity(1) = pl%luminosity(ibiggest)
-            if (param%lyarkovsky) then
+            if (param%lthermal_pl) then
                plnew%albedo = pl%albedo(ibiggest)
                plnew%emissivity = pl%emissivity(ibiggest)
                plnew%rot_k = pl%rot_k(ibiggest)
@@ -520,7 +520,7 @@ contains
                   plnew%k2(2:nfrag) = pl%k2(irunner)
                   plnew%tlag(2:nfrag) = pl%tlag(irunner)
                end if
-               if (param%lyarkovsky .and. nfrag >= 2) then
+               if (param%lthermal_pl .and. nfrag >= 2) then
                   plnew%albedo(2:nfrag) = pl%albedo(irunner)
                   plnew%emissivity(2:nfrag) = pl%emissivity(irunner)
                   plnew%rot_k(2:nfrag) = pl%rot_k(irunner)

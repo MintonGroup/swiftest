@@ -152,6 +152,55 @@ contains
    end subroutine swiftest_ext_pert_position
 
 
+   pure module subroutine swiftest_ext_pert_velocity(self, t, vpert)
+      !! author: David A. Minton
+      !!
+      !! Velocities of the perturbers relative to the host at time t: the time derivative of the spline of
+      !! swiftest_ext_pert_position,
+      !!
+      !! \[ V(\tau) = \frac{1}{\Delta t} \left( h'_{00} R_0 + h'_{10} \Delta t V_0 + h'_{01} R_1 + h'_{11} \Delta t V_1
+      !!    \right), \]
+      !!
+      !! with \( h'_{00} = 6\tau^2 - 6\tau \), \( h'_{10} = 3\tau^2 - 4\tau + 1 \), \( h'_{01} = -h'_{00} \) and
+      !! \( h'_{11} = 3\tau^2 - 2\tau \), so that it equals \( V_0 \) and \( V_1 \) at the ends. With self%llinear it is
+      !! the constant \( (R_1 - R_0) / \Delta t \).
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert),  intent(in)  :: self
+         !! External perturbers
+      real(DP),                 intent(in)  :: t
+         !! Time
+      real(DP), dimension(:,:), intent(out) :: vpert
+         !! Velocity of each perturber relative to the host at time t
+      ! Internals
+      integer(I4B) :: k
+      real(DP)     :: tau, tau2, d00, d10, d11
+
+      if (self%dt <= 0.0_DP) then
+         do k = 1, self%npert
+            vpert(:, k) = self%vbeg(:, k)
+         end do
+         return
+      end if
+      tau = min(max((t - self%tbeg) / self%dt, 0.0_DP), 1.0_DP)
+      if (self%llinear) then
+         do k = 1, self%npert
+            vpert(:, k) = (self%rend(:, k) - self%rbeg(:, k)) / self%dt
+         end do
+      else
+         tau2 = tau * tau
+         d00 = (6 * tau2 - 6 * tau) / self%dt
+         d10 = 3 * tau2 - 4 * tau + 1.0_DP
+         d11 = 3 * tau2 - 2 * tau
+         do k = 1, self%npert
+            vpert(:, k) = d00 * (self%rbeg(:, k) - self%rend(:, k)) + d10 * self%vbeg(:, k) + d11 * self%vend(:, k)
+         end do
+      end if
+
+      return
+   end subroutine swiftest_ext_pert_velocity
+
+
    pure module subroutine swiftest_ext_pert_positions_cb(self, t, GMcb, npl, Gmpl, rpl, rpert)
       !! author: David A. Minton
       !!

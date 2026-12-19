@@ -163,7 +163,7 @@ contains
 
       associate(pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
          call self%accel_total(param, t, lvelocity=.false.)
-         if (param%lgr .or. param%lyarkovsky) then
+         if (param%lgr .or. param%lyarkovsky .or. param%lradiation) then
             ! The buffers are allocated again only when the number of bodies grows
             if (allocated(self%v0_pl)) then
                if (size(self%v0_pl, 2) < npl) deallocate(self%v0_pl, self%a0_pl)

@@ -29,7 +29,7 @@ contains
       real(DP),                     intent(in)    :: t
          !! Current time
       ! Internals
-      logical                                   :: lnon_spherical_cb, lextra_force, lgr
+      logical                                   :: lnon_spherical_cb, lextra_force, lgr, lradiation
       real(DP), dimension(:, :), allocatable    :: rh_original
       real(DP)                                  :: GMcb_original
       integer(I4B)                              :: i, ntp, inner_index, iext, k, kend
@@ -67,15 +67,20 @@ contains
                lnon_spherical_cb = param%lnon_spherical_cb
                lextra_force = param%lextra_force
                lgr = param%lgr
+               lradiation = param%lradiation
                param%lnon_spherical_cb = .false.
                param%lextra_force = .false.
                param%lgr = .false.
+               ! Radiation is left out of the inner encounter substeps: the light sources are those of the heliocentric
+               ! system, which the planetocentric one does not have
+               param%lradiation = .false.
 
                ! Compute the planetocentric values of acceleration
                call whm_kick_getacch_tp(tp, system_planetocen, param, t)
                param%lnon_spherical_cb = lnon_spherical_cb
                param%lextra_force = lextra_force
                param%lgr = lgr
+               param%lradiation = lradiation
 
                ! The external perturbers pull on the test particles and on the planet. Relative to the planet the
                ! difference of the two pulls is the tidal acceleration about the planet, computed exactly from the

@@ -41,7 +41,10 @@ contains
             call pl%accel_non_spherical_cb(nbody_system, t, lreflex=.false.)
          end if
          if (param%lgr) call pl%accel_gr(param)
-         if (param%lyarkovsky) call swiftest_kick_accel_yarkovsky_pl(pl, nbody_system, param)
+         ! Radiation pressure only: the Poynting-Robertson drag and the Yarkovsky force depend on the velocities, so they
+         ! are applied apart from the kick (swiftest_radiation_velocity_step_pl)
+         if (param%lradiation) call swiftest_kick_accel_radiation_pl(pl, nbody_system, param, t, lbary=.true., &
+                                                                     ldrag=.false.)
          call swiftest_kick_accel_extra_pl(pl, nbody_system, param, t, lbary=.true.)
       end associate
 

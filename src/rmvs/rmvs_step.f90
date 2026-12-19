@@ -452,7 +452,7 @@ contains
       integer(I4B),               intent(in)    :: outer_index !! Outer substep number within the step
       real(DP),                   intent(in)    :: phase0     !! Rotation phase of the central body at the start of the step
       ! Internals
-      logical                                   :: lfirsttp
+      logical                                   :: lfirsttp, lradiation
       integer(I4B)                              :: i, j, k
       real(DP)                                  :: dti, inner_time
       real(DP), dimension(:,:), allocatable     :: rpert
@@ -518,7 +518,11 @@ contains
                      cbenci%rotphase_end_t = inner_time + dti
                   end if
 
+                  ! Radiation is left out of the planetocentric substeps, which do not have the light sources
+                  lradiation = param%lradiation
+                  param%lradiation = .false.
                   call tpenci%step(planetocen_system, param, inner_time, dti)
+                  param%lradiation = lradiation
                   do j = 1, pl%nenc(i)
                      tpenci%rheliocentric(:, j) = tpenci%rh(:, j) + pl%inner(inner_index)%x(:, i)
                   end do

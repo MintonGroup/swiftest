@@ -315,8 +315,9 @@ contains
       class(swiftest_parameters), intent(inout) :: param      !! Current run configuration parameters
       logical,                    intent(in)    :: lpositions !! True if the positions changed as well as the velocities
 
-      if (lpositions .or. param%lgr .or. param%lyarkovsky .or. param%lyarkovsky_schach .or. param%lradiation &
-          .or. param%lextra_force) then
+      ! Radiation and the Yarkovsky force are not here: the kicks see only the radiation pressure, which depends on the
+      ! positions alone, and the forces that depend on the velocities are applied apart from them
+      if (lpositions .or. param%lgr .or. param%lyarkovsky_schach .or. param%lextra_force) then
          self%pl%lfirst = .true.
       end if
 

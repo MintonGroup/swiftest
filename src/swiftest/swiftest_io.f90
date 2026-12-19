@@ -891,6 +891,8 @@ contains
                case("YARKOVSKY_MODEL")
                   call swiftest_io_toupper(param_value)
                   param%yarkovsky_model = trim(param_value)
+               case("RADIATION_SHADOW_MIN_RADIUS")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%radiation_shadow_rmin
                case("YARKOVSKY_RHO_CP")
                   read(param_value, *, err = 667, iomsg = iomsg) param%yarkovsky_rho_cp
                case("YARKOVSKY_SCHACH")
@@ -1213,6 +1215,12 @@ contains
             iostat = -1
             return
          end if
+         if (.not. (param%radiation_shadow_rmin >= 0.0_DP .and. param%radiation_shadow_rmin <= huge(1.0_DP))) then
+            write(iomsg, *) 'RADIATION_SHADOW_MIN_RADIUS must be finite and not negative'
+            iostat = -1
+            return
+         end if
+         param%lthermal_pl = param%lyarkovsky .or. param%lradiation
          if (param%lyorp .and. .not. param%lrotation) then
             iomsg = 'YORP requires ROTATION'
             iostat = -1
@@ -1623,6 +1631,7 @@ contains
          call io_param_writer_one("TIDES", param%ltides, unit)
          call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
+         call io_param_writer_one("RADIATION_SHADOW_MIN_RADIUS", param%radiation_shadow_rmin, unit)
          call io_param_writer_one("YORP", param%lyorp, unit)
          if (len_trim(param%yorp_file) > 0) call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
          call io_param_writer_one("YARKOVSKY", param%lyarkovsky, unit)

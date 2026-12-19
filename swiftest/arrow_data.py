@@ -2428,6 +2428,7 @@ def _write_arrow_init_cond_into(
     lrot = bool(param.get("ROTATION", False))
     lgr = bool(param.get("GR", False))
     lyark = bool(param.get("YARKOVSKY", False))
+    lrad = bool(param.get("RADIATION", False))
     ltides = bool(param.get("TIDES", False))
     lyark_schach = bool(param.get("YARKOVSKY_SCHACH", False))
     if "GU" in param:
@@ -2681,7 +2682,7 @@ def _write_arrow_init_cond_into(
         ("discard_rh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
         ("discard_vh", _pa_fixed_list_array(np.zeros((nb, 3), dtype=np.float64), ftype)),
     ]
-    if lyark or ltp_phys:
+    if lyark or lrad or ltp_phys:
         b_cols.extend(
             [
                 ("albedo", pa.array(_extract_1d_body_var(frame, "albedo", 0.0).astype(np_ftype), type=ftype)),
