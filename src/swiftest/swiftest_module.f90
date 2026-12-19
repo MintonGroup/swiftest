@@ -676,6 +676,8 @@ module swiftest
          !! Brings the add-on's state on the live system up to date before a snapshot of it is taken
       procedure :: generate_collision => swiftest_addon_generate_collision
          !! Resolves a collision in place of the run's collision model, if the add-on takes it
+      procedure :: body_counts      => swiftest_addon_body_counts
+         !! Names the kinds of body the add-on keeps track of, and counts each, for the run's status line
       procedure :: output_streams   => swiftest_addon_output_streams
          !! Names the add-on's output streams that have a frame_id column
       procedure :: frame_columns    => swiftest_addon_frame_columns
@@ -2445,6 +2447,18 @@ module swiftest
          logical,                              intent(out)   :: lhandled
             !! True if the add-on resolved the collision, so the run's collision model is not called
       end subroutine swiftest_addon_generate_collision
+
+      module subroutine swiftest_addon_body_counts(self, nbody_system, labels, counts)
+         implicit none
+         class(swiftest_addon),                             intent(in)  :: self
+            !! Add-on
+         class(swiftest_nbody_system),                      intent(in)  :: nbody_system
+            !! Swiftest nbody system object
+         character(len=NAMELEN), dimension(:), allocatable, intent(out) :: labels
+            !! Short name of each kind of body, as it appears in the status line
+         integer(I8B),           dimension(:), allocatable, intent(out) :: counts
+            !! Number of bodies of each kind
+      end subroutine swiftest_addon_body_counts
 
       module subroutine swiftest_addon_dealloc(self)
          implicit none

@@ -539,6 +539,30 @@ contains
    end subroutine ringmoons_addon_initialize
 
 
+   module subroutine ringmoons_addon_body_counts(self, nbody_system, labels, counts)
+      !! author: David A. Minton
+      !!
+      !! Counts the seeds, for the run's status line.
+      implicit none
+      ! Arguments
+      class(ringmoons_addon),                            intent(in)  :: self
+         !! Ringmoons add-on
+      class(swiftest_nbody_system),                      intent(in)  :: nbody_system
+         !! Swiftest nbody system object
+      character(len=NAMELEN), dimension(:), allocatable, intent(out) :: labels
+         !! "seeds"
+      integer(I8B),           dimension(:), allocatable, intent(out) :: counts
+         !! Number of seeds
+
+      allocate(labels(1), counts(1))
+      labels(1) = "seeds"
+      counts(1) = 0_I8B
+      if (allocated(self%seed)) counts(1) = int(self%seed%nbody, kind=I8B)
+
+      return
+   end subroutine ringmoons_addon_body_counts
+
+
    module subroutine ringmoons_addon_add_conservation(self, nbody_system, param)
       !! author: David A. Minton
       !!

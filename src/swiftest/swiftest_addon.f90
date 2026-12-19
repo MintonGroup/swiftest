@@ -153,6 +153,29 @@ contains
    end subroutine swiftest_addon_generate_collision
 
 
+   module subroutine swiftest_addon_body_counts(self, nbody_system, labels, counts)
+      !! author: David A. Minton
+      !!
+      !! Names the kinds of body the add-on keeps track of, and counts each, for the status line that
+      !! swiftest_io_display_run_information writes after the system's own counts of pl, plm and tp. The base add-on
+      !! names none.
+      implicit none
+      ! Arguments
+      class(swiftest_addon),                             intent(in)  :: self
+         !! Add-on
+      class(swiftest_nbody_system),                      intent(in)  :: nbody_system
+         !! Swiftest nbody system object
+      character(len=NAMELEN), dimension(:), allocatable, intent(out) :: labels
+         !! Short name of each kind of body, as it appears in the status line
+      integer(I8B),           dimension(:), allocatable, intent(out) :: counts
+         !! Number of bodies of each kind
+
+      allocate(labels(0), counts(0))
+
+      return
+   end subroutine swiftest_addon_body_counts
+
+
    module subroutine swiftest_addon_dealloc(self)
       !! author: David A. Minton
       !!

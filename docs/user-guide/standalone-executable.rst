@@ -62,6 +62,30 @@ If you prefer no output be printed on the terminal at all, you can use the ``qui
 
    swiftest whm param.yaml quiet
 
+The run reports its state at the start, at every output frame and at the end: the time, the number of each kind of
+body, the energy, angular momentum and mass errors when ``compute_conservation_values`` is on, the wall time per step,
+the time elapsed, and an estimate of the time left (also shown next to the progress bar). The ``classic`` style writes
+one labelled block per frame to the terminal, each count followed by its change since the frame before:
+
+.. code-block:: text
+
+   --- step 12500000 of 100000000 | t = 1.25000E+05 y of 1.00000E+06 y (12.5%) ---
+      bodies     pl: 4001 (-3)   plm: 1   tp: 0
+      conserved  dE/|E0|: +4.87E-09   dL/L0: -3.21E-12   dM/M0: -1.10E-16
+      wall       interval: 2m00s (12.0ms/step)   elapsed: 1d00h   ETA: 6d01h
+
+The other styles write ``swiftest.log`` as a table, one row per frame, with the header repeated every 40 rows, so that a
+column can be read down to follow a quantity through the run (and the file read with ``pandas.read_fwf``):
+
+.. code-block:: text
+
+       time (y)    done       pl      plm       tp    dE/|E0|      dL/L0      dM/M0  wall/step    elapsed        ETA
+     1.2500E+05   12.5%     4001        1        0  +4.87E-09  -3.21E-12  -1.10E-16     12.0ms      1d00h      6d01h
+     1.3000E+05   13.0%     3998        1        0  +4.91E-09  -3.19E-12  -1.10E-16     11.9ms      1d00h      6d01h
+
+An add-on adds columns for the bodies it keeps track of, such as ``seeds`` for Ringmoons. The time unit is named when it
+is a year, day, hour or second, and is ``TU`` otherwise.
+
 Once the simulation is done, the Arrow IPC results in ``simdata/data.swiftest/`` can be opened from Python:
 
 .. code-block:: python

@@ -213,6 +213,8 @@ module ringmoons
          !! Advances the ring and seeds by the second half of the step, then converts seeds and bodies into each other
       procedure :: add_conservation => ringmoons_addon_add_conservation
          !! Adds the energy, angular momentum and mass of the ring and seeds to those of the system
+      procedure :: body_counts      => ringmoons_addon_body_counts
+         !! Counts the seeds, for the run's status line
       procedure :: prepare_snapshot => ringmoons_addon_prepare_snapshot
          !! Gives permanent ids to new seeds and records them in the body registry
       procedure :: dealloc          => ringmoons_addon_dealloc
@@ -364,6 +366,18 @@ module ringmoons
          class(swiftest_parameters),           intent(in)    :: param
             !! Current run configuration parameters
       end subroutine ringmoons_addon_add_conservation
+
+      module subroutine ringmoons_addon_body_counts(self, nbody_system, labels, counts)
+         implicit none
+         class(ringmoons_addon),                            intent(in)  :: self
+            !! Ringmoons add-on
+         class(swiftest_nbody_system),                      intent(in)  :: nbody_system
+            !! Swiftest nbody system object
+         character(len=NAMELEN), dimension(:), allocatable, intent(out) :: labels
+            !! "seeds"
+         integer(I8B),           dimension(:), allocatable, intent(out) :: counts
+            !! Number of seeds
+      end subroutine ringmoons_addon_body_counts
 
       module subroutine ringmoons_addon_prepare_snapshot(self, nbody_system, param)
          implicit none
