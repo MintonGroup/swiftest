@@ -538,7 +538,8 @@ contains
          frate(:) = 0.0_DP
       end where
       if (maxval(frate(:)) > 0.0_DP) dtmax = BODY_DT_FRAC / maxval(frate(:))
-      if (dt > BODY_DT_SLACK * dtmax) then
+      ! Divided rather than multiplied, as dtmax may still be huge() and the product would overflow
+      if (dt / BODY_DT_SLACK > dtmax) then
          stepfail = .true.
          return
       end if
