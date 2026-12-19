@@ -435,8 +435,7 @@ def test_unknown_parameter_suggests_and_warns(tmp_path: Path) -> None:
 
 
 def test_coarray_argument_of_simulation_is_used(tmp_path: Path) -> None:
-    """Simulation(coarray=True) used to be dropped: the argument is named in the signature, so it never reached
-    set_parameter."""
+    """Simulation(coarray=True) used to be dropped: named in the signature, it never reached set_parameter."""
     sim = swiftest.Simulation(simdir=tmp_path, integrator="whm", coarray=True, verbose=False)
     assert sim.param["COARRAY"] is True
     sim.write_param()
