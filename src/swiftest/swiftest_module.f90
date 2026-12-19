@@ -700,6 +700,25 @@ module swiftest
    end type swiftest_addon_slot
 
 
+   !> What the status report of a system (swiftest_io_display_run_information) keeps from one frame to the next
+   type :: swiftest_status_report
+      character(len=NAMELEN), dimension(:), allocatable :: labels
+         !! Names of the counts in the last report, which are the table's columns
+      integer(I8B),           dimension(:), allocatable :: counts
+         !! The counts in the last report
+      integer(I4B) :: nrows = 0
+         !! Table rows written since the last header
+      real(DP)     :: wall_steps = 0.0_DP
+         !! Wall time spent on the steps reported so far
+      integer(I8B) :: nsteps = 0_I8B
+         !! Number of steps reported so far
+      real(DP)     :: t_shown = 0.0_DP
+         !! Time of the last frame reported
+      logical      :: lshown = .false.
+         !! A frame has been reported
+   end type swiftest_status_report
+
+
    !> An abstract class for a basic Swiftest nbody system
    type, abstract, extends(base_nbody_system) :: swiftest_nbody_system
          !! This superclass contains a minimial nbody_system of a set of test particles (tp), massive bodies (pl), and a central
@@ -734,6 +753,8 @@ module swiftest
          !! Stores encounter history for later retrieval and saving to file
       type(swiftest_addon_slot), dimension(:), allocatable :: addons
          !! The add-ons that run alongside the integrator
+      type(swiftest_status_report)    :: status_report
+         !! What the status report keeps from one frame to the next
       type(swiftest_body_registry)    :: body_registry
          !! Persistent particle genealogy and static parameter registry for normalized v2 output
       integer(I4B)                    :: maxid = 0
@@ -972,6 +993,11 @@ module swiftest
          !! Child steps since its last output frame
       integer(I4B)                              :: idump = 0
          !! Output frames since its last dump
+      type(walltimer)                           :: timer
+         !! Wall time of the child's steps, for its status report
+      integer(I4B)                              :: echo_unit = -1
+         !! Unit of the terminal of the run that drives it, where its status is shown too when that run uses the CLASSIC
+         !! display style (-1 when it is not)
    end type swiftest_ext_pert_child
 
 
@@ -1370,7 +1396,7 @@ module swiftest
             !! Indicates whether to output information to the terminal screen
       end subroutine swiftest_io_conservation_report
 
-      module subroutine swiftest_io_display_run_information(self, param, integration_timer, phase)
+      module subroutine swiftest_io_display_run_information(self, param, integration_timer, phase, echo_unit, echo_title)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: self
             !! Swiftest nbody system object
@@ -1380,6 +1406,10 @@ module swiftest
             !! Object used for computing elapsed wall time
          character(len=*), optional,   intent(in)    :: phase
             !! One of "first" or "last"
+         integer(I4B),     optional,   intent(in)    :: echo_unit
+            !! A unit where the report of each frame is also written, as a block
+         character(len=*), optional,   intent(in)    :: echo_title
+            !! Name of the simulation, at the start of each block written to echo_unit
       end subroutine swiftest_io_display_run_information
 
       module subroutine swiftest_io_dump_param(self, param_file_name)
