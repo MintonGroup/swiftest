@@ -702,6 +702,7 @@ contains
       integer(I4B)                   :: ilength, ifirst, ilast, i         !! Variables used to parse input file
       character(STRMAX)              :: line                              !! Line of the input file
       character(len=:), allocatable  :: line_trim, param_name, param_value !! Strings used to parse the param file
+      character(STRMAX)              :: ext_entry                         !! Key or value kept for an extension
       character(*), parameter         :: linefmt = '(A)'                   !! Format code for simple text string
       integer(I4B)                   :: nseeds, nseeds_from_file
       logical                        :: seed_set                !! Is the random seed set in the input file?
@@ -1015,8 +1016,12 @@ contains
                   if (swiftest_extension_owns_param(param_name)) then
                      ! Kept for the extension that reads it (see ext_param_name), and written back out
                      if (.not. allocated(param%ext_param_name)) allocate(param%ext_param_name(0), param%ext_param_value(0))
-                     param%ext_param_name = [param%ext_param_name, [character(STRMAX) :: param_name]]
-                     param%ext_param_value = [param%ext_param_value, [character(STRMAX) :: param_value]]
+                     ! Padded through a fixed-length variable: gfortran's -fcheck=bounds wrongly rejects an array
+                     ! constructor with a type-spec whose items are shorter than it
+                     ext_entry = param_name
+                     param%ext_param_name = [param%ext_param_name, ext_entry]
+                     ext_entry = param_value
+                     param%ext_param_value = [param%ext_param_value, ext_entry]
                   else if (lyaml) then
                      ! A YAML file's core sections hold only the keys of the parameter schema
                      if (yaml_core(iyaml)) then
