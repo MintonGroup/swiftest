@@ -449,10 +449,12 @@ contains
    module subroutine swiftest_coarray_collect_system(self, param)
       !! author: David A. Minton
       !!
-      !! Collects all the test particles from other images into the image #1 test particle system
-      use whm, only: whm_tp, cocollect
-      use helio, only: helio_tp, cocollect
-      use rmvs, only: rmvs_tp, cocollect
+      !! Collects all the test particles from other images into the image #1 test particle system. The specific procedures
+      !! are called, not the generic cocollect of each module: ifx 2024.1 stops with an internal compiler error when it
+      !! merges the three generics
+      use whm, only: whm_tp, whm_coarray_cocollect_tp
+      use helio, only: helio_tp, helio_coarray_cocollect_tp
+      use rmvs, only: rmvs_tp, rmvs_coarray_cocollect_tp
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self
@@ -472,11 +474,11 @@ contains
 
       select type(tp => self%tp)
       type is (rmvs_tp)
-         call cocollect(tp)
+         call rmvs_coarray_cocollect_tp(tp)
       type is (helio_tp)
-         call cocollect(tp)
+         call helio_coarray_cocollect_tp(tp)
       type is (whm_tp)
-         call cocollect(tp)
+         call whm_coarray_cocollect_tp(tp)
       end select
 
       return
@@ -486,10 +488,11 @@ contains
    module subroutine swiftest_coarray_distribute_system(self, param)
       !! author: David A. Minton
       !!
-      !! Distributes test particles from image #1 out to all images.
-      use whm, only: whm_tp, coclone
-      use helio, only: helio_tp, coclone
-      use rmvs, only: rmvs_tp, coclone
+      !! Distributes test particles from image #1 out to all images. The specific procedures are called, not the generic
+      !! coclone of each module (see swiftest_coarray_collect_system)
+      use whm, only: whm_tp, whm_coarray_coclone_tp
+      use helio, only: helio_tp, helio_coarray_coclone_tp
+      use rmvs, only: rmvs_tp, rmvs_coarray_coclone_tp
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self
@@ -539,13 +542,13 @@ contains
 
          select type(tp => nbody_system%tp)
          type is (rmvs_tp)
-            call coclone(tp)
+            call rmvs_coarray_coclone_tp(tp)
             allocate(tmp, mold=tp)
          type is (helio_tp)
-            call coclone(tp)
+            call helio_coarray_coclone_tp(tp)
             allocate(tmp, mold=tp)
          type is (whm_tp)
-            call coclone(tp)
+            call whm_coarray_coclone_tp(tp)
             allocate(tmp, mold=tp)
          end select
 
