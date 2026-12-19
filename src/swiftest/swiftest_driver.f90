@@ -123,9 +123,7 @@ contains
 #endif
 
          ! If this is a new run, compute energy initial conditions (if energy tracking is turned on) and write the initial
-         ! conditions to file.
-         call nbody_system%display_run_information(param, integration_timer, phase="first")
-
+         ! conditions to file. The errors are reported with the first frame (display_run_information, below).
          if (param%lenergy) then
             if (param%lrestart) then
                call nbody_system%get_t0_values(param)
@@ -133,7 +131,7 @@ contains
                call nbody_system%conservation_report(param, lterminal=.false.) ! This will save the initial values of energy and
                                                                                ! momentum
             end if
-            call nbody_system%conservation_report(param, lterminal=.true.)
+            call nbody_system%conservation_report(param, lterminal=.false.)
          end if
 
          call system_history%take_snapshot(param, nbody_system)
@@ -165,6 +163,7 @@ contains
             end if
          end if
 #endif
+         call nbody_system%display_run_information(param, integration_timer, phase="first")
 
          ! In WHM, pure precession at a shared orbital endpoint is a rotation
          ! about the same axis at the same rate. Leave a half-kick pending only
@@ -210,22 +209,16 @@ contains
                      istep = floor(istep_out * fstep_out**nout, kind=I4B)
                   end if
 
+                  ! Each frame's report gives the conservation errors, the counts of bodies and the wall time together
 #ifdef COARRAY
                   if (this_image() == 1 .or. param%log_output) then
 #endif
-                     call integration_timer%report(message="Integration steps:", unit=display_unit)
+                     if (param%lenergy) call nbody_system%conservation_report(param, lterminal=.false.)
 #ifdef COARRAY
                   end if
 #endif
                   call nbody_system%display_run_information(param, integration_timer)
                   call integration_timer%reset()
-#ifdef COARRAY
-                  if (this_image() == 1 .or. param%log_output) then
-#endif
-                     if (param%lenergy) call nbody_system%conservation_report(param, lterminal=.true.)
-#ifdef COARRAY
-                  end if
-#endif
 
                   call system_history%take_snapshot(param, nbody_system)
 
@@ -244,6 +237,7 @@ contains
 
          end do
          call integration_timer%stop()
+         integration_timer%nsubsteps = nsteps_interval
          ! Dump any remaining history if it exists
          call nbody_system%dump(param, system_history)
          if (param%lext_pert) then

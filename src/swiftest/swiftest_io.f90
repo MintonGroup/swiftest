@@ -251,7 +251,16 @@ contains
    module subroutine swiftest_io_display_run_information(self, param, integration_timer, phase)
       !! author:  David A. Minton
       !!
-      !! Displays helpful information while a run is executing. The format of the output depends on user parameters
+      !! Reports the state of a run at the start, at every output frame, and at the end. Each report gives the time, the
+      !! number of each kind of body (the system's pl, plm and tp, then any an add-on counts, see
+      !! swiftest_addon_body_counts), the conservation errors when energy is tracked (computed beforehand by
+      !! conservation_report), and the wall time per step, the time elapsed and an estimate of the time left.
+      !!
+      !! With display_style CLASSIC the report goes to the terminal as a block of labelled lines per frame, each count
+      !! followed by its change since the frame before. Otherwise it goes to the log file as one row of a table per frame,
+      !! whose header is written again every HEADER_EVERY rows (and whenever the columns change), so that a column can
+      !! be read down to follow a quantity through the run. PROGRESS also shows the time and the estimated time left
+      !! next to its progress bar.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
@@ -259,29 +268,25 @@ contains
       type(walltimer),              intent(inout) :: integration_timer !! Object used for computing elapsed wall time
       character(len=*), optional,   intent(in)    :: phase !! One of "first" or "last"
       ! Internals
-      integer(I4B)                                   :: phase_val
-      real(DP)                                       :: tfrac             !! Fraction of total simulation time completed
-      type(progress_bar), save                       :: pbar              !! Object used to print out a progress bar
-      character(len=64)                              :: pbarmessage
-      class(ringmoons_addon), pointer                :: rm                !! The Ringmoons add-on, if the system has one
-#ifdef COARRAY
-      character(*), parameter :: co_statusfmt = '("Image: ",I4, "; Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
-                                             '"; Number of active pl, tp = ", I6, ", ", I6)'
-      character(*), parameter :: co_symbastatfmt = '("Image: ",I4, "; Image: Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
-                                                '"; Number of active pl, plm, tp = ", I6, ", ", I6, ", ", I6)'
-      character(*), parameter :: co_ringmoonstatfmt = '("Image: ",I4, "; Image: Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
-                                                '"; Number of active pl, plm, tp = ", I6, ", ", I6, ", ", I6, ", ", I6)'
-#endif
-      character(*), parameter :: statusfmt = '("Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
-                                             '"; Number of active pl, tp = ", I6, ", ", I6)'
-      character(*), parameter :: symbastatfmt = '("Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
-                                                '"; Number of active pl, plm, tp = ", I6, ", ", I6, ", ", I6)'
-      character(*), parameter :: ringmoonstatfmt = '("Time = ", ES12.5, "; fraction done = ", F6.3, ' // &
-                                                '"; Number of active pl, plm, tp, seeds = ", I6, ", ", I6, ", ", I6, ", ", I6)'
-      character(*), parameter :: pbarfmt = '("Time = ", ES12.5," of ",ES12.5)'
-
-! The following will syncronize the images so that they report in order, and only write to file one at at ime
-
+      integer(I4B),     parameter                   :: HEADER_EVERY = 40 !! Table rows between headers
+      integer(I4B)                                  :: phase_val
+      real(DP)                                      :: tfrac          !! Fraction of total simulation time completed
+      type(progress_bar), save                      :: pbar           !! Object used to print out a progress bar
+      character(len=64)                             :: pbarmessage
+      character(len=NAMELEN), dimension(:), allocatable :: labels    !! Name of each kind of body
+      integer(I8B),           dimension(:), allocatable :: counts    !! Number of bodies of each kind
+      character(len=NAMELEN), dimension(:), allocatable, save :: labels_prev !! Names in the last report
+      integer(I8B),           dimension(:), allocatable, save :: counts_prev !! Counts in the last report
+      integer(I4B),     save                        :: nrows = 0      !! Table rows written since the last header
+      real(DP),         save                        :: wall_steps = 0.0_DP !! Wall time spent on the steps taken so far
+      integer(I8B),     save                        :: nsteps = 0_I8B !! Number of steps taken so far by this process
+      real(DP),         save                        :: t_shown        !! Time of the last frame reported
+      logical,          save                        :: lshown = .false. !! A frame has been reported
+      real(DP)                                      :: wall_interval, wall_elapsed, wall_left
+      integer(I8B)                                  :: nsteps_interval, count_now
+      logical                                       :: lenergy, lsame_columns, lreport
+      character(len=:), allocatable                 :: tunit, eta_text, line, hdr
+      integer(I4B)                                  :: i
 
       phase_val = 1
       if (present(phase)) then
@@ -293,16 +298,52 @@ contains
       end if
 
       tfrac = (self%t - param%t0) / (param%tstop - param%t0)
+      tunit = time_unit_label(param%TU2S)
+
+      ! The frame at the end of the run has been reported already, unless the run writes no frames
+      lreport = .not. (phase_val == -1 .and. lshown)
+      if (lreport .and. lshown) lreport = self%t /= t_shown
+
+      ! Wall time: the steps since the last report, all the steps so far, and from them the time left
+      wall_interval = 0.0_DP
+      nsteps_interval = 0_I8B
+      if (phase_val /= 0 .and. lreport) then
+         wall_interval = integration_timer%wall_step
+         nsteps_interval = int(integration_timer%nsubsteps, kind=I8B)
+         wall_steps = wall_steps + wall_interval
+         nsteps = nsteps + nsteps_interval
+      end if
+      wall_elapsed = 0.0_DP
+      if (integration_timer%main_is_started) then
+         call system_clock(count_now)
+         wall_elapsed = (count_now - integration_timer%count_start_main) / real(integration_timer%count_rate, DP)
+      end if
+      if (nsteps > 0_I8B) then
+         wall_left = wall_steps / nsteps * max(param%nloops - param%iloop, 0_I8B)
+         eta_text = duration_text(wall_left)
+      else
+         eta_text = "-"
+      end if
+
+      ! The counts: the system's own bodies, then those each add-on keeps track of
+      call collect_counts(labels, counts)
+
+      ! Conservation errors are computed where conservation_report is called: on image 1, or on every image that keeps
+      ! its own log
+      lenergy = param%lenergy
+#ifdef COARRAY
+      lenergy = lenergy .and. (this_image() == 1 .or. param%log_output)
+#endif
 
 #ifdef COARRAY
-         if (this_image() == 1 .or. param%log_output) then
+      if (this_image() == 1 .or. param%log_output) then
 #endif
          if (phase_val == 0) then
             if (param%lrestart) then
-               write(param%display_unit, *) " *************** Swiftest " // VERSION // " restart " // &
+               write(param%display_unit, '(A)') " *************** Swiftest " // VERSION // " restart " // &
                                                param%integrator_label() // " *************** "
             else
-               write(param%display_unit, *) " *************** Swiftest " // VERSION // " start " // &
+               write(param%display_unit, '(A)') " *************** Swiftest " // VERSION // " start " // &
                                               param%integrator_label() // " *************** "
             end if
             if (param%display_style == "PROGRESS") then
@@ -312,80 +353,294 @@ contains
             end if
          end if
 #ifdef COARRAY
-         end if !(this_image() == 1)
+      end if
 #endif
 
       if (param%display_style == "PROGRESS") then
 #ifdef COARRAY
          if (this_image() == 1) then
 #endif
-            write(pbarmessage, fmt=pbarfmt) self%t, param%tstop
+            write(pbarmessage, '("Time = ", ES12.5, " of ", ES12.5, A)') self%t, param%tstop, "; ETA " // eta_text
             call pbar%update(param%iloop, message=pbarmessage)
 #ifdef COARRAY
-         end if !(this_image() == 1)
+         end if
 #endif
       else if (param%display_style == "COMPACT") then
          call self%compact_output(param, integration_timer)
       end if
 
-      rm => ringmoons_addon_of(self)
-      select type(nbody_system => self)
-      class is (symba_nbody_system)
-         if (associated(rm)) then
-#ifdef COARRAY
-            if (param%lcoarray) then
-               write(param%display_unit, co_ringmoonstatfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, &
-                                                             nbody_system%pl%nplm, nbody_system%tp%nbody, rm%seed%nbody
-            else
-#endif
-               write(param%display_unit, ringmoonstatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, &
-                                                          nbody_system%tp%nbody, rm%seed%nbody
-#ifdef COARRAY
-            end if
-#endif
+      if (lreport) then
+         lsame_columns = allocated(labels_prev)
+         if (lsame_columns) lsame_columns = size(labels_prev) == size(labels)
+         if (lsame_columns) lsame_columns = all(labels_prev == labels)
+
+         if (param%display_style == "CLASSIC") then
+            call write_block()
          else
-#ifdef COARRAY
-            if (param%lcoarray) then
-               write(param%display_unit, co_symbastatfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, &
-                                                          nbody_system%pl%nplm, nbody_system%tp%nbody
+            if (.not. lsame_columns .or. nrows >= HEADER_EVERY) then
+               call table_row(hdr, line)
+               write(param%display_unit, '(A)') hdr
+               nrows = 0
             else
-#endif
-               write(param%display_unit, symbastatfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%pl%nplm, &
-                                                       nbody_system%tp%nbody
-#ifdef COARRAY
+               call table_row(hdr, line)
             end if
-#endif
+            write(param%display_unit, '(A)') line
+            nrows = nrows + 1
          end if
-      class default
-#ifdef COARRAY
-         if (param%lcoarray) then
-            write(param%display_unit, co_statusfmt) this_image(), nbody_system%t, tfrac, nbody_system%pl%nbody, &
-                                                    nbody_system%tp%nbody
-         else
-#endif
-            write(param%display_unit, statusfmt) nbody_system%t, tfrac, nbody_system%pl%nbody, nbody_system%tp%nbody
-#ifdef COARRAY
-         end if
-#endif
-      end select
+
+         labels_prev = labels
+         counts_prev = counts
+         t_shown = self%t
+         lshown = .true.
+      end if
 
 #ifdef COARRAY
       if (this_image() == num_images() .or. param%log_output) then
 #endif
          if (phase_val == -1) then
-            write(param%display_unit, *)" *************** Swiftest stop " // param%integrator_label() // " *************** "
+            write(param%display_unit, '(A)') " Total wall time: " // duration_text(wall_elapsed) // &
+                                             "; steps: " // count_text(nsteps)
+            write(param%display_unit, '(A)') " *************** Swiftest stop " // param%integrator_label() // &
+                                             " *************** "
             if (param%display_style == "COMPACT") write(*,*) "SWIFTEST STOP" // param%integrator_label()
             if (param%log_output) close(param%display_unit)
          else
             if (param%log_output) flush(param%display_unit)
          end if
-
 #ifdef COARRAY
-      end if ! this_image() == num_images()
+      end if
 #endif
 
       return
+
+   contains
+
+      subroutine collect_counts(labels, counts)
+         !! Lists the kinds of body and their numbers: pl, plm (SyMBA only), tp, then those of each add-on
+         implicit none
+         character(len=NAMELEN), dimension(:), allocatable, intent(out) :: labels
+         integer(I8B),           dimension(:), allocatable, intent(out) :: counts
+         character(len=NAMELEN), dimension(:), allocatable :: addon_labels
+         integer(I8B),           dimension(:), allocatable :: addon_counts
+         integer(I4B) :: k
+
+         labels = [character(len=NAMELEN) :: "pl"]
+         counts = [int(self%pl%nbody, kind=I8B)]
+         select type(nbody_system => self)
+         class is (symba_nbody_system)
+            labels = [character(len=NAMELEN) :: labels, "plm"]
+            counts = [counts, int(nbody_system%pl%nplm, kind=I8B)]
+         end select
+         labels = [character(len=NAMELEN) :: labels, "tp"]
+         counts = [counts, int(self%tp%nbody, kind=I8B)]
+         if (allocated(self%addons)) then
+            do k = 1, size(self%addons)
+               if (.not. allocated(self%addons(k)%item)) cycle
+               call self%addons(k)%item%body_counts(self, addon_labels, addon_counts)
+               labels = [character(len=NAMELEN) :: labels, addon_labels]
+               counts = [counts, addon_counts]
+            end do
+         end if
+      end subroutine collect_counts
+
+
+      subroutine write_block()
+         !! Writes the report of a frame as a block of labelled lines, for the terminal
+         implicit none
+         character(len=:), allocatable :: text
+         character(len=32) :: buf
+         integer(I4B) :: k
+         integer(I8B) :: change
+
+         text = "--- "
+#ifdef COARRAY
+         if (param%lcoarray) text = text // "image " // count_text(int(this_image(), kind=I8B)) // " | "
+#endif
+         write(buf, '(F5.1)') 100 * tfrac
+         text = text // "step " // count_text(max(param%iloop, 0_I8B)) // " of " // count_text(param%nloops) // &
+                " | t = " // real_text(self%t, 5) // " " // tunit // " of " // real_text(param%tstop, 5) // " " // &
+                tunit // " (" // trim(adjustl(buf)) // "%) ---"
+         write(param%display_unit, '(A)') text
+
+         text = "   bodies     "
+         do k = 1, size(labels)
+            if (k > 1) text = text // "   "
+            text = text // trim(labels(k)) // ": " // count_text(counts(k))
+            if (lsame_columns) then
+               change = counts(k) - counts_prev(k)
+               if (change > 0) then
+                  text = text // " (+" // count_text(change) // ")"
+               else if (change < 0) then
+                  text = text // " (-" // count_text(-change) // ")"
+               end if
+            end if
+         end do
+         write(param%display_unit, '(A)') text
+
+         if (lenergy) then
+            write(param%display_unit, '(A)') "   conserved  dE/|E0|: " // signed_text(self%te_error) // &
+                                             "   dL/L0: " // signed_text(self%L_total_error) // &
+                                             "   dM/M0: " // signed_text(self%Mtot_error)
+         end if
+
+         text = "   wall       "
+         if (nsteps_interval > 0_I8B) then
+            text = text // "interval: " // duration_text(wall_interval) // " (" // &
+                   per_step_text(wall_interval / nsteps_interval) // "/step)   "
+         end if
+         text = text // "elapsed: " // duration_text(wall_elapsed) // "   ETA: " // eta_text
+         write(param%display_unit, '(A)') text
+      end subroutine write_block
+
+
+      subroutine table_row(hdr, row)
+         !! Builds the header of the table and the row of this frame, column by column, so that the two always agree
+         implicit none
+         character(len=:), allocatable, intent(out) :: hdr, row
+         character(len=32) :: buf
+         integer(I4B) :: k
+
+         hdr = ""
+         row = ""
+#ifdef COARRAY
+         if (param%lcoarray) call add_column(hdr, row, "image", count_text(int(this_image(), kind=I8B)), 5)
+#endif
+         call add_column(hdr, row, "time (" // tunit // ")", real_text(self%t, 4), 10)
+         write(buf, '(F5.1,"%")') 100 * tfrac
+         call add_column(hdr, row, "done", trim(adjustl(buf)), 6)
+         do k = 1, size(labels)
+            call add_column(hdr, row, trim(labels(k)), count_text(counts(k)), 7)
+         end do
+         if (lenergy) then
+            call add_column(hdr, row, "dE/|E0|", signed_text(self%te_error), 9)
+            call add_column(hdr, row, "dL/L0", signed_text(self%L_total_error), 9)
+            call add_column(hdr, row, "dM/M0", signed_text(self%Mtot_error), 9)
+         end if
+         if (nsteps_interval > 0_I8B) then
+            call add_column(hdr, row, "wall/step", per_step_text(wall_interval / nsteps_interval), 9)
+         else
+            call add_column(hdr, row, "wall/step", "-", 9)
+         end if
+         call add_column(hdr, row, "elapsed", duration_text(wall_elapsed), 9)
+         call add_column(hdr, row, "ETA", eta_text, 9)
+
+      end subroutine table_row
+
+
+      subroutine add_column(hdr, row, name, value, width)
+         !! Appends a column to the table's header and row, right-justified to the wider of its width, name and value
+         implicit none
+         character(len=:), allocatable, intent(inout) :: hdr, row
+         character(len=*),              intent(in)    :: name, value
+         integer(I4B),                  intent(in)    :: width
+         integer(I4B) :: w
+
+         w = max(width, len(name), len(value))
+         hdr = hdr // "  " // repeat(" ", w - len(name)) // name
+         row = row // "  " // repeat(" ", w - len(value)) // value
+      end subroutine add_column
+
    end subroutine swiftest_io_display_run_information
+
+
+   function count_text(n) result(text)
+      !! Writes a count with no padding
+      implicit none
+      integer(I8B), intent(in) :: n
+      character(len=:), allocatable :: text
+      character(len=24) :: buf
+
+      write(buf, '(I0)') n
+      text = trim(buf)
+   end function count_text
+
+
+   function real_text(x, ndigits) result(text)
+      !! Writes a number in scientific notation with ndigits digits after the point, with no padding
+      implicit none
+      real(DP),     intent(in) :: x
+      integer(I4B), intent(in) :: ndigits
+      character(len=:), allocatable :: text
+      character(len=32) :: buf, fmt
+
+      write(fmt, '("(ES",I0,".",I0,")")') ndigits + 8, ndigits
+      write(buf, fmt) x
+      text = trim(adjustl(buf))
+   end function real_text
+
+
+   function signed_text(x) result(text)
+      !! Writes a relative error with its sign and three significant digits, such as +4.87E-09
+      implicit none
+      real(DP), intent(in) :: x
+      character(len=:), allocatable :: text
+      character(len=32) :: buf
+
+      write(buf, '(SP,ES9.2)') x
+      text = trim(adjustl(buf))
+   end function signed_text
+
+
+   function per_step_text(seconds) result(text)
+      !! Writes a wall time per step in the unit that suits it, such as 12.0ms
+      implicit none
+      real(DP), intent(in) :: seconds
+      character(len=:), allocatable :: text
+      character(len=32) :: buf
+
+      if (seconds < 1e-3_DP) then
+         write(buf, '(F6.1,"us")') seconds * 1e6_DP
+      else if (seconds < 1.0_DP) then
+         write(buf, '(F6.1,"ms")') seconds * 1e3_DP
+      else
+         write(buf, '(F6.1,"s")') seconds
+      end if
+      text = trim(adjustl(buf))
+   end function per_step_text
+
+
+   function duration_text(seconds) result(text)
+      !! Writes a wall-clock duration to the precision a person needs: 42.1s, 12m05s, 3h12m, or 6d01h
+      implicit none
+      real(DP), intent(in) :: seconds
+      character(len=:), allocatable :: text
+      character(len=32) :: buf
+      integer(I8B) :: s
+
+      if (seconds < 60.0_DP) then
+         write(buf, '(F4.1,"s")') max(seconds, 0.0_DP)
+      else
+         s = nint(seconds, kind=I8B)
+         if (s < 3600_I8B) then
+            write(buf, '(I0,"m",I2.2,"s")') s / 60, mod(s, 60_I8B)
+         else if (s < 86400_I8B) then
+            write(buf, '(I0,"h",I2.2,"m")') s / 3600, mod(s, 3600_I8B) / 60
+         else
+            write(buf, '(I0,"d",I2.2,"h")') s / 86400, mod(s, 86400_I8B) / 3600
+         end if
+      end if
+      text = trim(adjustl(buf))
+   end function duration_text
+
+
+   function time_unit_label(TU2S) result(label)
+      !! Names the time unit when it is a common one (y, d, h or s), and TU otherwise
+      implicit none
+      real(QP), intent(in) :: TU2S
+      character(len=:), allocatable :: label
+
+      if (abs(TU2S / 3.15576e7_QP - 1) < 1e-3_QP) then
+         label = "y"
+      else if (abs(TU2S / 86400.0_QP - 1) < 1e-6_QP) then
+         label = "d"
+      else if (abs(TU2S / 3600.0_QP - 1) < 1e-6_QP) then
+         label = "h"
+      else if (abs(TU2S - 1) < 1e-6_QP) then
+         label = "s"
+      else
+         label = "TU"
+      end if
+   end function time_unit_label
 
 
    module subroutine swiftest_io_dump_param(self, param_file_name)

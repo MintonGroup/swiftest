@@ -149,6 +149,11 @@ through the output hooks of ``swiftest_addon``, the same ones Ringmoons uses for
 
 The add-on reads its state back in its own ``initialize``, from the dataset in ``param%nc_in`` (the output on a
 restart) at the time ``nbody_system%t``.
+
+An add-on that keeps track of kinds of body of its own also overrides ``body_counts(nbody_system, labels, counts)``,
+which names each kind and counts it for the run's status report, after the system's ``pl``, ``plm`` and ``tp``
+(Ringmoons: ``seeds``). The log file shows the counts as columns of a table, so the list of labels must depend only on
+the add-on's configuration, as that of ``frame_columns`` does; a change of it starts a new table header.
 ``swiftest_arrow_store`` exports the helpers the Ringmoons streams use (``swiftest_arrow_join_path``,
 ``swiftest_arrow_init_empty_stream``, ``swiftest_arrow_truncate_by_frame_id``, ``swiftest_arrow_truncate_by_time``,
 ``swiftest_arrow_find_time_row``, ``swiftest_arrow_time_tol``). From
