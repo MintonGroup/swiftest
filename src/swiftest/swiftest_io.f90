@@ -132,7 +132,7 @@ contains
       ! Internals
       real(DP), dimension(NDIM)       :: L_total_now,  L_orbit_now,  L_rot_now
       real(DP)                        :: ke_orbit_now,  ke_rot_now,  pe_now,  E_orbit_now, be_now, be_cb_now, te_now
-      real(DP)                        :: GMtot_now, GMbodies_now
+      real(DP)                        :: GMtot_now, GMbodies_now, L_scale
       real(DP)                        :: E_ledger, GM_ledger
       real(DP), dimension(NDIM)       :: L_ledger
       real(DP),         parameter     :: MASS_ERROR_TOLERANCE = 1e-8_DP
@@ -176,26 +176,46 @@ contains
          if (nbody_system%GMbodies_orig <= 0.0_DP) nbody_system%GMbodies_orig = GMbodies_now
 
          if (.not.param%lfirstenergy) then
-            nbody_system%ke_orbit_error = (ke_orbit_now - nbody_system%ke_orbit_orig) / abs(nbody_system%te_orig)
-            nbody_system%ke_rot_error = (ke_rot_now - nbody_system%ke_rot_orig) / abs(nbody_system%te_orig)
-            nbody_system%pe_error = (pe_now - nbody_system%pe_orig) / abs(nbody_system%te_orig)
-
-            nbody_system%be_error = (be_now - nbody_system%be_orig + nbody_system%dbe_cb) / abs(nbody_system%te_orig)
+            ! A run whose starting energy or angular momentum is zero (only test particles about the central body, say) has no
+            ! scale to measure the errors against, so they are reported as zero rather than divided by zero
+            if (abs(nbody_system%te_orig) < 10*tiny(1.0_DP)) then
+               nbody_system%ke_orbit_error = 0.0_DP
+               nbody_system%ke_rot_error = 0.0_DP
+               nbody_system%pe_error = 0.0_DP
+               nbody_system%be_error = 0.0_DP
+               nbody_system%Ecoll_error = 0.0_DP
+               nbody_system%E_untracked_error = 0.0_DP
+               nbody_system%te_error = 0.0_DP
+            else
+               nbody_system%ke_orbit_error = (ke_orbit_now - nbody_system%ke_orbit_orig) / abs(nbody_system%te_orig)
+               nbody_system%ke_rot_error = (ke_rot_now - nbody_system%ke_rot_orig) / abs(nbody_system%te_orig)
+               nbody_system%pe_error = (pe_now - nbody_system%pe_orig) / abs(nbody_system%te_orig)
+               nbody_system%be_error = (be_now - nbody_system%be_orig + nbody_system%dbe_cb) / abs(nbody_system%te_orig)
+               nbody_system%Ecoll_error = nbody_system%E_collisions / abs(nbody_system%te_orig)
+               nbody_system%E_untracked_error = nbody_system%E_untracked / abs(nbody_system%te_orig)
+               nbody_system%te_error = (nbody_system%te - nbody_system%te_orig - nbody_system%E_collisions &
+                                        - nbody_system%E_untracked - E_ledger) / abs(nbody_system%te_orig) &
+                                     + nbody_system%dbe_cb / abs(nbody_system%te_orig)
+            end if
 
             if (abs(nbody_system%E_orbit_orig) < 10*tiny(1.0_DP)) then
                nbody_system%E_orbit_error = 0.0_DP
             else
                nbody_system%E_orbit_error = (E_orbit_now - nbody_system%E_orbit_orig) / abs(nbody_system%E_orbit_orig)
             end if
-            nbody_system%Ecoll_error = nbody_system%E_collisions / abs(nbody_system%te_orig)
-            nbody_system%E_untracked_error = nbody_system%E_untracked / abs(nbody_system%te_orig)
-            nbody_system%te_error = (nbody_system%te - nbody_system%te_orig - nbody_system%E_collisions - nbody_system%E_untracked &
-                                     - E_ledger) / abs(nbody_system%te_orig) + nbody_system%dbe_cb / abs(nbody_system%te_orig)
 
-            nbody_system%L_orbit_error = norm2(L_orbit_now(:) - nbody_system%L_orbit_orig(:)) / norm2(nbody_system%L_total_orig(:))
-            nbody_system%L_rot_error = norm2(L_rot_now(:) - nbody_system%L_rot_orig(:)) / norm2(nbody_system%L_total_orig(:))
-            nbody_system%L_escape_error = norm2(nbody_system%L_escape(:)) / norm2(nbody_system%L_total_orig(:))
-            nbody_system%L_total_error = norm2(L_total_now(:) - nbody_system%L_total_orig(:)) / norm2(nbody_system%L_total_orig(:))
+            L_scale = norm2(nbody_system%L_total_orig(:))
+            if (L_scale < 10*tiny(1.0_DP)) then
+               nbody_system%L_orbit_error = 0.0_DP
+               nbody_system%L_rot_error = 0.0_DP
+               nbody_system%L_escape_error = 0.0_DP
+               nbody_system%L_total_error = 0.0_DP
+            else
+               nbody_system%L_orbit_error = norm2(L_orbit_now(:) - nbody_system%L_orbit_orig(:)) / L_scale
+               nbody_system%L_rot_error = norm2(L_rot_now(:) - nbody_system%L_rot_orig(:)) / L_scale
+               nbody_system%L_escape_error = norm2(nbody_system%L_escape(:)) / L_scale
+               nbody_system%L_total_error = norm2(L_total_now(:) - nbody_system%L_total_orig(:)) / L_scale
+            end if
 
             nbody_system%Mescape_error = nbody_system%GMescape / nbody_system%GMtot_orig
             ! Mass balance of everything but the central body's initial mass (see GMbodies)

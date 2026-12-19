@@ -408,7 +408,7 @@ contains
       integer(I4B)                              :: i, j, ibiggest
       integer(I8B)                              :: k
       real(DP), dimension(NDIM)                 :: L_rot_new
-      real(DP)                                  :: volume
+      real(DP)                                  :: volume, Imerge
       character(len=STRMAX) :: message
 
       class(swiftest_nbody_system), pointer :: sys
@@ -448,9 +448,14 @@ contains
                L_rot_new(i) = sum(impactors%L_orbit(i, :) + impactors%L_rot(i, :))
             end do
             fragments%Ip(:, 1) = fragments%Ip(:, 1) / fragments%mass(1)
-            ! The merger happens in the units of the run, where rotation rates are in degrees per unit time
-            fragments%rot(:, 1) = L_rot_new(:) / (fragments%Ip(3, 1) * fragments%mass(1) * fragments%radius(1)**2) &
-                                 * RAD2DEG
+            ! The merger happens in the units of the run, where rotation rates are in degrees per unit time. A run without
+            ! rotation (one converted from Swifter, say) has no moments of inertia, and its merged body gets no spin
+            Imerge = fragments%Ip(3, 1) * fragments%mass(1) * fragments%radius(1)**2
+            if (Imerge > 0.0_DP) then
+               fragments%rot(:, 1) = L_rot_new(:) / Imerge * RAD2DEG
+            else
+               fragments%rot(:, 1) = 0.0_DP
+            end if
 
             ! The fragment trajectory will be the barycentric trajectory
             fragments%rb(:, 1) = impactors%rbcom(:)

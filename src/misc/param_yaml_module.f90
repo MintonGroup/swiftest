@@ -173,7 +173,7 @@ contains
          character(len=*), intent(in) :: name !! The key
          character(len=*), intent(in) :: raw  !! Its value, as written
          character(len=:), allocatable :: converted, upper_name
-         character(len=STRMAX) :: entry
+         character(len=STRMAX) :: padded
          integer(I4B) :: nitems
          logical :: lskip
 
@@ -190,8 +190,8 @@ contains
          end if
          ! Padded through a fixed-length variable: gfortran's -fcheck=bounds wrongly rejects an array constructor with a
          ! type-spec whose items are shorter than it
-         entry = upper_name // " " // converted
-         lines = [lines, entry]
+         padded = upper_name // " " // converted
+         lines = [lines, padded]
          lcore = [lcore, lsection_core]
       end subroutine add
 

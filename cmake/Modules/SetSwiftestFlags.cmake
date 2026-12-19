@@ -479,12 +479,14 @@ IF (CMAKE_BUILD_TYPE STREQUAL "DEBUG" OR CMAKE_BUILD_TYPE STREQUAL "TESTING" )
         SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
             C "-fno-PIE" # GNU
         )
-        # Enables floating-point invalid, divide-by-zero, and overflow exceptions
+        # Traps divide-by-zero and overflow. Not invalid, as the code uses NaN as a deliberate "not set" marker and
+        # compares against it; not underflow, as gradual underflow is ordinary and harmless in long integrations.
+        # The traps take effect in the swiftest executable, whose Fortran main program enables them.
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
-            Fortran "-ffpe-trap=zero,overflow,underflow" # GNU
+            Fortran "-ffpe-trap=zero,overflow" # GNU
         )
         SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
-            C "-ffpe-trap=zero,overflow,underflow" # GNU
+            C "-ffpe-trap=zero,overflow" # GNU
         )
         # List of floating-point exceptions, whose flag status is printed to ERROR_UNIT when invoking STOP and ERROR STOP
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
