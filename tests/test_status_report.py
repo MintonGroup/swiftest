@@ -79,3 +79,46 @@ def test_status_table_external_perturbers(tmp_path):
     # report; each of the others has one, from the child's first step at or after it
     dtc = 34.348
     assert [float(row[0]) for row in rows] == pytest.approx([dtc, 2 * dtc, 3 * dtc, 4 * dtc], rel=1e-4)
+
+
+def _log_without_timing(path: Path) -> list[str]:
+    """The lines of a log with the wall-clock times taken out, which differ from run to run."""
+    import re
+
+    lines = []
+    for line in path.read_text().splitlines():
+        line = re.sub(r"(Serial pair interaction cost =|Total wall time:|Wall time of the steps:).*", r"\1", line)
+        fields = line.split()
+        if len(fields) > 2 and fields[1].endswith("%"):
+            # A table row: the main table ends with wall/step, elapsed and ETA, an external perturber's with wall/step
+            line = " ".join(fields[:-3] if len(fields) >= 10 else fields[:-1])
+        lines.append(line)
+    return lines
+
+
+def test_log_is_the_same_for_every_display_style(tmp_path):
+    """swiftest.log, the main one and the external perturber simulation's, does not depend on what the terminal shows."""
+    import shutil
+    import subprocess
+    import sys
+
+    from test_external_perturbers import _make_simulation
+
+    base = tmp_path / "base"
+    sim = _make_simulation(base, tstop=120.0)
+    sim.set_parameter(tstep_out=30.0, verbose=False)
+    sim.save()
+
+    logs = {}
+    for style in ("CLASSIC", "PROGRESS", "QUIET", "COMPACT"):
+        simdir = tmp_path / style
+        shutil.copytree(base, simdir)
+        code = f"from swiftest.core import driver; driver('whm', 'param.yaml', '{style}')"
+        result = subprocess.run([sys.executable, "-c", code], cwd=simdir, capture_output=True, text=True, timeout=600)
+        assert result.returncode == 0, result.stdout + result.stderr
+        logs[style] = [_log_without_timing(simdir / f) for f in ("swiftest.log", "external_perturbers/swiftest.log")]
+        if style == "CLASSIC":
+            assert "--- step 0 of" in result.stdout
+    assert all(logs[style] == logs["CLASSIC"] for style in logs)
+    header, rows = _table(tmp_path / "CLASSIC" / "swiftest.log")
+    assert len(rows) == 5

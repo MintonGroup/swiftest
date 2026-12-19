@@ -256,11 +256,11 @@ contains
       !! swiftest_addon_body_counts), the conservation errors when energy is tracked (computed beforehand by
       !! conservation_report), and the wall time per step, the time elapsed and an estimate of the time left.
       !!
-      !! With display_style CLASSIC the report goes to the terminal as a block of labelled lines per frame, each count
-      !! followed by its change since the frame before. Otherwise it goes to the log file as one row of a table per frame,
-      !! whose header is written again every HEADER_EVERY rows (and whenever the columns change), so that a column can
-      !! be read down to follow a quantity through the run. PROGRESS also shows the time and the estimated time left
-      !! next to its progress bar.
+      !! The report goes to the log file as one row of a table per frame, whose header is written again every
+      !! HEADER_EVERY rows (and whenever the columns change), so that a column can be read down to follow a quantity
+      !! through the run. What the terminal shows depends on display_style: CLASSIC shows the report as a block of
+      !! labelled lines per frame, each count followed by its change since the frame before; PROGRESS shows the time and
+      !! the estimated time left next to its progress bar.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self !! Swiftest nbody system object
@@ -279,7 +279,7 @@ contains
       integer(I8B),           dimension(:), allocatable :: counts    !! Number of bodies of each kind
       real(DP)                                      :: wall_interval, wall_elapsed, wall_left
       integer(I8B)                                  :: nsteps_interval, count_now
-      logical                                       :: lenergy, lsame_columns, lreport, lchild
+      logical                                       :: lenergy, lsame_columns, lreport, lchild, lterminal
       character(len=:), allocatable                 :: tunit, eta_text, line, hdr, text_total
       integer(I4B)                                  :: i
 
@@ -296,6 +296,11 @@ contains
       tunit = time_unit_label(param%TU2S)
       ! An external perturber simulation steps inside the run that drives it, which has the run's elapsed time and ETA
       lchild = param%display_style == "NESTED"
+      ! CLASSIC shows the report on the terminal too (that of the first image, in a Coarray run)
+      lterminal = param%display_style == "CLASSIC"
+#ifdef COARRAY
+      lterminal = lterminal .and. this_image() == 1
+#endif
 
       ! The frame at the end of the run has been reported already, unless the run writes no frames
       lreport = .not. (phase_val == -1 .and. self%status_report%lshown)
@@ -339,12 +344,12 @@ contains
 #endif
          if (phase_val == 0) then
             if (param%lrestart) then
-               write(param%display_unit, '(A)') " *************** Swiftest " // VERSION // " restart " // &
-                                               param%integrator_label() // " *************** "
+               line = " *************** Swiftest " // VERSION // " restart " // param%integrator_label() // " *************** "
             else
-               write(param%display_unit, '(A)') " *************** Swiftest " // VERSION // " start " // &
-                                              param%integrator_label() // " *************** "
+               line = " *************** Swiftest " // VERSION // " start " // param%integrator_label() // " *************** "
             end if
+            write(param%display_unit, '(A)') line
+            if (lterminal) write(OUTPUT_UNIT, '(A)') line
             if (param%display_style == "PROGRESS") then
                call pbar%reset(param%nloops)
             else if (param%display_style == "COMPACT") then
@@ -373,18 +378,16 @@ contains
          if (lsame_columns) lsame_columns = size(self%status_report%labels) == size(labels)
          if (lsame_columns) lsame_columns = all(self%status_report%labels == labels)
 
-         if (param%display_style == "CLASSIC") then
-            call write_block(param%display_unit, "")
-         else
-            if (.not. lsame_columns .or. self%status_report%nrows >= HEADER_EVERY) then
-               call table_row(hdr, line)
-               write(param%display_unit, '(A)') hdr
-               self%status_report%nrows = 0
-            else
-               call table_row(hdr, line)
-            end if
-            write(param%display_unit, '(A)') line
-            self%status_report%nrows = self%status_report%nrows + 1
+         call table_row(hdr, line)
+         if (.not. lsame_columns .or. self%status_report%nrows >= HEADER_EVERY) then
+            write(param%display_unit, '(A)') hdr
+            self%status_report%nrows = 0
+         end if
+         write(param%display_unit, '(A)') line
+         self%status_report%nrows = self%status_report%nrows + 1
+         if (lterminal) then
+            call write_block(OUTPUT_UNIT, "")
+            flush(OUTPUT_UNIT)
          end if
          if (present(echo_unit)) then
             if (echo_unit >= 0) then
@@ -417,11 +420,17 @@ contains
                write(param%display_unit, '(A)') " Wall time of the steps: " // text_total // &
                                                 "; steps: " // count_text(self%status_report%nsteps)
             else
-               write(param%display_unit, '(A)') " Total wall time: " // duration_text(wall_elapsed) // &
-                                                "; steps: " // count_text(self%status_report%nsteps)
+               line = " Total wall time: " // duration_text(wall_elapsed) // "; steps: " // &
+                      count_text(self%status_report%nsteps)
+               write(param%display_unit, '(A)') line
+               if (lterminal) write(OUTPUT_UNIT, '(A)') line
             end if
-            write(param%display_unit, '(A)') " *************** Swiftest stop " // param%integrator_label() // &
-                                             " *************** "
+            line = " *************** Swiftest stop " // param%integrator_label() // " *************** "
+            write(param%display_unit, '(A)') line
+            if (lterminal) then
+               write(OUTPUT_UNIT, '(A)') line
+               flush(OUTPUT_UNIT)
+            end if
             if (param%display_style == "COMPACT") write(*,*) "SWIFTEST STOP" // param%integrator_label()
             if (param%log_output) close(param%display_unit)
          else
@@ -2512,10 +2521,11 @@ contains
       !! author: David A. Minton
       !!
       !! Sets the display style parameters, which cause the following output behavior:
-      !! "PROGRESS": A progress bar is displayed on stdout. Standard output is redirected to a log file.
-      !! "CLASSIC" : All output goes to stdout, similar to Swifter. No log file is written.
-      !! "COMPACT" : A compact machine-readable output is displayed on stdout. Standard output is redirected to a log file.
-      !! "QUIET"   : No output is displayed on stdout. Standard output is redirected to a log file.
+      !! Every style writes the run's log, with its status table, to swiftest.log, and differs in what it shows on stdout:
+      !! "PROGRESS": A progress bar.
+      !! "CLASSIC" : A block of labelled lines for each frame (see swiftest_io_display_run_information).
+      !! "COMPACT" : A compact machine-readable line for each frame.
+      !! "QUIET"   : Nothing.
       implicit none
       ! Arguments
       class(swiftest_parameters), intent(inout) :: self            !! Current run configuration parameters
@@ -2526,10 +2536,7 @@ contains
       logical                       :: lfile_exists
 
       select case(display_style)
-      case ('CLASSIC')
-         self%display_unit = OUTPUT_UNIT !! stdout from iso_fortran_env
-         self%log_output = .false.
-      case ('COMPACT', 'PROGRESS', 'QUIET')
+      case ('CLASSIC', 'COMPACT', 'PROGRESS', 'QUIET')
 #ifdef COARRAY
          if (self%lcoarray) then
             write(SWIFTEST_LOG_FILE, '("swiftest_coimage",I0.4,".log")') this_image()
