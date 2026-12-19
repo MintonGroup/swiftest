@@ -432,3 +432,14 @@ def test_unknown_parameter_suggests_and_warns(tmp_path: Path) -> None:
     with pytest.warns(FutureWarning, match="did you mean 'tstop'"):
         sim = swiftest.Simulation(simdir=tmp_path, tsop=10.0, verbose=False)
     assert sim.param.get("TSTOP") != 10.0
+
+
+def test_coarray_argument_of_simulation_is_used(tmp_path: Path) -> None:
+    """Simulation(coarray=True) used to be dropped: the argument is named in the signature, so it never reached
+    set_parameter."""
+    sim = swiftest.Simulation(simdir=tmp_path, integrator="whm", coarray=True, verbose=False)
+    assert sim.param["COARRAY"] is True
+    sim.write_param()
+    # Left out, the parameter file's setting is kept
+    assert swiftest.Simulation(simdir=tmp_path, read_param=True, verbose=False).param["COARRAY"] is True
+    assert swiftest.Simulation(simdir=tmp_path / "new", integrator="whm", verbose=False).param["COARRAY"] is False
