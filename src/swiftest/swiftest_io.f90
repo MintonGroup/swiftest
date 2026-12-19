@@ -280,7 +280,7 @@ contains
       real(DP)                                      :: wall_interval, wall_elapsed, wall_left
       integer(I8B)                                  :: nsteps_interval, count_now
       logical                                       :: lenergy, lsame_columns, lreport, lchild
-      character(len=:), allocatable                 :: tunit, eta_text, line, hdr
+      character(len=:), allocatable                 :: tunit, eta_text, line, hdr, text_total
       integer(I4B)                                  :: i
 
       phase_val = 1
@@ -406,8 +406,13 @@ contains
 #endif
          if (phase_val == -1) then
             if (lchild) then
-               write(param%display_unit, '(A)') " Wall time of the steps: " // &
-                                                duration_text(self%status_report%wall_steps) // &
+               ! An external perturber simulation's steps can take less than a second in all
+               if (self%status_report%wall_steps < 1.0_DP) then
+                  text_total = per_step_text(self%status_report%wall_steps)
+               else
+                  text_total = duration_text(self%status_report%wall_steps)
+               end if
+               write(param%display_unit, '(A)') " Wall time of the steps: " // text_total // &
                                                 "; steps: " // count_text(self%status_report%nsteps)
             else
                write(param%display_unit, '(A)') " Total wall time: " // duration_text(wall_elapsed) // &
