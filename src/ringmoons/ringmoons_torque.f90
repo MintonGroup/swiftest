@@ -167,8 +167,11 @@ contains
       !! The Yarkovsky-Schach (eclipse) torque on each ring bin, from the light sources set by ringmoons_step_set_lighting.
       !! The torque is averaged over a particle's orbit around the planet, through the first Fourier coefficient of the
       !! planet's shadow times cos(beta), the projection of the source direction onto the ring plane
-      !! (swiftest_radiation_eclipse_factor; sin(theta_0) in Vokrouhlicky et al. 2007, Eq. 53); the planet's year is
-      !! resolved by the steps. For each source, at distance d and declination beta over the planet's equator:
+      !! (swiftest_radiation_eclipse_factor; c1 sin(theta_0) in Vokrouhlicky et al. 2007, Eq. 51). That is the only one of
+      !! the paper's averages made here: the planet's year is resolved by the steps, which follow the actual direction of
+      !! the source, in place of its Eq. 53, and the particles do not spin, in place of its Eq. 54. The factor cos(beta) is
+      !! not a leftover of those averages; see swiftest_radiation_eclipse_factor. For each source, at distance d and
+      !! declination beta over the planet's equator:
       !!
       !! - the flux at the planet is L / (4 pi d**2);
       !! - beta comes from the direction to the source and the planet's spin axis (z if the planet does not spin), so the

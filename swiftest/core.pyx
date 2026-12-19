@@ -666,8 +666,11 @@ def radiation_eclipse_factor(rho, sin_beta, sin_alpha_src=0.0):
     The geometric factor of the Yarkovsky-Schach (eclipse) torque on a circular orbit in an occulter's equatorial plane.
 
     It is the shadow coefficient (:func:`radiation_shadow_coefficient`) times ``cos(beta)``, the projection of the
-    direction to the source onto the orbital plane (``sin(theta_0)`` of Vokrouhlicky et al. 2007, Eq. 53). For a point
-    source it is ``sqrt(max(rho**2 - sin_beta**2, 0)) / pi``. The solver's torque uses it.
+    direction to the source onto the orbital plane: ``c1 sin(theta_0)`` of Vokrouhlicky et al. (2007), Eq. 51, the
+    average over one orbit around the planet. For a point source it is ``sqrt(max(rho**2 - sin_beta**2, 0)) / pi``. The
+    solver's torque uses it, and follows the source over the planet's year step by step rather than averaging over it
+    as the paper's Eq. 53 does; the Fortran ``swiftest_radiation_eclipse_factor`` explains why the factor is still
+    there.
 
     Parameters
     ----------
