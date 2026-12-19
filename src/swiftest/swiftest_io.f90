@@ -304,7 +304,9 @@ contains
       ! Wall time: the steps since the last report, all the steps so far, and from them the time left
       wall_interval = 0.0_DP
       nsteps_interval = 0_I8B
-      if (phase_val /= 0 .and. lreport) then
+      ! The first report of a run comes before any step, but that of an external perturber simulation, which runs ahead,
+      ! comes after its first step (its timer is running by then)
+      if (lreport .and. (phase_val /= 0 .or. integration_timer%main_is_started)) then
          wall_interval = integration_timer%wall_step
          nsteps_interval = int(integration_timer%nsubsteps, kind=I8B)
          self%status_report%wall_steps = self%status_report%wall_steps + wall_interval
