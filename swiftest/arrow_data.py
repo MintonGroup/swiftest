@@ -1846,6 +1846,7 @@ class SwiftestArrowStore:
         density = np.full((nb, nt), np.nan, dtype=np.float64) if has_density else None
         rot = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
         Ip = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
+        tau_a = np.full((nb, nt), np.nan, dtype=np.float64) if "tau_a" in frames["tp"].fields else None
 
         # Fill central body across all frames
         cb = frames["cb"]
@@ -1922,6 +1923,8 @@ class SwiftestArrowStore:
                 density[tp_slots, tp_t_idx] = np.asarray(tp_flat["density"], dtype=np.float64)
             if rot is not None and "rot" in tp_flat.fields:
                 rot[tp_slots, tp_t_idx, :] = _vector3d_to_numpy(tp_flat["rot"])
+            if tau_a is not None and "tau_a" in tp_flat.fields:
+                tau_a[tp_slots, tp_t_idx] = np.asarray(tp_flat["tau_a"], dtype=np.float64)
 
         data_vars: dict[str, Any] = {
             "id": ("name", all_ids),
@@ -1946,6 +1949,8 @@ class SwiftestArrowStore:
             data_vars["rot"] = (("name", "time", "space"), rot)
         if Ip is not None:
             data_vars["Ip"] = (("name", "time", "space"), Ip)
+        if tau_a is not None:
+            data_vars["tau_a"] = (("name", "time"), tau_a)
         for col, arr in extra_pl.items():
             data_vars[col] = (("name", "time"), arr)
 
@@ -2645,6 +2650,11 @@ def _write_arrow_init_cond_into(
         tp_cols.append(("radius", pa.array(np.nan_to_num(tp_rad, nan=0.0).astype(np_ftype), type=ftype)))
         tp_cols.append(("density", pa.array(tp_dens.astype(np_ftype), type=ftype)))
         tp_cols.append(("rot", _pa_fixed_list_array(rot_all[tp_idx_arr], ftype)))
+    # Test particles given a migration timescale carry it for the migration drag; a tau_a column makes the solver allocate
+    # it, and a test particle without one (NaN) does not migrate
+    tp_taua = _extract_1d_body_var(frame, "tau_a", default=np.nan)[tp_idx_arr]
+    if bool(np.isfinite(tp_taua).any()):
+        tp_cols.append(("tau_a", pa.array(np.nan_to_num(tp_taua, nan=0.0).astype(np_ftype), type=ftype)))
     _write_arrow_stream(out_path / "tp_states.arrows", pa.table(dict(tp_cols)))
 
     # 5. Write bodies.arrows (names, particle types, genealogy defaults, static parameters)

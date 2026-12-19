@@ -211,6 +211,12 @@ module base
       logical :: ltp_physical = .false.
          !! Test particles carry physical properties (radius, density, albedo, emissivity, rot_k, gamma and spin), for the
          !! non-gravitational forces. Set when the input (or, on a restart, the output) gives test particles a radius
+      logical :: lno_output = .false.
+         !! Internal: this process writes no output. Set for the external perturber simulation on every Coarray image but
+         !! the first, which all step it alike while only the first writes its files
+      logical :: ltp_migration = .false.
+         !! Test particles carry a migration timescale tau_a, the e-folding time of the semimajor axis under the drag
+         !! -v / (2 tau_a). Set when the input (or, on a restart, the output) gives test particles a tau_a
       character(STRMAX) :: ring_file            = RING_FILE
          !! Name of binary file for ring data in Ringmoons
       character(STRMAX), dimension(:), allocatable :: ext_param_name

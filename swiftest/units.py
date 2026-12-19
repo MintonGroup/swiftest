@@ -243,6 +243,7 @@ DATA_UNITS: Mapping[str, str] = {
     "mass": "MU",
     "radius": "DU",
     "density": "MU / DU**3",
+    "tau_a": "TU",
     "rhill": "DU",
     "rot": "1 / TU",
     "j2rp2": "DU**2",

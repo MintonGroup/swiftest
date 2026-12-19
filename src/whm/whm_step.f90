@@ -119,14 +119,14 @@ contains
       call whm_parts(nbody_system, sys=sys)
       associate(nbody_system => sys, tp => self)
          dth = 0.5_DP * dt
-         if (param%lradiation .or. param%lyarkovsky) &
+         if (param%lradiation .or. param%lyarkovsky .or. param%ltp_migration) &
             call swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t, dth, lbary=.false.)
          call tp%kick(nbody_system, param, t, dth, lbeg=.true.)
          if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
          call tp%drift(nbody_system, param, dt)
          if (param%lgr) call tp%gr_pos_kick(nbody_system, param, dth)
          call tp%kick(nbody_system, param, t + dt, dth, lbeg=.false.)
-         if (param%lradiation .or. param%lyarkovsky) &
+         if (param%lradiation .or. param%lyarkovsky .or. param%ltp_migration) &
             call swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t + dt, dth, lbary=.false.)
       end associate
 

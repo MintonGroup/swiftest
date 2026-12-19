@@ -530,6 +530,7 @@ module rmvs
       call coclone(tp%rot_k)
       call coclone(tp%gamma)
       call coclone(tp%rot)
+      call coclone(tp%tau_a)
       call coclone(tp%nplenc)
 
       return
@@ -583,6 +584,7 @@ module rmvs
       call cocollect(tp%rot_k)
       call cocollect(tp%gamma)
       call cocollect(tp%rot)
+      call cocollect(tp%tau_a)
 
       return
    end subroutine rmvs_coarray_cocollect_tp

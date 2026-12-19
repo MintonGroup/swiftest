@@ -778,8 +778,10 @@ contains
             child%iout = child%iout + 1
             if (child%iout >= param%istep_out) then
                child%iout = 0
-               if (param%lenergy) call sys%conservation_report(param, lterminal=.true.)
-               call child%system_history%take_snapshot(param, sys)
+               if (.not. param%lno_output) then
+                  if (param%lenergy) call sys%conservation_report(param, lterminal=.true.)
+                  call child%system_history%take_snapshot(param, sys)
+               end if
             end if
          end if
       end associate
@@ -867,12 +869,23 @@ contains
          child%idump = 0
 
          call swiftest_util_setup_construct_system(child%nbody_system, cp)
+#ifdef COARRAY
+         ! Every Coarray image steps its own copy of the child, but only the first writes the child's files. It sets them
+         ! up (or, on a restart, cuts them back to the last dump) before the others read them
+         if (param%lcoarray) then
+            cp%lno_output = (this_image() /= 1)
+            if (this_image() /= 1) sync all
+         end if
+#endif
          call child%nbody_system%initialize(child%system_history, cp)
+#ifdef COARRAY
+         if (param%lcoarray .and. (this_image() == 1)) sync all
+#endif
          call child%nbody_system%initialize_addons(child%system_history, cp)
          if (cp%ltides) call swiftest_tides_validate(child%nbody_system, cp)
          child%nbody_system%t = cp%t0 + cp%iloop * cp%dt
 
-         if (cp%lenergy) then
+         if (cp%lenergy .and. .not. cp%lno_output) then
             if (cp%lrestart) then
                call child%nbody_system%get_t0_values(cp)
             else
@@ -880,7 +893,7 @@ contains
             end if
             call child%nbody_system%conservation_report(cp, lterminal=.true.)
          end if
-         if (.not. cp%lrestart) call child%system_history%take_snapshot(cp, child%nbody_system)
+         if (.not. (cp%lrestart .or. cp%lno_output)) call child%system_history%take_snapshot(cp, child%nbody_system)
       end associate
       call ext_pert_chdir(child%home, unit)
 
@@ -978,6 +991,9 @@ contains
       character(len=STRMAX) :: errmsg
 
       if (.not. allocated(child%nbody_system)) return
+      ! On Coarray images but the first, which all step the child alike, the first writes the child's files and the
+      ! perturbers' states
+      if (child%param%lno_output) return
       call ext_pert_chdir(child%dir, param%display_unit)
       ! A simulation restarts from its last output frame, so the child's current state is stored if it is not already
       ! the last frame. Its output cadence goes on as before.

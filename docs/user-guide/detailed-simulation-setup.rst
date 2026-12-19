@@ -275,6 +275,18 @@ them acts on it. Once one test particle has a radius, the others are points with
 
    sim.add_body(name="Grain", a=1.2, e=0.05, radius=1e-12, density=1.7e6, albedo=0.1)
 
+A test particle can also migrate: give it a migration timescale ``tau_a``, in time units, and it feels the drag
+``-v / (2 tau_a)`` relative to the central body. Its semimajor axis then shrinks as ``exp(-t / tau_a)`` (or grows, for a
+negative ``tau_a``). Averaged over an orbit, the drag leaves the eccentricity unchanged, and it lies in the orbit plane,
+so it never tilts the orbit; a drifting orbit has a small osculating eccentricity of about ``1 / (n tau_a)`` from its
+radial drift. Each test particle has its own timescale, so one run can follow a range of migration rates; a timescale
+of zero (or none) leaves a particle alone. The symplectic integrators apply the drag exactly, for half a step at each
+end of the step (see :doc:`radiation-forces`), and RMVS leaves it out of the inner substeps of a close encounter.
+
+.. code-block:: python
+
+   sim.add_body(name=["Slow", "Fast"], a=[2.2, 2.2], tau_a=[5e5, 5e4])
+
 
 Customizing Simulation Parameters
 ==================================

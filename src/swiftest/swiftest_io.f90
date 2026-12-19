@@ -1252,11 +1252,6 @@ contains
                iostat = -1
                return
             end if
-            if (param%lcoarray) then
-               iomsg = 'External perturbers do not work with COARRAY'
-               iostat = -1
-               return
-            end if
          end if
          if (param%lyarkovsky .and. .not. param%lrotation) then
             write(iomsg, *) 'Yarkovsky forces require rotation to be turned on'
@@ -2024,6 +2019,7 @@ contains
          end if
          ierr = swiftest_arrow_read_frame_system(self, param%nc_in, tmp_param)
          param%ltp_physical = tmp_param%ltp_physical ! Found in the input: test particles carry physical properties
+         param%ltp_migration = tmp_param%ltp_migration ! Found in the input: test particles carry a migration timescale
          deallocate(tmp_param)
          if (ierr /= 0) call base_util_exit(FAILURE, param%display_unit)
          if (param%lrestart) call swiftest_arrow_read_run_state(param%nc_in, param)

@@ -998,8 +998,10 @@ contains
    module subroutine swiftest_radiation_velocity_step_tp(tp, nbody_system, param, t, h, lbary, vbcb)
       !! author: David A. Minton
       !!
-      !! Advances the velocities of the test particles by h under the Poynting-Robertson drag and the Yarkovsky force, with
-      !! the positions held fixed, as swiftest_radiation_velocity_step_pl does for the massive bodies. The massive bodies are where they were
+      !! Advances the velocities of the test particles by h under the Poynting-Robertson drag, the Yarkovsky force and the
+      !! migration drag -v / (2 tau_a), with the positions held fixed, as swiftest_radiation_velocity_step_pl does for the
+      !! massive bodies. The migration drag needs no physical properties: it shrinks the semimajor axis as exp(-t / tau_a)
+      !! and, averaged over an orbit, leaves the eccentricity unchanged; it lies in the orbit plane, so it never tilts it. The massive bodies are where they were
       !! at time t (pl%r_at); a luminous massive body moves the drag with its velocity, taken as it is now.
       implicit none
       ! Arguments
@@ -1019,6 +1021,7 @@ contains
          !! Barycentric velocity of the central body, with lbary
       ! Internals
       integer(I4B) :: i, j, iter, niter, npl, ntp
+      logical :: lphys, lmig
       real(DP), dimension(NDIM) :: vcb
       real(DP), dimension(NDIM, NDIM) :: amat, bmat
       real(DP), dimension(:,:),   allocatable :: v0, vnew, vmid, dvec, ay, vhpl
@@ -1028,9 +1031,10 @@ contains
       real(DP), dimension(NDIM, 0), target :: rnone
 
       ntp = tp%nbody
-      if ((ntp == 0) .or. (.not. param%ltp_physical)) return
-      if (.not. (param%lradiation .or. param%lyarkovsky)) return
-      if (.not. allocated(tp%radius)) return
+      if (ntp == 0) return
+      lphys = (param%lradiation .or. param%lyarkovsky) .and. param%ltp_physical .and. allocated(tp%radius)
+      lmig = param%ltp_migration .and. allocated(tp%tau_a)
+      if (.not. (lphys .or. lmig)) return
 
       vcb(:) = 0.0_DP
       if (lbary .and. present(vbcb)) vcb(:) = vbcb(:)
@@ -1043,7 +1047,9 @@ contains
             v0(:, i) = tp%vh(:, i)
          end if
          mass(i) = 0.0_DP
-         if (tp%density(i) > 0.0_DP) mass(i) = tp%density(i) * 4 * PI / 3 * tp%radius(i)**3
+         if (lphys) then
+            if (tp%density(i) > 0.0_DP) mass(i) = tp%density(i) * 4 * PI / 3 * tp%radius(i)**3
+         end if
       end do
 
       npl = 0
@@ -1057,7 +1063,7 @@ contains
          allocate(vhpl(NDIM, 0))
       end if
 
-      if (param%lradiation) then
+      if (param%lradiation .and. lphys) then
          call radiation_drag_matrix(nbody_system, param, t, ntp, tp%lmask, mass, tp%radius, tp%albedo, tp%rh, rpl, vhpl, &
                                     dmat, dvec)
       else
@@ -1065,20 +1071,30 @@ contains
          dvec(:, :) = 0.0_DP
       end if
 
+      ! The migration drag -v / (2 tau_a) adds I / (2 tau_a) to the drag matrix
+      if (lmig) then
+         do i = 1, ntp
+            if (tp%tau_a(i) == 0.0_DP) cycle
+            do j = 1, NDIM
+               dmat(j, j, i) = dmat(j, j, i) + 0.5_DP / tp%tau_a(i)
+            end do
+         end do
+      end if
+
       ! The Yarkovsky force depends on the velocity through the seasons, so it is taken halfway through, as for the
       ! massive bodies
       niter = 1
-      if (param%lyarkovsky) niter = 2
+      if (param%lyarkovsky .and. lphys) niter = 2
       vmid(:, :) = v0(:, :)
       ay(:, :) = 0.0_DP
       do iter = 1, niter
-         if (param%lyarkovsky) then
+         if (param%lyarkovsky .and. lphys) then
             ay(:, :) = 0.0_DP
             call swiftest_yarkovsky_accel(nbody_system, param, t, ntp, tp%lmask, mass, tp%radius, tp%rh, vmid, tp%rot, &
                                           tp%emissivity, tp%gamma, tp%albedo, tp%rot_k, rpl, vhpl, ay)
          end if
          do i = 1, ntp
-            if (.not. tp%lmask(i) .or. mass(i) <= 0.0_DP) then
+            if (.not. radiation_tp_forced(i)) then
                vnew(:, i) = v0(:, i)
                cycle
             end if
@@ -1094,7 +1110,7 @@ contains
       end do
 
       do i = 1, ntp
-         if (.not. tp%lmask(i) .or. mass(i) <= 0.0_DP) cycle
+         if (.not. radiation_tp_forced(i)) cycle
          if (lbary) then
             tp%vb(:, i) = tp%vb(:, i) + (vnew(:, i) - v0(:, i))
          else
@@ -1103,6 +1119,16 @@ contains
       end do
 
       return
+
+   contains
+
+      logical function radiation_tp_forced(k)
+         !! Whether test particle k feels any of the forces: it is active, and has a mass or a migration timescale
+         integer(I4B), intent(in) :: k
+         radiation_tp_forced = tp%lmask(k) .and. (mass(k) > 0.0_DP)
+         if (lmig .and. tp%lmask(k)) radiation_tp_forced = radiation_tp_forced .or. (tp%tau_a(k) /= 0.0_DP)
+      end function radiation_tp_forced
+
    end subroutine swiftest_radiation_velocity_step_tp
 
 
