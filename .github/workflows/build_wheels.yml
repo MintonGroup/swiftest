@@ -210,7 +210,7 @@ jobs:
                   sim.add_body(name=["P1"], rh=[[1.0, 0.0, 0.0]], vh=[[0.0, 6.28, 0.0]], Gmass=[1e-6], radius=[1e-5])
                   sim.save()
               cli_exe = str(pathlib.Path(vbin) / ("swiftest.exe" if os.name == "nt" else "swiftest"))
-              res = subprocess.run([cli_exe, "whm", "param.in", "quiet"], cwd=d, env=env, capture_output=True, text=True)
+              res = subprocess.run([cli_exe, "whm", "param.yaml", "quiet"], cwd=d, env=env, capture_output=True, text=True)
               expected_out = pathlib.Path(d) / "data.swiftest" / "frames.arrows"
               if res.returncode != 0 or not expected_out.is_file():
                   raise RuntimeError(f"CLI check failed (rc={res.returncode}):\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
@@ -230,7 +230,7 @@ jobs:
                       sim.save()
                   t0 = time.perf_counter()
                   with contextlib.chdir(d):
-                      swiftest.core.driver("whm", "param.in", "quiet")
+                      swiftest.core.driver("whm", "param.yaml", "quiet")
                   whm_times.append(time.perf_counter() - t0)
 
           symba_times = []
@@ -243,7 +243,7 @@ jobs:
                       sim.save()
                   t0 = time.perf_counter()
                   with contextlib.chdir(d):
-                      swiftest.core.driver("symba", "param.in", "quiet")
+                      swiftest.core.driver("symba", "param.yaml", "quiet")
                   symba_times.append(time.perf_counter() - t0)
 
           print(f"BENCHMARK ({runner_os}): WHM_1T={np.median(whm_times):.4f}s, SYMBA_OMP={np.median(symba_times):.4f}s")
