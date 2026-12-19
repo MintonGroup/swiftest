@@ -248,7 +248,7 @@ contains
    end subroutine swiftest_io_conservation_report
 
 
-   module subroutine swiftest_io_display_run_information(self, param, integration_timer, phase)
+   module subroutine swiftest_io_display_run_information(self, param, integration_timer, phase, echo_unit, echo_title)
       !! author:  David A. Minton
       !!
       !! Reports the state of a run at the start, at every output frame, and at the end. Each report gives the time, the
@@ -267,6 +267,8 @@ contains
       class(swiftest_parameters),   intent(inout) :: param !! Current run configuration parameters
       type(walltimer),              intent(inout) :: integration_timer !! Object used for computing elapsed wall time
       character(len=*), optional,   intent(in)    :: phase !! One of "first" or "last"
+      integer(I4B),     optional,   intent(in)    :: echo_unit !! A unit where each frame's report is also written, as a block
+      character(len=*), optional,   intent(in)    :: echo_title !! Name of the simulation, at the start of each echoed block
       ! Internals
       integer(I4B),     parameter                   :: HEADER_EVERY = 40 !! Table rows between headers
       integer(I4B)                                  :: phase_val
@@ -275,16 +277,9 @@ contains
       character(len=64)                             :: pbarmessage
       character(len=NAMELEN), dimension(:), allocatable :: labels    !! Name of each kind of body
       integer(I8B),           dimension(:), allocatable :: counts    !! Number of bodies of each kind
-      character(len=NAMELEN), dimension(:), allocatable, save :: labels_prev !! Names in the last report
-      integer(I8B),           dimension(:), allocatable, save :: counts_prev !! Counts in the last report
-      integer(I4B),     save                        :: nrows = 0      !! Table rows written since the last header
-      real(DP),         save                        :: wall_steps = 0.0_DP !! Wall time spent on the steps taken so far
-      integer(I8B),     save                        :: nsteps = 0_I8B !! Number of steps taken so far by this process
-      real(DP),         save                        :: t_shown        !! Time of the last frame reported
-      logical,          save                        :: lshown = .false. !! A frame has been reported
       real(DP)                                      :: wall_interval, wall_elapsed, wall_left
       integer(I8B)                                  :: nsteps_interval, count_now
-      logical                                       :: lenergy, lsame_columns, lreport
+      logical                                       :: lenergy, lsame_columns, lreport, lchild
       character(len=:), allocatable                 :: tunit, eta_text, line, hdr
       integer(I4B)                                  :: i
 
@@ -299,10 +294,12 @@ contains
 
       tfrac = (self%t - param%t0) / (param%tstop - param%t0)
       tunit = time_unit_label(param%TU2S)
+      ! An external perturber simulation steps inside the run that drives it, which has the run's elapsed time and ETA
+      lchild = param%display_style == "NESTED"
 
       ! The frame at the end of the run has been reported already, unless the run writes no frames
-      lreport = .not. (phase_val == -1 .and. lshown)
-      if (lreport .and. lshown) lreport = self%t /= t_shown
+      lreport = .not. (phase_val == -1 .and. self%status_report%lshown)
+      if (lreport .and. self%status_report%lshown) lreport = self%t /= self%status_report%t_shown
 
       ! Wall time: the steps since the last report, all the steps so far, and from them the time left
       wall_interval = 0.0_DP
@@ -310,16 +307,16 @@ contains
       if (phase_val /= 0 .and. lreport) then
          wall_interval = integration_timer%wall_step
          nsteps_interval = int(integration_timer%nsubsteps, kind=I8B)
-         wall_steps = wall_steps + wall_interval
-         nsteps = nsteps + nsteps_interval
+         self%status_report%wall_steps = self%status_report%wall_steps + wall_interval
+         self%status_report%nsteps = self%status_report%nsteps + nsteps_interval
       end if
       wall_elapsed = 0.0_DP
       if (integration_timer%main_is_started) then
          call system_clock(count_now)
          wall_elapsed = (count_now - integration_timer%count_start_main) / real(integration_timer%count_rate, DP)
       end if
-      if (nsteps > 0_I8B) then
-         wall_left = wall_steps / nsteps * max(param%nloops - param%iloop, 0_I8B)
+      if (self%status_report%nsteps > 0_I8B) then
+         wall_left = self%status_report%wall_steps / self%status_report%nsteps * max(param%nloops - param%iloop, 0_I8B)
          eta_text = duration_text(wall_left)
       else
          eta_text = "-"
@@ -370,36 +367,51 @@ contains
       end if
 
       if (lreport) then
-         lsame_columns = allocated(labels_prev)
-         if (lsame_columns) lsame_columns = size(labels_prev) == size(labels)
-         if (lsame_columns) lsame_columns = all(labels_prev == labels)
+         lsame_columns = allocated(self%status_report%labels)
+         if (lsame_columns) lsame_columns = size(self%status_report%labels) == size(labels)
+         if (lsame_columns) lsame_columns = all(self%status_report%labels == labels)
 
          if (param%display_style == "CLASSIC") then
-            call write_block()
+            call write_block(param%display_unit, "")
          else
-            if (.not. lsame_columns .or. nrows >= HEADER_EVERY) then
+            if (.not. lsame_columns .or. self%status_report%nrows >= HEADER_EVERY) then
                call table_row(hdr, line)
                write(param%display_unit, '(A)') hdr
-               nrows = 0
+               self%status_report%nrows = 0
             else
                call table_row(hdr, line)
             end if
             write(param%display_unit, '(A)') line
-            nrows = nrows + 1
+            self%status_report%nrows = self%status_report%nrows + 1
+         end if
+         if (present(echo_unit)) then
+            if (echo_unit >= 0) then
+               if (present(echo_title)) then
+                  call write_block(echo_unit, echo_title)
+               else
+                  call write_block(echo_unit, "")
+               end if
+            end if
          end if
 
-         labels_prev = labels
-         counts_prev = counts
-         t_shown = self%t
-         lshown = .true.
+         self%status_report%labels = labels
+         self%status_report%counts = counts
+         self%status_report%t_shown = self%t
+         self%status_report%lshown = .true.
       end if
 
 #ifdef COARRAY
       if (this_image() == num_images() .or. param%log_output) then
 #endif
          if (phase_val == -1) then
-            write(param%display_unit, '(A)') " Total wall time: " // duration_text(wall_elapsed) // &
-                                             "; steps: " // count_text(nsteps)
+            if (lchild) then
+               write(param%display_unit, '(A)') " Wall time of the steps: " // &
+                                                duration_text(self%status_report%wall_steps) // &
+                                                "; steps: " // count_text(self%status_report%nsteps)
+            else
+               write(param%display_unit, '(A)') " Total wall time: " // duration_text(wall_elapsed) // &
+                                                "; steps: " // count_text(self%status_report%nsteps)
+            end if
             write(param%display_unit, '(A)') " *************** Swiftest stop " // param%integrator_label() // &
                                              " *************** "
             if (param%display_style == "COMPACT") write(*,*) "SWIFTEST STOP" // param%integrator_label()
@@ -444,15 +456,20 @@ contains
       end subroutine collect_counts
 
 
-      subroutine write_block()
+      subroutine write_block(unit, title)
          !! Writes the report of a frame as a block of labelled lines, for the terminal
          implicit none
+         integer(I4B),     intent(in) :: unit
+            !! Where to write it
+         character(len=*), intent(in) :: title
+            !! Name of the simulation, at the start of the block (none for the run itself)
          character(len=:), allocatable :: text
          character(len=32) :: buf
          integer(I4B) :: k
          integer(I8B) :: change
 
          text = "--- "
+         if (len_trim(title) > 0) text = text // trim(title) // " | "
 #ifdef COARRAY
          if (param%lcoarray) text = text // "image " // count_text(int(this_image(), kind=I8B)) // " | "
 #endif
@@ -460,14 +477,14 @@ contains
          text = text // "step " // count_text(max(param%iloop, 0_I8B)) // " of " // count_text(param%nloops) // &
                 " | t = " // real_text(self%t, 5) // " " // tunit // " of " // real_text(param%tstop, 5) // " " // &
                 tunit // " (" // trim(adjustl(buf)) // "%) ---"
-         write(param%display_unit, '(A)') text
+         write(unit, '(A)') text
 
          text = "   bodies     "
          do k = 1, size(labels)
             if (k > 1) text = text // "   "
             text = text // trim(labels(k)) // ": " // count_text(counts(k))
             if (lsame_columns) then
-               change = counts(k) - counts_prev(k)
+               change = counts(k) - self%status_report%counts(k)
                if (change > 0) then
                   text = text // " (+" // count_text(change) // ")"
                else if (change < 0) then
@@ -475,10 +492,10 @@ contains
                end if
             end if
          end do
-         write(param%display_unit, '(A)') text
+         write(unit, '(A)') text
 
          if (lenergy) then
-            write(param%display_unit, '(A)') "   conserved  dE/|E0|: " // signed_text(self%te_error) // &
+            write(unit, '(A)') "   conserved  dE/|E0|: " // signed_text(self%te_error) // &
                                              "   dL/L0: " // signed_text(self%L_total_error) // &
                                              "   dM/M0: " // signed_text(self%Mtot_error)
          end if
@@ -488,8 +505,12 @@ contains
             text = text // "interval: " // duration_text(wall_interval) // " (" // &
                    per_step_text(wall_interval / nsteps_interval) // "/step)   "
          end if
-         text = text // "elapsed: " // duration_text(wall_elapsed) // "   ETA: " // eta_text
-         write(param%display_unit, '(A)') text
+         if (.not. lchild) then
+            text = text // "elapsed: " // duration_text(wall_elapsed) // "   ETA: " // eta_text
+         else if (nsteps_interval == 0_I8B) then
+            return
+         end if
+         write(unit, '(A)') trim(text)
       end subroutine write_block
 
 
@@ -521,8 +542,10 @@ contains
          else
             call add_column(hdr, row, "wall/step", "-", 9)
          end if
-         call add_column(hdr, row, "elapsed", duration_text(wall_elapsed), 9)
-         call add_column(hdr, row, "ETA", eta_text, 9)
+         if (.not. lchild) then
+            call add_column(hdr, row, "elapsed", duration_text(wall_elapsed), 9)
+            call add_column(hdr, row, "ETA", eta_text, 9)
+         end if
 
       end subroutine table_row
 
