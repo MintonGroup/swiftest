@@ -1,328 +1,210 @@
+"""Explore saved Swiftest fragmentation runs with PyVista.
+
+Run `python visualize_fragmentation.py [simdir]` after generating a simulation.
+Use n/b to step forward/back, c to jump to the first collision, a to toggle
+velocity arrows, and r to refit the camera. Drag to orbit and scroll to zoom.
+"""
+
+import argparse
+from pathlib import Path
+
 import numpy as np
 import pyvista as pv
-import xarray as xr
+from scipy.spatial.transform import Rotation
 
 import swiftest
 
 
+def sample_tracks(sim, times):
+    """Interpolate massive bodies by ID, including encounter substeps and impact boundaries."""
+    # Include short-lived fragments that never reach a regular output frame.
+    ids = set(sim.frames.pl.id[0].tolist())
+    boundaries = {}
+    for event in sim.collision_tree:
+        # Keep the incoming state up to impact, then switch immediately to
+        # the outgoing state, even when the largest remnant retains its ID.
+        for t, bodies in ((np.nextafter(event.time, -np.inf), event.before), (event.time, event.after)):
+            for body in bodies:
+                key = int(body.id)
+                ids.add(key)
+                boundaries.setdefault(key, []).append(
+                    [t, body.Gmass, body.radius, *xyz(body.rh), *xyz(body.vh), *xyz(body.rot)]
+                )
+
+    ids = sorted(ids)
+    states = np.zeros((len(times), len(ids), 11))
+    for j, key in enumerate(ids):
+        track = sim.trajectory(key, include_encounters=True)
+        fields = (track.time, track.Gmass, track.radius, *xyz(track.rh), *xyz(track.vh), *xyz(track.rot))
+        samples = np.column_stack([np.asarray(field) for field in fields])
+        if key in boundaries:
+            samples = np.vstack((boundaries[key], samples))
+        # Prefer explicit collision states over coincident trajectory samples.
+        t, indices = np.unique(samples[:, 0], return_index=True)
+        for col, values in enumerate(samples[indices, 1:].T):
+            states[:, j, col] = np.interp(times, t, values, left=0, right=0)
+
+    # Inactive bodies have zero mass and radius. The central body is excluded.
+    gm, radius = states[:, :, 0], states[:, :, 1]
+    phase = states[:, :, 2:8]
+    total = gm.sum(axis=1)
+    if np.any(total <= 0):
+        raise ValueError("No massive bodies to display at one or more sample times.")
+    phase -= (gm[:, :, None] * phase).sum(axis=1)[:, None, :] / total[:, None, None]
+    phase[np.count_nonzero(gm, axis=1) == 1] = 0  # A lone remnant is at rest in its own frame.
+    return ids, radius, phase[:, :, :3], phase[:, :, 3:], states[:, :, 8:]
+
+
+def xyz(vector):
+    """Extract the components of a Swiftest vector or vector array."""
+    return vector.x, vector.y, vector.z
+
+
+def orientations(times, spin):
+    """Compose spin increments in degrees per simulation time unit."""
+    # Absolute orientations make stepping backward and redrawing reversible.
+    matrices = np.empty((*spin.shape[:2], 3, 3))
+    matrices[0] = np.eye(3)
+    for i, dt in enumerate(np.diff(times)):
+        step = Rotation.from_rotvec(spin[i] * dt, degrees=True)
+        matrices[i + 1] = step.as_matrix() @ matrices[i]
+    return matrices
+
+
+def checker_sphere():
+    """Make one unit sphere shared by all body actors."""
+    sphere = pv.Sphere(radius=1, theta_resolution=48, phi_resolution=26)
+    x, y, z = sphere.cell_centers().points.T
+    longitude = np.floor(np.arctan2(y, x) * 6 / np.pi)
+    latitude = np.floor(np.arctan2(z, np.hypot(x, y)) * 6 / np.pi)
+    sphere.cell_data["checker"] = (longitude + latitude) % 2
+    return sphere
+
+
 class SimulationVisualizer:
-    """
-    Visualizes a fragmentation simulation using PyVista.
+    """Interactive view centered on the barycenter of the colliding bodies and debris."""
 
-    Parameters
-    ----------
-    simdir : str
-        The directory containing the simulation data.
-    nframes : int, optional
-        The number of frames to visualize, by default 1000.
-    """
-
-    def __init__(self, simdir, nframes=1000):
-        self.sim = swiftest.Simulation(simdir=simdir, read_data=True)
-
+    def __init__(self, simdir="disruption_off_axis", nframes=1000):
+        if nframes < 2:
+            raise ValueError("nframes must be at least 2")
+        self.sim = swiftest.Simulation(simdir=simdir, read_data=True, verbose=False)
+        frame_times = self.sim.frames.time
         self.nframes = nframes
-        self.ds = self.encounter_combiner()
-        # Set the initial frame to just after the collision
-        tcollision = self.sim.collisions.sel(collision_id=1).time.item()
-        tframe = self.ds.sel(time=tcollision, method="nearest").time.item()
-        self.iframe = np.where(self.ds.time.values == tframe)[0].item()
-        if tframe < tcollision:
-            self.iframe += 1
+        self.times = np.linspace(frame_times[0], frame_times[-1], nframes)
+        collisions = np.asarray(self.sim.collision_tree.time)
+        self.impact_frame = 0
+        if len(collisions):
+            self.impact_frame = min(np.searchsorted(self.times, collisions.min()), nframes - 1)
+        self.iframe = self.impact_frame
 
-        self.plotter = pv.Plotter()
-        self.plotter.clear()
+        # Split rotation steps exactly at impacts, even between display frames.
+        timeline = np.union1d(self.times, collisions)
+        display = np.searchsorted(timeline, self.times)
+        self.ids, radius, position, velocity, spin = sample_tracks(self.sim, timeline)
+        self.radius = radius[display]
+        self.position = position[display]
+        self.velocity = velocity[display]
+        self.orientation = orientations(timeline, spin)[display]
+
+        # Use a fixed scale for the whole run so arrow lengths remain comparable.
+        speeds = np.linalg.norm(self.velocity, axis=2)
+        peak = speeds[self.radius > 0].max()
+        self.arrow_scale = 2 * self.radius.max() / peak if peak > 0 else 0.0
+
+        self.plotter = pv.Plotter(title=f"Swiftest | {Path(simdir).name}")
+        self.plotter.set_background("black")
         self.plotter.enable_lightkit()
         self.sphere_actors = {}
-        self.sphere_meshes = {}
         self.arrow_actors = {}
-        self.arrow_vectors = {}
-        self.arrow_base_points = {}
-        self.arrow_meshes = {}
+        self.sphere = checker_sphere()
+        self.arrow = pv.Arrow(shaft_radius=0.015, tip_radius=0.045, tip_length=0.18)
         self.arrow_visibility = True
-        self.rb, self.vb = self.barycenter(self.ds.isel(time=self.iframe))
-        self.plotter_is_active = False
-
-        self.update_time()
+        self.label = self.plotter.add_text("", position="upper_left", font_size=10, color="white")
+        # PyVista binds b to picking by default.
+        self.plotter.clear_events_for_key("b")
         self.plotter.add_key_event("n", self.update_time_plus)
         self.plotter.add_key_event("b", self.update_time_minus)
+        self.plotter.add_key_event("c", self.jump_to_collision)
         self.plotter.add_key_event("a", self.velocity_toggle)
-        self.plotter_is_active = True
-        self.plotter.set_background(color="black")
-        self.plotter.show()
+        self.update_time()
+        self.plotter.reset_camera()
 
-    def get_state(self, name):
-        """
-        Get the state of a body at the current frame.
-
-        Parameters
-        ----------
-        name : str
-            The name of the body.
-
-        Returns
-        -------
-        radius : float
-            The radius of the body.
-        rcenter : np.ndarray
-            The position of the body relative to the barycenter.
-        vcenter : np.ndarray
-            The velocity of the body relative to the barycenter.
-        vmag : float
-            The magnitude of the velocity of the body.
-        rot : float
-            The rotation vector of the body.
-        rotmag : float
-            The magnitude of the rotation of the body.
-        """
-        ds = self.ds.isel(time=self.iframe).sel(name=name)
-        rcenter = ds.rh.values - self.rb
-        radius = ds.radius.values
-        vcenter = ds.vh.values - self.vb
-        vmag = ds.vh.magnitude().item()
-        rot = ds.rot.values
-        rotmag = ds.rot.magnitude().item()
-        if rotmag == 0.0:
-            rot = np.array([0.0, 0.0, 1.0])
-        return radius, rcenter, vcenter, vmag, rot, rotmag
-
-    def add_actors(self, name):
-        """
-        Add the sphere and arrow actors for a body.
-
-        Parameters
-        ----------
-        name : str
-            The name of the body.
-        """
-        radius, rcenter, vcenter, vmag, rot, rotmag = self.get_state(name)
-        if np.isnan(vmag):
-            return
-
-        sphere = pv.SolidSphere(outer_radius=radius, center=rcenter, direction=rot, theta_resolution=12, phi_resolution=12)
-
-        # Simple checkerboard pattern for faces so that we can visually track rotation
-        n_cells = sphere.n_cells
-        colors = np.zeros(n_cells)
-        colors[::2] = 1
-        sphere.cell_data["checker"] = colors
-
-        actor = self.plotter.add_mesh(sphere, name=name + "_body", scalars="checker", cmap=["dimgray", "snow"])
-        self.plotter.remove_scalar_bar()
-        self.sphere_actors[name] = actor
-        self.sphere_meshes[name] = sphere
-
-        # Canonical arrow geometry: unit arrow along +X at origin
-        base_arrow = pv.Arrow(
-            start=(0.0, 0.0, 0.0),
-            direction=(1.0, 0.0, 0.0),
-            scale=1.0,
-            shaft_radius=0.01,
-            tip_radius=0.02,
-            tip_length=0.05,
-            tip_resolution=10,
+    def add_actors(self, key):
+        self.sphere_actors[key] = self.plotter.add_mesh(
+            self.sphere, name=f"body_{key}", scalars="checker", cmap=["dimgray", "snow"],
+            show_scalar_bar=False, reset_camera=False, render=False,
+        )
+        self.arrow_actors[key] = self.plotter.add_mesh(
+            self.arrow, name=f"velocity_{key}", color="chocolate", opacity=0.8, reset_camera=False, render=False,
         )
 
-        # Make a working copy that will be shown and updated in-place
-        arrow = base_arrow.copy(deep=True)
-
-        # Build a 4x4 transform that maps +X to vdir, scales by vmag*1e-6, and translates to rcenter
-        def _rodrigues_from_x(to_dir: np.ndarray) -> np.ndarray:
-            x = np.array([1.0, 0.0, 0.0])
-            v = to_dir / np.linalg.norm(to_dir)
-            c = float(np.dot(x, v))
-            if c > 0.999999:
-                return np.eye(3)
-            if c < -0.999999:
-                # 180° around any axis perpendicular to X; choose Z unless v is ±X, then use Y
-                k = np.array([0.0, 0.0, 1.0])
-                if abs(v[2]) > 0.9:
-                    k = np.array([0.0, 1.0, 0.0])
-            else:
-                k = np.cross(x, v)
-                k /= np.linalg.norm(k)
-            K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]], dtype=float)
-            # angle via acos, but use Rodrigues with sin/cos from cross/dot for stability
-            s = np.linalg.norm(np.cross(x, v))
-            R = np.eye(3) + K * s + (K @ K) * (1.0 - c)
-            return R
-
-        vdir = vcenter / vmag
-        R = _rodrigues_from_x(vdir)
-        s = vmag * 1e-6
-        M = np.eye(4)
-        M[:3, :3] = R * s
-        M[:3, 3] = rcenter
-        arrow.transform(M, inplace=True)
-
-        actor = self.plotter.add_mesh(arrow, name=name + "_vel", color="chocolate", opacity=0.5)
-        self.arrow_actors[name] = actor  # store the pyvista Actor for fast transforms if needed
-        self.arrow_meshes[name] = arrow  # store the PolyData being displayed
-        self.arrow_base_points[name] = base_arrow.points.copy()  # canonical points for rebuild
-
-        return
-
-    def update_actors(self, name):
-        """
-        Update the sphere and arrow actors for a body.
-
-        Parameters
-        ----------
-        name : str
-            The name of the body.
-        """
-        radius, rcenter, vcenter, vmag, rot, rotmag = self.get_state(name)
-        if np.isnan(vmag):
-            if name in self.sphere_actors:
-                self.sphere_actors[name].visibility = False  # self.plotter.remove_actor(name + "_body")
-            if name in self.arrow_actors:
-                self.arrow_actors[name].visibility = False
-            return
-        if name in self.sphere_actors and name in self.arrow_actors:
-            self.sphere_actors[name].visibility = True
-            self.arrow_actors[name].visibility = self.arrow_visibility
-            delta_r = rcenter - self.sphere_actors[name].center
-            self.sphere_meshes[name].translate(delta_r, inplace=True)
-            self.sphere_meshes[name].rotate_vector(vector=rot, angle=rotmag * self.dt, point=rcenter, inplace=True)
-
-            # Update the existing arrow geometry in-place using a single transform of the canonical points
-            vdir = vcenter / vmag
-
-            def _rodrigues_from_x(to_dir: np.ndarray) -> np.ndarray:
-                x = np.array([1.0, 0.0, 0.0])
-                v = to_dir / np.linalg.norm(to_dir)
-                c = float(np.dot(x, v))
-                if c > 0.999999:
-                    return np.eye(3)
-                if c < -0.999999:
-                    k = np.array([0.0, 0.0, 1.0])
-                    if abs(v[2]) > 0.9:
-                        k = np.array([0.0, 1.0, 0.0])
-                else:
-                    k = np.cross(x, v)
-                    k /= np.linalg.norm(k)
-                K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]], dtype=float)
-                s = np.linalg.norm(np.cross(x, v))
-                R = np.eye(3) + K * s + (K @ K) * (1.0 - c)
-                return R
-
-            R = _rodrigues_from_x(vdir)
-            s = vmag * 1e-6
-            # Build 4x4 matrix once and apply directly to points
-            M = np.eye(4)
-            M[:3, :3] = R * s
-            M[:3, 3] = rcenter
-
-            base_pts = self.arrow_base_points[name]
-            ones = np.ones((base_pts.shape[0], 1))
-            hom = np.hstack([base_pts, ones])
-            new_pts = (hom @ M.T)[:, :3]
-            self.arrow_meshes[name].points = new_pts
-        else:
-            self.add_actors(name)
-        return
-
-    def encounter_combiner(self):
-        """
-        Combines simulation data with encounter data to produce a dataset that contains the position, mass, radius, etc of both.
-
-        It will interpolate over empty time values to fill in gaps.
-        """
-        names = ["Target", "Projectile"]
-        # Only keep a minimal subset of necessary data from the simulation and encounter datasets
-        keep_vars = ["name", "rh", "vh", "Gmass", "radius", "rot"]
-        keep_names = self.sim.data["name"].values[1:]
-        data = self.sim.data[keep_vars].sel(name=keep_names)
-        enc = self.sim.encounters[keep_vars].sel(name=keep_names).load()
-
-        # Remove any encounter data at the same time steps that appear in the data to prevent duplicates
-        t_not_duplicate = ~data["time"].isin(enc["time"]).values
-        data = data.sel(time=t_not_duplicate)
-        tgood = enc.time.where(~np.isnan(enc.time), drop=True)
-        enc = enc.sel(time=tgood)
-
-        # The following will combine the two datasets along the time dimension, sort the time dimension, and then fill in any time gaps with interpolation
-        ds = xr.combine_nested([data, enc], concat_dim="time").sortby("time").interpolate_na(dim="time")
-
-        # Rename the merged Target body so that their data can be combined
-        tname = [n for n in ds["name"].data if names[0] in n]
-        nottname = [n for n in ds["name"].data if names[0] not in n]
-        dslist = []
-        for n in tname:
-            dsnew = ds.sel(name=n)
-            dsnew["name"] = names[0]
-            dslist.append(dsnew)
-
-        newds = xr.merge(dslist, compat="no_conflicts")
-        ds = xr.combine_nested([ds.sel(name=nottname), newds], concat_dim="name")
-
-        # Interpolate in time to make a smooth, constant time step dataset
-        # Add a bit of padding to the time, otherwise there are some issues with the interpolation in the last few frames.
-        smooth_time = np.linspace(start=ds.time.values[0], stop=ds.time.values[-1], num=int(1.2 * self.nframes))
-        ds = ds.interp(time=smooth_time)
-        self.dt = smooth_time[1] - smooth_time[0]
-
-        return ds
-
-    @staticmethod
-    def barycenter(ds):
-        """
-        Compute the barycenter position and velocity of the system.
-
-        Parameters
-        ----------
-        ds : xarray.Dataset
-            The dataset containing the simulation data at a given time.
-
-        Returns
-        -------
-        rh_barycenter : np.ndarray
-            The barycenter position.
-        vh_barycenter : np.ndarray
-            The barycenter velocity.
-        """
-        rh = ds.rh.where(~np.isnan(ds.Gmass), drop=True)
-        vh = ds.vh.where(~np.isnan(ds.Gmass), drop=True)
-        Gm = ds.Gmass.where(~np.isnan(ds.Gmass), drop=True)
-        return rh.weighted(Gm).mean(dim="name").values, vh.weighted(Gm).mean(dim="name").values
-
     def update_time(self):
-        """
-        Update the visualization to the current frame.
-        """
-        self.rb, self.vb = self.barycenter(self.ds.isel(time=self.iframe))
-        for name in self.ds.name.data:
-            if name == "":
+        """Set each actor's transform from this frame, without modifying its mesh."""
+        i = self.iframe
+        for j, key in enumerate(self.ids):
+            radius = self.radius[i, j]
+            if radius <= 0:
+                if key in self.sphere_actors:
+                    self.sphere_actors[key].visibility = False
+                    self.arrow_actors[key].visibility = False
                 continue
-            self.update_actors(name)
-        if self.plotter_is_active:
-            self.plotter.update()
-        return
+            if key not in self.sphere_actors:
+                self.add_actors(key)
+            center = self.position[i, j]
+            sphere = self.sphere_actors[key]
+            sphere.visibility = True
+            matrix = np.eye(4)
+            matrix[:3, :3] = radius * self.orientation[i, j]
+            matrix[:3, 3] = center
+            sphere.user_matrix = matrix
+
+            v = self.velocity[i, j]
+            speed = np.linalg.norm(v)
+            arrow = self.arrow_actors[key]
+            arrow.visibility = self.arrow_visibility and bool(speed > 0)
+            if arrow.visibility:
+                # Build an orthonormal basis with +X along relative velocity.
+                x = v / speed
+                y = np.cross(x, np.eye(3)[np.argmin(np.abs(x))])
+                y /= np.linalg.norm(y)
+                matrix[:3, :3] = np.column_stack((x, y, np.cross(x, y))) * (speed * self.arrow_scale)
+                matrix[:3, 3] = center + radius * x
+                arrow.user_matrix = matrix
+
+        self.label.set_text(
+            "upper_left",
+            f"Frame {i + 1}/{self.nframes}   t = {self.times[i]:.7g}   Bodies {np.count_nonzero(self.radius[i])}\n"
+            "n/b step   c collision   a velocities   r fit",
+        )
+        self.plotter.reset_camera_clipping_range()
+        self.plotter.render()
 
     def update_time_plus(self):
-        """
-        Advance the visualization to the next frame.
-        """
-        if self.iframe < self.nframes - 1:
-            self.iframe += 1
+        self.iframe = min(self.iframe + 1, self.nframes - 1)
         self.update_time()
 
     def update_time_minus(self):
-        """
-        Go back to the previous frame in the visualization.
-        """
-        if self.iframe > 0:
-            self.iframe -= 1
+        self.iframe = max(self.iframe - 1, 0)
+        self.update_time()
+
+    def jump_to_collision(self):
+        self.iframe = self.impact_frame
         self.update_time()
 
     def velocity_toggle(self):
-        """
-        Toggle the visibility of velocity arrows in the visualization.
-        """
         self.arrow_visibility = not self.arrow_visibility
-        for name in self.arrow_actors:
-            self.arrow_actors[name].visibility = self.arrow_visibility
-        self.plotter.update()
-        return
+        self.update_time()
+
+    def show(self):
+        """Open the interactive window after preparing the scene."""
+        self.plotter.show()
 
 
-vis = SimulationVisualizer(simdir="disruption_off_axis")
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("simdir", nargs="?", type=Path, default=Path(__file__).with_name("disruption_off_axis"))
+    parser.add_argument("--nframes", type=int, default=1000, help="Number of frames across the full simulation")
+    args = parser.parse_args()
+    if not (args.simdir / "data.swiftest").is_dir():
+        parser.error(f"Missing {args.simdir / 'data.swiftest'}. Run Fragmentation_Movie.py first or pass a run directory.")
+    SimulationVisualizer(args.simdir, args.nframes).show()

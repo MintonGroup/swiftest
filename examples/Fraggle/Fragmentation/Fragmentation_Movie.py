@@ -9,37 +9,16 @@ Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARR
 of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 You should have received a copy of the GNU General Public License along with Swiftest.
 If not, see: https://www.gnu.org/licenses.
-"""
 
-"""
-Generates and runs a set of Swiftest input files from initial conditions with the SyMBA integrator. All simulation 
-outputs are stored in the subdirectory named after their collisional regime. 
-
-**NOTE: You must have ffmpeg installed on your system before running this script. For instance, on MacOS:
-
-```brew install ffmpeg```
-
-on Ubuntu:
-
-```sudo apt-get install ffmpeg```
-
-
-Inputs
-_______
-User selects which collisional movie to generate
-
-Output
-------
-
-Files are stored in directories for each collision type name requested
-[COLLISION_TYPE].mp4    : A movie file named after the collisional regime depicting the collision.
-
+Run SyMBA impacts and write 60 fps MP4 movies with ffmpeg. Each simulation
+uses a directory named for its scenario. Movies are saved beside those directories.
+Compare choices 7 and 8 to see how target spin can prevent a merger.
 """
 
 import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 import numpy as np
-import xarray as xr
+from matplotlib.collections import LineCollection
 from scipy.spatial.transform import Rotation as R
 
 import swiftest
@@ -65,7 +44,7 @@ movie_title_list = [
     "Hit and Run w/ Runner Disruption",
     "Pure Hit and Run",
     "Merge",
-    "Merge crossing the spin barrier",
+    "Spin barrier prevents merger",
 ]
 movie_titles = dict(zip(available_movie_styles, movie_title_list, strict=False))
 num_movie_frames = 1000
@@ -153,248 +132,136 @@ body_radius["hitandrun_disrupt"] = [7e-6, 3.25e-6]
 body_radius["hitandrun_pure"] = [7e-6, 3.25e-6]
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Define the animation class that will generate the movies of the fragmentation outcomes
-# ----------------------------------------------------------------------------------------------------------------------
 
 
-def encounter_combiner(sim):
-    """
-    Combines simulation data with encounter data to produce a dataset that contains the position, mass, radius, etc. of both.
-
-    It will interpolate over empty time values to fill in gaps.
-    """
-    # Only keep a minimal subset of necessary data from the simulation and encounter datasets
-    keep_vars = ["name", "rh", "vh", "Gmass", "radius", "rot"]
-    data_full = sim.to_xarray("data")
-    keep_names = data_full["name"].values[1:]
-    data = data_full[keep_vars].sel(name=keep_names)
-    enc = sim.to_xarray("encounters")[keep_vars].sel(name=keep_names).load()
-
-    # Remove any encounter data at the same time steps that appear in the data to prevent duplicates
-    t_not_duplicate = ~data["time"].isin(enc["time"]).values
-    data = data.sel(time=t_not_duplicate)
-    tgood = enc.time.where(~np.isnan(enc.time), drop=True)
-    enc = enc.sel(time=tgood)
-
-    # The following will combine the two datasets along the time dimension, sort the time dimension, and then fill in any time gaps with interpolation
-    ds = xr.combine_nested([data, enc], concat_dim="time").sortby("time").interpolate_na(dim="time")
-
-    # Rename the merged Target body so that their data can be combined
-    tname = [n for n in ds["name"].data if names[0] in n]
-    nottname = [n for n in ds["name"].data if names[0] not in n]
-    dslist = []
-    for n in tname:
-        dsnew = ds.sel(name=n)
-        dsnew["name"] = names[0]
-        dslist.append(dsnew)
-
-    newds = xr.merge(dslist, compat="no_conflicts")
-    ds = xr.combine_nested([ds.sel(name=nottname), newds], concat_dim="name")
-
-    # Interpolate in time to make a smooth, constant time step dataset
-    # Add a bit of padding to the time, otherwise there are some issues with the interpolation in the last few frames.
-    smooth_time = np.linspace(start=ds.time.values[0], stop=ds.time.values[-1], num=int(1.2 * num_movie_frames))
-    ds = ds.interp(time=smooth_time)
-    ds["rotangle"] = xr.zeros_like(ds["rot"])
-    ds["rot"] = ds["rot"].fillna(0.0)
-
-    return ds
+def run_collision(style):
+    """Run one SyMBA impact. The two merger cases differ only in target spin."""
+    sim = swiftest.Simulation(
+        simdir=style,
+        read_param=False,
+        integrator="symba",
+        rotation=True,
+        init_cond_format="XV",
+        compute_conservation_values=True,
+        collision_model="fraggle",
+        encounter_save="both",
+    )
+    sim.add_solar_system_body("Sun")
+    sim.add_body(
+        name=names,
+        Gmass=body_Gmass[style],
+        radius=body_radius[style],
+        rh=pos_vectors[style],
+        vh=vel_vectors[style],
+        rot=rot_vectors[style],
+    )
+    projectile_gm = body_Gmass[style][1]
+    sim.run(
+        dt=tstop[style] / 4,
+        tstop=tstop[style],
+        istep_out=1,
+        dump_cadence=0,
+        gmtiny=0.50 * projectile_gm,
+        minimum_fragment_gmass=0.01 * projectile_gm,
+        nfrag_reduction=nfrag_reduction[style],
+    )
+    return sim
 
 
-def center(Gmass, x, y):
-    x = x[~np.isnan(x)]
-    y = y[~np.isnan(y)]
-    Gmass = Gmass[~np.isnan(Gmass)]
-    x_com = np.sum(Gmass * x) / np.sum(Gmass)
-    y_com = np.sum(Gmass * y) / np.sum(Gmass)
-    return x_com, y_com
+def movie_frames(sim, nframes):
+    """Sample each massive body's track, keeping both sides of an impact distinct."""
+    frames = sim.frames
+    times = np.linspace(frames.time[0], frames.time[-1], nframes)
+    # A fragment may exist only between regular outputs. Include collision
+    # participants, and use IDs because a surviving target can change name.
+    ids = set(frames.pl.id[0].tolist())
+    impacts = {}
+    for event in sim.collision_tree:
+        ids.update(event.after.id.tolist())
+        for body in event.before:
+            impacts.setdefault(int(body.id), []).append((event.time, body))
+
+    shape = (nframes, len(ids))
+    xy = np.zeros((*shape, 2))
+    gm = np.zeros(shape)
+    radius = np.zeros(shape)
+    spin = np.zeros((*shape, 3))
+    for j, body_id in enumerate(sorted(ids)):
+        track = sim.trajectory(body_id, include_encounters=True)
+        # The encounter stream records the post-impact state at impact.
+        # Insert the incoming state immediately before it to avoid smoothing
+        # a merger or a change of velocity across the preceding interval.
+        fields = (track.time, track.rh.x, track.rh.y, track.Gmass, track.radius, track.rot.x, track.rot.y, track.rot.z)
+        samples = np.column_stack([np.asarray(field) for field in fields])
+        for t, b in impacts.get(body_id, []):
+            incoming = [np.nextafter(t, -np.inf), b.rh.x, b.rh.y, b.Gmass, b.radius, b.rot.x, b.rot.y, b.rot.z]
+            samples = np.vstack((samples, incoming))
+        # Regular frames and encounter substeps can share a timestamp.
+        ts, index = np.unique(samples[:, 0], return_index=True)
+        active = (times >= ts[0]) & (times <= ts[-1])
+        values = np.column_stack([np.interp(times[active], ts, col) for col in samples[index, 1:].T])
+        xy[active, j] = values[:, :2]
+        gm[active, j] = values[:, 2]
+        radius[active, j] = values[:, 3]
+        spin[active, j] = values[:, 4:]
+
+    # Inactive bodies have zero weight. Center on the debris, excluding the Sun.
+    center = (gm[..., None] * xy).sum(axis=1) / gm.sum(axis=1)[:, None]
+    xy -= center[:, None, :]
+    # Swiftest returns degrees per time unit. Integrate once, independent of
+    # the order in which Matplotlib requests frames.
+    angles = np.zeros_like(spin)
+    angles[1:] = np.cumsum(spin[:-1] * np.diff(times)[:, None, None], axis=0)
+    directions = R.from_rotvec(angles.reshape(-1, 3), degrees=True).apply([0, 1, 0])
+    offsets = directions.reshape(angles.shape)[..., :2] * radius[..., None]
+    return xy, radius, offsets
 
 
-class AnimatedScatter:
-    """An animated scatter plot using matplotlib.animations.FuncAnimation."""
+def write_movie(sim, style, nframes=num_movie_frames):
+    """Render the collision and each body's rotating diameter in the orbital plane."""
+    xy, radius, offsets = movie_frames(sim, nframes)
+    scale = abs(xy[0, 0, 1] - xy[0, 1, 1])
+    if style.startswith("hitandrun"):
+        scale *= 2
 
-    def __init__(self, sim, animfile, title, style, nskip=1):
-        self.sim = sim
-        self.ds = encounter_combiner(sim)
-        self.npl = len(self.ds["name"]) - 1
-        self.title = title
-        self.body_color_list = {
-            "Initial conditions": "xkcd:windows blue",
-            "Disruption": "xkcd:baby poop",
-            "Supercatastrophic": "xkcd:shocking pink",
-            "Hit and run fragmention": "xkcd:blue with a hint of purple",
-            "Central body": "xkcd:almost black",
-        }
+    fig = plt.figure(figsize=(4, 4))
+    ax = fig.add_axes([0.1, 0.1, 0.8, 0.8])
+    ax.set(xlim=(-scale, scale), ylim=(-scale, scale), xticks=[], yticks=[], xlabel="x", ylabel="y")
+    ax.set_title(movie_titles[style], fontsize=11)
+    points_per_au = fig.get_figwidth() * 72 * ax.get_position().width / (2 * scale)
+    bodies = ax.scatter([], [], color="black", linewidths=0)
+    diameters = ax.add_collection(LineCollection([], colors="xkcd:beige", linewidths=1))
 
-        # Set up the figure and axes...
-        self.figsize = (4, 4)
-        self.fig, self.ax = self.setup_plot()
-        self.ani = animation.FuncAnimation(
-            self.fig, self.update_plot, init_func=self.init_func, interval=1, frames=range(0, num_movie_frames, nskip), blit=True
-        )
-        self.ani.save(animfile, fps=60, dpi=300, extra_args=["-vcodec", "libx264"])
-        print(f"Finished writing {animfile}")
+    def update(frame):
+        active = radius[frame] > 0
+        pos = xy[frame, active]
+        delta = offsets[frame, active]
+        bodies.set_offsets(pos)
+        bodies.set_sizes((2 * radius[frame, active] * points_per_au) ** 2)
+        diameters.set_segments(np.stack((pos - delta, pos + delta), axis=1))
+        return bodies, diameters
 
-    def setup_plot(self):
-        fig = plt.figure(figsize=self.figsize, dpi=300)
-        plt.tight_layout(pad=0)
-
-        # Calculate the distance along the y-axis between the colliding bodies at the start of the simulation.
-        # This will be used to scale the axis limits on the movie.
-        data0 = self.sim.to_xarray("data").isel(time=0)
-        rhy1 = data0["rh"].sel(name=names[0], space="y").values[()]
-        rhy2 = data0["rh"].sel(name=names[1], space="y").values[()]
-
-        scale_frame = abs(rhy1) + abs(rhy2)
-
-        if "hitandrun" in style:
-            scale_frame *= 2
-
-        ax = plt.Axes(fig, [0.1, 0.1, 0.8, 0.8])
-        self.ax_pt_size = self.figsize[0] * 72 / scale_frame * 0.7
-        ax.set_xlim(-scale_frame, scale_frame)
-        ax.set_ylim(-scale_frame, scale_frame)
-        ax.set_xticks([])
-        ax.set_yticks([])
-        ax.set_xlabel("x")
-        ax.set_ylabel("y")
-        ax.set_title(self.title)
-        fig.add_axes(ax)
-
-        return fig, ax
-
-    def init_func(self):
-        self.artists = []
-        aarg = self.vec_props("xkcd:beige")
-        self.artists.append(self.ax.scatter([], [], c="k", animated=True, zorder=10))
-        for i in range(self.npl):
-            self.artists.append(self.ax.annotate("", xy=(0, 0), **aarg))
-
-        return self.artists
-
-    def update_plot(self, frame):
-        # Define a function to calculate a reference frame for the animation
-        # This will be based on the initial velocity of the Target body
-
-        t, Gmass, rh, radius, rotangle = next(self.data_stream(frame))
-        x_ref, y_ref = center(Gmass, rh[:, 0], rh[:, 1])
-        rh = np.c_[rh[:, 0] - x_ref, rh[:, 1] - y_ref]
-        point_rad = radius * self.ax_pt_size
-
-        sarrowend, sarrowtip = self.spin_arrows(rh, rotangle, 1.1 * radius)
-        for i, s in enumerate(self.artists):
-            if i == 0:  # First update the circles representing the bodies
-                self.artists[i].set_offsets(rh)
-                self.artists[i].set_sizes(point_rad**2)
-            else:  # Then update the arrows representing the spin
-                self.artists[i].set_position(sarrowtip[i])
-                self.artists[i].xy = sarrowend[i]
-
-        return self.artists
-
-    def data_stream(self, frame=0):
-        while True:
-            t = self.ds.isel(time=frame)["time"].values[()]
-
-            if frame > 0:
-                dsold = self.ds.isel(time=frame - 1)
-                told = dsold["time"].values[()]
-                dt = t - told
-                self.ds["rotangle"][dict(time=frame)] = dsold["rotangle"] + dt * dsold["rot"]
-
-            ds = self.ds.isel(time=frame)
-            ds = ds.where(ds["name"] != "Sun", drop=True)
-            radius = ds["radius"].values
-            Gmass = ds["Gmass"].values
-            rh = ds["rh"].values
-            rotangle = np.deg2rad(ds["rotangle"].values)
-
-            yield t, Gmass, rh, radius, rotangle
-
-    def spin_arrows(self, rh, rotangle, rotlen):
-        px = rh[:, 0]
-        py = rh[:, 1]
-        sarrowend = []
-        sarrowtip = []
-        for i in range(rh.shape[0]):
-            endrel = np.array([0.0, -rotlen[i], 0.0])
-            tiprel = np.array([0.0, rotlen[i], 0.0])
-            r = R.from_rotvec(rotangle[i, :], degrees=True)
-            endrel = r.apply(endrel)
-            tiprel = r.apply(tiprel)
-            send = (px[i] + endrel[0], py[i] + endrel[1])
-            stip = (px[i] + tiprel[0], py[i] + tiprel[1])
-            sarrowend.append(send)
-            sarrowtip.append(stip)
-        return sarrowend, sarrowtip
-
-    def vec_props(self, c):
-        arrowprops = {
-            "arrowstyle": "-",
-            "linewidth": 1,
-        }
-
-        arrow_args = {
-            "xycoords": "data",
-            "textcoords": "data",
-            "arrowprops": arrowprops,
-            "annotation_clip": True,
-            "zorder": 100,
-            "animated": True,
-        }
-        aarg = arrow_args.copy()
-        aprop = arrowprops.copy()
-        aprop["color"] = c
-        aarg["arrowprops"] = aprop
-        aarg["color"] = c
-        return aarg
+    try:
+        movie = animation.FuncAnimation(fig, update, frames=nframes)
+        movie.save(f"{style}.mp4", writer=animation.FFMpegWriter(fps=60, codec="libx264"), dpi=300)
+    finally:
+        plt.close(fig)
 
 
 if __name__ == "__main__":
     print("Select a fragmentation movie to generate.")
-    print("1. Head-on disruption")
-    print("2. Off-axis disruption")
-    print("3. Head-on supercatastrophic")
-    print("4. Off-axis supercatastrophic")
-    print("5. Hit and run with disruption of the runner")
-    print("6. Pure hit and run")
-    print("7. Merge")
-    print("8. Merge crossing the spin barrier")
+    for number, title in enumerate(movie_titles.values(), start=1):
+        print(f"{number}. {title}")
     print("9. All of the above")
-    user_selection = int(input("? "))
-
-    if user_selection > 0 and user_selection < 9:
-        movie_styles = [available_movie_styles[user_selection - 1]]
+    selection = input("? ").strip()
+    if selection == "9":
+        movie_styles = available_movie_styles
+    elif selection in {str(i) for i in range(1, 9)}:
+        movie_styles = [available_movie_styles[int(selection) - 1]]
     else:
-        print("Generating all movie styles")
-        movie_styles = available_movie_styles.copy()
+        raise SystemExit("Please select a number from 1 to 9.")
 
     for style in movie_styles:
         print(f"Generating {movie_titles[style]}")
-        movie_filename = f"{style}.mp4"
-        # Pull in the Swiftest output data from the parameter file and store it as a Xarray dataset.
-        sim = swiftest.Simulation(simdir=style, rotation=True, init_cond_format="XV", compute_conservation_values=True)
-        sim.add_solar_system_body("Sun")
-        sim.add_body(
-            name=names,
-            Gmass=body_Gmass[style],
-            radius=body_radius[style],
-            rh=pos_vectors[style],
-            vh=vel_vectors[style],
-            rot=rot_vectors[style],
-        )
-
-        # Set fragmentation parameters
-        minimum_fragment_gmass = 0.01 * body_Gmass[style][1]
-        gmtiny = 0.50 * body_Gmass[style][1]
-        sim.set_parameter(
-            collision_model="fraggle",
-            encounter_save="both",
-            gmtiny=gmtiny,
-            minimum_fragment_gmass=minimum_fragment_gmass,
-            nfrag_reduction=nfrag_reduction[style],
-        )
-        sim.run(dt=tstop[style] / 4, tstop=tstop[style], istep_out=1, dump_cadence=0)
-
-        print("\nGenerating animation")
-        anim = AnimatedScatter(sim, movie_filename, movie_titles[style], style, nskip=1)
+        write_movie(run_collision(style), style)
+        print(f"Finished writing {style}.mp4")
