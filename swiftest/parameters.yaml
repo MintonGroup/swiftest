@@ -411,7 +411,7 @@ parameters:
     default: 0.0
     units: TU
     section: physics
-    description: E-folding time of the test particles' eccentricity under the damping drag; 0 for none
+    description: E-folding time of each test particle's eccentricity vector toward the mean of its annulus; 0 for none
   - key: TP_DAMPING_TAU_I
     argument: tp_damping_tau_i
     type: float
@@ -444,7 +444,7 @@ parameters:
     type: int
     default: 100
     section: physics
-    description: Steps between updates of the damping annuli's mean planes, which are also updated after every frame
+    description: Steps between updates of the damping annuli's mean orbits, which are also updated after every frame
   - key: YORP
     argument: yorp
     type: bool
