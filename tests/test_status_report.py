@@ -58,20 +58,24 @@ def test_status_table_addon_counts(tmp_path):
 
 
 def test_status_table_external_perturbers(tmp_path):
-    """An external perturber simulation writes its own table, with the wall time of its steps but no elapsed or ETA."""
+    """
+    An external perturber simulation writes its own table, with the wall time of its steps but no elapsed time or ETA.
+    It reports with the main simulation's frames, at most once per step of its own, a step or less ahead of them.
+    """
     from test_external_perturbers import _make_simulation
 
     sim = _make_simulation(tmp_path, tstop=120.0)
     sim.set_parameter(tstep_out=30.0, verbose=False)
     sim.run()
 
-    header, rows = _table(tmp_path / "swiftest.log")
+    header, main = _table(tmp_path / "swiftest.log")
     assert header[-2:] == ["elapsed", "ETA"]
-    assert [float(row[0]) for row in rows] == pytest.approx([0.0, 30.0, 60.0, 90.0, 120.0])
+    tmain = [float(row[0]) for row in main]
+    assert tmain == pytest.approx([0.0, 30.0, 60.0, 90.0, 120.0])
 
     header, rows = _table(tmp_path / "external_perturbers" / "swiftest.log")
     assert header == ["time", "done", "pl", "tp", "dE/|E0|", "dL/L0", "dM/M0", "wall/step"]
-    # The child steps 34.348 days at a time, one step ahead of the run it drives
-    dtc = float(rows[1][0])
-    assert [float(row[0]) for row in rows] == pytest.approx([i * dtc for i in range(len(rows))], rel=1e-4)
-    assert float(rows[-1][0]) > 120.0
+    # The child steps 34.348 days at a time. The main frame at 30 days comes before its second step, so it has no child
+    # report; each of the others has one, from the child's first step at or after it
+    dtc = 34.348
+    assert [float(row[0]) for row in rows] == pytest.approx([dtc, 2 * dtc, 3 * dtc, 4 * dtc], rel=1e-4)

@@ -777,19 +777,16 @@ contains
          call sys%step(param, sys%t, dt)
          call sys%discard(param)
          call child%timer%stop()
+         child%lstepped = .true.
 
          if (param%istep_out > 0) then
             child%iout = child%iout + 1
             if (child%iout >= param%istep_out) then
                child%iout = 0
                if (.not. param%lno_output) then
-                  ! Its status goes to its own log, and to the terminal of the run that drives it if that shows blocks
                   if (param%lenergy) call sys%conservation_report(param, lterminal=.false.)
-                  call sys%display_run_information(param, child%timer, echo_unit=child%echo_unit, &
-                                                   echo_title=EXT_PERT_TITLE)
                   call child%system_history%take_snapshot(param, sys)
                end if
-               call child%timer%reset()
             end if
          end if
       end associate
@@ -904,9 +901,6 @@ contains
             end if
             call child%nbody_system%conservation_report(cp, lterminal=.false.)
          end if
-         if (.not. cp%lno_output) &
-            call child%nbody_system%display_run_information(cp, child%timer, phase="first", echo_unit=child%echo_unit, &
-                                                            echo_title=EXT_PERT_TITLE)
          if (.not. (cp%lrestart .or. cp%lno_output)) call child%system_history%take_snapshot(cp, child%nbody_system)
       end associate
       call ext_pert_chdir(child%home, unit)
@@ -1093,6 +1087,39 @@ contains
 
       return
    end subroutine ext_pert_read_restart
+
+
+   module subroutine swiftest_ext_pert_report(child)
+      !! author: David A. Minton
+      !!
+      !! Reports the state of the external perturber simulation, to its own log and to the terminal of the run that drives
+      !! it if that shows a block for each frame. Called at each output frame of the main simulation, just before the
+      !! main report, so that the two come together. The child reports only if it has taken a step since it last did,
+      !! so it never reports more often than either simulation takes frames or it takes steps: with frames farther apart
+      !! than its step, every main frame has its child report, a child step or less ahead of it; with frames closer
+      !! together, only the frames after a child step do.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert_child), intent(inout) :: child
+         !! External perturber simulation
+
+      if (.not. allocated(child%nbody_system)) return
+      associate(sys => child%nbody_system, cp => child%param)
+         if (cp%lno_output) return
+         if (sys%status_report%lshown .and. .not. child%lstepped) return
+         if (cp%lenergy) call sys%conservation_report(cp, lterminal=.false.)
+         if (sys%status_report%lshown) then
+            call sys%display_run_information(cp, child%timer, echo_unit=child%echo_unit, echo_title=EXT_PERT_TITLE)
+         else
+            call sys%display_run_information(cp, child%timer, phase="first", echo_unit=child%echo_unit, &
+                                             echo_title=EXT_PERT_TITLE)
+         end if
+         call child%timer%reset()
+         child%lstepped = .false.
+      end associate
+
+      return
+   end subroutine swiftest_ext_pert_report
 
 
    module subroutine swiftest_ext_pert_finish(child)
