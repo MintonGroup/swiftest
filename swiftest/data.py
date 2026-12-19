@@ -67,7 +67,7 @@ class SwiftestDataArrayAccessor:
         Parameters
         ----------
         rotation : scipy.spatial.transform.Rotation
-            The rotation to apply
+            The rotation to apply. A stack of rotations is applied in sequence, the first one first.
 
         Returns
         -------
@@ -78,18 +78,15 @@ class SwiftestDataArrayAccessor:
         if "space" not in da.dims:
             raise ValueError("DataArray must have a 'space' dimension")
 
-        # Define a function to apply the rotation, which will be used with apply_ufunc
+        if not rotation.single:
+            # A stack of rotations is applied in sequence: compose it into one rotation, the first one applied first
+            composite = rotation[0]
+            for single_rotation in rotation[1:]:
+                composite = single_rotation * composite
+            rotation = composite
+
         def apply_rotation(vector, rotation):
-            vcopy = vector.copy()
-            if not rotation.single:
-                # DA3 in the 2026-12-17 audit, kept as it is for now: the comment says a stack of rotations is applied
-                # in sequence, but each one is applied to the original vector and only the last result is kept
-                for single_rotation in rotation:
-                    vector = single_rotation.apply(vcopy)
-                return vector
-            else:
-                # If 'rotation' represents a single rotation, apply it directly
-                return rotation.apply(vcopy)
+            return rotation.apply(vector)
 
         return xr.apply_ufunc(
             apply_rotation,
@@ -120,7 +117,7 @@ class SwiftestDatasetAccessor:
         Parameters
         ----------
         rotvec: (N,3) or (3,) float array
-            Rotation vector
+            Rotation vector, or a stack of N rotation vectors applied in sequence, the first one first
         pole : (3) float array
             New pole vector
         skip_vars : list of str, optional

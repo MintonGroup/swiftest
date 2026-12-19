@@ -1,0 +1,1 @@
+``ds.swiftest.rotate(rotvec=...)`` and ``da.swiftest.rotate()`` with a stack of rotations now apply them in sequence, the first one first. Each rotation used to be applied to the original vectors, so only the last one took effect.

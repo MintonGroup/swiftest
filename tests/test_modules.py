@@ -38,6 +38,22 @@ def test_rotate_returns_a_new_dataset(sim: swiftest.Simulation) -> None:
     assert not np.allclose(rotated["vh"].values, vh, equal_nan=True)
 
 
+def test_rotate_applies_a_stack_in_sequence(sim: swiftest.Simulation) -> None:
+    # DA3: a stack of rotation vectors is applied one after another, the first one first
+    from scipy.spatial.transform import Rotation
+
+    data = sim.init_cond
+    stack = np.array([[0.0, 0.0, np.pi / 2], [np.pi / 2, 0.0, 0.0]])
+    rotated = data.swiftest.rotate(rotvec=stack)
+    rh = data["rh"].sel(name="P").values.reshape(-1, 3)
+    expected = Rotation.from_rotvec(stack[1]).apply(Rotation.from_rotvec(stack[0]).apply(rh))
+    np.testing.assert_allclose(rotated["rh"].sel(name="P").values.reshape(-1, 3), expected, rtol=1e-12, atol=1e-15)
+    # A single rotation vector is unchanged
+    one = data.swiftest.rotate(rotvec=stack[0])
+    np.testing.assert_allclose(
+        one["rh"].sel(name="P").values.reshape(-1, 3), Rotation.from_rotvec(stack[0]).apply(rh), rtol=1e-12, atol=1e-15
+    )
+
 def test_xv2el_without_time_dimension(sim: swiftest.Simulation) -> None:
     frame = sim.init_cond.isel(time=0).drop_vars(["a", "e", "inc", "capom", "omega", "capm"], errors="ignore")
     elements = frame.swiftest.xv2el()
