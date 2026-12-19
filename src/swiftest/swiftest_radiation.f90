@@ -1002,8 +1002,7 @@ contains
       !! migration drag -v / (2 tau_a), with the positions held fixed, as swiftest_radiation_velocity_step_pl does for the
       !! massive bodies. The migration drag needs no physical properties: it shrinks the semimajor axis as exp(-t / tau_a)
       !! and, averaged over an orbit, leaves the eccentricity unchanged; it lies in the orbit plane, so it never tilts it.
-      !! The damping toward circular orbits in the mean planes of the annuli (swiftest_damping_matrix) is a drag of the same
-      !! kind. The massive bodies are where they were at time t (pl%r_at); a luminous massive body moves the drag with its
+      !! The damping of the random part of the orbits (swiftest_damping_matrix) is a drag of the same kind. The massive bodies are where they were at time t (pl%r_at); a luminous massive body moves the drag with its
       !! velocity, taken as it is now.
       implicit none
       ! Arguments
@@ -1085,9 +1084,9 @@ contains
          end do
       end if
 
-      ! The damping toward circular orbits in the mean plane of each test particle's annulus
+      ! The damping of the random part of each test particle's orbit, relative to the mean orbit of its annulus
       if (ldamp) then
-         call swiftest_damping_matrix(nbody_system, param, ntp, tp%lmask, tp%rh, dmat, ldamped)
+         call swiftest_damping_matrix(nbody_system, param, ntp, tp%lmask, tp%rh, v0, dmat, dvec, ldamped)
       else
          ldamped(:) = .false.
       end if

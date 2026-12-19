@@ -287,28 +287,31 @@ end of the step (see :doc:`radiation-forces`), and RMVS leaves it out of the inn
 
    sim.add_body(name=["Slow", "Fast"], a=[2.2, 2.2], tau_a=[5e5, 5e4])
 
-The orbits of the test particles can also be damped toward circular orbits in the plane they share, an approximation
-of the collisional damping of a ring's random velocities. Each test particle feels the drags (Papaloizou & Larwood
-2000)
+The random part of the test particles' orbits can also be damped, an approximation of the collisional damping of a
+ring's random velocities. The test particles are binned into annuli of equal width by their distance from the central
+body, and each annulus has a mean plane, normal to the summed angular momenta of its test particles, and a mean
+eccentricity vector :math:`\mathbf{e}_m`. Each test particle feels the drags (after Papaloizou & Larwood 2000)
 
 .. math::
 
-   \mathbf{a} = -\frac{2 (\mathbf{v} \cdot \hat{\mathbf{r}}) \hat{\mathbf{r}}}{\tau_e}
+   \mathbf{a} = -\frac{2 (v_r - v_f) \hat{\mathbf{r}}}{\tau_e}
                 - \frac{2 (\mathbf{v} \cdot \hat{\mathbf{n}}) \hat{\mathbf{n}}}{\tau_i},
 
-relative to the central body, which damp its eccentricity as ``exp(-t / tau_e)`` and its inclination to the plane of
-normal :math:`\hat{\mathbf{n}}` as ``exp(-t / tau_i)``. The test particles are binned into annuli of equal width by
-their distance from the central body, and :math:`\hat{\mathbf{n}}` is the direction of the summed angular momenta of
-the test particles in each annulus. The plane thus follows whatever plane the particles share, the equator, the Laplace
-plane or one forced by a resonance, rather than one set in advance. A test particle alone in its annulus has no
-inclination to it, and the eccentricity is damped toward zero, its forced part included. The planes are updated every
-``tp_damping_plane_steps`` steps (100 by default) and after every output frame, so a run restarted from a frame
-continues as it would have; in a Coarray run the sums cover the test particles of every image. Test particles outside
-the annuli are not damped, and RMVS leaves the damping out of the inner substeps of a close encounter.
+relative to the central body, where :math:`v_r = \mathbf{v} \cdot \hat{\mathbf{r}}` is its radial velocity,
+:math:`\hat{\mathbf{n}}` the normal of its annulus's plane, and
+:math:`v_f = (\mu / h) (\mathbf{e}_m \times \hat{\mathbf{r}}) \cdot \hat{\mathbf{h}}` the radial velocity it
+would have at its position on an orbit of its angular momentum :math:`\mathbf{h}` with the mean eccentricity vector.
+Over an orbit, the difference between its eccentricity vector and :math:`\mathbf{e}_m` shrinks as ``exp(-t / tau_e)``
+and its inclination to the plane as ``exp(-t / tau_i)``. The means follow whatever orbit the particles share, so the
+equator, the Laplace plane, or an eccentricity and a plane forced by a resonance are left alone, and a test particle
+alone in its annulus is not damped at all. The means are updated every ``tp_damping_plane_steps`` steps (100 by
+default) and after every output frame, so a run restarted from a frame continues as it would have; in a Coarray run
+they cover the test particles of every image. Test particles outside the annuli are not damped, and RMVS leaves the
+damping out of the inner substeps of a close encounter.
 
 .. code-block:: python
 
-   # Damp e and i (to the mean plane of each of 20 annuli between 1.5 and 4 Mars radii) in 1000 years
+   # Damp the random e and i (relative to the means of each of 20 annuli between 1.5 and 4 Mars radii) in 1000 years
    R_mars = 3.3895e6 / sim.param["DU2M"]
    sim.set_parameter(tp_damping_tau_e=1e3, tp_damping_tau_i=1e3, tp_damping_nbin=20,
                      tp_damping_rmin=1.5 * R_mars, tp_damping_rmax=4 * R_mars)

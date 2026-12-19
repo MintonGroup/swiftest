@@ -9,9 +9,10 @@ of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Publ
 You should have received a copy of the GNU General Public License along with Swiftest.
 If not, see: https://www.gnu.org/licenses.
 
-The damping of the test particles' orbits toward circular orbits in the mean plane of their annulus: the drags
--2 (v . rhat) rhat / tau_e and -2 (v . n) n / tau_i damp the eccentricity and the inclination to the annulus's plane as
-exp(-t / tau_e) and exp(-t / tau_i), and each annulus's plane is the one its test particles share.
+The damping of the random part of the test particles' orbits: each particle's eccentricity vector relaxes toward the
+mean of its annulus as exp(-t / tau_e), and its inclination to the annulus's mean plane as exp(-t / tau_i). The mean
+plane and mean eccentricity vector are the ones the annulus's test particles share, so a forced eccentricity or a
+tilted plane is kept.
 """
 
 from pathlib import Path
@@ -76,27 +77,61 @@ def _angle_deg(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     return np.degrees(np.arccos(np.clip(np.sum(u * v, axis=-1), -1.0, 1.0)))
 
 
+def _evec(ds, names: list[str]) -> np.ndarray:
+    """Planar eccentricity vectors (e cos varpi, e sin varpi) of the named test particles in the last frame."""
+    last = ds.sel(name=names).isel(time=-1)
+    varpi = np.radians(last["capom"].values + last["omega"].values)
+    return np.column_stack([last["e"].values * np.cos(varpi), last["e"].values * np.sin(varpi)])
+
+
+def _add_eccentric_ring(sim: swiftest.Simulation, names: list[str], a: float, evecs: np.ndarray) -> None:
+    """Planar orbits of semimajor axis a with the given eccentricity vectors, spread around the orbit."""
+    n = len(names)
+    e = np.linalg.norm(evecs, axis=1)
+    varpi = np.degrees(np.arctan2(evecs[:, 1], evecs[:, 0])) % 360.0
+    capm = (np.arange(n) * 137.0) % 360.0
+    sim.add_body(name=names, a=np.full(n, a), e=e, inc=np.zeros(n), capom=np.zeros(n), omega=varpi, capm=capm)
+
+
 @pytest.mark.parametrize("integrator", ["whm", "helio", "rmvs", "tu4", "ias15"])
-def test_eccentricity_decays_exponentially(tmp_path: Path, integrator: str) -> None:
-    tau_e, tstop = 10.0, 20.0
+def test_random_eccentricity_decays_exponentially(tmp_path: Path, integrator: str) -> None:
+    """A ring of equal eccentricities with pericenters evenly spaced has no mean eccentricity: each one decays."""
+    tau_e, tstop, n = 10.0, 20.0, 8
     sim = _sim(tmp_path, integrator, tstop, tp_damping_tau_e=tau_e)
-    sim.add_body(name=["eccentric", "circular"], a=[1.0, 1.5], e=[0.1, 0.0], inc=[5.0, 0.0], capom=[30.0, 30.0], omega=[60.0, 60.0])
+    theta = 2 * np.pi * np.arange(n) / n
+    names = [f"p{i}" for i in range(n)]
+    _add_eccentric_ring(sim, names, 1.0, 0.1 * np.column_stack([np.cos(theta), np.sin(theta)]))
     sim.run()
     ds = sim.to_xarray()
-    e = ds["e"].sel(name="eccentric").isel(time=-1).item()
-    assert e == pytest.approx(0.1 * np.exp(-tstop / tau_e), rel=0.05)
-    # Only the radial velocity is damped: the inclination and (to order e**2) the semimajor axis stay
-    assert ds["inc"].sel(name="eccentric").isel(time=-1).item() == pytest.approx(5.0, abs=1e-6)
-    assert ds["a"].sel(name="eccentric").isel(time=-1).item() == pytest.approx(1.0, rel=0.02)
-    assert ds["e"].sel(name="circular").isel(time=-1).item() == pytest.approx(0.0, abs=1e-8)
+    last = ds.sel(name=names).isel(time=-1)
+    np.testing.assert_allclose(last["e"].values, 0.1 * np.exp(-tstop / tau_e), rtol=0.05)
+    # Only the radial velocity is damped: the orbits stay in their plane and keep (to order e**2) their semimajor axes
+    np.testing.assert_allclose(last["inc"].values, 0.0, atol=1e-6)
+    np.testing.assert_allclose(last["a"].values, 1.0, rtol=0.02)
 
 
-def test_lone_particle_keeps_its_inclination(tmp_path: Path) -> None:
-    """A test particle alone in its annulus defines the annulus's plane, so it has no inclination to damp."""
-    sim = _sim(tmp_path, tp_damping_tau_i=5.0)
-    sim.add_body(name="tilted", a=1.0, e=0.0, inc=10.0, capom=40.0)
+def test_forced_eccentricity_is_kept(tmp_path: Path) -> None:
+    """Eccentricity vectors scattered about a shared one close in on it: the shared (forced) eccentricity stays."""
+    tau_e, tstop, n = 5.0, 15.0, 8
+    forced, scatter = np.array([0.08, 0.06]), 0.02
+    theta = 2 * np.pi * np.arange(n) / n
+    names = [f"p{i}" for i in range(n)]
+    sim = _sim(tmp_path, tstop=tstop, tp_damping_tau_e=tau_e)
+    _add_eccentric_ring(sim, names, 1.0, forced + scatter * np.column_stack([np.cos(theta), np.sin(theta)]))
     sim.run()
-    assert sim.to_xarray()["inc"].sel(name="tilted").isel(time=-1).item() == pytest.approx(10.0, abs=1e-6)
+    evecs = _evec(sim.to_xarray(), names)
+    np.testing.assert_allclose(evecs.mean(axis=0), forced, atol=2e-3)
+    assert np.max(np.linalg.norm(evecs - forced, axis=1)) < 2 * scatter * np.exp(-tstop / tau_e)
+
+
+def test_lone_particle_keeps_its_orbit(tmp_path: Path) -> None:
+    """A test particle alone in its annulus defines the annulus's mean orbit, so it has nothing random to damp."""
+    sim = _sim(tmp_path, tp_damping_tau_e=5.0, tp_damping_tau_i=5.0)
+    sim.add_body(name="tilted", a=1.0, e=0.1, inc=10.0, capom=40.0, omega=30.0)
+    sim.run()
+    last = sim.to_xarray().sel(name="tilted").isel(time=-1)
+    assert last["inc"].item() == pytest.approx(10.0, abs=1e-6)
+    assert last["e"].item() == pytest.approx(0.1, abs=1e-6)
 
 
 @pytest.mark.parametrize("nbin", [2, 1])
@@ -143,10 +178,13 @@ def test_each_annulus_damps_toward_its_own_plane(tmp_path: Path, nbin: int) -> N
 
 def test_particles_outside_the_annuli_are_not_damped(tmp_path: Path) -> None:
     sim = _sim(tmp_path, tp_damping_tau_e=5.0, tp_damping_rmin=0.8, tp_damping_rmax=1.2)
-    sim.add_body(name=["inside", "beyond"], a=[1.0, 2.0], e=[0.05, 0.05], capom=[10.0, 10.0], omega=[20.0, 20.0], capm=[180.0, 180.0])
+    theta = 2 * np.pi * np.arange(4) / 4
+    inside = [f"in{i}" for i in range(4)]
+    _add_eccentric_ring(sim, inside, 1.0, 0.05 * np.column_stack([np.cos(theta), np.sin(theta)]))
+    sim.add_body(name="beyond", a=2.0, e=0.05, omega=20.0)
     sim.run()
     e = sim.to_xarray()["e"].isel(time=-1)
-    assert e.sel(name="inside").item() < 0.01
+    assert np.all(e.sel(name=inside).values < 0.01)
     assert e.sel(name="beyond").item() == pytest.approx(0.05, abs=1e-8)
 
 

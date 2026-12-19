@@ -218,10 +218,12 @@ module base
          !! Test particles carry a migration timescale tau_a, the e-folding time of the semimajor axis under the drag
          !! -v / (2 tau_a). Set when the input (or, on a restart, the output) gives test particles a tau_a
       logical :: ltp_damping = .false.
-         !! Damp the test particles' orbits toward circular orbits in the mean plane of their annulus, an approximation of
-         !! collisional damping in a ring. Set by the parameter reader when tp_damping_tau_e or tp_damping_tau_i is positive
+         !! Damp the random part of the test particles' orbits, relative to the mean plane and mean eccentricity vector of
+         !! their annulus, an approximation of collisional damping in a ring. Set by the parameter reader when
+         !! tp_damping_tau_e or tp_damping_tau_i is positive
       real(DP) :: tp_damping_tau_e = 0.0_DP
-         !! E-folding time of the test particles' eccentricity under the radial drag -2 (v . rhat) rhat / tau_e; 0 for none
+         !! E-folding time of the difference between a test particle's eccentricity vector and its annulus's mean, under the
+         !! radial drag -2 (v_r - v_f) rhat / tau_e (see swiftest_damping.f90); 0 for none
       real(DP) :: tp_damping_tau_i = 0.0_DP
          !! E-folding time of the test particles' inclination to the mean plane of their annulus under the drag
          !! -2 (v . n) n / tau_i, where n is the plane's normal; 0 for none
@@ -233,7 +235,8 @@ module base
          !! Outer edge of the outermost annulus (system units); 0 for none, with a single annulus. Test particles outside
          !! the annuli are not damped
       integer(I4B) :: tp_damping_plane_steps = 100
-         !! Steps between updates of the annuli's mean planes, which are also updated after every output frame
+         !! Steps between updates of the annuli's mean planes and eccentricity vectors, which are also updated after every
+         !! output frame
       character(STRMAX) :: ring_file            = RING_FILE
          !! Name of binary file for ring data in Ringmoons
       character(STRMAX), dimension(:), allocatable :: ext_param_name

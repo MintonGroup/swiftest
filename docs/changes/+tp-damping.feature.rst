@@ -1,6 +1,6 @@
-Test particles can be damped toward circular orbits in the mean plane of their annulus, an approximation of collisional
-damping in a ring. ``tp_damping_tau_e`` and ``tp_damping_tau_i`` set the e-folding times of the eccentricity and of the
-inclination under the drags ``-2 (v . rhat) rhat / tau_e`` and ``-2 (v . n) n / tau_i`` (Papaloizou & Larwood 2000).
-``n`` is the normal of the mean plane of the test particles in each of ``tp_damping_nbin`` annuli between
-``tp_damping_rmin`` and ``tp_damping_rmax``, summed over every Coarray image and updated every
-``tp_damping_plane_steps`` steps and after every frame.
+Test particles can have the random part of their orbits damped, an approximation of collisional damping in a ring. The
+test particles are binned into ``tp_damping_nbin`` annuli between ``tp_damping_rmin`` and ``tp_damping_rmax``, each
+with a mean plane and a mean eccentricity vector (over every Coarray image, updated every ``tp_damping_plane_steps``
+steps and after every frame). A test particle's eccentricity vector relaxes toward its annulus's mean in
+``tp_damping_tau_e``, and its inclination to the annulus's plane in ``tp_damping_tau_i``, so forced eccentricities and
+planes are kept.

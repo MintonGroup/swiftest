@@ -2431,8 +2431,9 @@ class Simulation:
             every massive body with a radius cast one; a larger value keeps the shadow search short in runs with many
             small massive bodies. The central body always casts one.
         tp_damping_tau_e : float, optional
-            E-folding time (in TU) of the test particles' eccentricity under the drag ``-2 (v . rhat) rhat / tau_e``, an
-            approximation of collisional damping in a ring. 0, the default, turns it off.
+            E-folding time (in TU) of the random part of the test particles' eccentricities, an approximation of
+            collisional damping in a ring: each test particle's eccentricity vector relaxes toward the mean of its
+            annulus, so a shared (forced) eccentricity is kept. 0, the default, turns it off.
         tp_damping_tau_i : float, optional
             E-folding time (in TU) of the test particles' inclination to the mean plane of their annulus under the drag
             ``-2 (v . n) n / tau_i``, where ``n`` is the plane's normal: the direction of the summed angular momenta of
@@ -2447,8 +2448,8 @@ class Simulation:
             Outer edge (in DU) of the outermost annulus. Test particles at or beyond it are not damped. The default, 0,
             sets no outer edge, with a single annulus.
         tp_damping_plane_steps : int, optional
-            Steps between updates of the annuli's mean planes, which are also updated after every output frame. The
-            default is 100.
+            Steps between updates of the annuli's mean planes and eccentricity vectors, which are also updated after
+            every output frame. The default is 100.
         yorp : bool, optional
             Enable tabulated secular YORP torques for the bodies listed in yorp_file.
         yorp_file : str or PathLike, optional

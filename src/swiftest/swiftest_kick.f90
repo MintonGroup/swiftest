@@ -1262,9 +1262,9 @@ contains
       !!
       !! Adds to pl%ah and tp%ah the accelerations that depend on the bodies' velocities: general relativity (Quinn et al.
       !! 1991, for true velocities, not pseudovelocities), the Yarkovsky force, and Poynting-Robertson drag with the radiation
-      !! pressure that comes with it, and for the test particles the migration drag and the damping toward circular orbits
-      !! in the mean planes of their annuli. Each depends only on the body's own position and velocity (the planes are held
-      !! between their updates), so an integrator can evaluate them again at other velocities, as an implicit kick does,
+      !! pressure that comes with it, and for the test particles the migration drag and the damping of the random part of
+      !! their orbits. Each depends only on the body's own position and velocity (the annuli's mean orbits are held between
+      !! their updates), so an integrator can evaluate them again at other velocities, as an implicit kick does,
       !! without recomputing the rest of the accelerations (see swiftest_kick_accel_total_system).
       implicit none
       ! Arguments
@@ -1277,6 +1277,7 @@ contains
       ! Internals
       integer(I4B) :: i
       real(DP), dimension(:,:,:), allocatable :: dmat
+      real(DP), dimension(:,:),   allocatable :: dvec
       logical,  dimension(:),     allocatable :: ldamped
 
       associate(pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
@@ -1307,15 +1308,16 @@ contains
                end do
             end if
          end if
-         ! The damping toward circular orbits in the mean planes of the annuli, a drag -D v
+         ! The damping of the random part of the orbits, relative to the mean orbits of the annuli: a drag -D v + d
          if ((ntp > 0) .and. param%ltp_damping) then
-            allocate(dmat(NDIM, NDIM, ntp), ldamped(ntp))
+            allocate(dmat(NDIM, NDIM, ntp), dvec(NDIM, ntp), ldamped(ntp))
             dmat(:, :, :) = 0.0_DP
-            call swiftest_damping_matrix(self, param, ntp, tp%lmask, tp%rh, dmat, ldamped)
+            dvec(:, :) = 0.0_DP
+            call swiftest_damping_matrix(self, param, ntp, tp%lmask, tp%rh, tp%vh, dmat, dvec, ldamped)
             do i = 1, ntp
-               if (ldamped(i)) tp%ah(:, i) = tp%ah(:, i) - matmul(dmat(:, :, i), tp%vh(:, i))
+               if (ldamped(i)) tp%ah(:, i) = tp%ah(:, i) - matmul(dmat(:, :, i), tp%vh(:, i)) + dvec(:, i)
             end do
-            deallocate(dmat, ldamped)
+            deallocate(dmat, dvec, ldamped)
          end if
       end associate
 
