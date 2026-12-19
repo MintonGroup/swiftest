@@ -424,3 +424,59 @@ def test_coarray_nested_mars_ring_parity(tmp_path: Path, caf_exe: Path) -> None:
     child_ser = swiftest.Simulation(simdir=str(d_ser / "external_perturbers"), read_data=True, verbose=False)
     child_caf = swiftest.Simulation(simdir=str(d_caf / "external_perturbers"), read_data=True, verbose=False)
     np.testing.assert_allclose(np.asarray(child_caf.frames.time), np.asarray(child_ser.frames.time))
+
+
+def _damped_ring(simdir: Path, *, coarray: bool) -> swiftest.Simulation:
+    """A Sun and two tilted rings of test particles damped toward the mean plane of their annulus."""
+    sim = swiftest.Simulation(simdir=str(simdir), DU="AU", TU="y", MU="Msun", general_relativity=False, verbose=False)
+    sim.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    rng = np.random.default_rng(11)
+    n = 16
+    a = np.concatenate([rng.uniform(0.9, 1.1, n), rng.uniform(1.9, 2.1, n)])
+    inc = np.concatenate([rng.uniform(0.0, 5.0, n), 30.0 + rng.uniform(-5.0, 5.0, n)])
+    sim.add_body(
+        name=[f"ring_{i:02d}" for i in range(2 * n)],
+        a=a,
+        e=rng.uniform(0.0, 0.05, 2 * n),
+        inc=inc,
+        capom=np.concatenate([rng.uniform(0.0, 360.0, n), rng.uniform(-10.0, 10.0, n)]),
+        omega=rng.uniform(0.0, 360.0, 2 * n),
+        capm=rng.uniform(0.0, 360.0, 2 * n),
+    )
+    sim.set_parameter(
+        t0=0.0,
+        tstop=2.0,
+        dt=0.005,
+        istep_out=100,
+        dump_cadence=1,
+        integrator="whm",
+        coarray=coarray,
+        tp_damping_tau_e=1.0,
+        tp_damping_tau_i=1.0,
+        tp_damping_nbin=2,
+        tp_damping_rmin=0.5,
+        tp_damping_rmax=2.5,
+        tp_damping_plane_steps=30,
+    )
+    sim.save()
+    return sim
+
+
+def test_coarray_tp_damping_parity(tmp_path: Path, caf_exe: Path) -> None:
+    """The annuli's mean planes are summed over every image, so 4 images damp the rings as one process does."""
+    d_ser = tmp_path / "serial"
+    d_caf = tmp_path / "coarray"
+    sim_ser = _damped_ring(d_ser, coarray=False)
+    _damped_ring(d_caf, coarray=True)
+    sim_ser.run()
+    _run_caf(caf_exe, d_caf, "whm", num_images=4)
+
+    ser = swiftest.Simulation(simdir=str(d_ser), read_data=True, verbose=False)
+    caf = swiftest.Simulation(simdir=str(d_caf), read_data=True, verbose=False)
+    for i in range(32):
+        name = f"ring_{i:02d}"
+        t_ser = ser.trajectory(name)
+        t_caf = caf.trajectory(name)
+        for comp in ("x", "y", "z"):
+            # The sums run in another order over 4 images, which changes the planes in their last bits
+            np.testing.assert_allclose(np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-12, rtol=1e-10)
