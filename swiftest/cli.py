@@ -79,6 +79,14 @@ def main(binary_name="swiftest"):
         if proc.exitstatus:
             sys.exit(proc.exitstatus)
     else:
+        # Output that goes to a file (a batch job's log, say) is passed straight through: a pseudo-terminal would turn
+        # every line end into CR LF
+        if not sys.stdout.isatty():
+            res = subprocess.run(args)
+            if res.returncode != 0:
+                sys.exit(res.returncode)
+            return
+
         import pty
         import select
 

@@ -391,6 +391,7 @@ contains
                else
                   call write_block(echo_unit, "")
                end if
+               flush(echo_unit)
             end if
          end if
 
@@ -417,7 +418,8 @@ contains
             if (param%display_style == "COMPACT") write(*,*) "SWIFTEST STOP" // param%integrator_label()
             if (param%log_output) close(param%display_unit)
          else
-            if (param%log_output) flush(param%display_unit)
+            ! Flushed on the terminal too, which is a file when a batch job's output is redirected
+            flush(param%display_unit)
          end if
 #ifdef COARRAY
       end if
