@@ -374,10 +374,17 @@ IF (CMAKE_BUILD_TYPE STREQUAL "DEBUG" OR CMAKE_BUILD_TYPE STREQUAL "TESTING" )
             SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
                 C "-traceback"   # Intel Group
             )
-            # Check everything
-            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
-                Fortran "-check all"       # Intel
-            )
+            # Check everything. ifx (IntelLLVM) leaves out the uninitialized-variable check: it is built on MemorySanitizer, and
+            # ifx 2024.1 crashes compiling collision_util.f90 with it
+            IF (CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM")
+                SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
+                    Fortran "-check all,nouninit"       # Intel LLVM
+                )
+            ELSE ()
+                SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
+                    Fortran "-check all"       # Intel
+                )
+            ENDIF ()
             # Initializes matrices/arrays with NaN values
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
                 Fortran "-init=snan,arrays"  # Intel

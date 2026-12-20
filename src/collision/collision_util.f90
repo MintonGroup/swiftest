@@ -40,11 +40,7 @@ contains
          pl%mass(npl_before+1:npl_after) = fragments%mass(1:nfrag)
          pl%Gmass(npl_before+1:npl_after) = fragments%mass(1:nfrag) * param%GU
          pl%radius(npl_before+1:npl_after) = fragments%radius(1:nfrag)
-#ifdef DOCONLOC
-         do concurrent (i = 1:nfrag) shared(cb, pl, fragments)
-#else
-         do concurrent (i = 1:nfrag)
-#endif
+         do i = 1, nfrag
             pl%rb(:, npl_before+i) =  fragments%rb(:, i)
             pl%vb(:, npl_before+i) =  fragments%vb(:, i)
             pl%rh(:, npl_before+i) =  fragments%rb(:, i) - cb%rb(:)
@@ -160,11 +156,7 @@ contains
             ! which are natural units while Fraggle works, so that the same pairs are counted as in the system energy.
             Gscale = self%dscale**3 / self%tscale**2
             if (phase_val == 1) then
-#ifdef DOCONLOC
-               do concurrent(i = 1:2) shared(impactors)
-#else
-               do concurrent(i = 1:2)
-#endif
+               do i = 1, 2
                   impactors%ke_orbit(i) = 0.5_DP * impactors%mass(i) * dot_product(impactors%vc(:, i), impactors%vc(:, i))
                   impactors%ke_rot(i) = 0.5_DP * impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3, i)  &
                                                 * dot_product(impactors%rot(:, i), impactors%rot(:, i))
@@ -190,11 +182,7 @@ contains
                                                             GMfull=pl%GMfull / Gscale)
                self%te(phase_val) = self%ke_orbit(phase_val) + self%ke_rot(phase_val) + self%be(phase_val) + self%pe(phase_val)
             else if (phase_val == 2) then
-#ifdef DOCONLOC
-               do concurrent(i = 1:nfrag) shared(fragments)
-#else
-               do concurrent(i = 1:nfrag)
-#endif
+               do i = 1, nfrag
                   fragments%ke_orbit(i) = 0.5_DP * fragments%mass(i) * dot_product(fragments%vc(:, i), fragments%vc(:, i))
                   fragments%ke_rot(i) = 0.5_DP * fragments%mass(i) * fragments%radius(i)**2 * fragments%Ip(3, i) &
                                                 * dot_product(fragments%rot(:, i), fragments%rot(:, i))
@@ -1060,7 +1048,9 @@ contains
          impactors%ke_orbit(:)  = impactors%ke_orbit(:)   / collider%Escale
          impactors%ke_rot(:)   = impactors%ke_rot(:)    / collider%Escale
 
-         do concurrent(i = 1:2)
+         ! The collision code uses plain loops: ifx 2024.1 loses polymorphic associate names (impactors, fragments) inside DO
+         ! CONCURRENT bodies
+         do i = 1, 2
             impactors%rot(:, i) = impactors%L_rot(:, i) / (impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3, i))
          end do
 
@@ -1114,11 +1104,7 @@ contains
          impactors%L_orbit   = impactors%L_orbit   * collider%Lscale
          impactors%ke_orbit  = impactors%ke_orbit  * collider%Escale
          impactors%ke_rot   = impactors%ke_rot   * collider%Escale
-#ifdef DOCONLOC
-         do concurrent(i = 1:2) shared(impactors)
-#else
-         do concurrent(i = 1:2)
-#endif
+         do i = 1, 2
             impactors%rot(:, i) = impactors%L_rot(:, i) / (impactors%mass(i) * impactors%radius(i)**2 * impactors%Ip(3, i)) &
                                   * RAD2DEG
          end do

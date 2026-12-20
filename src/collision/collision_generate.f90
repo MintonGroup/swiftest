@@ -439,11 +439,7 @@ contains
             fragments%Gmass(1) =sum(impactors%Gmass(:))
             fragments%density(1) = fragments%mass(1) / volume
             fragments%radius(1) = (3._DP * volume / (4._DP * PI))**(THIRD)
-#ifdef DOCONLOC
-            do concurrent(i = 1:NDIM) shared(impactors, fragments, L_rot_new)
-#else
-            do concurrent(i = 1:NDIM)
-#endif
+            do i = 1, NDIM
                fragments%Ip(i, 1) = sum(impactors%mass(:) * impactors%Ip(i, :))
                L_rot_new(i) = sum(impactors%L_orbit(i, :) + impactors%L_rot(i, :))
             end do

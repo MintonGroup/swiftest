@@ -462,11 +462,7 @@ contains
                plnew%gamma = pl%gamma(ibiggest)
             end if
 
-#ifdef DOCONLOC
-            do concurrent(i = 1:nfrag) shared(plnew, fragments) local(volume)
-#else
-            do concurrent(i = 1:nfrag)
-#endif
+            do i = 1, nfrag
                volume = 4.0_DP/3.0_DP * PI * plnew%radius(i)**3
                plnew%density(i) = fragments%mass(i) / volume
             end do
