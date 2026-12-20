@@ -14,6 +14,9 @@ Choice of the solver executable that matches the CPU.
 The x86-64 Linux and Windows wheels carry two builds of the ``swiftest`` executable and its library: one for any x86-64
 CPU and one for the x86-64-v3 level (AVX2, FMA, BMI1/2 and the like; Intel Haswell from 2013 and AMD Zen and newer).
 The x86-64-v3 copy is installed as ``swiftest_x86_64_v3`` beside ``swiftest``, and is run when this CPU supports it.
+The compiled extension ``swiftest.core`` comes in the same two copies (``core`` and ``core_x86_64_v3``, each linked to
+its own library), and :func:`install_core_finder` makes ``import swiftest.core`` load the one that matches, so that a run
+started in-process (``swiftest.core.driver``) gives the same results, bit for bit, as one started with the executable.
 Set the environment variable ``SWIFTEST_CPU_TARGET`` to ``generic`` to always run the generic copy, to ``x86-64-v3`` to
 always run the x86-64-v3 copy (if it was built), or to ``auto`` (the default) to choose by the CPU.
 """
@@ -21,6 +24,9 @@ always run the x86-64-v3 copy (if it was built), or to ``auto`` (the default) to
 from __future__ import annotations
 
 import functools
+import importlib.abc
+import importlib.machinery
+import importlib.util
 import os
 import platform
 import sys
@@ -134,3 +140,43 @@ def cpu_target() -> str:
         stacklevel=2,
     )
     return "x86-64-v3" if supports_x86_64_v3() else "generic"
+
+
+CORE_MODULE = "swiftest.core"
+
+
+class _CoreFinder(importlib.abc.MetaPathFinder):
+    """
+    Finds ``swiftest.core`` in its x86-64-v3 copy, ``core_x86_64_v3``, when that copy sits beside the generic one and
+    :func:`cpu_target` chooses it.
+
+    The copy is the same Cython module (its init function is ``PyInit_core``) linked to the x86-64-v3 library, so it is
+    loaded under the name ``swiftest.core``. Otherwise the import falls through to the other finders and loads the
+    generic copy.
+    """
+
+    def find_spec(self, fullname, path=None, target=None):  # noqa: ANN001, ANN201
+        if fullname != CORE_MODULE or cpu_target() != "x86-64-v3":
+            return None
+        generic = None
+        for finder in sys.meta_path:
+            if finder is self or not hasattr(finder, "find_spec"):
+                continue
+            generic = finder.find_spec(fullname, path, target)
+            if generic is not None:
+                break
+        if generic is None or not generic.origin:
+            return None
+        directory = Path(generic.origin).parent
+        for suffix in importlib.machinery.EXTENSION_SUFFIXES:
+            candidate = directory / f"core{V3_SUFFIX}{suffix}"
+            if candidate.is_file():
+                loader = importlib.machinery.ExtensionFileLoader(fullname, str(candidate))
+                return importlib.util.spec_from_file_location(fullname, str(candidate), loader=loader)
+        return generic
+
+
+def install_core_finder() -> None:
+    """Put :class:`_CoreFinder` first in ``sys.meta_path`` (once), before anything imports ``swiftest.core``."""
+    if not any(isinstance(finder, _CoreFinder) for finder in sys.meta_path):
+        sys.meta_path.insert(0, _CoreFinder())

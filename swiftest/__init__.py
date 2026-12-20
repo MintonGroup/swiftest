@@ -10,6 +10,11 @@ You should have received a copy of the GNU General Public License along with Swi
 If not, see: https://www.gnu.org/licenses.
 """
 
+from ._cpu import install_core_finder
+
+# Before anything imports swiftest.core: load the copy of the extension built for this CPU (see swiftest._cpu)
+install_core_finder()
+
 from . import extensions
 from ._solver import SolverError, SolverWarning
 from ._version import version as __version__

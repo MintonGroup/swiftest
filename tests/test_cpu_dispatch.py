@@ -12,8 +12,12 @@ If not, see: https://www.gnu.org/licenses.
 Choosing between the generic and x86-64-v3 solver executables.
 """
 
+import importlib.machinery
+import importlib.util
 import os
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -107,3 +111,75 @@ def test_installed_binary_runs(monkeypatch, target):
         pytest.skip("no x86-64-v3 copy of the solver was built")
     res = subprocess.run([str(path), "--version"], env=environment(path), capture_output=True, text=True, timeout=60)
     assert res.returncode == 0 and "Swiftest: Version" in res.stdout, f"{path} did not run: {res.stdout}{res.stderr}"
+
+
+class _FixedFinder:
+    """Stands in for the import system's own finders: finds swiftest.core at a given file."""
+
+    def __init__(self, origin):
+        self.origin = origin
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname != _cpu.CORE_MODULE:
+            return None
+        return importlib.util.spec_from_file_location(fullname, str(self.origin))
+
+
+@pytest.fixture
+def fake_core(tmp_path, monkeypatch):
+    """A directory holding fake generic and x86-64-v3 copies of the extension, found by a stand-in finder."""
+    suffix = importlib.machinery.EXTENSION_SUFFIXES[0]
+    generic = tmp_path / f"core{suffix}"
+    v3 = tmp_path / f"core_x86_64_v3{suffix}"
+    generic.write_text("generic")
+    v3.write_text("v3")
+    finder = _cpu._CoreFinder()
+    monkeypatch.setattr(sys, "meta_path", [finder, _FixedFinder(generic)])
+    monkeypatch.delenv(_cpu.CPU_TARGET_ENV, raising=False)
+    return finder, generic, v3
+
+
+def test_core_finder_picks_v3_copy(fake_core, monkeypatch):
+    finder, generic, v3 = fake_core
+    monkeypatch.setattr(_cpu, "supports_x86_64_v3", lambda: True)
+    spec = finder.find_spec(_cpu.CORE_MODULE)
+    assert spec.name == _cpu.CORE_MODULE
+    assert spec.origin == str(v3)
+    assert isinstance(spec.loader, importlib.machinery.ExtensionFileLoader)
+
+
+def test_core_finder_generic(fake_core, monkeypatch):
+    finder, generic, v3 = fake_core
+    monkeypatch.setattr(_cpu, "supports_x86_64_v3", lambda: True)
+    monkeypatch.setenv(_cpu.CPU_TARGET_ENV, "generic")
+    assert finder.find_spec(_cpu.CORE_MODULE) is None
+    monkeypatch.delenv(_cpu.CPU_TARGET_ENV)
+    monkeypatch.setattr(_cpu, "supports_x86_64_v3", lambda: False)
+    assert finder.find_spec(_cpu.CORE_MODULE) is None
+
+
+def test_core_finder_without_v3_copy(fake_core, monkeypatch):
+    finder, generic, v3 = fake_core
+    v3.unlink()
+    monkeypatch.setattr(_cpu, "supports_x86_64_v3", lambda: True)
+    assert finder.find_spec(_cpu.CORE_MODULE).origin == str(generic)
+
+
+def test_core_finder_ignores_other_modules(fake_core, monkeypatch):
+    finder, generic, v3 = fake_core
+    monkeypatch.setattr(_cpu, "supports_x86_64_v3", lambda: True)
+    assert finder.find_spec("swiftest.data") is None
+
+
+def test_core_finder_installed_once():
+    _cpu.install_core_finder()
+    assert sum(isinstance(f, _cpu._CoreFinder) for f in sys.meta_path) == 1
+
+
+def test_core_and_executable_agree():
+    """The loaded extension is the copy that matches the executable Simulation.run starts."""
+    import swiftest
+
+    core_file = Path(swiftest.core.__file__).name
+    exe = cli._resolve_binary_path("swiftest").name
+    assert ("x86_64_v3" in core_file) == ("x86_64_v3" in exe)

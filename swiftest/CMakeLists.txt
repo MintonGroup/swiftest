@@ -38,32 +38,46 @@ ADD_CUSTOM_COMMAND(
     VERBATIM
     COMMAND "${CYTHON}" ${CYTHON_ARGS} )
 
-IF(NOT PY_GIL_DISABLED AND NOT "${SKBUILD_SABI_VERSION}" STREQUAL "")
-    MESSAGE(STATUS "Building ${CORE} targeting Python Stable ABI ${SKBUILD_SABI_VERSION}")
-    PYTHON_ADD_LIBRARY(${CORE} MODULE "${CMAKE_CURRENT_BINARY_DIR}/${CORE}.c" USE_SABI ${SKBUILD_SABI_VERSION} WITH_SOABI)
-ELSE()
-    IF(PY_GIL_DISABLED)
-        MESSAGE(STATUS "Building ${CORE} for free-threaded Python (Py_GIL_DISABLED=1)")
-    ENDIF()
-    PYTHON_ADD_LIBRARY(${CORE} MODULE "${CMAKE_CURRENT_BINARY_DIR}/${CORE}.c" WITH_SOABI)
-    IF(WIN32 AND PY_GIL_DISABLED)
-        # Windows pyconfig.h is shared between GIL and free-threaded builds and gates python3XXt.lib on Py_GIL_DISABLED.
-        TARGET_COMPILE_DEFINITIONS(${CORE} PRIVATE Py_GIL_DISABLED=1)
-    ENDIF()
-ENDIF()
-
-TARGET_LINK_LIBRARIES(${CORE} PUBLIC ${SWIFTEST_LIBRARY})
-
-IF(USE_OPENMP OR USE_SIMD)
-    TARGET_LINK_LIBRARIES(${CORE} PUBLIC SHTOOLS::parallel)
-ELSE()
-    TARGET_LINK_LIBRARIES(${CORE} PUBLIC SHTOOLS::serial)
+# The extension, linked to the library. Where an x86-64-v3 copy of the library is built, a second copy of the extension
+# is built from the same C source and linked to it: it keeps the module name "core" (PyInit_core) and is installed as
+# core_x86_64_v3, and swiftest/_cpu.py imports it as swiftest.core on CPUs that run x86-64-v3 code. In-process runs
+# (swiftest.core.driver) then use the same build as the swiftest executable that Simulation.run starts.
+SET(CORE_TARGETS ${CORE})
+SET(CORE_LIBRARY_${CORE} ${SWIFTEST_LIBRARY})
+IF (SWIFTEST_BUILD_V3)
+    SET(CORE_V3 ${CORE}_x86_64_v3)
+    LIST(APPEND CORE_TARGETS ${CORE_V3})
+    SET(CORE_LIBRARY_${CORE_V3} ${SWIFTEST_LIBRARY_V3})
 ENDIF ()
 
-TARGET_INCLUDE_DIRECTORIES(${CORE} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+FOREACH (t ${CORE_TARGETS})
+    IF(NOT PY_GIL_DISABLED AND NOT "${SKBUILD_SABI_VERSION}" STREQUAL "")
+        MESSAGE(STATUS "Building ${t} targeting Python Stable ABI ${SKBUILD_SABI_VERSION}")
+        PYTHON_ADD_LIBRARY(${t} MODULE "${CMAKE_CURRENT_BINARY_DIR}/${CORE}.c" USE_SABI ${SKBUILD_SABI_VERSION} WITH_SOABI)
+    ELSE()
+        IF(PY_GIL_DISABLED)
+            MESSAGE(STATUS "Building ${t} for free-threaded Python (Py_GIL_DISABLED=1)")
+        ENDIF()
+        PYTHON_ADD_LIBRARY(${t} MODULE "${CMAKE_CURRENT_BINARY_DIR}/${CORE}.c" WITH_SOABI)
+        IF(WIN32 AND PY_GIL_DISABLED)
+            # Windows pyconfig.h is shared between GIL and free-threaded builds and gates python3XXt.lib on Py_GIL_DISABLED.
+            TARGET_COMPILE_DEFINITIONS(${t} PRIVATE Py_GIL_DISABLED=1)
+        ENDIF()
+    ENDIF()
+
+    TARGET_LINK_LIBRARIES(${t} PUBLIC ${CORE_LIBRARY_${t}})
+
+    IF(USE_OPENMP OR USE_SIMD)
+        TARGET_LINK_LIBRARIES(${t} PUBLIC SHTOOLS::parallel)
+    ELSE()
+        TARGET_LINK_LIBRARIES(${t} PUBLIC SHTOOLS::serial)
+    ENDIF ()
+
+    TARGET_INCLUDE_DIRECTORIES(${t} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+ENDFOREACH ()
 
 # Define the install locations
-INSTALL(TARGETS ${CORE}
+INSTALL(TARGETS ${CORE_TARGETS}
     LIBRARY DESTINATION ${INSTALL_PYPROJ}
     RUNTIME DESTINATION ${INSTALL_PYPROJ}
 )
