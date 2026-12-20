@@ -179,9 +179,12 @@ module swiftest
       real(DP),                     dimension(:),   allocatable :: Q
       real(DP),                     dimension(:),   allocatable :: tlag
       real(DP),                     dimension(:),   allocatable :: luminosity
+      integer(I4B),                 dimension(:),   allocatable :: hslot
+         !! Hash index of the ids: the row of each id, by open addressing (0 for an empty slot), with a power of two slots
    contains
       procedure :: dealloc => swiftest_util_dealloc_body_registry
       procedure :: upsert  => swiftest_util_upsert_body_registry
+      procedure :: find    => swiftest_util_find_body_registry
    end type swiftest_body_registry
 
 
@@ -3828,6 +3831,16 @@ module swiftest
          class(swiftest_body_registry), intent(inout) :: self
             !! Body registry object
       end subroutine swiftest_util_dealloc_body_registry
+
+      pure module function swiftest_util_find_body_registry(self, id) result(idx)
+         implicit none
+         class(swiftest_body_registry), intent(in) :: self
+            !! Body registry
+         integer(I4B),                  intent(in) :: id
+            !! Id of the body
+         integer(I4B) :: idx
+            !! Row of the body in the registry, or 0 if it is not there
+      end function swiftest_util_find_body_registry
 
       module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag, &
                                                            luminosity)

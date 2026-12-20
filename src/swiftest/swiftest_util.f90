@@ -2244,6 +2244,7 @@ contains
       class(swiftest_tp), allocatable :: tmp !! The discarded body list.
       integer(I4B) :: i, ntp, npl
       integer(I8B) :: k, nenc
+      integer(I4B), dimension(:), allocatable :: itp_sort
       logical, dimension(:), allocatable :: lmask
 
       associate(tp => self, pl => nbody_system%pl, cb => nbody_system%cb, pl_adds => nbody_system%pl_adds)
@@ -2284,9 +2285,13 @@ contains
             ! Index values may have changed, so re-index the encounter list and drop any encounters with discarded bodies
             nenc = nbody_system%pltp_encounter%nenc
             if (nenc > 0_I8B) then
+               ! The test particles are found in their ids sorted once: a search of all of them for each encounter took
+               ! a time in proportion to their number times the encounters'
+               call util_sort(tp%id(1:ntp), itp_sort)
                do k = 1_I8B, nenc
                   nbody_system%pltp_encounter%index1(k) = findloc(pl%id(1:npl), nbody_system%pltp_encounter%id1(k), dim=1)
-                  nbody_system%pltp_encounter%index2(k) = findloc(tp%id(1:ntp), nbody_system%pltp_encounter%id2(k), dim=1)
+                  nbody_system%pltp_encounter%index2(k) = sorted_find(tp%id, itp_sort, ntp, &
+                                                                      nbody_system%pltp_encounter%id2(k))
                end do
                if (any(nbody_system%pltp_encounter%index1(1:nenc) == 0) .or. &
                    any(nbody_system%pltp_encounter%index2(1:nenc) == 0)) then
@@ -2905,7 +2910,117 @@ contains
       if (allocated(self%k2)) deallocate(self%k2)
       if (allocated(self%Q)) deallocate(self%Q)
       if (allocated(self%tlag)) deallocate(self%tlag)
+      if (allocated(self%hslot)) deallocate(self%hslot)
    end subroutine swiftest_util_dealloc_body_registry
+
+
+   pure function sorted_find(ids, ind, n, id) result(idx)
+      !! author: David A. Minton
+      !!
+      !! Position of an id among the first n ids, by bisection in their sort index ind (0 if it is not there)
+      implicit none
+      integer(I4B), dimension(:), intent(in) :: ids, ind
+         !! Ids and their sort index
+      integer(I4B), intent(in) :: n, id
+         !! Number of ids, and the id to find
+      integer(I4B) :: idx
+      integer(I4B) :: lo, hi, mid
+
+      idx = 0
+      lo = 1
+      hi = n
+      do while (lo <= hi)
+         mid = lo + (hi - lo) / 2
+         if (ids(ind(mid)) < id) then
+            lo = mid + 1
+         else if (ids(ind(mid)) > id) then
+            hi = mid - 1
+         else
+            idx = ind(mid)
+            return
+         end if
+      end do
+   end function sorted_find
+
+
+   pure function registry_hash(id, nslot) result(h)
+      !! author: David A. Minton
+      !!
+      !! Starting slot of an id in a registry hash index of nslot (a power of two) slots: Knuth's multiplicative hash
+      implicit none
+      integer(I4B), intent(in) :: id, nslot
+      integer(I4B) :: h
+
+      h = int(iand(int(id, I8B) * 2654435761_I8B, int(nslot - 1, I8B)), I4B) + 1
+   end function registry_hash
+
+
+   pure module function swiftest_util_find_body_registry(self, id) result(idx)
+      !! author: David A. Minton
+      !!
+      !! Row of a body in the registry, or 0 if it is not there, from the hash index (a search of the ids took a time in
+      !! proportion to the registry's size, and so recording a million test particles took hours).
+      implicit none
+      class(swiftest_body_registry), intent(in) :: self
+         !! Body registry
+      integer(I4B),                  intent(in) :: id
+         !! Id of the body
+      integer(I4B) :: idx
+         !! Row of the body in the registry, or 0 if it is not there
+      integer(I4B) :: h, nslot
+
+      idx = 0
+      if (self%n == 0 .or. .not. allocated(self%hslot)) return
+      nslot = size(self%hslot)
+      h = registry_hash(id, nslot)
+      do
+         if (self%hslot(h) == 0) return
+         if (self%id(self%hslot(h)) == id) then
+            idx = self%hslot(h)
+            return
+         end if
+         h = iand(h, nslot - 1) + 1
+      end do
+   end function swiftest_util_find_body_registry
+
+
+   subroutine registry_index(self, row)
+      !! author: David A. Minton
+      !!
+      !! Adds a row to the registry's hash index, rebuilding the index with twice the slots when it is half full
+      implicit none
+      class(swiftest_body_registry), intent(inout) :: self
+         !! Body registry
+      integer(I4B),                  intent(in)    :: row
+         !! Row to add (the rows before it are in the index)
+      integer(I4B) :: nslot, h, i
+
+      if (.not. allocated(self%hslot)) then
+         nslot = 64
+      else if (2 * row > size(self%hslot)) then
+         nslot = 2 * size(self%hslot)
+      else
+         nslot = 0
+      end if
+      if (nslot > 0) then
+         if (allocated(self%hslot)) deallocate(self%hslot)
+         allocate(self%hslot(nslot))
+         self%hslot(:) = 0
+         do i = 1, row - 1
+            h = registry_hash(self%id(i), nslot)
+            do while (self%hslot(h) /= 0)
+               h = iand(h, nslot - 1) + 1
+            end do
+            self%hslot(h) = i
+         end do
+      end if
+      nslot = size(self%hslot)
+      h = registry_hash(self%id(row), nslot)
+      do while (self%hslot(h) /= 0)
+         h = iand(h, nslot - 1) + 1
+      end do
+      self%hslot(h) = row
+   end subroutine registry_index
 
 
    module subroutine swiftest_util_upsert_body_registry(self, id, info, albedo, emissivity, rot_k, gamma, k2, Q, tlag, &
@@ -2944,10 +3059,7 @@ contains
       type(swiftest_particle_info), dimension(:), allocatable :: info_tmp
       real(DP),                     dimension(:), allocatable :: r_tmp
 
-      idx = 0
-      if (self%n > 0) then
-         idx = findloc(self%id(1:self%n), id, dim=1)
-      end if
+      idx = self%find(id)
 
       if (idx == 0) then
          if (self%n >= self%cap) then
@@ -3000,6 +3112,7 @@ contains
          self%n = self%n + 1
          idx = self%n
          self%id(idx) = id
+         call registry_index(self, idx)
       end if
 
       call self%info(idx)%copy(info)

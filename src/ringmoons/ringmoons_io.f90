@@ -600,7 +600,7 @@ contains
          end if
          idx = 0
          if (present(reg_opt)) then
-            if (reg_opt%n > 0) idx = findloc(reg_opt%id(1:reg_opt%n), seed%id(i), dim=1)
+            idx = reg_opt%find(seed%id(i))
          end if
          if (idx > 0) then
             call seed%info(i)%copy(reg_opt%info(idx))

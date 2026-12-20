@@ -2806,11 +2806,24 @@ contains
             if (this_image() == 1) then
                call write_bodies_table(join_path(outdir, "bodies.arrows"), nbody_system_live%body_registry, param)
             end if
-            do i = 1, nbody_system_live%body_registry%n
-               if (trim(adjustl(nbody_system_live%body_registry%info(i)%particle_type)) == TP_TYPE_NAME) then
-                  call tp_reg%upsert(nbody_system_live%body_registry%id(i), nbody_system_live%body_registry%info(i))
+            ! Each image's shard holds its own test particles and those discarded on it. Every image's registry starts
+            ! with all of the test particles, and Image 1 writes those to bodies.arrows; the reader takes a discarded
+            ! copy over an active one
+            associate(reg => nbody_system_live%body_registry)
+               do i = 1, reg%n
+                  if (trim(adjustl(reg%info(i)%particle_type)) /= TP_TYPE_NAME) cycle
+                  if (reg%info(i)%discard_time < huge(1.0_DP)) &
+                     call tp_reg%upsert(reg%id(i), reg%info(i), albedo=reg%albedo(i), emissivity=reg%emissivity(i), &
+                                        rot_k=reg%rot_k(i), gamma=reg%gamma(i))
+               end do
+               if (allocated(nbody_system_live%tp)) then
+                  do k = 1, nbody_system_live%tp%nbody
+                     j = reg%find(nbody_system_live%tp%id(k))
+                     if (j > 0) call tp_reg%upsert(reg%id(j), reg%info(j), albedo=reg%albedo(j), &
+                                                   emissivity=reg%emissivity(j), rot_k=reg%rot_k(j), gamma=reg%gamma(j))
+                  end do
                end if
-            end do
+            end associate
             call write_bodies_table(join_path(outdir, "bodies_tp" // trim(part_suffix)), tp_reg, param)
             call tp_reg%dealloc()
             sync all
@@ -3865,7 +3878,7 @@ contains
       associate(reg => self%body_registry, cb => self%cb, pl => self%pl, tp => self%tp)
          ! Central body
          idx = 0
-         if (reg%n > 0) idx = findloc(reg%id(1:reg%n), cb%id, dim=1)
+         idx = reg%find(cb%id)
          if (idx > 0) then
             call cb%info%copy(reg%info(idx))
             call cb%info%set_value(status="ACTIVE")
@@ -3883,7 +3896,7 @@ contains
          ! Massive bodies
          do i = 1, pl%nbody
             idx = 0
-            if (reg%n > 0) idx = findloc(reg%id(1:reg%n), pl%id(i), dim=1)
+            idx = reg%find(pl%id(i))
             if (idx > 0) then
                call pl%info(i)%copy(reg%info(idx))
                call pl%info(i)%set_value(status="ACTIVE")
@@ -3916,7 +3929,7 @@ contains
          ! Test particles
          do i = 1, tp%nbody
             idx = 0
-            if (reg%n > 0) idx = findloc(reg%id(1:reg%n), tp%id(i), dim=1)
+            idx = reg%find(tp%id(i))
             if (idx > 0) then
                call tp%info(i)%copy(reg%info(idx))
                call tp%info(i)%set_value(status="ACTIVE")
