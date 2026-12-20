@@ -1113,6 +1113,42 @@ class SwiftestArrowStore:
         self._bodies_cache = ak.Array(layout)
         return self._bodies_cache
 
+    def _collision_tables(self) -> tuple[Any | None, Any | None]:
+        """
+        The collisions and collision_bodies tables, with the shards of a Coarray run merged in.
+
+        Images 2 and up of a Coarray run save the collisions of their own test particles in ``collisions.part_XXXX.arrows``
+        and ``collision_bodies.part_XXXX.arrows``, whose offsets count within the shard. The merged tables put the shards'
+        bodies after the main stream's, shift the offsets to match, and order the collisions by time.
+        """
+        coll_tbl = self._read_stream_table("collisions.arrows")
+        cbody_tbl = self._read_stream_table("collision_bodies.arrows")
+        coll_shards = self._discover_shards("collisions")
+        if not coll_shards:
+            return coll_tbl, cbody_tbl
+
+        coll_parts = [] if coll_tbl is None else [coll_tbl]
+        body_parts = [] if cbody_tbl is None else [cbody_tbl]
+        nbody_rows = 0 if cbody_tbl is None else cbody_tbl.num_rows
+        for name in coll_shards:
+            shard_coll = self._read_stream_table(name)
+            if shard_coll is None or shard_coll.num_rows == 0:
+                continue
+            shard_body = self._read_stream_table("collision_bodies" + name[len("collisions") :])
+            for col in ("before_offset", "after_offset"):
+                idx = shard_coll.schema.get_field_index(col)
+                shifted = pc.add(shard_coll[col], pa.scalar(nbody_rows, type=shard_coll.schema.field(col).type))
+                shard_coll = shard_coll.set_column(idx, shard_coll.schema.field(col), shifted)
+            coll_parts.append(shard_coll)
+            if shard_body is not None:
+                body_parts.append(shard_body)
+                nbody_rows += shard_body.num_rows
+        if not coll_parts:
+            return coll_tbl, cbody_tbl
+        coll_tbl = pa.concat_tables(coll_parts).sort_by([("time", "ascending"), ("collision_id", "ascending")])
+        cbody_tbl = pa.concat_tables(body_parts) if body_parts else cbody_tbl
+        return coll_tbl, cbody_tbl
+
     @property
     def collision_tree(self) -> Any:
         """
@@ -1122,8 +1158,7 @@ class SwiftestArrowStore:
         if self._collision_tree_cache is not None:
             return self._collision_tree_cache
 
-        coll_tbl = self._read_stream_table("collisions.arrows")
-        cbody_tbl = self._read_stream_table("collision_bodies.arrows")
+        coll_tbl, cbody_tbl = self._collision_tables()
         frames_tbl = self._read_stream_table("frames.arrows")
         cb_param = self._get_cb_gmass_param(frames_tbl)
 

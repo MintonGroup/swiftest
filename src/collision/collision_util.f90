@@ -800,8 +800,17 @@ contains
             associate(collider => sys%collider)
                collider%maxid_collision = max(collider%maxid_collision, maxval(sys%pl%info(:)%collision_id))
 #ifdef COARRAY
-               ! Make sure all images get updated so that we don't get repeat collision_id numbers
-               call next_collision_id(collider%maxid_collision)
+               if (param%lcoarray) then
+                  ! Each image hands out ids from its own residue class modulo the number of images: the smallest id above the
+                  ! largest one it knows of that leaves the remainder this_image(). No two images can give out the same id,
+                  ! and no image has to wait for another (asking every image for its latest id under a critical construct
+                  ! stalled until each of them made progress in MPI, a large fraction of a second per collision)
+                  collider%maxid_collision = collider%maxid_collision + 1
+                  collider%maxid_collision = collider%maxid_collision &
+                                             + modulo(this_image() - collider%maxid_collision, num_images())
+               else
+                  collider%maxid_collision = collider%maxid_collision + 1
+               end if
 #else
                collider%maxid_collision = collider%maxid_collision + 1
 #endif
@@ -923,33 +932,6 @@ contains
       end select
 
       return
-#ifdef COARRAY
-
-   contains
-
-      subroutine next_collision_id(maxid)
-         !! Advances the collision id across all images, so that no two images hand out the same id. The critical construct
-         !! sits in its own procedure because gfortran (-fcoarray=lib) leaves the lock token of a critical construct undefined
-         !! when the construct is nested in a single select type or block, which fails at link time.
-         implicit none
-         ! Arguments
-         integer(I4B), intent(inout) :: maxid
-            !! The largest collision id known to this image on entry; the new collision id on return
-         ! Internals
-         integer(I4B), save :: maxid_collision[*] = 0
-         integer(I4B) :: i
-
-         critical
-            do i = 1, num_images()
-               maxid = max(maxid_collision[i], maxid)
-            end do
-            maxid = maxid + 1
-            maxid_collision = maxid
-         end critical
-
-         return
-      end subroutine next_collision_id
-#endif
    end subroutine collision_util_take_snapshot
 
 
