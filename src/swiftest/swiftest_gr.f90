@@ -148,14 +148,22 @@ contains
          !! Step size
       ! Internals
       integer(I4B) :: i
+      real(DP) :: vmag2, drx, dry, drz
 
+      ! The kick of swiftest_gr_p4_pos_kick, written out so that the loop over the bodies vectorizes
 #ifdef DOCONLOC
-      do concurrent(i = 1:n) shared(lmask, r, v, inv_c2, dt)
+      do concurrent(i = 1:n) shared(lmask, r, v, inv_c2, dt) local(vmag2, drx, dry, drz)
 #else
       do concurrent(i = 1:n)
 #endif
          if (lmask(i)) then
-            call swiftest_gr_p4_pos_kick(inv_c2, r(1, i), r(2, i), r(3, i), v(1, i), v(2, i), v(3, i), dt)
+            vmag2 = v(1, i)*v(1, i) + v(2, i)*v(2, i) + v(3, i)*v(3, i)
+            drx = -2 * inv_c2 * vmag2 * v(1, i)
+            dry = -2 * inv_c2 * vmag2 * v(2, i)
+            drz = -2 * inv_c2 * vmag2 * v(3, i)
+            r(1, i) = r(1, i) + drx * dt
+            r(2, i) = r(2, i) + dry * dt
+            r(3, i) = r(3, i) + drz * dt
          end if
       end do
 

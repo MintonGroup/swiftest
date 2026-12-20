@@ -326,8 +326,9 @@ contains
       ! Internals
       integer(I4B) :: i, k
       real(DP)     :: GMtot
-      real(DP), dimension(NDIM) :: abar, ai, reflex
+      real(DP), dimension(NDIM) :: abar, reflex
       real(DP), dimension(NDIM, self%npert) :: rp, afig
+      real(DP), dimension(:,:), allocatable :: atide
 
       if ((n == 0) .or. (self%npert == 0)) return
 
@@ -342,30 +343,83 @@ contains
       end if
 
       abar(:) = 0.0_DP
-      if (lbary) then
+      if (lbary .and. npl > 0) then
+         allocate(atide(NDIM, npl))
+         call ext_pert_tidal_all(self, rp, reflex, npl, rpl, atide)
          GMtot = GMcb
          do i = 1, npl
             GMtot = GMtot + Gmpl(i)
-            ai(:) = reflex(:)
-            do k = 1, self%npert
-               ai(:) = ai(:) + swiftest_ext_pert_tidal(self%Gmass(k), rp(:, k), rpl(:, i))
-            end do
-            abar(:) = abar(:) + Gmpl(i) * ai(:)
+            abar(:) = abar(:) + Gmpl(i) * atide(:, i)
          end do
          abar(:) = abar(:) / GMtot
+         deallocate(atide)
       end if
 
+      allocate(atide(NDIM, n))
+      call ext_pert_tidal_all(self, rp, reflex, n, r, atide, lmask)
       do i = 1, n
          if (.not. lmask(i)) cycle
-         ai(:) = reflex(:)
-         do k = 1, self%npert
-            ai(:) = ai(:) + swiftest_ext_pert_tidal(self%Gmass(k), rp(:, k), r(:, i))
-         end do
-         acc(:, i) = acc(:, i) + ai(:) - abar(:)
+         acc(:, i) = acc(:, i) + atide(:, i) - abar(:)
       end do
 
       return
    end subroutine swiftest_ext_pert_acc
+
+
+   pure subroutine ext_pert_tidal_all(self, rp, reflex, n, r, a, lmask)
+      !! author: David A. Minton
+      !!
+      !! Tidal accelerations of the perturbers (swiftest_ext_pert_tidal) on a set of bodies, plus a common acceleration:
+      !! a(:, i) = reflex + the sum over the perturbers, in their order. The perturbers are taken one at a time over all of
+      !! the bodies, with swiftest_ext_pert_tidal written out, so that the loop over the bodies vectorizes; each body still
+      !! adds up its terms in the same order.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert),  intent(in)  :: self
+         !! External perturbers
+      real(DP), dimension(:,:), intent(in)  :: rp
+         !! Positions of the perturbers relative to the central body
+      real(DP), dimension(:),   intent(in)  :: reflex
+         !! Acceleration added to every body
+      integer(I4B),             intent(in)  :: n
+         !! Number of bodies
+      real(DP), dimension(:,:), intent(in)  :: r
+         !! Positions of the bodies relative to the central body
+      real(DP), dimension(:,:), intent(out) :: a
+         !! Accelerations (NDIM, n); not set at masked bodies
+      logical,  dimension(:),   intent(in), optional :: lmask
+         !! Bodies to accelerate (default: all)
+      ! Internals
+      integer(I4B) :: i, k
+      real(DP) :: GM, R2, cfac, q, s, f, fs
+      real(DP), dimension(NDIM) :: rpk
+
+      do i = 1, n
+         a(:, i) = reflex(1:NDIM)
+      end do
+      do k = 1, self%npert
+         GM = self%Gmass(k)
+         rpk(:) = rp(:, k)
+         R2 = dot_product(rpk, rpk)
+         cfac = -GM / (R2 * sqrt(R2))
+         do i = 1, n
+            if (present(lmask)) then
+               if (.not. lmask(i)) cycle
+            end if
+            q = dot_product(r(:, i), r(:, i) - 2 * rpk) / R2
+            s = (1.0_DP + q) * sqrt(1.0_DP + q)
+            f = q * (3.0_DP + q * (3.0_DP + q)) / (1.0_DP + s)
+            fs = f / s
+            ! The parentheses keep the term rounded before it is added, as it was when it came from a function call: a
+            ! fused multiply-add would round the sum differently
+            a(1, i) = a(1, i) + (cfac * (r(1, i) + fs * (rpk(1) - r(1, i))))
+            a(2, i) = a(2, i) + (cfac * (r(2, i) + fs * (rpk(2) - r(2, i))))
+            a(3, i) = a(3, i) + (cfac * (r(3, i) + fs * (rpk(3) - r(3, i))))
+         end do
+      end do
+
+      return
+   end subroutine ext_pert_tidal_all
 
 
    module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt)
