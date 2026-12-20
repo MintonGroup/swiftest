@@ -4,19 +4,38 @@ import sys
 from pathlib import Path
 
 
-def _resolve_binary_path(binary_name: str) -> Path:
-    exe_name = f"{binary_name}.exe" if os.name == "nt" and not binary_name.endswith(".exe") else binary_name
+def _binary_dir() -> Path:
     # Prefer the directory containing the compiled extension (same directory in wheel installs,
     # and the active environment's installed binaries in editable installs).
     try:
         from swiftest import core as _core
-
-        core_bin = Path(_core.__file__).resolve().parent / exe_name
-        if core_bin.is_file():
-            return core_bin
     except ImportError:
-        return Path(__file__).resolve().parent / exe_name
-    return Path(__file__).resolve().parent / exe_name
+        return Path(__file__).resolve().parent
+    return Path(_core.__file__).resolve().parent
+
+
+def _resolve_binary_path(binary_name: str) -> Path:
+    """
+    The path of a Swiftest executable.
+
+    If an x86-64-v3 copy of it was built (``<binary_name>_x86_64_v3``) and this CPU runs it, that copy is returned
+    instead; see :mod:`swiftest._cpu`.
+    """
+    from ._cpu import V3_SUFFIX, cpu_target
+
+    ext = ".exe" if os.name == "nt" else ""
+    stem = binary_name.removesuffix(".exe")
+    candidates = [_binary_dir()]
+    if candidates[0] != Path(__file__).resolve().parent:
+        candidates.append(Path(__file__).resolve().parent)
+    names = [f"{stem}{ext}"]
+    if cpu_target() == "x86-64-v3":
+        names.insert(0, f"{stem}{V3_SUFFIX}{ext}")
+    for directory in candidates:
+        for name in names:
+            if (directory / name).is_file():
+                return directory / name
+    return candidates[-1] / names[-1]
 
 
 def main_caf():
