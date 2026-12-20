@@ -264,15 +264,13 @@ contains
       real(DP), dimension(:,:), intent(out) :: afig
          !! Acceleration of each perturber caused by the central body's figure
       ! Internals
-      integer(I4B) :: k, n
+      integer(I4B) :: n
       logical, dimension(size(rpert, 2)) :: lall
 
       n = size(rpert, 2)
       if (n == 0) return
       if (allocated(cb%c_lm)) then
-         do k = 1, n
-            call shgrav_g_acc_one(cb%Gmass, cb%radius, phase, rpert(:, k), cb%c_lm, afig(:, k), rot=cb%rot)
-         end do
+         call shgrav_acc_points(cb%Gmass, cb%radius, phase, cb%rot, cb%c_lm, rpert, afig)
       else
          lall(:) = .true.
          call swiftest_obl_acc(n, cb%Gmass, cb%j2rp2, cb%j4rp4, rpert, lall, afig, cb%rot * DEG2RAD)

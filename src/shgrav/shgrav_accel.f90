@@ -166,12 +166,14 @@ contains
    end subroutine shgrav_plmbar
 
 
-   pure subroutine shgrav_g_body(GMcb, r_0, cpc, spc, rl, c_lm, l_max, f1, f2, sqr, rn, g)
+   pure subroutine shgrav_g_body(GMcb, r_0, cpc, spc, rl, c_lm, l_max, f1, f2, sqr, rn, p, pd, cm, sm, g)
       !! author: Kaustub P. Anand and David A. Minton
       !!
       !! Acceleration from the spherical harmonic terms (degree 1 and up) at one point, in the central body's frame. The
       !! angles come from the position's components, cos and sin of m * phi from the angle-sum recurrence, and r_0**l / r**l
-      !! from a running product, so a point costs one Legendre recurrence and no trigonometric functions.
+      !! from a running product, so a point costs one Legendre recurrence and no trigonometric functions. The sum stops at
+      !! the first degree l with (r_0 / r)**l below the machine epsilon: the coefficients are below 1 when they are
+      !! normalized, so those terms are below the rounding of the monopole, and a distant point costs only a few degrees.
       implicit none
       real(DP), intent(in) :: GMcb, r_0
          !! G * mass and radius of the central body
@@ -185,13 +187,15 @@ contains
          !! Largest degree
       real(DP), dimension(:), intent(in) :: f1, f2, sqr, rn
          !! Tables from shgrav_tables
+      real(DP), dimension(:), intent(out) :: p, pd
+         !! Work space for the Legendre functions, (l_max + 1) * (l_max + 2) / 2 each
+      real(DP), dimension(0:), intent(out) :: cm, sm
+         !! Work space for cos and sin of m * phi, 0:l_max
       real(DP), dimension(NDIM), intent(out) :: g
          !! Acceleration in the central body's frame
-      real(DP), dimension((l_max + 1) * (l_max + 2) / 2) :: p, pd
-      real(DP), dimension(0:l_max) :: cm, sm
       real(DP) :: rho, r_mag, cos_theta, sin_theta, cphi, sphi, cpb, spb, z
-      real(DP) :: plm, plm1, ccss, cssc, fac1, fac2, r_fac, q, c, s
-      integer(I4B) :: l, m, k
+      real(DP) :: plm, plm1, ccss, cssc, fac1, fac2, r_fac, q, c, s, ql
+      integer(I4B) :: l, m, k, l_top
 
       g(:) = 0.0_DP
       rho = sqrt(rl(1)**2 + rl(2)**2)
@@ -205,12 +209,23 @@ contains
          cphi = 1.0_DP
          sphi = 0.0_DP
       end if
+      ! The degrees that are above the rounding of the monopole
+      q = r_0 / r_mag
+      l_top = 0
+      ql = 1.0_DP
+      do l = 1, l_max
+         ql = ql * q
+         if (ql < epsilon(1.0_DP)) exit
+         l_top = l
+      end do
+      if (l_top == 0) return
+
       ! The phase of the point relative to the central body's
       cpb = cphi * cpc + sphi * spc
       spb = sphi * cpc - cphi * spc
       cm(0) = 1.0_DP
       sm(0) = 0.0_DP
-      do m = 1, l_max
+      do m = 1, l_top
          cm(m) = cm(m-1) * cpb - sm(m-1) * spb
          sm(m) = sm(m-1) * cpb + cm(m-1) * spb
       end do
@@ -218,11 +233,10 @@ contains
       ! A cos_theta too small underflows in the recurrence
       z = cos_theta
       if (abs(z) < epsilon(0.0_DP)) z = 0.0_DP
-      call shgrav_plmbar(p, pd, l_max, z, sin_theta, f1, f2, sqr)
+      call shgrav_plmbar(p, pd, l_top, z, sin_theta, f1, f2, sqr)
 
-      q = r_0 / r_mag
       r_fac = -GMcb / r_mag**2
-      do l = 1, l_max ! skipping the l = 0 term; It is the spherical body term
+      do l = 1, l_top ! skipping the l = 0 term; It is the spherical body term
          r_fac = r_fac * q  ! -GMcb * r_0**l / r_mag**(l + 2)
          do m = 0, l
             c = c_lm(m+1, l+1, 1)
@@ -253,12 +267,80 @@ contains
    end subroutine shgrav_g_body
 
 
+   module subroutine shgrav_acc_points(GMcb, r_0, phase, rot, c_lm, r, acc, lmask)
+      !! author: David A. Minton
+      !!
+      !! Acceleration from the spherical harmonic terms (degree 1 and up) of the central body's field at a set of points.
+      !! The recurrence tables, the frame and the rotation phase are set up once for all of the points, on the stack, and
+      !! the points are spread over the OpenMP threads when there are enough of them.
+      use omp_tuning, only: omp_tuning_nthreads
+      implicit none
+      real(DP), intent(in) :: GMcb, r_0
+         !! G * mass and radius of the central body
+      real(DP), intent(in) :: phase
+         !! Rotation phase of the central body (radians)
+      real(DP), dimension(:), intent(in) :: rot
+         !! Spin vector of the central body, which sets its pole (zero: the pole is the z axis)
+      real(DP), dimension(:,:,:), intent(in) :: c_lm
+         !! Spherical harmonic coefficients
+      real(DP), dimension(:,:), intent(in) :: r
+         !! Positions relative to the central body (NDIM, n)
+      real(DP), dimension(:,:), intent(inout) :: acc
+         !! Accelerations (NDIM, n); left alone at masked points
+      logical, dimension(:), intent(in), optional :: lmask
+         !! The points to compute (default: all)
+      ! Internals
+      integer(I4B) :: j, n, l_max, nlm, nth
+      real(DP) :: cpc, spc
+      real(DP), dimension(NDIM, NDIM) :: E
+      real(DP), dimension(NDIM) :: rl, g
+      real(DP), dimension((size(c_lm, 2)) * (size(c_lm, 2) + 1) / 2) :: f1, f2, rn
+      real(DP), dimension(2 * size(c_lm, 2) + 1) :: sqr
+      real(DP), dimension(:), allocatable :: p, pd, cm, sm
+
+      n = size(r, 2)
+      if (n == 0) return
+      l_max = size(c_lm, 2) - 1
+      nlm = (l_max + 1) * (l_max + 2) / 2
+      call shgrav_tables(l_max, f1, f2, sqr, rn)
+      cpc = cos(phase)
+      spc = sin(phase)
+      E = shgrav_body_frame(rot(1:NDIM))
+
+      nth = 1
+      if (present(lmask)) then
+         !$ nth = omp_tuning_nthreads(int(count(lmask(1:n)), I8B) * int(nlm, I8B))
+      else
+         !$ nth = omp_tuning_nthreads(int(n, I8B) * int(nlm, I8B))
+      end if
+      !$omp parallel num_threads(nth) default(private) if(nth > 1) &
+      !$omp shared(n, r, acc, lmask, E, GMcb, r_0, cpc, spc, c_lm, l_max, nlm, f1, f2, sqr, rn)
+      ! Work space for each thread, set up once: a variable-size local array in shgrav_g_body would go on the heap
+      allocate(p(nlm), pd(nlm), cm(0:l_max), sm(0:l_max))
+      !$omp do schedule(static)
+      do j = 1, n
+         if (present(lmask)) then
+            if (.not. lmask(j)) cycle
+         end if
+         rl(:) = E(:, 1) * r(1, j) + E(:, 2) * r(2, j) + E(:, 3) * r(3, j)
+         call shgrav_g_body(GMcb, r_0, cpc, spc, rl, c_lm, l_max, f1, f2, sqr, rn, p, pd, cm, sm, g)
+         ! Back to the reference frame with the transpose of E
+         acc(1:NDIM, j) = E(1, :) * g(1) + E(2, :) * g(2) + E(3, :) * g(3)
+      end do
+      !$omp end do
+      deallocate(p, pd, cm, sm)
+      !$omp end parallel
+
+      return
+   end subroutine shgrav_acc_points
+
+
    module subroutine shgrav_g_acc_one(GMcb, r_0, phi_cb, rh, c_lm, g_sph, GMpl, aoblcb, rot)
       !! author: Kaustub P. Anand
       !!
       !! Calculate the acceleration terms for one pair of bodies given c_lm, theta, phi, r. The coefficients are in the
       !! central body's frame (see shgrav_body_frame), whose pole is the spin axis rot; without rot the pole is the z axis.
-      !! Many points in one field go through shgrav_acc, which builds the tables once.
+      !! A set of points in one field goes through shgrav_acc_points, which sets up the tables once.
       implicit none
       ! Arguments
       real(DP), intent(in) :: GMcb
@@ -280,24 +362,14 @@ contains
       real(DP), dimension(:), intent(in), optional :: rot
          !! Spin vector of the central body, which sets its pole
       ! Internals
-      real(DP), dimension(NDIM, NDIM) :: E
-      real(DP), dimension(NDIM) :: rl
-      real(DP), dimension(:), allocatable :: f1, f2, sqr, rn
-      integer(I4B) :: l_max, n
+      real(DP), dimension(NDIM, 1) :: r1, g1
+      real(DP), dimension(NDIM) :: pole
 
-      l_max = size(c_lm, 2) - 1
-      n = (l_max + 1) * (l_max + 2) / 2
-      allocate(f1(n), f2(n), rn(n), sqr(2 * l_max + 3))
-      call shgrav_tables(l_max, f1, f2, sqr, rn)
-      if (present(rot)) then
-         E = shgrav_body_frame(rot)
-         rl(:) = matmul(E, rh(1:NDIM))
-      else
-         rl(:) = rh(1:NDIM)
-      end if
-      call shgrav_g_body(GMcb, r_0, cos(phi_cb), sin(phi_cb), rl, c_lm, l_max, f1, f2, sqr, rn, g_sph)
-      ! Back to the reference frame
-      if (present(rot)) g_sph(:) = matmul(transpose(E), g_sph(:))
+      r1(:, 1) = rh(1:NDIM)
+      pole(:) = 0.0_DP
+      if (present(rot)) pole(:) = rot(1:NDIM)
+      call shgrav_acc_points(GMcb, r_0, phi_cb, pole, c_lm, r1, g1)
+      g_sph(:) = g1(:, 1)
 
       if (present(GMpl) .and. present(aoblcb)) then
          aoblcb(:) = aoblcb(:) - GMpl * g_sph(:) / GMcb
@@ -310,9 +382,7 @@ contains
    module subroutine shgrav_acc(body, nbody_system, t)
       !! author: Kaustub P. Anand and David A. Minton
       !!
-      !! Calculate the acceleration terms for bodies given c_lm values for the central body. The tables, the frame and the
-      !! rotation phase are set up once for all the bodies, and the bodies are spread over the OpenMP threads.
-      use omp_tuning, only: omp_tuning_nthreads
+      !! Calculate the acceleration terms for bodies given c_lm values for the central body (see shgrav_acc_points)
       implicit none
       ! Arguments
       class(swiftest_body), intent(inout) :: body
@@ -322,71 +392,24 @@ contains
       real(DP),             intent(in)    :: t
          !! Time of the accelerations, which sets the central body's rotation phase
       ! Internals
-      integer(I4B) :: i, n, l_max, nlm
-      real(DP) :: phase, cpc, spc, GMcb, r_0
-      real(DP), dimension(NDIM, NDIM) :: E, Et
-      real(DP), dimension(:), allocatable :: f1, f2, sqr, rn
-      real(DP), dimension(:,:,:), allocatable :: c_lm
+      integer(I4B) :: i, n
 
       associate(cb => nbody_system%cb)
          cb%aobl(:) = 0.0_DP
          n = body%nbody
          if (n == 0) return
-         phase = cb%rotphase_at(t) * DEG2RAD
-         cpc = cos(phase)
-         spc = sin(phase)
-         GMcb = cb%Gmass
-         r_0 = cb%radius
-         E = shgrav_body_frame(cb%rot)
-         Et = transpose(E)
-         l_max = size(cb%c_lm, 2) - 1
-         nlm = (l_max + 1) * (l_max + 2) / 2
-         allocate(f1(nlm), f2(nlm), rn(nlm), sqr(2 * l_max + 3))
-         call shgrav_tables(l_max, f1, f2, sqr, rn)
-         c_lm = cb%c_lm
-         call field_acc(n, body%rh, body%lmask, body%aobl)
+         call shgrav_acc_points(cb%Gmass, cb%radius, cb%rotphase_at(t) * DEG2RAD, cb%rot, cb%c_lm, body%rh(:, 1:n), &
+                                body%aobl(:, 1:n), body%lmask(1:n))
 
          ! The reaction on the central body, summed in body order so that it does not depend on the threads
          select type(body)
          class is (swiftest_pl)
             do i = 1, n
-               if (body%lmask(i)) cb%aobl(:) = cb%aobl(:) - body%Gmass(i) * body%aobl(:, i) / GMcb
+               if (body%lmask(i)) cb%aobl(:) = cb%aobl(:) - body%Gmass(i) * body%aobl(:, i) / cb%Gmass
             end do
          end select
       end associate
       return
-
-   contains
-
-      subroutine field_acc(n, rh, lmask, aobl)
-         !! The field's acceleration at each unmasked body, over the OpenMP threads when there are enough of them
-         implicit none
-         integer(I4B), intent(in) :: n
-            !! Number of bodies
-         real(DP), dimension(:,:), intent(in) :: rh
-            !! Positions relative to the central body
-         logical, dimension(:), intent(in) :: lmask
-            !! The bodies to compute
-         real(DP), dimension(:,:), intent(inout) :: aobl
-            !! Accelerations
-         integer(I4B) :: j, nth
-         real(DP), dimension(NDIM) :: rl, g
-
-         nth = 1
-         !$ nth = omp_tuning_nthreads(int(count(lmask(1:n)), I8B) * int(nlm, I8B))
-         !$omp parallel do num_threads(nth) default(private) schedule(static) if(nth > 1) &
-         !$omp shared(n, rh, lmask, aobl, E, Et, GMcb, r_0, cpc, spc, c_lm, l_max, f1, f2, sqr, rn)
-         do j = 1, n
-            if (.not. lmask(j)) cycle
-            rl(:) = matmul(E, rh(:, j))
-            call shgrav_g_body(GMcb, r_0, cpc, spc, rl, c_lm, l_max, f1, f2, sqr, rn, g)
-            aobl(:, j) = matmul(Et, g)
-         end do
-         !$omp end parallel do
-
-         return
-      end subroutine field_acc
-
    end subroutine shgrav_acc
 
 end submodule s_shgrav_accel
