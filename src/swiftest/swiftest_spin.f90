@@ -140,12 +140,12 @@ contains
       real(DP), dimension(NDIM)             :: transverse
 
       updated(:) = spin(:)
-      omega = norm2(spin)
+      omega = sqrt(dot_product(spin, spin))
       if ((omega <= tiny(omega)) .or. (coefficient == 0.0_DP)) return
       phase = -coefficient * dot_product(spin / omega, normal) * dt / omega
       transverse(:) = spin(:) - dot_product(spin, normal) * normal(:)
       updated(:) = spin(:) + (cos(phase) - 1.0_DP) * transverse(:) + sin(phase) * (normal .cross. transverse)
-      updated(:) = updated(:) * (omega / norm2(updated))
+      updated(:) = updated(:) * (omega / sqrt(dot_product(updated, updated)))
 
       return
    end function spin_precess
@@ -174,7 +174,7 @@ contains
       !! The orbit and its harmonics determine the forcing through the heliocentric state.
       implicit none
       real(DP), parameter :: au_m = 149597870700.0_DP
-      real(DP) :: r(NDIM), h(NDIM), normal(NDIM), spin(NDIM), old_spin(NDIM), transverse(NDIM)
+      real(DP) :: r(NDIM), h(NDIM), normal(NDIM), spin(NDIM), old_spin(NDIM), transverse(NDIM), ncs(NDIM)
       real(DP) :: mu, a_inv, a_eta, rn, hn, omega, tilt, shape, coefficient, inertia, density, radius_m
       real(DP) :: rate(2), scale, tilt_mid, omega_mid, omega_new, tilt_new, dE, precession_dt
       integer :: i, j, id_yorp, id_prec, id_ext
@@ -215,16 +215,16 @@ contains
             if (shape == 0.0_DP .and. .not. param%lyorp) cycle
             spin = pl%rot(:, i) * DEG2RAD
             if (.not. all(ieee_is_finite(spin))) cycle
-            omega = norm2(spin)
+            omega = sqrt(dot_product(spin, spin))
             if (omega <= tiny(omega)) cycle
             r = pl%rh(:, i)
-            rn = norm2(r)
+            rn = sqrt(dot_product(r, r))
             mu = self%cb%Gmass + pl%Gmass(i)
             if (rn <= 0.0_DP .or. mu <= 0.0_DP) cycle
             a_inv = 2.0_DP / rn - dot_product(pl%vh(:, i), pl%vh(:, i)) / mu
             if (a_inv <= 0.0_DP) cycle
             h = r .cross. pl%vh(:, i)
-            hn = norm2(h)
+            hn = sqrt(dot_product(h, h))
             if (hn <= 0.0_DP) cycle
             normal = h / hn
             inertia = 0.0_DP
@@ -283,7 +283,8 @@ contains
                   old_spin = spin
                   spin = spin / omega
                   transverse = spin - dot_product(spin, normal) * normal
-                  tilt = atan2(norm2(normal .cross. spin), dot_product(spin, normal))
+                  ncs = normal .cross. spin
+                  tilt = atan2(sqrt(dot_product(ncs, ncs)), dot_product(spin, normal))
                   rate = scale * yorp_rate(table, tilt)
                   ! Integrate angular speed and tilt with the explicit midpoint rule at a fixed orbit.
                   omega_mid = omega + 0.5_DP * dt * rate(1)
@@ -293,9 +294,10 @@ contains
                      tilt_mid = max(0.0_DP, min(PI, tilt + 0.5_DP * dt * rate(2) / omega))
                      rate = scale * yorp_rate(table, tilt_mid)
                      omega_new = max(0.0_DP, omega + dt * rate(1))
-                     if (norm2(transverse) > 16 * epsilon(1.0_DP)) then
+                     if (sqrt(dot_product(transverse, transverse)) > 16 * epsilon(1.0_DP)) then
                         tilt_new = max(0.0_DP, min(PI, tilt + dt * rate(2) / omega_mid))
-                        spin = cos(tilt_new) * normal + sin(tilt_new) * (transverse / norm2(transverse))
+                        spin = cos(tilt_new) * normal &
+                               + sin(tilt_new) * (transverse / sqrt(dot_product(transverse, transverse)))
                      end if
                      spin = omega_new * spin
                   end if
@@ -340,7 +342,7 @@ contains
          before(:) = spin(:)
          do k = 1, self%ext_pert%npert
             d(:) = rpert(:, k) - self%pl%rh(:, i)
-            dn = norm2(d)
+            dn = sqrt(dot_product(d, d))
             if (dn <= 0.0_DP) cycle
             spin = spin_precess(spin, d / dn, -3.0_DP * self%ext_pert%Gmass(k) / dn**3 * shape, precession_dt)
          end do

@@ -115,7 +115,7 @@ contains
       ! Internals
       integer(I4B)              :: i, j, nenc_enc
       integer(I8B)              :: k, lidx
-      real(DP), dimension(NDIM) :: xr, vr
+      real(DP)                  :: dx, dy, dz, dvx, dvy, dvz
       real(DP)                  :: rlim2, rji2, rcrit12, rshell_irec
       logical, dimension(:), allocatable :: lencmask, lencounter
       integer(I8B), dimension(:), allocatable :: eidx
@@ -139,30 +139,36 @@ contains
 
       allocate(eidx(nenc_enc))
       allocate(lencounter(nenc_enc))
-      eidx(:) = pack([(k, k = 1_I8B, self%nenc)], lencmask(:))
+      lidx = 0_I8B
+      do k = 1_I8B, self%nenc
+         if (.not. lencmask(k)) cycle
+         lidx = lidx + 1_I8B
+         eidx(lidx) = k
+      end do
       lencounter(:) = .false.
 
 #ifdef DOCONLOC
       do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, eidx, lencounter, dt, rshell_irec) &
-                    local(i, j, k, xr, vr, rcrit12, rlim2, rji2)
+                    local(i, j, k, dx, dy, dz, dvx, dvy, dvz, rcrit12, rlim2, rji2)
 #else
       do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
          k = eidx(lidx)
          i = self%index1(k)
          j = self%index2(k)
-         xr(:) = pl%rh(:, j) - pl%rh(:, i)
-         vr(:) = pl%vb(:, j) - pl%vb(:, i)
+         ! Scalars, not arrays: LLVM Flang allocates local arrays on the heap in every iteration
+         dx = pl%rh(1, j) - pl%rh(1, i); dy = pl%rh(2, j) - pl%rh(2, i); dz = pl%rh(3, j) - pl%rh(3, i)
+         dvx = pl%vb(1, j) - pl%vb(1, i); dvy = pl%vb(2, j) - pl%vb(2, i); dvz = pl%vb(3, j) - pl%vb(3, i)
          rcrit12 = (pl%shell_radius(i) + pl%shell_radius(j)) &
                  * rshell_irec
-         call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), rcrit12, dt, lencounter(lidx), self%lvdotr(k))
+         call encounter_check_one(dx, dy, dz, dvx, dvy, dvz, rcrit12, dt, lencounter(lidx), self%lvdotr(k))
          if (lencounter(lidx)) then
             ! Check to see if these are physically overlapping bodies first, which we should ignore. Overlap is measured
             ! at the separation at which the pair collides (symba_pl%collision_radius), so that the bodies that the
             ! collision check lets pass (LIPAD tracers, which collide at the radius of one of their planetesimals, and
             ! pairs that have just bounced) keep their mutual force at the deeper levels
             rlim2 = pl%collision_radius(i, j)**2
-            rji2 = dot_product(xr(:), xr(:))
+            rji2 = dx**2 + dy**2 + dz**2
             lencounter(lidx) = rji2 > rlim2
          end if
       end do
@@ -208,7 +214,7 @@ contains
       ! Internals
       integer(I4B)              :: i, j, nenc_enc
       integer(I8B)              :: k, lidx
-      real(DP), dimension(NDIM) :: xr, vr
+      real(DP)                  :: dx, dy, dz, dvx, dvy, dvz
       real(DP)                  :: rlim2, rji2, rshell_irec
       logical, dimension(:), allocatable :: lencmask, lencounter
       integer(I8B), dimension(:), allocatable :: eidx
@@ -233,24 +239,30 @@ contains
 
       allocate(eidx(nenc_enc))
       allocate(lencounter(nenc_enc))
-      eidx(:) = pack([(k, k = 1_I8B, self%nenc)], lencmask(:))
+      lidx = 0_I8B
+      do k = 1_I8B, self%nenc
+         if (.not. lencmask(k)) cycle
+         lidx = lidx + 1_I8B
+         eidx(lidx) = k
+      end do
       lencounter(:) = .false.
 #ifdef DOCONLOC
       do concurrent(lidx = 1_I8B:nenc_enc) shared(self, pl, tp, eidx, lencounter, dt, rshell_irec) &
-                    local(i, j, k, xr, vr, rlim2, rji2)
+                    local(i, j, k, dx, dy, dz, dvx, dvy, dvz, rlim2, rji2)
 #else
       do concurrent(lidx = 1_I8B:nenc_enc)
 #endif
          k = eidx(lidx)
          i = self%index1(k)
          j = self%index2(k)
-         xr(:) = tp%rh(:, j) - pl%rh(:, i)
-         vr(:) = tp%vb(:, j) - pl%vb(:, i)
-         call encounter_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%shell_radius(i) * rshell_irec, dt, &
+         ! Scalars, not arrays: LLVM Flang allocates local arrays on the heap in every iteration
+         dx = tp%rh(1, j) - pl%rh(1, i); dy = tp%rh(2, j) - pl%rh(2, i); dz = tp%rh(3, j) - pl%rh(3, i)
+         dvx = tp%vb(1, j) - pl%vb(1, i); dvy = tp%vb(2, j) - pl%vb(2, i); dvz = tp%vb(3, j) - pl%vb(3, i)
+         call encounter_check_one(dx, dy, dz, dvx, dvy, dvz, pl%shell_radius(i) * rshell_irec, dt, &
                                     lencounter(lidx), self%lvdotr(k))
          if (lencounter(lidx)) then
             rlim2 = (pl%radius(i))**2
-            rji2 = dot_product(xr(:), xr(:)) ! Check to see if these are physically overlapping bodies first,
+            rji2 = dx**2 + dy**2 + dz**2 ! Check to see if these are physically overlapping bodies first,
                                              ! which we should ignore
             lencounter(lidx) = rji2 > rlim2
          end if

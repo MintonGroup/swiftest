@@ -35,7 +35,7 @@ contains
 
       E(:,:) = 0.0_DP
       E(1, 1) = 1.0_DP; E(2, 2) = 1.0_DP; E(3, 3) = 1.0_DP
-      smag = norm2(rot)
+      smag = sqrt(dot_product(rot, rot))
       if (.not. (smag > 0.0_DP)) return
       s(:) = rot(:) / smag
       n(:) = swiftest_drift_equator_node(s)

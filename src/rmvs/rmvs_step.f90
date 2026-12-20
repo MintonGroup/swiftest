@@ -207,7 +207,7 @@ contains
       real(DP),                  intent(in) :: tau    !! Time since the start
       real(DP)                              :: phase  !! Rotation phase (degrees)
 
-      phase = mod(phase0 + norm2(rot) * tau, 360.0_DP)
+      phase = mod(phase0 + sqrt(dot_product(rot, rot)) * tau, 360.0_DP)
 
    end function rmvs_phase
 

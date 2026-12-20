@@ -36,7 +36,7 @@ contains
       associate(n => self%nbody, cb => nbody_system%cb, inv_c2 => param%inv_c2)
          if (n == 0) return
          do i = 1, n
-            rmag = norm2(self%rh(:, i))
+            rmag = sqrt(dot_product(self%rh(:, i), self%rh(:, i)))
             vmag2 = dot_product(self%vh(:, i), self%vh(:, i))
             rdotv = dot_product(self%rh(:, i), self%vh(:, i))
             self%agr(:, i) = self%mu(i) * inv_c2 / rmag**3 * ((4 * self%mu(i) / rmag - vmag2) &
@@ -228,7 +228,7 @@ contains
 
       associate(inv_c2 => param%inv_c2)
          vmag2 = dot_product(pv(:), pv(:))
-         rmag  = norm2(rh(:))
+         rmag  = sqrt(dot_product(rh(:), rh(:)))
          grterm = 1.0_DP - inv_c2 * (0.5_DP * vmag2 + 3 * mu / rmag)
          vh(:) = pv(:) * grterm
       end associate
@@ -271,7 +271,7 @@ contains
 
       associate(inv_c2 => param%inv_c2)
          pv(1:NDIM) = vh(1:NDIM) ! Initial guess
-         rterm = 3 * mu / norm2(rh(:))
+         rterm = 3 * mu / sqrt(dot_product(rh(:), rh(:)))
          v2 = dot_product(vh(:), vh(:))
          if (v2 < TINY(1.0_DP)) then
             pv(:) = 0.0_DP

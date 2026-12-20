@@ -1158,7 +1158,7 @@ contains
          do i = 1, pl%nbody
             k = findloc(id(:), pl%id(i), dim=1)
             if (k == 0) cycle
-            rxy = norm2(pl%rh(1:2, i))
+            rxy = sqrt(dot_product(pl%rh(1:2, i), pl%rh(1:2, i)))
             if (rxy <= 0.0_DP) cycle
             that(:) = [-pl%rh(2, i), pl%rh(1, i), 0.0_DP] / rxy
             Lz_unit = pl%mass(i) * (pl%rb(1, i) * that(2) - pl%rb(2, i) * that(1))

@@ -26,7 +26,7 @@ contains
       ! Internals
       real(SP)  :: Amag
 
-      Amag = norm2(A(:))
+      Amag = sqrt(dot_product(A(:), A(:)))
       if (Amag > tiny(1._SP)) then
          B(:) = A(:) / Amag
       else
@@ -47,7 +47,7 @@ contains
       ! Internals
       real(DP)  :: Amag
 
-      Amag = norm2(A(:))
+      Amag = sqrt(dot_product(A(:), A(:)))
       if (Amag > tiny(1._DP)) then
          B(:) = A(:) / Amag
       else
@@ -68,7 +68,7 @@ contains
       ! Internals
       real(QP)  :: Amag
 
-      Amag = norm2(A(:))
+      Amag = sqrt(dot_product(A(:), A(:)))
       if (Amag > tiny(1._QP)) then
          B(:) = A(:) / Amag
       else

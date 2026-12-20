@@ -426,7 +426,7 @@ contains
       if (.not. (param%lnon_spherical_cb .and. param%lrotation)) return
       associate(ext_pert => nbody_system%ext_pert, cb => nbody_system%cb, pl => nbody_system%pl, npl => nbody_system%pl%nbody)
          if (ext_pert%npert == 0) return
-         if (.not. (norm2(cb%rot(:)) > 0.0_DP)) return
+         if (.not. (dot_product(cb%rot(:), cb%rot(:)) > 0.0_DP)) return
          if (cb%Ip(3) * cb%mass * cb%radius**2 <= 0.0_DP) return
          lactive = .true.
 
@@ -486,11 +486,11 @@ contains
          ! |torque_perp| dt / |L| towards torque_perp, which keeps |L| exactly where adding torque * dt would lengthen it at
          ! second order in every step. The part along the spin changes its length.
          Lold(:) = cb%L0(:) + cb%dL(:)
-         Lmag = norm2(Lold)
+         Lmag = sqrt(dot_product(Lold, Lold))
          Lhat(:) = Lold(:) / Lmag
          tpar = dot_product(torque, Lhat)
          tperp(:) = torque(:) - tpar * Lhat(:)
-         tpmag = norm2(tperp)
+         tpmag = sqrt(dot_product(tperp, tperp))
          Lnew(:) = Lold(:)
          if (tpmag > 0.0_DP) then
             angle = tpmag * dt / Lmag
