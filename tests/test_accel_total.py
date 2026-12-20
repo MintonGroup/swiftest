@@ -15,6 +15,7 @@ computed here from the bodies' initial conditions.
 """
 
 from contextlib import chdir
+from math import factorial
 from pathlib import Path
 
 import numpy as np
@@ -157,3 +158,79 @@ def test_accel_total_can_be_called_again(tmp_path):
         second = accel_total(sim.integrator, str(sim.param_file), 16)
     for a, b in zip(first, second, strict=True):
         np.testing.assert_array_equal(a, b)
+
+
+def _plm(lmax: int, x: float, s: float) -> np.ndarray:
+    """Associated Legendre functions P_lm without the Condon-Shortley phase, from cos(theta) and sin(theta) given apart."""
+    p = np.zeros((lmax + 1, lmax + 1))
+    for m in range(lmax + 1):
+        p[m, m] = np.prod(np.arange(1, 2 * m, 2, dtype=float)) * s**m
+        if m < lmax:
+            p[m + 1, m] = x * (2 * m + 1) * p[m, m]
+        for deg in range(m + 2, lmax + 1):
+            p[deg, m] = ((2 * deg - 1) * x * p[deg - 1, m] - (deg + m - 1) * p[deg - 2, m]) / (deg - m)
+    return p
+
+
+def _field_potential(GM: float, R: float, c_lm: np.ndarray, phase: float, rb: np.ndarray) -> float:
+    """The potential of the terms of degree 1 and up of a field with 4-pi normalized coefficients, in the body's frame."""
+    lmax = c_lm.shape[1] - 1
+    rho = np.hypot(rb[0], rb[1])
+    r = np.hypot(rho, rb[2])
+    p = _plm(lmax, rb[2] / r, rho / r)
+    phi = np.arctan2(rb[1], rb[0]) - phase
+    u = 0.0
+    for deg in range(1, lmax + 1):
+        for m in range(deg + 1):
+            norm = np.sqrt((2 - (m == 0)) * (2 * deg + 1) * factorial(deg - m) / factorial(deg + m))
+            u += (R / r) ** deg * norm * p[deg, m] * (c_lm[0, deg, m] * np.cos(m * phi) + c_lm[1, deg, m] * np.sin(m * phi))
+    return GM / r * u
+
+
+@pytest.mark.parametrize("rotphase", [0.0, 47.0])
+def test_accel_total_spherical_harmonics_full_field(tmp_path, rotphase):
+    """
+    A degree-6 field with every coefficient set, on a body whose spin is tilted and whose prime meridian is turned, gives
+    test particles the gradient of its potential, found here by finite differences. Some of the points are on the spin
+    axis and close to it, where the azimuthal derivative of the m = 1 terms does not vanish.
+    """
+    lmax = 6
+    rng = np.random.default_rng(3)
+    c_lm = np.zeros((2, lmax + 1, lmax + 1))
+    c_lm[0, 0, 0] = 1.0
+    for deg in range(1, lmax + 1):
+        c_lm[0, deg, : deg + 1] = rng.normal(size=deg + 1) * 1e-3 / deg**2
+        c_lm[1, deg, 1 : deg + 1] = rng.normal(size=deg) * 1e-3 / deg**2
+    spin = np.array([0.3, 0.4, 0.86])
+    s = spin / np.linalg.norm(spin)
+    node = np.cross([0.0, 0.0, 1.0], s)
+    node /= np.linalg.norm(node)
+    E = np.array([node, np.cross(s, node), s])  # rows: the body's frame (see shgrav_body_frame)
+
+    pts = rng.normal(size=(16, 3))
+    pts = pts / np.linalg.norm(pts, axis=1)[:, None] * rng.uniform(1.2, 5.0, size=(16, 1)) * R_MARS
+    pts[0] = [0.0, 0.0, 2.5 * R_MARS]
+    pts[1] = 2.0 * R_MARS * s
+    for j, th in enumerate([1e-2, 1e-4, 1e-6, 1e-8]):
+        pts[2 + j] = 2.0 * R_MARS * (np.cos(th) * s + np.sin(th) * node)
+
+    sim = swiftest.Simulation(simdir=tmp_path / "sim", integrator="whm", MU="Msun", DU="AU", TU="d", tstop=0.004, dt=0.004,
+                              tstep_out=0.004, rotation=True, general_relativity=False, verbose=False)  # fmt: skip
+    sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0], rot=spin * 350.0,
+                 Ip=[0.366] * 3, c_lm=c_lm, rotphase=rotphase)  # fmt: skip
+    sim.add_body(name=[f"t{i}" for i in range(len(pts))], rh=pts, vh=np.zeros_like(pts))
+    sim.run()
+    init = sim.to_xarray("data").isel(time=0)
+    GM = float(init.Gmass.sel(name="Mars"))
+    with chdir(sim.simdir):
+        ids, acc, _ = accel_total(sim.integrator, str(sim.param_file), 64)
+
+    phase = np.deg2rad(rotphase)
+    for k, i in enumerate(ids):
+        r = init.rh.where(init.id == i, drop=True).values[0]
+        rb = E @ r
+        h = 1e-6 * np.linalg.norm(rb)
+        g = np.array([(_field_potential(GM, R_MARS, c_lm, phase, rb + h * e) -
+                       _field_potential(GM, R_MARS, c_lm, phase, rb - h * e)) / (2 * h) for e in np.eye(3)])  # fmt: skip
+        field = acc[k] + GM * r / np.linalg.norm(r) ** 3
+        assert np.linalg.norm(field - E.T @ g) / np.linalg.norm(g) < 1e-8, f"body {i}"
