@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import xarray as xr
 from swiftest.core import el2xv
 
 import swiftest
@@ -494,3 +495,83 @@ def test_coarray_tp_damping_parity(tmp_path: Path, caf_exe: Path) -> None:
         for comp in ("x", "y", "z"):
             # The sums run in another order over 4 images, which changes the planes in their last bits
             np.testing.assert_allclose(np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-12, rtol=1e-10)
+
+
+def _jupiter_impactors(simdir: Path, *, coarray: bool) -> swiftest.Simulation:
+    """Sun and Jupiter, with test particles that start sunward of Jupiter and fall onto it at staggered times."""
+    sim = swiftest.Simulation(simdir=str(simdir), integrator="whm", general_relativity=False, rotation=False,
+                              verbose=False)  # fmt: skip
+    sim.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    rj = np.array([5.2, 0.0, 0.0])
+    vj = np.array([0.0, np.sqrt(2.959122e-4 * (1 + 9.5479e-4) / 5.2), 0.0])
+    sim.add_body(name="Jupiter", mass=9.5479e-4, radius=0.000478, rh=rj, vh=vj)
+    off = np.linspace(0.002, 0.006, 8)
+    sim.add_body(name=[f"imp{i}" for i in range(8)], rh=[rj - [o, 0.0, 0.0] for o in off],
+                 vh=[vj + [0.002, 0.0, 0.0] for _ in off])  # fmt: skip
+    sim.set_parameter(tstop=4.0, dt=0.01, istep_out=100, dump_cadence=1, rmin=0.005, rmax=40.0, coarray=coarray)
+    sim.save()
+    return sim
+
+
+def _logged_collision_ids(simdir: Path) -> list[int]:
+    """The collision ids that every image's collision log records."""
+    ids = []
+    for log in sorted(simdir.glob("collision_coimage*.log")):
+        ids += [int(line.split()[-1]) for line in log.read_text().splitlines() if line.strip().startswith("collision_id")]
+    return ids
+
+
+def _collision_records(simdir: Path) -> xr.Dataset:
+    """The collision records of a run, read back."""
+    return swiftest.Simulation(simdir=str(simdir), read_data=True, verbose=False).to_xarray("collisions")
+
+
+def _check_collision_records(caf: xr.Dataset, ser: xr.Dataset) -> None:
+    """The Coarray run's collision records match the serial run's, all but the ids, which differ but are distinct."""
+    assert caf.sizes["collision_id"] == ser.sizes["collision_id"]
+    np.testing.assert_allclose(np.asarray(caf.time), np.sort(np.asarray(ser.time)))
+    ids = np.asarray(caf.collision_id)
+    assert len(set(ids.tolist())) == len(ids)
+    assert len({int(i) % 4 for i in ids}) > 1, "the impacts should come from more than one image"
+
+
+def test_coarray_collision_records_from_every_image(tmp_path: Path, caf_exe: Path) -> None:
+    """
+    Test particles hit Jupiter on different images. Each image hands out collision ids from its own residue class, so the
+    ids differ from the serial run's 1, 2, 3, ... but all of them are distinct, without the images waiting on each other.
+    The other images save their collisions in shards of their own, and the reader merges them in, in order of time.
+    """
+    _jupiter_impactors(tmp_path / "serial", coarray=False).run()
+    _jupiter_impactors(tmp_path / "coarray", coarray=True)
+    _run_caf(caf_exe, tmp_path / "coarray", "whm", num_images=4)
+
+    ser = _collision_records(tmp_path / "serial")
+    assert ser.sizes["collision_id"] >= 3
+    caf = _collision_records(tmp_path / "coarray")
+    _check_collision_records(caf, ser)
+    assert sorted(_logged_collision_ids(tmp_path / "coarray")) == sorted(np.asarray(caf.collision_id).tolist())
+
+    # Each collision finds its own test particle among the bodies, whichever shard it came from
+    tree = swiftest.Simulation(simdir=str(tmp_path / "coarray"), read_data=True, verbose=False).collision_tree
+    imps = [n for event in tree for n in (str(b) for b in event.before.name) if n.startswith("imp")]
+    assert len(imps) == len(tree) and len(set(imps)) == len(imps)
+
+
+def test_coarray_collision_records_across_restart(tmp_path: Path, caf_exe: Path) -> None:
+    """A Coarray run restarted partway keeps every image's collisions, and the new ones get ids not used before."""
+    _jupiter_impactors(tmp_path / "serial", coarray=False).run()
+    sim = _jupiter_impactors(tmp_path / "coarray", coarray=True)
+    sim.set_parameter(tstop=2.0)
+    sim.save()
+    _run_caf(caf_exe, tmp_path / "coarray", "whm", num_images=4)
+    first = _collision_records(tmp_path / "coarray")
+    assert first.sizes["collision_id"] > 0
+
+    reloaded = swiftest.Simulation(simdir=str(tmp_path / "coarray"), read_data=True, verbose=False)
+    reloaded.set_parameter(tstop=4.0, restart=True)
+    reloaded.save()
+    _run_caf(caf_exe, tmp_path / "coarray", "whm", num_images=4)
+
+    ser = _collision_records(tmp_path / "serial")
+    assert first.sizes["collision_id"] < ser.sizes["collision_id"], "some impacts should come after the restart"
+    _check_collision_records(_collision_records(tmp_path / "coarray"), ser)

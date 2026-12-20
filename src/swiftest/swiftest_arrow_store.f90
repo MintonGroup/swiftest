@@ -1538,10 +1538,66 @@ contains
    end subroutine read_bodies_into_registry
 
 
+   subroutine truncate_collision_streams(coll_path, bodies_path, tcut, tol, keep_bodies, max_cid)
+      !! author: David A. Minton
+      !!
+      !! Cuts a collisions stream and its collision_bodies stream back to the collisions at or before a cut time, and returns
+      !! the rows of collision_bodies kept and the largest collision id kept (0 if the stream does not exist).
+      implicit none
+      character(len=*), intent(in) :: coll_path, bodies_path
+         !! Paths of the collisions and collision_bodies streams
+      real(DP), intent(in) :: tcut, tol
+         !! Cut time and the tolerance for matching it
+      integer(I8B), intent(out) :: keep_bodies
+         !! Rows of collision_bodies kept
+      integer(I4B), intent(out) :: max_cid
+         !! Largest collision id kept
+      type(arrow_reader) :: reader
+      logical :: lexists
+      integer(I8B) :: nbatches, nrows, b, r, keep_coll
+      integer(I4B) :: ncols
+      real(DP), dimension(:), allocatable :: t_col
+      integer(I4B), dimension(:), allocatable :: cid_col, nafter_col
+      integer(I8B), dimension(:), allocatable :: after_off_col
+
+      keep_coll   = 0_I8B
+      keep_bodies = 0_I8B
+      max_cid     = 0_I4B
+      inquire(file=coll_path, exist=lexists)
+      if (.not. lexists) return
+      call reader%open(coll_path, nbatches, ncols, "prepare_restart collisions")
+      outer_coll: do b = 1_I8B, nbatches
+         call reader%read_batch(b, nrows, "prepare_restart collisions")
+         if (nrows <= 0_I8B) cycle
+         allocate(t_col(nrows), cid_col(nrows), nafter_col(nrows), after_off_col(nrows))
+         call reader%get_col("time",         t_col,         "prepare_restart collisions")
+         call reader%get_col("collision_id", cid_col,       "prepare_restart collisions")
+         call reader%get_col("n_after",      nafter_col,    "prepare_restart collisions")
+         call reader%get_col("after_offset", after_off_col, "prepare_restart collisions")
+         do r = 1_I8B, nrows
+            if (t_col(r) <= tcut + tol) then
+               keep_coll   = keep_coll + 1_I8B
+               keep_bodies = after_off_col(r) + int(nafter_col(r), I8B)
+               max_cid     = max(max_cid, cid_col(r))
+            else
+               deallocate(t_col, cid_col, nafter_col, after_off_col)
+               exit outer_coll
+            end if
+         end do
+         deallocate(t_col, cid_col, nafter_col, after_off_col)
+      end do outer_coll
+      call reader%close()
+      call arrow_io_truncate_rows(coll_path, keep_coll, "truncate " // coll_path)
+      inquire(file=bodies_path, exist=lexists)
+      if (lexists) call arrow_io_truncate_rows(bodies_path, keep_bodies, "truncate " // bodies_path)
+   end subroutine truncate_collision_streams
+
+
    subroutine read_max_collision_id(outdir, t_cut, dt, max_cid)
       !! author: David A. Minton
       !!
-      !! Returns the largest collision id in collisions.arrows among collisions at or before a cut time (0 if none).
+      !! Returns the largest collision id among collisions at or before a cut time (0 if none), in collisions.arrows and in
+      !! the shards of test particle collisions written by the other images of a Coarray run.
       implicit none
       character(len=*), intent(in) :: outdir
          !! Arrow dataset directory
@@ -1549,36 +1605,51 @@ contains
          !! Cut time and step size (sets the time-matching tolerance)
       integer(I4B), intent(out) :: max_cid
          !! Largest collision id found
-      character(len=:), allocatable :: fpath
-      type(arrow_reader) :: reader
+      character(len=32) :: part_suffix
       logical :: lexists
-      integer(I8B) :: nbatches, nrows, b, r
-      integer(I4B) :: ncols
-      integer(I4B), dimension(:), allocatable :: cid_col
-      real(DP), dimension(:), allocatable :: t_col
+      integer(I4B) :: k
       real(DP) :: tol
 
       max_cid = 0_I4B
-      fpath = join_path(outdir, "collisions.arrows")
-      inquire(file=fpath, exist=lexists)
-      if (.not. lexists) return
-
       tol = time_tol(t_cut, dt)
-      call reader%open(fpath, nbatches, ncols, "read_max_collision_id")
-      do b = 1_I8B, nbatches
-         call reader%read_batch(b, nrows, "read_max_collision_id")
-         if (nrows <= 0_I8B) cycle
-         allocate(cid_col(nrows), t_col(nrows))
-         call reader%get_col("collision_id", cid_col, "read_max_collision_id")
-         call reader%get_col("time",         t_col,   "read_max_collision_id")
-         do r = 1_I8B, nrows
-            if (t_col(r) <= t_cut + tol) then
-               max_cid = max(max_cid, cid_col(r))
-            end if
-         end do
-         deallocate(cid_col, t_col)
+      call scan_stream(join_path(outdir, "collisions.arrows"))
+      k = 1
+      do
+         k = k + 1
+         write(part_suffix, '(".part_",I0.4,".arrows")') k
+         inquire(file=join_path(outdir, "collisions" // trim(part_suffix)), exist=lexists)
+         if (.not. lexists) exit
+         call scan_stream(join_path(outdir, "collisions" // trim(part_suffix)))
       end do
-      call reader%close()
+
+   contains
+
+      subroutine scan_stream(fpath)
+         implicit none
+         character(len=*), intent(in) :: fpath
+         type(arrow_reader) :: reader
+         integer(I8B) :: nbatches, nrows, b, r
+         integer(I4B) :: ncols
+         integer(I4B), dimension(:), allocatable :: cid_col
+         real(DP), dimension(:), allocatable :: t_col
+
+         inquire(file=fpath, exist=lexists)
+         if (.not. lexists) return
+         call reader%open(fpath, nbatches, ncols, "read_max_collision_id")
+         do b = 1_I8B, nbatches
+            call reader%read_batch(b, nrows, "read_max_collision_id")
+            if (nrows <= 0_I8B) cycle
+            allocate(cid_col(nrows), t_col(nrows))
+            call reader%get_col("collision_id", cid_col, "read_max_collision_id")
+            call reader%get_col("time",         t_col,   "read_max_collision_id")
+            do r = 1_I8B, nrows
+               if (t_col(r) <= t_cut + tol) max_cid = max(max_cid, cid_col(r))
+            end do
+            deallocate(cid_col, t_col)
+         end do
+         call reader%close()
+      end subroutine scan_stream
+
    end subroutine read_max_collision_id
 
 
@@ -1858,6 +1929,8 @@ contains
       end if
       if (param%lcoarray) then
          sync all
+         ! Every image hands out collision ids above the largest one already saved (read by Image 1 when appending)
+         if (allocated(nbody_system%collider)) call co_max(nbody_system%collider%maxid_collision)
          if (.not. param%lrestart) then
             write(part_suffix, '(".part_",I0.4,".arrows")') this_image()
             call build_tp_frames_schema(schema, param)
@@ -1866,6 +1939,14 @@ contains
             call init_empty_stream(join_path(outdir, "tp_states" // trim(part_suffix)), schema, "init tp_states shard")
             call build_bodies_schema(schema, param)
             call init_empty_stream(join_path(outdir, "bodies_tp" // trim(part_suffix)), schema, "init bodies_tp shard")
+            ! The other images save their test particle collisions in shards of their own (swiftest_arrow_dump_collisions)
+            if (this_image() /= 1) then
+               call build_collisions_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "collisions" // trim(part_suffix)), schema, "init collisions shard")
+               call build_coll_bodies_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "collision_bodies" // trim(part_suffix)), schema, &
+                                      "init collision_bodies shard")
+            end if
             call schema%destroy()
          end if
       end if
@@ -1891,19 +1972,21 @@ contains
       type(arrow_reader) :: reader
       logical :: lexists
       integer(I8B) :: nbatches, nrows, b, r, keep_frames, keep_pl, keep_tp
-      integer(I8B) :: keep_coll, keep_coll_bodies, keep_closest, keep_ef, keep_epl, keep_etp
+      integer(I8B) :: keep_coll_bodies, keep_closest, keep_ef, keep_epl, keep_etp
       integer(I4B) :: ncols, max_cid
       real(DP) :: tol, tcut
       real(DP), dimension(:), allocatable :: t_col
-      integer(I4B), dimension(:), allocatable :: npl_col, ntp_col, cid_col, nafter_col
-      integer(I8B), dimension(:), allocatable :: pl_off_col, tp_off_col, after_off_col
+      integer(I4B), dimension(:), allocatable :: npl_col, ntp_col
+      integer(I8B), dimension(:), allocatable :: pl_off_col, tp_off_col
       integer(I4B) :: ia
 #ifdef COARRAY
       character(len=32) :: part_suffix
-      integer(I8B) :: keep_tp_frames, keep_tp_local
+      integer(I8B) :: keep_tp_frames, keep_tp_local, keep_shard_bodies
+      integer(I4B) :: max_cid_shard, k
 #endif
 
       if (.not. param%lrestart .or. system_history%larrow_restart_prepared) return
+      max_cid = 0_I4B
 
       outdir = trim(adjustl(param%outfile))
       tcut = param%tstart
@@ -1975,39 +2058,8 @@ contains
          end if
 
          ! 2. Truncate collisions.arrows & collision_bodies.arrows to time <= tstart + tol
-         fpath = join_path(outdir, "collisions.arrows")
-         keep_coll        = 0_I8B
-         keep_coll_bodies = 0_I8B
-         max_cid          = 0_I4B
-         inquire(file=fpath, exist=lexists)
-         if (lexists) then
-            call reader%open(fpath, nbatches, ncols, "prepare_restart collisions")
-            outer_coll: do b = 1_I8B, nbatches
-               call reader%read_batch(b, nrows, "prepare_restart collisions")
-               if (nrows <= 0_I8B) cycle
-               allocate(t_col(nrows), cid_col(nrows), nafter_col(nrows), after_off_col(nrows))
-               call reader%get_col("time",         t_col,         "prepare_restart collisions")
-               call reader%get_col("collision_id", cid_col,       "prepare_restart collisions")
-               call reader%get_col("n_after",      nafter_col,    "prepare_restart collisions")
-               call reader%get_col("after_offset", after_off_col, "prepare_restart collisions")
-               do r = 1_I8B, nrows
-                  if (t_col(r) <= tcut + tol) then
-                     keep_coll        = keep_coll + 1_I8B
-                     keep_coll_bodies = after_off_col(r) + int(nafter_col(r), I8B)
-                     max_cid          = max(max_cid, cid_col(r))
-                  else
-                     deallocate(t_col, cid_col, nafter_col, after_off_col)
-                     exit outer_coll
-                  end if
-               end do
-               deallocate(t_col, cid_col, nafter_col, after_off_col)
-            end do outer_coll
-            call reader%close()
-            call arrow_io_truncate_rows(fpath, keep_coll, "truncate collisions.arrows")
-            fpath = join_path(outdir, "collision_bodies.arrows")
-            inquire(file=fpath, exist=lexists)
-            if (lexists) call arrow_io_truncate_rows(fpath, keep_coll_bodies, "truncate collision_bodies.arrows")
-         end if
+         call truncate_collision_streams(join_path(outdir, "collisions.arrows"), join_path(outdir, "collision_bodies.arrows"), &
+                                         tcut, tol, keep_coll_bodies, max_cid)
          if (allocated(nbody_system%collision_history)) then
             nbody_system%collision_history%arrow_coll_body_offset = keep_coll_bodies
          end if
@@ -2119,6 +2171,31 @@ contains
          end if
          system_history%arrow_frame_count = keep_tp_frames
          system_history%arrow_tp_offset   = keep_tp_local
+
+         ! Each image's shard of test particle collisions (see swiftest_arrow_dump_collisions), and Image 1 cuts the shards
+         ! left by a run with more images. Every image then hands out collision ids above the largest one in any of them
+         if (this_image() /= 1) then
+            call truncate_collision_streams(join_path(outdir, "collisions" // trim(part_suffix)), &
+                                            join_path(outdir, "collision_bodies" // trim(part_suffix)), tcut, tol, &
+                                            keep_shard_bodies, max_cid)
+            if (allocated(nbody_system%collision_history)) then
+               nbody_system%collision_history%arrow_coll_body_offset = keep_shard_bodies
+            end if
+         else
+            k = num_images()
+            do
+               k = k + 1
+               write(part_suffix, '(".part_",I0.4,".arrows")') k
+               inquire(file=join_path(outdir, "collisions" // trim(part_suffix)), exist=lexists)
+               if (.not. lexists) exit
+               call truncate_collision_streams(join_path(outdir, "collisions" // trim(part_suffix)), &
+                                               join_path(outdir, "collision_bodies" // trim(part_suffix)), tcut, tol, &
+                                               keep_shard_bodies, max_cid_shard)
+               max_cid = max(max_cid, max_cid_shard)
+            end do
+         end if
+         call co_max(max_cid)
+         if (allocated(nbody_system%collider)) nbody_system%collider%maxid_collision = max_cid
          sync all
       end if
 #endif
@@ -2852,6 +2929,22 @@ contains
    end subroutine count_stage_bodies
 
 
+   logical function stage_has_tp(sys_obj)
+      !! author: David A. Minton
+      !!
+      !! Whether a collision stage's nbody system holds any test particle.
+      implicit none
+      class(base_nbody_system), target, intent(in) :: sys_obj
+         !! Before- or after-collision nbody system
+
+      stage_has_tp = .false.
+      select type(s => sys_obj)
+      class is (swiftest_nbody_system)
+         if (allocated(s%tp)) stage_has_tp = (s%tp%nbody > 0)
+      end select
+   end function stage_has_tp
+
+
    subroutine pack_stage_bodies(sys_obj, cid, stage_code, param, pos, &
                                 b_cid, b_stage, b_id, b_name, b_ptype, b_Gmass, b_rad, b_rh, b_vh, b_Ip, b_rot)
       !! author: David A. Minton
@@ -2969,6 +3062,11 @@ contains
       !!
       !! Flushes buffered collision/discard events as jagged RecordBatches into
       !! `<param%outfile>/collisions.arrows` and `<param%outfile>/collision_bodies.arrows`.
+      !!
+      !! Under Coarrays every image holds a copy of the massive bodies, so their collisions happen on every image, and Image 1
+      !! writes them. A test particle lives on one image only: Images 2 and up write the collisions of their own test
+      !! particles to shards of their own, `collisions.part_NNNN.arrows` and `collision_bodies.part_NNNN.arrows`, whose
+      !! offsets count within the shard. The reader merges the shards in.
       implicit none
       class(collision_storage),   intent(inout) :: collision_history
          !! Buffered collision snapshots
@@ -2977,8 +3075,12 @@ contains
       type(arrow_schema) :: schema
       type(arrow_writer) :: writer
       character(len=:), allocatable :: outdir
-      integer(I4B) :: nev, i, c, nb, na, reg_idx
+      integer(I4B) :: nev, i, k, c, nb, na, reg_idx
       integer(I8B) :: tot_bodies, pos_b
+      integer(I4B), dimension(:), allocatable :: ikeep
+      character(len=:), allocatable :: coll_file, cbody_file
+      character(len=32) :: part_suffix
+      logical :: lshard, lkeep, lexists
 
       integer(I4B), dimension(:), allocatable :: e_cid, e_nbef, e_naft
       integer(I8B), dimension(:), allocatable :: e_boff, e_aoff
@@ -2993,22 +3095,38 @@ contains
       real(DP), dimension(:,:), allocatable :: b_rh, b_vh, b_Ip, b_rot
 
       if (collision_history%iframe <= 0) return
+
+      outdir = trim(adjustl(param%outfile))
+      coll_file = "collisions.arrows"
+      cbody_file = "collision_bodies.arrows"
+      lshard = .false.
 #ifdef COARRAY
       if (param%lcoarray .and. this_image() /= 1) then
-         call collision_history%reset()
-         return
+         lshard = .true.
+         write(part_suffix, '(".part_",I0.4,".arrows")') this_image()
+         coll_file = "collisions" // trim(part_suffix)
+         cbody_file = "collision_bodies" // trim(part_suffix)
       end if
 #endif
 
-      outdir = trim(adjustl(param%outfile))
-
       nev = 0
       tot_bodies = 0_I8B
+      allocate(ikeep(collision_history%iframe))
       do i = 1, collision_history%iframe
          if (.not. allocated(collision_history%frame(i)%item)) exit
          select type(snap => collision_history%frame(i)%item)
          class is (collision_snapshot)
+            ! A shard keeps only the collisions with a test particle in them; Image 1 writes those of massive bodies alone
+            if (lshard) then
+               lkeep = .false.
+               if (allocated(snap%collider)) then
+                  if (allocated(snap%collider%before)) lkeep = stage_has_tp(snap%collider%before)
+                  if (.not. lkeep .and. allocated(snap%collider%after)) lkeep = stage_has_tp(snap%collider%after)
+               end if
+               if (.not. lkeep) cycle
+            end if
             nev = nev + 1
+            ikeep(nev) = i
             if (allocated(snap%collider)) then
                if (allocated(snap%collider%before)) then
                   call count_stage_bodies(snap%collider%before, nb)
@@ -3043,58 +3161,61 @@ contains
       end if
 
       pos_b = 0_I8B
-      do i = 1, nev
-         select type(snap => collision_history%frame(i)%item)
+      do k = 1, nev
+         select type(snap => collision_history%frame(ikeep(k))%item)
          class is (collision_snapshot)
-            e_cid(i)  = snap%collider%collision_id
-            e_time(i) = snap%t
+            e_cid(k)  = snap%collider%collision_id
+            e_time(k) = snap%t
             reg_idx   = snap%collider%impactors%regime
             if (reg_idx >= 1 .and. reg_idx <= size(REGIME_NAMES)) then
-               e_regime(i) = trim(adjustl(REGIME_NAMES(reg_idx)))
+               e_regime(k) = trim(adjustl(REGIME_NAMES(reg_idx)))
             else
-               e_regime(i) = "UNKNOWN"
+               e_regime(k) = "UNKNOWN"
             end if
-            e_qloss(i) = snap%collider%impactors%Qloss
+            e_qloss(k) = snap%collider%impactors%Qloss
 
             nb = 0
             if (allocated(snap%collider%before)) call count_stage_bodies(snap%collider%before, nb)
-            e_nbef(i) = nb
-            e_boff(i) = collision_history%arrow_coll_body_offset + pos_b
+            e_nbef(k) = nb
+            e_boff(k) = collision_history%arrow_coll_body_offset + pos_b
             if (nb > 0) then
-               call pack_stage_bodies(snap%collider%before, e_cid(i), 0_I4B, param, pos_b, &
+               call pack_stage_bodies(snap%collider%before, e_cid(k), 0_I4B, param, pos_b, &
                                       b_cid, b_stage, b_id, b_name, b_ptype, b_Gmass, b_rad, b_rh, b_vh, b_Ip, b_rot)
             end if
 
             na = 0
             if (allocated(snap%collider%after)) call count_stage_bodies(snap%collider%after, na)
-            e_naft(i) = na
-            e_aoff(i) = collision_history%arrow_coll_body_offset + pos_b
+            e_naft(k) = na
+            e_aoff(k) = collision_history%arrow_coll_body_offset + pos_b
             if (na > 0) then
-               call pack_stage_bodies(snap%collider%after, e_cid(i), 1_I4B, param, pos_b, &
+               call pack_stage_bodies(snap%collider%after, e_cid(k), 1_I4B, param, pos_b, &
                                       b_cid, b_stage, b_id, b_name, b_ptype, b_Gmass, b_rad, b_rh, b_vh, b_Ip, b_rot)
             end if
 
             if (param%lenergy) then
-               e_keob(i)   = snap%collider%ke_orbit(1)
-               e_keoa(i)   = snap%collider%ke_orbit(2)
-               e_kerb(i)   = snap%collider%ke_rot(1)
-               e_kera(i)   = snap%collider%ke_rot(2)
-               e_peb(i)    = snap%collider%pe(1)
-               e_pea(i)    = snap%collider%pe(2)
-               e_beb(i)    = snap%collider%be(1)
-               e_bea(i)    = snap%collider%be(2)
-               e_teb(i)    = snap%collider%te(1)
-               e_tea(i)    = snap%collider%te(2)
-               e_Lob(:, i) = snap%collider%L_orbit(:, 1)
-               e_Loa(:, i) = snap%collider%L_orbit(:, 2)
-               e_Lrb(:, i) = snap%collider%L_rot(:, 1)
-               e_Lra(:, i) = snap%collider%L_rot(:, 2)
+               e_keob(k)   = snap%collider%ke_orbit(1)
+               e_keoa(k)   = snap%collider%ke_orbit(2)
+               e_kerb(k)   = snap%collider%ke_rot(1)
+               e_kera(k)   = snap%collider%ke_rot(2)
+               e_peb(k)    = snap%collider%pe(1)
+               e_pea(k)    = snap%collider%pe(2)
+               e_beb(k)    = snap%collider%be(1)
+               e_bea(k)    = snap%collider%be(2)
+               e_teb(k)    = snap%collider%te(1)
+               e_tea(k)    = snap%collider%te(2)
+               e_Lob(:, k) = snap%collider%L_orbit(:, 1)
+               e_Loa(:, k) = snap%collider%L_orbit(:, 2)
+               e_Lrb(:, k) = snap%collider%L_rot(:, 1)
+               e_Lra(:, k) = snap%collider%L_rot(:, 2)
             end if
          end select
       end do
 
       call build_collisions_schema(schema, param)
-      call writer%open(join_path(outdir, "collisions.arrows"), schema, lappend=.true., call_identifier="dump collisions.arrows")
+      ! A shard starts with its image's first collision
+      inquire(file=join_path(outdir, coll_file), exist=lexists)
+      if (.not. lexists) call init_empty_stream(join_path(outdir, coll_file), schema, "init " // coll_file)
+      call writer%open(join_path(outdir, coll_file), schema, lappend=.true., call_identifier="dump collisions.arrows")
       call writer%begin_batch(int(nev, I8B), "dump collisions.arrows")
       c = 0
       c = c + 1; call writer%set_col(c, e_cid,    "dump collisions.arrows")
@@ -3126,7 +3247,9 @@ contains
 
       if (tot_bodies > 0_I8B) then
          call build_coll_bodies_schema(schema, param)
-         call writer%open(join_path(outdir, "collision_bodies.arrows"), schema, lappend=.true., &
+         inquire(file=join_path(outdir, cbody_file), exist=lexists)
+         if (.not. lexists) call init_empty_stream(join_path(outdir, cbody_file), schema, "init " // cbody_file)
+         call writer%open(join_path(outdir, cbody_file), schema, lappend=.true., &
                           call_identifier="dump collision_bodies.arrows")
          call writer%begin_batch(tot_bodies, "dump collision_bodies.arrows")
          c = 0
@@ -3185,6 +3308,8 @@ contains
 
       if (encounter_history%iframe <= 0) return
 #ifdef COARRAY
+      ! Only SyMBA records encounters, and a SyMBA run drops Coarrays and runs on Image 1 alone, so the other images never
+      ! have any to write. (Collisions, which do happen on every image, go to shards: see swiftest_arrow_dump_collisions)
       if (param%lcoarray .and. this_image() /= 1) then
          call encounter_history%reset()
          return
