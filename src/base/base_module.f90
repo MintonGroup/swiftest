@@ -2440,7 +2440,9 @@ module base
       subroutine base_util_unique_DP(input_array, output_array, index_map)
          !! author: David A. Minton
          !!
-         !! Takes an input unsorted integer array and returns a new array of sorted, unique values (DP version)
+         !! Takes an input unsorted real array and returns a new array of sorted, unique values (DP version). Values within a
+         !! relative epsilon of the first value of their group count as one. It sorts once and groups neighbors, so it costs
+         !! O(n log n).
          implicit none
          ! Arguments
          real(DP),     dimension(:),              intent(in)  :: input_array
@@ -2452,22 +2454,27 @@ module base
             !!    output_array(index_map(i)) = input_array(i)
          ! Internals
          real(DP), dimension(:), allocatable :: unique_array
-         integer(I4B) :: n
-         real(DP) :: lo, hi
+         integer(I4B), dimension(:), allocatable :: ind
+         integer(I4B) :: i, n
 
-         allocate(unique_array, mold=input_array)
          allocate(index_map(size(input_array)))
-         lo = minval(input_array) - 1
-         hi = maxval(input_array)
+         if (size(input_array) == 0) then
+            allocate(output_array(0))
+            return
+         end if
+         allocate(unique_array, mold=input_array)
+         call base_util_sort_index_DP(input_array, ind)
 
-         n = 0
-         do
-            n = n + 1
-            lo = minval(input_array(:), mask=input_array(:) > lo)
-            unique_array(n) = lo
-            where(abs(input_array(:) - lo) < epsilon(1.0_DP) * lo) index_map(:) = n
-            if (lo >= hi) exit
-         enddo
+         n = 1
+         unique_array(1) = input_array(ind(1))
+         index_map(ind(1)) = 1
+         do i = 2, size(input_array)
+            if (abs(input_array(ind(i)) - unique_array(n)) >= epsilon(1.0_DP) * abs(unique_array(n))) then
+               n = n + 1
+               unique_array(n) = input_array(ind(i))
+            end if
+            index_map(ind(i)) = n
+         end do
          allocate(output_array(n), source=unique_array(1:n))
 
          return
@@ -2477,7 +2484,9 @@ module base
       subroutine base_util_unique_I4B(input_array, output_array, index_map)
          !! author: David A. Minton
          !!
-         !! Takes an input unsorted integer array and returns a new array of sorted, unique values (I4B version)
+         !! Takes an input unsorted integer array and returns a new array of sorted, unique values (I4B version). It sorts
+         !! once and groups equal neighbors, so it costs O(n log n) (finding each next value by a scan of the whole array
+         !! took minutes for a million bodies).
          implicit none
          ! Arguments
          integer(I4B), dimension(:),              intent(in)  :: input_array
@@ -2488,22 +2497,27 @@ module base
             !! An array of the same size as input_array that such  that any for any index i,
             !! output_array(index_map(i)) = input_array(i)
          ! Internals
-         integer(I4B), dimension(:), allocatable :: unique_array
-         integer(I4B) :: n, lo, hi
+         integer(I4B), dimension(:), allocatable :: unique_array, ind
+         integer(I4B) :: i, n
 
-         allocate(unique_array, mold=input_array)
          allocate(index_map, mold=input_array)
-         lo = minval(input_array) - 1
-         hi = maxval(input_array)
+         if (size(input_array) == 0) then
+            allocate(output_array(0))
+            return
+         end if
+         allocate(unique_array, mold=input_array)
+         call base_util_sort_index_I4B(input_array, ind)
 
-         n = 0
-         do
-            n = n + 1
-            lo = minval(input_array(:), mask=input_array(:) > lo)
-            unique_array(n) = lo
-            where(input_array(:) == lo) index_map(:) = n
-            if (lo >= hi) exit
-         enddo
+         n = 1
+         unique_array(1) = input_array(ind(1))
+         index_map(ind(1)) = 1
+         do i = 2, size(input_array)
+            if (input_array(ind(i)) /= unique_array(n)) then
+               n = n + 1
+               unique_array(n) = input_array(ind(i))
+            end if
+            index_map(ind(i)) = n
+         end do
          allocate(output_array(n), source=unique_array(1:n))
 
          return
