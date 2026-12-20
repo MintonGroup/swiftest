@@ -330,11 +330,7 @@ contains
          mass = sum(impactors%mass(:))
          volume = 4._DP / 3._DP * PI * sum(impactors%radius(:)**3)
          radius = (3._DP * volume / (4._DP * PI))**(THIRD)
-#ifdef DOCONLOC
-         do concurrent(i = 1:NDIM) shared(impactors, Ip, L_rot_new)
-#else
-         do concurrent(i = 1:NDIM)
-#endif
+         do i = 1, NDIM
             Ip(i) = sum(impactors%mass(:) * impactors%Ip(i, :))
             L_rot_new(i) = sum(impactors%L_orbit(i, :) + impactors%L_rot(i, :))
          end do
@@ -493,11 +489,7 @@ contains
             ! starting position
             if (all(.not.loverlap(istart:nfrag)) .and. any(loverlap(1:istart-1))) then
                do j = 1, MAXLOOP
-#ifdef DOCONLOC
-                  do concurrent(i = 1:istart - 1) shared(fragments, loverlap, u, theta) local(rwalk, dis)
-#else
-                  do concurrent(i = 1:istart - 1)
-#endif
+                  do i = 1, istart - 1
                      if (loverlap(i)) then
                         dis = 0.1_DP * fragments%radius(i) * u(i)**(THIRD)
                         rwalk(1) = dis * sin(theta(i)) * cos(phi(i))
@@ -551,7 +543,7 @@ contains
          call collision_util_shift_vector_to_origin(fragments%mass, fragments%rc)
          call collider%set_coordinate_system()
 
-         do concurrent(i = 1:nfrag)
+         do i = 1, nfrag
             fragments%rb(:, i) = fragments%rc(:, i) + impactors%rbcom(:)
          end do
 
@@ -639,11 +631,7 @@ contains
          fragments%rot(:, 1) =impactors%rot(:, 1) + drot(:)
 
          call random_number(fragments%rot(:, 2:nfrag))
-#ifdef DOCONLOC
-         do concurrent (i = 2:nfrag) shared(fragments, impactors, drot) local(mass_fac)
-#else
-         do concurrent (i = 2:nfrag)
-#endif
+         do i = 2, nfrag
             mass_fac = fragments%mass(i) / impactors%mass(2)
             fragments%rot(:, i) = mass_fac**(5.0_DP/3.0_DP) * impactors%rot(:, 2) +  (2 * fragments%rot(:, i) - 1.0_DP) * &
                                  FRAG_ROT_FAC * (.mag.(impactors%rot(:, 2) - drot(:)))
@@ -747,11 +735,7 @@ contains
 
                ! Scale the magnitude of the velocity by the distance from the origin body.
                ! This will reduce the chances of fragments colliding with each other immediately, and is more physically correct
-#ifdef DOCONLOC
-               do concurrent(i = 1:fragments%nbody) shared(fragments, impactors, vscale) local(rimp, j)
-#else
-               do concurrent(i = 1:fragments%nbody)
-#endif
+               do i = 1, fragments%nbody
                   j = fragments%origin_body(i)
                   rimp(:) = fragments%rc(:, i) - impactors%rc(:, j)
                   vscale(i) = .mag. rimp(:) / sum(impactors%radius(1:2))
@@ -763,12 +747,7 @@ contains
 
                ! Set the velocities of all fragments using all of the scale factors determined above
                if (istart > 1) fragments%vc(:, 1) = impactors%vc(:, 1) * impactors%mass(1) / fragments%mass(1)
-#ifdef DOCONLOC
-               do concurrent(i = istart:fragments%nbody) shared(fragments, impactors, lhitandrun, vscale, vesc, vsign) &
-                                                         local(j, vrot, vmag, vdisp, rimp, vimp_unit, vumag)
-#else
-               do concurrent(i = istart:fragments%nbody)
-#endif
+               do i = istart, fragments%nbody
                   j = fragments%origin_body(i)
                   vrot(1) = impactors%rot(2, j) * (fragments%rc(3, i) - impactors%rc(3, j)) &
                           - impactors%rot(3, j) * (fragments%rc(2, i) - impactors%rc(2, j))
@@ -935,11 +914,7 @@ contains
             call fraggle_util_remove_angular_momentum(collider, nbody_system, param, istart)
             nfrag = collider%fragments%nbody
 
-#ifdef DOCONLOC
-            do concurrent(i = 1:nfrag) shared(collider, impactors)
-#else
-            do concurrent(i = 1:nfrag)
-#endif
+            do i = 1, nfrag
                collider%fragments%rb(:, i) = collider%fragments%rc(:, i) + impactors%rbcom(:)
                collider%fragments%vb(:, i) = collider%fragments%vc(:, i) + impactors%vbcom(:)
             end do

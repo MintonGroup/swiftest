@@ -60,10 +60,14 @@ tar -xzf "${TARBALL}" -C "${WORK_DIR}/src"
 cd "${SRC_DIR}"
 
 FC_BASENAME="$(basename "${FC}")"
+MAKE_JOBS="${NPROC}"
 case "${FC_BASENAME}" in
     ifx* | ifort* | mpiifort*)
         flags="-fPIC -m64 -fpp -free -O3 -Tf ${FFLAGS:-}"
         omp_flags="-qopenmp"
+        # SHTOOLS's Makefile compiles SHTOOLS.f95 a second time (for SHTOOLS.o) while other files read its module. gfortran
+        # leaves an unchanged .mod file alone, but the Intel compilers rewrite it, so a parallel make fails at random.
+        MAKE_JOBS=1
         ;;
     *flang*)
         flags="-fPIC -O3 -ffast-math ${FFLAGS:-}"
@@ -90,8 +94,8 @@ case "${OS}" in
         cmake --install build --config Release
         ;;
     *)
-        make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" fortran
-        make -j"${NPROC}" F95="${FC}" F95FLAGS="${flags}" OPENMPFLAGS="${omp_flags}" fortran-mp
+        make -j"${MAKE_JOBS}" F95="${FC}" F95FLAGS="${flags}" fortran
+        make -j"${MAKE_JOBS}" F95="${FC}" F95FLAGS="${flags}" OPENMPFLAGS="${omp_flags}" fortran-mp
         mkdir -p "${PREFIX}/lib" "${PREFIX}/include"
         cp lib/libSHTOOLS.a lib/libSHTOOLS-mp.a "${PREFIX}/lib/"
         cp include/*.mod include/*.h "${PREFIX}/include/"
