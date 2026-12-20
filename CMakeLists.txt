@@ -41,7 +41,7 @@ IF(DEFINED ENV{FC})
 ELSEIF(NOT CMAKE_Fortran_COMPILER)
     # If FC is not set, search for the Fortran compilers in the specified order.
     FIND_PROGRAM(Fortran_COMPILER
-               NAMES gfortran gfortran-16 gfortran-15 gfortran-14 gfortran-13 gfortran-12 ifx ifort flang flang-new mpiifort
+               NAMES gfortran gfortran-16 gfortran-15 gfortran-14 gfortran-13 ifx ifort flang flang-new mpiifort
                DOC "Fortran compiler")
 
     # If a compiler is found, set it as the Fortran compiler.
@@ -215,6 +215,11 @@ LIST(APPEND CMAKE_MODULE_PATH ${LOCAL_MODULE_PATH})
 IF (CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
     SET(COMPILER_OPTIONS "Intel" CACHE STRING "Compiler identified as Intel")
 ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+    # gfortran 12 and older stop with internal compiler errors on Swiftest's object-oriented code
+    IF (CMAKE_Fortran_COMPILER_VERSION VERSION_LESS 13)
+        MESSAGE(FATAL_ERROR "gfortran ${CMAKE_Fortran_COMPILER_VERSION} is too old: Swiftest needs gfortran 13 or newer. "
+                            "Point FC at a newer gfortran (for example FC=gfortran-14) and use a new build directory.")
+    ENDIF ()
     SET(COMPILER_OPTIONS "GNU" CACHE STRING "Compiler identified as gfortran")
 ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "LLVMFlang" OR CMAKE_Fortran_COMPILER_ID STREQUAL "Flang")
     SET(COMPILER_OPTIONS "LLVMFlang" CACHE STRING "Compiler identified as LLVM Flang")
