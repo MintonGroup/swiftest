@@ -395,13 +395,13 @@ module ringmoons
             !! Ringmoons add-on
       end subroutine ringmoons_addon_dealloc
 
-      module function ringmoons_io_output_streams(self) result(names)
+      module subroutine ringmoons_io_output_streams(self, names)
          implicit none
          class(ringmoons_addon), intent(in) :: self
             !! Ringmoons add-on
-         character(len=STRMAX), dimension(:), allocatable :: names
+         character(len=STRMAX), dimension(:), allocatable, intent(out) :: names
             !! File names of the streams with a frame_id column
-      end function ringmoons_io_output_streams
+      end subroutine ringmoons_io_output_streams
 
       module subroutine ringmoons_io_frame_columns(self, names, nbits)
          implicit none

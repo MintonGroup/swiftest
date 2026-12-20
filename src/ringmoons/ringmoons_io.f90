@@ -18,7 +18,7 @@ submodule(ringmoons) s_ringmoons_io
 
 contains
 
-   module function ringmoons_io_output_streams(self) result(names)
+   module subroutine ringmoons_io_output_streams(self, names)
       !! author: David A. Minton
       !!
       !! The Ringmoons stream with a frame_id column: ring_states.arrows. The rows of seed_states.arrows are found through
@@ -27,15 +27,14 @@ contains
       ! Arguments
       class(ringmoons_addon), intent(in) :: self
          !! Ringmoons add-on
-      ! Result
-      character(len=STRMAX), dimension(:), allocatable :: names
+      character(len=STRMAX), dimension(:), allocatable, intent(out) :: names
          !! File names
 
       allocate(names(1))
       names(1) = "ring_states.arrows"
 
       return
-   end function ringmoons_io_output_streams
+   end subroutine ringmoons_io_output_streams
 
 
    module subroutine ringmoons_io_frame_columns(self, names, nbits)

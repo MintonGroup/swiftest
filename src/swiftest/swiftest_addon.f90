@@ -189,23 +189,23 @@ contains
    end subroutine swiftest_addon_dealloc
 
 
-   module function swiftest_addon_output_streams(self) result(names)
+   module subroutine swiftest_addon_output_streams(self, names)
       !! author: David A. Minton
       !!
       !! Names the add-on's output streams that have a frame_id column, which the default prepare_restart_output cuts back
-      !! on a restart. The base add-on has none.
+      !! on a restart. The base add-on has none. A subroutine rather than a function: gfortran 12 crashes (an internal
+      !! compiler error) on any use of a type-bound function's allocatable character array result.
       implicit none
       ! Arguments
       class(swiftest_addon), intent(in) :: self
          !! Add-on
-      ! Result
-      character(len=STRMAX), dimension(:), allocatable :: names
+      character(len=STRMAX), dimension(:), allocatable, intent(out) :: names
          !! File names, in the output directory
 
       allocate(names(0))
 
       return
-   end function swiftest_addon_output_streams
+   end subroutine swiftest_addon_output_streams
 
 
    module subroutine swiftest_addon_frame_columns(self, names, nbits)
@@ -296,7 +296,7 @@ contains
       character(len=STRMAX), dimension(:), allocatable :: names
       integer(I4B) :: i
 
-      names = self%output_streams()
+      call self%output_streams(names)
       do i = 1, size(names)
          call swiftest_arrow_truncate_by_frame_id(swiftest_arrow_join_path(trim(adjustl(param%outfile)), trim(names(i))), &
                                                  keep_frames, "truncate " // trim(names(i)))

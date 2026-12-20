@@ -2521,13 +2521,13 @@ module swiftest
             !! Add-on
       end subroutine swiftest_addon_dealloc
 
-      module function swiftest_addon_output_streams(self) result(names)
+      module subroutine swiftest_addon_output_streams(self, names)
          implicit none
          class(swiftest_addon), intent(in) :: self
             !! Add-on
-         character(len=STRMAX), dimension(:), allocatable :: names
+         character(len=STRMAX), dimension(:), allocatable, intent(out) :: names
             !! File names, in the output directory, of the add-on's streams that have a frame_id column
-      end function swiftest_addon_output_streams
+      end subroutine swiftest_addon_output_streams
 
       module subroutine swiftest_addon_frame_columns(self, names, nbits)
          implicit none
