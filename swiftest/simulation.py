@@ -1162,13 +1162,17 @@ class Simulation:
         if self._external_perturbers is None and self.param.get("EXT_PERT_DIR"):
             childdir = self.simdir / self.param["EXT_PERT_DIR"]
             if (childdir / "param.yaml").exists() or (childdir / "param.in").exists():
-                self._external_perturbers = Simulation(
+                child = Simulation(
                     simdir=childdir,
                     integrator=str(self.param.get("EXT_PERT_INTEGRATOR", "whm")).lower(),
                     read_param=True,
                     read_data=(childdir / "data.swiftest").exists(),
                     verbose=False,
                 )
+                # A child that has not run yet still has its initial conditions, which saving the parent writes again
+                if not (childdir / "data.swiftest").exists() and (childdir / child.param["NC_IN"]).exists():
+                    child.read_init_cond()
+                self._external_perturbers = child
         return self._external_perturbers
 
     def _sync_external_perturbers(self) -> None:
