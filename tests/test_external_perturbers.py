@@ -486,3 +486,17 @@ def test_restart_is_bit_identical(tmp_path):
     part_c = swiftest.Simulation(simdir=child_part, read_data=True, verbose=False).to_xarray("data")
     np.testing.assert_array_equal(full_c.time.values, part_c.time.values)
     np.testing.assert_array_equal(full_c.rh.values, part_c.rh.values)
+
+
+def test_saved_setup_reads_back_and_saves_again(tmp_path):
+    """A nested setup that was saved but not run reads back with its perturbers, saves again, and then runs."""
+    sim = _make_simulation(tmp_path / "sim", tstop=2.0)
+    sim.save()
+    reloaded = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False)
+    names = [str(n) for n in reloaded.external_perturbers.init_cond.name.values]
+    assert {"Sun", "Jupiter"} <= set(names)
+    reloaded.set_parameter(istep_out=50, verbose=False)
+    reloaded.save()
+    reloaded.run()
+    ds = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False).to_xarray("data")
+    assert ds.time.values[-1] == pytest.approx(2.0)
