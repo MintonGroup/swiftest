@@ -65,6 +65,8 @@ ELSEIF (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
                 SET(OpenCoarrays_DIR "$ENV{OpenCoarrays_DIR}" CACHE PATH "Location of provided OpenCoarraysConfig.cmake file")
             ENDIF()
         ENDIF()
+        # OpenCoarrays 2.11.0's package links its library to Threads::Threads without finding Threads itself
+        FIND_PACKAGE(Threads)
         FIND_PACKAGE(OpenCoarrays CONFIG QUIET)
         IF (NOT TARGET OpenCoarrays::caf_mpi)
             FIND_PATH(COARRAY_INCLUDE_DIR
