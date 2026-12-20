@@ -388,6 +388,69 @@ contains
    end subroutine swiftest_coarray_component_clone_info_arr1D
 
 
+   module subroutine swiftest_coarray_component_scatter_info_arr1D(var, counts, src_img)
+      !! author: David A. Minton
+      !!
+      !! Scatters a 1D allocatable array of swiftest_particle_info from the source image (default 1), so that each image
+      !! keeps only its own block of bodies (see coscatter in the coarray module).
+      implicit none
+      ! Arguments
+      type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: var
+         !! Variable to be scattered; on exit, each image holds only its own block of the source image's array
+      integer(I4B), dimension(:), intent(in) :: counts
+         !! Number of bodies that go to each image (the same on all images)
+      integer(I4B), intent(in), optional :: src_img
+         !! Source image to scatter from (default 1)
+      ! Internals
+      integer(I4B), dimension(:), allocatable :: c_buf, i_buf
+      real(DP), dimension(:), allocatable :: r_buf
+      integer(I4B) :: si, ntot, mode
+
+      if (present(src_img)) then
+         si = src_img
+      else
+         si = 1
+      end if
+
+      ! mode 0: not allocated; mode 1: not a per-body array, so broadcast it whole; mode 2: scatter
+      ntot = sum(counts)
+      if (this_image() == si) then
+         if (.not. allocated(var)) then
+            mode = 0
+         else if (size(var) < ntot) then
+            mode = 1
+         else
+            mode = 2
+         end if
+      end if
+      call co_broadcast(mode, si)
+
+      select case(mode)
+      case(0)
+         if (allocated(var)) deallocate(var)
+         return
+      case(1)
+         call coclone(var, si)
+         return
+      end select
+
+      if (this_image() == si) then
+         call pack_info_array(var, ntot, c_buf, r_buf, i_buf)
+      else
+         allocate(c_buf(0), r_buf(0), i_buf(0))
+      end if
+      call coscatter(c_buf, counts, si, width=4 * NAMELEN)
+      call coscatter(r_buf, counts, si, width=14)
+      call coscatter(i_buf, counts, si, width=4)
+
+      if (allocated(var)) deallocate(var)
+      call unpack_info_array(c_buf, r_buf, i_buf, counts(this_image()), var)
+      deallocate(c_buf, r_buf, i_buf)
+
+      return
+   end subroutine swiftest_coarray_component_scatter_info_arr1D
+
+
    module subroutine swiftest_coarray_component_collect_info_arr1D(var, dest_img)
       !! author: David A. Minton
       !!
@@ -492,14 +555,66 @@ contains
    end subroutine swiftest_coarray_collect_system
 
 
+   subroutine swiftest_coarray_scatter_tp(tp, counts)
+      !! author: David A. Minton
+      !!
+      !! Scatters the per-particle components of a test particle object from image 1, so that image i keeps only its own
+      !! counts(i) particles. The scalar components are broadcast.
+      implicit none
+      ! Arguments
+      class(swiftest_tp), intent(inout) :: tp
+         !! Swiftest test particle object
+      integer(I4B), dimension(:), intent(in) :: counts
+         !! Number of particles that go to each image (the same on all images)
+
+      call co_broadcast(tp%lfirst, 1)
+      call coscatter(tp%id, counts)
+      call coscatter(tp%info, counts)
+      call coscatter(tp%lmask, counts)
+      call coscatter(tp%status, counts)
+      call coscatter(tp%ldiscard, counts)
+      call coscatter(tp%lcollision, counts)
+      call coscatter(tp%lencounter, counts)
+      call coscatter(tp%mu, counts)
+      call coscatter(tp%rh, counts)
+      call coscatter(tp%vh, counts)
+      call coscatter(tp%rb, counts)
+      call coscatter(tp%vb, counts)
+      call coscatter(tp%ah, counts)
+      call coscatter(tp%aobl, counts)
+      call coscatter(tp%agr, counts)
+      call coscatter(tp%ir3h, counts)
+      call coscatter(tp%isperi, counts)
+      call coscatter(tp%peri, counts)
+      call coscatter(tp%atp, counts)
+      call coscatter(tp%a, counts)
+      call coscatter(tp%e, counts)
+      call coscatter(tp%inc, counts)
+      call coscatter(tp%capom, counts)
+      call coscatter(tp%omega, counts)
+      call coscatter(tp%capm, counts)
+      call coscatter(tp%radius, counts)
+      call coscatter(tp%density, counts)
+      call coscatter(tp%albedo, counts)
+      call coscatter(tp%emissivity, counts)
+      call coscatter(tp%rot_k, counts)
+      call coscatter(tp%gamma, counts)
+      call coscatter(tp%rot, counts)
+      call coscatter(tp%tau_a, counts)
+      call coscatter(tp%nplenc, counts)
+      tp%nbody = counts(this_image())
+
+      return
+   end subroutine swiftest_coarray_scatter_tp
+
+
    module subroutine swiftest_coarray_distribute_system(self, param)
       !! author: David A. Minton
       !!
-      !! Distributes test particles from image #1 out to all images. The specific procedures are called, not the generic
-      !! coclone of each module (see swiftest_coarray_collect_system)
-      use whm, only: whm_tp, whm_coarray_coclone_tp
-      use helio, only: helio_tp, helio_coarray_coclone_tp
-      use rmvs, only: rmvs_tp, rmvs_coarray_coclone_tp
+      !! Distributes test particles from image #1 out to all images. Each image receives only its own block of particles.
+      use whm, only: whm_tp
+      use helio, only: helio_tp
+      use rmvs, only: rmvs_tp
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: self
@@ -507,10 +622,9 @@ contains
       class(swiftest_parameters),   intent(inout) :: param
          !! Current run configuration parameters
       ! Internals
-      integer(I4B) :: istart, iend, ntot, num_per_image, nremaining
-      logical, dimension(:), allocatable :: lspill_list
+      integer(I4B) :: ntot, nremaining
+      integer(I4B), dimension(:), allocatable :: counts
       character(len=NAMELEN) :: image_num_char, ntp_num_char
-      class(swiftest_tp), allocatable :: tmp
 
       if (.not.param%lcoarray) return
       associate(nbody_system => self)
@@ -528,38 +642,26 @@ contains
             if (param%log_output) flush(param%display_unit)
          end if
 
-         allocate(lspill_list(ntot))
-         num_per_image = ntot / num_images()
+         ! Image i gets the next counts(i) particles, as evenly as possible. Each image receives only its own block.
+         allocate(counts(num_images()))
+         counts(:) = ntot / num_images()
          nremaining = mod(ntot, num_images())
-         istart = 1
-
-         ! Distribute the particles as evenly as possible
-         lspill_list(:) = .true.
-         if (this_image() <= nremaining) then
-            istart = (this_image() - 1) * (num_per_image + 1) + 1
-            iend = istart + num_per_image
-         else
-            istart = nremaining * (num_per_image + 1) + (this_image() - nremaining - 1) * num_per_image + 1
-            iend = istart + num_per_image - 1
-         end if
-
-         if (istart <= iend) then
-            lspill_list(istart:iend) = .false.
-         end if
+         counts(1:nremaining) = counts(1:nremaining) + 1
 
          select type(tp => nbody_system%tp)
          type is (rmvs_tp)
-            call rmvs_coarray_coclone_tp(tp)
-            allocate(tmp, mold=tp)
+            call coscatter(tp%lperi, counts)
+            call coscatter(tp%plperP, counts)
+            call coscatter(tp%plencP, counts)
+            call co_broadcast(tp%index, 1)
+            call co_broadcast(tp%ipleP, 1)
+            call co_broadcast(tp%lplanetocentric, 1)
+            call swiftest_coarray_scatter_tp(tp, counts)
          type is (helio_tp)
-            call helio_coarray_coclone_tp(tp)
-            allocate(tmp, mold=tp)
+            call swiftest_coarray_scatter_tp(tp, counts)
          type is (whm_tp)
-            call whm_coarray_coclone_tp(tp)
-            allocate(tmp, mold=tp)
+            call swiftest_coarray_scatter_tp(tp, counts)
          end select
-
-         call nbody_system%tp%spill(tmp, lspill_list(:), ldestructive=.true.)
 
          if (param%log_output) then
             write(image_num_char, *) this_image()
@@ -568,7 +670,7 @@ contains
             flush(param%display_unit)
          end if
 
-         deallocate(lspill_list, tmp)
+         deallocate(counts)
          if (param%log_output) flush(param%display_unit)
          sync all
       end associate
