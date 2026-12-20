@@ -85,4 +85,44 @@ module coarray
 
    end interface
 
+   interface coscatter
+      module subroutine coarray_component_scatter_DP_arr1D(var, counts, src_img, width)
+         implicit none
+         real(DP), dimension(:), allocatable, intent(inout) :: var
+            !! Array to scatter; on exit, each image holds only its own block of the source image's array
+         integer(I4B), dimension(:), intent(in) :: counts
+            !! Number of bodies that go to each image (the same on all images)
+         integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
+         integer(I4B), intent(in), optional :: width   !! Number of array entries per body (default 1)
+      end subroutine coarray_component_scatter_DP_arr1D
+
+      module subroutine coarray_component_scatter_DP_vec2D(var, counts, src_img)
+         implicit none
+         real(DP), dimension(:,:), allocatable, intent(inout) :: var
+            !! Array to scatter along its second dimension; on exit, each image holds only its own block
+         integer(I4B), dimension(:), intent(in) :: counts
+            !! Number of bodies that go to each image (the same on all images)
+         integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
+      end subroutine coarray_component_scatter_DP_vec2D
+
+      module subroutine coarray_component_scatter_I4B_arr1D(var, counts, src_img, width)
+         implicit none
+         integer(I4B), dimension(:), allocatable, intent(inout) :: var
+            !! Array to scatter; on exit, each image holds only its own block of the source image's array
+         integer(I4B), dimension(:), intent(in) :: counts
+            !! Number of bodies that go to each image (the same on all images)
+         integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
+         integer(I4B), intent(in), optional :: width   !! Number of array entries per body (default 1)
+      end subroutine coarray_component_scatter_I4B_arr1D
+
+      module subroutine coarray_component_scatter_lgt_arr1D(var, counts, src_img)
+         implicit none
+         logical, dimension(:), allocatable, intent(inout) :: var
+            !! Array to scatter; on exit, each image holds only its own block of the source image's array
+         integer(I4B), dimension(:), intent(in) :: counts
+            !! Number of bodies that go to each image (the same on all images)
+         integer(I4B), intent(in), optional :: src_img !! Index of the source image (default 1)
+      end subroutine coarray_component_scatter_lgt_arr1D
+   end interface
+
 end module coarray

@@ -4153,6 +4153,18 @@ module swiftest
       end subroutine swiftest_coarray_coclone_param
    end interface
 
+   interface coscatter
+      module subroutine swiftest_coarray_component_scatter_info_arr1D(var, counts, src_img)
+         implicit none
+         type(swiftest_particle_info), dimension(:), allocatable, intent(inout) :: var
+            !! Variable to be scattered; on exit, each image holds only its own block of the source image's array
+         integer(I4B), dimension(:), intent(in) :: counts
+            !! Number of bodies that go to each image (the same on all images)
+         integer(I4B), intent(in), optional :: src_img
+            !! Source image to scatter from (default 1)
+      end subroutine swiftest_coarray_component_scatter_info_arr1D
+   end interface
+
    interface cocollect
       module subroutine swiftest_coarray_component_collect_info_arr1D(var, dest_img)
          implicit none
