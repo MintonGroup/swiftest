@@ -514,6 +514,7 @@ struct SwiftestColScratch {
 
 struct SwiftestWriterHandle {
   FILE* fp;
+  char* path; /* absolute path, the append cache's key (see append_cache_lookup); NULL if unknown */
   int32_t ncols;
   int64_t current_nrows;
   struct ArrowSchema schema;
@@ -532,6 +533,106 @@ static int write_all_bytes(FILE* fp, const void* data, int64_t nbytes) {
   }
   size_t written = fwrite(data, 1, (size_t)nbytes, fp);
   return (written == (size_t)nbytes) ? 0 : -1;
+}
+
+/* Append cache: the end of each stream this thread last closed cleanly. Reopening a stream for append otherwise scans
+ * every message to find where the valid data ends (to heal a torn tail after a crash), which makes a run that dumps
+ * one frame at a time quadratic in its number of frames. A stream is trusted only while its size is still the size
+ * this thread left it at and it still ends with the EOS marker; anything else (a restart, another writer, a crash)
+ * takes the full scan. The cache is per thread, like the error buffer, so it needs no lock: a stream written from
+ * another thread only misses it. Streams are keyed by their absolute path, because a nested simulation writes its
+ * own streams under the same relative names from its own directory. */
+#define SWIFTEST_APPEND_CACHE_N 32
+#define SWIFTEST_APPEND_CACHE_PATH 1024
+struct SwiftestAppendCacheEntry {
+  char path[SWIFTEST_APPEND_CACHE_PATH];
+  int64_t end; /* file size, EOS included; 0 for an empty entry */
+};
+static SWIFTEST_THREAD_LOCAL struct SwiftestAppendCacheEntry g_append_cache[SWIFTEST_APPEND_CACHE_N];
+static SWIFTEST_THREAD_LOCAL int g_append_cache_next = 0;
+
+/* The cache key of a path in out (size SWIFTEST_APPEND_CACHE_PATH): the path made absolute with the working directory,
+ * not resolved (realpath walks the directories, which costs more than the scan it saves on some systems). Two
+ * spellings of one file only miss the cache. 1 on success, else 0 */
+static int append_cache_key(const char* path, char* out) {
+#if defined(_WIN32)
+  return _fullpath(out, path, SWIFTEST_APPEND_CACHE_PATH) != NULL;
+#else
+  size_t n = strlen(path);
+  if (path[0] == '/') {
+    if (n >= SWIFTEST_APPEND_CACHE_PATH) {
+      return 0;
+    }
+    memcpy(out, path, n + 1);
+    return 1;
+  }
+  if (getcwd(out, SWIFTEST_APPEND_CACHE_PATH) == NULL) {
+    return 0;
+  }
+  size_t m = strlen(out);
+  if (m + 1 + n >= SWIFTEST_APPEND_CACHE_PATH) {
+    return 0;
+  }
+  out[m] = '/';
+  memcpy(out + m + 1, path, n + 1);
+  return 1;
+#endif
+}
+
+static struct SwiftestAppendCacheEntry* append_cache_find(const char* path) {
+  for (int i = 0; i < SWIFTEST_APPEND_CACHE_N; i++) {
+    if (g_append_cache[i].end > 0 && strcmp(g_append_cache[i].path, path) == 0) {
+      return &g_append_cache[i];
+    }
+  }
+  return NULL;
+}
+
+static void append_cache_forget_key(const char* key) {
+  struct SwiftestAppendCacheEntry* e = append_cache_find(key);
+  if (e != NULL) {
+    e->end = 0;
+    e->path[0] = '\0';
+  }
+}
+
+static void append_cache_forget(const char* filepath) {
+  char key[SWIFTEST_APPEND_CACHE_PATH];
+  if (append_cache_key(filepath, key)) {
+    append_cache_forget_key(key);
+  }
+}
+
+static void append_cache_store_key(const char* key, int64_t end) {
+  struct SwiftestAppendCacheEntry* e = append_cache_find(key);
+  if (e == NULL) {
+    e = &g_append_cache[g_append_cache_next];
+    g_append_cache_next = (g_append_cache_next + 1) % SWIFTEST_APPEND_CACHE_N;
+    strcpy(e->path, key);
+  }
+  e->end = end;
+}
+
+/* The valid end of a stream from the cache, without a scan: 1 and *valid_end (the EOS offset) on a hit, else 0 */
+static int append_cache_lookup(FILE* fp, const char* filepath, int64_t* valid_end) {
+  char path[SWIFTEST_APPEND_CACHE_PATH];
+  if (!append_cache_key(filepath, path)) {
+    return 0;
+  }
+  struct SwiftestAppendCacheEntry* e = append_cache_find(path);
+  if (e == NULL) {
+    return 0;
+  }
+  unsigned char tail[8];
+  if (seek64(fp, 0, SEEK_END) != 0 || tell64(fp) != e->end || e->end < 16 ||
+      seek64(fp, e->end - 8, SEEK_SET) != 0 || fread(tail, 1, 8, fp) != 8 ||
+      memcmp(tail, kArrowEosBytes, 8) != 0) {
+    e->end = 0;
+    e->path[0] = '\0';
+    return 0;
+  }
+  *valid_end = e->end - 8;
+  return 1;
 }
 
 int32_t swiftest_arrow_writer_open(const char* filepath, void* schema_handle,
@@ -595,8 +696,11 @@ int32_t swiftest_arrow_writer_open(const char* filepath, void* schema_handle,
       int64_t valid_end = 0;
       int64_t file_size = 0;
       int has_clean_eos = 0;
-      if (scan_ipc_stream(probe, NULL, NULL, NULL, &valid_end, &file_size, &has_clean_eos,
-                          -1) != 0) {
+      if (append_cache_lookup(probe, filepath, &valid_end)) {
+        has_clean_eos = 1;
+        file_size = valid_end + 8;
+      } else if (scan_ipc_stream(probe, NULL, NULL, NULL, &valid_end, &file_size,
+                                 &has_clean_eos, -1) != 0) {
         fclose(probe);
         goto fail;
       }
@@ -648,6 +752,12 @@ int32_t swiftest_arrow_writer_open(const char* filepath, void* schema_handle,
     }
   }
 
+  /* The cache key now, while the file exists and before the working directory can change */
+  w->path = (char*)malloc(SWIFTEST_APPEND_CACHE_PATH);
+  if (w->path != NULL && !append_cache_key(filepath, w->path)) {
+    free(w->path);
+    w->path = NULL;
+  }
   *out_writer_handle = w;
   return 0;
 
@@ -903,15 +1013,30 @@ int32_t swiftest_arrow_writer_close(void* writer_handle) {
   }
   int32_t rc = 0;
   if (w->fp != NULL) {
+    int64_t end = -1;
     if (write_all_bytes(w->fp, kArrowEosBytes, 8) != 0 || fflush(w->fp) != 0) {
       set_error("swiftest_arrow_writer_close: failed writing trailing EOS");
       rc = -1;
+    } else {
+      /* The stream ends at the EOS just written only if nothing follows it */
+      int64_t pos = tell64(w->fp);
+      if (pos > 0 && seek64(w->fp, 0, SEEK_END) == 0 && tell64(w->fp) == pos) {
+        end = pos;
+      }
     }
     if (fclose(w->fp) != 0) {
       rc = -1;
     }
     w->fp = NULL;
+    if (w->path != NULL) {
+      if (rc == 0 && end > 0) {
+        append_cache_store_key(w->path, end);
+      } else {
+        append_cache_forget_key(w->path);
+      }
+    }
   }
+  free(w->path);
 
   ArrowIpcEncoderReset(&w->encoder);
   ArrowArrayViewReset(&w->batch_view);
@@ -941,6 +1066,7 @@ int32_t swiftest_arrow_stream_truncate_batches(const char* filepath,
     set_error("swiftest_arrow_stream_truncate_batches: invalid arguments");
     return -1;
   }
+  append_cache_forget(filepath);
   FILE* fp = fopen(filepath, "r+b");
   if (fp == NULL) {
     set_error("swiftest_arrow_stream_truncate_batches: cannot open '%s'", filepath);

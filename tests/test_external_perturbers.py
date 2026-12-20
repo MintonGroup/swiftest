@@ -500,3 +500,25 @@ def test_saved_setup_reads_back_and_saves_again(tmp_path):
     reloaded.run()
     ds = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False).to_xarray("data")
     assert ds.time.values[-1] == pytest.approx(2.0)
+
+
+def test_frame_by_frame_dumps_match_buffered(tmp_path):
+    """
+    Dumping every frame as it comes (DUMP_CADENCE 1) writes the same streams as buffering them, for the run and for its
+    perturber simulation, which writes streams of the same names from its own directory. Each dump reopens the streams
+    to append to them, from where they ended the last time without reading them again.
+    """
+    ds = {}
+    for cadence in (1, 10):
+        sim = _make_simulation(tmp_path / f"cadence{cadence}", tstop=6.0, step_multiplier=5)
+        sim.set_parameter(tstep_out=0.1, dump_cadence=cadence, verbose=False)
+        sim.run()
+        main = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False).to_xarray("data")
+        child = swiftest.Simulation(simdir=Path(sim.simdir) / "external_perturbers", read_data=True,
+                                    verbose=False).to_xarray("data")  # fmt: skip
+        ds[cadence] = (main, child)
+    for one, buffered in zip(ds[1], ds[10], strict=True):
+        assert one.time.size > 20
+        np.testing.assert_array_equal(one.time.values, buffered.time.values)
+        np.testing.assert_array_equal(one.rh.values, buffered.rh.values)
+        np.testing.assert_array_equal(one.vh.values, buffered.vh.values)
