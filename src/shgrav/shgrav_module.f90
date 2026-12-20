@@ -53,6 +53,24 @@ module shgrav
 
       end subroutine shgrav_g_acc_one
 
+      module subroutine shgrav_acc_points(GMcb, r_0, phase, rot, c_lm, r, acc, lmask)
+         implicit none
+         real(DP), intent(in) :: GMcb, r_0
+            !! G * mass and radius of the central body
+         real(DP), intent(in) :: phase
+            !! Rotation phase of the central body (radians)
+         real(DP), dimension(:), intent(in) :: rot
+            !! Spin vector of the central body, which sets its pole (zero: the pole is the z axis)
+         real(DP), dimension(:,:,:), intent(in) :: c_lm
+            !! Spherical harmonic coefficients
+         real(DP), dimension(:,:), intent(in) :: r
+            !! Positions relative to the central body (NDIM, n)
+         real(DP), dimension(:,:), intent(inout) :: acc
+            !! Accelerations (NDIM, n); left alone at masked points
+         logical, dimension(:), intent(in), optional :: lmask
+            !! The points to compute (default: all)
+      end subroutine shgrav_acc_points
+
       module subroutine shgrav_acc(body, nbody_system, t)
          implicit none
          class(swiftest_body), intent(inout) :: body
