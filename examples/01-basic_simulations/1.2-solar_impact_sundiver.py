@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         Ip=[0.4, 0.4, 0.4],
         rot=[0.0, 0.0, 360.0 * 365.25],
     )
-    sim_pl.run(tstart=0.0, tstop=0.025, dt=1e-4, istep_out=1, dump_cadence=0)
+    sim_pl.run(tstart=0.0, tstop=0.025, dt=1e-4, istep_out=1)
 
     # Massless test-particle sundiver on the identical initial orbit
     sim_tp = swiftest.Simulation(
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
     sim_tp.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter"])
     sim_tp.add_body(name="Sundiver", a=a, e=e, inc=0.0, capom=0.0, omega=0.0, capm=180.0)
-    sim_tp.run(tstart=0.0, tstop=0.025, dt=1e-4, istep_out=1, dump_cadence=0)
+    sim_tp.run(tstart=0.0, tstop=0.025, dt=1e-4, istep_out=1)
 
     # %%
     # Inspect Trajectories and Discard Metadata

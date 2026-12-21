@@ -54,7 +54,7 @@ Configure an Off-Axis Disruptive Impact
 The two bodies begin near 1 AU on converging trajectories engineered to produce an off-axis
 disruptive collision with ``collision_model="fraggle"``.
 
-.. GENERATED FROM PYTHON SOURCE LINES 25-104
+.. GENERATED FROM PYTHON SOURCE LINES 25-103
 
 .. code-block:: Python
 
@@ -90,7 +90,6 @@ disruptive collision with ``collision_model="fraggle"``.
             tstop=2.0e-3,
             dt=5.0e-4,
             istep_out=1,
-            dump_cadence=0,
             gmtiny=0.50 * body_gmass[1],
             minimum_fragment_gmass=0.01 * body_gmass[1],
             nfrag_reduction=10.0,
@@ -154,12 +153,12 @@ disruptive collision with ``collision_model="fraggle"``.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 105-107
+.. GENERATED FROM PYTHON SOURCE LINES 104-106
 
 Visualize the Debris Cloud, Size Distribution, and Orbital Dispersion
 ---------------------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 107-145
+.. GENERATED FROM PYTHON SOURCE LINES 106-144
 
 .. code-block:: Python
 
@@ -216,7 +215,7 @@ Visualize the Debris Cloud, Size Distribution, and Orbital Dispersion
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.353 seconds)
+   **Total running time of the script:** (0 minutes 0.374 seconds)
 
 
 .. _sphx_glr_download_auto_examples_02-collisions_and_fragmentation_2.1-fraggle_collision.py:

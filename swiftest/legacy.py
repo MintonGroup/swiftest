@@ -197,7 +197,9 @@ def resolve_unit_scales(
         presets = {
             "MSUN-AU-YEAR": (float(constants.MSun), float(constants.AU2M), float(constants.YR2S), "MSun-AU-yr"),
             "MSUN-AU-YR": (float(constants.MSun), float(constants.AU2M), float(constants.YR2S), "MSun-AU-yr"),
+            "MSUN-AU-Y": (float(constants.MSun), float(constants.AU2M), float(constants.YR2S), "MSun-AU-yr"),
             "MSUN-AU-DAY": (float(constants.MSun), float(constants.AU2M), float(constants.JD2S), "MSun-AU-day"),
+            "MSUN-AU-D": (float(constants.MSun), float(constants.AU2M), float(constants.JD2S), "MSun-AU-day"),
             "SI": (1.0, 1.0, 1.0, "SI"),
             "CGS": (1.0e-3, 1.0e-2, 1.0, "CGS"),
         }

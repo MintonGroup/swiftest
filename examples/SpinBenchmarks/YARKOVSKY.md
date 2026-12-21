@@ -56,7 +56,7 @@ The linear implementation uses the finite-sphere response for the spin frequency
 
 ## Reproduce
 
-Use the [pinned reference checkout and environment](README.md) and a matching shared Swiftest build made with gfortran. The second argument points to the CMake build tree containing `mod/swiftest.mod` and `bin/libswiftest` with the platform library extension. Run from the repository root.
+Use the [pinned reference checkout and environment](README.md) and a matching shared Swiftest build made with gfortran. The second argument points to the CMake build tree containing `mod/swiftest.mod` and `bin/libswiftest` with the platform library extension. Run from the repository root. The driver links `forces.f` against `swiftest_yarkovsky_getacch_pl_all`, which the luminous-body radiation forces (#218) replaced, so build Swiftest at commit 3e448d8c, the last that has it, to rerun these results.
 
 ```sh
 OMP_NUM_THREADS=1 python examples/SpinBenchmarks/recoil.py "$reference" /path/to/swiftest-build

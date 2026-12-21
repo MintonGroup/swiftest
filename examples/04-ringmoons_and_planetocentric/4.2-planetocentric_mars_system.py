@@ -20,20 +20,20 @@ import swiftest
 # %%
 # Initialize Mars, Phobos, and Deimos in Mars's Equatorial Frame
 # --------------------------------------------------------------
-# We use Mars-centric units of kilometers, days, and kilograms (``DU2M=1e3``, ``TU="d"``,
+# We use Mars-centric units of kilometers, days, and kilograms (``DU="km"``, ``TU="d"``,
 # ``MU="kg"``) and integrate for 30 days (~94 orbits of Phobos).
 
 with tempfile.TemporaryDirectory() as tmpdir:
     sim = swiftest.Simulation(
         simdir=tmpdir,
         integrator="symba",
-        DU2M=1e3,
+        DU="km",
         TU="d",
         MU="kg",
         verbose=False,
     )
     sim.add_solar_system_body(["Mars", "Phobos", "Deimos"], align_to_central_body_rotation=True)
-    sim.run(tstart=0.0, tstop=30.0, dt=0.005, tstep_out=0.05, dump_cadence=0)
+    sim.run(tstart=0.0, tstop=30.0, dt=0.005, tstep_out=0.05)
 
     r_mars_km = float(sim.frames.cb.radius[0])
 

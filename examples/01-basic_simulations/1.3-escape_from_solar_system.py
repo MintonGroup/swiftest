@@ -59,7 +59,6 @@ with tempfile.TemporaryDirectory() as tmpdir:
         tstop=20.0,
         dt=0.02,
         tstep_out=0.1,
-        dump_cadence=0,
         rmax=50.0,
         mtiny=2.0 * mass,
     )

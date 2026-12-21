@@ -32,13 +32,14 @@ Calling ``sim.trajectory(name, include_encounters=True)`` automatically splices 
 encounter snapshots into the body's regular output trajectory, tagging each point with
 ``source="frame"`` or ``source="encounter"``.
 
-.. GENERATED FROM PYTHON SOURCE LINES 16-25
+.. GENERATED FROM PYTHON SOURCE LINES 16-26
 
 .. code-block:: Python
 
 
     import tempfile
 
+    import astropy.units as u
     import awkward as ak
     import matplotlib.pyplot as plt
     import numpy as np
@@ -52,7 +53,7 @@ encounter snapshots into the body's regular output trajectory, tagging each poin
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 26-31
+.. GENERATED FROM PYTHON SOURCE LINES 27-32
 
 Engineer a Close Approach Between a Planet and an Asteroid
 ----------------------------------------------------------
@@ -60,7 +61,7 @@ We initialize the Sun, a Jupiter-mass planet on a circular orbit at 5.2 AU, and 
 body aimed to pass deep inside Jupiter's Hill sphere while sampling regular output frames only
 coarsely (every 0.25 yr).
 
-.. GENERATED FROM PYTHON SOURCE LINES 31-120
+.. GENERATED FROM PYTHON SOURCE LINES 32-107
 
 .. code-block:: Python
 
@@ -74,26 +75,13 @@ coarsely (every 0.25 yr).
             verbose=False,
         )
 
-        sim.add_body(
-            name="Sun",
-            mass=1.0,
-            radius=swiftest.RSun * sim.M2DU,
-            rh=[0.0, 0.0, 0.0],
-            vh=[0.0, 0.0, 0.0],
-        )
+        sim.add_solar_system_body("Sun")
 
         # Circular Jupiter at 5.2 AU along +x
         a_jup = 5.2
-        m_jup = 1.89813e27 * sim.KG2MU
-        r_jup = 6.9911e7 * sim.M2DU
+        m_jup = u.M_jup.to(u.M_sun)
         v_jup = np.sqrt(sim.GU * (1.0 + m_jup) / a_jup)
-        sim.add_body(
-            name="Jupiter",
-            mass=m_jup,
-            radius=r_jup,
-            rh=[a_jup, 0.0, 0.0],
-            vh=[0.0, v_jup, 0.0],
-        )
+        sim.add_body(name="Jupiter", mass=1 * u.M_jup, radius=1 * u.R_jup, rh=[a_jup, 0.0, 0.0], vh=[0.0, v_jup, 0.0])
 
         # Small body approaching Jupiter from slightly inside its orbit on a flyby trajectory
         m_ast = 1e-10
@@ -111,7 +99,6 @@ coarsely (every 0.25 yr).
             tstop=3.0,
             dt=0.02,
             tstep_out=0.25,
-            dump_cadence=0,
             mtiny=0.5 * m_ast,
         )
 
@@ -161,20 +148,22 @@ coarsely (every 0.25 yr).
 
  .. code-block:: none
 
+    /Users/daminton/git/swiftest/examples/02-collisions_and_fragmentation/2.2-close_encounters.py:61: UserWarning: tstep_out (0.25) is not a whole number of steps of 0.02; output every 12 steps (0.24)
+      sim.run(
     Regular output frames      : 14
-    Spliced encounter substeps : 31
+    Spliced encounter substeps : 1458
     Closest-approach records   : 1
-    Minimum separation d_min   : 0.1291 AU (0.36 R_Hill) at t = 0.9654 yr
+    Minimum separation d_min   : 0.1290 AU (0.36 R_Hill) at t = 0.9654 yr
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 121-123
+.. GENERATED FROM PYTHON SOURCE LINES 108-110
 
 Compare Coarse Output Frames vs High-Cadence Encounter Trajectory
 -----------------------------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 123-157
+.. GENERATED FROM PYTHON SOURCE LINES 110-144
 
 .. code-block:: Python
 
@@ -227,7 +216,7 @@ Compare Coarse Output Frames vs High-Cadence Encounter Trajectory
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.398 seconds)
+   **Total running time of the script:** (0 minutes 0.451 seconds)
 
 
 .. _sphx_glr_download_auto_examples_02-collisions_and_fragmentation_2.2-close_encounters.py:

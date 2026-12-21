@@ -16,6 +16,7 @@ encounter snapshots into the body's regular output trajectory, tagging each poin
 
 import tempfile
 
+import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
@@ -38,26 +39,13 @@ with tempfile.TemporaryDirectory() as tmpdir:
         verbose=False,
     )
 
-    sim.add_body(
-        name="Sun",
-        mass=1.0,
-        radius=swiftest.RSun * sim.M2DU,
-        rh=[0.0, 0.0, 0.0],
-        vh=[0.0, 0.0, 0.0],
-    )
+    sim.add_solar_system_body("Sun")
 
     # Circular Jupiter at 5.2 AU along +x
     a_jup = 5.2
-    m_jup = 1.89813e27 * sim.KG2MU
-    r_jup = 6.9911e7 * sim.M2DU
+    m_jup = u.M_jup.to(u.M_sun)
     v_jup = np.sqrt(sim.GU * (1.0 + m_jup) / a_jup)
-    sim.add_body(
-        name="Jupiter",
-        mass=m_jup,
-        radius=r_jup,
-        rh=[a_jup, 0.0, 0.0],
-        vh=[0.0, v_jup, 0.0],
-    )
+    sim.add_body(name="Jupiter", mass=1 * u.M_jup, radius=1 * u.R_jup, rh=[a_jup, 0.0, 0.0], vh=[0.0, v_jup, 0.0])
 
     # Small body approaching Jupiter from slightly inside its orbit on a flyby trajectory
     m_ast = 1e-10
@@ -75,7 +63,6 @@ with tempfile.TemporaryDirectory() as tmpdir:
         tstop=3.0,
         dt=0.02,
         tstep_out=0.25,
-        dump_cadence=0,
         mtiny=0.5 * m_ast,
     )
 

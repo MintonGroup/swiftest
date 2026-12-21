@@ -5,7 +5,8 @@ Detailed simulation setup
 .. rubric:: by Kaustub Anand and David A. Minton
 
 Here, we will walk you through the basic features of Swiftest and using them in Python.
-This is based on ``swiftest/examples/Basic/Basic_Simulation``.
+The gallery example :ref:`sphx_glr_auto_examples_01-basic_simulations_1.1-solar_system_simulation.py` runs a similar
+simulation.
 
 Start by importing Swiftest and NumPy:
 

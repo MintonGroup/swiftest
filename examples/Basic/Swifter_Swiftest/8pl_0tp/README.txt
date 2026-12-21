@@ -14,17 +14,10 @@ Swiftest Example : Swifter_Swiftest/8pl_0tp
 Author           : David Minton and Carlisle Wishard
 Date             : August 15, 2022
 
-Included in the symba_swifter_comparison/8pl example directory are the following files:
+Included in the 8pl_0tp example directory are the following files:
 
-	- README.txt                            : This file
-	- param.swiftest.in                     : The Swiftest parameter input file
-	- param.swifter.in                      : The Swifter parameter input file
-	- cb.swiftest.in                        : The Swiftest central body input file
-	- pl.swifter.in                         : The Swifter massive body input file
-	- pl.swiftest.in                        : The Swiftest massive body input file
-	- tp.swifter.in                         : The Swifter test particle input file
-	- tp.swiftest.in                        : The Swiftest test particle input file
-	- init_cond.py                          : A Python Script that generates two sets of initial conditions: one Swifter and one Swiftest
-	- swiftest_symba_vs_swifter_symba.ipynb : A Jupyter Notebook for processing and analysing Swifter and Swiftest data
-	
-This example is intended to be run with the SyMBA integrator for both Swifter and Swiftest. For details on how to generate, run, and analyze this example, see the Swiftest User Manual. To obtain a copy of Swifter, please see https://www.boulder.swri.edu/swifter/home.html.
+	- README.txt    : This file
+	- init_cond.py  : A Python script that sets up the same system for Swiftest (swiftest/) and for Swifter (swifter/)
+	- compare.py    : A Python script that compares the two runs, once both have been run
+
+This example is intended to be run with the SyMBA integrator for both Swifter and Swiftest. To obtain a copy of Swifter, please see https://www.boulder.swri.edu/swifter/home.html.

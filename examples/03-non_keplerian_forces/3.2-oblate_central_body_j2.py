@@ -36,7 +36,7 @@ c_lm[0, 2, 0] = -j2 / np.sqrt(5.0)
 a0, e0, inc0 = 400.0, 0.05, 15.0  # km, -, deg
 
 with tempfile.TemporaryDirectory() as tmpdir:
-    sim_j2 = swiftest.Simulation(simdir=f"{tmpdir}/j2", DU2M=1e3, TU="d", MU="kg", integrator="symba", verbose=False)
+    sim_j2 = swiftest.Simulation(simdir=f"{tmpdir}/j2", DU="km", TU="d", MU="kg", integrator="symba", verbose=False)
     sim_j2.add_body(
         name="OblateBody",
         mass=cb_mass,
@@ -47,9 +47,9 @@ with tempfile.TemporaryDirectory() as tmpdir:
         j2rp2=j2rp2,
     )
     sim_j2.add_body(name="Orbiter", a=a0, e=e0, inc=inc0, capom=0.0, omega=0.0, capm=0.0)
-    sim_j2.run(tstart=0.0, tstop=30.0, dt=0.01, tstep_out=0.2, dump_cadence=0)
+    sim_j2.run(tstart=0.0, tstop=30.0, dt=0.01, tstep_out=0.2)
 
-    sim_sh = swiftest.Simulation(simdir=f"{tmpdir}/sh", DU2M=1e3, TU="d", MU="kg", integrator="symba", verbose=False)
+    sim_sh = swiftest.Simulation(simdir=f"{tmpdir}/sh", DU="km", TU="d", MU="kg", integrator="symba", verbose=False)
     sim_sh.add_body(
         name="OblateBody",
         mass=cb_mass,
@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         c_lm=c_lm,
     )
     sim_sh.add_body(name="Orbiter", a=a0, e=e0, inc=inc0, capom=0.0, omega=0.0, capm=0.0)
-    sim_sh.run(tstart=0.0, tstop=30.0, dt=0.01, tstep_out=0.2, dump_cadence=0)
+    sim_sh.run(tstart=0.0, tstop=30.0, dt=0.01, tstep_out=0.2)
 
     tr_j2 = sim_j2.trajectory("Orbiter", compute_elements=True)
     tr_sh = sim_sh.trajectory("Orbiter", compute_elements=True)

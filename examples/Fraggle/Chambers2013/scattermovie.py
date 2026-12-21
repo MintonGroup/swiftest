@@ -39,7 +39,6 @@ Chambers2013-aiscatter.mp4  : A .mp4 file plotting inclination vs semimajor axis
 
 from collections import namedtuple
 
-import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import animation
@@ -56,7 +55,6 @@ xlabel = {"aescatter": "Semimajor axis (AU)", "aiscatter": "Semimajor axis (AU)"
 ylabel = {"aescatter": "Eccentricity", "aiscatter": "Inclination (deg)", "arotscatter": "Rotation period (h)"}
 
 YR2HR = 365.25 * 24
-ROT2PERIOD = YR2HR * 360.0
 
 framejump = 1
 origin_types = ["Initial conditions", "Merger", "Disruption", "Supercatastrophic", "Hit and run fragmentation"]
@@ -68,8 +66,7 @@ class AnimatedScatter:
     def __init__(self, ds, param):
         self.radscale = 2000
         nframes = int(ds["time"].size / framejump)
-        ds["rot_mag"] = ds["rot"].magnitude()
-        ds["rot_mag"] = ROT2PERIOD / ds["rot_mag"]
+        ds["rot_mag"] = ds.spin_elements()["rotation_period"] * YR2HR
         self.Rcb = ds["radius"].sel(name="Sun").isel(time=0).values[()]
         self.ds = ds
         self.param = param

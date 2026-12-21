@@ -26,7 +26,7 @@ Mars-sized planetary embryos and 140 smaller planetesimals distributed across 0.
 broken power-law surface density profile alongside the giant planets — and integrates the early
 dynamical excitation and collisional evolution using ``symba`` with ``collision_model="fraggle"``.
 
-.. GENERATED FROM PYTHON SOURCE LINES 10-19
+.. GENERATED FROM PYTHON SOURCE LINES 10-20
 
 .. code-block:: Python
 
@@ -34,6 +34,7 @@ dynamical excitation and collisional evolution using ``symba`` with ``collision_
     import tempfile
 
     import awkward as ak
+    import astropy.units as u
     import matplotlib.pyplot as plt
     import numpy as np
 
@@ -46,14 +47,14 @@ dynamical excitation and collisional evolution using ``symba`` with ``collision_
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-24
+.. GENERATED FROM PYTHON SOURCE LINES 21-25
 
 Generate the Chambers (2013) Broken Power-Law Disk Profile
 ----------------------------------------------------------
 Following Chambers (2013) Section 2.1, the solid surface density declines linearly inward from
 0.7 AU to 0 at 0.3 AU and falls as :math:`a^{-3/2}` from 0.7 AU to 2.0 AU.
 
-.. GENERATED FROM PYTHON SOURCE LINES 24-138
+.. GENERATED FROM PYTHON SOURCE LINES 25-131
 
 .. code-block:: Python
 
@@ -94,15 +95,13 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
 
         nb, ns = 14, 140
         mb, ms = 2.8e-7, 2.8e-8  # Solar masses
-        dens = 3000.0 * sim.KG2MU / sim.M2DU**3
-        rot0 = 1e-6 / sim.TU2S
+        density = 3000.0  # kg/m^3
 
         esigma = 0.01
         isigma = np.rad2deg(0.5 * esigma)
 
         # Planetary embryos
         m_b = mb * (1.0 + rng.uniform(-1e-6, 1e-6, nb))
-        r_b = (3.0 * m_b / (4.0 * np.pi * dens)) ** (1.0 / 3.0)
         sim.add_body(
             name=[f"Embryo_{i:02d}" for i in range(nb)],
             a=sample_chambers_a(nb, rng),
@@ -112,14 +111,11 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
             omega=rng.uniform(0.0, 360.0, nb),
             capm=rng.uniform(0.0, 360.0, nb),
             mass=m_b,
-            radius=r_b,
-            Ip=np.full((nb, 3), 0.4),
-            rot=np.full((nb, 3), rot0),
+            density=np.full(nb, density) * u.kg / u.m**3,
         )
 
         # Planetesimals
         m_s = ms * (1.0 + rng.uniform(-1e-6, 1e-6, ns))
-        r_s = (3.0 * m_s / (4.0 * np.pi * dens)) ** (1.0 / 3.0)
         sim.add_body(
             name=[f"Planetesimal_{i:03d}" for i in range(ns)],
             a=sample_chambers_a(ns, rng),
@@ -129,9 +125,7 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
             omega=rng.uniform(0.0, 360.0, ns),
             capm=rng.uniform(0.0, 360.0, ns),
             mass=m_s,
-            radius=r_s,
-            Ip=np.full((ns, 3), 0.4),
-            rot=np.full((ns, 3), rot0),
+            density=np.full(ns, density) * u.kg / u.m**3,
         )
 
         # %%
@@ -145,7 +139,6 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
             tstop=500.0,
             dt=6.0 / 365.25,
             tstep_out=50.0,
-            dump_cadence=0,
             mtiny=0.5 * ms,
             minimum_fragment_mass=1e-4 * ms,
             nfrag_reduction=30.0,
@@ -179,19 +172,21 @@ Following Chambers (2013) Section 2.1, the solid surface density declines linear
 
  .. code-block:: none
 
+    /Users/daminton/git/swiftest/examples/02-collisions_and_fragmentation/2.3-terrestrial_accretion_disk.py:101: UserWarning: tstep_out (50.0) is not a whole number of steps of 0.01642710472279261; output every 3044 steps (50.0041067761807)
+      sim.run(
     Initial disk bodies (a < 3 AU) : 154, RMS e = 0.0136
     Final disk bodies   (a < 3 AU) : 154, RMS e = 0.0161
-    Collisions recorded            : 1
+    Collisions recorded            : 0
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 139-141
+.. GENERATED FROM PYTHON SOURCE LINES 132-134
 
 Compare Initial vs. Stirred Planetesimal Disk
 ---------------------------------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 141-174
+.. GENERATED FROM PYTHON SOURCE LINES 134-167
 
 .. code-block:: Python
 
@@ -243,7 +238,7 @@ Compare Initial vs. Stirred Planetesimal Disk
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.311 seconds)
+   **Total running time of the script:** (0 minutes 2.403 seconds)
 
 
 .. _sphx_glr_download_auto_examples_02-collisions_and_fragmentation_2.3-terrestrial_accretion_disk.py:
