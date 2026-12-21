@@ -1013,6 +1013,8 @@ module swiftest
          !! Child steps since its last output frame
       integer(I4B)                              :: idump = 0
          !! Output frames since its last dump
+      integer(I8B)                              :: iloop_frame = -1
+         !! The child's step count (param%iloop) at its latest output frame
       type(walltimer)                           :: timer
          !! Wall time of the child's steps, for its status report
       logical                                   :: lstepped = .false.
@@ -2398,13 +2400,23 @@ module swiftest
             !! Run configuration parameters of the system it perturbs
       end subroutine swiftest_ext_pert_advance
 
-      module subroutine swiftest_ext_pert_frame(child, param)
+      module subroutine swiftest_ext_pert_frame(child, nbody_system, param)
          implicit none
          type(swiftest_ext_pert_child), intent(inout) :: child
             !! External perturber simulation
+         class(swiftest_nbody_system),  target, intent(inout) :: nbody_system
+            !! The system it perturbs
          class(swiftest_parameters),    intent(inout) :: param
             !! Run configuration parameters of the system it perturbs
       end subroutine swiftest_ext_pert_frame
+
+      module subroutine swiftest_ext_pert_snapshot(nbody_system, snapshot)
+         implicit none
+         class(swiftest_nbody_system), intent(in)    :: nbody_system
+            !! The system the perturbers act on
+         class(swiftest_nbody_system), intent(inout) :: snapshot
+            !! Its snapshot
+      end subroutine swiftest_ext_pert_snapshot
 
       module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
          implicit none

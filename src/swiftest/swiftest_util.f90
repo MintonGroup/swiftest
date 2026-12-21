@@ -3919,6 +3919,8 @@ contains
       snapshot%E_collisions      = nbody_system%E_collisions
       snapshot%E_untracked       = nbody_system%E_untracked
       if (allocated(nbody_system%ledger)) snapshot%ledger = nbody_system%ledger
+      ! The external perturbers' states at the frame's time, kept with the frame for looking at the run
+      if (allocated(nbody_system%ext_pert)) call swiftest_ext_pert_snapshot(nbody_system, snapshot)
       snapshot%ke_orbit_error    = nbody_system%ke_orbit_error
       snapshot%ke_rot_error      = nbody_system%ke_rot_error
       snapshot%pe_error          = nbody_system%pe_error

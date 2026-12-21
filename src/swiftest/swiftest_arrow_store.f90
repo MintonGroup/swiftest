@@ -37,7 +37,7 @@ module swiftest_arrow_store
    public :: swiftest_arrow_find_time_row, swiftest_arrow_truncate_by_frame_id, swiftest_arrow_truncate_by_time
    public :: swiftest_arrow_time_tol
    public :: swiftest_arrow_read_run_state
-   public :: swiftest_arrow_last_frame_time
+   public :: swiftest_arrow_last_frame_time, swiftest_arrow_has_frame
 
    real(DP), parameter :: TIME_REL_TOL = 1.0e-11_DP
 
@@ -432,6 +432,107 @@ contains
       call schema%set_col(4, "firstenergy", ARROW_INT32)
       call schema%set_col(5, "rng_state",   ARROW_UTF8)
    end subroutine build_run_state_schema
+
+
+   subroutine build_ext_pert_schema(schema, param)
+      !! author: David A. Minton
+      !!
+      !! Schema of ext_pert_states.arrows: for each output frame of a run with external perturbers, one row per
+      !! perturber with its id in the external perturber simulation, G*mass, radius, and position and velocity relative
+      !! to this run's central body at the frame's time, interpolated across the child's step as the forces are. The
+      !! time is always double precision, as in run_state.arrows.
+      implicit none
+      type(arrow_schema),         intent(inout) :: schema
+         !! Schema to build
+      class(swiftest_parameters), intent(in)    :: param
+         !! Current run configuration parameters
+      integer(I4B) :: s_type, v3_type, c
+
+      call arrow_float_types(param%out_type, s_type, v3_type)
+      call schema%init(7_I4B, "build_ext_pert_schema")
+      c = 0
+      c = c + 1; call schema%set_col(c, "frame_id", ARROW_INT64)
+      c = c + 1; call schema%set_col(c, "time",     ARROW_FLOAT64)
+      c = c + 1; call schema%set_col(c, "id",       ARROW_INT32)
+      c = c + 1; call schema%set_col(c, "Gmass",    s_type)
+      c = c + 1; call schema%set_col(c, "radius",   s_type)
+      c = c + 1; call schema%set_col(c, "rh",       v3_type, NDIM)
+      c = c + 1; call schema%set_col(c, "vh",       v3_type, NDIM)
+   end subroutine build_ext_pert_schema
+
+
+   subroutine dump_ext_pert_states(system_history, nf, frame0, outdir, param)
+      !! author: David A. Minton
+      !!
+      !! Appends the external perturbers' states recorded with each buffered frame to ext_pert_states.arrows
+      implicit none
+      class(swiftest_storage),    intent(in) :: system_history
+         !! Stored snapshot history of the nbody system
+      integer(I4B),               intent(in) :: nf
+         !! Number of buffered frames
+      integer(I8B),               intent(in) :: frame0
+         !! Frame id of the first buffered frame
+      character(len=*),           intent(in) :: outdir
+         !! Output directory
+      class(swiftest_parameters), intent(in) :: param
+         !! Current run configuration parameters
+      type(arrow_schema) :: schema
+      type(arrow_writer) :: writer
+      character(len=:), allocatable :: rpath
+      integer(I4B) :: iframe, n, k, j
+      integer(I8B), dimension(:), allocatable :: e_fid
+      integer(I4B), dimension(:), allocatable :: e_id
+      real(DP), dimension(:), allocatable :: e_time, e_Gmass, e_radius
+      real(DP), dimension(:,:), allocatable :: e_rh, e_vh
+      logical :: lexists
+
+      n = 0
+      do iframe = 1, nf
+         select type(snap => system_history%frame(iframe)%item)
+         class is (swiftest_nbody_system)
+            if (allocated(snap%ext_pert)) n = n + snap%ext_pert%npert
+         end select
+      end do
+      if (n == 0) return
+
+      allocate(e_fid(n), e_id(n), e_time(n), e_Gmass(n), e_radius(n), e_rh(NDIM, n), e_vh(NDIM, n))
+      j = 0
+      do iframe = 1, nf
+         select type(snap => system_history%frame(iframe)%item)
+         class is (swiftest_nbody_system)
+            if (.not. allocated(snap%ext_pert)) cycle
+            associate(ep => snap%ext_pert)
+               do k = 1, ep%npert
+                  j = j + 1
+                  e_fid(j) = frame0 + int(iframe - 1, I8B)
+                  e_time(j) = snap%t
+                  e_id(j) = ep%id(k)
+                  e_Gmass(j) = ep%Gmass(k)
+                  e_radius(j) = ep%radius(k)
+                  e_rh(:, j) = ep%rbeg(:, k)
+                  e_vh(:, j) = ep%vbeg(:, k)
+               end do
+            end associate
+         end select
+      end do
+
+      rpath = join_path(outdir, "ext_pert_states.arrows")
+      inquire(file=rpath, exist=lexists)
+      call build_ext_pert_schema(schema, param)
+      call writer%open(rpath, schema, lappend=lexists, call_identifier="dump ext_pert_states.arrows")
+      call writer%begin_batch(int(n, I8B), "dump ext_pert_states.arrows")
+      call writer%set_col(1, e_fid,    "dump ext_pert_states.arrows")
+      call writer%set_col(2, e_time,   "dump ext_pert_states.arrows")
+      call writer%set_col(3, e_id,     "dump ext_pert_states.arrows")
+      call writer%set_col(4, e_Gmass,  "dump ext_pert_states.arrows")
+      call writer%set_col(5, e_radius, "dump ext_pert_states.arrows")
+      call writer%set_col(6, e_rh,     "dump ext_pert_states.arrows")
+      call writer%set_col(7, e_vh,     "dump ext_pert_states.arrows")
+      call writer%write_batch("dump ext_pert_states.arrows")
+      call writer%close("dump ext_pert_states.arrows")
+
+      return
+   end subroutine dump_ext_pert_states
 
 
    subroutine read_conservation_row(reader, nbody_system, row, call_identifier)
@@ -1874,6 +1975,10 @@ contains
             call init_empty_stream(frames_path, schema, "init frames.arrows")
             call build_run_state_schema(schema)
             call init_empty_stream(join_path(outdir, "run_state.arrows"), schema, "init run_state.arrows")
+            if (param%lext_pert) then
+               call build_ext_pert_schema(schema, param)
+               call init_empty_stream(join_path(outdir, "ext_pert_states.arrows"), schema, "init ext_pert_states.arrows")
+            end if
 
             if (param%lenergy) then
                call build_conservation_schema(schema, param)
@@ -2035,6 +2140,7 @@ contains
          call truncate_by_time(join_path(outdir, "conservation.arrows"), tcut, tol, "truncate conservation.arrows")
          call truncate_by_time(join_path(outdir, "ledger.arrows"), tcut, tol, "truncate ledger.arrows")
          call truncate_by_time(join_path(outdir, "run_state.arrows"), tcut, tol, "truncate run_state.arrows")
+         call truncate_by_time(join_path(outdir, "ext_pert_states.arrows"), tcut, tol, "truncate ext_pert_states.arrows")
 
          system_history%arrow_frame_count = keep_frames
          system_history%arrow_pl_offset   = keep_pl
@@ -2410,6 +2516,10 @@ contains
          end if
          ka = ka + size(slot_cols)
       end do
+
+      ! The external perturbers' states at each frame, for looking at the run (a restart reads the child's own frames)
+      if (param%lext_pert .and. ladd_writer) call dump_ext_pert_states(system_history, nf, &
+                                                                        system_history%arrow_frame_count, outdir, param)
 
       ! Pack all frames
       pos_pl = 0_I8B
@@ -4651,6 +4761,42 @@ contains
          if (lfound) return
       end do
    end subroutine swiftest_arrow_last_frame_time
+
+
+   function swiftest_arrow_has_frame(dataset_dir, t, dt) result(lfound)
+      !! author: David A. Minton
+      !!
+      !! Whether a dataset has an output frame at time t, from run_state.arrows (whose time is always double precision),
+      !! or from frames.arrows for output written before it existed
+      implicit none
+      character(len=*), intent(in) :: dataset_dir
+         !! Arrow dataset directory
+      real(DP),         intent(in) :: t, dt
+         !! Time of the frame, and the step size (sets the time-matching tolerance)
+      logical                      :: lfound
+         !! .true. if the dataset has a frame at t
+      type(arrow_reader) :: reader
+      character(len=:), allocatable :: fpath
+      integer(I8B) :: nbatches, b, r
+      integer(I4B) :: ncols, k
+      real(DP) :: tfound
+      logical :: lexists
+      character(len=*), dimension(2), parameter :: STREAMS = [character(len=16) :: "run_state.arrows", "frames.arrows"]
+
+      lfound = .false.
+      do k = 1, size(STREAMS)
+         fpath = join_path(dataset_dir, trim(STREAMS(k)))
+         inquire(file=fpath, exist=lexists)
+         if (.not. lexists) cycle
+         call reader%open(fpath, nbatches, ncols, "has_frame")
+         if (nbatches > 0_I8B) then
+            call find_time_row(reader, t, dt, b, r, tfound, .true., lfound)
+            lfound = lfound .and. (abs(tfound - t) <= time_tol(t, dt))
+         end if
+         call reader%close()
+         return
+      end do
+   end function swiftest_arrow_has_frame
 
 
    subroutine swiftest_arrow_read_run_state(dataset_dir, param)

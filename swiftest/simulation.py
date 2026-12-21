@@ -139,7 +139,7 @@ _RUN_OUTPUT_NAMES = (
     "collisions.log",
     "collisions.nc",
     "encounters.nc",
-    "ext_pert.restart.bin",
+    "ext_pert.restart.bin",  # written by older versions; restarts now read the child's own frames
 )
 
 # Leftovers of interrupted writes (see _fsutil.staging_dir_for and replace_dir) and of migrations
@@ -6857,7 +6857,7 @@ class Simulation:
 
     def to_xarray(
         self,
-        kind: Literal["data", "collisions", "encounters", "ring"] = "data",
+        kind: Literal["data", "collisions", "encounters", "ring", "perturbers"] = "data",
         *,
         compute_elements: bool = True,
         frames: slice | None = None,
@@ -6871,8 +6871,11 @@ class Simulation:
 
         Parameters
         ----------
-        kind : {"data", "collisions", "encounters", "ring"}, default "data"
-            Which dataset to convert.
+        kind : {"data", "collisions", "encounters", "ring", "perturbers"}, default "data"
+            Which dataset to convert. "perturbers" gives, for a run with external perturbers
+            (:meth:`add_external_perturbers`), the perturbers' masses, radii, and positions and velocities relative to
+            this simulation's central body at each of its output frames, interpolated across the perturber simulation's
+            step as the forces are, with the perturbers named as the perturber simulation names them.
         compute_elements : bool, default True
             For "data", compute the orbital elements that the output does not hold.
         frames : slice, optional
@@ -6885,7 +6888,11 @@ class Simulation:
         """
         if self._arrow_store is not None:
             out = _held(self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements, frames=frames))
+            if kind == "perturbers":
+                return self._name_perturbers(out)
             return self._annotate_units(out) if kind == "data" else out
+        if kind == "perturbers":
+            return xr.Dataset()
         if kind == "data":
             if len(self._data) > 0:
                 return self._data if frames is None else self._data.isel(time=frames)
@@ -6896,7 +6903,24 @@ class Simulation:
             return self._encounters
         if kind == "ring":
             return self._ring
-        raise ValueError(f"Unknown dataset kind {kind!r}; expected 'data', 'collisions', 'encounters', or 'ring'.")
+        raise ValueError(
+            f"Unknown dataset kind {kind!r}; expected 'data', 'collisions', 'encounters', 'ring', or 'perturbers'."
+        )
+
+    def _name_perturbers(self, ds: xr.Dataset) -> xr.Dataset:
+        """Name the external perturbers in ``ds`` as the perturber simulation names them, where it can be read."""
+        if "id" not in ds:
+            return ds
+        child = self.external_perturbers
+        store = getattr(child, "_arrow_store", None) if child is not None else None
+        if store is None:
+            return ds
+        bodies = store.bodies
+        if len(bodies) == 0:
+            return ds
+        lookup = {int(i): str(n).strip() for i, n in zip(ak.to_list(bodies["id"]), ak.to_list(bodies["name"]), strict=True)}
+        names = [lookup.get(int(i), str(n)) for i, n in zip(ds["id"].values, ds["name"].values, strict=True)]
+        return ds.assign_coords(name=np.asarray(names, dtype=str))
 
     def _output_frame_count(self) -> int:
         """The number of output frames."""

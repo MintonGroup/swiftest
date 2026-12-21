@@ -135,7 +135,7 @@ contains
          end if
 
          call system_history%take_snapshot(param, nbody_system)
-         if (param%lext_pert) call swiftest_ext_pert_frame(ext_pert_child, param)
+         if (param%lext_pert) call swiftest_ext_pert_frame(ext_pert_child, nbody_system, param)
          call nbody_system%dump(param, system_history)
          if (param%lext_pert) call swiftest_ext_pert_dump(ext_pert_child, nbody_system, param)
          ! The frames are buffered and written by swiftest_driver_dump_due's rule, timed from here
@@ -233,7 +233,7 @@ contains
                   call integration_timer%reset()
 
                   call system_history%take_snapshot(param, nbody_system)
-                  if (param%lext_pert) call swiftest_ext_pert_frame(ext_pert_child, param)
+                  if (param%lext_pert) call swiftest_ext_pert_frame(ext_pert_child, nbody_system, param)
                   lplanes_due = .true.
 
                   nbuffered = nbuffered + swiftest_driver_nbodies(nbody_system)

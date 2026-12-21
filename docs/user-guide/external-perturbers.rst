@@ -158,10 +158,20 @@ Output and restarts
 
 Each simulation writes its own output in its own directory, at its own output interval (``tstep_out`` of
 :meth:`~Simulation.add_external_perturbers`, which defaults to the main simulation's, rounded to whole child steps). The
-child is dumped whenever the main simulation is. If that falls between the child's output times, the child also
-writes a frame of its current state, since a restart starts from the last frame. The perturbers' recorded positions
-and velocities for the current child step are written to ``ext_pert.restart.bin`` in the main simulation's directory.
-A restarted nested run is bit-for-bit identical to one that was not interrupted.
+two intervals are independent of each other; only the child's step must be a whole number K of the main simulation's.
+
+With each of its output frames, the main simulation also records the perturbers' masses, radii, and positions and
+velocities relative to its central body at that frame's time. Between the child's steps they are interpolated, as they
+are for the forces. Read them with ``sim.to_xarray("perturbers")``, which has the same ``name``, ``time`` and ``space``
+dimensions as the main dataset. Post-processing in the main simulation's frame then needs no interpolation of the
+child's output.
+
+That record is for analysis only. A restart reads the child's own frames, so that it is bit-for-bit identical to a run
+that was not interrupted. A run restarts from any of the main simulation's frames, not only from its last: when a frame
+of the main simulation falls inside a child step, the child takes an extra frame of its state at the start of that
+step, and a restart from that frame takes the child's step again from there. A frame at the end of a child step has
+the child take a frame there. Because these extra frames are chosen from the main simulation's output times alone, the
+files do not depend on when the frames are written (``dump_cadence``).
 
 Parameters
 ----------
