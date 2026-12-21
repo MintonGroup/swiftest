@@ -52,7 +52,7 @@ The original scripts supplied `M`, which the tested Python API ignored. The init
 
 With the same inputs, the new default gives **+0.012837800 au/Myr**, compared with +0.012837798 for Brož. The 1,000 yr RMVS fit at 0.05 yr cadence from perihelion gives +0.012838036 and +0.012838034 respectively. The driver tests both force vectors and orbit-averaged work. At exact alignment of the solar direction with the spin pole, Swiftest retains the continuous axial limit while the reference zeros the diurnal vector. This difference contributes zero work in the circular test.
 
-The linear implementation uses the finite-sphere response for the spin frequency and seven seasonal harmonics. It evaluates the eccentricity coefficients with Bessel functions. The reference uses polynomials through sixth order. Agreement at low eccentricity should not be extrapolated to highly eccentric orbits. The shared surface heat capacity defaults to 1.02 × 10⁶ J/(m³ K). See the [user guide](../../docs/user-guide/Yarkovsky-effect.rst) for the selector, unit conventions and restart behavior.
+The linear implementation uses the finite-sphere response for the spin frequency. Along the spin axis it advances a radial temperature profile of each body in time (32 layers), so it needs no expansion in the eccentricity; the reference uses polynomials through sixth order. (The analysis above predates this and used seven seasonal harmonics.) The shared surface heat capacity defaults to 1.02 × 10⁶ J/(m³ K). See the [user guide](../../docs/user-guide/Yarkovsky-effect.rst) for the selector, unit conventions and restart behavior.
 
 ## Reproduce
 

@@ -302,7 +302,8 @@ class TestEnergyLedger(unittest.TestCase):
             "general_relativity": False,
             "verbose": False,
         }
-        sim = swiftest.Simulation(simdir=self.simdir, **run_args)
+        with self.assertWarns(FutureWarning):  # the deprecated yarkovsky_rho_cp still reaches a restart
+            sim = swiftest.Simulation(simdir=self.simdir, **run_args)
         sim.add_solar_system_body(name=["Sun"], align_to_central_body_rotation=True)
         _add_veritas(sim)
         sim.run()

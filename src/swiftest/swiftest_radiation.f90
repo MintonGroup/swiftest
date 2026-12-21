@@ -11,8 +11,8 @@
 !! Swiftest submodule to calculate radiation effects on massive bodies and test particles
 !! Effects include:
 !!  - PR drag + Radiation Pressure, from every luminous body, with shadowing
-!!  - Yarkovsky effect
-!!  - Planetary Yarkovsky + Yarkovsky-Schach effects
+!!  - Yarkovsky effect, with a thermal state along the spin axis that brings in the seasonal, planetary Yarkovsky and
+!!    Yarkovsky-Schach (eclipse) effects
 
 submodule (swiftest) s_swiftest_radiation
 
@@ -182,106 +182,309 @@ contains
       response = 1.0_DP / (1.0_DP + lambda * derivative)
    end function sphere_response
 
-   subroutine yarkovsky_vokrouhlicky(mass, radius, r, rot, emissivity, gamma, albedo, rho_cp, lum, inv_c2, sigma, r_sea, v_sea, &
-                                     mu, acc)
-      !! author: Kaustub P. Anand and David A. Minton
+   pure function radiation_monopole_factor(rad_src, distance) result(psi)
+      !! author: David A. Minton
       !!
-      !! Linear finite-sphere diurnal and seasonal recoil, following the conventions of
-      !! Brož's swift_rmvs3_fp_ye_yorp. See Vokrouhlický (1998, A&A 335, 1093)
-      !! and Vokrouhlický & Farinella (1999, AJ 118, 3049).
-      !! All inputs in simulation units, spin in radians/TU.
+      !! Ratio of the mean flux through a small sphere at a distance d from a uniformly bright spherical source of radius
+      !! \( R_s \) to that of a point source of the same luminosity (Vokrouhlicky et al. 2007, Eq. 6 and Appendix A):
       !!
-      !! The light comes along r, the body's position relative to the source. The seasonal term follows the orbit along which
-      !! the source's direction turns, given by r_sea, v_sea and mu (see swiftest_yarkovsky_accel); for a body lit by the
-      !! central body it is the body's own orbit.
+      !! \[ \frac{\psi}{x^2} = \frac{2 (1 - \sqrt{1 - x^2})}{x^2} = \frac{2}{1 + \sqrt{1 - x^2}}, \quad x = R_s / d. \]
+      !!
+      !! A near source lights more than half of the sphere, so it heats it more than a point source would. Only the mean
+      !! temperature feels this: the flux vector of a uniformly bright sphere is that of a point source at its centre, so
+      !! the force does not.
       implicit none
-      real(DP), intent(in) :: mass, radius, r(NDIM), rot(NDIM)
-         !! Mass, radius, position relative to the source, and spin vector (rad/TU)
-      real(DP), intent(in) :: emissivity, gamma, albedo, rho_cp, lum, inv_c2, sigma
-         !! Emissivity, thermal inertia, albedo, volumetric heat capacity, luminosity of the source, $1/c^2$, and
-         !! Stefan-Boltzmann constant
-      real(DP), intent(in) :: r_sea(NDIM), v_sea(NDIM), mu
-         !! Position and velocity of the seasonal orbit, and G times the mass it orbits under
-      real(DP), intent(out) :: acc(NDIM)
-         !! Yarkovsky acceleration
-      integer, parameter :: harmonics = 7
-      integer :: k
-      real(DP) :: distance, dsea, omega, flux, scale, lambda, size_factor, projection
-      real(DP) :: rhat(NDIM), spin(NDIM), h(NDIM), p(NDIM), q(NDIM)
-      real(DP) :: a_inv, n, eta, ecc, esin_e, mean, sp, sq, jm, jp, seasonal, v2, rv
-      complex(DP) :: g, phase, step, forcing
+      real(DP), intent(in) :: rad_src, distance
+         !! Radius of the source and distance from its centre
+      real(DP) :: psi
+         !! The ratio, between 1 (far) and 2 (at the surface)
+      real(DP) :: x2
 
-      distance = sqrt(dot_product(r, r))
-      omega = sqrt(dot_product(rot, rot))
-      rhat = r / distance
-      spin = rot / omega
-      projection = dot_product(spin, rhat)
-      flux = (1.0_DP - albedo) * lum / (4.0_DP * PI * distance**2)
-      scale = (4.0_DP / 9.0_DP) * PI * radius**2 * flux * sqrt(inv_c2) / mass
-      ! K = gamma^2 / rho_cp, emissivity * sigma * T_star^4 = flux.
-      size_factor = radius * rho_cp / gamma
-      lambda = gamma / (sqrt(2.0_DP) * size_factor * (emissivity * sigma)**0.25_DP * flux**0.75_DP)
-      g = sphere_response(size_factor * sqrt(omega), lambda)
-      acc = scale * (real(g, DP) * (rhat - projection * spin) - aimag(g) * (spin .cross. rhat) &
-                     + projection * spin / (1.0_DP + lambda))
+      x2 = min(1.0_DP, (rad_src / distance)**2)
+      psi = 2.0_DP / (1.0_DP + sqrt(1.0_DP - x2))
+   end function radiation_monopole_factor
 
-      ! Only bound orbits have a seasonal cycle. Construct the pericentre basis
-      ! directly from the state of the seasonal orbit, including equatorial orbits.
-      dsea = sqrt(dot_product(r_sea, r_sea))
-      v2 = dot_product(v_sea, v_sea)
-      rv = dot_product(r_sea, v_sea)
-      a_inv = 2.0_DP / dsea - v2 / mu
-      if (a_inv <= 0.0_DP) return
-      h = r_sea .cross. v_sea
-      if (sqrt(dot_product(h, h)) == 0.0_DP) return
-      p = ((v2 - mu / dsea) * r_sea - rv * v_sea) / mu
-      ecc = sqrt(dot_product(p, p))
-      if (ecc >= 1.0_DP) return
-      if (ecc < 32.0_DP * epsilon(1.0_DP)) then
-         p = r_sea / dsea
-         mean = 0.0_DP
-         ecc = 0.0_DP
-      else
-         p = p / ecc
-         esin_e = rv * sqrt(a_inv / mu)
-         mean = atan2(esin_e, 1.0_DP - dsea * a_inv) - esin_e
-      end if
-      q = (h / sqrt(dot_product(h, h))) .cross. p
-      sp = dot_product(spin, p)
-      sq = dot_product(spin, q)
-      eta = sqrt(1.0_DP - ecc**2)
-      n = sqrt(mu * a_inv**3)
-      if (abs(sp) + abs(sq) < epsilon(1.0_DP)) return
-      ! Seasonal temperature uses the orbit-averaged flux, amplitude uses flux at a.
-      lambda = lambda * (eta / (dsea * a_inv)**2)**0.75_DP
-      scale = scale * (dsea * a_inv)**2
-      step = cmplx(cos(mean), sin(mean), kind=DP)
-      phase = (1.0_DP, 0.0_DP)
-      seasonal = 0.0_DP
-      do k = 1, harmonics
-         ! Fourier coefficients of (a/r)^2 rhat in the orbital plane.
-         jm = bessel_jn(k - 1, k * ecc)
-         jp = bessel_jn(k + 1, k * ecc)
-         forcing = k * cmplx(sp * (jm - jp), -sq * eta * (jm + jp), kind=DP)
-         g = sphere_response(size_factor * sqrt(k * n), lambda)
-         phase = phase * step
-         seasonal = seasonal + real(g * forcing * phase, DP)
-         if (ecc == 0.0_DP) exit
+
+   pure subroutine thermal_layers(radius, d1, ratio, ro, ri, rc)
+      !! author: David A. Minton
+      !!
+      !! Radial layers of a body's thermal state, from the surface inward: the first is d1 thick, and each is ratio times as
+      !! thick as the one above it. They reach the centre unless the body is so much larger than d1 that ratio was capped, in
+      !! which case the deepest layer ends where the temperature wave of the slowest heating has long died out.
+      implicit none
+      real(DP), intent(in) :: radius, d1, ratio
+         !! Radius of the body, thickness of the surface layer, and ratio of the thickness of each layer to the next
+      real(DP), dimension(YARKOVSKY_NLAYER), intent(out) :: ro, ri, rc
+         !! Outer, inner and middle radius of each layer
+      integer(I4B) :: k
+      real(DP) :: d
+
+      d = d1
+      ro(1) = radius
+      do k = 1, YARKOVSKY_NLAYER
+         if (k > 1) ro(k) = ri(k - 1)
+         ri(k) = max(0.0_DP, ro(k) - d)
+         rc(k) = 0.5_DP * (ro(k) + ri(k))
+         d = d * ratio
       end do
-      acc = acc + scale * seasonal * spin
-   end subroutine yarkovsky_vokrouhlicky
+      ri(YARKOVSKY_NLAYER) = max(0.0_DP, ri(YARKOVSKY_NLAYER))
+      if (ri(YARKOVSKY_NLAYER) < 1e-9_DP * radius) ri(YARKOVSKY_NLAYER) = 0.0_DP
+   end subroutine thermal_layers
+
+
+   pure subroutine thermal_operator(radius, conductivity, rho_cp, h, d1, ratio, cap, adiag, aoff, b1, ws, wq)
+      !! author: David A. Minton
+      !!
+      !! Finite-volume form of the heat equation for the part of a sphere's temperature that varies as the cosine of the
+      !! angle from its spin axis, \( T(r, \theta) = u(r) \cos\theta \) (the degree-1 term along the axis), per steradian:
+      !!
+      !! \[ \rho C \frac{\partial u}{\partial t} = \frac{K}{r^2} \frac{\partial}{\partial r}\left(r^2
+      !!    \frac{\partial u}{\partial r}\right) - \frac{2 K u}{r^2}, \qquad K \frac{\partial u}{\partial r}\Big|_R = q - h u_s, \]
+      !!
+      !! where q is the degree-1 term of the absorbed flux and \( h = 4\epsilon\sigma T^3 \) linearizes the thermal emission
+      !! about the mean temperature T (Vokrouhlicky 1998, 1999). In matrix form, \( C \dot{u} = -A u + b\, q \), with C =
+      !! cap diagonal and A tridiagonal (adiag on the diagonal, aoff between each layer and the next). The surface
+      !! temperature is \( u_s = w_s u_1 + w_q q \), from the flux through the half layer above the first layer's middle.
+      implicit none
+      real(DP), intent(in) :: radius, conductivity, rho_cp, h, d1, ratio
+         !! Radius, thermal conductivity, volumetric heat capacity, emission coefficient, surface layer, and layer ratio
+      real(DP), dimension(YARKOVSKY_NLAYER), intent(out) :: cap, adiag, aoff
+         !! Heat capacity of each layer, and the diagonal and off-diagonal of the operator
+      real(DP), intent(out) :: b1, ws, wq
+         !! Weight of the heating in the first layer, and weights of the first layer and of the heating in the surface
+         !! temperature
+      real(DP), dimension(YARKOVSKY_NLAYER) :: ro, ri, rc
+      real(DP) :: g, delta, cw
+      integer(I4B) :: k
+
+      call thermal_layers(radius, d1, ratio, ro, ri, rc)
+      do k = 1, YARKOVSKY_NLAYER
+         cap(k) = rho_cp * (ro(k)**3 - ri(k)**3) / 3
+         adiag(k) = 2 * conductivity * (ro(k) - ri(k))
+         aoff(k) = 0.0_DP
+      end do
+      do k = 1, YARKOVSKY_NLAYER - 1
+         g = conductivity * ri(k)**2 / (rc(k) - rc(k + 1))
+         adiag(k) = adiag(k) + g
+         adiag(k + 1) = adiag(k + 1) + g
+         aoff(k) = -g
+      end do
+      delta = radius - rc(1)
+      cw = 1.0_DP / (1.0_DP + h * delta / conductivity)
+      adiag(1) = adiag(1) + radius**2 * h * cw
+      b1 = radius**2 * cw
+      ws = (conductivity / delta) / (h + conductivity / delta)
+      wq = 1.0_DP / (h + conductivity / delta)
+   end subroutine thermal_operator
+
+
+   pure subroutine thermal_solve(cap, adiag, aoff, alpha, rhs, x)
+      !! author: David A. Minton
+      !!
+      !! Solves the tridiagonal system \( (C + \alpha A) x = rhs \) (Thomas algorithm; the matrix is diagonally dominant).
+      implicit none
+      real(DP), dimension(YARKOVSKY_NLAYER), intent(in) :: cap, adiag, aoff, rhs
+      real(DP), intent(in) :: alpha
+      real(DP), dimension(YARKOVSKY_NLAYER), intent(out) :: x
+      real(DP), dimension(YARKOVSKY_NLAYER) :: c, d
+      real(DP) :: m
+      integer(I4B) :: k
+
+      m = cap(1) + alpha * adiag(1)
+      c(1) = alpha * aoff(1) / m
+      d(1) = rhs(1) / m
+      do k = 2, YARKOVSKY_NLAYER
+         m = cap(k) + alpha * adiag(k) - alpha * aoff(k - 1) * c(k - 1)
+         c(k) = alpha * aoff(k) / m
+         d(k) = (rhs(k) - alpha * aoff(k - 1) * d(k - 1)) / m
+      end do
+      x(YARKOVSKY_NLAYER) = d(YARKOVSKY_NLAYER)
+      do k = YARKOVSKY_NLAYER - 1, 1, -1
+         x(k) = d(k) - c(k) * x(k + 1)
+      end do
+   end subroutine thermal_solve
+
+
+   pure subroutine thermal_advance(radius, conductivity, rho_cp, h, d1, ratio, u0, q0, q1, dt, u1, us)
+      !! author: David A. Minton
+      !!
+      !! Advances the layer temperatures u0 over dt, with the heating changing linearly from q0 to q1, by TR-BDF2 (Bank et al.
+      !! 1985): a trapezoidal stage to \( \gamma\,dt \), \( \gamma = 2 - \sqrt{2} \), then a second-order backward
+      !! difference. It is second order, also in the stiff thin layers near the surface (its stages are second order, so a
+      !! changing boundary heating does not reduce it), and L-stable, so those layers, which relax much faster than a step,
+      !! follow the heating without ringing. Returns the new temperatures and the surface temperature.
+      implicit none
+      real(DP), intent(in) :: radius, conductivity, rho_cp, h, d1, ratio
+         !! Body and layer properties (see thermal_operator)
+      real(DP), dimension(YARKOVSKY_NLAYER), intent(in) :: u0
+         !! Temperatures of the layers at the start
+      real(DP), intent(in) :: q0, q1, dt
+         !! Heating at the start and at the end, and the time to advance
+      real(DP), dimension(YARKOVSKY_NLAYER), intent(out) :: u1
+         !! Temperatures of the layers at the end
+      real(DP), intent(out) :: us
+         !! Surface temperature at the end
+      real(DP), parameter :: gam = 2.0_DP - sqrt(2.0_DP)
+      real(DP), parameter :: g2 = (1.0_DP - gam) / (2.0_DP - gam)
+      real(DP), parameter :: w1 = 1.0_DP / (gam * (2.0_DP - gam)), w0 = (1.0_DP - gam)**2 / (gam * (2.0_DP - gam))
+      real(DP), dimension(YARKOVSKY_NLAYER) :: cap, adiag, aoff, rhs, au, ug
+      real(DP) :: b1, ws, wq, alpha, qg
+      integer(I4B) :: k
+
+      call thermal_operator(radius, conductivity, rho_cp, h, d1, ratio, cap, adiag, aoff, b1, ws, wq)
+      if (dt <= 0.0_DP) then
+         u1(:) = u0(:)
+         us = ws * u1(1) + wq * q1
+         return
+      end if
+
+      ! Trapezoidal stage
+      alpha = 0.5_DP * gam * dt
+      qg = q0 + gam * (q1 - q0)
+      au(:) = adiag(:) * u0(:)
+      do k = 1, YARKOVSKY_NLAYER - 1
+         au(k) = au(k) + aoff(k) * u0(k + 1)
+         au(k + 1) = au(k + 1) + aoff(k) * u0(k)
+      end do
+      rhs(:) = cap(:) * u0(:) - alpha * au(:)
+      rhs(1) = rhs(1) + alpha * b1 * (q0 + qg)
+      call thermal_solve(cap, adiag, aoff, alpha, rhs, ug)
+
+      ! Backward difference stage
+      alpha = g2 * dt
+      rhs(:) = cap(:) * (w1 * ug(:) - w0 * u0(:))
+      rhs(1) = rhs(1) + alpha * b1 * q1
+      call thermal_solve(cap, adiag, aoff, alpha, rhs, u1)
+      us = ws * u1(1) + wq * q1
+   end subroutine thermal_advance
+
+
+   pure function volumetric_heat_capacity(heat_capacity, mass, radius, rho_cp_default) result(rho_cp)
+      !! author: David A. Minton
+      !!
+      !! The volumetric heat capacity rho C of a body for its thermal state: its specific heat capacity times its bulk
+      !! density, mass / (4/3 pi radius**3), or the run's YARKOVSKY_RHO_CP when the body has no heat capacity of its own.
+      implicit none
+      real(DP), intent(in) :: heat_capacity
+         !! Specific heat capacity of the body (DU**2 / TU**2 per kelvin), or 0
+      real(DP), intent(in) :: mass, radius
+         !! Mass and radius of the body
+      real(DP), intent(in) :: rho_cp_default
+         !! Volumetric heat capacity of the run, in system units
+      real(DP) :: rho_cp
+
+      rho_cp = rho_cp_default
+      if (heat_capacity > 0.0_DP .and. radius > 0.0_DP) rho_cp = heat_capacity * mass / (4 * PI / 3 * radius**3)
+
+      return
+   end function volumetric_heat_capacity
+
+
+   pure subroutine thermal_init_layers(radius, conductivity, rho_cp, dt, d1, ratio)
+      !! author: David A. Minton
+      !!
+      !! Chooses the layers of a new thermal state. The surface layer is half the depth to which heat diffuses in a step,
+      !! \( \sqrt{\kappa\,dt/\pi} \), \( \kappa = K/\rho C \), so the fastest heating a step can follow is resolved; the layers
+      !! then thicken geometrically to the centre, which YARKOVSKY_NLAYER layers reach for any body of interest. A body
+      !! thinner than that has equal layers.
+      implicit none
+      real(DP), intent(in) :: radius, conductivity, rho_cp, dt
+         !! Radius, thermal conductivity, volumetric heat capacity, and step
+      real(DP), intent(out) :: d1, ratio
+         !! Thickness of the surface layer, and ratio of the thickness of each layer to the next
+      real(DP), parameter :: RATIO_MAX = 1.4_DP
+      real(DP) :: lo, hi, mid
+      integer(I4B) :: it
+
+      d1 = 0.5_DP * sqrt(conductivity / rho_cp * abs(dt) / PI)
+      if ((YARKOVSKY_NLAYER * d1 >= radius) .or. (d1 <= 0.0_DP)) then
+         d1 = radius / YARKOVSKY_NLAYER
+         ratio = 1.0_DP
+         return
+      end if
+      if (d1 * (RATIO_MAX**YARKOVSKY_NLAYER - 1.0_DP) / (RATIO_MAX - 1.0_DP) <= radius) then
+         ratio = RATIO_MAX
+         return
+      end if
+      lo = 1.0_DP
+      hi = RATIO_MAX
+      do it = 1, 100
+         mid = 0.5_DP * (lo + hi)
+         if (d1 * (mid**YARKOVSKY_NLAYER - 1.0_DP) / (mid - 1.0_DP) < radius) then
+            lo = mid
+         else
+            hi = mid
+         end if
+      end do
+      ratio = hi
+   end subroutine thermal_init_layers
+
+
+   subroutine yarkovsky_heating(r, spin, albedo, nsrc, rsrc, lum, rad_src, nocc, rocc, rad_occ, q, flux)
+      !! author: David A. Minton
+      !!
+      !! The heating of a body by all the light sources at one moment. Each source's flux \( F = (1 - A) L / 4\pi d^2 \) is
+      !! dimmed by the fraction of it that the occulters let through (swiftest_radiation_lit_fraction), which brings in the
+      !! eclipses. For a Lambertian sphere lit along \( \hat{\mathbf{d}} \) the absorbed flux per unit area is
+      !! \( F \max(0, -\hat{\mathbf{n}}\cdot\hat{\mathbf{d}}) \), whose degree-1 term is \( -(F/2)\,\hat{\mathbf{n}}\cdot
+      !! \hat{\mathbf{d}} \): q is its part along the spin axis. flux is the absorbed flux over the cross-section, which sets
+      !! the mean temperature, \( \epsilon\sigma T^4 = \mathrm{flux}/4 \), with near sources weighted by
+      !! radiation_monopole_factor.
+      implicit none
+      real(DP), dimension(NDIM), intent(in) :: r, spin
+         !! Position of the body relative to the central body, and unit spin axis
+      real(DP), intent(in) :: albedo
+         !! Bond albedo
+      integer(I4B), intent(in) :: nsrc, nocc
+         !! Numbers of sources and occulters
+      real(DP), dimension(:,:), intent(in) :: rsrc, rocc
+         !! Positions of the sources and of the occulters relative to the central body
+      real(DP), dimension(:), intent(in) :: lum, rad_src, rad_occ
+         !! Luminosities and radii of the sources, and radii of the occulters
+      real(DP), intent(out) :: q, flux
+         !! Heating along the spin axis, and absorbed flux over the cross-section
+      integer(I4B) :: s
+      real(DP) :: dist, f
+      real(DP), dimension(NDIM) :: d
+
+      q = 0.0_DP
+      flux = 0.0_DP
+      do s = 1, nsrc
+         d(:) = r(:) - rsrc(:, s)
+         dist = sqrt(dot_product(d, d))
+         if (dist <= rad_src(s)) cycle ! The body is the source
+         f = (1.0_DP - albedo) * lum(s) / (4 * PI * dist**2) &
+             * swiftest_radiation_lit_fraction(r, rsrc(:, s), rad_src(s), nocc, rocc, rad_occ)
+         if (f <= 0.0_DP) cycle
+         q = q - 0.5_DP * f * dot_product(d, spin) / dist
+         flux = flux + f * radiation_monopole_factor(rad_src(s), dist)
+      end do
+   end subroutine yarkovsky_heating
+
 
    module subroutine swiftest_yarkovsky_accel(nbody_system, param, t, n, lmask, mass, radius, r, v, rot, emissivity, gamma, &
-                                              albedo, rot_k, rpl, vpl, acc)
+                                              heat_capacity, albedo, rot_k, rpl, vpl, thermal, acc)
       !! author: Kaustub P. Anand and David A. Minton
       !!
-      !! Adds the Yarkovsky acceleration of each body from every light source, with the selected model. The light from a
-      !! source comes along the body's position relative to it, and its luminosity sets the flux. The seasonal term follows
-      !! the orbit along which the source's direction turns: for the central body, the body's own orbit; for any other
-      !! source (a luminous massive body, or a luminous body of an external perturber simulation), the orbit of the central
-      !! body about it, as the planet's year sets the seasons of a satellite lit by the Sun. Shadows are left out: the
-      !! thermal emission lags the light, so dimming the force with the lit fraction at each moment would not be right.
-      !! Bodies larger than the radius cutoff, or without a spin, thermal inertia or emissivity, are skipped.
+      !! Adds the Yarkovsky acceleration of each body from every light source, with the selected model. Bodies larger than
+      !! the radius cutoff, or without a spin, thermal inertia or emissivity, are skipped.
+      !!
+      !! VOKROUHLICKY: the linear theory of the thermal recoil of a spinning sphere (Vokrouhlicky 1998, 1999), split along the
+      !! spin axis. Across it the surface temperature follows the light with the lag of the spin (the diurnal effect): the
+      !! spin is far faster than any change of the light, so this part answers each source at the spin frequency, dimmed by
+      !! the fraction of the source the occulters let through. Along the axis the temperature changes only as the light
+      !! does, over the orbit and in and out of eclipses, which is slow enough to follow in time: each body carries the
+      !! temperature profile of its interior (the thermal state, advanced by swiftest_yarkovsky_thermal_step), and the force
+      !! comes from its surface temperature. The seasonal effect, the planetary Yarkovsky effect of a body heated by the
+      !! planet it orbits and the Yarkovsky-Schach effect of eclipses (Vokrouhlicky et al. 2007) all come from it, for any
+      !! orbit and any geometry of the sources and occulters. Within a step the state is advanced from the start of the step
+      !! to the time of the positions without being kept. The mean temperature about which the emission is linearized is
+      !! that of the total absorbed flux, at the moment for the diurnal part and averaged over the orbit for the part along
+      !! the axis.
+      !!
+      !! VERAS: the lag-angle model of Veras et al. (2015). The seasonal term follows the orbit along which the source's
+      !! direction turns: for the central body, the body's own orbit; for any other source, the orbit of the central body
+      !! about it. It leaves out shadows.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), intent(in)    :: nbody_system
@@ -294,30 +497,94 @@ contains
          !! Number of bodies
       logical,  dimension(:),       intent(in)    :: lmask
          !! Bodies to include
-      real(DP), dimension(:),       intent(in)    :: mass, radius, emissivity, gamma, albedo, rot_k
-         !! Physical and thermal properties of each body
+      real(DP), dimension(:),       intent(in)    :: mass, radius, emissivity, gamma, heat_capacity, albedo, rot_k
+         !! Physical and thermal properties of each body; a heat capacity of 0 takes the run's YARKOVSKY_RHO_CP
       real(DP), dimension(:,:),     intent(in)    :: r, v, rot
          !! Positions and velocities relative to the central body, and spin vectors (degrees per TU)
       real(DP), dimension(:,:),     intent(in)    :: rpl, vpl
          !! Positions and velocities of the massive bodies relative to the central body
+      real(DP), dimension(:,:), allocatable, intent(in) :: thermal
+         !! Thermal states of the bodies (not allocated for the VERAS model)
       real(DP), dimension(:,:),     intent(inout) :: acc
          !! Accelerations, to which the Yarkovsky accelerations are added
       ! Internals
-      integer(I4B) :: i, s, nsrc, npl
-      real(DP) :: lag_angle_constants, mu, GMhost
+      integer(I4B) :: i, s, nsrc, npl, nocc
+      real(DP) :: lag_angle_constants, mu, GMhost, omega, conductivity, size_factor, lambda, scale, proj, dist, dt_state
+      real(DP) :: q, flux, h, us, c_light, rho_cp
       real(DP), dimension(NDIM) :: a_yark, spin, d
-      real(DP), dimension(:,:), allocatable :: rsrc, vsrc
-      real(DP), dimension(:),   allocatable :: lum, rad_src, gm_src
+      real(DP), dimension(YARKOVSKY_NLAYER) :: u1
+      real(DP), dimension(:,:), allocatable :: rsrc, vsrc, rocc
+      real(DP), dimension(:),   allocatable :: lum, rad_src, gm_src, rad_occ, f_src
       integer(I4B), dimension(:), allocatable :: src_id
+      complex(DP) :: g
+      logical :: lstate
 
       call swiftest_radiation_sources(nbody_system, t, .false., nsrc, rsrc, lum, rad_src, rpl=rpl, vpl=vpl, vsrc=vsrc, &
                                       src_id=src_id, gm_src=gm_src)
       if (nsrc == 0) return
       npl = 0
       if (allocated(nbody_system%pl)) npl = nbody_system%pl%nbody
+
+      if (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY) then
+         call radiation_occulters(nbody_system, param, rpl, nocc, rocc, rad_occ)
+         allocate(f_src(nsrc))
+         c_light = 1.0_DP / sqrt(param%inv_c2)
+         lstate = allocated(thermal)
+         dt_state = 0.0_DP
+         if (nbody_system%thermal_t > -huge(1.0_DP)) dt_state = max(0.0_DP, t - nbody_system%thermal_t)
+         do i = 1, n
+            if (.not. lmask(i) .or. radius(i) > param%yark_radius_threshold_sys) cycle
+            if (radius(i) <= 0.0_DP .or. mass(i) <= 0.0_DP) cycle
+            if (gamma(i) <= 0.0_DP .or. emissivity(i) <= 0.0_DP .or. albedo(i) >= 1.0_DP) cycle
+            if (all(rot(:, i) == 0.0_DP)) cycle
+            spin(:) = rot(:, i) / sqrt(dot_product(rot(:, i), rot(:, i)))
+            omega = sqrt(dot_product(rot(:, i), rot(:, i))) * DEG2RAD
+            rho_cp = volumetric_heat_capacity(heat_capacity(i), mass(i), radius(i), param%yark_rho_cp_sys)
+            conductivity = gamma(i)**2 / rho_cp
+            size_factor = radius(i) * rho_cp / gamma(i) ! radius / sqrt(diffusivity)
+
+            ! Across the spin axis: each source's light at the moment, answered at the spin frequency
+            q = 0.0_DP
+            flux = 0.0_DP
+            do s = 1, nsrc
+               f_src(s) = 0.0_DP
+               d(:) = r(:, i) - rsrc(:, s)
+               dist = sqrt(dot_product(d, d))
+               if (dist <= rad_src(s)) cycle ! The body is the source
+               f_src(s) = (1.0_DP - albedo(i)) * lum(s) / (4 * PI * dist**2) &
+                          * swiftest_radiation_lit_fraction(r(:, i), rsrc(:, s), rad_src(s), nocc, rocc, rad_occ)
+               q = q - 0.5_DP * f_src(s) * dot_product(d, spin) / dist
+               flux = flux + f_src(s) * radiation_monopole_factor(rad_src(s), dist)
+            end do
+            if (flux > 0.0_DP) then
+               h = (4 * emissivity(i) * param%sigma_sys)**0.25_DP * flux**0.75_DP
+               lambda = conductivity / (h * radius(i))
+               g = sphere_response(size_factor * sqrt(omega), lambda)
+               do s = 1, nsrc
+                  if (f_src(s) <= 0.0_DP) cycle
+                  d(:) = r(:, i) - rsrc(:, s)
+                  d(:) = d(:) / sqrt(dot_product(d, d))
+                  proj = dot_product(spin, d)
+                  scale = (4.0_DP / 9.0_DP) * PI * radius(i)**2 * f_src(s) / (mass(i) * c_light)
+                  acc(:, i) = acc(:, i) + scale * (real(g, DP) * (d(:) - proj * spin(:)) - aimag(g) * (spin .cross. d))
+               end do
+            end if
+
+            ! Along the spin axis: the surface temperature of the thermal state, advanced to the time of the positions
+            if (.not. lstate) cycle
+            if (thermal(THERMAL_D1, i) <= 0.0_DP .or. thermal(THERMAL_FLUX, i) <= 0.0_DP) cycle
+            h = (4 * emissivity(i) * param%sigma_sys)**0.25_DP * thermal(THERMAL_FLUX, i)**0.75_DP
+            call thermal_advance(radius(i), conductivity, rho_cp, h, thermal(THERMAL_D1, i), &
+                                 thermal(THERMAL_RATIO, i), thermal(THERMAL_U:, i), thermal(THERMAL_Q, i), q, dt_state, &
+                                 u1, us)
+            ! The recoil of the emission 4 eps sigma T^3 us cos(theta) over the sphere (Vokrouhlicky 1998, Eq. 24)
+            acc(:, i) = acc(:, i) - (8.0_DP * PI / 9.0_DP) * radius(i)**2 * h * us / (mass(i) * c_light) * spin(:)
+         end do
+         return
+      end if
+
       GMhost = nbody_system%cb%Gmass
       if (npl > 0) GMhost = GMhost + sum(nbody_system%pl%Gmass(1:npl), mask=nbody_system%pl%lmask(1:npl))
-
       do i = 1, n
          if (.not. lmask(i) .or. radius(i) > param%yark_radius_threshold_sys) cycle
          if (radius(i) <= 0.0_DP .or. mass(i) <= 0.0_DP) cycle
@@ -327,19 +594,12 @@ contains
          do s = 1, nsrc
             d(:) = r(:, i) - rsrc(:, s)
             if (sqrt(dot_product(d, d)) <= rad_src(s)) cycle ! The body is the source
-            if (param%iyarkovsky_model == YARKOVSKY_MODEL_VERAS) &
-               lag_angle_constants = 0.5_DP * (param%sigma_sys / PI**5)**0.25_DP * lum(s)**0.75_DP
+            lag_angle_constants = 0.5_DP * (param%sigma_sys / PI**5)**0.25_DP * lum(s)**0.75_DP
             if (src_id(s) == 0) then
                ! Lit by the central body: the seasons follow the body's own orbit about it
                mu = nbody_system%cb%Gmass + param%GU * mass(i)
-               if (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY) then
-                  call yarkovsky_vokrouhlicky(mass(i), radius(i), d, spin, emissivity(i), gamma(i), albedo(i), &
-                                              param%yark_rho_cp_sys, lum(s), param%inv_c2, param%sigma_sys, r(:, i), &
-                                              v(:, i), mu, a_yark)
-               else
-                  call yarkovsky_veras(lag_angle_constants, mass(i), radius(i), d, spin, emissivity(i), gamma(i), &
-                                       albedo(i), rot_k(i), lum(s), param%inv_c2, r(:, i), v(:, i), mu, a_yark)
-               end if
+               call yarkovsky_veras(lag_angle_constants, mass(i), radius(i), d, spin, emissivity(i), gamma(i), &
+                                    albedo(i), rot_k(i), lum(s), param%inv_c2, r(:, i), v(:, i), mu, a_yark)
             else
                ! Lit by another source: the seasons follow the orbit of the central body (with its massive bodies, for
                ! an external perturber) about the source
@@ -348,14 +608,8 @@ contains
                else
                   mu = GMhost + gm_src(s)
                end if
-               if (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY) then
-                  call yarkovsky_vokrouhlicky(mass(i), radius(i), d, spin, emissivity(i), gamma(i), albedo(i), &
-                                              param%yark_rho_cp_sys, lum(s), param%inv_c2, param%sigma_sys, -rsrc(:, s), &
-                                              -vsrc(:, s), mu, a_yark)
-               else
-                  call yarkovsky_veras(lag_angle_constants, mass(i), radius(i), d, spin, emissivity(i), gamma(i), &
-                                       albedo(i), rot_k(i), lum(s), param%inv_c2, -rsrc(:, s), -vsrc(:, s), mu, a_yark)
-               end if
+               call yarkovsky_veras(lag_angle_constants, mass(i), radius(i), d, spin, emissivity(i), gamma(i), &
+                                    albedo(i), rot_k(i), lum(s), param%inv_c2, -rsrc(:, s), -vsrc(:, s), mu, a_yark)
             end if
             acc(:, i) = acc(:, i) + a_yark(:)
          end do
@@ -364,28 +618,118 @@ contains
       return
    end subroutine swiftest_yarkovsky_accel
 
-   ! module subroutine swiftest_yarkovsky_schach_getacch_pl(self, nbody_system, param)
-   !     !! author: Kaustub P. Anand and David A. Minton
-   !     !!
-   !     !! Calculate the Yarkovsky-Schach + Planetary Yarkovsky effect on massive bodies.
-   !     !! Based on << >>
-   !     implicit none
-   !     ! Arguments
-   !     class(swiftest_pl),         intent(inout) :: self
-   !         !! Swiftest body object
-   !     class(swiftest_nbody_system), target, intent(inout) :: nbody_system
-   !         !! Swiftest nbody system object
-   !     class(swiftest_parameters),   intent(in)    :: param
-   !         !! Current run configuration parameters
-   !     ! Internals
 
+   module subroutine swiftest_yarkovsky_thermal_step(nbody_system, param)
+      !! author: David A. Minton
+      !!
+      !! Advances the thermal states of the massive bodies and test particles to the time of the system, once at the end of
+      !! each step (swiftest_step_system), with the heating at the positions there (yarkovsky_heating). A body whose state
+      !! is not set yet (a new body, or the first step of a run whose initial conditions have none) starts from a uniform
+      !! interior, with its layers chosen for the step (thermal_init_layers) and its mean flux that of the moment. The mean
+      !! flux then relaxes toward the absorbed flux of each moment over YARKOVSKY_FLUX_ORBITS orbital periods about the
+      !! central body (of a circular orbit at the body's distance), which averages over the orbit and its eclipses but
+      !! follows the slow changes of the seasons over a planet's year. It does so in two stages of half that time each: a
+      !! single stage would leave a ripple at the orbital frequency (the eclipses), which, multiplying the large steady
+      !! temperature along the spin axis, would bias the seasonal force by a few percent; two stages shrink it tenfold.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: nbody_system
+         !! Swiftest nbody system object
+      class(swiftest_parameters),   intent(in)    :: param
+         !! Current run configuration parameters
+      ! Internals
+      real(DP), dimension(:,:), allocatable :: rsrc, rocc, rpl
+      real(DP), dimension(:),   allocatable :: lum, rad_src, rad_occ, mass
+      integer(I4B) :: nsrc, nocc, npl, ntp, i
+      real(DP) :: t, dt
 
-   !     associate(pl => self)
+      if (.not. param%lyarkovsky .or. (param%iyarkovsky_model /= YARKOVSKY_MODEL_VOKROUHLICKY)) return
+      t = nbody_system%t
+      dt = 0.0_DP
+      if (nbody_system%thermal_t > -huge(1.0_DP)) dt = t - nbody_system%thermal_t
+      npl = 0
+      if (allocated(nbody_system%pl)) npl = nbody_system%pl%nbody
+      allocate(rpl(NDIM, npl))
+      if (npl > 0) rpl(:, :) = nbody_system%pl%rh(:, 1:npl)
+      call swiftest_radiation_sources(nbody_system, t, .false., nsrc, rsrc, lum, rad_src, rpl=rpl)
+      call radiation_occulters(nbody_system, param, rpl, nocc, rocc, rad_occ)
 
-   !     end associate
+      if (npl > 0 .and. allocated(nbody_system%pl%thermal)) then
+         associate(pl => nbody_system%pl)
+            call thermal_step_bodies(npl, pl%lmask, pl%mass, pl%radius, pl%rh, pl%rot, pl%emissivity, pl%gamma, &
+                                     pl%heat_capacity, pl%albedo, pl%thermal)
+         end associate
+      end if
 
-   !     return
-   ! end subroutine swiftest_yarkovsky_schach_getacch_pl
+      ntp = 0
+      if (allocated(nbody_system%tp)) ntp = nbody_system%tp%nbody
+      if (ntp > 0 .and. param%ltp_physical) then
+         if (allocated(nbody_system%tp%thermal) .and. allocated(nbody_system%tp%radius)) then
+            associate(tp => nbody_system%tp)
+               allocate(mass(ntp))
+               do i = 1, ntp
+                  mass(i) = 0.0_DP
+                  if (tp%density(i) > 0.0_DP) mass(i) = tp%density(i) * 4 * PI / 3 * tp%radius(i)**3
+               end do
+               call thermal_step_bodies(ntp, tp%lmask, mass, tp%radius, tp%rh, tp%rot, tp%emissivity, tp%gamma, &
+                                        tp%heat_capacity, tp%albedo, tp%thermal)
+            end associate
+         end if
+      end if
+      nbody_system%thermal_t = t
+
+      return
+
+   contains
+
+      subroutine thermal_step_bodies(n, lmask, mass, radius, r, rot, emissivity, gamma, heat_capacity, albedo, thermal)
+         integer(I4B), intent(in) :: n
+         logical,  dimension(:), intent(in) :: lmask
+         real(DP), dimension(:), intent(in) :: mass, radius, emissivity, gamma, heat_capacity, albedo
+         real(DP), dimension(:,:), intent(in) :: r, rot
+         real(DP), dimension(:,:), intent(inout) :: thermal
+         integer(I4B) :: j
+         real(DP) :: conductivity, rho_cp, q, flux, h, us, mu, period, w
+         real(DP), dimension(NDIM) :: spin
+         real(DP), dimension(YARKOVSKY_NLAYER) :: u1
+
+         do j = 1, n
+            if (.not. lmask(j) .or. radius(j) > param%yark_radius_threshold_sys) cycle
+            if (radius(j) <= 0.0_DP .or. mass(j) <= 0.0_DP) cycle
+            if (gamma(j) <= 0.0_DP .or. emissivity(j) <= 0.0_DP .or. albedo(j) >= 1.0_DP) cycle
+            if (all(rot(:, j) == 0.0_DP)) cycle
+            spin(:) = rot(:, j) / sqrt(dot_product(rot(:, j), rot(:, j)))
+            rho_cp = volumetric_heat_capacity(heat_capacity(j), mass(j), radius(j), param%yark_rho_cp_sys)
+            conductivity = gamma(j)**2 / rho_cp
+            call yarkovsky_heating(r(:, j), spin, albedo(j), nsrc, rsrc, lum, rad_src, nocc, rocc, rad_occ, q, flux)
+            if (thermal(THERMAL_D1, j) <= 0.0_DP) then
+               call thermal_init_layers(radius(j), conductivity, rho_cp, param%dt, thermal(THERMAL_D1, j), &
+                                        thermal(THERMAL_RATIO, j))
+               thermal(THERMAL_FLUX, j) = flux
+               thermal(THERMAL_FLUX1, j) = flux
+               thermal(THERMAL_Q, j) = q
+               thermal(THERMAL_U:, j) = 0.0_DP
+               cycle
+            end if
+            if (dt <= 0.0_DP) cycle
+            h = 0.0_DP
+            if (thermal(THERMAL_FLUX, j) > 0.0_DP) &
+               h = (4 * emissivity(j) * param%sigma_sys)**0.25_DP * thermal(THERMAL_FLUX, j)**0.75_DP
+            call thermal_advance(radius(j), conductivity, rho_cp, h, thermal(THERMAL_D1, j), &
+                                 thermal(THERMAL_RATIO, j), thermal(THERMAL_U:, j), thermal(THERMAL_Q, j), q, dt, u1, us)
+            thermal(THERMAL_U:, j) = u1(:)
+            thermal(THERMAL_Q, j) = q
+            ! Relax the mean flux toward the flux of the moment, through two stages
+            mu = nbody_system%cb%Gmass + param%GU * mass(j)
+            period = 2 * PI * sqrt(dot_product(r(:, j), r(:, j))**1.5_DP / mu)
+            w = 1.0_DP - exp(-2 * dt / (YARKOVSKY_FLUX_ORBITS * period))
+            thermal(THERMAL_FLUX1, j) = thermal(THERMAL_FLUX1, j) + w * (flux - thermal(THERMAL_FLUX1, j))
+            thermal(THERMAL_FLUX, j) = thermal(THERMAL_FLUX, j) + w * (thermal(THERMAL_FLUX1, j) - thermal(THERMAL_FLUX, j))
+         end do
+      end subroutine thermal_step_bodies
+
+   end subroutine swiftest_yarkovsky_thermal_step
+
 
    pure module function swiftest_radiation_accel_one(lum, mass, radius, albedo, d, vrel, inv_c, ldrag) result(acc)
       !! author: David A. Minton
@@ -889,7 +1233,8 @@ contains
          if (param%lyarkovsky) then
             ay(:, :) = 0.0_DP
             call swiftest_yarkovsky_accel(nbody_system, param, t, npl, pl%lmask, pl%mass, pl%radius, pl%rh, vmid, pl%rot, &
-                                          pl%emissivity, pl%gamma, pl%albedo, pl%rot_k, pl%rh, v0, ay)
+                                          pl%emissivity, pl%gamma, pl%heat_capacity, pl%albedo, pl%rot_k, pl%rh, v0, &
+                                          pl%thermal, ay)
          end if
          do i = 1, npl
             if (.not. pl%lmask(i)) then
@@ -1101,7 +1446,8 @@ contains
          if (param%lyarkovsky .and. lphys) then
             ay(:, :) = 0.0_DP
             call swiftest_yarkovsky_accel(nbody_system, param, t, ntp, tp%lmask, mass, tp%radius, tp%rh, vmid, tp%rot, &
-                                          tp%emissivity, tp%gamma, tp%albedo, tp%rot_k, rpl, vhpl, ay)
+                                          tp%emissivity, tp%gamma, tp%heat_capacity, tp%albedo, tp%rot_k, rpl, vhpl, &
+                                          tp%thermal, ay)
          end if
          do i = 1, ntp
             if (.not. radiation_tp_forced(i)) then

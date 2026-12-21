@@ -87,6 +87,19 @@ module globals
    integer(I4B), parameter :: TIDE_MODEL_CONSTANT_Q        = 2 !! Integer code of the TIDE_MODEL option CONSTANT_Q
    integer(I4B), parameter :: YARKOVSKY_MODEL_VOKROUHLICKY = 1 !! Integer code of the YARKOVSKY_MODEL option VOKROUHLICKY
    integer(I4B), parameter :: YARKOVSKY_MODEL_VERAS        = 2 !! Integer code of the YARKOVSKY_MODEL option VERAS
+   integer(I4B), parameter :: YARKOVSKY_NLAYER = 32
+      !! Number of radial layers of the thermal state that each body carries for the Yarkovsky force (VOKROUHLICKY model)
+   integer(I4B), parameter :: THERMAL_D1    = 1 !! Row of the thermal state: thickness of the surface layer (DU; 0 = not set)
+   integer(I4B), parameter :: THERMAL_RATIO = 2 !! Row of the thermal state: ratio of the thickness of each layer to the next
+   integer(I4B), parameter :: THERMAL_FLUX  = 3 !! Row of the thermal state: mean absorbed flux over the cross-section
+   integer(I4B), parameter :: THERMAL_FLUX1 = 4 !! Row of the thermal state: first stage of the mean of the absorbed flux
+   integer(I4B), parameter :: THERMAL_Q     = 5 !! Row of the thermal state: heating along the spin axis at the saved time
+   integer(I4B), parameter :: THERMAL_U     = 6 !! Row of the thermal state: temperature of the first (surface) layer (K)
+   integer(I4B), parameter :: YARKOVSKY_NTHERMAL = THERMAL_U - 1 + YARKOVSKY_NLAYER
+      !! Number of rows of the thermal state
+   real(DP),     parameter :: YARKOVSKY_FLUX_ORBITS = 8.0_DP
+      !! Number of orbital periods over which the mean absorbed flux of the thermal state relaxes (the mean lag of its two
+      !! stages, each of half this time)
 
    integer(I4B), parameter :: ELLIPSE   = -1 !! Symbolic names for orbit types - ellipse
    integer(I4B), parameter :: PARABOLA  =  0 !! Symbolic names for orbit types - parabola

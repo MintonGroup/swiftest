@@ -623,8 +623,8 @@ module base
       subroutine base_util_append_arr_DPvec(arr, source, nold, lsource_mask)
          !! author: David A. Minton
          !!
-         !! Append a single array of double precision vector type of size (NDIM, n) onto another. If the destination array is not
-         !! allocated, or is not big enough, this will allocate space for it.
+         !! Append a single array of double precision vectors of size (m, n) onto another, usually m = NDIM. If the destination
+         !! array is not allocated, or is not big enough, this will allocate space for it, with the source's first extent.
          implicit none
          ! Arguments
          real(DP), dimension(:,:), allocatable, intent(inout) :: arr
@@ -637,7 +637,7 @@ module base
          logical,  dimension(:), intent(in), optional :: lsource_mask
             !! Logical mask indicating which elements to append to
          ! Internals
-         integer(I4B) :: nnew, nsrc, nend_orig
+         integer(I4B) :: nnew, nsrc, nend_orig, j
 
          if (.not.allocated(source)) return
 
@@ -650,7 +650,7 @@ module base
 
          if (.not.allocated(arr)) then
             nend_orig = 0
-            allocate(arr(NDIM, nsrc))
+            allocate(arr(size(source, dim=1), nsrc))
          else
             if (present(nold)) then
                nend_orig = nold
@@ -662,9 +662,9 @@ module base
          nnew = nend_orig + nsrc
 
          if (present(lsource_mask)) then
-            arr(1, nend_orig + 1:nnew) = pack(source(1, 1:size(lsource_mask)), lsource_mask(:))
-            arr(2, nend_orig + 1:nnew) = pack(source(2, 1:size(lsource_mask)), lsource_mask(:))
-            arr(3, nend_orig + 1:nnew) = pack(source(3, 1:size(lsource_mask)), lsource_mask(:))
+            do j = 1, size(arr, dim=1)
+               arr(j, nend_orig + 1:nnew) = pack(source(j, 1:size(lsource_mask)), lsource_mask(:))
+            end do
          else
             arr(:, nend_orig + 1:nnew) = source(:, 1:nsrc)
          end if
@@ -925,7 +925,7 @@ module base
       subroutine base_util_fill_arr_DPvec(keeps, inserts, lfill_list)
          !! author: David A. Minton
          !!
-         !! Performs a fill operation on a single array of DP vectors with shape (NDIM, n)
+         !! Performs a fill operation on a single array of DP vectors with shape (m, n), usually m = NDIM
          !! This is the inverse of a spill operation
          implicit none
          ! Arguments
@@ -940,7 +940,7 @@ module base
 
          if (.not.allocated(keeps) .or. .not.allocated(inserts)) return
 
-         do i = 1, NDIM
+         do i = 1, size(keeps, dim=1)
             keeps(i, :) = unpack(keeps(i, :),   .not.lfill_list(:), keeps(i, :))
             keeps(i, :) = unpack(inserts(i, :),      lfill_list(:), keeps(i, :))
          end do
@@ -1118,8 +1118,8 @@ module base
       subroutine base_util_resize_arr_DPvec(arr, nnew)
          !! author: David A. Minton
          !!
-         !! Resizes an array component of double precision vectors of size (NDIM, n). If nnew == 0, reallocates an allocated array
-         !! to size (NDIM, 0) and leaves an unallocated array unallocated.
+         !! Resizes an array component of double precision vectors of size (m, n), keeping m (NDIM for an array not yet
+         !! allocated). If nnew == 0, reallocates an allocated array to size (m, 0) and leaves an unallocated array unallocated.
          implicit none
          ! Arguments
          real(DP), dimension(:,:), allocatable, intent(inout) :: arr
@@ -1131,35 +1131,24 @@ module base
             !! Temporary storage array in case the input array is already allocated
          integer(I4B) :: nold
             !! Old size
-         real(DP), dimension(NDIM), parameter :: init_val = 0.0_DP
-         integer(I4B) :: i
+         integer(I4B) :: m
 
          if (nnew < 0) return
          if (nnew == 0 .and. .not. allocated(arr)) return
 
          if (allocated(arr)) then
             nold = size(arr, dim=2)
+            m = size(arr, dim=1)
          else
             nold = 0
+            m = NDIM
          end if
 
          if (nnew == nold) return
 
-         allocate(tmp(NDIM, nnew))
-         if (nold > 0) then
-            if (nnew > nold) then
-               tmp(:, 1:nold) = arr(:, 1:nold)
-               do i = nold+1, nnew
-                  tmp(:, i) = init_val(:)
-               end do
-            else
-               tmp(:, 1:nnew) = arr(:, 1:nnew)
-            end if
-         else
-            do i = 1, nnew
-               tmp(:, i) = init_val(:)
-            end do
-         end if
+         allocate(tmp(m, nnew))
+         tmp(:, :) = 0.0_DP
+         if (nold > 0) tmp(:, 1:min(nold, nnew)) = arr(:, 1:min(nold, nnew))
          call move_alloc(tmp, arr)
 
          return
@@ -1435,8 +1424,8 @@ module base
       subroutine base_util_spill_arr_DPvec(keeps, discards, lspill_list, ldestructive)
          !! author: David A. Minton
          !!
-         !! Performs a spill operation on a single array of DP vectors with shape (NDIM, n)
-         !! This is the inverse of a spill operation
+         !! Performs a spill operation on a single array of DP vectors with shape (m, n), usually m = NDIM
+         !! This is the inverse of a fill operation
          implicit none
          ! Arguments
          real(DP), dimension(:,:), allocatable, intent(inout) :: keeps
@@ -1459,19 +1448,19 @@ module base
          if (.not.allocated(keeps) .or. nspill == 0) return
          if (size(keeps) < nkeep) return
          if (.not.allocated(discards)) then
-            allocate(discards(NDIM, nspill))
-         else if (size(discards, dim=2) /= nspill) then
+            allocate(discards(size(keeps, dim=1), nspill))
+         else if ((size(discards, dim=2) /= nspill) .or. (size(discards, dim=1) /= size(keeps, dim=1))) then
             deallocate(discards)
-            allocate(discards(NDIM, nspill))
+            allocate(discards(size(keeps, dim=1), nspill))
          end if
 
-         do i = 1, NDIM
+         do i = 1, size(keeps, dim=1)
             discards(i, :) = pack(keeps(i, 1:nlist), lspill_list(1:nlist))
          end do
          if (ldestructive) then
-            allocate(tmp(NDIM, nkeep))
+            allocate(tmp(size(keeps, dim=1), nkeep))
             if (nkeep > 0) then
-               do i = 1, NDIM
+               do i = 1, size(keeps, dim=1)
                   tmp(i, :) = pack(keeps(i, 1:nlist), .not. lspill_list(1:nlist))
                end do
             end if
@@ -2321,7 +2310,7 @@ module base
       pure subroutine base_util_sort_rearrange_arr_DPvec(arr, ind, n)
          !! author: David A. Minton
          !!
-         !! Rearrange a single array of (NDIM,n) DP-type vectors in-place from an index list.
+         !! Rearrange a single array of (m,n) DP-type vectors in-place from an index list.
          implicit none
          ! Arguments
          real(DP),     dimension(:,:), allocatable, intent(inout) :: arr

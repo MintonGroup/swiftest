@@ -930,6 +930,7 @@ contains
       end if
       if (lel) ncols = ncols + 11
       if (param%lrotation) ncols = ncols + 2
+      if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) ncols = ncols + 1 ! thermal_state
       nextra = 0
       if (present(pl)) nextra = pl%nextra_state()
       ncols = ncols + nextra
@@ -971,6 +972,10 @@ contains
          c = c + 1; call schema%set_col(c, "Ip",  v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "rot", v3_type, NDIM)
       end if
+      ! The thermal state of the Yarkovsky force, which a restart needs (YARKOVSKY_NTHERMAL values per body)
+      if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) then
+         c = c + 1; call schema%set_col(c, "thermal_state", v3_type, YARKOVSKY_NTHERMAL)
+      end if
       do k = 1, nextra
          c = c + 1; call schema%set_col(c, pl%extra_state_name(k), s_type)
       end do
@@ -1002,6 +1007,7 @@ contains
       if (lel) ncols = ncols + 11
       if (param%ltp_physical) ncols = ncols + 3 ! radius, density, rot
       if (param%ltp_migration) ncols = ncols + 1 ! tau_a
+      if (param%ltp_physical .and. (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY))) ncols = ncols + 1 ! thermal_state
 
       call schema%init(ncols, "build_tp_schema")
       c = 0
@@ -1037,6 +1043,10 @@ contains
       if (param%ltp_migration) then
          c = c + 1; call schema%set_col(c, "tau_a",   s_type)
       end if
+      ! The thermal state of the Yarkovsky force (see build_pl_schema)
+      if (param%ltp_physical .and. (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY))) then
+         c = c + 1; call schema%set_col(c, "thermal_state", v3_type, YARKOVSKY_NTHERMAL)
+      end if
    end subroutine build_tp_schema
 
 
@@ -1054,7 +1064,7 @@ contains
 
       call arrow_float_types(param%out_type, s_type, v3_type)
       ncols = 16
-      if (param%lthermal_pl .or. param%ltp_physical) ncols = ncols + 4
+      if (param%lthermal_pl .or. param%ltp_physical) ncols = ncols + 5
       if (param%ltides) ncols = ncols + 3
 
       call schema%init(ncols, "build_bodies_schema")
@@ -1080,6 +1090,7 @@ contains
          c = c + 1; call schema%set_col(c, "emissivity", s_type)
          c = c + 1; call schema%set_col(c, "rot_k",      s_type)
          c = c + 1; call schema%set_col(c, "gamma",      s_type)
+         c = c + 1; call schema%set_col(c, "heat_capacity", s_type)
       end if
       if (param%ltides) then
          c = c + 1; call schema%set_col(c, "k2", s_type)
@@ -1437,7 +1448,7 @@ contains
       integer(I4B), dimension(:), allocatable :: ind, id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
       character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
       real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col
-      real(DP), dimension(:), allocatable :: lum_col
+      real(DP), dimension(:), allocatable :: lum_col, cp_col
       real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
 
       call build_bodies_schema(schema, param)
@@ -1453,7 +1464,8 @@ contains
       allocate(name_col(n), ptype_col(n), stat_col(n), otype_col(n))
       allocate(otime_col(n), dtime_col(n), orh_col(NDIM, n), ovh_col(NDIM, n), drh_col(NDIM, n), dvh_col(NDIM, n))
       allocate(lum_col(n))
-      if (param%lthermal_pl .or. param%ltp_physical) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n))
+      if (param%lthermal_pl .or. param%ltp_physical) allocate(alb_col(n), emis_col(n), rk_col(n), gam_col(n), &
+                                                                cp_col(n))
       if (param%ltides) allocate(k2_col(n), q_col(n), tlag_col(n))
 
       do i = 1, n
@@ -1479,6 +1491,7 @@ contains
             emis_col(i) = reg%emissivity(j)
             rk_col(i)   = reg%rot_k(j)
             gam_col(i)  = reg%gamma(j)
+            cp_col(i)   = reg%heat_capacity(j)
          end if
          if (param%ltides) then
             k2_col(i) = reg%k2(j)
@@ -1511,6 +1524,7 @@ contains
          c = c + 1; call writer%set_col(c, emis_col, "write_bodies_table")
          c = c + 1; call writer%set_col(c, rk_col,   "write_bodies_table")
          c = c + 1; call writer%set_col(c, gam_col,  "write_bodies_table")
+         c = c + 1; call writer%set_col(c, cp_col,   "write_bodies_table")
       end if
       if (param%ltides) then
          c = c + 1; call writer%set_col(c, k2_col, "write_bodies_table")
@@ -1539,13 +1553,14 @@ contains
          !! Cut time for restarts
       type(arrow_reader) :: reader
       logical :: lexists, lhas_parent, lhas_ocid, lhas_otype, lhas_otime, lhas_orh, lhas_ovh
-      logical :: lhas_dcid, lhas_dbid, lhas_dtime, lhas_drh, lhas_dvh, lhas_stat, lhas_yark, lhas_tides, lhas_tlag, lhas_lum
+      logical :: lhas_dcid, lhas_dbid, lhas_dtime, lhas_drh, lhas_dvh, lhas_stat, lhas_yark, lhas_tides, lhas_tlag, lhas_lum, &
+                 lhas_cp
       integer(I8B) :: nbatches, nrows, b, r
       integer(I4B) :: ncols
       integer(I4B), dimension(:), allocatable :: id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col
       character(len=NAMELEN), dimension(:), allocatable :: name_col, ptype_col, stat_col, otype_col
       real(DP), dimension(:), allocatable :: otime_col, dtime_col, alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col
-      real(DP), dimension(:), allocatable :: lum_col
+      real(DP), dimension(:), allocatable :: lum_col, cp_col
       real(DP), dimension(:,:), allocatable :: orh_col, ovh_col, drh_col, dvh_col
       type(swiftest_particle_info) :: pinfo
       real(DP) :: tol
@@ -1576,6 +1591,7 @@ contains
       lhas_tides  = reader%has_col("k2") .and. reader%has_col("Q")
       lhas_tlag   = reader%has_col("tidal_time_lag")
       lhas_lum    = reader%has_col("luminosity")
+      lhas_cp     = reader%has_col("heat_capacity")
 
       tol = 0.0_DP
       if (present(t_cut_opt)) tol = time_tol(t_cut_opt, param%dt)
@@ -1588,8 +1604,8 @@ contains
          allocate(otime_col(nrows), dtime_col(nrows))
          allocate(orh_col(NDIM, nrows), ovh_col(NDIM, nrows), drh_col(NDIM, nrows), dvh_col(NDIM, nrows))
          allocate(alb_col(nrows), emis_col(nrows), rk_col(nrows), gam_col(nrows), k2_col(nrows), q_col(nrows), tlag_col(nrows))
-         allocate(lum_col(nrows))
-         lum_col = 0.0_DP
+         allocate(lum_col(nrows), cp_col(nrows))
+         lum_col = 0.0_DP; cp_col = 0.0_DP
 
          parent_col = -1_I4B; orig_cid_col = 0_I4B; disc_cid_col = 0_I4B; disc_bid_col = -1_I4B
          stat_col = "ACTIVE"; otype_col = "Initial conditions"
@@ -1626,6 +1642,7 @@ contains
 
          if (lhas_tlag) call reader%get_col("tidal_time_lag", tlag_col, "read_bodies_into_registry")
          if (lhas_lum) call reader%get_col("luminosity", lum_col, "read_bodies_into_registry")
+         if (lhas_cp) call reader%get_col("heat_capacity", cp_col, "read_bodies_into_registry")
 
          do r = 1_I8B, nrows
             if (present(t_cut_opt)) then
@@ -1648,13 +1665,13 @@ contains
                                  discard_body_id=disc_bid_col(r), discard_collision_id=disc_cid_col(r))
             call reg%upsert(id_col(r), pinfo, albedo=alb_col(r), emissivity=emis_col(r), &
                             rot_k=rk_col(r), gamma=gam_col(r), k2=k2_col(r), Q=q_col(r), tlag=tlag_col(r), &
-                            luminosity=lum_col(r))
+                            luminosity=lum_col(r), heat_capacity=cp_col(r))
          end do
 
          deallocate(id_col, parent_col, orig_cid_col, disc_cid_col, disc_bid_col)
          deallocate(name_col, ptype_col, stat_col, otype_col)
          deallocate(otime_col, dtime_col, orh_col, ovh_col, drh_col, dvh_col)
-         deallocate(alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col, lum_col)
+         deallocate(alb_col, emis_col, rk_col, gam_col, k2_col, q_col, tlag_col, lum_col, cp_col)
       end do
 
       call reader%close()
@@ -2393,7 +2410,7 @@ contains
       ! Massive-body buffers
       integer(I4B), dimension(:), allocatable :: p_id, p_stat
       real(DP), dimension(:), allocatable :: p_Gmass, p_mass, p_rhill, p_rad, p_dens
-      real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot
+      real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot, p_therm
       real(DP), dimension(:), allocatable :: p_a, p_e, p_inc, p_capom, p_omega, p_capm, p_varpi, p_lam, p_f, p_cape, p_capf
       ! Extra per-body state values of an extended massive body type (one column each), and a body object of that type
       real(DP), dimension(:,:), allocatable :: p_extra
@@ -2405,7 +2422,8 @@ contains
       real(DP), dimension(:,:), allocatable :: t_rh, t_vh, t_pvh
       real(DP), dimension(:), allocatable :: t_a, t_e, t_inc, t_capom, t_omega, t_capm, t_varpi, t_lam, t_f, t_cape, t_capf
       real(DP), dimension(:), allocatable :: t_rad, t_dens, t_taua
-      real(DP), dimension(:,:), allocatable :: t_rot
+      real(DP), dimension(:,:), allocatable :: t_rot, t_therm
+      logical :: ltherm
 
 
       real(DP), dimension(NDIM) :: vh_true
@@ -2472,6 +2490,7 @@ contains
       end if
 
       ! Allocate ragged pl buffers
+      ltherm = (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY))
       if (tot_pl > 0_I8B) then
          allocate(p_id(tot_pl), p_stat(tot_pl), p_Gmass(tot_pl), p_mass(tot_pl), p_rhill(tot_pl))
          if (param%lclose) allocate(p_rad(tot_pl), p_dens(tot_pl))
@@ -2484,6 +2503,7 @@ contains
             allocate(p_capm(tot_pl), p_varpi(tot_pl), p_lam(tot_pl), p_f(tot_pl), p_cape(tot_pl), p_capf(tot_pl))
          end if
          if (param%lrotation) allocate(p_Ip(NDIM, tot_pl), p_rot(NDIM, tot_pl))
+         if (ltherm) allocate(p_therm(YARKOVSKY_NTHERMAL, tot_pl))
       end if
       nextra = 0
       if (allocated(pl_type)) nextra = pl_type%nextra_state()
@@ -2502,6 +2522,7 @@ contains
          end if
          if (param%ltp_physical) allocate(t_rad(tot_tp), t_dens(tot_tp), t_rot(NDIM, tot_tp))
          if (param%ltp_migration) allocate(t_taua(tot_tp))
+         if (param%ltp_physical .and. ltherm) allocate(t_therm(YARKOVSKY_NTHERMAL, tot_tp))
       end if
 
 
@@ -2668,6 +2689,10 @@ contains
                      p_Ip(:, pos_pl)  = snap%pl%Ip(:, j)
                      p_rot(:, pos_pl) = snap%pl%rot(:, j)
                   end if
+                  if (ltherm) then
+                     p_therm(:, pos_pl) = 0.0_DP
+                     if (allocated(snap%pl%thermal)) p_therm(:, pos_pl) = snap%pl%thermal(:, j)
+                  end if
                end do
                deallocate(ind)
             end if
@@ -2718,6 +2743,10 @@ contains
                      t_rot(:, pos_tp) = snap%tp%rot(:, j)
                   end if
                   if (param%ltp_migration) t_taua(pos_tp) = snap%tp%tau_a(j)
+                  if (param%ltp_physical .and. ltherm) then
+                     t_therm(:, pos_tp) = 0.0_DP
+                     if (allocated(snap%tp%thermal)) t_therm(:, pos_tp) = snap%tp%thermal(:, j)
+                  end if
                end do
                deallocate(ind)
             end if
@@ -2901,6 +2930,9 @@ contains
                c = c + 1; call writer%set_col(c, p_Ip,  "dump pl_states.arrows")
                c = c + 1; call writer%set_col(c, p_rot, "dump pl_states.arrows")
             end if
+            if (ltherm) then
+               c = c + 1; call writer%set_col(c, p_therm, "dump pl_states.arrows")
+            end if
             do k = 1, nextra
                c = c + 1; call writer%set_col(c, p_extra(:, k), "dump pl_states.arrows")
             end do
@@ -2948,6 +2980,9 @@ contains
             end if
             if (param%ltp_migration) then
                c = c + 1; call writer%set_col(c, t_taua, "dump tp_states.arrows")
+            end if
+            if (param%ltp_physical .and. ltherm) then
+               c = c + 1; call writer%set_col(c, t_therm, "dump tp_states.arrows")
             end if
             call writer%write_batch("dump tp_states.arrows")
             call writer%close("dump tp_states.arrows")
@@ -3002,6 +3037,9 @@ contains
             if (param%ltp_migration) then
                c = c + 1; call writer%set_col(c, t_taua, "dump tp_states shard")
             end if
+            if (param%ltp_physical .and. ltherm) then
+               c = c + 1; call writer%set_col(c, t_therm, "dump tp_states shard")
+            end if
             call writer%write_batch("dump tp_states shard")
             call writer%close("dump tp_states shard")
          end if
@@ -3026,13 +3064,15 @@ contains
                   if (trim(adjustl(reg%info(i)%particle_type)) /= TP_TYPE_NAME) cycle
                   if (reg%info(i)%discard_time < huge(1.0_DP)) &
                      call tp_reg%upsert(reg%id(i), reg%info(i), albedo=reg%albedo(i), emissivity=reg%emissivity(i), &
-                                        rot_k=reg%rot_k(i), gamma=reg%gamma(i))
+                                        rot_k=reg%rot_k(i), gamma=reg%gamma(i), &
+                                        heat_capacity=reg%heat_capacity(i))
                end do
                if (allocated(nbody_system_live%tp)) then
                   do k = 1, nbody_system_live%tp%nbody
                      j = reg%find(nbody_system_live%tp%id(k))
                      if (j > 0) call tp_reg%upsert(reg%id(j), reg%info(j), albedo=reg%albedo(j), &
-                                                   emissivity=reg%emissivity(j), rot_k=reg%rot_k(j), gamma=reg%gamma(j))
+                                                   emissivity=reg%emissivity(j), rot_k=reg%rot_k(j), gamma=reg%gamma(j), &
+                                                   heat_capacity=reg%heat_capacity(j))
                   end do
                end if
             end associate
@@ -3851,6 +3891,7 @@ contains
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
       integer(I4B) :: ncols, k
       logical :: lhas_mass, lhas_rhill, lhas_rad, lhas_dens, lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_rot, lhas_stat
+      real(DP), dimension(:,:), allocatable :: th_buf
       integer(I4B), dimension(:), allocatable :: i_buf
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
@@ -3972,6 +4013,12 @@ contains
             call reader%get_col("Ip",  v_buf, "read_pl_slice"); pl%Ip(:, d1:d2)  = v_buf(:, lo_b:hi_b)
             call reader%get_col("rot", v_buf, "read_pl_slice"); pl%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
          end if
+         ! The thermal state of the Yarkovsky force. Without the column it stays unset, and starts at the first step
+         if (allocated(pl%thermal) .and. reader%has_col("thermal_state")) then
+            allocate(th_buf(YARKOVSKY_NTHERMAL, nrows))
+            call reader%get_col("thermal_state", th_buf, "read_pl_slice"); pl%thermal(:, d1:d2) = th_buf(:, lo_b:hi_b)
+            deallocate(th_buf)
+         end if
 
          ! Extra per-body state of an extended type. A column the file lacks leaves the values as setup set them, so the
          ! type can fill in defaults
@@ -4023,6 +4070,7 @@ contains
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
       integer(I4B) :: ncols
       logical :: lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_stat, lhas_rad, lhas_dens, lhas_rot, lhas_taua
+      real(DP), dimension(:,:), allocatable :: th_buf
       integer(I4B), dimension(:), allocatable :: i_buf
       real(DP), dimension(:), allocatable :: r_buf
       real(DP), dimension(:,:), allocatable :: v_buf
@@ -4114,6 +4162,11 @@ contains
          if (lhas_rot) then
             call reader%get_col("rot", v_buf, "read_tp_slice"); tp%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
          end if
+         if (allocated(tp%thermal) .and. reader%has_col("thermal_state")) then
+            allocate(th_buf(YARKOVSKY_NTHERMAL, nrows))
+            call reader%get_col("thermal_state", th_buf, "read_tp_slice"); tp%thermal(:, d1:d2) = th_buf(:, lo_b:hi_b)
+            deallocate(th_buf)
+         end if
          if (lhas_taua) then
             call reader%get_col("tau_a", r_buf, "read_tp_slice"); tp%tau_a(d1:d2) = r_buf(lo_b:hi_b)
          end if
@@ -4172,6 +4225,7 @@ contains
                   pl%emissivity(i) = reg%emissivity(idx)
                   pl%rot_k(i)      = reg%rot_k(idx)
                   pl%gamma(i)      = reg%gamma(idx)
+                  pl%heat_capacity(i) = reg%heat_capacity(idx)
                end if
                if (param%ltides) then
                   pl%k2(i) = reg%k2(idx)
@@ -4204,6 +4258,7 @@ contains
                   tp%emissivity(i) = reg%emissivity(idx)
                   tp%rot_k(i)      = reg%rot_k(idx)
                   tp%gamma(i)      = reg%gamma(idx)
+                  tp%heat_capacity(i) = reg%heat_capacity(idx)
                end if
             else
                write(def_name, '("TP",I0)') tp%id(i)
