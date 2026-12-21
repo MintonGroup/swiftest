@@ -137,7 +137,9 @@ manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
 # Wheels must run on any CPU of their architecture. Without MACHINE_CODE_VALUE=generic, SetSwiftestFlags.cmake defaults
 # to -march=native, which ties each wheel to the instruction set of whichever CI host happened to build it.
-config-settings = { "cmake.define.MACHINE_CODE_VALUE" = "generic", "cmake.define.USE_COARRAY" = "OFF" }
+# SWIFTEST_X86_64_V3 adds a second solver built for x86-64-v3 (AVX2/FMA), which swiftest/_cpu.py runs on CPUs that have
+# it; it is ignored when building for macOS or ARM.
+config-settings = { "cmake.define.MACHINE_CODE_VALUE" = "generic", "cmake.define.USE_COARRAY" = "OFF", "cmake.define.SWIFTEST_X86_64_V3" = "ON" }
 # Every wheel gets a fast, offline smoke test. The full suite runs on one Python version per platform (see overrides).
 test-command = "pytest -v {package}/tests/test_smoke.py"
 test-requires = [

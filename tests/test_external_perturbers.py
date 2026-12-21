@@ -299,7 +299,9 @@ def test_ledger_closes_with_oblate_spinning_central_body(tmp_path, integrator):
     cons = sim.conservation
     E_led, L_led = _total_ledger(sim)
     TE = np.asarray(cons["TE"])
-    assert np.max(np.abs(TE - TE[0] - E_led)) / abs(TE[0]) < 1e-12
+    # The integrators' own error is about 1e-12 here (SyMBA's sits right at it), and builds that round differently, such
+    # as the x86-64-v3 one with fused multiply-adds, move it either way of 1e-12
+    assert np.max(np.abs(TE - TE[0] - E_led)) / abs(TE[0]) < 2e-12
     L = np.array([[v.x, v.y, v.z] for v in cons["L_orbit"]]) + np.array([[v.x, v.y, v.z] for v in cons["L_rot"]])
     L0 = np.linalg.norm(L[0])
     assert np.linalg.norm(L[-1] - L[0]) / L0 > 1e-8

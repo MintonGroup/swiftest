@@ -85,11 +85,6 @@ IF (COMPILER_OPTIONS STREQUAL "GNU")
     SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
         Fortran "-ffree-form" # GNU
         ) 
-    # Compile code assuming that IEEE signaling NaNs may generate user-visible traps during floating-point operations. 
-    # Setting this option disables optimizations that may change the number of exceptions visible with signaling NaNs. 
-    SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
-        Fortran "-fsignaling-nans " # GNU
-        ) 
     # Allows for lines longer than 80 characters without truncation
     SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
         Fortran "-ffree-line-length-512" # GNU (gfortran)
@@ -236,15 +231,23 @@ IF (USE_SIMD)
                 SET(MARCH_VALUE "armv8-a" CACHE STRING "value passed to -march=")
                 SET(MTUNE_VALUE "generic" CACHE STRING "value passed to -mtune=")
             ENDIF ()
-        ELSE () 
+        ELSEIF (MACHINE_CODE_VALUE MATCHES "^x86-64(-v[234])?$")
+            # An x86-64 ISA level: -march takes it, but -mtune only takes a CPU name, so tune for no CPU in particular
+            SET(MARCH_VALUE "${MACHINE_CODE_VALUE}" CACHE STRING "value passed to -march=" )
+            SET(MTUNE_VALUE "generic" CACHE STRING "value passed to -mtune=")
+        ELSE ()
             SET(MARCH_VALUE "${MACHINE_CODE_VALUE}" CACHE STRING "value passed to -march=" )
             SET(MTUNE_VALUE "${MACHINE_CODE_VALUE}" CACHE STRING "value passed to -mtune=")
         ENDIF ()
         
         IF (APPLE)
-            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
-                Fortran "-mtune=${MTUNE_VALUE}" 
-            )
+            # gfortran for Apple silicon already targets and tunes for the Apple M1, the oldest CPU macOS on arm64 runs on;
+            # -mtune=generic would only replace that tuning with one for no CPU in particular.
+            IF (NOT MTUNE_VALUE STREQUAL "generic")
+                SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
+                    Fortran "-mtune=${MTUNE_VALUE}" 
+                )
+            ENDIF ()
         ELSE ()
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
                 Fortran "-march=${MARCH_VALUE}" 
@@ -272,6 +275,10 @@ IF (USE_SIMD)
                     Fortran "-march=native"
                 )
             ENDIF ()
+        ELSEIF (NOT APPLE)
+            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS "${CMAKE_Fortran_FLAGS}"
+                Fortran "-march=${MACHINE_CODE_VALUE}"
+            )
         ENDIF ()
     ENDIF ()
 ENDIF (USE_SIMD)    
@@ -474,11 +481,12 @@ IF (CMAKE_BUILD_TYPE STREQUAL "DEBUG" OR CMAKE_BUILD_TYPE STREQUAL "TESTING" )
         SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
             C "-fcheck=all" # GNU 
         )
+        # Check that stack growth does not jump over the guard page (replaces the deprecated -fstack-check)
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
-            Fortran "-fstack-check" # GNU 
+            Fortran "-fstack-clash-protection" # GNU
         )
         SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
-            C "-fstack-check" # GNU 
+            C "-fstack-clash-protection" # GNU
         )
         # Initializes matrices/arrays with NaN values
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
@@ -503,12 +511,6 @@ IF (CMAKE_BUILD_TYPE STREQUAL "DEBUG" OR CMAKE_BUILD_TYPE STREQUAL "TESTING" )
         # List of floating-point exceptions, whose flag status is printed to ERROR_UNIT when invoking STOP and ERROR STOP
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
             Fortran "-ffpe-summary=all" # GNU
-        )
-        SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_DEBUG "${CMAKE_Fortran_FLAGS_DEBUG}"
-            Fortran "-fstack-check" # GNU 
-        )
-        SET_COMPILE_FLAG(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}"
-            C "-fstack-check" # GNU 
         )
     ELSEIF (COMPILER_OPTIONS STREQUAL "LLVMFlang")
         IF (WINOPT)
@@ -578,10 +580,6 @@ IF (CMAKE_BUILD_TYPE STREQUAL "RELEASE" OR CMAKE_BUILD_TYPE STREQUAL "PROFILE")
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
                 Fortran "/Qopt-matmul" # Intel Windows
             )
-            # Aligns a variable to a specified boundary and offset
-            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
-                Fortran "/align:all" # Intel Windows
-            )
             # No floating-point exceptions
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
                 Fortran "/fp:except-"       # Intel Windows
@@ -608,10 +606,6 @@ IF (CMAKE_BUILD_TYPE STREQUAL "RELEASE" OR CMAKE_BUILD_TYPE STREQUAL "PROFILE")
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
                 Fortran "-qopt-matmul" # Intel
             )
-            # Aligns a variable to a specified boundary and offset
-            SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
-                Fortran "-align all" # Intel
-            )
             # No floating-point exceptions
             SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
                 Fortran "-fp-model no-except" # Intel
@@ -635,10 +629,6 @@ IF (CMAKE_BUILD_TYPE STREQUAL "RELEASE" OR CMAKE_BUILD_TYPE STREQUAL "PROFILE")
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
             Fortran "-funroll-loops" # GNU
         )
-        # Inline functions
-        SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
-            Fortran "-finline-functions" # GNU
-        )
     ELSEIF(COMPILER_OPTIONS STREQUAL "LLVMFlang")
         SET_COMPILE_FLAG(CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}"
             Fortran REQUIRED "-O3"
@@ -654,23 +644,11 @@ ENDIF ()
 #####################
 IF (COMPILER_OPTIONS STREQUAL "Intel")
     IF (WINOPT)
-        # Some subroutines require more strict floating point operation optimizations for repeatability
+        # Some subroutines require more strict floating point operation optimizations for repeatability. The precise
+        # model also gives precise division and square roots and honours parentheses.
         SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
             Fortran "/fp:precise" # Intel Windows 
         )
-        SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-            Fortran "/Qprec-div" # Intel Windows 
-        ) 
-        SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-            Fortran "/Qprec-sqrt" # Intel Windows 
-        )
-        SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-            Fortran "/assume:protect-parens" # Intel Windows 
-        ) 
-        # Improves floating-point precision and consistency
-        SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-            Fortran "/Qprec" # Intel Windows
-        ) 
         # Most subroutines can use aggressive optimization of floating point operations without problems.       
         SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
             Fortran "/fp:fast"       # Intel Windows
@@ -686,23 +664,11 @@ IF (COMPILER_OPTIONS STREQUAL "Intel")
             Fortran "/Qprec-sqrt"
         )
     ELSE ()
-        # Some subroutines require more strict floating point operation optimizations for repeatability
+        # Some subroutines require more strict floating point operation optimizations for repeatability. The precise
+        # model also gives precise division and square roots and honours parentheses.
         SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
             Fortran "-fp-model=precise" # Intel 
         )
-        SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-            Fortran "-prec-div" # Intel 
-        ) 
-        SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-            Fortran "-prec-sqrt" # Intel 
-        )
-        SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-            Fortran "-assume protect-parens" # Intel
-        ) 
-        # Improves floating-point precision and consistency
-        SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-            Fortran "-mp1" # Intel Windows
-        ) 
         # Most subroutines can use aggressive optimization of floating point operations without problems.       
         SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"
             Fortran "-fp-model=fast"       # Intel Windows
@@ -719,13 +685,11 @@ IF (COMPILER_OPTIONS STREQUAL "Intel")
         )
     ENDIF ()    
 ELSEIF (COMPILER_OPTIONS STREQUAL "GNU")
-    # Some subroutines require more strict floating point operation optimizations for repeatability
+    # Some subroutines require more strict floating point operation optimizations for repeatability. This is GCC's
+    # default, given explicitly so that a -ffast-math among the general flags (from FFLAGS, say) does not reorder
+    # their arithmetic.
     SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
         Fortran "-fno-unsafe-math-optimizations" # GNU
-    )
-    # Disable transformations and optimizations that assume default floating-point rounding behavior. 
-    SET_COMPILE_FLAG(STRICTMATH_FLAGS "${STRICTMATH_FLAGS}"
-        Fortran "-frounding-math"
     )
     # Most subroutines can use aggressive optimization of floating point operations without problems.       
     SET_COMPILE_FLAG(FASTMATH_FLAGS "${FASTMATH_FLAGS}"

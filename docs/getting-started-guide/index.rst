@@ -57,6 +57,10 @@ On unsupported platforms or architectures (such as Intel ``x86_64`` macOS), ``pi
 
 .. note::
 
+   **CPU-specific solver in the** ``x86_64`` **wheels:** The Linux and Windows ``x86_64`` wheels carry two copies of the solver: one that runs on any ``x86_64`` CPU, and one built for the ``x86-64-v3`` level (AVX2 and FMA, which Intel CPUs have had since Haswell in 2013 and AMD CPUs since Zen). The ``swiftest`` command and :meth:`~swiftest.Simulation.run` run the ``x86-64-v3`` copy on CPUs that support it, which can take 15-45% less time than the generic copy. Set ``SWIFTEST_CPU_TARGET=generic`` to always run the generic copy (``x86-64-v3`` forces the other one, and ``auto``, the default, chooses by the CPU). A run started with ``Simulation.run(in_process=True)`` always uses the generic copy.
+
+.. note::
+
    **OpenMP runtime coexistence on Windows:** Windows wheels bundle LLVM's OpenMP runtime (``libomp``) with mangled DLL names inside ``swiftest.libs/`` via ``delvewheel``, and work alongside ``scikit-learn`` out of the box. If a workflow loads Swiftest in the same Python process as another package that ships an unmangled Intel/LLVM OpenMP runtime (such as certain MKL or PyTorch distributions) and triggers an ``OMP: Error #15`` duplicate-initialization abort, set ``KMP_DUPLICATE_LIB_OK=TRUE`` in your environment before starting Python.
 
 
