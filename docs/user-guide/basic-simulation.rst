@@ -89,6 +89,10 @@ once ``dump_interval`` seconds of wall time (60 by default) have passed since th
 run whose frames are cheap writes them in batches, which keeps the disk from slowing it down, and one whose frames take longer
 than that writes each as it is taken, so the files are never far behind the run and can be read while it goes on.
 
+To look at a run that is still going, read its output as usual, for example with
+``swiftest.Simulation(simdir=..., read_data=True)``. It gives the frames written so far. If the read catches a write in
+progress, the frames that are not yet complete on disk are left out, with a warning, and the next read picks them up.
+
 The ``dump_cadence`` parameter sets it instead: ``dump_cadence=1`` writes each frame as it is taken, ``dump_cadence=n`` keeps
 ``n`` frames in memory and then writes them together, and ``dump_cadence=0`` keeps all of them in memory until the end of the
 run. Writing only at the end is the fastest for short runs, but uses the most memory, and nothing is on disk if the run is
