@@ -177,6 +177,7 @@ Miscellaneous helper functions
     :toctree: generated/
 
     tool.wrap_angle
+    tool.yorp_torque_coefficients
 
 
 Core

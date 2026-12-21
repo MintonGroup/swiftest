@@ -82,3 +82,51 @@ def _rotation_from_spin_elements(angular_momentum, obliquity, precession_angle, 
     phase = np.deg2rad(precession_angle % 360)[..., None]
     in_plane = np.cos(phase) * along_node + np.sin(phase) * transverse
     return (360.0 / rotation_period[..., None]) * (np.cos(tilt) * normal + np.sin(tilt) * in_plane)
+
+
+def yorp_torque_coefficients(rates, *, radius, density, polar_moment, distance, luminosity, eccentricity=0.0):
+    r"""
+    Convert YORP angular accelerations tabulated for one body and orbit into the coefficients of a YORP table.
+
+    Swiftest's YORP tables (:meth:`swiftest.Simulation.set_yorp_tables`) hold dimensionless torque coefficients
+    :math:`C`, with the torque :math:`\tau = C F R^3 / c`, :math:`F = L / (4 \pi a^2 \sqrt{1 - e^2})` the flux of the
+    light source averaged over the orbit, :math:`R` the body's radius and :math:`c` the speed of light. Published tables
+    often give the angular accelerations :math:`\dot\omega = \tau / (k M R^2)` of a reference body instead (a radius,
+    a bulk density and a polar moment-of-inertia coefficient :math:`k`) on a reference orbit about a reference star.
+    This returns :math:`C = \dot\omega\, k M R^2 c / (F R^3)` for the reference conditions given; there are no
+    defaults, so every reference value is stated explicitly.
+
+    Parameters
+    ----------
+    rates : float or array-like of float
+        Angular accelerations of the reference body, in rad/s² (both columns of a table can be passed at once).
+    radius : float
+        Radius of the reference body, in m.
+    density : float
+        Bulk density of the reference body, in kg/m³.
+    polar_moment : float
+        Polar moment of inertia of the reference body in units of its mass times its radius squared.
+    distance : float
+        Semimajor axis of the reference orbit about the light source, in m.
+    luminosity : float
+        Luminosity of the reference light source, in W.
+    eccentricity : float, default 0
+        Eccentricity of the reference orbit, if the tabulated rates are averages over it. Tables that scale with the
+        semimajor axis alone (as :math:`(a_0 / a)^2`) correspond to the eccentricity of the orbit they are applied to.
+
+    Returns
+    -------
+    float or ndarray
+        The torque coefficients, of the shape of ``rates``.
+    """
+    from .constants import einsteinC
+
+    for label, value in (("radius", radius), ("density", density), ("polar_moment", polar_moment),
+                         ("distance", distance), ("luminosity", luminosity)):  # fmt: skip
+        if not np.isfinite(value) or value <= 0:
+            raise ValueError(f"{label} must be finite and positive")
+    if not 0 <= eccentricity < 1:
+        raise ValueError("eccentricity must be in [0, 1)")
+    mass = 4.0 / 3.0 * np.pi * density * radius**3
+    flux = luminosity / (4.0 * np.pi * distance**2 * np.sqrt(1.0 - eccentricity**2))
+    return np.asarray(rates, dtype=np.float64) * polar_moment * mass * radius**2 * einsteinC / (flux * radius**3)

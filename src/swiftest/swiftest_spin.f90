@@ -16,9 +16,9 @@ contains
    module procedure swiftest_spin_read_yorp
       !! author: David A. Minton
       !!
-      !! Read the YORP torque tables of a run once. The tabulated values are angular accelerations at 2.5 au, radius 1 km,
-      !! and bulk density 2500 kg/m^3, as in the Brož benchmarks. The run stops if the file cannot be read or a table is
-      !! invalid.
+      !! Read the YORP torque tables of a run once. The tabulated values are dimensionless torque coefficients: the axial
+      !! and obliquity torques in units of F R^3 / c, with F the orbit-averaged flux from a light source and R the body's
+      !! radius (see swiftest_spin_step_system). The run stops if the file cannot be read or a table is invalid.
       implicit none
       ! Internals
       integer(I4B)          :: unit, ierr, ntables, n, i, j
@@ -106,7 +106,7 @@ contains
       type(swiftest_yorp_table), intent(in) :: table !! YORP torque table of the body
       real(DP),                  intent(in) :: tilt  !! Obliquity (rad)
       ! Result
-      real(DP), dimension(2)                :: rate  !! Axial and tilt angular accelerations
+      real(DP), dimension(2)                :: rate  !! Axial and tilt torque coefficients
       ! Internals
       real(DP)                              :: u, width
       integer(I4B)                          :: j
@@ -173,12 +173,14 @@ contains
       !! Advance the orbit-averaged spin at one endpoint of the outer orbital step.
       !! The orbit and its harmonics determine the forcing through the heliocentric state.
       implicit none
-      real(DP), parameter :: au_m = 149597870700.0_DP
       real(DP) :: r(NDIM), h(NDIM), normal(NDIM), spin(NDIM), old_spin(NDIM), transverse(NDIM), ncs(NDIM)
-      real(DP) :: mu, a_inv, a_eta, rn, hn, omega, tilt, shape, coefficient, inertia, density, radius_m
+      real(DP) :: mu, a_inv, a_eta, rn, hn, omega, tilt, shape, coefficient, inertia, c_sys, flux
       real(DP) :: rate(2), scale, tilt_mid, omega_mid, omega_new, tilt_new, dE, precession_dt
-      integer :: i, j, id_yorp, id_prec, id_ext
-      real(DP), dimension(:,:), allocatable :: rpert
+      integer :: i, j, s, nsrc, npl, id_yorp, id_prec, id_ext
+      real(DP), dimension(:,:), allocatable :: rpert, rsrc, vsrc
+      real(DP), dimension(:), allocatable :: lum, rad_src, gm_src
+      integer(I4B), dimension(:), allocatable :: src_id
+      real(DP) :: r_src(NDIM), v_src(NDIM), normal_src(NDIM), mu_src, a_inv_src, GMhost
 
       id_prec = 0
       id_yorp = 0
@@ -203,6 +205,19 @@ contains
                id_ext = self%ledger_id_ext_pert
             end if
          end if
+      end if
+
+      ! The light sources for YORP, with their positions relative to the central body now
+      nsrc = 0
+      if (param%lyorp) then
+         call swiftest_radiation_sources(self, self%t, .false., nsrc, rsrc, lum, rad_src, vsrc=vsrc, src_id=src_id, &
+                                         gm_src=gm_src)
+         ! The speed of light in simulation units
+         c_sys = real(einsteinC * param%TU2S / param%DU2M, DP)
+         npl = 0
+         if (allocated(self%pl)) npl = self%pl%nbody
+         GMhost = self%cb%Gmass
+         if (npl > 0) GMhost = GMhost + sum(self%pl%Gmass(1:npl), mask=self%pl%lmask(1:npl))
       end if
 
       associate(pl => self%pl)
@@ -275,37 +290,68 @@ contains
                if (j == 0) exit apply_yorp
 
                associate(table => param%yorp_tables(j))
-                  radius_m = real(pl%radius(i) * param%DU2M, DP)
-                  density = real(pl%mass(i) * param%MU2KG / ((4.0_DP / 3.0_DP) * PI * radius_m**3), DP)
-                  scale = real(table%efficiency * (2.5_DP * au_m * a_inv / param%DU2M)**2 * &
-                               (1000.0_DP / radius_m)**2 * (2500.0_DP / density) * param%TU2S**2, DP)
-                  if (scale == 0.0_DP) exit apply_yorp
-                  old_spin = spin
-                  spin = spin / omega
-                  transverse = spin - dot_product(spin, normal) * normal
-                  ncs = normal .cross. spin
-                  tilt = atan2(sqrt(dot_product(ncs, ncs)), dot_product(spin, normal))
-                  rate = scale * yorp_rate(table, tilt)
-                  ! Integrate angular speed and tilt with the explicit midpoint rule at a fixed orbit.
-                  omega_mid = omega + 0.5_DP * dt * rate(1)
-                  if (omega_mid <= 0.0_DP) then
-                     spin = 0.0_DP
-                  else
-                     tilt_mid = max(0.0_DP, min(PI, tilt + 0.5_DP * dt * rate(2) / omega))
-                     rate = scale * yorp_rate(table, tilt_mid)
-                     omega_new = max(0.0_DP, omega + dt * rate(1))
-                     if (sqrt(dot_product(transverse, transverse)) > 16 * epsilon(1.0_DP)) then
-                        tilt_new = max(0.0_DP, min(PI, tilt + dt * rate(2) / omega_mid))
-                        spin = cos(tilt_new) * normal &
-                               + sin(tilt_new) * (transverse / sqrt(dot_product(transverse, transverse)))
+                  ! The tabulated coefficients are torques in units of F R^3 / c, with R the body's radius and F the flux
+                  ! of a light source averaged over the orbit along which its direction turns, L / (4 pi a^2 sqrt(1-e^2)),
+                  ! with the obliquity measured from that orbit's normal: for the central body, the body's own orbit; for
+                  ! any other source, the orbit of the central body about it (as the planet's year sets a satellite's
+                  ! seasons under the Sun), as for the seasonal Yarkovsky force. Each source adds its own torque, one
+                  ! after another, and the polar moment of inertia turns it into an angular acceleration.
+                  do s = 1, nsrc
+                     if (src_id(s) == i .or. lum(s) <= 0.0_DP) cycle ! A body does not torque itself with its own light
+                     if (src_id(s) == 0) then
+                        r_src(:) = pl%rh(:, i)
+                        v_src(:) = pl%vh(:, i)
+                        mu_src = self%cb%Gmass + pl%Gmass(i)
+                     else
+                        r_src(:) = -rsrc(:, s)
+                        v_src(:) = -vsrc(:, s)
+                        if (src_id(s) > 0) then
+                           mu_src = self%cb%Gmass + gm_src(s)
+                        else
+                           mu_src = GMhost + gm_src(s)
+                        end if
                      end if
-                     spin = omega_new * spin
-                  end if
-                  pl%rot(:, i) = spin * RAD2DEG
-                  if (id_yorp > 0) then
-                     dE = 0.5_DP * inertia * dot_product(spin - old_spin, spin + old_spin)
-                     call self%book_ledger(id_yorp, dE=dE, dL=inertia * (spin - old_spin))
-                  end if
+                     rn = sqrt(dot_product(r_src, r_src))
+                     if (rn <= 0.0_DP .or. mu_src <= 0.0_DP) cycle
+                     a_inv_src = 2.0_DP / rn - dot_product(v_src, v_src) / mu_src
+                     if (a_inv_src <= 0.0_DP) cycle
+                     h = r_src .cross. v_src
+                     hn = sqrt(dot_product(h, h))
+                     if (hn <= 0.0_DP) cycle
+                     normal_src = h / hn
+                     ! a^2 sqrt(1 - e^2) = h a^(3/2) / sqrt(mu), without subtracting e^2 from 1
+                     flux = lum(s) * sqrt(mu_src * a_inv_src**3) / (4.0_DP * PI * hn)
+                     scale = table%efficiency * flux * pl%radius(i)**3 / (c_sys * inertia)
+                     if (scale == 0.0_DP) cycle
+                     old_spin = spin
+                     omega = sqrt(dot_product(spin, spin))
+                     if (omega <= tiny(omega)) exit
+                     spin = spin / omega
+                     transverse = spin - dot_product(spin, normal_src) * normal_src
+                     ncs = normal_src .cross. spin
+                     tilt = atan2(sqrt(dot_product(ncs, ncs)), dot_product(spin, normal_src))
+                     rate = scale * yorp_rate(table, tilt)
+                     ! Integrate angular speed and tilt with the explicit midpoint rule at a fixed orbit.
+                     omega_mid = omega + 0.5_DP * dt * rate(1)
+                     if (omega_mid <= 0.0_DP) then
+                        spin = 0.0_DP
+                     else
+                        tilt_mid = max(0.0_DP, min(PI, tilt + 0.5_DP * dt * rate(2) / omega))
+                        rate = scale * yorp_rate(table, tilt_mid)
+                        omega_new = max(0.0_DP, omega + dt * rate(1))
+                        if (sqrt(dot_product(transverse, transverse)) > 16 * epsilon(1.0_DP)) then
+                           tilt_new = max(0.0_DP, min(PI, tilt + dt * rate(2) / omega_mid))
+                           spin = cos(tilt_new) * normal_src &
+                                  + sin(tilt_new) * (transverse / sqrt(dot_product(transverse, transverse)))
+                        end if
+                        spin = omega_new * spin
+                     end if
+                     pl%rot(:, i) = spin * RAD2DEG
+                     if (id_yorp > 0) then
+                        dE = 0.5_DP * inertia * dot_product(spin - old_spin, spin + old_spin)
+                        call self%book_ledger(id_yorp, dE=dE, dL=inertia * (spin - old_spin))
+                     end if
+                  end do
                end associate
             end block apply_yorp
             if (coefficient /= 0.0_DP) then
