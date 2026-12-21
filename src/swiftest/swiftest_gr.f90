@@ -36,7 +36,7 @@ contains
       associate(n => self%nbody, cb => nbody_system%cb, inv_c2 => param%inv_c2)
          if (n == 0) return
          do i = 1, n
-            rmag = norm2(self%rh(:, i))
+            rmag = sqrt(dot_product(self%rh(:, i), self%rh(:, i)))
             vmag2 = dot_product(self%vh(:, i), self%vh(:, i))
             rdotv = dot_product(self%rh(:, i), self%vh(:, i))
             self%agr(:, i) = self%mu(i) * inv_c2 / rmag**3 * ((4 * self%mu(i) / rmag - vmag2) &
@@ -148,14 +148,22 @@ contains
          !! Step size
       ! Internals
       integer(I4B) :: i
+      real(DP) :: vmag2, drx, dry, drz
 
+      ! The kick of swiftest_gr_p4_pos_kick, written out so that the loop over the bodies vectorizes
 #ifdef DOCONLOC
-      do concurrent(i = 1:n) shared(lmask, r, v, inv_c2, dt)
+      do concurrent(i = 1:n) shared(lmask, r, v, inv_c2, dt) local(vmag2, drx, dry, drz)
 #else
       do concurrent(i = 1:n)
 #endif
          if (lmask(i)) then
-            call swiftest_gr_p4_pos_kick(inv_c2, r(1, i), r(2, i), r(3, i), v(1, i), v(2, i), v(3, i), dt)
+            vmag2 = v(1, i)*v(1, i) + v(2, i)*v(2, i) + v(3, i)*v(3, i)
+            drx = -2 * inv_c2 * vmag2 * v(1, i)
+            dry = -2 * inv_c2 * vmag2 * v(2, i)
+            drz = -2 * inv_c2 * vmag2 * v(3, i)
+            r(1, i) = r(1, i) + drx * dt
+            r(2, i) = r(2, i) + dry * dt
+            r(3, i) = r(3, i) + drz * dt
          end if
       end do
 
@@ -228,7 +236,7 @@ contains
 
       associate(inv_c2 => param%inv_c2)
          vmag2 = dot_product(pv(:), pv(:))
-         rmag  = norm2(rh(:))
+         rmag  = sqrt(dot_product(rh(:), rh(:)))
          grterm = 1.0_DP - inv_c2 * (0.5_DP * vmag2 + 3 * mu / rmag)
          vh(:) = pv(:) * grterm
       end associate
@@ -271,7 +279,7 @@ contains
 
       associate(inv_c2 => param%inv_c2)
          pv(1:NDIM) = vh(1:NDIM) ! Initial guess
-         rterm = 3 * mu / norm2(rh(:))
+         rterm = 3 * mu / sqrt(dot_product(rh(:), rh(:)))
          v2 = dot_product(vh(:), vh(:))
          if (v2 < TINY(1.0_DP)) then
             pv(:) = 0.0_DP

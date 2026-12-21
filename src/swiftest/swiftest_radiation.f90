@@ -211,8 +211,8 @@ contains
       real(DP) :: a_inv, n, eta, ecc, esin_e, mean, sp, sq, jm, jp, seasonal, v2, rv
       complex(DP) :: g, phase, step, forcing
 
-      distance = norm2(r)
-      omega = norm2(rot)
+      distance = sqrt(dot_product(r, r))
+      omega = sqrt(dot_product(rot, rot))
       rhat = r / distance
       spin = rot / omega
       projection = dot_product(spin, rhat)
@@ -227,15 +227,15 @@ contains
 
       ! Only bound orbits have a seasonal cycle. Construct the pericentre basis
       ! directly from the state of the seasonal orbit, including equatorial orbits.
-      dsea = norm2(r_sea)
+      dsea = sqrt(dot_product(r_sea, r_sea))
       v2 = dot_product(v_sea, v_sea)
       rv = dot_product(r_sea, v_sea)
       a_inv = 2.0_DP / dsea - v2 / mu
       if (a_inv <= 0.0_DP) return
       h = r_sea .cross. v_sea
-      if (norm2(h) == 0.0_DP) return
+      if (sqrt(dot_product(h, h)) == 0.0_DP) return
       p = ((v2 - mu / dsea) * r_sea - rv * v_sea) / mu
-      ecc = norm2(p)
+      ecc = sqrt(dot_product(p, p))
       if (ecc >= 1.0_DP) return
       if (ecc < 32.0_DP * epsilon(1.0_DP)) then
          p = r_sea / dsea
@@ -246,7 +246,7 @@ contains
          esin_e = rv * sqrt(a_inv / mu)
          mean = atan2(esin_e, 1.0_DP - dsea * a_inv) - esin_e
       end if
-      q = (h / norm2(h)) .cross. p
+      q = (h / sqrt(dot_product(h, h))) .cross. p
       sp = dot_product(spin, p)
       sq = dot_product(spin, q)
       eta = sqrt(1.0_DP - ecc**2)
@@ -326,7 +326,7 @@ contains
          spin(:) = rot(:, i) * DEG2RAD
          do s = 1, nsrc
             d(:) = r(:, i) - rsrc(:, s)
-            if (norm2(d) <= rad_src(s)) cycle ! The body is the source
+            if (sqrt(dot_product(d, d)) <= rad_src(s)) cycle ! The body is the source
             if (param%iyarkovsky_model == YARKOVSKY_MODEL_VERAS) &
                lag_angle_constants = 0.5_DP * (param%sigma_sys / PI**5)**0.25_DP * lum(s)**0.75_DP
             if (src_id(s) == 0) then
@@ -471,7 +471,7 @@ contains
 
       f = 1.0_DP
       w(:) = rsrc(:) - rbody(:)
-      dist = norm2(w)
+      dist = sqrt(dot_product(w, w))
       if (dist <= 0.0_DP) return
       w(:) = w(:) / dist
       alpha_src = asin(min(1.0_DP, rad_src / dist))
@@ -479,7 +479,7 @@ contains
          o(:) = rocc(:, k) - rbody(:)
          along = dot_product(o, w)
          if (along <= 0.0_DP) cycle ! Behind the body
-         odist = norm2(o)
+         odist = sqrt(dot_product(o, o))
          if ((odist <= rad_occ(k)) .or. (odist >= dist)) cycle
          alpha_occ = asin(rad_occ(k) / odist)
          theta = acos(min(1.0_DP, along / odist))
@@ -622,7 +622,7 @@ contains
          if (allocated(pl%albedo)) alb = pl%albedo(i)
          do s = 1, nsrc
             d(:) = pl%rh(:, i) - rsrc(:, s)
-            if (norm2(d) <= rad_src(s)) cycle ! The body is the source
+            if (sqrt(dot_product(d, d)) <= rad_src(s)) cycle ! The body is the source
             f = swiftest_radiation_lit_fraction(pl%rh(:, i), rsrc(:, s), rad_src(s), nocc, rocc, rad_occ)
             if (f <= 0.0_DP) cycle
             pl%ah(:, i) = pl%ah(:, i) + f * swiftest_radiation_accel_one(lum(s), pl%mass(i), pl%radius(i), alb, d, &

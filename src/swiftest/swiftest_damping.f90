@@ -81,7 +81,7 @@ contains
                associate(tp => nbody_system%tp)
                   do i = 1, tp%nbody
                      if (.not. tp%lmask(i)) cycle
-                     r = norm2(tp%rh(:, i))
+                     r = sqrt(dot_product(tp%rh(:, i), tp%rh(:, i)))
                      k = damping_bin(param, r)
                      if (k == 0) cycle
                      h(:) = cross(tp%rh(:, i), tp%vh(:, i))
@@ -99,7 +99,7 @@ contains
             if (allocated(damp%emean)) deallocate(damp%emean)
             allocate(damp%normal(NDIM, nbin), damp%emean(NDIM, nbin))
             do k = 1, nbin
-               hmag = norm2(sums(1:3, k))
+               hmag = sqrt(dot_product(sums(1:3, k), sums(1:3, k)))
                if (hmag > 0.0_DP) then
                   damp%normal(:, k) = sums(1:3, k) / hmag
                else
@@ -175,7 +175,7 @@ contains
       mu = nbody_system%cb%Gmass
       do i = 1, n
          if (.not. lmask(i)) cycle
-         r = norm2(rh(:, i))
+         r = sqrt(dot_product(rh(:, i), rh(:, i)))
          if (r <= 0.0_DP) cycle
          k = damping_bin(param, r)
          if (k == 0) cycle
@@ -190,7 +190,7 @@ contains
                h(1) = rh(2, i) * vh(3, i) - rh(3, i) * vh(2, i)
                h(2) = rh(3, i) * vh(1, i) - rh(1, i) * vh(3, i)
                h(3) = rh(1, i) * vh(2, i) - rh(2, i) * vh(1, i)
-               hmag = norm2(h)
+               hmag = sqrt(dot_product(h, h))
                if (hmag > 0.0_DP) then
                   ! (e_m x rhat) . hhat
                   vf = mu / hmag * ((em(2) * rhat(3) - em(3) * rhat(2)) * h(1) &

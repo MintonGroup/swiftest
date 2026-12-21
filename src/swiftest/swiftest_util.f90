@@ -1374,7 +1374,6 @@ contains
       real(DP), dimension(NDIM, self%pl%nbody) :: Lplorbit
       real(DP), dimension(NDIM, self%pl%nbody) :: Lplrot
       real(DP), dimension(NDIM) :: Lcborbit, Lcbrot
-      real(DP), dimension(NDIM) :: h
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
       ! Guard against underflow errors when rings mass gets too small
@@ -1408,17 +1407,16 @@ contains
          if (npl > 0) then
 
 #ifdef DOCONLOC
-            do concurrent (i = 1:npl) shared(pl, Lplorbit, kepl) local(h)
+            ! No local arrays: LLVM Flang allocates them on the heap in every iteration
+            do concurrent (i = 1:npl) shared(pl, Lplorbit, kepl)
 #else
             do concurrent (i = 1:npl)
 #endif
                if (pl%lmask(i)) then
-                  h(1) = pl%rb(2, i) * pl%vb(3, i) - pl%rb(3, i) * pl%vb(2, i)
-                  h(2) = pl%rb(3, i) * pl%vb(1, i) - pl%rb(1, i) * pl%vb(3, i)
-                  h(3) = pl%rb(1, i) * pl%vb(2, i) - pl%rb(2, i) * pl%vb(1, i)
-
-               ! Angular momentum from orbit
-                  Lplorbit(:, i) = pl%mass(i) * h(:)
+                  ! Angular momentum from orbit
+                  Lplorbit(1, i) = pl%mass(i) * (pl%rb(2, i) * pl%vb(3, i) - pl%rb(3, i) * pl%vb(2, i))
+                  Lplorbit(2, i) = pl%mass(i) * (pl%rb(3, i) * pl%vb(1, i) - pl%rb(1, i) * pl%vb(3, i))
+                  Lplorbit(3, i) = pl%mass(i) * (pl%rb(1, i) * pl%vb(2, i) - pl%rb(2, i) * pl%vb(1, i))
 
                   ! Kinetic energy from orbit
                   kepl(i) = pl%mass(i) * dot_product(pl%vb(:, i), pl%vb(:, i))
@@ -1486,7 +1484,8 @@ contains
                nbody_system%pe_pairs = pe_pairs
                nbody_system%pe = pe_pairs
                do i = 1, npl
-                  if (pl%lmask(i)) nbody_system%pe = nbody_system%pe - cb%Gmass * pl%mass(i) / norm2(pl%rh(:, i))
+                  if (pl%lmask(i)) nbody_system%pe = nbody_system%pe &
+                                                     - cb%Gmass * pl%mass(i) / sqrt(dot_product(pl%rh(:, i), pl%rh(:, i)))
                end do
             else if (param%lflatten_interactions) then
                call swiftest_util_get_potential_energy(npl, pl%nplpl, pl%k_plpl, pl%lmask, cb%Gmass, pl%Gmass, pl%mass, pl%rh, &
@@ -1587,7 +1586,8 @@ contains
             if ((j == i) .or. (.not. lmask(j))) cycle
             if ((Gmass(j) >= GMt) .and. (j < i)) cycle ! A pair of fully interacting bodies is counted once
             if ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf)) cycle
-            pe = pe - Gmass(min(i, j)) * mass(max(i, j)) / norm2(rb(:, i) - rb(:, j))
+            pe = pe - Gmass(min(i, j)) * mass(max(i, j)) &
+                    / sqrt((rb(1, i) - rb(1, j))**2 + (rb(2, i) - rb(2, j))**2 + (rb(3, i) - rb(3, j))**2)
          end do
       end do
       !$omp end parallel do
@@ -1653,7 +1653,7 @@ contains
       do concurrent(i = 1:npl)
 #endif
          if (lmask(i)) then
-            pecb(i) = -GMcb * mass(i) / norm2(rb(:, i))
+            pecb(i) = -GMcb * mass(i) / sqrt(dot_product(rb(:, i), rb(:, i)))
          end if
       end do
 
@@ -1680,7 +1680,8 @@ contains
          lstatpl(k) = (lmask(i) .and. lmask(j)) .and. &
                       .not. ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf))
          if (lstatpl(k)) then
-            pepl(k) = -(Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+            pepl(k) = -(Gmass(i) * mass(j)) &
+                      / sqrt((rb(1, i) - rb(1, j))**2 + (rb(2, i) - rb(2, j))**2 + (rb(3, i) - rb(3, j))**2)
          else
             pepl(k) = 0.0_DP
          end if
@@ -1745,7 +1746,7 @@ contains
       do concurrent(i = 1:npl)
 #endif
          if (lmask(i)) then
-            pecb(i) = -GMcb * mass(i) / norm2(rb(:, i))
+            pecb(i) = -GMcb * mass(i) / sqrt(dot_product(rb(:, i), rb(:, i)))
          end if
       end do
 
@@ -1779,7 +1780,8 @@ contains
                   if ((min(Gmass(i), Gmass(j)) < GMt) .and. (max(Gmass(i), Gmass(j)) < GMf)) then
                      pepl(j) = 0.0_DP
                   else
-                     pepl(j) = - (Gmass(i) * mass(j)) / norm2(rb(:, i) - rb(:, j))
+                     pepl(j) = - (Gmass(i) * mass(j)) &
+                               / sqrt((rb(1, i) - rb(1, j))**2 + (rb(2, i) - rb(2, j))**2 + (rb(3, i) - rb(3, j))**2)
                   end if
                end if
             end do
