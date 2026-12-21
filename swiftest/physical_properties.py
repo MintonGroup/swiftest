@@ -256,18 +256,34 @@ def _catalog() -> Mapping[str, PhysicalProperties]:
         row["sources"] = MappingProxyType({k: MappingProxyType(data["sources"][v]) for k, v in row["sources"].items()})
         entry = PhysicalProperties(id=number, catalog_version=data["version"], **row)
         result[number] = entry
-        result[entry.name.casefold()] = entry
+        # A name shared by two bodies, such as Jupiter's moon Europa and the asteroid (52) Europa, belongs to the one
+        # listed first; the asteroid is found by its number, as "(52)" or "52 Europa".
+        result.setdefault(entry.name.casefold(), entry)
         if entry.gm_is_system:
             result[entry.name.casefold().replace(" system barycenter", " barycenter")] = entry
         if entry.designation is not None:
             result[f"({entry.designation})"] = entry
             result[f"{entry.designation} {entry.name.casefold()}"] = entry
+            result[f"small body {entry.name.casefold()}"] = entry
     return MappingProxyType(result)
 
 
-def get_physical_properties(body: str | int) -> PhysicalProperties | None:
-    """Look up a physical body by name, Horizons/NAIF identifier, or parenthesized asteroid number."""
-    return _catalog().get(str(body).strip().casefold())
+def get_physical_properties(body: str | int, *, small_body: bool = False) -> PhysicalProperties | None:
+    """
+    Look up a physical body by name, Horizons/NAIF identifier, or parenthesized asteroid number.
+
+    Parameters
+    ----------
+    body : str or int
+        The name, identifier, ``"(number)"`` or ``"number name"`` of the body.
+    small_body : bool, default False
+        Look a name up among the numbered small bodies, as Horizons does for ``id_type="smallbody"``. A name shared with
+        a planet or moon, such as Europa, otherwise means the planet or moon. A number means the numbered small body.
+    """
+    key = str(body).strip().casefold()
+    if small_body:
+        return _catalog().get(f"({key})" if key.isdigit() else f"small body {key}")
+    return _catalog().get(key)
 
 
 @dataclass(frozen=True)

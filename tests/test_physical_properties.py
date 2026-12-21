@@ -93,6 +93,38 @@ def test_catalogue_states_need_no_network(monkeypatch):
         init_cond.get_solar_system_body("Jupiter", ephemerides_start_date=epoch, refplane="earth")
 
 
+def test_largest_asteroids(monkeypatch):
+    """The ten most massive asteroids, with sources, and (52) Europa kept apart from Jupiter's moon (#269)."""
+    largest = ["Ceres", "Vesta", "Pallas", "Hygiea", "Interamnia", "Eunomia", "Juno", "Davida", "Psyche", "Europa"]
+    entries = [swiftest.get_physical_properties(name, small_body=True) for name in largest]
+    assert [entry.gm for entry in entries] == sorted((entry.gm for entry in entries), reverse=True)
+    for entry in entries:
+        assert entry.id == str(2000000 + int(entry.designation))
+        assert entry.gm_sigma > 0 and entry.mean_radius > 0
+        assert entry.sources["gm"]["url"].startswith("https://doi.org/")
+    for name in ["Euphrosyne", "Sylvia", "Cybele"]:
+        assert swiftest.get_physical_properties(name).gm < entries[-1].gm
+    # Vernazza et al. (2021) Table 1, and Farnocchia et al. (2024) for Psyche
+    assert swiftest.get_physical_properties("(704)").mass == pytest.approx(35.2e18)
+    assert swiftest.get_physical_properties("Psyche").mass == pytest.approx(2.399e19, rel=1e-3)
+
+    assert swiftest.get_physical_properties("Europa").id == "502"
+    for key in ["(52)", "52 Europa"]:
+        assert swiftest.get_physical_properties(key).id == "2000052"
+    assert swiftest.get_physical_properties("52", small_body=True).id == "2000052"
+    assert swiftest.get_physical_properties("Io", small_body=True) is None
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A catalogued body at MBCL should not query Horizons")
+
+    monkeypatch.setattr(init_cond, "horizons_query", forbidden)
+    asteroid = init_cond.get_solar_system_body("Europa", id_type="smallbody")
+    moon = init_cond.get_solar_system_body("Europa")
+    assert asteroid["Gmass"] == swiftest.get_physical_properties("(52)").gm
+    assert moon["Gmass"] == swiftest.get_physical_properties(502).gm
+    assert np.linalg.norm(asteroid["rh"] - moon["rh"]) > 1e11
+
+
 def test_catalogue_states_match_horizons():
     """The catalogue's heliocentric states are what Horizons gives relative to the Sun at MBCL (recorded responses)."""
     epoch = swiftest.constants.MINTON_BCL
