@@ -798,6 +798,12 @@ class Simulation:
                 raise ValueError("YORP requires close_encounter_check to retain body radii")
             if not self.param["YORP_FILE"]:
                 raise ValueError("YORP requires yorp_file")
+            if not self._has_light_source():
+                raise ValueError(
+                    "YORP needs a light source: the torques are computed from every body with a luminosity. Add the "
+                    "Sun with add_solar_system_body('Sun'), here or in the external perturber simulation, or give a "
+                    "body a luminosity with add_body or modify_body."
+                )
             table_path = self.simdir / self.param["YORP_FILE"]
             if not table_path.is_file():
                 raise FileNotFoundError(f"YORP table file does not exist at {table_path}")
@@ -933,6 +939,18 @@ class Simulation:
 
         child = self.external_perturbers if self.param.get("EXT_PERT_DIR") else None
         return shines(self, central=False) or (child is not None and shines(child, central=True))
+
+    def _has_light_source(self) -> bool:
+        """Whether any body shines: the central body or a massive body here, or a body of the external perturbers."""
+
+        def shines(sim: Simulation) -> bool:
+            if len(sim.init_cond) == 0 or "luminosity" not in sim.init_cond:
+                return False
+            lum = np.nan_to_num(np.asarray(sim._first_frame()["luminosity"].values, dtype=np.float64))
+            return bool(np.any(lum > 0.0))
+
+        child = self.external_perturbers if self.param.get("EXT_PERT_DIR") else None
+        return shines(self) or (child is not None and shines(child))
 
     def _first_frame(self) -> xr.Dataset:
         """The bodies of the initial conditions, without the time dimension."""
@@ -2246,10 +2264,12 @@ class Simulation:
         Parameters
         ----------
         tables : mapping of str to array-like
-            Each body name maps to an array with columns for obliquity in degrees,
-            axial rate, and obliquity torque divided by the polar moment of inertia.
-            The last two columns are in rad/s² for a body at 2.5 au with radius
-            1 km and bulk density 2500 kg/m³. Each table must have at least two
+            Each body name maps to an array with columns for obliquity in degrees and the dimensionless axial and
+            obliquity torque coefficients: the torques in units of :math:`F R^3 / c`, where :math:`F` is the flux of a
+            light source averaged over the orbit, :math:`R` the body's radius and :math:`c` the speed of light. The
+            torques come from every body with a luminosity, and the body's polar moment of inertia turns them into
+            angular accelerations (see :ref:`tabulated-yorp`). :func:`swiftest.tool.yorp_torque_coefficients` converts
+            published angular accelerations of a reference body into coefficients. Each table must have at least two
             rows with strictly increasing obliquities from 0 to 180 degrees.
         efficiency : float or mapping of str to float, optional
             Nonnegative torque multiplier. A scalar applies to every table.
@@ -4822,8 +4842,8 @@ class Simulation:
             Thermal inertia of the ring particles, in simulation units (MU / TU**(5/2))
         source_distance : float
             Distance of the planet from the light source, in DU. Required.
-        luminosity : float, optional
-            Luminosity of the source in simulation units (MU DU**2 / TU**3). Default: the Sun's.
+        luminosity : float
+            Luminosity of the source in simulation units (MU DU**2 / TU**3). Required.
 
         Returns
         -------
@@ -4833,8 +4853,13 @@ class Simulation:
         Raises
         ------
         ValueError
-            If ``source_distance`` is not given.
+            If ``source_distance`` or ``luminosity`` is not given.
         """
+        if luminosity is None:
+            raise ValueError(
+                "Y_21 depends on the luminosity of the light source: pass luminosity in simulation units (the solver "
+                "takes it from the luminous bodies of the simulation)"
+            )
         if source_distance is None:
             raise ValueError(
                 "Y_21 depends on the distance from the light source: pass source_distance (the solver takes it from the "
@@ -4842,8 +4867,6 @@ class Simulation:
             )
         si = units.UnitSystem(1.0, 1.0, 1.0)
         sim_units = units.UnitSystem(self.MU2KG, self.DU2M, self.TU2S)
-        if luminosity is None:
-            luminosity = constants.L_SUN * si.factor_to(units.DATA_UNITS["luminosity"], sim_units)
         sigma = constants.SB_SIGMA * si.factor_to("MU / TU**3", sim_units)  # W m**-2 K**-4, with K kept as is
         r = np.atleast_1d(np.asarray(rmag, dtype=np.float64))
         gm = float(self._first_frame()["Gmass"].isel(name=0).values)

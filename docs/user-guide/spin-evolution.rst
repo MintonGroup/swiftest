@@ -99,6 +99,8 @@ spin-dependent force options, coarray runs, and other integrators use
 the split spin updates.
 
 
+.. _tabulated-yorp:
+
 Tabulated YORP
 ==============
 
@@ -109,13 +111,44 @@ option. Native input also requires ``ROTATION YES``, and YORP requires
 ``CHK_CLOSE YES`` to retain the body radii. Supply mass, radius, a nonzero
 spin and a positive polar moment for each target.
 
-In Python, supply the tables as arrays to create and select the input
-file directly. The keys are the names used in ``add_body``.
+The light comes from every body with a luminosity (``luminosity`` in
+``add_body`` or ``modify_body``; ``add_solar_system_body("Sun")`` gives the Sun
+its luminosity), in this simulation or in its
+:meth:`external perturbers <swiftest.Simulation.add_external_perturbers>`, and
+``run`` refuses YORP without one. Nothing in the tables refers to the Sun or to
+a particular orbit, so the same table serves a satellite lit by its star, a body
+around an M dwarf or a faint young Sun, or one lit by a luminous planet.
+
+Each table gives, against obliquity, the dimensionless axial and obliquity
+torque coefficients :math:`C_\omega` and :math:`C_\epsilon`: the torques in
+units of :math:`F R^3 / c`, with :math:`R` the body's radius, :math:`c` the speed
+of light, and
+
+.. math::
+
+    F = \frac{L}{4 \pi a^2 \sqrt{1 - e^2}}
+
+the flux of a source of luminosity :math:`L` averaged over the orbit along which
+the source's direction turns, of semimajor axis :math:`a` and eccentricity
+:math:`e`. That is the body's own orbit when the source is the central body,
+and the central body's orbit about the source otherwise, as for the seasons of
+the :doc:`Yarkovsky <Yarkovsky-effect>` force; the obliquity is measured from
+that orbit's normal. With the polar moment :math:`C M R^2` the angular
+accelerations are
+
+.. math::
+
+    \dot\omega = \eta \frac{F R}{c\, C M} C_\omega, \qquad
+    \omega \dot\epsilon = \eta \frac{F R}{c\, C M} C_\epsilon,
+
+with :math:`\eta` the table's efficiency multiplier. Several sources act one
+after another. In Python, supply the tables as arrays to create and select the
+input file directly. The keys are the names used in ``add_body``.
 
 .. code-block:: python
 
     sim.set_yorp_tables(
-        {"Example asteroid": [[0, 7e-20, 0], [60, 7e-20, -1e-18], [180, 7e-20, 0]]},
+        {"Example asteroid": [[0, 1e-3, 0], [60, 1e-3, -1e-2], [180, 1e-3, 0]]},
         efficiency={"Example asteroid": 0.33},
     )
 
@@ -123,15 +156,25 @@ A scalar efficiency applies to every supplied table. Use
 ``sim.set_parameter(yorp=False)`` to disable YORP and retain the tables.
 The generated ``yorp.python.in`` file belongs with the restart parameters.
 
+Published tables often give angular accelerations of a reference body (a
+radius, density and moment of inertia, at a distance from the Sun) instead.
+:func:`swiftest.tool.yorp_torque_coefficients` converts them, with every
+reference value stated:
+
+.. code-block:: python
+
+    # Rates in rad/s^2 for a 1 km, 2500 kg/m^3 body with C = 0.4 at 2.5 au from the modern Sun
+    coefficients = swiftest.tool.yorp_torque_coefficients(
+        rates, radius=1e3, density=2500, polar_moment=0.4,
+        distance=2.5 * swiftest.AU2M, luminosity=swiftest.L_SUN,
+    )
+
 The YORP file begins with the number of tables. Each table starts with a body
 name, an efficiency multiplier and the number of rows. Quote names that
-contain spaces. Each row contains obliquity in degrees, the signed axial
-torque divided by the polar moment, and the signed tilt torque divided by the
-polar moment. Both rates are in rad/s² at a **2.5 au** semimajor axis, **1 km**
-radius and **2500 kg/m³** bulk density, the convention used for the Brož
-comparison. Rows must increase strictly from 0° to 180°. A positive tilt
-torque increases obliquity. Swiftest takes the tilt torque to be zero at the
-two poles. Untabulated bodies receive zero YORP torque.
+contain spaces. Each row contains obliquity in degrees and the signed axial and
+obliquity torque coefficients. Rows must increase strictly from 0° to 180°. A
+positive obliquity torque increases obliquity. Swiftest takes the obliquity
+torque to be zero at the two poles. Untabulated bodies receive zero YORP torque.
 
 This illustrative file gives a 60° prograde asteroid a positive spin
 acceleration and a negative tilt acceleration. The numbers illustrate the
@@ -142,23 +185,21 @@ when interpreting a physical run.
 
     1
     "Example asteroid" 0.33 5
-      0  7.0e-20  0.0
-     30  7.0e-20 -1.0e-18
-     60  7.0e-20 -1.0e-18
-     90  7.0e-20 -1.0e-18
-    180  7.0e-20  0.0
+      0  1.0e-3  0.0
+     30  1.0e-3 -1.0e-2
+     60  1.0e-3 -1.0e-2
+     90  1.0e-3 -1.0e-2
+    180  1.0e-3  0.0
 
 Swiftest uses cubic Hermite interpolation in obliquity, with slopes estimated
-from neighboring nodes. It multiplies the rates by the efficiency and by
-:math:`(2.5\,\mathrm{au}/a)^2(1\,\mathrm{km}/R)^2(2500\,\mathrm{kg\,m^{-3}}/\rho)`.
-The midpoint update evolves the angular speed with the scaled axial rate and
-the tilt with the scaled tilt rate divided by the angular speed. It is
-centered between precession half steps when both options are enabled.
-Choose a step that resolves the spin changes in addition to the orbital
-dynamics. A spin that reaches zero stalls and stays zero. Tumbling, fission
-and new post-collision shapes require physical inputs beyond the tabulated
-law. Tables are associated by body name, so any remnant carrying a tabulated
-name uses that table with its current size and density.
+from neighboring nodes. The midpoint update evolves the angular speed with the
+axial acceleration and the tilt with the obliquity acceleration divided by the
+angular speed. It is centered between precession half steps when both options
+are enabled. Choose a step that resolves the spin changes in addition to the
+orbital dynamics. A spin that reaches zero stalls and stays zero. Tumbling,
+fission and new post-collision shapes require physical inputs beyond the
+tabulated law. Tables are associated by body name, so any remnant carrying a
+tabulated name uses that table with its current size and mass.
 
 Both models act on bound orbits. Save the YORP file with the simulation. A
 restart uses the saved spin and reopens the table path from the restart

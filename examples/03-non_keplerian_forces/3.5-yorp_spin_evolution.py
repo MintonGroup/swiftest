@@ -5,7 +5,7 @@ YORP Spin Evolution on a Circular Orbit
 YORP torques can change both the rotation period and the obliquity of an
 asteroid. This example supplies a torque table through Python and checks
 Swiftest's spin against an analytic solution on a circular orbit. The
-table has a constant axial rate and a flat tilt-torque segment. The
+table has a constant axial torque and a flat tilt-torque segment. The
 flat segment gives an exact solution while the spin remains within it.
 """
 
@@ -21,11 +21,14 @@ import swiftest
 # Configure the Torque Table
 # --------------------------
 #
-# Each row gives obliquity in degrees and two signed rates in rad/s² at
-# 2.5 au, a 1 km radius and a bulk density of 2500 kg/m³. Swiftest scales the
-# rates to the orbit and body and applies the supplied efficiency. The
-# rates here illustrate the calculation. A physical prediction needs rates
-# for the asteroid's shape and thermal properties.
+# Each row gives obliquity in degrees and two signed, dimensionless torque
+# coefficients: the axial and tilt torques in units of :math:`F R^3 / c`, with
+# :math:`F` the sunlight's flux averaged over the orbit, :math:`R` the radius and
+# :math:`c` the speed of light. Swiftest takes the flux from the Sun's
+# luminosity and the orbit, turns the torques into angular accelerations with
+# the asteroid's polar moment of inertia, and applies the supplied efficiency.
+# The coefficients here illustrate the calculation. A physical prediction needs
+# coefficients for the asteroid's shape and thermal properties.
 
 radius_m = 100.0
 density = 2500.0
@@ -34,17 +37,17 @@ initial_period = 6 * 3600
 initial_tilt = np.deg2rad(initial_obliquity)
 initial_speed = 2 * np.pi / initial_period
 efficiency = 0.33
-axial_rate = 7e-20
-tilt_rate = -1e-18
+axial_coefficient = 3e-4
+tilt_coefficient = -4e-3
 torques = np.array(
     [
-        [0, axial_rate, 0],
-        [30, axial_rate, tilt_rate],
-        [45, axial_rate, tilt_rate],
-        [60, axial_rate, tilt_rate],
-        [75, axial_rate, tilt_rate],
-        [90, axial_rate, tilt_rate],
-        [180, axial_rate, 0],
+        [0, axial_coefficient, 0],
+        [30, axial_coefficient, tilt_coefficient],
+        [45, axial_coefficient, tilt_coefficient],
+        [60, axial_coefficient, tilt_coefficient],
+        [75, axial_coefficient, tilt_coefficient],
+        [90, axial_coefficient, tilt_coefficient],
+        [180, axial_coefficient, 0],
     ]
 )
 
@@ -84,14 +87,17 @@ speed = 2 * np.pi / period
 # Validate Against the Analytic Spin
 # ----------------------------------
 #
-# With the scaled axial rate :math:`f` and tilt torque per unit polar
+# With the axial acceleration :math:`f` and tilt torque per unit polar
 # moment :math:`g`, the angular speed is :math:`\omega_0+ft` and the
 # tilt derivative is :math:`g/\omega`. Integrating gives
-# :math:`\epsilon=\epsilon_0+(g/f)\log(1+ft/\omega_0)`.
+# :math:`\epsilon=\epsilon_0+(g/f)\log(1+ft/\omega_0)`. Both are the
+# coefficients times :math:`\eta F R / (c\,C M)`, with :math:`F = L_\odot / (4 \pi a^2)`.
 
-scale = efficiency * (1000 / radius_m) ** 2
-f = scale * axial_rate
-g = scale * tilt_rate
+mass = (4 * np.pi / 3) * density * radius_m**3
+flux = swiftest.L_SUN / (4 * np.pi * (2.5 * swiftest.AU2M) ** 2)
+scale = efficiency * flux * radius_m / (swiftest.einsteinC * 0.4 * mass)
+f = scale * axial_coefficient
+g = scale * tilt_coefficient
 expected_speed = initial_speed + f * seconds
 expected_tilt = initial_tilt + (g / f) * np.log1p(f * seconds / initial_speed)
 np.testing.assert_array_less(np.deg2rad(45), expected_tilt)

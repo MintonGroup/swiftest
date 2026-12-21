@@ -87,7 +87,7 @@ module swiftest
       character(STRMAX) :: name             !! Body name in the initial conditions
       real(DP) :: efficiency                !! Multiplier for the tabulated rates
       real(DP), allocatable :: tilt(:)      !! Obliquity nodes in radians
-      real(DP), allocatable :: rate(:,:)    !! Axial and obliquity torque divided by polar inertia in SI
+      real(DP), allocatable :: rate(:,:)    !! Axial and obliquity torque coefficients, in units of F R^3 / c
       real(DP), allocatable :: slope(:,:)   !! Derivative of rate with respect to obliquity
    end type swiftest_yorp_table
 

@@ -21,6 +21,15 @@ DT = 0.025
 STEP = {"tu4": DT / 8}
 
 
+def _coefficients(rows, distance_au=2.5, eccentricity=0.2, polar_moment=IP[2], luminosity=swiftest.L_SUN):
+    """YORP table coefficients that give the test asteroid the tabulated angular accelerations (rad/s^2) on its orbit."""
+    table = np.array(rows, dtype=np.float64)
+    table[:, 1:] = swiftest.tool.yorp_torque_coefficients(table[:, 1:], radius=RADIUS, density=DENSITY,
+                                                          polar_moment=polar_moment, distance=distance_au * swiftest.AU2M,
+                                                          luminosity=luminosity, eccentricity=eccentricity)  # fmt: skip
+    return table
+
+
 def _frame_at(sim, t):
     """The index of the output frame at time t."""
     return int(np.argmin(np.abs(np.asarray(sim.frames.time) - t)))
@@ -88,6 +97,7 @@ def test_yorp_precession_and_restart(tmp_path, integrator):
         [90, AXIAL_RATE, TILT_RATE],
         [180, AXIAL_RATE, 0],
     ]
+    rows = _coefficients(rows)
     table = sim.set_yorp_tables({"Test asteroid": rows}, efficiency={"Test asteroid": 0.33}, enabled=False)
     assert not sim.param["YORP"]
     sim.set_feature(yorp=True)
@@ -132,7 +142,8 @@ def test_yorp_precession_and_restart(tmp_path, integrator):
 def test_yorp_stall_with_yarkovsky(tmp_path):
     # A deliberately large negative axial rate crosses zero within the first spin update.
     table = tmp_path / "yorp.in"
-    table.write_text('1\n"Test asteroid" 1 2\n0 -1e-8 0\n180 -1e-8 0\n')
+    big = float(_coefficients([[0, -1e-8, 0], [180, -1e-8, 0]])[0, 1])
+    table.write_text(f'1\n"Test asteroid" 1 2\n0 {big!r} 0\n180 {big!r} 0\n')
     sim = _setup(tmp_path, yorp=True, yorp_file=table.name, rotation=True)
     sim.modify_body(name="Test asteroid", albedo=0.1, emissivity=0.9, gamma=40 * sim.TU2S**2.5 / sim.MU2KG)
     sim.set_feature(yarkovsky=True)
@@ -197,3 +208,54 @@ def test_whm_fused_precession_at_output_and_discard(tmp_path, event):
     restart = swiftest.Simulation(simdir=sparse.simdir, read_data=True, verbose=False)
     restart.run(restart_from=_frame_at(restart, 80 * restart.param["DT"]))
     np.testing.assert_array_equal(restart.to_xarray("data").rot, sparse_data.rot)
+
+
+def _satellite_yorp(simdir, light=1.0):
+    """A moon of a planet lit by the Sun of an external perturber simulation, with a YORP table but no figure torque."""
+    sim = swiftest.Simulation(simdir=simdir, integrator="whm", DU="AU", TU="d", MU="Msun", tstop=100.0, dt=0.03,
+                              tstep_out=10.0, rotation=True, general_relativity=False, verbose=False)  # fmt: skip
+    planet_m = 3.2e-7
+    sim.add_body(name="Planet", mass=planet_m, radius=3.4e6 / sim.DU2M, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    # The moon's orbit is tilted 30 degrees from the planet's orbit about the Sun, which lies in the xy plane: the obliquity
+    # is measured from the planet's orbit, not the moon's
+    sim.add_body(name="Moon", mass=4 * np.pi / 3 * RADIUS**3 * DENSITY / sim.MU2KG, radius=RADIUS / sim.DU2M, a=1e-4,
+                 e=0.0, inc=30.0, capom=0.0, omega=0.0, capm=0.0, Ip=[0.4, 0.4, 0.4],
+                 rot=np.degrees(OMEGA * sim.TU2S) * np.array([np.sin(TILT), 0, np.cos(TILT)]))  # fmt: skip
+    gm_sun = swiftest.constants.GMSun * sim.TU2S**2 / sim.DU2M**3
+    mu = np.array([gm_sun * (1.0 + planet_m)])
+    rh, vh = swiftest.core.el2xv(mu, np.array([1.5]), *(np.zeros(1) for _ in range(5)))
+    child = sim.add_external_perturbers(host_rh=np.ravel(rh)[:3], host_vh=np.ravel(vh)[:3],
+                                        step_multiplier=1, verbose=False)  # fmt: skip
+    # One perturber step per step: the Sun's velocity then comes from the perturber run, not from the spline's derivative
+    luminosity = light * swiftest.constants.L_SUN * sim.TU2S**3 / (sim.MU2KG * sim.DU2M**2) if light else None
+    child.add_body(name="Sun", mass=1.0, radius=6.957e8 / sim.DU2M, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0],
+                   luminosity=luminosity)  # fmt: skip
+    # The 45 and 60 degree nodes both get zero slope, so the table is flat between them, where the tilt stays
+    rows = [[0, 1e-13, 0]] + [[tilt, 1e-13, -1e-12] for tilt in (30, 45, 60, 75, 90)] + [[180, 1e-13, 0]]
+    # Coefficients that give these angular accelerations (rad/s^2) 1.5 au from the modern Sun on a circular orbit
+    sim.set_yorp_tables({"Moon": _coefficients(rows, distance_au=1.5, eccentricity=0.0, polar_moment=0.4)}, efficiency=1.0)
+    return sim
+
+
+@pytest.mark.parametrize("light", [1.0, 0.25])
+def test_yorp_on_a_satellite_lit_by_an_external_sun(tmp_path, light):
+    # The torque follows the flux at the planet's distance from the Sun, 1.5 au, not at the moon's from the planet, and the
+    # Sun's luminosity (a quarter of the modern Sun's in the second case); the tilt is from the planet's orbit normal (z).
+    # The flat segment of the table gives the analytic solution of the YORP example.
+    sim = _satellite_yorp(tmp_path, light=light)
+    sim.run()
+    data = sim.to_xarray("data").sel(name="Moon")
+    seconds = data.time.values * float(sim.TU2S)
+    spin = np.deg2rad(data.rot.values) / float(sim.TU2S)
+    speed = np.linalg.norm(spin, axis=1)
+    tilt = np.arccos(spin[:, 2] / speed)
+    f, g = light * 1e-13, light * -1e-12
+    np.testing.assert_allclose(speed, OMEGA + f * seconds, rtol=1e-10)
+    np.testing.assert_allclose(tilt, TILT + (g / f) * np.log1p(f * seconds / OMEGA), rtol=0, atol=1e-8)
+    assert tilt[-1] < TILT - np.deg2rad(light)
+
+
+def test_yorp_needs_a_light_source(tmp_path):
+    sim = _satellite_yorp(tmp_path, light=0.0)
+    with pytest.raises(ValueError, match="YORP needs a light source"):
+        sim.run()
