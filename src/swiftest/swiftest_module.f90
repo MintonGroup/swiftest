@@ -322,6 +322,19 @@ module swiftest
          !! Barycentric acceleration due to central body oblatenes at beginning of step (at time pl%tbeg)
       real(DP), dimension(NDIM)                   :: aoblend  = 0.0_DP
          !! Barycentric acceleration due to central body oblatenes at end of step (at time pl%tend)
+      real(DP), dimension(NDIM)                   :: rotkbeg  = 0.0_DP
+         !! Spin (deg / TU) whose axis the massive bodies' kick at time tkbeg used: the middle of that kick (see
+         !! swiftest_obl_kick_cb_spin). The test particles' kick at that time uses it too
+      real(DP), dimension(NDIM)                   :: rotkend  = 0.0_DP
+         !! As rotkbeg, for the kick at time tkend
+      real(DP)                                    :: tkbeg    = 0.0_DP
+         !! Time of the kick that rotkbeg belongs to
+      real(DP)                                    :: tkend    = 0.0_DP
+         !! Time of the kick that rotkend belongs to
+      logical                                     :: lkbeg    = .false.
+         !! rotkbeg is set
+      logical                                     :: lkend    = .false.
+         !! rotkend is set
       real(DP), dimension(NDIM)                   :: rb       = 0.0_DP
          !! Barycentric position (units DU)
       real(DP), dimension(NDIM)                   :: vb       = 0.0_DP
@@ -370,6 +383,8 @@ module swiftest
          !! Sets the rotation phase at the end of the step about to be taken
       procedure :: rotphase_at     => swiftest_drift_cb_rotphase_at
          !! Rotation phase at a given time
+      procedure :: rot_at          => swiftest_obl_cb_rot_at
+         !! Spin whose axis the field takes at a given time: that of the massive bodies' kick at that time, if any
       procedure :: phase_twist     => swiftest_drift_cb_phase_twist
          !! Change in the rotation phase as the spin axis moves from rotaxis to that of rot
       procedure :: rotphase_commit => swiftest_drift_cb_rotphase_commit
@@ -2008,15 +2023,35 @@ module swiftest
             !! Swiftest central body object
       end subroutine swiftest_obl_set_cb_rot
 
-      module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, dt)
+      module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, t, dt, islot, lreflex, ltp, lext)
          implicit none
          class(swiftest_nbody_system), target, intent(inout) :: nbody_system
             !! Swiftest nbody system object
          class(swiftest_parameters),   intent(in)    :: param
             !! Current run configuration parameters
+         real(DP),                     intent(in)    :: t
+            !! Time of the kick
          real(DP),                     intent(in)    :: dt
-            !! Time step of the kick
+            !! Length of the kick, which may be negative
+         integer(I4B),                 intent(in)    :: islot
+            !! Keep the axis of the kick for the test particles' kick at the same time: 1 in rotkbeg, 2 in rotkend, 0 not
+         logical,                      intent(in)    :: lreflex
+            !! The field accelerations are relative to the central body (see swiftest_non_spherical_cb_acc_pl)
+         logical,                      intent(in)    :: ltp
+            !! Recompute the test particles' field accelerations too, for a kick of theirs that follows at once
+         logical,                      intent(in)    :: lext
+            !! The external perturbers' torque on the figure turns the spin in the same kick
       end subroutine swiftest_obl_kick_cb_spin
+
+      pure module function swiftest_obl_cb_rot_at(self, t) result(rot)
+         implicit none
+         class(swiftest_cb), intent(in) :: self
+            !! Swiftest central body object
+         real(DP),           intent(in) :: t
+            !! Time
+         real(DP), dimension(NDIM) :: rot
+            !! Spin (deg / TU) whose axis the field takes at t
+      end function swiftest_obl_cb_rot_at
 
       pure module subroutine swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
          implicit none

@@ -427,6 +427,9 @@ contains
       !! time dt at the current time. For the integrators built on a Kepler drift, the torque is applied in the spin steps
       !! that bracket each orbital step. T+U applies it in its kicks and IAS15 integrates it with the orbits, so for them
       !! (nbody_system%lext_pert_spin_in_orbits) the spin steps leave it out.
+      !!
+      !! The torque depends on the spin's axis, so the turn is the implicit midpoint rule, L1 = L0 + dt torque(S_mid) with
+      !! S_mid the spin of (L0 + L1) / 2, which the same turn with -dt undoes exactly (see swiftest_obl_kick_cb_spin).
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system
@@ -436,12 +439,36 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Time over which the torque acts
       ! Internals
-      real(DP), dimension(NDIM) :: torque
+      integer(I4B), parameter :: MAXITER = 20
+         !! Most passes of the iteration
+      real(DP), parameter :: TOL = 4 * epsilon(1.0_DP)
+         !! Change in the middle spin, relative to the spin, that ends the iteration
+      integer(I4B) :: iter
+      real(DP) :: lscale
+      real(DP), dimension(NDIM) :: torque, dL0, dLmid, dLnew
       logical :: lactive
 
-      call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, &
-                                     nbody_system%cb%rotphase + nbody_system%cb%phase_twist(), torque, lactive)
-      if (lactive) call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
+      associate(cb => nbody_system%cb)
+         call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, cb%rotphase + cb%phase_twist(), torque, &
+                                          lactive)
+         if (.not. lactive) return
+         dL0(:) = cb%dL(:)
+         dLmid(:) = dL0(:)
+         lscale = sqrt(dot_product(cb%L0(:) + dL0(:), cb%L0(:) + dL0(:)))
+         do iter = 1, MAXITER
+            dLnew(:) = dL0(:) + 0.5_DP * dt * torque(:)
+            if (maxval(abs(dLnew(:) - dLmid(:))) <= TOL * lscale) exit
+            dLmid(:) = dLnew(:)
+            cb%dL(:) = dLmid(:)
+            call swiftest_obl_set_cb_rot(cb)
+            call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, cb%rotphase + cb%phase_twist(), torque, &
+                                             lactive)
+         end do
+         ! Back to the spin at the start, which the torque of the middle turns
+         cb%dL(:) = dL0(:)
+         call swiftest_obl_set_cb_rot(cb)
+         call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
+      end associate
 
       return
    end subroutine swiftest_ext_pert_spin_cb
@@ -504,7 +531,9 @@ contains
       !! author: David A. Minton
       !!
       !! Turns the central body's spin under a torque of the perturbers (see swiftest_ext_pert_torque_cb) acting for a time
-      !! dt, which may be negative. The change of spin angular momentum is booked in the "external_perturbers" ledger entry.
+      !! dt, which may be negative: L1 = L0 + dt torque. The torque is the one in the middle of the turn (the implicit
+      !! midpoint rule, see swiftest_ext_pert_spin_cb), which keeps the length of the spin exactly when it is across it.
+      !! The change of spin angular momentum is booked in the "external_perturbers" ledger entry.
       !! So is the change of energy: that of the central body's rotation, and that of the potential of the massive bodies in
       !! its non-spherical field, whose axis has turned.
       implicit none
@@ -518,8 +547,8 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Time over which the torque acts
       ! Internals
-      real(DP)     :: Icb, pot0, ke0, Lmag, tpar, tpmag, angle
-      real(DP), dimension(NDIM) :: omega, Lold, Lnew, Lhat, tperp
+      real(DP)     :: Icb, pot0, ke0
+      real(DP), dimension(NDIM) :: omega, Lold, Lnew
       logical :: lbook
 
       associate(cb => nbody_system%cb)
@@ -534,21 +563,8 @@ contains
             omega(:) = cb%rot(:) * DEG2RAD
             ke0 = 0.5_DP * Icb * dot_product(omega, omega)
          end if
-         ! The part of the torque across the spin turns it without changing its length: L is rotated by the angle
-         ! |torque_perp| dt / |L| towards torque_perp, which keeps |L| exactly where adding torque * dt would lengthen it at
-         ! second order in every step. The part along the spin changes its length.
          Lold(:) = cb%L0(:) + cb%dL(:)
-         Lmag = sqrt(dot_product(Lold, Lold))
-         Lhat(:) = Lold(:) / Lmag
-         tpar = dot_product(torque, Lhat)
-         tperp(:) = torque(:) - tpar * Lhat(:)
-         tpmag = sqrt(dot_product(tperp, tperp))
-         Lnew(:) = Lold(:)
-         if (tpmag > 0.0_DP) then
-            angle = tpmag * dt / Lmag
-            Lnew(:) = Lmag * (cos(angle) * Lhat(:) + sin(angle) * tperp(:) / tpmag)
-         end if
-         Lnew(:) = Lnew(:) + tpar * dt * Lhat(:)
+         Lnew(:) = Lold(:) + dt * torque(:)
          ! The spin is kept as its value at the start plus the change since then (see swiftest_obl_kick_cb_spin)
          cb%dL(:) = Lnew(:) - cb%L0(:)
          call swiftest_obl_set_cb_rot(cb)

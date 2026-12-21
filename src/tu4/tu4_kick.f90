@@ -59,8 +59,8 @@ contains
       !! author: David A. Minton
       !!
       !! Kicks the heliocentric velocities of the massive bodies with the accelerations last computed for them (pl%ah). The
-      !! central body's spin takes the reaction to the torque of its non-spherical field on them, and the energy ledger
-      !! books the work of the non-gravitational forces.
+      !! energy ledger books the work of the non-gravitational forces. The central body's spin was turned before, in the
+      !! kick of the whole system (see tu4_kick_system).
       implicit none
       ! Arguments
       class(tu4_pl),                intent(inout) :: self
@@ -84,7 +84,6 @@ contains
          do i = 1, npl
             if (pl%lmask(i)) pl%vh(:, i) = pl%vh(:, i) + pl%ah(:, i) * dt
          end do
-         if (param%lnon_spherical_cb) call swiftest_obl_kick_cb_spin(nbody_system, param, dt)
          if (param%lenergy .and. allocated(nbody_system%ledger_accel)) then
             call nbody_system%book_ledger_kick(pl, pl%vh, dt, lbarycentric=.false.)
          end if
@@ -138,8 +137,9 @@ contains
       !! these forces, although it is no longer symplectic. The velocity-dependent forces are small, so the iteration
       !! converges to round-off in a few passes. User-defined forces are evaluated once, at the velocities before the kick.
       !!
-      !! The central body's spin takes the torque of the external perturbers on its figure in the same kick, at its time,
-      !! so it is integrated by the same fourth-order scheme as the orbits (see swiftest_ext_pert_torque_cb).
+      !! The central body's spin takes the reaction to the torque of its field on the massive bodies, and that of the external
+      !! perturbers on its figure, in the same kick, by the implicit midpoint rule (see swiftest_obl_kick_cb_spin), so it is
+      !! integrated by the same symmetric fourth-order scheme as the orbits.
       implicit none
       ! Arguments
       class(tu4_nbody_system),    target, intent(inout) :: self
@@ -158,8 +158,6 @@ contains
       integer(I4B) :: i, iter
       real(DP) :: dvmax
       real(DP), dimension(NDIM) :: vmid, dv
-      real(DP), dimension(NDIM) :: ext_torque
-      logical :: lext_torque
 
       associate(pl => self%pl, tp => self%tp, npl => self%pl%nbody, ntp => self%tp%nbody)
          call self%accel_total(param, t, lvelocity=.false.)
@@ -219,14 +217,12 @@ contains
                end do
             end associate
          end if
-         ! The perturbers' torque on the central body's spin, from the same state as the accelerations: the massive bodies'
-         ! kick turns the spin under their own torque
-         lext_torque = .false.
-         if (allocated(self%ext_pert)) &
-            call swiftest_ext_pert_torque_cb(self, param, t, self%cb%rotphase_at(t), ext_torque, lext_torque)
+         ! The central body's spin turns under the torques of the massive bodies and the perturbers, and every body is then
+         ! kicked with the field of the axis in the middle of that turn
+         if (param%lnon_spherical_cb) call swiftest_obl_kick_cb_spin(self, param, t, dt, 0, lreflex=.true., ltp=.true., &
+                                                                     lext=allocated(self%ext_pert))
          call pl%kick(self, param, t, dt, lbeg=.false.)
          call tp%kick(self, param, t, dt, lbeg=.false.)
-         if (lext_torque) call swiftest_ext_pert_apply_torque_cb(self, param, ext_torque, dt)
       end associate
 
       return

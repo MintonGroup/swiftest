@@ -71,11 +71,9 @@ def _final(sim: swiftest.Simulation, names: list[str]) -> dict[str, np.ndarray]:
 @pytest.mark.parametrize("integrator", ["whm", "helio", "tu4"])
 def test_backward_then_forward_returns_to_the_start(tmp_path, integrator):
     """
-    A run backward, then forward from its last frame to the start, returns to the initial state. The orbits and the
-    spins come back to roundoff but for one coupling: the kick of the central body's spin by the torque of its field on
-    Phobos is an explicit step in a torque that depends on the spin itself, so it is undone by the reverse step only to
-    second order in dt. That leaves a few parts in 1e11 for Phobos with WHM and HELIO, and a few in 1e10 with TU4, which
-    takes more kicks per step.
+    A run backward, then forward from its last frame to the start, returns to the initial state to roundoff: the orbits
+    and the spins alike, the spin of Mars included, since its kick by the torque of its own field on Phobos is an
+    implicit midpoint step, which the reverse step undoes exactly.
     """
     sim = _satellites(tmp_path / "sim", integrator, tstop=-5.0, dt=-0.004)
     init = sim.init_cond.isel(time=0)
@@ -91,11 +89,26 @@ def test_backward_then_forward_returns_to_the_start(tmp_path, integrator):
     names = ["Phobos", "Deimos", "Tp"]
     for k in ("rh", "vh"):
         a, b = init[k].sel(name=names).values, end[k].sel(name=names).values
-        assert np.max(np.linalg.norm(a - b, axis=1) / np.linalg.norm(a, axis=1)) < 2e-9, k
+        assert np.max(np.linalg.norm(a - b, axis=1) / np.linalg.norm(a, axis=1)) < 1e-11, k
     for name in ["Mars", "Phobos"]:
         a, b = init.rot.sel(name=name).values, end.rot.sel(name=name).values
-        # Phobos's spin precesses with its orbit, so it carries the orbit's small residual too
-        assert np.linalg.norm(a - b) < 1e-10 * np.linalg.norm(a), name
+        assert np.linalg.norm(a - b) < 1e-11 * np.linalg.norm(a), name
+
+
+@pytest.mark.parametrize("integrator", ["whm", "helio", "tu4"])
+def test_spin_kick_conserves_angular_momentum(tmp_path, integrator):
+    """
+    The implicit midpoint kick of Mars's spin conserves the total angular momentum to roundoff, once the ledger's account
+    of the orbit-averaged precession of Phobos's spin is taken off, and keeps the length of Mars's spin, since the torque
+    of its axisymmetric field is perpendicular to its axis.
+    """
+    sim = _satellites(tmp_path / "sim", integrator, tstop=20.0, dt=0.004)
+    sim.run()
+    ds = sim.to_xarray("data")
+    total = (ds.L_orbit + ds.L_rot - ds.L_spin_precession).values
+    assert np.max(np.abs(total - total[0])) < 1e-14 * np.linalg.norm(total[0])
+    spin = np.linalg.norm(ds.rot.sel(name="Mars").values, axis=-1)
+    assert np.max(np.abs(spin / spin[0] - 1.0)) < 1e-14
 
 
 @pytest.mark.parametrize("integrator", ["whm", "helio", "tu4"])

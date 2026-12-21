@@ -276,6 +276,10 @@ contains
             end do
             call pl%accel(nbody_system, param, t)
          end if
+         ! The central body's spin takes the reaction to the torque of its non-spherical gravity on the bodies, and the bodies
+         ! are kicked with the field of the axis in the middle of that turn (see swiftest_obl_kick_cb_spin)
+         if (param%lnon_spherical_cb) call swiftest_obl_kick_cb_spin(nbody_system, param, t, dt, merge(1, 2, lbeg), &
+                                                                     lreflex=.true., ltp=.false., lext=.false.)
 #ifdef DOCONLOC
          do concurrent(i = 1:npl) shared(pl, dt)
 #else
@@ -285,9 +289,6 @@ contains
                pl%vh(:, i) = pl%vh(:, i) + pl%ah(:, i) * dt
             end if
          end do
-         ! The central body's spin takes the reaction to the torque of its non-spherical gravity on the bodies (pl%aobl, from
-         ! the accelerations of this kick)
-         if (param%lnon_spherical_cb) call swiftest_obl_kick_cb_spin(nbody_system, param, dt)
          if (param%lenergy .and. allocated(nbody_system%ledger_accel)) then
             call nbody_system%book_ledger_kick(pl, pl%vh, dt, lbarycentric=.false.)
          end if
