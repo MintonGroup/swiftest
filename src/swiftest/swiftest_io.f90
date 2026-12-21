@@ -967,8 +967,9 @@ contains
          what = "test particle damping"
       end if
       if (what /= "") then
-         write(unit, *) "A backward run (negative DT) cannot include " // trim(what) // &
-                        ": it is not reversible in time"
+         ! An explicit format, so that no compiler wraps the line (Flang breaks list-directed output at 80 columns)
+         write(unit, '(A)') "A backward run (negative DT) cannot include " // trim(what) // &
+                            ": it is not reversible in time"
          call base_util_exit(FAILURE, unit)
       end if
 
