@@ -1882,19 +1882,21 @@ contains
       real(DP), intent(in)  :: renc
          !! Critical encounter distance
       real(DP), intent(in)  :: dt
-         !! Step size
+         !! Step size (negative in a backward run)
       logical,  intent(out) :: lencounter
          !! Flag indicating that an encounter has occurred
       logical,  intent(out) :: lvdotr
-         !! Logical flag indicating the direction of the v .dot. r vector
+         !! Logical flag indicating the direction of the v .dot. r vector along the direction of time (true: approaching)
       ! Internals
-      real(DP) :: r2crit, r2min, r2, v2, vdotr, tmin
+      real(DP) :: r2crit, r2min, r2, v2, vdotr, tmin, adt
 
       r2 = xr**2 + yr**2 + zr**2
       r2crit = renc**2
+      ! Along the direction of time: v.r and dt are taken with the sign of dt, so a backward step is a forward one
+      adt = abs(dt)
 
       if (r2 > r2crit) then
-         vdotr = vxr * xr + vyr * yr + vzr * zr
+         vdotr = sign(1.0_DP, dt) * (vxr * xr + vyr * yr + vzr * zr)
          if (vdotr > 0.0_DP) then
             r2min = r2
          else
@@ -1904,10 +1906,10 @@ contains
             else
                tmin = -vdotr / v2
 
-               if (tmin < dt) then
+               if (tmin < adt) then
                   r2min = r2 - vdotr**2 / v2
                else
-                  r2min = r2 + 2 * vdotr * dt + v2 * dt**2
+                  r2min = r2 + 2 * vdotr * adt + v2 * adt**2
                end if
             end if
          end if

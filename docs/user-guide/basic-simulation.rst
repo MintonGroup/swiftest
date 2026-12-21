@@ -169,6 +169,22 @@ or from any other output frame, make that frame the initial conditions and set a
 
 The next run replaces the output of the previous one, so copy the simulation directory first if you need to keep it.
 
+Running Backward in Time
+------------------------
+
+A negative ``dt`` with a ``tstop`` before ``tstart`` integrates backward in time. The WHM, HELIO and TU4 integrators
+can do this, because their steps are symmetric in time, for runs with conservative forces only: a backward run stops with
+an error if it has tides, radiation forces, the Yarkovsky effect, YORP, or test particle migration or damping, and the
+other integrators, which handle collisions and close encounters, cannot run backward. ``tstep_out`` can be given with
+either sign. The frames are written in the order of the run, so their times decrease, and a backward run can be
+restarted like any other. To turn around at its earliest frame and run forward again:
+
+.. code-block:: python
+
+    sim.run(tstop=-1.0e4, dt=-0.01, tstep_out=100.0)
+    sim.init_cond_from_frame(-1)  # the earliest frame, at t = -1e4
+    sim.run(tstop=1.0e4, dt=0.01)
+
 Analyzing Simulation Output
 =============================
 
