@@ -19,7 +19,12 @@ YEARS = 1000
 def native(reference, directory, dt, sample_years):
     """Evaluate the same table using the Swiftest orbital integrator."""
     directory.mkdir()
-    table = np.column_stack((np.degrees(reference.curve.x), reference.rates))
+    # Brož's rates are angular accelerations at 2.5 au from the Sun for a 1 km, 2500 kg/m^3 body, scaled to other orbits
+    # by (2.5 au / a)^2 alone; Swiftest's tables are torque coefficients. The asteroid's orbit is Keplerian with e = 0.03
+    coefficients = swiftest.tool.yorp_torque_coefficients(reference.rates, radius=1e3, density=2500.0, polar_moment=0.4,
+                                                         distance=2.5 * swiftest.AU2M, luminosity=swiftest.L_SUN,
+                                                         eccentricity=0.03)  # fmt: skip
+    table = np.column_stack((np.degrees(reference.curve.x), coefficients))
     table_file = directory / "yorp.in"
     with table_file.open("w") as out:
         out.write(f'1\n"Asteroid" 0.33 {len(table)}\n')

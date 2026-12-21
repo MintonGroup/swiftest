@@ -38,6 +38,7 @@ from .migrate import (
 from .physical_properties import CatalogueState, PhysicalProperties, get_catalogue_state, get_physical_properties
 from .shgrav import clm_from_ellipsoid, clm_from_relief
 from .simulation import Simulation
+from .tool import yorp_torque_coefficients
 
 
 def __getattr__(name: str):
