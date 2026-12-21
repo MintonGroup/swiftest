@@ -214,21 +214,22 @@ contains
       implicit none
       real(DP), intent(in) :: radius, d1, ratio
          !! Radius of the body, thickness of the surface layer, and ratio of the thickness of each layer to the next
-      real(DP), dimension(YARKOVSKY_NLAYER), intent(out) :: ro, ri, rc
-         !! Outer, inner and middle radius of each layer
-      integer(I4B) :: k
+      real(DP), dimension(:), intent(out) :: ro, ri, rc
+         !! Outer, inner and middle radius of each layer, one element per layer
+      integer(I4B) :: k, nlayer
       real(DP) :: d
 
+      nlayer = size(ro)
       d = d1
       ro(1) = radius
-      do k = 1, YARKOVSKY_NLAYER
+      do k = 1, nlayer
          if (k > 1) ro(k) = ri(k - 1)
          ri(k) = max(0.0_DP, ro(k) - d)
          rc(k) = 0.5_DP * (ro(k) + ri(k))
          d = d * ratio
       end do
-      ri(YARKOVSKY_NLAYER) = max(0.0_DP, ri(YARKOVSKY_NLAYER))
-      if (ri(YARKOVSKY_NLAYER) < 1e-9_DP * radius) ri(YARKOVSKY_NLAYER) = 0.0_DP
+      ri(nlayer) = max(0.0_DP, ri(nlayer))
+      if (ri(nlayer) < 1e-9_DP * radius) ri(nlayer) = 0.0_DP
    end subroutine thermal_layers
 
 
@@ -248,22 +249,23 @@ contains
       implicit none
       real(DP), intent(in) :: radius, conductivity, rho_cp, h, d1, ratio
          !! Radius, thermal conductivity, volumetric heat capacity, emission coefficient, surface layer, and layer ratio
-      real(DP), dimension(YARKOVSKY_NLAYER), intent(out) :: cap, adiag, aoff
-         !! Heat capacity of each layer, and the diagonal and off-diagonal of the operator
+      real(DP), dimension(:), intent(out) :: cap, adiag, aoff
+         !! Heat capacity of each layer, and the diagonal and off-diagonal of the operator, one element per layer
       real(DP), intent(out) :: b1, ws, wq
          !! Weight of the heating in the first layer, and weights of the first layer and of the heating in the surface
          !! temperature
-      real(DP), dimension(YARKOVSKY_NLAYER) :: ro, ri, rc
+      real(DP), dimension(size(cap)) :: ro, ri, rc
       real(DP) :: g, delta, cw
-      integer(I4B) :: k
+      integer(I4B) :: k, nlayer
 
+      nlayer = size(cap)
       call thermal_layers(radius, d1, ratio, ro, ri, rc)
-      do k = 1, YARKOVSKY_NLAYER
+      do k = 1, nlayer
          cap(k) = rho_cp * (ro(k)**3 - ri(k)**3) / 3
          adiag(k) = 2 * conductivity * (ro(k) - ri(k))
          aoff(k) = 0.0_DP
       end do
-      do k = 1, YARKOVSKY_NLAYER - 1
+      do k = 1, nlayer - 1
          g = conductivity * ri(k)**2 / (rc(k) - rc(k + 1))
          adiag(k) = adiag(k) + g
          adiag(k + 1) = adiag(k + 1) + g
@@ -283,23 +285,24 @@ contains
       !!
       !! Solves the tridiagonal system \( (C + \alpha A) x = rhs \) (Thomas algorithm; the matrix is diagonally dominant).
       implicit none
-      real(DP), dimension(YARKOVSKY_NLAYER), intent(in) :: cap, adiag, aoff, rhs
+      real(DP), dimension(:), intent(in) :: cap, adiag, aoff, rhs
       real(DP), intent(in) :: alpha
-      real(DP), dimension(YARKOVSKY_NLAYER), intent(out) :: x
-      real(DP), dimension(YARKOVSKY_NLAYER) :: c, d
+      real(DP), dimension(:), intent(out) :: x
+      real(DP), dimension(size(cap)) :: c, d
       real(DP) :: m
-      integer(I4B) :: k
+      integer(I4B) :: k, nlayer
 
+      nlayer = size(cap)
       m = cap(1) + alpha * adiag(1)
       c(1) = alpha * aoff(1) / m
       d(1) = rhs(1) / m
-      do k = 2, YARKOVSKY_NLAYER
+      do k = 2, nlayer
          m = cap(k) + alpha * adiag(k) - alpha * aoff(k - 1) * c(k - 1)
          c(k) = alpha * aoff(k) / m
          d(k) = (rhs(k) - alpha * aoff(k - 1) * d(k - 1)) / m
       end do
-      x(YARKOVSKY_NLAYER) = d(YARKOVSKY_NLAYER)
-      do k = YARKOVSKY_NLAYER - 1, 1, -1
+      x(nlayer) = d(nlayer)
+      do k = nlayer - 1, 1, -1
          x(k) = d(k) - c(k) * x(k + 1)
       end do
    end subroutine thermal_solve
@@ -316,18 +319,18 @@ contains
       implicit none
       real(DP), intent(in) :: radius, conductivity, rho_cp, h, d1, ratio
          !! Body and layer properties (see thermal_operator)
-      real(DP), dimension(YARKOVSKY_NLAYER), intent(in) :: u0
+      real(DP), dimension(:), intent(in) :: u0
          !! Temperatures of the layers at the start
       real(DP), intent(in) :: q0, q1, dt
          !! Heating at the start and at the end, and the time to advance
-      real(DP), dimension(YARKOVSKY_NLAYER), intent(out) :: u1
+      real(DP), dimension(:), intent(out) :: u1
          !! Temperatures of the layers at the end
       real(DP), intent(out) :: us
          !! Surface temperature at the end
       real(DP), parameter :: gam = 2.0_DP - sqrt(2.0_DP)
       real(DP), parameter :: g2 = (1.0_DP - gam) / (2.0_DP - gam)
       real(DP), parameter :: w1 = 1.0_DP / (gam * (2.0_DP - gam)), w0 = (1.0_DP - gam)**2 / (gam * (2.0_DP - gam))
-      real(DP), dimension(YARKOVSKY_NLAYER) :: cap, adiag, aoff, rhs, au, ug
+      real(DP), dimension(size(u0)) :: cap, adiag, aoff, rhs, au, ug
       real(DP) :: b1, ws, wq, alpha, qg
       integer(I4B) :: k
 
@@ -342,7 +345,7 @@ contains
       alpha = 0.5_DP * gam * dt
       qg = q0 + gam * (q1 - q0)
       au(:) = adiag(:) * u0(:)
-      do k = 1, YARKOVSKY_NLAYER - 1
+      do k = 1, size(u0) - 1
          au(k) = au(k) + aoff(k) * u0(k + 1)
          au(k + 1) = au(k + 1) + aoff(k) * u0(k)
       end do
@@ -380,16 +383,18 @@ contains
    end function volumetric_heat_capacity
 
 
-   pure subroutine thermal_init_layers(radius, conductivity, rho_cp, dt, d1, ratio)
+   pure subroutine thermal_init_layers(radius, conductivity, rho_cp, dt, nlayer, d1, ratio)
       !! author: David A. Minton
       !!
       !! Chooses the layers of a new thermal state. The surface layer is half the depth to which heat diffuses in a step,
       !! \( \sqrt{\kappa\,dt/\pi} \), \( \kappa = K/\rho C \), so the fastest heating a step can follow is resolved; the layers
-      !! then thicken geometrically to the centre, which YARKOVSKY_NLAYER layers reach for any body of interest. A body
+      !! then thicken geometrically to the centre, which the default 32 layers reach for any body of interest. A body
       !! thinner than that has equal layers.
       implicit none
       real(DP), intent(in) :: radius, conductivity, rho_cp, dt
          !! Radius, thermal conductivity, volumetric heat capacity, and step
+      integer(I4B), intent(in) :: nlayer
+         !! Number of layers
       real(DP), intent(out) :: d1, ratio
          !! Thickness of the surface layer, and ratio of the thickness of each layer to the next
       real(DP), parameter :: RATIO_MAX = 1.4_DP
@@ -397,12 +402,12 @@ contains
       integer(I4B) :: it
 
       d1 = 0.5_DP * sqrt(conductivity / rho_cp * abs(dt) / PI)
-      if ((YARKOVSKY_NLAYER * d1 >= radius) .or. (d1 <= 0.0_DP)) then
-         d1 = radius / YARKOVSKY_NLAYER
+      if ((nlayer * d1 >= radius) .or. (d1 <= 0.0_DP)) then
+         d1 = radius / nlayer
          ratio = 1.0_DP
          return
       end if
-      if (d1 * (RATIO_MAX**YARKOVSKY_NLAYER - 1.0_DP) / (RATIO_MAX - 1.0_DP) <= radius) then
+      if (d1 * (RATIO_MAX**nlayer - 1.0_DP) / (RATIO_MAX - 1.0_DP) <= radius) then
          ratio = RATIO_MAX
          return
       end if
@@ -410,7 +415,7 @@ contains
       hi = RATIO_MAX
       do it = 1, 100
          mid = 0.5_DP * (lo + hi)
-         if (d1 * (mid**YARKOVSKY_NLAYER - 1.0_DP) / (mid - 1.0_DP) < radius) then
+         if (d1 * (mid**nlayer - 1.0_DP) / (mid - 1.0_DP) < radius) then
             lo = mid
          else
             hi = mid
@@ -512,7 +517,7 @@ contains
       real(DP) :: lag_angle_constants, mu, GMhost, omega, conductivity, size_factor, lambda, scale, proj, dist, dt_state
       real(DP) :: q, flux, h, us, c_light, rho_cp
       real(DP), dimension(NDIM) :: a_yark, spin, d
-      real(DP), dimension(YARKOVSKY_NLAYER) :: u1
+      real(DP), dimension(:), allocatable :: u1
       real(DP), dimension(:,:), allocatable :: rsrc, vsrc, rocc
       real(DP), dimension(:),   allocatable :: lum, rad_src, gm_src, rad_occ, f_src
       integer(I4B), dimension(:), allocatable :: src_id
@@ -527,7 +532,7 @@ contains
 
       if (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY) then
          call radiation_occulters(nbody_system, param, rpl, nocc, rocc, rad_occ)
-         allocate(f_src(nsrc))
+         allocate(f_src(nsrc), u1(param%yarkovsky_nlayer))
          c_light = 1.0_DP / sqrt(param%inv_c2)
          lstate = allocated(thermal)
          dt_state = 0.0_DP
@@ -691,8 +696,9 @@ contains
          integer(I4B) :: j
          real(DP) :: conductivity, rho_cp, q, flux, h, us, mu, period, w
          real(DP), dimension(NDIM) :: spin
-         real(DP), dimension(YARKOVSKY_NLAYER) :: u1
+         real(DP), dimension(:), allocatable :: u1
 
+         allocate(u1(param%yarkovsky_nlayer))
          do j = 1, n
             if (.not. lmask(j) .or. radius(j) > param%yark_radius_threshold_sys) cycle
             if (radius(j) <= 0.0_DP .or. mass(j) <= 0.0_DP) cycle
@@ -703,8 +709,8 @@ contains
             conductivity = gamma(j)**2 / rho_cp
             call yarkovsky_heating(r(:, j), spin, albedo(j), nsrc, rsrc, lum, rad_src, nocc, rocc, rad_occ, q, flux)
             if (thermal(THERMAL_D1, j) <= 0.0_DP) then
-               call thermal_init_layers(radius(j), conductivity, rho_cp, param%dt, thermal(THERMAL_D1, j), &
-                                        thermal(THERMAL_RATIO, j))
+               call thermal_init_layers(radius(j), conductivity, rho_cp, param%dt, param%yarkovsky_nlayer, &
+                                        thermal(THERMAL_D1, j), thermal(THERMAL_RATIO, j))
                thermal(THERMAL_FLUX, j) = flux
                thermal(THERMAL_FLUX1, j) = flux
                thermal(THERMAL_Q, j) = q

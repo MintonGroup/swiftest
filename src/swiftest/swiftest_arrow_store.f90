@@ -972,9 +972,9 @@ contains
          c = c + 1; call schema%set_col(c, "Ip",  v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "rot", v3_type, NDIM)
       end if
-      ! The thermal state of the Yarkovsky force, which a restart needs (YARKOVSKY_NTHERMAL values per body)
+      ! The thermal state of the Yarkovsky force, which a restart needs (THERMAL_U - 1 + YARKOVSKY_NLAYER values per body)
       if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) then
-         c = c + 1; call schema%set_col(c, "thermal_state", v3_type, YARKOVSKY_NTHERMAL)
+         c = c + 1; call schema%set_col(c, "thermal_state", v3_type, THERMAL_U - 1 + param%yarkovsky_nlayer)
       end if
       do k = 1, nextra
          c = c + 1; call schema%set_col(c, pl%extra_state_name(k), s_type)
@@ -1045,7 +1045,7 @@ contains
       end if
       ! The thermal state of the Yarkovsky force (see build_pl_schema)
       if (param%ltp_physical .and. (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY))) then
-         c = c + 1; call schema%set_col(c, "thermal_state", v3_type, YARKOVSKY_NTHERMAL)
+         c = c + 1; call schema%set_col(c, "thermal_state", v3_type, THERMAL_U - 1 + param%yarkovsky_nlayer)
       end if
    end subroutine build_tp_schema
 
@@ -2503,7 +2503,7 @@ contains
             allocate(p_capm(tot_pl), p_varpi(tot_pl), p_lam(tot_pl), p_f(tot_pl), p_cape(tot_pl), p_capf(tot_pl))
          end if
          if (param%lrotation) allocate(p_Ip(NDIM, tot_pl), p_rot(NDIM, tot_pl))
-         if (ltherm) allocate(p_therm(YARKOVSKY_NTHERMAL, tot_pl))
+         if (ltherm) allocate(p_therm(THERMAL_U - 1 + param%yarkovsky_nlayer, tot_pl))
       end if
       nextra = 0
       if (allocated(pl_type)) nextra = pl_type%nextra_state()
@@ -2522,7 +2522,7 @@ contains
          end if
          if (param%ltp_physical) allocate(t_rad(tot_tp), t_dens(tot_tp), t_rot(NDIM, tot_tp))
          if (param%ltp_migration) allocate(t_taua(tot_tp))
-         if (param%ltp_physical .and. ltherm) allocate(t_therm(YARKOVSKY_NTHERMAL, tot_tp))
+         if (param%ltp_physical .and. ltherm) allocate(t_therm(THERMAL_U - 1 + param%yarkovsky_nlayer, tot_tp))
       end if
 
 
@@ -3868,6 +3868,27 @@ contains
    end subroutine find_time_row
 
 
+   subroutine check_thermal_width(nsaved, nrun, filepath)
+      !! author: David A. Minton
+      !!
+      !! Stops a restart whose YARKOVSKY_NLAYER differs from that of the run it continues: the saved thermal states have
+      !! another number of layers, and the output streams it appends to hold that run's number.
+      implicit none
+      integer(I4B),     intent(in) :: nsaved
+         !! Number of rows of the saved thermal states
+      integer(I4B),     intent(in) :: nrun
+         !! Number of rows of the thermal states of this run
+      character(len=*), intent(in) :: filepath
+         !! Path of the stream the states come from
+
+      if (nsaved == nrun) return
+      write(ERROR_UNIT, '(A,I0,A,I0,A)') "Error: YARKOVSKY_NLAYER is ", nrun - THERMAL_U + 1, &
+         " but the thermal states in " // trim(filepath) // " have ", nsaved - THERMAL_U + 1, &
+         " layers. A run keeps the number of layers it started with."
+      call base_util_exit(FAILURE)
+   end subroutine check_thermal_width
+
+
    subroutine read_pl_slice(filepath, row_offset, npl, pl, param, lpseudo_found)
       !! author: David A. Minton
       !!
@@ -3889,7 +3910,7 @@ contains
 
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
-      integer(I4B) :: ncols, k
+      integer(I4B) :: ncols, k, nthermal
       logical :: lhas_mass, lhas_rhill, lhas_rad, lhas_dens, lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_rot, lhas_stat
       real(DP), dimension(:,:), allocatable :: th_buf
       integer(I4B), dimension(:), allocatable :: i_buf
@@ -4014,8 +4035,9 @@ contains
             call reader%get_col("rot", v_buf, "read_pl_slice"); pl%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
          end if
          ! The thermal state of the Yarkovsky force. Without the column it stays unset, and starts at the first step
-         if (allocated(pl%thermal) .and. reader%has_col("thermal_state")) then
-            allocate(th_buf(YARKOVSKY_NTHERMAL, nrows))
+         if (allocated(pl%thermal) .and. reader%has_col("thermal_state", list_size=nthermal)) then
+            call check_thermal_width(nthermal, size(pl%thermal, 1), filepath)
+            allocate(th_buf(nthermal, nrows))
             call reader%get_col("thermal_state", th_buf, "read_pl_slice"); pl%thermal(:, d1:d2) = th_buf(:, lo_b:hi_b)
             deallocate(th_buf)
          end if
@@ -4068,7 +4090,7 @@ contains
 
       type(arrow_reader) :: reader
       integer(I8B) :: nbatches, nrows, b, cum, lo_g, hi_g, lo_b, hi_b, copied, ncopy, d1, d2
-      integer(I4B) :: ncols
+      integer(I4B) :: ncols, nthermal
       logical :: lhas_rh, lhas_vh, lhas_pvh, lhas_el, lhas_stat, lhas_rad, lhas_dens, lhas_rot, lhas_taua
       real(DP), dimension(:,:), allocatable :: th_buf
       integer(I4B), dimension(:), allocatable :: i_buf
@@ -4162,8 +4184,9 @@ contains
          if (lhas_rot) then
             call reader%get_col("rot", v_buf, "read_tp_slice"); tp%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
          end if
-         if (allocated(tp%thermal) .and. reader%has_col("thermal_state")) then
-            allocate(th_buf(YARKOVSKY_NTHERMAL, nrows))
+         if (allocated(tp%thermal) .and. reader%has_col("thermal_state", list_size=nthermal)) then
+            call check_thermal_width(nthermal, size(tp%thermal, 1), filepath)
+            allocate(th_buf(nthermal, nrows))
             call reader%get_col("thermal_state", th_buf, "read_tp_slice"); tp%thermal(:, d1:d2) = th_buf(:, lo_b:hi_b)
             deallocate(th_buf)
          end if

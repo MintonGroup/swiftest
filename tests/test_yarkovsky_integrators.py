@@ -88,20 +88,28 @@ def test_yarkovsky_selection(tmp_path):
     for value in (0, -1, np.inf, np.nan):
         with pytest.warns(FutureWarning, match="deprecated"), pytest.raises(ValueError, match="yarkovsky_rho_cp"):
             sim.set_feature(yarkovsky_rho_cp=value)
+    assert sim.param["YARKOVSKY_NLAYER"] == 32
+    sim.set_parameter(yarkovsky_nlayer=64)
+    assert sim.param["YARKOVSKY_NLAYER"] == 64
+    for value in (1, 0, 2.5):
+        with pytest.raises(ValueError, match="yarkovsky_nlayer"):
+            sim.set_parameter(yarkovsky_nlayer=value)
 
 
 @pytest.mark.parametrize(
-    "model,tilt,expected,rtol",
+    "model,tilt,expected,rtol,nlayer",
     [
-        (None, 0, 0.026165796, 0.002),
+        (None, 0, 0.026165796, 0.002, None),
         # The polar seasonal drift is set by Im g = -0.0045 of a response that is almost all in phase (Re g = 0.996). The
-        # 32-layer thermal state resolves the phase of the seasonal wave to 1.3e-5 rad, which is 0.27% of Im g.
-        ("vokrouhlicky", 90, -0.000329207, 0.004),
-        (None, 180, -0.026165796, 0.002),
-        ("veras", 0, 0.020087418, 0.002),
+        # default 32-layer thermal state resolves the phase of the seasonal wave to 1.3e-5 rad, which is 0.27% of Im g;
+        # 64 layers bring that to 0.08%.
+        ("vokrouhlicky", 90, -0.000329207, 0.004, None),
+        ("vokrouhlicky", 90, -0.000329207, 0.0012, 64),
+        (None, 180, -0.026165796, 0.002, None),
+        ("veras", 0, 0.020087418, 0.002, None),
     ],
 )
-def test_circular_yarkovsky_drift(tmp_path, model, tilt, expected, rtol):
+def test_circular_yarkovsky_drift(tmp_path, model, tilt, expected, rtol, nlayer):
     """Orbit-averaged drift in au/Myr from the independent Brož and matrix references in SpinBenchmarks."""
     sim = swiftest.Simulation(
         simdir=tmp_path,
@@ -115,6 +123,7 @@ def test_circular_yarkovsky_drift(tmp_path, model, tilt, expected, rtol):
         dump_cadence=0,
         yarkovsky=True,
         yarkovsky_model=model,
+        yarkovsky_nlayer=nlayer,
         general_relativity=False,
         verbose=False,
     )

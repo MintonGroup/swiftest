@@ -86,7 +86,7 @@ The thermal state
 
 For the VOKROUHLICKY model each body carries the part of its temperature
 that varies along its spin axis, :math:`T(r, \theta) = u(r)\cos\theta`,
-on 32 radial layers. The surface layer is half the depth to which heat
+on radial layers, 32 by default. The surface layer is half the depth to which heat
 diffuses in a step, and the layers thicken toward the centre. The solver
 advances them by an L-stable second-order method (TR-BDF2), once a step,
 with the heating at the positions of the step. The mean temperature,
@@ -94,6 +94,17 @@ about which the emission is linearized, comes from the absorbed flux
 averaged over the last eight orbital periods, which smooths out each
 orbit and its eclipses but follows the slower seasons of a planet's
 year.
+
+``yarkovsky_nlayer`` sets the number of layers. The default resolves the
+phase of the seasonal temperature wave to about 0.3%, which sets the
+error of a seasonal drift that is mostly out of phase, such as that of a
+body spinning in its orbital plane: 64 layers bring it to 0.08% and 128
+to 0.04%. The cost of the Yarkovsky force grows in proportion to the
+number. A restart keeps the number its run started with:
+
+.. code-block:: python
+
+    sim = swiftest.Simulation(yarkovsky=True, yarkovsky_nlayer=64)
 
 A new body, or one in a run started from initial conditions, starts with
 the same temperature throughout, so the seasonal force settles over its

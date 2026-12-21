@@ -3826,7 +3826,7 @@ contains
       end if
       ! The thermal state starts unset (surface layer of zero thickness) and is set up at its first step
       if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) then
-         allocate(self%thermal(YARKOVSKY_NTHERMAL, n))
+         allocate(self%thermal(THERMAL_U - 1 + param%yarkovsky_nlayer, n))
          self%thermal(:,:) = 0.0_DP
       end if
 
@@ -3872,7 +3872,7 @@ contains
          self%heat_capacity(:) = 0.0_DP
          self%rot(:,:) = 0.0_DP
          if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) then
-            allocate(self%thermal(YARKOVSKY_NTHERMAL, n))
+            allocate(self%thermal(THERMAL_U - 1 + param%yarkovsky_nlayer, n))
             self%thermal(:,:) = 0.0_DP
          end if
       end if

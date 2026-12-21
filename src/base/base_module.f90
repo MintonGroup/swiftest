@@ -211,6 +211,9 @@ module base
          !! Surface volumetric heat capacity in J/(m^3 K), independent of bulk density
       real(DP) :: yark_rho_cp_sys = -1.0_DP
          !! Volumetric heat capacity in simulation units
+      integer(I4B) :: yarkovsky_nlayer = 32
+         !! Number of radial layers of the thermal state that each body carries for the Yarkovsky force (VOKROUHLICKY
+         !! model); more layers resolve the seasonal temperature wave better, at a cost proportional to their number
       logical :: lyarkovsky_schach = .false.
          !! Turn on Yarkovsky-Schach effect
       logical :: ltp_physical = .false.

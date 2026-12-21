@@ -191,3 +191,19 @@ def test_thermal_state_restarts_bit_identically(tmp_path: Path) -> None:
     names = [f"p{rho}_{k}" for rho in RHOS for k in range(6)]
     for var in ("rh", "vh", "thermal_state"):
         np.testing.assert_array_equal(full_ds[var].sel(name=names).values, part_ds[var].sel(name=names).values)
+
+
+def test_thermal_layers_set_by_parameter(tmp_path: Path) -> None:
+    """
+    YARKOVSKY_NLAYER sets the number of layers of each thermal state, which the output carries, and a restart that
+    changes it is refused, since the saved states and the streams it appends to have the run's number.
+    """
+    sim = _saturn(tmp_path, 26.73, 90.0, 0.07)
+    sim.set_parameter(yarkovsky_nlayer=8)
+    sim.run()
+    ds = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False).to_xarray("data")
+    assert ds.thermal_state.sizes["thermal"] == 5 + 8
+    restart = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False)
+    restart.set_parameter(yarkovsky_nlayer=16)
+    with pytest.raises(RuntimeError, match="YARKOVSKY_NLAYER"):
+        restart.run(tstop=0.14, restart=True)

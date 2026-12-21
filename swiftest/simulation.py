@@ -2388,6 +2388,7 @@ class Simulation:
         seed: int | list[int] | npt.NDArray[np.int_] | None = None,
         yarkovsky_model: Literal["VOKROUHLICKY", "VERAS"] | None = None,
         yarkovsky_rho_cp: float | None = None,
+        yarkovsky_nlayer: int | None = None,
         yorp: bool | None = None,
         yorp_file: str | os.PathLike | None = None,
         **kwargs: Any,
@@ -2507,6 +2508,11 @@ class Simulation:
         yarkovsky_rho_cp : float, optional
             Deprecated: give each body a ``heat_capacity`` instead. The volumetric heat capacity in J/(m³ K) of the
             bodies without one, for VOKROUHLICKY. Defaults to 1.02e6.
+        yarkovsky_nlayer : int, optional
+            The number of radial layers of the thermal state each body carries for VOKROUHLICKY (default 32, at least
+            2). The layers start a fraction of the diurnal skin depth thick at the surface and thicken toward the
+            centre; 32 resolve the phase of the seasonal temperature wave to about 0.3%, 64 to about 0.1%. The cost of
+            the Yarkovsky force grows in proportion. A restart must keep the number its run started with.
         yarkovsky_schach : bool, optional
             Turns on Yarkovsky-Schach model
         radiation : bool, optional
@@ -2677,6 +2683,12 @@ class Simulation:
                 self.param["YARKOVSKY_RHO_CP"] = rho_cp
                 update_list.append("yarkovsky_rho_cp")
 
+            if yarkovsky_nlayer is not None:
+                if int(yarkovsky_nlayer) != yarkovsky_nlayer or yarkovsky_nlayer < 2:
+                    raise ValueError("yarkovsky_nlayer must be a whole number of at least 2")
+                self.param["YARKOVSKY_NLAYER"] = int(yarkovsky_nlayer)
+                update_list.append("yarkovsky_nlayer")
+
             if yarkovsky is not None:
                 self.param["YARKOVSKY"] = yarkovsky
                 update_list.append("yarkovsky")
@@ -2838,6 +2850,7 @@ class Simulation:
             "yarkovsky",
             "yarkovsky_model",
             "yarkovsky_rho_cp",
+            "yarkovsky_nlayer",
             "yarkovsky_schach",
             "radiation",
             "radiation_shadow_min_radius",
