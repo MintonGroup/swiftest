@@ -1,0 +1,1 @@
+A name shared by a moon and an asteroid means the moon: ``"Europa"`` is Jupiter's moon, and the asteroid is ``"(52)"``, ``"52 Europa"``, or ``"Europa"`` with ``id_type="smallbody"``, which now looks names up among the catalogue's small bodies (:issue:`269`).
