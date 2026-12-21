@@ -103,6 +103,7 @@ contains
       call co_broadcast(param%out_form, 1)
       call co_broadcast(param%out_stat, 1)
       call co_broadcast(param%dump_cadence, 1)
+      call co_broadcast(param%dump_interval, 1)
       call co_broadcast(param%rmin, 1)
       call co_broadcast(param%rmax, 1)
       call co_broadcast(param%rmaxu, 1)

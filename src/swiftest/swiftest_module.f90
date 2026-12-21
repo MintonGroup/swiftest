@@ -924,6 +924,9 @@ module swiftest
          !! Displays helpful information about the run
       procedure :: dump                    => swiftest_io_dump_system
          !! Dump the state of the nbody_system to a file
+      procedure :: frame_taken             => swiftest_util_frame_taken_system
+         !! Called as each output frame is taken: a run can restart from any frame, so an integrator that carries state
+         !! between steps which a restart cannot know (IAS15) discards it here
       procedure :: get_t0_values           => swiftest_io_get_t0_values_system
          !! Reads initial (t0) conservation reference values on restart
       procedure :: read_in                 => swiftest_io_read_in_system
@@ -2394,6 +2397,14 @@ module swiftest
          class(swiftest_parameters),    intent(inout) :: param
             !! Run configuration parameters of the system it perturbs
       end subroutine swiftest_ext_pert_advance
+
+      module subroutine swiftest_ext_pert_frame(child, param)
+         implicit none
+         type(swiftest_ext_pert_child), intent(inout) :: child
+            !! External perturber simulation
+         class(swiftest_parameters),    intent(inout) :: param
+            !! Run configuration parameters of the system it perturbs
+      end subroutine swiftest_ext_pert_frame
 
       module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
          implicit none
@@ -3926,6 +3937,12 @@ module swiftest
          class(swiftest_cb), intent(inout) :: cb
             !! Swiftest central body object
       end subroutine swiftest_util_set_rhill_approximate
+
+      module subroutine swiftest_util_frame_taken_system(self)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+      end subroutine swiftest_util_frame_taken_system
 
       module subroutine swiftest_util_snapshot_system(self, param, nbody_system, t, arg)
          implicit none

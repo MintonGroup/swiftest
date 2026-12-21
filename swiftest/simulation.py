@@ -1197,7 +1197,8 @@ class Simulation:
             tstop=tstop,
             dt=dt,
             istep_out=istep_out,
-            dump_cadence=self.param.get("DUMP_CADENCE", 1),
+            dump_cadence=self.param.get("DUMP_CADENCE"),
+            dump_interval=self.param.get("DUMP_INTERVAL", 60.0),
             compute_conservation_values=self.param.get("ENERGY", False),
             verbose=False,
         )
@@ -1300,6 +1301,7 @@ class Simulation:
         tstep_out: float | None = None,
         nstep_out: int | None = None,
         dump_cadence: int | None = None,
+        dump_interval: float | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -1337,9 +1339,15 @@ class Simulation:
             is equivalent to the standard linear output (i.e. `f==1`) and is the same as not passing anything for this argument.
             Passing `nstep_out` requires passing either `istep_out` or `tstep_out` as well.
         dump_cadence : int, optional
-            The number of output steps (given by `istep_out`) between when the saved data is dumped to a file. Setting it to 0
-            is equivalent to only dumping data to file at the end of the simulation. Default value is 1.
+            When the output frames, kept in memory as they are taken, are written to file: 1 writes each frame as it is
+            taken, n > 1 every n frames, and 0 only at the end of the run. The frames are the same whichever is chosen.
+            Unset (the default), Swiftest chooses: it writes them on the wall-clock interval `dump_interval`.
             Parameter input file equivalent is `DUMP_CADENCE`
+        dump_interval : float, optional
+            With `dump_cadence` unset, the wall time in seconds after which the buffered frames are written to file, or
+            sooner if the buffer grows large: a run with cheap frames writes them in batches, and one whose frames take
+            longer than this writes each as it is taken. Default is 60 s.
+            Parameter input file equivalent is `DUMP_INTERVAL`
         **kwargs
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -1350,7 +1358,7 @@ class Simulation:
            A dictionary containing the requested parameters
         """
         verbose = kwargs.pop("verbose", self.verbose)
-        if all(v is None for v in (t0, tstart, tstop, dt, istep_out, tstep_out, nstep_out, dump_cadence)):
+        if all(v is None for v in (t0, tstart, tstop, dt, istep_out, tstep_out, nstep_out, dump_cadence, dump_interval)):
             return {}
         if istep_out is not None and tstep_out is not None:
             raise ValueError("Give istep_out or tstep_out, not both")
@@ -1413,12 +1421,17 @@ class Simulation:
                 raise ValueError(f"nstep_out must be a positive whole number, not {nstep_out}")
             update_list.append("nstep_out")
 
-        if dump_cadence is None:
-            dump_cadence = self.param.get("DUMP_CADENCE", 1)
-        else:
+        if dump_cadence is not None:
             if int(dump_cadence) != dump_cadence or dump_cadence < 0:
                 raise ValueError(f"dump_cadence must be a whole number >= 0, not {dump_cadence}")
             update_list.append("dump_cadence")
+
+        if dump_interval is None:
+            dump_interval = self.param.get("DUMP_INTERVAL", 60.0)
+        else:
+            if not np.isfinite(dump_interval) or dump_interval < 0:
+                raise ValueError(f"dump_interval must be a number of seconds >= 0, not {dump_interval}")
+            update_list.append("dump_interval")
 
         # Everything is valid: store it
         self.param["T0"] = t0
@@ -1431,7 +1444,9 @@ class Simulation:
             self.param["ISTEP_OUT"] = int(istep_out)
         if nstep_out is not None:
             self.param["NSTEP_OUT"] = int(nstep_out)
-        self.param["DUMP_CADENCE"] = int(dump_cadence)
+        if dump_cadence is not None:
+            self.param["DUMP_CADENCE"] = int(dump_cadence)
+        self.param["DUMP_INTERVAL"] = float(dump_interval)
 
         time_dict = self.get_simulation_time(update_list, verbose=verbose)
 
@@ -1464,7 +1479,7 @@ class Simulation:
         arg_list : str | List[str], optional
             A single string or list of strings containing the names of the simulation time parameters to extract.
             Default is all of:
-            ["t0", "tstart", "tstop", "dt", "istep_out", "tstep_out", "dump_cadence"]
+            ["t0", "tstart", "tstop", "dt", "istep_out", "tstep_out", "dump_cadence", "dump_interval"]
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             get_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -1483,6 +1498,7 @@ class Simulation:
             "tstep_out",
             "nstep_out",
             "dump_cadence",
+            "dump_interval",
         ]
         valid_var = self._create_valid_var(valid_arg)
         verbose = kwargs.pop("verbose", self.verbose)
@@ -1496,6 +1512,7 @@ class Simulation:
             "istep_out": "",
             "nstep_out": "",
             "dump_cadence": "",
+            "dump_interval": "s",
         }
 
         tstep_out = None
@@ -1579,9 +1596,15 @@ class Simulation:
             is equivalent to the standard linear output (i.e. `f==1`) and is the same as not passing anything for this argument.
             Passing `nstep_out` requires passing either `istep_out` or `tstep_out` as well.
         dump_cadence : int, optional
-            The number of output steps (given by `istep_out`) between when the saved data is dumped to a file. Setting it to 0
-            is equivalent to only dumping data to file at the end of the simulation. Default value is 1.
+            When the output frames, kept in memory as they are taken, are written to file: 1 writes each frame as it is
+            taken, n > 1 every n frames, and 0 only at the end of the run. The frames are the same whichever is chosen.
+            Unset (the default), Swiftest chooses: it writes them on the wall-clock interval `dump_interval`.
             Parameter input file equivalent is `DUMP_CADENCE`
+        dump_interval : float, optional
+            With `dump_cadence` unset, the wall time in seconds after which the buffered frames are written to file, or
+            sooner if the buffer grows large: a run with cheap frames writes them in batches, and one whose frames take
+            longer than this writes each as it is taken. Default is 60 s.
+            Parameter input file equivalent is `DUMP_INTERVAL`
         init_cond_file_type : {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}, optional
             The file type containing initial conditions for the simulation. See :meth:`set_init_cond_files`.
             Parameter input file equivalent is `IN_TYPE`
@@ -1952,7 +1975,7 @@ class Simulation:
         return self.set_parameter(_verbose_call_only=True, **own)
 
     def set_simulation_time(self, **kwargs: Any) -> dict[str, Any]:
-        """Deprecated: use :meth:`set_parameter` with ``t0``, ``tstart``, ``tstop``, ``dt``, ``istep_out``, ``tstep_out``, ``nstep_out`` or ``dump_cadence``."""
+        """Deprecated: use :meth:`set_parameter` with ``t0``, ``tstart``, ``tstop``, ``dt``, ``istep_out``, ``tstep_out``, ``nstep_out``, ``dump_cadence`` or ``dump_interval``."""
         return self._deprecated_setter("set_simulation_time", kwargs)
 
     def set_integrator(self, **kwargs: Any) -> dict[str, Any]:

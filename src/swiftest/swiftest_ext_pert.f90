@@ -919,7 +919,6 @@ contains
          cp%tstop = param%tstop + dtc
 
          ! Set up the child's loop counters as the driver does
-         if (cp%dump_cadence == 0) cp%dump_cadence = 1
          cp%nloops = ceiling((cp%tstop - cp%t0) / cp%dt, kind=I8B)
          cp%istart = ceiling((cp%tstart - cp%t0) / cp%dt + 1.0_DP, kind=I8B)
          cp%iloop = cp%istart - 1
@@ -1031,13 +1030,40 @@ contains
    end subroutine swiftest_ext_pert_advance
 
 
+   module subroutine swiftest_ext_pert_frame(child, param)
+      !! author: David A. Minton
+      !!
+      !! Takes an output frame of the external perturber simulation's current state as the main simulation takes each of
+      !! its frames, when that falls between the child's own output times. The main simulation can restart from any of its
+      !! frames, and the child then restarts from its frame of the same time. It is done at every frame, not when the
+      !! frames are written to file, so neither simulation depends on when that is.
+      implicit none
+      ! Arguments
+      type(swiftest_ext_pert_child), intent(inout) :: child
+         !! External perturber simulation
+      class(swiftest_parameters),    intent(inout) :: param
+         !! Run configuration parameters of the system it perturbs
+
+      if (.not. allocated(child%nbody_system)) return
+      ! On Coarray images but the first, which all step the child alike, the first keeps the child's frames
+      if (child%param%lno_output) return
+      if (child%iout == 0) return ! The child's current state is its last frame already
+      call ext_pert_chdir(child%dir, param%display_unit)
+      if (child%param%lenergy) call child%nbody_system%conservation_report(child%param, lterminal=.false.)
+      call child%system_history%take_snapshot(child%param, child%nbody_system)
+      call ext_pert_chdir(child%home, param%display_unit)
+
+      return
+   end subroutine swiftest_ext_pert_frame
+
+
    module subroutine swiftest_ext_pert_dump(child, nbody_system, param)
       !! author: David A. Minton
       !!
-      !! Dumps the external perturber simulation (its output frames and its restart file, in its directory) along with the
-      !! main simulation, adding an output frame of its current state when that falls between its own output times, and
-      !! writes the perturbers' states to the main simulation's directory so that a restart resumes the child's current
-      !! step exactly.
+      !! Writes the external perturber simulation's buffered frames (and its restart file, in its directory) along with the
+      !! main simulation's, and writes the perturbers' states to the main simulation's directory so that a restart resumes
+      !! the child's current step exactly. The main simulation writes its frames just after taking one, when the child has
+      !! taken its frame of the same time (swiftest_ext_pert_frame), so these are the states of the last frame written.
       implicit none
       ! Arguments
       type(swiftest_ext_pert_child), intent(inout) :: child
@@ -1055,12 +1081,6 @@ contains
       ! perturbers' states
       if (child%param%lno_output) return
       call ext_pert_chdir(child%dir, param%display_unit)
-      ! A simulation restarts from its last output frame, so the child's current state is stored if it is not already
-      ! the last frame. Its output cadence goes on as before.
-      if (child%iout /= 0) then
-         if (child%param%lenergy) call child%nbody_system%conservation_report(child%param, lterminal=.false.)
-         call child%system_history%take_snapshot(child%param, child%nbody_system)
-      end if
       call child%nbody_system%dump(child%param, child%system_history)
       call ext_pert_chdir(child%home, param%display_unit)
 

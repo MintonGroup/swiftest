@@ -1756,8 +1756,8 @@ contains
          !! Where to write the warning
       character(len=*), dimension(*), parameter :: IGNORED = [character(len=16) :: &
          "RESTART", "TSTART", "TSTOP", "IN_TYPE", "NC_IN", "IN_FORM", "CB_IN", "PL_IN", "TP_IN", "OUT_STAT", &
-         "DUMP_CADENCE", "ISTEP_OUT", "SEED", "FIRSTKICK", "FIRSTENERGY", "EORBIT_ORIG", "GMTOT_ORIG", "LTOT_ORIG", &
-         "LORBIT_ORIG", "LROT_ORIG", "LESCAPE", "GMESCAPE", "ECOLLISIONS", "EUNTRACKED"]
+         "DUMP_CADENCE", "DUMP_INTERVAL", "ISTEP_OUT", "SEED", "FIRSTKICK", "FIRSTENERGY", "EORBIT_ORIG", "GMTOT_ORIG", &
+         "LTOT_ORIG", "LORBIT_ORIG", "LROT_ORIG", "LESCAPE", "GMESCAPE", "ECOLLISIONS", "EUNTRACKED"]
       character(len=NAMELEN), dimension(:), allocatable :: nkeys
       character(len=STRMAX), dimension(:), allocatable :: nvals
       character(len=STRMAX) :: oval, nval

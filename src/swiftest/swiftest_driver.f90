@@ -39,6 +39,9 @@ contains
       integer(I4B)                              :: nsteps_interval   !! Steps taken since the last output
       logical                                   :: lfuse_spin, lwrite_frame
       logical                                   :: lplanes_due       !! The damping planes are updated before the next step
+      integer(I8B)                              :: clock_dump        !! system_clock count at the last write of the frames
+      integer(I8B)                              :: clock_rate        !! system_clock counts per second
+      integer(I8B)                              :: nbuffered         !! Body records in the frames buffered since the last write
       type(swiftest_ext_pert_child)             :: ext_pert_child    !! External perturber simulation (param%lext_pert)
 
       ! Underflow is harmless here (e.g. norm2 and the Kepler solvers underflow by design), so never halt on it. Debug builds
@@ -70,7 +73,6 @@ contains
          istep_out       => param%istep_out, &
          fstep_out       => param%fstep_out, &
          ltstretch       => param%ltstretch, &
-         dump_cadence    => param%dump_cadence, &
          display_unit    => param%display_unit)
 
          ! Set up loop and output cadence variables
@@ -86,9 +88,6 @@ contains
             nout = 1
             istep = istep_out
          end if
-
-         ! Set up nbody_system storage for intermittent file dumps
-         if (dump_cadence == 0) dump_cadence = int(ceiling(nloops / (1.0_DP * istep_out), kind=I8B), kind=I4B)
 
          ! Construct the main n-body nbody_system using the user-input integrator to choose the type of nbody_system
          call swiftest_util_setup_construct_system(nbody_system, param)
@@ -136,8 +135,12 @@ contains
          end if
 
          call system_history%take_snapshot(param, nbody_system)
+         if (param%lext_pert) call swiftest_ext_pert_frame(ext_pert_child, param)
          call nbody_system%dump(param, system_history)
          if (param%lext_pert) call swiftest_ext_pert_dump(ext_pert_child, nbody_system, param)
+         ! The frames are buffered and written by swiftest_driver_dump_due's rule, timed from here
+         call system_clock(clock_dump, clock_rate)
+         nbuffered = 0
 
          !> OpenMP: the caller's OMP_NUM_THREADS is the most threads any parallel region may use. Each region picks its own
          !> team size from its work and the thread start/join cost measured here on this machine (see omp_tuning).
@@ -230,15 +233,19 @@ contains
                   call integration_timer%reset()
 
                   call system_history%take_snapshot(param, nbody_system)
+                  if (param%lext_pert) call swiftest_ext_pert_frame(ext_pert_child, param)
                   lplanes_due = .true.
 
-                  if (idump == dump_cadence) then
+                  nbuffered = nbuffered + swiftest_driver_nbodies(nbody_system)
+                  if (swiftest_driver_dump_due(param, idump, nbuffered, clock_dump, clock_rate)) then
                      idump = 0
+                     nbuffered = 0
                      call nbody_system%dump(param, system_history)
                      if (param%lext_pert) call swiftest_ext_pert_dump(ext_pert_child, nbody_system, param)
 #ifdef COARRAY
                      if (param%lcoarray) call nbody_system%coarray_balance(param)
 #endif
+                     call system_clock(clock_dump)
                   end if
                   nsteps_interval = 0
                   call integration_timer%start()
@@ -263,5 +270,53 @@ contains
 #endif
    return
    end subroutine swiftest_driver
+
+
+   function swiftest_driver_nbodies(nbody_system) result(n)
+      !! The number of body records a snapshot of the system holds: the central body, the massive bodies and the test
+      !! particles (on this image)
+      implicit none
+      class(swiftest_nbody_system), intent(in) :: nbody_system
+      integer(I8B)                             :: n
+
+      n = 1_I8B
+      if (allocated(nbody_system%pl)) n = n + nbody_system%pl%nbody
+      if (allocated(nbody_system%tp)) n = n + nbody_system%tp%nbody
+   end function swiftest_driver_nbodies
+
+
+   function swiftest_driver_dump_due(param, idump, nbuffered, clock_dump, clock_rate) result(ldue)
+      !! Whether the frames buffered since the last write are written to file now. A write is file output only: the frames
+      !! are the same whenever they are written. With param%dump_cadence set, every dump_cadence frames (1: each frame as
+      !! it is taken), or with 0 only at the end of the run. Unset, once param%dump_interval seconds of wall time have
+      !! passed since the last write, or when the buffer holds MAX_BUFFERED_RECORDS body records, so that a run with cheap
+      !! frames writes them in batches without filling the memory and one with costly frames writes each. On coarray runs
+      !! image 1 decides: the images' clocks differ, and the write is collective.
+      implicit none
+      class(swiftest_parameters), intent(in) :: param
+      integer(I4B),               intent(in) :: idump      !! Frames buffered since the last write
+      integer(I8B),               intent(in) :: nbuffered  !! Body records in those frames
+      integer(I8B),               intent(in) :: clock_dump !! system_clock count at the last write
+      integer(I8B),               intent(in) :: clock_rate !! system_clock counts per second
+      logical                                :: ldue
+      ! A snapshot keeps one to two kilobytes per body, so this holds the buffer to one or two gigabytes
+      integer(I8B), parameter :: MAX_BUFFERED_RECORDS = 1000000_I8B
+      integer(I8B) :: clock_now
+
+      if (param%dump_cadence > 0) then
+         ldue = idump >= param%dump_cadence
+      else if (param%dump_cadence == 0) then
+         ldue = .false.
+      else
+         ldue = nbuffered >= MAX_BUFFERED_RECORDS
+         if (.not. ldue) then
+            call system_clock(clock_now)
+            ldue = real(clock_now - clock_dump, DP) >= param%dump_interval * real(clock_rate, DP)
+         end if
+      end if
+#ifdef COARRAY
+      if (param%lcoarray) call co_broadcast(ldue, 1)
+#endif
+   end function swiftest_driver_dump_due
 
 end submodule s_swiftest_driver

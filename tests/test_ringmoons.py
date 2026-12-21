@@ -75,11 +75,19 @@ def _run(sim) -> None:
 
 def _final_seeds(simdir: Path, min_mass: float = 0.0) -> pa.RecordBatch:
     """
-    The seeds of the last output frame heavier than min_mass (seed_states.arrows holds one batch per frame). A nearly
-    massless ring still spawns seeds, of about 1e-22 Mars masses, which min_mass leaves out.
+    The seeds of the last output frame heavier than min_mass. seed_states.arrows holds the seeds of every frame, in
+    batches of however many frames each write took; frames.arrows gives where each frame's seeds start (seed_offset) and
+    how many there are (nseed). A nearly massless ring still spawns seeds, of about 1e-22 Mars masses, which min_mass
+    leaves out.
     """
-    with pa.OSFile(str(simdir / "data.swiftest" / "seed_states.arrows"), "rb") as src:
-        batch = list(pa_ipc.open_stream(src))[-1]
+    out = simdir / "data.swiftest"
+    with pa.OSFile(str(out / "frames.arrows"), "rb") as src:
+        frames = pa_ipc.open_stream(src).read_all()
+    with pa.OSFile(str(out / "seed_states.arrows"), "rb") as src:
+        seeds = pa_ipc.open_stream(src).read_all()
+    offset = frames["seed_offset"][-1].as_py()
+    nseed = frames["nseed"][-1].as_py()
+    batch = seeds.slice(offset, nseed).combine_chunks().to_batches()[0] if nseed > 0 else seeds.slice(0, 0)
     return batch.filter(pa.compute.greater(batch["mass"], min_mass))
 
 
