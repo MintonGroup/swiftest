@@ -68,27 +68,22 @@ contains
    end subroutine ias15_util_setup_initialize_system
 
 
-   module subroutine ias15_util_dump_system(self, param, system_history)
+   module subroutine ias15_util_frame_taken_system(self)
       !! author: David A. Minton
       !!
-      !! Dumps the system to the restart files, then discards the integrator state carried between steps (the sub-step
-      !! length, the prediction of the next sub-step and the round-off kept by compensated summation). A run restarted from
-      !! these files starts without that state, so the run that goes on starts without it too, and the two stay the same
-      !! bit for bit.
+      !! Discards the integrator state carried between steps (the sub-step length, the prediction of the next sub-step and
+      !! the round-off kept by compensated summation) as each output frame is taken. A run restarted from the frame starts
+      !! without that state, so the run that goes on starts without it too, and the two stay the same bit for bit. It is
+      !! done at every frame, not when the frames are written to file, so the run does not depend on when that is.
       implicit none
       ! Arguments
-      class(ias15_nbody_system),  target, intent(inout) :: self
+      class(ias15_nbody_system), intent(inout) :: self
          !! IAS15 nbody system object
-      class(swiftest_parameters), intent(inout) :: param
-         !! Current run configuration parameters
-      class(swiftest_storage),    intent(inout) :: system_history
-         !! Stores the system history between output dumps
 
-      call swiftest_io_dump_system(self, param, system_history)
       call self%reset()
 
       return
-   end subroutine ias15_util_dump_system
+   end subroutine ias15_util_frame_taken_system
 
 
    module subroutine ias15_util_reset_system(self)

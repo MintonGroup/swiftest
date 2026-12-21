@@ -47,6 +47,7 @@ _SWIFTEST_ONLY_KEYS = frozenset(
         "NC_IN",
         "CB_IN",
         "DUMP_CADENCE",
+        "DUMP_INTERVAL",
         "COLLISION_MODEL",
         "ROTATION",
         "INTERACTION_LOOPS",

@@ -3488,7 +3488,8 @@ contains
          deallocate(system_history)
       end if
       allocate(swiftest_storage :: system_history)
-      call system_history%setup(param%dump_cadence)
+      ! It grows as frames are buffered (see swiftest_driver_dump_due)
+      call system_history%setup(max(param%dump_cadence, 64))
 
       ! Ledger entries must exist before restart values are read and before the output schema is built
       call self%register_ledger_entries(param)
@@ -3918,6 +3919,8 @@ contains
       snapshot%E_collisions      = nbody_system%E_collisions
       snapshot%E_untracked       = nbody_system%E_untracked
       if (allocated(nbody_system%ledger)) snapshot%ledger = nbody_system%ledger
+      ! The external perturbers' states at the frame's time, kept with the frame for looking at the run
+      if (allocated(nbody_system%ext_pert)) call swiftest_ext_pert_snapshot(nbody_system, snapshot)
       snapshot%ke_orbit_error    = nbody_system%ke_orbit_error
       snapshot%ke_rot_error      = nbody_system%ke_rot_error
       snapshot%pe_error          = nbody_system%pe_error
@@ -3941,8 +3944,24 @@ contains
       if (allocated(nbody_system%pl)) self%nid = self%nid + nbody_system%pl%nbody
       if (allocated(nbody_system%tp)) self%nid = self%nid + nbody_system%tp%nbody
 
+      ! The run can restart from this frame, whenever it is written to file
+      call nbody_system%frame_taken()
+
       return
    end subroutine swiftest_util_snapshot_system
+
+
+   module subroutine swiftest_util_frame_taken_system(self)
+      !! author: David A. Minton
+      !!
+      !! Called as each output frame is taken. The integrators that carry no state between steps beyond what a frame holds
+      !! have nothing to do.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self !! Swiftest nbody system object
+
+      return
+   end subroutine swiftest_util_frame_taken_system
 
 
    module subroutine swiftest_util_sort_body(self, sortby, ascending)

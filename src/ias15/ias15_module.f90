@@ -20,8 +20,8 @@ module ias15
    !! with the orbits, under the torques of its non-spherical field on the orbiting bodies and of the external perturbers
    !! on its figure. Like REBOUND, it predicts the start of
    !! each sub-step from the last, and keeps the round-off of the positions and velocities with compensated summation. It
-   !! starts afresh when the bodies change and at every dump of the restart files, so a restarted run is the same, bit
-   !! for bit, as one that was not stopped.
+   !! starts afresh when the bodies change and at every output frame, so a run restarted from any frame is the same, bit
+   !! for bit, as one that was not stopped, however often the frames are written to file.
    !!
    !! The sub-steps grow short during a close encounter, so IAS15 finds collisions after each of them (see
    !! ias15_collision_check): between massive bodies, of test particles with massive bodies, and with the central body.
@@ -131,8 +131,8 @@ module ias15
          !! Advances the orbits of every body by one step, in adaptive sub-steps
       procedure :: initialize  => ias15_util_setup_initialize_system
          !! Performs the IAS15-specific initialization steps
-      procedure :: dump        => ias15_util_dump_system
-         !! Dumps the system to the restart files and starts IAS15 afresh, as a restarted run does
+      procedure :: frame_taken => ias15_util_frame_taken_system
+         !! Starts IAS15 afresh at each output frame, as a run restarted from the frame does
       procedure :: reset       => ias15_util_reset_system
          !! Discards the integrator state carried between steps
    end type ias15_nbody_system
@@ -267,15 +267,11 @@ module ias15
             !! Current run configuration parameters
       end subroutine ias15_util_setup_initialize_system
 
-      module subroutine ias15_util_dump_system(self, param, system_history)
+      module subroutine ias15_util_frame_taken_system(self)
          implicit none
-         class(ias15_nbody_system),  target, intent(inout) :: self
+         class(ias15_nbody_system), intent(inout) :: self
             !! IAS15 nbody system object
-         class(swiftest_parameters), intent(inout) :: param
-            !! Current run configuration parameters
-         class(swiftest_storage),    intent(inout) :: system_history
-            !! Stores the system history between output dumps
-      end subroutine ias15_util_dump_system
+      end subroutine ias15_util_frame_taken_system
 
       module subroutine ias15_util_reset_system(self)
          implicit none

@@ -91,9 +91,15 @@ parameters:
   - key: DUMP_CADENCE
     argument: dump_cadence
     type: int
-    default: 1
+    default: null
     section: time
-    description: The number of outputs between writes to disk; 0 writes only at the end of the run
+    description: When outputs are written to disk; 1 as each is taken, n every n outputs, 0 only at the end of the run; unset, on the wall-clock interval DUMP_INTERVAL
+  - key: DUMP_INTERVAL
+    argument: dump_interval
+    type: float
+    default: 60.0
+    section: time
+    description: With DUMP_CADENCE unset, the wall time in seconds after which buffered outputs are written to disk (sooner if the buffer grows large)
 
   # input
   - key: IN_TYPE

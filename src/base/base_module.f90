@@ -79,8 +79,13 @@ module base
          !! Data to write to output file
       character(STRMAX) :: out_stat             = 'NEW'
          !! Open status for output binary file
-      integer(I4B)      :: dump_cadence         =  1
-         !! Number of output steps between dumping simulation data to file
+      integer(I4B)      :: dump_cadence         = -1
+         !! When the buffered output frames are written to file: 1 as each frame is taken, n > 1 every n frames, 0 only at
+         !! the end of the run. Unset (-1), Swiftest chooses: see dump_interval
+      real(DP)          :: dump_interval        = 60.0_DP
+         !! With dump_cadence unset, the buffered output frames are written once this many seconds of wall time have passed
+         !! since the last write (or sooner, if the buffer grows large): a run with cheap frames writes them in batches and
+         !! one with costly frames writes each as it is taken
       real(DP)          :: rmin                 = -1.0_DP
          !! Minimum heliocentric radius for test particle
       real(DP)          :: rmax                 = -1.0_DP
@@ -1272,7 +1277,7 @@ module base
          nold = self%nframes
          if (nnew <= nold) return
 
-         nbig = nold
+         nbig = max(nold, 1)
          do while (nbig < nnew)
             nbig = nbig * 2
          end do

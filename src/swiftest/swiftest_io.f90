@@ -1122,6 +1122,13 @@ contains
                   param%out_stat = param_value
                case ("DUMP_CADENCE")
                   read(param_value, *, err = 667, iomsg = iomsg) param%dump_cadence
+                  if (param%dump_cadence < 0) then
+                     write(iomsg, *) 'Invalid DUMP_CADENCE. Must be a positive integer or 0.'
+                     iostat = -1
+                     return
+                  end if
+               case ("DUMP_INTERVAL")
+                  read(param_value, *, err = 667, iomsg = iomsg) param%dump_interval
                case ("CHK_CLOSE")
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lclose)
@@ -1420,8 +1427,8 @@ contains
                call solve_roots(time_stretcher, param%fstep_out)
             end if
          end if
-         if (param%dump_cadence < 0) then
-            write(iomsg, *) 'Invalid DUMP_CADENCE. Must be a positive integer or 0.'
+         if (.not. (param%dump_interval >= 0.0_DP)) then
+            write(iomsg, *) 'Invalid DUMP_INTERVAL. Must be a number of seconds >= 0.'
             iostat = -1
             return
          end if
@@ -1938,7 +1945,8 @@ contains
          end if
 
          call io_param_writer_one("IN_FORM", param%in_form, unit)
-         if (param%dump_cadence > 0) call io_param_writer_one("DUMP_CADENCE", param%dump_cadence, unit)
+         if (param%dump_cadence >= 0) call io_param_writer_one("DUMP_CADENCE", param%dump_cadence, unit)
+         call io_param_writer_one("DUMP_INTERVAL", param%dump_interval, unit)
          if (param%istep_out > 0) then
             call io_param_writer_one("ISTEP_OUT", param%istep_out, unit)
             call io_param_writer_one("BIN_OUT", param%outfile, unit)

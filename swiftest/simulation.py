@@ -139,7 +139,7 @@ _RUN_OUTPUT_NAMES = (
     "collisions.log",
     "collisions.nc",
     "encounters.nc",
-    "ext_pert.restart.bin",
+    "ext_pert.restart.bin",  # written by older versions; restarts now read the child's own frames
 )
 
 # Leftovers of interrupted writes (see _fsutil.staging_dir_for and replace_dir) and of migrations
@@ -1197,7 +1197,8 @@ class Simulation:
             tstop=tstop,
             dt=dt,
             istep_out=istep_out,
-            dump_cadence=self.param.get("DUMP_CADENCE", 1),
+            dump_cadence=self.param.get("DUMP_CADENCE"),
+            dump_interval=self.param.get("DUMP_INTERVAL", 60.0),
             compute_conservation_values=self.param.get("ENERGY", False),
             verbose=False,
         )
@@ -1300,6 +1301,7 @@ class Simulation:
         tstep_out: float | None = None,
         nstep_out: int | None = None,
         dump_cadence: int | None = None,
+        dump_interval: float | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -1337,9 +1339,15 @@ class Simulation:
             is equivalent to the standard linear output (i.e. `f==1`) and is the same as not passing anything for this argument.
             Passing `nstep_out` requires passing either `istep_out` or `tstep_out` as well.
         dump_cadence : int, optional
-            The number of output steps (given by `istep_out`) between when the saved data is dumped to a file. Setting it to 0
-            is equivalent to only dumping data to file at the end of the simulation. Default value is 1.
+            When the output frames, kept in memory as they are taken, are written to file: 1 writes each frame as it is
+            taken, n > 1 every n frames, and 0 only at the end of the run. The frames are the same whichever is chosen.
+            Unset (the default), Swiftest chooses: it writes them on the wall-clock interval `dump_interval`.
             Parameter input file equivalent is `DUMP_CADENCE`
+        dump_interval : float, optional
+            With `dump_cadence` unset, the wall time in seconds after which the buffered frames are written to file, or
+            sooner if the buffer grows large: a run with cheap frames writes them in batches, and one whose frames take
+            longer than this writes each as it is taken. Default is 60 s.
+            Parameter input file equivalent is `DUMP_INTERVAL`
         **kwargs
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -1350,7 +1358,7 @@ class Simulation:
            A dictionary containing the requested parameters
         """
         verbose = kwargs.pop("verbose", self.verbose)
-        if all(v is None for v in (t0, tstart, tstop, dt, istep_out, tstep_out, nstep_out, dump_cadence)):
+        if all(v is None for v in (t0, tstart, tstop, dt, istep_out, tstep_out, nstep_out, dump_cadence, dump_interval)):
             return {}
         if istep_out is not None and tstep_out is not None:
             raise ValueError("Give istep_out or tstep_out, not both")
@@ -1413,12 +1421,17 @@ class Simulation:
                 raise ValueError(f"nstep_out must be a positive whole number, not {nstep_out}")
             update_list.append("nstep_out")
 
-        if dump_cadence is None:
-            dump_cadence = self.param.get("DUMP_CADENCE", 1)
-        else:
+        if dump_cadence is not None:
             if int(dump_cadence) != dump_cadence or dump_cadence < 0:
                 raise ValueError(f"dump_cadence must be a whole number >= 0, not {dump_cadence}")
             update_list.append("dump_cadence")
+
+        if dump_interval is None:
+            dump_interval = self.param.get("DUMP_INTERVAL", 60.0)
+        else:
+            if not np.isfinite(dump_interval) or dump_interval < 0:
+                raise ValueError(f"dump_interval must be a number of seconds >= 0, not {dump_interval}")
+            update_list.append("dump_interval")
 
         # Everything is valid: store it
         self.param["T0"] = t0
@@ -1431,7 +1444,9 @@ class Simulation:
             self.param["ISTEP_OUT"] = int(istep_out)
         if nstep_out is not None:
             self.param["NSTEP_OUT"] = int(nstep_out)
-        self.param["DUMP_CADENCE"] = int(dump_cadence)
+        if dump_cadence is not None:
+            self.param["DUMP_CADENCE"] = int(dump_cadence)
+        self.param["DUMP_INTERVAL"] = float(dump_interval)
 
         time_dict = self.get_simulation_time(update_list, verbose=verbose)
 
@@ -1464,7 +1479,7 @@ class Simulation:
         arg_list : str | List[str], optional
             A single string or list of strings containing the names of the simulation time parameters to extract.
             Default is all of:
-            ["t0", "tstart", "tstop", "dt", "istep_out", "tstep_out", "dump_cadence"]
+            ["t0", "tstart", "tstop", "dt", "istep_out", "tstep_out", "dump_cadence", "dump_interval"]
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             get_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -1483,6 +1498,7 @@ class Simulation:
             "tstep_out",
             "nstep_out",
             "dump_cadence",
+            "dump_interval",
         ]
         valid_var = self._create_valid_var(valid_arg)
         verbose = kwargs.pop("verbose", self.verbose)
@@ -1496,6 +1512,7 @@ class Simulation:
             "istep_out": "",
             "nstep_out": "",
             "dump_cadence": "",
+            "dump_interval": "s",
         }
 
         tstep_out = None
@@ -1579,9 +1596,15 @@ class Simulation:
             is equivalent to the standard linear output (i.e. `f==1`) and is the same as not passing anything for this argument.
             Passing `nstep_out` requires passing either `istep_out` or `tstep_out` as well.
         dump_cadence : int, optional
-            The number of output steps (given by `istep_out`) between when the saved data is dumped to a file. Setting it to 0
-            is equivalent to only dumping data to file at the end of the simulation. Default value is 1.
+            When the output frames, kept in memory as they are taken, are written to file: 1 writes each frame as it is
+            taken, n > 1 every n frames, and 0 only at the end of the run. The frames are the same whichever is chosen.
+            Unset (the default), Swiftest chooses: it writes them on the wall-clock interval `dump_interval`.
             Parameter input file equivalent is `DUMP_CADENCE`
+        dump_interval : float, optional
+            With `dump_cadence` unset, the wall time in seconds after which the buffered frames are written to file, or
+            sooner if the buffer grows large: a run with cheap frames writes them in batches, and one whose frames take
+            longer than this writes each as it is taken. Default is 60 s.
+            Parameter input file equivalent is `DUMP_INTERVAL`
         init_cond_file_type : {"ARROW", "ARROW_DOUBLE", "ARROW_FLOAT", "ASCII"}, optional
             The file type containing initial conditions for the simulation. See :meth:`set_init_cond_files`.
             Parameter input file equivalent is `IN_TYPE`
@@ -1952,7 +1975,7 @@ class Simulation:
         return self.set_parameter(_verbose_call_only=True, **own)
 
     def set_simulation_time(self, **kwargs: Any) -> dict[str, Any]:
-        """Deprecated: use :meth:`set_parameter` with ``t0``, ``tstart``, ``tstop``, ``dt``, ``istep_out``, ``tstep_out``, ``nstep_out`` or ``dump_cadence``."""
+        """Deprecated: use :meth:`set_parameter` with ``t0``, ``tstart``, ``tstop``, ``dt``, ``istep_out``, ``tstep_out``, ``nstep_out``, ``dump_cadence`` or ``dump_interval``."""
         return self._deprecated_setter("set_simulation_time", kwargs)
 
     def set_integrator(self, **kwargs: Any) -> dict[str, Any]:
@@ -6834,7 +6857,7 @@ class Simulation:
 
     def to_xarray(
         self,
-        kind: Literal["data", "collisions", "encounters", "ring"] = "data",
+        kind: Literal["data", "collisions", "encounters", "ring", "perturbers"] = "data",
         *,
         compute_elements: bool = True,
         frames: slice | None = None,
@@ -6848,8 +6871,11 @@ class Simulation:
 
         Parameters
         ----------
-        kind : {"data", "collisions", "encounters", "ring"}, default "data"
-            Which dataset to convert.
+        kind : {"data", "collisions", "encounters", "ring", "perturbers"}, default "data"
+            Which dataset to convert. "perturbers" gives, for a run with external perturbers
+            (:meth:`add_external_perturbers`), the perturbers' masses, radii, and positions and velocities relative to
+            this simulation's central body at each of its output frames, interpolated across the perturber simulation's
+            step as the forces are, with the perturbers named as the perturber simulation names them.
         compute_elements : bool, default True
             For "data", compute the orbital elements that the output does not hold.
         frames : slice, optional
@@ -6862,7 +6888,11 @@ class Simulation:
         """
         if self._arrow_store is not None:
             out = _held(self._arrow_store.to_xarray(kind=kind, compute_elements=compute_elements, frames=frames))
+            if kind == "perturbers":
+                return self._name_perturbers(out)
             return self._annotate_units(out) if kind == "data" else out
+        if kind == "perturbers":
+            return xr.Dataset()
         if kind == "data":
             if len(self._data) > 0:
                 return self._data if frames is None else self._data.isel(time=frames)
@@ -6873,7 +6903,24 @@ class Simulation:
             return self._encounters
         if kind == "ring":
             return self._ring
-        raise ValueError(f"Unknown dataset kind {kind!r}; expected 'data', 'collisions', 'encounters', or 'ring'.")
+        raise ValueError(
+            f"Unknown dataset kind {kind!r}; expected 'data', 'collisions', 'encounters', 'ring', or 'perturbers'."
+        )
+
+    def _name_perturbers(self, ds: xr.Dataset) -> xr.Dataset:
+        """Name the external perturbers in ``ds`` as the perturber simulation names them, where it can be read."""
+        if "id" not in ds:
+            return ds
+        child = self.external_perturbers
+        store = getattr(child, "_arrow_store", None) if child is not None else None
+        if store is None:
+            return ds
+        bodies = store.bodies
+        if len(bodies) == 0:
+            return ds
+        lookup = {int(i): str(n).strip() for i, n in zip(ak.to_list(bodies["id"]), ak.to_list(bodies["name"]), strict=True)}
+        names = [lookup.get(int(i), str(n)) for i, n in zip(ds["id"].values, ds["name"].values, strict=True)]
+        return ds.assign_coords(name=np.asarray(names, dtype=str))
 
     def _output_frame_count(self) -> int:
         """The number of output frames."""

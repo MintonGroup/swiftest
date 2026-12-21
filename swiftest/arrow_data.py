@@ -1795,7 +1795,7 @@ class SwiftestArrowStore:
 
     def to_xarray(
         self,
-        kind: Literal["data", "collisions", "encounters", "ring"] = "data",
+        kind: Literal["data", "collisions", "encounters", "ring", "perturbers"] = "data",
         *,
         compute_elements: bool = True,
         frames: slice | None = None,
@@ -1805,8 +1805,9 @@ class SwiftestArrowStore:
 
         Parameters
         ----------
-        kind : {"data", "collisions", "encounters", "ring"}, default "data"
-            Which dataset view to construct.
+        kind : {"data", "collisions", "encounters", "ring", "perturbers"}, default "data"
+            Which dataset view to construct. "perturbers" gives the states of the external perturbers recorded with
+            each output frame (see :meth:`_perturbers_to_xarray`).
         compute_elements : bool, default True
             For ``kind="data"``, lazily compute missing orbital elements (``a, e, inc, ...``) via ``core.xv2el``.
         frames : slice, optional
@@ -1822,6 +1823,9 @@ class SwiftestArrowStore:
 
         if kind == "encounters":
             return self._encounters_to_xarray()
+
+        if kind == "perturbers":
+            return self._perturbers_to_xarray()
 
         if frames is not None and not isinstance(frames, slice):
             raise TypeError(f"frames must be a slice, not {type(frames).__name__}")
@@ -2116,6 +2120,52 @@ class SwiftestArrowStore:
                 data_vars[f"L_{name}"] = (("time", "space"), l_arr)
                 data_vars[f"GM_{name}"] = ("time", gm_arr)
         return data_vars
+
+    def _perturbers_to_xarray(self) -> xr.Dataset:
+        """
+        The external perturbers' states recorded with each output frame of a run with external perturbers
+        (``ext_pert_states.arrows``), as a dataset with dimensions ``(name, time[, space])``: ``Gmass``, ``radius``, and
+        ``rh`` and ``vh``, the position and velocity relative to this run's central body at the frame's time,
+        interpolated across the perturber simulation's step as the forces are. Bodies are named ``Body<id>`` by their
+        id in the perturber simulation (``id``); :meth:`Simulation.to_xarray` names them as that simulation does.
+        A perturber that the perturber simulation has discarded has NaN states from then on. The perturber
+        simulation's own output, not this record, is what a restart reads.
+        """
+        tbl = self._read_stream_table("ext_pert_states.arrows")
+        if tbl is None or tbl.num_rows == 0:
+            return xr.Dataset()
+        fid = np.asarray(tbl.column("frame_id").to_numpy(), dtype=np.int64)
+        tcol = np.asarray(tbl.column("time").to_numpy(), dtype=np.float64)
+        ids = np.asarray(tbl.column("id").to_numpy(), dtype=np.int64)
+        frame_ids, first = np.unique(fid, return_index=True)
+        times = tcol[first]
+        all_ids = np.unique(ids)
+        it = np.searchsorted(frame_ids, fid)
+        ib = np.searchsorted(all_ids, ids)
+        nb, nt = len(all_ids), len(frame_ids)
+
+        def vec(col: str) -> np.ndarray:
+            return np.asarray(tbl.column(col).combine_chunks().flatten().to_numpy(), dtype=np.float64).reshape(-1, 3)
+
+        Gmass = np.full((nb, nt), np.nan)
+        radius = np.full((nb, nt), np.nan)
+        rh = np.full((nb, nt, 3), np.nan)
+        vh = np.full((nb, nt, 3), np.nan)
+        Gmass[ib, it] = np.asarray(tbl.column("Gmass").to_numpy(), dtype=np.float64)
+        radius[ib, it] = np.asarray(tbl.column("radius").to_numpy(), dtype=np.float64)
+        rh[ib, it, :] = vec("rh")
+        vh[ib, it, :] = vec("vh")
+        names = np.asarray([f"Body{i}" for i in all_ids], dtype=str)
+        return xr.Dataset(
+            data_vars={
+                "id": ("name", all_ids),
+                "Gmass": (("name", "time"), Gmass),
+                "radius": (("name", "time"), radius),
+                "rh": (("name", "time", "space"), rh),
+                "vh": (("name", "time", "space"), vh),
+            },
+            coords={"name": names, "time": times, "space": np.asarray(["x", "y", "z"], dtype=str)},
+        )
 
     def _collisions_to_xarray(self) -> xr.Dataset:
         ctree = self.collision_tree

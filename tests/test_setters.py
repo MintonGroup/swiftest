@@ -37,6 +37,8 @@ def sim(tmp_path: Path) -> swiftest.Simulation:
         ({"nstep_out": 0, "istep_out": 2}, "nstep_out"),
         ({"dump_cadence": -1}, "dump_cadence"),
         ({"dump_cadence": 1.5}, "dump_cadence"),
+        ({"dump_interval": -1.0}, "dump_interval"),
+        ({"dump_interval": float("nan")}, "dump_interval"),
     ],
 )
 def test_set_simulation_time_rejects(sim: swiftest.Simulation, kwargs: dict, match: str) -> None:
