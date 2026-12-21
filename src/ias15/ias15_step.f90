@@ -161,7 +161,7 @@ contains
             !! The central body's spin is integrated
 
          lspin_on = param%lnon_spherical_cb .and. param%lrotation .and. ((self%pl%nbody > 0) .or. allocated(self%ext_pert))
-         if (lspin_on) lspin_on = (norm2(self%cb%rot(:)) > 0.0_DP) .and. (Icb > 0.0_DP)
+         if (lspin_on) lspin_on = (dot_product(self%cb%rot(:), self%cb%rot(:)) > 0.0_DP) .and. (Icb > 0.0_DP)
 
          return
       end function spin_integrated

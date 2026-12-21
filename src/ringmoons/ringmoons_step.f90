@@ -789,7 +789,7 @@ contains
             ! The two-body orbital energy and the seed's own energy and angular momentum before the tide
             mred = cb%mass * seed%mass(i) / (cb%mass + seed%mass(i))
             mu_pair = param%GU * (cb%mass + seed%mass(i))
-            E_pair = mred * (0.5_DP * dot_product(vseed, vseed) - mu_pair / norm2(rseed))
+            E_pair = mred * (0.5_DP * dot_product(vseed, vseed) - mu_pair / sqrt(dot_product(rseed, rseed)))
             E_seed = seed%mass(i) * (0.5_DP * seed%mu(i) - cb%Gmass) / seed%a(i)
             Lz_seed = seed%mass(i) * sqrt(seed%mu(i) * seed%a(i))
             dLz_spin = delta_spin_momentum(3)
@@ -800,7 +800,7 @@ contains
             rseed(:) = rseed(:) - rcb(:)
             vseed(:) = vseed(:) - vcb(:)
             ! The kernel's heat less the energy the two-body orbit gave up is the work done on the spin
-            E_pair = mred * (0.5_DP * dot_product(vseed, vseed) - mu_pair / norm2(rseed)) - E_pair
+            E_pair = mred * (0.5_DP * dot_product(vseed, vseed) - mu_pair / sqrt(dot_product(rseed, rseed))) - E_pair
             seed%a(i) = ((Lz_seed - dLz_spin) / seed%mass(i))**2 / seed%mu(i)
             E_seed = seed%mass(i) * (0.5_DP * seed%mu(i) - cb%Gmass) / seed%a(i) - E_seed
             heat = heat + heat_kernel + E_pair - E_seed

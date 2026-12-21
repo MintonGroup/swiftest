@@ -47,7 +47,7 @@ contains
       ! The field is symmetric about the spin axis s (the z axis if the central body does not spin). In a frame with s along
       ! z the acceleration is fac1 * r + fac2 * z * z_hat, so in any frame it is fac1 * r + fac2 * (r . s) * s
       spin_hat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
-      if (norm2(rot(:)) > 0.0_DP) spin_hat(:) = rot(:) / norm2(rot(:))
+      if (dot_product(rot(:), rot(:)) > 0.0_DP) spin_hat(:) = rot(:) / sqrt(dot_product(rot(:), rot(:)))
 #ifdef DOCONLOC
       do concurrent(i = 1:n) shared(lmask, rh, aobl, j2rp2, j4rp4, spin_hat) &
                                        local(r2, irh, rinv2, t0, t1, t2, t3, fac1, fac2, zh)
@@ -151,7 +151,7 @@ contains
 
       lturns = param%lnon_spherical_cb .and. param%lrotation
       ! The massive bodies turn it during the kicks, and external perturbers between steps
-      if (lturns) lturns = (norm2(nbody_system%cb%rot(:)) > 0.0_DP) .and. &
+      if (lturns) lturns = (dot_product(nbody_system%cb%rot(:), nbody_system%cb%rot(:)) > 0.0_DP) .and. &
                            ((nbody_system%pl%nbody > 0) .or. allocated(nbody_system%ext_pert))
 
       return
@@ -244,7 +244,7 @@ contains
          if (.not. allocated(pl%aobl)) return
          ! The pole of the field is the spin axis, so a central body that does not spin has no axis to turn: its field keeps
          ! its pole on the z axis and takes no torque
-         if (.not. (norm2(cb%rot(:)) > 0.0_DP)) return
+         if (.not. (dot_product(cb%rot(:), cb%rot(:)) > 0.0_DP)) return
          if (cb%Ip(3) * cb%mass * cb%radius**2 <= 0.0_DP) return
          lactive = .true.
          do i = 1, pl%nbody
@@ -346,7 +346,7 @@ contains
 
          ! The pole of the field is the spin axis, as in swiftest_obl_acc (the z axis if the central body does not spin)
          spin_hat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
-         if (norm2(cb%rot(:)) > 0.0_DP) spin_hat(:) = cb%rot(:) / norm2(cb%rot(:))
+         if (dot_product(cb%rot(:), cb%rot(:)) > 0.0_DP) spin_hat(:) = cb%rot(:) / sqrt(dot_product(cb%rot(:), cb%rot(:)))
 
 #ifdef DOCONLOC
          do concurrent (i = 1:npl) shared(cb, pl, oblpot_arr, spin_hat)
@@ -356,7 +356,7 @@ contains
             if (pl%lmask(i)) then
                ! The field is symmetric about the spin axis, so the height above the equator is the component along it
                oblpot_arr(i) = swiftest_obl_pot_one(cb%Gmass, pl%mass(i), cb%j2rp2, cb%j4rp4, dot_product(pl%rh(:, i), spin_hat), &
-                                                    1.0_DP / norm2(pl%rh(:, i)))
+                                                    1.0_DP / sqrt(dot_product(pl%rh(:, i), pl%rh(:, i))))
             end if
          end do
 

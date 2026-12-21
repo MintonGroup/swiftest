@@ -630,7 +630,7 @@ contains
                pl%hill_fac(i) = (max(pl%Gmass(i), 0.0_DP) / (3 * cb%Gmass))**THIRD
                pl%hill_fac_gm(i) = pl%Gmass(i)
             end if
-            pl%rhill_shell(i) = norm2(pl%rh(:, i)) * pl%hill_fac(i)
+            pl%rhill_shell(i) = sqrt(dot_product(pl%rh(:, i), pl%rh(:, i))) * pl%hill_fac(i)
          else
             pl%rhill_shell(i) = 0.0_DP
          end if

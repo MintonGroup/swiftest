@@ -81,7 +81,6 @@ contains
       logical, intent(out) :: lany_collision !! Returns true if cany pair of encounters resulted in a collision
       ! Internals
       logical, dimension(:), allocatable        :: lcollision, lmask
-      real(DP), dimension(NDIM)                 :: xr, vr
       real(DP), dimension(:), allocatable       :: rlim_enc
       integer(I4B)                              :: i, j
       integer(I8B)                              :: k, nenc
@@ -123,19 +122,19 @@ contains
          end select
 
 #ifdef DOCONLOC
-         do concurrent(k = 1_I8B:nenc) shared(self, pl, lmask, dt, lcollision, rlim_enc) local(i, j, xr, vr, rlim, Gmtot)
+         ! Scalar locals only: LLVM Flang allocates local arrays on the heap in every iteration
+         do concurrent(k = 1_I8B:nenc) shared(self, pl, lmask, dt, lcollision, rlim_enc) local(i, j, rlim, Gmtot)
 #else
          do concurrent(k = 1_I8B:nenc)
 #endif
             if (lmask(k)) then
                i = self%index1(k)
                j = self%index2(k)
-               xr(:) = pl%rh(:, i) - pl%rh(:, j)
-               vr(:) = pl%vb(:, i) - pl%vb(:, j)
                rlim = rlim_enc(k)
                Gmtot = pl%Gmass(i) + pl%Gmass(j)
-               call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), Gmtot, rlim, dt, self%lvdotr(k), lcollision(k), &
-                                        self%lclosest(k))
+               call collision_check_one(pl%rh(1, i) - pl%rh(1, j), pl%rh(2, i) - pl%rh(2, j), pl%rh(3, i) - pl%rh(3, j), &
+                                        pl%vb(1, i) - pl%vb(1, j), pl%vb(2, i) - pl%vb(2, j), pl%vb(3, i) - pl%vb(3, j), &
+                                        Gmtot, rlim, dt, self%lvdotr(k), lcollision(k), self%lclosest(k))
             end if
          end do
 
@@ -203,7 +202,6 @@ contains
       logical, intent(out)  :: lany_collision !! Returns true if cany pair of encounters resulted in a collision
       ! Internals
       logical, dimension(:), allocatable        :: lcollision, lmask
-      real(DP), dimension(NDIM)                 :: xr, vr
       integer(I4B)                              :: i, j
       integer(I8B)                              :: k, nenc
       logical                                   :: lany_closest
@@ -233,17 +231,17 @@ contains
          self%lclosest(:) = .false.
 
 #ifdef DOCONLOC
-         do concurrent(k = 1_I8B:nenc) shared(self, pl, tp, lmask, dt, lcollision) local(i, j, xr, vr)
+         ! Scalar locals only: LLVM Flang allocates local arrays on the heap in every iteration
+         do concurrent(k = 1_I8B:nenc) shared(self, pl, tp, lmask, dt, lcollision) local(i, j)
 #else
          do concurrent(k = 1_I8B:nenc)
 #endif
             if (lmask(k)) then
                i = self%index1(k)
                j = self%index2(k)
-               xr(:) = pl%rh(:, i) - tp%rh(:, j)
-               vr(:) = pl%vb(:, i) - tp%vb(:, j)
-               call collision_check_one(xr(1), xr(2), xr(3), vr(1), vr(2), vr(3), pl%Gmass(i), pl%radius(i), dt, self%lvdotr(k), &
-                                        lcollision(k), self%lclosest(k))
+               call collision_check_one(pl%rh(1, i) - tp%rh(1, j), pl%rh(2, i) - tp%rh(2, j), pl%rh(3, i) - tp%rh(3, j), &
+                                        pl%vb(1, i) - tp%vb(1, j), pl%vb(2, i) - tp%vb(2, j), pl%vb(3, i) - tp%vb(3, j), &
+                                        pl%Gmass(i), pl%radius(i), dt, self%lvdotr(k), lcollision(k), self%lclosest(k))
             end if
          end do
 

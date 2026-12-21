@@ -157,7 +157,7 @@ contains
          !! Relative change in the middle velocities that ends the iteration
       integer(I4B) :: i, iter
       real(DP) :: dvmax
-      real(DP), dimension(NDIM) :: vmid
+      real(DP), dimension(NDIM) :: vmid, dv
       real(DP), dimension(NDIM) :: ext_torque
       logical :: lext_torque
 
@@ -197,13 +197,15 @@ contains
                   do i = 1, npl
                      if (.not. pl%lmask(i)) cycle
                      vmid(:) = v0_pl(:, i) + 0.5_DP * dt * pl%ah(:, i)
-                     dvmax = max(dvmax, norm2(vmid(:) - pl%vh(:, i)) / max(norm2(vmid(:)), tiny(1.0_DP)))
+                     dv(:) = vmid(:) - pl%vh(:, i)
+                     dvmax = max(dvmax, sqrt(dot_product(dv, dv)) / max(sqrt(dot_product(vmid, vmid)), tiny(1.0_DP)))
                      pl%vh(:, i) = vmid(:)
                   end do
                   do i = 1, ntp
                      if (.not. tp%lmask(i)) cycle
                      vmid(:) = v0_tp(:, i) + 0.5_DP * dt * tp%ah(:, i)
-                     dvmax = max(dvmax, norm2(vmid(:) - tp%vh(:, i)) / max(norm2(vmid(:)), tiny(1.0_DP)))
+                     dv(:) = vmid(:) - tp%vh(:, i)
+                     dvmax = max(dvmax, sqrt(dot_product(dv, dv)) / max(sqrt(dot_product(vmid, vmid)), tiny(1.0_DP)))
                      tp%vh(:, i) = vmid(:)
                   end do
                   if (dvmax <= TOL) exit

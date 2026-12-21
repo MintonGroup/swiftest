@@ -352,7 +352,7 @@ contains
       real(DP)                                  :: orbital_work
 
       r(:) = rtarget(:) - rsource(:)
-      rn = norm2(r)
+      rn = sqrt(dot_product(r, r))
       if (rn <= 0.0_DP) return
       v(:) = vtarget(:) - vsource(:)
       total_mass = source_mass + target_mass
@@ -360,7 +360,7 @@ contains
       mu = param%GU * total_mass
       if (dot_product(v, v) >= 2.0_DP * mu / rn) return
       axis(:) = r .cross. v
-      h = norm2(axis)
+      h = sqrt(dot_product(axis, axis))
       if (h <= 0.0_DP) return
       axis(:) = axis(:) / h
       radial(:) = r(:) / rn
@@ -368,7 +368,7 @@ contains
       vr = dot_product(v, radial)
       ecosf = h * h / (mu * rn) - 1.0_DP
       esinf = vr * h / mu
-      e = norm2([ecosf, esinf])
+      e = sqrt(dot_product([ecosf, esinf], [ecosf, esinf]))
       if (e >= 0.36_DP) then
          write(*, '(A,F8.4)') "CONSTANT_Q requires bound orbits with eccentricity below 0.36. Eccentricity = ", e
          call base_util_exit(FAILURE, param%display_unit)

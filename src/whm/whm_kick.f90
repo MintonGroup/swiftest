@@ -170,18 +170,16 @@ contains
          !! WHM massive body object
       ! Internals
       integer(I4B)                 :: i, npl
-      real(DP), dimension(NDIM)    :: ah1h, ah1j
 
       npl = pl%nbody
+      ! No local arrays: LLVM Flang allocates them on the heap in every iteration
 #ifdef DOCONLOC
-      do concurrent (i = 2:npl) shared(pl, cb) local(ah1j, ah1h)
+      do concurrent (i = 2:npl) shared(pl, cb)
 #else
       do concurrent (i = 2:npl)
 #endif
          if (pl%lmask(i)) then
-            ah1j(:) = pl%xj(:, i) * pl%ir3j(i)
-            ah1h(:) = pl%rh(:, i) * pl%ir3h(i)
-            pl%ah(:, i) = pl%ah(:, i) + cb%Gmass * (ah1j(:) - ah1h(:))
+            pl%ah(:, i) = pl%ah(:, i) + cb%Gmass * (pl%xj(:, i) * pl%ir3j(i) - pl%rh(:, i) * pl%ir3h(i))
          end if
       end do
 

@@ -22,7 +22,7 @@ contains
          !! Input vector
       real(SP)                           :: B
          !! Magnitude of A
-      B = norm2(A(:))
+      B = sqrt(dot_product(A(:), A(:)))
       return
    end function operator_mag_sp
 
@@ -32,7 +32,7 @@ contains
          !! Input vector
       real(DP)                           :: B
          !! Magnitude of A
-      B = norm2(A(:))
+      B = sqrt(dot_product(A(:), A(:)))
       return
    end function operator_mag_dp
 
@@ -44,7 +44,7 @@ contains
       implicit none
       real(QP), dimension(:), intent(in) :: A !! Input vector
       real(QP)                           :: B !! Magnitude of A
-      B = norm2(A(:))
+      B = sqrt(dot_product(A(:), A(:)))
       return
    end function operator_mag_qp
 #endif
@@ -60,7 +60,7 @@ contains
       if (allocated(B)) deallocate(B)
       allocate(B(n))
       do i = 1, n
-         B(i) = norm2(A(:, i))
+         B(i) = sqrt(dot_product(A(:, i), A(:, i)))
       end do
       return
    end function operator_mag_el_sp
@@ -76,7 +76,7 @@ contains
       if (allocated(B)) deallocate(B)
       allocate(B(n))
       do i = 1, n
-         B(i) = norm2(A(:, i))
+         B(i) = sqrt(dot_product(A(:, i), A(:, i)))
       end do
       return
    end function operator_mag_el_dp
@@ -93,7 +93,7 @@ contains
       if (allocated(B)) deallocate(B)
       allocate(B(n))
       do i = 1, n
-         B(i) = norm2(A(:, i))
+         B(i) = sqrt(dot_product(A(:, i), A(:, i)))
       end do
       return
    end function operator_mag_el_qp
