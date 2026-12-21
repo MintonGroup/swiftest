@@ -495,8 +495,15 @@ contains
          cb%aobl(:) = 0.0_DP
          n = body%nbody
          if (n == 0) return
-         call shgrav_acc_points(cb%Gmass, cb%radius, cb%rotphase_at(t) * DEG2RAD, cb%rot, cb%c_lm, body%rh(:, 1:n), &
-                                body%aobl(:, 1:n), body%lmask(1:n))
+         ! Test particles take the axis of the massive bodies' kick at time t, if there was one (see swiftest_obl_cb_rot_at)
+         select type(body)
+         class is (swiftest_tp)
+            call shgrav_acc_points(cb%Gmass, cb%radius, cb%rotphase_at(t) * DEG2RAD, cb%rot_at(t), cb%c_lm, &
+                                   body%rh(:, 1:n), body%aobl(:, 1:n), body%lmask(1:n))
+         class default
+            call shgrav_acc_points(cb%Gmass, cb%radius, cb%rotphase_at(t) * DEG2RAD, cb%rot, cb%c_lm, body%rh(:, 1:n), &
+                                   body%aobl(:, 1:n), body%lmask(1:n))
+         end select
 
          ! The reaction on the central body, summed in body order so that it does not depend on the threads
          select type(body)

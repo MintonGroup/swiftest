@@ -158,35 +158,160 @@ contains
    end function swiftest_obl_spin_turns
 
 
-   module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, dt)
+   module subroutine swiftest_obl_kick_cb_spin(nbody_system, param, t, dt, islot, lreflex, ltp, lext)
       !! author: David A. Minton
       !!
-      !! Apply to the central body's spin the reaction to the torque its non-spherical gravity exerts on the massive bodies
-      !! (see swiftest_obl_cb_spin_torque). Called after each kick of the massive bodies with the accelerations of that kick,
-      !! so the change in spin matches the change in orbital angular momentum to round-off. The spin changes direction, so
-      !! the axis of the field precesses.
+      !! Turns the central body's spin in a kick of length dt at time t under the reaction to the torque its non-spherical
+      !! gravity exerts on the massive bodies (see swiftest_obl_cb_spin_torque), and with lext under the torque of the
+      !! external perturbers on its figure too (see swiftest_ext_pert_torque_cb). It is called before the bodies' velocities
+      !! are kicked, with their accelerations computed at the spin before the kick, and leaves those accelerations at the
+      !! axis the kick is to use.
+      !!
+      !! The torque depends on the spin, whose axis is the field's pole, so the kick is the implicit midpoint rule
+      !!
+      !!    L1 = L0 + dt torque(S_mid),   S_mid the spin of (L0 + L1) / 2,
+      !!
+      !! and the bodies are kicked with the field of the axis of S_mid. This kick is undone exactly by the same kick with
+      !! -dt, so the step of the orbits and spins is symmetric in time, as an explicit turn of the spin is not. The bodies'
+      !! orbital angular momentum changes by -dt torque(S_mid) and the spin by +dt torque(S_mid), so the total is kept to
+      !! round-off. The torque of an axisymmetric field is across the spin, and the midpoint rule then keeps the length of
+      !! the spin exactly. S_mid is found by iteration: the turn in one kick is tiny, so it converges to round-off after one
+      !! more evaluation of the field accelerations of the massive bodies (and of the test particles with ltp).
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system
          !! Swiftest nbody system object
       class(swiftest_parameters),   intent(in)    :: param
          !! Current run configuration parameters
+      real(DP),                     intent(in)    :: t
+         !! Time of the kick
       real(DP),                     intent(in)    :: dt
-         !! Time step of the kick
+         !! Length of the kick, which may be negative
+      integer(I4B),                 intent(in)    :: islot
+         !! Keep the axis of the kick for the test particles' kick at the same time: 1 in rotkbeg, 2 in rotkend, 0 not
+      logical,                      intent(in)    :: lreflex
+         !! The field accelerations are relative to the central body (see swiftest_non_spherical_cb_acc_pl)
+      logical,                      intent(in)    :: ltp
+         !! Recompute the test particles' field accelerations too, for a kick of theirs that follows at once
+      logical,                      intent(in)    :: lext
+         !! The external perturbers' torque on the figure turns the spin in the same kick
       ! Internals
-      real(DP), dimension(NDIM) :: torque
-      logical      :: lactive
+      integer(I4B), parameter :: MAXITER = 20
+         !! Most passes of the iteration
+      real(DP), parameter :: TOL = 4 * epsilon(1.0_DP)
+         !! Change in the middle spin, relative to the spin, that ends the iteration
+      integer(I4B) :: i, iter
+      real(DP) :: refl, lscale
+      real(DP), dimension(NDIM) :: torque_pl, torque_ext, dL0, dLmid, dLnew, aoblcb_old, aoblcb_pl
+      logical :: lactive_pl, lactive_ext
 
-      call swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
-      if (.not. lactive) return
-      associate(cb => nbody_system%cb)
-         ! The spin is kept as its value at the start plus the change since then, as for discards (see symba_discard_pl)
-         cb%dL(:) = cb%dL(:) + torque(:) * dt
+      associate(cb => nbody_system%cb, pl => nbody_system%pl, tp => nbody_system%tp)
+         ! The torques at the spin before the kick, from the accelerations computed for it
+         call swiftest_obl_cb_spin_torque(nbody_system, param, torque_pl, lactive_pl)
+         torque_ext(:) = 0.0_DP
+         lactive_ext = .false.
+         if (lext) call swiftest_ext_pert_torque_cb(nbody_system, param, t, cb%rotphase_at(t), torque_ext, lactive_ext)
+
+         refl = merge(1.0_DP, 0.0_DP, lreflex)
+         dL0(:) = cb%dL(:)
+         dLmid(:) = dL0(:)
+         lscale = sqrt(dot_product(cb%L0(:) + dL0(:), cb%L0(:) + dL0(:)))
+         if (lactive_pl .or. lactive_ext) then
+            ! Test particles kicked here take the current spin's axis, not that of an earlier kick at the same time
+            if (ltp) then
+               cb%lkbeg = .false.
+               cb%lkend = .false.
+            end if
+            do iter = 1, MAXITER
+               dLnew(:) = dL0(:) + 0.5_DP * dt * (torque_pl(:) + torque_ext(:))
+               ! The accelerations and torques in hand are those of the middle of the kick
+               if (maxval(abs(dLnew(:) - dLmid(:))) <= TOL * lscale) exit
+               dLmid(:) = dLnew(:)
+               cb%dL(:) = dLmid(:)
+               call swiftest_obl_set_cb_rot(cb)
+               ! The field accelerations for the new axis replace those for the old one
+               aoblcb_old(:) = cb%aobl(:)
+               if (pl%nbody > 0) then
+                  do i = 1, pl%nbody
+                     if (pl%lmask(i)) pl%ah(:, i) = pl%ah(:, i) - (pl%aobl(:, i) - refl * aoblcb_old(:))
+                  end do
+                  call pl%accel_non_spherical_cb(nbody_system, t, lreflex=lreflex)
+               end if
+               aoblcb_pl(:) = cb%aobl(:)
+               if (ltp .and. (tp%nbody > 0)) then
+                  do i = 1, tp%nbody
+                     if (tp%lmask(i)) tp%ah(:, i) = tp%ah(:, i) - (tp%aobl(:, i) - refl * aoblcb_old(:))
+                  end do
+                  ! As in swiftest_kick_accel_total_system: the test particles take the massive bodies' reflex, which the
+                  ! field routine for test particles would overwrite
+                  call tp%accel_non_spherical_cb(nbody_system, t, lreflex=.false.)
+                  cb%aobl(:) = aoblcb_pl(:)
+                  do i = 1, tp%nbody
+                     if (tp%lmask(i)) tp%ah(:, i) = tp%ah(:, i) - refl * aoblcb_pl(:)
+                  end do
+               end if
+               call swiftest_obl_cb_spin_torque(nbody_system, param, torque_pl, lactive_pl)
+               if (lactive_ext) call swiftest_ext_pert_torque_cb(nbody_system, param, t, cb%rotphase_at(t), torque_ext, &
+                                                                lactive_ext)
+            end do
+         end if
+
+         ! The axis of the kick, for the test particles' kick at the same time (see swiftest_obl_cb_rot_at)
+         if (islot /= 0) then
+            cb%dL(:) = dLmid(:)
+            call swiftest_obl_set_cb_rot(cb)
+            if (islot == 1) then
+               cb%rotkbeg(:) = cb%rot(:)
+               cb%tkbeg = t
+               cb%lkbeg = .true.
+            else
+               cb%rotkend(:) = cb%rot(:)
+               cb%tkend = t
+               cb%lkend = .true.
+            end if
+            ! The central body's reflex kept for that kick is the one at this axis
+            if (pl%nbody > 0) then
+               if (t == pl%tbeg) cb%aoblbeg(:) = cb%aobl(:)
+               if (t == pl%tend) cb%aoblend(:) = cb%aobl(:)
+            end if
+         end if
+
+         ! The spin at the end of the kick. The massive bodies' part is kept as its value at the start plus the change since
+         ! then, as for discards (see symba_discard_pl); the perturbers' part is booked in the ledger
+         cb%dL(:) = dL0(:) + dt * torque_pl(:)
          call swiftest_obl_set_cb_rot(cb)
+         if (lactive_ext) call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque_ext, dt)
       end associate
 
       return
    end subroutine swiftest_obl_kick_cb_spin
+
+
+   pure module function swiftest_obl_cb_rot_at(self, t) result(rot)
+      !! author: David A. Minton
+      !!
+      !! The spin whose axis is the pole of the central body's field at time t. A massive bodies' kick at t turns the spin
+      !! and uses the axis of the middle of that turn (see swiftest_obl_kick_cb_spin); the test particles' kick at the same
+      !! time takes that axis too, so that their step is symmetric in time as well. At other times it is the current spin.
+      implicit none
+      ! Arguments
+      class(swiftest_cb), intent(in) :: self
+         !! Swiftest central body object
+      real(DP),           intent(in) :: t
+         !! Time
+      real(DP), dimension(NDIM) :: rot
+         !! Spin (deg / TU) whose axis the field takes at t
+
+      if (self%lkbeg .and. (t == self%tkbeg)) then
+         rot(:) = self%rotkbeg(:)
+      else if (self%lkend .and. (t == self%tkend)) then
+         rot(:) = self%rotkend(:)
+      else
+         rot(:) = self%rot(:)
+      end if
+
+      return
+   end function swiftest_obl_cb_rot_at
 
 
    module subroutine swiftest_obl_set_cb_rot(cb)
@@ -282,7 +407,8 @@ contains
          if (allocated(cb%c_lm)) then
             call shgrav_acc(self, nbody_system, t)
          else
-            cbrot_rad = cb%rot * DEG2RAD
+            ! The axis of the massive bodies' kick at time t, if there was one (see swiftest_obl_cb_rot_at)
+            cbrot_rad = cb%rot_at(t) * DEG2RAD
             call swiftest_obl_acc(ntp, cb%Gmass, cb%j2rp2, cb%j4rp4, tp%rh, tp%lmask, tp%aobl, cbrot_rad)
          end if
          lsubtract = .true.

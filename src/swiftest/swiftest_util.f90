@@ -813,6 +813,12 @@ contains
       self%aobl     = 0.0_DP
       self%aoblbeg  = 0.0_DP
       self%aoblend  = 0.0_DP
+      self%rotkbeg  = 0.0_DP
+      self%rotkend  = 0.0_DP
+      self%tkbeg    = 0.0_DP
+      self%tkend    = 0.0_DP
+      self%lkbeg    = .false.
+      self%lkend    = .false.
       self%rb       = 0.0_DP
       self%vb       = 0.0_DP
       self%agr      = 0.0_DP
