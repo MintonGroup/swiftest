@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import sys
+import warnings
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -636,6 +637,30 @@ def ledger_names(fields) -> list[str]:
     return [f[3:] for f in fields if f.startswith("GM_") and f"E_{f[3:]}" in present and f"L_{f[3:]}" in present]
 
 
+def _read_complete_batches(source: Any, fpath: Path) -> Any | None:
+    """
+    The complete record batches of the Arrow IPC stream ``source``, as a table.
+
+    A run that is still going may be writing the last batch of a stream: reading stops at it, with a warning, and the
+    batches before it are returned. ``None`` if the stream has not got its schema yet.
+    """
+    try:
+        reader = pa_ipc.open_stream(source)
+    except (pa.ArrowInvalid, OSError):
+        warnings.warn(f"{fpath} has no complete schema yet (is the run still going?): it is read as missing", stacklevel=2)
+        return None
+    batches = []
+    while True:
+        try:
+            batches.append(reader.read_next_batch())
+        except StopIteration:
+            break
+        except (pa.ArrowInvalid, OSError):
+            warnings.warn(f"{fpath} ends in an incomplete record batch, which is left out (is the run still going?)", stacklevel=2)
+            break
+    return pa.Table.from_batches(batches, schema=reader.schema)
+
+
 class SwiftestArrowStore:
     """
     Zero-copy Arrow IPC + Scikit-HEP Awkward/Vector reader for Swiftest dataset directories.
@@ -692,7 +717,14 @@ class SwiftestArrowStore:
         self.close()
 
     def _read_stream_table(self, filename: str) -> Any | None:
-        """Read an ``.arrows`` IPC stream from ``dataset_dir`` (cached)."""
+        """
+        Read an ``.arrows`` IPC stream from ``dataset_dir`` (cached).
+
+        The output of a run that is still going can be read: the solver appends record batches to its streams as it
+        writes its frames. A stream may end in a batch it is still writing, and that batch is left out (see
+        :func:`_read_complete_batches`). ``frames.arrows`` is also cut back to the frames whose rows in the state
+        streams are all written (:meth:`_complete_frames`), since the solver writes a frame's row there first.
+        """
         if filename in self._tables:
             return self._tables[filename]
 
@@ -703,15 +735,49 @@ class SwiftestArrowStore:
         if self.use_mmap:
             mm = pa.memory_map(str(fpath), "r")
             self._mmaps.append(mm)
-            reader = pa_ipc.open_stream(mm)
-            table = reader.read_all()
+            table = _read_complete_batches(mm, fpath)
         else:
             with pa.OSFile(str(fpath), "rb") as fh:
-                reader = pa_ipc.open_stream(fh)
-                table = reader.read_all()
+                table = _read_complete_batches(fh, fpath)
+        if table is None:
+            return None
+        if filename == "frames.arrows":
+            table = self._complete_frames(table)
 
         self._tables[filename] = table
         return table
+
+    def _complete_frames(self, frames_tbl: Any) -> Any:
+        """
+        The leading frames of ``frames_tbl`` whose rows in ``pl_states.arrows``, ``tp_states.arrows`` and
+        ``seed_states.arrows`` are all written. All of them, for a run that has finished.
+        """
+        nkeep = frames_tbl.num_rows
+        if nkeep == 0:
+            return frames_tbl
+        names = frames_tbl.schema.names
+        streams = [("pl_states.arrows", "pl_offset", "npl"), ("seed_states.arrows", "seed_offset", "nseed")]
+        if not self._discover_shards("tp_frames"):
+            streams.append(("tp_states.arrows", "tp_offset", "ntp"))
+        for stream, off_col, n_col in streams:
+            if off_col not in names or n_col not in names:
+                continue
+            state_tbl = self._read_stream_table(stream)
+            nrows = 0 if state_tbl is None else state_tbl.num_rows
+            ends = frames_tbl[off_col].to_numpy(zero_copy_only=False).astype(np.int64) + frames_tbl[n_col].to_numpy(
+                zero_copy_only=False
+            ).astype(np.int64)
+            bad = np.flatnonzero(ends > nrows)
+            if len(bad) > 0:
+                nkeep = min(nkeep, int(bad[0]))
+        if nkeep < frames_tbl.num_rows:
+            warnings.warn(
+                f"{self.dataset_dir}: {frames_tbl.num_rows - nkeep} of {frames_tbl.num_rows} frames are left out: "
+                "their bodies are not all written yet (is the run still going?)",
+                stacklevel=2,
+            )
+            return frames_tbl.slice(0, nkeep)
+        return frames_tbl
 
     def addon_stream(self, filename: str) -> Any | None:
         """
