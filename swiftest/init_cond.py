@@ -342,8 +342,8 @@ def get_solar_system_body(
     _retired_fallback(horizons_physical_fallback)
 
     def lookup(identifier, id_type=None):
-        if id_type == "smallbody" and str(identifier).isdigit():
-            return get_physical_properties(f"({identifier})")
+        if id_type == "smallbody":
+            return get_physical_properties(identifier, small_body=True)
         return get_physical_properties(identifier)
 
     def resolve(identifier, use_system, *, id_type=None):

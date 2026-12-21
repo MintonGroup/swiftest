@@ -226,8 +226,20 @@
       "url": "https://doi.org/10.1088/0004-637X/716/1/850"
     },
     "horizons_states": {
-      "citation": "JPL Horizons vectors relative to the Sun (location @sun), plus the Sun's relative to the solar system barycenter (location @0), J2000 ecliptic frame, TDB, retrieved 2026-12-17 (Horizons API version 1.2)",
+      "citation": "JPL Horizons vectors relative to the Sun (location @sun), plus the Sun's relative to the solar system barycenter (location @0), J2000 ecliptic frame, TDB, retrieved 2026-12-21 (Horizons API version 1.2)",
       "url": "https://ssd.jpl.nasa.gov/horizons/"
+    },
+    "vernazza2021": {
+      "citation": "Vernazza et al. (2021), A&A 654, A56: Table 1 mass and volume-equivalent diameter, Table A.1 rotation period",
+      "url": "https://doi.org/10.1051/0004-6361/202141781"
+    },
+    "farnocchia2024": {
+      "citation": "Farnocchia et al. (2024), AJ 168, 21: GM of (16) Psyche from Mars-orbiter ranging",
+      "url": "https://doi.org/10.3847/1538-3881/ad50ca"
+    },
+    "carry2012": {
+      "citation": "Carry (2012), Planet. Space Sci. 73, 98: Table 1 mass and diameter",
+      "url": "https://doi.org/10.1016/j.pss.2012.03.009"
     }
   },
   "bodies": {
@@ -4016,6 +4028,20 @@
         -3.0
       ]
     },
+    "2000003": {
+      "name": "Juno",
+      "designation": "3",
+      "sources": {
+        "mean_radius": "vernazza2021",
+        "gm": "vernazza2021",
+        "gm_sigma": "vernazza2021",
+        "rotation_period": "vernazza2021"
+      },
+      "mean_radius": 127000.0,
+      "gm": 1802060999.9999998,
+      "gm_sigma": 160183199.99999997,
+      "rotation_period": 25954.3116
+    },
     "2000004": {
       "name": "Vesta",
       "designation": "4",
@@ -4057,6 +4083,116 @@
       "gm": 5553017599.999999,
       "rotation_period": 49780.799999999996,
       "gm_sigma": 533943999.99999994
+    },
+    "2000015": {
+      "name": "Eunomia",
+      "designation": "15",
+      "sources": {
+        "mean_radius": "vernazza2021",
+        "gm": "vernazza2021",
+        "gm_sigma": "vernazza2021",
+        "rotation_period": "vernazza2021"
+      },
+      "mean_radius": 135000.0,
+      "gm": 2035661499.9999995,
+      "gm_sigma": 126811699.99999997,
+      "rotation_period": 21897.9108
+    },
+    "2000016": {
+      "name": "Psyche",
+      "designation": "16",
+      "sources": {
+        "mean_radius": "vernazza2021",
+        "gm": "farnocchia2024",
+        "gm_sigma": "farnocchia2024",
+        "rotation_period": "vernazza2021"
+      },
+      "mean_radius": 111500.0,
+      "gm": 1601000000.0,
+      "gm_sigma": 17000000.0,
+      "rotation_period": 15105.412799999998
+    },
+    "2000031": {
+      "name": "Euphrosyne",
+      "designation": "31",
+      "sources": {
+        "mean_radius": "vernazza2021",
+        "gm": "vernazza2021",
+        "gm_sigma": "vernazza2021",
+        "rotation_period": "vernazza2021"
+      },
+      "mean_radius": 134000.0,
+      "gm": 1101259499.9999998,
+      "gm_sigma": 173531800.0,
+      "rotation_period": 19906.541999999998
+    },
+    "2000052": {
+      "name": "Europa",
+      "designation": "52",
+      "sources": {
+        "mean_radius": "vernazza2021",
+        "gm": "vernazza2021",
+        "gm_sigma": "vernazza2021",
+        "rotation_period": "vernazza2021"
+      },
+      "mean_radius": 159500.0,
+      "gm": 1595157699.9999998,
+      "gm_sigma": 253623399.99999994,
+      "rotation_period": 20267.8344
+    },
+    "2000065": {
+      "name": "Cybele",
+      "designation": "65",
+      "sources": {
+        "mean_radius": "carry2012",
+        "gm": "carry2012",
+        "gm_sigma": "carry2012"
+      },
+      "mean_radius": 124145.0,
+      "gm": 907704799.9999999,
+      "gm_sigma": 206903299.99999997
+    },
+    "2000087": {
+      "name": "Sylvia",
+      "designation": "87",
+      "sources": {
+        "mean_radius": "vernazza2021",
+        "gm": "vernazza2021",
+        "gm_sigma": "vernazza2021",
+        "rotation_period": "vernazza2021"
+      },
+      "mean_radius": 137000.0,
+      "gm": 954424900.0,
+      "gm_sigma": 33371499.999999996,
+      "rotation_period": 18661.104
+    },
+    "2000511": {
+      "name": "Davida",
+      "designation": "511",
+      "sources": {
+        "mean_radius": "vernazza2021",
+        "gm": "vernazza2021",
+        "gm_sigma": "vernazza2021",
+        "rotation_period": "vernazza2021"
+      },
+      "mean_radius": 149000.0,
+      "gm": 1775363800.0,
+      "gm_sigma": 487223899.9999999,
+      "rotation_period": 18465.714
+    },
+    "2000704": {
+      "name": "Interamnia",
+      "designation": "704",
+      "sources": {
+        "mean_radius": "vernazza2021",
+        "gm": "vernazza2021",
+        "gm_sigma": "vernazza2021",
+        "rotation_period": "vernazza2021"
+      },
+      "mean_radius": 166000.0,
+      "gm": 2349353600.0,
+      "gm_sigma": 340389299.99999994,
+      "rotation_period": 31364.424
     },
     "2136199": {
       "name": "Eris",
@@ -4760,6 +4896,19 @@
         ],
         "horizons_target": "2 (smallbody)"
       },
+      "2000003": {
+        "rb": [
+          297573019045.1876,
+          89129589884.18698,
+          -32517372347.243053
+        ],
+        "vb": [
+          -9784.53461347717,
+          20103.079577612025,
+          -4162.503832986776
+        ],
+        "horizons_target": "3 (smallbody)"
+      },
       "2000004": {
         "rb": [
           152623490067.3684,
@@ -4785,6 +4934,110 @@
           -276.49613123356045
         ],
         "horizons_target": "10 (smallbody)"
+      },
+      "2000015": {
+        "rb": [
+          -143551893850.48996,
+          -418777720096.3809,
+          -61372276573.624176
+        ],
+        "vb": [
+          15512.506747299103,
+          -3352.9975958685754,
+          2701.8480493147385
+        ],
+        "horizons_target": "15 (smallbody)"
+      },
+      "2000016": {
+        "rb": [
+          -482830288698.75867,
+          69430430433.80084,
+          9826234840.381058
+        ],
+        "vb": [
+          -3317.5103299997213,
+          -15120.32798029521,
+          800.1841896722258
+        ],
+        "horizons_target": "16 (smallbody)"
+      },
+      "2000031": {
+        "rb": [
+          347231263639.5621,
+          -340085631332.0594,
+          -232011794115.75806
+        ],
+        "vb": [
+          8920.186099577973,
+          11269.329388922752,
+          2529.9298967351783
+        ],
+        "horizons_target": "31 (smallbody)"
+      },
+      "2000052": {
+        "rb": [
+          -422786847354.7746,
+          78671436928.17334,
+          36922417107.15535
+        ],
+        "vb": [
+          -4764.798823379366,
+          -17362.0852524703,
+          1911.9029866532967
+        ],
+        "horizons_target": "52 (smallbody)"
+      },
+      "2000065": {
+        "rb": [
+          -132665926784.22809,
+          -424377085873.45483,
+          27436024885.74907
+        ],
+        "vb": [
+          17578.393575677117,
+          -5247.209409438212,
+          -164.2103347409784
+        ],
+        "horizons_target": "65 (smallbody)"
+      },
+      "2000087": {
+        "rb": [
+          -505340251714.2723,
+          244931876250.55936,
+          106086808277.51375
+        ],
+        "vb": [
+          -6433.666691364756,
+          -12975.952264168163,
+          427.9437260663469
+        ],
+        "horizons_target": "87 (smallbody)"
+      },
+      "2000511": {
+        "rb": [
+          -352706931283.0987,
+          -383565976704.94653,
+          129117469089.87752
+        ],
+        "vb": [
+          8957.10339951593,
+          -11484.892645926491,
+          -1448.2155422808253
+        ],
+        "horizons_target": "511 (smallbody)"
+      },
+      "2000704": {
+        "rb": [
+          60230081509.79569,
+          -451194583595.01465,
+          -6302306875.34005
+        ],
+        "vb": [
+          15690.229778660198,
+          4709.574408493651,
+          5070.370186378183
+        ],
+        "horizons_target": "704 (smallbody)"
       },
       "2136199": {
         "rb": [
