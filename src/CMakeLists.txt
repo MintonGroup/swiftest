@@ -198,6 +198,13 @@ SET_TARGET_PROPERTIES(swiftest_collresolve_c PROPERTIES
     C_STANDARD 99
     C_STANDARD_REQUIRED ON
 )
+# Apple Clang's SLP vectorizer pairs the two output divisions of the accretion efficiency into one two-lane divide whose
+# unused lane divides by zero. The result is discarded, but IEEE_DIVIDE_BY_ZERO stays raised and the solver reports it at
+# exit (#240). Turning that vectorizer off for this one file leaves the results bit-identical.
+IF (CMAKE_C_COMPILER_ID STREQUAL "AppleClang")
+    SET_PROPERTY(SOURCE ${SRC}/collision/vendor/collresolve/cambioni2019/accretion_efficiency.c
+                 APPEND PROPERTY COMPILE_OPTIONS -fno-slp-vectorize)
+ENDIF ()
 
 ADD_LIBRARY(swiftest_arrow_c OBJECT
     ${SRC}/arrow_io/swiftest_arrow_c.c
