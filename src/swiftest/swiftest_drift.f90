@@ -528,7 +528,7 @@ contains
          !! Stepsize
 
       ! The phase at the end of the step, for the kicks at its end; the step stores it in rotphase when it is done
-      self%rotphase_end = MOD(self%rotphase + (.mag. self%rot(:)) * dt, 360.0_DP) ! phase angle calculated in degrees
+      self%rotphase_end = modulo(self%rotphase + (.mag. self%rot(:)) * dt, 360.0_DP) ! phase angle calculated in degrees
       self%rotphase_t = t
       self%rotphase_end_t = t + dt
 
@@ -557,7 +557,7 @@ contains
       else if (t == self%rotphase_end_t) then
          phase = self%rotphase_end
       else
-         phase = mod(self%rotphase + (.mag. self%rot(:)) * (t - self%rotphase_t), 360.0_DP)
+         phase = modulo(self%rotphase + (.mag. self%rot(:)) * (t - self%rotphase_t), 360.0_DP)
       end if
       phase = phase + self%phase_twist()
 

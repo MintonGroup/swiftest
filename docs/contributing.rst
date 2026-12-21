@@ -354,6 +354,16 @@ Declarations should be aligned into tidy visual columns containing:
 * Within that limit, break a line where it helps readability, not to meet a fixed width. Use a trailing ``&`` and indent
   the continuation line so that it lines up with what it continues.
 
+2.6 Messages to a Unit
+----------------------
+
+* Write any message that a person or a test reads (errors, warnings, log lines) with an explicit format, such as
+  ``write(param%display_unit, '(A)') "..."``, not list-directed (``*``) output. With list-directed output the compiler
+  chooses the record length and may break the line: LLVM flang wraps it at 80 columns, splitting words mid-message, while
+  gfortran does not. A test that matches the message then passes with gfortran and fails with flang.
+* List-directed output is fine for quick diagnostics nobody parses, and for internal writes to a character variable
+  (``write(iomsg, *)``), whose record is as long as the variable.
+
 ----------------------------------
 3. FORD Documentation Standards
 ----------------------------------

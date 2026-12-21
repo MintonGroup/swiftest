@@ -804,6 +804,8 @@ class Simulation:
 
         if "DT" not in self.param or self.param["DT"] is None:
             dt = self.suggest_dt()
+            if self.param.get("TSTOP") is not None and self.param["TSTOP"] < self.param.get("TSTART", self.param.get("T0", 0.0)):
+                dt = -dt  # A tstop before tstart runs backward
             _log.info(f"No step size was set: using dt = {dt:.6g} {self.TU_name}, 1/20 of the shortest orbital period", verbose)
             self.set_parameter(dt=dt, verbose=False, _verbose_call_only=True)
         if getattr(self, "_pending_tstep_out", None) is not None:
@@ -826,7 +828,7 @@ class Simulation:
         if self._has_ring and not self._is_ringmoons_integrator:
             _warn.warn(f"The simulation has a ring, but the {self.integrator} integrator ignores it (Ringmoons is not active)")
 
-        if self.param["DT"] > (self.param["TSTOP"] - self.param["TSTART"]):
+        if abs(self.param["DT"]) > abs(self.param["TSTOP"] - self.param["TSTART"]):
             _warn.warn(
                 f"dt ({self.param['DT']}) is longer than the run (tstop - tstart = {self.param['TSTOP'] - self.param['TSTART']})"
             )
@@ -1054,7 +1056,10 @@ class Simulation:
         if "particle_type" not in ds or CB_TYPE_NAME not in ds.particle_type:
             raise ValueError("Add the central body and its satellites before the external perturbers")
         if "DT" not in self.param or self.param["DT"] is None:
-            self.set_parameter(dt=self.suggest_dt(), verbose=False, _verbose_call_only=True)
+            dt = self.suggest_dt()
+            if self.param.get("TSTOP") is not None and self.param["TSTOP"] < self.param.get("TSTART", self.param.get("T0", 0.0)):
+                dt = -dt  # A tstop before tstart runs backward
+            self.set_parameter(dt=dt, verbose=False, _verbose_call_only=True)
         dt = float(self.param["DT"])
         if host_name is None:
             host_name = str(ds.name.values[(ds.particle_type == CB_TYPE_NAME).values][0])
@@ -1143,7 +1148,7 @@ class Simulation:
 
         nsub = self._external_perturbers_nsub
         if nsub is None:
-            nsub = max(1, int(np.floor(child.suggest_dt() / float(self.param["DT"]))))
+            nsub = max(1, int(np.floor(child.suggest_dt() / abs(float(self.param["DT"])))))
         self.param["EXT_PERT_NSUB"] = nsub
         self._sync_external_perturbers()
         _log.info(
@@ -1190,7 +1195,7 @@ class Simulation:
         tstep_out = getattr(self, "_external_perturbers_tstep_out", None)
         if tstep_out is None:
             tstep_out = float(self.param.get("ISTEP_OUT", 1)) * float(self.param["DT"])
-        istep_out = max(1, int(round(tstep_out / dt)))
+        istep_out = max(1, int(round(abs(tstep_out / dt))))
         child.set_parameter(
             t0=self.param["T0"],
             tstart=self.param["TSTART"],
@@ -1315,15 +1320,18 @@ class Simulation:
             For a restart, the time of the output frame to restart from; left at t0, a restart continues from the last
             frame. For a new simulation, tstart will be set to t0 automatically.
         tstop : float, optional
-            The stopping time for a simulation. `tstop` must not be less than `tstart`.
+            The stopping time for a simulation. A run goes forward in time to a `tstop` after `tstart`, with a positive
+            `dt`, or backward to a `tstop` before it, with a negative `dt`.
         dt : float, optional
-            The step size of the simulation, a positive number.
+            The step size of the simulation. A negative step integrates backward in time, which the WHM, HELIO and TU4
+            integrators can do for conservative forces (no tides, radiation, Yarkovsky, YORP, or test particle
+            migration and damping).
         istep_out : int, optional
             The number of time steps between output saves to file. Only `istep_out` or `tstep_out` can be set.
             Parameter input file equivalent is `ISTEP_OUT`
         tstep_out : float, optional
             The time between outputs written to file. It is converted to the nearest whole number of steps,
-            ``istep_out = round(tstep_out / dt)``, with a warning if it is not a whole number of steps.
+            ``istep_out = round(|tstep_out / dt|)``, with a warning if it is not a whole number of steps.
 
             Only `istep_out` or `tstep_out` can be set.
             Parameter input file equivalent is None
@@ -1383,25 +1391,29 @@ class Simulation:
             tstop = self.param.get("TSTOP")
         else:
             update_list.append("tstop")
-        if tstop is not None and tstop < tstart:
-            raise ValueError(f"tstop ({tstop}) must not be less than tstart ({tstart})")
 
         if dt is None:
             dt = self.param.get("DT")
         else:
-            if not np.isfinite(dt) or dt <= 0:
-                raise ValueError(f"dt must be a positive number, not {dt}")
+            if not np.isfinite(dt) or dt == 0:
+                raise ValueError(f"dt must be a nonzero number, not {dt}")
             update_list.append("dt")
+        # The sign of dt is the direction of time: a run goes from tstart toward tstop
+        if tstop is not None and dt is not None and (tstop - tstart) * dt < 0:
+            raise ValueError(
+                f"tstop ({tstop}) is {'before' if tstop < tstart else 'after'} tstart ({tstart}), but dt ({dt}) runs the "
+                f"other way: a backward run needs a negative dt, and a forward run a positive one"
+            )
 
         if istep_out is not None:
             if int(istep_out) != istep_out or istep_out < 1:
                 raise ValueError(f"istep_out must be a positive whole number of steps, not {istep_out}")
             update_list.append("istep_out")
         elif tstep_out is not None:
-            if not np.isfinite(tstep_out) or tstep_out <= 0:
-                raise ValueError(f"tstep_out must be a positive number, not {tstep_out}")
+            if not np.isfinite(tstep_out) or tstep_out == 0:
+                raise ValueError(f"tstep_out must be a nonzero number, not {tstep_out}")
             update_list.append("istep_out")
-            if tstop is not None and tstep_out > tstop - tstart:
+            if tstop is not None and tstop != tstart and abs(tstep_out) > abs(tstop - tstart):
                 _warn.warn(f"tstep_out ({tstep_out}) is longer than the run ({tstop - tstart}); using tstop - tstart")
                 tstep_out = tstop - tstart
         else:
@@ -1455,12 +1467,13 @@ class Simulation:
     @staticmethod
     def _steps_per_output(tstep_out: float, dt: float) -> int:
         """
-        The whole number of steps closest to ``tstep_out / dt``.
+        The whole number of steps closest to ``|tstep_out / dt|`` (the signs do not matter: a backward run has a negative
+        dt).
 
         Raises ``ValueError`` if that is less than one step, and warns when ``tstep_out`` is not a whole number of steps,
         stating the interval used.
         """
-        ratio = tstep_out / dt
+        ratio = abs(tstep_out / dt)
         istep_out = round(ratio)
         if istep_out < 1:
             raise ValueError(f"tstep_out ({tstep_out}) is shorter than the step size dt ({dt})")
@@ -6946,8 +6959,8 @@ class Simulation:
         """
         Make an output frame the initial conditions of the next run, to continue a run from it.
 
-        :attr:`init_cond` becomes the bodies of that frame, and ``tstart`` becomes its time; set a later ``tstop``
-        before running again. The next :meth:`run` replaces the current output, so keep a copy of it if it is needed.
+        :attr:`init_cond` becomes the bodies of that frame, and ``tstart`` becomes its time; set a new ``tstop`` before
+        running again (with a ``dt`` of the other sign to turn a backward run around). The next :meth:`run` replaces the current output, so keep a copy of it if it is needed.
         Bodies can be edited after this, as before any run.
 
         Parameters
@@ -6974,8 +6987,12 @@ class Simulation:
         tstart = float(ds["time"].values[0])
         self.set_parameter(tstart=tstart, verbose=False, _verbose_call_only=True)
         _log.info(f"The initial conditions are now output frame {frame}, at t = {tstart:.6g} {self.TU_name}", verbose)
-        if self.param.get("TSTOP") is not None and self.param["TSTOP"] <= tstart:
-            _warn.warn(f"tstop ({self.param['TSTOP']}) is not after the new tstart ({tstart}): set a later tstop")
+        dt = self.param.get("DT")
+        if self.param.get("TSTOP") is not None and (self.param["TSTOP"] - tstart) * (dt if dt else 1.0) <= 0:
+            _warn.warn(
+                f"tstop ({self.param['TSTOP']}) is not after the new tstart ({tstart}) in the direction of the run: set a new "
+                f"tstop (and dt, to change direction)"
+            )
 
     @property
     def is_legacy_format(self) -> bool:

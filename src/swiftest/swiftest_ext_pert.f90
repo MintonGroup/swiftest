@@ -122,7 +122,7 @@ contains
       real(DP)     :: tau, tau2, tau3, h00, h10, h01, h11, steps
 
       tau = 0.0_DP
-      if (self%dt > 0.0_DP) then
+      if (self%dt /= 0.0_DP) then ! dt is negative in a backward run; zero marks a snapshot without an interval
          steps = (t - self%tbeg) / self%dt * self%nsub
          j = nint(steps)
          if (abs(steps - j) < 1e-6_DP) then
@@ -176,7 +176,7 @@ contains
       integer(I4B) :: k
       real(DP)     :: tau, tau2, d00, d10, d11
 
-      if (self%dt <= 0.0_DP) then
+      if (self%dt == 0.0_DP) then
          do k = 1, self%npert
             vpert(:, k) = self%vbeg(:, k)
          end do
@@ -1004,7 +1004,7 @@ contains
             call base_util_exit(FAILURE, unit)
          end if
          dtc = param%ext_pert_nsub * param%dt
-         if (abs(cp%dt - dtc) > 1e-10_DP * dtc) then
+         if (abs(cp%dt - dtc) > 1e-10_DP * abs(dtc)) then
             write(unit, *) "External perturbers: the step of the external perturber simulation must be EXT_PERT_NSUB ", &
                            "times this one's: ", dtc
             call base_util_exit(FAILURE, unit)
@@ -1050,6 +1050,7 @@ contains
          if (param%lcoarray .and. (this_image() == 1)) sync all
 #endif
          call child%nbody_system%initialize_addons(child%system_history, cp)
+         call swiftest_io_check_backward(cp, unit)
          if (cp%ltides) call swiftest_tides_validate(child%nbody_system, cp)
          child%nbody_system%t = cp%t0 + cp%iloop * cp%dt
 
@@ -1087,7 +1088,7 @@ contains
       nbody_system%ext_pert%llinear = param%lext_pert_linear
       nbody_system%ext_pert%nsub = param%ext_pert_nsub
 
-      if (.not. param%lrestart .and. abs(child%nbody_system%t - nbody_system%t) > 1e-6_DP * param%dt) then
+      if (.not. param%lrestart .and. abs(child%nbody_system%t - nbody_system%t) > 1e-6_DP * abs(param%dt)) then
          write(unit, *) "External perturbers: the external perturber simulation starts at ", child%nbody_system%t, &
                         " but this one at ", nbody_system%t
          call base_util_exit(FAILURE, unit)

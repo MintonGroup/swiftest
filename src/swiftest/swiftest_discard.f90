@@ -436,13 +436,14 @@ contains
             dvz = tp%vh(3, i) - pl%vh(3, j)
             r2crit = pl%radius(j)**2
             r2 = dx * dx + dy * dy + dz * dz
-            vdotr = dx * dvx + dy * dvy + dz * dvz
+            ! v.r along the direction of time, with |dt|: a backward step is then tested as a forward one
+            vdotr = sign(1.0_DP, dt) * (dx * dvx + dy * dvy + dz * dvz)
             v2 = dvx * dvx + dvy * dvy + dvz * dvz
             ! margin <= 0 means a hit. Approaching (vdotr <= 0): the closest approach is at tmin = -vdotr / v2 if that is
             ! within the step, where r2min = r2 - vdotr**2 / v2 (so r2min <= r2crit is (r2 - r2crit) * v2 <= vdotr**2),
             ! and otherwise at the end of the step. Receding: no closer than now. Already inside r2crit: a hit either way.
-            margin = merge((r2 - r2crit) * v2 - vdotr * vdotr, r2 + 2 * vdotr * dt + v2 * dt**2 - r2crit, &
-                           -vdotr < dt * v2)
+            margin = merge((r2 - r2crit) * v2 - vdotr * vdotr, r2 + 2 * vdotr * abs(dt) + v2 * dt**2 - r2crit, &
+                           -vdotr < abs(dt) * v2)
             margin = merge(margin, 1.0_DP, vdotr <= 0.0_DP)
             margin = min(margin, r2 - r2crit)
             ! Keep the first massive body hit

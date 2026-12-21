@@ -1400,6 +1400,14 @@ module swiftest
             !! Current run configuration parameters
       end subroutine swiftest_gr_vh2pv_body
 
+      module subroutine swiftest_io_check_backward(param, unit)
+         implicit none
+         class(swiftest_parameters), intent(in) :: param
+            !! Current run configuration parameters
+         integer(I4B),               intent(in) :: unit
+            !! Unit to write the error to
+      end subroutine swiftest_io_check_backward
+
       module subroutine swiftest_io_compact_output(self, param, timer)
          implicit none
          class(swiftest_nbody_system), target, intent(in) :: self
@@ -3634,7 +3642,7 @@ module swiftest
             !! Array holding the indices of the two bodies involved in the collision)
       end subroutine swiftest_util_make_impactors_pl
 
-      module subroutine swiftest_util_peri(n, m, r, v, atp, q, isperi)
+      module subroutine swiftest_util_peri(n, m, r, v, atp, q, isperi, tdir)
          implicit none
          integer(I4B),                 intent(in)    :: n
             !! Number of bodies
@@ -3650,6 +3658,8 @@ module swiftest
             !! Periapsis
          integer(I4B), dimension(:),   intent(inout) :: isperi
             !! Periapsis passage flag
+         real(DP),                     intent(in)    :: tdir
+            !! Direction of time: the sign of the step (-1 for a backward run)
       end subroutine swiftest_util_peri
 
       module subroutine swiftest_util_peri_body(self, nbody_system, param)

@@ -71,7 +71,7 @@ def test_init_cond_from_frame(tmp_path: Path) -> None:
     with pytest.raises(IndexError, match="out of range"):
         sim.init_cond_from_frame(6)
     out = sim.to_xarray()
-    with pytest.warns(UserWarning, match="set a later tstop"):
+    with pytest.warns(UserWarning, match="set a new tstop"):
         sim.init_cond_from_frame(-1)
     assert sim.param["TSTART"] == pytest.approx(0.5)
     np.testing.assert_allclose(sim.init_cond["rh"].values, out.isel(time=[-1])["rh"].values)
@@ -88,7 +88,7 @@ def test_init_cond_from_frame_keeps_the_densities(tmp_path: Path) -> None:
     sim.run()
     density = sim.to_xarray()["density"].isel(time=-1)
     assert np.all(density.values > 0)
-    with pytest.warns(UserWarning, match="set a later tstop"):
+    with pytest.warns(UserWarning, match="set a new tstop"):
         sim.init_cond_from_frame(-1)
     np.testing.assert_array_equal(sim.init_cond["density"].values.ravel(), density.values)
     sim.run(tstop=1.0)

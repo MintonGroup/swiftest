@@ -1960,7 +1960,7 @@ contains
    end subroutine swiftest_util_make_impactors_pl
 
 
-   module subroutine swiftest_util_peri(n, m, r, v, atp, q, isperi)
+   module subroutine swiftest_util_peri(n, m, r, v, atp, q, isperi, tdir)
       !! author: David A. Minton
       !!
       !! Helper function that does the pericenter passage computation for any body
@@ -1976,13 +1976,15 @@ contains
       real(DP),     dimension(:),   intent(out)   :: atp    !! Semimajor axis
       real(DP),     dimension(:),   intent(out)   :: q      !! Periapsis
       integer(I4B), dimension(:),   intent(inout) :: isperi !! Periapsis passage flag
+      real(DP),                     intent(in)    :: tdir   !! Direction of time: the sign of the step (-1 for a backward run)
       ! Internals
       integer(I4B) :: i
       real(DP), dimension(n) :: e !! Temporary, just to make use of the xv2aeq subroutine
       real(DP) :: vdotr
 
       do i = 1, n
-         vdotr = dot_product(r(:, i), v(:, i))
+         ! r.v along the direction of time: negative while the body approaches pericenter, whichever way time runs
+         vdotr = tdir * dot_product(r(:, i), v(:, i))
          if (isperi(i) == -1) then
             if (vdotr >= 0.0) then
                isperi(i) = 0
@@ -2024,10 +2026,11 @@ contains
       end select
 
       if (.not. param%lqmin_bary) then
-         call swiftest_util_peri(self%nbody, self%mu, self%rh, self%vh, self%atp, self%peri, self%isperi)
+         call swiftest_util_peri(self%nbody, self%mu, self%rh, self%vh, self%atp, self%peri, self%isperi, &
+                                 sign(1.0_DP, param%dt))
       else
          call swiftest_util_peri(self%nbody, [(nbody_system%Gmtot, i=1, self%nbody)], self%rb, self%vb, self%atp, self%peri, &
-                                 self%isperi)
+                                 self%isperi, sign(1.0_DP, param%dt))
       end if
 
       return
