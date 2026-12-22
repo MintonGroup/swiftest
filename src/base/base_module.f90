@@ -246,10 +246,10 @@ module base
          !! Steps between updates of the annuli's mean planes and eccentricity vectors, which are also updated after every
          !! output frame
       logical           :: lringmoons           = .false.
-         !! RINGMOONS: a Ringmoons ring and seeds ride on the SyMBA system as an add-on. The integrator names ringmoons
-         !! and ringmoons-symba are aliases that turn it on
+         !! RINGMOONS: a Ringmoons ring and seeds ride on the system as an add-on, under SyMBA or under IAS15 with
+         !! CHK_CLOSE. The integrator names ringmoons and ringmoons-symba are aliases of SyMBA that turn it on
       logical           :: lringmoons_conversions = .false.
-         !! RINGMOONS_CONVERSIONS: seeds that grow past MIN_GMFRAG become SyMBA bodies, and bodies that are too small or
+         !! RINGMOONS_CONVERSIONS: seeds that grow past MIN_GMFRAG become massive bodies, and bodies that are too small or
          !! inside the rigid Roche limit become seeds. Without the keyword this is on whenever MIN_GMFRAG is positive
       logical           :: lringmoons_conversions_given = .false.
          !! RINGMOONS_CONVERSIONS was set, by the parameter file or by an integrator alias

@@ -1782,11 +1782,14 @@ contains
             end if
          end if
 
-         ! Ringmoons is an add-on to SyMBA, and runs on SyMBA or on an extension's integrator built on it
-         if (param%lringmoons .and. (param%integrator /= INT_SYMBA)) then
-            write(iomsg, *) 'RINGMOONS requires the SyMBA integrator'
-            iostat = -1
-            return
+         ! Ringmoons is an add-on to an integrator that resolves collisions between massive bodies: SyMBA (or an
+         ! extension's integrator built on it), or IAS15 when it checks for collisions
+         if (param%lringmoons) then
+            if (.not. ((param%integrator == INT_SYMBA) .or. ((param%integrator == INT_IAS15) .and. param%lclose))) then
+               write(iomsg, *) 'RINGMOONS requires SyMBA, or IAS15 with CHK_CLOSE'
+               iostat = -1
+               return
+            end if
          end if
 
          ! Seeds can only become SyMBA bodies when min_GMfrag is positive. Without the RINGMOONS_CONVERSIONS keyword

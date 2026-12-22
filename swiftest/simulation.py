@@ -775,8 +775,13 @@ class Simulation:
         if self.is_scale_free:
             self._refuse_unit_physics_when_scale_free()
 
-        if self._uses_ringmoons and not self._acts_as_symba:
-            raise ValueError(f"ringmoons=True needs SyMBA, or an integrator built on it, not {self.integrator}")
+        if self._uses_ringmoons and not (
+            self._acts_as_symba or (self.integrator == "ias15" and self.param.get("CHK_CLOSE", False))
+        ):
+            raise ValueError(
+                "ringmoons=True needs an integrator that resolves collisions between massive bodies: SyMBA (or one "
+                f"built on it), or IAS15 with close_encounter_check=True, not {self.integrator}"
+            )
 
         # Seeds can only become SyMBA bodies when MIN_GMFRAG is positive
         if self._uses_ringmoons and self.param.get("RINGMOONS_CONVERSIONS") is True:
@@ -2222,10 +2227,11 @@ class Simulation:
             Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The Fortran default is 1e-9. Zero
             takes fixed sub-steps the length of the step, `dt` (IAS15 only).
         ringmoons : bool, optional
-            Evolve a Ringmoons ring and seeds (see :meth:`add_ring`) as an add-on to SyMBA, or to an integrator built on
-            it. The integrator names "ringmoons" and "ringmoons-symba" turn it on.
+            Evolve a Ringmoons ring and seeds (see :meth:`add_ring`) as an add-on to an integrator that resolves
+            collisions between massive bodies: SyMBA (or one built on it), or IAS15 with ``close_encounter_check=True``.
+            The integrator names "ringmoons" and "ringmoons-symba" turn it on, with SyMBA.
         ringmoons_conversions : bool, optional
-            Turn seeds that grow past ``minimum_fragment_gmass`` into SyMBA bodies, and bodies that are too small or
+            Turn seeds that grow past ``minimum_fragment_gmass`` into massive bodies, and bodies that are too small or
             inside the rigid Roche limit into seeds. Left unset, conversions are on whenever ``minimum_fragment_gmass``
             is positive. "ringmoons" sets it False and "ringmoons-symba" True.
         **kwargs : Any
@@ -7959,8 +7965,8 @@ class Simulation:
     @property
     def _uses_ringmoons(self) -> bool:
         """
-        bool: True if the Ringmoons add-on, with its ring and seeds, rides on the SyMBA system (``ringmoons=True``, which the
-        integrator names "ringmoons" and "ringmoons-symba" set).
+        bool: True if the Ringmoons add-on, with its ring and seeds, rides on the system (``ringmoons=True``, which the
+        integrator names "ringmoons" and "ringmoons-symba" set, with SyMBA).
         """
         return bool(getattr(self, "_param", None) and self.param.get("RINGMOONS", False))
 

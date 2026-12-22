@@ -3332,7 +3332,8 @@ contains
       call swiftest_extension_construct_system(nbody_system, param, lhandled)
       if (.not. lhandled) call construct_integrator_system()
 
-      ! Ringmoons rides on the SyMBA system (or an extension's system built on it), after any add-on its factory made
+      ! Ringmoons rides on the system (SyMBA, an extension's system built on it, or IAS15), after any add-on its factory
+      ! made
       if (param%lringmoons) call nbody_system%append_addon(rm_mold)
 
       ! The add-ons get ready before any body is read in

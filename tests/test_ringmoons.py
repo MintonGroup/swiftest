@@ -216,9 +216,15 @@ def _spawning_ring_sim(simdir: Path, tstop: float):
     return sim
 
 
-def test_seeds_turn_into_bodies(tmp_path):
-    """Seeds spawned by the ring turn into SyMBA bodies, with mass, Lz and the energy budget kept."""
+@pytest.mark.parametrize("integrator", ["symba", "ias15"])
+def test_seeds_turn_into_bodies(tmp_path, integrator):
+    """
+    Seeds spawned by the ring turn into massive bodies, with mass, Lz and the energy budget kept, under SyMBA and
+    under IAS15, the integrators that resolve collisions between massive bodies.
+    """
     sim = _spawning_ring_sim(tmp_path, 40 * DT)
+    if integrator == "ias15":
+        sim.set_parameter(integrator="ias15", close_encounter_check=True, compute_conservation_values=True, verbose=False)
     sim.run()
 
     bodies = _final_bodies(sim)
@@ -465,10 +471,11 @@ def test_ringmoons_integrator_names_are_aliases(alias, conversions):
     assert sim.get_parameter(arg_list=["ringmoons"], verbose=False) == {"RINGMOONS": True}
 
 
-def test_ringmoons_needs_symba(tmp_path):
-    """Ringmoons is an add-on to SyMBA."""
-    sim = swiftest.Simulation(simdir=tmp_path, integrator="whm", ringmoons=True, verbose=False)
-    with pytest.raises(ValueError, match="needs SyMBA"):
+@pytest.mark.parametrize(("integrator", "extra"), [("whm", {}), ("ias15", {"close_encounter_check": False})])
+def test_ringmoons_needs_collisions(tmp_path, integrator, extra):
+    """Ringmoons needs an integrator that resolves collisions between massive bodies."""
+    sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, ringmoons=True, **extra, verbose=False)
+    with pytest.raises(ValueError, match="resolves collisions"):
         sim.run(verbose=False)
 
 

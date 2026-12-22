@@ -402,7 +402,7 @@ parameters:
     type: bool
     default: false
     section: physics
-    integrators: [symba]
+    integrators: [symba, ias15]
     description: Apply the Yarkovsky-Schach (eclipse) torque to the Ringmoons ring
   - key: RADIATION
     argument: radiation
@@ -574,22 +574,22 @@ parameters:
     type: bool
     default: false
     section: ringmoons
-    integrators: [symba]
-    description: Evolve a Ringmoons ring and seeds as an add-on to SyMBA (the ringmoons integrator names set it)
+    integrators: [symba, ias15]
+    description: Evolve a Ringmoons ring and seeds as an add-on to SyMBA, or to IAS15 with CHK_CLOSE (the ringmoons integrator names set it with SyMBA)
   - key: RINGMOONS_CONVERSIONS
     argument: ringmoons_conversions
     type: bool
     default: null
     section: ringmoons
-    integrators: [symba]
-    description: Turn seeds that grow past MIN_GMFRAG into SyMBA bodies and back; unset means whenever MIN_GMFRAG is positive
+    integrators: [symba, ias15]
+    description: Turn seeds that grow past MIN_GMFRAG into massive bodies and back; unset means whenever MIN_GMFRAG is positive
   - key: RING_FILE
     argument: null
     type: str
     default: null
     internal: true
     section: ringmoons
-    integrators: [symba]
+    integrators: [symba, ias15]
     description: The file holding the ring
 
   # swifter

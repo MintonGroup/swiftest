@@ -8,15 +8,16 @@ ring-moon cycle of Mars. The ring is a one-dimensional disk of circular, equator
 Its viscosity depends on its surface density, particle size and self-gravity. The satellites that form from it are
 called *seeds*.
 
-Ringmoons is an add-on to SyMBA: ``ringmoons=True`` puts the ring and its seeds on a SyMBA simulation (or one of an
-integrator built on SyMBA), and turns on tides. It runs in one of two ways, chosen with ``ringmoons_conversions``:
+Ringmoons is an add-on to an integrator that resolves collisions between massive bodies: ``ringmoons=True`` puts the
+ring and its seeds on a SyMBA simulation (or one of an integrator built on SyMBA), or on an IAS15 simulation with
+``close_encounter_check=True``, and turns on tides. It runs in one of two ways, chosen with ``ringmoons_conversions``:
 
 ``ringmoons_conversions=False``
     Every satellite is a seed. Seeds move only in semimajor axis and mass. This is the model of Hesselbrock & Minton
     (2017). It is cheap enough to follow a ring for billions of years.
 
 ``ringmoons_conversions=True``
-    Seeds that grow past a cut-off mass become SyMBA massive bodies. These bodies interact fully with each other and
+    Seeds that grow past a cut-off mass become massive bodies of the integrator. These bodies interact fully with each other and
     with the central body, collisions included. They still feel the ring through the same accretion and resonant torques
     as seeds. The step has to resolve the orbits of the innermost bodies. With a step of 1/20 of the orbital period at
     the fluid Roche limit, the step for Mars is a few hours. So this mode follows the start of a ring-moon cycle, not
