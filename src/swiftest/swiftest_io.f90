@@ -1932,7 +1932,8 @@ contains
 #ifdef COARRAY
             if (this_image() == 1 .or. self%log_output) then
 #endif
-               call self%writer(unit = self%display_unit, iotype = "none", v_list = [0], iostat = iostat, iomsg = iomsg)
+               ! The log shows only the parameters that take part in the run
+               call self%writer(unit = self%display_unit, iotype = "LOG", v_list = [0], iostat = iostat, iomsg = iomsg)
                if (self%log_output) flush(self%display_unit)
 #ifdef COARRAY
             end if !(this_image() == 1)
@@ -2001,7 +2002,9 @@ contains
    module subroutine swiftest_io_param_writer(self, unit, iotype, v_list, iostat, iomsg)
       !! author: David A. Minton
       !!
-      !! Dump integration parameters to file
+      !! Dump integration parameters to file. With iotype "LOG" (the header of the run's log) a parameter that only
+      !! configures a feature, such as TIDE_MODEL, is left out when the feature is off; the files (param.resolved.in)
+      !! hold every parameter.
       !!
       !! Adapted from David E. Kaufmann's Swifter routine io_param_restart.f90
       !! Adapted from Martin Duncan's Swift routine io_param_restart.f
@@ -2019,8 +2022,17 @@ contains
       ! Internals
       integer(I4B)                   :: nseeds, i
       integer(I4B), dimension(:), allocatable :: seed_now
+      logical :: lall, lvok, lsymba, lcollide
+
+      ! Every parameter, or (in the log) only those of the features in use
+      lall = (iotype /= "LOG")
 
       associate(param => self)
+         lvok = param%lyarkovsky .and. (param%yarkovsky_model == "VOKROUHLICKY")
+         ! SyMBA and its Ringmoons variants split the massive bodies at GMTINY
+         lsymba = param%lmtiny_pl
+         ! The integrators that resolve collisions with the collision models: the others merge every collision
+         lcollide = param%lclose .and. (lsymba .or. (param%integrator == INT_IAS15))
          call io_param_writer_one("RESTART", param%lrestart, unit)
          call io_param_writer_one("T0", param%t0, unit)
          call io_param_writer_one("TSTART", param%tstart, unit)
@@ -2063,9 +2075,11 @@ contains
          call io_param_writer_one("GR", param%lgr, unit)
          call io_param_writer_one("ROTATION", param%lrotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
-         call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
+         if (lall .or. param%ltides) call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)
-         call io_param_writer_one("RADIATION_SHADOW_MIN_RADIUS", param%radiation_shadow_rmin, unit)
+         ! The shadows of the radiation forces and of the Vokrouhlicky Yarkovsky model
+         if (lall .or. param%lradiation .or. lvok) &
+            call io_param_writer_one("RADIATION_SHADOW_MIN_RADIUS", param%radiation_shadow_rmin, unit)
          if (param%ltp_damping) then
             call io_param_writer_one("TP_DAMPING_TAU_E", param%tp_damping_tau_e, unit)
             call io_param_writer_one("TP_DAMPING_TAU_I", param%tp_damping_tau_i, unit)
@@ -2075,30 +2089,42 @@ contains
             call io_param_writer_one("TP_DAMPING_PLANE_STEPS", param%tp_damping_plane_steps, unit)
          end if
          call io_param_writer_one("YORP", param%lyorp, unit)
-         if (len_trim(param%yorp_file) > 0) call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
+         if ((len_trim(param%yorp_file) > 0) .and. (lall .or. param%lyorp)) &
+            call io_param_writer_one("YORP_FILE", param%yorp_file, unit)
          call io_param_writer_one("YARKOVSKY", param%lyarkovsky, unit)
-         call io_param_writer_one("YARKOVSKY_MODEL", param%yarkovsky_model, unit)
-         call io_param_writer_one("YARKOVSKY_RHO_CP", param%yarkovsky_rho_cp, unit)
-         call io_param_writer_one("YARKOVSKY_NLAYER", param%yarkovsky_nlayer, unit)
+         if (lall .or. param%lyarkovsky) call io_param_writer_one("YARKOVSKY_MODEL", param%yarkovsky_model, unit)
+         ! The thermal state of the Vokrouhlicky model
+         if (lall .or. lvok) then
+            call io_param_writer_one("YARKOVSKY_RHO_CP", param%yarkovsky_rho_cp, unit)
+            call io_param_writer_one("YARKOVSKY_NLAYER", param%yarkovsky_nlayer, unit)
+         end if
          call io_param_writer_one("YARKOVSKY_SCHACH", param%lyarkovsky_schach, unit)
          call io_param_writer_one("INTERACTION_LOOPS", param%interaction_loops, unit)
-         call io_param_writer_one("ENCOUNTER_CHECK_PLPL", param%encounter_check_plpl, unit)
-         call io_param_writer_one("ENCOUNTER_CHECK_PLTP", param%encounter_check_pltp, unit)
-         call io_param_writer_one("ENCOUNTER_SAVE", param%encounter_save, unit)
-         call io_param_writer_one("COARRAY", param%lcoarray, unit)
+         ! The close encounter searches of SyMBA, and of RMVS for test particles, and the encounters SyMBA and IAS15 save
+         if (lall .or. lsymba) call io_param_writer_one("ENCOUNTER_CHECK_PLPL", param%encounter_check_plpl, unit)
+         if (lall .or. lsymba .or. (param%integrator == INT_RMVS)) &
+            call io_param_writer_one("ENCOUNTER_CHECK_PLTP", param%encounter_check_pltp, unit)
+         if (lall .or. lcollide) call io_param_writer_one("ENCOUNTER_SAVE", param%encounter_save, unit)
+         ! Coarray test particles are for WHM, RMVS and Helio
+         if (lall .or. param%lcoarray .or. (param%integrator == INT_WHM) .or. (param%integrator == INT_RMVS) &
+                  .or. (param%integrator == INT_HELIO)) call io_param_writer_one("COARRAY", param%lcoarray, unit)
 
          if (param%lenergy) then
             call io_param_writer_one("FIRSTENERGY", param%lfirstenergy, unit)
          end if
          call io_param_writer_one("FIRSTKICK", param%lfirstkick, unit)
 
-         if (param%GMTINY >= 0.0_DP) call io_param_writer_one("GMTINY", param%GMTINY, unit)
-         if (param%min_GMfrag >= 0.0_DP) call io_param_writer_one("MIN_GMFRAG", param%min_GMfrag, unit)
-         call io_param_writer_one("COLLISION_MODEL", param%collision_model, unit)
-         if ((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) then
+         ! GMTINY splits the massive bodies under SyMBA. MIN_GMFRAG is the smallest fragment of Fraggle, and the mass at
+         ! which ringmoons-symba turns seeds into bodies.
+         if ((param%GMTINY >= 0.0_DP) .and. (lall .or. lsymba)) call io_param_writer_one("GMTINY", param%GMTINY, unit)
+         if ((param%min_GMfrag >= 0.0_DP) .and. (lall .or. (lcollide .and. (param%collision_model == "FRAGGLE")) &
+                                                        .or. (param%integrator == INT_RINGMOONS_SYMBA))) &
+            call io_param_writer_one("MIN_GMFRAG", param%min_GMfrag, unit)
+         if (lall .or. lcollide) call io_param_writer_one("COLLISION_MODEL", param%collision_model, unit)
+         if (((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) .and. (lall .or. lcollide)) then
             call io_param_writer_one("COEFFICIENT_OF_RESTITUTION", param%restitution, unit)
          end if
-         if (param%collision_model == "FRAGGLE" ) then
+         if ((param%collision_model == "FRAGGLE") .and. (lall .or. lcollide)) then
             call io_param_writer_one("NFRAG_REDUCTION", param%nfrag_reduction, unit)
             call io_param_writer_one("BOUNCE_MASS_RATIO", param%bounce_mass_ratio, unit)
             call io_param_writer_one("NFRAG_MAX", param%nfrag_max, unit)
