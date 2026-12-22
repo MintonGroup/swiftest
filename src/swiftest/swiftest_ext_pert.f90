@@ -278,7 +278,7 @@ contains
    end subroutine ext_pert_figure_acc
 
 
-   module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb)
+   module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb, GU, dUdt)
       !! author: David A. Minton
       !!
       !! Adds the perturbers' tidal acceleration to n bodies, with the perturbers placed relative to the central body by
@@ -321,11 +321,16 @@ contains
          !! Subtract the mass-weighted mean of the massive bodies' tidal accelerations
       class(swiftest_cb),       intent(in),   optional :: cb
          !! Central body, given when its gravity is not spherical. Its field is turned to its rotation phase at t.
+      real(DP),                 intent(in),   optional :: GU
+         !! The gravitational constant, given with dUdt
+      real(DP),                 intent(out),  optional :: dUdt
+         !! The rate at which the field changes the energy, with the bodies held still (see swiftest_ext_pert_potential),
+         !! when the bodies accelerated are the massive bodies (n = npl, r = rpl)
       ! Internals
       integer(I4B) :: i, k
-      real(DP)     :: GMtot
-      real(DP), dimension(NDIM) :: abar, reflex
-      real(DP), dimension(NDIM, self%npert) :: rp, afig
+      real(DP)     :: GMtot, R2, cfac, rate
+      real(DP), dimension(NDIM) :: abar, reflex, off, tb
+      real(DP), dimension(NDIM, self%npert) :: rp, afig, fk, vp
       real(DP), dimension(:,:), allocatable :: atide
 
       if ((n == 0) .or. (self%npert == 0)) return
@@ -354,17 +359,52 @@ contains
       end if
 
       allocate(atide(NDIM, n))
-      call ext_pert_tidal_all(self, rp, reflex, n, r, atide, lmask)
+      if (present(dUdt)) then
+         call ext_pert_tidal_all(self, rp, reflex, n, r, atide, lmask, Gmpl, fk)
+      else
+         call ext_pert_tidal_all(self, rp, reflex, n, r, atide, lmask)
+      end if
       do i = 1, n
          if (.not. lmask(i)) cycle
          acc(:, i) = acc(:, i) + atide(:, i) - abar(:)
       end do
 
+      if (present(dUdt)) then
+         ! dU/dt = sum_k V_k . [sum_j m_j a_k(x_j) - m_k a_fig(R_k)] about the barycenter (swiftest_ext_pert_potential),
+         ! from the tidal terms just computed: the barycenter is at off relative to the central body, a_k(x) about it is
+         ! a_k about the central body less a_k(off), and the central body's own term about itself is zero
+         call swiftest_ext_pert_velocity(self, t, vp)
+         GMtot = GMcb
+         off(:) = 0.0_DP
+         do i = 1, npl
+            GMtot = GMtot + Gmpl(i)
+            off(:) = off(:) + Gmpl(i) * rpl(:, i)
+         end do
+         off(:) = off(:) / GMtot
+         rate = 0.0_DP
+         do k = 1, self%npert
+            R2 = dot_product(rp(:, k), rp(:, k))
+            cfac = -self%Gmass(k) / (R2 * sqrt(R2))
+            tb(:) = 0.0_DP
+            call ext_pert_tidal_point(cfac, R2, rp(1, k), rp(2, k), rp(3, k), off(1), off(2), off(3), tb(1), tb(2), tb(3))
+            rate = rate + dot_product(vp(:, k), fk(:, k) - GMtot * tb(:))
+            if (present(cb)) rate = rate - self%Gmass(k) * dot_product(vp(:, k), afig(:, k))
+         end do
+         dUdt = rate / GU
+      end if
+
       return
    end subroutine swiftest_ext_pert_acc
 
 
-   pure subroutine ext_pert_tidal_all(self, rp, reflex, n, r, a, lmask)
+   pure elemental subroutine ext_pert_tidal_point(cfac, r2p, px, py, pz, rx, ry, rz, ax, ay, az)
+      !! The tidal acceleration of one perturber on one body (swiftest_ext_pert_tidal_one.inc)
+      implicit none
+      include "swiftest_ext_pert_tidal_one.inc"
+   end subroutine ext_pert_tidal_point
+
+
+   pure subroutine ext_pert_tidal_all(self, rp, reflex, n, r, a, lmask, w, fk)
       !! author: David A. Minton
       !!
       !! Tidal accelerations of the perturbers (swiftest_ext_pert_tidal) on a set of bodies, plus a common acceleration:
@@ -387,9 +427,14 @@ contains
          !! Accelerations (NDIM, n); not set at masked bodies
       logical,  dimension(:),   intent(in), optional :: lmask
          !! Bodies to accelerate (default: all)
+      real(DP), dimension(:),   intent(in),  optional :: w
+         !! Weights of the bodies, given with fk
+      real(DP), dimension(:,:), intent(out), optional :: fk
+         !! The weighted sum of each perturber's tidal acceleration over the bodies (NDIM, npert)
       ! Internals
       integer(I4B) :: i, k
       real(DP) :: GM, R2, cfac
+      real(DP), dimension(NDIM) :: tk
 
       do i = 1, n
          a(:, i) = reflex(1:NDIM)
@@ -398,13 +443,28 @@ contains
          GM = self%Gmass(k)
          R2 = dot_product(rp(:, k), rp(:, k))
          cfac = -GM / (R2 * sqrt(R2))
-         do i = 1, n
-            if (present(lmask)) then
-               if (.not. lmask(i)) cycle
-            end if
-            call ext_pert_tidal_one(cfac, R2, rp(1, k), rp(2, k), rp(3, k), r(1, i), r(2, i), r(3, i), &
-                                    a(1, i), a(2, i), a(3, i))
-         end do
+         if (present(fk)) then
+            ! Each term is rounded before it is added (swiftest_ext_pert_tidal_one.inc), so the accelerations are the same
+            fk(:, k) = 0.0_DP
+            do i = 1, n
+               if (present(lmask)) then
+                  if (.not. lmask(i)) cycle
+               end if
+               tk(:) = 0.0_DP
+               call ext_pert_tidal_one(cfac, R2, rp(1, k), rp(2, k), rp(3, k), r(1, i), r(2, i), r(3, i), &
+                                       tk(1), tk(2), tk(3))
+               a(:, i) = a(:, i) + tk(:)
+               fk(:, k) = fk(:, k) + w(i) * tk(:)
+            end do
+         else
+            do i = 1, n
+               if (present(lmask)) then
+                  if (.not. lmask(i)) cycle
+               end if
+               call ext_pert_tidal_one(cfac, R2, rp(1, k), rp(2, k), rp(3, k), r(1, i), r(2, i), r(3, i), &
+                                       a(1, i), a(2, i), a(3, i))
+            end do
+         end if
       end do
 
       return
@@ -759,19 +819,28 @@ contains
          if (npl == 0) return
          if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
          if (param%lnon_spherical_cb) then
-            call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, pl%lmask, &
-                                       pl%ah, lbary, cb=cb)
+            if (param%lenergy) then
+               call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, &
+                                          pl%lmask, pl%ah, lbary, cb=cb, GU=param%GU, dUdt=rate)
+            else
+               call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, &
+                                          pl%lmask, pl%ah, lbary, cb=cb)
+            end if
          else
-            call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, pl%lmask, &
-                                       pl%ah, lbary)
+            if (param%lenergy) then
+               call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, &
+                                          pl%lmask, pl%ah, lbary, GU=param%GU, dUdt=rate)
+            else
+               call swiftest_ext_pert_acc(nbody_system%ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, npl, pl%rh, &
+                                          pl%lmask, pl%ah, lbary)
+            end if
          end if
          if (param%lenergy) then
             if (nbody_system%ledger_id_ext_pert == 0) &
                nbody_system%ledger_id_ext_pert = nbody_system%get_ledger_id("external_perturbers")
             call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_ext_pert)
             ! The perturbers' field is booked by the explicit change of its potential, not by its work (see
-            ! swiftest_ext_pert_potential)
-            call swiftest_ext_pert_potential(nbody_system, param, t, dUdt=rate)
+            ! swiftest_ext_pert_potential), at the rate computed with the accelerations
             call nbody_system%set_ledger_rate(nbody_system%ledger_id_ext_pert, rate)
          end if
       end associate

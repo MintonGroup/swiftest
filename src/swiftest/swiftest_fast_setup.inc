@@ -60,7 +60,7 @@
             end do
          end if
          if (lext) then
-            allocate(gpert(npert), rpert(NDIM, npert), afig(NDIM, npert), lall(npert))
+            allocate(gpert(npert), rpert(NDIM, npert), afig(NDIM, npert), vpert(NDIM, npert), lall(npert))
             gpert(:) = self%ext_pert%Gmass(1:npert)
             lall(:) = .true.
          end if

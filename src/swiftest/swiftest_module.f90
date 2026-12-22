@@ -2444,7 +2444,7 @@ module swiftest
             !! Position of each perturber relative to the central body at time t
       end subroutine swiftest_ext_pert_positions_cb
 
-      module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb)
+      module subroutine swiftest_ext_pert_acc(self, t, GMcb, npl, Gmpl, rpl, n, r, lmask, acc, lbary, cb, GU, dUdt)
          implicit none
          type(swiftest_ext_pert),  intent(in)    :: self
             !! External perturbers
@@ -2472,6 +2472,11 @@ module swiftest
          class(swiftest_cb),       intent(in),   optional :: cb
             !! Central body, given when its gravity is not spherical: the perturbers then pull on its figure, and every
             !! body takes the reflex of that pull
+         real(DP),                 intent(in),   optional :: GU
+            !! The gravitational constant, given with dUdt
+         real(DP),                 intent(out),  optional :: dUdt
+            !! The rate at which the field changes the energy with the bodies held still (swiftest_ext_pert_potential),
+            !! when the bodies accelerated are the massive bodies
       end subroutine swiftest_ext_pert_acc
 
       module subroutine swiftest_ext_pert_spin_cb(nbody_system, param, dt, rpert)

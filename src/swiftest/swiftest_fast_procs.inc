@@ -8,8 +8,8 @@
          implicit none
          real(DP), intent(in) :: tacc
          integer(I4B) :: l, m
-         real(DP) :: r2p, cfac, gsum
-         real(DP), dimension(NDIM) :: reflex, abar
+         real(DP) :: r2p, cfac, gsum, tx, ty, tz, fx, fy, fz
+         real(DP), dimension(NDIM) :: reflex, abar, off
 
          call pert_positions(tacc)
          reflex(:) = 0.0_DP
@@ -23,14 +23,52 @@
          do l = 1, n
             aex(l) = reflex(1); aey(l) = reflex(2); aez(l) = reflex(3)
          end do
-         do m = 1, npert
-            r2p = dot_product(rpert(:, m), rpert(:, m))
-            cfac = -gpert(m) / (r2p * sqrt(r2p))
+         if (lbook_ext) then
+            ! The rate at which the field changes the energy, booked by the kicks that use these accelerations
+            ! (swiftest_ext_pert_potential), from the same tidal terms: dU/dt = sum_k V_k . [sum_j m_j a_k(x_j) - m_k
+            ! a_fig(R_k)], about the barycenter, which is at off relative to the central body. Relative to the
+            ! barycenter, a_k(x) is a_k about the central body less a_k(off) about it, and the central body's own term
+            ! about itself is zero, so the mass-weighted sum is sum_l m_l a_k(r_l) - M a_k(off)
+            call swiftest_ext_pert_velocity(self%ext_pert, tacc, vpert)
+            gsum = gmcb
+            off(:) = 0.0_DP
             do l = 1, n
-               call ext_pert_tidal_one(cfac, r2p, rpert(1, m), rpert(2, m), rpert(3, m), rx(l), ry(l), rz(l), &
-                                       aex(l), aey(l), aez(l))
+               gsum = gsum + gm(l)
+               off(1) = off(1) + gm(l) * rx(l); off(2) = off(2) + gm(l) * ry(l); off(3) = off(3) + gm(l) * rz(l)
             end do
-         end do
+            off(:) = off(:) / gsum
+            rext = 0.0_DP
+            do m = 1, npert
+               r2p = dot_product(rpert(:, m), rpert(:, m))
+               cfac = -gpert(m) / (r2p * sqrt(r2p))
+               fx = 0.0_DP; fy = 0.0_DP; fz = 0.0_DP
+               do l = 1, n
+                  ! Each term is rounded before it is added (swiftest_ext_pert_tidal_one.inc), so the accelerations are
+                  ! the same as when it is added in place
+                  tx = 0.0_DP; ty = 0.0_DP; tz = 0.0_DP
+                  call ext_pert_tidal_one(cfac, r2p, rpert(1, m), rpert(2, m), rpert(3, m), rx(l), ry(l), rz(l), &
+                                          tx, ty, tz)
+                  aex(l) = aex(l) + tx; aey(l) = aey(l) + ty; aez(l) = aez(l) + tz
+                  fx = fx + gm(l) * tx; fy = fy + gm(l) * ty; fz = fz + gm(l) * tz
+               end do
+               tx = 0.0_DP; ty = 0.0_DP; tz = 0.0_DP
+               call ext_pert_tidal_one(cfac, r2p, rpert(1, m), rpert(2, m), rpert(3, m), off(1), off(2), off(3), &
+                                       tx, ty, tz)
+               fx = fx - gsum * tx; fy = fy - gsum * ty; fz = fz - gsum * tz
+               rext = rext + (vpert(1, m) * fx + vpert(2, m) * fy + vpert(3, m) * fz)
+               if (lobl) rext = rext - gpert(m) * dot_product(vpert(:, m), afig(:, m))
+            end do
+            rext = rext / param%GU
+         else
+            do m = 1, npert
+               r2p = dot_product(rpert(:, m), rpert(:, m))
+               cfac = -gpert(m) / (r2p * sqrt(r2p))
+               do l = 1, n
+                  call ext_pert_tidal_one(cfac, r2p, rpert(1, m), rpert(2, m), rpert(3, m), rx(l), ry(l), rz(l), &
+                                          aex(l), aey(l), aez(l))
+               end do
+            end do
+         end if
          if (LBARY) then
             gsum = gmcb
             abar(:) = 0.0_DP
@@ -46,14 +84,6 @@
                aey(l) = aey(l) - abar(2)
                aez(l) = aez(l) - abar(3)
             end do
-         end if
-         ! The rate at which the field changes the energy, booked by the kicks that use these accelerations
-         ! (swiftest_ext_pert_potential, which reads the bodies' positions from the system)
-         if (lbook_ext) then
-            do l = 1, n
-               self%pl%rh(1, l) = rx(l); self%pl%rh(2, l) = ry(l); self%pl%rh(3, l) = rz(l)
-            end do
-            call swiftest_ext_pert_potential(self, param, tacc, dUdt=rext)
          end if
       end subroutine ext_accelerations
 

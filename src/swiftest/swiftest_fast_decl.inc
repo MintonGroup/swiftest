@@ -52,7 +52,7 @@
       real(DP) :: trp
       integer(I4B) :: npert, id_ext, kp
       real(DP), dimension(:), allocatable :: gpert
-      real(DP), dimension(:,:), allocatable :: rpert, afig
+      real(DP), dimension(:,:), allocatable :: rpert, afig, vpert
       logical, dimension(:), allocatable :: lall
       real(DP), dimension(NDIM, NL) :: rr
       real(DP), dimension(NL) :: aex, aey, aez, aex0, aey0, aez0
