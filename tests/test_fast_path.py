@@ -163,9 +163,7 @@ def _plunger(sim):
     [
         (_escaper, "Escaper", {"rmax": 50.0}, "DISCARDED_RMAX"),
         (_escaper, "Escaper", {"rmax": 1.0e4, "eject": 50.0}, "DISCARDED_RMAXU"),
-        # Massive bodies are never qmin-discarded in WHM and Helio until issue #275 is fixed (SyMBA discards them). Then
-        # this becomes "DISCARDED_PERI".
-        (_grazer, "Grazer", {"qmin": 0.15, "qmin_range": [0.0, 100.0]}, "ACTIVE"),
+        (_grazer, "Grazer", {"qmin": 0.15, "qmin_range": [0.0, 100.0]}, "DISCARDED_PERI"),
         (_plunger, "Plunger", {"rmin": 0.3}, "DISCARDED_RMIN"),
     ],
     ids=["rmax", "eject", "qmin", "rmin"],
@@ -184,8 +182,6 @@ def test_fast_path_discards_on_the_same_step(tmp_path, monkeypatch, integrator, 
         names = [str(n) for n in bodies.name.to_list()]
         i = names.index(name)
         fates.append((bodies.status.to_list()[i], float(np.asarray(bodies.discard_time)[i])))
-    if (integrator == "symba") and (name == "Grazer"):
-        status = "DISCARDED_PERI"
     assert fates[0][0] == status
     assert fates[0] == fates[1]
     _compare(fast, normal, rtol=1e-8)
