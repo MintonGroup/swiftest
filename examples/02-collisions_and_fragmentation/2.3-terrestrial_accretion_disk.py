@@ -11,6 +11,7 @@ dynamical excitation and collisional evolution using ``symba`` with ``collision_
 import tempfile
 
 import awkward as ak
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -58,15 +59,13 @@ with tempfile.TemporaryDirectory() as tmpdir:
 
     nb, ns = 14, 140
     mb, ms = 2.8e-7, 2.8e-8  # Solar masses
-    dens = 3000.0 * sim.KG2MU / sim.M2DU**3
-    rot0 = 1e-6 / sim.TU2S
+    density = 3000.0  # kg/m^3
 
     esigma = 0.01
     isigma = np.rad2deg(0.5 * esigma)
 
     # Planetary embryos
     m_b = mb * (1.0 + rng.uniform(-1e-6, 1e-6, nb))
-    r_b = (3.0 * m_b / (4.0 * np.pi * dens)) ** (1.0 / 3.0)
     sim.add_body(
         name=[f"Embryo_{i:02d}" for i in range(nb)],
         a=sample_chambers_a(nb, rng),
@@ -76,14 +75,11 @@ with tempfile.TemporaryDirectory() as tmpdir:
         omega=rng.uniform(0.0, 360.0, nb),
         capm=rng.uniform(0.0, 360.0, nb),
         mass=m_b,
-        radius=r_b,
-        Ip=np.full((nb, 3), 0.4),
-        rot=np.full((nb, 3), rot0),
+        density=np.full(nb, density) * u.kg / u.m**3,
     )
 
     # Planetesimals
     m_s = ms * (1.0 + rng.uniform(-1e-6, 1e-6, ns))
-    r_s = (3.0 * m_s / (4.0 * np.pi * dens)) ** (1.0 / 3.0)
     sim.add_body(
         name=[f"Planetesimal_{i:03d}" for i in range(ns)],
         a=sample_chambers_a(ns, rng),
@@ -93,9 +89,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         omega=rng.uniform(0.0, 360.0, ns),
         capm=rng.uniform(0.0, 360.0, ns),
         mass=m_s,
-        radius=r_s,
-        Ip=np.full((ns, 3), 0.4),
-        rot=np.full((ns, 3), rot0),
+        density=np.full(ns, density) * u.kg / u.m**3,
     )
 
     # %%
@@ -109,7 +103,6 @@ with tempfile.TemporaryDirectory() as tmpdir:
         tstop=500.0,
         dt=6.0 / 365.25,
         tstep_out=50.0,
-        dump_cadence=0,
         mtiny=0.5 * ms,
         minimum_fragment_mass=1e-4 * ms,
         nfrag_reduction=30.0,

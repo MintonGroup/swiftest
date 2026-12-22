@@ -19,7 +19,7 @@ Inputs
 _______
 param.swifter.in  : An ASCII file containing the parameters for the Swifter simulation.
 param.swiftest.in : An ASCII file containing the parameters for the Swiftest simulation.
-bin.dat           : A binary file containing the Swifter simulation output.
+swifter.dat       : A binary file containing the Swifter simulation output.
 data.swiftest/    : An Apache Arrow IPC dataset directory containing the Swiftest simulation output.
 
 Returns
@@ -29,23 +29,26 @@ swifter_swiftest_comp.eps : Encapsulated PostScript containing the number of mas
 
 import matplotlib.pyplot as plt
 import numpy as np
-import xarray as xr
 
 import swiftest
 
-# Pull in the Swifter Data
-swifter_sim = swiftest.Simulation(param_file="param.swifter.in", codename="Swifter").ds
+# Convert the Swifter run (its inputs and swifter.dat) to Swiftest's format. Swifter's SyMBA read GMTINY from
+# swifter_start.in rather than its parameter file.
+swifter_sim = swiftest.Simulation.from_legacy(
+    ".",
+    "swifter_converted",
+    codename="Swifter",
+    param_file="param.swifter.in",
+    gmtiny=2.1554293571575797e-06,
+    units="MSun-AU-yr",
+    verbose=False,
+).to_xarray("data")
 
-# Pull in the Swiftest Data
-swiftest_sim = swiftest.Simulation(param_file="param.swiftest.in").ds
+# Read the Swiftest run
+swiftest_sim = swiftest.Simulation(param_file="param.swiftest.in", read_data=True, verbose=False).to_xarray("data")
 
-# Number of Bodies in Swifter System
-npl_swifter = []
-ntp_swifter = []
-for i in range(len(swifter_sim["time"])):
-    npl_swifter.append(len(swifter_sim["Gmass"][i].values[np.logical_not(np.isnan(swifter_sim["Gmass"][i].values))]))
-    tp_only = swifter_sim.where(swifter_sim["id"] >= 159)
-    ntp_swifter.append(len(tp_only["a"][i].values[np.logical_not(np.isnan(tp_only["a"][i].values))]))
+npl_swifter = swifter_sim["npl"]
+ntp_swifter = swifter_sim["ntp"]
 
 # Calculate Slope of Decay
 npl_swifter_slope = np.polyfit(swifter_sim["time"], npl_swifter, 1)[0]

@@ -391,6 +391,12 @@ parameters:
     default: 1020000.0
     section: physics
     description: The surface volumetric heat capacity for the Vokrouhlicky model, in J m^-3 K^-1
+  - key: YARKOVSKY_NLAYER
+    argument: yarkovsky_nlayer
+    type: int
+    default: 32
+    section: physics
+    description: Number of radial layers of each body's thermal state for the Vokrouhlicky model
   - key: YARKOVSKY_SCHACH
     argument: yarkovsky_schach
     type: bool

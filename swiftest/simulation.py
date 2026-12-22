@@ -1983,6 +1983,27 @@ class Simulation:
             out[name] = units.from_quantity(value, expression, self._unit_system(), name)
         return out
 
+    def _luminosity_from_surface_flux(self, arguments: dict[str, Any]) -> None:
+        """
+        Replace ``surface_flux`` in the arguments of add_body or modify_body, in place, by the luminosity it gives, 4 pi
+        R**2 times it, with the radius given with it or, for modify_body, the bodies' radius in :attr:`init_cond`.
+        """
+        flux = arguments.pop("surface_flux", None)
+        if flux is None:
+            return
+        if arguments.get("luminosity") is not None:
+            raise ValueError("Pass luminosity or surface_flux, not both")
+        radius = arguments.get("radius")
+        if radius is None and "radius" in self.init_cond and arguments.get("name") is not None:
+            names = np.atleast_1d(arguments["name"])
+            if all(n in self.init_cond.name.values for n in names):
+                radius = self.init_cond["radius"].isel(time=0).sel(name=names).values
+        radius = None if radius is None else np.asarray(radius, dtype=np.float64)
+        if radius is None or np.any(~np.isfinite(radius) | (radius <= 0)):
+            raise ValueError("surface_flux needs the body's radius: pass radius, or set it first")
+        luminosity = 4 * np.pi * radius**2 * np.asarray(flux, dtype=np.float64)
+        arguments["luminosity"] = luminosity.item() if luminosity.size == 1 else luminosity.ravel()
+
     def _body_arguments_from_quantities(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """The arguments of add_body or modify_body with each astropy Quantity converted to the simulation's units."""
         if not any(units.is_quantity(value) for value in arguments.values()):
@@ -2403,6 +2424,7 @@ class Simulation:
         seed: int | list[int] | npt.NDArray[np.int_] | None = None,
         yarkovsky_model: Literal["VOKROUHLICKY", "VERAS"] | None = None,
         yarkovsky_rho_cp: float | None = None,
+        yarkovsky_nlayer: int | None = None,
         yorp: bool | None = None,
         yorp_file: str | os.PathLike | None = None,
         **kwargs: Any,
@@ -2520,8 +2542,13 @@ class Simulation:
             Select the linear finite-sphere model (default) or the original Veras rotation model.
             This option alone does not enable the force. Only VERAS requires rot_k.
         yarkovsky_rho_cp : float, optional
-            Surface volumetric heat capacity in J/(m³ K) for VOKROUHLICKY, common to all bodies.
-            Defaults to 1.02e6. Thermal inertia gamma is still supplied per body in simulation units.
+            Deprecated: give each body a ``heat_capacity`` instead. The volumetric heat capacity in J/(m³ K) of the
+            bodies without one, for VOKROUHLICKY. Defaults to 1.02e6.
+        yarkovsky_nlayer : int, optional
+            The number of radial layers of the thermal state each body carries for VOKROUHLICKY (default 32, at least
+            2). The layers start a fraction of the diurnal skin depth thick at the surface and thicken toward the
+            centre; 32 resolve the phase of the seasonal temperature wave to about 0.3%, 64 to about 0.1%. The cost of
+            the Yarkovsky force grows in proportion. A restart must keep the number its run started with.
         yarkovsky_schach : bool, optional
             Turns on Yarkovsky-Schach model
         radiation : bool, optional
@@ -2680,11 +2707,23 @@ class Simulation:
                 update_list.append("yarkovsky_model")
 
             if yarkovsky_rho_cp is not None:
+                if not getattr(self, "_reading_param_file", False):
+                    _warn.warn(
+                        "yarkovsky_rho_cp is deprecated: give each body its own heat_capacity (add_body or "
+                        "modify_body), which with the body's density sets its volumetric heat capacity",
+                        FutureWarning,
+                    )
                 rho_cp = float(yarkovsky_rho_cp)
                 if not np.isfinite(rho_cp) or rho_cp <= 0:
                     raise ValueError("yarkovsky_rho_cp must be finite and positive")
                 self.param["YARKOVSKY_RHO_CP"] = rho_cp
                 update_list.append("yarkovsky_rho_cp")
+
+            if yarkovsky_nlayer is not None:
+                if int(yarkovsky_nlayer) != yarkovsky_nlayer or yarkovsky_nlayer < 2:
+                    raise ValueError("yarkovsky_nlayer must be a whole number of at least 2")
+                self.param["YARKOVSKY_NLAYER"] = int(yarkovsky_nlayer)
+                update_list.append("yarkovsky_nlayer")
 
             if yarkovsky is not None:
                 self.param["YARKOVSKY"] = yarkovsky
@@ -2847,6 +2886,7 @@ class Simulation:
             "yarkovsky",
             "yarkovsky_model",
             "yarkovsky_rho_cp",
+            "yarkovsky_nlayer",
             "yarkovsky_schach",
             "radiation",
             "radiation_shadow_min_radius",
@@ -4068,6 +4108,7 @@ class Simulation:
         emissivity: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot_k: float | list[float] | npt.NDArray[np.float64] | None = None,
         gamma: float | list[float] | npt.NDArray[np.float64] | None = None,
+        heat_capacity: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4143,7 +4184,13 @@ class Simulation:
         rot_k : float or array-like of float, optional
             Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
-            Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Thermal inertia sqrt(K rho C) of the surface, for the Yarkovsky force and the Yarkovsky-Schach torque, in system
+            units (MU / TU**(5/2); the kelvin is left out). An astropy Quantity in J m^-2 K^-1 s^-1/2 is converted.
+        heat_capacity : float or array-like of float, optional
+            Specific heat capacity C of the body, for the thermal state of the Yarkovsky force, in system units
+            (DU**2 / TU**2; the kelvin is left out). An astropy Quantity in J kg^-1 K^-1 is converted. With the body's
+            bulk density it sets the volumetric heat capacity rho C, and with ``gamma`` the conductivity
+            K = gamma**2 / (rho C). A body without one takes the simulation's ``yarkovsky_rho_cp`` (deprecated).
         k2 : float or array-like of float, optional
             Tidal love number k2
         Q : float or array-like of float, optional
@@ -4270,6 +4317,9 @@ class Simulation:
         emissivity, nbodies = input_to_array(emissivity, "f", nbodies)
         rot_k, nbodies = input_to_array(rot_k, "f", nbodies)
         gamma, nbodies = input_to_array(gamma, "f", nbodies)
+        heat_capacity, nbodies = input_to_array(heat_capacity, "f", nbodies)
+        if heat_capacity is not None and np.any(~np.isfinite(heat_capacity) | (heat_capacity < 0)):
+            raise ValueError("heat_capacity must be finite and nonnegative")
         k2, nbodies = input_to_array(k2, "f", nbodies)
         Q, nbodies = input_to_array(Q, "f", nbodies)
         tidal_time_lag, nbodies = input_to_array(tidal_time_lag, "f", nbodies)
@@ -4348,6 +4398,7 @@ class Simulation:
             "emissivity": emissivity,
             "rot_k": rot_k,
             "gamma": gamma,
+            "heat_capacity": heat_capacity,
             "k2": k2,
             "Q": Q,
             "tidal_time_lag": tidal_time_lag,
@@ -4393,6 +4444,8 @@ class Simulation:
         rotation_period: npt.ArrayLike | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
         tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
+        surface_flux: float | list[float] | npt.NDArray[np.float64] | None = None,
+        heat_capacity: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -4433,8 +4486,9 @@ class Simulation:
             properties and spin) for the non-gravitational forces; a radius of zero makes it a point. Its radius
             never gives it mass, gravity or collisions.
         density : float or array-like of float, optional
-            Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body's density is
-            otherwise the one its mass and radius imply.
+            Bulk density in MU / DU**3. Test particles with a positive radius need one. A massive body given a mass and
+            a density but no radius gets the radius they imply; its density is otherwise the one its mass and radius
+            imply.
         tau_a : float or array-like of float, optional
             Migration timescale of a test particle in TU: the e-folding time of its semimajor axis under the drag
             ``-v / (2 tau_a)``, relative to the central body. Positive moves it inward, negative outward; zero or NaN
@@ -4476,7 +4530,8 @@ class Simulation:
         rot_k : float or array-like of float, optional
             Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
-            Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Thermal inertia sqrt(K rho C) of the surface, for the Yarkovsky force and the Yarkovsky-Schach torque, in system
+            units (MU / TU**(5/2); the kelvin is left out). An astropy Quantity in J m^-2 K^-1 s^-1/2 is converted.
         k2 : float or array-like of float, optional
             Tidal love number k2
         Q : float or array-like of float, optional
@@ -4489,6 +4544,15 @@ class Simulation:
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
             simulation: for example the Sun, for the Yarkovsky-Schach torque on a planet's ring. Default 0.
+        surface_flux : float or array-like of float, optional
+            Power the body emits per unit area of its surface, in system units (MU / TU**3), as an alternative to
+            ``luminosity``, which it sets to 4 pi R**2 times this from the body's radius (given here or already set).
+            For example a planet's infrared light, ``surface_flux=4.41 * u.W / u.m**2``.
+        heat_capacity : float or array-like of float, optional
+            Specific heat capacity C of the body, for the thermal state of the Yarkovsky force, in system units
+            (DU**2 / TU**2; the kelvin is left out). An astropy Quantity in J kg^-1 K^-1 is converted. With the body's
+            bulk density it sets the volumetric heat capacity rho C, and with ``gamma`` the conductivity
+            K = gamma**2 / (rho C). A body without one takes the simulation's ``yarkovsky_rho_cp`` (deprecated).
 
         Returns
         -------
@@ -4504,6 +4568,7 @@ class Simulation:
         arguments = locals().copy()
         arguments.pop("self")
         arguments = self._body_arguments_from_quantities(arguments)
+        self._luminosity_from_surface_flux(arguments)
         spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
         set_spin = any(value is not None for value in spin_elements.values())
         if set_spin and rot is not None:
@@ -4536,6 +4601,7 @@ class Simulation:
         emissivity = arguments["emissivity"]
         rot_k = arguments["rot_k"]
         gamma = arguments["gamma"]
+        heat_capacity = arguments["heat_capacity"]
         k2 = arguments["k2"]
         tidal_time_lag = arguments["tidal_time_lag"]
         luminosity = arguments["luminosity"]
@@ -4566,6 +4632,8 @@ class Simulation:
             mass = Gmass / self.GU
         elif mass is not None:
             Gmass = mass * self.GU  # derive only the form that was not given, so the given one is kept exactly
+        if radius is None and density is not None and mass is not None:
+            radius = np.cbrt(3.0 * mass / (4.0 * np.pi * density))  # a massive body's mass and density give its radius
         if self.param["CHK_CLOSE"] and Gmass is not None and radius is None:
             raise ValueError("Massive bodies need a radius when close_encounter_check is on: pass radius")
         if tau_a is not None and Gmass is not None:
@@ -4578,8 +4646,10 @@ class Simulation:
         if default_named:
             name = np.array([f"_unnamed_{i}" for i in range(nbodies)])
 
-        # A test particle without a radius is a point, which the Yarkovsky force skips
-        if self.param["YARKOVSKY"] and not (Gmass is None and radius is None):
+        # A test particle without a radius is a point, which the Yarkovsky force skips, and the first body added is the
+        # central body, which it does not act on
+        is_central = nbodies == 1 and ("name" not in self.init_cond or self.init_cond.sizes.get("name", 0) == 0)
+        if self.param["YARKOVSKY"] and not (Gmass is None and radius is None) and not is_central:
             if albedo is None:
                 raise ValueError("Yarkovsky effect modeling requires albedo values for all bodies")
             if emissivity is None:
@@ -4626,6 +4696,7 @@ class Simulation:
             emissivity=emissivity,
             rot_k=rot_k,
             gamma=gamma,
+            heat_capacity=heat_capacity,
             k2=k2,
             tidal_time_lag=tidal_time_lag,
             Q=Q,
@@ -4991,6 +5062,7 @@ class Simulation:
         emissivity: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot_k: float | list[float] | npt.NDArray[np.float64] | None = None,
         gamma: float | list[float] | npt.NDArray[np.float64] | None = None,
+        heat_capacity: float | list[float] | npt.NDArray[np.float64] | None = None,
         k2: float | list[float] | npt.NDArray[np.float64] | None = None,
         Q: float | list[float] | npt.NDArray[np.float64] | None = None,
         tidal_time_lag: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -5066,7 +5138,13 @@ class Simulation:
         rot_k : float or array-like of float, optional
             Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
-            Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Thermal inertia sqrt(K rho C) of the surface, for the Yarkovsky force and the Yarkovsky-Schach torque, in system
+            units (MU / TU**(5/2); the kelvin is left out). An astropy Quantity in J m^-2 K^-1 s^-1/2 is converted.
+        heat_capacity : float or array-like of float, optional
+            Specific heat capacity C of the body, for the thermal state of the Yarkovsky force, in system units
+            (DU**2 / TU**2; the kelvin is left out). An astropy Quantity in J kg^-1 K^-1 is converted. With the body's
+            bulk density it sets the volumetric heat capacity rho C, and with ``gamma`` the conductivity
+            K = gamma**2 / (rho C). A body without one takes the simulation's ``yarkovsky_rho_cp`` (deprecated).
         k2 : float or array-like of float, optional
             Tidal love number k2
         Q : float or array-like of float, optional
@@ -5124,6 +5202,7 @@ class Simulation:
             "emissivity",
             "rot_k",
             "gamma",
+            "heat_capacity",
             "k2",
             "tidal_time_lag",
             "Q",
@@ -5509,6 +5588,8 @@ class Simulation:
         rotation_period: npt.ArrayLike | None = None,
         density: float | list[float] | npt.NDArray[np.float64] | None = None,
         tau_a: float | list[float] | npt.NDArray[np.float64] | None = None,
+        surface_flux: float | list[float] | npt.NDArray[np.float64] | None = None,
+        heat_capacity: float | list[float] | npt.NDArray[np.float64] | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -5587,7 +5668,8 @@ class Simulation:
         rot_k : float or array-like of float, optional
             Rotational efficiency for the VERAS Yarkovsky model. Ignored by VOKROUHLICKY.
         gamma : float or array-like of float, optional
-            Thermal inertia values if these are massive bodies and the radiation (Yarkovsky, PR, YS, Rad Pressure) effects are being modeled.
+            Thermal inertia sqrt(K rho C) of the surface, for the Yarkovsky force and the Yarkovsky-Schach torque, in system
+            units (MU / TU**(5/2); the kelvin is left out). An astropy Quantity in J m^-2 K^-1 s^-1/2 is converted.
         k2 : float or array-like of float, optional
             Tidal love number k2
         Q : float or array-like of float, optional
@@ -5600,6 +5682,15 @@ class Simulation:
             Luminosity of a massive body or the central body, in system units (MU DU**2 / TU**3). A body with a
             positive luminosity is a light source for the radiation forces, which take its position and radius from the
             simulation: for example the Sun, for the Yarkovsky-Schach torque on a planet's ring. Default 0.
+        surface_flux : float or array-like of float, optional
+            Power the body emits per unit area of its surface, in system units (MU / TU**3), as an alternative to
+            ``luminosity``, which it sets to 4 pi R**2 times this from the body's radius (given here or already set).
+            For example a planet's infrared light, ``surface_flux=4.41 * u.W / u.m**2``.
+        heat_capacity : float or array-like of float, optional
+            Specific heat capacity C of the body, for the thermal state of the Yarkovsky force, in system units
+            (DU**2 / TU**2; the kelvin is left out). An astropy Quantity in J kg^-1 K^-1 is converted. With the body's
+            bulk density it sets the volumetric heat capacity rho C, and with ``gamma`` the conductivity
+            K = gamma**2 / (rho C). A body without one takes the simulation's ``yarkovsky_rho_cp`` (deprecated).
         align_to_central_body_rotation : bool, default False
             If True, the cartesian coordinates will be aligned to the rotation pole of the central body. This is only valid for when
             rotation is enabled.
@@ -5628,6 +5719,7 @@ class Simulation:
         arguments = locals().copy()
         arguments.pop("self")
         arguments = self._body_arguments_from_quantities(arguments)
+        self._luminosity_from_surface_flux(arguments)
         spin_elements = {key: arguments.pop(key) for key in tool._SPIN_ELEMENT_NAMES}
         set_spin = any(value is not None for value in spin_elements.values())
         if set_spin and rot is not None:
@@ -5769,11 +5861,16 @@ class Simulation:
         required = {"albedo": "albedo", "emissivity": "emissivity", "gamma": "thermal inertia (gamma)"}
         if self.param.get("YARKOVSKY_MODEL") == "VERAS":
             required["rot_k"] = "rot_k"
-        orbiting = ds["id"] != 0 if "id" in ds else xr.ones_like(ds["name"], dtype=bool)
+        if "particle_type" in ds:
+            orbiting = ds["particle_type"] != constants.CB_TYPE_NAME
+        else:
+            orbiting = ds["id"] != 0 if "id" in ds else xr.ones_like(ds["name"], dtype=bool)
         if "Gmass" in ds:
             massive = ds["Gmass"].fillna(0.0) > 0
             sized = ds["radius"].fillna(0.0) > 0 if "radius" in ds else xr.zeros_like(massive)
             orbiting = orbiting & (massive | sized)
+        if not bool(orbiting.any()):
+            return
         for var, label in required.items():
             values = ds.get(var)
             if values is None or bool(values.where(orbiting).isnull().where(orbiting, False).any()):
@@ -6633,6 +6730,7 @@ class Simulation:
             "emissivity",
             "rot_k",
             "gamma",
+            "heat_capacity",
             "k2",
             "tidal_time_lag",
             "Q",

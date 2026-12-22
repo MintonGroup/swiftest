@@ -13,37 +13,31 @@ If not, see: https://www.gnu.org/licenses.
 """
 
 """
-Generates and runs a set of Swiftest input files from initial conditions with the SyMBA integrator. All simulation 
-outputs are stored in the /simdata subdirectory.
-
-
+Sets up a Solar System with 100 test particles in the asteroid belt for the RMVS integrator with coarrays, which
+spread the test particles over the images. The inputs are saved in simdata/; run them with the coarray build of
+Swiftest (``swiftest_caf rmvs param.yaml`` in simdata/).
 """
 
 from numpy.random import default_rng
 
 import swiftest
 
-# Initialize the simulation object as a variable. Arguments may be defined here or through the sim.run() method.
-sim = swiftest.Simulation()
-sim.clean()
+sim = swiftest.Simulation(
+    simdir="simdata", integrator="rmvs", coarray=True, tstop=1.0e2, dt=0.01, tstep_out=1.0, clean=True
+)
 
-# Add the modern planets and the Sun using the JPL Horizons Database.
+# Add the modern planets, Pluto and the Sun from the JPL Horizons Database
 sim.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto"])
 
-# Add 1000 user-defined test particles.
+# Add 100 test particles in the asteroid belt
 ntp = 100
-
-a_tp = default_rng().uniform(2.0, 4.0, ntp)
-e_tp = default_rng().uniform(0.0, 0.3, ntp)
-inc_tp = default_rng().uniform(0.0, 45.0, ntp)
-capom_tp = default_rng().uniform(0.0, 360.0, ntp)
-omega_tp = default_rng().uniform(0.0, 360.0, ntp)
-capm_tp = default_rng().uniform(0.0, 360.0, ntp)
-
-sim.add_body(a=a_tp, e=e_tp, inc=inc_tp, capom=capom_tp, omega=omega_tp, capm=capm_tp)
-
-# Run the simulation. Arguments may be defined here or thorugh the swiftest.Simulation() method.
-sim.set_parameter(tstart=0.0, tstop=1.0e2, dt=0.01, tstep_out=1.0, dump_cadence=0, integrator="rmvs", coarray=True)
-# Display the run configuration parameters.
-sim.get_parameter()
+rng = default_rng()
+sim.add_body(
+    a=rng.uniform(2.0, 4.0, ntp),
+    e=rng.uniform(0.0, 0.3, ntp),
+    inc=rng.uniform(0.0, 45.0, ntp),
+    capom=rng.uniform(0.0, 360.0, ntp),
+    omega=rng.uniform(0.0, 360.0, ntp),
+    capm=rng.uniform(0.0, 360.0, ntp),
+)
 sim.save()

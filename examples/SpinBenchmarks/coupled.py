@@ -46,7 +46,6 @@ def integrate(reference, mode, years, steps, span=100, *, capm=0.0, sample_years
                 tstop=years * YEAR,
                 dt=YEAR / steps,
                 istep_out=output_steps,
-                dump_cadence=0,
                 verbose=False,
             )
             common = dict(

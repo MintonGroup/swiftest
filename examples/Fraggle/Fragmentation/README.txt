@@ -17,6 +17,6 @@ Date             : December 6, 2022
 Included in the Fragmentation example directory are the following files:
 
 	- README.txt 		    : This file
-	- Fragmentation_Movie.py    : A Python Script that generates and runs initial conditions of collisional events, and then generates a movie (.mp4) of the collisional event.
+	- Fragmentation_Movie.py    : A Python Script that generates and runs initial conditions of collisional events, including a four-body supercatastrophic collision, and then generates a movie (.mp4) of the collisional event.
 
 This example is intended to be run with Swiftest SyMBA. For details on how to generate, run, and analyze this example, see the Swiftest User Manual.

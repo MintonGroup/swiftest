@@ -895,9 +895,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "np.argmin": [
@@ -1089,18 +1089,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
-  }
- ],
- "r_jup": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "sim": [
@@ -1135,38 +1126,6 @@
    "name": "Simulation.GU"
   }
  ],
- "sim.KG2MU": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.simulation",
-   "module_short": "swiftest",
-   "name": "Simulation.KG2MU"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "Simulation.KG2MU"
-  }
- ],
- "sim.M2DU": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest.simulation",
-   "module_short": "swiftest",
-   "name": "Simulation.M2DU"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "Simulation.M2DU"
-  }
- ],
  "sim.add_body": [
   {
    "is_class": false,
@@ -1181,6 +1140,22 @@
    "module": "swiftest",
    "module_short": "swiftest",
    "name": "Simulation.add_body"
+  }
+ ],
+ "sim.add_solar_system_body": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest.simulation",
+   "module_short": "swiftest",
+   "name": "Simulation.add_solar_system_body"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "swiftest",
+   "module_short": "swiftest",
+   "name": "Simulation.add_solar_system_body"
   }
  ],
  "sim.encounter_log.closest": [
@@ -1238,22 +1213,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
-  }
- ],
- "swiftest.RSun": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "swiftest",
-   "module_short": "swiftest",
-   "name": "RSun"
   }
  ],
  "swiftest.Simulation": [
@@ -2732,6 +2691,168 @@
    "module": "awkward",
    "module_short": "awkward",
    "name": "Array"
+  }
+ ],
+ "u.M_jup": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.core",
+   "module_short": "astropy.units",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "M_jup"
+  }
+ ],
+ "u.M_jup.to": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.core",
+   "module_short": "astropy.units",
+   "name": "Unit.to"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "Unit.to"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "Unit.to"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.core",
+   "module_short": "astropy.units",
+   "name": "NamedUnit.to"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "NamedUnit.to"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "NamedUnit.to"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.core",
+   "module_short": "astropy.units",
+   "name": "UnitBase.to"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "UnitBase.to"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "UnitBase.to"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.M_jup",
+   "module_short": "astropy.units.M_jup",
+   "name": "to"
+  }
+ ],
+ "u.M_sun": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.core",
+   "module_short": "astropy.units",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "M_sun"
+  }
+ ],
+ "u.R_jup": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units.core",
+   "module_short": "astropy.units",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy",
+   "module_short": "astropy",
+   "name": "Unit"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "astropy.units",
+   "module_short": "astropy.units",
+   "name": "R_jup"
   }
  ],
  "v_jup": [

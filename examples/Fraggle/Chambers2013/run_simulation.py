@@ -30,6 +30,6 @@ import swiftest
 sim = swiftest.Simulation(read_param=True)
 
 # Original run parameters
-# sim.run(tstop=3e8, dt=6.0875/365.25, istep_out=60000, dump_cadence=10,integreator="symba")
+# sim.run(tstop=3e8, dt=6.0875/365.25, istep_out=60000,integreator="symba")
 #
-sim.run(tstop=10000.0, dt=6.0875 / 365.25, istep_out=10000, dump_cadence=0, integrator="symba")
+sim.run(tstop=10000.0, dt=6.0875 / 365.25, istep_out=10000, integrator="symba")

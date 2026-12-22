@@ -160,7 +160,7 @@ sim.add_body(
 )
 sim.set_parameter(mtiny=mtiny, minimum_fragment_mass=minimum_fragment_mass, nfrag_reduction=nfrag_reduction)
 
-sim.set_parameter(tstop=3e8, dt=6.0875 / 365.25, istep_out=60000, dump_cadence=10)
+sim.set_parameter(tstop=3e8, dt=6.0875 / 365.25, istep_out=60000)
 sim.save()
 
 # Plot the initial conditions

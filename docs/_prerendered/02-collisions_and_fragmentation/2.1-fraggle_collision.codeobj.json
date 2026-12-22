@@ -567,9 +567,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "dx_au": [
@@ -1357,9 +1357,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   }
  ],
  "ids_f": [
@@ -1740,9 +1740,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   },
   {
    "is_class": false,
@@ -1756,9 +1756,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   },
   {
    "is_class": false,
@@ -1772,9 +1772,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   },
   {
    "is_class": false,
@@ -1811,9 +1811,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "longdouble"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
   },
   {
    "is_class": false,

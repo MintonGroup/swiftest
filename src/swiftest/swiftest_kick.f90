@@ -1106,7 +1106,8 @@ contains
 
       if (param%lenergy) call nbody_system%begin_ledger_accel(pl)
       call swiftest_yarkovsky_accel(nbody_system, param, t, pl%nbody, pl%lmask, pl%mass, pl%radius, pl%rh, pl%vh, pl%rot, &
-                                    pl%emissivity, pl%gamma, pl%albedo, pl%rot_k, pl%rh, pl%vh, pl%ah)
+                                    pl%emissivity, pl%gamma, pl%heat_capacity, pl%albedo, pl%rot_k, pl%rh, pl%vh, &
+                                    pl%thermal, pl%ah)
       if (param%lenergy) then
          if (nbody_system%ledger_id_yarkovsky == 0) nbody_system%ledger_id_yarkovsky = nbody_system%get_ledger_id("yarkovsky")
          call nbody_system%end_ledger_accel(pl, nbody_system%ledger_id_yarkovsky)
@@ -1158,7 +1159,8 @@ contains
          allocate(vhpl(NDIM, 0))
       end if
       call swiftest_yarkovsky_accel(nbody_system, param, t, ntp, tp%lmask, mass, tp%radius, tp%rh, tp%vh, tp%rot, &
-                                    tp%emissivity, tp%gamma, tp%albedo, tp%rot_k, rpl, vhpl, tp%ah)
+                                    tp%emissivity, tp%gamma, tp%heat_capacity, tp%albedo, tp%rot_k, rpl, vhpl, &
+                                    tp%thermal, tp%ah)
 
       return
    end subroutine swiftest_kick_accel_yarkovsky_tp

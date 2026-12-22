@@ -11,6 +11,7 @@ Awkward Array and Vector API (``sim.frames``, ``sim.bodies``, and ``sim.trajecto
 import tempfile
 
 import awkward as ak
+import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -35,9 +36,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
 
     # Add 5 user-defined massive planetesimals in the inner Solar System
     npl = 5
-    density_pl = 3000.0 * sim.KG2MU / sim.M2DU**3
-    m_pl = np.array([6e20, 8e20, 1e21, 3e21, 5e21]) * sim.KG2MU
-    r_pl = (3.0 * m_pl / (4.0 * np.pi * density_pl)) ** (1.0 / 3.0)
+    m_pl = np.array([6e20, 8e20, 1e21, 3e21, 5e21]) * u.kg
 
     sim.add_body(
         name=[f"SemiBody_{i + 1:02d}" for i in range(npl)],
@@ -48,9 +47,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         omega=rng.uniform(0.0, 360.0, npl),
         capm=rng.uniform(0.0, 360.0, npl),
         mass=m_pl,
-        radius=r_pl,
-        Ip=np.full((npl, 3), 0.4),
-        rot=np.zeros((npl, 3)),
+        density=np.full(npl, 3000.0) * u.kg / u.m**3,
     )
 
     # Add 10 massless test particles in the main asteroid belt
@@ -71,9 +68,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
         tstop=200.0,
         dt=0.01,
         tstep_out=0.5,
-        dump_cadence=0,
         compute_conservation_values=True,
-        mtiny=1.1 * float(np.max(m_pl)),
+        mtiny=1.1 * m_pl.max(),
     )
 
     # %%

@@ -15,25 +15,12 @@ plt.rcParams.update({
 })
 
 
-cb = swiftest.get_solar_system_body("Saturn")
-r_cb = cb["radius"]
-m_cb = cb["mass"]
-gm_cb = cb["Gmass"]
-rho_cb = m_cb / (4.0 / 3.0 * np.pi * r_cb**3)
-rot_cb = np.sqrt(cb["rot"][0] ** 2 + cb["rot"][1] ** 2 + cb["rot"][2] ** 2)
-sim = swiftest.Simulation(integrator="ringmoons", MU="kg", DU="m", TU="yr")
+sim = swiftest.Simulation(integrator="ringmoons", MU="kg", DU="m", TU="yr", clean=True)
 sim.add_solar_system_body(["Saturn"], align_to_central_body_rotation=True)
 
-r_p = 1.0e-2 * sim.M2DU  # disk particle size
-rho_p = 900.0 * sim.KG2MU / sim.M2DU**3  # disk particle density
-m_p = 4.0 / 3.0 * np.pi * r_p**3 * rho_p  # disk particle mass
-
-# Convert to simualtion units
-r_cb *= sim.M2DU
-m_cb *= sim.KG2MU
-gm_cb *= sim.M2DU**3 / sim.S2TU**2
-rho_cb *= sim.KG2MU / sim.M2DU**3
-rot_cb = 360.0 / rot_cb * sim.S2TU
+r_p = 1.0e-2  # disk particle size (m)
+rho_p = 900.0  # disk particle density (kg/m^3)
+m_p = 4.0 / 3.0 * np.pi * r_p**3 * rho_p  # disk particle mass (kg)
 
 mass_distribution = {
     "type": "gaussian",
@@ -53,7 +40,7 @@ dt = 100.0
 istep_out = 1
 tstop = 1e5
 
-sim.set_parameter(tstop=tstop, dt=dt, istep_out=istep_out, dump_cadence=0)
+sim.set_parameter(tstop=tstop, dt=dt, istep_out=istep_out)
 sim.run()
 
 class AnimatedScatter:

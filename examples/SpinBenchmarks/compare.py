@@ -96,7 +96,6 @@ def trajectory():
             tstop=1000 * YEAR,
             dt=YEAR / 100,
             istep_out=100,
-            dump_cadence=0,
             verbose=False,
         )
         sim.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0.0] * 3, vh=[0.0] * 3)

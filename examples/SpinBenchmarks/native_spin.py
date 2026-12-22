@@ -25,10 +25,6 @@ def native(reference, directory, dt, sample_years):
                                                          distance=2.5 * swiftest.AU2M, luminosity=swiftest.L_SUN,
                                                          eccentricity=0.03)  # fmt: skip
     table = np.column_stack((np.degrees(reference.curve.x), coefficients))
-    table_file = directory / "yorp.in"
-    with table_file.open("w") as out:
-        out.write(f'1\n"Asteroid" 0.33 {len(table)}\n')
-        np.savetxt(out, table, fmt="%.17g")
 
     sim = swiftest.Simulation(
         simdir=directory,
@@ -39,12 +35,10 @@ def native(reference, directory, dt, sample_years):
         tstop=YEARS,
         dt=dt,
         istep_out=round(sample_years / dt),
-        dump_cadence=0,
-        yorp=True,
-        yorp_file=table_file.name,
         general_relativity=False,
         verbose=False,
     )
+    sim.set_yorp_tables({"Asteroid": table}, efficiency=0.33)
     sim.add_solar_system_body(name=["Sun"])
     sim.add_body(
         name="Asteroid",
@@ -56,7 +50,6 @@ def native(reference, directory, dt, sample_years):
         capom=0.0,
         omega=0.0,
         capm=0.0,
-        Ip=[0.4] * 3,
         rot=np.degrees(W0 * sim.TU2S) * np.array([np.sin(TILT), 0, np.cos(TILT)]),
     )
     sim.run()

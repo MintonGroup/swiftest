@@ -295,6 +295,17 @@ def test_quantity_inputs_are_converted(tmp_path: Path):
         sim.set_parameter(tstop=1 * u.au)
 
 
+def test_massive_body_radius_from_density(tmp_path: Path):
+    """A massive body given a mass and a density, but no radius, gets the radius they imply."""
+    sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
+    sim.add_solar_system_body("Sun", verbose=False)
+    mass = np.array([1e21, 8e21]) * u.kg
+    sim.add_body(name=["A", "B"], a=[2.0, 3.0], mass=mass, density=np.full(2, 3000.0) * u.kg / u.m**3)
+    radius = sim.init_cond.radius.sel(name=["A", "B"]).isel(time=0).values * sim.DU2M
+    np.testing.assert_allclose(radius, np.cbrt(3 * mass.value / (4 * np.pi * 3000.0)), rtol=1e-12)
+    np.testing.assert_allclose(radius[1] / radius[0], 2.0, rtol=1e-12)
+
+
 def test_to_units_returns_a_converted_copy(tmp_path: Path):
     sim = swiftest.Simulation(simdir=tmp_path, verbose=False)
     sim.add_body(name="Sun", rh=[0, 0, 0], vh=[0, 0, 0], mass=1.0, radius=0.005)

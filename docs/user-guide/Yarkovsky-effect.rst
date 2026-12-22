@@ -22,22 +22,28 @@ luminous body stops with an error. The force no longer assumes that the
 central body shines with one solar luminosity, so a central body built
 with ``add_body`` needs a ``luminosity`` to light the force.
 
-The diurnal term follows the body's direction from each source. The
-seasonal term follows the orbit along which that direction turns. For the
-central body this is the body's own orbit. For any other source it is the
-orbit of the central body about the source, as a planet's year sets the
-seasons of a moon lit by the Sun. Shadows are left out, because the
-thermal emission lags the light.
+Each source's light is dimmed by the bodies that block it: the central
+body and the massive bodies with a radius (see :doc:`radiation-forces`).
+A ring particle that passes through its planet's shadow cools there, and
+the force follows from that history of heating, so eclipses give the
+Yarkovsky-Schach effect without a separate model.
 
 Choose a model
 ==============
 
-* **VOKROUHLICKY** is the default when you enable Yarkovsky. The linear
-  conducting sphere responds to rotation and seasonal heating. Its thermal
-  inertia, spin rate and finite radius affect both amplitude and phase.
-  The seasonal term uses seven orbital harmonics for bound orbits.
-  Treat strongly eccentric orbits with caution because higher harmonics
-  can be important.
+* **VOKROUHLICKY** is the default when you enable Yarkovsky. It treats
+  the body as a conducting sphere (`Vokrouhlický 1998
+  <https://astro.mff.cuni.cz/davok/papers/v98_aaI.pdf>`__), with
+  emission linearized about its mean temperature, and splits the
+  temperature into two parts (see :ref:`yarkovsky-thermal-state`):
+
+  - *Across the spin axis* (the diurnal effect), the body answers each
+    source's light of the moment at its spin frequency, which is much
+    faster than any change of the light along the orbit.
+  - *Along the spin axis* (the seasonal effect), each body carries a
+    radial profile of its temperature that the solver advances with the
+    heating of each moment. The seasons, eccentric orbits, a planet's
+    year, and eclipses all come out of the integration, with their lag.
 * **VERAS** retains the original Swiftest rotation model described by
   `Ferich et al. (2022) <https://doi.org/10.3847/1538-4365/ac8d60>`__.
   Specify the dimensionless efficiency ``rot_k`` for each body, typically
@@ -58,13 +64,60 @@ emissivity and thermal inertia. The spin vector points along the spin
 axis. Its angle with the orbit normal gives the obliquity. A zero spin
 or zero thermal inertia gives no Yarkovsky kick.
 
-Thermal inertia in SI is the square root of conductivity times surface
-volumetric heat capacity, in J m⁻² K⁻¹ s⁻¹ᐟ². Convert it to simulation
-units as shown below. The Vokrouhlický model also uses a common surface
-volumetric heat capacity, ``yarkovsky_rho_cp``, supplied in **SI** even
-when the simulation uses other units. Its default of 1.02 million
-J/(m³ K) corresponds to a surface density of 1500 kg/m³ and specific
-heat of 680 J/(kg K). The bulk density used to calculate mass can differ.
+Thermal inertia ``gamma`` is the square root of conductivity times
+volumetric heat capacity, in J m⁻² K⁻¹ s⁻¹ᐟ². The Vokrouhlický model also
+needs each body's specific heat capacity, ``heat_capacity``, in J/(kg K).
+Pass either as an astropy Quantity in those units, or as a number in
+simulation units. With the body's bulk density the heat capacity gives
+its volumetric heat capacity :math:`\rho C`, and with the thermal
+inertia its conductivity :math:`K = \Gamma^2/(\rho C)`. For a surface
+less dense than the body, scale the heat capacity by the ratio of the
+densities.
+
+A body without a heat capacity of its own takes the simulation's
+volumetric heat capacity, ``yarkovsky_rho_cp``, in **SI** (default
+1.02 million J/(m³ K), a density of 1500 kg/m³ and a specific heat of
+680 J/(kg K)). That setting is deprecated.
+
+.. _yarkovsky-thermal-state:
+
+The thermal state
+=================
+
+For the VOKROUHLICKY model each body carries the part of its temperature
+that varies along its spin axis, :math:`T(r, \theta) = u(r)\cos\theta`,
+on radial layers, 32 by default. The surface layer is half the depth to which heat
+diffuses in a step, and the layers thicken toward the centre. The solver
+advances them by an L-stable second-order method (TR-BDF2), once a step,
+with the heating at the positions of the step. The mean temperature,
+about which the emission is linearized, comes from the absorbed flux
+averaged over the last eight orbital periods, which smooths out each
+orbit and its eclipses but follows the slower seasons of a planet's
+year.
+
+``yarkovsky_nlayer`` sets the number of layers. The default resolves the
+phase of the seasonal temperature wave to about 0.3%, which sets the
+error of a seasonal drift that is mostly out of phase, such as that of a
+body spinning in its orbital plane: 64 layers bring it to 0.08% and 128
+to 0.04%. The cost of the Yarkovsky force grows in proportion to the
+number. A restart keeps the number its run started with:
+
+.. code-block:: python
+
+    sim = swiftest.Simulation(yarkovsky=True, yarkovsky_nlayer=64)
+
+A new body, or one in a run started from initial conditions, starts with
+the same temperature throughout, so the seasonal force settles over its
+first few seasons. The state is saved with every frame
+(``thermal_state`` in ``sim.to_xarray("data")``), and a restart carries
+it on. Backward integration does not support the Yarkovsky force,
+because heat conduction does not run backward.
+
+The gallery example
+:ref:`sphx_glr_auto_examples_04-ringmoons_and_planetocentric_4.4-yarkovsky_schach_saturn_rings.py`
+compares the model with the seasonal planetary Yarkovsky and
+Yarkovsky-Schach accelerations of Saturn's ring particles from
+Vokrouhlický et al. (2007).
 
 Worked example
 ==============
@@ -74,20 +127,22 @@ The thermal properties and pole direction are illustrative.
 
 .. code-block:: python
 
+    import astropy.units as u
     import swiftest
 
     sim = swiftest.Simulation(
         tstop=1000, dt=0.01, istep_out=100, DU="AU", TU="y", MU="kg",
-        yarkovsky=True, yarkovsky_rho_cp=1.02e6,
+        yarkovsky=True,
     )
     sim.add_solar_system_body(name=["Sun"])
     sim.add_body(
-        name="11470 Davidminton", radius=2007 / sim.DU2M, mass=4.4022e13,
-        rot=[0, 0, 360 * sim.TU2S / (6 * 3600)],
+        name="11470 Davidminton", radius=2007 * u.m, mass=4.4022e13 * u.kg,
+        obliquity=0.0, rotation_period=6 * u.h,
         a=2.556363849, e=0.2087687, inc=6.007875886,
         capom=0, omega=0, capm=0,
         albedo=0.07, emissivity=0.9,
-        gamma=100 * sim.TU2S**2.5 / sim.MU2KG,
+        gamma=100 * u.J / u.m**2 / u.K / u.s**0.5,
+        heat_capacity=680 * u.J / u.kg / u.K,
     )
     sim.run()
 

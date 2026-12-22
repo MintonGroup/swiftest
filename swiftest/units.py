@@ -249,6 +249,7 @@ DATA_UNITS: Mapping[str, str] = {
     "j2rp2": "DU**2",
     "j4rp4": "DU**4",
     "gamma": "MU / TU**(5/2)",
+    "heat_capacity": "DU**2 / TU**2",
     "tidal_time_lag": "TU",
     "luminosity": "MU * DU**2 / TU**3",
     "gr_pseudo_vh": "DU / TU",
@@ -311,6 +312,7 @@ BODY_ARGUMENT_UNITS: Mapping[str, str] = {
     **dict.fromkeys(["inc", "capom", "omega", "capm", "f", "rotphase", "obliquity", "precession_angle"], "deg"),
     "rot": "deg / TU",
     "rotation_period": "TU",
+    "surface_flux": "MU / TU**3",
 }
 
 
@@ -349,10 +351,16 @@ def from_quantity(value: Any, expression: str, system: UnitSystem, name: str = "
     target = au.kg**m * au.m**length * au.s**t
     if "deg" in expression:
         target = target * au.deg
+    # Thermal inertia and heat capacity are stored without their kelvin (the force needs only temperature differences),
+    # but are usually quoted in J m^-2 K^-1 s^-1/2 and J kg^-1 K^-1
+    if name in ("gamma", "heat_capacity") and quantity.unit.is_equivalent(target / au.K):
+        quantity = quantity * au.K
     try:
         si = quantity.to_value(target)
     except au.UnitConversionError as exc:
-        raise ValueError(f"{name} is given in {quantity.unit}, which is not a unit of {target.physical_type}") from exc
+        kind = target.physical_type
+        expected = f"{kind} ({target})" if str(kind) != "unknown" else str(target)
+        raise ValueError(f"{name} is given in {quantity.unit}, which is not a unit of {expected}") from exc
     return si / (float(system.MU2KG) ** m * float(system.DU2M) ** length * float(system.TU2S) ** t)
 
 

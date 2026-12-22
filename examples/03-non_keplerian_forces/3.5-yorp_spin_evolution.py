@@ -74,7 +74,7 @@ with (
         precession_angle=0.0,
         rotation_period=initial_period / sim.TU2S,
     )
-    sim.run(tstop=1000.0, dt=0.1, tstep_out=5.0, dump_cadence=0)
+    sim.run(tstop=1000.0, dt=0.1, tstep_out=5.0)
     trajectory = sim.trajectory("Asteroid", compute_spin_elements=True)
     years = ak.to_numpy(trajectory.time)
     seconds = years * float(sim.TU2S)

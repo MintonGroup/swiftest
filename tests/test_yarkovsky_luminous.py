@@ -158,3 +158,109 @@ def test_yarkovsky_needs_a_light_source(tmp_path: Path) -> None:
     sim.add_body(name="Asteroid", a=2.5, density=DENSITY_SI * sim.DU2M**3 / sim.MU2KG, **_thermal(sim))
     with pytest.raises(RuntimeError, match="Yarkovsky force needs a light source"):
         sim.run()
+
+
+def test_central_body_needs_no_thermal_properties(tmp_path: Path) -> None:
+    """The force does not act on the central body, so it needs no albedo, emissivity or thermal inertia."""
+    sim = swiftest.Simulation(simdir=tmp_path, DU="AU", TU="y", MU="Msun", yarkovsky=True, verbose=False)
+    sim.add_body(name="Star", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.modify_body(name="Star", luminosity=swiftest.constants.L_SUN * sim.TU2S**3 / (sim.MU2KG * sim.DU2M**2))
+    sim.add_body(name="Asteroid", a=2.5, density=DENSITY_SI * sim.DU2M**3 / sim.MU2KG, **_thermal(sim))
+    # An orbiting body still needs them
+    with pytest.raises(ValueError, match="albedo"):
+        sim.add_body(name="Bare", a=3.0, density=DENSITY_SI * sim.DU2M**3 / sim.MU2KG, radius=RADIUS_SI / sim.DU2M)
+
+
+def test_surface_flux_sets_the_luminosity(tmp_path: Path) -> None:
+    """surface_flux gives the luminosity 4 pi R^2 F, from the radius given with it or already set."""
+    u = pytest.importorskip("astropy.units")
+    sim = swiftest.Simulation(simdir=tmp_path, DU="km", TU="d", MU="kg", verbose=False)
+    sim.add_body(name="Planet", mass=5.7e26, radius=58232.0, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.modify_body(name="Planet", surface_flux=4.41 * u.W / u.m**2)
+    lum = float(sim.init_cond.luminosity.sel(name="Planet").squeeze()) * sim.MU2KG * sim.DU2M**2 / sim.TU2S**3
+    assert lum == pytest.approx(4 * np.pi * 58232e3**2 * 4.41, rel=1e-12)
+    sim.add_body(name="Lamp", a=1e6, mass=1e20, radius=10.0, surface_flux=2.0 * u.W / u.m**2)
+    lum = float(sim.init_cond.luminosity.sel(name="Lamp").squeeze()) * sim.MU2KG * sim.DU2M**2 / sim.TU2S**3
+    assert lum == pytest.approx(4 * np.pi * 10e3**2 * 2.0, rel=1e-12)
+    with pytest.raises(ValueError, match="not both"):
+        sim.modify_body(name="Lamp", luminosity=1.0, surface_flux=1.0)
+
+
+def test_thermal_inertia_quantity_in_si_units(tmp_path: Path) -> None:
+    """Thermal inertia is accepted in its usual units, J m^-2 K^-1 s^-1/2, as well as without the kelvin."""
+    u = pytest.importorskip("astropy.units")
+    sim = swiftest.Simulation(simdir=tmp_path, DU="AU", TU="y", MU="Msun", verbose=False)
+    sim.add_solar_system_body("Sun", verbose=False)
+    sim.add_body(name="A", a=2.0, mass=1e-20, radius=1e-9, gamma=200 * u.J / u.m**2 / u.K / u.s**0.5)
+    sim.add_body(name="B", a=2.1, mass=1e-20, radius=1e-9, gamma=200 * u.kg / u.s**2.5)
+    gamma = sim.init_cond.gamma.squeeze()
+    assert float(gamma.sel(name="A")) == pytest.approx(200 * sim.TU2S**2.5 / sim.MU2KG)
+    assert float(gamma.sel(name="A")) == float(gamma.sel(name="B"))
+    with pytest.raises(ValueError, match="gamma is given in m"):
+        sim.add_body(name="C", a=2.2, gamma=1 * u.m)
+
+
+def _heat_capacity_drift(simdir: Path, rho_cp: float | None, own_heat_capacity: float | None) -> np.ndarray:
+    """
+    The heliocentric position of a 1 cm grain, as a test particle, after a year with the Yarkovsky force: with the
+    volumetric heat capacity of the run (``yarkovsky_rho_cp``, or the default), or with a heat capacity of its own. The
+    grain is about as large as the depth the diurnal heat wave reaches, so its drift depends on its heat capacity.
+    """
+    u = pytest.importorskip("astropy.units")
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="whm",
+        DU="AU",
+        TU="y",
+        MU="Msun",
+        tstop=1.0,
+        dt=1e-3,
+        istep_out=1000,
+        yarkovsky=True,
+        general_relativity=False,
+        clean=True,
+        verbose=False,
+        **({} if rho_cp is None else {"yarkovsky_rho_cp": rho_cp}),
+    )
+    sim.add_solar_system_body("Sun")
+    cp = {} if own_heat_capacity is None else {"heat_capacity": own_heat_capacity * u.J / u.kg / u.K}
+    props = _thermal(sim) | {"radius": 0.01 / sim.DU2M}
+    sim.add_body(name="Grain", a=2.5, e=0.1, density=DENSITY_SI * sim.DU2M**3 / sim.MU2KG, **props, **cp)
+    sim.run()
+    if own_heat_capacity is not None:
+        stored = float(sim.to_xarray()["heat_capacity"].sel(name="Grain"))
+        assert stored == pytest.approx(own_heat_capacity * sim.TU2S**2 / sim.DU2M**2)
+    r = sim.frames["tp"]["rh"][-1]
+    return np.array([float(r.x[0]), float(r.y[0]), float(r.z[0])])
+
+
+def test_body_heat_capacity_sets_its_thermal_model(tmp_path: Path) -> None:
+    """
+    A body's own heat capacity, with its density, gives the drift that the deprecated volumetric heat capacity of the
+    run gives for the same rho C, and overrides the run's value.
+    """
+    heat_capacity = 300.0  # J/kg/K, so rho C = 3.9e5 J/m^3/K, far from the default 1.02e6
+    own = _heat_capacity_drift(tmp_path / "own", None, heat_capacity)
+    with pytest.warns(FutureWarning, match="yarkovsky_rho_cp is deprecated"):
+        run = _heat_capacity_drift(tmp_path / "run", DENSITY_SI * heat_capacity, None)
+    default = _heat_capacity_drift(tmp_path / "default", None, None)
+    with pytest.warns(FutureWarning, match="yarkovsky_rho_cp is deprecated"):
+        overridden = _heat_capacity_drift(tmp_path / "overridden", 2.0e6, heat_capacity)
+    shift = np.linalg.norm(default - own)
+    assert shift > 1e-7  # AU
+    assert np.linalg.norm(run - own) < 1e-6 * shift
+    assert np.linalg.norm(overridden - own) < 1e-6 * shift
+
+
+def test_heat_capacity_quantity_in_si_units(tmp_path: Path) -> None:
+    """Heat capacity is accepted in J kg^-1 K^-1, as well as without the kelvin; negative values are refused."""
+    u = pytest.importorskip("astropy.units")
+    sim = swiftest.Simulation(simdir=tmp_path, DU="AU", TU="y", MU="Msun", verbose=False)
+    sim.add_solar_system_body("Sun", verbose=False)
+    sim.add_body(name="A", a=2.0, mass=1e-20, radius=1e-9, heat_capacity=820 * u.J / u.kg / u.K)
+    sim.add_body(name="B", a=2.1, mass=1e-20, radius=1e-9, heat_capacity=820 * u.m**2 / u.s**2)
+    cp = sim.init_cond.heat_capacity.squeeze()
+    assert float(cp.sel(name="A")) == pytest.approx(820 * sim.TU2S**2 / sim.DU2M**2)
+    assert float(cp.sel(name="A")) == float(cp.sel(name="B"))
+    with pytest.raises(ValueError, match="heat_capacity must be finite and nonnegative"):
+        sim.modify_body(name="A", heat_capacity=-1.0)

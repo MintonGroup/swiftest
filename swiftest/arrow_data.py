@@ -1952,6 +1952,12 @@ class SwiftestArrowStore:
         rot = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
         Ip = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
         tau_a = np.full((nb, nt), np.nan, dtype=np.float64) if "tau_a" in frames["tp"].fields else None
+        # The thermal state of the Yarkovsky force (VOKROUHLICKY model), which the solver saves for restarts
+        thermal = None
+        for kind in ("pl", "tp"):
+            if thermal is None and "thermal_state" in frames[kind].fields and int(ak.sum(ak.num(frames[kind], axis=1))) > 0:
+                width = len(ak.flatten(frames[kind], axis=1)["thermal_state"][0])
+                thermal = np.full((nb, nt, width), np.nan, dtype=np.float64)
 
         # Fill central body across all frames
         cb = frames["cb"]
@@ -2004,6 +2010,8 @@ class SwiftestArrowStore:
                 Ip[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["Ip"])
             for col, arr in extra_pl.items():
                 arr[pl_slots, pl_t_idx] = np.asarray(pl_flat[col], dtype=np.float64)
+            if thermal is not None and "thermal_state" in pl_flat.fields:
+                thermal[pl_slots, pl_t_idx, :] = ak.to_numpy(pl_flat["thermal_state"]).astype(np.float64)
 
         # Fill test particles (vectorized scatter over flat tp_states!)
         ntp_counts = np.asarray(ak.num(frames["tp"], axis=1), dtype=np.int64)
@@ -2030,6 +2038,8 @@ class SwiftestArrowStore:
                 rot[tp_slots, tp_t_idx, :] = _vector3d_to_numpy(tp_flat["rot"])
             if tau_a is not None and "tau_a" in tp_flat.fields:
                 tau_a[tp_slots, tp_t_idx] = np.asarray(tp_flat["tau_a"], dtype=np.float64)
+            if thermal is not None and "thermal_state" in tp_flat.fields:
+                thermal[tp_slots, tp_t_idx, :] = ak.to_numpy(tp_flat["thermal_state"]).astype(np.float64)
 
         data_vars: dict[str, Any] = {
             "id": ("name", all_ids),
@@ -2056,6 +2066,8 @@ class SwiftestArrowStore:
             data_vars["Ip"] = (("name", "time", "space"), Ip)
         if tau_a is not None:
             data_vars["tau_a"] = (("name", "time"), tau_a)
+        if thermal is not None:
+            data_vars["thermal_state"] = (("name", "time", "thermal"), thermal)
         for col, arr in extra_pl.items():
             data_vars[col] = (("name", "time"), arr)
 
@@ -2105,6 +2117,7 @@ class SwiftestArrowStore:
                 "emissivity",
                 "rot_k",
                 "gamma",
+                "heat_capacity",
                 "k2",
                 "tidal_time_lag",
                 "Q",
@@ -2850,6 +2863,10 @@ def _write_arrow_init_cond_into(
                 ("emissivity", pa.array(_extract_1d_body_var(frame, "emissivity", 0.0).astype(np_ftype), type=ftype)),
                 ("rot_k", pa.array(_extract_1d_body_var(frame, "rot_k", 0.0).astype(np_ftype), type=ftype)),
                 ("gamma", pa.array(_extract_1d_body_var(frame, "gamma", 0.0).astype(np_ftype), type=ftype)),
+                (
+                    "heat_capacity",
+                    pa.array(_extract_1d_body_var(frame, "heat_capacity", 0.0).astype(np_ftype), type=ftype),
+                ),
             ]
         )
     if ltides or any(field in frame for field in ("k2", "Q", "tidal_time_lag")):

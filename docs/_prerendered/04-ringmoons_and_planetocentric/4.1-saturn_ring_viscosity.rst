@@ -85,7 +85,7 @@ align the coordinate frame to Saturn's rotation axis.
             },
         )
 
-        sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=10, dump_cadence=0)
+        sim.run(tstart=0.0, tstop=1.0e5, dt=100.0, istep_out=10)
 
         ring = sim.ring
         t_kyr = ring["time"].values * 1e-3
@@ -171,7 +171,7 @@ Visualize Radial Spreading Snapshots and Space-Time Evolution
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 1.525 seconds)
+   **Total running time of the script:** (0 minutes 0.483 seconds)
 
 
 .. _sphx_glr_download_auto_examples_04-ringmoons_and_planetocentric_4.1-saturn_ring_viscosity.py:

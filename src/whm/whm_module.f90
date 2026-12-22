@@ -536,7 +536,9 @@ module whm
       call coclone(tp%emissivity)
       call coclone(tp%rot_k)
       call coclone(tp%gamma)
+      call coclone(tp%heat_capacity)
       call coclone(tp%rot)
+      call coclone(tp%thermal)
       call coclone(tp%tau_a)
       call coclone(tp%nplenc)
 
@@ -586,7 +588,9 @@ module whm
       call cocollect(tp%emissivity)
       call cocollect(tp%rot_k)
       call cocollect(tp%gamma)
+      call cocollect(tp%heat_capacity)
       call cocollect(tp%rot)
+      call cocollect(tp%thermal)
       call cocollect(tp%tau_a)
 
       return

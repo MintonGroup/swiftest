@@ -129,7 +129,7 @@ We place three test particles spanning Chariklo's inner-to-ring radial zone (260
     tp_names = [f"Ring_{int(r)}km" for r in radii_km]
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        sim_tri = swiftest.Simulation(simdir=f"{tmpdir}/triaxial", DU2M=1e3, TU="d", MU="kg", integrator="symba", verbose=False)
+        sim_tri = swiftest.Simulation(simdir=f"{tmpdir}/triaxial", DU="km", TU="d", MU="kg", integrator="symba", verbose=False)
         sim_tri.add_body(
             name="Chariklo",
             mass=cb_mass,
@@ -148,7 +148,7 @@ We place three test particles spanning Chariklo's inner-to-ring radial zone (260
             omega=[0.0, 0.0, 0.0],
             capm=[0.0, 90.0, 180.0],
         )
-        sim_tri.run(tstart=0.0, tstop=10.0, dt=0.005, tstep_out=0.05, dump_cadence=0)
+        sim_tri.run(tstart=0.0, tstop=10.0, dt=0.005, tstep_out=0.05)
 
         trajs = {}
         for name in tp_names:
@@ -217,7 +217,7 @@ short-period oscillations in semi-major axis and forced eccentricity.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.355 seconds)
+   **Total running time of the script:** (0 minutes 0.313 seconds)
 
 
 .. _sphx_glr_download_auto_examples_03-non_keplerian_forces_3.3-spherical_harmonics_gravity.py:

@@ -55,7 +55,7 @@ with (
     earth = initial.sel(name="Earth")
     sun_gm = initial.Gmass.sel(name="Sun").item()
     mu = sun_gm + earth.Gmass.item()
-    sim.run(tstop=1_200_000.0, dt=0.08, tstep_out=200.0, dump_cadence=0)
+    sim.run(tstop=1_200_000.0, dt=0.08, tstep_out=200.0)
     frame = sim.to_xarray("data").sel(name="Earth")
     time = frame.time.values / 1000
     obliquity = frame.spin_elements().obliquity.values

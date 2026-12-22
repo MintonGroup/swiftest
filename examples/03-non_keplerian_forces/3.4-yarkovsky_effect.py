@@ -11,6 +11,7 @@ and non-Yarkovsky integrations of a 20-meter near-Earth asteroid over 1,000 year
 
 import tempfile
 
+import astropy.units as u
 import awkward as ak
 import matplotlib.pyplot as plt
 import numpy as np
@@ -20,21 +21,13 @@ import swiftest
 # %%
 # Configure Prograde, Retrograde, and Control Runs
 # ------------------------------------------------
-# This example explicitly uses the Veras model (Ferich et al. 2022). Massive bodies require
-# a spin vector ``rot`` along with Bond ``albedo``, ``emissivity``, rotational parameter ``rot_k``,
-# and thermal inertia ``gamma`` converted into simulation units via
-# :math:`\Gamma_{\rm sim} = \Gamma_{\rm SI} \cdot \mathrm{TU2S}^{5/2} / \mathrm{MU2KG}`.
+# This example explicitly uses the Veras model (Ferich et al. 2022). Massive bodies require a spin, given here by its
+# obliquity and rotation period, along with Bond ``albedo``, ``emissivity``, rotational parameter ``rot_k`` and thermal
+# inertia ``gamma``. Physical quantities can be given with their astropy units.
 
-radius_m = 10.0  # 20 m diameter asteroid
-density_si = 1300.0  # kg/m^3
-mass_kg = (4.0 / 3.0) * np.pi * radius_m**3 * density_si
-t_rot_hr = 6.0  # 6-hour rotation period
-spin_deg_per_yr = 360.0 / (t_rot_hr / (24.0 * 365.25))
-
-gamma_si = 100.0  # J m^-2 K^-1 s^-1/2
-albedo = 0.07
-emissivity = 0.9
-rot_k = 0.25
+radius = 10.0 * u.m  # 20 m diameter asteroid
+mass = 4.0 / 3.0 * np.pi * radius**3 * 1300.0 * u.kg / u.m**3
+thermal = {"albedo": 0.07, "emissivity": 0.9, "gamma": 100.0 * u.J / u.m**2 / u.K / u.s**0.5, "rot_k": 0.25}
 
 orbit_ic = {"a": 1.2, "e": 0.05, "inc": 3.0, "capom": 0.0, "omega": 0.0, "capm": 0.0}
 
@@ -53,23 +46,16 @@ def run_asteroid(simdir: str, *, yarkovsky: bool, obliquity_deg: float) -> tuple
     )
     sim.add_solar_system_body(["Sun"])
 
-    obliq = np.deg2rad(obliquity_deg)
-    rot_vec = np.array([np.sin(obliq), 0.0, np.cos(obliq)]) * spin_deg_per_yr
-    gamma_sim = gamma_si * (sim.TU2S**2.5) / sim.MU2KG
-
-    body_kwargs = {
-        "name": "Asteroid",
-        "radius": radius_m * sim.M2DU,
-        "mass": mass_kg,
-        "rot": rot_vec,
-        "Ip": [0.4, 0.4, 0.4],
+    sim.add_body(
+        name="Asteroid",
+        radius=radius,
+        mass=mass,
+        obliquity=obliquity_deg,
+        rotation_period=6.0 * u.h,
         **orbit_ic,
-    }
-    if yarkovsky:
-        body_kwargs.update(albedo=albedo, emissivity=emissivity, gamma=gamma_sim, rot_k=rot_k)
-
-    sim.add_body(**body_kwargs)
-    sim.run(tstart=0.0, tstop=1000.0, dt=0.02, tstep_out=20.0, dump_cadence=0)
+        **(thermal if yarkovsky else {}),
+    )
+    sim.run(tstart=0.0, tstop=1000.0, dt=0.02, tstep_out=20.0)
 
     tr = sim.trajectory("Asteroid", compute_elements=True)
     return ak.to_numpy(tr.time), ak.to_numpy(tr.a)
@@ -84,7 +70,7 @@ da_pro_km = (a_pro - a_pro[0]) * swiftest.AU2M * 1e-3
 da_ret_km = (a_ret - a_ret[0]) * swiftest.AU2M * 1e-3
 da_off_km = (a_off - a_off[0]) * swiftest.AU2M * 1e-3
 
-print(f"Prograde   da/dt : {(a_pro[-1] - a_pro[0]) / t_pro[-1] * 1e6:+.3f} x 10^-6 AU/Myr * 10^3")
+print(f"Prograde   da/dt : {(a_pro[-1] - a_pro[0]) / t_pro[-1] * 1e6:+.4f} AU/Myr")
 print(f"Prograde   1 kyr drift : {da_pro_km[-1]:+.1f} km")
 print(f"Retrograde 1 kyr drift : {da_ret_km[-1]:+.1f} km")
 print(f"No-Yark    1 kyr drift : {da_off_km[-1]:+.3e} km")

@@ -51,7 +51,7 @@ rotates the entire system into the central body's equatorial plane so its oblate
 
 Initialize Mars, Phobos, and Deimos in Mars's Equatorial Frame
 --------------------------------------------------------------
-We use Mars-centric units of kilometers, days, and kilograms (``DU2M=1e3``, ``TU="d"``,
+We use Mars-centric units of kilometers, days, and kilograms (``DU="km"``, ``TU="d"``,
 ``MU="kg"``) and integrate for 30 days (~94 orbits of Phobos).
 
 .. GENERATED FROM PYTHON SOURCE LINES 25-57
@@ -63,13 +63,13 @@ We use Mars-centric units of kilometers, days, and kilograms (``DU2M=1e3``, ``TU
         sim = swiftest.Simulation(
             simdir=tmpdir,
             integrator="symba",
-            DU2M=1e3,
+            DU="km",
             TU="d",
             MU="kg",
             verbose=False,
         )
         sim.add_solar_system_body(["Mars", "Phobos", "Deimos"], align_to_central_body_rotation=True)
-        sim.run(tstart=0.0, tstop=30.0, dt=0.005, tstep_out=0.05, dump_cadence=0)
+        sim.run(tstart=0.0, tstop=30.0, dt=0.005, tstep_out=0.05)
 
         r_mars_km = float(sim.frames.cb.radius[0])
 
@@ -98,10 +98,10 @@ We use Mars-centric units of kilometers, days, and kilograms (``DU2M=1e3``, ``TU
 
  .. code-block:: none
 
-    Mars radius       : 3389.9 km
+    Mars radius       : 3389.5 km
     Phobos mean inc   : 1.08 deg (equatorial frame)
     Deimos mean inc   : 2.69 deg (equatorial frame)
-    Phobos nodal drift: -13.05 deg over 30 days
+    Phobos nodal drift: -13.06 deg over 30 days
 
 
 
@@ -158,7 +158,7 @@ Visualize the Equatorial Orbits and :math:`J_2`-Driven Nodal Precession
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.467 seconds)
+   **Total running time of the script:** (0 minutes 0.336 seconds)
 
 
 .. _sphx_glr_download_auto_examples_04-ringmoons_and_planetocentric_4.2-planetocentric_mars_system.py:
