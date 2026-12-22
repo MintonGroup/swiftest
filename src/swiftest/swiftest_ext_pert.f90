@@ -246,17 +246,20 @@ contains
    end subroutine swiftest_ext_pert_positions_cb
 
 
-   subroutine ext_pert_figure_acc(cb, phase, rpert, afig)
+   subroutine ext_pert_figure_acc(cb, phase, axis, rpert, afig)
       !! author: David A. Minton
       !!
       !! Acceleration of each perturber caused by the non-spherical part of the central body's gravity (its zonal terms, or
-      !! its spherical harmonic field at rotation phase phase), the same field the bodies of this system feel
+      !! its spherical harmonic field at rotation phase phase), the same field the bodies of this system feel, with the
+      !! pole and phase of swiftest_obl_cb_field_frame
       implicit none
       ! Arguments
       class(swiftest_cb),       intent(in)  :: cb
          !! Central body
       real(DP),                 intent(in)  :: phase
          !! Rotation phase of the central body (radians), for a spherical harmonic field
+      real(DP), dimension(NDIM), intent(in) :: axis
+         !! Pole of the field (any units)
       real(DP), dimension(:,:), intent(in)  :: rpert
          !! Positions of the perturbers relative to the central body
       real(DP), dimension(:,:), intent(out) :: afig
@@ -268,10 +271,10 @@ contains
       n = size(rpert, 2)
       if (n == 0) return
       if (allocated(cb%c_lm)) then
-         call shgrav_acc_points(cb%Gmass, cb%radius, phase, cb%rot, cb%c_lm, rpert, afig)
+         call shgrav_acc_points(cb%Gmass, cb%radius, phase, axis, cb%c_lm, rpert, afig)
       else
          lall(:) = .true.
-         call swiftest_obl_acc(n, cb%Gmass, cb%j2rp2, cb%j4rp4, rpert, lall, afig, cb%rot * DEG2RAD)
+         call swiftest_obl_acc(n, cb%Gmass, cb%j2rp2, cb%j4rp4, rpert, lall, afig, axis * DEG2RAD)
       end if
 
       return
@@ -328,8 +331,8 @@ contains
          !! when the bodies accelerated are the massive bodies (n = npl, r = rpl)
       ! Internals
       integer(I4B) :: i, k
-      real(DP)     :: GMtot, R2, cfac, rate
-      real(DP), dimension(NDIM) :: abar, reflex, off, tb
+      real(DP)     :: GMtot, R2, cfac, rate, phase
+      real(DP), dimension(NDIM) :: abar, reflex, off, tb, axis
       real(DP), dimension(NDIM, self%npert) :: rp, afig, fk, vp
       real(DP), dimension(:,:), allocatable :: atide
 
@@ -339,7 +342,8 @@ contains
 
       reflex(:) = 0.0_DP
       if (present(cb)) then
-         call ext_pert_figure_acc(cb, cb%rotphase_at(t) * DEG2RAD, rp, afig)
+         call cb%field_frame(t, cb%rot, cb%rotphase_at(t), axis, phase)
+         call ext_pert_figure_acc(cb, phase * DEG2RAD, axis, rp, afig)
          do k = 1, self%npert
             reflex(:) = reflex(:) + (self%Gmass(k) / GMcb) * afig(:, k)
          end do
@@ -508,7 +512,7 @@ contains
       integer(I4B) :: iter
       real(DP) :: lscale
       real(DP), dimension(NDIM) :: torque, dL0, dLmid, dLnew
-      logical :: lactive
+      logical :: lactive, lrigid
       real(DP), dimension(:,:), allocatable :: rp
 
       if (.not. allocated(nbody_system%ext_pert)) return
@@ -521,9 +525,18 @@ contains
             call swiftest_ext_pert_positions_cb(nbody_system%ext_pert, nbody_system%t, cb%Gmass, nbody_system%pl%nbody, &
                                                 nbody_system%pl%Gmass, nbody_system%pl%rh, rp)
          end if
+         ! A central body with an attitude first rotates to now; its torque does not depend on its spin, so it takes it at
+         ! once. The flag is tested first, as the small-system fast path calls this at every step
+         lrigid = .false.
+         if (param%lrigid_rotation) lrigid = cb%is_rigid()
+         if (lrigid) call cb%drift_attitude(nbody_system%t)
          call swiftest_ext_pert_torque_cb(nbody_system, param, nbody_system%t, cb%rotphase + cb%phase_twist(), torque, &
                                           lactive, rp)
          if (.not. lactive) return
+         if (lrigid) then
+            call swiftest_ext_pert_apply_torque_cb(nbody_system, param, torque, dt)
+            return
+         end if
          dL0(:) = cb%dL(:)
          dLmid(:) = dL0(:)
          lscale = sqrt(dot_product(cb%L0(:) + dL0(:), cb%L0(:) + dL0(:)))
@@ -572,15 +585,24 @@ contains
          !! The perturbers' positions relative to the central body at t, if the caller has them
       ! Internals
       integer(I4B) :: k
+      logical :: lrigid
 
       torque(:) = 0.0_DP
       lactive = .false.
       if (.not. allocated(nbody_system%ext_pert)) return
       if (.not. (param%lnon_spherical_cb .and. param%lrotation)) return
+      ! The flag is tested first, as the small-system fast path calls this in every kick
+      lrigid = .false.
+      if (param%lrigid_rotation) lrigid = nbody_system%cb%is_rigid()
       associate(ext_pert => nbody_system%ext_pert, cb => nbody_system%cb, pl => nbody_system%pl, npl => nbody_system%pl%nbody)
          if (ext_pert%npert == 0) return
-         if (.not. (dot_product(cb%rot(:), cb%rot(:)) > 0.0_DP)) return
-         if (cb%Ip(3) * cb%mass * cb%radius**2 <= 0.0_DP) return
+         if (lrigid) then
+            ! The field of a central body with an attitude is oriented by it, spinning or not
+            if (any(cb%Ip(:) <= 0.0_DP) .or. (cb%mass * cb%radius**2 <= 0.0_DP)) return
+         else
+            if (.not. (dot_product(cb%rot(:), cb%rot(:)) > 0.0_DP)) return
+            if (cb%Ip(3) * cb%mass * cb%radius**2 <= 0.0_DP) return
+         end if
          lactive = .true.
 
          ! Automatic arrays, as this is called in every kick
@@ -589,13 +611,17 @@ contains
                !! Positions of the perturbers relative to the central body
             real(DP), dimension(NDIM, ext_pert%npert) :: afig
                !! Accelerations of the perturbers from the central body's figure
-            real(DP) :: gk
+            real(DP) :: gk, phase
+            real(DP), dimension(NDIM) :: axis
             if (present(rpert)) then
                rp(:, :) = rpert(:, 1:ext_pert%npert)
             else
                call swiftest_ext_pert_positions_cb(ext_pert, t, cb%Gmass, npl, pl%Gmass, pl%rh, rp)
             end if
-            call ext_pert_figure_acc(cb, rotphase * DEG2RAD, rp, afig)
+            axis(:) = cb%rot(:)
+            phase = rotphase
+            if (lrigid) call cb%field_frame(t, cb%rot, rotphase, axis, phase)
+            call ext_pert_figure_acc(cb, phase * DEG2RAD, axis, rp, afig)
             ! The cross products written out, as the operator is a call into another module
             do k = 1, ext_pert%npert
                gk = ext_pert%Gmass(k) / param%GU
@@ -697,7 +723,7 @@ contains
       ! Internals
       integer(I4B) :: i, k, npl, np
       real(DP) :: GMtot, GMk, mk, Usum, rate, phase
-      real(DP), dimension(NDIM) :: offset, x, F, spin_hat
+      real(DP), dimension(NDIM) :: offset, x, F, spin_hat, axis
       real(DP), dimension(:,:), allocatable :: R, V, rp, afig
       logical :: lfig
 
@@ -745,15 +771,16 @@ contains
          lfig = param%lnon_spherical_cb
          if (lfig) then
             allocate(afig(NDIM, np))
-            phase = cb%rotphase_at(t) * DEG2RAD
+            call cb%field_frame(t, cb%rot, cb%rotphase_at(t), axis, phase)
+            phase = phase * DEG2RAD
             if (allocated(cb%c_lm)) then
                do k = 1, np
                   mk = ext%Gmass(k) / param%GU
-                  Usum = Usum + shgrav_pot_one(cb%Gmass, mk, cb%radius, phase, rp(:, k), cb%c_lm, cb%rot)
+                  Usum = Usum + shgrav_pot_one(cb%Gmass, mk, cb%radius, phase, rp(:, k), cb%c_lm, axis)
                end do
             else
                spin_hat(:) = [0.0_DP, 0.0_DP, 1.0_DP]
-               if (dot_product(cb%rot(:), cb%rot(:)) > 0.0_DP) spin_hat(:) = cb%rot(:) / sqrt(dot_product(cb%rot(:), cb%rot(:)))
+               if (dot_product(axis(:), axis(:)) > 0.0_DP) spin_hat(:) = axis(:) / sqrt(dot_product(axis(:), axis(:)))
                do k = 1, np
                   mk = ext%Gmass(k) / param%GU
                   Usum = Usum + swiftest_obl_pot_one(cb%Gmass, mk, cb%j2rp2, cb%j4rp4, dot_product(rp(:, k), spin_hat), &
@@ -761,7 +788,7 @@ contains
                end do
             end if
             if (present(dUdt)) then
-               call ext_pert_figure_acc(cb, phase, rp, afig)
+               call ext_pert_figure_acc(cb, phase, axis, rp, afig)
                do k = 1, np
                   rate = rate - (ext%Gmass(k) / param%GU) * dot_product(V(:, k), afig(:, k))
                end do

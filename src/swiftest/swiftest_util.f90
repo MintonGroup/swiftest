@@ -829,6 +829,8 @@ contains
       self%agr      = 0.0_DP
       self%Ip       = 0.0_DP
       self%rot      = 0.0_DP
+      self%attitude = 0.0_DP
+      self%attitude_t = 0.0_DP
       self%k2       = 0.0_DP
       self%Q        = 0.0_DP
       self%tlag     = 0.0_DP
@@ -1458,17 +1460,28 @@ contains
          if (param%lrotation) then
             ! The spin energy of the central body is its spin energy at the start, ke_rot_cb0, which is left out, and the change
             ! since then, from the changes in its spin angular momentum and moment of inertia (see ke_rot_cb0)
-            associate(m0 => cb%GM0 / param%GU, dm => cb%dGM / param%GU)
+            if (cb%is_rigid()) then
+               ! A central body with an attitude has its full inertia tensor, whose energy depends on how the body is
+               ! turned, so its whole spin energy is here and none is left out (see swiftest_nbody_system%ke_rot_cb0)
                nbody_system%ke_rot_cb0 = 0.0_DP
-               if (m0 * cb%R0 > 0.0_DP) nbody_system%ke_rot_cb0 = dot_product(cb%L0, cb%L0) / (2 * cb%Ip(3) * m0 * cb%R0**2)
-               ! From the length of the spin, which turning it does not change (see swiftest_obl_keep_cb_spin_length)
-               kerotcb = 2 * swiftest_util_spin_energy_change_length(sqrt(dot_product(cb%L0, cb%L0)), cb%dLmag, &
-                                                     cb%Ip(3) * m0 * cb%R0**2, &
-                                                     cb%Ip(3) * (dm * cb%radius**2 + m0 * cb%dR * (2 * cb%R0 + cb%dR)))
-            end associate
+               rigid_a = rigid_body_quat_to_matrix(cb%attitude)
+               rigid_w = matmul(transpose(rigid_a), cb%rot(:)) * DEG2RAD
+               call rigid_body_momentum_energy(rigid_a, cb%Ip, rigid_w, Lcbrot, kerotcb)
+               Lcbrot(:) = cb%mass * cb%radius**2 * Lcbrot(:)
+               kerotcb = cb%mass * cb%radius**2 * kerotcb
+            else
+               associate(m0 => cb%GM0 / param%GU, dm => cb%dGM / param%GU)
+                  nbody_system%ke_rot_cb0 = 0.0_DP
+                  if (m0 * cb%R0 > 0.0_DP) nbody_system%ke_rot_cb0 = dot_product(cb%L0, cb%L0) / (2 * cb%Ip(3) * m0 * cb%R0**2)
+                  ! From the length of the spin, which turning it does not change (see swiftest_obl_keep_cb_spin_length)
+                  kerotcb = 2 * swiftest_util_spin_energy_change_length(sqrt(dot_product(cb%L0, cb%L0)), cb%dLmag, &
+                                                        cb%Ip(3) * m0 * cb%R0**2, &
+                                                        cb%Ip(3) * (dm * cb%radius**2 + m0 * cb%dR * (2 * cb%R0 + cb%dR)))
+               end associate
 
-            ! For simplicity, we always assume that the rotation pole is the 3rd principal axis
-            Lcbrot(:) = cb%Ip(3) * cb%mass * cb%radius**2 * cb%rot(:) * DEG2RAD
+               ! For simplicity, we always assume that the rotation pole is the 3rd principal axis
+               Lcbrot(:) = cb%Ip(3) * cb%mass * cb%radius**2 * cb%rot(:) * DEG2RAD
+            end if
 
             ! Body radii are kept only when close encounters are checked (param%lclose). Without them the bodies' spins
             ! have no moment of inertia, and they contribute nothing here

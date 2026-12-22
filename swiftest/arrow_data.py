@@ -1962,7 +1962,8 @@ class SwiftestArrowStore:
         Ip = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
         tau_a = np.full((nb, nt), np.nan, dtype=np.float64) if "tau_a" in frames["tp"].fields else None
         # The attitude quaternions of the bodies that rotate as rigid bodies (#291)
-        attitude = np.full((nb, nt, 4), np.nan, dtype=np.float64) if "attitude" in frames["pl"].fields else None
+        has_attitude = "attitude" in frames["pl"].fields or "attitude" in frames["cb"].fields
+        attitude = np.full((nb, nt, 4), np.nan, dtype=np.float64) if has_attitude else None
         # The thermal state of the Yarkovsky force (VOKROUHLICKY model), which the solver saves for restarts
         thermal = None
         for kind in ("pl", "tp"):
@@ -1984,6 +1985,8 @@ class SwiftestArrowStore:
             rot[cb_slot, :, :] = _vector3d_to_numpy(cb["rot"])
         if Ip is not None and "Ip" in cb.fields:
             Ip[cb_slot, :, :] = _vector3d_to_numpy(cb["Ip"])
+        if attitude is not None and "attitude" in cb.fields:
+            attitude[cb_slot, :, :] = ak.to_numpy(cb["attitude"]).astype(np.float64)
 
         # Extra per-body columns of registered integrators, read only where the file has them
         extra_pl = {
@@ -2019,7 +2022,7 @@ class SwiftestArrowStore:
                 rot[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["rot"])
             if Ip is not None and "Ip" in pl_flat.fields:
                 Ip[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["Ip"])
-            if attitude is not None and len(pl_flat) > 0:
+            if attitude is not None and len(pl_flat) > 0 and "attitude" in pl_flat.fields:
                 attitude[pl_slots, pl_t_idx, :] = ak.to_numpy(pl_flat["attitude"]).astype(np.float64)
             for col, arr in extra_pl.items():
                 arr[pl_slots, pl_t_idx] = np.asarray(pl_flat[col], dtype=np.float64)
@@ -2779,6 +2782,8 @@ def _write_arrow_init_cond_into(
                 ("cb_rotphase", pa.array([np_ftype(_central_rotphase(frame, cb_idx))], type=ftype)),
             ]
         )
+    if lrigid:
+        f_cols.append(("cb_attitude", _pa_fixed_list_array(att_all[cb_idx : cb_idx + 1, :], ftype)))
     frames_tbl = pa.table(dict(f_cols))
     _write_arrow_stream(out_path / "frames.arrows", frames_tbl)
 

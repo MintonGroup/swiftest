@@ -490,6 +490,8 @@ contains
          !! Time of the accelerations, which sets the central body's rotation phase
       ! Internals
       integer(I4B) :: i, n
+      real(DP) :: phase
+      real(DP), dimension(NDIM) :: axis
 
       associate(cb => nbody_system%cb)
          cb%aobl(:) = 0.0_DP
@@ -498,12 +500,12 @@ contains
          ! Test particles take the axis of the massive bodies' kick at time t, if there was one (see swiftest_obl_cb_rot_at)
          select type(body)
          class is (swiftest_tp)
-            call shgrav_acc_points(cb%Gmass, cb%radius, cb%rotphase_at(t) * DEG2RAD, cb%rot_at(t), cb%c_lm, &
-                                   body%rh(:, 1:n), body%aobl(:, 1:n), body%lmask(1:n))
+            call cb%field_frame(t, cb%rot_at(t), cb%rotphase_at(t), axis, phase)
          class default
-            call shgrav_acc_points(cb%Gmass, cb%radius, cb%rotphase_at(t) * DEG2RAD, cb%rot, cb%c_lm, body%rh(:, 1:n), &
-                                   body%aobl(:, 1:n), body%lmask(1:n))
+            call cb%field_frame(t, cb%rot, cb%rotphase_at(t), axis, phase)
          end select
+         call shgrav_acc_points(cb%Gmass, cb%radius, phase * DEG2RAD, axis, cb%c_lm, body%rh(:, 1:n), body%aobl(:, 1:n), &
+                                body%lmask(1:n))
 
          ! The reaction on the central body, summed in body order so that it does not depend on the threads
          select type(body)

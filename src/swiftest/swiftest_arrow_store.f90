@@ -324,6 +324,7 @@ contains
       if (param%lenergy .or. param%lclose) ncols = ncols + 4 ! cb_GM0, cb_dGM, cb_R0, cb_dR
       if (param%lrotation) ncols = ncols + 5 ! cb_Ip, cb_rot, cb_rotphase, cb_L0, cb_dL
       if (param%lrotation .and. ldlmag) ncols = ncols + 1 ! cb_dLmag
+      if (param%lrigid_rotation) ncols = ncols + 1 ! cb_attitude
       if (lenergy_cols) ncols = ncols + 11 ! KE_orbit..GMescape, L_orbit, L_rot, L_escape
 
       call schema%init(ncols, "build_frames_schema")
@@ -367,6 +368,10 @@ contains
          if (ldlmag) then
             c = c + 1; call schema%set_col(c, "cb_dLmag",    s_type)
          end if
+      end if
+      ! The attitude quaternion of a central body that rotates as a rigid body (NaN if it does not)
+      if (param%lrigid_rotation) then
+         c = c + 1; call schema%set_col(c, "cb_attitude", v3_type, 4)
       end if
       if (lenergy_cols) then
          c = c + 1; call schema%set_col(c, "KE_orbit",     s_type)
@@ -2437,6 +2442,7 @@ contains
       integer(I4B), dimension(:), allocatable :: f_npl, f_ntp, f_nplm, f_cb_id
       real(DP), dimension(:), allocatable :: f_time, f_cb_Gmass, f_cb_mass, f_cb_radius, f_cb_density, f_cb_rotphase
       real(DP), dimension(:), allocatable :: f_cb_dLmag
+      real(DP), dimension(:,:), allocatable :: f_cb_att
       real(DP), dimension(:), allocatable :: f_cb_j2, f_cb_j4, f_cb_GM0, f_cb_dGM, f_cb_R0, f_cb_dR
       real(DP), dimension(:), allocatable :: f_ke_orb, f_ke_rot, f_pe, f_be, f_te, f_ecoll, f_euntr, f_gmesc, f_gmbod
       real(DP), dimension(:), allocatable :: f_peext, f_denum, f_demod
@@ -2528,6 +2534,7 @@ contains
       if (param%lrotation) then
          allocate(f_cb_Ip(NDIM, nf), f_cb_rot(NDIM, nf), f_cb_rotphase(nf), f_cb_L0(NDIM, nf), f_cb_dL(NDIM, nf), f_cb_dLmag(nf))
       end if
+      if (param%lrigid_rotation) allocate(f_cb_att(4, nf))
       if (param%lenergy) then
          allocate(f_ke_orb(nf), f_ke_rot(nf), f_pe(nf), f_be(nf), f_te(nf), f_peext(nf), f_denum(nf), f_demod(nf))
          allocate(f_ecoll(nf), f_euntr(nf), f_gmesc(nf), f_gmbod(nf))
@@ -2663,6 +2670,11 @@ contains
                f_cb_L0(:, iframe)    = snap%cb%L0(:)
                f_cb_dL(:, iframe)    = snap%cb%dL(:)
                f_cb_dLmag(iframe)    = snap%cb%dLmag
+            end if
+            if (param%lrigid_rotation) then
+               ! A central body without an attitude holds the zero quaternion, written as NaN
+               f_cb_att(:, iframe) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+               if (snap%cb%is_rigid()) f_cb_att(:, iframe) = snap%cb%attitude(:)
             end if
             if (param%lenergy) then
                f_ke_orb(iframe)   = snap%ke_orbit
@@ -2868,6 +2880,9 @@ contains
             if (system_history%larrow_cb_dLmag) then
                c = c + 1; call writer%set_col(c, f_cb_dLmag,    "dump frames.arrows")
             end if
+         end if
+         if (param%lrigid_rotation) then
+            c = c + 1; call writer%set_col(c, f_cb_att, "dump frames.arrows")
          end if
          if (param%lenergy .and. system_history%larrow_frames_energy) then
             c = c + 1; call writer%set_col(c, f_ke_orb, "dump frames.arrows")
@@ -4533,6 +4548,24 @@ contains
             else
                cb%rot(:) = 0.0_DP
             end if
+            ! The attitude of a central body that rotates as a rigid body, at the time of the frame; NaN for none
+            cb%attitude(:) = 0.0_DP
+            if (param%lrigid_rotation .and. reader%has_col("cb_attitude")) then
+               block
+                  real(DP), dimension(:,:), allocatable :: q_buf
+                  allocate(q_buf(4, size(v_buf, 2)))
+                  call reader%get_col("cb_attitude", q_buf, "read_frame cb_attitude")
+                  if (.not. any(ieee_is_nan(q_buf(:, f_row)))) cb%attitude(:) = q_buf(:, f_row)
+               end block
+            end if
+            cb%attitude_t = self%t
+            ! RMVS and IAS15 turn the central body's field to its rotation phase within their own substeps, which do not
+            ! follow an attitude yet (#291)
+            if (cb%is_rigid() .and. ((param%integrator == INT_RMVS) .or. (param%integrator == INT_IAS15))) then
+               call reader%close()
+               write(ERROR_UNIT, '(A)') "A central body with an attitude needs the WHM, HELIO, SYMBA or TU4 integrator"
+               return
+            end if
             if (reader%has_col("cb_rotphase")) then
                call reader%get_col("cb_rotphase", r_buf, "read_frame cb_rotphase"); cb%rotphase = r_buf(f_row)
             else
@@ -4540,6 +4573,15 @@ contains
             end if
             if (reader%has_col("cb_L0")) then
                call reader%get_col("cb_L0", v_buf, "read_frame cb_L0"); cb%L0(:) = v_buf(:, f_row)
+            else if (cb%is_rigid()) then
+               ! The full inertia tensor of a central body with an attitude
+               block
+                  real(DP), dimension(NDIM, NDIM) :: a
+                  real(DP) :: ke2
+                  a = rigid_body_quat_to_matrix(cb%attitude)
+                  call rigid_body_momentum_energy(a, cb%Ip, matmul(cb%rot(:), a) * DEG2RAD, cb%L0, ke2)
+                  cb%L0(:) = cb%mass * cb%R0**2 * cb%L0(:)
+               end block
             else
                cb%L0(:) = cb%Ip(3) * cb%mass * cb%R0**2 * cb%rot(:) * DEG2RAD
             end if
@@ -4912,6 +4954,8 @@ contains
       if (.not. allocated(nbody_system%cb)) return
       associate(cb => nbody_system%cb)
          if ((cb%Gmass <= 0.0_DP) .or. (cb%mass <= 0.0_DP)) return
+         ! None is left out for a central body with an attitude (see swiftest_util_get_energy_and_momentum_system)
+         if (cb%is_rigid()) return
          I0 = cb%Ip(3) * (cb%GM0 * cb%mass / cb%Gmass) * cb%R0**2
          if (I0 > 0.0_DP) ke0 = dot_product(cb%L0, cb%L0) / (2 * I0)
       end associate

@@ -369,6 +369,13 @@ module swiftest
          !! Time at which the central body has rotphase (the start of the step or substep being taken)
       real(DP)                                    :: rotphase_end_t = 0.0_DP
          !! Time at which the central body has rotphase_end (the end of the step or substep being taken)
+      real(DP), dimension(4)                      :: attitude = 0.0_DP
+         !! Attitude quaternion (principal frame to inertial frame) at time attitude_t, or zero if the central body does
+         !! not rotate as a rigid body (#291). With an attitude, its field turns with its principal frame, not with its
+         !! spin axis and rotation phase (see swiftest_obl_cb_field_frame)
+      real(DP)                                    :: attitude_t = 0.0_DP
+         !! Time at which the central body has attitude: that of the last change to its spin (see
+         !! swiftest_obl_cb_drift_attitude)
       real(DP)                                    :: k2       = 0.0_DP
          !! Tidal Love number
       real(DP)                                    :: Q        = 0.0_DP
@@ -400,6 +407,14 @@ module swiftest
          !! Rotation phase at a given time
       procedure :: rot_at          => swiftest_obl_cb_rot_at
          !! Spin whose axis the field takes at a given time: that of the massive bodies' kick at that time, if any
+      procedure :: is_rigid        => swiftest_obl_cb_is_rigid
+         !! Whether the central body rotates as a rigid body, with an attitude
+      procedure :: attitude_at     => swiftest_obl_cb_attitude_at
+         !! Attitude at a given time, by free rotation from attitude_t
+      procedure :: drift_attitude  => swiftest_obl_cb_drift_attitude
+         !! Rotates the central body freely to a given time, before its spin changes there
+      procedure :: field_frame     => swiftest_obl_cb_field_frame
+         !! Pole and rotation phase of the central body's field at a given time
       procedure :: phase_twist     => swiftest_drift_cb_phase_twist
          !! Change in the rotation phase as the spin axis moves from rotaxis to that of rot
       procedure :: rotphase_commit => swiftest_drift_cb_rotphase_commit
@@ -2138,6 +2153,48 @@ module swiftest
          real(DP), dimension(NDIM) :: rot
             !! Spin (deg / TU) whose axis the field takes at t
       end function swiftest_obl_cb_rot_at
+
+      pure module function swiftest_obl_cb_is_rigid(self) result(lrigid)
+         implicit none
+         class(swiftest_cb), intent(in) :: self
+            !! Swiftest central body object
+         logical                        :: lrigid
+            !! True if the central body has an attitude
+      end function swiftest_obl_cb_is_rigid
+
+      pure module function swiftest_obl_cb_attitude_at(self, t) result(q)
+         implicit none
+         class(swiftest_cb), intent(in) :: self
+            !! Swiftest central body object
+         real(DP),           intent(in) :: t
+            !! Time
+         real(DP), dimension(4)         :: q
+            !! Attitude quaternion at t
+      end function swiftest_obl_cb_attitude_at
+
+      module subroutine swiftest_obl_cb_drift_attitude(self, t)
+         implicit none
+         class(swiftest_cb), intent(inout) :: self
+            !! Swiftest central body object
+         real(DP),           intent(in)    :: t
+            !! Time to rotate to
+      end subroutine swiftest_obl_cb_drift_attitude
+
+      pure module subroutine swiftest_obl_cb_field_frame(self, t, axis_spin, phase_spin, axis, phase)
+         implicit none
+         class(swiftest_cb),        intent(in)  :: self
+            !! Swiftest central body object
+         real(DP),                  intent(in)  :: t
+            !! Time
+         real(DP), dimension(NDIM), intent(in)  :: axis_spin
+            !! Pole of the field of a central body without an attitude (its spin, any units)
+         real(DP),                  intent(in)  :: phase_spin
+            !! Rotation phase of the field of a central body without an attitude (degrees)
+         real(DP), dimension(NDIM), intent(out) :: axis
+            !! Pole of the field (any units)
+         real(DP),                  intent(out) :: phase
+            !! Rotation phase of the field about the pole, from the node of its equator (degrees)
+      end subroutine swiftest_obl_cb_field_frame
 
       pure module subroutine swiftest_obl_cb_spin_torque(nbody_system, param, torque, lactive)
          implicit none

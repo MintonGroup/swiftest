@@ -1,4 +1,4 @@
-"""Angular momentum and energy conservation with a non-spherical central body whose spin is tilted.
+"""Angular momentum and energy conservation with a non-spherical central body whose spin is tilted, or that has an attitude.
 
 The central body's J2/J4 or spherical harmonic field torques the orbits of the massive bodies, and the central body's spin
 takes the opposite torque, so the spin axis, and with it the axis of the field, precesses. These tests check that
@@ -22,6 +22,7 @@ import tempfile
 import unittest
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 import swiftest
 
@@ -72,8 +73,25 @@ def _moons():
 RH0, VH0 = _moons()
 
 
-def _run(simdir, field="j2", integrator="symba", dt=2e-4, tstop=0.5, Q=TILT, C22=0.0, spin=True):
-    """Moons around an oblate central body whose spin is Q times the z axis; the moons' orbits are rotated by Q too."""
+def _attitude(Q, Ip=None):
+    """
+    The attitude of a central body whose principal frame is the frame of its field when its spin is Q times the z axis:
+    the node of its equator, the direction 90 degrees ahead of it, and the spin axis (see shgrav_body_frame).
+    """
+    s = Q[:, 2]
+    node = np.cross([0.0, 0.0, 1.0], s)
+    node = node / np.linalg.norm(node) if np.linalg.norm(node) > 0 else np.array([1.0, 0.0, 0.0])
+    x, y, z, w = Rotation.from_matrix(np.column_stack([node, np.cross(s, node), s])).as_quat()
+    return np.array([w, x, y, z])
+
+
+def _run(simdir, field="j2", integrator="symba", dt=2e-4, tstop=0.5, Q=TILT, C22=0.0, spin=True, attitude=None, Ip=None,
+         S22=0.0, massive=True):  # fmt: skip
+    """
+    Moons around an oblate central body whose spin is Q times the z axis; the moons' orbits are rotated by Q too. With an
+    attitude the central body rotates as a rigid body with principal moments Ip (#291). Without massive moons they are
+    test particles, which feel the field but do not turn the central body.
+    """
     sim = swiftest.Simulation(
         simdir=simdir,
         integrator=integrator,
@@ -96,10 +114,12 @@ def _run(simdir, field="j2", integrator="symba", dt=2e-4, tstop=0.5, Q=TILT, C22
         "mass": 1.0,
         "radius": CB_RADIUS,
         "rot": rot,
-        "Ip": [0.3, 0.3, 0.3],
+        "Ip": [0.3, 0.3, 0.3] if Ip is None else Ip,
         "rh": [0.0, 0.0, 0.0],
         "vh": [0.0, 0.0, 0.0],
     }
+    if attitude is not None:
+        cb["attitude"] = attitude
     if field == "j2":
         cb["j2rp2"] = J2 * CB_RADIUS**2
     else:
@@ -107,17 +127,21 @@ def _run(simdir, field="j2", integrator="symba", dt=2e-4, tstop=0.5, Q=TILT, C22
         c_lm[0, 0, 0] = 1.0
         c_lm[0, 2, 0] = -J2 / np.sqrt(5.0)
         c_lm[0, 2, 2] = C22
+        c_lm[1, 2, 2] = S22
         cb["c_lm"] = c_lm
     sim.add_body(**cb)
-    sim.add_body(
-        name=[f"m{i}" for i in range(NMOON)],
-        rh=RH0 @ Q.T,
-        vh=VH0 @ Q.T,
-        mass=np.full(NMOON, 1e-5),
-        radius=np.full(NMOON, 1e-5),
-        rot=np.zeros((NMOON, 3)),
-        Ip=np.full((NMOON, 3), 0.4),
-    )
+    if massive:
+        sim.add_body(
+            name=[f"m{i}" for i in range(NMOON)],
+            rh=RH0 @ Q.T,
+            vh=VH0 @ Q.T,
+            mass=np.full(NMOON, 1e-5),
+            radius=np.full(NMOON, 1e-5),
+            rot=np.zeros((NMOON, 3)),
+            Ip=np.full((NMOON, 3), 0.4),
+        )
+    else:
+        sim.add_body(name=[f"m{i}" for i in range(NMOON)], rh=RH0 @ Q.T, vh=VH0 @ Q.T)
     sim.run()
     return sim
 
@@ -303,6 +327,70 @@ class TestCentralBodySpinTorque(unittest.TestCase):
         self.assertLess(err[0], 1e-4, f"errors {err}")
         self.assertGreater(err[0] / err[1], 3.0, f"errors {err} do not converge at second order")
         self.assertGreater(err[1] / err[2], 3.0, f"errors {err} do not converge at second order")
+
+
+class TestOrientedCentralBody(unittest.TestCase):
+    """
+    A central body with an attitude rotates as a rigid body (#291): its field turns with its principal frame, it rotates
+    freely between the kicks of the integrator, and in each kick its spin takes the reaction to the torque of its field.
+    """
+
+    def test_the_attitude_orients_the_field(self):
+        """
+        With test particles the spin does not change, and a central body whose principal frame is the frame of its field
+        (spin axis and rotation phase) turns its field exactly as it would without an attitude, tesseral terms included.
+        """
+        for integrator in ["whm", "helio", "symba", "tu4"]:
+            with (
+                self.subTest(integrator=integrator),
+                tempfile.TemporaryDirectory() as d0,
+                tempfile.TemporaryDirectory() as d1,
+            ):
+                kwargs = {"field": "sh", "integrator": integrator, "C22": 1e-3, "S22": 4e-4, "massive": False, "tstop": 0.2}
+                r_spin = _final_rh(_run(d0, **kwargs))
+                r_attitude = _final_rh(_run(d1, attitude=_attitude(TILT), **kwargs))
+                np.testing.assert_allclose(r_attitude, r_spin, rtol=0, atol=1e-12 * np.abs(r_spin).max())
+
+    def test_tumbling_triaxial_central_body_conserves_angular_momentum_and_energy_converges(self):
+        """
+        A triaxial central body whose spin is not along a principal axis tumbles, and its field with it; the moons'
+        orbits and its spin trade angular momentum, whose total is kept to round-off, and the energy error is of second
+        order in the step.
+        """
+        tumbling = _attitude(TILT @ _rotation_matrix([1.0, 0.0, 0.0], np.radians(5.0)))
+        for integrator in ["whm", "helio", "symba", "tu4"]:
+            with self.subTest(integrator=integrator):
+                dE = []
+                for dt in [2e-4, 1e-4]:
+                    with tempfile.TemporaryDirectory() as d:
+                        sim = _run(d, "sh", integrator, dt=dt, C22=1e-3, attitude=tumbling, Ip=[0.30, 0.32, 0.36])
+                        dL, dL_orbit, e = _conservation(sim)
+                        self.assertGreater(dL_orbit, 1e-5)
+                        self.assertLess(dL, 1e-12, "total angular momentum is not conserved")
+                        dE.append(e)
+                self.assertGreater(dE[0] / dE[1], 3.0, f"energy errors {dE} do not converge at second order")
+
+    def test_restart_with_an_attitude_is_bit_identical(self):
+        tumbling = _attitude(TILT @ _rotation_matrix([1.0, 0.0, 0.0], np.radians(5.0)))
+        for integrator in ["symba", "tu4"]:
+            with self.subTest(integrator=integrator), tempfile.TemporaryDirectory() as d:
+                sim = _run(d, "sh", integrator, dt=1e-3, C22=1e-3, attitude=tumbling, Ip=[0.30, 0.32, 0.36])
+                restart = swiftest.Simulation(simdir=sim.simdir, read_data=True, verbose=False)
+                restart.run(restart_from=_frame_at(restart, 0.3))
+                np.testing.assert_array_equal(_final_rh(restart), _final_rh(sim))
+                a = sim.to_xarray("data").attitude.sel(name="CB").values[-1]
+                b = restart.to_xarray("data").attitude.sel(name="CB").values[-1]
+                np.testing.assert_array_equal(a, b)
+
+    def test_rmvs_and_ias15_refuse_an_attitude(self):
+        """Their substeps turn the field by the rotation phase, which does not follow an attitude yet."""
+        for integrator in ["rmvs", "ias15"]:
+            with (
+                self.subTest(integrator=integrator),
+                tempfile.TemporaryDirectory() as d,
+                self.assertRaises(swiftest.SolverError),
+            ):
+                _run(d, "sh", integrator, dt=1e-3, tstop=0.01, C22=1e-3, attitude=_attitude(TILT))
 
 
 if __name__ == "__main__":

@@ -4593,7 +4593,10 @@ class Simulation:
             Attitude of a massive body as a unit quaternion (q0, q1, q2, q3) that takes vectors in the body's principal
             frame (the axes of ``Ip``) to the inertial frame. A body given one rotates as a free rigid body, so it can
             precess freely and tumble, instead of about a fixed principal axis; ``rot`` is then its angular velocity in
-            the inertial frame. The quaternion is normalized. NaN leaves a body without an attitude. Requires rotation.
+            the inertial frame. The torques of the other bodies on its figure act on it. A central body with an
+            attitude carries its field (``j2rp2``, ``j4rp4`` or ``c_lm``) in its principal frame, so the field turns
+            with the body instead of with its spin axis and ``rotphase``; it needs the WHM, HELIO, SyMBA or TU4
+            integrator. The quaternion is normalized. NaN leaves a body without an attitude. Requires rotation.
         rotphase : float, optional
             Rotation phase angle in degrees if these are massive bodies with rotation enabled. Defaults to zero.
         j2rp2 : float, optional
