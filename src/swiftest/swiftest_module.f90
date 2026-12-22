@@ -1010,6 +1010,8 @@ module swiftest
          !! Sets aside the massive body accelerations so that a ledger process can compute its own on its own
       procedure :: end_ledger_accel        => swiftest_util_end_ledger_accel_system
          !! Records the acceleration of a ledger process and restores the total acceleration
+      procedure :: store_ledger_accel      => swiftest_util_store_ledger_accel_system
+         !! Records the acceleration of a ledger process, for the next kick to book
       procedure :: book_ledger_kick        => swiftest_util_book_ledger_kick_system
          !! Books the work and torque of each recorded ledger acceleration over one velocity kick
       procedure :: generate_collision      => swiftest_util_generate_collision_system
@@ -3688,6 +3690,16 @@ module swiftest
          integer(I4B),                 intent(in)    :: id
             !! Ledger entry of the process whose acceleration was just computed
       end subroutine swiftest_util_end_ledger_accel_system
+
+      module subroutine swiftest_util_store_ledger_accel_system(self, id, ah)
+         implicit none
+         class(swiftest_nbody_system), target, intent(inout) :: self
+            !! Swiftest nbody system object
+         integer(I4B),                 intent(in)    :: id
+            !! Ledger entry of the process
+         real(DP), dimension(:,:),     intent(in)    :: ah
+            !! The acceleration of the process on each body
+      end subroutine swiftest_util_store_ledger_accel_system
 
       module subroutine swiftest_util_book_ledger_kick_system(self, pl, v, dt, lbarycentric)
          implicit none

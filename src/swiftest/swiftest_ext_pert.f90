@@ -558,7 +558,10 @@ contains
       !! midpoint rule, see swiftest_ext_pert_spin_cb), which keeps the length of the spin exactly when it is across it.
       !! The change of spin angular momentum is booked in the "external_perturbers" ledger entry.
       !! So is the change of energy: that of the central body's rotation, and that of the potential of the massive bodies in
-      !! its non-spherical field, whose axis has turned.
+      !! its non-spherical field, whose axis has turned. The rotational energy is booked from the change of the spin,
+      !! \( \Delta E = (L_0 + \Delta L / 2) \cdot \Delta L / I \), not as the difference of the energies before and after:
+      !! that difference of two nearly equal numbers keeps the rounding of the spin, which under a torque too small to move
+      !! it booked the same last bit of the rotational energy at every step, and the ledger drifted.
       implicit none
       ! Arguments
       class(swiftest_nbody_system), target, intent(inout) :: nbody_system
@@ -570,8 +573,8 @@ contains
       real(DP),                     intent(in)    :: dt
          !! Time over which the torque acts
       ! Internals
-      real(DP)     :: Icb, pot0, ke0
-      real(DP), dimension(NDIM) :: omega, Lold, Lnew
+      real(DP)     :: Icb, pot0
+      real(DP), dimension(NDIM) :: Lold, dLturn
       logical :: lbook
 
       associate(cb => nbody_system%cb)
@@ -583,21 +586,19 @@ contains
                nbody_system%ledger_id_ext_pert = nbody_system%get_ledger_id("external_perturbers")
             call swiftest_obl_pot_system(nbody_system)
             pot0 = nbody_system%oblpot
-            omega(:) = cb%rot(:) * DEG2RAD
-            ke0 = 0.5_DP * Icb * dot_product(omega, omega)
          end if
          Lold(:) = cb%L0(:) + cb%dL(:)
-         Lnew(:) = Lold(:) + dt * torque(:)
+         dLturn(:) = dt * torque(:)
          ! The spin is kept as its value at the start plus the change since then (see swiftest_obl_kick_cb_spin)
-         cb%dL(:) = Lnew(:) - cb%L0(:)
+         cb%dL(:) = cb%dL(:) + dLturn(:)
          call swiftest_obl_set_cb_rot(cb)
 
          if (lbook) then
             call swiftest_obl_pot_system(nbody_system)
-            omega(:) = cb%rot(:) * DEG2RAD
             call nbody_system%book_ledger(nbody_system%ledger_id_ext_pert, &
-                                          dE=(nbody_system%oblpot - pot0) + (0.5_DP * Icb * dot_product(omega, omega) - ke0), &
-                                          dL=Lnew(:) - Lold(:))
+                                          dE=(nbody_system%oblpot - pot0) &
+                                             + dot_product(Lold(:) + 0.5_DP * dLturn(:), dLturn(:)) / Icb, &
+                                          dL=dLturn(:))
          end if
       end associate
 

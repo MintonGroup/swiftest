@@ -40,18 +40,7 @@
          if (param%lrotation) self%pending_spin_dt = pend
          if (lbook_ext) then
             call self%book_ledger(id_ext, dE=dEext, dL=dlext)
-            ! The perturbers' part of the accelerations at the end of the step, for the normal path's next kick
-            if (allocated(self%ledger_accel)) then
-               do j = 1, size(self%ledger_accel)
-                  if (.not. allocated(self%ledger_accel(j)%ah)) cycle
-                  if (size(self%ledger_accel(j)%ah, 2) < n) cycle
-                  do i = 1, n
-                     self%ledger_accel(j)%ah(1, i) = aex(i)
-                     self%ledger_accel(j)%ah(2, i) = aey(i)
-                     self%ledger_accel(j)%ah(3, i) = aez(i)
-                  end do
-                  self%ledger_accel(j)%nbody = n
-               end do
-            end if
+            ! The perturbers' part of the accelerations at the end of the step, for the next kick, on either path
+            call self%store_ledger_accel(id_ext, reshape([(aex(i), aey(i), aez(i), i = 1, n)], [NDIM, n]))
          end if
          call pl%set_beg_end(rbeg=rbeg(:, 1:n), tbeg=tlast, rend=rend(:, 1:n), tend=tlast + dt)

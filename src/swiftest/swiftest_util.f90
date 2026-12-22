@@ -5135,12 +5135,38 @@ contains
       integer(I4B),                 intent(in)    :: id
          !! Ledger entry of the process whose acceleration was just computed
       ! Internals
-      type(swiftest_ledger_accel), dimension(:), allocatable :: tmp
-      integer(I4B) :: i, k, n, npl
+      integer(I4B) :: i, npl
 
       npl = pl%nbody
       if (npl == 0) return
 
+      call self%store_ledger_accel(id, pl%ah(:, 1:npl))
+      do i = 1, npl
+         pl%ah(:, i) = self%ah_saved(:, i) + pl%ah(:, i)
+      end do
+
+      return
+   end subroutine swiftest_util_end_ledger_accel_system
+
+
+   module subroutine swiftest_util_store_ledger_accel_system(self, id, ah)
+      !! author: David A. Minton
+      !!
+      !! Records the acceleration of a ledger process on the bodies, for swiftest_util_book_ledger_kick_system to book the
+      !! work and torque of the next kick that uses it. The record of the process is made if it has none yet.
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), target, intent(inout) :: self
+         !! Swiftest nbody system object
+      integer(I4B),                 intent(in)    :: id
+         !! Ledger entry of the process
+      real(DP), dimension(:,:),     intent(in)    :: ah
+         !! The acceleration of the process on each body
+      ! Internals
+      type(swiftest_ledger_accel), dimension(:), allocatable :: tmp
+      integer(I4B) :: i, k, n, npl
+
+      npl = size(ah, 2)
       k = 0
       if (allocated(self%ledger_accel)) then
          do i = 1, size(self%ledger_accel)
@@ -5169,16 +5195,15 @@ contains
          if (allocated(rec%ah)) then
             if (size(rec%ah, 2) < npl) deallocate(rec%ah)
          end if
-         if (.not. allocated(rec%ah)) allocate(rec%ah(NDIM, npl))
+         if (.not. allocated(rec%ah)) allocate(rec%ah(NDIM, max(npl, 1)))
          do i = 1, npl
-            rec%ah(:, i) = pl%ah(:, i)
-            pl%ah(:, i) = self%ah_saved(:, i) + pl%ah(:, i)
+            rec%ah(:, i) = ah(:, i)
          end do
          rec%nbody = npl
       end associate
 
       return
-   end subroutine swiftest_util_end_ledger_accel_system
+   end subroutine swiftest_util_store_ledger_accel_system
 
 
    module subroutine swiftest_util_book_ledger_kick_system(self, pl, v, dt, lbarycentric)

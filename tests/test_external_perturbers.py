@@ -13,6 +13,7 @@ Tests of nested simulations: a satellite system (Mars, Phobos, Deimos, and a tes
 Jupiter, which are integrated in an external perturber simulation with a longer step.
 """
 
+import re
 import shutil
 from contextlib import chdir
 from decimal import Decimal, getcontext
@@ -307,6 +308,45 @@ def test_ledger_closes_with_oblate_spinning_central_body(tmp_path, integrator):
     L0 = np.linalg.norm(L[0])
     assert np.linalg.norm(L[-1] - L[0]) / L0 > 1e-8
     assert np.max(np.linalg.norm(L - L[0] - L_led, axis=1)) / L0 < 1e-14
+
+
+@pytest.mark.parametrize("integrator", ["whm", "helio"])
+@pytest.mark.parametrize("lfast", [True, False], ids=["fast", "normal"])
+@pytest.mark.parametrize("oblate", [True, False], ids=["oblate", "point"])
+def test_ledger_does_not_drift(tmp_path, monkeypatch, integrator, lfast, oblate):
+    """
+    Over thousands of steps and many output frames, the ledger stays with the energy the perturbers put in, to the
+    integrator's own error, on the small-system fast path and on the normal path (#279). An oblate Mars spins upright on
+    an orbit in the reference plane, with Deimos in it too, so the Sun's torque on its figure is only rounding: booked as
+    a difference of rotational energies, that rounding added the same last bit at every step. A point-mass Mars that
+    does not rotate lets each step's first kick reuse the accelerations of the last step's end, so the fast path has to
+    carry the perturbers' part of them from one stretch of steps to the next.
+    """
+    monkeypatch.setenv("SWIFTEST_FAST_PATH", "1" if lfast else "0")
+    dt = 1.26244 / 20  # a twentieth of Deimos's period
+    sim = swiftest.Simulation(simdir=tmp_path / "sim", integrator=integrator, MU="Msun", DU="AU", TU="d", tstop=730.0,
+                              dt=dt, tstep_out=10.0, rotation=oblate, compute_conservation_values=True,
+                              verbose=False)  # fmt: skip
+    if oblate:
+        sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0],
+                     j2rp2=J2 * R_MARS**2, rot=[0.0, 0.0, 360.0 / P_ROT], Ip=[C_MARS, C_MARS, C_MARS])  # fmt: skip
+    else:
+        sim.add_body(name="Mars", mass=MARS_M, radius=R_MARS, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    sim.add_body(name="Deimos", mass=DEIMOS_M, radius=6.2e3 / AU, a=23463e3 / AU, e=0.0003, inc=0.0, capom=0.0,
+                 omega=50, capm=60)  # fmt: skip
+    _add_sun(sim, step_multiplier=10)
+    sim.run()
+    cons = sim.conservation
+    E_led, L_led = _total_ledger(sim)
+    TE = np.asarray(cons["TE"])
+    e_orb = abs(float(np.asarray(cons["KE_orbit"])[0] + np.asarray(cons["PE"])[0]))
+    assert np.max(np.abs(TE - TE[0])) / e_orb > 1e-6, "the perturbers' work is too small to test the ledger"
+    assert np.max(np.abs(TE - TE[0] - E_led)) / e_orb < 1e-8
+    L = np.array([[v.x, v.y, v.z] for v in cons["L_orbit"]]) + np.array([[v.x, v.y, v.z] for v in cons["L_rot"]])
+    assert np.max(np.linalg.norm(L - L[0] - L_led, axis=1)) / np.linalg.norm(L[0]) < 1e-13
+    if lfast:
+        m = re.search(r"Small-system fast path:\s+(\d+) of (\d+) steps", (Path(sim.simdir) / "swiftest.log").read_text())
+        assert m and int(m.group(1)) > 0
 
 
 def _add_sun(sim: swiftest.Simulation, step_multiplier: int) -> swiftest.Simulation:
