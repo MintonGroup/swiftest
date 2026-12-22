@@ -364,6 +364,13 @@ parameters:
     default: true
     section: physics
     description: Track body rotation and spin precession
+  - key: RIGID_ROTATION
+    argument: null
+    type: bool
+    default: false
+    section: physics
+    internal: true
+    description: Some massive bodies carry an attitude and rotate as free rigid bodies (set when any body is given one)
   - key: ENERGY
     argument: compute_conservation_values
     type: bool

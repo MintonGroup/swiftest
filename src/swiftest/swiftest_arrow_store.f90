@@ -956,6 +956,7 @@ contains
       end if
       if (lel) ncols = ncols + 11
       if (param%lrotation) ncols = ncols + 2
+      if (param%lrigid_rotation) ncols = ncols + 1 ! q
       if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) ncols = ncols + 1 ! thermal_state
       nextra = 0
       if (present(pl)) nextra = pl%nextra_state()
@@ -997,6 +998,10 @@ contains
       if (param%lrotation) then
          c = c + 1; call schema%set_col(c, "Ip",  v3_type, NDIM)
          c = c + 1; call schema%set_col(c, "rot", v3_type, NDIM)
+      end if
+      ! The attitude quaternion of the bodies that rotate as rigid bodies (NaN for the others)
+      if (param%lrigid_rotation) then
+         c = c + 1; call schema%set_col(c, "attitude", v3_type, 4)
       end if
       ! The thermal state of the Yarkovsky force, which a restart needs (THERMAL_U - 1 + YARKOVSKY_NLAYER values per body)
       if (param%lyarkovsky .and. (param%iyarkovsky_model == YARKOVSKY_MODEL_VOKROUHLICKY)) then
@@ -2454,7 +2459,7 @@ contains
       ! Massive-body buffers
       integer(I4B), dimension(:), allocatable :: p_id, p_stat
       real(DP), dimension(:), allocatable :: p_Gmass, p_mass, p_rhill, p_rad, p_dens
-      real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot, p_therm
+      real(DP), dimension(:,:), allocatable :: p_rh, p_vh, p_pvh, p_Ip, p_rot, p_att, p_therm
       real(DP), dimension(:), allocatable :: p_a, p_e, p_inc, p_capom, p_omega, p_capm, p_varpi, p_lam, p_f, p_cape, p_capf
       ! Extra per-body state values of an extended massive body type (one column each), and a body object of that type
       real(DP), dimension(:,:), allocatable :: p_extra
@@ -2547,6 +2552,7 @@ contains
             allocate(p_capm(tot_pl), p_varpi(tot_pl), p_lam(tot_pl), p_f(tot_pl), p_cape(tot_pl), p_capf(tot_pl))
          end if
          if (param%lrotation) allocate(p_Ip(NDIM, tot_pl), p_rot(NDIM, tot_pl))
+         if (param%lrigid_rotation) allocate(p_att(4, tot_pl))
          if (ltherm) allocate(p_therm(THERMAL_U - 1 + param%yarkovsky_nlayer, tot_pl))
       end if
       nextra = 0
@@ -2736,6 +2742,13 @@ contains
                   if (param%lrotation) then
                      p_Ip(:, pos_pl)  = snap%pl%Ip(:, j)
                      p_rot(:, pos_pl) = snap%pl%rot(:, j)
+                  end if
+                  ! A body without an attitude holds the zero quaternion, written as NaN
+                  if (param%lrigid_rotation) then
+                     p_att(:, pos_pl) = ieee_value(0.0_DP, IEEE_QUIET_NAN)
+                     if (allocated(snap%pl%attitude)) then
+                        if (any(snap%pl%attitude(:, j) /= 0.0_DP)) p_att(:, pos_pl) = snap%pl%attitude(:, j)
+                     end if
                   end if
                   if (ltherm) then
                      p_therm(:, pos_pl) = 0.0_DP
@@ -2988,6 +3001,9 @@ contains
             if (param%lrotation) then
                c = c + 1; call writer%set_col(c, p_Ip,  "dump pl_states.arrows")
                c = c + 1; call writer%set_col(c, p_rot, "dump pl_states.arrows")
+            end if
+            if (param%lrigid_rotation) then
+               c = c + 1; call writer%set_col(c, p_att, "dump pl_states.arrows")
             end if
             if (ltherm) then
                c = c + 1; call writer%set_col(c, p_therm, "dump pl_states.arrows")
@@ -4092,6 +4108,14 @@ contains
          if (param%lrotation .and. lhas_rot) then
             call reader%get_col("Ip",  v_buf, "read_pl_slice"); pl%Ip(:, d1:d2)  = v_buf(:, lo_b:hi_b)
             call reader%get_col("rot", v_buf, "read_pl_slice"); pl%rot(:, d1:d2) = v_buf(:, lo_b:hi_b)
+         end if
+         ! The attitudes of the rigid bodies. Without the column no body has one
+         if (allocated(pl%attitude) .and. reader%has_col("attitude")) then
+            allocate(th_buf(4, nrows))
+            call reader%get_col("attitude", th_buf, "read_pl_slice")
+            where (ieee_is_nan(th_buf)) th_buf = 0.0_DP
+            pl%attitude(:, d1:d2) = th_buf(:, lo_b:hi_b)
+            deallocate(th_buf)
          end if
          ! The thermal state of the Yarkovsky force. Without the column it stays unset, and starts at the first step
          if (allocated(pl%thermal) .and. reader%has_col("thermal_state", list_size=nthermal)) then

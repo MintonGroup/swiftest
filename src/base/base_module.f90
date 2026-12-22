@@ -189,6 +189,9 @@ module base
          !! Calculate acceleration from oblate central body (automatically turns true if nonzero J2, J4, or c_lm is input)
       logical :: lrotation      = .true.
          !! Include rotation states of big bodies
+      logical :: lrigid_rotation = .false.
+         !! Some massive bodies carry an attitude (pl%attitude) and rotate as free rigid bodies instead of about a fixed principal
+         !! axis. Set by the frontend when any body is given an attitude
       logical :: lgr            = .true.
          !! Turn on GR
       logical :: lgr_pseudovel  = .false.

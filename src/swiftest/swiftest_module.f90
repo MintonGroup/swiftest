@@ -47,6 +47,7 @@ module swiftest
    use io_progress_bar
    use solver
    use laplace_coefficients
+   use rigid_body
    !use advisor_annotate
    !$ use omp_lib
    implicit none
@@ -451,6 +452,10 @@ module swiftest
          !! Unitless principal moments of inertia (I1, I2, I3) / (MR**2). Principal axis rotation assumed.
       real(DP),                dimension(:,:), allocatable :: rot
          !! Body rotation vector in inertial coordinate frame (units deg / TU)
+      real(DP),                dimension(:,:), allocatable :: attitude
+         !! Attitude quaternion (q0, q1, q2, q3) taking body-frame vectors to the inertial frame, (4, n). Allocated only when
+         !! param%lrigid_rotation is set; zero for a body without an attitude (NaN in the output files), which keeps rotating about its third principal
+         !! axis. A body with one rotates as a free rigid body (see swiftest_spin_rigid_drift)
       real(DP),                dimension(:,:), allocatable :: thermal
          !! Thermal state for the Yarkovsky force, (YARKOVSKY_NTHERMAL, n): the layout is given by the THERMAL_* rows. Allocated
          !! only for the VOKROUHLICKY model
@@ -2921,6 +2926,17 @@ module swiftest
          real(DP),                     intent(in)    :: dt
             !! Time over which the spins evolve
       end subroutine swiftest_spin_step_system
+
+      module subroutine swiftest_spin_rigid_drift(pl, dt)
+         !! author: David A. Minton
+         !!
+         !! Free rigid-body rotation over dt of the massive bodies that have an attitude
+         implicit none
+         class(swiftest_pl), intent(inout) :: pl
+            !! Swiftest massive body object
+         real(DP),           intent(in)    :: dt
+            !! Step size
+      end subroutine swiftest_spin_rigid_drift
 
       module subroutine swiftest_spin_finish_pending(self, param)
          !! author: David A. Minton

@@ -1238,6 +1238,10 @@ contains
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lrotation)
                   if (lbad_flag) go to 667
+               case ("RIGID_ROTATION")
+                  call swiftest_io_toupper(param_value)
+                  call set_flag(param%lrigid_rotation)
+                  if (lbad_flag) go to 667
                case ("TIDES")
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%ltides)
@@ -1582,6 +1586,11 @@ contains
          end if
          if (param%ltides .and. .not. param%lrotation) then
             write(iomsg, *) 'Tides require rotation to be turned on'
+            iostat = -1
+            return
+         end if
+         if (param%lrigid_rotation .and. .not. param%lrotation) then
+            write(iomsg, *) 'Rigid-body rotation requires rotation to be turned on'
             iostat = -1
             return
          end if
@@ -2092,6 +2101,7 @@ contains
          call io_param_writer_one("ENERGY", param%lenergy, unit)
          call io_param_writer_one("GR", param%lgr, unit)
          call io_param_writer_one("ROTATION", param%lrotation, unit)
+         if (lall .or. param%lrigid_rotation) call io_param_writer_one("RIGID_ROTATION", param%lrigid_rotation, unit)
          call io_param_writer_one("TIDES", param%ltides, unit)
          if (lall .or. param%ltides) call io_param_writer_one("TIDE_MODEL", param%tide_model, unit)
          call io_param_writer_one("RADIATION", param%lradiation, unit)

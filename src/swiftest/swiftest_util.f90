@@ -260,6 +260,7 @@ contains
          call util_append(self%luminosity, source%luminosity, lsource_mask=lsource_mask)
          call util_append(self%Ip, source%Ip, lsource_mask=lsource_mask)
          call util_append(self%rot, source%rot, lsource_mask=lsource_mask)
+         call util_append(self%attitude, source%attitude, lsource_mask=lsource_mask)
          call util_append(self%thermal, source%thermal, lsource_mask=lsource_mask)
          call util_append(self%k2, source%k2, lsource_mask=lsource_mask)
          call util_append(self%Q, source%Q, lsource_mask=lsource_mask)
@@ -884,6 +885,7 @@ contains
       if (allocated(self%vbeg)) deallocate(self%vbeg)
       if (allocated(self%Ip)) deallocate(self%Ip)
       if (allocated(self%rot)) deallocate(self%rot)
+      if (allocated(self%attitude)) deallocate(self%attitude)
       if (allocated(self%thermal)) deallocate(self%thermal)
       if (allocated(self%k2)) deallocate(self%k2)
       if (allocated(self%Q)) deallocate(self%Q)
@@ -1176,6 +1178,7 @@ contains
             call util_fill(keeps%luminosity, inserts%luminosity, lfill_list)
             call util_fill(keeps%Ip,      inserts%Ip,      lfill_list)
             call util_fill(keeps%rot,     inserts%rot,     lfill_list)
+            call util_fill(keeps%attitude,       inserts%attitude,       lfill_list)
             call util_fill(keeps%thermal, inserts%thermal, lfill_list)
             call util_fill(keeps%k2,      inserts%k2,      lfill_list)
             call util_fill(keeps%Q,       inserts%Q,       lfill_list)
@@ -1400,6 +1403,8 @@ contains
       real(DP), dimension(NDIM, self%pl%nbody) :: Lplorbit
       real(DP), dimension(NDIM, self%pl%nbody) :: Lplrot
       real(DP), dimension(NDIM) :: Lcborbit, Lcbrot
+      real(DP), dimension(3,3) :: rigid_a
+      real(DP), dimension(NDIM) :: rigid_w
       logical, dimension(size(IEEE_ALL))      :: fpe_halting_modes
 
       ! Guard against underflow errors when rings mass gets too small
@@ -1482,6 +1487,18 @@ contains
                      kerotpl(i) = pl%mass(i) * pl%Ip(3, i) * pl%radius(i)**2 * dot_product(pl%rot(:, i), pl%rot(:, i)) * DEG2RAD**2
                   end if
                end do
+               ! A body with an attitude has the full inertia tensor A diag(Ip) A^T in the inertial frame
+               if (allocated(pl%attitude)) then
+                  do i = 1, npl
+                     if (.not. pl%lmask(i)) cycle
+                     if (all(pl%attitude(:, i) == 0.0_DP)) cycle
+                     rigid_a = rigid_body_quat_to_matrix(pl%attitude(:, i))
+                     rigid_w = matmul(transpose(rigid_a), pl%rot(:, i)) * DEG2RAD
+                     call rigid_body_momentum_energy(rigid_a, pl%Ip(:, i), rigid_w, Lplrot(:, i), kerotpl(i))
+                     Lplrot(:, i) = pl%mass(i) * pl%radius(i)**2 * Lplrot(:, i)
+                     kerotpl(i) = pl%mass(i) * pl%radius(i)**2 * kerotpl(i)
+                  end do
+               end if
 
                nbody_system%ke_rot = 0.5_DP * (kerotcb + sum(kerotpl(1:npl), pl%lmask(1:npl)))
             else
@@ -2585,6 +2602,7 @@ contains
       call util_resize(self%luminosity, nnew)
       call util_resize(self%Ip, nnew)
       call util_resize(self%rot, nnew)
+      if (allocated(self%attitude)) call util_resize(self%attitude, nnew)
       if (allocated(self%thermal)) call util_resize(self%thermal, nnew)
       call util_resize(self%k2, nnew)
       call util_resize(self%Q, nnew)
@@ -3792,6 +3810,11 @@ contains
          self%rot(:,:) = 0.0_DP
          self%Ip(:,:) = 0.0_DP
       end if
+      ! No body has an attitude until one is read or given (the zero quaternion marks one without)
+      if (param%lrigid_rotation) then
+         allocate(self%attitude(4, n))
+         self%attitude(:,:) = 0.0_DP
+      end if
 
       allocate(self%luminosity(n))
       self%luminosity(:) = 0.0_DP
@@ -4273,6 +4296,7 @@ contains
          call util_sort_rearrange(pl%vbeg,    ind, npl)
          call util_sort_rearrange(pl%Ip,      ind, npl)
          call util_sort_rearrange(pl%rot,     ind, npl)
+         call util_sort_rearrange(pl%attitude,       ind, npl)
          call util_sort_rearrange(pl%thermal, ind, npl)
          call util_sort_rearrange(pl%k2,      ind, npl)
          call util_sort_rearrange(pl%Q,       ind, npl)
@@ -4506,6 +4530,7 @@ contains
             call util_spill(keeps%vbeg,    discards%vbeg,    lspill_list, ldestructive)
             call util_spill(keeps%Ip,      discards%Ip,      lspill_list, ldestructive)
             call util_spill(keeps%rot,     discards%rot,     lspill_list, ldestructive)
+            call util_spill(keeps%attitude,       discards%attitude,       lspill_list, ldestructive)
             call util_spill(keeps%thermal, discards%thermal, lspill_list, ldestructive)
             call util_spill(keeps%k2,      discards%k2,      lspill_list, ldestructive)
             call util_spill(keeps%Q,       discards%Q,       lspill_list, ldestructive)

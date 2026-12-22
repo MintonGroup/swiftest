@@ -1,0 +1,480 @@
+"""The exact torque-free rigid-body flow and the elliptic functions it is built on (#291)."""
+
+import numpy as np
+import pytest
+from scipy import integrate, special
+
+import swiftest
+from swiftest import core
+
+RNG = np.random.default_rng(291)
+
+
+def _quat_mul(p, q):
+    return np.array(
+        [
+            p[0] * q[0] - p[1:] @ q[1:],
+            *(p[0] * q[1:] + q[0] * p[1:] + np.cross(p[1:], q[1:])),
+        ]
+    )
+
+
+def _quat_matrix(q):
+    q0, q1, q2, q3 = q
+    return np.array(
+        [
+            [1 - 2 * (q2**2 + q3**2), 2 * (q1 * q2 - q0 * q3), 2 * (q1 * q3 + q0 * q2)],
+            [2 * (q1 * q2 + q0 * q3), 1 - 2 * (q1**2 + q3**2), 2 * (q2 * q3 - q0 * q1)],
+            [2 * (q1 * q3 - q0 * q2), 2 * (q2 * q3 + q0 * q1), 1 - 2 * (q1**2 + q2**2)],
+        ]
+    )
+
+
+def _reference(Ip, q, omega, dt):
+    """Euler's and the quaternion equations integrated to near machine precision."""
+    Ip = np.asarray(Ip, dtype=float)
+
+    def rhs(_, y):
+        m, qq = y[:3], y[3:]
+        w = m / Ip
+        return np.concatenate([np.cross(m, w), 0.5 * _quat_mul(qq, np.concatenate([[0.0], w]))])
+
+    y0 = np.concatenate([Ip * omega, q])
+    sol = integrate.solve_ivp(rhs, (0.0, dt), y0, method="DOP853", rtol=1e-13, atol=1e-14)
+    m, qq = sol.y[:3, -1], sol.y[3:, -1]
+    return qq / np.linalg.norm(qq), m / Ip
+
+
+def _random_quat():
+    q = RNG.normal(size=4)
+    return q / np.linalg.norm(q)
+
+
+def _same_attitude(q1, q2):
+    """Distance between two attitudes, ignoring the sign of the quaternion."""
+    return min(np.abs(q1 - q2).max(), np.abs(q1 + q2).max())
+
+
+def test_carlson_and_legendre_integrals_match_scipy():
+    n = 200
+    x, y, z = RNG.uniform(0.0, 3.0, size=(3, n))
+    p = RNG.uniform(0.05, 3.0, size=n)
+    phi = RNG.uniform(-np.pi / 2, np.pi / 2, size=n)
+    m = RNG.uniform(0.0, 0.999, size=n)
+    nc = RNG.uniform(-20.0, 0.9, size=n)
+    rf, rj, f, _, _ = core.elliptic_integrals(x, y, z, p, phi, nc, m)
+    np.testing.assert_allclose(rf, special.elliprf(x, y, z), rtol=1e-14)
+    np.testing.assert_allclose(rj, special.elliprj(x, y, z, p), rtol=2e-14)
+    np.testing.assert_allclose(f, special.ellipkinc(phi, m), rtol=1e-14, atol=1e-15)
+
+
+@pytest.mark.parametrize("mc", [1.0, 0.7, 0.1, 1e-6, 1e-12])
+def test_integral_of_the_third_kind(mc):
+    """Pi(phi, n | m) against quadrature where the integrand is smooth, and against SciPy's Carlson integrals near m = 1."""
+    m = 1.0 - mc
+    for nc in (-30.0, -1.0, -1e-3, 0.0, 0.5):
+        for phi in (-1.2, 0.3, np.pi / 2):
+            s, c = np.sin(phi), np.cos(phi)
+            dsq = mc + m * c**2
+            ref = s * special.elliprf(c**2, dsq, 1.0) + nc / 3 * s**3 * special.elliprj(c**2, dsq, 1.0, 1 - nc * s**2)
+            if mc >= 0.1:
+
+                def integrand(t, nc=nc):
+                    return 1.0 / ((1 - nc * np.sin(t) ** 2) * np.sqrt(mc + m * np.cos(t) ** 2))
+
+                quad = integrate.quad(integrand, 0.0, phi, epsabs=0, epsrel=1e-13, limit=500)[0]
+                assert ref == pytest.approx(quad, rel=1e-12)
+            _, _, _, pi3, pic = core.elliptic_integrals(0, 1, 1, 1, phi, nc, m, mc)
+            assert pi3 == pytest.approx(ref, rel=1e-14)
+            complete = special.elliprf(0.0, mc, 1.0) + nc / 3 * special.elliprj(0.0, mc, 1.0, 1 - nc)
+            assert pic == pytest.approx(complete, rel=1e-14)
+
+
+def test_jacobi_functions_match_scipy():
+    u = np.concatenate([RNG.uniform(-10, 10, 300), RNG.uniform(-300, 300, 100)])
+    m = RNG.uniform(0.0, 0.99, size=u.size)
+    sn, cn, dn, am = core.elliptic_jacobi(u, m)
+    rsn, rcn, rdn, rph = special.ellipj(u, m)
+    atol = 1e-13 * np.maximum(1.0, np.abs(u))
+    for ours, ref in ((sn, rsn), (cn, rcn), (dn, rdn), (am, rph)):
+        assert np.all(np.abs(ours - ref) <= atol)
+    # Near m = 1, given the complement exactly
+    for mc in (1e-6, 1e-10, 1e-14):
+        uu = np.linspace(-5, 5, 41)
+        sn, cn, dn, _ = core.elliptic_jacobi(uu, 1 - mc, mc)
+        np.testing.assert_allclose(sn**2 + cn**2, 1.0, atol=1e-15)
+        np.testing.assert_allclose(dn**2, mc + (1 - mc) * cn**2, rtol=1e-12)
+        np.testing.assert_allclose(sn, np.tanh(uu), atol=10 * mc + 1e-14)
+
+
+def _cases():
+    """Inertia ratios and spins that cover both regimes, near-separatrix, near-equal and unsorted moments."""
+    cases = [
+        ([0.3, 0.6, 0.8], [1.0, 0.2, 0.1]),  # circulates around the smallest axis
+        ([0.3, 0.6, 0.8], [0.1, 0.3, 2.0]),  # around the largest axis
+        ([0.8, 0.3, 0.6], [0.1, 0.3, 2.0]),  # unsorted moments, odd permutation
+        ([0.6, 0.8, 0.3], [1.0, -0.4, 0.2]),  # unsorted moments, even permutation
+        ([0.3, 0.6, 0.8], [1e-3, 1.0, 1e-3]),  # just off the intermediate axis
+        ([0.3, 0.3 + 1e-7, 0.8], [0.7, 0.5, 1.0]),  # nearly axisymmetric
+        ([0.05, 0.98, 1.0], [0.4, -0.9, 0.3]),  # very elongated
+    ]
+    for _ in range(12):
+        cases.append((RNG.uniform(0.1, 1.0, 3), RNG.normal(size=3)))
+    return cases
+
+
+@pytest.mark.parametrize(("Ip", "omega"), _cases())
+def test_free_flow_matches_direct_integration(Ip, omega):
+    q = _random_quat()
+    period = 2 * np.pi / np.linalg.norm(omega)
+    for dt in (0.37 * period, 3.1 * period, -1.7 * period):
+        q1, w1 = core.rigid_body_free_flow(Ip, q, omega, dt)
+        qr, wr = _reference(Ip, q, np.asarray(omega, dtype=float), dt)
+        assert _same_attitude(q1, qr) < 2e-9
+        np.testing.assert_allclose(w1, wr, rtol=0, atol=2e-9 * np.linalg.norm(omega))
+
+
+@pytest.mark.parametrize(
+    ("Ip", "omega"),
+    [
+        ([0.4, 0.4, 0.4], [0.3, -1.0, 0.5]),  # sphere
+        ([0.3, 0.3, 0.8], [0.3, -1.0, 0.5]),  # oblate
+        ([0.3, 0.8, 0.8], [0.3, -1.0, 0.5]),  # prolate
+        ([0.8, 0.3, 0.8], [0.3, -1.0, 0.5]),  # equal first and third
+        ([0.3, 0.6, 0.8], [0.0, 0.0, 2.0]),  # principal axes
+        ([0.3, 0.6, 0.8], [0.0, -2.0, 0.0]),
+        ([0.3, 0.6, 0.8], [1.5, 0.0, 0.0]),
+    ],
+)
+def test_closed_forms_match_direct_integration(Ip, omega):
+    q = _random_quat()
+    for dt in (0.6, -2.3, 11.0):
+        q1, w1 = core.rigid_body_free_flow(Ip, q, omega, dt)
+        qr, wr = _reference(Ip, q, np.asarray(omega, dtype=float), dt)
+        assert _same_attitude(q1, qr) < 2e-9
+        np.testing.assert_allclose(w1, wr, rtol=0, atol=2e-9)
+
+
+def test_steps_compose_and_conserve_over_many_rotations():
+    """Any step size is exact: one step equals many, and the energy and inertial angular momentum stay fixed."""
+    Ip = np.array([0.31, 0.57, 0.83])
+    omega = np.array([0.4, 1.3, -0.2])
+    q = _random_quat()
+    total = 2.0e4 * 2 * np.pi / np.linalg.norm(omega)  # twenty thousand rotations
+    q_one, w_one = core.rigid_body_free_flow(Ip, q, omega, total)
+    q_many, w_many = q.copy(), omega.copy()
+    nstep = 997
+    energy0 = 0.5 * Ip @ omega**2
+    L0 = _quat_matrix(q) @ (Ip * omega)
+    for _ in range(nstep):
+        q_many, w_many = core.rigid_body_free_flow(Ip, q_many, w_many, total / nstep)
+        assert 0.5 * Ip @ w_many**2 == pytest.approx(energy0, rel=1e-13)
+        np.testing.assert_allclose(_quat_matrix(q_many) @ (Ip * w_many), L0, rtol=0, atol=1e-12)
+    # Phase errors grow with the number of rotations, as the rounding of any long phase does
+    assert _same_attitude(q_one, q_many) < 1e-8
+    np.testing.assert_allclose(w_one, w_many, rtol=0, atol=1e-8)
+
+
+def test_intermediate_axis_flips():
+    """A spin just off the intermediate axis flips over and back with the period 4K / lambda."""
+    Ip = np.array([1.0, 2.0, 3.0])
+    eps = 1e-6
+    omega = np.array([eps, 1.0, eps])
+    q = np.array([1.0, 0.0, 0.0, 0.0])
+    times = np.linspace(0.0, 120.0, 12001)
+    w2 = np.array([core.rigid_body_free_flow(Ip, q, omega, t)[1][1] for t in times])
+    flips = np.flatnonzero(np.diff(np.sign(w2)) != 0)
+    assert len(flips) >= 2
+    w2r = np.array([_reference(Ip, q, omega, t)[1][1] for t in times[flips[0] - 5 : flips[0] + 5]])
+    np.testing.assert_allclose(w2[flips[0] - 5 : flips[0] + 5], w2r, atol=1e-7)
+
+
+# --- Bodies with an attitude in a run (#291) ---
+# A central body of 1e-16 solar masses torques the bodies by less than 1e-14 rad / y over these runs, so they rotate
+# freely to within the tolerances below.
+
+CB_FREE = 1e-16
+
+IP_TUMBLER = np.array([0.21, 0.33, 0.41])
+Q_TUMBLER = np.array([0.9, 0.2, -0.3, 0.25]) / np.linalg.norm([0.9, 0.2, -0.3, 0.25])
+W_BODY = np.array([0.6, -1.9, 3.1])  # body-frame angular velocity, rad / y: a few rotations per year, tumbling
+
+
+def _tumbler_sim(simdir, integrator="whm", tstop=2.0, attitude=Q_TUMBLER, cb_mass=CB_FREE, **kwargs):
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator=integrator,
+        DU="AU",
+        TU="y",
+        MU="Msun",
+        tstop=tstop,
+        dt=0.01 if integrator != "tu4" else 0.002,
+        tstep_out=0.5,
+        dump_cadence=1,
+        general_relativity=False,
+        compute_conservation_values=True,
+        rotation=True,
+        verbose=False,
+        **kwargs,
+    )
+    sim.add_body(name="Sun", mass=cb_mass, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    rot = np.degrees(_quat_matrix(Q_TUMBLER) @ W_BODY)
+    sim.add_body(
+        name="Tumbler", mass=1e-12 * cb_mass, radius=1e-8, a=1.3, e=0.1, inc=5.0, Ip=IP_TUMBLER, rot=rot, attitude=attitude
+    )
+    sim.add_body(name="Spinner", mass=1e-12 * cb_mass, radius=1e-8, a=2.1, e=0.05, inc=2.0, Ip=[0.4, 0.4, 0.4], rot=rot)
+    return sim
+
+
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_a_body_with_an_attitude_rotates_freely(tmp_path, integrator):
+    """Without torques a body with an attitude follows the exact torque-free motion, whatever the integrator."""
+    sim = _tumbler_sim(tmp_path, integrator)
+    assert sim.param["RIGID_ROTATION"]
+    sim.run()
+    data = sim.to_xarray("data")
+    tumbler = data.sel(name="Tumbler")
+    for k, t in enumerate(tumbler.time.values):
+        q_ref, w_ref = core.rigid_body_free_flow(IP_TUMBLER, Q_TUMBLER, W_BODY, t)
+        q = tumbler.attitude.values[k]
+        assert _same_attitude(q, q_ref) < 1e-10
+        np.testing.assert_allclose(np.radians(tumbler.rot.values[k]), _quat_matrix(q_ref) @ w_ref, rtol=0, atol=1e-10)
+    # A body without an attitude keeps its spin and has none
+    spinner = data.sel(name="Spinner")
+    assert np.all(np.isnan(spinner.attitude.values))
+    np.testing.assert_array_equal(spinner.rot.values, np.broadcast_to(spinner.rot.values[0], spinner.rot.shape))
+
+
+def test_rotational_energy_and_angular_momentum_are_conserved(tmp_path):
+    sim = _tumbler_sim(tmp_path)
+    sim.run()
+    cons = sim.to_xarray("conservation")
+    ke = np.asarray(cons["KE_rot"].values)
+    L = np.asarray(cons["L_rot"].values)
+    np.testing.assert_allclose(ke, ke[0], rtol=1e-12)
+    np.testing.assert_allclose(L, np.broadcast_to(L[0], L.shape), rtol=0, atol=1e-12 * np.abs(L[0]).max())
+    # The reported energy uses the full tensor for the tumbler, (1/2) omega . I omega, and Ip[2] for the spinner
+    mr2 = 1e-12 * CB_FREE * 1e-8**2
+    expected = 0.5 * mr2 * (IP_TUMBLER @ W_BODY**2 + 0.4 * W_BODY @ W_BODY)
+    assert ke[0] == pytest.approx(expected, rel=1e-12)
+
+
+def test_a_restart_continues_the_attitudes_exactly(tmp_path):
+    full = _tumbler_sim(tmp_path / "full")
+    full.run()
+    restart = swiftest.Simulation(simdir=tmp_path / "full", read_data=True, verbose=False)
+    restart.run(restart_from=2)
+    again = _tumbler_sim(tmp_path / "again")
+    again.run()
+    a = full.to_xarray("data").attitude.values
+    b = again.to_xarray("data").attitude.values
+    np.testing.assert_array_equal(a, b)
+    c = restart.to_xarray("data").attitude.values
+    np.testing.assert_array_equal(c[-1], a[-1])
+
+
+def test_no_attitude_means_no_rigid_rotation(tmp_path):
+    sim = _tumbler_sim(tmp_path, attitude=[np.nan] * 4)
+    assert not sim.param["RIGID_ROTATION"]
+    assert "attitude" not in sim.init_cond
+    sim.run()
+    assert "attitude" not in sim.to_xarray("data")
+
+
+def test_modify_body_gives_and_takes_an_attitude(tmp_path):
+    sim = _tumbler_sim(tmp_path, attitude=[np.nan] * 4)
+    sim.modify_body(name="Tumbler", attitude=[2.0 * c for c in Q_TUMBLER])
+    assert sim.param["RIGID_ROTATION"]
+    np.testing.assert_allclose(sim.init_cond.attitude.sel(name="Tumbler").values.squeeze(), Q_TUMBLER, rtol=0, atol=1e-15)
+    assert np.all(np.isnan(sim.init_cond.attitude.sel(name="Spinner").values))
+    sim.modify_body(name="Tumbler", attitude=[np.nan] * 4)
+    assert not sim.param["RIGID_ROTATION"]
+    with pytest.raises(ValueError):
+        sim.modify_body(name="Tumbler", attitude=[0.0] * 4)
+
+
+# --- Torques of point masses on the figures of bodies with an attitude (#291, second phase) ---
+
+
+def _torque_kick(Ip, q, w, sources, h):
+    """The body-frame angular velocity after a kick of h by the point masses (G m, position relative to the body)."""
+    a = _quat_matrix(q)
+    dw = np.zeros(3)
+    for gm, d in sources:
+        db = a.T @ d
+        dw += 3.0 * gm / np.linalg.norm(d) ** 5 * np.cross(db, Ip * db) / Ip
+    return w + dw * h
+
+
+def _kepler(t, gm, e):
+    """Distance and true anomaly on an orbit of a = 1 with its pericenter at t = 0."""
+    mean = np.sqrt(gm) * np.asarray(t, dtype=float)
+    ecc = mean.copy()
+    for _ in range(60):
+        ecc = ecc - (ecc - e * np.sin(ecc) - mean) / (1.0 - e * np.cos(ecc))
+    f = 2.0 * np.arctan2(np.sqrt(1.0 + e) * np.sin(ecc / 2), np.sqrt(1.0 - e) * np.cos(ecc / 2))
+    return 1.0 - e * np.cos(ecc), f
+
+
+@pytest.mark.parametrize("integrator", ["whm", "rmvs", "helio", "symba", "tu4", "ias15"])
+def test_each_step_is_a_torque_kick_a_free_rotation_and_a_kick(tmp_path, integrator):
+    """
+    Over each step a body with an attitude takes a half kick from the torques of the central body and the other massive
+    bodies at the positions at the start, rotates freely, and takes a half kick at the positions at the end (the
+    Lie-Poisson splitting). Rebuilt here from the output of every step, with a companion of a thousandth of the
+    central body's mass whose torque is about a tenth of the central body's.
+    """
+    dt = 0.01
+    sim = swiftest.Simulation(
+        simdir=tmp_path,
+        integrator=integrator,
+        DU="AU",
+        TU="y",
+        MU="Msun",
+        tstop=20 * dt,
+        dt=dt,
+        tstep_out=dt,
+        general_relativity=False,
+        rotation=True,
+        verbose=False,
+    )
+    sim.add_body(name="Sun", mass=1.0, radius=0.005, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    rot = np.degrees(_quat_matrix(Q_TUMBLER) @ W_BODY)
+    sim.add_body(name="Tumbler", mass=1e-12, radius=1e-8, a=1.3, e=0.1, inc=5.0, Ip=IP_TUMBLER, rot=rot, attitude=Q_TUMBLER)
+    sim.add_body(name="Companion", mass=1e-3, radius=5e-4, a=1.6, e=0.02, inc=1.0, capm=40.0, Ip=[0.4] * 3, rot=[0, 0, 1.0])
+    sim.run()
+    data = sim.to_xarray("data")
+    t = data.sel(name="Tumbler")
+    c = data.sel(name="Companion")
+    gm_sun = float(data.Gmass.sel(name="Sun").values[0])
+    gm_c = float(c.Gmass.values[0])
+    assert len(t.time) == 21
+    for k in range(len(t.time) - 1):
+        q = t.attitude.values[k]
+        w = _quat_matrix(q).T @ np.radians(t.rot.values[k])
+        r0, rc0 = t.rh.values[k], c.rh.values[k]
+        w = _torque_kick(IP_TUMBLER, q, w, [(gm_sun, -r0), (gm_c, rc0 - r0)], 0.5 * dt)
+        q, w = core.rigid_body_free_flow(IP_TUMBLER, q, w, dt)
+        r1, rc1 = t.rh.values[k + 1], c.rh.values[k + 1]
+        w = _torque_kick(IP_TUMBLER, q, w, [(gm_sun, -r1), (gm_c, rc1 - r1)], 0.5 * dt)
+        assert _same_attitude(q, t.attitude.values[k + 1]) < 1e-13
+        np.testing.assert_allclose(_quat_matrix(q) @ w, np.radians(t.rot.values[k + 1]), rtol=0, atol=1e-12)
+
+
+# Hyperion's figure from its Voyager axes, 190 x 145 x 114 km, as a uniform ellipsoid: (B - A) / C = 0.26 and
+# omega_0 = sqrt(3 (B - A) / C) = 0.89 (Wisdom, Peale & Mignard 1984). Only the ratios of the moments matter.
+HYPERION_AXES = np.array([190.0, 145.0, 114.0])
+IP_HYPERION = np.array([np.sum(np.delete(HYPERION_AXES, i) ** 2) for i in range(3)]) / (5 * 150.0**2)
+E_HYPERION = 0.1
+
+
+def _hyperion_sim(simdir, dt, tstop, attitude, w_body, energy=False):
+    """A Hyperion on an orbit of a = 1 au, e = 0.1 about a central body of a solar mass, its pericenter at t = 0."""
+    sim = swiftest.Simulation(
+        simdir=simdir,
+        integrator="whm",
+        DU="AU",
+        TU="y",
+        MU="Msun",
+        tstop=tstop,
+        dt=dt,
+        tstep_out=0.05,
+        general_relativity=False,
+        rotation=True,
+        compute_conservation_values=energy,
+        verbose=False,
+    )
+    sim.add_body(name="Saturn", mass=1.0, radius=5e-4, rh=[0.0, 0.0, 0.0], vh=[0.0, 0.0, 0.0])
+    rot = np.degrees(_quat_matrix(attitude) @ np.asarray(w_body))
+    sim.add_body(
+        name="Hyperion", mass=1e-14, radius=1e-9, a=1.0, e=E_HYPERION, inc=0.0, capom=0.0, omega=0.0, capm=0.0,
+        Ip=IP_HYPERION, rot=rot, attitude=attitude,
+    )  # fmt: skip
+    sim.run()
+    data = sim.to_xarray("data")
+    gm = float(data.Gmass.sel(name="Saturn").values[0] + data.Gmass.sel(name="Hyperion").values[0])
+    return data.sel(name="Hyperion"), gm
+
+
+def test_planar_spin_orbit_motion_of_hyperion(tmp_path):
+    """
+    With its largest moment along the orbit normal, Hyperion's long axis at angle theta obeys
+    theta'' = -(omega_0^2 / 2) (GM / r^3) sin 2 (theta - f) (Wisdom, Peale & Mignard 1984). Started at pericenter,
+    aligned with Saturn and rotating at the mean motion, it librates about synchronous rotation; the run follows the
+    equation with the error of a second-order method.
+    """
+    om2 = 3 * (IP_HYPERION[1] - IP_HYPERION[0]) / IP_HYPERION[2]
+    n0 = 2 * np.pi
+    errors = []
+    for dt in (0.01, 0.005):
+        h, gm = _hyperion_sim(tmp_path / f"dt{dt}", dt, 5.0, [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, n0])
+        q = h.attitude.values
+        # The motion stays in the plane exactly
+        assert np.all(q[:, 1:3] == 0.0)
+        theta = np.unwrap(2 * np.arctan2(q[:, 3], q[:, 0]))
+        t = h.time.values
+
+        def rhs(tt, y, gm=gm):
+            r, f = _kepler(tt, gm, E_HYPERION)
+            return [y[1], -0.5 * om2 * gm / r**3 * np.sin(2 * (y[0] - f))]
+
+        ref = integrate.solve_ivp(rhs, (0, t[-1]), [0.0, n0], t_eval=t, method="DOP853", rtol=1e-12, atol=1e-12)
+        # It librates: the long axis never turns more than a quarter turn away from the direction to Saturn
+        r, f = _kepler(t, gm, E_HYPERION)
+        assert np.abs(np.angle(np.exp(1j * (ref.y[0] - f)))).max() < 0.5 * np.pi
+        errors.append(np.abs(theta - ref.y[0]).max())
+        np.testing.assert_allclose(np.radians(h.rot.values[:, 2]), ref.y[1], rtol=0, atol=100 * errors[-1])
+    assert errors[0] < 2e-3
+    assert 3.5 < errors[0] / errors[1] < 4.5
+
+
+def test_tumbling_under_a_torque_follows_eulers_equations(tmp_path):
+    """
+    A tumbling body torqued by the central body follows Euler's equations with the torque
+    3 G M d x (I d) / d^5, here integrated directly along the Kepler orbit, to second order in the step.
+    """
+    errors = []
+    for dt in (0.005, 0.0025):
+        h, gm = _hyperion_sim(tmp_path / f"dt{dt}", dt, 2.0, Q_TUMBLER, W_BODY)
+        t = h.time.values
+
+        def rhs(tt, y, gm=gm):
+            m, qq = y[:3], y[3:]
+            w = m / IP_HYPERION
+            r, f = _kepler(tt, gm, E_HYPERION)
+            d = -r * np.array([np.cos(f), np.sin(f), 0.0])
+            db = _quat_matrix(qq).T @ d
+            torque = 3 * gm / r**5 * np.cross(db, IP_HYPERION * db)
+            return np.concatenate([np.cross(m, w) + torque, 0.5 * _quat_mul(qq, np.concatenate([[0.0], w]))])
+
+        y0 = np.concatenate([IP_HYPERION * W_BODY, Q_TUMBLER])
+        ref = integrate.solve_ivp(rhs, (0, t[-1]), y0, t_eval=t, method="DOP853", rtol=1e-12, atol=1e-13)
+        err = 0.0
+        for k in range(len(t)):
+            qr = ref.y[3:, k] / np.linalg.norm(ref.y[3:, k])
+            err = max(err, _same_attitude(h.attitude.values[k], qr))
+            wr = _quat_matrix(qr) @ (ref.y[:3, k] / IP_HYPERION)
+            err = max(err, np.abs(np.radians(h.rot.values[k]) - wr).max() / np.linalg.norm(W_BODY))
+        errors.append(err)
+    assert errors[0] < 1e-3
+    assert 3.5 < errors[0] / errors[1] < 4.5
+
+
+def test_the_torques_are_booked(tmp_path):
+    """
+    Until the figures of orbiting bodies have gravity, the forces that go with the torques do not act on the orbits, so
+    the change of the spin's energy and angular momentum is booked as modeled, with the spin precession.
+    """
+    h, _ = _hyperion_sim(tmp_path, 0.005, 2.0, Q_TUMBLER, W_BODY, energy=True)
+    sim = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
+    cons = sim.conservation
+    led = sim.ledger
+    entry = led[led.name == "spin_precession"]
+    E = np.asarray(entry.E)
+    L = np.array([[v.x, v.y, v.z] for v in entry.L])
+    ke = np.asarray(cons["KE_rot"])
+    lrot = np.asarray(cons["L_rot"])
+    lrot = np.column_stack([lrot[c] for c in "xyz"]) if lrot.dtype.names else lrot
+    assert np.abs(ke - ke[0]).max() > 1e-3 * ke[0]
+    np.testing.assert_allclose(ke - ke[0], E, rtol=0, atol=1e-10 * ke[0])
+    np.testing.assert_allclose(lrot - lrot[0], L, rtol=0, atol=1e-10 * np.abs(lrot[0]).max())

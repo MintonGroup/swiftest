@@ -1961,6 +1961,8 @@ class SwiftestArrowStore:
         rot = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
         Ip = np.full((nb, nt, 3), np.nan, dtype=np.float64) if has_rot else None
         tau_a = np.full((nb, nt), np.nan, dtype=np.float64) if "tau_a" in frames["tp"].fields else None
+        # The attitude quaternions of the bodies that rotate as rigid bodies (#291)
+        attitude = np.full((nb, nt, 4), np.nan, dtype=np.float64) if "attitude" in frames["pl"].fields else None
         # The thermal state of the Yarkovsky force (VOKROUHLICKY model), which the solver saves for restarts
         thermal = None
         for kind in ("pl", "tp"):
@@ -2017,6 +2019,8 @@ class SwiftestArrowStore:
                 rot[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["rot"])
             if Ip is not None and "Ip" in pl_flat.fields:
                 Ip[pl_slots, pl_t_idx, :] = _vector3d_to_numpy(pl_flat["Ip"])
+            if attitude is not None and len(pl_flat) > 0:
+                attitude[pl_slots, pl_t_idx, :] = ak.to_numpy(pl_flat["attitude"]).astype(np.float64)
             for col, arr in extra_pl.items():
                 arr[pl_slots, pl_t_idx] = np.asarray(pl_flat[col], dtype=np.float64)
             if thermal is not None and "thermal_state" in pl_flat.fields:
@@ -2075,6 +2079,8 @@ class SwiftestArrowStore:
             data_vars["Ip"] = (("name", "time", "space"), Ip)
         if tau_a is not None:
             data_vars["tau_a"] = (("name", "time"), tau_a)
+        if attitude is not None:
+            data_vars["attitude"] = (("name", "time", "quaternion"), attitude)
         if thermal is not None:
             data_vars["thermal_state"] = (("name", "time", "thermal"), thermal)
         for col, arr in extra_pl.items():
@@ -2144,6 +2150,8 @@ class SwiftestArrowStore:
 
         # Optional central body c_lm
         coords: dict[str, Any] = {"name": names_arr, "time": times, "space": space_coords}
+        if attitude is not None:
+            coords["quaternion"] = np.array(["q0", "q1", "q2", "q3"])
         clm = self.c_lm
         if clm is not None:
             data_vars["c_lm"] = (("sign", "l", "m"), clm)
@@ -2681,6 +2689,13 @@ def _write_arrow_init_cond_into(
     vh_all = _extract_vec3_body_var(frame, "vh", default=0.0)
     rot_all = _extract_vec3_body_var(frame, "rot", default=0.0)
     Ip_all = _extract_vec3_body_var(frame, "Ip", default=0.0)
+    lrigid = bool(param.get("RIGID_ROTATION", False))
+    att_all = np.full((frame.sizes["name"], 4), np.nan)
+    if lrigid and "attitude" in frame:
+        att = frame["attitude"]
+        if "time" in att.dims:
+            att = att.isel(time=0)
+        att_all = np.asarray(att.transpose("name", "quaternion").values, dtype=np.float64)
     has_pvh = lgr and ("gr_pseudo_vh" in frame)
     pvh_all = _extract_vec3_body_var(frame, "gr_pseudo_vh", default=0.0) if has_pvh else None
 
@@ -2792,6 +2807,8 @@ def _write_arrow_init_cond_into(
     if lrot:
         pl_cols.append(("Ip", _pa_fixed_list_array(Ip_all[pl_idx_arr], ftype)))
         pl_cols.append(("rot", _pa_fixed_list_array(rot_all[pl_idx_arr], ftype)))
+    if lrigid:
+        pl_cols.append(("attitude", _pa_fixed_list_array(att_all[pl_idx_arr].reshape(-1, 4), ftype)))
     # Extra per-body columns of registered integrators, after the standard ones as the Fortran writer puts them
     for col in extensions.pl_state_columns():
         if col in frame:

@@ -30,6 +30,8 @@ SET(STRICT_MATH_FILES
             ${SRC}/misc/solver_module.f90
             ${SRC}/misc/param_yaml_module.f90
             ${SRC}/misc/laplace_coefficient_module.f90
+            ${SRC}/misc/elliptic_module.f90
+            ${SRC}/misc/rigid_body_module.f90
             ${SRC}/operator/operator_module.f90
             ${SRC}/operator/operator_cross.f90
             ${SRC}/operator/operator_mag.f90

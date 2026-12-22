@@ -1,0 +1,361 @@
+! Copyright 2026 - The Minton Group at Purdue University
+! This file is part of Swiftest.
+! Swiftest is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
+! as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+! Swiftest is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+! of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+! You should have received a copy of the GNU General Public License along with Swiftest.
+! If not, see: https://www.gnu.org/licenses.
+
+module rigid_body
+   !! author: David A. Minton
+   !!
+   !! Exact torque-free motion of a rigid body, for use as the free-rotation flow of a Lie-Poisson splitting in which the
+   !! torques are applied as kicks (Celledoni, Fasso, Safstrom & Zanna 2008, SIAM J. Sci. Comput. 30, 2084).
+   !!
+   !! The attitude is a unit quaternion q = (q0, q1, q2, q3) whose rotation matrix E(q) (their Eq. 2.11) takes body-frame
+   !! vectors to the inertial frame, so that the attitude evolves as dq/dt = q omega / 2 with omega the body-frame angular
+   !! velocity (their Eq. 2.15). The angular momentum in the body frame is m = I omega with I = diag(Ip).
+   !!
+   !! The flow is computed as Q(t) = Q(0) P(0)^T Y(psi) P(t) (their Proposition 2.2), where P(t) takes the unit angular
+   !! momentum m(t) to e3 and Y is a rotation about e3. P is built from the reference axis e_r that m does not circulate
+   !! around (r = 3 when m circulates around the axis of the smallest moment, r = 1 around the largest), with
+   !! v = m x e_r / |m x e_r|, w = m x v, which gives the van Zon & Schofield (2007) form of the angle,
+   !! dpsi/dtau = (2 T I_r - m_r^2) / (I_r (1 - m_r^2)) (their Section 2.6, generalised to either reference axis),
+   !! integrated with the elliptic integral of the third kind. m(t) is the Jacobi elliptic solution of their
+   !! Proposition 2.1. Bodies rotating about a principal axis, and bodies with two or three equal moments, take closed
+   !! forms with trigonometric functions only.
+   use globals
+   use elliptic
+   implicit none
+   private
+   public :: rigid_body_free_flow, rigid_body_quat_to_matrix, rigid_body_matrix_to_quat, rigid_body_quat_mul, &
+             rigid_body_axis_quat, rigid_body_point_mass_torque, rigid_body_momentum_energy
+
+contains
+
+   pure function rigid_body_quat_mul(p, q) result(r)
+      !! author: David A. Minton
+      !!
+      !! Quaternion product p q (Celledoni et al. 2008, Eq. 2.10).
+      implicit none
+      real(DP), dimension(4), intent(in) :: p, q
+      real(DP), dimension(4)             :: r
+
+      r(1) = p(1) * q(1) - p(2) * q(2) - p(3) * q(3) - p(4) * q(4)
+      r(2) = p(1) * q(2) + q(1) * p(2) + p(3) * q(4) - p(4) * q(3)
+      r(3) = p(1) * q(3) + q(1) * p(3) + p(4) * q(2) - p(2) * q(4)
+      r(4) = p(1) * q(4) + q(1) * p(4) + p(2) * q(3) - p(3) * q(2)
+   end function rigid_body_quat_mul
+
+
+   pure function rigid_body_axis_quat(axis, angle) result(q)
+      !! author: David A. Minton
+      !!
+      !! Unit quaternion of a rotation by angle (radians) about the unit vector axis.
+      implicit none
+      real(DP), dimension(3), intent(in) :: axis
+      real(DP),               intent(in) :: angle
+      real(DP), dimension(4)             :: q
+
+      q(1) = cos(angle / 2)
+      q(2:4) = axis(:) * sin(angle / 2)
+   end function rigid_body_axis_quat
+
+
+   pure function rigid_body_point_mass_torque(a, Ip, d, gm) result(dw)
+      !! author: David A. Minton
+      !!
+      !! The rate of change of the body-frame angular velocity of a rigid body under the torque of a point mass on its
+      !! figure, $3 G m \, \mathbf{d} \times (I \mathbf{d}) / d^5$ (MacCullagh's degree-2 term), with $\mathbf{d}$ the
+      !! position of the point mass relative to the body and $I$ the body's inertia tensor. In the body frame
+      !! $I = m R^2 \mathrm{diag}(I_p)$, so the angular acceleration needs neither the body's mass nor its radius.
+      implicit none
+      ! Arguments
+      real(DP), dimension(3,3), intent(in) :: a  !! Rotation matrix from the body frame to the inertial frame
+      real(DP), dimension(3),   intent(in) :: Ip !! Principal moments of inertia, per $m R^2$
+      real(DP), dimension(3),   intent(in) :: d  !! Position of the point mass relative to the body (inertial frame)
+      real(DP),                 intent(in) :: gm !! $G m$ of the point mass
+      ! Result
+      real(DP), dimension(3)               :: dw !! Angular acceleration in the body frame
+      ! Internals
+      real(DP), dimension(3) :: db, idb
+      real(DP)               :: d2
+
+      dw(:) = 0.0_DP
+      d2 = dot_product(d, d)
+      if (d2 <= 0.0_DP) return
+      db(:) = matmul(d, a) ! A^T d
+      idb(:) = Ip(:) * db(:)
+      dw(1) = db(2) * idb(3) - db(3) * idb(2)
+      dw(2) = db(3) * idb(1) - db(1) * idb(3)
+      dw(3) = db(1) * idb(2) - db(2) * idb(1)
+      dw(:) = 3.0_DP * gm / (d2 * d2 * sqrt(d2)) * dw(:) / Ip(:)
+
+      return
+   end function rigid_body_point_mass_torque
+
+
+   pure subroutine rigid_body_momentum_energy(a, Ip, w, L, ke2)
+      !! author: David A. Minton
+      !!
+      !! The spin angular momentum $A (I_p \circ \boldsymbol\omega)$ (inertial frame) and twice the rotational energy
+      !! $\boldsymbol\omega \cdot (I_p \circ \boldsymbol\omega)$ of a rigid body, both per $m R^2$, from its
+      !! body-frame angular velocity: the full inertia tensor, which the energy, the angular momentum and the ledger use.
+      implicit none
+      ! Arguments
+      real(DP), dimension(3,3), intent(in)  :: a   !! Rotation matrix from the body frame to the inertial frame
+      real(DP), dimension(3),   intent(in)  :: Ip  !! Principal moments of inertia, per $m R^2$
+      real(DP), dimension(3),   intent(in)  :: w   !! Angular velocity in the body frame (rad per time unit)
+      real(DP), dimension(3),   intent(out) :: L   !! Spin angular momentum per $m R^2$, inertial frame
+      real(DP),                 intent(out) :: ke2 !! Twice the rotational energy per $m R^2$
+
+      L(:) = matmul(a, Ip(:) * w(:))
+      ke2 = dot_product(w, Ip(:) * w(:))
+
+      return
+   end subroutine rigid_body_momentum_energy
+
+
+   pure function rigid_body_quat_to_matrix(q) result(a)
+      !! author: David A. Minton
+      !!
+      !! Rotation matrix E(q) of a unit quaternion (Celledoni et al. 2008, Eq. 2.11 and the matrix of Section 2.6).
+      implicit none
+      real(DP), dimension(4), intent(in) :: q
+      real(DP), dimension(3,3)           :: a
+
+      a(1,1) = 1.0_DP - 2 * (q(3)**2 + q(4)**2)
+      a(1,2) = 2 * (q(2) * q(3) - q(1) * q(4))
+      a(1,3) = 2 * (q(2) * q(4) + q(1) * q(3))
+      a(2,1) = 2 * (q(2) * q(3) + q(1) * q(4))
+      a(2,2) = 1.0_DP - 2 * (q(2)**2 + q(4)**2)
+      a(2,3) = 2 * (q(3) * q(4) - q(1) * q(2))
+      a(3,1) = 2 * (q(2) * q(4) - q(1) * q(3))
+      a(3,2) = 2 * (q(3) * q(4) + q(1) * q(2))
+      a(3,3) = 1.0_DP - 2 * (q(2)**2 + q(3)**2)
+   end function rigid_body_quat_to_matrix
+
+
+   pure function rigid_body_matrix_to_quat(a) result(q)
+      !! author: David A. Minton
+      !!
+      !! Unit quaternion of a rotation matrix, taking the largest of the four squared components first for accuracy
+      !! (Shepperd's method). The sign is chosen so that q0 >= 0 when q0 is the largest component.
+      implicit none
+      real(DP), dimension(3,3), intent(in) :: a
+      real(DP), dimension(4)               :: q
+      real(DP), dimension(4) :: t
+      real(DP) :: s
+      integer(I4B) :: i
+
+      t(1) = 1.0_DP + a(1,1) + a(2,2) + a(3,3)
+      t(2) = 1.0_DP + a(1,1) - a(2,2) - a(3,3)
+      t(3) = 1.0_DP - a(1,1) + a(2,2) - a(3,3)
+      t(4) = 1.0_DP - a(1,1) - a(2,2) + a(3,3)
+      i = maxloc(t, dim=1)
+      s = 2 * sqrt(t(i))
+      select case (i)
+      case (1)
+         q = [s / 4, (a(3,2) - a(2,3)) / s, (a(1,3) - a(3,1)) / s, (a(2,1) - a(1,2)) / s]
+      case (2)
+         q = [(a(3,2) - a(2,3)) / s, s / 4, (a(1,2) + a(2,1)) / s, (a(1,3) + a(3,1)) / s]
+      case (3)
+         q = [(a(1,3) - a(3,1)) / s, (a(1,2) + a(2,1)) / s, s / 4, (a(2,3) + a(3,2)) / s]
+      case default
+         q = [(a(2,1) - a(1,2)) / s, (a(1,3) + a(3,1)) / s, (a(2,3) + a(3,2)) / s, s / 4]
+      end select
+      q = q / norm2(q)
+   end function rigid_body_matrix_to_quat
+
+
+   pure function rigid_body_frame(mhat, r) result(p)
+      !! author: David A. Minton
+      !!
+      !! The rotation P with rows v, w, mhat, where v = mhat x e_r / |mhat x e_r| and w = mhat x v, so that P mhat = e3.
+      implicit none
+      real(DP), dimension(3), intent(in) :: mhat
+      integer(I4B),           intent(in) :: r
+      real(DP), dimension(3,3)           :: p
+      real(DP), dimension(3) :: v, w
+
+      select case (r)
+      case (1)
+         v = [0.0_DP, mhat(3), -mhat(2)]
+      case default
+         v = [mhat(2), -mhat(1), 0.0_DP]
+      end select
+      v = v / norm2(v)
+      w = [mhat(2) * v(3) - mhat(3) * v(2), mhat(3) * v(1) - mhat(1) * v(3), mhat(1) * v(2) - mhat(2) * v(1)]
+      p(1,:) = v
+      p(2,:) = w
+      p(3,:) = mhat
+   end function rigid_body_frame
+
+
+   pure subroutine rigid_body_free_flow(Ip, q, omega, dt)
+      !! author: David A. Minton
+      !!
+      !! Advance a torque-free rigid body by dt exactly: the attitude quaternion q (body to inertial) and the body-frame
+      !! angular velocity omega, for principal moments Ip (any positive values in any order; only their ratios matter).
+      implicit none
+      real(DP), dimension(3), intent(in)    :: Ip    !! Principal moments of inertia
+      real(DP), dimension(4), intent(inout) :: q     !! Attitude quaternion, body to inertial frame
+      real(DP), dimension(3), intent(inout) :: omega !! Angular velocity in the body frame
+      real(DP),               intent(in)    :: dt    !! Time step
+      ! Internals
+      real(DP), dimension(3) :: m, mhat, ms, mhs, is, axis
+      real(DP), dimension(3,3) :: s, q0, p0, p1, y, qs
+      real(DP), dimension(4) :: qa, qb
+      integer(I4B), dimension(3) :: idx
+      integer(I4B) :: nz, i, jp, j0, j1, r, isym
+      real(DP) :: g, tau, i21, i31, i32, del1, del3, d2, del2, kpar, kc, lam, sig, sn0, cn0, phi0, u0, u1, kk
+      real(DP) :: sn, cn, dn, phir0, phir1, b13, b31, b21, b23, npar, pic, dpi, psi, iperp, angle
+
+      m(:) = Ip(:) * omega(:)
+      g = norm2(m)
+      if (g == 0.0_DP) return
+
+      ! Rotation about a principal axis: a fixed rotation about that axis.
+      nz = count(m(:) /= 0.0_DP)
+      if (nz == 1) then
+         i = maxloc(abs(m), dim=1)
+         axis(:) = 0.0_DP
+         axis(i) = sign(1.0_DP, m(i))
+         q = rigid_body_quat_mul(q, rigid_body_axis_quat(axis, abs(omega(i)) * dt))
+         q = q / norm2(q)
+         return
+      end if
+
+      ! Two or three equal moments: steady precession of m about the symmetry axis in the body frame, and a rotation
+      ! about the fixed angular momentum at rate G / I_perp. Q(t) = Q(0) Rot(mhat0, G t / I_perp) Rot(e_s, w_s t), with
+      ! w_s = m_s (1 / I_s - 1 / I_perp).
+      isym = 0
+      if (Ip(1) == Ip(2) .and. Ip(2) == Ip(3)) then
+         isym = 4
+      else if (Ip(1) == Ip(2)) then
+         isym = 3
+      else if (Ip(2) == Ip(3)) then
+         isym = 1
+      else if (Ip(1) == Ip(3)) then
+         isym = 2
+      end if
+      if (isym /= 0) then
+         mhat(:) = m(:) / g
+         if (isym == 4) then
+            q = rigid_body_quat_mul(q, rigid_body_axis_quat(mhat, g / Ip(1) * dt))
+         else
+            iperp = Ip(modulo(isym, 3_I4B) + 1)
+            angle = m(isym) * (1.0_DP / Ip(isym) - 1.0_DP / iperp) * dt
+            axis(:) = 0.0_DP
+            axis(isym) = 1.0_DP
+            qa = rigid_body_axis_quat(mhat, g / iperp * dt)
+            qb = rigid_body_axis_quat(axis, angle)
+            q = rigid_body_quat_mul(rigid_body_quat_mul(q, qa), qb)
+            ! m(t) = Rot(e_s, angle)^T m(0)
+            p1 = rigid_body_quat_to_matrix(qb)
+            m(:) = matmul(transpose(p1), m)
+            omega(:) = m(:) / Ip(:)
+         end if
+         q = q / norm2(q)
+         return
+      end if
+
+      ! Three distinct moments. Work in a principal frame with I1 < I2 < I3: ms = S m, with S a signed permutation that is
+      ! a proper rotation.
+      idx(1) = minloc(Ip, dim=1)
+      idx(3) = maxloc(Ip, dim=1)
+      idx(2) = 6 - idx(1) - idx(3)
+      s(:,:) = 0.0_DP
+      do i = 1, 3
+         s(i, idx(i)) = 1.0_DP
+      end do
+      ! The permutation is odd unless idx is a cyclic shift of (1, 2, 3)
+      jp = idx(1) * 100 + idx(2) * 10 + idx(3)
+      if (jp /= 123 .and. jp /= 231 .and. jp /= 312) s(2,:) = -s(2,:)
+      is(:) = Ip(idx(:))
+      ms(:) = matmul(s, m)
+      mhs(:) = ms(:) / g
+      tau = g * dt
+
+      i21 = is(2) - is(1)
+      i31 = is(3) - is(1)
+      i32 = is(3) - is(2)
+      ! The energy differences, free of cancellation: del1 = 1 - 2T I1, del3 = 2T I3 - 1, d2 = 1 - 2T I2 (unit |m|)
+      del1 = mhs(2)**2 * i21 / is(2) + mhs(3)**2 * i31 / is(3)
+      del3 = mhs(1)**2 * i31 / is(1) + mhs(2)**2 * i32 / is(2)
+      d2 = mhs(3)**2 * i32 / is(3) - mhs(1)**2 * i21 / is(1)
+      del2 = abs(d2)
+      ! On the separatrix itself (measure zero), use a neighbouring orbit with a vanishingly small complementary modulus
+      if (del2 == 0.0_DP) del2 = tiny(1.0_DP)**0.25_DP
+
+      b13 = sqrt(is(1) * del3 / i31)
+      b31 = sqrt(is(3) * del1 / i31)
+      if (d2 <= 0.0_DP) then
+         ! m circulates around the axis of the smallest moment (2 T I2 > 1 > 2 T I1): Proposition 2.1 (i), reference axis 3
+         r = 3
+         b21 = sqrt(is(2) * del1 / i21)
+         kc = i31 * del2 / (del3 * i21)
+         kpar = 1.0_DP - kc
+         sig = sign(1.0_DP, mhs(1))
+         lam = sig * sqrt(del3 * i21 / (is(1) * is(2) * is(3)))
+         sn0 = mhs(2) / b21
+         cn0 = mhs(3) / b31
+         npar = -(is(3) * del1) / (is(1) * del3)
+      else
+         ! m circulates around the axis of the largest moment (2 T I2 < 1 < 2 T I3): Proposition 2.1 (ii), reference axis 1
+         r = 1
+         b23 = sqrt(is(2) * del3 / i32)
+         kc = i31 * del2 / (del1 * i32)
+         kpar = 1.0_DP - kc
+         sig = sign(1.0_DP, mhs(3))
+         lam = sig * sqrt(del1 * i32 / (is(1) * is(2) * is(3)))
+         cn0 = mhs(1) / b13
+         sn0 = mhs(2) / b23
+         npar = -(is(1) * del3) / (is(3) * del1)
+      end if
+
+      kk = elliptic_k(kc)
+      phi0 = atan2(sn0, cn0)
+      j0 = nint(phi0 / PI, kind=I4B)
+      u0 = 2 * kk * j0 + elliptic_f_reduced(phi0 - j0 * PI, kpar, kc)
+      phir0 = phi0 - j0 * PI
+      u1 = u0 + lam * tau
+      call elliptic_jacobi(u1, kpar, kc, kk, sn, cn, dn, j1, phir1)
+
+      if (r == 3) then
+         mhat = [sig * b13 * dn, b21 * sn, b31 * cn]
+      else
+         mhat = [b13 * cn, b23 * sn, sig * b31 * dn]
+      end if
+      mhat(:) = mhat(:) / norm2(mhat)
+
+      ! psi = tau / I_r + c int dtau / (1 - m_r^2), with the integral (1 / (lam B^2)) Delta Pi(am(u), n | k^2)
+      pic = 0.0_DP
+      if (j1 /= j0) pic = elliptic_pi_complete(npar, kc)
+      dpi = 2 * (j1 - j0) * pic + elliptic_pi_reduced(phir1, npar, kpar, kc) - elliptic_pi_reduced(phir0, npar, kpar, kc)
+      if (r == 3) then
+         psi = tau / is(3) + i31 / (is(1) * is(3) * lam) * dpi
+      else
+         psi = tau / is(1) - i31 / (is(1) * is(3) * lam) * dpi
+      end if
+      psi = modulo(psi, TWOPI)
+
+      p0 = rigid_body_frame(mhs, r)
+      p1 = rigid_body_frame(mhat, r)
+      y(:,:) = 0.0_DP
+      y(1,1) = cos(psi); y(1,2) = -sin(psi)
+      y(2,1) = sin(psi); y(2,2) = cos(psi)
+      y(3,3) = 1.0_DP
+
+      ! Q(t) = Q(0) S^T P0^T Y P1 S
+      q0 = rigid_body_quat_to_matrix(q)
+      qs = matmul(matmul(matmul(matmul(q0, transpose(s)), transpose(p0)), matmul(y, p1)), s)
+      qa = rigid_body_matrix_to_quat(qs)
+      if (dot_product(qa, q) < 0.0_DP) qa = -qa
+      q = qa
+      m(:) = g * matmul(transpose(s), mhat)
+      omega(:) = m(:) / Ip(:)
+   end subroutine rigid_body_free_flow
+
+end module rigid_body

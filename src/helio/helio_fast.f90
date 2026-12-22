@@ -51,7 +51,7 @@ contains
 
       ndone = 0
       ! Helio itself: the integrators built on it (SyMBA) take their own steps
-      lnever = (param%integrator /= INT_HELIO) .or. (param%lyarkovsky .or. param%lyarkovsky_schach .or. param%lyorp &
+      lnever = (param%integrator /= INT_HELIO) .or. (param%lyarkovsky .or. param%lyarkovsky_schach .or. param%lyorp .or. param%lrigid_rotation &
                 .or. param%lradiation .or. param%lextra_force &
                 .or. param%ltp_damping .or. param%lcoarray &
                 .or. ((param%qmin >= 0.0_DP) .and. param%lqmin_bary) .or. allocated(self%addons))

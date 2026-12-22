@@ -4160,6 +4160,7 @@ class Simulation:
         rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         Ip: list[float] | npt.NDArray[np.float64] | None = None,
+        attitude: list[float] | npt.NDArray[np.float64] | None = None,
         rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
         j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
         j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4368,6 +4369,20 @@ class Simulation:
         rot, nbodies = input_to_array_3d(rot, nbodies)
         Ip, nbodies = input_to_array_3d(Ip, nbodies)
         rotphase, nbodies = input_to_array(rotphase, "f", nbodies)
+        if attitude is not None:
+            attitude = np.array(attitude, dtype=np.float64)
+            if attitude.shape == (4,):
+                attitude = attitude[np.newaxis, :]
+            if attitude.ndim != 2 or attitude.shape[1] != 4:
+                raise ValueError(f"attitude must be a (4,) or (n, 4) quaternion array, not {attitude.shape}")
+            if nbodies is not None and attitude.shape[0] != nbodies:
+                raise ValueError(f"Mismatched array lengths. Got {attitude.shape[0]} attitudes when expecting {nbodies}")
+            nbodies = attitude.shape[0]
+            given = np.all(np.isfinite(attitude), axis=1)
+            norms = np.linalg.norm(np.where(given[:, np.newaxis], attitude, 1.0), axis=1)
+            if np.any(given & (norms == 0.0)):
+                raise ValueError("An attitude quaternion must not be zero")
+            attitude = np.where(given[:, np.newaxis], attitude / norms[:, np.newaxis], np.nan)
 
         j2rp2, nbodies = input_to_array(j2rp2, "f", nbodies)
         j4rp4, nbodies = input_to_array(j4rp4, "f", nbodies)
@@ -4450,6 +4465,7 @@ class Simulation:
             "rhill": rhill,
             "rot": rot,
             "Ip": Ip,
+            "attitude": attitude,
             "rotphase": rotphase,
             "j2rp2": j2rp2,
             "j4rp4": j4rp4,
@@ -4485,6 +4501,7 @@ class Simulation:
         rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         Ip: list[float] | npt.NDArray[np.float64] | None = None,
+        attitude: list[float] | npt.NDArray[np.float64] | None = None,
         rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
         j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
         j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -4572,6 +4589,11 @@ class Simulation:
         Ip : (3) or (n,3) array-like of float, optional
             Principal moments of inertia, normalized by mass times radius squared, if these are massive bodies with
             rotation enabled. Defaults to (0.4, 0.4, 0.4), a uniform-density sphere.
+        attitude : (4) or (n,4) array-like of float, optional
+            Attitude of a massive body as a unit quaternion (q0, q1, q2, q3) that takes vectors in the body's principal
+            frame (the axes of ``Ip``) to the inertial frame. A body given one rotates as a free rigid body, so it can
+            precess freely and tumble, instead of about a fixed principal axis; ``rot`` is then its angular velocity in
+            the inertial frame. The quaternion is normalized. NaN leaves a body without an attitude. Requires rotation.
         rotphase : float, optional
             Rotation phase angle in degrees if these are massive bodies with rotation enabled. Defaults to zero.
         j2rp2 : float, optional
@@ -4652,6 +4674,7 @@ class Simulation:
         rhill = arguments["rhill"]
         rot = arguments["rot"]
         Ip = arguments["Ip"]
+        attitude = arguments["attitude"]
         rotphase = arguments["rotphase"]
         j2rp2 = arguments["j2rp2"]
         j4rp4 = arguments["j4rp4"]
@@ -4744,6 +4767,7 @@ class Simulation:
             tau_a=tau_a,
             rhill=rhill,
             Ip=Ip,
+            attitude=attitude,
             rh=rh,
             vh=vh,
             rot=rot,
@@ -5114,6 +5138,7 @@ class Simulation:
         rot: npt.ArrayLike | None = None,
         rotphase: float | None = None,
         Ip: npt.ArrayLike | None = None,
+        attitude: npt.ArrayLike | None = None,
         j2rp2: float | npt.ArrayLike | None = None,
         j4rp4: float | npt.ArrayLike | None = None,
         c_lm: npt.ArrayLike | None = None,
@@ -5291,6 +5316,7 @@ class Simulation:
             "j4rp4",
             "rotphase",
             "c_lm",
+            "attitude",
         ]
 
         if "ROTATION" in self.param and self.param["ROTATION"]:
@@ -5330,6 +5356,12 @@ class Simulation:
                 "space": (["space"], space_coords),
             },
         )
+        if attitude is not None:
+            ds["attitude"] = xr.DataArray(
+                np.asarray(attitude, dtype=np.float64),
+                dims=["name", "quaternion"],
+                coords={"name": name, "quaternion": ["q0", "q1", "q2", "q3"]},
+            )
         if c_lm is not None:
             coeff = np.asarray(c_lm, dtype=float)
             if coeff.ndim == 3:
@@ -5628,6 +5660,7 @@ class Simulation:
         rhill: float | list[float] | npt.NDArray[np.float64] | None = None,
         rot: list[float] | list[npt.NDArray[np.float64]] | npt.NDArray[np.float64] | None = None,
         Ip: list[float] | npt.NDArray[np.float64] | None = None,
+        attitude: list[float] | npt.NDArray[np.float64] | None = None,
         rotphase: float | list[float] | npt.NDArray[np.float64] | None = None,
         j2rp2: float | list[float] | npt.NDArray[np.float64] | None = None,
         j4rp4: float | list[float] | npt.NDArray[np.float64] | None = None,
@@ -5713,6 +5746,9 @@ class Simulation:
             spin requires a rotation period, and undefined angles default to zero when omitted.
         Ip : (3) or (n,3) array-like of float, optional
             Principal axes moments of inertia vectors if these are massive bodies with rotation enabled.
+        attitude : (4) or (n,4) array-like of float, optional
+            Attitude quaternion (q0, q1, q2, q3) from the body's principal frame to the inertial frame. A body with one
+            rotates as a free rigid body (see :meth:`add_body`); NaN removes it.
         rotphase : float, optional
             rotation phase angle in degrees if these are massive bodies with rotation enabled
         j2rp2 : float, optional
@@ -6781,6 +6817,7 @@ class Simulation:
             "rot",
             "rotphase",
             "Ip",
+            "attitude",
             "id",
             "particle_type",
             "status",
@@ -6980,6 +7017,14 @@ class Simulation:
         ds = self._init_cond
         if "c_lm" in ds and ds["c_lm"].isnull().all():  # no body has a gravity field any more
             self.init_cond = ds.drop_vars(["c_lm", "sign", "l", "m"], errors="ignore")
+            ds = self._init_cond
+        # Bodies with an attitude rotate as rigid bodies, which the solver is told by RIGID_ROTATION
+        rigid = "attitude" in ds and bool(np.isfinite(ds["attitude"].values).all(axis=-1).any())
+        if "attitude" in ds and not rigid:
+            self.init_cond = ds.drop_vars(["attitude", "quaternion"], errors="ignore")
+        if rigid and not self.param.get("ROTATION", False):
+            raise ValueError("Bodies with an attitude need rotation: set rotation=True")
+        self.param["RIGID_ROTATION"] = rigid
         if not getattr(self, "_autosave_enabled", False):
             return
         if self.codename == "Swift":

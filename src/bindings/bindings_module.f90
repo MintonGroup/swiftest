@@ -2,6 +2,8 @@ module bindings_module
    use iso_c_binding, only : c_char, c_null_char, c_int, c_double, c_int64_t
    use swiftest
    use arrow_io
+   use elliptic
+   use rigid_body
    implicit none
    contains
 
@@ -1123,5 +1125,62 @@ module bindings_module
 
          return
       end function bindings_arrow_io_selftest
+
+
+      subroutine bindings_elliptic_jacobi(n, u, m, mc, sn, cn, dn, am) bind(c, name="bindings_elliptic_jacobi")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for `elliptic_jacobi`, element by element: sn, cn, dn and the amplitude am(u | m)
+         implicit none
+         integer(c_int), value,        intent(in)  :: n  !! Number of values
+         real(c_double), dimension(n), intent(in)  :: u  !! Argument
+         real(c_double), dimension(n), intent(in)  :: m  !! Parameter k^2
+         real(c_double), dimension(n), intent(in)  :: mc !! Complementary parameter 1 - k^2
+         real(c_double), dimension(n), intent(out) :: sn, cn, dn, am !! Jacobi functions and the amplitude
+         integer(I4B) :: i, j
+         real(DP) :: phir
+
+         do i = 1, n
+            call elliptic_jacobi(real(u(i), DP), real(m(i), DP), real(mc(i), DP), elliptic_k(real(mc(i), DP)), sn(i), &
+                                 cn(i), dn(i), j, phir)
+            am(i) = j * PI + phir
+         end do
+      end subroutine bindings_elliptic_jacobi
+
+      subroutine bindings_elliptic_integrals(n, x, y, z, p, phi, nc, m, mc, rf, rj, f, pi3, pic) &
+            bind(c, name="bindings_elliptic_integrals")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for the elliptic integrals, element by element: Carlson's R_F(x, y, z) and R_J(x, y, z, p),
+         !! and Legendre's F(phi | m), Pi(phi, n | m) for |phi| <= pi/2 and the complete Pi(n | m)
+         implicit none
+         integer(c_int), value,        intent(in)  :: n                 !! Number of values
+         real(c_double), dimension(n), intent(in)  :: x, y, z, p        !! Carlson arguments
+         real(c_double), dimension(n), intent(in)  :: phi, nc, m, mc    !! Legendre amplitude, characteristic, parameter
+         real(c_double), dimension(n), intent(out) :: rf, rj, f, pi3, pic !! The integrals
+
+         rf(:) = elliptic_rf(real(x, DP), real(y, DP), real(z, DP))
+         rj(:) = elliptic_rj(real(x, DP), real(y, DP), real(z, DP), real(p, DP))
+         f(:) = elliptic_f_reduced(real(phi, DP), real(m, DP), real(mc, DP))
+         pi3(:) = elliptic_pi_reduced(real(phi, DP), real(nc, DP), real(m, DP), real(mc, DP))
+         pic(:) = elliptic_pi_complete(real(nc, DP), real(mc, DP))
+      end subroutine bindings_elliptic_integrals
+
+      subroutine bindings_rigid_body_free_flow(n, Ip, q, omega, dt) bind(c, name="bindings_rigid_body_free_flow")
+         !! author: David A. Minton
+         !!
+         !! C-callable wrapper for `rigid_body_free_flow`: advances n torque-free bodies, each by its own dt
+         implicit none
+         integer(c_int), value,          intent(in)    :: n     !! Number of bodies
+         real(c_double), dimension(3,n), intent(in)    :: Ip    !! Principal moments
+         real(c_double), dimension(4,n), intent(inout) :: q     !! Attitude quaternions, body to inertial
+         real(c_double), dimension(3,n), intent(inout) :: omega !! Body-frame angular velocities
+         real(c_double), dimension(n),   intent(in)    :: dt    !! Time steps
+         integer(I4B) :: i
+
+         do i = 1, n
+            call rigid_body_free_flow(Ip(:,i), q(:,i), omega(:,i), dt(i))
+         end do
+      end subroutine bindings_rigid_body_free_flow
 
 end module bindings_module
