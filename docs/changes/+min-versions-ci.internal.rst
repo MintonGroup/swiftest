@@ -1,2 +1,1 @@
-A CI job runs the test suite on Python 3.11 with every dependency at its lower bound, as ``tools/min_versions.py``
-reads them from ``pyproject.toml``; a test checks that every dependency has one.
+The lowest-dependency CI job builds its own wheel instead of waiting for every platform's wheel, and runs the tests of the Python layer only (``buildscripts/ci/min_versions.sh``), skipping the solver physics tests the wheel jobs already run.

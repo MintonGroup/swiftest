@@ -268,7 +268,8 @@ job_sdist() {
         -- buildscripts/ci/sdist_linux.sh deps test /sdist
 }
 
-# The test suite on Python 3.11 with every dependency at the lower bound pyproject.toml gives it (tools/min_versions.py)
+# The tests of the Python layer on Python 3.11 with every dependency at the lower bound pyproject.toml gives it
+# (tools/min_versions.py); buildscripts/ci/min_versions.sh skips the solver physics tests
 job_min_versions() {
     local dir="${WORK}/min-versions"
     rm -rf "${dir}" && mkdir -p "${dir}/wheel" || return 1
@@ -280,8 +281,7 @@ job_min_versions() {
     wheel="$(ls "${dir}"/wheel/*.whl)"
     VIRTUAL_ENV="${dir}/venv" uv pip install --only-binary :all: --constraint "${dir}/constraints.txt" \
         "${wheel}[horizons,plot,legacy]" pytest pytest-xdist || return 1
-    # From tests/, so that the installed wheel is imported rather than the checkout's swiftest/
-    (cd tests && OMP_NUM_THREADS=1 "${dir}/venv/bin/python" -m pytest -n 4 --dist worksteal -q -p no:cacheprovider .)
+    PATH="${dir}/venv/bin:${PATH}" buildscripts/ci/min_versions.sh "${dir}/venv/bin/python" -p no:cacheprovider
 }
 
 run_job() {

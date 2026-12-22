@@ -216,9 +216,15 @@ def _spawning_ring_sim(simdir: Path, tstop: float):
     return sim
 
 
-def test_seeds_turn_into_bodies(tmp_path):
-    """Seeds spawned by the ring turn into SyMBA bodies, with mass, Lz and the energy budget kept."""
+@pytest.mark.parametrize("integrator", ["symba", "ias15"])
+def test_seeds_turn_into_bodies(tmp_path, integrator):
+    """
+    Seeds spawned by the ring turn into massive bodies, with mass, Lz and the energy budget kept, under SyMBA and
+    under IAS15, the integrators that resolve collisions between massive bodies.
+    """
     sim = _spawning_ring_sim(tmp_path, 40 * DT)
+    if integrator == "ias15":
+        sim.set_parameter(integrator="ias15", close_encounter_check=True, compute_conservation_values=True, verbose=False)
     sim.run()
 
     bodies = _final_bodies(sim)
@@ -279,8 +285,9 @@ def test_ringmoons_symba_restart(tmp_path):
 
     full = swiftest.Simulation(simdir=full_dir, read_data=True, verbose=False)
     part = swiftest.Simulation(simdir=part_dir, read_data=True, verbose=False)
-    # Fortran writes "RINGMOONS_SyMBA" as the integrator in the run's metadata
-    assert full.integrator == "ringmoons-symba"
+    # ringmoons-symba is SyMBA with the Ringmoons add-on and conversions
+    assert full.integrator == "symba"
+    assert full.param["RINGMOONS"] and full.param["RINGMOONS_CONVERSIONS"]
 
     full_final = full.to_xarray("data").isel(time=-1)
     part_final = part.to_xarray("data").isel(time=-1)
@@ -451,3 +458,68 @@ def test_ring_and_seeds_keep_angular_momentum(tmp_path):
     assert float(sim.ring.sigma.min()) >= 0.0
     np.testing.assert_allclose(_lz_change(sim), 0, atol=1e-14)
     np.testing.assert_allclose(_mass_change(sim), 0, atol=1e-14)
+
+
+@pytest.mark.parametrize(("alias", "conversions"), [("ringmoons", False), ("ringmoons-symba", True)])
+def test_ringmoons_integrator_names_are_aliases(alias, conversions):
+    """The Ringmoons integrator names set SyMBA with the Ringmoons add-on, and tides."""
+    sim = swiftest.Simulation(integrator=alias, verbose=False)
+    assert sim.integrator == "symba"
+    assert sim.param["RINGMOONS"] is True
+    assert sim.param["RINGMOONS_CONVERSIONS"] is conversions
+    assert sim.param["TIDES"] is True
+    assert sim.get_parameter(arg_list=["ringmoons"], verbose=False) == {"RINGMOONS": True}
+
+
+@pytest.mark.parametrize(("integrator", "extra"), [("whm", {}), ("ias15", {"close_encounter_check": False})])
+def test_ringmoons_needs_collisions(tmp_path, integrator, extra):
+    """Ringmoons needs an integrator that resolves collisions between massive bodies."""
+    sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, ringmoons=True, **extra, verbose=False)
+    with pytest.raises(ValueError, match="resolves collisions"):
+        sim.run(verbose=False)
+
+
+def test_ringmoons_flag_matches_alias(tmp_path):
+    """
+    SyMBA with ringmoons=True runs exactly as the ringmoons-symba integrator did, and a parameter file from before the
+    RINGMOONS keys existed still runs under the ringmoons-symba alias of the solver.
+    """
+    tstop = 20 * DT
+    flag_dir = tmp_path / "flag"
+    old_dir = tmp_path / "old"
+    sim = _mars_ring_sim(flag_dir, tstop=tstop, sigma0=1.05e5 * 2 / 115.7181, nbins=64, tstep_out=tstop / 2)
+    gm = sim.init_cond["Gmass"].values.ravel()[0]
+    sim.set_parameter(
+        integrator="symba",
+        ringmoons=True,
+        ringmoons_conversions=True,
+        minimum_fragment_gmass=1e-14 * gm,
+        gmtiny=1e-12 * gm,
+        seed=12345,
+        verbose=False,
+    )
+    sim.save()
+    shutil.copytree(flag_dir, old_dir)
+    param = sw_io.read_yaml_param(old_dir / "param.yaml", {}, verbose=False)
+    del param["RINGMOONS"], param["RINGMOONS_CONVERSIONS"]
+    sw_io.write_yaml_param(param, old_dir / "param.yaml")
+
+    with chdir(flag_dir):
+        driver("symba", "param.yaml", "QUIET")
+    with chdir(old_dir):
+        driver("ringmoons-symba", "param.yaml", "QUIET")
+
+    flag = swiftest.Simulation(simdir=flag_dir, read_data=True, verbose=False)
+    old = swiftest.Simulation(simdir=old_dir, read_data=True, verbose=False)
+    assert len(_final_bodies(flag)) > 1  # some seeds became SyMBA bodies
+    assert _final_bodies(old) == _final_bodies(flag)
+    flag_final = flag.to_xarray("data").isel(time=-1)
+    old_final = old.to_xarray("data").isel(time=-1)
+    names = list(_final_bodies(flag))
+    for var in ("rh", "vh", "mass", "radius"):
+        np.testing.assert_array_equal(old_final[var].sel(name=names).values, flag_final[var].sel(name=names).values)
+    flag_seeds, old_seeds = _final_seeds(flag_dir), _final_seeds(old_dir)
+    assert flag_seeds.num_rows == old_seeds.num_rows > 0
+    for col in ("id", "a", "mass"):
+        np.testing.assert_array_equal(old_seeds[col].to_numpy(), flag_seeds[col].to_numpy())
+    np.testing.assert_array_equal(np.asarray(old.ring["sigma"].isel(time=-1)), np.asarray(flag.ring["sigma"].isel(time=-1)))

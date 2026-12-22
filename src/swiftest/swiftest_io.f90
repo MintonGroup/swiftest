@@ -1350,6 +1350,15 @@ contains
                   if (lbad_flag) go to 667
                case("RING_FILE")
                   read(param_value, *) param%ring_file
+               case("RINGMOONS")
+                  call swiftest_io_toupper(param_value)
+                  call set_flag(param%lringmoons)
+                  if (lbad_flag) go to 667
+               case("RINGMOONS_CONVERSIONS")
+                  call swiftest_io_toupper(param_value)
+                  call set_flag(param%lringmoons_conversions)
+                  if (lbad_flag) go to 667
+                  param%lringmoons_conversions_given = .true.
                case("EXT_PERT_DIR")
                   ! Assigned rather than read: list-directed input would stop at the first slash of a path
                   param%ext_pert_dir = trim(adjustl(param_value))
@@ -1509,8 +1518,7 @@ contains
             param%nc_in = param%outfile
             param%in_type = "ARROW"
             param%in_form = merge("EL", "XV", param%out_form == "EL")
-            if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
-               param%ring_file = param%outfile
+            if (param%lringmoons) param%ring_file = param%outfile
             ! TSTART at T0 (or on the far side of T0 from TSTOP) means the last frame
             if ((param%tstart - param%t0) * param%dt <= 0.0_DP) then
                call swiftest_arrow_last_frame_time(param%outfile, tlast, lfound_last)
@@ -1563,8 +1571,7 @@ contains
             return
          end if
          ! The seeds of the ring migrate through Swiftest's tides, so Ringmoons needs them
-         if (((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
-             .and. .not. param%ltides) then
+         if (param%lringmoons .and. .not. param%ltides) then
             write(iomsg, *) 'Ringmoons requires tides to be turned on'
             iostat = -1
             return
@@ -1717,8 +1724,7 @@ contains
             end if
          end if
 
-         if ((param%integrator == INT_RMVS) .or. (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
-             .or. (param%integrator == INT_RINGMOONS_SYMBA)) then
+         if ((param%integrator == INT_RMVS) .or. (param%integrator == INT_SYMBA)) then
             if (.not.param%lclose) then
                write(iomsg, *) 'This integrator requires CHK_CLOSE to be enabled.'
                iostat = -1
@@ -1726,8 +1732,7 @@ contains
             end if
          end if
 
-         param%lmtiny_pl = (param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
-                           .or. (param%integrator == INT_RINGMOONS_SYMBA)
+         param%lmtiny_pl = (param%integrator == INT_SYMBA)
 
          if (param%lmtiny_pl .and. param%GMTINY < 0.0_DP) then
             write(iomsg, *) "GMTINY invalid or not set: ", param%GMTINY
@@ -1777,12 +1782,29 @@ contains
             end if
          end if
 
-         ! Seeds can only become SyMBA bodies when min_GMfrag is positive. Without it, ringmoons-symba adds nothing over
-         ! plain ringmoons, so the run continues as ringmoons.
-         if ((param%integrator == INT_RINGMOONS_SYMBA) .and. (param%min_GMfrag <= 0.0_DP)) then
-            write(*,*) "Warning: MIN_GMFRAG <= 0, so seeds cannot become SyMBA bodies. Switching the integrator from " // &
-                       "ringmoons-symba to ringmoons."
-            param%integrator = INT_RINGMOONS
+         ! Ringmoons is an add-on to an integrator that resolves collisions between massive bodies: SyMBA (or an
+         ! extension's integrator built on it), or IAS15 when it checks for collisions
+         if (param%lringmoons) then
+            if (.not. ((param%integrator == INT_SYMBA) .or. ((param%integrator == INT_IAS15) .and. param%lclose))) then
+               write(iomsg, *) 'RINGMOONS requires SyMBA, or IAS15 with CHK_CLOSE'
+               iostat = -1
+               return
+            end if
+         end if
+
+         ! Seeds can only become SyMBA bodies when min_GMfrag is positive. Without the RINGMOONS_CONVERSIONS keyword
+         ! (or the ringmoons-symba alias), conversions are on whenever they can be. Asked for without a positive
+         ! min_GMfrag, they add nothing, so the run continues without them.
+         if (param%lringmoons) then
+            if (.not. param%lringmoons_conversions_given) then
+               param%lringmoons_conversions = (param%min_GMfrag > 0.0_DP)
+            else if (param%lringmoons_conversions .and. (param%min_GMfrag <= 0.0_DP)) then
+               write(*,*) "Warning: MIN_GMFRAG <= 0, so seeds cannot become SyMBA bodies. Turning " // &
+                          "RINGMOONS_CONVERSIONS off."
+               param%lringmoons_conversions = .false.
+            end if
+         else
+            param%lringmoons_conversions = .false.
          end if
 
          ! The Stefan-Boltzmann constant and inv_c2 in system units (the luminosities are those of the bodies)
@@ -1806,7 +1828,7 @@ contains
          ! The integrators that split off the Kepler motion carry pseudovelocities with GR (Saha & Tremaine 1994); T+U
          ! and IAS15 carry true velocities and apply the velocity-dependent acceleration of Quinn et al. (1991)
          select case(param%integrator)
-         case(INT_WHM, INT_RMVS, INT_HELIO, INT_SYMBA, INT_RINGMOONS, INT_RINGMOONS_SYMBA)
+         case(INT_WHM, INT_RMVS, INT_HELIO, INT_SYMBA)
             param%lgr_pseudovel = param%lgr
          case(INT_TU4, INT_IAS15)
             param%lgr_pseudovel = .false.
@@ -1881,8 +1903,7 @@ contains
 #endif
          end if
 
-         if ((param%integrator == INT_SYMBA) .or. (param%integrator == INT_RINGMOONS) &
-             .or. (param%integrator == INT_RINGMOONS_SYMBA)) then
+         if (param%integrator == INT_SYMBA) then
             if (.not.param%lenergy) then
                write(iomsg, *) 'This integrator requires ENERGY to be enabled.'
                iostat = -1
@@ -2088,8 +2109,11 @@ contains
             call random_seed(get = seed_now)
             call io_param_writer_one("SEED", [nseeds, seed_now(:)], unit)
          end if
-         if ((param%integrator == INT_RINGMOONS) .or. (param%integrator == INT_RINGMOONS_SYMBA)) &
+         if (param%lringmoons) then
+            call io_param_writer_one("RINGMOONS", param%lringmoons, unit)
+            call io_param_writer_one("RINGMOONS_CONVERSIONS", param%lringmoons_conversions, unit)
             call io_param_writer_one("RING_FILE", param%ring_file, unit)
+         end if
          if (allocated(param%ext_param_name)) then
             do i = 1, size(param%ext_param_name)
                call io_param_writer_one(trim(param%ext_param_name(i)), param%ext_param_value(i), unit)
@@ -2583,7 +2607,15 @@ contains
 
       name = trim(adjustl(integrator))
       call swiftest_io_toupper(name)
-      if (swiftest_extension_integrator(name, base, extension)) then
+      ! ringmoons and ringmoons-symba are SyMBA with the Ringmoons add-on, without and with conversions between seeds and
+      ! SyMBA bodies. The parameter file can still set RINGMOONS and RINGMOONS_CONVERSIONS itself
+      if ((name == INT_RINGMOONS) .or. (name == "RINGMOONS_SYMBA")) then
+         self%integrator = INT_SYMBA
+         self%extension = ""
+         self%lringmoons = .true.
+         self%lringmoons_conversions = (name == "RINGMOONS_SYMBA")
+         self%lringmoons_conversions_given = .true.
+      else if (swiftest_extension_integrator(name, base, extension)) then
          self%integrator = base
          self%extension = extension
       else

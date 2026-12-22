@@ -8,23 +8,30 @@ ring-moon cycle of Mars. The ring is a one-dimensional disk of circular, equator
 Its viscosity depends on its surface density, particle size and self-gravity. The satellites that form from it are
 called *seeds*.
 
-There are two integrators for these simulations:
+Ringmoons is an add-on to an integrator that resolves collisions between massive bodies: ``ringmoons=True`` puts the
+ring and its seeds on a SyMBA simulation (or one of an integrator built on SyMBA), or on an IAS15 simulation with
+``close_encounter_check=True``, and turns on tides. It runs in one of two ways, chosen with ``ringmoons_conversions``:
 
-``ringmoons``
+``ringmoons_conversions=False``
     Every satellite is a seed. Seeds move only in semimajor axis and mass. This is the model of Hesselbrock & Minton
     (2017). It is cheap enough to follow a ring for billions of years.
 
-``ringmoons-symba``
-    Seeds that grow past a cut-off mass become SyMBA massive bodies. These bodies interact fully with each other and
+``ringmoons_conversions=True``
+    Seeds that grow past a cut-off mass become massive bodies of the integrator. These bodies interact fully with each other and
     with the central body, collisions included. They still feel the ring through the same accretion and resonant torques
     as seeds. The step has to resolve the orbits of the innermost bodies. With a step of 1/20 of the orbital period at
-    the fluid Roche limit, the step for Mars is a few hours. So this integrator follows the start of a ring-moon cycle,
-    not the whole cycle.
+    the fluid Roche limit, the step for Mars is a few hours. So this mode follows the start of a ring-moon cycle, not
+    the whole cycle.
+
+Left unset, ``ringmoons_conversions`` is on whenever ``minimum_fragment_gmass`` is positive. The integrator names
+``ringmoons`` and ``ringmoons-symba`` from earlier versions still work: each sets ``integrator="symba"`` with
+``ringmoons=True``, and ``ringmoons_conversions`` False or True. The parameter file keys are ``RINGMOONS`` and
+``RINGMOONS_CONVERSIONS``.
 
 Setting up a simulation
 =======================
 
-Both integrators take a central body, a ring and, optionally, massive bodies. The ring needs the size and mass of its
+Both modes take a central body, a ring and, optionally, massive bodies. The ring needs the size and mass of its
 particles and a surface density profile. Bodies inside the rigid Roche limit are broken up into ring material at the end
 of the first step.
 
@@ -35,7 +42,8 @@ of the first step.
 
     cb = swiftest.get_solar_system_body("Mars")
     sim = swiftest.Simulation(
-        integrator="ringmoons-symba", MU2KG=cb["mass"], DU2M=cb["radius"], TU="yr", tide_model="CONSTANT_Q"
+        ringmoons=True, ringmoons_conversions=True, MU2KG=cb["mass"], DU2M=cb["radius"], TU="yr",
+        tide_model="CONSTANT_Q",
     )
     sim.add_solar_system_body("Mars", align_to_central_body_rotation=True)
     sim.modify_body(name="Mars", k2=0.164, Q=99.5)
@@ -58,8 +66,8 @@ of the first step.
     sim.set_parameter(tstop=100.0, dt=5.9e-5, tstep_out=1.0, minimum_fragment_gmass=gm_frag, gmtiny=gm_frag)
     sim.run()
 
-``examples/Ringmoons/Hesselbrock_and_Minton_2017_Mars_Ring_Cycle`` sets up the full Mars ring-moon cycle with
-``ringmoons``. It also has the start of the cycle with ``ringmoons-symba``.
+``examples/Ringmoons/Hesselbrock_and_Minton_2017_Mars_Ring_Cycle`` sets up the full Mars ring-moon cycle without
+conversions. It also has the start of the cycle with them.
 
 The ring
 ========
@@ -120,7 +128,7 @@ planet's ring, put the Sun in an external perturber simulation and give it the s
 
 .. code-block:: python
 
-    sim = swiftest.Simulation(integrator="ringmoons", ..., yarkovsky_schach=True)
+    sim = swiftest.Simulation(ringmoons=True, ..., yarkovsky_schach=True)
     # ... the planet and its ring, as above ...
     from swiftest import constants
 
@@ -160,10 +168,10 @@ Seeds and massive bodies feel the same tides, from Swiftest's tide model (see :d
 turns them on for you. A seed enters the tide model as a body on its circular, equatorial orbit. Seeds are assumed to
 rotate synchronously, so the tide raised on a seed is left out, and the tide it raises on the central body is kept.
 
-Seeds and massive bodies under ringmoons-symba
-==============================================
+Seeds and massive bodies with conversions
+=========================================
 
-Under ``ringmoons-symba``, seeds and SyMBA bodies turn into each other at the end of each step. At that point the ring,
+With ``ringmoons_conversions=True``, seeds and SyMBA bodies turn into each other at the end of each step. At that point the ring,
 seeds and bodies are all at the same time.
 
 * **Seed to body.** A seed becomes a SyMBA body when :math:`Gm` is at least ``minimum_fragment_gmass`` and it is outside
@@ -202,7 +210,7 @@ constant:
     of seeds into bodies, and the transfer of energy by accretion and Lindblad torques also go here.
 
 ``ringmoons_conversions``
-    The energy changed when seeds and bodies turn into each other (``ringmoons-symba`` only). It comes mostly from the
+    The energy changed when seeds and bodies turn into each other (with ``ringmoons_conversions`` only). It comes mostly from the
     eccentricity a new body is given.
 
 ``tides``

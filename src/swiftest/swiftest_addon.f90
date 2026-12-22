@@ -332,4 +332,33 @@ contains
       return
    end subroutine swiftest_addon_initialize_system
 
+
+   module subroutine swiftest_addon_append_system(self, addon)
+      !! author: David A. Minton
+      !!
+      !! Adds a new add-on, of the dynamic type of addon, after the add-ons the system already has. Add-ons are called in
+      !! this order before the orbits and in the reverse order after them, so that their operators nest symmetrically
+      !! about the orbit step. Factories build their own add-ons with this, so that add-ons from different sources stack
+      implicit none
+      ! Arguments
+      class(swiftest_nbody_system), intent(inout) :: self
+         !! Swiftest nbody system object
+      class(swiftest_addon),        intent(in)    :: addon
+         !! An add-on of the class to append (only its dynamic type is used)
+      ! Internals
+      type(swiftest_addon_slot), dimension(:), allocatable :: slots
+      integer(I4B) :: i, n
+
+      n = 0
+      if (allocated(self%addons)) n = size(self%addons)
+      allocate(slots(n + 1))
+      do i = 1, n
+         call move_alloc(self%addons(i)%item, slots(i)%item)
+      end do
+      allocate(slots(n + 1)%item, mold=addon)
+      call move_alloc(slots, self%addons)
+
+      return
+   end subroutine swiftest_addon_append_system
+
 end submodule s_swiftest_addon

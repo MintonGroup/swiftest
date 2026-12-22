@@ -489,7 +489,7 @@ class Simulation:
         if len(kwargs) > 0:
             self.set_parameter(**kwargs)
 
-        if self._is_ringmoons_integrator:
+        if self._uses_ringmoons:
             self._ring = _held()
             self.param["RING_FILE"] = self.ring_file.name
 
@@ -775,15 +775,23 @@ class Simulation:
         if self.is_scale_free:
             self._refuse_unit_physics_when_scale_free()
 
+        if self._uses_ringmoons and not (
+            self._acts_as_symba or (self.integrator == "ias15" and self.param.get("CHK_CLOSE", False))
+        ):
+            raise ValueError(
+                "ringmoons=True needs an integrator that resolves collisions between massive bodies: SyMBA (or one "
+                f"built on it), or IAS15 with close_encounter_check=True, not {self.integrator}"
+            )
+
         # Seeds can only become SyMBA bodies when MIN_GMFRAG is positive
-        if self.integrator == "ringmoons-symba":
+        if self._uses_ringmoons and self.param.get("RINGMOONS_CONVERSIONS") is True:
             min_gmfrag = self.param.get("MIN_GMFRAG", -1.0)
             if min_gmfrag < 0.0 and self.param.get("COLLISION_MODEL") == "FRAGGLE":
                 min_gmfrag = self.param.get("GMTINY", 0.0)
             if min_gmfrag <= 0.0:
                 raise ValueError(
-                    "ringmoons-symba needs a positive minimum_fragment_gmass (MIN_GMFRAG, or GMTINY with Fraggle) so "
-                    "that seeds can become SyMBA bodies. Set one, or use integrator='ringmoons'."
+                    "ringmoons_conversions=True needs a positive minimum_fragment_gmass (MIN_GMFRAG, or GMTINY with "
+                    "Fraggle) so that seeds can become SyMBA bodies. Set one, or set ringmoons_conversions=False."
                 )
 
         if self.param.get("YARKOVSKY_SCHACH", False) and self._has_ring and not self._has_eclipse_light_source():
@@ -824,7 +832,7 @@ class Simulation:
             self.param["TSTART"] = restart_tstart
         self.write_param(verbose=verbose, **kwargs)
 
-        if self._has_ring and not self._is_ringmoons_integrator:
+        if self._has_ring and not self._uses_ringmoons:
             _warn.warn(f"The simulation has a ring, but the {self.integrator} integrator ignores it (Ringmoons is not active)")
 
         if abs(self.param["DT"]) > abs(self.param["TSTOP"] - self.param["TSTART"]):
@@ -873,7 +881,7 @@ class Simulation:
                 ("yorp", self.param.get("YORP", False)),
                 ("radiation", self.param.get("RADIATION", False)),
                 ("collision_model='fraggle'", str(self.param.get("COLLISION_MODEL", "")).upper() == "FRAGGLE"),
-                (f"integrator={self.integrator!r}", self._is_ringmoons_integrator),
+                (f"integrator={self.integrator!r}", self._uses_ringmoons),
             )
             if on
         ]
@@ -2062,14 +2070,13 @@ class Simulation:
             or param.get("YARKOVSKY_SCHACH", False)
             or param.get("COLLISION_MODEL") == "FRAGGLE"
             or self._acts_as_symba
-            or self.integrator == "ringmoons"
             or (self.integrator == "ias15" and param.get("CHK_CLOSE", False))
         )
         if needs_rotation:
             param["ROTATION"] = True
         if self._in_symba_family:
             param["ENERGY"] = True
-        if self._is_ringmoons_integrator:
+        if self._uses_ringmoons:
             param["TIDES"] = True
 
     def _deprecated_setter(self, name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -2196,6 +2203,8 @@ class Simulation:
         mtiny: float | None = None,
         gmtiny: float | None = None,
         ias15_epsilon: float | None = None,
+        ringmoons: bool | None = None,
+        ringmoons_conversions: bool | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
@@ -2217,6 +2226,14 @@ class Simulation:
         ias15_epsilon : float, optional
             Accuracy of the adaptive sub-steps of IAS15 (Pham, Rein & Spiegel 2024). The Fortran default is 1e-9. Zero
             takes fixed sub-steps the length of the step, `dt` (IAS15 only).
+        ringmoons : bool, optional
+            Evolve a Ringmoons ring and seeds (see :meth:`add_ring`) as an add-on to an integrator that resolves
+            collisions between massive bodies: SyMBA (or one built on it), or IAS15 with ``close_encounter_check=True``.
+            The integrator names "ringmoons" and "ringmoons-symba" turn it on, with SyMBA.
+        ringmoons_conversions : bool, optional
+            Turn seeds that grow past ``minimum_fragment_gmass`` into massive bodies, and bodies that are too small or
+            inside the rigid Roche limit into seeds. Left unset, conversions are on whenever ``minimum_fragment_gmass``
+            is positive. "ringmoons" sets it False and "ringmoons-symba" True.
         **kwargs : Any
             A dictionary of additional keyword argument. This allows this method to be called by the more general
             set_parameter method, which takes all possible Simulation parameters as arguments, so these are ignored.
@@ -2263,6 +2280,15 @@ class Simulation:
             self.param["IAS15_EPSILON"] = float(ias15_epsilon)
             update_list.append("ias15_epsilon")
 
+        if ringmoons is not None:
+            self.param["RINGMOONS"] = bool(ringmoons)
+            update_list.append("ringmoons")
+            self._apply_parameter_rules()
+
+        if ringmoons_conversions is not None:
+            self.param["RINGMOONS_CONVERSIONS"] = bool(ringmoons_conversions)
+            update_list.append("ringmoons_conversions")
+
         integrator_dict = self.get_integrator(update_list, verbose=verbose)
 
         return integrator_dict
@@ -2289,7 +2315,7 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        valid_arg = ["gmtiny", "ias15_epsilon"]
+        valid_arg = ["gmtiny", "ias15_epsilon", "ringmoons", "ringmoons_conversions"]
         valid_var = self._create_valid_var(valid_arg)
 
         valid_instance_vars = {
@@ -2790,7 +2816,7 @@ class Simulation:
                 raise ValueError("tp_damping_nbin above 1 needs tp_damping_rmax")
 
             if rotation is not None:
-                if self._acts_as_symba or self.integrator == "ringmoons":
+                if self._acts_as_symba:
                     if not rotation and not getattr(self, "_reading_param_file", False):
                         _warn.warn("SyMBA always tracks rotation: rotation=False is ignored")
                     self.param["ROTATION"] = True
@@ -3526,7 +3552,7 @@ class Simulation:
         new = units.UnitSystem(
             **{key: (factor if factor is not None else self.param[key]) for key, (factor, _) in resolved.items()}
         )
-        if self._is_ringmoons_integrator and "ringbin" in getattr(self, "_ring", _held()).dims:
+        if self._uses_ringmoons and "ringbin" in getattr(self, "_ring", _held()).dims:
             raise NotImplementedError("rescale_units does not support simulations with a Ringmoons ring yet")
         if self._has_output():
             raise ValueError(
@@ -4811,7 +4837,7 @@ class Simulation:
         # check if the simulation has a central body
         if len(self.init_cond) == 0 or "Gmass" not in self.init_cond:
             raise ValueError("Simulation must have a central body to add a ring.")
-        if not self._is_ringmoons_integrator:
+        if not self._uses_ringmoons:
             _warn.warn(
                 f"The ring is kept with the initial conditions, but the {self.integrator} integrator ignores it: "
                 "Ringmoons is not active"
@@ -6894,7 +6920,7 @@ class Simulation:
                     ring_ds=ring_to_write,
                     verbose=verbose,
                 )
-                if self._is_ringmoons_integrator:
+                if self._uses_ringmoons:
                     # The ring is stored in the initial conditions dataset
                     param["RING_FILE"] = str(param["NC_IN"])
                     if param_is_own:
@@ -6921,7 +6947,7 @@ class Simulation:
                 **kwargs,
             )
 
-        if self._is_ringmoons_integrator and len(self.ring) > 1 and not is_arrow_type(self.param["IN_TYPE"]):
+        if self._uses_ringmoons and len(self.ring) > 1 and not is_arrow_type(self.param["IN_TYPE"]):
             io.swiftest_xr2infile(
                 ds=self.ring, param=param, in_type=self.param["IN_TYPE"], infile_name=self._legacy_ring_file, verbose=verbose
             )
@@ -7296,13 +7322,13 @@ class Simulation:
                     simdir.rmdir()
             self.init_cond = _held()
             self._data = _held()
-            if self._is_ringmoons_integrator:
+            if self._uses_ringmoons:
                 self.ring = _held()
             return
         else:
             self.init_cond.load()
             self.init_cond.close()
-            if self._is_ringmoons_integrator:
+            if self._uses_ringmoons:
                 self.ring.load()
                 self.ring.close()
 
@@ -7861,9 +7887,10 @@ class Simulation:
     def integrator(self) -> str:
         """
         str: The name of the integrator used in the simulation. The built-in integrators are "symba" (SyMBA), "rmvs"
-        (Regularized Mixed Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric),
-        "ringmoons" and "ringmoons-symba" (SyMBA with a Ringmoons ring and seeds), "tu4" (T+U 4th order) and "ias15"
-        (IAS15). Integrators registered with :func:`swiftest.extensions.register_integrator` are accepted as well.
+        (Regularized Mixed Variable Symplectic), "whm" (Wisdom-Holman Method), "helio" (Democratic Heliocentric), "tu4"
+        (T+U 4th order) and "ias15" (IAS15). Integrators registered with
+        :func:`swiftest.extensions.register_integrator` are accepted as well. Setting "ringmoons" or "ringmoons-symba"
+        sets "symba" with ``ringmoons=True``, and ``ringmoons_conversions`` False or True.
         """
         return self._integrator
 
@@ -7876,6 +7903,14 @@ class Simulation:
         value = extensions.normalize_integrator_name(value)
         if value not in valid_integrator:
             raise ValueError(_invalid_choice("integrator", value, list(valid_integrator)))
+
+        # "ringmoons" and "ringmoons-symba" are SyMBA with the Ringmoons add-on, without and with conversions between
+        # seeds and SyMBA bodies
+        if value in constants.RINGMOONS_ALIASES:
+            if getattr(self, "_param", None) is not None:
+                self.param["RINGMOONS"] = True
+                self.param["RINGMOONS_CONVERSIONS"] = constants.RINGMOONS_ALIASES[value]
+            value = "symba"
 
         self._integrator = value
         if getattr(self, "_param", None):
@@ -7928,11 +7963,12 @@ class Simulation:
         return "ringbin" in getattr(self, "_ring", _held()).dims
 
     @property
-    def _is_ringmoons_integrator(self) -> bool:
+    def _uses_ringmoons(self) -> bool:
         """
-        bool: True if the integrator is one of the Ringmoons variants ("ringmoons" or "ringmoons-symba"), which carry a ring and seeds.
+        bool: True if the Ringmoons add-on, with its ring and seeds, rides on the system (``ringmoons=True``, which the
+        integrator names "ringmoons" and "ringmoons-symba" set, with SyMBA).
         """
-        return self.integrator in ("ringmoons", "ringmoons-symba")
+        return bool(getattr(self, "_param", None) and self.param.get("RINGMOONS", False))
 
     @property
     def codename(self) -> str:

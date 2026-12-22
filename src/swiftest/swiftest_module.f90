@@ -979,6 +979,8 @@ module swiftest
          !! Initialize the nbody_system from input files
       procedure :: initialize_addons       => swiftest_addon_initialize_system
          !! Sets up each add-on once the system has been initialized
+      procedure :: append_addon            => swiftest_addon_append_system
+         !! Adds an add-on after those the system already has
       procedure :: init_particle_info      => swiftest_util_setup_initialize_particle_info_system
          !! Initialize the nbody_system from input files
       procedure :: set_msys                => swiftest_util_set_msys
@@ -2675,6 +2677,14 @@ module swiftest
          class(swiftest_parameters),                   intent(inout) :: param
             !! Current run configuration parameters
       end subroutine swiftest_addon_initialize_system
+
+      module subroutine swiftest_addon_append_system(self, addon)
+         implicit none
+         class(swiftest_nbody_system), intent(inout) :: self
+            !! Swiftest nbody system object
+         class(swiftest_addon),        intent(in)    :: addon
+            !! An add-on of the class to append (only its dynamic type is used)
+      end subroutine swiftest_addon_append_system
    end interface
 
    interface

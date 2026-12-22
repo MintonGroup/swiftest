@@ -500,8 +500,8 @@ contains
       !! author: David A. Minton
       !!
       !! Reads the ring and seeds at the system's time from the Arrow input and sets up the ring from them and the central
-      !! body (a new run then starts the ring output: ringmoons_io_initialize_output). Registers the "ringmoons" ledger entry, and under ringmoons-symba
-      !! the "ringmoons_conversions" entry, when energy is tracked.
+      !! body (a new run then starts the ring output: ringmoons_io_initialize_output). Registers the "ringmoons" ledger entry, and with
+      !! RINGMOONS_CONVERSIONS the "ringmoons_conversions" entry, when energy is tracked.
       implicit none
       ! Arguments
       class(ringmoons_addon),               target, intent(inout) :: self
@@ -530,7 +530,7 @@ contains
       ! and before the first output.
       if (param%lenergy) then
          self%ledger_id = nbody_system%register_ledger("ringmoons")
-         if (param%integrator == INT_RINGMOONS_SYMBA) then
+         if (param%lringmoons_conversions) then
             self%ledger_id_conversions = nbody_system%register_ledger("ringmoons_conversions")
          end if
       end if
@@ -886,8 +886,8 @@ contains
       character(*), parameter                 :: SEEDFMT = '("Seed",I0.7)'
       character(NAMELEN)                      :: newname
 
-      ! A non-positive min_GMfrag would convert every seed at once. The parameter reader switches ringmoons-symba to plain
-      ! ringmoons in that case, so this check is only a safeguard.
+      ! A non-positive min_GMfrag would convert every seed at once. The parameter reader turns RINGMOONS_CONVERSIONS off in
+      ! that case, so this check is only a safeguard.
       if (param%min_GMfrag <= 0.0_DP) return
 
       associate(seed => self%seed, Ns => self%seed%nbody, pl => nbody_system%pl, cb => nbody_system%cb, ring => self%ring, &

@@ -52,8 +52,10 @@ and the script prints a summary at the end. Which job catches what:
   is a change to both. conda-forge has no LLVM Flang for Linux on arm64, so on an Apple silicon Mac the ``flang`` job
   runs in an emulated x86_64 container, at about half speed.
 - ``min-versions`` installs a wheel on Python 3.11 with every dependency at the lower bound ``pyproject.toml`` gives it
-  (``tools/min_versions.py`` reads them) and runs the test suite. Every dependency needs a lower bound (``name>=X``);
-  when code needs a newer version of one, raise its bound.
+  (``tools/min_versions.py`` reads them) and runs the tests of the Python layer (``buildscripts/ci/min_versions.sh``,
+  which skips the files that test the solver's physics). Every dependency needs a lower bound (``name>=X``); when code
+  needs a newer version of one, raise its bound. A new test file of solver physics, which does not depend on the
+  Python libraries, goes on the script's list.
 
 Windows wheels are x64 only and still need CI or a Windows x64 machine. To lint before every commit, enable the
 pre-commit hooks once with ``uvx pre-commit install``.
@@ -127,7 +129,11 @@ Output of an add-on
 ~~~~~~~~~~~~~~~~~~~
 
 The Fortran side of such an integrator is an add-on (``swiftest_addon``, attached to the system in
-``nbody_system%addons``). Whatever it must keep between output frames, so that a run restarts from any frame, it saves
+``nbody_system%addons``). Its factory attaches it with ``call nbody_system%append_addon(mold)``, after any add-on the
+system already has, never by allocating ``addons`` itself, so that it stacks with others: Ringmoons (``RINGMOONS``) is
+appended after the extension's factory has run. Add-ons are called in order before the orbits and in reverse order after
+them, and a collision goes to the first add-on whose ``generate_collision`` claims it, so an add-on claims only the
+collisions that are its own. Whatever it must keep between output frames, so that a run restarts from any frame, it saves
 through the output hooks of ``swiftest_addon``, the same ones Ringmoons uses for its ring and seeds
 (``src/ringmoons/ringmoons_io.f90``). The defaults do nothing, so an add-on overrides only those it needs:
 
