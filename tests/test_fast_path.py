@@ -280,6 +280,34 @@ def test_fast_path_restart(tmp_path, monkeypatch, integrator):
         np.testing.assert_array_equal(ds_restart[v].values, ds_full[v].values, err_msg=v)
 
 
+@pytest.mark.parametrize("lfast", [True, False], ids=["fast", "normal"])
+def test_output_cadence_does_not_change_the_run(tmp_path, monkeypatch, integrator, lfast):
+    """
+    The solar system from the catalogue (the Sun's J2, spins evolving, GR) with test particles gives the same final
+    orbits, bit for bit, whether it writes a frame every step or every 50 steps, on either path (issue #276): a frame
+    changes nothing in the run. WHM and Helio combine the closing spin half-step of each step with the opening one of the
+    next, which a frame takes apart, so their spins agree to roundoff; nothing in these runs depends on the spins (the
+    spin half-steps are combined only when nothing does). RMVS and SyMBA, which do not combine them, agree bit for bit.
+    """
+    monkeypatch.setenv("SWIFTEST_FAST_PATH", "1" if lfast else "0")
+    final = []
+    for nout in (1, 50):
+        sim = swiftest.Simulation(simdir=tmp_path / f"out{nout}", integrator=integrator, tstop=2.0, dt=0.005,
+                                  istep_out=nout, rotation=True, general_relativity=True, verbose=False)  # fmt: skip
+        sim.add_solar_system_body(["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"])
+        _belts(sim, 8)
+        sim.run()
+        ds = sim.to_xarray("data", compute_elements=False).isel(time=-1)
+        final.append((float(ds.time), ds.rh.values, ds.vh.values, ds.rot.values))
+    assert final[0][0] == final[1][0] == 2.0
+    for x, y, v in zip(final[0][1:3], final[1][1:3], ("rh", "vh")):
+        np.testing.assert_array_equal(x, y, err_msg=v)
+    if integrator in ("whm", "helio"):
+        np.testing.assert_allclose(final[0][3], final[1][3], rtol=1e-12, atol=0.0, err_msg="rot")
+    else:
+        np.testing.assert_array_equal(final[0][3], final[1][3], err_msg="rot")
+
+
 def _tidal_system(simdir: Path, integrator: str, monkeypatch, lfast: bool, model: str) -> swiftest.Simulation:
     """
     A primary with two satellites and an outer body, all raising and taking tides: the central body's spin, those of

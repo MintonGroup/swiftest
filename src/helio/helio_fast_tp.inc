@@ -117,14 +117,12 @@
          real(DP) :: q2, v2, en
 
          lok = .false.
-         ! A step that starts afresh takes the barycentric velocities from the heliocentric ones (tp%vh2vb)
-         if (lfirst .and. (k == 1)) then
-            do l = 1, ntp
-               tbx(l) = tvx(l) + (-ptb(1))
-               tby(l) = tvy(l) + (-ptb(2))
-               tbz(l) = tvz(l) + (-ptb(3))
-            end do
-         end if
+         ! The barycentric velocities from the heliocentric ones, at the start of every step (tp%vh2vb)
+         do l = 1, ntp
+            tbx(l) = tvx(l) + (-ptb(1))
+            tby(l) = tvy(l) + (-ptb(2))
+            tbz(l) = tvz(l) + (-ptb(3))
+         end do
 
          ! The first half: the linear drift (helio_drift_linear_tp), the kick, and the GR position kick and the Kepler
          ! drift, each particle's step scaled by its orbital energy (swiftest_drift_all)
