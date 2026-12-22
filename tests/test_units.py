@@ -328,3 +328,44 @@ def test_to_units_returns_a_converted_copy(tmp_path: Path):
 
     with pytest.raises(ValueError, match="does not record its units"):
         xr.Dataset({"rh": ic["rh"]}).swiftest.to_units(DU="km")
+
+
+def test_custom_unit_name_is_kept(tmp_path: Path):
+    """
+    A unit name of the user's own, which no factor implies, is saved with the run, read back, written by the solver
+    with the output, and passed on to the external perturber simulation, as a standard name is (issue #286).
+    """
+    gm_mars = 42828373620699.086
+    sim = swiftest.Simulation(
+        simdir=tmp_path,
+        integrator="whm",
+        MU2KG=gm_mars / constants.GC,
+        MU_name="MMars",
+        DU="km",
+        TU="y",
+        tstop=0.01,
+        dt=1e-3,
+        verbose=False,
+    )
+    sim.add_body(name="Mars", mass=1.0, radius=3389.5, rh=[0, 0, 0], vh=[0, 0, 0])
+    sim.add_body(name="Deimos", a=23460.0, e=0.0, inc=1.0, mass=2.2e-9, radius=6.2)
+    child = sim.add_external_perturbers(integrator="whm", host_rh=[2.28e8, 0, 0], host_vh=[0, 7.6e8, 0], verbose=False)
+    child.add_body(name="Sun", mass=3.0987e6, radius=6.957e5, rh=[0, 0, 0], vh=[0, 0, 0])
+    sim.run(verbose=False)
+    assert sim.get_parameter(arg_list=["MU_name"], verbose=False) == {"MU_NAME": "MMars"}
+
+    resolved = swiftest.io.read_swiftest_param(tmp_path / "data.swiftest" / "param.resolved.in", {}, verbose=False)
+    assert (resolved["MU_NAME"], resolved["DU_NAME"], resolved["TU_NAME"]) == ("MMars", "km", "y")
+
+    reopened = swiftest.Simulation(simdir=tmp_path, read_data=True, verbose=False)
+    assert (reopened.MU_name, reopened.DU_name, reopened.TU_name) == ("MMars", "km", "y")
+    assert reopened.MU2KG == sim.MU2KG
+    assert reopened.external_perturbers.MU_name == "MMars"
+
+
+def test_unnamed_unit_keeps_its_placeholder(tmp_path: Path):
+    """A unit given only by a factor no standard unit has is named by its placeholder, which is not saved."""
+    sim = swiftest.Simulation(simdir=tmp_path, MU2KG=1.234e20, DU="km", TU="d", verbose=False)
+    assert sim.MU_name == "MU"
+    assert "MU_NAME" not in sim.param
+    assert sim.param["DU_NAME"] == "km"

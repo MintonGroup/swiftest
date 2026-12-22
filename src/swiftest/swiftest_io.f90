@@ -1211,6 +1211,13 @@ contains
                   read(param_value, *, err = 667, iomsg = iomsg) param%TU2S
                case ("DU2M")
                   read(param_value, *, err = 667, iomsg = iomsg) param%DU2M
+               ! Assigned rather than read, so that a name is taken as it is written
+               case ("MU_NAME")
+                  param%MU_name = trim(adjustl(param_value))
+               case ("DU_NAME")
+                  param%DU_name = trim(adjustl(param_value))
+               case ("TU_NAME")
+                  param%TU_name = trim(adjustl(param_value))
                case ("ENERGY")
                   call swiftest_io_toupper(param_value)
                   call set_flag(param%lenergy)
@@ -2029,7 +2036,7 @@ contains
 
       associate(param => self)
          lvok = param%lyarkovsky .and. (param%yarkovsky_model == "VOKROUHLICKY")
-         ! SyMBA and its Ringmoons variants split the massive bodies at GMTINY
+         ! SyMBA splits the massive bodies at GMTINY
          lsymba = param%lmtiny_pl
          ! The integrators that resolve collisions with the collision models: the others merge every collision
          lcollide = param%lclose .and. (lsymba .or. (param%integrator == INT_IAS15))
@@ -2068,6 +2075,9 @@ contains
          call io_param_writer_one("MU2KG", param%MU2KG, unit)
          call io_param_writer_one("TU2S", param%TU2S , unit)
          call io_param_writer_one("DU2M", param%DU2M, unit)
+         if (len_trim(param%MU_name) > 0) call io_param_writer_one("MU_NAME", param%MU_name, unit)
+         if (len_trim(param%DU_name) > 0) call io_param_writer_one("DU_NAME", param%DU_name, unit)
+         if (len_trim(param%TU_name) > 0) call io_param_writer_one("TU_NAME", param%TU_name, unit)
          call io_param_writer_one("RHILL_PRESENT", param%lrhill_present, unit)
          call io_param_writer_one("EXTRA_FORCE", param%lextra_force, unit)
          call io_param_writer_one("CHK_CLOSE", param%lclose, unit)
@@ -2115,10 +2125,10 @@ contains
          call io_param_writer_one("FIRSTKICK", param%lfirstkick, unit)
 
          ! GMTINY splits the massive bodies under SyMBA. MIN_GMFRAG is the smallest fragment of Fraggle, and the mass at
-         ! which ringmoons-symba turns seeds into bodies.
+         ! which Ringmoons turns seeds into bodies (RINGMOONS_CONVERSIONS).
          if ((param%GMTINY >= 0.0_DP) .and. (lall .or. lsymba)) call io_param_writer_one("GMTINY", param%GMTINY, unit)
          if ((param%min_GMfrag >= 0.0_DP) .and. (lall .or. (lcollide .and. (param%collision_model == "FRAGGLE")) &
-                                                        .or. (param%integrator == INT_RINGMOONS_SYMBA))) &
+                                                        .or. param%lringmoons_conversions)) &
             call io_param_writer_one("MIN_GMFRAG", param%min_GMfrag, unit)
          if (lall .or. lcollide) call io_param_writer_one("COLLISION_MODEL", param%collision_model, unit)
          if (((param%collision_model == "BOUNCE") .or. (param%collision_model == "FRAGGLE")) .and. (lall .or. lcollide)) then

@@ -205,6 +205,24 @@ parameters:
     default: 31557600.0
     section: units
     description: The time unit in seconds
+  - key: MU_NAME
+    argument: MU_name
+    type: str
+    default: null
+    section: units
+    description: The display name of the mass unit, a standard one (MSun, kg) or one of the user's own (MMars)
+  - key: DU_NAME
+    argument: DU_name
+    type: str
+    default: null
+    section: units
+    description: The display name of the distance unit
+  - key: TU_NAME
+    argument: TU_name
+    type: str
+    default: null
+    section: units
+    description: The display name of the time unit
 
   # checks
   - key: CHK_CLOSE
@@ -651,9 +669,6 @@ arguments:
   - {argument: MU, sets: MU2KG, description: "The mass unit by name (MSun, MEarth, kg, g) or as an astropy unit"}
   - {argument: DU, sets: DU2M, description: "The distance unit by name (AU, REarth, km, m, cm) or as an astropy unit"}
   - {argument: TU, sets: TU2S, description: "The time unit by name (y, d, s) or as an astropy unit"}
-  - {argument: MU_name, description: The display name of the mass unit}
-  - {argument: DU_name, description: The display name of the distance unit}
-  - {argument: TU_name, description: The display name of the time unit}
   - {argument: tstep_out, sets: ISTEP_OUT, units: TU, description: "The time between outputs, rounded to a whole number of steps"}
   - {argument: mtiny, sets: GMTINY, units: MU, description: GMTINY given as a mass}
   - {argument: minimum_fragment_mass, sets: MIN_GMFRAG, units: MU, description: MIN_GMFRAG given as a mass}

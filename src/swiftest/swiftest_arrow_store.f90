@@ -240,6 +240,10 @@ contains
       write(iu, '(A,ES25.17E3,A)') '  "MU2KG": ', param%MU2KG, ','
       write(iu, '(A,ES25.17E3,A)') '  "DU2M": ', param%DU2M, ','
       write(iu, '(A,ES25.17E3,A)') '  "TU2S": ', param%TU2S, ','
+      ! The units' names, where the run has them (MU_NAME, DU_NAME, TU_NAME)
+      if (len_trim(param%MU_name) > 0) write(iu, '(A)') '  "MU_name": "' // trim(param%MU_name) // '",'
+      if (len_trim(param%DU_name) > 0) write(iu, '(A)') '  "DU_name": "' // trim(param%DU_name) // '",'
+      if (len_trim(param%TU_name) > 0) write(iu, '(A)') '  "TU_name": "' // trim(param%TU_name) // '",'
       write(iu, '(A,ES25.17E3,A)') '  "GU": ', param%GU, ','
       write(iu, '(A,ES25.17E3,A)') '  "t0": ', param%t0, ','
       write(iu, '(A,ES25.17E3,A)') '  "dt": ', param%dt, ','

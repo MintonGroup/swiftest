@@ -3474,6 +3474,18 @@ class Simulation:
             for name_attr in ("MU_name", "DU_name", "TU_name"):
                 if resolved[{"MU_name": "MU2KG", "DU_name": "DU2M", "TU_name": "TU2S"}[name_attr]][1] in (None, _KEEP):
                     setattr(self, name_attr, units.SCALE_FREE_NAME)
+        # The names are saved with the run (MU_NAME, DU_NAME, TU_NAME), so that a name of the user's own, which no
+        # factor implies, is read back; the placeholders MU, DU and TU of an unnamed unit are not saved
+        for name_attr, key, placeholder in (
+            ("MU_name", "MU_NAME", "MU"),
+            ("DU_name", "DU_NAME", "DU"),
+            ("TU_name", "TU_NAME", "TU"),
+        ):
+            name = getattr(self, name_attr, None)
+            if name and name != placeholder:
+                self.param[key] = name
+            else:
+                self.param.pop(key, None)
         DU_name = getattr(self, "DU_name", None)
         TU_name = getattr(self, "TU_name", None)
         self.VU_name = f"{DU_name or 'distance unit'}/{TU_name or 'time unit'}"
@@ -3595,7 +3607,7 @@ class Simulation:
         """
         verbose = kwargs.pop("verbose", self.verbose)
 
-        valid_var = {"MU": "MU2KG", "DU": "DU2M", "TU": "TU2S"}
+        valid_var = {"MU": "MU2KG", "DU": "DU2M", "TU": "TU2S", "MU_name": "MU_NAME", "DU_name": "DU_NAME", "TU_name": "TU_NAME"}
 
         if getattr(self, "MU_name", None) is None:
             MU_name = "mass unit"
@@ -3617,11 +3629,16 @@ class Simulation:
             "TU": f"s / {TU_name}",
         }
 
+        if arg_list is None:
+            arg_list = ["MU", "DU", "TU"]  # the factors; a unit's name is returned only when asked for
         valid_arg, unit_dict = self._get_valid_arg_list(arg_list, valid_var)
 
         if verbose:
             for arg in valid_arg:
                 key = valid_var[arg]
+                if arg not in units1:  # a unit's name
+                    print(f"{arg:<{self._getter_column_width}} {unit_dict.get(key, 'NOT SET')}")
+                    continue
                 col_width = str(int(self._getter_column_width) - 4)
                 print(f"{arg}: {units1[arg]:<{col_width}} {unit_dict[key]} {units2[arg]}")
 
@@ -6100,11 +6117,13 @@ class Simulation:
             raise FileNotFoundError(f"Parameter file {param_file} not found.")
 
         if codename == "Swiftest":
+            # A unit's name comes from the file or from its factor, never from the units this object had before
+            base = {key: value for key, value in self.param.items() if key not in ("MU_NAME", "DU_NAME", "TU_NAME")}
             if _is_yaml_name(param_file):
-                self.param = io.read_yaml_param(param_file, self.param, verbose=verbose)
+                self.param = io.read_yaml_param(param_file, base, verbose=verbose)
             else:
                 self._warn_classic_param_file(param_file)
-                self.param = io.read_swiftest_param(param_file, self.param, verbose=verbose)
+                self.param = io.read_swiftest_param(param_file, base, verbose=verbose)
         elif codename == "Swifter":
             self.param = io.read_swifter_param(param_file, verbose=verbose)
         elif codename == "Swift":
@@ -7124,9 +7143,7 @@ class Simulation:
             return self._encounters
         if kind == "ring":
             return self._ring
-        raise ValueError(
-            f"Unknown dataset kind {kind!r}; expected 'data', 'collisions', 'encounters', 'ring', or 'perturbers'."
-        )
+        raise ValueError(f"Unknown dataset kind {kind!r}; expected 'data', 'collisions', 'encounters', 'ring', or 'perturbers'.")
 
     def _name_perturbers(self, ds: xr.Dataset) -> xr.Dataset:
         """Name the external perturbers in ``ds`` as the perturber simulation names them, where it can be read."""
