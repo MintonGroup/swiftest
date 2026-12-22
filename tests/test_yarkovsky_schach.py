@@ -90,7 +90,6 @@ def test_year_average_of_the_instantaneous_shadow(degrees: float) -> None:
     np.testing.assert_allclose(year, core.radiation_shadow_orbit_average(rho, sin_eps), rtol=2e-4, atol=1e-9)
 
 
-
 def test_eclipse_factor_projects_onto_the_ring_plane() -> None:
     # Vokrouhlicky et al. (2007), Eqs. 50 and 51 (one orbit around the planet, before the paper averages over the year):
     # the torque goes as c1 sin(theta_0), with sin(theta_0) = cos(beta). For a point source that is
@@ -107,6 +106,7 @@ def test_eclipse_factor_projects_onto_the_ring_plane() -> None:
     )
     # Source over the pole: no shadow and no in-plane component
     assert float(core.radiation_eclipse_factor(0.5, 1.0, 0.0)) == 0.0
+
 
 def test_seasonal_lag_matches_the_formula() -> None:
     lum, sigma, emis, gamma, albedo = 2.0, 0.3, 0.9, 1.5, 0.07
@@ -177,9 +177,7 @@ def _nested_sun(sim: swiftest.Simulation, obliquity: float, luminous: bool = Tru
     v = np.sqrt(gm_sun / d)
     eps = np.deg2rad(obliquity)
     # Host position and velocity relative to the Sun: its orbit is inclined to Mars's equator by the obliquity
-    child = sim.add_external_perturbers(
-        host_rh=[d, 0.0, 0.0], host_vh=[0.0, v * np.cos(eps), v * np.sin(eps)], step_multiplier=4
-    )
+    child = sim.add_external_perturbers(host_rh=[d, 0.0, 0.0], host_vh=[0.0, v * np.cos(eps), v * np.sin(eps)], step_multiplier=4)
     lum = constants.L_SUN * sim.TU2S**3 / (sim.MU2KG * sim.DU2M**2) if luminous else 0.0
     child.add_body(
         name="Sun",

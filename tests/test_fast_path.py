@@ -193,8 +193,10 @@ def test_fast_path_symba_takes_steps_without_encounters(tmp_path, monkeypatch):
     Hill radii), so SyMBA's fast path takes all but the frame steps, and agrees with the normal path; with all the
     planets it leaves the steps with encounters to the normal path, and still agrees with it.
     """
-    for label, names in (("giants", ["Sun", "Jupiter", "Uranus", "Neptune"]),
-                         ("all", ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"])):
+    for label, names in (
+        ("giants", ["Sun", "Jupiter", "Uranus", "Neptune"]),
+        ("all", ["Sun", "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]),
+    ):
         sims = []
         for lfast in (True, False):
             monkeypatch.setenv("SWIFTEST_FAST_PATH", "1" if lfast else "0")
@@ -351,8 +353,9 @@ def test_fast_path_tides(tmp_path, monkeypatch, integrator, model):
         np.testing.assert_array_equal(ds_restart[v].values, ds_f[v].values, err_msg=v)
 
 
-
-def _nested(simdir: Path, integrator: str, monkeypatch, lfast: bool, tstop: float = 20.0, direct: list[str] | None = None) -> swiftest.Simulation:
+def _nested(
+    simdir: Path, integrator: str, monkeypatch, lfast: bool, tstop: float = 20.0, direct: list[str] | None = None
+) -> swiftest.Simulation:
     """
     An oblate, spinning Mars with Phobos and Deimos, whose figures precess, perturbed by the Sun and Jupiter in an
     external perturber simulation: no test particles, so the fast path takes the parent's steps.
@@ -505,6 +508,7 @@ def test_fast_path_test_particle_discards_on_the_same_step(tmp_path, monkeypatch
     A test particle that crosses a discard limit, or hits a planet, has the same fate, at the same time, with and without
     the fast path, and the other bodies and particles the same orbits.
     """
+
     def particles(sim):
         _belts(sim, 8)
         extra(sim)
@@ -528,6 +532,7 @@ def test_fast_path_rmvs_hands_back_encounters(tmp_path, monkeypatch):
     A test particle that passes near Jupiter: RMVS's fast path leaves the steps of the encounter to the normal path, with
     its substeps about the planet, takes the others, and agrees with the normal path.
     """
+
     def passer(sim):
         _belts(sim, 8)
         ds = sim.init_cond.isel(time=0)
@@ -570,7 +575,6 @@ def test_fast_path_symba_hands_back_test_particle_encounters(tmp_path, monkeypat
     nfast = _fast_steps(sims[0].simdir)
     assert 0 < nfast < 800 - 10 - 2
     _compare(sims[0], sims[1], rtol=1e-9)
-
 
 
 def _oblate_tp(simdir: Path, integrator: str, monkeypatch, lfast: bool) -> swiftest.Simulation:

@@ -46,7 +46,6 @@ def grazing_approach(Gmass, radius, b, v_over_vesc, distance_factor=5.0):
     return [r_targ, r_proj], [v_targ, v_proj]
 
 
-
 class TestFraggle(unittest.TestCase):
     def setUp(self):
         # Initialize a target and surface for testing

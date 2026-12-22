@@ -362,6 +362,4 @@ class TestSwiftestVsSwift:
             # The difference in the encounter shells outweighs the documented one, which can no longer be told apart
             assert d < shells["max"], f"{scenario}: Swift difference {d:.3e} above {shells['max']:.0e}"
         else:
-            assert kd["min"] < d < kd["max"], (
-                f"{scenario}: Swift difference {d:.3e} outside [{kd['min']:.0e}, {kd['max']:.0e}]"
-            )
+            assert kd["min"] < d < kd["max"], f"{scenario}: Swift difference {d:.3e} outside [{kd['min']:.0e}, {kd['max']:.0e}]"
