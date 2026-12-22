@@ -122,3 +122,61 @@ def test_log_is_the_same_for_every_display_style(tmp_path):
     assert all(logs[style] == logs["CLASSIC"] for style in logs)
     header, rows = _table(tmp_path / "CLASSIC" / "swiftest.log")
     assert len(rows) == 5
+
+
+def _log_params(log: Path) -> dict[str, str]:
+    """The parameters echoed at the top of a log, before its start banner."""
+    params = {}
+    for line in log.read_text().splitlines():
+        if "*****" in line:
+            break
+        fields = line.split()
+        if fields:
+            params[fields[0]] = " ".join(fields[1:])
+    return params
+
+
+@pytest.mark.parametrize(
+    ("integrator", "features", "shown", "hidden"),
+    [
+        (
+            "whm",
+            {},
+            ["CHK_CLOSE", "TIDES", "YARKOVSKY", "RADIATION", "COARRAY"],
+            [
+                "TIDE_MODEL",
+                "YARKOVSKY_MODEL",
+                "YARKOVSKY_NLAYER",
+                "RADIATION_SHADOW_MIN_RADIUS",
+                "COLLISION_MODEL",
+                "GMTINY",
+                "ENCOUNTER_CHECK_PLPL",
+                "ENCOUNTER_CHECK_PLTP",
+                "ENCOUNTER_SAVE",
+            ],
+        ),
+        (
+            "symba",
+            {"tides": True},
+            ["TIDE_MODEL", "GMTINY", "COLLISION_MODEL", "ENCOUNTER_CHECK_PLPL", "ENCOUNTER_SAVE"],
+            ["YARKOVSKY_MODEL", "YARKOVSKY_RHO_CP", "COARRAY"],
+        ),
+    ],
+)
+def test_log_echoes_only_parameters_in_use(tmp_path, integrator, features, shown, hidden):
+    """
+    The log echoes a parameter that configures a feature only when the feature is in use; param.resolved.in, which a
+    restart compares against, keeps every parameter.
+    """
+    sim = swiftest.Simulation(simdir=tmp_path, integrator=integrator, tstop=0.02, dt=0.01, **features, verbose=False)
+    sim.add_body(name="Sun", mass=1.0, radius=0.00465, rh=[0, 0, 0], vh=[0, 0, 0], rot=[0, 0, 1.0], Ip=[0.07] * 3)
+    sim.add_body(name="Jup", a=5.2, e=0.05, inc=1.0, mass=1e-3, radius=4.7e-4, rot=[0, 0, 1.0], Ip=[0.25] * 3)
+    sim.run()
+
+    logged = _log_params(tmp_path / "swiftest.log")
+    resolved = swiftest.io.read_swiftest_param(tmp_path / "data.swiftest" / "param.resolved.in", {}, verbose=False)
+    for key in shown:
+        assert key in logged, key
+    for key in hidden:
+        assert key not in logged, key
+        assert key in resolved, key

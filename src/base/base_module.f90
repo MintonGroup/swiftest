@@ -108,6 +108,13 @@ module base
          !! Converts time units to seconds
       real(QP)          :: DU2M                 = -1.0_QP
          !! Converts distance unit to centimeters
+      character(NAMELEN) :: MU_name             = ""
+         !! MU_NAME: the display name of the mass unit (such as MSun, kg or a name of the user's own). It only labels the
+         !! unit, which MU2KG defines; it is kept so that output and restarts carry it
+      character(NAMELEN) :: DU_name             = ""
+         !! DU_NAME: the display name of the distance unit
+      character(NAMELEN) :: TU_name             = ""
+         !! TU_NAME: the display name of the time unit
       real(DP)          :: GU                   = -1.0_DP
          !! Universal gravitational constant in the system units
       real(DP)          :: inv_c2               = -1.0_DP

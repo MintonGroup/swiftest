@@ -213,13 +213,26 @@ def test_restart_from_a_frame_matches_the_full_run(tmp_path: Path) -> None:
 
 
 def test_parameters_round_trip_and_are_checked(tmp_path: Path) -> None:
-    sim = _sim(tmp_path, tp_damping_tau_e=2.0, tp_damping_tau_i=3.0, tp_damping_nbin=4, tp_damping_rmin=0.5,
-               tp_damping_rmax=3.0, tp_damping_plane_steps=50)
+    sim = _sim(
+        tmp_path,
+        tp_damping_tau_e=2.0,
+        tp_damping_tau_i=3.0,
+        tp_damping_nbin=4,
+        tp_damping_rmin=0.5,
+        tp_damping_rmax=3.0,
+        tp_damping_plane_steps=50,
+    )
     sim.add_body(name="p", a=1.0)
     sim.write_param()
     back = swiftest.Simulation(simdir=tmp_path, read_param=True, verbose=False)
-    for key, value in {"TP_DAMPING_TAU_E": 2.0, "TP_DAMPING_TAU_I": 3.0, "TP_DAMPING_NBIN": 4,
-                       "TP_DAMPING_RMIN": 0.5, "TP_DAMPING_RMAX": 3.0, "TP_DAMPING_PLANE_STEPS": 50}.items():
+    for key, value in {
+        "TP_DAMPING_TAU_E": 2.0,
+        "TP_DAMPING_TAU_I": 3.0,
+        "TP_DAMPING_NBIN": 4,
+        "TP_DAMPING_RMIN": 0.5,
+        "TP_DAMPING_RMAX": 3.0,
+        "TP_DAMPING_PLANE_STEPS": 50,
+    }.items():
         assert back.param[key] == value, key
     with pytest.raises(ValueError, match="tp_damping_tau_e"):
         sim.set_parameter(tp_damping_tau_e=-1.0)

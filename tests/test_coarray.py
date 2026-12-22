@@ -58,7 +58,9 @@ def _uses_mpi_coarrays(exe: Path) -> bool:
     return any(tok in _linked_libraries(exe) for tok in ("caf_mpi", "caf_openmpi", "caf_mpich", "libmpi"))
 
 
-def _run_caf(exe: Path, simdir: Path, integrator: str, num_images: int = 4, display_style: str = "quiet") -> subprocess.CompletedProcess[str]:
+def _run_caf(
+    exe: Path, simdir: Path, integrator: str, num_images: int = 4, display_style: str = "quiet"
+) -> subprocess.CompletedProcess[str]:
     """Execute ``swiftest_caf`` with ``num_images`` Coarray images using the appropriate runtime launcher."""
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = "1"
@@ -100,9 +102,7 @@ def _run_caf(exe: Path, simdir: Path, integrator: str, num_images: int = 4, disp
         if "creating shared memory segment failed" in res.stderr:
             pytest.skip("POSIX shared memory (libcaf_shmem) is restricted in this environment")
         logs = "".join(f"\n{log.name}:\n{log.read_text()[-3000:]}" for log in sorted(simdir.rglob("*.log")))
-        raise AssertionError(
-            f"{cmd} exited with code {res.returncode}\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}\nLOGS:{logs}"
-        )
+        raise AssertionError(f"{cmd} exited with code {res.returncode}\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}\nLOGS:{logs}")
     return res
 
 
@@ -233,8 +233,12 @@ def test_coarray_parity_rebalance_and_restart(tmp_path: Path, caf_exe: Path, int
         assert len(t_caf.time) == len(t_ser.time), f"{name}: frame count mismatch"
         np.testing.assert_allclose(np.asarray(t_caf.time), np.asarray(t_ser.time))
         for comp in ("x", "y", "z"):
-            np.testing.assert_allclose(np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-13, rtol=1e-13)
-            np.testing.assert_allclose(np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-13, rtol=1e-13)
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-13, rtol=1e-13
+            )
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-13, rtol=1e-13
+            )
 
     # Escaping test particles must be recorded as discarded in merged bodies registry
     bodies_caf = reloaded_caf.bodies
@@ -263,7 +267,9 @@ def test_coarray_parity_rebalance_and_restart(tmp_path: Path, caf_exe: Path, int
         t_caf = post_caf.trajectory(name)
         assert len(t_caf.time) == 11
         for comp in ("x", "y", "z"):
-            np.testing.assert_allclose(np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-13, rtol=1e-13)
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-13, rtol=1e-13
+            )
 
 
 def test_coarray_rebalance_when_image1_empties(tmp_path: Path, caf_exe: Path) -> None:
@@ -287,7 +293,9 @@ def test_coarray_rebalance_when_image1_empties(tmp_path: Path, caf_exe: Path) ->
         t_caf = reloaded_caf.trajectory(name)
         assert len(t_caf.time) == len(t_ser.time)
         for comp in ("x", "y", "z"):
-            np.testing.assert_allclose(np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-13, rtol=1e-13)
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-13, rtol=1e-13
+            )
 
 
 def test_coarray_single_image_and_symba_fallback(tmp_path: Path, caf_exe: Path) -> None:
@@ -416,8 +424,12 @@ def test_coarray_nested_mars_ring_parity(tmp_path: Path, caf_exe: Path) -> None:
         t_ser = ser.trajectory(name)
         t_caf = caf.trajectory(name)
         for comp in ("x", "y", "z"):
-            np.testing.assert_allclose(np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-16, rtol=1e-12)
-            np.testing.assert_allclose(np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-16, rtol=1e-12)
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-16, rtol=1e-12
+            )
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-16, rtol=1e-12
+            )
     # The migration must have done something
     a = ser.to_xarray()["a"].sel(name="ring_0").values
     assert a[-1] < 0.95 * a[0]
@@ -434,7 +446,9 @@ def test_coarray_nested_mars_ring_parity(tmp_path: Path, caf_exe: Path) -> None:
         t_ser = ser.trajectory(name)
         t_caf = caf.trajectory(name)
         for comp in ("x", "y", "z"):
-            np.testing.assert_allclose(np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-16, rtol=1e-12)
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_caf.rh, comp)), np.asarray(getattr(t_ser.rh, comp)), atol=1e-16, rtol=1e-12
+            )
     # The child's output was written once, not once per image
     child_ser = swiftest.Simulation(simdir=str(d_ser / "external_perturbers"), read_data=True, verbose=False)
     child_caf = swiftest.Simulation(simdir=str(d_caf / "external_perturbers"), read_data=True, verbose=False)
@@ -494,7 +508,9 @@ def test_coarray_tp_damping_parity(tmp_path: Path, caf_exe: Path) -> None:
         t_caf = caf.trajectory(name)
         for comp in ("x", "y", "z"):
             # The sums run in another order over 4 images, which changes the planes in their last bits
-            np.testing.assert_allclose(np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-12, rtol=1e-10)
+            np.testing.assert_allclose(
+                np.asarray(getattr(t_caf.vh, comp)), np.asarray(getattr(t_ser.vh, comp)), atol=1e-12, rtol=1e-10
+            )
 
 
 def _jupiter_impactors(simdir: Path, *, coarray: bool) -> swiftest.Simulation:
