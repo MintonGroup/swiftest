@@ -52,8 +52,10 @@ and the script prints a summary at the end. Which job catches what:
   is a change to both. conda-forge has no LLVM Flang for Linux on arm64, so on an Apple silicon Mac the ``flang`` job
   runs in an emulated x86_64 container, at about half speed.
 - ``min-versions`` installs a wheel on Python 3.11 with every dependency at the lower bound ``pyproject.toml`` gives it
-  (``tools/min_versions.py`` reads them) and runs the test suite. Every dependency needs a lower bound (``name>=X``);
-  when code needs a newer version of one, raise its bound.
+  (``tools/min_versions.py`` reads them) and runs the tests of the Python layer (``buildscripts/ci/min_versions.sh``,
+  which skips the files that test the solver's physics). Every dependency needs a lower bound (``name>=X``); when code
+  needs a newer version of one, raise its bound. A new test file of solver physics, which does not depend on the
+  Python libraries, goes on the script's list.
 
 Windows wheels are x64 only and still need CI or a Windows x64 machine. To lint before every commit, enable the
 pre-commit hooks once with ``uvx pre-commit install``.

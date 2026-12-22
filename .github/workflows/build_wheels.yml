@@ -297,36 +297,38 @@ jobs:
           PYTHON: python
         run: buildscripts/ci/sdist_linux.sh test sdist
 
-  # Runs the test suite with every dependency at the lower bound pyproject.toml gives it (tools/min_versions.py), on
-  # the oldest supported Python, so the bounds stay true.
+  # Runs the tests of Swiftest's Python layer with every dependency at the lower bound pyproject.toml gives it
+  # (tools/min_versions.py), on the oldest supported Python, so the bounds stay true. It builds its own wheel with the
+  # system libraries, as test_source_install does, rather than waiting for the whole build_wheels matrix, and it skips
+  # the solver physics tests, which the wheel jobs run (buildscripts/ci/min_versions.sh).
   test_min_versions:
     name: Test with the lowest supported dependency versions
-    needs: [build_wheels]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          # setuptools_scm needs the tags to compute the version.
+          fetch-depth: 0
+
+      - name: Install system build dependencies
+        run: buildscripts/ci/sdist_linux.sh deps
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: cibw-wheels-ubuntu-latest-0
-          path: wheelhouse
-
-      - name: Install the wheel with the lowest dependency versions
+      # The wheel is built with the current build requirements (pip's isolated build environment does not see the
+      # constraints), like the released wheels, and installed with the lowest runtime dependencies
+      - name: Build a wheel and install it with the lowest dependency versions
         run: |
           python tools/min_versions.py horizons plot legacy > min-constraints.txt
           cat min-constraints.txt
-          WHEEL=$(ls wheelhouse/*-cp311-abi3-manylinux*x86_64.whl)
+          python -m pip install --upgrade pip
+          python -m pip wheel --no-deps --wheel-dir wheelhouse .
+          WHEEL=$(ls wheelhouse/swiftest-*.whl)
           python -m pip install --only-binary=:all: --constraint min-constraints.txt "${WHEEL}[horizons,plot,legacy]" pytest pytest-xdist
           python -m pip list
 
-      # From tests/, so that the installed wheel is imported rather than the checkout's swiftest/
       - name: Run the tests
-        working-directory: tests
-        env:
-          OMP_NUM_THREADS: "1"
-        run: python -m pytest -n 4 --dist worksteal -q .
+        run: buildscripts/ci/min_versions.sh python
