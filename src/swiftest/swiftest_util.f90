@@ -3895,23 +3895,9 @@ contains
       class(swiftest_nbody_system), allocatable :: snapshot
       integer(I4B) :: i, nrng
 
-      ! To allow for runs to be restarted in a bit-identical way, we'll need to run the same coordinate conversion routines we would
-      !  run upon restarting
-      select type(pl => nbody_system%pl)
-      class is (whm_pl)
-         call pl%h2j(nbody_system%cb)
-      class is (helio_pl)
-         call pl%vh2vb(nbody_system%cb)
-      end select
-
-      select type(tp => nbody_system%tp)
-      class is (helio_tp)
-      select type(cb => nbody_system%cb)
-      class is (helio_cb)
-         call tp%vh2vb(vbcb = cb%vb)
-      end select
-      end select
-
+      ! The state is left as it is: the integrators take their Jacobi coordinates (WHM, RMVS) or barycentric velocities
+      ! (Helio, SyMBA) from the heliocentric state at the start of every step, as a restart does, so a frame changes
+      ! nothing in the run (issue #276)
       if (.not.param%lrhill_present) call nbody_system%pl%set_rhill(nbody_system%cb)
 
       ! Take a minimal snapshot wihout all of the extra storage objects

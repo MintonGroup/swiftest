@@ -110,7 +110,8 @@
             ! Opening kick, with the accelerations at the end of the last step, unless the step starts afresh or the
             ! central body's spin turned the axis of its field since; then they are computed anew (whm_kick_vh_pl), so
             ! that a run restarted at any step takes the same steps. The spin takes the reaction to the field's torque.
-            if (lfresh) call h2j()
+            ! The Jacobi positions are taken from the heliocentric ones at the start of every step (whm_kick_vh_pl)
+            call h2j()
             if ((lfirst .and. (k == 1)) .or. lturn .or. lfresh) call accelerations(tstep)
             if (lobl) call cb_kick(1, tstep)
             do j = 1, NL

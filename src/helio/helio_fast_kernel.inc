@@ -85,9 +85,6 @@
 
          include "../swiftest/swiftest_fast_setup2.inc"
 
-         ! SyMBA's step that starts afresh checks its encounters with the barycentric velocities the bodies had, and
-         ! takes them anew after (symba_step_orbits)
-         if (lfirst .and. (.not. LSYMBA)) call to_vb()
 
          if (LSYMBA) then
             ! The pericenter pass that starts the qmin bookkeeping (symba_discard_peri_pl) clears the flags before it
@@ -124,9 +121,10 @@
             vbx0(:) = vbx(:); vby0(:) = vby(:); vbz0(:) = vbz(:); cbv0(:) = cbv(:)
             if (ntp > 0) call tp_save()
             include "../swiftest/swiftest_fast_open.inc"
-            ! The tides changed the heliocentric velocities, from which the barycentric ones are taken anew
-            ! (helio_util_mark_state_changed_system)
-            if (ltide) call to_vb()
+            ! The barycentric velocities are taken from the heliocentric ones at the start of every step
+            ! (helio_step_pl_begin); SyMBA checks its encounters with those the bodies had, unless the tides changed them
+            ! (helio_util_mark_state_changed_system), and takes them anew after
+            if (ltide .or. (.not. LSYMBA)) call to_vb()
 
             ! SyMBA: a step in which a pair of bodies may meet, or a test particle may come within a body's encounter
             ! radius, is left to the normal path (symba_step_orbits)
@@ -141,7 +139,7 @@
                      exit
                   end if
                end if
-               if (lfirst .and. (k == 1)) call to_vb()
+               call to_vb()
             end if
 
             ! The first half of the step (helio_step_pl_begin): the linear drift, the kick with the accelerations

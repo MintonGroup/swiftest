@@ -257,7 +257,9 @@ contains
             ! The positions at the ends of the step are kept, with their times, before the accelerations are computed from
             ! them, so that the forces at time t find them (see swiftest_util_r_at_pl)
             call pl%set_beg_end(rbeg = pl%rh, tbeg = t)
-            if (pl%lfirst) call pl%h2j(cb)
+            ! The Jacobi positions are taken from the heliocentric ones at the start of every step, as a restart takes
+            ! them, so that a run gives the same steps whatever its output cadence and from whatever frame it restarts
+            call pl%h2j(cb)
             if (pl%lfirst .or. swiftest_obl_spin_turns(nbody_system, param)) then
                do i = 1, npl  ! component by component: an array section assignment becomes one memset per body
                   pl%ah(1, i) = 0.0_DP
